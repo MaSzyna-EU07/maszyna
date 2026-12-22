@@ -1731,29 +1731,33 @@ byte as before. `world/worldsourceprefab.h`.
 
   | Field | Type |
   | --- | --- |
-  | definition | uint64, the FNV-1a hash of the bytes of the template, the name of its definition |
+  | definition | uint64, the name of its definition: the FNV-1a hash of the bytes of the template, then of the names of the definitions it includes, in their order |
   | template | text, as the directive names it |
   | parameters | uint32 count, then each a text, as written |
   | marks | text: the editor's lines (`//$`) right ahead of the directive, with their line ends |
   | flags | uint8: 1 what separates the words (white space, `;`) isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`) |
-  | rotation | float32 × 3, the rotation the run opens with |
-  | origin, scale | a flag and float64 × 3, a flag and float32 × 3: those the run opens with, relative to the ones ahead of the package (its package file) |
 
-  The layer of a record is that of its run (the file of the map). A record gives back its marks and its directive byte for byte;
+  The layer of a record is that of its run (the file of the map). It has no transformation: where it stands is what the text ahead
+  of it in its run and the package file say, as for the text. A record gives back its marks and its directive byte for byte;
   the writer keeps a directive as text where it doesn't. The package file of a package with records is of version 6 too, with the
   fields of version 5, so a build that reads up to 5 refuses the package as a whole.
-- **The definition.** `scenery/source/prefabs/<hash>.eu07`, a file of the binary form of the kind `ESPF` (version 6): the name of
-  the template where it was first met, the places of its parameters (the offset and the number of each `(pN)`, and the highest
+- **The definition.** `scenery/source/prefabs/<name>.eu07`, a file of the binary form of the kind `ESPF` (version 6): the places of
+  its parameters (the offset and the number of each `(pN)`, and the highest
   number), its statements (their kind, geometry, logic, a transformation or an include, with the keyword or type of the node and its
   name as the template builds it from the parameters), the templates it includes with their definitions, whether its last `rotate`
-  isn't `0 0 0`, and its bytes. Read, it is checked by the hash of its bytes against its name. One definition stands for a template
-  for every package and scenario of the folder, named by its content, so a template changed is another definition and the packages
-  written before keep the one they were made with.
+  isn't `0 0 0`, and its bytes. It doesn't hold the name of a template: the records give it. Read, it is checked against its name,
+  the hash of its bytes and of the names of the definitions it includes, so a template including another which changed is another
+  definition too. A compile makes the definition of a template once, for all the packages it writes, and a save of the editor keeps
+  the one the records it read name, whether the template is there or not; a template that can't be read where it is to be made
+  gives an error in the log and its directives stay text. Where the records of the packages a load reads name more than one
+  definition of a template (written by compiles of different templates), the first one read is used for all of them and the log
+  says so, once for the template; a compile of the whole scenery makes them agree.
 - **Reading.** The reader of a region file of version 6 makes the text of each run of its pieces (the same text as version 5, so the
   parser, the editor's patch, the editor of #1027 and "Export to `.scn`", which writes the include directive back with its
   parameters, work on it as before) and notes the definition of each record. Where the file of a template isn't there, the parser
   reads it from the definition a record named (`cParser::ReadStoredFiles()`, ahead of the stored file), and the templates a
-  definition includes from theirs. The parameters are put in as they are today: the expansion happens at load, through the same
+  definition includes from theirs. "Export to `.scn`" writes a template read from its definition as its text, as it does a stored
+  file. The parameters are put in as they are today: the expansion happens at load, through the same
   parser, so the scene is the one of the text by construction. A file that is there wins, as it may have been edited since.
 - **What stays a directive, and the edge cases.** A random set (`include [ … ]`, `deserialize_random_set`) stays text; the parser
   allows those in cab files only, and pctga has none. A file named by a parameter or with `$` stays text (there is no `$optional`
@@ -1779,12 +1783,15 @@ byte as before. `world/worldsourceprefab.h`.
   editor without its text.
 
 Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
-text back byte for byte, with the marks, other white space, the traction, the transformation of the run, and the refusals (a random
-set, a comment in a directive, a template not there, an include inside a statement); a record and a definition read back as written
-and a definition only by its own name; a template a record names is read from its definition, its nested template too; a package of
+text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
+a template not there, an include inside a statement); a record and a definition read back as written and a definition only by its
+own name, which changes with the definition it includes; a template a record names is read from its definition, its nested template
+too, the first of two definitions named for one template; a definition is made once for a compile; a package of
 a scenario with templates (marks, nested, a rotation not reset, the traction) written with the definitions is of version 6, the same
 bytes twice, the same runs and text as version 5, and with the files of the maps and all the templates gone loads to the same
-scenery from the definitions; without them it doesn't; a newer version is refused. On the data (pctga, 22.12.2026): calkowo_wycieczka, linia61_pospieszny1
+scenery from the definitions; without them it doesn't; the editor opens such a scenery with the templates gone, saves a region with
+its records and the definitions they named, both the editor and the game read it as edited, and "Export to `.scn`" writes a template
+from its definition; a newer version is refused. On the data (pctga, 22.12.2026): calkowo_wycieczka, linia61_pospieszny1
 and stary_jawor_eszelon, 198,080 records of 336, 460 and 290 templates (8 directives stay text: their templates aren't in the data), with
 the files of the maps the packages hold, the templates and the stored files of the templates with a definition gone, load from
 the packages with the physics logs and the black box of a 30 s test run the same as from the files. The stored file of a template

@@ -1673,9 +1673,6 @@ bool regionOfFile(std::string const &name, std::uint64_t &region) {
 	});
 }
 
-// the definitions of the templates given so far by their names, through a write of a package
-using known_definitions = std::map<std::string, std::optional<std::uint64_t>, std::less<>>;
-
 // the fields of a region file of version 6 of the binary form, the runs as their pieces: each its place in the order of the package,
 // the file of the map it was read from and its pieces, text or an instance record
 std::string prefabRegionFields(package const &Package, std::vector<std::size_t> const &Indices, std::vector<std::vector<world_source_prefab::Piece>> const &Pieces,
@@ -1701,7 +1698,7 @@ std::string prefabRegionFields(package const &Package, std::vector<std::size_t> 
 // the fields of a region file of the binary form: the region (or the tile of the surroundings) and its runs, each its place in the
 // order of the package, the file of the map it was read from and its text. where the load makes the definitions of the templates
 // (world_source_prefab::Maker()) and a run holds the directive of one, of version 6 with the runs as their pieces (Prefabs set then)
-std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, known_definitions &Definitions, bool &Prefabs) {
+std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, bool &Prefabs) {
 	std::vector<std::size_t> indices;
 	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
 		if (Package.runs[index].region == Region && Package.runs[index].surroundings == Surroundings)
@@ -1711,11 +1708,11 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 	head.U8(Surroundings ? 1 : 0);
 	head.U64(Region);
 	head.U64(indices.size());
-	if (auto const maker{world_source_prefab::Maker()}; maker != nullptr) {
+	if (world_source_prefab::Maker() != nullptr) {
 		std::vector<std::vector<world_source_prefab::Piece>> pieces(indices.size());
 		auto instances{false};
 		for (std::size_t run = 0; run < indices.size(); ++run) {
-			pieces[run] = world_source_prefab::Pieces(Package.runs[indices[run]].text, maker, Definitions);
+			pieces[run] = world_source_prefab::Pieces(Package.runs[indices[run]].text);
 			instances = instances || std::ranges::any_of(pieces[run], [](world_source_prefab::Piece const &part) { return part.instance.has_value(); });
 		}
 		if (instances) {
@@ -1932,7 +1929,6 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
 	// a package of version 6 before: the files of its regions not written anew may hold instance records
 	auto prefabs{binary && hasEarlier && onlyRegions != nullptr && earlierLines.version >= static_cast<int>(world_source_binary::prefab_version)};
-	known_definitions definitions;
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
@@ -1972,7 +1968,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		std::string packed;
 		file_parts parts;
 		if (binary) {
-			packed = regionFields(Package, region, surroundings, definitions, prefabs);
+			packed = regionFields(Package, region, surroundings, prefabs);
 			if (packed.empty())
 				return std::format("the file \"{}\" can't be packed", (folder / name).string());
 			parts.emplace_back(packed);

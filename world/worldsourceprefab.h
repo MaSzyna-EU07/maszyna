@@ -9,7 +9,6 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -25,36 +24,26 @@ http://mozilla.org/MPL/2.0/.
 
 // the prefabs of the source packages of the world format (docs/world-format-eu07.md, section 13, "Prefabs in the packages"): the
 // include directive of a template in the text of a run is kept in a region file of version 6 as an instance record (the template, the
-// values of its parameters, the transformation of its run, the editor's marks ahead of it), and the template once, as a definition
-// named by the hash of its bytes, in the store of the prefabs beside the packages. read, a record gives back its directive, byte for
-// byte, and the parser reads the template from its definition where its file isn't there, so the scenery is the one of the text
+// values of its parameters, the editor's marks ahead of it), and the template once, as a definition named by the hash of its bytes and
+// of the definitions of the templates it includes, in the store of the prefabs beside the packages. read, a record gives back its
+// directive, byte for byte, and the parser reads the template from its definition where its file isn't there, so the scenery is the
+// one of the text
 namespace world_source_prefab {
 
 // a definition of a prefab, a file of the binary form of its own kind
 inline constexpr std::uint32_t definition_type{world_cache::four_cc('E', 'S', 'P', 'F')};
 
-// the transformation an instance is read with: the one its run opens with (the rotation whole, the origin and the scale relative to
-// those ahead of the package, as the package file has them)
-struct Transformation {
-	std::array<float, 3> rotation{};
-	std::optional<std::array<double, 3>> origin;
-	std::optional<std::array<float, 3>> scale;
-
-	friend bool operator==(Transformation const &, Transformation const &) = default;
-};
-
 // an instance record: the include directive of a template, as a run holds it
 struct Instance {
-	// the hash of the bytes of the template (Hash()), the name of its definition in the store
+	// the name of the definition of its template in the store (Name())
 	std::uint64_t definition{0};
 	// the template as the directive names it, and the values of its parameters, as written
 	std::string file;
 	std::vector<std::string> parameters;
 	// the lines of the editor's marks (//$) right ahead of the directive, with their line ends
 	std::string marks;
-	// the white space between the words of the directive (include, the file, the parameters, end), when it isn't one space each
+	// what separates the words of the directive (include, the file, the parameters, end: white space, ;), when it isn't one space each
 	std::vector<std::string> separators;
-	Transformation transformation;
 	// of the traction (tr/, tra/): the parser leaves it out with loadtraction off, as it does the directive
 	bool traction{false};
 
@@ -103,10 +92,9 @@ struct Nested {
 	friend bool operator==(Nested const &, Nested const &) = default;
 };
 
-// the definition of a prefab: the template as its file holds it, and what it is made of
+// the definition of a prefab: the template as its file holds it, and what it is made of. not the name of the file: the same bytes
+// under two names are one definition
 struct Definition {
-	// the name of its file where it was first met, as the directive names it
-	std::string file;
 	std::string bytes;
 	// the places of its parameters, and the highest number among them
 	std::vector<Place> places;
@@ -119,25 +107,32 @@ struct Definition {
 	friend bool operator==(Definition const &, Definition const &) = default;
 };
 
-// the hash of the bytes of a template, which names its definition: FNV-1a of 64 bits
+// FNV-1a of 64 bits of the bytes
 std::uint64_t Hash(std::string_view bytes);
+// the name of a definition: the hash of the bytes of its template and of the names of the definitions of the templates it includes, so
+// that a template whose nested one changed is another definition
+std::uint64_t Name(Definition const &definition);
 
 // gives the definition of the template its directive names (the name relative to the folder of the sceneries), made and stored, none
 // if it can't be read or made (MakeDefinition()). set by the load where the packages are written in the binary form
-// (world.binary.standalone), none otherwise: the directives then stay text
+// (world.binary.standalone), none otherwise: the directives then stay text. setting it forgets what Made() gave
 using DefinitionMaker = std::optional<std::uint64_t> (*)(std::string const &file);
 void MakeDefinitions(DefinitionMaker maker);
 DefinitionMaker Maker();
+// what the maker gives for the file, asked once for each name until the maker is set again: one definition of a template in all the
+// packages a load or a compile writes. a template the records read name (Noted()) keeps that definition, whether it is there or not:
+// a package the editor saves names one definition of it. none without a maker
+std::optional<std::uint64_t> Made(std::string const &file);
 
 // the definition of the template of the bytes, its nested templates given by the maker (when there is one). returns the empty string on
 // success, the reason why its instances stay directives otherwise (a template included by a name with a parameter in it, a nested
 // template which can't be made, nested too deep)
-std::string MakeDefinition(std::string const &file, std::string bytes, DefinitionMaker nested, Definition &result);
+std::string MakeDefinition(std::string bytes, DefinitionMaker nested, Definition &result);
 
 // the file of the definition in the store of the prefabs: source/prefabs/<hash, 16 hexadecimal digits>.eu07 in the folder of the
 // sceneries
 std::string StoreName(std::string const &sceneryFolder, std::uint64_t definition);
-// the definition packed, as its file holds it, and back. Unpack checks the hash of its bytes against the name it is read by
+// the definition packed, as its file holds it, and back. Unpack checks its name (Name()) against the one it is read by
 std::string Pack(Definition const &definition);
 std::string Unpack(std::string_view packed, std::uint64_t definition, Definition &result);
 
@@ -153,17 +148,19 @@ struct Census {
 Census TakeCensus();
 
 // the pieces of the text of a run: its include directives of templates at the level of the statements as records, each whose
-// template the maker gives a definition of and whose bytes the record gives back; the rest as text. Opening: the transformation ahead
-// of the run (that of the package). Definitions: the definitions given for the files so far, by the name, kept between the runs of a
-// write. counted into the census
-std::vector<Piece> Pieces(std::string_view text, DefinitionMaker maker, std::map<std::string, std::optional<std::uint64_t>, std::less<>> &definitions);
+// template has a definition (Made()) and whose bytes the record gives back; the rest as text. counted into the census
+std::vector<Piece> Pieces(std::string_view text);
 
 // the instances of the packages read, which the parser reads the templates of from their definitions where their files aren't there
 // (ReadNoted()). Note: a record read; Forget: all of them, as a new load starts
 void Note(std::string const &file, std::uint64_t definition);
 void Forget();
+// the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
+std::optional<std::uint64_t> Noted(std::string const &file);
 // the bytes of the template of the file (as the parser names it: in the folder of the sceneries) from its definition, when a record
-// read named it; the definitions of the templates it includes are noted then. Path: the file of a definition as it is on the disk
+// read named it; the definitions of the templates it includes are noted then. the records read naming other definitions of the same
+// template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
+// the disk
 bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes);
 
 } // namespace world_source_prefab

@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourceprefab.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
 #include <charconv>
@@ -191,34 +192,17 @@ std::size_t marks_begin(std::string_view const text, std::size_t const from, std
 	return begin;
 }
 
-// what goes on through the statements of a text: the transformation it opens with, and whether the last rotation it sets isn't 0 0 0
-// (or isn't known, given by a parameter)
+// what goes on through the statements of a text: whether the last rotation it sets isn't 0 0 0 (or isn't known, given by a parameter)
 struct scan_state {
-	Transformation transformation;
 	bool turned{false};
-	std::size_t origins{0};
-	std::size_t scales{0};
 };
 
 // a transformation statement of the keyword read
 bool read_transformation(Tokens &tokens, std::string const &keyword, scan_state &state) {
 	auto read{false};
-	if (keyword == "rotate") {
-		auto const turned{read_three<float>(tokens, read)};
-		if (turned.has_value())
-			state.transformation.rotation = *turned;
-		state.turned = false == turned.has_value() || *turned != std::array<float, 3>{};
-	}
-	else if (keyword == "origin") {
-		auto const moved{read_three<double>(tokens, read)};
-		if (state.origins++ == 0)
-			state.transformation.origin = moved;
-	}
-	else {
-		auto const scaled{read_three<float>(tokens, read)};
-		if (state.scales++ == 0)
-			state.transformation.scale = scaled;
-	}
+	auto const numbers{read_three<float>(tokens, read)};
+	if (keyword == "rotate")
+		state.turned = false == numbers.has_value() || *numbers != std::array<float, 3>{};
 	return read;
 }
 
@@ -291,14 +275,28 @@ std::atomic<DefinitionMaker> &maker() {
 	static std::atomic<DefinitionMaker> made{nullptr};
 	return made;
 }
+// what the maker gave, by the name of the file as the directive gives it
+std::mutex &made_lock() {
+	static std::mutex lock;
+	return lock;
+}
+std::map<std::string, std::optional<std::uint64_t>, std::less<>> &made_files() {
+	static std::map<std::string, std::optional<std::uint64_t>, std::less<>> files;
+	return files;
+}
 
-// the definitions of the instances read, by the name of their files, in lower case with forward slashes
+// the definitions of the instances read, by the name of their files, in lower case with forward slashes, in the order they were read;
+// and the files whose records named more than one, logged
+struct noted_files {
+	std::map<std::string, std::vector<std::uint64_t>, std::less<>> definitions;
+	std::set<std::string, std::less<>> logged;
+};
 std::mutex &noted_lock() {
 	static std::mutex lock;
 	return lock;
 }
-std::map<std::string, std::uint64_t, std::less<>> &noted() {
-	static std::map<std::string, std::uint64_t, std::less<>> files;
+noted_files &noted() {
+	static noted_files files;
 	return files;
 }
 std::string noted_name(std::string_view const file) {
@@ -318,6 +316,17 @@ constexpr std::size_t nesting_limit{16};
 
 std::uint64_t Hash(std::string_view const bytes) {
 	return world_logic_cache::fnv1a(bytes);
+}
+
+std::uint64_t Name(Definition const &definition) {
+	auto name{Hash(definition.bytes)};
+	for (auto const &nested : definition.nested) {
+		std::array<char, sizeof(std::uint64_t)> bytes{};
+		for (std::size_t index = 0; index < bytes.size(); ++index)
+			bytes[index] = static_cast<char>((nested.definition >> (8 * index)) & 0xff);
+		name = world_logic_cache::fnv1a(std::string_view{bytes.data(), bytes.size()}, name);
+	}
+	return name;
 }
 
 std::string Directive(Instance const &instance) {
@@ -342,23 +351,8 @@ void Write(world_source_binary::FieldWriter &fields, Instance const &instance) {
 	fields.Text(instance.marks);
 	// what separates the words, only where it isn't one space each; and the traction
 	fields.U8(static_cast<std::uint8_t>((instance.separators.empty() ? 0 : 1) | (instance.traction ? 2 : 0)));
-	if (false == instance.separators.empty()) {
-		for (auto const &separator : instance.separators)
-			fields.Text(separator);
-	}
-	auto const &[rotation, origin, scale]{instance.transformation};
-	for (auto const angle : rotation)
-		fields.F32(angle);
-	fields.U8(origin.has_value() ? 1 : 0);
-	if (origin.has_value()) {
-		for (auto const coordinate : *origin)
-			fields.F64(coordinate);
-	}
-	fields.U8(scale.has_value() ? 1 : 0);
-	if (scale.has_value()) {
-		for (auto const factor : *scale)
-			fields.F32(factor);
-	}
+	for (auto const &separator : instance.separators)
+		fields.Text(separator);
 }
 
 bool Read(world_source_binary::FieldReader &fields, Instance &instance) {
@@ -374,21 +368,6 @@ bool Read(world_source_binary::FieldReader &fields, Instance &instance) {
 		for (std::size_t word = 0; word < instance.parameters.size() + 2 && false == fields.Failed(); ++word)
 			instance.separators.emplace_back(fields.Text());
 	}
-	auto &[rotation, origin, scale]{instance.transformation};
-	for (auto &angle : rotation)
-		angle = fields.F32();
-	if (fields.U8() != 0) {
-		std::array<double, 3> place{};
-		for (auto &coordinate : place)
-			coordinate = fields.F64();
-		origin = place;
-	}
-	if (fields.U8() != 0) {
-		std::array<float, 3> factors{};
-		for (auto &factor : factors)
-			factor = fields.F32();
-		scale = factors;
-	}
 	return false == fields.Failed();
 }
 
@@ -400,14 +379,35 @@ std::string Text(std::vector<Piece> const &pieces) {
 }
 
 void MakeDefinitions(DefinitionMaker const made) {
+	std::scoped_lock const lock{made_lock()};
 	maker().store(made);
+	made_files().clear();
 }
 
 DefinitionMaker Maker() {
 	return maker().load();
 }
 
-std::string MakeDefinition(std::string const &file, std::string bytes, DefinitionMaker const nested, Definition &result) {
+std::optional<std::uint64_t> Made(std::string const &file) {
+	auto const make{Maker()};
+	if (make == nullptr)
+		return std::nullopt;
+	// a template the records read name keeps that definition: the editor saves the regions it changed with the definitions of those it
+	// didn't, whether the template is there or not
+	if (auto const noted{Noted(file)}; noted.has_value())
+		return noted;
+	{
+		std::scoped_lock const lock{made_lock()};
+		if (auto const found{made_files().find(file)}; found != made_files().end())
+			return found->second;
+	}
+	// not under the lock: the maker asks for the templates the template includes
+	auto const definition{make(file)};
+	std::scoped_lock const lock{made_lock()};
+	return made_files().try_emplace(file, definition).first->second;
+}
+
+std::string MakeDefinition(std::string bytes, DefinitionMaker const nested, Definition &result) {
 	if (nesting() >= nesting_limit)
 		return "templates nested too deep";
 	++nesting();
@@ -418,7 +418,6 @@ std::string MakeDefinition(std::string const &file, std::string bytes, Definitio
 		~leave() { --nesting(); }
 	} const left;
 	Definition made;
-	made.file = file;
 	for (auto place{bytes.find("(p")}; place != std::string::npos; place = bytes.find("(p", place + 2)) {
 		auto const close{bytes.find(')', place)};
 		if (close == std::string::npos)
@@ -469,7 +468,6 @@ std::string StoreName(std::string const &sceneryFolder, std::uint64_t const defi
 
 std::string Pack(Definition const &definition) {
 	world_source_binary::FieldWriter fields;
-	fields.Text(definition.file);
 	fields.U32(definition.parameters);
 	fields.U32(static_cast<std::uint32_t>(definition.places.size()));
 	for (auto const &[offset, parameter] : definition.places) {
@@ -498,7 +496,6 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	Definition read;
-	read.file = fields.Text();
 	read.parameters = fields.U32();
 	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
 		auto const offset{fields.U64()};
@@ -519,7 +516,7 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 	read.bytes = fields.Text();
 	if (false == fields.Done())
 		return "its fields are broken";
-	if (Hash(read.bytes) != definition)
+	if (Name(read) != definition)
 		return "its bytes aren't those of its name";
 	result = std::move(read);
 	return {};
@@ -530,7 +527,7 @@ Census TakeCensus() {
 	return std::exchange(census(), Census{});
 }
 
-std::vector<Piece> Pieces(std::string_view const text, DefinitionMaker const made, std::map<std::string, std::optional<std::uint64_t>, std::less<>> &definitions) {
+std::vector<Piece> Pieces(std::string_view const text) {
 	std::vector<Piece> pieces;
 	Tokens tokens{text};
 	scan_state state;
@@ -550,15 +547,12 @@ std::vector<Piece> Pieces(std::string_view const text, DefinitionMaker const mad
 			continue;
 		}
 		auto &instance{*directive.instance};
-		auto const [known, added]{definitions.try_emplace(instance.file)};
-		if (added)
-			known->second = made != nullptr ? made(instance.file) : std::nullopt;
-		if (false == known->second.has_value()) {
+		auto const known{Made(instance.file)};
+		if (false == known.has_value()) {
 			count_kept("a template with no definition (not there, or including one by a parameter)");
 			continue;
 		}
-		instance.definition = *known->second;
-		instance.transformation = state.transformation;
+		instance.definition = *known;
 		auto const marked{marks_begin(text, from, begin)};
 		instance.marks = text.substr(marked, begin - marked);
 		if (Directive(instance) != text.substr(marked, directive.end - marked)) {
@@ -578,12 +572,22 @@ std::vector<Piece> Pieces(std::string_view const text, DefinitionMaker const mad
 
 void Note(std::string const &file, std::uint64_t const definition) {
 	std::scoped_lock const lock{noted_lock()};
-	noted().insert_or_assign(noted_name(file), definition);
+	auto &definitions{noted().definitions[noted_name(file)]};
+	if (std::ranges::find(definitions, definition) == definitions.end())
+		definitions.push_back(definition);
 }
 
 void Forget() {
 	std::scoped_lock const lock{noted_lock()};
-	noted().clear();
+	noted() = {};
+}
+
+std::optional<std::uint64_t> Noted(std::string const &file) {
+	std::scoped_lock const lock{noted_lock()};
+	auto const found{noted().definitions.find(noted_name(file))};
+	if (found == noted().definitions.end())
+		return std::nullopt;
+	return found->second.front();
 }
 
 bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes) {
@@ -592,10 +596,14 @@ bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::f
 	std::uint64_t definition{0};
 	{
 		std::scoped_lock const lock{noted_lock()};
-		auto const found{noted().find(noted_name(std::string_view{name}.substr(sceneryFolder.size())))};
-		if (found == noted().end())
+		auto const file{noted_name(std::string_view{name}.substr(sceneryFolder.size()))};
+		auto const found{noted().definitions.find(file)};
+		if (found == noted().definitions.end())
 			return false;
-		definition = found->second;
+		definition = found->second.front();
+		if (found->second.size() > 1 && noted().logged.insert(file).second)
+			ErrorLog(std::format(R"(Bad world source: the packages read name {} definitions of the template "{}"; the first one read, {:016x}, is used)",
+			                     found->second.size(), file, definition));
 	}
 	std::string packed;
 	auto const file{path(StoreName(sceneryFolder, definition))};
