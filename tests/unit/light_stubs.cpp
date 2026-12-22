@@ -82,7 +82,7 @@ void TAnimModel::deserialize_(std::istream &) { /* not kept in a binary file her
 void TAnimModel::export_as_text_(std::ostream &) const { /* never written here */ }
 void TAnimModel::RaAnimate(unsigned int const Framestamp) { test::light_calls().push_back("instance " + name() + " animated in frame " + std::to_string(Framestamp)); } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
 void TAnimModel::RaPrepare() { test::light_calls().push_back("instance " + name() + " set up"); } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
-glm::mat4 const &TAnimModel::rotation_scale() { return m_rotationscale; }
+glm::mat4 const &TAnimModel::rotation_scale() { return m_rotationscale; } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
 
 // the tracks ---------------------------------------------------------------------------------------------------------------
 
@@ -123,7 +123,7 @@ void basic_region::sections(glm::dvec3 const &, float const, std::vector<basic_s
 	}
 }
 
-std::vector<basic_section *> const &basic_region::sections(glm::dvec3 const &Point, float const Radius)
+std::vector<basic_section *> const &basic_region::sections(glm::dvec3 const &Point, float const Radius) // NOSONAR(cpp:S5817) signature from scene/scene.h
 {
 	static std::vector<basic_section *> found;
 	sections(Point, Radius, found);

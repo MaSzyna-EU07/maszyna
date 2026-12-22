@@ -56,12 +56,12 @@ void sound_source::play(int const Flags)
 	test::gauge_calls().push_back(text);
 }
 
-void TSubModel::SetRotate(float3 const vNewRotateAxis, float const fNewAngle)
+void TSubModel::SetRotate(float3 const vNewRotateAxis, float const fNewAngle) // NOSONAR(cpp:S5817) signature from model/Model3d.h
 {
 	test::gauge_calls().push_back("rotate " + pName + " " + text_of({vNewRotateAxis.x, vNewRotateAxis.y, vNewRotateAxis.z}) + " " + test::number(fNewAngle));
 }
 
-void TSubModel::SetTranslate(float3 const vNewTransVector)
+void TSubModel::SetTranslate(float3 const vNewTransVector) // NOSONAR(cpp:S5817) signature from model/Model3d.h
 {
 	test::gauge_calls().push_back("move " + pName + " " + text_of({vNewTransVector.x, vNewTransVector.y, vNewTransVector.z}));
 }
