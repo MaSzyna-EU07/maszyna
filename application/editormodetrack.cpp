@@ -474,23 +474,9 @@ bool editor_mode::tracks_editable(std::vector<TTrack *> const &Tracks, std::stri
 	return true;
 }
 
-void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo)
+// the objects, the designs and the records the step kept given back; what they were goes to the step the other way
+void editor_mode::restore_snapshot_records(EditorSnapshot const &Snapshot, EditorSnapshot &current)
 {
-	if (Snapshot.tracks.empty() && Snapshot.created.empty() && Snapshot.removed.empty())
-		return;
-
-	++m_track_edits;
-	std::vector<TTrack *> tracks;
-	for (auto const &entry : Snapshot.tracks)
-		tracks.emplace_back(entry.first);
-	m_infra_suspended = true;
-	EditorSnapshot current{Snapshot};
-	current.tracks.clear();
-	auto involved{tracks};
-	if (Undo)
-		involved.insert(involved.end(), Snapshot.created.begin(), Snapshot.created.end());
-	for (auto *track : involved)
-		current.tracks.emplace_back(track, editor_track::capture(*track));
 	current.infra.clear();
 	for (auto const &entry : Snapshot.infra)
 		if (auto const *binding{infra_find(entry.saved)})
@@ -519,13 +505,18 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 	}
 	if (Snapshot.hand_joints.has_value())
 		current.hand_joints = m_srk.restore_joints(*Snapshot.hand_joints);
-	Opposite.push_back(std::move(current));
+}
 
+namespace
+{
+// the tracks the step made and took away: undone, the made ones go and the ones taken away come back, joining the tracks restored
+void restore_made_and_removed(std::vector<TTrack *> const &created, std::vector<TTrack *> const &removed, std::vector<TTrack *> &tracks, bool const Undo)
+{
 	if (Undo)
 	{
-		for (auto *track : Snapshot.created)
+		for (auto *track : created)
 			editor_track::retire(*track);
-		for (auto *track : Snapshot.removed)
+		for (auto *track : removed)
 		{
 			editor_track::revive(*track);
 			tracks.push_back(track);
@@ -533,13 +524,18 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 	}
 	else
 	{
-		for (auto *track : Snapshot.removed)
+		for (auto *track : removed)
 			editor_track::retire(*track);
-		for (auto *track : Snapshot.created)
+		for (auto *track : created)
 			editor_track::revive(*track);
 	}
-	// names passed round among the tracks: a track whose name another one gets back gives it up first. The drives the step
-	// put back have the names of their switches already
+}
+} // namespace
+
+// names passed round among the tracks: a track whose name another one gets back gives it up first. The drives the step
+// put back have the names of their switches already
+void editor_mode::restore_snapshot_names(EditorSnapshot const &Snapshot)
+{
 	std::vector<scene::instance_handle> restored;
 	for (auto const &entry : Snapshot.directives)
 		restored.push_back(entry.first);
@@ -549,6 +545,48 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 	for (auto const &entry : Snapshot.tracks)
 		if (entry.second.name != entry.first->name())
 			editor_track::rename(*entry.first, entry.second.name, restored);
+}
+
+// the line the route was found on, with the tracks as they are now: found again, or let go
+void editor_mode::restore_route_chain()
+{
+	std::string error;
+	if (m_route.from->m_editorremoved || m_route.to->m_editorremoved || false == editor_track::find_chain(m_route.from, m_route.to, m_route.chain, error, true))
+	{
+		m_route.chain = {};
+		m_route.result = {};
+		m_route.vertex = -1;
+		m_route.grip = -1;
+	}
+	else
+	{
+		route_bind_ends();
+		route_update();
+	}
+}
+
+void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::vector<EditorSnapshot> &Opposite, bool const Undo)
+{
+	if (Snapshot.tracks.empty() && Snapshot.created.empty() && Snapshot.removed.empty())
+		return;
+
+	++m_track_edits;
+	std::vector<TTrack *> tracks;
+	for (auto const &entry : Snapshot.tracks)
+		tracks.emplace_back(entry.first);
+	m_infra_suspended = true;
+	EditorSnapshot current{Snapshot};
+	current.tracks.clear();
+	auto involved{tracks};
+	if (Undo)
+		involved.insert(involved.end(), Snapshot.created.begin(), Snapshot.created.end());
+	for (auto *track : involved)
+		current.tracks.emplace_back(track, editor_track::capture(*track));
+	restore_snapshot_records(Snapshot, current);
+	Opposite.push_back(std::move(current));
+
+	restore_made_and_removed(Snapshot.created, Snapshot.removed, tracks, Undo);
+	restore_snapshot_names(Snapshot);
 	for (auto const &entry : Snapshot.tracks)
 		editor_track::apply(*entry.first, entry.second);
 	editor_track::commit(tracks);
@@ -558,21 +596,7 @@ void editor_mode::restore_track_snapshot(EditorSnapshot const &Snapshot, std::ve
 	m_drive_buffer.clear();
 	m_infra_suspended = false;
 	if (false == m_route.chain.tracks.empty())
-	{
-		std::string error;
-		if (m_route.from->m_editorremoved || m_route.to->m_editorremoved || false == editor_track::find_chain(m_route.from, m_route.to, m_route.chain, error, true))
-		{
-			m_route.chain = {};
-			m_route.result = {};
-			m_route.vertex = -1;
-			m_route.grip = -1;
-		}
-		else
-		{
-			route_bind_ends();
-			route_update();
-		}
-	}
+		restore_route_chain();
 
 	lay_after_history(Undo);
 	m_track_snap = {};

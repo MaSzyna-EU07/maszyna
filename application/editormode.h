@@ -3737,6 +3737,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void open_track_tools();
 	void render_track_analysis();
 	void find_strip_top();
+	void restore_snapshot_records(EditorSnapshot const &Snapshot, EditorSnapshot &current);
+	static void restore_snapshot_names(EditorSnapshot const &Snapshot);
+	void restore_route_chain();
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
