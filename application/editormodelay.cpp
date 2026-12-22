@@ -868,7 +868,10 @@ void add_pieces_back(segment_data const &path, bool const atend, std::vector<std
 	if (atend)
 		std::ranges::reverse(pieces);
 	for (auto const &piece : pieces)
-		back.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), atend ? piece_curvature(piece, 1.0) : -piece_curvature(piece, 0.0), atend ? piece_curvature(piece, 0.0) : -piece_curvature(piece, 1.0)});
+	{
+		std::array const measured{bezier{piece}.plan_length(), atend ? piece_curvature(piece, 1.0) : -piece_curvature(piece, 0.0), atend ? piece_curvature(piece, 0.0) : -piece_curvature(piece, 1.0)};
+		back.push_back(measured);
+	}
 }
 
 // the path of the switch ending at the joint, its pieces from the joint back into the switch, each with its curvature at its ends as
@@ -916,10 +919,16 @@ std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, g
 	std::vector<std::array<double, 3>> line;
 	if (switched == From)
 		for (auto const &piece : Pieces)
-			line.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), piece_curvature(piece, 0.0), piece_curvature(piece, 1.0)});
+		{
+			std::array const measured{bezier{piece}.plan_length(), piece_curvature(piece, 0.0), piece_curvature(piece, 1.0)};
+			line.push_back(measured);
+		}
 	else
 		for (auto piece{Pieces.rbegin()}; piece != Pieces.rend(); ++piece)
-			line.emplace_back(std::array<double, 3>{bezier{*piece}.plan_length(), -piece_curvature(*piece, 1.0), -piece_curvature(*piece, 0.0)});
+		{
+			std::array const measured{bezier{*piece}.plan_length(), -piece_curvature(*piece, 1.0), -piece_curvature(*piece, 0.0)};
+			line.push_back(measured);
+		}
 	// no faster than the diverging track of the switch lets
 	auto const speed{std::min(design_speed(From, To), editor_track::diverging_speed(1.0 / std::abs(*curvature)))};
 	return switch_curve::check_exit(*curvature, straight, line, speed, laying_norms().gauge).warnings;
