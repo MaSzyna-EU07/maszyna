@@ -114,6 +114,17 @@ private:
         universal_drag::direction drag { universal_drag::direction::none };
     };
 // methods
+    // the sounds of the control, the basic ones first and then those of the values
+    std::vector<sound_source *>
+        sounds();
+    // the part of the block type config after the base one
+    void
+        Load_block( cParser &Input, TGauge::scratch_data &Scratchpad, double const Multiplier );
+    void
+        Load_type( cParser &Input );
+    // imports the sound the key stands for, if it does
+    void
+        Load_sound( cParser &Input, std::string const &Key );
     // imports member data pair from the config file
     bool
         Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad );
