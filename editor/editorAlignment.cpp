@@ -3305,284 +3305,314 @@ std::size_t minimum_pieces(result const &Result, design const &Design)
 	return count;
 }
 
-std::vector<segment_data> pieces(result const &Result, design const &Design, std::size_t const Count, std::vector<double> const &Breaks, std::vector<std::size_t> const &Counts,
-                                 std::vector<std::size_t> *Intervals)
+namespace
 {
-	struct span
+
+// a stretch of the line which one path is to lay: a part of an element, or, generic, from a chainage to another across elements
+struct PieceSpan
+{
+	std::size_t element;
+	double from;
+	double to;
+	bool generic{false};
+	double start{0.0};
+	double end{0.0};
+};
+
+// the line cut into the stretches of its paths. Breaks: ascending chainages at which they have to end
+class PieceSpans
+{
+  public:
+	PieceSpans(result const &Result, std::vector<double> const &Breaks) : line{Result}, breaks{Breaks} {}
+
+	std::vector<PieceSpan> const &all() const { return spans; }
+	// the number of the interval between the breaks the stretch lies in
+	std::size_t interval(PieceSpan const &Span) const { return static_cast<std::size_t>(std::ranges::upper_bound(breaks, (from(Span) + to(Span)) * 0.5) - breaks.begin()); }
+
+	// each element in as many pieces as the design wants, one too short for any going to the piece before it, or after it at the start
+	void cutElements(design const &Design)
 	{
-		std::size_t element;
-		double from;
-		double to;
-		bool generic{false};
-		double start{0.0};
-		double end{0.0};
-	};
-	auto const extent = [&](span const &Span) { return Span.generic ? Span.end - Span.start : Span.to - Span.from; };
-	auto const chainage_from = [&](span const &Span) { return Span.generic ? Span.start : Result.elements[Span.element].chainage + Span.from; };
-	auto const chainage_to = [&](span const &Span) { return Span.generic ? Span.end : Result.elements[Span.element].chainage + Span.to; };
-	std::vector<span> spans;
-	std::optional<double> lead;
-	for (std::size_t i = 0; i < Result.elements.size(); ++i)
-	{
-		auto const &e{Result.elements[i]};
-		auto const count{element_pieces(e, Design.shape, Design.transition_pieces, Design.arc_piece_angle)};
-		if (count == 0)
+		std::optional<double> lead;
+		for (std::size_t i = 0; i < line.elements.size(); ++i)
 		{
-			if (e.length <= 0.0)
-				continue;
-			if (spans.empty())
+			auto const &e{line.elements[i]};
+			auto const count{element_pieces(e, Design.shape, Design.transition_pieces, Design.arc_piece_angle)};
+			if (count == 0)
 			{
-				lead = lead.value_or(e.chainage);
+				passShort(e, lead);
 				continue;
 			}
-			auto &previous{spans.back()};
-			previous.start = chainage_from(previous);
-			previous.end = e.chainage + e.length;
-			previous.generic = true;
-			continue;
-		}
-		for (std::size_t j = 0; j < count; ++j)
-			spans.emplace_back(i, e.length * j / count, e.length * (j + 1) / count);
-		if (lead.has_value())
-		{
-			auto &first{spans[spans.size() - count]};
-			first.end = chainage_to(first);
-			first.start = *lead;
-			first.generic = true;
-			lead.reset();
+			for (std::size_t j = 0; j < count; ++j)
+				spans.emplace_back(i, e.length * j / count, e.length * (j + 1) / count);
+			if (lead.has_value())
+			{
+				extendBack(spans[spans.size() - count], *lead);
+				lead.reset();
+			}
 		}
 	}
-	double const shortest{1.0};
-	for (std::size_t i = 0; i < spans.size() && spans.size() > 1;)
+	// a straight shorter than a metre goes to the piece before it, or after it at the start
+	void dropShortStraights()
 	{
-		auto const &e{Result.elements[spans[i].element]};
-		if (e.kind != element_kind::straight || extent(spans[i]) >= shortest)
+		double const shortest{1.0};
+		for (std::size_t i = 0; i < spans.size() && spans.size() > 1;)
 		{
-			++i;
-			continue;
+			if (line.elements[spans[i].element].kind != element_kind::straight || extent(spans[i]) >= shortest)
+			{
+				++i;
+				continue;
+			}
+			drop(i, i > 0);
 		}
-		auto const start{chainage_from(spans[i])};
-		auto const end{chainage_to(spans[i])};
-		if (i > 0)
-		{
-			auto &previous{spans[i - 1]};
-			previous.start = chainage_from(previous);
-			previous.end = end;
-			previous.generic = true;
-		}
-		else
-		{
-			auto &next{spans[i + 1]};
-			next.end = chainage_to(next);
-			next.start = start;
-			next.generic = true;
-		}
-		spans.erase(spans.begin() + i);
 	}
-	// splits the span at the chainage
-	auto const split = [&](std::vector<span>::iterator Span, double const Chainage) {
-		span second{*Span};
-		if (Span->generic)
-		{
-			second.start = Chainage;
-			Span->end = Chainage;
-		}
-		else
-		{
-			auto const local{Chainage - Result.elements[Span->element].chainage};
-			second.from = local;
-			Span->to = local;
-		}
-		spans.insert(std::next(Span), second);
-	};
-	double constexpr margin{0.01};
-	// the ends of the cant ramps of their own, where the cant starts or stops changing along a straight, a transition or an arc
-	for (auto const &ramp : Result.ramps)
-		for (auto const chainage : {ramp.from, ramp.to})
-			if (auto inside{std::find_if(spans.begin(), spans.end(), [&](span const &Span) { return chainage_from(Span) < chainage - margin && chainage_to(Span) > chainage + margin; })};
-			    ramp.own && inside != spans.end())
-				split(inside, chainage);
-	for (auto const chainage : Breaks)
+	void splitAt(double const Chainage)
 	{
-		auto inside{std::find_if(spans.begin(), spans.end(), [&](span const &Span) { return chainage_from(Span) < chainage - margin && chainage_to(Span) > chainage + margin; })};
+		double constexpr margin{0.01};
+		auto const inside{std::ranges::find_if(spans, [this, &Chainage, &margin](PieceSpan const &Span) { return from(Span) < Chainage - margin && to(Span) > Chainage + margin; })};
 		if (inside != spans.end())
-			split(inside, chainage);
+			split(static_cast<std::size_t>(inside - spans.begin()), Chainage);
 	}
-	auto const interval = [&Breaks, &chainage_from, &chainage_to](span const &Span) {
-		return static_cast<std::size_t>(std::ranges::upper_bound(Breaks, (chainage_from(Span) + chainage_to(Span)) * 0.5) - Breaks.begin());
-	};
 	// no path of a few millimetres, as an arc of a compound curve squeezed to almost nothing or a joint by the end of an element
 	// leaves: the simulation takes a path under 5 cm for one of no length. Such a stretch goes to the path next to it, the one
 	// between the same joints if there's one
-	double constexpr shortest_piece{0.1};
-	for (std::size_t i = 0; i < spans.size() && spans.size() > 1;)
+	void dropSlivers()
 	{
-		if (extent(spans[i]) >= shortest_piece)
+		double constexpr shortest_piece{0.1};
+		for (std::size_t i = 0; i < spans.size() && spans.size() > 1;)
 		{
-			++i;
-			continue;
+			if (extent(spans[i]) >= shortest_piece)
+			{
+				++i;
+				continue;
+			}
+			auto const own{interval(spans[i])};
+			drop(i, i > 0 && (i + 1 == spans.size() || interval(spans[i - 1]) == own || interval(spans[i + 1]) != own));
+			if (i > 0)
+				--i;
 		}
-		auto const own{interval(spans[i])};
-		auto const backward{i > 0 && (i + 1 == spans.size() || interval(spans[i - 1]) == own || interval(spans[i + 1]) != own)};
-		if (backward)
-		{
-			auto &previous{spans[i - 1]};
-			previous.start = chainage_from(previous);
-			previous.end = chainage_to(spans[i]);
-			previous.generic = true;
-		}
-		else
-		{
-			auto &next{spans[i + 1]};
-			next.end = chainage_to(next);
-			next.start = chainage_from(spans[i]);
-			next.generic = true;
-		}
-		spans.erase(spans.begin() + static_cast<std::ptrdiff_t>(i));
-		if (i > 0)
-			--i;
 	}
-	for (std::size_t k = 0; k < Counts.size(); ++k)
+	// the longest pieces of the interval halved until there are as many
+	void fillInterval(std::size_t const Interval, std::size_t const Count)
 	{
 		while (true)
 		{
-			auto const inside{static_cast<std::size_t>(std::ranges::count_if(spans, [&](span const &Span) { return interval(Span) == k; }))};
-			if (inside == 0 || inside >= Counts[k])
+			auto const inside{static_cast<std::size_t>(std::ranges::count_if(spans, [this, &Interval](PieceSpan const &Span) { return interval(Span) == Interval; }))};
+			if (inside == 0 || inside >= Count)
 				break;
-			auto longest{spans.end()};
-			for (auto candidate = spans.begin(); candidate != spans.end(); ++candidate)
-				if (interval(*candidate) == k && (longest == spans.end() || extent(*candidate) > extent(*longest)))
-					longest = candidate;
-			split(longest, (chainage_from(*longest) + chainage_to(*longest)) * 0.5);
+			auto longest{spans.size()};
+			for (std::size_t i = 0; i < spans.size(); ++i)
+				if (interval(spans[i]) == Interval && (longest == spans.size() || extent(spans[i]) > extent(spans[longest])))
+					longest = i;
+			halve(longest);
 		}
 	}
-	while (false == spans.empty() && spans.size() < Count)
+	// the same for the whole line
+	void fill(std::size_t const Count)
 	{
-		auto longest = std::ranges::max_element(spans, [&](span const &A, span const &B) { return extent(A) < extent(B); });
-		split(longest, (chainage_from(*longest) + chainage_to(*longest)) * 0.5);
+		while (false == spans.empty() && spans.size() < Count)
+		{
+			auto const longest{std::ranges::max_element(spans, [this](PieceSpan const &A, PieceSpan const &B) { return extent(A) < extent(B); })};
+			halve(static_cast<std::size_t>(longest - spans.begin()));
+		}
 	}
 	// no path longer than a track may be
-	for (std::size_t i = 0; i < spans.size();)
+	void splitLong()
 	{
-		auto const from{chainage_from(spans[i])};
-		auto const length{chainage_to(spans[i]) - from};
-		// a length not finite would be split for ever
-		if (length <= geometry::longest_path || false == std::isfinite(length))
+		for (std::size_t i = 0; i < spans.size();)
 		{
-			++i;
-			continue;
+			auto const start{from(spans[i])};
+			auto const length{to(spans[i]) - start};
+			// a length not finite would be split for ever
+			if (length <= geometry::longest_path || false == std::isfinite(length))
+			{
+				++i;
+				continue;
+			}
+			auto const count{static_cast<int>(std::ceil(length / geometry::longest_path))};
+			split(i, start + length / count);
 		}
-		auto const count{static_cast<int>(std::ceil(length / geometry::longest_path))};
-		split(spans.begin() + static_cast<std::ptrdiff_t>(i), from + length / count);
 	}
+
+  private:
+	double extent(PieceSpan const &Span) const { return Span.generic ? Span.end - Span.start : Span.to - Span.from; }
+	double from(PieceSpan const &Span) const { return Span.generic ? Span.start : line.elements[Span.element].chainage + Span.from; }
+	double to(PieceSpan const &Span) const { return Span.generic ? Span.end : line.elements[Span.element].chainage + Span.to; }
+	void extendBack(PieceSpan &Span, double const Start) const
+	{
+		Span.end = to(Span);
+		Span.start = Start;
+		Span.generic = true;
+	}
+	void extendOn(PieceSpan &Span, double const End) const
+	{
+		Span.start = from(Span);
+		Span.end = End;
+		Span.generic = true;
+	}
+	void passShort(element const &Element, std::optional<double> &Lead)
+	{
+		if (Element.length <= 0.0)
+			return;
+		if (spans.empty())
+			Lead = Lead.value_or(Element.chainage);
+		else
+			extendOn(spans.back(), Element.chainage + Element.length);
+	}
+	// the stretch given to the one before it, or after it
+	void drop(std::size_t const Index, bool const Backward)
+	{
+		if (Backward)
+			extendOn(spans[Index - 1], to(spans[Index]));
+		else
+			extendBack(spans[Index + 1], from(spans[Index]));
+		spans.erase(spans.begin() + static_cast<std::ptrdiff_t>(Index));
+	}
+	void split(std::size_t const Index, double const Chainage)
+	{
+		auto &first{spans[Index]};
+		auto second{first};
+		if (first.generic)
+		{
+			second.start = Chainage;
+			first.end = Chainage;
+		}
+		else
+		{
+			auto const local{Chainage - line.elements[first.element].chainage};
+			second.from = local;
+			first.to = local;
+		}
+		spans.insert(spans.begin() + static_cast<std::ptrdiff_t>(Index) + 1, second);
+	}
+	void halve(std::size_t const Index) { split(Index, (from(spans[Index]) + to(spans[Index])) * 0.5); }
+
+	result const &line;
+	std::vector<double> const &breaks;
+	std::vector<PieceSpan> spans;
+};
+
+// the path of a stretch across elements, from the line at its ends
+segment_data genericPath(result const &Result, double const Gauge, PieceSpan const &Span)
+{
+	auto const first{evaluate(Result, Span.start)};
+	auto const last{evaluate(Result, Span.end)};
+	glm::dvec2 const p0{first.position.x, first.position.z};
+	glm::dvec2 const p3{last.position.x, last.position.z};
+	auto const d0{glm::normalize(glm::dvec2{first.direction.x, first.direction.z})};
+	auto const d3{glm::normalize(glm::dvec2{last.direction.x, last.direction.z})};
+	auto const handle{glm::distance(p0, p3) / 3.0};
+	auto const p1{p0 + d0 * handle};
+	auto const p2{p3 - d3 * handle};
+	auto const y0{first.position.y};
+	auto const y3{last.position.y};
+	auto const y1{y0 + grade(Result, Span.start) * handle};
+	auto const y2{y3 - grade(Result, Span.end) * handle};
+	auto const roll = [&Gauge](station const &Station) { return static_cast<float>(Station.turn * glm::degrees(std::asin(std::clamp(Station.cant / Gauge, -1.0, 1.0)))); };
+	segment_data path;
+	path.points[segment_data::point::start] = first.position;
+	path.points[segment_data::point::end] = last.position;
+	path.points[segment_data::point::control1] = glm::dvec3{p1.x, y1, p1.y} - first.position;
+	path.points[segment_data::point::control2] = glm::dvec3{p2.x, y2, p2.y} - last.position;
+	path.rolls[0] = roll(first);
+	path.rolls[1] = roll(last);
+	auto const &e{Result.elements[Span.element]};
+	path.radius = e.kind == element_kind::straight ? 0.f : static_cast<float>(e.radius);
+	return path;
+}
+
+// the points of the cubic laying a part of the element in the plan
+std::array<glm::dvec2, 4> planPoints(element const &Element, transition_shape const Shape, double const From, double const To)
+{
+	glm::dvec2 p0;
+	glm::dvec2 p3;
+	glm::dvec2 d0;
+	glm::dvec2 d3;
+	element_point(Element, Shape, From, p0, d0);
+	element_point(Element, Shape, To, p3, d3);
+	if (Element.kind == element_kind::straight)
+		return {p0, p0 + (p3 - p0) / 3.0, p0 + (p3 - p0) * (2.0 / 3.0), p3};
+	if (Element.kind == element_kind::arc)
+	{
+		auto const angle{(To - From) / Element.radius};
+		auto const handle{4.0 / 3.0 * std::tan(angle / 4.0) * Element.radius};
+		return {p0, p0 + d0 * handle, p3 - d3 * handle, p3};
+	}
+	if (Shape == transition_shape::cubic_parabola && Element.kind != element_kind::spiral)
+	{
+		auto const transition{Element.transition};
+		std::array<glm::dvec2, 4> const local{glm::dvec2{0.0, 0.0}, glm::dvec2{transition / 3.0, 0.0}, glm::dvec2{transition * 2.0 / 3.0, 0.0}, glm::dvec2{transition, transition * transition / (6.0 * Element.radius)}};
+		auto const a{Element.kind == element_kind::transition_in ? From / transition : 1.0 - From / transition};
+		auto const b{Element.kind == element_kind::transition_in ? To / transition : 1.0 - To / transition};
+		auto const world = [&Element](glm::dvec2 const &Point) { return Element.origin + Element.direction * Point.x + Element.normal * Point.y; };
+		return {world(blossom(local, a, a, a)), world(blossom(local, a, a, b)), world(blossom(local, a, b, b)), world(blossom(local, b, b, b))};
+	}
+	auto const chord{glm::distance(p0, p3) / 3.0};
+	return {p0, p0 + d0 * chord, p3 - d3 * chord, p3};
+}
+
+// the path of a part of an element
+segment_data elementPath(result const &Result, design const &Design, PieceSpan const &Span)
+{
+	auto const &e{Result.elements[Span.element]};
+	auto const [p0, p1, p2, p3]{planPoints(e, Design.shape, Span.from, Span.to)};
+	auto const s0{e.chainage + Span.from};
+	auto const s3{e.chainage + Span.to};
+	auto const y0{elevation(Result, s0)};
+	auto const y3{elevation(Result, s3)};
+	auto const y1{y0 + grade(Result, s0) * glm::distance(p0, p1)};
+	auto const y2{y3 - grade(Result, s3) * glm::distance(p2, p3)};
+
+	// the cant signed with the turn, a ramp of its own on a straight too; where it changes all at once, the one of the piece itself
+	auto const roll = [&Design](double const Cant) { return static_cast<float>(glm::degrees(std::asin(std::clamp(Cant / Design.norms.gauge, -1.0, 1.0)))); };
+
+	segment_data path;
+	path.points[segment_data::point::start] = {p0.x, y0, p0.y};
+	path.points[segment_data::point::end] = {p3.x, y3, p3.y};
+	path.points[segment_data::point::control1] = glm::dvec3{p1.x, y1, p1.y} - path.points[segment_data::point::start];
+	path.points[segment_data::point::control2] = glm::dvec3{p2.x, y2, p2.y} - path.points[segment_data::point::end];
+	path.rolls[0] = roll(signed_cant(Result, e, Span.from, false));
+	path.rolls[1] = roll(signed_cant(Result, e, Span.to, true));
+	path.radius = e.kind == element_kind::straight ? 0.f : static_cast<float>(e.radius);
+	if (e.kind == element_kind::spiral)
+	{
+		auto const curvature{e.curvature_start + (e.curvature_end - e.curvature_start) * (Span.from + Span.to) * 0.5 / std::max(e.length, 1e-9)};
+		path.radius = curvature > 1e-9 ? static_cast<float>(1.0 / curvature) : 0.f;
+	}
+	return path;
+}
+
+} // namespace
+
+std::vector<segment_data> pieces(result const &Result, design const &Design, std::size_t const Count, std::vector<double> const &Breaks, std::vector<std::size_t> const &Counts,
+                                 std::vector<std::size_t> *Intervals)
+{
+	PieceSpans spans{Result, Breaks};
+	spans.cutElements(Design);
+	spans.dropShortStraights();
+	// the ends of the cant ramps of their own, where the cant starts or stops changing along a straight, a transition or an arc
+	for (auto const &ramp : Result.ramps)
+		if (ramp.own)
+		{
+			spans.splitAt(ramp.from);
+			spans.splitAt(ramp.to);
+		}
+	for (auto const chainage : Breaks)
+		spans.splitAt(chainage);
+	spans.dropSlivers();
+	for (std::size_t k = 0; k < Counts.size(); ++k)
+		spans.fillInterval(k, Counts[k]);
+	spans.fill(Count);
+	spans.splitLong();
 	if (Intervals != nullptr)
 	{
 		Intervals->clear();
-		for (auto const &piece : spans)
-			Intervals->push_back(interval(piece));
+		for (auto const &span : spans.all())
+			Intervals->push_back(spans.interval(span));
 	}
 
 	std::vector<segment_data> result;
-	for (auto const &piece : spans)
-	{
-		if (piece.generic)
-		{
-			auto const first{evaluate(Result, piece.start)};
-			auto const last{evaluate(Result, piece.end)};
-			glm::dvec2 const p0{first.position.x, first.position.z};
-			glm::dvec2 const p3{last.position.x, last.position.z};
-			auto const d0{glm::normalize(glm::dvec2{first.direction.x, first.direction.z})};
-			auto const d3{glm::normalize(glm::dvec2{last.direction.x, last.direction.z})};
-			auto const handle{glm::distance(p0, p3) / 3.0};
-			auto const p1{p0 + d0 * handle};
-			auto const p2{p3 - d3 * handle};
-			auto const y0{first.position.y};
-			auto const y3{last.position.y};
-			auto const y1{y0 + grade(Result, piece.start) * handle};
-			auto const y2{y3 - grade(Result, piece.end) * handle};
-			auto const roll = [&](station const &Station) { return static_cast<float>(Station.turn * glm::degrees(std::asin(std::clamp(Station.cant / Design.norms.gauge, -1.0, 1.0)))); };
-			segment_data path;
-			path.points[segment_data::point::start] = first.position;
-			path.points[segment_data::point::end] = last.position;
-			path.points[segment_data::point::control1] = glm::dvec3{p1.x, y1, p1.y} - first.position;
-			path.points[segment_data::point::control2] = glm::dvec3{p2.x, y2, p2.y} - last.position;
-			path.rolls[0] = roll(first);
-			path.rolls[1] = roll(last);
-			auto const &e{Result.elements[piece.element]};
-			path.radius = e.kind == element_kind::straight ? 0.f : static_cast<float>(e.radius);
-			result.push_back(path);
-			continue;
-		}
-		auto const &e{Result.elements[piece.element]};
-		glm::dvec2 p0;
-		glm::dvec2 p3;
-		glm::dvec2 d0;
-		glm::dvec2 d3;
-		element_point(e, Design.shape, piece.from, p0, d0);
-		element_point(e, Design.shape, piece.to, p3, d3);
-		glm::dvec2 p1;
-		glm::dvec2 p2;
-		switch (e.kind)
-		{
-		case element_kind::straight:
-			p1 = p0 + (p3 - p0) / 3.0;
-			p2 = p0 + (p3 - p0) * (2.0 / 3.0);
-			break;
-		case element_kind::arc:
-		{
-			auto const angle{(piece.to - piece.from) / e.radius};
-			auto const handle{4.0 / 3.0 * std::tan(angle / 4.0) * e.radius};
-			p1 = p0 + d0 * handle;
-			p2 = p3 - d3 * handle;
-			break;
-		}
-		default:
-		{
-			if (Design.shape == transition_shape::cubic_parabola && e.kind != element_kind::spiral)
-			{
-				std::array<glm::dvec2, 4> const local{glm::dvec2{0.0, 0.0}, glm::dvec2{e.transition / 3.0, 0.0}, glm::dvec2{e.transition * 2.0 / 3.0, 0.0}, glm::dvec2{e.transition, e.transition * e.transition / (6.0 * e.radius)}};
-				auto const a{e.kind == element_kind::transition_in ? piece.from / e.transition : 1.0 - piece.from / e.transition};
-				auto const b{e.kind == element_kind::transition_in ? piece.to / e.transition : 1.0 - piece.to / e.transition};
-				auto const world = [&](glm::dvec2 const &Point) { return e.origin + e.direction * Point.x + e.normal * Point.y; };
-				p0 = world(blossom(local, a, a, a));
-				p1 = world(blossom(local, a, a, b));
-				p2 = world(blossom(local, a, b, b));
-				p3 = world(blossom(local, b, b, b));
-			}
-			else
-			{
-				auto const chord{glm::distance(p0, p3) / 3.0};
-				p1 = p0 + d0 * chord;
-				p2 = p3 - d3 * chord;
-			}
-			break;
-		}
-		}
-		auto const s0{e.chainage + piece.from};
-		auto const s3{e.chainage + piece.to};
-		auto const y0{elevation(Result, s0)};
-		auto const y3{elevation(Result, s3)};
-		auto const y1{y0 + grade(Result, s0) * glm::distance(p0, p1)};
-		auto const y2{y3 - grade(Result, s3) * glm::distance(p2, p3)};
-
-		// the cant signed with the turn, a ramp of its own on a straight too; where it changes all at once, the one of the piece itself
-		auto const roll = [&](double const Cant) { return static_cast<float>(glm::degrees(std::asin(std::clamp(Cant / Design.norms.gauge, -1.0, 1.0)))); };
-
-		segment_data path;
-		path.points[segment_data::point::start] = {p0.x, y0, p0.y};
-		path.points[segment_data::point::end] = {p3.x, y3, p3.y};
-		path.points[segment_data::point::control1] = glm::dvec3{p1.x, y1, p1.y} - path.points[segment_data::point::start];
-		path.points[segment_data::point::control2] = glm::dvec3{p2.x, y2, p2.y} - path.points[segment_data::point::end];
-		path.rolls[0] = roll(signed_cant(Result, e, piece.from, false));
-		path.rolls[1] = roll(signed_cant(Result, e, piece.to, true));
-		path.radius = e.kind == element_kind::straight ? 0.f : static_cast<float>(e.radius);
-		if (e.kind == element_kind::spiral)
-		{
-			auto const curvature{e.curvature_start + (e.curvature_end - e.curvature_start) * (piece.from + piece.to) * 0.5 / std::max(e.length, 1e-9)};
-			path.radius = curvature > 1e-9 ? static_cast<float>(1.0 / curvature) : 0.f;
-		}
-		result.push_back(path);
-	}
+	for (auto const &span : spans.all())
+		result.push_back(span.generic ? genericPath(Result, Design.norms.gauge, span) : elementPath(Result, Design, span));
 	return result;
 }
 
