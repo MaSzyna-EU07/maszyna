@@ -70,6 +70,8 @@ class input_script
 	}
 
   private:
+	void load();
+	bool run(std::string const &Command, std::istringstream &Words);
 	char const *m_variable;
 	bool m_loaded{false};
 	std::vector<std::string> m_lines;

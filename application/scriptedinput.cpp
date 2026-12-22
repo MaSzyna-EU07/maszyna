@@ -265,75 +265,89 @@ void scripted_input::typeText(std::istringstream &Words)
 	}
 }
 
+// reads the steps of the script the variable names, if it names one
+void input_script::load()
+{
+	auto const *file{selftest_script(m_variable)};
+	if (file == nullptr)
+		return;
+	std::ifstream stream(file);
+	std::string line;
+	while (std::getline(stream, line))
+		if (false == line.empty() && line.front() != '#')
+			m_lines.push_back(line);
+	WriteLog(std::format("SELFTEST: {} steps from {}", m_lines.size(), file));
+}
+
 void input_script::step()
 {
 	if (false == m_loaded)
 	{
 		m_loaded = true;
-		auto const *file{selftest_script(m_variable)};
-		if (file == nullptr)
-			return;
-		std::ifstream stream(file);
-		std::string line;
-		while (std::getline(stream, line))
-			if (false == line.empty() && line.front() != '#')
-				m_lines.push_back(line);
-		WriteLog(std::format("SELFTEST: {} steps from {}", m_lines.size(), file));
+		load();
 	}
 	if (m_wait > 0)
 	{
 		--m_wait;
 		return;
 	}
-	while (m_next < m_lines.size())
+	bool more{true};
+	while (more && m_next < m_lines.size())
 	{
 		std::istringstream words(m_lines[m_next++]);
 		std::string command;
 		words >> command;
-		if (command == "wait")
-		{
-			words >> m_wait;
-			return;
-		}
-		if (command == "screenshot")
-		{
-			Application.queue_screenshot();
-			m_wait = 3;
-			return;
-		}
-		if (command == "log")
-		{
-			std::string text;
-			std::getline(words >> std::ws, text);
-			WriteLog("SELFTEST " + text);
-			continue;
-		}
-		if (command == "editorscript")
-		{
-			std::string file;
-			words >> file;
-#ifdef _WIN32
-			_putenv_s("EU07_EDITOR_SELFTEST", file.c_str());
-#else
-			setenv("EU07_EDITOR_SELFTEST", file.c_str(), 1);
-#endif
-			WriteLog("SELFTEST editor script " + file);
-			continue;
-		}
-		if (command == "quit")
-		{
-			if (false == m_quitting)
-			{
-				WriteLog("SELFTEST done");
-				m_quitting = true;
-				m_wait = 30;
-				--m_next;
-				return;
-			}
-			Application.queue_quit(true);
-			return;
-		}
-		if (false == m_input.dispatch(command, words))
-			WriteLog("SELFTEST unknown command " + command);
+		more = run(command, words);
 	}
+}
+
+// does a step of the script. returns: false if the ones after it are left for the frames to come
+bool input_script::run(std::string const &Command, std::istringstream &Words)
+{
+	if (Command == "wait")
+	{
+		Words >> m_wait;
+		return false;
+	}
+	if (Command == "screenshot")
+	{
+		Application.queue_screenshot();
+		m_wait = 3;
+		return false;
+	}
+	if (Command == "log")
+	{
+		std::string text;
+		std::getline(Words >> std::ws, text);
+		WriteLog("SELFTEST " + text);
+		return true;
+	}
+	if (Command == "editorscript")
+	{
+		std::string file;
+		Words >> file;
+#ifdef _WIN32
+		_putenv_s("EU07_EDITOR_SELFTEST", file.c_str());
+#else
+		setenv("EU07_EDITOR_SELFTEST", file.c_str(), 1);
+#endif
+		WriteLog("SELFTEST editor script " + file);
+		return true;
+	}
+	if (Command == "quit")
+	{
+		if (false == m_quitting)
+		{
+			WriteLog("SELFTEST done");
+			m_quitting = true;
+			m_wait = 30;
+			--m_next;
+			return false;
+		}
+		Application.queue_quit(true);
+		return false;
+	}
+	if (false == m_input.dispatch(Command, Words))
+		WriteLog("SELFTEST unknown command " + Command);
+	return true;
 }
