@@ -2201,7 +2201,7 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 	std::priority_queue<entry, std::vector<entry>, std::greater<entry>> queue;
 	queue.push({0.0, &Start});
 	auto const reach_on = [this, &Start, &reached, &done, &queue](TTrack *other, editor_track::point_ref const &point, double const further) {
-		if (other == nullptr || done.count(other) > 0 || false == spread_takes(*other, point, Start))
+		if (other == nullptr || done.contains(other) || false == spread_takes(*other, point, Start))
 			return;
 		auto const known{reached.find(other)};
 		if (known != reached.end() && known->second <= further)
