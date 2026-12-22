@@ -2646,6 +2646,31 @@ void editor_mode::render_profile_toolbar()
 	item_tooltip("Moves the plot to the part of the route where the camera is, its zoom kept");
 }
 
+// what's dragged in the plot told by the mouse
+void editor_mode::profile_drag_tooltip() const
+{
+	auto const &state{m_profile};
+	auto const &points{state.line.points};
+	if (state.dragging >= 0 && state.dragging < static_cast<int>(points.size()))
+	{
+		auto const index{state.dragging};
+		ImGui::BeginTooltip();
+		ImGui::Text(STR_C("Point %d"), index + 1);
+		ImGui::Text(STR_C("km %s   H %.3f m"), profile::format_chainage(points[index].chainage + state.origin).c_str(), points[index].elevation);
+		if (index > 0)
+			ImGui::Text(STR_C("before %+.2f per mille"), profile::grade_after(state.line, index - 1) * 1000.0);
+		if (index + 1 < static_cast<int>(points.size()))
+			ImGui::Text(STR_C("after %+.2f per mille"), profile::grade_after(state.line, index) * 1000.0);
+		ImGui::EndTooltip();
+	}
+	else if (state.curve_grip > 0 && state.curve_grip < static_cast<int>(points.size()))
+	{
+		ImGui::BeginTooltip();
+		ImGui::Text("R %.0f m", points[state.curve_grip].radius);
+		ImGui::EndTooltip();
+	}
+}
+
 void editor_mode::render_profile_canvas(float const Height)
 {
 	auto &state{m_profile};
@@ -2711,25 +2736,7 @@ void editor_mode::render_profile_canvas(float const Height)
 	}
 	ImGui::Dummy(ImVec2(size.x, hintrow));
 
-	auto const &points{state.line.points};
-	if (state.dragging >= 0 && state.dragging < static_cast<int>(points.size()))
-	{
-		auto const index{state.dragging};
-		ImGui::BeginTooltip();
-		ImGui::Text(STR_C("Point %d"), index + 1);
-		ImGui::Text(STR_C("km %s   H %.3f m"), profile::format_chainage(points[index].chainage + state.origin).c_str(), points[index].elevation);
-		if (index > 0)
-			ImGui::Text(STR_C("before %+.2f per mille"), profile::grade_after(state.line, index - 1) * 1000.0);
-		if (index + 1 < static_cast<int>(points.size()))
-			ImGui::Text(STR_C("after %+.2f per mille"), profile::grade_after(state.line, index) * 1000.0);
-		ImGui::EndTooltip();
-	}
-	else if (state.curve_grip > 0 && state.curve_grip < static_cast<int>(points.size()))
-	{
-		ImGui::BeginTooltip();
-		ImGui::Text("R %.0f m", points[state.curve_grip].radius);
-		ImGui::EndTooltip();
-	}
+	profile_drag_tooltip();
 }
 
 void editor_mode::profile_fit_exaggeration(profile_view const &View)

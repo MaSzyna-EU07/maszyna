@@ -866,6 +866,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct profile_sketch; // what draw_profile_overlay() draws with
 	struct profile_plot; // what draw_profile_canvas() draws with
 	struct profile_canvas_editing; // what profile_canvas_edit() edits with
+	void profile_drag_tooltip() const;
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
