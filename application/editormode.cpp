@@ -3979,32 +3979,72 @@ std::string editor_mode::convert_ground()
     return summary;
 }
 
-bool editor_mode::save()
+struct editor_mode::save_pass
+{
+    bool catenarywritten{false};
+    // the catenary (cantilevers on the poles) lives in files of its own; a file made in the editor needs the directive, in the file
+    // of the layer it was made on (the scenario file when that layer can't take it)
+    std::vector<std::string> catenarynew;
+    // the catenary straight in the scenery files: the node entries of the changed ones go into the files of their layers anew
+    scene::node_blocks catenaryblocks;
+    std::vector<std::string> catenaryinline;
+    std::vector<std::string> rootstatements;
+    std::map<scene::layer_handle, std::vector<std::string>> statements;
+    std::vector<std::string> trailing;
+    bool terrainadded{false};
+    bool controls{false};
+    bool noses{false};
+    std::size_t placed{0};
+};
+
+namespace
+{
+    bool same_catenary_file(std::string const &A, std::string const &B)
+    {
+        auto a{std::filesystem::path(A).lexically_normal().generic_string()};
+        auto b{std::filesystem::path(B).lexically_normal().generic_string()};
+        std::ranges::transform(a, a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+        std::ranges::transform(b, b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
+        return a == b;
+    }
+
+    // the layer of the scenery file listed under the name, null_handle for none
+    scene::layer_handle layer_of_file(std::string const &file)
+    {
+        scene::layer_handle target{null_handle};
+        for (std::size_t layer = 1; layer <= scene::Layers.size() && target == null_handle; ++layer)
+            if (scene::Layers.listed(static_cast<scene::layer_handle>(layer)) && same_catenary_file(scene::Layers.layer(static_cast<scene::layer_handle>(layer)).name, file))
+                target = static_cast<scene::layer_handle>(layer);
+        return target;
+    }
+} // namespace
+
+bool editor_mode::save_refused()
 {
     if (scene::Layers.empty())
     {
         // without the sources tracked during the load there's no telling where the changes belong
         ui()->set_status(STR("The scenery wasn't opened for editing. Start the simulator with: -edit <scenery file>"), true);
-        return false;
+        return true;
     }
     // the files a pull changed are read only by opening the scenery again: saved now, it would write over them as it holds them
     if (repositoryWindow.step == RepositoryStep::pull && repositoryWindow.pending.valid())
     {
         ui()->set_status(STR("A pull runs: wait for it to end before saving."), true);
         WriteLog("Editor: not saved, a pull runs", logtype::generic);
-        return false;
+        return true;
     }
     if (repositoryWindow.reloadNeeded)
     {
         ui()->set_status(STR("A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."), true);
         WriteLog("Editor: not saved, a pull changed the files of the scenery and it wasn't opened again", logtype::generic);
-        return false;
+        return true;
     }
-    first_step_done(first_step::save);
-    auto const started{std::chrono::steady_clock::now()};
+    return false;
+}
 
-    // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
-    // a save refused there leaves the files on the disk as they were
+bool editor_mode::catenary_names_valid()
+{
     for (auto const &file : catenary_scene_new_files())
     {
         if (catenary_file_name_valid(file))
@@ -4012,29 +4052,17 @@ bool editor_mode::save()
         ui()->set_status(format(STR_C("The catenary in \"%s\" couldn't be saved: %s"), file.c_str(), STR_C("The name of the catenary file can't have spaces, ';', quotes, ':' or \"..\" in it, nor start with a slash: the directive including it couldn't read it")), true);
         return false;
     }
-    bool catenarywritten{false};
-    // the catenary (cantilevers on the poles) lives in files of its own; a file made in the editor needs the directive, in the file
-    // of the layer it was made on (the scenario file when that layer can't take it)
-    std::vector<std::string> catenarynew;
-    auto const same_file = [](std::string const &A, std::string const &B) {
-        auto a{std::filesystem::path(A).lexically_normal().generic_string()};
-        auto b{std::filesystem::path(B).lexically_normal().generic_string()};
-        std::ranges::transform(a, a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-        std::ranges::transform(b, b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
-        return a == b;
-    };
-    // the catenary straight in the scenery files: the node entries of the changed ones go into the files of their layers anew
-    scene::node_blocks catenaryblocks;
-    catenaryblocks.kinds = {"suspension", "chain", "gantry", "anchor", "earthing", "disconnector"};
-    std::vector<std::string> catenaryinline;
+    return true;
+}
+
+bool editor_mode::gather_catenary_blocks(save_pass &Pass)
+{
+    Pass.catenaryblocks.kinds = {"suspension", "chain", "gantry", "anchor", "earthing", "disconnector"};
     for (auto const &file : catenary_scene_files())
     {
         if (false == catenary_scene_file_inline(file) || false == catenary_scene_file_changed(file))
             continue;
-        scene::layer_handle target{null_handle};
-        for (std::size_t layer = 1; layer <= scene::Layers.size() && target == null_handle; ++layer)
-            if (scene::Layers.listed(static_cast<scene::layer_handle>(layer)) && same_file(scene::Layers.layer(static_cast<scene::layer_handle>(layer)).name, file))
-                target = static_cast<scene::layer_handle>(layer);
+        auto const target{layer_of_file(file)};
         std::string reason;
         if (target == null_handle)
             reason = STR("it isn't in a scenery file the editor can rewrite (an include template)");
@@ -4045,74 +4073,58 @@ bool editor_mode::save()
             ui()->set_status(format(STR_C("The catenary in \"%s\" couldn't be saved: %s"), file.c_str(), reason.c_str()), true);
             return false;
         }
-        catenaryblocks.lines[target] = catenary_scene_entries(file);
-        catenaryinline.push_back(file);
+        Pass.catenaryblocks.lines[target] = catenary_scene_entries(file);
+        Pass.catenaryinline.push_back(file);
     }
-    // the files the save writes by itself beside the layers go to the journal by their content before and after it, also when a
-    // later step of the save fails: they are written then, and the next save wouldn't write them again
-    auto const beside{scenery_journal::Take(Global.asCurrentSceneryPath, filesBesideLayers())};
-    auto const journal_beside = [this, &beside]() {
-        std::vector<std::string> files;
-        std::vector<std::optional<std::string>> previous;
-        for (auto &written : scenery_journal::Written(Global.asCurrentSceneryPath, beside))
-        {
-            files.emplace_back(std::move(written.name));
-            previous.emplace_back(std::move(written.before));
-        }
-        journal_saved(files, previous);
-    };
-    if (catenary_scene_changed())
-    {
-        std::string message;
-        if (false == catenary_scene_save(message))
-        {
-            ui()->set_status(format(STR_C("The catenary couldn't be saved: %s"), message.c_str()), true);
-            return false;
-        }
-        catenarywritten = false == message.empty();
-        WriteLog("Editor: catenary written: " + message, logtype::generic);
-    }
+    return true;
+}
 
-    // the heightmap terrain is kept in files of its own, the scenery only needs the directive which loads it, in a layer of its own
-    std::vector<std::string> rootstatements;
-    std::map<scene::layer_handle, std::vector<std::string>> statements;
-    if (m_streamer.active())
+bool editor_mode::save_catenary_files(save_pass &Pass)
+{
+    if (false == catenary_scene_changed())
+        return true;
+    std::string message;
+    if (false == catenary_scene_save(message))
     {
-        std::string error;
-        if (false == m_streamer.save(&error))
-        {
-            journal_beside();
-            if (catenarywritten)
-                ui()->set_status(format(STR_C("The terrain couldn't be saved: %s. The catenary files are written already, the scenery files aren't: save again once it's fixed"), error.c_str()), true);
-            else
-                ui()->set_status(format(STR_C("The terrain couldn't be saved: %s"), error.c_str()), true);
-            return false;
-        }
-        if (false == scene::Layers.terrain_directive())
-        {
-            auto const directive{"heightmap_terrain " + m_streamer.name() + " endheightmap_terrain"};
-            if (auto const layer{output_layer("teren")}; layer != null_handle)
-                statements[layer].push_back(directive);
-            else
-                rootstatements.push_back(directive);
-        }
+        ui()->set_status(format(STR_C("The catenary couldn't be saved: %s"), message.c_str()), true);
+        return false;
     }
+    Pass.catenarywritten = false == message.empty();
+    WriteLog("Editor: catenary written: " + message, logtype::generic);
+    return true;
+}
 
-    auto const terrainadded{false == rootstatements.empty() || false == statements.empty()};
-    if (m_profile.changed)
-        profile_store();
-    switch_store::tidy();
-    switch_store::settle();
-    infra_store();
+bool editor_mode::save_heightmap(save_pass &Pass, std::string &Error)
+{
+    if (false == m_streamer.active())
+        return true;
+    if (false == m_streamer.save(&Error))
+        return false;
+    if (false == scene::Layers.terrain_directive())
+    {
+        auto const directive{"heightmap_terrain " + m_streamer.name() + " endheightmap_terrain"};
+        if (auto const layer{output_layer("teren")}; layer != null_handle)
+            Pass.statements[layer].push_back(directive);
+        else
+            Pass.rootstatements.push_back(directive);
+    }
+    return true;
+}
+
+void editor_mode::add_catenary_directives(save_pass &Pass)
+{
     for (auto const &file : catenary_scene_new_files())
     {
         if (auto const layer{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))}; layer > 1 && scene::Layers.accepts(layer))
-            statements[scene::Layers.resolve(layer)].emplace_back("catenary " + file + " endcatenary");
+            Pass.statements[scene::Layers.resolve(layer)].emplace_back("catenary " + file + " endcatenary");
         else
-            rootstatements.emplace_back("catenary " + file + " endcatenary");
-        catenarynew.push_back(file);
+            Pass.rootstatements.emplace_back("catenary " + file + " endcatenary");
+        Pass.catenarynew.push_back(file);
     }
-    m_srk.store();
+}
+
+void editor_mode::mark_scenery_state()
+{
     if (false == m_saved_camera.has_value() || glm::distance(m_saved_camera->first, glm::dvec3{Camera.Pos}) > 0.5 || glm::distance(m_saved_camera->second, glm::vec3{Camera.Angle}) > 0.01f)
     {
         m_saved_camera = std::make_pair(glm::dvec3{Camera.Pos}, glm::vec3{Camera.Angle});
@@ -4128,47 +4140,102 @@ bool editor_mode::save()
         m_orthophoto_area_mark = area;
         scene::Layers.mark(scene::layer_handle{1}, "//$z", area);
     }
-    auto const controls{turntable_controls(rootstatements)};
-    auto const noses{nose_controls(rootstatements)};
-    std::vector<std::string> trailing;
-    auto const placed{m_vehicle.trainset_lines(trailing)};
-    if (placed == 0)
-        starter_trainset(trailing);
-    auto const result = scene::Layers.save(rootstatements, trailing, statements, &catenaryblocks);
-    journal_beside();
-    if (result.success)
-    {
-        for (auto const &file : catenaryinline)
-            catenary_scene_file_saved(file);
-        catenary_saved();
-        journal_saved(result.files, result.previous);
-        mark_saved();
-    }
-    if (result.success && controls)
+}
+
+void editor_mode::insert_starter_vehicle(std::vector<std::string> const &trailing)
+{
+    std::istringstream header{trailing.front()};
+    std::string keyword;
+    std::string timetable;
+    std::string track;
+    double offset{0.0};
+    header >> keyword >> timetable >> track >> offset;
+    if (auto *path{simulation::Paths.find(track)}; path != nullptr && simulation::Vehicles.find("wmb10-6457") == nullptr)
+        simulation::State.insert_trainset("wmb10-6457", path, offset, trailing[1] + "\n");
+}
+
+void editor_mode::settle_saved(save_pass const &Pass, scene::save_result const &result)
+{
+    if (false == result.success)
+        return;
+    for (auto const &file : Pass.catenaryinline)
+        catenary_scene_file_saved(file);
+    catenary_saved();
+    journal_saved(result.files, result.previous);
+    mark_saved();
+    if (Pass.controls)
         m_turntable_included = true;
-    if (result.success && noses)
+    if (Pass.noses)
         m_nose_included = true;
-    if (result.success && placed > 0)
+    if (Pass.placed > 0)
         m_vehicle.trainsets_written();
-    if (result.success && placed == 0 && trailing.size() == 3)
-    {
-        std::istringstream header{trailing.front()};
-        std::string keyword;
-        std::string timetable;
-        std::string track;
-        double offset{0.0};
-        header >> keyword >> timetable >> track >> offset;
-        if (auto *path{simulation::Paths.find(track)}; path != nullptr && simulation::Vehicles.find("wmb10-6457") == nullptr)
-            simulation::State.insert_trainset("wmb10-6457", path, offset, trailing[1] + "\n");
-    }
-    if (result.success && terrainadded)
-    {
+    if (Pass.placed == 0 && Pass.trailing.size() == 3)
+        insert_starter_vehicle(Pass.trailing);
+    if (Pass.terrainadded)
         scene::Layers.terrain_directive(true);
+    for (auto const &file : Pass.catenarynew)
+        catenary_scene_file_included(file);
+}
+
+bool editor_mode::save()
+{
+    if (save_refused())
+        return false;
+    first_step_done(first_step::save);
+    auto const started{std::chrono::steady_clock::now()};
+
+    // what can refuse the save is checked before anything is written, and the catenary files go first, all of them or none:
+    // a save refused there leaves the files on the disk as they were
+    if (false == catenary_names_valid())
+        return false;
+    save_pass pass;
+    if (false == gather_catenary_blocks(pass))
+        return false;
+    // the files the save writes by itself beside the layers go to the journal by their content before and after it, also when a
+    // later step of the save fails: they are written then, and the next save wouldn't write them again
+    auto const beside{scenery_journal::Take(Global.asCurrentSceneryPath, filesBesideLayers())};
+    auto const journal_beside = [this, &beside]() {
+        std::vector<std::string> files;
+        std::vector<std::optional<std::string>> previous;
+        for (auto &written : scenery_journal::Written(Global.asCurrentSceneryPath, beside))
+        {
+            files.emplace_back(std::move(written.name));
+            previous.emplace_back(std::move(written.before));
+        }
+        journal_saved(files, previous);
+    };
+    if (false == save_catenary_files(pass))
+        return false;
+
+    // the heightmap terrain is kept in files of its own, the scenery only needs the directive which loads it, in a layer of its own
+    if (std::string error; false == save_heightmap(pass, error))
+    {
+        journal_beside();
+        if (pass.catenarywritten)
+            ui()->set_status(format(STR_C("The terrain couldn't be saved: %s. The catenary files are written already, the scenery files aren't: save again once it's fixed"), error.c_str()), true);
+        else
+            ui()->set_status(format(STR_C("The terrain couldn't be saved: %s"), error.c_str()), true);
+        return false;
     }
-    if (result.success)
-        for (auto const &file : catenarynew)
-            catenary_scene_file_included(file);
-    if (false == result.success && (catenarywritten || m_streamer.active()))
+
+    pass.terrainadded = false == pass.rootstatements.empty() || false == pass.statements.empty();
+    if (m_profile.changed)
+        profile_store();
+    switch_store::tidy();
+    switch_store::settle();
+    infra_store();
+    add_catenary_directives(pass);
+    m_srk.store();
+    mark_scenery_state();
+    pass.controls = turntable_controls(pass.rootstatements);
+    pass.noses = nose_controls(pass.rootstatements);
+    pass.placed = m_vehicle.trainset_lines(pass.trailing);
+    if (pass.placed == 0)
+        starter_trainset(pass.trailing);
+    auto const result = scene::Layers.save(pass.rootstatements, pass.trailing, pass.statements, &pass.catenaryblocks);
+    journal_beside();
+    settle_saved(pass, result);
+    if (false == result.success && (pass.catenarywritten || m_streamer.active()))
     {
         // the files of the terrain and of the catenary went before the scenery files
         ui()->set_status(format("%s %s", result.message.c_str(), STR_C("Files of the terrain or of the catenary may be written already, the scenery files aren't: save again once it's fixed")), true);

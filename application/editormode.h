@@ -3799,6 +3799,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool convert_chunk(heightmap::chunk_key const &key, std::span<std::uint32_t const> const Indices, chosen_ground const &Chosen, ground_palette &Palette);
 	// the layers of the scenery which hold the converted ground; counts the files read from their binary form
 	static std::set<scene::layer_handle> ground_layers(ground_conversion const &conversion, std::size_t &binary);
+	// what a save gathers and writes, in editormode.cpp
+	struct save_pass;
+	bool save_refused();
+	bool catenary_names_valid();
+	bool gather_catenary_blocks(save_pass &Pass);
+	bool save_catenary_files(save_pass &Pass);
+	// returns: false if the files of the terrain couldn't be written, with the reason in Error
+	bool save_heightmap(save_pass &Pass, std::string &Error);
+	static void add_catenary_directives(save_pass &Pass);
+	void mark_scenery_state();
+	void settle_saved(save_pass const &Pass, scene::save_result const &result);
+	static void insert_starter_vehicle(std::vector<std::string> const &trailing);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
