@@ -32,103 +32,212 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <sstream>
 #include <string_view>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+
+// a switch of the scenery, the one named or any without a name
+bool switch_named(TTrack const *track, std::string const &name)
+{
+	if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)
+		return false;
+	return name.empty() || track->name() == name;
+}
+
+// the numbers of the vertices drawn of the rails of its two paths
+std::pair<std::size_t, std::size_t> drawn_vertices(TTrack const *track)
+{
+	return std::make_pair(track->Geometry1.empty() ? std::size_t{0} : GfxRenderer->Vertices(track->Geometry1[0]).size(), track->Geometry2.empty() ? std::size_t{0} : GfxRenderer->Vertices(track->Geometry2[0]).size());
+}
+
+// the switch set to the path, its blades moved there at once
+void set_path(TTrack *track, int const Path)
+{
+	track->Switch(Path);
+	track->SwitchExtension->fOffset = track->SwitchExtension->fDesiredOffset;
+	track->RaAnimate();
+}
+
+char const *blade_kind(track_rails::switch_blade const &shape)
+{
+	if (false == shape.valid)
+		return "old";
+	return shape.rigid ? "geometric rigid" : "geometric";
+}
+
+// where the blade is as far from its stock rail as the width; below 0 where it never is
+double blade_at(track_rails::switch_blade const &shape, double const Width)
+{
+	for (std::size_t i = 1; i < shape.gauge.size(); ++i)
+		if (shape.gauge[i].y >= Width)
+			return glm::mix(shape.gauge[i - 1].x, shape.gauge[i].x, (Width - shape.gauge[i - 1].y) / std::max(shape.gauge[i].y - shape.gauge[i - 1].y, 1e-9));
+	return -1.0;
+}
+
+// how far the gauge line of the blade is from the one of its stock rail at the distance
+double blade_gauge(track_rails::switch_blade const &shape, double const Distance)
+{
+	for (std::size_t i = 1; i < shape.gauge.size(); ++i)
+		if (shape.gauge[i].x >= Distance)
+			return glm::mix(shape.gauge[i - 1].y, shape.gauge[i].y, (Distance - shape.gauge[i - 1].x) / std::max(shape.gauge[i].x - shape.gauge[i - 1].x, 1e-9));
+	return shape.gauge.empty() ? 0.0 : shape.gauge.back().y;
+}
+
+// the gauge at a few places against the one of the radius added to the samples; the largest difference along the blade
+double blade_worst(track_rails::switch_blade const &shape, float const radius, std::string &samples)
+{
+	auto worst{0.0};
+	for (auto const distance : {1.0, 2.0, 4.0, 6.0, 8.0, 10.0})
+	{
+		auto const analytic{radius > 0.f ? distance * distance / (2.0 * radius) : 0.0};
+		samples += format(" %.0f:%.4f/%.4f", distance, blade_gauge(shape, distance), analytic);
+		if (shape.valid && distance <= shape.heel)
+			worst = std::max(worst, std::abs(blade_gauge(shape, distance) - analytic));
+	}
+	return worst;
+}
+
+std::string blade_faults(TTrack const *track, track_rails::switch_blade const &shape, track_rails::switch_frog const &frog, double const throat, bool const changes)
+{
+	std::string faults;
+	if (track_rails::cut_rails(*track) && false == shape.valid)
+		faults += " FAULT blade not cut from the rails";
+	if (shape.valid && shape.opening < track_rails::blade_clearance - 1e-4)
+		faults += " FAULT flangeway";
+	if (shape.valid && frog.valid && shape.heel >= throat)
+		faults += " FAULT heel past the throat";
+	if (changes)
+		faults += " FAULT vertex count changes";
+	return faults;
+}
+
+void blade_path_report(TTrack const *track, int const path, track_rails::switch_frog const &frog, float const radius, std::pair<std::size_t, std::size_t> const &straight, std::pair<std::size_t, std::size_t> const &diverging)
+{
+	auto const &shape{track->blade(path)};
+	auto const &segment{*track->SwitchExtension->Segments[path]};
+	auto const old{segment.GetLength() * track_rails::blade_steps(*track, path) / segment.RaSegCount()};
+	auto const throat{frog.valid ? frog.at[path] - track_rails::flangeway / std::tan(frog.angle) : 0.0};
+	std::string samples;
+	auto const worst{blade_worst(shape, radius, samples)};
+	auto const faults{blade_faults(track, shape, frog, throat, straight != diverging)};
+	WriteLog(format("SELFTEST blade %s path %d: %s, R %.0f, tip %.3f, 50mm %.3f, full head %.3f, heel %.3f (old %.3f), drop %.4f, opening %.4f at %.3f, throat %.3f, d(x)/x^2/2R%s, worst %.4f, vertices %zu/%zu %zu/%zu%s", track->name().c_str(), path, blade_kind(shape), radius, shape.tip, blade_at(shape, track_rails::blade_lowered + track_rails::blade_gap), shape.full, shape.heel, old, shape.drop, shape.opening, shape.openingat,
+	                throat, samples.c_str(), worst, straight.first, diverging.first, straight.second, diverging.second, faults.c_str()));
+}
+
+void blade_report(TTrack *track)
+{
+	set_path(track, 0);
+	auto const straight{drawn_vertices(track)};
+	set_path(track, 1);
+	auto const diverging{drawn_vertices(track)};
+	set_path(track, 0);
+	auto const frog{track->frog()};
+	auto const radius{std::abs(track->m_paths.size() > 1 ? track->m_paths[1].radius : 0.f)};
+	for (int path = 0; path < 2; ++path)
+		blade_path_report(track, path, frog, radius, straight, diverging);
+}
+
+void blade_command(std::istringstream &words)
+{
+	std::string name;
+	words >> name;
+	for (auto *track : simulation::Paths.sequence())
+		if (switch_named(track, name))
+			blade_report(track);
+}
+
+void frog_report(TTrack const *track)
+{
+	auto const frog{track->frog()};
+	if (false == frog.valid)
+	{
+		WriteLog(format("SELFTEST frog %s: no frog, paths %.3f and %.3f m, blades %.3f m", track->name().c_str(), track->SwitchExtension->Segments[0]->GetLength(), track->SwitchExtension->Segments[1]->GetLength(), frog.blades[0]));
+		return;
+	}
+	auto const n{1.0 / std::tan(frog.angle)};
+	glm::dvec3 point;
+	glm::dvec3 across;
+	track->SwitchExtension->Segments[0]->plan_frame(frog.at[0], point, across);
+	auto const gauge{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
+	auto const slope{std::tan(frog.angle)};
+	auto const check{0.5 * track_rails::check_length(slope)};
+	WriteLog(format("SELFTEST frog %s: crossing at %.3f / %.3f m (%.3f %.3f %.3f), 1:%.2f, side %d, blades %.3f / %.3f m, throat %.3f, nose %.3f, wing end %.3f, check rails %.3f-%.3f / %.3f-%.3f m", track->name().c_str(),
+	    frog.at[0], frog.at[1], gauge.x, gauge.y, gauge.z, n, frog.side[0], frog.blades[0], frog.blades[1], frog.at[0] - track_rails::flangeway / slope, frog.at[0] + track_rails::nose_tip / slope, frog.at[0] + track_rails::wing_reach(slope),
+	    frog.at[0] - 0.25 - check, frog.at[0] - 0.25 + check, frog.at[1] - 0.25 - check, frog.at[1] - 0.25 + check));
+}
+
+void frog_command(std::istringstream &words)
+{
+	std::string name;
+	words >> name;
+	for (auto *track : simulation::Paths.sequence())
+		if (switch_named(track, name))
+			frog_report(track);
+}
+
+void throw_command(std::istringstream &words)
+{
+	// throw <path> [part] [name]: the switches set over to the path, by a part of the way as in the middle of the animation
+	int path{0};
+	double part{1.0};
+	std::string name;
+	words >> path;
+	if (false == static_cast<bool>(words >> part))
+		part = 1.0;
+	words >> name;
+	int count{0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (false == switch_named(track, name))
+			continue;
+		auto const before{track->SwitchExtension->fOffset};
+		track->Switch(path);
+		track->SwitchExtension->fOffset = before + static_cast<float>(part) * (track->SwitchExtension->fDesiredOffset - before);
+		track->RaAnimate();
+		++count;
+	}
+	WriteLog(format("SELFTEST switches: %d switches set to path %d", count, path));
+}
+
+} // namespace
+
+void editor_mode::selftest_frogkey(std::istringstream &words)
+{
+	std::string name;
+	std::string value;
+	words >> name >> value;
+	auto *track{simulation::Paths.find(name)};
+	if (track == nullptr || track->eType != tt_Switch || track->SwitchExtension == nullptr)
+		WriteLog(format("SELFTEST frogkey %s: no such switch", name.c_str()));
+	else
+	{
+		if (value == "on" || value == "off")
+		{
+			auto const before{editor_track::capture(*track)};
+			track->SwitchExtension->m_frogs = (value == "on");
+			push_track_snapshot({{track, before}});
+			editor_track::commit_parameters(*track);
+		}
+		std::ostringstream text;
+		track->export_as_text(text);
+		WriteLog(format("SELFTEST frogkey %s: key %d, written %d, frog %d, crossings %zu, profile '%s'", name.c_str(), track->SwitchExtension->m_frogs ? 1 : 0, text.str().find(" frogs ") != std::string::npos ? 1 : 0,
+		    track->frog().valid ? 1 : 0, track->rail_crossings().size(), track->m_profile1.first.c_str()));
+	}
+}
 
 editor_mode::selftest_result editor_mode::selftest_rails(std::string const &command, std::istringstream &words)
 {
 	if (command == "blade")
 	{
-		std::string name;
-		words >> name;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)
-				continue;
-			if (false == name.empty() && track->name() != name)
-				continue;
-			auto const vertices = [&]() {
-				return std::make_pair(track->Geometry1.empty() ? std::size_t{0} : GfxRenderer->Vertices(track->Geometry1[0]).size(), track->Geometry2.empty() ? std::size_t{0} : GfxRenderer->Vertices(track->Geometry2[0]).size());
-			};
-			auto const set = [&](int const Path) {
-				track->Switch(Path);
-				track->SwitchExtension->fOffset = track->SwitchExtension->fDesiredOffset;
-				track->RaAnimate();
-			};
-			set(0);
-			auto const straight{vertices()};
-			set(1);
-			auto const diverging{vertices()};
-			set(0);
-			auto const frog{track->frog()};
-			auto const radius{std::abs(track->m_paths.size() > 1 ? track->m_paths[1].radius : 0.f)};
-			for (int path = 0; path < 2; ++path)
-			{
-				auto const &shape{track->blade(path)};
-				auto const &segment{*track->SwitchExtension->Segments[path]};
-				auto const old{segment.GetLength() * track_rails::blade_steps(*track, path) / segment.RaSegCount()};
-				auto const throat{frog.valid ? frog.at[path] - track_rails::flangeway / std::tan(frog.angle) : 0.0};
-				auto const at = [&](double const Width) {
-					for (std::size_t i = 1; i < shape.gauge.size(); ++i)
-						if (shape.gauge[i].y >= Width)
-							return glm::mix(shape.gauge[i - 1].x, shape.gauge[i].x, (Width - shape.gauge[i - 1].y) / std::max(shape.gauge[i].y - shape.gauge[i - 1].y, 1e-9));
-					return -1.0;
-				};
-				auto const gauge = [&](double const Distance) {
-					for (std::size_t i = 1; i < shape.gauge.size(); ++i)
-						if (shape.gauge[i].x >= Distance)
-							return glm::mix(shape.gauge[i - 1].y, shape.gauge[i].y, (Distance - shape.gauge[i - 1].x) / std::max(shape.gauge[i].x - shape.gauge[i - 1].x, 1e-9));
-					return shape.gauge.empty() ? 0.0 : shape.gauge.back().y;
-				};
-				std::string samples;
-				auto worst{0.0};
-				for (auto const distance : {1.0, 2.0, 4.0, 6.0, 8.0, 10.0})
-				{
-					auto const analytic{radius > 0.f ? distance * distance / (2.0 * radius) : 0.0};
-					samples += format(" %.0f:%.4f/%.4f", distance, gauge(distance), analytic);
-					if (shape.valid && distance <= shape.heel)
-						worst = std::max(worst, std::abs(gauge(distance) - analytic));
-				}
-				std::string faults;
-				if (track_rails::cut_rails(*track) && false == shape.valid)
-					faults += " FAULT blade not cut from the rails";
-				if (shape.valid && shape.opening < track_rails::blade_clearance - 1e-4)
-					faults += " FAULT flangeway";
-				if (shape.valid && frog.valid && shape.heel >= throat)
-					faults += " FAULT heel past the throat";
-				if (straight != diverging)
-					faults += " FAULT vertex count changes";
-				WriteLog(format("SELFTEST blade %s path %d: %s, R %.0f, tip %.3f, 50mm %.3f, full head %.3f, heel %.3f (old %.3f), drop %.4f, opening %.4f at %.3f, throat %.3f, d(x)/x^2/2R%s, worst %.4f, vertices %zu/%zu %zu/%zu%s", track->name().c_str(), path, shape.valid ? (shape.rigid ? "geometric rigid" : "geometric") : "old", radius, shape.tip, at(track_rails::blade_lowered + track_rails::blade_gap), shape.full, shape.heel, old, shape.drop, shape.opening, shape.openingat,
-				                throat, samples.c_str(), worst, straight.first, diverging.first, straight.second, diverging.second, faults.c_str()));
-			}
-		}
+		blade_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "frog")
 	{
-		std::string name;
-		words >> name;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)
-				continue;
-			if (false == name.empty() && track->name() != name)
-				continue;
-			auto const frog{track->frog()};
-			if (false == frog.valid)
-			{
-				WriteLog(format("SELFTEST frog %s: no frog, paths %.3f and %.3f m, blades %.3f m", track->name().c_str(), track->SwitchExtension->Segments[0]->GetLength(), track->SwitchExtension->Segments[1]->GetLength(), frog.blades[0]));
-				continue;
-			}
-			auto const n{1.0 / std::tan(frog.angle)};
-			glm::dvec3 point;
-			glm::dvec3 across;
-			track->SwitchExtension->Segments[0]->plan_frame(frog.at[0], point, across);
-			auto const gauge{point + across * (frog.side[0] * 0.5 * std::abs(track->fTrackWidth))};
-			auto const slope{std::tan(frog.angle)};
-			auto const check{0.5 * track_rails::check_length(slope)};
-			WriteLog(format("SELFTEST frog %s: crossing at %.3f / %.3f m (%.3f %.3f %.3f), 1:%.2f, side %d, blades %.3f / %.3f m, throat %.3f, nose %.3f, wing end %.3f, check rails %.3f-%.3f / %.3f-%.3f m", track->name().c_str(),
-			    frog.at[0], frog.at[1], gauge.x, gauge.y, gauge.z, n, frog.side[0], frog.blades[0], frog.blades[1], frog.at[0] - track_rails::flangeway / slope, frog.at[0] + track_rails::nose_tip / slope, frog.at[0] + track_rails::wing_reach(slope),
-			    frog.at[0] - 0.25 - check, frog.at[0] - 0.25 + check, frog.at[1] - 0.25 - check, frog.at[1] - 0.25 + check));
-		}
+		frog_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "beddump")
@@ -322,26 +431,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "frogkey")
 	{
-		std::string name;
-		std::string value;
-		words >> name >> value;
-		auto *track{simulation::Paths.find(name)};
-		if (track == nullptr || track->eType != tt_Switch || track->SwitchExtension == nullptr)
-			WriteLog(format("SELFTEST frogkey %s: no such switch", name.c_str()));
-		else
-		{
-		if (value == "on" || value == "off")
-		{
-			auto const before{editor_track::capture(*track)};
-			track->SwitchExtension->m_frogs = (value == "on");
-			push_track_snapshot({{track, before}});
-			editor_track::commit_parameters(*track);
-		}
-		std::ostringstream text;
-		track->export_as_text(text);
-		WriteLog(format("SELFTEST frogkey %s: key %d, written %d, frog %d, crossings %zu, profile '%s'", name.c_str(), track->SwitchExtension->m_frogs ? 1 : 0, text.str().find(" frogs ") != std::string::npos ? 1 : 0,
-		    track->frog().valid ? 1 : 0, track->rail_crossings().size(), track->m_profile1.first.c_str()));
-		}
+		selftest_frogkey(words);
 		return selftest_result::handled;
 	}
 	if (command == "headgap")
@@ -979,28 +1069,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "throw")
 	{
-		// throw <path> [part] [name]: the switches set over to the path, by a part of the way as in the middle of the animation
-		int path{0};
-		double part{1.0};
-		std::string name;
-		words >> path;
-		if (false == static_cast<bool>(words >> part))
-			part = 1.0;
-		words >> name;
-		int count{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)
-				continue;
-			if (false == name.empty() && track->name() != name)
-				continue;
-			auto const before{track->SwitchExtension->fOffset};
-			track->Switch(path);
-			track->SwitchExtension->fOffset = before + static_cast<float>(part) * (track->SwitchExtension->fDesiredOffset - before);
-			track->RaAnimate();
-			++count;
-		}
-		WriteLog(format("SELFTEST switches: %d switches set to path %d", count, path));
+		throw_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "railtime")

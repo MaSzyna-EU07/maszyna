@@ -3890,6 +3890,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void selftest_step();
 	// selftest helpers (rails, signal, monkey, sweep)
 	using selftest_value_map = std::map<std::string, std::string, std::less<>>;
+	void selftest_frogkey(std::istringstream &words);
 	void selftest_sweep_make(std::istringstream &words);
 	void selftest_sweep_drag(std::istringstream &words);
 	void selftest_spread(std::istringstream &words);
