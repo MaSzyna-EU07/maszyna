@@ -518,6 +518,181 @@ bool measure_clicks(std::vector<glm::dvec2> const &Clicks, measured &Result, std
 	return true;
 }
 
+namespace
+{
+
+double constexpr kNear{0.02}; // m, what the tables round a tangent by
+double constexpr kFlattest{5000.0}; // m, an arc this flat is a straight
+
+// what the diverging track is fitted to
+struct Tangents
+{
+	double radius;
+	double angle; // at its end
+	double tangent; // of the arc alone
+	double a;
+	double b;
+};
+
+struct FittedTrack
+{
+	std::vector<part> parts;
+	double lead{0.0};
+	double entry{0.0}; // radians
+};
+
+// two arcs leaving the main track tangentially: with the longer tangent L and the shorter S, the flatter arc turning first by t,
+// (R1 - R) sin t = L + S cos angle - R sin angle and (R1 - R) (1 - cos t) = S sin angle - R (1 - cos angle); none when they don't make them
+std::vector<part> fitTwoArcs(Tangents const &Fit)
+{
+	auto const &[radius, angle, tangent, a, b]{Fit};
+	auto const longer{std::max(a, b)};
+	auto const shorter{std::min(a, b)};
+	auto const along{longer + shorter * std::cos(angle) - radius * std::sin(angle)};
+	auto const off{shorter * std::sin(angle) - radius * (1.0 - std::cos(angle))};
+	if (false == (std::abs(a - b) > kNear && along > 0.0 && off > 0.0))
+		return {};
+	auto const turn{2.0 * std::atan2(off, along)};
+	auto const flatter{radius + along / std::sin(turn)};
+	if (false == (turn < angle && flatter <= kFlattest))
+		return {};
+	std::vector<part> parts{{flatter * turn, flatter, flatter}, {radius * (angle - turn), radius, radius}};
+	if (a < b)
+		std::swap(parts[0], parts[1]);
+	return parts;
+}
+
+bool fitArcStraightArc(Tangents const &Fit, double const First, std::vector<part> &Parts, std::string &Error)
+{
+	auto const &[radius, angle, tangent, a, b]{Fit};
+	// turned by t on the first arc: L sin t + (R1 - R) (1 - cos t) = b sin angle - R (1 - cos angle) and
+	// L cos t + (R1 - R) sin t = a + b cos angle - R sin angle
+	auto const first{First > 0.0 ? First : radius};
+	auto const more{first - radius};
+	auto const ahead{a + b * std::cos(angle) - radius * std::sin(angle)};
+	auto const aside{b * std::sin(angle) - radius * (1.0 - std::cos(angle))};
+	auto const rest = [ahead, more, aside](double const Turn) { return ahead * std::tan(Turn) + more * (1.0 - 1.0 / std::cos(Turn)) - aside; };
+	auto const straight_of = [ahead, more](double const Turn) { return (ahead - more * std::sin(Turn)) / std::cos(Turn); };
+	if (ahead <= 0.0 || aside <= 0.0 || rest(angle) < 0.0)
+	{
+		Error = format(STR_C("a and b too short for an arc, a straight and an arc at R %.0f m: the tangent of the arc alone is %.3f m"), radius, tangent);
+		return false;
+	}
+	auto low{0.0};
+	auto high{angle};
+	for (int i = 0; i < 60; ++i)
+	{
+		auto const middle{(low + high) * 0.5};
+		(rest(middle) > 0.0 ? high : low) = middle;
+	}
+	auto const turn{(low + high) * 0.5};
+	auto const straight{straight_of(turn)};
+	if (straight < 0.0)
+	{
+		Error = format(STR_C("a and b too short for an arc, a straight and an arc at R %.0f m: the tangent of the arc alone is %.3f m"), radius, tangent);
+		return false;
+	}
+	Parts = {{first * turn, first, first}, {straight, 0.0, 0.0}, {radius * (angle - turn), radius, radius}};
+	return true;
+}
+
+// the end of the transition of the length and the arc from it up to the angle: the longer tangent told by the length alone
+void reachTransition(Tangents const &Fit, double const Length, double &Tangent, double &Other)
+{
+	auto const radius{Fit.radius};
+	auto const angle{Fit.angle};
+	double x{0.0};
+	double z{0.0};
+	int constexpr kSteps{200};
+	for (int i = 0; i < kSteps; ++i)
+	{
+		auto const s{(i + 0.5) * Length / kSteps};
+		auto const turned{s * s / (2.0 * radius * std::max(Length, 1e-9))};
+		x += std::sin(turned) * Length / kSteps;
+		z += std::cos(turned) * Length / kSteps;
+	}
+	auto const from{Length / (2.0 * radius)};
+	x += radius * (std::cos(from) - std::cos(angle));
+	z += radius * (std::sin(angle) - std::sin(from));
+	Tangent = z - x / std::tan(angle);
+	Other = x / std::sin(angle);
+}
+
+bool fitTransition(Tangents const &Fit, FittedTrack &Track, std::string &Error)
+{
+	auto const &[radius, angle, tangent, a, b]{Fit};
+	auto const longer{std::max(a, b)};
+	auto const shorter{std::min(a, b)};
+	auto low{0.0};
+	auto high{2.0 * radius * angle * (1.0 - 1e-6)};
+	double tangent_of;
+	double other;
+	for (int i = 0; i < 60; ++i)
+	{
+		auto const middle{(low + high) * 0.5};
+		reachTransition(Fit, middle, tangent_of, other);
+		(tangent_of > longer ? high : low) = middle;
+	}
+	auto const length{(low + high) * 0.5};
+	reachTransition(Fit, length, tangent_of, other);
+	if (std::abs(tangent_of - longer) > kNear)
+	{
+		Error = format(STR_C("A transition curve at R %.0f doesn't reach the tangent of %.3f m"), radius, longer);
+		return false;
+	}
+	if (shorter < other - kNear)
+	{
+		Error = format(STR_C("The shorter tangent can't be less than %.3f m with this transition curve"), other);
+		return false;
+	}
+	auto const straight{std::max(0.0, shorter - other)};
+	part const arc{radius * angle - length * 0.5, radius, radius};
+	if (a >= b)
+	{
+		Track.parts = {{length, 0.0, radius}, arc};
+		if (straight > 0.01)
+			Track.parts.emplace_back(straight, 0.0, 0.0);
+	}
+	else
+	{
+		Track.parts = {arc, {length, radius, 0.0}};
+		Track.lead = straight;
+	}
+	return true;
+}
+
+// one arc; a nearer than its tangent: the blade meets the stock rail at an angle, the arc turning the rest of the way
+bool fitArc(Tangents const &Fit, FittedTrack &Track, std::string &Error)
+{
+	auto const &[radius, angle, tangent, a, b]{Fit};
+	auto const centre = [&Fit](double const Entry) { return Fit.radius * (std::sin(Fit.angle) - std::sin(Entry)) - Fit.radius * (std::cos(Entry) - std::cos(Fit.angle)) / std::tan(Fit.angle); };
+	if (a < tangent - kNear)
+	{
+		auto low{0.0};
+		auto high{angle};
+		for (int i = 0; i < 60; ++i)
+		{
+			auto const middle{(low + high) * 0.5};
+			(centre(middle) > a ? low : high) = middle;
+		}
+		Track.entry = (low + high) * 0.5;
+	}
+	else if (a > tangent + kNear)
+		Track.lead = a - tangent;
+	auto const arcend{radius * (std::cos(Track.entry) - std::cos(angle)) / std::sin(angle)};
+	if (b < arcend - kNear)
+	{
+		Error = format(STR_C("b can't be shorter than the end of the arc, %.3f m"), arcend);
+		return false;
+	}
+	Track.parts = {{radius * (angle - Track.entry), radius, radius}};
+	if (b - arcend > 0.01)
+		Track.parts.emplace_back(b - arcend, 0.0, 0.0);
+	return true;
+}
+
+} // namespace
+
 bool fit_tangents(design &Design, double const Radius, double const Ratio, double const A, double const B, tangent_fit const Kind, std::string &Error, double const First)
 {
 	if (Radius < 10.0 || Ratio <= 1.0)
@@ -525,152 +700,24 @@ bool fit_tangents(design &Design, double const Radius, double const Ratio, doubl
 		Error = "The radius or the angle makes no switch";
 		return false;
 	}
-	double constexpr kNear{0.02}; // m, what the tables round a tangent by
-	double constexpr kFlattest{5000.0}; // m, an arc this flat is a straight
 	auto const angle{std::atan(1.0 / Ratio)};
 	auto const tangent{Radius * std::tan(angle * 0.5)};
-	auto const a{A > 0.0 ? A : tangent};
-	auto const b{B > 0.0 ? B : tangent};
-	std::vector<part> parts;
-	auto lead{0.0};
-	auto entry{0.0};
-	// two arcs leaving the main track tangentially: with the longer tangent L and the shorter S, the flatter arc turning first by t,
-	// (R1 - R) sin t = L + S cos angle - R sin angle and (R1 - R) (1 - cos t) = S sin angle - R (1 - cos angle)
-	auto const longer{std::max(a, b)};
-	auto const shorter{std::min(a, b)};
-	auto const along{longer + shorter * std::cos(angle) - Radius * std::sin(angle)};
-	auto const off{shorter * std::sin(angle) - Radius * (1.0 - std::cos(angle))};
-	if (Kind == tangent_fit::two_arcs && std::abs(a - b) > kNear && along > 0.0 && off > 0.0)
-	{
-		auto const turn{2.0 * std::atan2(off, along)};
-		auto const flatter{Radius + along / std::sin(turn)};
-		if (turn < angle && flatter <= kFlattest)
-		{
-			parts = {{flatter * turn, flatter, flatter}, {Radius * (angle - turn), Radius, Radius}};
-			if (a < b)
-				std::swap(parts[0], parts[1]);
-		}
-	}
-	if (Kind == tangent_fit::arc_straight_arc)
-	{
-		// turned by t on the first arc: L sin t + (R1 - R) (1 - cos t) = b sin angle - R (1 - cos angle) and
-		// L cos t + (R1 - R) sin t = a + b cos angle - R sin angle
-		auto const first{First > 0.0 ? First : Radius};
-		auto const more{first - Radius};
-		auto const ahead{a + b * std::cos(angle) - Radius * std::sin(angle)};
-		auto const aside{b * std::sin(angle) - Radius * (1.0 - std::cos(angle))};
-		auto const rest = [&](double const Turn) { return ahead * std::tan(Turn) + more * (1.0 - 1.0 / std::cos(Turn)) - aside; };
-		auto const straight_of = [&](double const Turn) { return (ahead - more * std::sin(Turn)) / std::cos(Turn); };
-		if (ahead <= 0.0 || aside <= 0.0 || rest(angle) < 0.0)
-		{
-			Error = format(STR_C("a and b too short for an arc, a straight and an arc at R %.0f m: the tangent of the arc alone is %.3f m"), Radius, tangent);
-			return false;
-		}
-		auto low{0.0};
-		auto high{angle};
-		for (int i = 0; i < 60; ++i)
-		{
-			auto const middle{(low + high) * 0.5};
-			(rest(middle) > 0.0 ? high : low) = middle;
-		}
-		auto const turn{(low + high) * 0.5};
-		auto const straight{straight_of(turn)};
-		if (straight < 0.0)
-		{
-			Error = format(STR_C("a and b too short for an arc, a straight and an arc at R %.0f m: the tangent of the arc alone is %.3f m"), Radius, tangent);
-			return false;
-		}
-		parts = {{first * turn, first, first}, {straight, 0.0, 0.0}, {Radius * (angle - turn), Radius, Radius}};
-	}
-	if (Kind == tangent_fit::transition && longer > tangent + kNear)
-	{
-		// the end of the transition of the length and the arc from it up to the angle: the longer tangent told by the length alone
-		auto const reached = [&](double const Length, double &Tangent, double &Other) {
-			double x{0.0};
-			double z{0.0};
-			int constexpr kSteps{200};
-			for (int i = 0; i < kSteps; ++i)
-			{
-				auto const s{(i + 0.5) * Length / kSteps};
-				auto const turned{s * s / (2.0 * Radius * std::max(Length, 1e-9))};
-				x += std::sin(turned) * Length / kSteps;
-				z += std::cos(turned) * Length / kSteps;
-			}
-			auto const from{Length / (2.0 * Radius)};
-			x += Radius * (std::cos(from) - std::cos(angle));
-			z += Radius * (std::sin(angle) - std::sin(from));
-			Tangent = z - x / std::tan(angle);
-			Other = x / std::sin(angle);
-		};
-		auto low{0.0};
-		auto high{2.0 * Radius * angle * (1.0 - 1e-6)};
-		double tangent_of;
-		double other;
-		for (int i = 0; i < 60; ++i)
-		{
-			auto const middle{(low + high) * 0.5};
-			reached(middle, tangent_of, other);
-			(tangent_of > longer ? high : low) = middle;
-		}
-		auto const length{(low + high) * 0.5};
-		reached(length, tangent_of, other);
-		if (std::abs(tangent_of - longer) > kNear)
-		{
-			Error = format(STR_C("A transition curve at R %.0f doesn't reach the tangent of %.3f m"), Radius, longer);
-			return false;
-		}
-		if (shorter < other - kNear)
-		{
-			Error = format(STR_C("The shorter tangent can't be less than %.3f m with this transition curve"), other);
-			return false;
-		}
-		auto const straight{std::max(0.0, shorter - other)};
-		part const arc{Radius * angle - length * 0.5, Radius, Radius};
-		if (a >= b)
-		{
-			parts = {{length, 0.0, Radius}, arc};
-			if (straight > 0.01)
-				parts.emplace_back(straight, 0.0, 0.0);
-		}
-		else
-		{
-			parts = {arc, {length, Radius, 0.0}};
-			lead = straight;
-		}
-	}
-	if (parts.empty())
-	{
-		// one arc; a nearer than its tangent: the blade meets the stock rail at an angle, the arc turning the rest of the way
-		auto const centre = [&](double const Entry) { return Radius * (std::sin(angle) - std::sin(Entry)) - Radius * (std::cos(Entry) - std::cos(angle)) / std::tan(angle); };
-		if (a < tangent - kNear)
-		{
-			auto low{0.0};
-			auto high{angle};
-			for (int i = 0; i < 60; ++i)
-			{
-				auto const middle{(low + high) * 0.5};
-				(centre(middle) > a ? low : high) = middle;
-			}
-			entry = (low + high) * 0.5;
-		}
-		else if (a > tangent + kNear)
-			lead = a - tangent;
-		auto const arcend{Radius * (std::cos(entry) - std::cos(angle)) / std::sin(angle)};
-		if (b < arcend - kNear)
-		{
-			Error = format(STR_C("b can't be shorter than the end of the arc, %.3f m"), arcend);
-			return false;
-		}
-		parts = {{Radius * (angle - entry), Radius, Radius}};
-		if (b - arcend > 0.01)
-			parts.emplace_back(b - arcend, 0.0, 0.0);
-	}
-	Design.parts = std::move(parts);
-	Design.lead = lead;
-	Design.entry = glm::degrees(entry);
-	Design.a = a;
-	Design.b = b;
-	Design.main = a + b;
+	Tangents const fit{Radius, angle, tangent, A > 0.0 ? A : tangent, B > 0.0 ? B : tangent};
+	FittedTrack track;
+	if (Kind == tangent_fit::two_arcs)
+		track.parts = fitTwoArcs(fit);
+	if (Kind == tangent_fit::arc_straight_arc && false == fitArcStraightArc(fit, First, track.parts, Error))
+		return false;
+	if (Kind == tangent_fit::transition && std::max(fit.a, fit.b) > tangent + kNear && false == fitTransition(fit, track, Error))
+		return false;
+	if (track.parts.empty() && false == fitArc(fit, track, Error))
+		return false;
+	Design.parts = std::move(track.parts);
+	Design.lead = track.lead;
+	Design.entry = glm::degrees(track.entry);
+	Design.a = fit.a;
+	Design.b = fit.b;
+	Design.main = fit.a + fit.b;
 	return true;
 }
 
