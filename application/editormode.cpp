@@ -497,8 +497,7 @@ namespace
     void gather_model_triangles(TAnimModel &Instance, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<world_triangle> &Out)
     {
         // going through the triangles of a model which doesn't reach the rectangle is all cost and no gain
-        double const reach = Instance.radius();
-        if (Instance.location().x + reach < Min.x || Instance.location().x - reach > Max.x || Instance.location().z + reach < Min.y || Instance.location().z - reach > Max.y)
+        if (double const reach = Instance.radius(); Instance.location().x + reach < Min.x || Instance.location().x - reach > Max.x || Instance.location().z + reach < Min.y || Instance.location().z - reach > Max.y)
             return;
         // the model is gone through once, and asked for what's in the rectangle from then on, for as long as it stays put
         auto const matrix = instance_matrix(Instance);
@@ -1734,8 +1733,7 @@ void editor_mode::switch_cab_view(bool const Shown)
 void editor_mode::update_cab_view()
 {
     auto const &panel{ui()->model_panel()};
-    auto const cabview{m_models_open && panel.shows_cab() && simulation::Train != nullptr && simulation::Train->Dynamic() == panel.vehicle()};
-    if (cabview != m_cabview)
+    if (auto const cabview{m_models_open && panel.shows_cab() && simulation::Train != nullptr && simulation::Train->Dynamic() == panel.vehicle()}; cabview != m_cabview)
         switch_cab_view(cabview);
     if (m_cabview)
     {
@@ -3547,8 +3545,7 @@ namespace
         double const east = heightmap::chunk_size - west;
         double const south = world.z - low.y;
         double const north = heightmap::chunk_size - south;
-        double const nearest = std::min({west, east, south, north});
-        if (nearest == west)
+        if (double const nearest = std::min({west, east, south, north}); nearest == west)
             --target.first;
         else if (nearest == east)
             ++target.first;
@@ -6419,8 +6416,7 @@ bool editor_mode::render_fill_area_row(fill_store::area const &area, fill_list_c
     ImGui::Text("%.2f", polygon_area_xz(area.outline) / 10000.0);
     hovered = hovered || ImGui::IsItemHovered();
     ImGui::TableNextColumn();
-    auto const overbuttons{render_fill_area_buttons(area, Choice)};
-    if (hovered || overbuttons)
+    if (auto const overbuttons{render_fill_area_buttons(area, Choice)}; hovered || overbuttons)
         m_fill_hover = area.id;
     ImGui::PopID();
     return true;
@@ -8296,9 +8292,9 @@ void editor_mode::render_gizmo_target() const
             ImGui::TextDisabled("%s", STR_C("No node selected"));
         return;
     }
-    auto const located = editor_includes::parameter_with_role(m_include.info, "pos.x") != 0 || editor_includes::parameter_with_role(m_include.info, "pos.y") != 0 ||
-                         editor_includes::parameter_with_role(m_include.info, "pos.z") != 0;
-    if (false == located)
+    if (auto const located = editor_includes::parameter_with_role(m_include.info, "pos.x") != 0 || editor_includes::parameter_with_role(m_include.info, "pos.y") != 0 ||
+                             editor_includes::parameter_with_role(m_include.info, "pos.z") != 0;
+        false == located)
     {
         ImGui::TextDisabled("%s", STR_C("Include selected, no position parameters described"));
         return;
@@ -9862,8 +9858,7 @@ bool editor_mode::right_button(int const Action, int const Mods)
             GfxRenderer->Pick_Node_Callback([this](scene::basic_node *node) {
                 if (!viewport_click())
                     return;
-                auto const selection{selected_nodes()};
-                if (node != nullptr && false == node->from_template() && scene::Layers.editable(node) && std::ranges::find(selection, node) == selection.end())
+                if (auto const selection{selected_nodes()}; node != nullptr && false == node->from_template() && scene::Layers.editable(node) && std::ranges::find(selection, node) == selection.end())
                     select_node(node, false);
                 m_contextopen = true;
             });
@@ -10197,8 +10192,7 @@ std::optional<double> editor_mode::level_below(glm::dvec3 const &camera) const
     if (Global.EditorOrtho)
         return std::nullopt;
     std::vector<char> found;
-    auto const heights{ground_heights({camera}, true, &found)};
-    if (false == found.empty() && found.front() != 0 && heights.front() < camera.y)
+    if (auto const heights{ground_heights({camera}, true, &found)}; false == found.empty() && found.front() != 0 && heights.front() < camera.y)
         return heights.front();
     return std::nullopt;
 }

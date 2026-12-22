@@ -557,8 +557,7 @@ void plate_suggestions(char *Plate, std::size_t const Size)
 std::optional<editor_mode::indicator_template> editor_mode::indicator_template_read(std::string const &File)
 {
 	include_info info;
-	std::string error;
-	if (editor_includes::load(File, info, error) && false == info.indicator_sign.empty())
+	if (std::string error; editor_includes::load(File, info, error) && false == info.indicator_sign.empty())
 		return indicator_template{File, info.name.empty() ? File : info.name, info.description, info.indicator_sign, info.indicator_place == "head" ? std::string{"head"} : std::string{"foot"}, info.indicator_events};
 	return std::nullopt;
 }
@@ -566,8 +565,7 @@ std::optional<editor_mode::indicator_template> editor_mode::indicator_template_r
 std::optional<editor_mode::signal_template> editor_mode::signal_template_read(std::string const &File)
 {
 	include_info info;
-	std::string error;
-	if (false == editor_includes::load(File, info, error) || kind_index(info.signal_kind) < 0)
+	if (std::string error; false == editor_includes::load(File, info, error) || kind_index(info.signal_kind) < 0)
 		return std::nullopt;
 	signal_template item;
 	item.file = File;
@@ -1199,8 +1197,7 @@ bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_s
 		return false;
 	auto &track{*nearest.track};
 	auto const axis{bezier{track.m_paths[nearest.path]}.point(nearest_on(track, nearest.path, location))};
-	auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1};
-	if (false == signal_drop_at(Standing, track, nearest.path, location, side, Spot))
+	if (auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1}; false == signal_drop_at(Standing, track, nearest.path, location, side, Spot))
 		return false;
 	Spot.offset = geometry::plan_distance(location, axis);
 	Spot.position = location;
@@ -1241,8 +1238,7 @@ void add_read(TTrack *Track, int const List, std::string const &Read, std::vecto
 {
 	if (std::ranges::none_of(States, [Track](auto const &State) { return State.first == Track; }))
 		States.emplace_back(Track, editor_track::capture(*Track));
-	auto &events{editor_track::events(*Track, List)};
-	if (std::ranges::none_of(events, [&Read](auto const &Event) { return ToLower(Event.first) == ToLower(Read); }))
+	if (auto &events{editor_track::events(*Track, List)}; std::ranges::none_of(events, [&Read](auto const &Event) { return ToLower(Event.first) == ToLower(Read); }))
 		events.emplace_back(ToLower(Read), nullptr);
 	editor_track::bind_events(*Track, Missing);
 	Track->mark_dirty();
@@ -1557,8 +1553,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	history_add_directives(m_history.back(), moved);
 	tool.status = format(STR_C("Indicator %s put on signal %s, Ctrl+Z takes it back"), Indicator.name.c_str(), name.c_str());
 	// an event both define the scenery keeps once, the indicator's may be the one lost
-	auto const twice{defined_twice(signal_file, Indicator.file, name)};
-	if (false == twice.empty())
+	if (auto const twice{defined_twice(signal_file, Indicator.file, name)}; false == twice.empty())
 		tool.status += ". " + format(STR_C("Both the signal and the indicator define %s: the scenery keeps one of each, the indicator may not work"), twice.c_str());
 	signal_refresh(true);
 	signal_select(instance);
@@ -2592,8 +2587,7 @@ int editor_mode::orphan_read_list(signal_standing const &Standing, TTrack &Best,
 	auto const &location{Standing.include.location};
 	auto const axis{bezier{Best.m_paths[Path]}.point(nearest_on(Best, Path, location))};
 	auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1};
-	signal_spot spot;
-	if (signal_drop_at(Standing, Best, Path, location, side, spot))
+	if (signal_spot spot; signal_drop_at(Standing, Best, Path, location, side, spot))
 		return spot.list + (List >= 3 ? 3 : 0);
 	return Target;
 }
@@ -2662,8 +2656,7 @@ void editor_mode::orphan_circuits_taken(orphan_takeover &Takeover, orphan_record
 	// or one without a circuit
 	for (auto *track : Takeover.candidates)
 	{
-		auto const made{std::ranges::find(Created, track) != Created.end()};
-		if ((false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, *Record.track, 2.0))
+		if (auto const made{std::ranges::find(Created, track) != Created.end()}; (false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, *Record.track, 2.0))
 			continue;
 		if (in_circuits(*track, Record.circuits) || false == lies_along(*track, *Record.track))
 			continue;
@@ -3184,8 +3177,7 @@ void editor_mode::signal_batch_remove(scene::instance_handle const Instance, sig
 	if (false == scene::Layers.tracked(Instance) || false == scene::Layers.removable(Instance) || scene::Layers.instance(Instance).removed)
 		return;
 	auto const *standing{signal_standing_of(Instance)};
-	auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-	if (item != nullptr)
+	if (auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr}; item != nullptr)
 		signal_batch_detach(Instance, *item, Batch);
 	scene::Layers.removed(Instance, true);
 	Removed.push_back(Instance);
@@ -3404,8 +3396,7 @@ void editor_mode::render_signal_variants(signal_template const &Current, std::st
 			auto const &item{tool.templates[i]};
 			if (item.kind != Current.kind || group_of(item.mount, item.lamps, item.arms) != Key)
 				continue;
-			auto const label{item.name + lean_arrow(item.lean) + "##" + item.file};
-			if (ImGui::Selectable(label.c_str(), &item == &Current))
+			if (auto const label{item.name + lean_arrow(item.lean) + "##" + item.file}; ImGui::Selectable(label.c_str(), &item == &Current))
 				tool.chosen[tool.kind] = i;
 			if (ImGui::IsItemHovered() && false == item.description.empty())
 				ImGui::SetTooltip("%s\n%s", item.description.c_str(), item.file.c_str());
@@ -3673,8 +3664,7 @@ bool editor_mode::render_signal_gauge(signal_standing const &Found)
 		auto const *item{signal_template_of(Found.include.file)};
 		if ((item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
 		{
-			signal_spot spot;
-			if (signal_standing_spot(Found, spot))
+			if (signal_spot spot; signal_standing_spot(Found, spot))
 				signal_move_to(Found, spot, STR_C("Signal %s moved out of the gauge, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved out of the gauge, Ctrl+Z takes it back"));
 			else
 				m_signal.status = refused(STR_C("No track by the signal to take it from"));
@@ -4174,8 +4164,7 @@ void editor_mode::draw_signal_standing(signal_pen const &Pen, int const Index) c
 	auto const unread{false == standing.read.empty() && standing.track == nullptr};
 	auto const colour{standing_colour(selected, hovered, unread)};
 	Pen.mast(location, colour, selected || hovered ? 3.0f : 1.5f);
-	ImVec2 head;
-	if ((selected || hovered || unread) && Pen.projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
+	if (ImVec2 head; (selected || hovered || unread) && Pen.projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
 	{
 		auto const label{standing.name + (unread ? std::string{"  "} + STR(" not read") : std::string{})};
 		Pen.drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
@@ -4235,8 +4224,7 @@ void editor_mode::draw_signal_gauge(signal_pen const &Pen) const
 	if (auto const &gauge{tool.gauge}; tool.selected != 0 && gauge.instance == tool.selected && gauge.history == history_revision() && gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
 	{
 		ImU32 const warning{IM_COL32(255, 70, 50, 255)};
-		ImVec2 at;
-		if (Pen.projection.project(gauge.hit.point, at))
+		if (ImVec2 at; Pen.projection.project(gauge.hit.point, at))
 		{
 			Pen.drawlist->AddCircle(at, 9.0f, Pen.outline, 0, 5.0f);
 			Pen.drawlist->AddCircle(at, 9.0f, warning, 0, 3.0f);
