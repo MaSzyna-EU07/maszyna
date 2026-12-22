@@ -2,6 +2,7 @@
 #include "openxr_imp.h"
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
+#include "rendering/common/vrview.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -426,6 +427,19 @@ glm::ivec2 vr_openxr::get_target_size()
     return targetSize;
 }
 
+glm::vec4 vr_openxr::WindowPart(eye_e const Eye, float const Aspect)
+{
+    auto &eye{eyes[Eye]};
+    if (Aspect != eye.windowAspect)
+    {
+        auto const &fov{views[Eye].fov};
+        eye.windowPart = gfx::VrWindowPart({std::tan(fov.angleLeft), std::tan(fov.angleDown), std::tan(fov.angleRight), std::tan(fov.angleUp)}, Aspect, eye.hiddenTriangles);
+        // the headset hasn't told yet how wide the eyes see
+        eye.windowAspect = viewsLocated ? Aspect : 0.f;
+    }
+    return eye.windowPart;
+}
+
 viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
 {
     auto const &view{views[Eye]};
@@ -444,7 +458,7 @@ viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
     return proj;
 }
 
-std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye) const
+std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye)
 {
     auto const ask{load<PFN_xrGetVisibilityMaskKHR>("xrGetVisibilityMaskKHR")};
     if (ask == nullptr)
@@ -467,8 +481,12 @@ std::unique_ptr<TModel3d> vr_openxr::createHiddenArea(eye_e const Eye) const
     glm::vec2 const high{std::tan(fov.angleRight), std::tan(fov.angleUp)};
     gfx::vertex_array vertices;
     vertices.reserve(indices.size());
+    auto &triangles{eyes[Eye].hiddenTriangles};
     for (auto const index : indices)
-        vertices.emplace_back(glm::vec3{(glm::vec2{points[index].x, points[index].y} - low) / (high - low), 0.0f}, glm::vec3{0.0f}, glm::vec2{0.0f});
+    {
+        auto const &place{triangles.emplace_back((glm::vec2{points[index].x, points[index].y} - low) / (high - low))};
+        vertices.emplace_back(glm::vec3{place, 0.0f}, glm::vec3{0.0f}, glm::vec2{0.0f});
+    }
 
     auto model{std::make_unique<TModel3d>()};
     model->AppendChildFromGeometry("__root", "none", vertices, gfx::index_array());
@@ -483,6 +501,8 @@ TModel3d *vr_openxr::get_hiddenarea_mesh(eye_e const Eye)
     if (visibilityMask && viewsLocated && (false == eye.hiddenAreaMade))
     {
         eye.hiddenAreaMade = true;
+        eye.hiddenTriangles.clear();
+        eye.windowAspect = 0.f;
         eye.hiddenArea = createHiddenArea(Eye);
     }
     return eye.hiddenArea.get();

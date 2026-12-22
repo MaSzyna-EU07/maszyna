@@ -2286,7 +2286,12 @@ if (!Global.gfx_skippipeline)
             if (vp.custom_backbuffer && vp.real_window) {
                 if (vp.main)
                     target_size = Global.fb_size;
-                glViewport(0, 0, target_size.x, target_size.y);
+                glm::vec4 part{0.f, 0.f, 1.f, 1.f};
+                if (vr && (vp.proj_type == viewport_config::vr_left) && (target_size.y > 0))
+                    part = vr->WindowPart(vr_interface::eye_left, static_cast<float>(target_size.x) / static_cast<float>(target_size.y));
+                // the window shows the part of the eye which fits it, not the whole of it stretched: the whole goes past the edges
+                auto const whole{glm::vec2{target_size} / glm::vec2{part.z - part.x, part.w - part.y}};
+                glViewportIndexedf(0, -part.x * whole.x, -part.y * whole.y, whole.x, whole.y);
 
                 vp.backbuffer_tex->bind(0);
                 m_copy_shader->bind();

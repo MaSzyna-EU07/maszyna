@@ -4,6 +4,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <array>
 #include <cmath>
 
 // the view the controls are picked along with a vr headset, the same in both renderers: the camera moved and turned to the
@@ -38,4 +39,39 @@ TEST_CASE("vr pick view: the camera goes to the controller and turns with it")
 	auto const forward{glm::dvec3{glm::inverse(view) * glm::dvec4{0.0, 0.0, -1.0, 0.0}}};
 	CHECK(forward.x == doctest::Approx(-1.0));
 	CHECK(forward.z == doctest::Approx(0.0).epsilon(1e-6));
+}
+
+TEST_CASE("vr window part: the picture isn't stretched, whatever the proportions of the window")
+{
+	// the left eye of a headset sees farther to the left, and down
+	glm::vec4 const fov{-1.4f, -1.3f, 1.0f, 1.1f};
+	for (auto const aspect : {0.5f, 1.f, 16.f / 9.f, 4.f})
+	{
+		auto const part{gfx::VrWindowPart(fov, aspect, {})};
+		glm::vec2 const low{fov.x + part.x * 2.4f, fov.y + part.y * 2.4f};
+		glm::vec2 const high{fov.x + part.z * 2.4f, fov.y + part.w * 2.4f};
+		CHECK((high.x - low.x) / (high.y - low.y) == doctest::Approx(aspect));
+		// straight ahead is in the middle
+		CHECK(low.x + high.x == doctest::Approx(0.f).epsilon(1e-5));
+		CHECK(low.y + high.y == doctest::Approx(0.f).epsilon(1e-5));
+		CHECK(part.x >= -1e-5f);
+		CHECK(part.y >= -1e-5f);
+		CHECK(part.z <= 1.f + 1e-5f);
+		CHECK(part.w <= 1.f + 1e-5f);
+	}
+	CHECK(gfx::VrWindowPart(fov, 1.f, {}).z == doctest::Approx(1.f));
+}
+
+TEST_CASE("vr window part: what the headset hides isn't in it")
+{
+	glm::vec4 const fov{-1.f, -1.f, 1.f, 1.f};
+	// a corner cut off by the line x + y = 0.4
+	std::array const corner{glm::vec2{0.f, 0.f}, glm::vec2{0.4f, 0.f}, glm::vec2{0.f, 0.4f}};
+	auto const part{gfx::VrWindowPart(fov, 1.f, corner)};
+	CHECK(part.x == doctest::Approx(0.2f).epsilon(0.01));
+	CHECK(part.y == doctest::Approx(0.2f).epsilon(0.01));
+	CHECK(part.z == doctest::Approx(0.8f).epsilon(0.01));
+	// one which hides everything is left out of account
+	std::array const everything{glm::vec2{-3.f, -3.f}, glm::vec2{5.f, -3.f}, glm::vec2{0.f, 5.f}};
+	CHECK(gfx::VrWindowPart(fov, 1.f, everything).z == doctest::Approx(0.65f).epsilon(0.01));
 }

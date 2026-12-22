@@ -51,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 
 class world_environment;
 struct texture_source;
+struct VkExtent2D;
 struct VkRenderingInfo;
 struct VkDescriptorImageInfo;
 namespace vk14
@@ -490,6 +491,8 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void setupVrEye(viewport_config &Viewport) const;
 	void renderVrMask(viewport_config const &Viewport);
 	void copyVrImages();
+	// the part of an eye shown in the window of Extent, as texturewindow.frag takes it; none for the other viewports
+	std::optional<glm::vec4> vrWindowPart(viewport_config const &Viewport, VkExtent2D const &Extent) const;
 	void destroy_scene();
 	// the scene of the frame: the passes of the viewports
 	void render_scene();

@@ -1300,7 +1300,7 @@ void vulkan14_renderer::render_scene()
 	}
 	for (std::size_t i = 0; i < m_viewports.size(); ++i)
 	{
-		if (auto const &viewport{m_viewports[i]}; (viewport.window < ctx.windows.size()) && ctx.windows[viewport.window]->minimized())
+		if (auto const &viewport{m_viewports[i]}; (false == viewport.eye()) && (viewport.window < ctx.windows.size()) && ctx.windows[viewport.window]->minimized())
 		{
 			// nothing of it is shown, and a window without a size has no projection to draw with
 			continue;
@@ -4913,13 +4913,16 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	auto const srgb{Target != nullptr ? false : window.srgb()};
 	VkExtent2D const extent{Target != nullptr ? VkExtent2D{Target->desc().extent.width, Target->desc().extent.height} : window.extent()};
 	// the output encoded already goes as it is; an srgb output to a window which isn't (no srgb format of the surface) is encoded
-	auto const pipeline{post_pipeline("present.frag", static_cast<int>(format), (targets.srgb && (false == srgb)) ? 1 : 0)};
+	// an eye of a vr headset: the part of it which fits the window, not the whole of it stretched
+	auto const part{vrWindowPart(m_viewports[Index], extent)};
+	vk14::draw_constants constants;
+	constants.data[0] = part.value_or(glm::vec4{0.f});
+	auto const pipeline{post_pipeline(part ? "texturewindow.frag" : "present.frag", static_cast<int>(format), (targets.srgb && (false == srgb)) ? 1 : 0)};
 	if (pipeline == nullptr)
 	{
 		return;
 	}
-	drawPostQuad(m_commands, scene, pipeline, extent, vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL),
-	             vk14::draw_constants{});
+	drawPostQuad(m_commands, scene, pipeline, extent, vk14::image_descriptor(ctx.sampling.clamp_linear, (Source != nullptr ? Source : targets.output.get())->view(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL), constants);
 }
 
 // the texture of a window of python.displaywindows (texturewindow.frag), inside the rendering of the window: the part of it set by

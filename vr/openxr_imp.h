@@ -45,6 +45,7 @@ public:
 
     viewport_proj_config get_proj_config(eye_e) override;
     glm::ivec2 get_target_size() override;
+    glm::vec4 WindowPart(eye_e Eye, float Aspect) override;
     void begin_frame() override;
     void submit(eye_e, unsigned int Framebuffer) override;
     std::uint64_t VulkanTarget(eye_e Eye) override;
@@ -65,6 +66,9 @@ private:
         bool acquired{false};
         std::unique_ptr<TModel3d> hiddenArea;
         bool hiddenAreaMade{false};
+        std::vector<glm::vec2> hiddenTriangles; // of the area, in the picture
+        float windowAspect{0.f}; // the proportions windowPart is for, 0: none yet
+        glm::vec4 windowPart{0.f, 0.f, 1.f, 1.f};
     };
     struct controller
     {
@@ -107,7 +111,7 @@ private:
     bool buttonHeld(XrAction Action, XrPath Hand, bool &Pressed) const;
     // the next image of the eye, waited for; false when the frame isn't shown
     bool acquireImage(eye_state &Eye) const;
-    std::unique_ptr<TModel3d> createHiddenArea(eye_e Eye) const;
+    std::unique_ptr<TModel3d> createHiddenArea(eye_e Eye);
 
     XrInstance instance{XR_NULL_HANDLE};
     XrSystemId system{XR_NULL_SYSTEM_ID};

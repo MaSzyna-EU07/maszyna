@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/crashreporter.h"
 
 #include <format>
+#include <optional>
 
 void vulkan14_renderer::startVr()
 {
@@ -133,6 +134,17 @@ void vulkan14_renderer::renderVrMask(viewport_config const &Viewport)
 	draw_chunk(mask->Root->m_geometry.handle, true);
 	draw.cullface = cullface;
 	draw.program = program;
+}
+
+std::optional<glm::vec4> vulkan14_renderer::vrWindowPart(viewport_config const &Viewport, VkExtent2D const &Extent) const
+{
+	if ((!vrBackend) || (false == Viewport.eye()) || (Extent.height == 0))
+	{
+		return std::nullopt;
+	}
+	auto const part{vrBackend->WindowPart(Viewport.vrEye(), static_cast<float>(Extent.width) / static_cast<float>(Extent.height))};
+	glm::vec2 const scale{1.f / (part.z - part.x), 1.f / (part.w - part.y)};
+	return glm::vec4{glm::vec2{part.x, part.y} * scale, scale};
 }
 
 // the pictures of the eyes copied to the images of the headset, which counts the rows from the top: ours go from the bottom up, as in
