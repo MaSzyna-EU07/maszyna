@@ -2712,6 +2712,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool plan_angled_crossover(editor_track::switch_template const &shape, segment_data const &main, glm::dvec2 const &axis, glm::dvec3 const &frog, glm::dvec3 const &ground, crossover_plan &Plan) const;
 	bool start_curved_placement(TTrack *track, glm::dvec3 const &ground);
 	void twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First);
+	struct straights_drawing;
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;

@@ -46,18 +46,28 @@ http:
 
 using namespace track_mode;
 
-void editor_mode::draw_straights_overlay() const
+namespace
 {
-	screen_projection const projection;
-	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
-	glm::dvec3 const camera{Global.pCamera.Pos};
-	auto const nearby = [&](editor_track::straight const &Line) {
-		auto const offset{camera - Line.start};
-		auto const along{std::clamp(glm::dot(plan_of(offset), Line.direction), 0.0, Line.length)};
-		auto const closest{Line.start + glm::dvec3{Line.direction.x, 0.0, Line.direction.y} * along};
-		return plan_distance(closest, camera) < 3000.0;
-	};
-	auto const draw = [&](editor_track::straight const &Line, ImU32 const Color, float const Thickness) {
+
+bool straight_nearby(editor_track::straight const &Line, glm::dvec3 const &camera)
+{
+	auto const offset{camera - Line.start};
+	auto const along{std::clamp(glm::dot(plan_of(offset), Line.direction), 0.0, Line.length)};
+	auto const closest{Line.start + glm::dvec3{Line.direction.x, 0.0, Line.direction.y} * along};
+	return plan_distance(closest, camera) < 3000.0;
+}
+
+} // namespace
+
+// the parts of the overlay of the straights, drawn over the view
+struct editor_mode::straights_drawing
+{
+	straights_state const &state;
+	screen_projection const &projection;
+	ImDrawList *drawlist;
+
+	void draw(editor_track::straight const &Line, ImU32 const Color, float const Thickness) const
+	{
 		if (Line.tracks.empty())
 			return;
 		projection.line(drawlist, Line.start, Line.end, Color, Thickness);
@@ -67,19 +77,21 @@ void editor_mode::draw_straights_overlay() const
 			if (projection.project(point, screen))
 				drawlist->AddCircleFilled(screen, Thickness + 2.0f, Color);
 		}
-	};
-	for (int i = 0; i < static_cast<int>(m_straights.found.size()); ++i)
-	{
-		auto const &line{m_straights.found[i]};
-		if (nearby(line))
-			draw(line, i == m_straights.listed ? overlay_color::selected : IM_COL32(255, 255, 255, 110), i == m_straights.listed ? 4.0f : 2.0f);
 	}
-	for (auto const &member : m_straights.set)
-		draw(member, IM_COL32(255, 150, 30, 255), 4.0f);
-	draw(m_straights.current, overlay_color::selected, 4.0f);
-	if (m_straights.tool_placed)
+
+	void draw_found() const
 	{
-		auto const &state{m_straights};
+		glm::dvec3 const camera{Global.pCamera.Pos};
+		for (int i = 0; i < static_cast<int>(state.found.size()); ++i)
+		{
+			auto const &line{state.found[i]};
+			if (straight_nearby(line, camera))
+				draw(line, i == state.listed ? overlay_color::selected : IM_COL32(255, 255, 255, 110), i == state.listed ? 4.0f : 2.0f);
+		}
+	}
+
+	void draw_tool() const
+	{
 		auto const &line{state.tool_line};
 		ImVec2 screen;
 		if (projection.project(state.tool_point, screen))
@@ -108,9 +120,9 @@ void editor_mode::draw_straights_overlay() const
 			projection.line(drawlist, state.tool_point + along * length + shifted, line.end + shifted, overlay_color::marked, 3.0f);
 		}
 	}
-	if (m_straights.dragging && m_straights.fitting)
+
+	void draw_fit(alignment::result const &result) const
 	{
-		auto const &result{m_route.result};
 		if (result.length > 0.0 && result.profile.size() >= 2)
 		{
 			int const steps{std::clamp(static_cast<int>(result.length / 2.0), 2, 2000)};
@@ -123,9 +135,10 @@ void editor_mode::draw_straights_overlay() const
 			}
 		}
 	}
-	else if (m_straights.dragging)
+
+	void draw_drag() const
 	{
-		for (auto const &member : m_straights.drag_lines)
+		for (auto const &member : state.drag_lines)
 		{
 			for (auto const *track : member.tracks)
 			{
@@ -134,9 +147,10 @@ void editor_mode::draw_straights_overlay() const
 			}
 		}
 	}
-	else if (false == m_straights.current.tracks.empty())
+
+	void draw_handles() const
 	{
-		auto const &line{m_straights.current};
+		auto const &line{state.current};
 		std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
 		for (int i = 0; i < 3; ++i)
 		{
@@ -147,10 +161,67 @@ void editor_mode::draw_straights_overlay() const
 				drawlist->AddRectFilled(ImVec2(screen.x - 6.0f, screen.y - 6.0f), ImVec2(screen.x + 6.0f, screen.y + 6.0f), overlay_color::selected);
 			else
 				drawlist->AddCircleFilled(screen, 6.0f, overlay_color::selected, 4);
-			if (i == m_straights.handle)
+			if (i == state.handle)
 				drawlist->AddCircle(screen, 12.0f, overlay_color::highlight, 16, 2.5f);
 		}
 	}
+
+	// how far a neighbour lies from the straight, told at the middle of the stretch they run beside each other along
+	void draw_spacing(glm::dvec3 const &at, editor_track::straight const &line, editor_track::straight const &other, parallel_offer const &offer, bool const highlighted, double const lateral, ImU32 const tick) const
+	{
+		ImVec2 screen;
+		if (projection.project(at, screen))
+		{
+			auto const angle{glm::degrees(std::abs(std::asin(std::clamp(line.direction.x * other.direction.y - line.direction.y * other.direction.x, -1.0, 1.0))))};
+			auto const text{highlighted ? (offer.snaps ? format(STR_C("parallel  %.2f m"), offer.spacing) : format("%.2f -> %.2f m  %.1f°", std::abs(lateral), offer.spacing, offer.angle)) :
+			                             (angle > 0.05 ? format("%.2f m  %.1f°", std::abs(lateral), angle) : format("%.2f m", std::abs(lateral)))};
+			auto const *label{text.c_str()};
+			auto const size{ImGui::CalcTextSize(label)};
+			drawlist->AddRectFilled(ImVec2(screen.x - 4.0f, screen.y - 2.0f), ImVec2(screen.x + size.x + 4.0f, screen.y + size.y + 2.0f), IM_COL32(0, 0, 0, 190), 3.0f);
+			drawlist->AddText(screen, highlighted ? tick : IM_COL32(255, 230, 120, 255), label);
+		}
+	}
+
+	void draw_neighbour(editor_track::straight const &line, glm::dvec2 const &normal, editor_track::straight const &other, parallel_offer const &offer) const
+	{
+		auto const across = [&line, &normal](glm::dvec3 const &Point) { return glm::dot(plan_of(Point - line.start), normal); };
+		auto const a0{line.along(other.start)};
+		auto const a1{line.along(other.end)};
+		auto const from{std::max(0.0, std::min(a0, a1))};
+		auto const to{std::min(line.length, std::max(a0, a1))};
+		if (to <= from)
+			return;
+		auto const middle{(from + to) * 0.5};
+		auto const fraction{std::abs(a1 - a0) > 1e-6 ? (middle - a0) / (a1 - a0) : 0.0};
+		auto const lateral{across(other.start) + (across(other.end) - across(other.start)) * fraction};
+		glm::dvec3 const foot{line.start.x + line.direction.x * middle, line.start.y + line.grade * middle, line.start.z + line.direction.y * middle};
+		glm::dvec3 const target{foot.x + normal.x * lateral, foot.y, foot.z + normal.y * lateral};
+		bool const highlighted{offer.nearby && offer.neighbour == &other};
+		auto const tick{highlighted ? (offer.snaps ? IM_COL32(80, 230, 255, 255) : IM_COL32(255, 210, 60, 255)) : IM_COL32(255, 230, 120, 230)};
+		if (highlighted)
+			projection.line(drawlist, other.start, other.end, tick, 3.0f);
+		projection.line(drawlist, foot, target, tick, highlighted ? 3.0f : 1.5f);
+		draw_spacing((foot + target) * 0.5, line, other, offer, highlighted, lateral, tick);
+	}
+};
+
+void editor_mode::draw_straights_overlay() const
+{
+	screen_projection const projection;
+	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
+	straights_drawing const drawing{m_straights, projection, drawlist};
+	drawing.draw_found();
+	for (auto const &member : m_straights.set)
+		drawing.draw(member, IM_COL32(255, 150, 30, 255), 4.0f);
+	drawing.draw(m_straights.current, overlay_color::selected, 4.0f);
+	if (m_straights.tool_placed)
+		drawing.draw_tool();
+	if (m_straights.dragging && m_straights.fitting)
+		drawing.draw_fit(m_route.result);
+	else if (m_straights.dragging)
+		drawing.draw_drag();
+	else if (false == m_straights.current.tracks.empty())
+		drawing.draw_handles();
 	auto line{m_straights.dragging ? m_straights.drag_line : m_straights.current};
 	if (line.tracks.empty())
 		return;
@@ -170,36 +241,7 @@ void editor_mode::draw_straights_overlay() const
 	auto const offer{straight_parallel_offer(m_straights.dragging ? m_straights.drag_line : m_straights.current, offset)};
 	glm::dvec2 const normal{-line.direction.y, line.direction.x};
 	for (auto const &other : m_straights.neighbours)
-	{
-		auto const across = [&](glm::dvec3 const &Point) { return glm::dot(plan_of(Point - line.start), normal); };
-		auto const a0{line.along(other.start)};
-		auto const a1{line.along(other.end)};
-		auto const from{std::max(0.0, std::min(a0, a1))};
-		auto const to{std::min(line.length, std::max(a0, a1))};
-		if (to <= from)
-			continue;
-		auto const middle{(from + to) * 0.5};
-		auto const fraction{std::abs(a1 - a0) > 1e-6 ? (middle - a0) / (a1 - a0) : 0.0};
-		auto const lateral{across(other.start) + (across(other.end) - across(other.start)) * fraction};
-		glm::dvec3 const foot{line.start.x + line.direction.x * middle, line.start.y + line.grade * middle, line.start.z + line.direction.y * middle};
-		glm::dvec3 const target{foot.x + normal.x * lateral, foot.y, foot.z + normal.y * lateral};
-		bool const highlighted{offer.nearby && offer.neighbour == &other};
-		auto const tick{highlighted ? (offer.snaps ? IM_COL32(80, 230, 255, 255) : IM_COL32(255, 210, 60, 255)) : IM_COL32(255, 230, 120, 230)};
-		if (highlighted)
-			projection.line(drawlist, other.start, other.end, tick, 3.0f);
-		projection.line(drawlist, foot, target, tick, highlighted ? 3.0f : 1.5f);
-		ImVec2 screen;
-		if (projection.project((foot + target) * 0.5, screen))
-		{
-			auto const angle{glm::degrees(std::abs(std::asin(std::clamp(line.direction.x * other.direction.y - line.direction.y * other.direction.x, -1.0, 1.0))))};
-			auto const text{highlighted ? (offer.snaps ? format(STR_C("parallel  %.2f m"), offer.spacing) : format("%.2f -> %.2f m  %.1f°", std::abs(lateral), offer.spacing, offer.angle)) :
-			                             (angle > 0.05 ? format("%.2f m  %.1f°", std::abs(lateral), angle) : format("%.2f m", std::abs(lateral)))};
-			auto const *label{text.c_str()};
-			auto const size{ImGui::CalcTextSize(label)};
-			drawlist->AddRectFilled(ImVec2(screen.x - 4.0f, screen.y - 2.0f), ImVec2(screen.x + size.x + 4.0f, screen.y + size.y + 2.0f), IM_COL32(0, 0, 0, 190), 3.0f);
-			drawlist->AddText(screen, highlighted ? tick : IM_COL32(255, 230, 120, 255), label);
-		}
-	}
+		drawing.draw_neighbour(line, normal, other, offer);
 	if (offer.nearby && false == offer.snaps && std::abs(offer.correction) > 0.02)
 	{
 		auto const shift{glm::dvec3{normal.x, 0.0, normal.y} * offer.correction};
