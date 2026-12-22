@@ -380,12 +380,13 @@ bool TTrackFollower::ChangeTrack( double &Distance, int const End, bool const Pr
         Owner->MyTrack->RemoveDynamicObject( Owner );
     }
     auto const direction { fDirection }; // zapamiętany kierunek do sprawdzenia, czy się zmienił
+    auto const side { End != 0 ? 1 : -1 };
     // ustawia fDirection
-    auto *const next {
-        pCurrentTrack->eType == tt_Cross ?
-            pCurrentTrack->Connected( iSegment, fDirection ) :
-            pCurrentTrack->Connected( End ? 1 : -1, fDirection, LeavingPath() ) };
-    if( SetCurrentTrack( next, End ) == nullptr ) { return false; } // wyjście z błędem
+    if( auto *const next {
+            pCurrentTrack->eType == tt_Cross ?
+                pCurrentTrack->Connected( iSegment, fDirection ) :
+                pCurrentTrack->Connected( side, fDirection, LeavingPath() ) };
+        SetCurrentTrack( next, End ) == nullptr ) { return false; } // wyjście z błędem
 
     auto const turned { direction != fDirection }; // gdy zmiana kierunku toru (Point1->Point1, Point2->Point2)
     if( turned ) {
