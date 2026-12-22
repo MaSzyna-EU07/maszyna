@@ -7723,7 +7723,7 @@ draw_overlap_connector( overlap_drawing const &Drawing, double const T ) {
     auto const &a { Drawing.a };
     auto const &b { Drawing.b };
     auto hangers { catenary_span_hangers( Drawing.mine ) };
-    if( auto *span { other_span_at( Drawing, a + ( b - a ) * T ) }; span != nullptr ) { std::ranges::copy( catenary_span_hangers( *span ), std::back_inserter( hangers ) ); }
+    if( auto const *span { other_span_at( Drawing, a + ( b - a ) * T ) }; span != nullptr ) { std::ranges::copy( catenary_span_hangers( *span ), std::back_inserter( hangers ) ); }
     overlap_place place;
     place.at = connector_clear_of( a, b, T, hangers );
     auto &here { place.here };
