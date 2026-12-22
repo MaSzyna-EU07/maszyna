@@ -1,0 +1,1377 @@
+= straight
+valid length 500.0000 extended 0.0000 0.0000
+element 0 vertex -1 at 0.0000 length 500.0000 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 500.0000 0.0000 0.0000 0.0000
+= ends not on one straight
+invalid length 0.0000 extended 0.0000 0.0000
+error The ends don't lie on a common straight line, add a vertex
+= no direction
+invalid length 0.0000 extended 0.0000 0.0000
+error The direction of an end of the fragment is undefined, its end path has zero length
+= parallel tangents
+invalid length 0.0000 extended 0.0000 0.0000
+error Tangents of the ends are parallel, use two vertices
+= tangents crossing outside
+invalid length 0.0000 extended 0.0000 0.0000
+error Tangents of the ends intersect outside of the fragment, turn the longer way or use two vertices
+= a tangent of no length
+invalid length 0.0000 extended 0.0000 0.0000
+error Tangent 2 has zero length
+= a turn back
+invalid length 0.0000 extended 0.0000 0.0000
+error Vertex 1: a turn of about 180 or 360 degrees needs one more vertex
+= no turn at a vertex
+valid length 697.3262 extended 0.0000 0.0000
+warning Vertex 2: R reduced from 1000.0 to 493.3 m, transitions to 0.0 / 0.0 m, to fit between the ends
+warning Vertex 2: unbalanced acceleration 1.56 m/s2 exceeds 0.60 m/s2 (cant at least 147 mm)
+warning Vertex 2: transition curves shorter than the required 145 m
+element 0 vertex -1 at 0.0000 length 300.0000 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 2 vertex 1 at 300.0000 length 197.3262 R 493.3155 turn 1 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 0 vertex -1 at 497.3262 length 200.0000 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 1 R 493.3155 transitions 0.0000 0.0000 arc 197.3262 tangents 100.0000 100.0000 unbalanced 1.56412 cant 0.000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 300.0000 0.0000 4000.0000 0.0000
+profile 398.6631 0.0000 4000.0000 0.0000
+profile 697.3262 0.0000 0.0000 0.0000
+= an arc with transitions
+valid length 596.6211 extended 0.0000 0.0000
+warning Vertex 1: unbalanced acceleration 0.76 m/s2 exceeds 0.60 m/s2 (cant at least 105 mm)
+warning Vertex 1: transition curves shorter than the required 80 m
+element 0 vertex -1 at 0.0000 length 148.2856 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 148.2856 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 2 vertex 0 at 208.2856 length 180.0499 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 3 vertex 0 at 388.3355 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 0 vertex -1 at 448.3355 length 148.2856 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 600.0000 transitions 60.0000 60.0000 arc 180.0499 tangents 151.7144 151.7144 unbalanced 0.76281 cant 80.000
+cant 148.2856 0.0000
+cant 208.2856 80.0000
+cant 388.3355 80.0000
+cant 448.3355 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 298.3105 0.0000 4000.0000 0.0000
+profile 596.6211 0.0000 0.0000 0.0000
+= an arc with clothoids
+valid length 596.6516 extended 0.0000 0.0000
+warning Vertex 1: unbalanced acceleration 0.76 m/s2 exceeds 0.60 m/s2 (cant at least 105 mm)
+warning Vertex 1: transition curves shorter than the required 80 m
+element 0 vertex -1 at 0.0000 length 148.3258 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 148.3258 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 2 vertex 0 at 208.3258 length 180.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 3 vertex 0 at 388.3258 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 0 vertex -1 at 448.3258 length 148.3258 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 600.0000 transitions 60.0000 60.0000 arc 180.0000 tangents 151.6742 151.6742 unbalanced 0.76281 cant 80.000
+cant 148.3258 0.0000
+cant 208.3258 80.0000
+cant 388.3258 80.0000
+cant 448.3258 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 298.3258 0.0000 4000.0000 0.0000
+profile 596.6516 0.0000 0.0000 0.0000
+= an arc without transitions
+valid length 598.3740 extended 0.0000 0.0000
+warning Vertex 1: R 300 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 2.18 m/s2 exceeds 0.60 m/s2 (cant at least 302 mm)
+warning Vertex 1: transition curves shorter than the required 205 m
+warning Vertex 1: cant without a transition curve to ramp it
+element 0 vertex -1 at 0.0000 length 239.1870 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 2 vertex 0 at 239.1870 length 120.0000 R 300.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 0 vertex -1 at 359.1870 length 239.1870 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 300.0000 transitions 0.0000 0.0000 arc 120.0000 tangents 60.8130 60.8130 unbalanced 2.17962 cant 60.000
+cant 239.1870 0.0000
+cant 239.1870 60.0000
+cant 359.1870 60.0000
+cant 359.1870 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 299.1870 0.0000 4000.0000 0.0000
+profile 598.3740 0.0000 0.0000 0.0000
+= transitions too long for the bend
+valid length 599.9332 extended 0.0000 0.0000
+warning Vertex 1: transition curves shortened to 40.0 / 40.0 m to fit the deflection angle
+warning Vertex 1: the circular arc is 0 m, the norms ask for 40 m; all of it fits from R 1300 m
+warning Vertex 1: cant lowered to 40 mm, the shortened transition curves can't ramp more
+warning Vertex 1: R 400 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 1.67 m/s2 exceeds 0.60 m/s2 (cant at least 203 mm)
+warning Vertex 1: transition curves shorter than the required 155 m
+element 0 vertex -1 at 0.0000 length 259.9332 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 259.9332 length 40.0334 R 400.0000 turn 1 curvature 0.0000000 0.0000000 cant 40.000 0.000 0.000
+element 3 vertex 0 at 299.9666 length 40.0334 R 400.0000 turn 1 curvature 0.0000000 0.0000000 cant 40.000 0.000 0.000
+element 0 vertex -1 at 339.9999 length 259.9332 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 400.0000 transitions 40.0334 40.0334 arc 0.0000 tangents 40.0668 40.0668 unbalanced 1.66741 cant 40.000
+cant 259.9332 0.0000
+cant 299.9666 40.0000
+cant 339.9999 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 299.9666 0.0000 4000.0000 0.0000
+profile 599.9332 0.0000 0.0000 0.0000
+= a curve too large for the straights
+valid length 162.8719 extended 0.0000 0.0000
+warning Vertex 1: R reduced from 900.0 to 114.4 m, transitions to 60.0 / 60.0 m, to fit between the ends
+warning Vertex 1: the circular arc is 33 m, the norms ask for 40 m; all of it fits from R 125 m
+warning Vertex 1: R 114 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 6.22 m/s2 exceeds 0.60 m/s2 (cant at least 939 mm)
+warning Vertex 1: transition curves shorter than the required 580 m
+element 1 vertex 0 at 0.0000 length 60.0000 R 114.4394 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 2 vertex 0 at 60.0000 length 32.8719 R 114.4394 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 3 vertex 0 at 92.8719 length 60.0000 R 114.4394 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 0 vertex -1 at 152.8719 length 10.0000 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 114.4394 transitions 60.0000 60.0000 arc 32.8719 tangents 80.0000 80.0000 unbalanced 6.21928 cant 80.000
+cant 0.0000 0.0000
+cant 60.0000 80.0000
+cant 92.8719 80.0000
+cant 152.8719 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 76.4360 0.0000 4000.0000 0.0000
+profile 162.8719 0.0000 0.0000 0.0000
+= a curve reaching past the start
+valid length 370.8202 extended 109.2131 0.0000
+warning Vertex 1: R 400 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 1.54 m/s2 exceeds 0.60 m/s2 (cant at least 203 mm)
+warning Vertex 1: transition curves shorter than the required 145 m
+element 1 vertex 0 at 0.0000 length 40.0000 R 400.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 2 vertex 0 at 40.0000 length 280.0333 R 400.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 3 vertex 0 at 320.0333 length 40.0000 R 400.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 0 vertex -1 at 360.0333 length 10.7869 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 400.0000 transitions 40.0000 40.0000 arc 280.0333 tangents 189.2131 189.2131 unbalanced 1.53661 cant 60.000
+cant 0.0000 0.0000
+cant 40.0000 60.0000
+cant 320.0333 60.0000
+cant 360.0333 0.0000
+profile 0.0000 -1.0921 0.0000 0.0000
+profile 180.0166 -0.5620 4000.0000 0.0000
+profile 370.8202 0.0000 0.0000 0.0000
+= two curves sharing a straight
+valid length 610.7982 extended 0.0000 0.0000
+warning Vertex 1: R reduced from 700.0 to 365.5 m, transitions to 50.0 / 50.0 m, to fit between the ends
+warning Vertex 2: R reduced from 500.0 to 263.2 m, transitions to 40.0 / 40.0 m, to fit between the ends
+warning Vertex 1: R 365 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 1.59 m/s2 exceeds 0.60 m/s2 (cant at least 231 mm)
+warning Vertex 1: transition curves shorter than the required 150 m
+warning Vertex 2: R 263 m is below the minimum 488 m for 100 km/h
+warning Vertex 2: unbalanced acceleration 2.54 m/s2 exceeds 0.60 m/s2 (cant at least 357 mm)
+warning Vertex 2: transition curves shorter than the required 240 m
+element 0 vertex -1 at 0.0000 length 81.5527 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 81.5527 length 50.0000 R 365.4530 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 2 vertex 0 at 131.5527 length 132.8043 R 365.4530 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 3 vertex 0 at 264.3570 length 50.0000 R 365.4530 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 1 vertex 1 at 314.3570 length 40.0000 R 263.1952 turn -1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 2 vertex 1 at 354.3570 length 117.9939 R 263.1952 turn -1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 3 vertex 1 at 472.3508 length 40.0000 R 263.1952 turn -1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 0 vertex -1 at 512.3508 length 98.4473 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 365.4530 transitions 50.0000 50.0000 arc 132.8043 tangents 118.4473 118.4473 unbalanced 1.58817 cant 80.000
+curve 1 R 263.1952 transitions 40.0000 40.0000 arc 117.9939 tangents 101.5527 101.5527 unbalanced 2.53928 cant 60.000
+cant 81.5527 0.0000
+cant 131.5527 80.0000
+cant 264.3570 80.0000
+cant 314.3570 0.0000
+cant 354.3570 -60.0000
+cant 472.3508 -60.0000
+cant 512.3508 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 197.9548 0.0000 4000.0000 0.0000
+profile 413.3539 0.0000 4000.0000 0.0000
+profile 610.7982 0.0000 0.0000 0.0000
+= the longer way round
+valid length 1116.1167 extended 0.0000 0.0000
+warning Vertex 1: R 80 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 9.65 m/s2 exceeds 0.60 m/s2 (cant at least 1383 mm)
+warning Vertex 1: transition curves shorter than the required 895 m
+element 0 vertex -1 at 0.0000 length 354.7309 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 2 vertex 0 at 354.7309 length 406.6548 R 80.0000 turn -1 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 0 vertex -1 at 761.3858 length 354.7309 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 80.0000 transitions 0.0000 0.0000 arc 406.6548 tangents 54.7309 54.7309 unbalanced 9.64506 cant 0.000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 558.0584 0.0000 4000.0000 0.0000
+profile 1116.1167 0.0000 0.0000 0.0000
+= two transitions meeting
+valid length 599.9687 extended 0.0000 0.0000
+element 0 vertex -1 at 0.0000 length 224.9687 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 224.9687 length 75.0156 R 1500.0000 turn 1 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 3 vertex 0 at 299.9844 length 75.0156 R 1500.0000 turn 1 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 0 vertex -1 at 375.0000 length 224.9687 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 1500.0000 transitions 75.0156 75.0156 arc 0.0000 tangents 75.0313 75.0313 unbalanced 0.51440 cant 0.000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 299.9844 0.0000 4000.0000 0.0000
+profile 599.9687 0.0000 0.0000 0.0000
+= a compound curve
+valid length 597.6623 extended 0.0000 0.0000
+warning Vertex 1: R 300 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 1.92 m/s2 exceeds 0.60 m/s2
+warning Vertex 1: transition curves shorter than the required 80 m
+warning Vertex 1: the transition curve between R 600 and R 300 m shorter than the required 40 m
+element 0 vertex -1 at 0.0000 length 173.9274 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 4 vertex 0 at 173.9274 length 50.0000 R 600.0000 turn 1 curvature 0.0000000 0.0016667 cant 50.000 0.000 50.000
+element 4 vertex 0 at 223.9274 length 60.0000 R 600.0000 turn 1 curvature 0.0016667 0.0016667 cant 50.000 50.000 50.000
+element 4 vertex 0 at 283.9274 length 30.0000 R 300.0000 turn 1 curvature 0.0016667 0.0033333 cant 100.000 50.000 100.000
+element 4 vertex 0 at 313.9274 length 30.0000 R 300.0000 turn 1 curvature 0.0033333 0.0033333 cant 100.000 100.000 100.000
+element 4 vertex 0 at 343.9274 length 50.0000 R 300.0000 turn 1 curvature 0.0033333 0.0000000 cant 100.000 100.000 0.000
+element 0 vertex -1 at 393.9274 length 203.7349 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 600.0000 transitions 50.0000 50.0000 arc 220.0000 tangents 126.0726 96.2651 unbalanced 1.91802 cant 100.000
+cant 173.9274 0.0000
+cant 223.9274 50.0000
+cant 283.9274 50.0000
+cant 313.9274 100.0000
+cant 343.9274 100.0000
+cant 393.9274 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 283.9274 0.0000 4000.0000 0.0000
+profile 597.6623 0.0000 0.0000 0.0000
+= a compound curve too large
+valid length 160.9703 extended 0.0000 0.0000
+warning Vertex 1: R reduced from 900.0 to 219.9 m, transitions to 12.2 / 12.2 m, to fit between the ends
+warning Vertex 1: R 73 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 9.87 m/s2 exceeds 0.60 m/s2
+warning Vertex 1: transition curves shorter than the required 40 m
+warning Vertex 1: the transition curve between R 220 and R 73 m shorter than the required 30 m
+element 4 vertex 0 at 0.0000 length 12.2193 R 219.9481 turn 1 curvature 0.0000000 0.0045465 cant 33.333 0.000 33.333
+element 4 vertex 0 at 12.2193 length 79.4257 R 219.9481 turn 1 curvature 0.0045465 0.0045465 cant 33.333 33.333 33.333
+element 4 vertex 0 at 91.6450 length 7.3316 R 73.3160 turn 1 curvature 0.0045465 0.0136396 cant 100.000 33.333 100.000
+element 4 vertex 0 at 98.9766 length 26.4752 R 73.3160 turn 1 curvature 0.0136396 0.0136396 cant 100.000 100.000 100.000
+element 4 vertex 0 at 125.4519 length 12.2193 R 73.3160 turn 1 curvature 0.0136396 0.0000000 cant 100.000 100.000 0.000
+element 0 vertex -1 at 137.6712 length 23.2991 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 219.9481 transitions 12.2193 12.2193 arc 137.6712 tangents 90.0000 56.7009 unbalanced 9.87037 cant 100.000
+cant 0.0000 0.0000
+cant 12.2193 33.3333
+cant 91.6450 33.3333
+cant 98.9766 100.0000
+cant 125.4519 100.0000
+cant 137.6712 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 68.8356 0.0000 4000.0000 0.0000
+profile 160.9703 0.0000 0.0000 0.0000
+= on from a curve
+invalid length 655.9326 extended 0.0000 0.0000
+error Vertex 1: the curve ends 64.91 m past the fixed end
+warning Vertex 1: the transition curve between the curve of the adjoining track and R 1691 m is shorter than the required 90 m
+warning Vertex 1: transition curves shorter than the required 60 m
+element 4 vertex 0 at 0.0000 length 50.0000 R 600.0000 turn 1 curvature 0.0016667 0.0005914 cant 60.000 40.000 60.000
+element 4 vertex 0 at 50.0000 length 555.9326 R 1690.9746 turn 1 curvature 0.0005914 0.0005914 cant 60.000 60.000 60.000
+element 4 vertex 0 at 605.9326 length 50.0000 R 1690.9746 turn 1 curvature 0.0005914 0.0000000 cant 60.000 60.000 0.000
+curve 0 R 1690.9746 transitions 50.0000 50.0000 arc 655.9326 tangents 300.0000 364.9127 unbalanced 0.06391 cant 60.000
+cant 0.0000 40.0000
+cant 50.0000 60.0000
+cant 605.9326 60.0000
+cant 655.9326 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 327.9663 0.0000 4000.0000 0.0000
+profile 655.9326 0.0000 0.0000 0.0000
+= on from a curve without a transition
+valid length 591.9786 extended 0.0000 0.0000
+warning Vertex 1: the transition curve between the curve of the adjoining track and R 1480 m is shorter than the required 75 m
+warning Vertex 1: transition curves shorter than the required 40 m
+element 4 vertex 0 at 0.0000 length 591.9786 R 1479.9465 turn 1 curvature 0.0006757 0.0006757 cant 40.000 40.000 40.000
+curve 0 R 1479.9465 transitions 0.0000 0.0000 arc 591.9786 tangents 300.0000 300.0000 unbalanced 0.25977 cant 40.000
+cant 0.0000 40.0000
+cant 591.9786 40.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 295.9893 0.0000 4000.0000 0.0000
+profile 591.9786 0.0000 0.0000 0.0000
+= on from a switch, one arc
+valid length 445.2448 extended 0.0000 0.0000
+warning Vertex 1: unbalanced acceleration 1.02 m/s2 exceeds 0.60 m/s2
+element 4 vertex 0 at 0.0000 length 40.1613 R 600.0000 turn 1 curvature 0.0016667 0.0016667 cant 40.000 40.000 40.000
+element 4 vertex 0 at 40.1613 length 399.6774 R 600.0000 turn 1 curvature 0.0016667 0.0000000 cant 40.000 40.000 0.000
+element 0 vertex -1 at 439.8387 length 5.4061 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 600.0000 transitions 0.0000 399.6774 arc 439.8387 tangents 150.0000 294.5939 unbalanced 1.02441 cant 40.000
+cant 0.0000 40.0000
+cant 40.1613 40.0000
+cant 439.8387 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 219.9193 0.0000 4000.0000 0.0000
+profile 445.2448 0.0000 0.0000 0.0000
+= on from a switch, no room
+invalid length 0.0000 extended 0.0000 0.0000
+error Vertex 1: no curve goes on from the curve of the adjoining track (R 600 m) to the straight after it
+= on from a switch, two arcs
+invalid length 989.7136 extended 0.0000 0.0000
+error Vertex 1: the curve ends 402.59 m past the fixed end
+warning Vertex 1: unbalanced acceleration 1.02 m/s2 exceeds 0.60 m/s2
+warning Vertex 1: the transition curve between R 600 and R 4373 m shorter than the required 85 m
+element 4 vertex 0 at 0.0000 length 109.7560 R 600.0000 turn 1 curvature 0.0016667 0.0016667 cant 40.000 40.000 40.000
+element 4 vertex 0 at 109.7560 length 30.0000 R 600.0000 turn 1 curvature 0.0016667 0.0002287 cant 40.000 40.000 8.232
+element 4 vertex 0 at 139.7560 length 799.9576 R 4373.1072 turn 1 curvature 0.0002287 0.0002287 cant 8.232 8.232 8.232
+element 4 vertex 0 at 939.7136 length 50.0000 R 4373.1072 turn 1 curvature 0.0002287 0.0000000 cant 8.232 8.232 0.000
+curve 0 R 600.0000 transitions 0.0000 50.0000 arc 989.7136 tangents 300.0000 702.5879 unbalanced 1.02441 cant 40.000
+cant 0.0000 40.0000
+cant 109.7560 40.0000
+cant 139.7560 8.2321
+cant 939.7136 8.2321
+cant 989.7136 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 494.8568 0.0000 4000.0000 0.0000
+profile 989.7136 0.0000 0.0000 0.0000
+= on from a curve, another curve after
+invalid length 611.4333 extended 0.0000 0.0000
+error Curves of vertices 1 and 2 overlap by 0.02 m
+warning Vertex 2: R reduced from 1500.0 to 1.5 m, transitions to 0.0 / 0.0 m, to fit between the ends
+warning Vertex 2: the circular arc is 1 m, the norms ask for 40 m; all of it fits from R 133 m
+warning Vertex 2: cant lowered to 0 mm, the shortened transition curves can't ramp more
+warning Vertex 1: unbalanced acceleration 0.70 m/s2 exceeds 0.60 m/s2
+warning Vertex 1: the transition curve between the curve of the adjoining track and R 802 m is shorter than the required 35 m
+warning Vertex 1: transition curves shorter than the required 65 m
+warning Vertex 2: R 1 m is below the minimum 488 m for 100 km/h
+warning Vertex 2: unbalanced acceleration 514.40 m/s2 exceeds 0.60 m/s2 (cant at least 78563 mm)
+warning Vertex 2: transition curves shorter than the required 47630 m
+element 4 vertex 0 at 0.0000 length 30.0000 R 600.0000 turn 1 curvature 0.0016667 0.0012467 cant 40.000 40.000 40.000
+element 4 vertex 0 at 30.0000 length 350.9973 R 802.0996 turn 1 curvature 0.0012467 0.0012467 cant 40.000 40.000 40.000
+element 4 vertex 0 at 380.9973 length 30.0000 R 802.0996 turn 1 curvature 0.0012467 0.0000000 cant 40.000 40.000 0.000
+element 2 vertex 1 at 410.9973 length 0.9000 R 1.5000 turn -1 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 0 vertex -1 at 411.8973 length 199.5360 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 802.0996 transitions 30.0000 30.0000 arc 410.9973 tangents 200.0000 219.5593 unbalanced 0.70038 cant 40.000
+curve 1 R 1.5000 transitions 0.0000 0.0000 arc 0.9000 tangents 0.4640 0.4640 unbalanced 514.40329 cant 0.000
+cant 0.0000 40.0000
+cant 30.0000 40.0000
+cant 380.9973 40.0000
+cant 410.9973 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 205.4987 0.0000 4000.0000 0.0000
+profile 411.4473 0.0000 4000.0000 0.0000
+profile 611.4333 0.0000 0.0000 0.0000
+= into a curve
+invalid length 655.9326 extended 0.0000 0.0000
+error Vertex 1: the curve starts 64.91 m before the fixed start
+warning Vertex 1: the transition curve between the curve of the adjoining track and R 1691 m is shorter than the required 90 m
+warning Vertex 1: transition curves shorter than the required 60 m
+element 4 vertex 0 at 0.0000 length 50.0000 R 1690.9746 turn 1 curvature 0.0000000 0.0005914 cant 60.000 0.000 60.000
+element 4 vertex 0 at 50.0000 length 555.9326 R 1690.9746 turn 1 curvature 0.0005914 0.0005914 cant 60.000 60.000 60.000
+element 4 vertex 0 at 605.9326 length 50.0000 R 600.0000 turn 1 curvature 0.0005914 0.0016667 cant 60.000 60.000 40.000
+curve 0 R 1690.9746 transitions 50.0000 50.0000 arc 655.9326 tangents 364.9127 300.0000 unbalanced 0.06391 cant 60.000
+cant 0.0000 0.0000
+cant 50.0000 60.0000
+cant 605.9326 60.0000
+cant 655.9326 40.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 327.9663 0.0000 4000.0000 0.0000
+profile 655.9326 0.0000 0.0000 0.0000
+= into a switch, one arc
+valid length 445.2448 extended 0.0000 0.0000
+warning Vertex 1: unbalanced acceleration 1.02 m/s2 exceeds 0.60 m/s2
+element 0 vertex -1 at 0.0000 length 5.4061 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 4 vertex 0 at 5.4061 length 399.6774 R 600.0000 turn 1 curvature 0.0000000 0.0016667 cant 40.000 0.000 40.000
+element 4 vertex 0 at 405.0835 length 40.1613 R 600.0000 turn 1 curvature 0.0016667 0.0016667 cant 40.000 40.000 40.000
+curve 0 R 600.0000 transitions 399.6774 0.0000 arc 439.8387 tangents 294.5939 150.0000 unbalanced 1.02441 cant 40.000
+cant 5.4061 0.0000
+cant 405.0835 40.0000
+cant 445.2448 40.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 225.3255 0.0000 4000.0000 0.0000
+profile 445.2448 0.0000 0.0000 0.0000
+= into a switch, two arcs
+invalid length 989.7136 extended 0.0000 0.0000
+error Vertex 1: the curve starts 402.59 m before the fixed start
+warning Vertex 1: unbalanced acceleration 1.02 m/s2 exceeds 0.60 m/s2
+warning Vertex 1: the transition curve between R 4373 and R 600 m shorter than the required 85 m
+element 4 vertex 0 at 0.0000 length 50.0000 R 4373.1072 turn 1 curvature 0.0000000 0.0002287 cant 8.232 0.000 8.232
+element 4 vertex 0 at 50.0000 length 799.9576 R 4373.1072 turn 1 curvature 0.0002287 0.0002287 cant 8.232 8.232 8.232
+element 4 vertex 0 at 849.9576 length 30.0000 R 600.0000 turn 1 curvature 0.0002287 0.0016667 cant 40.000 8.232 40.000
+element 4 vertex 0 at 879.9576 length 109.7560 R 600.0000 turn 1 curvature 0.0016667 0.0016667 cant 40.000 40.000 40.000
+curve 0 R 4373.1072 transitions 50.0000 0.0000 arc 989.7136 tangents 702.5879 300.0000 unbalanced 1.02441 cant 40.000
+cant 0.0000 0.0000
+cant 50.0000 8.2321
+cant 849.9576 8.2321
+cant 879.9576 40.0000
+cant 989.7136 40.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 494.8568 0.0000 4000.0000 0.0000
+profile 989.7136 0.0000 0.0000 0.0000
+= an adjoining curve turning away
+valid length 596.6211 extended 0.0000 0.0000
+warning Vertex 1: unbalanced acceleration 0.76 m/s2 exceeds 0.60 m/s2 (cant at least 105 mm)
+warning Vertex 1: transition curves shorter than the required 80 m
+element 0 vertex -1 at 0.0000 length 148.2856 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 148.2856 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 2 vertex 0 at 208.2856 length 180.0499 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 3 vertex 0 at 388.3355 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 0 vertex -1 at 448.3355 length 148.2856 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 600.0000 transitions 60.0000 60.0000 arc 180.0499 tangents 151.7144 151.7144 unbalanced 0.76281 cant 80.000
+cant 148.2856 0.0000
+cant 208.2856 80.0000
+cant 388.3355 80.0000
+cant 448.3355 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 298.3105 0.0000 4000.0000 0.0000
+profile 596.6211 0.0000 0.0000 0.0000
+= cant ramps of their own
+valid length 596.6211 extended 0.0000 0.0000
+warning Vertex 1: unbalanced acceleration 0.76 m/s2 exceeds 0.60 m/s2 (cant at least 105 mm)
+warning Vertex 1: transition curves shorter than the required 80 m
+warning Vertex 1: the cant ramp of 50.0 m is shorter than the 80 m a cant of 80 mm asks for
+warning Vertex 1: the cant ramp of 30.0 m is shorter than the 80 m a cant of 80 mm asks for
+element 0 vertex -1 at 0.0000 length 148.2856 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 148.2856 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 2 vertex 0 at 208.2856 length 180.0499 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 3 vertex 0 at 388.3355 length 60.0000 R 600.0000 turn 1 curvature 0.0000000 0.0000000 cant 80.000 0.000 0.000
+element 0 vertex -1 at 448.3355 length 148.2856 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 600.0000 transitions 60.0000 60.0000 arc 180.0499 tangents 151.7144 151.7144 unbalanced 0.76281 cant 80.000
+cant 108.2856 0.0000
+cant 158.2856 80.0000
+cant 208.2856 80.0000
+cant 388.3355 80.0000
+cant 408.3355 80.0000
+cant 438.3355 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 298.3105 0.0000 4000.0000 0.0000
+profile 596.6211 0.0000 0.0000 0.0000
+= a grade
+valid length 611.0262 extended 0.0000 0.0000
+warning Vertex 1: R 300 m is below the minimum 488 m for 100 km/h
+warning Vertex 1: unbalanced acceleration 2.18 m/s2 exceeds 0.60 m/s2 (cant at least 302 mm)
+warning Vertex 1: transition curves shorter than the required 205 m
+warning Vertex 2: R 300 m is below the minimum 488 m for 100 km/h
+warning Vertex 2: unbalanced acceleration 2.18 m/s2 exceeds 0.60 m/s2 (cant at least 302 mm)
+warning Vertex 2: transition curves shorter than the required 205 m
+warning Straight between curves is 20.5 m long, less than 83 m
+element 0 vertex -1 at 0.0000 length 108.3466 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 0 at 108.3466 length 30.0000 R 300.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 2 vertex 0 at 138.3466 length 120.0250 R 300.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 3 vertex 0 at 258.3716 length 30.0000 R 300.0000 turn 1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 0 vertex -1 at 288.3716 length 20.4881 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+element 1 vertex 1 at 308.8597 length 30.0000 R 300.0000 turn -1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 2 vertex 1 at 338.8597 length 150.0250 R 300.0000 turn -1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 3 vertex 1 at 488.8847 length 30.0000 R 300.0000 turn -1 curvature 0.0000000 0.0000000 cant 60.000 0.000 0.000
+element 0 vertex -1 at 518.8847 length 92.1415 R 0.0000 turn 0 curvature 0.0000000 0.0000000 cant 0.000 0.000 0.000
+curve 0 R 300.0000 transitions 30.0000 30.0000 arc 120.0250 tangents 91.6534 91.6534 unbalanced 2.17962 cant 60.000
+curve 1 R 300.0000 transitions 30.0000 30.0000 arc 150.0250 tangents 107.8585 107.8585 unbalanced 2.17962 cant 60.000
+cant 108.3466 0.0000
+cant 138.3466 60.0000
+cant 258.3716 60.0000
+cant 288.3716 0.0000
+cant 308.8597 0.0000
+cant 338.8597 -60.0000
+cant 488.8847 -60.0000
+cant 518.8847 0.0000
+profile 0.0000 0.0000 0.0000 0.0000
+profile 198.3591 1.2985 4000.0000 0.0000
+profile 413.8722 2.7094 4000.0000 0.0000
+profile 611.0262 4.0000 0.0000 0.0000
+= compute
+1 2806 a86bce0c -1741.8622721
+2 504 811c9dc5 1864.2962722
+3 1913 2482a3c4 3144.9152041
+4 1726 9644e8b2 3955.8534683
+5 2160 7e335905 6561.7792645
+7 1447 85e6337c 5952.2690606
+8 840 811c9dc5 3346.1044693
+10 2775 7c141c43 7753.1351096
+11 357 811c9dc5 1569.2802095
+13 1143 ceaa7685 840.0316625
+14 43 ac310ac6 105.4178010
+15 1846 3adf8729 5440.9610771
+16 97 5166550a 393.8895936
+17 1131 55c86582 -743.3873732
+18 1305 b05ef9d0 2373.9753292
+19 104 09c3b2e7 188.8358545
+20 580 831db7fa -200.0691891
+21 78 09c3b2e7 311.7071279
+22 1480 d15cf8b3 2695.6510197
+23 1447 85e6337c 5952.2690606
+24 857 811c9dc5 3392.8757924
+25 85 5166550a 278.9294195
+26 718 925a4dfc 930.3808547
+28 81 fea4e48e 241.3283051
+29 1477 f47ed683 5105.8707880
+30 925 811c9dc5 916.1945358
+31 782 dda46060 1617.0694416
+32 1139 40ed3d84 1775.0480821
+33 1500 5065616c 18.0042406
+34 782 dda46060 1617.0694416
+35 66 4ee5f204 81.7615290
+36 66 7b363ae4 190.6644668
+37 418 b6313842 809.6326349
+38 1726 9644e8b2 3955.8534683
+39 47 b4a06e42 103.9658913
+45 1447 85e6337c 5952.2690606
+46 887 5b220de1 -821.0111370
+47 3351 1bc1c8f1 903.7812307
+48 1103 3ce127fb 2187.1538870
+50 85 bb26a524 -2.4836808
+51 85 bb26a524 -2.4836808
+53 1609 d0fda7b9 3282.6644279
+54 559 b3b44807 -986.8335917
+55 559 b3b44807 683.7736862
+56 2015 b9df9b3c 2682.7408045
+57 1726 9644e8b2 3955.8534683
+58 85 dfcf068a 189.7542502
+59 2948 d39bbaa8 -0.4951517
+60 85 bb26a524 -2.4836808
+62 559 811c9dc5 60.6391838
+63 104 09c3b2e7 89.4064675
+64 782 dda46060 1617.0694416
+65 782 dda46060 1617.0694416
+66 1773 8757d02a 2001.3147816
+67 1535 700f5bc3 4430.1720307
+68 809 811c9dc5 542.3715442
+69 506 811c9dc5 -648.8195615
+71 1750 c397d5d6 1718.9631608
+72 89 5166550a 233.3788113
+73 990 811c9dc5 1600.3226623
+74 782 dda46060 1617.0694416
+75 1417 f84efc93 4645.1089878
+77 81 09c3b2e7 234.3834930
+79 1599 f4549d29 5925.7960193
+81 1744 06fe4215 -247.2124710
+82 85 bb26a524 -2.4836808
+83 1038 811c9dc5 1074.4089525
+84 2514 c1d9331e 6402.7874732
+85 85 bb26a524 -2.4836808
+86 829 41828c43 765.1204891
+87 2514 c1d9331e 6402.7874732
+88 603 811c9dc5 393.6063600
+89 1938 121fcb31 2437.5607560
+90 351 811c9dc5 622.1617326
+91 941 8d45c07d 62.0724709
+92 24 04e0becf -14.6723258
+93 1187 bd0a4c66 926.2056000
+94 1085 3e1d9e3a 3077.0202236
+95 1552 e9cdcc42 5371.5369250
+96 1314 58479700 2183.1862516
+97 1748 5b8272fc 3282.8924803
+99 1748 5b8272fc 3282.8924803
+101 823 811c9dc5 1540.0950582
+103 1744 06fe4215 -247.2124710
+104 2514 c1d9331e 6402.7874732
+105 596 811c9dc5 -940.6762517
+106 782 dda46060 1617.0694416
+110 912 3eacce6b 546.6051330
+111 929 ff63b26b 1175.1700314
+112 824 811c9dc5 387.3698397
+113 986 0f3e7375 1146.7206758
+114 1271 72d6a5f2 3400.2112390
+115 85 bb26a524 -2.4836808
+116 1048 210ce4c1 -1444.0507630
+117 3769 34fe70b5 14145.9432982
+118 1748 5b8272fc 3282.8924803
+119 1965 0a1ad118 2690.3592463
+121 1102 57b5c6a7 2002.1584963
+122 462 811c9dc5 375.8341279
+123 462 811c9dc5 375.8341279
+124 450 811c9dc5 813.2049483
+125 751 811c9dc5 396.1419707
+126 2068 33751167 2088.0198893
+127 1744 06fe4215 -247.2124710
+128 1744 06fe4215 -247.2124710
+130 2072 ff26b7f6 -2097.8571328
+131 717 e9224b16 1378.3015999
+132 660 811c9dc5 1112.4235209
+133 990 811c9dc5 1600.3226623
+134 2514 c1d9331e 6402.7874732
+136 990 811c9dc5 1600.3226623
+137 2386 f3a84de7 9896.7551003
+138 1783 b9d30ef2 950.9752749
+139 869 a662ea28 -2026.0923034
+140 869 a662ea28 807.7459274
+141 70 98c8cff1 201.3448736
+142 1514 4721589d -300.4080405
+143 1106 14f8c1bd 1514.3115425
+144 43 b4a06e42 96.9744324
+145 43 078e5321 31.0377390
+147 43 078e5321 132.6717971
+149 43 b4a06e42 57.5566683
+150 2386 f3a84de7 9896.7551003
+151 1605 f048db7b 114.1571182
+152 2210 096d830b 8322.4961024
+153 990 811c9dc5 1600.3226623
+154 990 811c9dc5 1600.3226623
+155 935 811c9dc5 -248.8205436
+156 2386 f3a84de7 9896.7551003
+157 2386 f3a84de7 9896.7551003
+158 596 811c9dc5 -940.6762517
+159 823 811c9dc5 1540.0950582
+160 2784 42d05d29 -126.7057896
+161 462 811c9dc5 375.8341279
+162 462 811c9dc5 375.8341279
+164 823 811c9dc5 1540.0950582
+166 24 04e0becf 35.6033934
+167 715 811c9dc5 1088.5427804
+168 1233 4763973b 4049.9076562
+169 2386 f3a84de7 9896.7551003
+171 837 811c9dc5 1332.2718889
+172 1217 9fef78e3 4473.6659620
+173 1783 b9d30ef2 950.9752749
+174 1783 b9d30ef2 950.9752749
+175 1783 b9d30ef2 950.9752749
+176 43 b4a06e42 95.8414453
+177 1562 f59a46a0 4146.9688643
+178 823 811c9dc5 1540.0950582
+179 2386 f3a84de7 9896.7551003
+180 1106 14f8c1bd 1514.3115425
+185 1744 06fe4215 -247.2124710
+187 435 af7186ed 358.6635608
+188 823 811c9dc5 1540.0950582
+189 1217 9fef78e3 4473.6659620
+190 2730 ca230944 10143.8434219
+191 2172 b7528823 8955.9003086
+192 2724 5c12195f 2568.8932772
+193 2371 40fd75cf 8873.8618656
+194 462 811c9dc5 375.8341279
+195 993 811c9dc5 2711.8417839
+197 462 811c9dc5 375.8341279
+198 62 adc3a0fc -20.9158182
+200 4119 b566f287 13843.8876937
+201 462 811c9dc5 375.8341279
+202 462 811c9dc5 375.8341279
+204 779 fdc0b9cd -1990.7351984
+205 779 fdc0b9cd 407.5373469
+206 823 811c9dc5 1540.0950582
+207 823 811c9dc5 1540.0950582
+208 823 811c9dc5 1540.0950582
+209 823 811c9dc5 1540.0950582
+210 2386 f3a84de7 9896.7551003
+211 1939 68099c7a 7378.0324572
+212 1446 87fabca6 3283.0705232
+213 2386 f3a84de7 9896.7551003
+214 990 811c9dc5 453.0616180
+215 1783 b9d30ef2 950.9752749
+217 1106 14f8c1bd 1514.3115425
+218 462 811c9dc5 375.8341279
+219 101 0d1f2094 148.4540415
+220 3232 b6d32a5d -1821.9820083
+221 3115 f9f3beb5 2875.4272519
+222 823 811c9dc5 1540.0950582
+223 902 811c9dc5 2063.7210791
+224 100 4ee5f204 201.2901689
+225 3089 ac535cd2 9371.9079610
+226 1495 9f4ac148 5401.6930934
+227 100 09c3b2e7 315.4456502
+229 2386 f3a84de7 9896.7551003
+230 823 811c9dc5 1540.0950582
+231 2386 f3a84de7 9896.7551003
+233 3446 3afa7531 5093.3621851
+234 2386 f3a84de7 9896.7551003
+235 97 5166550a 178.3727327
+236 1349 0912d157 -128.7255878
+238 1349 0912d157 -128.7255878
+239 2062 eb7a705b 5074.8862060
+240 70 09c3b2e7 98.5620260
+241 902 811c9dc5 2063.7210791
+242 902 811c9dc5 2063.7210791
+243 3044 5ee2329e 3690.4028074
+244 1405 bd53cf8f 3684.6403564
+245 62 4ee5f204 116.3063141
+246 961 811c9dc5 2055.5175159
+247 62 4ee5f204 6.4741442
+248 1430 45547031 4175.3244219
+249 3088 478751d6 4728.2961297
+250 1349 0912d157 -128.7255878
+251 1349 0912d157 -128.7255878
+252 191 811c9dc5 836.1205206
+253 1905 811c9dc5 1802.7944352
+255 1349 0912d157 -128.7255878
+257 569 eb7a705b -727.9830544
+258 108 3524dda5 386.6481554
+259 804 a6f28269 3200.6988655
+260 902 811c9dc5 2063.7210791
+261 1000 6d23e9f9 1021.3168052
+262 1405 bd53cf8f 3684.6403564
+263 586 811c9dc5 1353.1870665
+264 569 811c9dc5 -874.8133798
+265 569 811c9dc5 976.1639403
+266 583 fb57a500 579.4313009
+268 3052 69016dd9 4628.3180916
+269 902 811c9dc5 -1586.4174482
+270 3034 e0e5ff60 6429.2986429
+271 1393 665f8ebd -765.9900699
+272 1124 839d551a 3341.9143845
+273 2115 66d5c2b8 2965.4344719
+274 89 5166550a 354.8794568
+275 89 5166550a 359.9618285
+276 81 5166550a -17.8716126
+277 1907 7840b5c4 5824.1913685
+278 1430 45547031 4175.3244219
+279 902 811c9dc5 -1754.8745103
+280 1405 bd53cf8f 3684.6403564
+282 1579 4e106f05 7130.3689140
+284 3913 a24c7338 -5109.2289898
+285 108 4ee5f204 153.4474158
+286 43 4ee5f204 42.7226664
+287 1024 811c9dc5 1611.1353454
+288 1963 feb53100 3112.6671106
+289 43 b4a06e42 89.0613996
+291 1379 88c21440 4195.2652289
+293 710 811c9dc5 352.3195757
+294 112 15009ee4 379.5376274
+295 24 04e0becf 21.2947152
+297 1979 cf8dcea3 -1799.0101502
+298 1591 e7ca5848 4151.3440828
+299 1198 bc565f5a -1048.4085230
+300 1526 0d0ee39a -2040.8400515
+301 1236 f58fe8f1 2195.8578283
+302 1198 bc565f5a -1048.4085230
+303 661 5605b161 1914.8631095
+305 1288 7034ecfc -906.8904013
+306 536 811c9dc5 1911.1584394
+307 1539 2f5021d8 -1643.5388138
+308 804 a6f28269 3200.6988655
+309 566 811c9dc5 494.0574408
+310 1733 d49dd70d 5984.1536741
+311 763 d2b83598 3175.7968291
+312 1405 bd53cf8f 3684.6403564
+313 868 811c9dc5 1515.0204043
+315 1579 4e106f05 7130.3689140
+316 1192 13bf00ae 3922.6529154
+319 1198 bc565f5a -1048.4085230
+320 1505 0066079f 1886.6389577
+321 1268 b70664aa -1023.7545839
+322 842 811c9dc5 -352.2824285
+323 842 811c9dc5 -352.2824285
+324 85 b669d2e2 205.6566969
+325 529 811c9dc5 223.3494216
+326 2459 cf12484f 7160.1578773
+329 631 1e00f430 -644.6295928
+330 1844 515014b5 2333.6177729
+332 715 811c9dc5 1105.5313214
+334 1458 06a02c39 535.4764100
+335 719 811c9dc5 1085.1496305
+336 599 811c9dc5 820.5863999
+337 994 811c9dc5 2328.7290922
+338 2230 cc54eb0e -2779.0720063
+339 2107 ca69c760 2985.7361177
+342 922 625d8c3c 2974.6401481
+343 874 48e71912 2018.4334102
+345 1430 45547031 4175.3244219
+346 1065 0c66f821 4192.2716360
+352 979 74b30e9d 2732.7478761
+353 355 811c9dc5 298.9419593
+355 1497 ae69752d 2116.1255432
+357 1845 9e29b346 3940.5898357
+361 842 811c9dc5 -352.2824285
+363 932 439f9f81 2476.4434083
+365 2406 87e13df6 2401.7540487
+368 994 811c9dc5 2328.7290922
+370 793 811c9dc5 -420.5831585
+371 793 811c9dc5 997.9716403
+372 994 811c9dc5 2328.7290922
+373 2250 dfbbb393 7307.9287188
+374 943 29c3cff5 1334.0789830
+375 89 4ee5f204 205.4239902
+376 775 eb7cd377 2673.7566423
+379 43 ac310ac6 28.9383111
+385 1544 4381bbfd 3444.4265711
+387 904 9d22a071 2558.8093454
+390 47 b4a06e42 140.4815703
+391 575 811c9dc5 495.4235396
+392 1145 a0edc54a 3669.9029932
+393 1123 d3dd626a 1081.8260485
+396 415 3e27e1c0 297.8206898
+400 1114 7d1c367d 2000.7885083
+= ease
+1 44 3a247f8e 44.7755908
+2 413 994bccb6 1221.8708214
+3 324 1c181eab 1116.0499564
+4 172 6ca91efb 237.0452194
+5 208 2ffa921d 327.4604526
+6 691 8ace53ef 2112.2053307
+7 126 0db6826e 335.0384398
+8 146 0db6826e 470.7822630
+9 713 647194e8 2129.2552179
+10 413 c8ee878e 1268.6861404
+11 571 0ca2d18a 1742.2369431
+12 476 6b5c3b06 2215.4873583
+13 236 811c9dc5 646.7365426
+14 124 0cc7f1c8 236.1881409
+15 104 5166550a 342.1391826
+16 236 06308af5 482.7280434
+17 334 7f049aaf 1524.3549749
+18 128 09c3b2e7 406.4546753
+19 104 b4be838d 328.6646326
+20 84 09c3b2e7 251.3167290
+21 484 9a078b7a 1984.8172949
+22 501 b22ab228 1347.4612556
+23 84 4ee5f204 147.3008113
+24 104 5166550a 345.6023639
+25 44 4ee5f204 37.3913905
+26 634 d35ca116 2165.1266574
+27 618 48c89a2b 2019.0905811
+28 192 bc024ed4 650.2223790
+29 192 048a715f 666.1511142
+30 749 df443402 1480.4764448
+31 153 341d2407 541.8931406
+32 454 2cf60ba8 1913.4399927
+33 633 5f54174e 2190.0875724
+34 84 4ee5f204 67.7050523
+35 602 1874f8d3 3309.3177422
+36 174 047745e7 615.6939086
+37 298 53c77358 1184.7897525
+38 298 5622dfd9 991.2156262
+39 153 8e69f31d 591.6299042
+40 293 342ca3b4 1244.4349688
+41 156 811c9dc5 239.9349986
+43 259 10fdd2e4 753.6751957
+44 385 d3a69f6e 1404.9252556
+45 383 a7da6d54 1519.3235531
+46 575 63d735ca 1889.9275781
+47 226 9b71c8af 407.5706069
+48 481 37879565 1438.6246171
+49 590 208fd09b 1691.5094042
+50 629 cf8e6ab6 2723.5223862
+51 540 8ddafcdb 1575.7879151
+52 104 3606f5d9 341.4297723
+53 192 50191d86 592.8954019
+54 153 ce777533 560.7345840
+55 1030 acf87240 -2568.2997694
+56 138 7590f1dd 286.9377975
+57 104 5166550a 163.0256570
+59 350 02bde64b 561.4258554
+60 383 a966cc69 1399.3772804
+61 192 7590f1dd 779.9760528
+62 124 09c3b2e7 94.7956847
+63 84 5166550a 275.0776638
+64 280 034ffce9 502.0983342
+65 124 02f85b83 162.8189106
+66 314 407d16fb 924.1813279
+67 44 4ee5f204 50.9955566
+68 192 90b42585 692.7804651
+69 236 b740afec 530.1361067
+70 138 4ee5f204 69.0620197
+71 104 5166550a 152.1157349
+72 784 9d6993dd 3593.6996284
+73 84 4ee5f204 149.1508192
+74 448 4761f700 1412.9257240
+75 84 02f85b83 -16.0113337
+76 104 09c3b2e7 125.6879445
+77 274 99472086 489.7946555
+78 611 e8a10144 2409.2675070
+79 404 4761f700 1353.5401764
+80 553 3fc65da4 1890.9337792
+81 84 4ee5f204 106.7339476
+82 259 811c9dc5 528.9751044
+83 580 be30a8fc 1843.4713413
+84 262 4761f700 684.0049880
+85 156 811c9dc5 241.9896098
+86 689 b93d400e 2947.1588505
+87 138 811c9dc5 229.1288282
+88 679 65cc4921 2115.3025071
+89 156 4761f700 404.9463102
+90 378 528e6738 1511.7835222
+91 192 202c5b78 598.3051206
+92 192 811c9dc5 638.0935004
+93 241 b14fad97 896.3213357
+94 270 c2c740ac 548.7897837
+95 563 f7b92237 2003.8069183
+96 541 df6102b0 1798.4747531
+97 404 5a34a8f7 1405.6526087
+98 463 c9b26257 1478.6239890
+99 515 0228aedf 1101.9431250
+100 720 97b4d1dc 1665.3339395
+101 399 ca76f8d8 2057.1279069
+102 528 fd1a289a 1527.1290432
+103 520 f1ea9aff 2011.8319134
+104 124 4ee5f204 -58.0116085
+105 156 811c9dc5 408.7264161
+106 613 1d14618d 2391.9847481
+107 491 5589a462 1673.8495208
+108 378 63e0c8af 1330.1826218
+109 257 07680dcd 1082.2201673
+110 300 44a3ab4e 949.9364033
+111 138 71290f20 296.3260058
+112 316 22d03cc6 1162.8276041
+113 474 022b95d6 1546.3756318
+114 151 33740a90 625.8006922
+115 387 6b308c8a 1197.7841962
+116 564 c7c59808 2026.5723044
+117 476 184c9a04 1369.7324942
+118 418 fea8a4ca 1360.5804687
+119 298 0990176c 884.1900523
+120 502 0d99f1de 1568.6883280
+= easerow
+1 156 d3eff99c 204.9792393
+2 158 6ca91efb 71.4462313
+3 383 598386e7 1451.6884295
+4 124 d203daba 357.0475999
+5 64 71020a69 213.9362588
+6 667 f7005c44 2463.9169931
+7 156 b5a56ad0 383.5556967
+8 44 3a247f8e 143.7084628
+9 771 811c9dc5 3469.4547747
+10 276 765e1c0a 683.1529332
+11 633 06edbcf9 -327.1979160
+12 383 c8cd3748 1304.5818914
+13 64 d203daba 173.6236089
+14 443 214136c9 1055.9818324
+15 755 89060b77 3906.6023506
+16 417 82554a59 988.7157671
+17 334 81987d52 1160.9904851
+18 725 f6dbcbf9 2005.9179295
+19 527 4abf1936 1809.2671896
+20 294 948e7d87 759.0165602
+21 601 f77d1ccb 1627.8079955
+22 590 9ece80c4 2624.7249301
+23 436 a408a710 1320.5906365
+24 489 23c9ad8b 2080.1594039
+25 192 811c9dc5 491.1494725
+26 641 a332478e 1673.6669616
+27 541 9c3e5e61 2579.5164598
+28 156 b3b88b47 440.0339076
+29 192 b53d6663 770.1491980
+30 124 06559bcf 363.0187003
+31 174 811c9dc5 586.6383129
+32 561 31b9cb2a 2421.9359408
+33 580 d3ff0b3e 2294.8308866
+34 88 9dd7c22c 330.3796246
+35 84 13f382a7 276.9361469
+36 156 811c9dc5 456.0372352
+37 435 a1b0a5f4 2337.3471052
+38 241 55d15b53 965.0344072
+39 156 e00f701f 369.5518218
+40 221 6411cbe0 557.7179902
+41 108 e98bbe7e 334.1467395
+42 589 8941fe0d 1668.4759134
+43 423 7129a197 230.2313760
+44 347 17f1839d 1080.9074559
+45 485 166da81c 2681.7625261
+46 509 614a5960 1286.9669251
+47 221 4ab4534d 662.1160559
+48 491 6efbcc2f 1314.1819746
+49 623 cd79a145 1340.9083793
+50 509 72125e5e 1127.0483917
+51 192 6ca91efb 115.1106040
+52 619 78030bbc 540.5023778
+53 192 8a51ac81 648.1355719
+54 138 4a204128 156.8750025
+55 662 c408b4e2 1541.4498997
+56 44 51a674c1 108.9059275
+57 608 862d986b 2117.8688495
+58 338 6fe3f585 672.0641465
+59 446 1ba02374 1261.7345651
+60 466 cc674a86 1568.3534959
+61 138 a980179c 170.1154023
+62 543 789addb8 1450.9285742
+63 451 b5b88401 2272.5734986
+64 399 bcbfe6e6 1863.9090759
+65 645 c922f1d8 2446.1770596
+66 327 343f7278 1063.6352413
+67 138 a980179c 156.4476647
+68 151 b7ff1438 464.7973135
+69 241 3cc2f10d 765.0264041
+70 508 7db70974 1261.4469627
+71 104 47a53890 163.0727631
+73 196 6ca91efb 22.0696790
+74 104 707e59e9 -5.0977466
+75 363 a99a5c7e 872.6724066
+76 705 8e49879c 2235.4041083
+77 84 707e59e9 2.3025155
+78 727 8d6cf0f8 3246.8434566
+79 458 75e87d39 1508.5601820
+80 704 66582841 1763.0543342
+= goingon
+30 35 811c9dc5 151.0216399
+31 35 811c9dc5 55.6578063
+48 34 811c9dc5 90.7281147
+50 28 811c9dc5 89.2825461
+59 35 811c9dc5 103.6365470
+74 28 811c9dc5 72.2144678
+76 29 811c9dc5 71.2191210
+= join
+1 101 9a4e646e 127.1655711
+2 11 1d8c2857 25.2911109
+3 11 1d8c2857 26.1363262
+4 11 1d8c2857 24.0998469
+6 26 811c9dc5 16.8375539
+7 11 1d8c2857 26.1363262
+8 26 811c9dc5 31.7603288
+9 11 1d8c2857 25.1180865
+10 26 811c9dc5 24.1961103
+11 11 1d8c2857 24.9219277
+12 56 994d6ac7 90.9299642
+13 131 911698fb 212.1275378
+14 236 b8c0d310 621.0466545
+15 26 811c9dc5 67.2148242
+16 11 1d8c2857 24.0998469
+17 11 1d8c2857 24.0998469
+18 56 811c9dc5 -66.5798680
+19 26 811c9dc5 33.1726611
+20 101 d176321d 61.1794829
+21 131 9968f7d1 89.7401357
+22 11 1d8c2857 26.0415185
+23 11 1d8c2857 26.0415185
+24 11 1d8c2857 25.2911109
+25 41 d9a05bae 55.3512479
+26 11 1d8c2857 25.2911109
+27 26 811c9dc5 34.4892158
+28 11 1d8c2857 25.8313020
+29 11 1d8c2857 25.4458865
+30 11 1d8c2857 25.4458865
+31 26 811c9dc5 47.2509668
+32 56 30d6155c 111.2328138
+33 26 811c9dc5 82.0319253
+34 191 1a3c2732 262.1588088
+35 71 4199ebdc 245.4662738
+36 26 811c9dc5 68.2801466
+37 11 1d8c2857 25.7137185
+38 131 714d810d 369.2593412
+39 26 811c9dc5 82.0350929
+40 11 1d8c2857 23.6772392
+41 26 811c9dc5 61.7783698
+42 26 811c9dc5 44.6794385
+43 116 63c89438 115.9443009
+44 11 1d8c2857 23.6772392
+45 26 162a5c31 66.7252090
+46 26 811c9dc5 72.1708732
+47 26 811c9dc5 102.6228726
+48 11 1d8c2857 23.6772392
+49 11 1d8c2857 26.0415185
+50 26 811c9dc5 104.6273321
+51 26 811c9dc5 53.8182768
+52 131 6015b9b8 67.7824875
+53 56 811c9dc5 43.7363551
+54 41 be8f62d5 26.2449362
+55 11 1d8c2857 25.5858980
+56 26 811c9dc5 46.0619791
+57 26 811c9dc5 35.1134036
+58 206 e5fca6ed 68.9451237
+59 86 83e701ba 319.0800817
+60 11 1d8c2857 23.6772392
+61 26 b06616b7 52.2099552
+= layon
+1 174 26a2feaf 632.4568280
+2 114 0f0c6cdd 459.0534708
+3 9 f8c1958e 2.8595301
+5 9 f76ab504 2.8595301
+6 174 0f0c6cdd -424.0272870
+7 489 0f0c6cdd -1518.5382155
+8 9 3c26a227 2.8595301
+9 459 0f0c6cdd -1455.6770117
+10 9 e4af626c 2.8595301
+13 9 00bfb9db 2.8595301
+14 249 686aa3a1 487.6956900
+15 9 00bfb9db 2.8595301
+16 39 0f0c6cdd -13.2206809
+17 99 f1ab5c61 -15.1738060
+18 1 811c9dc5 0.0000000
+19 9 2f7f491d 2.8595301
+20 9 e1a3c385 2.8595301
+21 54 2dc79b56 131.1850291
+22 9 3d8dea69 2.8595301
+24 234 0f0c6cdd 304.5964300
+25 114 0f0c6cdd -231.0341318
+26 114 0f0c6cdd -164.6755898
+27 9 129f1e88 2.8595301
+28 39 0f0c6cdd -62.9617247
+29 9 de878b19 2.8595301
+30 309 0f0c6cdd -287.0231397
+31 9 de878b19 2.8595301
+32 309 0f0c6cdd 238.1560322
+33 519 0f0c6cdd 72.6159142
+34 189 0f0c6cdd 336.0659671
+35 99 0f0c6cdd 377.8629453
+36 189 0f0c6cdd 677.8567373
+37 54 0f0c6cdd 177.0558244
+38 9 de878b19 2.8595301
+39 39 0f0c6cdd 113.2349422
+41 9 4e7cb928 2.8595301
+43 69 2dc79b56 18.6244812
+44 114 9398462d 299.1665786
+45 9 de878b19 2.8595301
+46 69 0f0c6cdd 41.8423999
+47 9 de878b19 2.8595301
+48 39 0f0c6cdd 97.1645417
+49 9 1a2eeb2d 2.8595301
+50 234 686aa3a1 316.6795411
+52 9 dd9d31cf 2.8595301
+53 114 1d2da356 205.5118703
+54 84 da76988a -1.7802567
+55 219 0f0c6cdd -247.5988574
+56 84 da76988a 111.6021645
+57 204 0f0c6cdd -319.7273500
+58 69 f466d653 -4.7542216
+59 204 0f0c6cdd 23.7519521
+60 189 174b39df 177.3447815
+61 69 0f0c6cdd 14.6805917
+62 99 0f0c6cdd 52.9458478
+63 1 811c9dc5 0.0000000
+64 114 0f0c6cdd 39.0902657
+65 249 0f0c6cdd 0.4122276
+66 774 0f0c6cdd 2807.7646683
+67 249 0f0c6cdd -31.7580469
+68 159 a6e81404 164.1382636
+69 234 0f0c6cdd -194.8359307
+70 159 0f0c6cdd 53.2104313
+71 144 054a61b9 -245.1043359
+72 1 811c9dc5 0.0000000
+73 639 e49326ee 949.4187873
+74 9 417b3322 2.8595301
+76 9 18eca19f 2.8595301
+77 174 174b39df -6.6206256
+78 9 de878b19 2.8595301
+79 159 d64641b7 -246.0576325
+80 9 de878b19 2.8595301
+82 99 d64641b7 7.8128019
+83 264 0f0c6cdd -164.6910410
+84 99 f466d653 149.4539045
+85 99 7940d620 136.9201716
+86 1 811c9dc5 0.0000000
+87 9 f8c1958e 2.8595301
+88 339 0f0c6cdd 88.6073000
+89 249 aa04424b 64.3321247
+90 9 3093902a 2.8595301
+91 264 0f0c6cdd 145.1390721
+93 354 0f0c6cdd 1043.7345387
+95 249 0f0c6cdd 183.4848443
+97 204 76e8a2cd 481.6636768
+98 54 0f0c6cdd 100.4465359
+99 129 160a4418 163.6006610
+100 1 811c9dc5 0.0000000
+101 174 0f0c6cdd 223.6489226
+102 9 d47adee9 2.8595301
+104 9 cbbea3d6 2.8595301
+105 9 603f7aa5 2.8595301
+106 174 686aa3a1 802.4481262
+107 174 0f0c6cdd 633.1717302
+108 339 0f0c6cdd 483.6877850
+109 249 0f0c6cdd -125.4543560
+110 39 ffd38a9d 91.1426171
+111 234 0f0c6cdd 515.6128551
+112 9 1a2eeb2d 2.8595301
+113 249 0f0c6cdd 442.1629782
+114 9 1a2eeb2d 2.8595301
+115 159 d64641b7 91.4298310
+116 399 0f0c6cdd 877.3001361
+118 234 0f0c6cdd -409.0343822
+119 9 9bb5fd12 2.8595301
+120 219 0f0c6cdd 150.8362663
+121 9 9bb5fd12 2.8595301
+122 174 0f0c6cdd 117.1931585
+123 204 f466d653 137.1993440
+124 1 811c9dc5 0.0000000
+125 9 21c111d9 2.8595301
+126 219 0f0c6cdd 92.1254182
+127 249 0f0c6cdd -0.2644570
+128 114 a9e41914 -5.0173350
+129 264 13de46c5 -64.3882623
+130 9 f8c1958e 2.8595301
+131 9 16d93334 2.8595301
+132 9 f8c1958e 2.8595301
+133 9 de878b19 2.8595301
+135 204 0f0c6cdd -15.8803419
+136 384 0f0c6cdd -645.4813371
+137 204 0f0c6cdd 492.6233943
+138 234 0f0c6cdd -453.9979159
+139 39 2dc79b56 36.7626185
+140 279 0f0c6cdd -197.2613687
+141 9 9b374445 2.8595301
+142 294 0f0c6cdd -217.2337564
+143 9 9b374445 2.8595301
+144 9 d7db7fce 2.8595301
+145 54 2dc79b56 163.1140752
+146 159 0f0c6cdd -14.9770900
+147 9 0fbb1e47 2.8595301
+148 159 0f0c6cdd 26.4041526
+149 219 8595ceba -332.9115427
+150 174 162d2b84 -341.8794344
+151 9 de878b19 2.8595301
+152 189 162d2b84 -319.1789376
+153 39 0f0c6cdd 33.4692686
+155 9 5b5c3bbb 2.8595301
+156 9 de878b19 2.8595301
+157 69 0f0c6cdd 195.5305393
+158 69 2dc79b56 100.4530456
+159 1 811c9dc5 0.0000000
+160 69 0f0c6cdd -24.9273256
+161 69 f466d653 19.7499709
+162 54 450a8b94 61.5451684
+163 129 0f0c6cdd 198.6840834
+165 9 a7c025fe 2.8595301
+166 234 0f0c6cdd 516.2197558
+167 9 1d6fdf03 2.8595301
+168 294 0f0c6cdd 211.6044039
+169 9 65ff7626 2.8595301
+170 249 0f0c6cdd -761.5678623
+171 9 65ff7626 2.8595301
+172 294 0f0c6cdd -821.1475087
+173 99 0f0c6cdd -94.0629306
+174 9 c5010ac2 2.8595301
+175 84 0f0c6cdd 3.9852824
+176 9 1d6fdf03 2.8595301
+177 54 2dc79b56 117.7763705
+178 9 7b96e68b 2.8595301
+179 114 0f0c6cdd -138.1781035
+180 54 0f0c6cdd 23.0376349
+181 9 5405acfb 2.8595301
+182 69 d64641b7 41.5965977
+183 189 ff7af76c 159.3877156
+184 69 0f0c6cdd -12.3923628
+185 129 0f0c6cdd 11.4208175
+186 9 717777a0 2.8595301
+187 69 0f0c6cdd -69.2931225
+188 9 c6567c5c 2.8595301
+189 69 2dc79b56 110.3890961
+190 9 c6567c5c 2.8595301
+191 174 1dbbc37e 534.0006707
+193 189 1dbbc37e 447.6650032
+194 54 f466d653 14.9404228
+195 54 0f0c6cdd 21.5656947
+196 249 0f0c6cdd 15.0213864
+197 9 de878b19 2.8595301
+198 279 0f0c6cdd 679.1462299
+199 9 7d19ffff 2.8595301
+200 264 0f0c6cdd 638.2474361
+= recommended
+1 297 1f73fa0c 1033.3622507
+2 192 811c9dc5 805.5464052
+3 192 811c9dc5 787.7872505
+4 504 f3f977a3 2575.6896057
+5 174 f0dcec21 653.7290366
+6 463 cfddfa50 1242.1237226
+7 25 04e0becf 4.1417540
+8 51 811c9dc5 55.3948523
+9 770 3a01354f 3338.2922343
+10 358 811c9dc5 1416.6523332
+11 445 623e403b 1607.3598104
+12 331 d2261d3a 1169.3553498
+13 44 ac310ac6 82.8255750
+14 333 10c483eb 1406.1378525
+15 430 d7a9f3cd 1042.0543769
+16 468 9a2316fa 2153.9366355
+17 436 2bf8ce8f 1669.7899567
+18 105 09c3b2e7 86.3842113
+19 312 a19b1c85 946.6532593
+20 323 9c5c3068 1356.1776096
+21 334 18ca9a9f 1159.4738696
+22 192 811c9dc5 846.3191890
+23 355 b6e0f119 1524.5401035
+24 172 92e71c5b 627.2747730
+25 51 925a4dfc 78.5964696
+26 489 58b2a2c1 1648.0347913
+27 82 c7914251 185.7742287
+28 51 811c9dc5 54.8312016
+29 51 811c9dc5 84.8541246
+30 297 53d29165 1197.0538284
+31 51 811c9dc5 49.9903647
+32 456 74749e95 1269.8205822
+33 192 811c9dc5 690.6973729
+34 67 4ee5f204 28.6017649
+35 580 6237f2b2 2754.6431749
+36 438 dca02f53 1166.9666968
+37 243 66fb73bf 886.8256511
+38 427 26b2ed60 1633.6808666
+39 268 ad20cab2 1272.4050423
+40 154 336e9d4d 406.2175869
+41 416 0ec46ff5 1651.0136109
+42 286 f524b0d4 1526.5016212
+43 138 811c9dc5 258.7770179
+44 548 b1e4a6e6 1478.2797052
+45 279 54dbcb56 392.0029978
+46 369 ddb72240 1109.9398716
+47 156 a8dd9abf 418.2713381
+48 279 a9309613 676.9141148
+49 399 811c9dc5 1140.3460562
+50 240 499c5018 557.5648850
+51 297 4cec2aca 1036.7721671
+53 389 ac964635 2105.5319010
+54 51 b3b44807 78.0679824
+55 279 e5d4bdb1 655.1256775
+56 51 b6313842 92.8740216
+57 192 811c9dc5 833.6060156
+58 312 fc9ab913 976.4728409
+60 279 a7d37629 950.3289406
+61 550 4607045b 1622.9597215
+62 391 760f6d5d 1790.0965513
+63 227 1c1ea3c6 749.7080023
+64 155 4dc26525 396.1347417
+65 671 89f78ee5 2126.0659280
+66 409 749e5979 1671.6956802
+67 51 811c9dc5 58.7948406
+68 156 e6e375c4 516.4856627
+69 414 a67ebcd4 1532.6709659
+70 454 0c76287d 1267.0601140
+71 90 5166550a 208.1692096
+72 384 334ba3d4 1404.6802486
+73 63 4ee5f204 58.8464333
+74 268 13e0b643 626.5336088
+75 297 b6a64ca9 678.5605310
+76 138 4b506e7e 453.8249241
+77 361 45a45ce8 1108.1580334
+78 172 83357e2a 503.2225244
+79 269 e76aa23d 963.7606467
+80 505 c2f0c3bd 1624.7685908
+= stretch
+3 86 811c9dc5 106.8000302
+10 31 811c9dc5 37.2177308
+12 31 811c9dc5 51.9207086
+15 63 811c9dc5 133.2240045
+18 9 811c9dc5 0.0000000
+19 35 811c9dc5 70.2778206
+20 55 811c9dc5 211.9854764
+21 115 811c9dc5 157.3650870
+28 9 811c9dc5 0.0000000
+31 35 811c9dc5 32.3913481
+34 9 811c9dc5 0.0000000
+44 30 811c9dc5 46.5399160
+54 29 811c9dc5 69.6419927
+55 46 811c9dc5 -10.5487305
+60 32 811c9dc5 60.3178150
+61 170 811c9dc5 44.0241864
+63 9 811c9dc5 0.0000000
+66 9 811c9dc5 0.0000000
+69 24 811c9dc5 10.5908938
+71 28 811c9dc5 75.2992442
+77 9 811c9dc5 0.0000000
+78 18 811c9dc5 14.4754801
+82 28 811c9dc5 67.7481450
+86 49 811c9dc5 89.8899231
+88 69 811c9dc5 29.5560466
+= trace
+3 56 811c9dc5 145.5008757
+4 44 811c9dc5 93.6563735
+37 40 811c9dc5 125.7325842
+= transitions
+1 74 811c9dc5 282.8115000
+2 7 811c9dc5 17.0012058
+3 84 811c9dc5 357.7265476
+4 55 811c9dc5 187.2106889
+5 88 811c9dc5 346.7224172
+6 26 811c9dc5 79.8082488
+7 83 811c9dc5 179.7720306
+8 7 811c9dc5 12.2050945
+9 7 811c9dc5 3.2138496
+10 108 811c9dc5 465.6484752
+11 64 811c9dc5 147.0821948
+12 83 811c9dc5 262.0764467
+13 45 811c9dc5 102.0111000
+14 26 811c9dc5 67.7637973
+15 83 811c9dc5 306.9857933
+16 84 811c9dc5 415.6803108
+17 26 811c9dc5 76.9580145
+18 26 811c9dc5 62.4040364
+19 88 811c9dc5 266.9253361
+20 64 811c9dc5 240.4665268
+21 65 811c9dc5 331.2076390
+22 79 811c9dc5 361.8878286
+23 64 811c9dc5 269.8384665
+24 45 811c9dc5 173.0508726
+25 69 811c9dc5 282.0168278
+26 7 811c9dc5 3.2138496
+27 83 811c9dc5 305.0225598
+28 64 811c9dc5 237.5496971
+29 7 811c9dc5 16.8315675
+30 7 811c9dc5 18.2513627
+31 88 811c9dc5 237.5349635
+32 7 811c9dc5 17.6829422
+33 74 811c9dc5 228.7551600
+34 88 811c9dc5 188.0862909
+35 50 811c9dc5 122.4903625
+36 50 811c9dc5 209.1210124
+37 7 811c9dc5 16.1852509
+38 26 811c9dc5 108.3154125
+39 31 811c9dc5 117.3666189
+40 7 811c9dc5 14.7753623
+41 31 811c9dc5 142.6815036
+42 7 811c9dc5 18.4226030
+43 64 811c9dc5 176.2865971
+44 26 811c9dc5 78.0668838
+45 45 811c9dc5 158.6610260
+46 45 811c9dc5 47.0885090
+47 64 811c9dc5 199.8887396
+48 41 811c9dc5 242.1502609
+49 45 811c9dc5 124.0266773
+50 83 811c9dc5 274.2116518
+51 83 811c9dc5 192.9278439
+52 64 811c9dc5 220.1314199
+53 64 811c9dc5 239.9360950
+54 7 811c9dc5 3.2138496
+55 7 811c9dc5 3.2138496
+56 93 811c9dc5 299.9104888
+57 7 811c9dc5 15.8963768
+58 69 811c9dc5 257.2557345
+59 45 811c9dc5 77.5978345
+60 69 811c9dc5 224.9497619
