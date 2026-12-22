@@ -851,9 +851,14 @@ bool Spell(std::string_view const statement, Spelling &result) {
 	std::size_t previous{0};
 	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false)) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
-		auto const end{static_cast<std::size_t>(parser.TokenEnd())};
+		auto end{static_cast<std::size_t>(parser.TokenEnd())};
 		if (begin < previous || end > statement.size())
 			return false;
+		// a comment glued to the end of the word is the parser's part of it up to its line end (Tokens::Next()): it goes ahead of the next
+		// word, so that it is kept
+		if (auto const raw{statement.substr(begin, end - begin)}; raw.size() > word.size() && raw.starts_with(word)
+		                                                          && (raw.substr(word.size()).starts_with("//") || raw.substr(word.size()).starts_with("/*")))
+			end = begin + word.size();
 		auto const gap{statement.substr(previous, begin - previous)};
 		// a comment, or what the parser takes in with a word (a quote) and the scan doesn't
 		if (auto const comments{commentsOf(gap)}; false == comments.empty() && false == comments.starts_with("//") && false == comments.starts_with("/*"))

@@ -179,6 +179,23 @@ TEST_CASE("a trainset is laid out as written: its vehicles each with what is ahe
 	}
 }
 
+TEST_CASE("a comment glued to a word of a trainset is kept: ahead of the next vehicle, or after the end of the trainset") {
+	world_source_checks::Register();
+	world_source_record::MakeRecords(true);
+	std::string const text{"trainset Ex1 Tor_1 25 0\n"
+	                       "node -1 0 A dynamic f s m 0 headdriver 3 0 enddynamic//the first\n"
+	                       "node -1 0 B dynamic f s m 0 nobody 3 0 enddynamic\n"
+	                       "endtrainset//x\n"
+	                       "FirstInit\n"};
+	auto const pieces{world_source_record::RecordPieces(text)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE_FALSE(pieces.empty());
+	REQUIRE(pieces.front().record.has_value());
+	CHECK(pieces.front().record->type == trainset_tag);
+	CHECK(world_source_record::Text(pieces) == text);
+}
+
 TEST_CASE("a record of a statement over many lines keeps its lines where they matter, its comments ahead of it") {
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);

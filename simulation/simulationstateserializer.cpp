@@ -3087,6 +3087,7 @@ state_serializer::deserialize_area( cParser &Input, scene::scratch_data & /*Scra
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -3101,6 +3102,7 @@ state_serializer::deserialize_assignment( cParser &Input, scene::scratch_data &S
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readAtmo() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3150,6 +3152,7 @@ state_serializer::deserialize_atmo( cParser &Input, scene::scratch_data & /*Scra
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readCamera() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3185,6 +3188,7 @@ state_serializer::deserialize_camera( cParser &Input, scene::scratch_data & /*Sc
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<config_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3197,6 +3201,7 @@ state_serializer::deserialize_config( cParser &Input, scene::scratch_data & /*Sc
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<description_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_description( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -3236,6 +3241,7 @@ state_serializer::deserialize_event( cParser &Input, scene::scratch_data &Scratc
     }
 }
 
+// the checker of the records of its statement reads the same tokens: readLua() in world/worldsourcechecks.cpp
 void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scratchpad )
 {
        Input.getTokens(1, false);
@@ -3249,6 +3255,7 @@ void state_serializer::deserialize_lua( cParser &Input, scene::scratch_data &Scr
 #endif
 }
 
+// the checker of the records of its statement reads the same tokens: readFirstInit() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_firstinit( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -3345,6 +3352,7 @@ state_serializer::deserialize_endgroup( cParser & /*Input*/, scene::scratch_data
     scene::Groups.close();
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<light_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_light( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -4185,6 +4193,7 @@ state_serializer::deserialize_rotate( cParser &Input, scene::scratch_data &Scrat
     sync_layer_context( Scratchpad );
 }
 
+// the checker of the records of its statement reads the same tokens: readSky() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_sky( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -4203,6 +4212,7 @@ state_serializer::deserialize_weather( cParser &Input, scene::scratch_data & /*S
     simulation::Environment.weather().deserialize( Input );
 }
 
+// the checker of the records of its statement reads the same tokens: readSection<test_end>() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_test( cParser &Input, scene::scratch_data & /*Scratchpad*/ ) {
 
@@ -4210,6 +4220,7 @@ state_serializer::deserialize_test( cParser &Input, scene::scratch_data & /*Scra
     skip_until( Input, "endtest" );
 }
 
+// the checker of the records of its statement reads the same tokens: readTime() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_time( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -4231,6 +4242,7 @@ state_serializer::deserialize_time( cParser &Input, scene::scratch_data &Scratch
 	init_time();
 }
 
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_trainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -4630,6 +4642,7 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
 
 } // namespace
 
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -4883,6 +4896,7 @@ state_serializer::importTerrainModel( cParser &Input, scene::scratch_data &Scrat
     return true;
 }
 
+// the checker of the records of its statement reads the same tokens: readVehicleWords() in world/worldsourcechecks.cpp
 TDynamicObject *
 state_serializer::deserialize_dynamic( cParser &Input, scene::scratch_data &Scratchpad, scene::node_data const &Nodedata ) {
 
