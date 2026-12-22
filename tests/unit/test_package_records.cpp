@@ -129,6 +129,13 @@ TEST_CASE("the records of a package are listed by their types, each with the byt
 	CHECK(namesOf(document, index.Referrers(recordNamed(document, "cell_a"))) == std::vector<std::string>{"ev_set", "ev_log", "ev_copy"});
 	CHECK(namesOf(document, index.Referrers(recordNamed(document, "ev_set"))) == std::vector<std::string>{"ev_open"});
 	CHECK(document.Events().Callers("ev_open").size() == 1);
+	// the events which are records are listed once, among the records; the track naming ev_open among its words is one of the others
+	CHECK(document.Events().Callers("cell_a").size() == 3);
+	CHECK(document.OtherCallers(recordNamed(document, "cell_a")).empty());
+	auto const others{document.OtherCallers(recordNamed(document, "ev_open"))};
+	REQUIRE(others.size() == 1);
+	CHECK(others[0].kind == "node track");
+	CHECK(others[0].name == "track_a");
 	CHECK(document.UnknownReferences(index.Records()[recordNamed(document, "ev_copy")].record).size() == 1);
 }
 

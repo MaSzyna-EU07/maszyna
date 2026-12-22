@@ -404,8 +404,7 @@ void RecordView::selectRecord(Document const &document, std::size_t const record
 	m_original = document.ShownRecord(record);
 	m_edited = m_original;
 	m_referrers = document.Records().Referrers(record);
-	if (auto const &name{document.Records().Records()[record].name}; false == name.empty())
-		m_callers = document.Events().Callers(world_source_record::Lowered(name));
+	m_callers = document.OtherCallers(record);
 }
 
 void RecordView::Select(Document const &document, std::string_view const name) {
@@ -662,10 +661,8 @@ void RecordView::drawLinks(Document const &document) {
 		if (ImGui::Selectable(label.c_str()))
 			clicked = referrer;
 	}
-	for (auto const &caller : m_callers) {
-		if (caller.kind != "event")
-			ImGui::BulletText("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
-	}
+	for (auto const &caller : m_callers)
+		ImGui::BulletText("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
 	ImGui::EndChild();
 	if (clicked.has_value()) {
 		selectRecord(document, *clicked);
