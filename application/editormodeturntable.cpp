@@ -1178,12 +1178,48 @@ void editor_mode::render_turntable_ui()
 		ImGui::TextWrapped("%s", tool.status.c_str());
 }
 
-void editor_mode::draw_turntable_overlay() const
+// what the turntable tool draws over the view
+struct editor_mode::turntable_overlay
 {
-	using kind = track_intent::kind;
-	auto const &tool{m_turntable};
+	explicit turntable_overlay(editor_mode const &Editor) : editor{Editor} {}
+
+	void draw_bridge(glm::dvec3 const &Centre, double const Rim, double const Yaw, ImU32 const Colour, float const Thickness) const;
+	// a turntable lined up with a free end of a track, at its end
+	static void line_up(editor_track::snap_target const &End, double const Rim, glm::dvec3 &Centre, double &Yaw);
+	// the other turntables around
+	void draw_others() const;
+	// the turntable selected, with its positions and the free ends found around it
+	void draw_selected() const;
+	void draw_fits() const;
+	// what a click would make
+	void draw_exit() const;
+	void draw_fit() const;
+	void draw_place() const;
+	void draw_intent() const;
+	// the turntable being placed
+	void draw_placing() const;
+
+	editor_mode const &editor;
+	turntable_tool const &tool{editor.m_turntable};
 	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+};
+
+void editor_mode::turntable_overlay::draw_bridge(glm::dvec3 const &Centre, double const Rim, double const Yaw, ImU32 const Colour, float const Thickness) const
+{
+	auto const direction{heading_vector(Yaw)};
+	projection.line(drawlist, {Centre.x + direction.x * Rim, Centre.y, Centre.z + direction.y * Rim}, {Centre.x - direction.x * Rim, Centre.y, Centre.z - direction.y * Rim}, Colour, Thickness);
+}
+
+void editor_mode::turntable_overlay::line_up(editor_track::snap_target const &End, double const Rim, glm::dvec3 &Centre, double &Yaw)
+{
+	auto const into{glm::normalize(plan_of(End.direction))};
+	Centre = {End.position.x - into.x * Rim, End.position.y, End.position.z - into.y * Rim};
+	Yaw = heading_of(into);
+}
+
+void editor_mode::turntable_overlay::draw_others() const
+{
 	auto const camera{glm::dvec3{Global.pCamera.Pos}};
 	for (auto *track : simulation::Paths.sequence())
 	{
@@ -1193,94 +1229,116 @@ void editor_mode::draw_turntable_overlay() const
 		if (glm::distance(centre, camera) < 1500.0)
 			draw_circle(projection, drawlist, centre, length_of(*track) * 0.5, IM_COL32(255, 255, 255, 90), 1.5f);
 	}
-	if (tool.table != nullptr)
-	{
-		auto const centre{turntable_centre()};
-		auto const rim{tool.length * 0.5};
-		draw_circle(projection, drawlist, centre, rim, overlay_color::selected, 2.5f);
-		auto const ends{rim_ends(tool.table, centre, rim)};
-		for (auto const line : turntable_lines())
-			for (auto const heading : {line, line + 180.0})
-			{
-				auto const direction{heading_vector(heading)};
-				auto const occupied{std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - heading)) < 0.05; })};
-				glm::dvec3 const from{centre.x + direction.x * rim, centre.y, centre.z + direction.y * rim};
-				glm::dvec3 const to{centre.x + direction.x * (rim + 6.0), centre.y, centre.z + direction.y * (rim + 6.0)};
-				projection.line(drawlist, from, to, occupied ? IM_COL32(90, 230, 110, 230) : IM_COL32(255, 255, 255, 150), occupied ? 2.5f : 1.5f);
-			}
-		for (int i = 0; i < static_cast<int>(tool.fits.size()); ++i)
+}
+
+void editor_mode::turntable_overlay::draw_selected() const
+{
+	auto const centre{editor.turntable_centre()};
+	auto const rim{tool.length * 0.5};
+	draw_circle(projection, drawlist, centre, rim, overlay_color::selected, 2.5f);
+	auto const ends{rim_ends(tool.table, centre, rim)};
+	for (auto const line : editor.turntable_lines())
+		for (auto const heading : {line, line + 180.0})
 		{
-			auto const &fit{tool.fits[i]};
-			auto const colour{false == fit.issue.empty() ? IM_COL32(255, 150, 60, 200) : fit.chosen ? IM_COL32(90, 230, 110, 230) : IM_COL32(200, 200, 200, 140)};
-			draw_pieces(projection, drawlist, fit.pieces, colour, i == tool.hovered ? 4.f : 2.f);
-			ImVec2 at;
-			if (projection.project(fit.end.position, at))
-				drawlist->AddCircle(at, i == tool.hovered ? 10.f : 6.f, colour, 16, 2.f);
+			auto const direction{heading_vector(heading)};
+			auto const occupied{rim_taken(ends, heading)};
+			glm::dvec3 const from{centre.x + direction.x * rim, centre.y, centre.z + direction.y * rim};
+			glm::dvec3 const to{centre.x + direction.x * (rim + 6.0), centre.y, centre.z + direction.y * (rim + 6.0)};
+			projection.line(drawlist, from, to, occupied ? IM_COL32(90, 230, 110, 230) : IM_COL32(255, 255, 255, 150), occupied ? 2.5f : 1.5f);
 		}
-	}
-	auto const &intent{m_intent};
-	switch (intent.what)
+	draw_fits();
+}
+
+void editor_mode::turntable_overlay::draw_fits() const
+{
+	for (int i = 0; i < static_cast<int>(tool.fits.size()); ++i)
 	{
-	case kind::turntable_exit:
-	{
-		auto const centre{turntable_centre()};
-		auto const direction{heading_vector(tool.heading)};
-		auto const rim{tool.length * 0.5};
-		glm::dvec3 const to{centre.x + direction.x * (rim + tool.exit_length), centre.y, centre.z + direction.y * (rim + tool.exit_length)};
-		projection.line(drawlist, intent.position, to, overlay_color::grip, 3.f);
-		break;
+		auto const &fit{tool.fits[i]};
+		auto colour{IM_COL32(200, 200, 200, 140)};
+		if (false == fit.issue.empty())
+			colour = IM_COL32(255, 150, 60, 200);
+		else if (fit.chosen)
+			colour = IM_COL32(90, 230, 110, 230);
+		draw_pieces(projection, drawlist, fit.pieces, colour, i == tool.hovered ? 4.f : 2.f);
+		ImVec2 at;
+		if (projection.project(fit.end.position, at))
+			drawlist->AddCircle(at, i == tool.hovered ? 10.f : 6.f, colour, 16, 2.f);
 	}
-	case kind::turntable_fit:
+}
+
+void editor_mode::turntable_overlay::draw_exit() const
+{
+	auto const centre{editor.turntable_centre()};
+	auto const direction{heading_vector(tool.heading)};
+	auto const rim{tool.length * 0.5};
+	glm::dvec3 const to{centre.x + direction.x * (rim + tool.exit_length), centre.y, centre.z + direction.y * (rim + tool.exit_length)};
+	projection.line(drawlist, editor.m_intent.position, to, overlay_color::grip, 3.f);
+}
+
+void editor_mode::turntable_overlay::draw_fit() const
+{
+	auto const &intent{editor.m_intent};
+	turntable_fit fit;
+	auto const fits{editor.turntable_fit_end(intent.snap, fit)};
+	draw_pieces(projection, drawlist, fit.pieces, fits ? overlay_color::grip : overlay_color::invalid, 3.f);
+	if (false == fits)
+		label(projection, intent.position, fit.issue);
+}
+
+void editor_mode::turntable_overlay::draw_place() const
+{
+	auto const &intent{editor.m_intent};
+	if (tool.chosen < 0 || tool.chosen >= static_cast<int>(tool.templates.size()))
+		return;
+	auto const rim{tool.templates[tool.chosen].length * 0.5};
+	auto centre{intent.position};
+	auto yaw{tool.yaw};
+	if (intent.snap.track != nullptr)
+		line_up(intent.snap, rim, centre, yaw);
+	draw_circle(projection, drawlist, centre, rim, IM_COL32(255, 255, 255, 170), 1.5f);
+	draw_bridge(centre, rim, yaw, IM_COL32(255, 255, 255, 170), 2.f);
+}
+
+void editor_mode::turntable_overlay::draw_intent() const
+{
+	using kind = track_intent::kind;
+	switch (editor.m_intent.what)
 	{
-		turntable_fit fit;
-		auto const fits{turntable_fit_end(intent.snap, fit)};
-		draw_pieces(projection, drawlist, fit.pieces, fits ? overlay_color::grip : overlay_color::invalid, 3.f);
-		if (false == fits)
-			label(projection, intent.position, fit.issue);
-		break;
-	}
-	case kind::turntable_place:
-	{
-		if (tool.chosen < 0 || tool.chosen >= static_cast<int>(tool.templates.size()))
-			break;
-		auto const rim{tool.templates[tool.chosen].length * 0.5};
-		auto centre{intent.position};
-		auto yaw{tool.yaw};
-		if (intent.snap.track != nullptr)
-		{
-			auto const into{glm::normalize(plan_of(intent.snap.direction))};
-			centre = {intent.snap.position.x - into.x * rim, intent.snap.position.y, intent.snap.position.z - into.y * rim};
-			yaw = heading_of(into);
-		}
-		auto const direction{heading_vector(yaw)};
-		draw_circle(projection, drawlist, centre, rim, IM_COL32(255, 255, 255, 170), 1.5f);
-		projection.line(drawlist, {centre.x + direction.x * rim, centre.y, centre.z + direction.y * rim}, {centre.x - direction.x * rim, centre.y, centre.z - direction.y * rim}, IM_COL32(255, 255, 255, 170), 2.f);
-		break;
-	}
+	case kind::turntable_exit: draw_exit(); break;
+	case kind::turntable_fit: draw_fit(); break;
+	case kind::turntable_place: draw_place(); break;
 	default: break;
 	}
+}
+
+void editor_mode::turntable_overlay::draw_placing() const
+{
+	auto const rim{tool.templates[tool.chosen].length * 0.5};
+	auto const cursor{editor.cursor_level(tool.centre.y)};
+	auto const &io{ImGui::GetIO()};
+	auto const dragged{glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - tool.pressed) >= kDragPixels};
+	auto centre{tool.centre};
+	auto yaw{tool.yaw};
+	if (tool.snap.track != nullptr && false == dragged)
+		line_up(tool.snap, rim, centre, yaw);
+	else if (dragged && plan_distance(cursor, centre) > 0.5)
+		yaw = std::round(heading_of(plan_of(cursor - centre)) * 10.0) / 10.0;
+	draw_circle(projection, drawlist, centre, rim, overlay_color::marked, 2.5f);
+	draw_bridge(centre, rim, yaw, overlay_color::marked, 3.f);
+	if (dragged)
+		label(projection, cursor, format("%.1f°", yaw));
+}
+
+void editor_mode::draw_turntable_overlay() const
+{
+	turntable_overlay const overlay{*this};
+	auto const &tool{m_turntable};
+	overlay.draw_others();
+	if (tool.table != nullptr)
+		overlay.draw_selected();
+	overlay.draw_intent();
 	if (tool.placing && tool.chosen >= 0 && tool.chosen < static_cast<int>(tool.templates.size()))
-	{
-		auto const rim{tool.templates[tool.chosen].length * 0.5};
-		auto const cursor{cursor_level(tool.centre.y)};
-		auto const &io{ImGui::GetIO()};
-		auto const dragged{glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - tool.pressed) >= kDragPixels};
-		auto centre{tool.centre};
-		auto yaw{tool.yaw};
-		if (tool.snap.track != nullptr && false == dragged)
-		{
-			auto const into{glm::normalize(plan_of(tool.snap.direction))};
-			centre = {tool.snap.position.x - into.x * rim, tool.snap.position.y, tool.snap.position.z - into.y * rim};
-			yaw = heading_of(into);
-		}
-		else if (dragged && plan_distance(cursor, centre) > 0.5)
-			yaw = std::round(heading_of(plan_of(cursor - centre)) * 10.0) / 10.0;
-		auto const direction{heading_vector(yaw)};
-		draw_circle(projection, drawlist, centre, rim, overlay_color::marked, 2.5f);
-		projection.line(drawlist, {centre.x + direction.x * rim, centre.y, centre.z + direction.y * rim}, {centre.x - direction.x * rim, centre.y, centre.z - direction.y * rim}, overlay_color::marked, 3.f);
-		if (dragged)
-			label(projection, cursor, format("%.1f°", yaw));
-	}
+		overlay.draw_placing();
 }
 
 bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
