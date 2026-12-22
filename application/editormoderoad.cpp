@@ -1664,6 +1664,9 @@ void editor_mode::road_click_select(glm::dvec3 const &Ground)
 // a road is started from a loose end of a road or from an arm of a junction, with the lanes these have. returns: false if it can't be
 bool editor_mode::road_carry_on(editor_road::loose_end const &End, glm::dvec2 const &Outwards)
 {
+	// there's a road or a junction at the end, the caller has checked it
+	if (false == End.valid())
+		return false;
 	auto &tool{m_roadtool};
 	std::string reason;
 	// started from a loose end of a road it carries that road on, started from an arm of a junction it's the road the junction is made for there
