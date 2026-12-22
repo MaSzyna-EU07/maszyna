@@ -5772,6 +5772,69 @@ std::size_t editor_mode::erase_fill_area_models(std::string const &Id)
     return models.size();
 }
 
+namespace
+{
+    double uniform_number(std::mt19937 &Random, double const Low, double const High)
+    {
+        return std::uniform_real_distribution<double>{Low, High}(Random);
+    }
+
+    // the points of an area taken so far, on a hashed grid with cell size == spacing
+    struct fill_scatter
+    {
+        double spacing{0.0};
+        std::vector<glm::dvec2> points{};
+        std::unordered_map<std::int64_t, std::vector<std::size_t>> occupancy{};
+
+        static std::int64_t cell_key(std::int64_t const X, std::int64_t const Z) { return (X << 32) ^ (Z & 0xffffffff); }
+        // a point of the cell is closer than the spacing
+        bool crowded(std::int64_t const Key, glm::dvec2 const &p) const
+        {
+            auto const lookup = occupancy.find(Key);
+            return lookup != occupancy.end() && std::ranges::any_of(lookup->second, [this, &p](std::size_t const Index) { return glm::distance(points[Index], p) < spacing; });
+        }
+        // takes the point unless it's closer than the spacing to one already accepted
+        void add(glm::dvec2 const &p)
+        {
+            if (spacing > 0.0)
+            {
+                auto const cx = static_cast<std::int64_t>(std::floor(p.x / spacing));
+                auto const cz = static_cast<std::int64_t>(std::floor(p.y / spacing));
+                for (std::int64_t dz = -1; dz <= 1; ++dz)
+                    for (std::int64_t dx = -1; dx <= 1; ++dx)
+                        if (crowded(cell_key(cx + dx, cz + dz), p))
+                            return;
+                occupancy[cell_key(cx, cz)].push_back(points.size());
+            }
+            points.push_back(p);
+        }
+    };
+
+    // reference height: the outline points, weighted by inverse squared distance
+    double outline_height(std::vector<glm::dvec3> const &outline, glm::dvec2 const &p)
+    {
+        double weights = 0.0;
+        double reference = 0.0;
+        for (auto const &v : outline)
+        {
+            double const w = 1.0 / std::max(1e-6, glm::length2(glm::dvec2(v.x, v.z) - p));
+            weights += w;
+            reference += w * v.y;
+        }
+        return reference / weights;
+    }
+} // namespace
+
+void editor_mode::pose_fill_model(TAnimModel *cloned, fill_store::area const &Area, double const yaw, double const scale)
+{
+    if (Area.random_rotation)
+        m_editor.rotate(cloned, glm::vec3{0.0f, static_cast<float>(yaw), 0.0f}, 1);
+    else if (Area.rotation != 0.0f)
+        m_editor.rotate(cloned, glm::vec3{0.0f, Area.rotation, 0.0f}, 0);
+    if (Area.scale_min != 1.0f || Area.scale_max != 1.0f)
+        scene::basic_editor::scale(cloned, glm::vec3(static_cast<float>(Area.scale_min + (Area.scale_max - Area.scale_min) * scale)));
+}
+
 std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size_t &Target, std::size_t &Unsupported)
 {
     // limits keeping a single click from freezing the editor for too long
@@ -5795,7 +5858,6 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
 
     // every random number of the fill comes from its seed, so the area filled again with the same settings gets the same objects
     std::mt19937 random{Area.seed}; // NOSONAR(cpp:S2245) the placement of models, not security: it must repeat from the seed
-    auto const uniform = [&](double const Low, double const High) { return std::uniform_real_distribution<double>{Low, High}(random); };
 
     // area bounds
     glm::dvec2 bmin(std::numeric_limits<double>::max());
@@ -5812,39 +5874,14 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
 
     // scatter points: random samples inside the outline, rejecting the ones closer than the minimal spacing
     // to an already accepted point (checked on a hashed grid with cell size == spacing)
-    double const spacing = std::max(0.0f, Area.spacing);
-    std::unordered_map<std::int64_t, std::vector<std::size_t>> occupancy;
-    auto const cell_key = [](std::int64_t const X, std::int64_t const Z) { return (X << 32) ^ (Z & 0xffffffff); };
-    std::vector<glm::dvec2> points;
+    fill_scatter scatter{std::max(0.0f, Area.spacing)};
+    auto &points{scatter.points};
     points.reserve(Target);
     for (std::size_t attempt = 0; attempt < Target * 30 && points.size() < Target; ++attempt)
     {
-        glm::dvec2 const p(uniform(bmin.x, bmax.x), uniform(bmin.y, bmax.y));
-        if (false == point_in_polygon_xz(outline, p.x, p.y))
-            continue;
-        if (spacing > 0.0)
-        {
-            auto const cx = static_cast<std::int64_t>(std::floor(p.x / spacing));
-            auto const cz = static_cast<std::int64_t>(std::floor(p.y / spacing));
-            bool free = true;
-            for (std::int64_t dz = -1; dz <= 1 && free; ++dz)
-                for (std::int64_t dx = -1; dx <= 1 && free; ++dx)
-                {
-                    auto const lookup = occupancy.find(cell_key(cx + dx, cz + dz));
-                    if (lookup == occupancy.end())
-                        continue;
-                    for (auto const idx : lookup->second)
-                        if (glm::distance(points[idx], p) < spacing)
-                        {
-                            free = false;
-                            break;
-                        }
-                }
-            if (!free)
-                continue;
-            occupancy[cell_key(cx, cz)].push_back(points.size());
-        }
-        points.push_back(p);
+        glm::dvec2 const p(uniform_number(random, bmin.x, bmax.x), uniform_number(random, bmin.y, bmax.y));
+        if (point_in_polygon_xz(outline, p.x, p.y))
+            scatter.add(p);
     }
 
     // ground geometry within the area
@@ -5858,35 +5895,16 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
     for (auto const &p : points)
     {
         // the random numbers of the point are drawn before anything can skip it, so the points after it get the same ones
-        auto const pick{uniform(0.0, 1.0)};
-        auto const yaw{uniform(0.0, 360.0)};
-        auto const scale{uniform(0.0, 1.0)};
+        auto const pick{uniform_number(random, 0.0, 1.0)};
+        auto const yaw{uniform_number(random, 0.0, 360.0)};
+        auto const scale{uniform_number(random, 0.0, 1.0)};
 
-        // reference height: the outline points, weighted by inverse squared distance
-        double weights = 0.0;
-        double reference = 0.0;
-        for (auto const &v : outline)
-        {
-            double const w = 1.0 / std::max(1e-6, glm::length2(glm::dvec2(v.x, v.z) - p));
-            weights += w;
-            reference += w * v.y;
-        }
-        reference /= weights;
+        double const reference = outline_height(outline, p);
         double const ceiling = reference + height_tolerance;
 
         double y = -std::numeric_limits<double>::max();
         bool found = ground.height_at(p.x, p.y, ceiling, y);
-        for (editor_terrain *terrain : terrains)
-        {
-            if (!terrain->contains(p.x, p.y))
-                continue;
-            double const h = terrain->height_at(p.x, p.y);
-            if (h <= ceiling && (!found || h > y))
-            {
-                y = h;
-                found = true;
-            }
-        }
+        raise_to_terrains(terrains, glm::dvec3{p.x, 0.0, p.y}, ceiling, found, y);
         if (!found)
         {
             y = reference;
@@ -5902,12 +5920,7 @@ std::size_t editor_mode::place_fill_area(fill_store::area const &Area, std::size
         TAnimModel *cloned = simulation::State.create_model(src, fill_store::model_name(Area.id, number++), location, layer);
         if (!cloned)
             continue;
-        if (Area.random_rotation)
-            m_editor.rotate(cloned, glm::vec3{0.0f, static_cast<float>(yaw), 0.0f}, 1);
-        else if (Area.rotation != 0.0f)
-            m_editor.rotate(cloned, glm::vec3{0.0f, Area.rotation, 0.0f}, 0);
-        if (Area.scale_min != 1.0f || Area.scale_max != 1.0f)
-            scene::basic_editor::scale(cloned, glm::vec3(static_cast<float>(Area.scale_min + (Area.scale_max - Area.scale_min) * scale)));
+        pose_fill_model(cloned, Area, yaw, scale);
         ++placed;
     }
     return placed;

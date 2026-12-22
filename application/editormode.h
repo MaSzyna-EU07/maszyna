@@ -3832,6 +3832,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the layers of the service read, ticked to be added
 	void render_wms_offer();
 	void add_wms_layer(editor_orthophoto::service_info const &info, std::string const &layers);
+	// the model turned and scaled as the area says, by the random numbers drawn for it
+	void pose_fill_model(TAnimModel *cloned, fill_store::area const &Area, double const yaw, double const scale);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
