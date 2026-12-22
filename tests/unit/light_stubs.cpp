@@ -52,7 +52,7 @@ TDynamicObject::~TDynamicObject() = default; // for the table of the vehicles; t
 double TDynamicObject::radius() const { return 10.0; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 float TDynamicObject::CompartmentLightIntensity() const { return 0.5f; } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 void TDynamicObject::ABuLittleUpdate(double const ObjSqrDist) { test::light_calls().push_back("vehicle set up at " + test::number(ObjSqrDist)); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
-void TDynamicObject::TurnOff() { test::light_calls().push_back("vehicle put back"); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+void TDynamicObject::TurnOff() { test::light_calls().emplace_back("vehicle put back"); } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 
 // the instances of the models ----------------------------------------------------------------------------------------------
 
@@ -153,7 +153,7 @@ namespace gfx
 {
 
 moths Moths; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
-void moths::reset() { test::light_calls().push_back("moths forgotten"); } // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
+void moths::reset() { test::light_calls().emplace_back("moths forgotten"); } // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 void moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &, unsigned int const Framestamp) // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 {
 	test::light_calls().push_back("moths given " + std::to_string(Lights.size()) + " lights in frame " + std::to_string(Framestamp));

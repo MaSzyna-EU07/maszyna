@@ -340,7 +340,18 @@ class sky_occlusion
 
 	// the thread
 	void work();
+	// the parts of work(), called with the lock held, which they let go of while they work: the maps of the tiles which left emptied,
+	// the scenery of the next job laid out, the occlusion of the dirty tile nearest to the camera (nearest_dirty(), -1: none)
+	bool work_waits() const;
+	void empty_left_tiles();
+	void lay_out_job(std::unique_lock<std::mutex> &Lock);
+	void work_out_nearest(std::unique_lock<std::mutex> &Lock);
+	int nearest_dirty() const;
 	void rasterize(raster_job const &Job);
+	// the maps of the tile of a job emptied and the mask of the tunnels over it, then a triangle over the texels of the tile
+	void clear_raster(raster_job const &Job);
+	void rasterize_triangle(int const Slot, triangle const &Triangle);
+	float tunnel_weight(raster_job const &Job, glm::vec2 const &Middle) const;
 	void filter(int const Slot);
 	void occlude(int const Slot, tile_result &Result);
 	bool worker_slot_valid(glm::ivec2 const &Tile) const;

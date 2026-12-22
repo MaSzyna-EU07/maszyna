@@ -193,6 +193,247 @@ double shape_reach(scene::shape_node &Shape)
 	return (radius > 0.0 ? radius : std::numeric_limits<double>::max());
 }
 
+// which tiles the slots of the maps of the thread hold
+struct held_tiles
+{
+	std::vector<glm::ivec2> tiles;
+	std::vector<bool> raster;
+};
+
+// the top and the ceiling over the texels of a tile and Margin of them around it
+struct height_window
+{
+	height_window(int const Texels, int const Margin) : margin{Margin}, span{Texels + 2 * Margin}, top(static_cast<std::size_t>(span) * span), ceiling(top.size()) {}
+	std::size_t at(int const X, int const Z) const
+	{
+		return static_cast<std::size_t>(Z + margin) * span + (X + margin);
+	}
+
+	int margin;
+	int span;
+	std::vector<float> top;
+	std::vector<float> ceiling;
+};
+
+// the window filled from the maps of the tops and the ceilings, nothing where they don't hold their tiles
+void fill_window(height_window &Window, sky_occlusion::layout const &Layout, glm::ivec2 const &Tile, held_tiles const &Held, std::vector<float> const &Tops, std::vector<float> const &Ceilings)
+{
+	auto const px{Layout.tile_texels};
+	auto const side{Layout.side()};
+	for (int z = -Window.margin; z < px + Window.margin; ++z)
+	{
+		for (int x = -Window.margin; x < px + Window.margin; ++x)
+		{
+			glm::ivec2 const world{Tile.x * px + x, Tile.y * px + z};
+			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
+			auto const slot{wrap(worldtile.y, Layout.tiles) * Layout.tiles + wrap(worldtile.x, Layout.tiles)};
+			auto const index{Window.at(x, z)};
+			auto const held{Held.raster[slot] && (Held.tiles[slot] == worldtile)};
+			auto const map{static_cast<std::size_t>(wrap(world.y, side)) * side + wrap(world.x, side)};
+			Window.top[index] = held ? Tops[map] : NONE_TOP;
+			Window.ceiling[index] = held ? Ceilings[map] : NONE_CEILING;
+		}
+	}
+}
+
+// the least and the largest of the 3 x 3 values around an index of a square Span across
+float least_around(std::vector<float> const &Values, std::size_t const Index, int const Span)
+{
+	auto lowest{std::numeric_limits<float>::max()};
+	for (auto row{Index - Span - 1}; row <= Index + Span - 1; row += Span)
+		lowest = std::min(lowest, std::min(Values[row], std::min(Values[row + 1], Values[row + 2])));
+	return lowest;
+}
+
+float largest_around(std::vector<float> const &Values, std::size_t const Index, int const Span)
+{
+	auto highest{-std::numeric_limits<float>::max()};
+	for (auto row{Index - Span - 1}; row <= Index + Span - 1; row += Span)
+		highest = std::max(highest, std::max(Values[row], std::max(Values[row + 1], Values[row + 2])));
+	return highest;
+}
+
+// the distances of Steps samples up to Reach, the closer to the texel the denser
+std::vector<float> sample_distances(int const Steps, float const First, float const Reach)
+{
+	std::vector<float> distances(Steps);
+	for (int k = 0; k < Steps; ++k)
+	{
+		auto const share{static_cast<float>(k + 1) / static_cast<float>(Steps)};
+		distances[k] = First + (Reach - First) * share * share;
+	}
+	return distances;
+}
+
+// the search of the sky and of the key light from the texels of a tile, over the heights around it
+class light_search
+{
+  public:
+	light_search(sky_occlusion::layout const &Layout, height_window const &Window, glm::vec3 const &Keylight, bool const Sun);
+	// the heights and the occlusion of a texel with a top
+	void texel(int const X, int const Z, glm::vec4 &Heights, glm::vec4 &Value) const;
+
+  private:
+	std::size_t sample(int const X, int const Z, glm::vec2 const &Direction, float const Distance) const
+	{
+		return m_window.at(X + static_cast<int>(std::lround(Direction.x * Distance / m_texel)), Z + static_cast<int>(std::lround(Direction.y * Distance / m_texel)));
+	}
+	float sky(int const X, int const Z, float const Origin, float *Ground) const;
+	float lit_above(int const X, int const Z, float const Top) const;
+	float lit_below(int const X, int const Z, float const Ceiling) const;
+
+	height_window const &m_window;
+	float m_texel;
+	// the directions and the distances of the samples; the first one past the texel itself
+	std::vector<glm::vec2> m_directions;
+	std::vector<float> m_distances;
+	std::vector<float> m_sundistances;
+	// the key light: its direction across the ground, and the rise of a ray towards it per metre across
+	bool m_sun;
+	bool m_keyup;
+	bool m_overhead;
+	glm::vec2 m_keydirection;
+	float m_rise;
+};
+
+light_search::light_search(sky_occlusion::layout const &Layout, height_window const &Window, glm::vec3 const &Keylight, bool const Sun)
+    : m_window{Window}, m_texel{Layout.texel()}, m_directions(Layout.azimuths), m_sun{Sun}, m_keyup{Keylight.y > 0.01f}
+{
+	for (int a = 0; a < Layout.azimuths; ++a)
+	{
+		auto const angle{(static_cast<float>(a) + 0.5f) * glm::two_pi<float>() / static_cast<float>(Layout.azimuths)};
+		m_directions[a] = glm::vec2{std::cos(angle), std::sin(angle)};
+	}
+	auto const first{std::max(2.f, 1.5f * m_texel)};
+	m_distances = sample_distances(Layout.steps, first, Layout.reach);
+	m_sundistances = sample_distances(Layout.sun_steps, first, Layout.sun_reach);
+	auto const across{std::sqrt(Keylight.x * Keylight.x + Keylight.z * Keylight.z)};
+	m_overhead = across < 1e-4f;
+	m_keydirection = m_overhead ? glm::vec2{1.f, 0.f} : glm::vec2{Keylight.x, Keylight.z} / std::max(across, 1e-4f);
+	m_rise = m_overhead ? 1e6f : Keylight.y / across;
+}
+
+// the share of the sky seen from the height Origin over a texel, the search around it. a ceiling above the origin lets the sky
+// through below its underside, what has none blocks it from the horizon up to its top. Ground, when given, gets the lowest top
+// without a ceiling met below the origin (the ground around what stands over the texel), or keeps its value when there's none
+float light_search::sky(int const X, int const Z, float const Origin, float *Ground) const
+{
+	float sum{0.f};
+	for (auto const &direction : m_directions)
+	{
+		float low{0.f};
+		float high{1.0e7f};
+		for (auto const distance : m_distances)
+		{
+			auto const index{sample(X, Z, direction, distance)};
+			auto const t{m_window.top[index]};
+			if (auto const c{m_window.ceiling[index]}; has_ceiling(c) && (c > Origin + 0.05f))
+				high = std::min(high, (c - Origin) / distance);
+			else if (t > Origin)
+				low = std::max(low, (t - Origin) / distance);
+			else if ((Ground != nullptr) && has_top(t) && (false == has_ceiling(c)))
+				*Ground = std::min(*Ground, t);
+			if ((low >= high) && (Ground == nullptr))
+				break;
+		}
+		sum += std::max(0.f, sky_share(high) - sky_share(low));
+	}
+	return sum / static_cast<float>(m_directions.size());
+}
+
+// the height above the top of a texel over which the rays towards the key light pass over all
+float light_search::lit_above(int const X, int const Z, float const Top) const
+{
+	if (false == m_sun)
+		return LIT_ABOVE_ALWAYS;
+	if (false == m_keyup)
+		return LIT_ABOVE_NEVER;
+	if (m_overhead)
+		return LIT_ABOVE_ALWAYS;
+	auto const origin{Top + ABOVE_TOP};
+	auto shadow{NONE_TOP};
+	for (auto const distance : m_sundistances)
+	{
+		auto const index{sample(X, Z, m_keydirection, distance)};
+		auto const drop{distance * m_rise};
+		// under a ceiling the ray passes
+		if (has_ceiling(m_window.ceiling[index]) && (origin + drop < m_window.ceiling[index]))
+			continue;
+		shadow = std::max(shadow, m_window.top[index] - drop);
+	}
+	return has_top(shadow) ? std::clamp(shadow - Top, LIT_ABOVE_ALWAYS, LIT_ABOVE_NEVER) : LIT_ABOVE_ALWAYS;
+}
+
+// the height below which the rays towards the key light pass under the ceilings, out to the open
+float light_search::lit_below(int const X, int const Z, float const Ceiling) const
+{
+	if (false == m_sun)
+		return LIT_BELOW_ALWAYS;
+	if (false == m_keyup)
+		return LIT_NEVER_BELOW;
+	auto const under{Ceiling - BELOW_CEILING};
+	auto limit{Ceiling};
+	for (auto const distance : m_sundistances)
+	{
+		auto const index{sample(X, Z, m_keydirection, distance)};
+		auto const drop{distance * m_rise};
+		if (m_window.top[index] <= under + drop)
+			return has_top(limit) ? limit : LIT_NEVER_BELOW;
+		if ((false == has_ceiling(m_window.ceiling[index])) || (false == (under + drop < m_window.ceiling[index])))
+			return LIT_NEVER_BELOW; // into the solid
+		limit = std::min(limit, m_window.ceiling[index] - drop);
+	}
+	// the rays which don't come out within the reach stay in the tunnel
+	return LIT_NEVER_BELOW;
+}
+
+void light_search::texel(int const X, int const Z, glm::vec4 &Heights, glm::vec4 &Value) const
+{
+	auto const index{m_window.at(X, Z)};
+	auto const t0{m_window.top[index]};
+	auto const c0{m_window.ceiling[index]};
+	Heights.x = t0;
+	Value.x = sky(X, Z, t0 + ABOVE_TOP, nullptr);
+	// under a top with no ceiling is the inside of what is solid (a hill, a wall seen edge on): no sky, no key light
+	Value.y = 0.f;
+	Value.z = 0.f;
+	Heights.z = (m_sun ? LIT_NEVER_BELOW : LIT_BELOW_ALWAYS);
+	Value.w = lit_above(X, Z, t0);
+	if (false == has_ceiling(c0))
+		return;
+	// under the ceiling: the share near it, and the one a metre above the ground around (the deeper the space under the
+	// ceiling, the more of the sky its bottom sees on the sides), which the shading blends by the height of the point
+	Heights.y = c0;
+	auto const under{c0 - BELOW_CEILING};
+	auto ground{std::numeric_limits<float>::max()};
+	Value.y = sky(X, Z, under, &ground);
+	auto const deep{ground < c0 ? std::clamp(ground + 1.f, c0 - DEEP_BELOW_CEILING_MAX, under) : c0 - DEEP_BELOW_CEILING_UNKNOWN};
+	Heights.w = deep;
+	Value.z = (deep < under - 0.25f) ? sky(X, Z, deep, nullptr) : Value.y;
+	Heights.z = lit_below(X, Z, c0);
+}
+
+// the values of a texel by its weight in the mask of the tunnels: in the open away from them, fading into it at the edge
+void fade_out(float const Weight, glm::vec4 &Heights, glm::vec4 &Value)
+{
+	if (Weight <= 0.f)
+	{
+		Heights = NEUTRAL_HEIGHTS;
+		Value = NEUTRAL_OCCLUSION;
+	}
+	else if (Weight < 1.f)
+	{
+		Value.x = 1.f - (1.f - Value.x) * Weight;
+		Value.y = 1.f - (1.f - Value.y) * Weight;
+		Value.z = 1.f - (1.f - Value.z) * Weight;
+		if (Weight < 0.5f)
+		{
+			Heights.z = LIT_BELOW_ALWAYS;
+			Value.w = LIT_ABOVE_ALWAYS;
+		}
+	}
+}
+
 // a point of the world in the map of the sky occlusion, or the other way round (sky_occlusion::to_map(), from_map()): the identity
 // on the plane, the local axes at the camera on a curved body
 using map_conversion = std::function<glm::dvec3(glm::dvec3 const &)>;
@@ -640,7 +881,7 @@ void sky_occlusion::take_results()
 {
 	std::deque<tile_result> results;
 	{
-		std::scoped_lock lock{m_mutex};
+		std::scoped_lock const lock{m_mutex};
 		results.swap(m_results);
 	}
 	for (auto &result : results)
@@ -711,7 +952,7 @@ void sky_occlusion::gather_wanted(scene::basic_region *Region, std::vector<raste
 	auto const wanted{wanted_slots(empty)};
 	int queued{0};
 	{
-		std::scoped_lock lock{m_mutex};
+		std::scoped_lock const lock{m_mutex};
 		queued = static_cast<int>(m_jobs.size());
 	}
 	auto const bulk{empty > count / 2};
@@ -752,7 +993,7 @@ void sky_occlusion::check_signatures(scene::basic_region *Region)
 
 void sky_occlusion::give_work(std::vector<raster_job> &Jobs, bool const Reassigned, bool const Keylightmoved)
 {
-	std::scoped_lock lock{m_mutex};
+	std::scoped_lock const lock{m_mutex};
 	for (std::size_t index = 0; Reassigned && (index < m_slots.size()); ++index)
 	{
 		if ((m_workertiles[index] == m_slots[index].tile) && (m_workergenerations[index] == m_slots[index].generation))
@@ -1313,117 +1554,150 @@ bool sky_occlusion::worker_slot_valid(glm::ivec2 const &Tile) const
 	return m_workerraster[index] && (m_workertiles[index] == Tile);
 }
 
+bool sky_occlusion::work_waits() const
+{
+	return m_quit || (false == m_jobs.empty()) || (std::ranges::find(m_workerdirty, true) != m_workerdirty.end());
+}
+
 void sky_occlusion::work()
 {
 	std::unique_lock lock{m_mutex};
 	while (false == m_quit)
 	{
-		m_wake.wait(lock, [this]() {
-			if (m_quit || (false == m_jobs.empty()))
-				return true;
-			for (std::size_t index = 0; index < m_workerdirty.size(); ++index)
-			{
-				if (m_workerdirty[index])
-					return true;
-			}
-			return false;
-		});
+		m_wake.wait(lock, [this]() { return work_waits(); });
 		if (m_quit)
 			break;
-		// the tiles which left: what was kept of them goes
-		for (std::size_t index = 0; index < m_workerdirty.size(); ++index)
-		{
-			if (m_workerdirty[index] && (false == m_workerraster[index]))
-			{
-				m_workerdirty[index] = false;
-				auto const px{m_layout.tile_texels};
-				auto const x0{static_cast<int>(index % m_layout.tiles) * px};
-				auto const z0{static_cast<int>(index / m_layout.tiles) * px};
-				for (int z = 0; z < px; ++z)
-				{
-					auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
-					std::fill_n(m_rawtop.begin() + row, px, NONE_TOP);
-					std::fill_n(m_rawceiling.begin() + row, px, NONE_CEILING);
-					std::fill_n(m_top.begin() + row, px, NONE_TOP);
-					std::fill_n(m_ceiling.begin() + row, px, NONE_CEILING);
-					std::fill_n(m_cap.begin() + row, px, NONE_CAP);
-					std::fill_n(m_mask.begin() + row, px, m_tunnels ? 0.f : 1.f);
-				}
-			}
-		}
+		empty_left_tiles();
 		if (false == m_jobs.empty())
-		{
-			// the scenery of a tile
-			auto job{std::move(m_jobs.front())};
-			m_jobs.pop_front();
-			if (job.generation != m_workergenerations[job.slot])
-				continue;
-			lock.unlock();
-			auto const start{std::chrono::steady_clock::now()};
-			rasterize(job);
-			lock.lock();
-			if (job.generation != m_workergenerations[job.slot])
-				continue;
-			m_workerraster[job.slot] = true;
-			// the opening of the tile and of the ones around it, which reach into it, and their occlusion worked out anew
-			auto const tile{m_workertiles[job.slot]};
-			std::vector<int> around;
-			for (int dz = -1; dz <= 1; ++dz)
-			{
-				for (int dx = -1; dx <= 1; ++dx)
-				{
-					auto const neighbour{tile + glm::ivec2{dx, dz}};
-					if (worker_slot_valid(neighbour))
-						around.push_back(slot_of(neighbour));
-				}
-			}
-			lock.unlock();
-			for (auto const index : around)
-				filter(index);
-			lock.lock();
-			for (auto const index : around)
-			{
-				if (m_workerraster[index])
-					m_workerdirty[index] = true;
-			}
-			m_workertime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			continue;
-		}
-		// the occlusion of the dirty tile nearest to the camera
-		auto best{-1};
-		auto bestdistance{std::numeric_limits<int>::max()};
-		for (std::size_t index = 0; index < m_workerdirty.size(); ++index)
-		{
-			if (false == m_workerdirty[index])
-				continue;
-			auto const offset{m_workertiles[index] - m_workercamera};
-			auto const distance{offset.x * offset.x + offset.y * offset.y};
-			if (distance < bestdistance)
-			{
-				bestdistance = distance;
-				best = static_cast<int>(index);
-			}
-		}
-		if (best < 0)
-			continue;
-		m_workerdirty[best] = false;
-		tile_result result;
-		result.slot = best;
-		result.generation = m_workergenerations[best];
-		lock.unlock();
-		auto const start{std::chrono::steady_clock::now()};
-		occlude(best, result);
-		auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
-		lock.lock();
-		m_workertime += elapsed;
-		++m_workertiles_done;
-		if (result.generation == m_workergenerations[best])
-			m_results.emplace_back(std::move(result));
+			lay_out_job(lock);
+		else
+			work_out_nearest(lock);
 	}
+}
+
+// the tiles which left: what was kept of them goes
+void sky_occlusion::empty_left_tiles()
+{
+	for (std::size_t index = 0; index < m_workerdirty.size(); ++index)
+	{
+		if ((false == m_workerdirty[index]) || m_workerraster[index])
+			continue;
+		m_workerdirty[index] = false;
+		auto const px{m_layout.tile_texels};
+		auto const x0{static_cast<int>(index % m_layout.tiles) * px};
+		auto const z0{static_cast<int>(index / m_layout.tiles) * px};
+		for (int z = 0; z < px; ++z)
+		{
+			auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
+			std::fill_n(m_rawtop.begin() + row, px, NONE_TOP);
+			std::fill_n(m_rawceiling.begin() + row, px, NONE_CEILING);
+			std::fill_n(m_top.begin() + row, px, NONE_TOP);
+			std::fill_n(m_ceiling.begin() + row, px, NONE_CEILING);
+			std::fill_n(m_cap.begin() + row, px, NONE_CAP);
+			std::fill_n(m_mask.begin() + row, px, m_tunnels ? 0.f : 1.f);
+		}
+	}
+}
+
+// the scenery of a tile
+void sky_occlusion::lay_out_job(std::unique_lock<std::mutex> &Lock)
+{
+	auto job{std::move(m_jobs.front())};
+	m_jobs.pop_front();
+	if (job.generation != m_workergenerations[job.slot])
+		return;
+	Lock.unlock();
+	auto const start{std::chrono::steady_clock::now()};
+	rasterize(job);
+	Lock.lock();
+	if (job.generation != m_workergenerations[job.slot])
+		return;
+	m_workerraster[job.slot] = true;
+	// the opening of the tile and of the ones around it, which reach into it, and their occlusion worked out anew
+	auto const tile{m_workertiles[job.slot]};
+	std::vector<int> around;
+	for (int dz = -1; dz <= 1; ++dz)
+	{
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			auto const neighbour{tile + glm::ivec2{dx, dz}};
+			if (worker_slot_valid(neighbour))
+				around.push_back(slot_of(neighbour));
+		}
+	}
+	Lock.unlock();
+	for (auto const index : around)
+		filter(index);
+	Lock.lock();
+	for (auto const index : around)
+	{
+		if (m_workerraster[index])
+			m_workerdirty[index] = true;
+	}
+	m_workertime += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+int sky_occlusion::nearest_dirty() const
+{
+	auto best{-1};
+	auto bestdistance{std::numeric_limits<int>::max()};
+	for (std::size_t index = 0; index < m_workerdirty.size(); ++index)
+	{
+		if (false == m_workerdirty[index])
+			continue;
+		auto const offset{m_workertiles[index] - m_workercamera};
+		auto const distance{offset.x * offset.x + offset.y * offset.y};
+		if (distance < bestdistance)
+		{
+			bestdistance = distance;
+			best = static_cast<int>(index);
+		}
+	}
+	return best;
+}
+
+// the occlusion of the dirty tile nearest to the camera
+void sky_occlusion::work_out_nearest(std::unique_lock<std::mutex> &Lock)
+{
+	auto const best{nearest_dirty()};
+	if (best < 0)
+		return;
+	m_workerdirty[best] = false;
+	tile_result result;
+	result.slot = best;
+	result.generation = m_workergenerations[best];
+	Lock.unlock();
+	auto const start{std::chrono::steady_clock::now()};
+	occlude(best, result);
+	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
+	Lock.lock();
+	m_workertime += elapsed;
+	++m_workertiles_done;
+	if (result.generation == m_workergenerations[best])
+		m_results.emplace_back(std::move(result));
 }
 
 // the triangles laid out over the texels of the tile from above: the highest of them and the lowest of those facing down
 void sky_occlusion::rasterize(raster_job const &Job)
+{
+	clear_raster(Job);
+	for (auto const &entry : Job.triangles)
+		rasterize_triangle(Job.slot, entry);
+	stamp_tracks(Job);
+}
+
+// the mask of the tunnels: by the distance of the middle of a texel from the nearest point along a track with the flag
+float sky_occlusion::tunnel_weight(raster_job const &Job, glm::vec2 const &Middle) const
+{
+	if (false == m_tunnels)
+		return 1.f;
+	auto nearest{TUNNEL_MASK_REACH * TUNNEL_MASK_REACH};
+	for (auto const &point : Job.tunnels)
+		nearest = std::min(nearest, glm::dot(point - Middle, point - Middle));
+	return 1.f - smoothstep(TUNNEL_MASK_FULL, TUNNEL_MASK_REACH, std::sqrt(nearest));
+}
+
+void sky_occlusion::clear_raster(raster_job const &Job)
 {
 	auto const px{m_layout.tile_texels};
 	auto const texel{m_layout.texel()};
@@ -1434,61 +1708,51 @@ void sky_occlusion::rasterize(raster_job const &Job)
 		auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
 		std::fill_n(m_rawtop.begin() + row, px, NONE_TOP);
 		std::fill_n(m_rawceiling.begin() + row, px, NONE_CEILING);
-		// the mask of the tunnels: by the distance of the middle of a texel from the nearest point along a track with the flag
 		for (int x = 0; x < px; ++x)
-		{
-			auto weight{1.f};
-			if (m_tunnels)
-			{
-				glm::vec2 const middle{(static_cast<float>(x) + 0.5f) * texel, (static_cast<float>(z) + 0.5f) * texel};
-				auto nearest{TUNNEL_MASK_REACH * TUNNEL_MASK_REACH};
-				for (auto const &point : Job.tunnels)
-					nearest = std::min(nearest, glm::dot(point - middle, point - middle));
-				weight = 1.f - smoothstep(TUNNEL_MASK_FULL, TUNNEL_MASK_REACH, std::sqrt(nearest));
-			}
-			m_mask[row + x] = weight;
-		}
+			m_mask[row + x] = tunnel_weight(Job, {(static_cast<float>(x) + 0.5f) * texel, (static_cast<float>(z) + 0.5f) * texel});
 	}
-	for (auto const &entry : Job.triangles)
+}
+
+void sky_occlusion::rasterize_triangle(int const Slot, triangle const &Triangle)
+{
+	auto const px{m_layout.tile_texels};
+	auto const texel{m_layout.texel()};
+	auto const x0{(Slot % m_layout.tiles) * px};
+	auto const z0{(Slot / m_layout.tiles) * px};
+	// texel space, the centres of the texels at whole numbers
+	glm::vec2 const a{Triangle.a.x / texel - 0.5f, Triangle.a.z / texel - 0.5f};
+	glm::vec2 const b{Triangle.b.x / texel - 0.5f, Triangle.b.z / texel - 0.5f};
+	glm::vec2 const c{Triangle.c.x / texel - 0.5f, Triangle.c.z / texel - 0.5f};
+	auto const area{(b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)};
+	if (std::abs(area) < 1e-6f)
+		return; // seen edge on
+	auto const minx{std::max(0, static_cast<int>(std::ceil(std::min(a.x, std::min(b.x, c.x)))))};
+	auto const maxx{std::min(px - 1, static_cast<int>(std::floor(std::max(a.x, std::max(b.x, c.x)))))};
+	auto const minz{std::max(0, static_cast<int>(std::ceil(std::min(a.y, std::min(b.y, c.y)))))};
+	auto const maxz{std::min(px - 1, static_cast<int>(std::floor(std::max(a.y, std::max(b.y, c.y)))))};
+	auto const inverse{1.f / area};
+	auto const tolerance{-1e-4f};
+	for (int z = minz; z <= maxz; ++z)
 	{
-		// texel space, the centres of the texels at whole numbers
-		glm::vec2 const a{entry.a.x / texel - 0.5f, entry.a.z / texel - 0.5f};
-		glm::vec2 const b{entry.b.x / texel - 0.5f, entry.b.z / texel - 0.5f};
-		glm::vec2 const c{entry.c.x / texel - 0.5f, entry.c.z / texel - 0.5f};
-		auto const area{(b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)};
-		if (std::abs(area) < 1e-6f)
-			continue; // seen edge on
-		auto const minx{std::max(0, static_cast<int>(std::ceil(std::min(a.x, std::min(b.x, c.x)))))};
-		auto const maxx{std::min(px - 1, static_cast<int>(std::floor(std::max(a.x, std::max(b.x, c.x)))))};
-		auto const minz{std::max(0, static_cast<int>(std::ceil(std::min(a.y, std::min(b.y, c.y)))))};
-		auto const maxz{std::min(px - 1, static_cast<int>(std::floor(std::max(a.y, std::max(b.y, c.y)))))};
-		if ((minx > maxx) || (minz > maxz))
-			continue;
-		auto const inverse{1.f / area};
-		auto const tolerance{-1e-4f};
-		for (int z = minz; z <= maxz; ++z)
+		auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
+		for (int x = minx; x <= maxx; ++x)
 		{
-			auto const row{static_cast<std::size_t>(z0 + z) * m_side + x0};
-			for (int x = minx; x <= maxx; ++x)
+			glm::vec2 const p{static_cast<float>(x), static_cast<float>(z)};
+			auto const w0{((b.x - p.x) * (c.y - p.y) - (b.y - p.y) * (c.x - p.x)) * inverse};
+			auto const w1{((c.x - p.x) * (a.y - p.y) - (c.y - p.y) * (a.x - p.x)) * inverse};
+			auto const w2{1.f - w0 - w1};
+			if ((w0 < tolerance) || (w1 < tolerance) || (w2 < tolerance))
+				continue;
+			auto const height{w0 * Triangle.a.y + w1 * Triangle.b.y + w2 * Triangle.c.y};
+			auto &top{m_rawtop[row + x]};
+			top = std::max(top, height);
+			if (Triangle.down)
 			{
-				glm::vec2 const p{static_cast<float>(x), static_cast<float>(z)};
-				auto const w0{((b.x - p.x) * (c.y - p.y) - (b.y - p.y) * (c.x - p.x)) * inverse};
-				auto const w1{((c.x - p.x) * (a.y - p.y) - (c.y - p.y) * (a.x - p.x)) * inverse};
-				auto const w2{1.f - w0 - w1};
-				if ((w0 < tolerance) || (w1 < tolerance) || (w2 < tolerance))
-					continue;
-				auto const height{w0 * entry.a.y + w1 * entry.b.y + w2 * entry.c.y};
-				auto &top{m_rawtop[row + x]};
-				top = std::max(top, height);
-				if (entry.down)
-				{
-					auto &ceiling{m_rawceiling[row + x]};
-					ceiling = std::min(ceiling, height);
-				}
+				auto &ceiling{m_rawceiling[row + x]};
+				ceiling = std::min(ceiling, height);
 			}
 		}
 	}
-	stamp_tracks(Job);
 }
 
 void sky_occlusion::stamp_tracks(raster_job const &Job)
@@ -1544,60 +1808,24 @@ void sky_occlusion::stamp_tracks(raster_job const &Job)
 void sky_occlusion::filter(int const Slot)
 {
 	glm::ivec2 tile;
-	std::vector<glm::ivec2> tiles;
-	std::vector<bool> raster;
+	held_tiles held;
 	{
-		std::scoped_lock lock{m_mutex};
+		std::scoped_lock const lock{m_mutex};
 		tile = m_workertiles[Slot];
-		tiles = m_workertiles;
-		raster = m_workerraster;
+		held = {m_workertiles, m_workerraster};
 	}
 	auto const px{m_layout.tile_texels};
-	auto const margin{2};
-	auto const span{px + 2 * margin};
-	std::vector<float> top(static_cast<std::size_t>(span) * span);
-	std::vector<float> ceiling(top.size());
-	for (int z = -margin; z < px + margin; ++z)
-	{
-		for (int x = -margin; x < px + margin; ++x)
-		{
-			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
-			auto const slot{slot_of(worldtile)};
-			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
-			if (raster[slot] && (tiles[slot] == worldtile))
-			{
-				auto const map{static_cast<std::size_t>(wrap(world.y, m_side)) * m_side + wrap(world.x, m_side)};
-				top[index] = m_rawtop[map];
-				ceiling[index] = m_rawceiling[map];
-			}
-			else
-			{
-				top[index] = NONE_TOP;
-				ceiling[index] = NONE_CEILING;
-			}
-		}
-	}
+	height_window raw{px, 2};
+	fill_window(raw, m_layout, tile, held, m_rawtop, m_rawceiling);
 	// erosion then dilation of the top (the least of the largest), dilation then erosion of the ceiling
-	std::vector top2(top.size(), NONE_TOP);
-	std::vector ceiling2(top.size(), NONE_CEILING);
-	for (int z = 1; z < span - 1; ++z)
+	height_window narrowed{px, 2};
+	for (int z = -1; z < px + 1; ++z)
 	{
-		for (int x = 1; x < span - 1; ++x)
+		for (int x = -1; x < px + 1; ++x)
 		{
-			auto lowest{std::numeric_limits<float>::max()};
-			auto highest{-std::numeric_limits<float>::max()};
-			for (int dz = -1; dz <= 1; ++dz)
-			{
-				for (int dx = -1; dx <= 1; ++dx)
-				{
-					auto const index{static_cast<std::size_t>(z + dz) * span + (x + dx)};
-					lowest = std::min(lowest, top[index]);
-					highest = std::max(highest, ceiling[index]);
-				}
-			}
-			top2[static_cast<std::size_t>(z) * span + x] = lowest;
-			ceiling2[static_cast<std::size_t>(z) * span + x] = highest;
+			auto const index{raw.at(x, z)};
+			narrowed.top[index] = least_around(raw.top, index, raw.span);
+			narrowed.ceiling[index] = largest_around(raw.ceiling, index, raw.span);
 		}
 	}
 	auto const x0{(Slot % m_layout.tiles) * px};
@@ -1606,17 +1834,9 @@ void sky_occlusion::filter(int const Slot)
 	{
 		for (int x = 0; x < px; ++x)
 		{
-			auto highest{-std::numeric_limits<float>::max()};
-			auto lowest{std::numeric_limits<float>::max()};
-			for (int dz = -1; dz <= 1; ++dz)
-			{
-				for (int dx = -1; dx <= 1; ++dx)
-				{
-					auto const index{static_cast<std::size_t>(z + margin + dz) * span + (x + margin + dx)};
-					highest = std::max(highest, top2[index]);
-					lowest = std::min(lowest, ceiling2[index]);
-				}
-			}
+			auto const index{narrowed.at(x, z)};
+			auto const highest{largest_around(narrowed.top, index, narrowed.span)};
+			auto const lowest{least_around(narrowed.ceiling, index, narrowed.span)};
 			auto const map{static_cast<std::size_t>(z0 + z) * m_side + (x0 + x)};
 			// the opening keeps what it keeps of the raster as it was (never higher), the ceiling under the top
 			auto const opened{std::min(highest, m_rawtop[map])};
@@ -1630,103 +1850,21 @@ void sky_occlusion::filter(int const Slot)
 void sky_occlusion::occlude(int const Slot, tile_result &Result)
 {
 	glm::ivec2 tile;
-	std::vector<glm::ivec2> tiles;
-	std::vector<bool> raster;
+	held_tiles held;
 	glm::vec3 keylight;
 	bool sun;
 	{
-		std::scoped_lock lock{m_mutex};
+		std::scoped_lock const lock{m_mutex};
 		tile = m_workertiles[Slot];
-		tiles = m_workertiles;
-		raster = m_workerraster;
+		held = {m_workertiles, m_workerraster};
 		keylight = m_workerkeylight;
 		sun = m_workersun;
 	}
 	auto const px{m_layout.tile_texels};
-	auto const texel{m_layout.texel()};
-	auto const margin{static_cast<int>(std::ceil(std::max(m_layout.reach, m_layout.sun_reach) / texel)) + 1};
-	auto const span{px + 2 * margin};
 	// the heights around the tile, nothing where the tiles aren't known
-	std::vector<float> top(static_cast<std::size_t>(span) * span);
-	std::vector<float> ceiling(top.size());
-	for (int z = -margin; z < px + margin; ++z)
-	{
-		for (int x = -margin; x < px + margin; ++x)
-		{
-			glm::ivec2 const world{tile.x * px + x, tile.y * px + z};
-			glm::ivec2 const worldtile{static_cast<int>(std::floor(static_cast<float>(world.x) / static_cast<float>(px))), static_cast<int>(std::floor(static_cast<float>(world.y) / static_cast<float>(px)))};
-			auto const slot{slot_of(worldtile)};
-			auto const index{static_cast<std::size_t>(z + margin) * span + (x + margin)};
-			if (raster[slot] && (tiles[slot] == worldtile))
-			{
-				auto const map{static_cast<std::size_t>(wrap(world.y, m_side)) * m_side + wrap(world.x, m_side)};
-				top[index] = m_top[map];
-				ceiling[index] = m_ceiling[map];
-			}
-			else
-			{
-				top[index] = NONE_TOP;
-				ceiling[index] = NONE_CEILING;
-			}
-		}
-	}
-	auto const at = [&](int const X, int const Z) { return static_cast<std::size_t>(Z + margin) * span + (X + margin); };
-
-	// the directions and the distances of the samples, in texels; the first one past the texel itself
-	std::vector<glm::vec2> directions(m_layout.azimuths);
-	for (int a = 0; a < m_layout.azimuths; ++a)
-	{
-		auto const angle{(static_cast<float>(a) + 0.5f) * glm::two_pi<float>() / static_cast<float>(m_layout.azimuths)};
-		directions[a] = glm::vec2{std::cos(angle), std::sin(angle)};
-	}
-	auto const first{std::max(2.f, 1.5f * texel)};
-	std::vector<float> distances(m_layout.steps);
-	for (int k = 0; k < m_layout.steps; ++k)
-	{
-		auto const share{static_cast<float>(k + 1) / static_cast<float>(m_layout.steps)};
-		distances[k] = first + (m_layout.reach - first) * share * share;
-	}
-	std::vector<float> sundistances(m_layout.sun_steps);
-	for (int k = 0; k < m_layout.sun_steps; ++k)
-	{
-		auto const share{static_cast<float>(k + 1) / static_cast<float>(m_layout.sun_steps)};
-		sundistances[k] = first + (m_layout.sun_reach - first) * share * share;
-	}
-	// the key light: its direction across the ground, and the rise of a ray towards it per metre across
-	auto const across{std::sqrt(keylight.x * keylight.x + keylight.z * keylight.z)};
-	auto const keyup{keylight.y > 0.01f};
-	auto const overhead{across < 1e-4f};
-	glm::vec2 const keydirection{overhead ? glm::vec2{1.f, 0.f} : glm::vec2{keylight.x, keylight.z} / std::max(across, 1e-4f)};
-	auto const rise{overhead ? 1e6f : keylight.y / across};
-
-	// the share of the sky seen from the height Origin over a texel, the search around it. a ceiling above the origin lets the sky
-	// through below its underside, what has none blocks it from the horizon up to its top. Ground, when given, gets the lowest top
-	// without a ceiling met below the origin (the ground around what stands over the texel), or keeps its value when there's none
-	auto const sky = [&](int const X, int const Z, float const Origin, float *Ground) {
-		float sum{0.f};
-		for (auto const &direction : directions)
-		{
-			float low{0.f};
-			float high{1.0e7f};
-			for (auto const distance : distances)
-			{
-				auto const sx{X + static_cast<int>(std::lround(direction.x * distance / texel))};
-				auto const sz{Z + static_cast<int>(std::lround(direction.y * distance / texel))};
-				auto const index{at(sx, sz)};
-				auto const t{top[index]};
-				if (auto const c{ceiling[index]}; has_ceiling(c) && (c > Origin + 0.05f))
-					high = std::min(high, (c - Origin) / distance);
-				else if (t > Origin)
-					low = std::max(low, (t - Origin) / distance);
-				else if ((Ground != nullptr) && has_top(t) && (false == has_ceiling(c)))
-					*Ground = std::min(*Ground, t);
-				if ((low >= high) && (Ground == nullptr))
-					break;
-			}
-			sum += std::max(0.f, sky_share(high) - sky_share(low));
-		}
-		return sum / static_cast<float>(directions.size());
-	};
+	height_window window{px, static_cast<int>(std::ceil(std::max(m_layout.reach, m_layout.sun_reach) / m_layout.texel())) + 1};
+	fill_window(window, m_layout, tile, held, m_top, m_ceiling);
+	light_search const search{m_layout, window, keylight, sun};
 
 	Result.heights.resize(static_cast<std::size_t>(px) * px * 4);
 	Result.occlusion.resize(static_cast<std::size_t>(px) * px * 4);
@@ -1739,105 +1877,15 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 	{
 		for (int x = 0; x < px; ++x)
 		{
-			auto const index{at(x, z)};
-			auto const t0{top[index]};
-			auto const c0{ceiling[index]};
+			auto const t0{window.top[window.at(x, z)]};
+			auto const source{static_cast<std::size_t>(wrap(tile.y * px + z, m_side)) * m_side + wrap(tile.x * px + x, m_side)};
 			auto heights{NEUTRAL_HEIGHTS};
 			auto value{NEUTRAL_OCCLUSION};
 			// away from the tunnels (Global.gfx_skyvisibility_tunnels) the texel is in the open, fading into it at the edge of the mask
-			auto const weight{m_mask[static_cast<std::size_t>(wrap(tile.y * px + z, m_side)) * m_side + wrap(tile.x * px + x, m_side)]};
+			auto const weight{m_mask[source]};
 			if (has_top(t0) && (weight > 0.f))
-			{
-				heights.x = t0;
-				auto const origin{t0 + ABOVE_TOP};
-				value.x = sky(x, z, origin, nullptr);
-				// under a top with no ceiling is the inside of what is solid (a hill, a wall seen edge on): no sky, no key light
-				value.y = 0.f;
-				value.z = 0.f;
-				heights.z = (sun ? LIT_NEVER_BELOW : LIT_BELOW_ALWAYS);
-				// the key light above the top: the height above which the rays towards it pass over all
-				if (false == sun)
-					value.w = LIT_ABOVE_ALWAYS;
-				else if (false == keyup)
-					value.w = LIT_ABOVE_NEVER;
-				else if (false == overhead)
-				{
-					auto shadow{NONE_TOP};
-					for (auto const distance : sundistances)
-					{
-						auto const sx{x + static_cast<int>(std::lround(keydirection.x * distance / texel))};
-						auto const sz{z + static_cast<int>(std::lround(keydirection.y * distance / texel))};
-						auto const sample{at(sx, sz)};
-						auto const drop{distance * rise};
-						// under a ceiling the ray passes
-						if (has_ceiling(ceiling[sample]) && (origin + drop < ceiling[sample]))
-							continue;
-						shadow = std::max(shadow, top[sample] - drop);
-					}
-					value.w = has_top(shadow) ? std::clamp(shadow - t0, LIT_ABOVE_ALWAYS, LIT_ABOVE_NEVER) : LIT_ABOVE_ALWAYS;
-				}
-				else
-					value.w = LIT_ABOVE_ALWAYS;
-				if (has_ceiling(c0))
-				{
-					// under the ceiling: the share near it, and the one a metre above the ground around (the deeper the space under the
-					// ceiling, the more of the sky its bottom sees on the sides), which the shading blends by the height of the point
-					heights.y = c0;
-					auto const under{c0 - BELOW_CEILING};
-					auto ground{std::numeric_limits<float>::max()};
-					value.y = sky(x, z, under, &ground);
-					auto const deep{ground < c0 ? std::clamp(ground + 1.f, c0 - DEEP_BELOW_CEILING_MAX, under) : c0 - DEEP_BELOW_CEILING_UNKNOWN};
-					heights.w = deep;
-					value.z = (deep < under - 0.25f) ? sky(x, z, deep, nullptr) : value.y;
-					if (false == sun)
-						heights.z = LIT_BELOW_ALWAYS;
-					else if (false == keyup)
-						heights.z = LIT_NEVER_BELOW;
-					else
-					{
-						// the height below which the rays towards the key light pass under the ceilings, out to the open
-						auto limit{c0};
-						auto out{false};
-						for (auto const distance : sundistances)
-						{
-							auto const sx{x + static_cast<int>(std::lround(keydirection.x * distance / texel))};
-							auto const sz{z + static_cast<int>(std::lround(keydirection.y * distance / texel))};
-							auto const sample{at(sx, sz)};
-							auto const drop{distance * rise};
-							if (top[sample] <= under + drop)
-							{
-								out = true;
-								break;
-							}
-							if (has_ceiling(ceiling[sample]) && (under + drop < ceiling[sample]))
-								limit = std::min(limit, ceiling[sample] - drop);
-							else
-							{
-								limit = NONE_TOP;
-								break; // into the solid
-							}
-						}
-						// the rays which don't come out within the reach stay in the tunnel
-						heights.z = (out && has_top(limit)) ? limit : LIT_NEVER_BELOW;
-					}
-				}
-			}
-			if (weight <= 0.f)
-			{
-				heights = NEUTRAL_HEIGHTS;
-				value = NEUTRAL_OCCLUSION;
-			}
-			else if (weight < 1.f)
-			{
-				value.x = 1.f - (1.f - value.x) * weight;
-				value.y = 1.f - (1.f - value.y) * weight;
-				value.z = 1.f - (1.f - value.z) * weight;
-				if (weight < 0.5f)
-				{
-					heights.z = LIT_BELOW_ALWAYS;
-					value.w = LIT_ABOVE_ALWAYS;
-				}
-			}
+				search.texel(x, z, heights, value);
+			fade_out(weight, heights, value);
 			auto const target{static_cast<std::size_t>(z) * px + x};
 			for (int c = 0; c < 4; ++c)
 			{
@@ -1848,8 +1896,7 @@ void sky_occlusion::occlude(int const Slot, tile_result &Result)
 			{
 				// the surface for the snow everywhere, the mask of the tunnels left out
 				Result.surface[target * 4 + 0] = t0;
-				Result.surface[target * 4 + 1] = c0;
-				auto const source{static_cast<std::size_t>(wrap(tile.y * px + z, m_side)) * m_side + wrap(tile.x * px + x, m_side)};
+				Result.surface[target * 4 + 1] = window.ceiling[window.at(x, z)];
 				Result.surface[target * 4 + 2] = m_cap[source];
 				Result.surface[target * 4 + 3] = NO_TRACK_SNOW;
 				Result.trackrefs[target] = m_workerrefs[source];
