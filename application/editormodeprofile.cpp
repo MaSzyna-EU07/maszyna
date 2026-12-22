@@ -762,8 +762,7 @@ std::vector<profile::pvi> editor_mode::profile_joining::joined_points()
 bool editor_mode::profile_restore_parts()
 {
 	auto &state{m_profile};
-	auto const &samples{state.samples};
-	if (samples.size() < 2)
+	if (auto const &samples{state.samples}; samples.size() < 2)
 		return false;
 	profile_joining joining{*this, state};
 	// the newer designs first: where two lie over the same stretch, the one kept later is the one meant
@@ -2734,8 +2733,7 @@ void editor_mode::profile_point_fields::render()
 // the chainage and the elevation
 void editor_mode::profile_point_fields::place()
 {
-	auto chainage{point.chainage + state.origin};
-	if (false == end && drag_point_field("Chainage (m)", chainage, 0.5f, "%.2f"))
+	if (auto chainage{point.chainage + state.origin}; false == end && drag_point_field("Chainage (m)", chainage, 0.5f, "%.2f"))
 	{
 		point.chainage = std::clamp(chainage - state.origin, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
 		changed = true;
@@ -2759,8 +2757,7 @@ void editor_mode::profile_point_fields::grades()
 {
 	if (index > 0 && false == locked)
 	{
-		auto grade{profile::grade_after(state.line, index - 1) * 1000.0};
-		if (drag_point_field("Grade before (per mille)", grade, 0.05f, "%+.2f"))
+		if (auto grade{profile::grade_after(state.line, index - 1) * 1000.0}; drag_point_field("Grade before (per mille)", grade, 0.05f, "%+.2f"))
 		{
 			point.elevation = points[index - 1].elevation + grade / 1000.0 * (point.chainage - points[index - 1].chainage);
 			changed = true;
@@ -2769,8 +2766,7 @@ void editor_mode::profile_point_fields::grades()
 	}
 	if (index + 1 < count)
 	{
-		auto grade{profile::grade_after(state.line, index) * 1000.0};
-		if (drag_point_field("Grade after (per mille)", grade, 0.05f, "%+.2f"))
+		if (auto grade{profile::grade_after(state.line, index) * 1000.0}; drag_point_field("Grade after (per mille)", grade, 0.05f, "%+.2f"))
 		{
 			points[index + 1].elevation = point.elevation + grade / 1000.0 * (points[index + 1].chainage - point.chainage);
 			changed = true;
@@ -2842,8 +2838,7 @@ void editor_mode::render_profile_point()
 {
 	auto &state{m_profile};
 	auto const &points{state.line.points};
-	auto const count{static_cast<int>(points.size())};
-	if (state.selected >= count)
+	if (auto const count{static_cast<int>(points.size())}; state.selected >= count)
 		state.selected = -1;
 	if (state.selected < 0)
 	{
@@ -3369,8 +3364,7 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 	edit.insert_point();
 	edit.drag_point();
 	edit.drag_grip();
-	auto const &points{state.line.points};
-	if ((Hovered || ImGui::IsWindowFocused()) && state.selected > 0 && state.selected + 1 < static_cast<int>(points.size()) && false == points[state.selected].joint && ImGui::IsKeyPressed(ImGuiKey_Delete))
+	if (auto const &points{state.line.points}; (Hovered || ImGui::IsWindowFocused()) && state.selected > 0 && state.selected + 1 < static_cast<int>(points.size()) && false == points[state.selected].joint && ImGui::IsKeyPressed(ImGuiKey_Delete))
 		profile_remove_point(state.selected);
 	return edit.changed;
 }

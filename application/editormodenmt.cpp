@@ -1626,10 +1626,9 @@ void editor_mode::nmt_update()
 		m_streamer.end_change();
 	}
 	std::vector<heightmap::chunk_key> changed;
-	auto const made{nmt_make_pending(changed)};
 	// the last ones may have got here as chunks the streamer has read in meanwhile, nothing made: all waited for is there all the same,
 	// the formations of the tracks led into it
-	if (made > 0 || state.pending.empty())
+	if (auto const made{nmt_make_pending(changed)}; made > 0 || state.pending.empty())
 		nmt_chunks_made(changed);
 	if (unrecorded)
 		m_streamer.begin_change();

@@ -3093,8 +3093,7 @@ void srk_tool::number_switches()
 			editor_track::rename(*entry.first, entry.first->name() + "~");
 	for (auto const &[track, name] : names)
 		editor_track::rename(*track, name);
-	auto const numbered{number_in_store(units)};
-	if (before.empty() && numbered == 0)
+	if (auto const numbered{number_in_store(units)}; before.empty() && numbered == 0)
 	{
 		m_status = STR_C("The switches have these numbers already");
 		return;
@@ -4583,8 +4582,7 @@ void srk_tool::line_setting::part_evenly(std::size_t const index, std::unordered
 void srk_tool::line_setting::plan_blocks(std::size_t const index)
 {
 	std::unordered_set<std::size_t> paired;
-	auto const boundary{boundary_on(index)};
-	if (false == along[index].empty() || boundary.has_value())
+	if (auto const boundary{boundary_on(index)}; false == along[index].empty() || boundary.has_value())
 		keep_blocks(index, paired, boundary);
 	else
 		part_evenly(index, paired);
@@ -5445,8 +5443,7 @@ void srk_tool::heads_check::order_leading()
 		{
 			if (checked[index] || routes_of[index] < 0 || posts[index].kind == role::entry)
 				continue;
-			auto const &routes{found[routes_of[index]]};
-			if (std::none_of(routes.begin(), routes.end(), [this](station::route const &Route) { return Route.next >= 0 && checked[Route.next]; }))
+			if (auto const &routes{found[routes_of[index]]}; std::none_of(routes.begin(), routes.end(), [this](station::route const &Route) { return Route.next >= 0 && checked[Route.next]; }))
 				continue;
 			checked[index] = 1;
 			order.push_back(index);

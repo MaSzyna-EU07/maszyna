@@ -1005,8 +1005,7 @@ void editor_mode::infra_recognition::take_reader(scope_paths &paths, std::vector
 	for (auto const &reader : readers)
 	{
 		infra::station at;
-		auto const &thread{paths.thread_of(reader.track)};
-		if (false == nearest_beside(thread, found.points.front(), std::max(found.Reach, 25.0), at))
+		if (auto const &thread{paths.thread_of(reader.track)}; false == nearest_beside(thread, found.points.front(), std::max(found.Reach, 25.0), at))
 			continue;
 		auto const distance{plan_distance(infra::frame_at(at).point, found.points.front())};
 		if (best < 0.0 || distance < best)
@@ -1031,8 +1030,7 @@ bool editor_mode::infra_recognition::bind_read(scope_paths &paths, std::vector<c
 		state.elsewhere += found.nearby ? 1 : 0;
 		return false;
 	}
-	auto const &thread{paths.thread_of(found.candidate.reader)};
-	if (found.nearby && found.geometric.track != station.track && std::none_of(thread.begin(), thread.end(), [&](track_area const &Area) { return Area.track == found.geometric.track; }))
+	if (auto const &thread{paths.thread_of(found.candidate.reader)}; found.nearby && found.geometric.track != station.track && std::none_of(thread.begin(), thread.end(), [&](track_area const &Area) { return Area.track == found.geometric.track; }))
 	{
 		found.candidate.nearer = found.geometric.track;
 		found.candidate.nearer_foot = infra::frame_at(found.geometric).point;
@@ -1354,8 +1352,7 @@ bool editor_mode::point_gathering::sort_in(include_place const &place, point_obj
 {
 	static auto const rules{infra::default_rules()};
 	auto const file{ToLower(place.file)};
-	auto const *signal{mode.signal_template_of(place.file)};
-	if (signal != nullptr)
+	if (auto const *signal{mode.signal_template_of(place.file)}; signal != nullptr)
 	{
 		object.group = infra::category::signal;
 		read = signal->read.empty() ? std::string{} : editor_includes::substitute(signal->read, place.values);
@@ -1540,13 +1537,11 @@ bool measured_away(infra::binding const &binding, infra::anchor &anchor, TTrack 
 	auto const &path{Track.m_paths[anchor.at.path]};
 	if (glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
 		return false;
-	auto placed{anchor};
-	if (glm::distance(infra::place(placed), point) <= 0.01)
+	if (auto placed{anchor}; glm::distance(infra::place(placed), point) <= 0.01)
 		return false;
 	infra::station station;
 	bool interior{false};
-	auto const reach{binding.adopted ? kAdoptReach : kBoundReach};
-	if (single && (infra::project(const_cast<TTrack &>(Track), point, station, interior) > reach || false == beside(station, point, interior)))
+	if (auto const reach{binding.adopted ? kAdoptReach : kBoundReach}; single && (infra::project(const_cast<TTrack &>(Track), point, station, interior) > reach || false == beside(station, point, interior)))
 		return true;
 	anchor = infra::make_anchor(anchor.at.track, anchor.at.path, point);
 	return false;
@@ -1591,8 +1586,7 @@ void editor_mode::track_captured(TTrack const &Track)
 		// an object moved by hand since it was bound is measured again, as long as the path is the way it was measured. one of a single
 		// point moved away from the track, off its side, doesn't follow it any more: measured along it, it would be taken back to its end
 		std::vector<glm::dvec3> points;
-		auto const away{moved_away(binding, Track, points)};
-		if (away)
+		if (auto const away{moved_away(binding, Track, points)}; away)
 		{
 			WriteLog("Editor: " + binding.label + " moved away from track " + Track.name() + ", it doesn't follow it any more");
 			gone.push_back(index);
