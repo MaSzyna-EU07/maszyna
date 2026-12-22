@@ -786,24 +786,110 @@ bool fit_clicks(design &Design, std::vector<glm::dvec2> const &Clicks, tangent_f
 	return true;
 }
 
-std::vector<design> catalogue()
+namespace
 {
-	// the switches of the instruction Id-4 of PKP PLK, tables 8-1 (60E1), 8-2 (49E1) and 8-3 (S42): a from the start of the switch
-	// to its centre, b on from there along the main track, and along the diverging track where the scheme gives it another length
-	struct ordinary
+
+// a switch of the instruction Id-4 of PKP PLK: a from the start of the switch to its centre, b on from there along the main track, and
+// along the diverging track where the scheme gives it another length
+struct ordinary
+{
+	char const *name;
+	char const *rail;
+	double radius;
+	double ratio; // at the end of the diverging track; of the two tracks parting, for a symmetric switch
+	double a; // 0: from the geometry
+	double b; // 0: the diverging track curved up to its end
+	double diverging{0.0}; // 0: the same as b
+	bool movable{false};
+	char const *type{"Rz"};
+	bool tangent{false}; // an S42 switch with blades lying tangent to the stock rails, its a too long for blades cutting into them at 25'
+};
+
+// the arc of an ordinary switch turning up to the angle of its end
+struct ArcTurn
+{
+	double radius;
+	double angle;
+
+	double across(double const Entry) const { return radius * (std::cos(Entry) - std::cos(angle)); }
+	// the centre nearer than the tangent of the arc: the blade meets the stock rail at an angle and the arc turns the rest of the way;
+	// further: the diverging track runs along the main one for a while
+	// within a couple of centimetres of the tangent the catalogue only rounds it
+	double centre(double const Entry) const { return radius * (std::sin(angle) - std::sin(Entry)) - across(Entry) / std::tan(angle); }
+	double entryOf(double const Centre) const;
+};
+
+// the angle of the blade which puts the centre there
+double ArcTurn::entryOf(double const Centre) const
+{
+	auto low{0.0};
+	auto high{angle};
+	for (int i = 0; i < 60; ++i)
 	{
-		char const *name;
-		char const *rail;
-		double radius;
-		double ratio; // at the end of the diverging track; of the two tracks parting, for a symmetric switch
-		double a; // 0: from the geometry
-		double b; // 0: the diverging track curved up to its end
-		double diverging{0.0}; // 0: the same as b
-		bool movable{false};
-		char const *type{"Rz"};
-		bool tangent{false}; // an S42 switch with blades lying tangent to the stock rails, its a too long for blades cutting into them at 25'
-	};
-	ordinary const ordinaries[] = {
+		auto const middle{(low + high) * 0.5};
+		(centre(middle) > Centre ? low : high) = middle;
+	}
+	return (low + high) * 0.5;
+}
+
+// the blade of an ordinary switch with the centre A from its start; returns its angle to the stock rail, radians
+double layBlade(design &Entry, ordinary const &Ordinary, ArcTurn const &Arc, bool const Symmetric, double const A)
+{
+	auto const tangent{Arc.radius * std::tan(Arc.angle * 0.5)};
+	auto entryangle{0.0};
+	auto lead{A > tangent + 0.02 ? A - tangent : 0.0};
+	if (Entry.rail == "S42" && false == Ordinary.tangent)
+	{
+		entryangle = glm::radians(kSecantAngle) * (Symmetric ? 0.5 : 1.0);
+		lead = A - Arc.centre(entryangle);
+		if (lead <= 0.0)
+		{
+			lead = kSecantLead;
+			entryangle = Arc.entryOf(A - lead);
+		}
+	}
+	else if (A < tangent - 0.02)
+		entryangle = Arc.entryOf(A);
+	else if (auto const cut{cut_tip(Entry.rail, Arc.radius)}; cut > 0.0 && false == Symmetric)
+		Entry.tip = lead + cut;
+	Entry.entry = glm::degrees(entryangle);
+	Entry.lead = lead;
+	return entryangle;
+}
+
+design makeOrdinary(ordinary const &Ordinary)
+{
+	design entry;
+	entry.name = Ordinary.name;
+	entry.rail = Ordinary.rail;
+	entry.type = Ordinary.type;
+	entry.movable = Ordinary.movable;
+	auto const symmetric{symmetric_switch(entry.type)};
+	// each track of a symmetric switch turns by a half of the angle between them
+	auto const angle{std::atan(1.0 / Ordinary.ratio) * (symmetric ? 0.5 : 1.0)};
+	auto const radius{Ordinary.radius};
+	auto const tangent{radius * std::tan(angle * 0.5)};
+	auto const a{Ordinary.a > 0.0 ? Ordinary.a : tangent};
+	ArcTurn const arc{radius, angle};
+	auto const entryangle{layBlade(entry, Ordinary, arc, symmetric, a)};
+	entry.a = a;
+	auto const arcend{arc.across(entryangle) / std::sin(angle)};
+	entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
+	entry.parts.emplace_back(radius * (angle - entryangle), radius, radius);
+	auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend};
+	if (rest > 0.05)
+		entry.parts.emplace_back(rest, 0.0, 0.0);
+	if (false == symmetric)
+		entry.main = a + entry.b;
+	if (Ordinary.a <= 0.0 || Ordinary.b <= 0.0)
+		entry.note = "(from the geometry)";
+	return entry;
+}
+
+// the switches of tables 8-1 (60E1), 8-2 (49E1) and 8-3 (S42) of Id-4
+void addOrdinary(std::vector<design> &Result)
+{
+	constexpr std::array<ordinary, 41> ordinaries{{
 		{"Rz 60E1-190-1:9", "60E1", 190.0, 9.0, 10.523, 16.615},
 		{"Rz 60E1-300-1:9", "60E1", 300.0, 9.0, 16.615, 16.615},
 		{"Rz 60E1-500-1:12", "60E1", 500.0, 12.0, 20.797, 20.797},
@@ -846,97 +932,60 @@ std::vector<design> catalogue()
 		{"Rz S42-205-1:7,5 industrial", "S42", 205.0, 7.5, 12.754, 15.436, 15.427},
 		{"Rz S42-300-1:9 industrial", "S42", 300.0, 9.0, 16.615, 16.615, 0.0, false, "Rz", true},
 		{"Rz S42-205-1:9 gauge 1524", "S42", 205.0, 9.0, 10.513, 18.394},
-	};
-	auto const make = [](ordinary const &Ordinary) {
-		design entry;
-		entry.name = Ordinary.name;
-		entry.rail = Ordinary.rail;
-		entry.type = Ordinary.type;
-		entry.movable = Ordinary.movable;
-		auto const symmetric{symmetric_switch(entry.type)};
-		// each track of a symmetric switch turns by a half of the angle between them
-		auto const angle{std::atan(1.0 / Ordinary.ratio) * (symmetric ? 0.5 : 1.0)};
-		auto const radius{Ordinary.radius};
-		auto const tangent{radius * std::tan(angle * 0.5)};
-		auto const a{Ordinary.a > 0.0 ? Ordinary.a : tangent};
-		auto const across = [&](double const Entry) { return radius * (std::cos(Entry) - std::cos(angle)); };
-		// the centre nearer than the tangent of the arc: the blade meets the stock rail at an angle and the arc turns the rest of the way;
-		// further: the diverging track runs along the main one for a while
-		// within a couple of centimetres of the tangent the catalogue only rounds it
-		auto const centre = [&](double const Entry) { return radius * (std::sin(angle) - std::sin(Entry)) - across(Entry) / std::tan(angle); };
-		auto const fit = [&](double const Centre) {
-			auto low{0.0};
-			auto high{angle};
-			for (int i = 0; i < 60; ++i)
-			{
-				auto const middle{(low + high) * 0.5};
-				(centre(middle) > Centre ? low : high) = middle;
-			}
-			return (low + high) * 0.5; };
-		auto entryangle{0.0};
-		auto lead{a > tangent + 0.02 ? a - tangent : 0.0};
-		if (entry.rail == "S42" && false == Ordinary.tangent)
-		{
-			entryangle = glm::radians(kSecantAngle) * (symmetric ? 0.5 : 1.0);
-			lead = a - centre(entryangle);
-			if (lead <= 0.0)
-			{
-				lead = kSecantLead;
-				entryangle = fit(a - lead);
-			}
-		}
-		else if (a < tangent - 0.02)
-			entryangle = fit(a);
-		else if (auto const cut{cut_tip(entry.rail, radius)}; cut > 0.0 && false == symmetric)
-			entry.tip = lead + cut;
-		entry.entry = glm::degrees(entryangle);
-		entry.lead = lead;
-		entry.a = a;
-		auto const arcend{across(entryangle) / std::sin(angle)};
-		entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
-		entry.parts.emplace_back(radius * (angle - entryangle), radius, radius);
-		auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend};
-		if (rest > 0.05)
-			entry.parts.emplace_back(rest, 0.0, 0.0);
-		if (false == symmetric)
-			entry.main = a + entry.b;
-		if (Ordinary.a <= 0.0 || Ordinary.b <= 0.0)
-			entry.note = "(from the geometry)";
-		return entry;
-	};
-	std::vector<design> result;
+	}};
 	for (auto const &ordinary : ordinaries)
-		result.push_back(make(ordinary));
-	// not of Id-4: the tangents as measured, too long for one arc alone
-	for (auto const &[name, kind] : {std::pair{"Rz S42-140-1:6,6 16/12", tangent_fit::straights}, std::pair{"Rz S42-140-1:6,6 16/12 KP", tangent_fit::transition}, std::pair{"Rz S42-140-1:6,6 16/12 łuk-prosta-łuk", tangent_fit::arc_straight_arc}})
+		Result.push_back(makeOrdinary(ordinary));
+}
+
+struct twofold
+{
+	char const *name;
+	char const *type;
+	char const *rail;
+	ordinary first;
+	ordinary second;
+	double stagger;
+	char const *note;
+};
+
+// a double switch made of its two switches
+design makeTwofold(twofold const &Twofold)
+{
+	auto first{Twofold.first};
+	auto other{Twofold.second};
+	other.rail = Twofold.rail;
+	first.rail = other.rail;
+	auto made{makeOrdinary(first)};
+	auto const second{makeOrdinary(other)};
+	made.name = Twofold.name;
+	made.rail = Twofold.rail;
+	made.type = Twofold.type;
+	made.stagger = Twofold.stagger;
+	if (made.type != "Rps")
 	{
-		design fitted;
-		fitted.name = name;
-		fitted.rail = "S42";
-		std::string problem;
-		if (fit_tangents(fitted, 140.0, 6.6, 16.0, 12.0, kind, problem))
-			result.push_back(fitted);
+		made.parts2 = second.parts;
+		made.lead2 = second.lead;
+		made.entry2 = second.entry;
+		made.tip2 = second.tip;
 	}
-	// double switches: the second one starts on the main track of the first, as far on as the schemes give it, a one sided double
-	// switch of Id-4 has its second switch on the diverging track of the first, here on the main one at the same place
-	ordinary const r190_75{"", "", 190.0, 7.5, 12.611, 12.611};
-	ordinary const r190_75long{"", "", 190.0, 7.5, 12.611, 12.611, 16.615};
-	ordinary const r190_9{"", "", 190.0, 9.0, 10.523, 16.615};
-	ordinary const r190_9tangent{"", "", 190.0, 9.0, 10.523, 16.615, 0.0, false, "Rz", true};
-	ordinary const r190_66{"", "", 190.0, 6.6, 14.312, 10.910, 14.312};
-	ordinary const r300_9{"", "", 300.0, 9.0, 16.615, 16.615};
-	ordinary const r500_12{"", "", 500.0, 12.0, 20.797, 20.797};
-	struct twofold
-	{
-		char const *name;
-		char const *type;
-		char const *rail;
-		ordinary first;
-		ordinary second;
-		double stagger;
-		char const *note;
-	};
-	twofold const twofolds[] = {
+	made.main = 0.0;
+	made.b = 0.0;
+	made.note = Twofold.note;
+	return made;
+}
+
+// double switches: the second one starts on the main track of the first, as far on as the schemes give it, a one sided double
+// switch of Id-4 has its second switch on the diverging track of the first, here on the main one at the same place
+void addTwofold(std::vector<design> &Result)
+{
+	constexpr ordinary r190_75{"", "", 190.0, 7.5, 12.611, 12.611};
+	constexpr ordinary r190_75long{"", "", 190.0, 7.5, 12.611, 12.611, 16.615};
+	constexpr ordinary r190_9{"", "", 190.0, 9.0, 10.523, 16.615};
+	constexpr ordinary r190_9tangent{"", "", 190.0, 9.0, 10.523, 16.615, 0.0, false, "Rz", true};
+	constexpr ordinary r190_66{"", "", 190.0, 6.6, 14.312, 10.910, 14.312};
+	constexpr ordinary r300_9{"", "", 300.0, 9.0, 16.615, 16.615};
+	constexpr ordinary r500_12{"", "", 500.0, 12.0, 20.797, 20.797};
+	constexpr std::array<twofold, 15> twofolds{{
 		{"Rpd 49E1-190-1:7,5/1:7,5", "Rpd", "49E1", r190_75long, r190_75, 10.523, ""},
 		{"Rpd 49E1-190-1:9/1:7,5", "Rpd", "49E1", r190_9, r190_75, 10.523, ""},
 		{"Rpd 49E1-190-1:9/1:9", "Rpd", "49E1", r190_9, r190_9, 10.523, ""},
@@ -954,31 +1003,28 @@ std::vector<design> catalogue()
 		// the first one as their blades let them, past the heel of the blades of the first one and the short track between the two
 		{"Rps 60E1-300-1:9", "Rps", "60E1", r300_9, r300_9, 14.2, "(designed)"},
 		{"Rps 60E1-500-1:12", "Rps", "60E1", r500_12, r500_12, 18.0, "(designed)"},
-	};
+	}};
 	for (auto const &entry : twofolds)
+		Result.push_back(makeTwofold(entry));
+}
+
+} // namespace
+
+std::vector<design> catalogue()
+{
+	std::vector<design> result;
+	addOrdinary(result);
+	// not of Id-4: the tangents as measured, too long for one arc alone
+	for (auto const &[name, kind] : {std::pair{"Rz S42-140-1:6,6 16/12", tangent_fit::straights}, std::pair{"Rz S42-140-1:6,6 16/12 KP", tangent_fit::transition}, std::pair{"Rz S42-140-1:6,6 16/12 łuk-prosta-łuk", tangent_fit::arc_straight_arc}})
 	{
-		auto first{entry.first};
-		auto other{entry.second};
-		other.rail = entry.rail;
-		first.rail = other.rail;
-		auto made{make(first)};
-		auto const second{make(other)};
-		made.name = entry.name;
-		made.rail = entry.rail;
-		made.type = entry.type;
-		made.stagger = entry.stagger;
-		if (made.type != "Rps")
-		{
-			made.parts2 = second.parts;
-			made.lead2 = second.lead;
-			made.entry2 = second.entry;
-			made.tip2 = second.tip;
-		}
-		made.main = 0.0;
-		made.b = 0.0;
-		made.note = entry.note;
-		result.push_back(made);
+		design fitted;
+		fitted.name = name;
+		fitted.rail = "S42";
+		std::string problem;
+		if (fit_tangents(fitted, 140.0, 6.6, 16.0, 12.0, kind, problem))
+			result.push_back(fitted);
 	}
+	addTwofold(result);
 	return result;
 }
 
