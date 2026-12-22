@@ -89,13 +89,13 @@ std::string_view commentsOf(std::string_view gap) {
 	return gap;
 }
 
-// the length of the word's own text at the start of the text of its token, quoted or plain; the whole token where it can't be told
-std::size_t ownLength(std::string_view const raw, std::string_view const word) {
+// the length of the word's own text at the start of the text of its token, quoted or plain; none where it can't be told
+std::optional<std::size_t> ownLength(std::string_view const raw, std::string_view const word) {
 	if (raw.starts_with(word))
 		return word.size();
 	if (raw.size() >= word.size() + 2 && raw.front() == '"' && raw.substr(1, word.size()) == word && raw[word.size() + 1] == '"')
 		return word.size() + 2;
-	return raw.size();
+	return std::nullopt;
 }
 
 Written writtenWords(std::string_view const statement) {
@@ -448,7 +448,7 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 			return std::format("the field {} can't be empty", field.name);
 		if (field.verbatim)
 			return onlyPassedOver(word) ? std::string{} : std::format("the field {} holds a word the game reads, which is a field of its own", field.name);
-		if (word.find('"') != std::string::npos)
+		if (word.find('"') != std::string::npos && false == QuotedInside(word))
 			return std::format("the field {} can't hold a quote", field.name);
 		return {};
 	}
@@ -687,6 +687,14 @@ bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 	}
 	if (keyword == "include")
 		return scanInclude(tokens, found, fileEnd);
+	// a condition of the old builds (cond !renamedevents endcond, linia61/ruch2011.ctr), whose words this one reads as unknown ones,
+	// each alone: text, up to its end, after which the scan goes on
+	if (keyword == "cond") {
+		if (false == tokens.SkipUntil("endcond"))
+			return false;
+		found.end = tokens.End();
+		return true;
+	}
 	if (keyword == "node") {
 		std::string type;
 		for (auto word = 0; word < 4; ++word) {
@@ -968,6 +976,19 @@ std::int64_t ReadInteger(std::string_view const word) {
 	return gameNumber<long long>(word);
 }
 
+bool QuotedInside(std::string_view const word) {
+	if (word.empty() || word.front() == '"' || word.find('\\') != std::string_view::npos || std::ranges::count(word, '"') % 2 != 0)
+		return false;
+	auto inside{false};
+	for (auto const letter : word) {
+		if (letter == '"')
+			inside = !inside;
+		else if (false == inside && separator(letter))
+			return false;
+	}
+	return std::ranges::count(word, '"') > 0;
+}
+
 std::string Lowered(std::string_view const word) {
 	return lowered(word);
 }
@@ -1016,6 +1037,8 @@ std::string Statement(Record const &record, std::span<std::uint32_t const> const
 }
 
 std::string Quoted(std::string_view const word) {
+	if (QuotedInside(word))
+		return std::string{word};
 	auto const plain{false == word.empty() && std::ranges::none_of(word, separator) && word.find("//") == std::string_view::npos && word.find("/*") == std::string_view::npos};
 	return plain ? std::string{word} : std::format("\"{}\"", word);
 }
@@ -1034,11 +1057,17 @@ bool Spell(std::string_view const statement, Spelling &result) {
 		// (Tokens::Next()): it goes ahead of the next word, so that it is kept. where the word's own text can't be told (a quote inside a
 		// quoted word), a comment in the token keeps the statement text
 		auto const raw{statement.substr(begin, end - begin)};
-		auto const own{ownLength(raw, word)};
-		if (auto const rest{raw.substr(own)}; rest.starts_with("//") || rest.starts_with("/*"))
-			end = begin + own;
-		else if (rest.find("//") != std::string_view::npos || rest.find("/*") != std::string_view::npos)
-			return false;
+		if (auto const own{ownLength(raw, word)}; own.has_value()) {
+			if (auto const rest{raw.substr(*own)}; rest.starts_with("//") || rest.starts_with("/*"))
+				end = begin + *own;
+		}
+		else {
+			// quotes inside the word (do="Wejherowo"), whose parts the parser keeps in their case where it may lower the rest: the word
+			// is kept as written. one whose own text can't be told otherwise (an escape) stays text
+			if (false == QuotedInside(raw) || raw.find("//") != std::string_view::npos || raw.find("/*") != std::string_view::npos)
+				return false;
+			word = std::string{raw};
+		}
 		auto const gap{statement.substr(previous, begin - previous)};
 		// a comment, or what the parser takes in with a word (a quote) and the scan doesn't
 		if (auto const comments{commentsOf(gap)}; false == comments.empty() && false == comments.starts_with("//") && false == comments.starts_with("/*"))

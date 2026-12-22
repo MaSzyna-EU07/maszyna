@@ -135,6 +135,9 @@ struct Intent
 	std::optional<Hump> hump; // of shunting at a hump disc: what it is to bid
 };
 
+// what was asked of a signal showing the indication, but for what follows from the next signal
+Intent IntentOf(Indication const &Shown);
+
 // what a signal is
 enum class SignalKind
 {

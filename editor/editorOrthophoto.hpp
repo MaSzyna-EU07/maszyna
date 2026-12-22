@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -27,6 +28,11 @@ http://mozilla.org/MPL/2.0/.
 #include "interfaces/ITexture.h"    // texture_handle
 #include "utilities/Classes.h"      // material_handle
 #include "rendering/geometrybank.h" // gfx::geometry_handle
+
+namespace editor_http
+{
+class client;
+}
 
 namespace scene
 {
@@ -210,6 +216,14 @@ class editor_orthophoto
 		std::uint32_t generation{0};
 	};
 
+	// a tile of the area to put into the disk cache
+	struct prefetch_job
+	{
+		tile_key key;
+		source src;
+		std::uint32_t generation{0};
+	};
+
 	struct result
 	{
 		tile_key key;
@@ -267,12 +281,21 @@ class editor_orthophoto
 	bool hurry_tile(tile_key const &Key, int Distance);
 	tile_key camera_tile(glm::dvec3 const &Camera) const;
 	glm::dvec2 tile_corner(tile_key const &Key) const; // world (x,z) of the north-west corner
+	void take_results(double const Now);
+	// of the tile from the one of the camera (Chebyshev)
+	int camera_distance(tile_key const &Key) const;
+	void settle_alpha(double const Now);
+	void evict_tiles();
+	void request_tile(tile_key const &Key, double const Now);
+	std::map<tile_key, tile>::iterator nearest_ungrounded();
 	void schedule(tile_key const &Key, tile &Tile, int Level, std::uint8_t Alpha);
 	std::uint8_t texture_alpha() const; // alpha the textures should carry with the current settings
 	std::size_t apply(result &Result, double Now); // returns bytes uploaded
 	void release_tile(tile &Tile);
 	texture_slot acquire_slot();
 	void sample_ground(tile_key const &Key, tile &Tile);
+	std::vector<std::uint16_t> unanswered_points(std::vector<float> const &Heights, glm::dvec2 const &Corner, bool Surface) const;
+	void borrow_heights(tile_key const &Key, glm::dvec2 const &Corner, std::vector<float> &Heights) const;
 	// the ground has come under a point of the tile which had none when it was sampled
 	bool ground_came(tile_key const &Key, tile const &Tile) const;
 	// a new tile isn't asked for yet: the ground under it is still to come
@@ -280,11 +303,17 @@ class editor_orthophoto
 	// the height of the ground sampled under a tile beside Own at the point, the tiles with guessed heights left out
 	bool sampled_height(tile_key const &Own, double const X, double const Z, float &Height) const;
 	void build_shape(tile_key const &Key, tile &Tile);
+	bool store_geometry(gfx::vertex_array &Vertices, tile &Tile);
 	void remove_shape(tile &Tile) const;
 	void release_geometry(tile &Tile);
 	void update_scene();
 	void start_workers();
 	void worker();
+	std::deque<job>::iterator nearest_job();
+	bool next_job(job &Current, std::optional<prefetch_job> &Prefetch);
+	// a tile put into the disk cache, or read and handed over to the main thread
+	void prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping);
+	void load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping);
 	// the tiles of the area queued for the download in the background again, nearest to the camera first
 	void restart_prefetch();
 

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <array>
@@ -39,7 +40,7 @@ constexpr std::uint64_t tile{0x0fedcba987654321ULL};
 // a folder of the case in the scratch folder of the tests, removed when the case ends
 struct Scratch {
 	fs::path path;
-	explicit Scratch(std::string const &name) : path(fs::path{EU07_UNIT_TESTS_SCRATCH} / "package_tool" / name) {
+	explicit Scratch(std::string const &name) : path(test::scratch_path("package_tool_" + name)) {
 		fs::remove_all(path);
 		fs::create_directories(path);
 	}

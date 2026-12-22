@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <bit>
 #include <array>
 #include <format>
+#include <limits>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -813,6 +814,13 @@ std::string eventCanonical(Record const &record, std::size_t const place, std::s
 		return std::format("#{:016x}", std::bit_cast<std::uint64_t>(world_source_record::ReadReal(word)));
 	if (place == 4)
 		return targetWord(targetValue(word));
+	// the mode and the channel of a sound, read into an int only: a word which isn't a number (a name) reads as 0, as the 0 its record
+	// writes
+	if ((place == 5 || place == 6) && record.form == static_cast<std::uint32_t>(EventForm::sound)) {
+		if (auto const number{world_source_record::ReadInteger(word)}; number >= std::numeric_limits<int>::min() && number <= std::numeric_limits<int>::max())
+			return std::format("#{}", number);
+		return std::string{word};
+	}
 	if (place == 5 && record.form == static_cast<std::uint32_t>(EventForm::visible))
 		return word == "true" || word == "yes" || word == "1" ? "1" : "0";
 	return std::string{word};
