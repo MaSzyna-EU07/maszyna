@@ -163,6 +163,7 @@ list(APPEND CMAKE_MODULE_PATH "${VCPKG_INSTALLED_PATH}/share")
 set(SOURCES
 "model/Texture.cpp"
 "model/ktx2.cpp"
+"model/tga.cpp"
 "utilities/Timer.cpp"
 "utilities/asciiname.cpp"
 "utilities/memorystats.cpp"

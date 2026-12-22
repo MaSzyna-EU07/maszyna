@@ -89,6 +89,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the ktx2 texture files, with the zstd their levels are packed with
 	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
 	"${DEPS_DIR}/zstd/zstd.c"
+	# and the tga texture files
+	"${CMAKE_SOURCE_DIR}/model/tga.cpp"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
 	# and the map the haze of the snow the vehicles throw up is drawn from
