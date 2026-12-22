@@ -628,6 +628,50 @@ record temporary(alignment::result const &Result)
 	return entry;
 }
 
+// the chainages of the stored alignment the track lies along, a little within its ends; nothing where it leaves the line
+std::optional<std::pair<double, double>> stretchAlong(std::size_t const Index, TTrack const &Track)
+{
+	geometry::bezier const curve{Track.m_paths.front()};
+	auto const reach{tolerance + approximation(curve)};
+	std::vector<hit> hits;
+	for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
+		if (auto const found{project(Index, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance)})
+			hits.push_back(*found);
+	if (hits.size() < 5)
+		return std::nullopt;
+	return std::pair{std::min(hits.front().chainage, hits.back().chainage) + 0.01, std::max(hits.front().chainage, hits.back().chainage) - 0.01};
+}
+
+// the vertex of the only curve of the stored alignment the run of the tracks lies along; nothing where there are none or more of them,
+// or a track leaves the line
+std::optional<int> curveUnder(std::size_t const Index, std::vector<std::pair<TTrack *, bool>> const &Run)
+{
+	std::set<int> vertices;
+	for (auto const &[track, forward] : Run)
+	{
+		if (track == nullptr || track->m_paths.empty())
+			return std::nullopt;
+		auto const stretch{stretchAlong(Index, *track)};
+		if (false == stretch.has_value())
+			return std::nullopt;
+		auto const [from, to] {*stretch};
+		for (auto const &e : g_records[Index].result.elements)
+			if (e.kind != alignment::element_kind::straight && e.chainage < to && e.chainage + e.length > from && e.vertex >= 0)
+				vertices.insert(e.vertex);
+	}
+	if (vertices.size() != 1)
+		return std::nullopt;
+	return *vertices.begin();
+}
+
+// the curve of the vertex reaches out of the stretch
+bool reachesOut(record const &Entry, int const Vertex, double const From, double const To)
+{
+	return std::ranges::any_of(Entry.result.elements, [Vertex, From, To](alignment::element const &E) {
+		return E.vertex == Vertex && E.kind != alignment::element_kind::straight && (E.chainage < From || E.chainage + E.length > To);
+	});
+}
+
 } // namespace
 
 std::optional<hit> at(glm::dvec3 const &Point, double const Reach)
@@ -676,35 +720,11 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 	for (std::size_t r = 0; r < g_records.size(); ++r)
 	{
 		auto const &entry{g_records[r]};
-		std::set<int> vertices;
-		bool along{true};
-		for (auto const &member : Run)
-		{
-			if (member.first == nullptr || member.first->m_paths.empty())
-				return std::nullopt;
-			geometry::bezier const curve{member.first->m_paths.front()};
-			auto const reach{tolerance + approximation(curve)};
-			std::vector<hit> hits;
-			for (auto const t : {0.0, 0.25, 0.5, 0.75, 1.0})
-				if (auto const found{project(r, plan_of(curve.point(t)), t == 0.25 || t == 0.75 ? reach : tolerance)})
-					hits.push_back(*found);
-			if (hits.size() < 5)
-			{
-				along = false;
-				break;
-			}
-			auto const from{std::min(hits.front().chainage, hits.back().chainage) + 0.01};
-			auto const to{std::max(hits.front().chainage, hits.back().chainage) - 0.01};
-			for (auto const &e : entry.result.elements)
-				if (e.kind != alignment::element_kind::straight && e.chainage < to && e.chainage + e.length > from && e.vertex >= 0)
-					vertices.insert(e.vertex);
-		}
-		if (false == along || vertices.size() != 1 || *vertices.begin() >= static_cast<int>(entry.design.vertices.size()))
+		auto const vertex{curveUnder(r, Run)};
+		if (false == vertex.has_value() || *vertex >= static_cast<int>(entry.design.vertices.size()))
 			continue;
 		// a curve cut by the deletion of tracks along it is no designed one any more: the tracks left of it are recognized as they lie
-		if (std::any_of(entry.result.elements.begin(), entry.result.elements.end(), [&](alignment::element const &E) {
-			    return E.vertex == *vertices.begin() && E.kind != alignment::element_kind::straight && (E.chainage < entry.from - 0.01 || E.chainage + E.length > entry.kept_to() + 0.01);
-		    }))
+		if (reachesOut(entry, *vertex, entry.from - 0.01, entry.kept_to() + 0.01))
 			continue;
 		auto const start{project(r, entering(Run.front(), false), tolerance)};
 		auto const end{project(r, entering(Run.back(), true), tolerance)};
@@ -714,13 +734,11 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 		// where they reach over the whole curve, else they're recognized as they lie
 		auto const low{std::min(start->chainage, end->chainage) - 0.5};
 		auto const high{std::max(start->chainage, end->chainage) + 0.5};
-		if (std::any_of(entry.result.elements.begin(), entry.result.elements.end(), [&](alignment::element const &E) {
-			    return E.vertex == *vertices.begin() && E.kind != alignment::element_kind::straight && (E.chainage < low || E.chainage + E.length > high);
-		    }))
+		if (reachesOut(entry, *vertex, low, high))
 			continue;
 		designed_vertex result;
 		result.record = static_cast<int>(r);
-		result.vertex = *vertices.begin();
+		result.vertex = *vertex;
 		result.shape = entry.design.vertices[result.vertex];
 		result.reversed = end->chainage < start->chainage;
 		if (result.reversed)
