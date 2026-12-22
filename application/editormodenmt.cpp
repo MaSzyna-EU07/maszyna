@@ -370,128 +370,179 @@ std::vector<std::pair<loose_end, loose_end>> loose_pairs()
 	return result;
 }
 
+// the ballast drawn under the path: a switch has it of the plain track it goes on into, as the renderer lays it
+TTrack const *ballast_source(TTrack const *track, std::size_t const path)
+{
+	auto const *source{track};
+	if (track->eType == tt_Switch && track->SwitchExtension != nullptr && path < 2)
+	{
+		auto const *previous{track->SwitchExtension->pPrevs[path]};
+		auto const *next{track->SwitchExtension->pNexts[path]};
+		source = previous != nullptr && previous->eType != tt_Switch ? previous : next != nullptr && next->eType != tt_Switch ? next : track;
+	}
+	return source;
+}
+
+double constexpr kCrossingCell{20.0}; // m, the squares the places are gathered in to find the tracks crossing below them
+
+using place_cells = std::unordered_map<std::int64_t, std::vector<std::size_t>>;
+
+std::int64_t crossing_key(double const X, double const Z)
+{
+	return (static_cast<std::int64_t>(std::floor(X / kCrossingCell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / kCrossingCell)) & 0xffffffff);
+}
+
+// the place goes over one of those by more than the clearance, the slopes of its embankment reaching it
+bool passes_over(nmt_place const &place, std::vector<nmt_place> const &result, std::vector<std::size_t> const &those, double const slope)
+{
+	double constexpr clearance{3.0};
+	for (auto const j : those)
+	{
+		auto const &other{result[j]};
+		if (other.track == place.track)
+			continue;
+		auto const height{place.formation - other.crown};
+		if (height < clearance)
+			continue;
+		auto const distance{glm::distance(glm::dvec2{place.position.x, place.position.z}, glm::dvec2{other.position.x, other.position.z})};
+		if (distance <= place.half_width + other.half_width + slope * height)
+			return true;
+	}
+	return false;
+}
+
+// the same of any place within the squares around
+char over_another(nmt_place const &place, std::vector<nmt_place> const &result, place_cells const &grid, int const span, double const slope)
+{
+	char over{0};
+	auto const cx{static_cast<std::int64_t>(std::floor(place.position.x / kCrossingCell))};
+	auto const cz{static_cast<std::int64_t>(std::floor(place.position.z / kCrossingCell))};
+	for (auto dz = -span; dz <= span && 0 == over; ++dz)
+		for (auto dx = -span; dx <= span && 0 == over; ++dx)
+		{
+			auto const found{grid.find(((cx + dx) << 32) ^ ((cz + dz) & 0xffffffff))};
+			if (found == grid.end())
+				continue;
+			if (passes_over(place, result, found->second, slope))
+				over = 1;
+		}
+	return over;
+}
+
+bool near_bridged(std::vector<glm::dvec3> const &points, nmt_place const &place)
+{
+	double constexpr bridged_near{1.0};
+	double constexpr bridged_level{1.0};
+	for (auto const &point : points)
+		if (glm::length(glm::dvec2{point.x - place.position.x, point.z - place.position.z}) <= bridged_near && std::abs(point.y - place.position.y) <= bridged_level)
+			return true;
+	return false;
+}
+
+// no formation at the place when a point of the lines over a bridge is by it
+void mark_bridged(std::map<std::pair<int, int>, std::vector<glm::dvec3>> const &bridged, nmt_place &place)
+{
+	auto const cx{static_cast<int>(std::floor(place.position.x / kPlanCell))};
+	auto const cz{static_cast<int>(std::floor(place.position.z / kPlanCell))};
+	for (int dx = -1; dx <= 1 && place.shapes; ++dx)
+		for (int dz = -1; dz <= 1 && place.shapes; ++dz)
+			if (auto const cell{bridged.find({cx + dx, cz + dz})}; cell != bridged.end() && near_bridged(cell->second, place))
+				place.shapes = false;
+}
+
 } // namespace
 
-std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const Step) const
+// how deep the bed of the tracks of the scenery is mostly
+double editor_mode::nmt_usual_bed()
 {
-	std::vector<nmt_place> result;
-	// a track with no trackbed of its own, as the switches of the older sceneries whose bed is an include, lies in the bed of
-	// the others
 	std::vector<double> depths;
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && rail(*track) && profile_own_bed(*track))
 			depths.push_back(profile_ballast(*track).first);
 	std::ranges::nth_element(depths, depths.begin() + depths.size() / 2);
-	auto const usual{depths.empty() ? 0.0 : depths[depths.size() / 2]};
-	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
-	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
-	for (auto *track : simulation::Paths.sequence())
+	return depths.empty() ? 0.0 : depths[depths.size() / 2];
+}
+
+// the places along a path of the track
+void editor_mode::nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result)
+{
+	auto const rails{static_cast<double>(track->rail_height())};
+	auto const *source{ballast_source(track, path)};
+	auto ballast{profile_ballast(*source)};
+	if (false == profile_own_bed(*source))
+		ballast.first = usual;
+	geometry::bezier const curve{track->m_paths[path]};
+	auto const &points{track->m_paths[path].points};
+	auto const chord{glm::distance(points[segment_data::point::start], points[segment_data::point::end])};
+	auto const count{std::max(1, static_cast<int>(std::ceil(chord * 1.1 / Step)))};
+	for (int i = 0; i <= count; ++i)
 	{
-		if (track == nullptr || false == rail(*track))
-			continue;
-		auto const rails{static_cast<double>(track->rail_height())};
-		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
-		{
-			// the ballast drawn under the path: a switch has it of the plain track it goes on into, as the renderer lays it
-			auto const *source{track};
-			if (track->eType == tt_Switch && track->SwitchExtension != nullptr && path < 2)
-			{
-				auto const *previous{track->SwitchExtension->pPrevs[path]};
-				auto const *next{track->SwitchExtension->pNexts[path]};
-				source = previous != nullptr && previous->eType != tt_Switch ? previous : next != nullptr && next->eType != tt_Switch ? next : track;
-			}
-			auto ballast{profile_ballast(*source)};
-			if (false == profile_own_bed(*source))
-				ballast.first = usual;
-			geometry::bezier const curve{track->m_paths[path]};
-			auto const &points{track->m_paths[path].points};
-			auto const chord{glm::distance(points[segment_data::point::start], points[segment_data::point::end])};
-			auto const count{std::max(1, static_cast<int>(std::ceil(chord * 1.1 / Step)))};
-			for (int i = 0; i <= count; ++i)
-			{
-				auto const at{curve.point(static_cast<double>(i) / count)};
-				// the formation may be set shallower: the foot of the ballast whose texture doesn't reach down to it stays under the terrain
-				auto const formation{std::min(at.y - ballast.first + shallower, at.y - rails)};
-				// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
-				// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
-				// and the ground between them sinks under the foot by a few centimetres up to a dozen
-				result.emplace_back(nmt_place{at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
-			}
-		}
+		auto const at{curve.point(static_cast<double>(i) / count)};
+		// the formation may be set shallower: the foot of the ballast whose texture doesn't reach down to it stays under the terrain
+		auto const formation{std::min(at.y - ballast.first + shallower, at.y - rails)};
+		// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
+		// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
+		// and the ground between them sinks under the foot by a few centimetres up to a dozen
+		result.emplace_back(nmt_place{at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track)});
 	}
-	// a track passing over another one by more than the clearance, as at a flyover whose bridge is a model: where the slopes of its
-	// embankment would bury the track below, it stands on a bridge, and the ground there is the lower track's
-	double constexpr clearance{3.0};
-	double constexpr cell{20.0};
-	auto const key_of = [&](double const X, double const Z) { return (static_cast<std::int64_t>(std::floor(X / cell)) << 32) ^ (static_cast<std::int64_t>(std::floor(Z / cell)) & 0xffffffff); };
-	std::unordered_map<std::int64_t, std::vector<std::size_t>> grid;
+}
+
+// the places whose track passes over another one on a bridge
+void editor_mode::nmt_mark_over(std::vector<nmt_place> &result) const
+{
+	place_cells grid;
 	double widest{0.0};
 	double lowest{std::numeric_limits<double>::max()};
 	double highest{std::numeric_limits<double>::lowest()};
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
-		grid[key_of(result[i].position.x, result[i].position.z)].push_back(i);
+		grid[crossing_key(result[i].position.x, result[i].position.z)].push_back(i);
 		widest = std::max(widest, result[i].half_width);
 		lowest = std::min(lowest, result[i].crown);
 		highest = std::max(highest, result[i].formation);
 	}
 	// the farthest the slopes of an embankment over a track can reach
 	auto const reach{2.0 * widest + m_nmt_state.slope * std::max(0.0, highest - lowest)};
-	auto const span{static_cast<int>(std::ceil(std::min(reach, 60.0) / cell))};
+	auto const span{static_cast<int>(std::ceil(std::min(reach, 60.0) / kCrossingCell))};
 	std::vector<char> over(result.size(), 0);
 	for (std::size_t i = 0; i < result.size(); ++i)
 	{
 		auto const &place{result[i]};
 		if (false == place.shapes)
 			continue;
-		auto const cx{static_cast<std::int64_t>(std::floor(place.position.x / cell))};
-		auto const cz{static_cast<std::int64_t>(std::floor(place.position.z / cell))};
-		for (auto dz = -span; dz <= span && 0 == over[i]; ++dz)
-			for (auto dx = -span; dx <= span && 0 == over[i]; ++dx)
-			{
-				auto const found{grid.find(((cx + dx) << 32) ^ ((cz + dz) & 0xffffffff))};
-				if (found == grid.end())
-					continue;
-				for (auto const j : found->second)
-				{
-					auto const &other{result[j]};
-					if (other.track == place.track)
-						continue;
-					auto const height{place.formation - other.crown};
-					if (height < clearance)
-						continue;
-					auto const distance{glm::distance(glm::dvec2{place.position.x, place.position.z}, glm::dvec2{other.position.x, other.position.z})};
-					if (distance <= place.half_width + other.half_width + m_nmt_state.slope * height)
-					{
-						over[i] = 1;
-						break;
-					}
-				}
-			}
+		over[i] = over_another(place, result, grid, span, m_nmt_state.slope);
 	}
 	for (std::size_t i = 0; i < result.size(); ++i)
 		if (over[i] != 0)
 			result[i].shapes = false;
+}
+
+std::vector<editor_mode::nmt_place> editor_mode::nmt_track_places(double const Step) const
+{
+	std::vector<nmt_place> result;
+	// a track with no trackbed of its own, as the switches of the older sceneries whose bed is an include, lies in the bed of
+	// the others
+	auto const usual{nmt_usual_bed()};
+	auto const shallower{std::max(0.0, EditorSettings.nmt_shallower())};
+	auto const shoulder{std::max(0.5, static_cast<double>(m_terrain_spacing))};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == rail(*track))
+			continue;
+		for (std::size_t path = 0; path < track->m_paths.size(); ++path)
+			nmt_path_places(track, path, Step, usual, shallower, shoulder, result);
+	}
+	// a track passing over another one by more than the clearance, as at a flyover whose bridge is a model: where the slopes of its
+	// embankment would bury the track below, it stands on a bridge, and the ground there is the lower track's
+	nmt_mark_over(result);
 	// nor where the grade lines went over the model falling away by the abutments of a bridge or a viaduct
-	double constexpr bridged_near{1.0};
-	double constexpr bridged_level{1.0};
 	auto const &bridged{m_nmt_state.bridged};
 	if (false == bridged.empty())
 		for (auto &place : result)
 		{
 			if (false == place.shapes)
 				continue;
-			auto const cx{static_cast<int>(std::floor(place.position.x / kPlanCell))};
-			auto const cz{static_cast<int>(std::floor(place.position.z / kPlanCell))};
-			for (int dx = -1; dx <= 1 && place.shapes; ++dx)
-				for (int dz = -1; dz <= 1 && place.shapes; ++dz)
-					if (auto const cell{bridged.find({cx + dx, cz + dz})}; cell != bridged.end())
-						for (auto const &point : cell->second)
-							if (glm::length(glm::dvec2{point.x - place.position.x, point.z - place.position.z}) <= bridged_near && std::abs(point.y - place.position.y) <= bridged_level)
-							{
-								place.shapes = false;
-								break;
-							}
+			mark_bridged(bridged, place);
 		}
 	return result;
 }

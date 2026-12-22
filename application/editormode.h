@@ -845,6 +845,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid);
 	std::vector<std::string> nmt_formations_gone() const;
 	std::vector<TTrack *> nmt_changed_shaped() const;
+	static double nmt_usual_bed();
+	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
+	void nmt_mark_over(std::vector<nmt_place> &result) const;
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
