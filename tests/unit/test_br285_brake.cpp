@@ -306,6 +306,19 @@ TEST_CASE("br285: the control of the dynamic brake never gives a force which dri
 			stepped(effort, speed);
 		}
 	}};
+	SUBCASE("resistors which take half their power cap the power of the brake, not its force") {
+		auto const halved{[&control, chain](double const speed) {
+			for (int step = 0; step < 300; ++step) {
+				control.Update({.effort = -1.0, .speed = speed, .engineRpm = 600.0, .enginePower = 150.0e3, .ratedPower = 2.4e6, .chain = chain, .dt = 0.01, .resistorShare = 0.5, .generatedLimit = 1.8e6});
+			}
+		}};
+		// at 10 km/h the whole force needs 417 kW, under the 800 kW left
+		halved(10.0 / 3.6);
+		CHECK(control.Force() == doctest::Approx(-150.0e3));
+		// at 72 km/h the envelope is 1600 kW, 80 kN: half the power is 40 kN
+		halved(20.0);
+		CHECK(control.Force() == doctest::Approx(-40.0e3));
+	}
 	SUBCASE("the engine stopped: no control of the converters, no brake") {
 		settled(-1.0, 20.0);
 		REQUIRE(control.Force() == doctest::Approx(-80.0e3));

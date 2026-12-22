@@ -300,6 +300,9 @@ TEST_CASE("br285: inverter trips and resets") {
 		CHECK(main.MotorMoment(2) > 0.0);
 		CHECK(main.MotorMoment(3) == doctest::Approx(main.MotorMoment(2)));
 		CHECK(main.ForceShare() == doctest::Approx(1.0));
+		// and its converter takes nothing from the DC link, the other all there is
+		CHECK(main.AmmeterCurrent(1) == 0.0);
+		CHECK(main.AmmeterCurrent(2) == doctest::Approx(main.Link().TractionCurrent()));
 		// cooled under 100 deg C the bogie drives again
 		circuit.SetInverterTemperatureForTest(0, 99.0);
 		test::HoldSpeed(run.driven, 60.0, 5.0);

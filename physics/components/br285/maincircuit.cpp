@@ -600,9 +600,11 @@ void physics::br285::MainCircuit::Update(Inputs const &in)
 		slips[k] = motorOmega[k] * momentArm - in.speed;
 	}
 	slipControl.Update({.slip = std::span<double const>{slips}.first(motorCount), .speed = in.speed, .force = controller.Force(), .effort = in.effort, .brakePipePressure = in.brakePipePressure, .dt = in.dt});
-	// the motors warm by the force they give, the converters by the power of their bogies
-	motorHeat.Update({.force = controller.Force() * ForceShare(), .speed = in.speed, .fansFast = motorFansFast, .ambient = in.ambient, .dt = in.dt});
-	auto const drivingBogies{static_cast<double>(InverterHeat::bogies) * inverterHeat.Share()};
+	// the motors warm by the force they give, the converters by the power of their bogies. with a converter off the
+	// motors left give the whole force: each warms as it would with all of them giving that much more
+	auto const drivingShare{inverterHeat.Share()};
+	motorHeat.Update({.force = drivingShare > 0.0 ? controller.Force() * ForceShare() / drivingShare : 0.0, .speed = in.speed, .fansFast = motorFansFast, .ambient = in.ambient, .dt = in.dt});
+	auto const drivingBogies{static_cast<double>(InverterHeat::bogies) * drivingShare};
 	InverterHeat::Inputs converters{.cooled = invertersCooled, .ambient = in.ambient, .dt = in.dt};
 	for (std::size_t bogie = 0; bogie < InverterHeat::bogies; ++bogie)
 	{
@@ -704,10 +706,38 @@ double physics::br285::MainCircuit::GreatestMotorCurrent() const
 	return controller.WheelPower() < 0.0 ? -current : current;
 }
 
-double physics::br285::MainCircuit::AmmeterCurrent(int /*ammeter*/) const
+double physics::br285::MainCircuit::AmmeterCurrent(int const ammeter) const
 {
-	// the two converters carry the force alike
-	return 0.5 * link.TractionCurrent();
+	auto const bogie{static_cast<std::size_t>(std::max(ammeter, 1) - 1)};
+	if (bogie >= InverterHeat::bogies || inverterHeat.IsOff(bogie))
+	{
+		return 0.0;
+	}
+	// the converters which drive carry the force by the shares the control of the slip leaves their bogies; alike
+	// where it leaves none
+	auto driving{0.0};
+	auto shares{0.0};
+	for (std::size_t other = 0; other < InverterHeat::bogies; ++other)
+	{
+		if (false == inverterHeat.IsOff(other))
+		{
+			driving += 1.0;
+			shares += slipControl.Share(other);
+		}
+	}
+	return link.TractionCurrent() * (shares > 0.0 ? slipControl.Share(bogie) / shares : 1.0 / driving);
+}
+
+// what the motors give at the rims after the control of the slip, not what the control of the drive set, is what the
+// friction brake makes up to the force the train brake asks for
+double physics::br285::MainCircuit::BlendedBrakeForce() const
+{
+	auto const left{controller.BlendedBrakeForce()};
+	if (left < 0.0 || controller.TrainBrakeDemand() <= 0.0)
+	{
+		return left;
+	}
+	return std::max(left, controller.TrainBrakeDemand() - std::abs(controller.Force()) * ForceShare());
 }
 
 double physics::br285::MainCircuit::MotorMoment(std::size_t const index) const

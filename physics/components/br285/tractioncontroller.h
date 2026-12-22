@@ -261,6 +261,8 @@ class TractionController
 	bool lockTraction(Inputs const &in);
 	// the force the step goes towards with the engine running [N]
 	double targetForce(Inputs const &in) const;
+	// the force the dynamic brake can give at the speed with the share of their power the resistors take [N]
+	double brakeForceAvailable(double speed, double resistorShare) const;
 	// what BlendedBrakeForce() gives after the step, by the one before
 	double forceLeftToFriction(bool emergency, bool motorsAsked) const;
 	// the share of the rated power at the step, the alarm of the charge air set or let go by its temperature

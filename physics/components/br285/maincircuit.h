@@ -116,7 +116,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	double RatedRevolutions() const override { return controller.config.loadLine.Rated(); }
 	bool IsDynamicBraking() const override { return controller.IsBraking(); }
 	int BrakingResistorFanStage() const override { return static_cast<int>(resistor.FanState()); }
-	double BlendedBrakeForce() const override { return controller.BlendedBrakeForce(); }
+	double BlendedBrakeForce() const override;
 	bool BrakesForOverspeed() const override { return overspeedBraking; }
 	bool IsTractionHeldByBrakeHandle() const override { return controller.IsHandleLocked(); }
 	// the water of the engine over LoadSheddingWaterTemperature idles it (A)

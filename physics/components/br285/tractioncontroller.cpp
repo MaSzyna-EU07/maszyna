@@ -127,6 +127,19 @@ double physics::br285::TractionController::BrakeEnvelope(double const speed) con
 	return limit;
 }
 
+// Z: resistors which take a share of their power cap the power of the dynamic brake, not its force: under the speed
+// at which the envelope needs that power the force is whole. without DynBrakePower the share is of the force
+double physics::br285::TractionController::brakeForceAvailable(double const speed, double const resistorShare) const
+{
+	auto const envelope{BrakeEnvelope(speed)};
+	auto const rolling{std::abs(speed)};
+	if (config.brakePower <= 0.0 || rolling <= 0.0)
+	{
+		return envelope * resistorShare;
+	}
+	return std::min(envelope, resistorShare * config.brakePower / rolling);
+}
+
 double physics::br285::TractionController::targetForce(Inputs const &in) const
 {
 	if (brakeDemand > 0.0)
@@ -244,8 +257,8 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	auto const speed{std::max(in.speed, 0.0)};
 	auto const running{in.enginePower > 0.0 && in.ratedPower > 0.0};
 	powerShare = limitPower(in);
-	// what the dynamic brake can give at the speed
-	auto const brakeAvailable{BrakeEnvelope(in.speed) * std::clamp(in.resistorShare, 0.0, 1.0)};
+	// what the dynamic brake can give at the speed: of its power, the share the resistors take as hot as they are
+	auto const brakeAvailable{brakeForceAvailable(in.speed, std::clamp(in.resistorShare, 0.0, 1.0))};
 	// the train brake: the force of the share of the full application, of which the motors give what they can; in an
 	// emergency application their own force beside the whole friction brake
 	auto const emergency{in.brakePipePressure < config.emergencyPipePressure};
