@@ -216,7 +216,7 @@ oilpumpoff(0) takes back: oilpumpon
 fuelpumpon(0) takes back: fuelpumpoff
 fuelpumpoff(0) takes back: fuelpumpon
 pantographairsourcesetmain(0) takes back: pantographairsourcesetauxiliary
-pantographairsourcesetauxiliary(0) takes back: pantographcompressoron
+pantographairsourcesetauxiliary(0) takes back: pantographairsourcesetmain
 pantographcompressoron(0) takes back: pantographcompressoroff
 pantographcompressoroff(0) takes back: pantographcompressoron
 pantographsvalveon(0) takes back: pantographsvalveoff

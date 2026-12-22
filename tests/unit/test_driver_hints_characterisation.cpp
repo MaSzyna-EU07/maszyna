@@ -1071,3 +1071,16 @@ TEST_CASE("driver hints: a coupling adapter is waited for at the end it was aske
 	panel.update();
 	CHECK(panel.waiting() == 0);
 }
+
+TEST_CASE("driver hints: the air source of the pantographs is asked for one way at a time") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	auto &pantographs{panel.object(0)->physics->pantographAir};
+	panel.base(false);
+	panel.cue(pantographairsourcesetmain, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	pantographs.ConnectToMainReservoir(true);
+	panel.cue(pantographairsourcesetauxiliary, 0.f);
+	CHECK(panel.waiting() == 1);
+}

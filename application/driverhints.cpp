@@ -606,7 +606,7 @@ constexpr auto cues { std::to_array<HintCue>( {
       .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsConnectedToMainReservoir() == true; } },
     { .hint = pantographairsourcesetauxiliary,
       .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.ConnectToMainReservoir(false); },
-      .takesBack = listOf( pantographcompressoron ),
+      .takesBack = listOf( pantographairsourcesetmain ),
       .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsConnectedToMainReservoir() == false; } },
     { .hint = pantographcompressoron,
       .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.SwitchCompressor(true); },
