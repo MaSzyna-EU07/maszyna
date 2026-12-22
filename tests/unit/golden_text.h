@@ -59,6 +59,10 @@ inline bool same_word(std::string const &Kept, std::string const &Now, double co
 	if (Kept == Now) {
 		return true;
 	}
+	// the first number of a point, "(1.5 2 3 )"
+	if (Kept.starts_with('(') && Now.starts_with('(')) {
+		return same_word(Kept.substr(1), Now.substr(1), Tolerance);
+	}
 	if (std::getenv("EU07_UNIT_TESTS_EXACT_TEXTS") != nullptr) {
 		return false;
 	}

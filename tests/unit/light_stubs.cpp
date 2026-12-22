@@ -161,19 +161,3 @@ void moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 co
 }
 
 } // namespace gfx
-
-// the debug windows, which nothing opens here ------------------------------------------------------------------------------
-
-namespace ImGui
-{
-
-bool Checkbox(char const *, bool *) { return false; } // NOSONAR(cpp:S5817) signature from imgui.h
-bool SliderFloat(char const *, float *, float, float, char const *, ImGuiSliderFlags) { return false; }
-bool Button(char const *, ImVec2 const &) { return false; }
-bool Combo(char const *, int *, char const *const[], int, int) { return false; }
-void Text(char const *, ...) { /* no window */ }        // NOSONAR(cpp:S923) signature from imgui.h
-void TextWrapped(char const *, ...) { /* no window */ } // NOSONAR(cpp:S923) signature from imgui.h
-void TextUnformatted(char const *, char const *) { /* no window */ }
-void Image(ImTextureID, ImVec2 const &, ImVec2 const &, ImVec2 const &) { /* no window */ }
-
-} // namespace ImGui
