@@ -92,12 +92,12 @@ class kept_maps final : public gfx::sky_occlusion {
 	// the maps where they aren't as they are with nothing around: the heights, the occlusion and the surface for the snow
 	std::string text() const {
 		std::string text;
-		std::uint64_t hash{0xcbf29ce484222325ull};
+		std::uint64_t hash{0xcbf29ce484222325ULL};
 		for (int z = 0; z < m_side; ++z) {
 			for (int x = 0; x < m_side; ++x) {
 				auto const &texel{m_texels[static_cast<std::size_t>(z) * m_side + x]};
 				for (auto const value : texel) {
-					hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3ull;
+					hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3ULL;
 				}
 				if (x % 10 == 1 && z % 10 == 1 && texel != nothing) {
 					text += text_of(x, z, texel);
