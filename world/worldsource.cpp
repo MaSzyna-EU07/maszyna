@@ -2294,4 +2294,38 @@ bool Standalone(package const &header) {
 	return false == header.layers.empty() && std::ranges::none_of(header.layers, there);
 }
 
+namespace {
+
+// whether the package of the folder can be read in place of the includes of the scenario (LF text): it stands for a part of it, and its
+// map files are as stamped, or none of them is there and it was made with the settings of the load (refuse() of substitute())
+bool usable(std::string const &folder, std::string_view const lfScenarioText) {
+	package header;
+	if (false == read_header(folder, header) || header.stands_for.empty() || lfScenarioText.find(LfLineEnds(header.stands_for)) == std::string_view::npos)
+		return false;
+	if (Standalone(header))
+		return world_logic_cache::source_hash(header.files, header.stamps, MapSettings()) == header.source;
+	return world_logic_cache::sources_current(header.files, header.stamps, MapSettings(), header.source).empty();
+}
+
+} // namespace
+
+bool IncludesPackages(std::string const &sceneryFolder, std::string const &scenarioText) {
+	auto const lfScenarioText{LfLineEnds(scenarioText)};
+	cParser scenario{scenarioText};
+	scenario.expandIncludes = false;
+	// a file included many times (a template) is looked up once
+	std::set<std::string, std::less<>> looked;
+	for (auto token{scenario.getToken<std::string>()}; false == token.empty(); token = scenario.getToken<std::string>()) {
+		if (token != "include")
+			continue;
+		auto file{scenario.getToken<std::string>()};
+		std::ranges::replace(file, '\\', '/');
+		if (false == looked.insert(file).second)
+			continue;
+		if (std::ranges::any_of(PackageFolders(sceneryFolder, sceneryFolder + file), [&lfScenarioText](std::string const &Folder) { return usable(Folder, lfScenarioText); }))
+			return true;
+	}
+	return false;
+}
+
 } // namespace world_source

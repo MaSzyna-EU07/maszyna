@@ -1537,7 +1537,10 @@ made:
   reads them in the order of the files; a load by regions follows #676. No other tool writes `//$x` (`//$r` is taken by the
   editor's switch store, Rainsted and the starters). A run whose copied text has a line starting with `//$x`, a comment of the map
   that looks like a mark, gets no package, and the log says so, as the reader would take that line for the start of a run.
-- **Reading it.** With `world.source` in `eu07.ini` (off by default) the scenario file is read as always, and at each of its
+- **Reading it.** With `world.source` in `eu07.ini` (off by default), and with `world.source.read` (on by default, 21.12.2026) for a
+  scenario one of whose include directives opens a file with a package it can read, current or standing alone
+(`world_source::IncludesPackages()`; not with `EU07_WORLD_SOURCE=write`, whose load records the packages anew), the scenario
+  file is read as always, and at each of its
   include directives the parser looks for the package of the file it includes. When the text from the directive on is the text the
   package stands for and the package is current, the package is read in place of those directives, which are passed over with
   their lines counted, so the lines of the scenario stay as they were. Otherwise the includes are read from their files. A run read
