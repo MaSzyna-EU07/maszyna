@@ -937,7 +937,10 @@ void sweep_node::define(state const &State)
 	}
 }
 
-void sweep_node::sample_piece(segment_data const &Piece, std::vector<sample> &Samples, double &Station)
+namespace
+{
+
+void sample_piece(segment_data const &Piece, std::vector<sweep_node::sample> &Samples, double &Station)
 {
 	cubic const curve{Piece};
 	auto const count{std::clamp(static_cast<int>(plan_distance(curve.p0, curve.p3) / sample_spacing), 4, 4000)};
@@ -955,16 +958,17 @@ void sweep_node::sample_piece(segment_data const &Piece, std::vector<sample> &Sa
 	}
 }
 
-double sweep_node::piece_length(segment_data const &Piece)
+// length of the piece in the plan, as the samples measure it
+double piece_length(segment_data const &Piece)
 {
-	std::vector<sample> samples;
+	std::vector<sweep_node::sample> samples;
 	double station{0.0};
 	sample_piece(Piece, samples, station);
 	return station;
 }
 
 // the structure gauge widens ahead of the curves and of the cant, the same way the gauge check of the editor has it
-void sweep_node::gauge_along(std::vector<sample> &Samples)
+void gauge_along(std::vector<sweep_node::sample> &Samples)
 {
 	if (Samples.size() < 3)
 		return;
@@ -991,7 +995,7 @@ void sweep_node::gauge_along(std::vector<sample> &Samples)
 	}
 }
 
-std::optional<sweep_node::switch_place> sweep_node::place_switch(glm::dvec3 const &Point, std::vector<sample> const &Samples)
+std::optional<sweep_node::switch_place> place_switch(glm::dvec3 const &Point, std::vector<sweep_node::sample> const &Samples)
 {
 	std::size_t at{0};
 	auto best{std::numeric_limits<double>::max()};
@@ -1008,12 +1012,14 @@ std::optional<sweep_node::switch_place> sweep_node::place_switch(glm::dvec3 cons
 	glm::dvec3 const toward{Point.x - closest_sample.position.x, 0.0, Point.z - closest_sample.position.z};
 	if (std::abs(glm::dot(toward, glm::dvec3{-along.z, 0.0, along.x})) > 0.05)
 		return std::nullopt;
-	return switch_place{Point, closest_sample.station + glm::dot(toward, along), along};
+	return sweep_node::switch_place{Point, closest_sample.station + glm::dot(toward, along), along};
 }
 
-std::vector<sweep_node::sample> sweep_node::through_switch(switch_place const &Switch, segment_data const &Path, bool const Ahead, std::vector<segment_data> const &Beyond, std::vector<sample> const &Samples)
+// the curve up to the switch and on along its path, or with the path leading against the curve, the path and the curve after it.
+// Beyond: the paths going on from the end of the path
+std::vector<sweep_node::sample> through_switch(sweep_node::switch_place const &Switch, segment_data const &Path, bool const Ahead, std::vector<segment_data> const &Beyond, std::vector<sweep_node::sample> const &Samples)
 {
-	std::vector<sample> chain;
+	std::vector<sweep_node::sample> chain;
 	auto const s0{Switch.station};
 	double station{0.0};
 	if (Ahead)
@@ -1042,9 +1048,10 @@ std::vector<sweep_node::sample> sweep_node::through_switch(switch_place const &S
 	return chain;
 }
 
-sweep_node::sample const *sweep_node::across(sample const &Here, glm::dvec3 const &Forward, std::vector<sample> const &Chain)
+// the point of the chain straight across from the sample, nullptr for none
+sweep_node::sample const *across(sweep_node::sample const &Here, glm::dvec3 const &Forward, std::vector<sweep_node::sample> const &Chain)
 {
-	sample const *nearest{nullptr};
+	sweep_node::sample const *nearest{nullptr};
 	auto closest{std::numeric_limits<double>::max()};
 	for (auto const &point : Chain)
 	{
@@ -1057,6 +1064,8 @@ sweep_node::sample const *sweep_node::across(sample const &Here, glm::dvec3 cons
 	}
 	return closest > 1.5 * sample_spacing ? nullptr : nearest;
 }
+
+} // namespace
 
 void sweep_node::clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const
 {

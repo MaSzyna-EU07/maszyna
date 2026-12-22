@@ -22,7 +22,7 @@ struct no_texture : public std::logic_error
 
 // a renderer which draws nothing and keeps what the code under test gives it and asks it for: the geometry in chunks, and the
 // materials by their names. a material of a name with "glass" in it is see-through
-class scene_renderer : public gfx_renderer
+class scene_renderer : public gfx_renderer // NOSONAR(cpp:S1448) one method for each of gfx_renderer, which has as many
 {
   public:
 	struct material : public IMaterial

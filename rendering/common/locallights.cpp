@@ -199,6 +199,31 @@ void extend_bounds(TSubModel const *Submodel, glm::mat4 const &Transform, gfx::g
 		extend_bounds(submodel->Child, transform, Geometry, true, Min, Max, Lightpoints);
 	}
 }
+
+// the arcs of the catenary (catenary_arcing) within the range
+void gather_catenary_arcs(glm::dvec3 const &Camera, float const Range, std::vector<gfx::local_lights::light> &Lights)
+{
+	for (auto const &arc : catenary_arcing::arcs())
+	{
+		if (glm::length(arc.position - Camera) > Range)
+		{
+			continue;
+		}
+		gfx::local_lights::light flash;
+		flash.position = arc.position;
+		flash.color = arc.color * (Global.gfx_lights_freespot_intensity * catenary_arcing::parameters().arc_light * arc.intensity);
+		if (max_component(flash.color) <= LIGHT_THRESHOLD)
+		{
+			continue;
+		}
+		flash.range = std::min(light_range(flash.color), catenary_arcing::parameters().arc_light_range);
+		flash.radius = 0.05f;
+		flash.soft_falloff = true;
+		flash.cast_shadows = false;
+		Lights.push_back(flash);
+	}
+}
+
 } // namespace
 
 void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, unsigned int const Framestamp)
@@ -274,7 +299,7 @@ void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_reg
 	// łuki pantografów (catenary_arcing): niebiesko-biały błysk, jasny także w dzień, bez cieni (zmienia się co klatkę)
 	if (Global.CatenaryArcing)
 	{
-		gather_catenary_arcs(Camera, lampRange);
+		gather_catenary_arcs(Camera, lampRange, m_lights);
 	}
 
 	// the arcs at the pantographs (physics.weather.arcs): a blue-white light flickering at the wire, by day as well
@@ -295,29 +320,6 @@ void gfx::local_lights::gather_vehicles(glm::dvec3 const &Camera, gfx::geometryb
 			continue;
 		}
 		gather_vehicle(vehicle, Camera, Geometry, freespotbrightness, compartmentbrightness);
-	}
-}
-
-void gfx::local_lights::gather_catenary_arcs(glm::dvec3 const &Camera, float const Range)
-{
-	for (auto const &arc : catenary_arcing::arcs())
-	{
-		if (glm::length(arc.position - Camera) > Range)
-		{
-			continue;
-		}
-		light flash;
-		flash.position = arc.position;
-		flash.color = arc.color * (Global.gfx_lights_freespot_intensity * catenary_arcing::parameters().arc_light * arc.intensity);
-		if (max_component(flash.color) <= LIGHT_THRESHOLD)
-		{
-			continue;
-		}
-		flash.range = std::min(light_range(flash.color), catenary_arcing::parameters().arc_light_range);
-		flash.radius = 0.05f;
-		flash.soft_falloff = true;
-		flash.cast_shadows = false;
-		m_lights.push_back(flash);
 	}
 }
 
