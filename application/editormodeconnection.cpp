@@ -188,8 +188,8 @@ void editor_mode::plan_connection_fan(connection::request &Request, connection::
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_paths)
 				fan.take(track, exclude);
-	for (auto const &entry : fan.tracks)
-		Request.to.push_back(connection::of(editor_track::find_straight(*entry.second.second, m_straights.tolerance)));
+	for (auto const &[distance, nearest] : fan.tracks)
+		Request.to.push_back(connection::of(editor_track::find_straight(*nearest.second, m_straights.tolerance)));
 }
 
 bool editor_mode::plan_connection(connection::request &Request, connection::result &Result) const
