@@ -42,6 +42,23 @@ TEST_CASE("hand push: a finger works a control once it goes along its axis, not 
 	CHECK(way.Away());
 }
 
+TEST_CASE("hand push: a finger is stopped by the drawn side of a face only")
+{
+	// a face turned to +z, which is where its corners go counter-clockwise
+	glm::vec3 const a{0.f, 0.f, 0.f};
+	glm::vec3 const b{0.1f, 0.f, 0.f};
+	glm::vec3 const c{0.f, 0.1f, 0.f};
+	CHECK(hand_push::Outwards(a, b, c).z > 0.f);
+	glm::vec3 const before{0.03f, 0.03f, 0.005f};
+	glm::vec3 const behind{0.03f, 0.03f, -0.005f};
+	CHECK(hand_push::InFront(before, a, b, c));
+	CHECK_FALSE(hand_push::InFront(behind, a, b, c));
+	// mirrored, it's drawn from the other side
+	glm::vec3 const mirror{-1.f, 1.f, 1.f};
+	CHECK_FALSE(hand_push::InFront(before * mirror, a * mirror, b * mirror, c * mirror));
+	CHECK(hand_push::InFront(behind * mirror, a * mirror, b * mirror, c * mirror));
+}
+
 TEST_CASE("hand push: a switch is thrown over either way")
 {
 	hand_push::way way{glm::vec3{0.f}, {0.f, 0.f, 1.f}, true, 0.006f};

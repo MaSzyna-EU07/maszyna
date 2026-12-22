@@ -48,6 +48,18 @@ constexpr outcome Push(control const &Control, bool const Grows)
 	return outcome::nothing;
 }
 
+// out of the side of the triangle A, B, C which is drawn (its corners go counter-clockwise there), not of length 1
+inline glm::vec3 Outwards(glm::vec3 const &A, glm::vec3 const &B, glm::vec3 const &C)
+{
+	return glm::cross(B - A, C - A);
+}
+
+// whether Place is on the drawn side of the triangle: a finger is stopped from there only, and goes freely through from behind
+inline bool InFront(glm::vec3 const &Place, glm::vec3 const &A, glm::vec3 const &B, glm::vec3 const &C)
+{
+	return glm::dot(Place - A, Outwards(A, B, C)) > 0.f;
+}
+
 // the way of a finger from where it touched a control, along the axis the control moves on
 class way
 {

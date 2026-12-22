@@ -143,7 +143,8 @@ private:
     finger_bends wrap(std::size_t Hand, held const &Held, glm::mat4 const &Pose);
     bool move(held &Held, glm::mat4 const &Pose);
     void updateGrip(std::size_t Hand, hand const &Input, bool Closes, bool Pinches, state &Output);
-    bool updateScreen(hand_state &Hand, hand_parts const &Parts, hand_shape Shape, state &Output);
+    bool updateScreen(hand_state &Hand, hand_parts const &Before, hand_parts const &Parts, hand_shape Shape, state &Output);
+    bool atScreen(screen_touch const &Touch, glm::vec3 const &Place) const;
     std::optional<screen_touch> screenAt(std::size_t Part, glm::vec3 const &Place) const;
     void updatePush(hand_state &Hand, hand const &Input, state &Output);
     bool touches(hand_state &Hand, std::size_t Part, glm::vec3 const &Place);

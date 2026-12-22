@@ -63,6 +63,21 @@ void gather(TSubModel &Part, glm::mat4 const &Frame, std::vector<glm::vec3> &Tri
         gather(*child, child->GetMatrix() != nullptr ? Frame * glm::make_mat4(child->GetMatrix()->readArray()) : Frame, Triangles);
 }
 
+// a triangle of a control or a screen, in the cab
+std::array<glm::vec3, 3> inCab(glm::mat4 const &Frame, std::vector<glm::vec3> const &Triangles, std::size_t const Corner)
+{
+    auto const place = [&Frame, &Triangles](std::size_t const Index) { return glm::vec3{Frame * glm::vec4{Triangles[Index], 1.f}}; };
+    return {place(Corner), place(Corner + 1), place(Corner + 2)};
+}
+
+// a quick finger is through a button within a frame: it's looked for at so many places of its way
+constexpr std::size_t samples{4};
+
+glm::vec3 onWay(glm::vec3 const &From, glm::vec3 const &To, std::size_t const Sample)
+{
+    return glm::mix(From, To, static_cast<float>(Sample + 1) / static_cast<float>(samples));
+}
+
 // what a hand of this shape pushes with: a pointing one with its index finger, a fist with its knuckles, an open one with the tips and
 // the palm. the rest of it only goes along
 bool pushes(std::size_t const Part, hand_shape const Shape)
@@ -505,6 +520,8 @@ bool cab_hands::touches(hand_state &Hand, std::size_t const Part, glm::vec3 cons
             auto const distance{glm::distance(surface, point) * scale};
             if ((distance >= nearest) || (false == pushedAside(control, shape, surface, surface - point)))
                 continue;
+            if (auto const [a, b, c]{inCab(control.frame, shape.triangles, corner)}; false == hand_push::InFront(Place, a, b, c))
+                continue;
             nearest = distance;
             Hand.pushed.emplace(touched(control, Part, Place, surface));
         }
@@ -552,6 +569,24 @@ void cab_hands::endPush(hand_state &Hand)
     Hand.pushed.reset();
 }
 
+// whether a finger stopped at Place is still at the screen it touched, rather than beside it
+bool cab_hands::atScreen(screen_touch const &Touch, glm::vec3 const &Place) const
+{
+    auto const screen{std::ranges::find(screens, Touch.touches, &screen::touches)};
+    if (screen == screens.end())
+        return false;
+    constexpr float around{0.03f}; // m
+    auto const scale{scaleOf(screen->frame)};
+    glm::vec3 const point{glm::inverse(screen->frame) * glm::vec4{Place, 1.f}};
+    auto const &triangles{screen->triangles};
+    for (std::size_t corner = 0; corner + 2 < triangles.size(); corner += 3)
+    {
+        if (glm::distance(lever_grip::Nearest(point, triangles[corner], triangles[corner + 1], triangles[corner + 2]), point) * scale < around)
+            return true;
+    }
+    return false;
+}
+
 // the screen under a finger at Place, with the place touched in its texture
 std::optional<cab_hands::screen_touch> cab_hands::screenAt(std::size_t const Part, glm::vec3 const &Place) const
 {
@@ -572,29 +607,30 @@ std::optional<cab_hands::screen_touch> cab_hands::screenAt(std::size_t const Par
             auto const distance{glm::distance(surface, point) * scale};
             if ((distance >= closest) || (area <= 0.f))
                 continue;
+            auto const [first, next, last]{inCab(screen.frame, screen.triangles, corner)};
+            if (false == hand_push::InFront(Place, first, next, last))
+                continue;
             closest = distance;
             // the shares of the corners at the place
             auto const second{glm::dot(glm::cross(surface - a, c - a), normal) / area};
             auto const third{glm::dot(glm::cross(b - a, surface - a), normal) / area};
             auto const &places{screen.places};
-            auto inwards{glm::mat3{screen.frame} * normal};
-            if (glm::dot(inwards, glm::mat3{screen.frame} * (surface - point)) < 0.f)
-                inwards = -inwards;
+            auto const inwards{-glm::normalize(hand_push::Outwards(first, next, last))};
             constexpr float tapDepth{0.002f}; // m
             found.emplace(screen_touch{screen.touches, Part, places[corner] * (1.f - second - third) + places[corner + 1] * second + places[corner + 2] * third,
-                                       hand_push::way{Place, glm::normalize(inwards), false, tapDepth}});
+                                       hand_push::way{Place, inwards, false, tapDepth}});
         }
     }
     return found;
 }
 
 // a finger at a screen: true when there's one. a tap is a touch, the finger has to go away before the next one
-bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Parts, hand_shape const Shape, state &Output)
+bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Before, hand_parts const &Parts, hand_shape const Shape, state &Output)
 {
-    for (std::size_t tip = 0; (tip < tipCount) && (false == Hand.onScreen.has_value()); ++tip)
+    for (std::size_t i = 0; (i < tipCount * samples) && (false == Hand.onScreen.has_value()); ++i)
     {
-        if (pushes(tip, Shape))
-            Hand.onScreen = screenAt(tip, Parts[tip]);
+        if (auto const tip{i / samples}; pushes(tip, Shape))
+            Hand.onScreen = screenAt(tip, onWay(Before[tip], Parts[tip], i % samples));
     }
     if (false == Hand.onScreen.has_value())
         return false;
@@ -604,9 +640,10 @@ bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Parts, hand_sha
         touch.touches->push_back(touch.place);
         Output.buzz = 0.3f;
     }
-    Output.shift = glm::inverse(glm::mat3{toCab}) * touch.way.Stop();
-    if (touch.way.Away())
+    if (touch.way.Away() || (false == atScreen(touch, Parts[touch.part] + touch.way.Stop())))
         Hand.onScreen.reset();
+    else
+        Output.shift = glm::inverse(glm::mat3{toCab}) * touch.way.Stop();
     return true;
 }
 
@@ -616,20 +653,17 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
     hand_parts parts;
     for (std::size_t part = 0; part < parts.size(); ++part)
         parts[part] = glm::vec3{toCab * glm::vec4{Input.joints[pushingParts[part].joint], 1.f}};
-    auto const before{std::exchange(Hand.parts, parts)};
-    if ((false == Hand.pushed.has_value()) && updateScreen(Hand, parts, Input.shape, Output))
+    auto const before{std::exchange(Hand.parts, parts).value_or(parts)};
+    if ((false == Hand.pushed.has_value()) && updateScreen(Hand, before, parts, Input.shape, Output))
         return;
 
     if (false == Hand.pushed.has_value())
     {
-        // a quick finger is through a button within a frame: looked for along its way
-        constexpr std::size_t samples{4};
-        auto const &from{before ? *before : parts};
         auto found{false};
         for (std::size_t i = 0; (i < parts.size() * samples) && (false == found); ++i)
         {
             auto const part{i / samples};
-            found = pushes(part, Input.shape) && touches(Hand, part, glm::mix(from[part], parts[part], static_cast<float>(i % samples + 1) / static_cast<float>(samples)));
+            found = pushes(part, Input.shape) && touches(Hand, part, onWay(before[part], parts[part], i % samples));
         }
         if (false == found)
             return;
