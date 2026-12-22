@@ -33,9 +33,8 @@ the substitute signal and the stop of the automatic block are all a stop there.
 
 The one who sets a signal (an event, Lua, the signal box, the dispatcher on the map) asks for an intent, not an aspect:
 `stop`, `proceed` with the speed of the route set and whether it leads onto the track of the other direction,
-`substitute`, `shunting`. The system makes the aspect of it from the next signal on the route, so S10, S11, S12 or S13
-follows from what the next signal shows, and the warning discs, the repeaters and W21 follow on their own. The hand
-written chains of the templates (`(p7)_os1`, `_sbls2`) aren't needed any more.
+`substitute`, `shunting`. The system makes the aspect of it. Where the signal refers to another one (`refersTo`, below), S10,
+S11, S12 or S13 follows from what that one shows, and the warning discs and the repeaters follow the signal they name.
 
 ### Head
 
@@ -232,14 +231,22 @@ brakes takes, the lower speeds): they come with the station in the world format.
 
 The logic of step 2 that doesn't depend on how a signal is stored. Nothing of the game uses it yet either.
 
-- **`SignalDefinition`** is what the record of a signal is to hold: the name, the head, the signal a warning disc or a repeater
-  belongs to, the distance to what it warns of, and what its template writes or lights in its own way (`AspectOverrides`).
-- **`SignalState`** is what changes: what is asked, the signal next on the route, whether the block is occupied, when the
-  substitute signal goes out (after 90 s, as the `_wyg_sz` of the templates), and the aspect shown.
-- **`SignalNetwork`** holds the signals. A request, a new next signal or an occupied block works out the aspect and passes the
-  change on to the signals in the rear, the warning discs and the repeaters. `TakeChanged()` names the signals whose lamps and
-  cell are to be written again. With `Compose` false (the key `signalling.compose` to come) an event asking for an aspect gets
-  that aspect, whatever the next signal shows; with it true, only while the next signal isn't known.
+- **`SignalDefinition`** is what the record of a signal is to hold: the name, the head, the signal it refers to, the distance
+  from a warning disc to what it warns of, and what its template writes or lights in its own way (`AspectOverrides`).
+- **`SignalState`** is what changes: what is asked, when the substitute signal goes out (after 90 s, as the `_wyg_sz` of the
+  templates), and the aspect shown.
+- **`SignalNetwork`** holds the signals. A request works out the aspect and passes the change on to the signals which refer to
+  this one. `TakeChanged()` names the signals whose lamps and cell are to be written again.
+
+**The reference to another signal** (`refersTo`) is optional and there for compatibility: it is the parameter of a template
+which names another signal, no more. A main or a block signal names the next one, a warning disc or a repeater the one it
+tells of. With it, `_s2` shows S2 to S5 by what the other signal shows, as the templates `ssd*` do; without it, or where the
+scenery has no signal of the name, the signal shows the aspect its event asks for. The game doesn't look for a next signal on
+its own.
+
+**No interlocking in the simulator.** The routes, the locking of the switches, the occupancy, the stop behind a train and the
+automatic block belong to Lua and, in the sceneries of today, to their events. They ask a signal for something, and the simulator
+shows it.
 
 `signalling/signalcell.h` keeps the old ways of a signal for the time of the change:
 
@@ -263,7 +270,7 @@ those alike once. The rows are in `tests/unit/data/signalling/`, each with what 
 The older templates `ssd*` and most of `sso*` already work out S2 to S5 and S10 to S13 from what the next signal shows: `ssd*`
 read the cell of the next signal, given to them as a parameter, and those of linia053 and Drawinowo are told of it by the next
 signal, which launches their `_os1` to `_os4`. The 153 rows of these variants are compared with the next signal at that speed. For
-the migration the parameter gives the next signal of the record, `_s2` is then the intent "proceed", which `Compose()`
+the migration the parameter gives the reference of the record, `_s2` is then the intent "proceed", which `Compose()`
 completes, and the `_os*` between main signals aren't needed.
 
 What differs, with the placements of the older templates:
@@ -300,9 +307,9 @@ The parameters of a template from the seventh on name other signals, and what th
 | reads `(p7)_sem_distmem` of a crossing disc | the crossing |
 
 `tools/signalling/signal_templates.py <data root> --links` follows them through each scenario: 1132 lead to a signal of the
-scenario and 11 to a name no signal has (six of them are the helper cells `*_pomoc` of Bałtyk). A main signal without such a
-parameter doesn't name its next signal: the migration finds it along the tracks, or leaves it unknown, and the signal then shows
-the aspect its event asks for. The same tool with `--rows` writes the data of the tests anew after a change of the game data.
+scenario and 11 to a name no signal has (six of them are the helper cells `*_pomoc` of Bałtyk). A signal without such a
+parameter gets no reference in its record either, and shows the aspect its event asks for. The same tool with `--rows` writes
+the data of the tests anew after a change of the game data.
 
 ### The signs against the model
 
@@ -348,28 +355,28 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
 ## Steps
 
 1. Done (#971): the core, the Ie-1 system and the tests, with nothing of the game using them.
-2. Begun: the signals as objects, the old cell and the old events (`signalnetwork.h`, `signalcell.h`, above). The rest comes after
-   the migration of the scenery to the binary world format (`docs/world-format-eu07.md`): a `signal` record in the
-   logic layer (system, kind, place on the track with its direction, head, fixed indicators, the disc it belongs to), its
-   state (intent, occupancy of the block) in the small state record of its region, the instance of the model in the tile
-   reading its lamps from the logic. For the time of the change the record keeps the memory cell `<name>_sem_mem` with
-   `SetVelocity` worked out of the indication, and answers the old names of the aspect events (`<name>_s10`, `_sz1`,
-   `_uszk`) as aliases of an intent, so the AI, the ETCS track side, the map, `memcompare` of the scenarios and the Lua
-   dispatcher go on unchanged. Restrictions, stop points (W4, W32), shunting limits (W5) and driver actions (W6, W28, We)
-   are records of the logic too. The key `signalling.compose` in `eu07.ini` turns off the aspect worked out of the next
-   signal: off, a signal shows the aspect its alias asked for, as today. The scenery names the day whose edition of the
-   signalling holds (see "Editions"); without it, the newest one does.
+2. Begun: the signals as objects, the old cell and the old events (`signalnetwork.h`, `signalcell.h`, above). The rest comes
+   after the migration of the scenery to the binary world format (`docs/world-format-eu07.md`): a `signal` record in the logic
+   layer (system, kind, place on the track with its direction, head, fixed indicators, the optional reference to another
+   signal where its template has one), its state (what is asked) in the small state record of its region, the instance of the
+   model in the tile reading its lamps from the logic. For the time of the change the record keeps the memory cell
+   `<name>_sem_mem` with `SetVelocity` worked out of the indication, and answers the old names of the aspect events
+   (`<name>_s10`, `_sz1`, `_uszk`) as aliases of an intent, so the AI, the ETCS track side, the map, `memcompare` of the
+   scenarios and the Lua dispatcher go on unchanged. Restrictions, stop points (W4, W32), shunting limits (W5) and driver
+   actions (W6, W28, We) are records of the logic too. The scenery names the day whose edition of the signalling holds (see
+   "Editions"); without it, the newest one does.
 3. Begun: the templates compared with the model (above). The migration of the signals and signs of the game data, by the
    `//$e` headers of `scenery/pkp/semafory` and `scenery/pkp/wskazniki`, with a table of the old templates of
    `scenery/*.inc`, a check of each signal (the old memory cell and lamps against the new ones) and a report of what stays as
    it was (the MÁV library, signals written into a scenery without a template).
 4. The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
-   by the head or the end), the ETCS track side, the cab, the map, the editor, the automatic block worked out of occupancy.
-5. Lua and shunting: an intent from Lua (`signal_set`, `signal_indication`), the `ShuntPermission` given to one driver
-   with its limit (today an AI driver goes on any Ms2 in front of it), the `ShuntStep`s instead of `Shunt v1 v2` and the
-   timetable tricks (the old command read by `LegacyShunt()`), the speed from the `ShuntingRules` of the station, and the
-   reports of a movement done, a coupling and an uncoupling made, the cuts released. Then the hump: the cuts rolling off
-   by the cut list, the hump disc set by the signal box, the track brakes of the station.
+   by the head or the end), the ETCS track side, the cab, the map, the editor.
+5. Lua and shunting: an intent from Lua (`signal_set`, `signal_indication`), the interlocking and the automatic block staying
+   in the scripts, the `ShuntPermission` given to one driver with its limit (today an AI driver goes on any Ms2 in front of
+   it), the `ShuntStep`s instead of `Shunt v1 v2` and the timetable tricks (the old command read by `LegacyShunt()`), the
+   speed from the `ShuntingRules` of the station, and the reports of a movement done, a coupling and an uncoupling made, the
+   cuts released. Then the hump: the cuts rolling off by the cut list, the hump disc set by the signal box, the track brakes
+   of the station.
 
 Later, not planned as a step yet: faults of the lamps of any signal (a burnt out lamp, a lamp lit when it shouldn't be), with
 the signal then read by what its lamps still show, and as doubtful where that is no aspect. Today only `sz2` is such a case.
