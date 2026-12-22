@@ -75,7 +75,12 @@ class road_screen_projection
 	// which takes the frame rate down with it. the limit doesn't apply if the renderer can deal with larger lists
 	bool room(ImDrawList const *Drawlist) const
 	{
-		return (Drawlist->Flags & ImDrawListFlags_AllowVtxOffset) != 0 || Drawlist->VtxBuffer.Size < limit;
+		return (Drawlist->Flags & ImDrawListFlags_AllowVtxOffset) != 0 || Drawlist->VtxBuffer.Size < m_limit;
+	}
+	// sets how many vertices the draw list can hold before the drawing stops
+	void set_limit(int const Limit)
+	{
+		m_limit = Limit;
 	}
 	// true if a line between two points on the screen can't be seen
 	bool outside(ImVec2 const &A, ImVec2 const &B) const
@@ -100,14 +105,13 @@ class road_screen_projection
 			return;
 		Drawlist->AddLine(from, to, Color, Thickness);
 	}
-	// members
-	int limit{kVertexLimit}; // vertices the draw list can hold before the drawing stops
 
 	static constexpr int kVertexLimit{56000}; // leaves room for what's drawn after the overlay
 	static constexpr int kLaneVertexLimit{36000}; // the lanes give way to the tools, which are drawn after them
 
   private:
 	static constexpr float kNear{0.1f};
+	int m_limit{kVertexLimit};
 	ImVec2 m_size;
 	glm::dvec3 m_camera;
 	glm::mat4 m_viewprojection;
@@ -3688,7 +3692,7 @@ void editor_mode::road_overlay::draw_road_lanes(road_node const &Road, double co
 
 void editor_mode::road_overlay::draw_lanes()
 {
-	projection.limit = road_screen_projection::kLaneVertexLimit;
+	projection.set_limit(road_screen_projection::kLaneVertexLimit);
 	for (auto const *road : simulation::Roads.sequence())
 	{
 		if (road == nullptr || road->m_editorremoved)
@@ -3708,7 +3712,7 @@ void editor_mode::road_overlay::draw_lanes()
 		for (auto const &way : junction->movements())
 			drawpath(way, kWayColor, 1.5f, pieces(way, junction->location()));
 	}
-	projection.limit = road_screen_projection::kVertexLimit;
+	projection.set_limit(road_screen_projection::kVertexLimit);
 }
 
 void editor_mode::road_overlay::drawroad(road_node::state const &State, ImU32 const Color) const
