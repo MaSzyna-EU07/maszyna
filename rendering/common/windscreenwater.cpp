@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "model/Model3d.h"
 #include "model/material.h"
+#include "rendering/common/glassinsects.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
@@ -416,10 +417,12 @@ void windscreen_water::update(double const Seconds)
 	}
 
 	gl::water_ubs block{};
-	// the blades of the wipers of the vehicle, as the glasses read them (the channels of the mask follow the wipers of the cab
-	// the vehicle is driven from, or with CabWipers of the cab the crew is in: TDynamicObject::WiperMaskChannels())
+	// the blades of the wipers of the vehicle, as the glasses read them: the channels of the mask follow the wipers of the cab
+	// the glasses are seen from, the one the crew is in, else the one it's driven from (TDynamicObject::WiperMaskChannels()), as
+	// both renderers place the blades and as the mask baked here is read
 	glm::vec4 blades{-1.f};
-	auto const channels{vehicle->WiperMaskChannels(vehicle->WiperMaskCab())};
+	auto const bladecab{GlassInsects::Cab(vehicle->ActiveCab(), vehicle->OccupiedCab())};
+	auto const channels{vehicle->WiperMaskChannels(bladecab != 0 ? bladecab : 1)};
 	for (int i = 0; i < 4; ++i)
 	{
 		if (channels[i] >= 0)
