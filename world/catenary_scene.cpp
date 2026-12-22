@@ -990,72 +990,101 @@ void gantry_guys( scene_gantry const &Gantry, std::set<std::string, std::less<>>
 std::size_t suspension_named( std::string_view File, std::string_view Name );
 bool second_net( scene_chain const &Chain, std::size_t Point );
 
+scene_anchor *anchor_named( std::string_view File, std::string_view Name );
+bool messenger_ends_early( scene_chain const &Chain, std::size_t End );
+
+// miejsce podwieszenia w planie; false - nie ma go albo jest bez punktu
+bool
+suspension_plan( std::string_view const File, std::string_view const Name, glm::dvec2 &Point ) {
+    auto const index { suspension_named( File, Name ) };
+    if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
+    Point = { Suspensions[ index ].data.at[ 0 ], Suspensions[ index ].data.at[ 2 ] };
+    return true;
+}
+
+// droga wzdłuż łańcucha od podwieszenia środkowego (From) do podwieszenia Position
+struct chain_walk {
+    std::size_t from { 0 };
+    std::size_t position { 0 };
+    std::ptrdiff_t step { 1 };      // w którą stronę listy
+    double along { 0.0 };
+    glm::dvec2 current { 0.0 };     // podwieszenie Position w planie
+    glm::dvec2 direction { 0.0 };   // ostatnie przęsło (od środkowego)
+};
+
+// false - brak miejsca któregoś podwieszenia po drodze
+bool
+walk_chain( scene_chain const &Chain, chain_walk &Walk ) {
+    auto const &names { Chain.data.suspensions };
+    glm::dvec2 previous;
+    if( false == suspension_plan( Chain.file, names[ Walk.from ], previous ) ) { return false; }
+    for( auto k { static_cast<std::ptrdiff_t>( Walk.from ) + Walk.step }; ; k += Walk.step ) {
+        if( false == suspension_plan( Chain.file, names[ static_cast<std::size_t>( k ) ], Walk.current ) ) { return false; }
+        Walk.along += glm::length( Walk.current - previous );
+        if( k == static_cast<std::ptrdiff_t>( Walk.position ) ) { break; }
+        previous = Walk.current;
+    }
+    Walk.direction = Walk.current - previous;
+    return true;
+}
+
+// brakujące ciężary (Jan 2026-11-04, „od naciągu”): sieć po tej stronie kotwienia środkowego krótsza o skrócenie z urządzenia
+// (sprężystość i zwis, tensioner_result::shortening na całej długości do kotwienia); punkt przy podwieszeniu idzie w stronę
+// kotwienia środkowego proporcjonalnie do odległości od niego. Ciężary na gruncie - sieć bez naciągu, nie liczymy
+double
+walk_shortening( scene_chain const &Chain, chain_walk const &Walk ) {
+    auto const &end { Walk.step > 0 ? Chain.data.anchor_end : Chain.data.anchor_start };
+    auto const *anchor { end.empty() ? nullptr : anchor_named( Chain.file, end ) };
+    if( anchor == nullptr || false == anchor->solved || anchor->result.grounded || anchor->result.shortening <= 1e-6 ) { return 0.0; }
+    // długość wzdłuż łańcucha od środkowego do końca liny nośnej na kotwieniu
+    auto const &names { Chain.data.suspensions };
+    double total { Walk.along };
+    glm::dvec2 last { Walk.current };
+    for( auto k { static_cast<std::ptrdiff_t>( Walk.position ) + Walk.step }; k >= 0 && k < static_cast<std::ptrdiff_t>( names.size() ); k += Walk.step ) {
+        glm::dvec2 next;
+        if( false == suspension_plan( Chain.file, names[ static_cast<std::size_t>( k ) ], next ) ) { break; }
+        total += glm::length( next - last );
+        last = next;
+    }
+    total += glm::length( glm::dvec2 { anchor->messenger[ 0 ], anchor->messenger[ 2 ] } - last );
+    return total > 1.0 ? anchor->result.shortening * std::min( Walk.along / total, 1.0 ) : 0.0;
+}
+
+// droga od kotwienia środkowego łańcucha do podwieszenia Name; false - nie leży w tym łańcuchu (jako pierwsza sieć) albo łańcuch
+// bez kotwienia środkowego
+bool
+walk_to_suspension( scene_chain const &Chain, std::string const &Name, chain_walk &Walk ) {
+    if( Chain.data.middle.empty() ) { return false; }
+    auto const &names { Chain.data.suspensions };
+    auto const found { std::ranges::find( names, Name ) };
+    auto const middle { std::ranges::find( names, Chain.data.middle ) };
+    if( found == names.end() || middle == names.end() ) { return false; }
+    Walk.position = static_cast<std::size_t>( found - names.begin() );
+    Walk.from = static_cast<std::size_t>( middle - names.begin() );
+    Walk.step = Walk.position > Walk.from ? 1 : -1;
+    return false == second_net( Chain, Walk.position );
+}
+
 // przesuw wysięgnika wzdłuż sieci od temperatury (Głowacki s. 110: sieć skompensowana, wysięgniki obrotowe): w łańcuchu z kotwieniem
 // środkowym lina nośna przy podwieszeniu przesuwa się o α·L·(t - 10 °C) od kotwienia środkowego (L - odległość od niego wzdłuż
 // łańcucha, +10 °C - stan zerowy montażu). Bez kotwienia środkowego nie liczymy (Jan 2026-10-31: wtedy sieć i tak jest źle
 // powieszona). Shift - przesunięcie poziome w scenerii; false, gdy podwieszenie nie leży w takim łańcuchu (jako pierwsza sieć)
-scene_anchor *anchor_named( std::string_view File, std::string_view Name );
-bool messenger_ends_early( scene_chain const &Chain, std::size_t End );
-
 bool
 swing_shift( scene_suspension const &Suspension, glm::dvec3 &Shift ) {
     Shift = glm::dvec3 { 0.0 };
     auto const &name { Suspension.data.name };
     if( name.empty() ) { return false; }
     for( auto const &chain : Chains ) {
-        if( chain.removed || chain.file != Suspension.file || chain.data.middle.empty() ) { continue; }
-        auto const &names { chain.data.suspensions };
-        auto const found { std::ranges::find( names, name ) };
-        auto const middle { std::ranges::find( names, chain.data.middle ) };
-        if( found == names.end() || middle == names.end() ) { continue; }
-        auto const position { static_cast<std::size_t>( found - names.begin() ) };
-        if( second_net( chain, position ) ) { continue; }
-        auto const from { static_cast<std::size_t>( middle - names.begin() ) };
-        if( position == from ) { return true; }
-        auto const at = [ & ]( std::size_t const K, glm::dvec2 &Point ) {
-            auto const index { suspension_named( chain.file, names[ K ] ) };
-            if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
-            Point = { Suspensions[ index ].data.at[ 0 ], Suspensions[ index ].data.at[ 2 ] };
-            return true;
-        };
+        chain_walk walk;
+        if( chain.removed || chain.file != Suspension.file || false == walk_to_suspension( chain, name, walk ) ) { continue; }
+        if( walk.position == walk.from ) { return true; }
         // odległość wzdłuż łańcucha od podwieszenia środkowego i kierunek ostatniego przęsła (od środkowego)
-        auto const step { position > from ? std::ptrdiff_t { 1 } : std::ptrdiff_t { -1 } };
-        double along { 0.0 };
-        glm::dvec2 previous;
-        glm::dvec2 current;
-        if( false == at( from, previous ) ) { return false; }
-        for( auto k { static_cast<std::ptrdiff_t>( from ) + step }; ; k += step ) {
-            if( false == at( static_cast<std::size_t>( k ), current ) ) { return false; }
-            along += glm::length( current - previous );
-            if( k == static_cast<std::ptrdiff_t>( position ) ) { break; }
-            previous = current;
-        }
-        auto const direction { current - previous };
-        if( glm::length( direction ) < 1e-3 ) { return true; }
+        if( false == walk_chain( chain, walk ) ) { return false; }
+        if( glm::length( walk.direction ) < 1e-3 ) { return true; }
         // rozszerzalność liny nośnej: miedź (brąz) 17e-6, aluminium 23e-6 [1/K]
         auto const alpha { chain.data.material == "al" ? 23e-6 : 17e-6 };
-        auto shift { alpha * along * ( Global.AirTemperature - 10.0 ) };
-        // brakujące ciężary (Jan 2026-11-04, „od naciągu”): sieć po tej stronie kotwienia środkowego krótsza o skrócenie z urządzenia
-        // (sprężystość i zwis, tensioner_result::shortening na całej długości do kotwienia); punkt przy podwieszeniu idzie w stronę
-        // kotwienia środkowego proporcjonalnie do odległości od niego. Ciężary na gruncie - sieć bez naciągu, nie liczymy
-        {
-            auto const &end { step > 0 ? chain.data.anchor_end : chain.data.anchor_start };
-            auto const *anchor { end.empty() ? nullptr : anchor_named( chain.file, end ) };
-            if( anchor != nullptr && anchor->solved && false == anchor->result.grounded && anchor->result.shortening > 1e-6 ) {
-                // długość wzdłuż łańcucha od środkowego do końca liny nośnej na kotwieniu
-                double total { along };
-                glm::dvec2 last { current };
-                for( auto k { static_cast<std::ptrdiff_t>( position ) + step }; k >= 0 && k < static_cast<std::ptrdiff_t>( names.size() ); k += step ) {
-                    glm::dvec2 next;
-                    if( false == at( static_cast<std::size_t>( k ), next ) ) { break; }
-                    total += glm::length( next - last );
-                    last = next;
-                }
-                total += glm::length( glm::dvec2 { anchor->messenger[ 0 ], anchor->messenger[ 2 ] } - last );
-                if( total > 1.0 ) { shift -= anchor->result.shortening * std::min( along / total, 1.0 ); }
-            }
-        }
-        auto const unit { glm::normalize( direction ) * shift };
+        auto const shift { alpha * walk.along * ( Global.AirTemperature - 10.0 ) - walk_shortening( chain, walk ) };
+        auto const unit { glm::normalize( walk.direction ) * shift };
         Shift = { unit.x, 0.0, unit.y };
         return true;
     }
@@ -3611,6 +3640,137 @@ gantry_guys( scene_gantry const &Gantry, std::set<std::string, std::less<>> &Rem
 
 namespace {
 
+// what a gantry is made of, from the catalogue (assemble_gantry)
+struct gantry_design {
+    catenary::gantry_mast const *first { nullptr };
+    catenary::gantry_mast const *second { nullptr };        // brak - półbramka
+    catenary::gantry_beam const *beam { nullptr };
+    std::string label;                                      // początek komunikatów
+    bool single { false };
+    double heading { 0.0 };                                 // od pierwszego słupa do drugiego
+    double distance { 0.0 };                                // osie słupów w planie
+};
+
+// słupy i dźwigar z katalogu; false - nie ma ich albo nie pasują do siebie (zgłoszone)
+bool
+find_gantry_design( catenary::gantry const &Data, catenary::cantilever_catalog const &Catalog, gantry_design &Design ) {
+    Design.label = "Bad scenario: gantry \"" + ( Data.name.empty() ? std::string( "none" ) : Data.name ) + "\" ";
+    Design.single = Data.masts[ 1 ].empty();
+    Design.first = Catalog.mast( Data.masts[ 0 ] );
+    Design.second = Design.single ? nullptr : Catalog.mast( Data.masts[ 1 ] );
+    Design.beam = Catalog.beam( Data.beam );
+    auto const single { Design.single };
+    auto const *first { Design.first };
+    auto const *beam { Design.beam };
+    if( first == nullptr || ( Design.second == nullptr && false == single ) || beam == nullptr ) {
+        ErrorLog( Design.label + "uses a mast or a beam which isn't in the supports catalogue (traction_supports.txt)" );
+        return false;
+    }
+    if( single != beam->single ) {
+        ErrorLog( Design.label + ( single ? "has one mast, but beam \"" + beam->name + "\" isn't a single element" : "has two masts, but beam \"" + beam->name + "\" is a single element" ) );
+        return false;
+    }
+    if( single && false == first->through && first->semi <= 0.0 ) {
+        ErrorLog( Design.label + "has a single beam element on mast \"" + first->name + "\", which is an end mast; it goes on a through mast" );
+    }
+    return true;
+}
+
+// układ jak wysięgnika: Y wzdłuż dźwigara (od pierwszego słupa do drugiego), X wzdłuż toru, Z w górę; false - słupy w jednym
+// miejscu (zgłoszone)
+bool
+measure_gantry( catenary::gantry const &Data, gantry_design &Design ) {
+    auto const single { Design.single };
+    auto const dx { Data.points[ 1 ][ 0 ] - Data.points[ 0 ][ 0 ] };
+    auto const dz { Data.points[ 1 ][ 2 ] - Data.points[ 0 ][ 2 ] };
+    auto const distance { std::sqrt( dx * dx + dz * dz ) };
+    if( distance < ( single ? 0.1 : 1.0 ) ) { ErrorLog( Design.label + ( single ? "has no direction of its single beam element" : "has its masts less than 1 m apart" ) ); return false; }
+    // między ścianami słupów jest o 0,20 m mniej niż numer dźwigara (E101: 9,9 m - użytkownik), osie słupów o offset każdego dalej
+    if( false == single && std::abs( distance - catenary::gantry_spacing( *Design.beam, *Design.first, *Design.second ) ) > 0.05 ) {
+        WriteLog( ( "Catenary: gantry \"" + Data.name + "\" has its masts " + text_number( distance, 3 ) + " m apart, beam \"" + Design.beam->name + "\" with these masts needs "
+            + text_number( catenary::gantry_spacing( *Design.beam, *Design.first, *Design.second ), 3 ) + " m" ).c_str() );
+    }
+    Design.distance = distance;
+    Design.heading = std::atan2( dx, dz );
+    return true;
+}
+
+// słup bramki w odległości Y od pierwszego i na wysokości Z
+catenary::cantilever_placement
+gantry_mast_placement( gantry_design const &Design, std::string const &Model, double const Y, double const Z ) {
+    catenary::cantilever_placement placement;
+    placement.model = Model;
+    placement.position[ 0 ] = 0.0;
+    placement.position[ 1 ] = Y;
+    placement.position[ 2 ] = Z;
+    // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar; półbramka obrócona dodatkowo o swój "turn"
+    // (Jan 2026-12-01: także słup bez dźwigara w modelu, np. ESN-541 z mocowaniem dźwigara po -X)
+    auto const &own { Model == Design.first->model ? *Design.first : *Design.second };
+    auto const extra { own.turn * std::numbers::pi / 180.0 };
+    auto const c { std::cos( extra ) };
+    auto const s { std::sin( extra ) };
+    // the Rz(extra) rotation times the matrix with rows (0, -1, 0), (1, 0, 0), (0, 0, 1)
+    std::array<double, 9> const turned { -s, -c, 0.0, c, -s, 0.0, 0.0, 0.0, 1.0 };
+    std::ranges::copy( turned, placement.rotation.begin() );
+    return placement;
+}
+
+// bramka wieloprzęsłowa: dźwigary z obu stron może mieć tylko słup przelotowy
+void
+check_gantry_masts( catenary::gantry const &Data, gantry_design const &Design, std::size_t const Index ) {
+    if( Index >= Gantries.size() ) { return; }
+    for( int k = 0; k < 2; ++k ) {
+        auto const *type { k == 0 ? Design.first : Design.second };
+        if( type != nullptr && false == type->through && false == gantries_at( Data.points[ k ], Index ).empty() ) {
+            ErrorLog( Design.label + "has beams on both sides of mast \"" + type->name + "\", which is an end mast; a through mast is needed there" );
+        }
+    }
+}
+
+// dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
+// szerokości albo prześwitu leży lekko skośnie; Ends - jego końce, zwraca też jego kierunek w planie
+std::pair<catenary::cantilever_placement, double>
+gantry_beam_placement( gantry_design const &Design, std::array<glm::dvec3, 2> const &Ends ) {
+    auto const beamx { Ends[ 1 ].x - Ends[ 0 ].x };
+    auto const beamz { Ends[ 1 ].z - Ends[ 0 ].z };
+    auto const pitch { std::atan2( Ends[ 1 ].y - Ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
+    catenary::cantilever_placement placement;
+    placement.model = Design.beam->model;
+    auto const c { std::cos( pitch ) };
+    auto const s { std::sin( pitch ) };
+    std::array<double, 9> const turned { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
+    // obrót modelu dźwigara wokół jego pionu (beam "turn"): turned * Rz(turn)
+    auto const angle { Design.beam->turn * std::numbers::pi / 180.0 };
+    auto const tc { std::cos( angle ) };
+    auto const ts { std::sin( angle ) };
+    std::array<double, 9> const spin { tc, -ts, 0.0, ts, tc, 0.0, 0.0, 0.0, 1.0 };
+    for( int row = 0; row < 3; ++row ) {
+        for( int column = 0; column < 3; ++column ) {
+            placement.rotation[ row * 3 + column ] = turned[ row * 3 ] * spin[ column ] + turned[ row * 3 + 1 ] * spin[ 3 + column ] + turned[ row * 3 + 2 ] * spin[ 6 + column ];
+        }
+    }
+    return { placement, std::atan2( beamx, beamz ) };
+}
+
+// stawia model części bramki, obrócony o Heading, od punktu Origin; false - nie udało się
+bool
+put_gantry_part( scene_gantry &Gantry, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin ) {
+    auto const &data { Gantry.data };
+    auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
+    auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
+    auto const entry {
+        "node " + text_number( support_range( data.range_max, Placement.model ), 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Placement.model + ".t3d " + skin
+        + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
+    glm::dvec3 const position { Origin.x + part.offset[ 0 ], Origin.y + part.offset[ 1 ], Origin.z + part.offset[ 2 ] };
+    auto *model { part_model( entry, position ) };
+    if( model == nullptr ) { return false; }
+    catenary_part_detach( model );
+    // pył: zero bliższego słupa bramki (osie słupów na wysokości główki szyny)
+    part_rail_near( model, Gantry.file, position );
+    Gantry.parts.push_back( model );
+    return true;
+}
+
 // wstawia słupy i dźwigar bramki (albo usuwa, gdy bramka usunięta). zwraca liczbę wstawionych modeli
 std::size_t
 assemble_gantry( scene_gantry &Gantry ) {
@@ -3620,115 +3780,26 @@ assemble_gantry( scene_gantry &Gantry ) {
     auto const *catalog { cantilevers() };
     if( catalog == nullptr ) { return 0; }
     auto const &data { Gantry.data };
-    auto const label { "Bad scenario: gantry \"" + ( data.name.empty() ? std::string( "none" ) : data.name ) + "\" " };
-    auto const *first { catalog->mast( data.masts[ 0 ] ) };
-    auto const single { data.masts[ 1 ].empty() };
-    auto const *second { single ? nullptr : catalog->mast( data.masts[ 1 ] ) };
-    auto const *beam { catalog->beam( data.beam ) };
-    if( first == nullptr || ( second == nullptr && false == single ) || beam == nullptr ) {
-        ErrorLog( label + "uses a mast or a beam which isn't in the supports catalogue (traction_supports.txt)" );
-        return 0;
-    }
-    if( single != beam->single ) {
-        ErrorLog( label + ( single ? "has one mast, but beam \"" + beam->name + "\" isn't a single element" : "has two masts, but beam \"" + beam->name + "\" is a single element" ) );
-        return 0;
-    }
-    if( single && false == first->through && first->semi <= 0.0 ) {
-        ErrorLog( label + "has a single beam element on mast \"" + first->name + "\", which is an end mast; it goes on a through mast" );
-    }
-    glm::dvec3 const a { data.points[ 0 ][ 0 ], data.points[ 0 ][ 1 ], data.points[ 0 ][ 2 ] };
-    glm::dvec3 const b { data.points[ 1 ][ 0 ], data.points[ 1 ][ 1 ], data.points[ 1 ][ 2 ] };
-    auto const dx { b.x - a.x };
-    auto const dz { b.z - a.z };
-    auto const distance { std::sqrt( dx * dx + dz * dz ) };
-    if( distance < ( single ? 0.1 : 1.0 ) ) { ErrorLog( label + ( single ? "has no direction of its single beam element" : "has its masts less than 1 m apart" ) ); return 0; }
-    // między ścianami słupów jest o 0,20 m mniej niż numer dźwigara (E101: 9,9 m - użytkownik), osie słupów o offset każdego dalej
-    if( false == single && std::abs( distance - catenary::gantry_spacing( *beam, *first, *second ) ) > 0.05 ) {
-        WriteLog( ( "Catenary: gantry \"" + data.name + "\" has its masts " + text_number( distance, 3 ) + " m apart, beam \"" + beam->name + "\" with these masts needs "
-            + text_number( catenary::gantry_spacing( *beam, *first, *second ), 3 ) + " m" ).c_str() );
-    }
-    // układ jak wysięgnika: Y wzdłuż dźwigara (od pierwszego słupa do drugiego), X wzdłuż toru, Z w górę
-    auto const heading { std::atan2( dx, dz ) };
-    std::vector<catenary::cantilever_placement> placements;
-    auto const add = [ & ]( std::string_view const Model, double const X, double const Y, double const Z ) {
-        catenary::cantilever_placement placement;
-        placement.model = Model;
-        placement.position[ 0 ] = X;
-        placement.position[ 1 ] = Y;
-        placement.position[ 2 ] = Z;
-        // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar; półbramka obrócona dodatkowo o swój "turn"
-        // (Jan 2026-12-01: także słup bez dźwigara w modelu, np. ESN-541 z mocowaniem dźwigara po -X)
-        auto const *own { Model == first->model ? first : ( second != nullptr && Model == second->model ? second : nullptr ) };
-        auto const extra { ( own != nullptr ? own->turn : 0.0 ) * std::numbers::pi / 180.0 };
-        auto const c { std::cos( extra ) };
-        auto const s { std::sin( extra ) };
-        // the Rz(extra) rotation times the matrix with rows (0, -1, 0), (1, 0, 0), (0, 0, 1)
-        std::array<double, 9> const turned { -s, -c, 0.0, c, -s, 0.0, 0.0, 0.0, 1.0 };
-        std::ranges::copy( turned, placement.rotation.begin() );
-        placements.push_back( placement );
-    };
-    // bramka wieloprzęsłowa: wspólny słup stawia tylko jedno przęsło; dźwigary z obu stron może mieć tylko słup przelotowy
+    gantry_design design;
+    if( false == find_gantry_design( data, *catalog, design ) || false == measure_gantry( data, design ) ) { return 0; }
     auto const index { static_cast<std::size_t>( &Gantry - Gantries.data() ) };
-    auto const shared = [ & ]( int const K ) { return index < Gantries.size() && mast_shared_earlier( index, K ); };
-    for( int k = 0; k < 2; ++k ) {
-        auto const *type { k == 0 ? first : second };
-        if( type == nullptr ) { continue; }
-        if( index < Gantries.size() && false == type->through && false == gantries_at( data.points[ k ], index ).empty() ) {
-            ErrorLog( label + "has beams on both sides of mast \"" + type->name + "\", which is an end mast; a through mast is needed there" );
-        }
-    }
-    if( false == shared( 0 ) ) { add( first->model, 0.0, 0.0, 0.0 ); }
-    if( second != nullptr && false == shared( 1 ) ) { add( second->model, 0.0, distance, b.y - a.y ); }
-    // dźwigar: każdy koniec na mocowaniu swojego słupa (przesunięcie wzdłuż toru i prześwit), więc przy słupach różnej
-    // szerokości albo prześwitu leży lekko skośnie
+    check_gantry_masts( data, design, index );
+    // bramka wieloprzęsłowa: wspólny słup stawia tylko jedno przęsło
+    auto const shared = [ index ]( int const K ) { return index < Gantries.size() && mast_shared_earlier( index, K ); };
+    glm::dvec3 const a { data.points[ 0 ][ 0 ], data.points[ 0 ][ 1 ], data.points[ 0 ][ 2 ] };
+    std::size_t count { 0 };
+    if( false == shared( 0 ) && put_gantry_part( Gantry, gantry_mast_placement( design, design.first->model, 0.0, 0.0 ), design.heading, a ) ) { ++count; }
+    if( design.second != nullptr && false == shared( 1 )
+        && put_gantry_part( Gantry, gantry_mast_placement( design, design.second->model, design.distance, data.points[ 1 ][ 1 ] - a.y ), design.heading, a ) ) { ++count; }
+    if( design.beam->model.empty() ) { return count; }   // dźwigar półbramki jest w modelu słupa
     std::array<double, 3> from;
     std::array<double, 3> to;
-    gantry_beam_ends( data, *first, second, beam->span, from.data(), to.data() );
+    gantry_beam_ends( data, *design.first, design.second, design.beam->span, from.data(), to.data() );
     std::array<glm::dvec3, 2> ends { { { from[ 0 ], from[ 1 ], from[ 2 ] }, { to[ 0 ], to[ 1 ], to[ 2 ] } } };
     // dźwigar obrócony o 180 stopni: model od drugiego końca do pierwszego, ta sama linia między mocowaniami
-    if( data.reversed && false == single ) { std::swap( ends[ 0 ], ends[ 1 ] ); }
-    auto const beamx { ends[ 1 ].x - ends[ 0 ].x };
-    auto const beamz { ends[ 1 ].z - ends[ 0 ].z };
-    auto const beamheading { std::atan2( beamx, beamz ) };
-    auto const pitch { std::atan2( ends[ 1 ].y - ends[ 0 ].y, std::sqrt( beamx * beamx + beamz * beamz ) ) };
-    catenary::cantilever_placement beamplacement;
-    beamplacement.model = beam->model;
-    {
-        auto const c { std::cos( pitch ) };
-        auto const s { std::sin( pitch ) };
-        std::array<double, 9> const turned { 0.0, -1.0, 0.0, c, 0.0, -s, s, 0.0, c };
-        // obrót modelu dźwigara wokół jego pionu (beam "turn"): turned * Rz(turn)
-        auto const angle { beam->turn * std::numbers::pi / 180.0 };
-        auto const tc { std::cos( angle ) };
-        auto const ts { std::sin( angle ) };
-        std::array<double, 9> const spin { tc, -ts, 0.0, ts, tc, 0.0, 0.0, 0.0, 1.0 };
-        for( int row = 0; row < 3; ++row ) {
-            for( int column = 0; column < 3; ++column ) {
-                beamplacement.rotation[ row * 3 + column ] = turned[ row * 3 ] * spin[ column ] + turned[ row * 3 + 1 ] * spin[ 3 + column ] + turned[ row * 3 + 2 ] * spin[ 6 + column ];
-            }
-        }
-    }
-    auto const skin { data.skin.empty() ? std::string( "none" ) : data.skin };
-    std::size_t count { 0 };
-    std::vector<std::pair<catenary::cantilever_placement, double>> all;
-    for( auto const &placement : placements ) { all.emplace_back( placement, heading ); }
-    if( false == beam->model.empty() ) { all.emplace_back( beamplacement, beamheading ); }   // dźwigar półbramki jest w modelu słupa
-    for( auto const &item : all ) {
-        auto const &placement { item.first };
-        auto const part { catenary::cantilever_to_scene( placement, item.second ) };
-        auto const entry {
-            "node " + text_number( support_range( data.range_max, placement.model ), 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + placement.model + ".t3d " + skin
-            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
-        auto const &origin { ( false == beam->model.empty() && &placement == &all.back().first ) ? ends[ 0 ] : a };
-        glm::dvec3 const position { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
-        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
-            catenary_part_detach( model );
-            // pył: zero bliższego słupa bramki (osie słupów na wysokości główki szyny)
-            part_rail_near( model, Gantry.file, position );
-            Gantry.parts.push_back( model );
-            ++count;
-        }
-    }
+    if( data.reversed && false == design.single ) { std::swap( ends[ 0 ], ends[ 1 ] ); }
+    auto const [ placement, heading ] { gantry_beam_placement( design, ends ) };
+    if( put_gantry_part( Gantry, placement, heading, ends[ 0 ] ) ) { ++count; }
     return count;
 }
 
