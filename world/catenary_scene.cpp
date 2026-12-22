@@ -12585,120 +12585,261 @@ catenary_scene_target_take() {
     TargetRequest.clear();
     return taken;
 }
+namespace {
 
-catenary_move_result
-catenary_scene_move( std::size_t const Index, std::string const &File, bool const Apply ) {
-    catenary_move_result result;
-    if( Index >= Suspensions.size() || Suspensions[ Index ].removed || File.empty() ) { return result; }
-    auto const source { Suspensions[ Index ].file };
-    if( source == File ) { return result; }
-    // ciąg: wszystko z tego samego pliku, co odwołuje się do siebie nazwami (nazwy są w obrębie pliku), aż nic nie dochodzi
-    std::set suspensions { Index };
+using catenary_renames = std::map<std::string, std::string, std::less<>>;
+
+// the entries of one file that refer to one another by name, starting from one suspension (catenary_scene_move)
+struct linked_entries {
+    std::string source;
+    std::set<std::size_t> suspensions;
     std::set<std::size_t> chains;
     std::set<std::size_t> anchors;
     std::set<std::size_t> gantries;
     std::set<std::size_t> earthings;
-    auto const take_suspension = [ & ]( std::string const &Name ) {
-        if( auto const found { suspension_named( source, Name ) }; found < Suspensions.size() ) { return suspensions.insert( found ).second; }
-        return false;
-    };
-    for( auto grown { true }; grown; ) {
-        grown = false;
-        for( std::size_t k = 0; k < Chains.size(); ++k ) {
-            auto const &chain { Chains[ k ] };
-            if( chain.removed || chain.file != source ) { continue; }
-            auto const &data { chain.data };
-            if( chains.count( k ) == 0 ) {
-                auto linked { false };
-                for( auto const s : suspensions ) {
-                    auto const &name { Suspensions[ s ].data.name };
-                    if( name.empty() ) { continue; }
-                    linked |= std::ranges::find( data.suspensions, name ) != data.suspensions.end();
-                    for( auto const &pair : data.messenger_from ) { linked |= ( pair.first == name || pair.second == name ); }
-                }
-                for( auto const a : anchors ) { linked |= anchors_chain( data, Anchors[ a ].data.name ); }
-                if( false == linked ) { continue; }
-                chains.insert( k );
-                grown = true;
-            }
-            for( auto const &name : data.suspensions ) { grown |= take_suspension( name ); }
-            for( auto const &pair : data.messenger_from ) { grown |= take_suspension( pair.first ); grown |= take_suspension( pair.second ); }
-            if( false == data.middle.empty() ) { grown |= take_suspension( data.middle ); }
-        }
-        for( std::size_t k = 0; k < Anchors.size(); ++k ) {
-            auto const &anchor { Anchors[ k ] };
-            if( anchor.removed || anchor.file != source ) { continue; }
-            auto const &data { anchor.data };
-            if( anchors.count( k ) == 0 ) {
-                auto linked { false };
-                for( auto const c : chains ) { linked |= anchors_chain( Chains[ c ].data, data.name ); }
-                for( auto const s : suspensions ) { linked |= ( false == data.on.empty() && data.on == Suspensions[ s ].data.name ); }
-                for( auto const g : gantries ) { linked |= ( false == data.gantry.empty() && data.gantry == Gantries[ g ].data.name ); }
-                if( false == linked ) { continue; }
-                anchors.insert( k );
-                grown = true;
-            }
-            if( false == data.on.empty() ) { grown |= take_suspension( data.on ); }
-            if( false == data.gantry.empty() ) {
-                for( std::size_t g = 0; g < Gantries.size(); ++g ) {
-                    if( false == Gantries[ g ].removed && Gantries[ g ].file == source && Gantries[ g ].data.name == data.gantry ) { grown |= gantries.insert( g ).second; }
-                }
-            }
-        }
-        for( std::size_t k = 0; k < Earthings.size(); ++k ) {
-            auto const &earthing { Earthings[ k ] };
-            if( earthing.removed || earthing.file != source ) { continue; }
-            if( earthings.count( k ) == 0 ) {
-                auto linked { false };
-                for( auto const s : suspensions ) {
-                    linked |= std::ranges::find( earthing.data.poles, Suspensions[ s ].data.name ) != earthing.data.poles.end()
-                           || earthing.data.from == Suspensions[ s ].data.name || earthing.data.to == Suspensions[ s ].data.name;
-                }
-                if( false == linked ) { continue; }
-                earthings.insert( k );
-                grown = true;
-            }
-            for( auto const &name : earthing.data.poles ) { grown |= take_suspension( name ); }
-        }
-    }
-    result.suspensions = suspensions.size();
-    result.chains = chains.size();
-    result.anchors = anchors.size();
-    result.gantries = gantries.size();
-    result.earthings = earthings.size();
-    // nazwy zajęte w pliku docelowym: dopisek _2, _3, ...
-    auto const fresh = [ & ]( std::string const &Name, auto const &Taken, std::map<std::string, std::string, std::less<>> &Renames ) {
-        if( Name.empty() || false == Taken( Name ) ) { return; }
-        for( int number = 2; ; ++number ) {
-            auto const name { std::format( "{}_{}", Name, number ) };
-            auto used { Taken( name ) };
-            for( auto const &rename : Renames ) { used |= ( rename.second == name ); }
-            if( false == used ) { Renames[ Name ] = name; ++result.renamed; return; }
-        }
-    };
-    std::map<std::string, std::string, std::less<>> suspension_names;
-    std::map<std::string, std::string, std::less<>> anchor_names;
-    std::map<std::string, std::string, std::less<>> gantry_names;
-    std::map<std::string, std::string, std::less<>> earthing_names;
-    for( auto const s : suspensions ) {
-        fresh( Suspensions[ s ].data.name, [ &File ]( std::string const &N ) { return suspension_named( File, N ) < Suspensions.size(); }, suspension_names );
-    }
-    for( auto const a : anchors ) {
-        fresh( Anchors[ a ].data.name, [ &File ]( std::string const &N ) { return anchor_named( File, N ) != nullptr; }, anchor_names );
-    }
-    for( auto const g : gantries ) {
-        fresh( Gantries[ g ].data.name, [ &File ]( std::string const &N ) {
-            return std::ranges::any_of( Gantries, [ &File, &N ]( scene_gantry const &G ) { return false == G.removed && G.file == File && G.data.name == N; } ); }, gantry_names );
-    }
-    for( auto const e : earthings ) {
-        fresh( Earthings[ e ].data.name, [ &File ]( std::string const &N ) {
-            return std::ranges::any_of( Earthings, [ &File, &N ]( scene_earthing const &E ) { return false == E.removed && E.file == File && E.data.name == N; } ); }, earthing_names );
-    }
-    if( false == Apply ) { return result; }
+};
 
-    auto const rename = []( std::string &Name, std::map<std::string, std::string, std::less<>> const &Renames ) {
-        if( auto const found { Renames.find( Name ) }; found != Renames.end() ) { Name = found->second; }
-    };
+// new names of the moved entries, for the names already taken in the file they go to
+struct linked_renames {
+    catenary_renames suspensions;
+    catenary_renames anchors;
+    catenary_renames gantries;
+    catenary_renames earthings;
+    std::size_t count { 0 };        // ile wpisów dostaje nową nazwę
+};
+
+// dokłada podwieszenie o tej nazwie; false - nie ma go albo już jest
+bool
+take_suspension( linked_entries &Entries, std::string const &Name ) {
+    auto const found { suspension_named( Entries.source, Name ) };
+    return found < Suspensions.size() && Entries.suspensions.insert( found ).second;
+}
+
+bool
+chain_refers_to( catenary::chain const &Data, std::string const &Name ) {
+    if( Name.empty() ) { return false; }
+    return std::ranges::find( Data.suspensions, Name ) != Data.suspensions.end()
+        || std::ranges::any_of( Data.messenger_from, [ &Name ]( auto const &Pair ) { return Pair.first == Name || Pair.second == Name; } );
+}
+
+bool
+chain_linked( linked_entries const &Entries, catenary::chain const &Data ) {
+    return std::ranges::any_of( Entries.suspensions, [ &Data ]( std::size_t const Index ) { return chain_refers_to( Data, Suspensions[ Index ].data.name ); } )
+        || std::ranges::any_of( Entries.anchors, [ &Data ]( std::size_t const Index ) { return anchors_chain( Data, Anchors[ Index ].data.name ); } );
+}
+
+// łańcuchy powiązane z zebranymi wpisami i ich podwieszenia; true - coś doszło
+bool
+take_chains( linked_entries &Entries ) {
+    auto grown { false };
+    for( std::size_t k = 0; k < Chains.size(); ++k ) {
+        auto const &chain { Chains[ k ] };
+        if( chain.removed || chain.file != Entries.source ) { continue; }
+        auto const &data { chain.data };
+        if( false == Entries.chains.contains( k ) ) {
+            if( false == chain_linked( Entries, data ) ) { continue; }
+            Entries.chains.insert( k );
+            grown = true;
+        }
+        for( auto const &name : data.suspensions ) { grown |= take_suspension( Entries, name ); }
+        for( auto const &pair : data.messenger_from ) { grown |= take_suspension( Entries, pair.first ); grown |= take_suspension( Entries, pair.second ); }
+        if( false == data.middle.empty() ) { grown |= take_suspension( Entries, data.middle ); }
+    }
+    return grown;
+}
+
+bool
+anchor_linked( linked_entries const &Entries, catenary::anchor const &Data ) {
+    return std::ranges::any_of( Entries.chains, [ &Data ]( std::size_t const Index ) { return anchors_chain( Chains[ Index ].data, Data.name ); } )
+        || ( false == Data.on.empty() && std::ranges::any_of( Entries.suspensions, [ &Data ]( std::size_t const Index ) { return Data.on == Suspensions[ Index ].data.name; } ) )
+        || ( false == Data.gantry.empty() && std::ranges::any_of( Entries.gantries, [ &Data ]( std::size_t const Index ) { return Data.gantry == Gantries[ Index ].data.name; } ) );
+}
+
+// bramki o tej nazwie; true - któraś doszła
+bool
+take_gantry( linked_entries &Entries, std::string const &Name ) {
+    auto grown { false };
+    for( std::size_t g = 0; g < Gantries.size(); ++g ) {
+        if( false == Gantries[ g ].removed && Gantries[ g ].file == Entries.source && Gantries[ g ].data.name == Name ) { grown |= Entries.gantries.insert( g ).second; }
+    }
+    return grown;
+}
+
+// kotwienia powiązane z zebranymi wpisami, ich podwieszenia i bramki; true - coś doszło
+bool
+take_anchors( linked_entries &Entries ) {
+    auto grown { false };
+    for( std::size_t k = 0; k < Anchors.size(); ++k ) {
+        auto const &anchor { Anchors[ k ] };
+        if( anchor.removed || anchor.file != Entries.source ) { continue; }
+        auto const &data { anchor.data };
+        if( false == Entries.anchors.contains( k ) ) {
+            if( false == anchor_linked( Entries, data ) ) { continue; }
+            Entries.anchors.insert( k );
+            grown = true;
+        }
+        if( false == data.on.empty() ) { grown |= take_suspension( Entries, data.on ); }
+        if( false == data.gantry.empty() ) { grown |= take_gantry( Entries, data.gantry ); }
+    }
+    return grown;
+}
+
+bool
+earthing_linked( linked_entries const &Entries, catenary::earthing const &Data ) {
+    return std::ranges::any_of( Entries.suspensions, [ &Data ]( std::size_t const Index ) {
+        auto const &name { Suspensions[ Index ].data.name };
+        return std::ranges::find( Data.poles, name ) != Data.poles.end() || Data.from == name || Data.to == name; } );
+}
+
+// uszynienia powiązane z zebranymi wpisami i ich słupy; true - coś doszło
+bool
+take_earthings( linked_entries &Entries ) {
+    auto grown { false };
+    for( std::size_t k = 0; k < Earthings.size(); ++k ) {
+        auto const &earthing { Earthings[ k ] };
+        if( earthing.removed || earthing.file != Entries.source ) { continue; }
+        if( false == Entries.earthings.contains( k ) ) {
+            if( false == earthing_linked( Entries, earthing.data ) ) { continue; }
+            Entries.earthings.insert( k );
+            grown = true;
+        }
+        for( auto const &name : earthing.data.poles ) { grown |= take_suspension( Entries, name ); }
+    }
+    return grown;
+}
+
+// ciąg: wszystko z tego samego pliku, co odwołuje się do siebie nazwami (nazwy są w obrębie pliku), aż nic nie dochodzi
+linked_entries
+entries_linked_to( std::size_t const Index ) {
+    linked_entries entries;
+    entries.source = Suspensions[ Index ].file;
+    entries.suspensions.insert( Index );
+    for( auto grown { true }; grown; ) {
+        grown = take_chains( entries );
+        grown |= take_anchors( entries );
+        grown |= take_earthings( entries );
+    }
+    return entries;
+}
+
+// nazwa zajęta w pliku docelowym: dopisek _2, _3, ...; zwraca, ile wpisów dostało nową nazwę (0 albo 1)
+template <typename Taken_>
+std::size_t
+rename_taken( std::string const &Name, Taken_ const &Taken, catenary_renames &Renames ) {
+    if( Name.empty() || false == Taken( Name ) ) { return 0; }
+    for( int number = 2; ; ++number ) {
+        auto const name { std::format( "{}_{}", Name, number ) };
+        if( Taken( name ) || std::ranges::any_of( Renames, [ &name ]( auto const &Rename ) { return Rename.second == name; } ) ) { continue; }
+        Renames[ Name ] = name;
+        return 1;
+    }
+}
+
+linked_renames
+renames_in( linked_entries const &Entries, std::string const &File ) {
+    linked_renames renames;
+    for( auto const s : Entries.suspensions ) {
+        renames.count += rename_taken( Suspensions[ s ].data.name, [ &File ]( std::string const &N ) { return suspension_named( File, N ) < Suspensions.size(); }, renames.suspensions );
+    }
+    for( auto const a : Entries.anchors ) {
+        renames.count += rename_taken( Anchors[ a ].data.name, [ &File ]( std::string const &N ) { return anchor_named( File, N ) != nullptr; }, renames.anchors );
+    }
+    for( auto const g : Entries.gantries ) {
+        renames.count += rename_taken( Gantries[ g ].data.name, [ &File ]( std::string const &N ) { return name_in_file( Gantries, File, N ); }, renames.gantries );
+    }
+    for( auto const e : Entries.earthings ) {
+        renames.count += rename_taken( Earthings[ e ].data.name, [ &File ]( std::string const &N ) { return name_in_file( Earthings, File, N ); }, renames.earthings );
+    }
+    return renames;
+}
+
+void
+apply_rename( std::string &Name, catenary_renames const &Renames ) {
+    if( auto const found { Renames.find( Name ) }; found != Renames.end() ) { Name = found->second; }
+}
+
+void
+move_suspensions( linked_entries const &Entries, linked_renames const &Renames, std::string const &File ) {
+    auto const *target { file_named( File ) };
+    for( auto const s : Entries.suspensions ) {
+        auto &suspension { Suspensions[ s ] };
+        apply_rename( suspension.data.name, Renames.suspensions );
+        apply_rename( suspension.data.pull_from, Renames.suspensions );
+        suspension.file = File;
+        suspension.skin = ( suspension.data.skin.empty() ? target->skin : suspension.data.skin );
+    }
+    forget_suspension_names();
+}
+
+void
+move_chain( scene_chain &Chain, linked_renames const &Renames, std::string const &File ) {
+    auto &data { Chain.data };
+    for( auto &name : data.suspensions ) { apply_rename( name, Renames.suspensions ); }
+    for( auto &pair : data.messenger_from ) { apply_rename( pair.first, Renames.suspensions ); apply_rename( pair.second, Renames.suspensions ); }
+    for( auto &name : data.second_net ) { apply_rename( name, Renames.suspensions ); }
+    for( auto &insulator : data.insulators ) { apply_rename( insulator.after, Renames.suspensions ); }
+    for( auto &pair : data.shared ) { apply_rename( pair.first, Renames.suspensions ); }
+    apply_rename( data.middle, Renames.suspensions );
+    for( auto *name : { &data.anchor_start, &data.anchor_end, &data.anchor_start_contact, &data.anchor_end_contact } ) { apply_rename( *name, Renames.anchors ); }
+    Chain.file = File;
+}
+
+void
+move_anchor( scene_anchor &Anchor, linked_renames const &Renames, std::string const &File ) {
+    apply_rename( Anchor.data.name, Renames.anchors );
+    apply_rename( Anchor.data.on, Renames.suspensions );
+    apply_rename( Anchor.data.gantry, Renames.gantries );
+    Anchor.file = File;
+}
+
+void
+move_earthing( scene_earthing &Earthing, linked_renames const &Renames, std::string const &File ) {
+    auto &data { Earthing.data };
+    apply_rename( data.name, Renames.earthings );
+    for( auto &name : data.poles ) { apply_rename( name, Renames.suspensions ); }
+    for( auto &holder : data.holders ) { apply_rename( holder.pole, Renames.suspensions ); }
+    apply_rename( data.from, Renames.suspensions );
+    apply_rename( data.to, Renames.suspensions );
+    Earthing.file = File;
+}
+
+void
+move_entries( linked_entries const &Entries, linked_renames const &Renames, std::string const &File ) {
+    move_suspensions( Entries, Renames, File );
+    for( auto const c : Entries.chains ) { move_chain( Chains[ c ], Renames, File ); }
+    for( auto const a : Entries.anchors ) { move_anchor( Anchors[ a ], Renames, File ); }
+    for( auto const g : Entries.gantries ) {
+        apply_rename( Gantries[ g ].data.name, Renames.gantries );
+        Gantries[ g ].file = File;
+    }
+    for( auto const e : Entries.earthings ) { move_earthing( Earthings[ e ], Renames, File ); }
+}
+
+// składane od nowa w kolejności wczytywania: tekstura domyślna nowego pliku, nowe nazwy w odwołaniach
+void
+reassemble_entries( linked_entries const &Entries ) {
+    for( auto const g : Entries.gantries ) { assemble_gantry( Gantries[ g ] ); }
+    for( auto const s : Entries.suspensions ) { reassemble( s ); }
+    for( auto const a : Entries.anchors ) { assemble_anchor( Anchors[ a ] ); }
+    for( auto const c : Entries.chains ) { rebuild_chain( Chains[ c ] ); }
+    for( auto const e : Entries.earthings ) { assemble_earthing( Earthings[ e ] ); }
+}
+
+} // namespace
+
+catenary_move_result
+catenary_scene_move( std::size_t const Index, std::string const &File, bool const Apply ) {
+    catenary_move_result result;
+    if( Index >= Suspensions.size() || Suspensions[ Index ].removed || File.empty() || Suspensions[ Index ].file == File ) { return result; }
+    auto const entries { entries_linked_to( Index ) };
+    auto const renames { renames_in( entries, File ) };
+    result.suspensions = entries.suspensions.size();
+    result.chains = entries.chains.size();
+    result.anchors = entries.anchors.size();
+    result.gantries = entries.gantries.size();
+    result.earthings = entries.earthings.size();
+    result.renamed = renames.count;
+    if( false == Apply ) { return result; }
     if( file_named( File ) == nullptr ) {
         scene_file created;
         created.name = File;
@@ -12706,53 +12847,10 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
         created.header = "// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.\n";
         Files.emplace_back( created );
     }
-    auto const *target { file_named( File ) };
-    for( auto const s : suspensions ) {
-        auto &suspension { Suspensions[ s ] };
-        rename( suspension.data.name, suspension_names );
-        rename( suspension.data.pull_from, suspension_names );
-        suspension.file = File;
-        suspension.skin = ( suspension.data.skin.empty() ? target->skin : suspension.data.skin );
-    }
-    forget_suspension_names();
-    for( auto const c : chains ) {
-        auto &data { Chains[ c ].data };
-        for( auto &name : data.suspensions ) { rename( name, suspension_names ); }
-        for( auto &pair : data.messenger_from ) { rename( pair.first, suspension_names ); rename( pair.second, suspension_names ); }
-        for( auto &name : data.second_net ) { rename( name, suspension_names ); }
-        for( auto &insulator : data.insulators ) { rename( insulator.after, suspension_names ); }
-        for( auto &pair : data.shared ) { rename( pair.first, suspension_names ); }
-        rename( data.middle, suspension_names );
-        for( auto *name : { &data.anchor_start, &data.anchor_end, &data.anchor_start_contact, &data.anchor_end_contact } ) { rename( *name, anchor_names ); }
-        Chains[ c ].file = File;
-    }
-    for( auto const a : anchors ) {
-        auto &data { Anchors[ a ].data };
-        rename( data.name, anchor_names );
-        rename( data.on, suspension_names );
-        rename( data.gantry, gantry_names );
-        Anchors[ a ].file = File;
-    }
-    for( auto const g : gantries ) {
-        rename( Gantries[ g ].data.name, gantry_names );
-        Gantries[ g ].file = File;
-    }
-    for( auto const e : earthings ) {
-        rename( Earthings[ e ].data.name, earthing_names );
-        for( auto &name : Earthings[ e ].data.poles ) { rename( name, suspension_names ); }
-        for( auto &holder : Earthings[ e ].data.holders ) { rename( holder.pole, suspension_names ); }
-        rename( Earthings[ e ].data.from, suspension_names );
-        rename( Earthings[ e ].data.to, suspension_names );
-        Earthings[ e ].file = File;
-    }
-    mark_changed( source );
+    move_entries( entries, renames, File );
+    mark_changed( entries.source );
     mark_changed( File );
-    // składane od nowa w kolejności wczytywania: tekstura domyślna nowego pliku, nowe nazwy w odwołaniach
-    for( auto const g : gantries ) { assemble_gantry( Gantries[ g ] ); }
-    for( auto const s : suspensions ) { reassemble( s ); }
-    for( auto const a : anchors ) { assemble_anchor( Anchors[ a ] ); }
-    for( auto const c : chains ) { rebuild_chain( Chains[ c ] ); }
-    for( auto const e : earthings ) { assemble_earthing( Earthings[ e ] ); }
+    reassemble_entries( entries );
     return result;
 }
 
