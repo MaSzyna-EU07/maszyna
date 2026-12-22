@@ -102,7 +102,7 @@ TTrack *TTrack::Connected(int const s, double &d, int const Path) const
 	return track;
 }
 
-bool TTrack::SwitchForced(int const i, TDynamicObject *o)
+bool TTrack::SwitchForced(int const i, TDynamicObject *o) // NOSONAR(cpp:S995) signature from world/Track.h
 {
 	test::note(std::format("{} forced to {} by {}", name(), i, called(o)));
 	if (eType == tt_Switch)
@@ -184,7 +184,7 @@ double TTrack::joint_dip(double const) { return 0.0; } // NOSONAR(cpp:S5817) sig
 void TTrack::MovedUp1(float const) { /* the drawing of the track, not made here */ } // NOSONAR(cpp:S5817) signature from world/Track.h
 
 TIsolated::TIsolated(std::string const &n, TIsolated *i) : asName(n), pNext(i) {}
-void TIsolated::Modify(int const i, TDynamicObject *o)
+void TIsolated::Modify(int const i, TDynamicObject *o) // NOSONAR(cpp:S995) signature from world/Track.h
 {
 	iAxles += i;
 	test::note(std::format("{:+} axle in {} of {}", i, asName, called(o)));

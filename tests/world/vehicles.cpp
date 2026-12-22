@@ -73,7 +73,7 @@ TDynamicObject::~TDynamicObject() = default;
 TDynamicObject *TDynamicObject::Prev(CouplingSet const) const { return couplings()[this].previous; }
 TDynamicObject *TDynamicObject::Next(CouplingSet const) const { return couplings()[this].next; }
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
-int TDynamicObject::RouteWish(TTrack *tr)
+int TDynamicObject::RouteWish(TTrack *tr) // NOSONAR: signature from vehicle/DynObj.h
 {
 	test::note(std::format("{} asked for its way across {}", name(), tr->name()));
 	return wishes()[this];
@@ -81,8 +81,9 @@ int TDynamicObject::RouteWish(TTrack *tr)
 
 bool TDynamicObject::bDynamicRemove{false}; // NOSONAR(cpp:S5421) a member of the class of the game, set by the code tested
 
-double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, TTrack *Track, double fDist, std::string DriverType, double fVel,
-                            std::string const &TrainName, float Load, std::string const &LoadType, bool Reversed, std::string)
+double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, // NOSONAR: signature from vehicle/DynObj.h
+                            TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName, float Load, // NOSONAR: as above
+                            std::string const &LoadType, bool Reversed, std::string) // NOSONAR: as above
 {
 	test::note(std::format(R"(made {}: {} {} {} on {} at {} with {} at {} km/h, train "{}", {} of "{}"{})", Name, BaseDir, asReplacableSkin, Type_Name, test::name_of(Track), test::number(fDist), DriverType,
 	                       fVel, TrainName, Load, LoadType, Reversed ? ", turned" : ""));
@@ -142,7 +143,7 @@ TController::TController(bool const, TDynamicObject *NewControll, bool const, bo
 	iDirection = direction_of_next_driver();
 }
 TController::~TController() = default;
-bool TController::PutCommand(std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason)
+bool TController::PutCommand(std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason) // NOSONAR: signature from vehicle/Driver.h
 {
 	test::note(std::format("driver of {} told {} {} {}{}", pVehicle->name(), NewCommand, NewValue1, NewValue2, NewLocation != nullptr ? " somewhere" : ""));
 	return true;
