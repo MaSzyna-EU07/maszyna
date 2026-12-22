@@ -398,14 +398,24 @@ void Window::drawTextPane() {
 		drawTextLines();
 }
 
+void Window::EditText(std::string_view const text) {
+	if (false == m_editing)
+		return;
+	m_editBuffer = text;
+	takeEdit();
+}
+
+void Window::takeEdit() {
+	if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
+		setStatus(std::format("The edit isn't taken: {}", failure), true);
+	else
+		setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
+	refreshText();
+}
+
 void Window::drawEditor() {
-	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput)) {
-		if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
-			setStatus(std::format("The edit isn't taken: {}", failure), true);
-		else
-			setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
-		refreshText();
-	}
+	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput))
+		takeEdit();
 }
 
 void Window::drawTextLines() {
