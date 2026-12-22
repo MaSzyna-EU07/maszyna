@@ -243,6 +243,21 @@ struct stored_run {
 // what isn't of a run of the packages (Runs) is held as text, its line ends "\n"; each place the scenario has the text a package
 // stands for, by the name of the package. counted into Counts; returns the empty string on success, the reason of the failure otherwise
 std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts);
+// the packages of the stored scenario of the file (Path), each with the text it stands for now, in the order the scenario has them and
+// each once: what StoreScenario() takes to store the scenario anew, as the editor saved it. returns the empty string on success, the
+// reason of the failure otherwise
+std::string StoredScenarioRuns(std::string const &path, std::vector<stored_run> &runs);
+// where a file of the folder of the sceneries is on the disk (FileOnDisk())
+using disk_path = std::function<std::string(std::string const &)>;
+// the scenario (relative to the folder of the sceneries) is stored only: its file isn't there, and its stored scenario is. a starter's
+// copy of it ($ ahead of its name) is taken for the scenario it was made of
+bool StoredOnly(std::string const &sceneryFolder, std::string_view scenario, disk_path const &onDisk);
+// the text of the scenario (relative to the folder of the sceneries): of its file, or of its stored scenario where the file isn't there
+// (eu07 -scenario-text). false if neither can be read
+bool ScenarioText(std::string const &sceneryFolder, std::string_view scenario, disk_path const &onDisk, std::string &bytes);
+// the scenarios that are stored only (StoredOnly()) of the folder source/files/ of the folder of the sceneries, relative to that, in the
+// order of their names: those the launcher lists beside the scenario files. not a starter's copy
+std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, disk_path const &onDisk);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order

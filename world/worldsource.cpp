@@ -1628,9 +1628,10 @@ std::string stored_file_text(std::string_view const Fields, std::string &Content
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-// the text of a stored scenario (Path: its stored file on the disk), the runs put back from the packages in the folder of the sceneries
-// the stored file is in
-std::string stored_scenario_text(std::string const &Path, std::string_view const Fields, std::string &Content) {
+// the parts of a stored scenario (Path: its stored file on the disk), a package as the text it stands for, read from the folder of the
+// sceneries the stored file is in. Part: what's done with each, its kind, the part (the text, or the folder of the package) and the text
+// the package stands for
+std::string stored_scenario_parts(std::string const &Path, std::string_view const Fields, std::function<void(stored_part, std::string_view, std::string const &)> const &Part) {
 	world_source_binary::FieldReader reader{Fields};
 	auto const name{reader.Text()};
 	auto path{Path};
@@ -1644,16 +1645,29 @@ std::string stored_scenario_text(std::string const &Path, std::string_view const
 		auto const kind{static_cast<stored_part>(reader.U8())};
 		auto const value{reader.Text()};
 		if (kind == stored_part::text) {
-			Content.append(value);
+			Part(kind, value, {});
 			continue;
 		}
 		if (package header; kind == stored_part::package && read_header(folder + std::string{value}, header)) {
-			Content += LfLineEnds(header.stands_for);
+			Part(kind, value, LfLineEnds(header.stands_for));
 			continue;
 		}
 		return std::format(R"(its package "{}" can't be read)", value);
 	}
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the text of a stored scenario (Path: its stored file on the disk), the runs put back from the packages
+std::string stored_scenario_text(std::string const &Path, std::string_view const Fields, std::string &Content) {
+	return stored_scenario_parts(Path, Fields, [&Content](stored_part const Kind, std::string_view const Value, std::string const &Standsfor) {
+		Content.append(Kind == stored_part::text ? Value : std::string_view{Standsfor});
+	});
+}
+
+// the file of the folder of the sceneries is there
+bool on_disk(std::string const &File, disk_path const &OnDisk) {
+	std::error_code error;
+	return std::filesystem::exists(OnDisk(File), error);
 }
 
 } // namespace
@@ -1681,6 +1695,56 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	if (packed.empty())
 		return std::format("the scenario \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);
+}
+
+std::string StoredScenarioRuns(std::string const &path, std::vector<stored_run> &runs) {
+	runs.clear();
+	std::string packed;
+	if (false == read_file(std::filesystem::path{path}, packed))
+		return std::format(R"(the stored scenario "{}" can't be read)", path);
+	std::string fields;
+	auto failure{world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields)};
+	if (false == failure.empty())
+		return std::format(R"(the stored scenario "{}" can't be read: {})", path, failure);
+	failure = stored_scenario_parts(path, fields, [&runs](stored_part const Kind, std::string_view const Value, std::string const &Standsfor) {
+		if (Kind == stored_part::package && std::ranges::none_of(runs, [Value](stored_run const &Run) { return Run.folder == Value; }))
+			runs.emplace_back(std::string{Value}, Standsfor);
+	});
+	if (false == failure.empty())
+		return std::format(R"(the stored scenario "{}" can't be read: {})", path, failure);
+	return {};
+}
+
+bool StoredOnly(std::string const &sceneryFolder, std::string_view const scenario, disk_path const &onDisk) {
+	std::string name{scenario};
+	if (auto const at{name.find_last_of("/\\") + 1}; at < name.size() && name[at] == '$')
+		name.erase(at, 1);
+	auto const file{sceneryFolder + name};
+	auto const stored{StoredFileName(sceneryFolder, file)};
+	return false == stored.empty() && false == on_disk(file, onDisk) && true == on_disk(stored, onDisk);
+}
+
+bool ScenarioText(std::string const &sceneryFolder, std::string_view const scenario, disk_path const &onDisk, std::string &bytes) {
+	auto const file{sceneryFolder + std::string{scenario}};
+	if (true == on_disk(file, onDisk))
+		return read_file(std::filesystem::path{onDisk(file)}, bytes);
+	auto const stored{StoredFileName(sceneryFolder, file)};
+	return false == stored.empty() && ReadStoredFile(onDisk(stored), bytes);
+}
+
+std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, disk_path const &onDisk) {
+	constexpr std::string_view extension{".scn.eu07"};
+	std::vector<std::string> scenarios;
+	std::error_code error;
+	for (std::filesystem::directory_iterator entry{onDisk(sceneryFolder + "source/files"), std::filesystem::directory_options::skip_permission_denied, error}, end; entry != end; entry.increment(error)) {
+		auto const name{entry->path().filename().generic_string()};
+		if (false == name.ends_with(extension) || name.starts_with('$') || false == entry->is_regular_file(error))
+			continue;
+		if (auto scenario{name.substr(0, name.size() - binary_extension.size())}; true == StoredOnly(sceneryFolder, scenario, onDisk))
+			scenarios.push_back(std::move(scenario));
+	}
+	std::ranges::sort(scenarios);
+	return scenarios;
 }
 
 bool ReadStoredFile(std::string const &path, std::string &bytes) {

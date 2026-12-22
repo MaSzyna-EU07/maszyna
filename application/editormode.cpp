@@ -3928,12 +3928,18 @@ bool editor_mode::save()
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
-    if (result.success && false == result.packages.empty() && false == Global.SceneryFile.empty())
+    // a scenario stored only loads from its packages and its stored scenario as saved, with no caches: nothing to compile
+    if (false == result.success || Global.SceneryFile.empty()
+        || world_source::StoredOnly(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &path) { return FileOnDisk(path); }))
+    {
+        return result.success;
+    }
+    if (false == result.packages.empty())
     {
         // the packages saved into hold the maps alone: the compiler makes the caches from them
         sourceCompile.Start(Global.SceneryFile);
     }
-    else if (result.success && Global.world_source && false == Global.SceneryFile.empty())
+    else if (Global.world_source)
     {
         // the caches patched from the edits of the save; the compiler makes them anew when the patch doesn't make them all
         auto const direct{editor_direct_cache::Run(result, sourceCompile.Running())};

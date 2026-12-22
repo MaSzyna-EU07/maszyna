@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <system_error>
 
@@ -172,6 +173,8 @@ std::string unlistedPackage(std::string const &sceneryFolder, Listing const &lis
 }
 
 constexpr std::string_view packageFile{"package.eu07"};
+// the place of a snapshot of no package (the stored scenario, MapStore::writeScenario())
+constexpr std::size_t noPackage{std::numeric_limits<std::size_t>::max()};
 
 // the copy of the package file of the package in the folder: beside the folder, outside of it (<folder>.bak), so that a repository
 // which keeps the folders of the packages whole doesn't take it along (File / Repository)
@@ -311,6 +314,7 @@ std::size_t MapStore::holder(std::string_view const name) const {
 
 std::string MapStore::Open(std::string const &sceneryFolder, std::string_view const scenarioText) {
 	m_sceneryFolder = sceneryFolder;
+	m_scenario.clear();
 	m_packages.clear();
 	m_layers.clear();
 	m_repeated.clear();
@@ -349,7 +353,21 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 	return std::format("{}{} packages hold {} files of maps whose files aren't there, {} of them included at more than one place", report, m_packages.size(), m_layers.size(), m_repeated.size());
 }
 
+std::string MapStore::OpenScenario(std::string const &scenario) {
+	std::string text;
+	if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + scenario)), text))
+		return std::format(R"(the stored scenario of "{}" can't be read)", scenario);
+	std::scoped_lock const lock{m_textsLock};
+	m_scenario = scenario;
+	m_texts[scenario] = std::make_shared<std::string const>(std::move(text));
+	return {};
+}
+
 std::shared_ptr<std::string const> MapStore::Text(std::string const &name) const {
+	if (false == m_scenario.empty() && name == m_scenario) {
+		std::scoped_lock const lock{m_textsLock};
+		return m_texts[name];
+	}
 	auto const place{holder(name)};
 	if (place >= m_packages.size())
 		return nullptr;
@@ -366,7 +384,14 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 	// the packages with the texts taken, checked whole before any is written
 	std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> edited;
 	std::vector<std::pair<std::string, std::string const *>> saved;
+	// the text of the scenario held, stored after the packages
+	std::string const *scenario{nullptr};
 	for (auto const &[name, text] : texts) {
+		if (false == m_scenario.empty() && name == m_scenario) {
+			if (text != *Text(name))
+				scenario = &text;
+			continue;
+		}
 		auto const place{holder(name)};
 		if (place >= m_packages.size())
 			return std::format(R"(no package holds "{}")", name);
@@ -399,6 +424,14 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 			return failure;
 		}
 		written.push_back(m_packages[place].folder);
+	}
+	if (scenario != nullptr) {
+		if (auto const failure{writeScenario(*scenario, snapshots)}; false == failure.empty()) {
+			if (auto const restored{restore(snapshots)}; false == restored.empty())
+				return std::format("{}; {}", failure, restored);
+			return failure;
+		}
+		saved.emplace_back(m_scenario, scenario);
 	}
 	if (snapshots.empty())
 		return {};
@@ -449,6 +482,42 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	return {};
 }
 
+std::string MapStore::writeScenario(std::string const &text, std::vector<Snapshot> &snapshots) {
+	auto const stored{FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario))};
+	auto const indexFile{FileOnDisk(scenario_index::FileName(m_sceneryFolder, m_scenario))};
+	std::vector<world_source::stored_run> runs;
+	if (auto const failure{world_source::StoredScenarioRuns(stored, runs)}; false == failure.empty())
+		return failure;
+	// the index made of the new text, the files it includes as they are, or as the index before had them (the earlier index)
+	scenario_index::Index earlier;
+	scenario_index::Index index;
+	auto const indexed{scenario_index::Read(indexFile, earlier).empty()};
+	if (indexed) {
+		auto const reader{[this, &text](std::string const &name, std::string &bytes) {
+			if (name == m_scenario) {
+				bytes = text;
+				return true;
+			}
+			return world_source::ScenarioText(m_sceneryFolder, name, [](std::string const &path) { return FileOnDisk(path); }, bytes);
+		}};
+		if (auto const failure{scenario_index::Make(m_scenario, reader, earlier.held, &earlier, index)}; false == failure.empty())
+			return std::format(R"(the index of "{}" can't be made: {})", m_scenario, failure);
+		index.stored = earlier.stored;
+	}
+	Snapshot snapshot{noPackage, {}, {}};
+	snapshot.files.emplace_back(stored, readBytes(stored));
+	snapshot.files.emplace_back(indexFile, readBytes(indexFile));
+	snapshots.push_back(std::move(snapshot));
+	world_source::write_counts counts;
+	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts)}; false == failure.empty())
+		return failure;
+	if (indexed) {
+		if (auto const failure{scenario_index::Write(indexFile, index)}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
 std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 	std::string failures;
 	for (auto &[place, package, files] : snapshots) {
@@ -457,7 +526,8 @@ std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 			if (auto const failure{putBytes(file->first, file->second)}; false == failure.empty())
 				failures += failure + "; ";
 		}
-		m_packages[place].package = std::move(package);
+		if (place != noPackage)
+			m_packages[place].package = std::move(package);
 	}
 	snapshots.clear();
 	if (failures.empty())

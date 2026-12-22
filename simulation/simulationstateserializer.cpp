@@ -937,14 +937,7 @@ world_source_write_asked() {
 bool
 stored_scenario_only( std::string_view const Scenariofile ) {
 
-    auto scenario { std::string { Scenariofile } };
-    if( auto const name { scenario.find_last_of( "/\\" ) + 1 }; name < scenario.size() && scenario[ name ] == '$' ) {
-        scenario.erase( name, 1 );
-    }
-    auto const file { std::format( "{}{}", Global.asCurrentSceneryPath, scenario ) };
-    auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
-    std::error_code error;
-    return false == stored.empty() && false == std::filesystem::exists( FileOnDisk( file ), error ) && true == std::filesystem::exists( FileOnDisk( stored ), error );
+    return world_source::StoredOnly( Global.asCurrentSceneryPath, Scenariofile, []( std::string const &Path ) { return FileOnDisk( Path ); } );
 }
 
 bool
@@ -1064,7 +1057,7 @@ storedFilePresent( std::string const &Name, bool const Worldsource, std::string_
 }
 
 // in the editor with the packages the source of the maps (editorReadsPackages(), or a stored scenario only), those of the maps of the
-// scenario whose files aren't there are read and saved through their packages
+// scenario whose files aren't there are read and saved through their packages, and a stored scenario only through its stored scenario
 void
 openMapStore( std::string const &Scenariofile ) {
 
@@ -1078,13 +1071,17 @@ openMapStore( std::string const &Scenariofile ) {
      && ( false == storedonly || false == read_stored_file( Global.asCurrentSceneryPath + Scenariofile, scenario ) ) ) {
         return;
     }
-    if( true == storedonly ) {
-        // the save reads the scenario file first and refuses without it (node_layers::save()), so an edit can't be saved
-        ErrorLog( std::format( "Editor: \"{}\" is stored only, its scenario file isn't there, so nothing of it can be saved: "
-                               "Export to .scn first and edit the text", Scenariofile ) );
-    }
     auto maps { std::make_shared<world_source_editor::MapStore>() };
     auto const report { maps->Open( Global.asCurrentSceneryPath, scenario ) };
+    if( true == storedonly ) {
+        // read and saved through its stored scenario
+        if( auto const failure { maps->OpenScenario( Scenariofile ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad world source: {}, the scenario can't be saved", failure ) );
+        }
+        else {
+            WriteLog( std::format( "World source: the editor reads and saves \"{}\" through its stored scenario", Scenariofile ) );
+        }
+    }
     if( true == maps->Empty() ) {
         return;
     }

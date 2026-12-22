@@ -1819,19 +1819,26 @@ scenario, packed as the packages are.
   other files that aren't there from their stored files, without a line in the log for each of them. A scenario file that is there
   wins, as the stored files do, so nothing changes for the sceneries as they are; such a scenario is new, and a release before this
   one doesn't read it.
-- **The built-in launcher** lists such a scenario (`launcher/scenery_scanner.cpp`, from `source/files/*.scn.eu07` whose scenario
-  isn't there) with its trainsets and marks read from that text, and starts it as any other; its choice of a trainset goes by the
+- **The built-in launcher** lists such a scenario (`launcher/scenery_scanner.cpp`, `world_source::StoredOnlyScenarios()`: of
+  `source/files/*.scn.eu07` those whose scenario isn't there) with its trainsets and marks read from that text, and starts it as any other; its choice of a trainset goes by the
   line of the scenario (`trainset_overrides`), and the lines are those of the file.
 - **A starter** which writes a copy of the scenario with its choices (StarterNG: `$<scenario>`, the trainsets, the weather and the
   time rewritten) gets the text from `eu07 -scenario-text <scenery folder> <scenario> <file>`, which writes the text of the scenario
-  file, or of its stored scenario where the file isn't there, and then writes its copy from it as it does now. The copy is a text
+  file, or of its stored scenario where the file isn't there (`world_source::ScenarioText()`), and then writes its copy from it as it
+  does now. StarterNG lists a scenario whose `.scn` isn't there and whose stored scenario is, and reads it from that text. The copy is a text
   scenario file, read as one; where the scenario it was made of is stored only, the copy is read from the world source as that
   scenario is, so the packages stand for its includes and the files that aren't there are read from their stored files. The index
   of the scenario still gives a starter the trainsets and the statements it shows without that text. A scenario that can't be read
   leaves the target file as it was.
-- **The editor** opens such a scenario as one whose maps the packages hold (`world_source_editor::MapStore`), and "Export to .scn"
-  writes the text of the stored scenario as the scenario file. It can't save such a scenario (the save reads the scenario file
-  first), and says so in the log as it opens it: the text is exported first and edited.
+- **The editor** opens such a scenario as one whose maps the packages hold (`world_source_editor::MapStore`), and the scenario as
+  the text of its stored scenario (`MapStore::OpenScenario()`). A save writes what was edited in the maps into their packages and
+  what was edited in the scenario itself (its trainsets, `config`, its own nodes, the directives of its templates) into its stored
+  scenario, with the packages it had (`world_source::StoredScenarioRuns()`), and makes its index anew of the new text, the earlier
+  index giving the files it can't read; all of it or nothing, as the packages are written (a save that fails puts back the bytes it
+  replaced), and nothing is compiled after it, as the scenario loads from what was saved. "Export to .scn" writes the text of the
+  stored scenario as the scenario file.
+- **The place** of such a scenario (`//$g`, `georeference::MainFileGeoreference()`, and the place of the live weather) is read from
+  the text of its stored scenario, as from its file.
 - **Compiled anew** only from its text: a load of a stored scenario only reads its packages, so with `--build-caches` it writes
   nothing and says to export the scenario first. The converter's prune of the stored files (`world_source_editor::UnreadStoredFiles()`)
   never counts a stored scenario as unread, since no index lists the scenario among the files read.

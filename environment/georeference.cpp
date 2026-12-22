@@ -13,11 +13,14 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorSettings.hpp"
 #include "utilities/Globals.h"
+#include "utilities/utilities.h"
+#include "world/worldsource.h"
 
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -74,16 +77,30 @@ std::optional<std::string> included_name(std::string_view const Line)
 // how far into a file of the scenery its //$g line is looked for
 constexpr int marked_lines{200};
 
+// a file of the scenery folder to read (scenery_file()), or the text of its stored file where it isn't there: a scenario stored only
+// (world_source::StoreScenario()), or a file read from its stored file
+std::unique_ptr<std::istream> scenery_stream(std::string const &Name)
+{
+	auto file{std::make_unique<std::ifstream>(scenery_file(Name))};
+	if (file->is_open())
+		return file;
+	std::string text;
+	auto const stored{world_source::StoredFileName(Global.asCurrentSceneryPath, (std::filesystem::path{Global.asCurrentSceneryPath} / Name).generic_string())};
+	if (false == stored.empty())
+		world_source::ReadStoredFile(FileOnDisk(stored), text);
+	return std::make_unique<std::istringstream>(std::move(text));
+}
+
 // the //$g line of the scenery file, or of a file it includes near its top
 std::optional<glm::dvec2> origin_of_files()
 {
-	std::vector files{scenery_file(Global.SceneryFile)};
+	std::vector files{Global.SceneryFile};
 	std::string line;
 	for (std::size_t index = 0; index < files.size(); ++index)
 	{
-		std::ifstream stream(files[index]);
+		auto const stream{scenery_stream(files[index])};
 		int count{0};
-		while ((count < marked_lines) && std::getline(stream, line))
+		while ((count < marked_lines) && std::getline(*stream, line))
 		{
 			++count;
 			if (auto const origin{georeference::parse_line(line)})
@@ -92,7 +109,7 @@ std::optional<glm::dvec2> origin_of_files()
 			if ((index != 0) || (files.size() >= 8))
 				continue;
 			if (auto const name{included_name(line)})
-				files.emplace_back(scenery_file(*name));
+				files.emplace_back(*name);
 		}
 	}
 	return std::nullopt;
@@ -146,9 +163,9 @@ world_geometry::SceneryGeoreference georeference::ParseGeoreference(std::string 
 
 world_geometry::SceneryGeoreference georeference::MainFileGeoreference(std::string const &Scenariofile)
 {
-	std::ifstream stream(scenery_file(Scenariofile));
+	auto const stream{scenery_stream(Scenariofile)};
 	std::string line;
-	for (int count = 0; (count < marked_lines) && std::getline(stream, line); ++count)
+	for (int count = 0; (count < marked_lines) && std::getline(*stream, line); ++count)
 	{
 		auto const found{ParseGeoreference(line)};
 		if (found.grid == world_geometry::SceneryGrid::none)

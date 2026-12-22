@@ -28,7 +28,8 @@ http://mozilla.org/MPL/2.0/.
 // the editor on a scenery migrated into the packages of the world source (stage E3, docs/world-format-eu07.md, section 10, point (d)):
 // the files of its maps aren't there, and the editor reads each of them as the text of its runs in its package, saves its edits into
 // the runs they touched, so only the files of their regions are written, and "Export to .scn" writes the files of the maps anew from the
-// packages. the scenario file stays text, as do the files the editor writes beside it
+// packages. a scenario stored only (world_source::StoredOnly()) is read and saved through its stored scenario likewise; otherwise the
+// scenario file stays text, as do the files the editor writes beside it
 namespace world_source_editor {
 
 // the text of the file of a map (layer, as the package names it, run::layer) as the editor reads it: its runs one after another, each
@@ -55,10 +56,14 @@ public:
 	// the packages of the scenario (its text: ScenarioText) in the folder of the sceneries none of whose files of the maps is there
 	// (world_source::Standalone()). returns what it found, for the log
 	std::string Open(std::string const &sceneryFolder, std::string_view scenarioText);
-	// no file of a map is held
-	bool Empty() const { return m_layers.empty(); }
+	// the scenario (relative to the folder of the sceneries, after Open()) whose file isn't there, held as the text of its stored scenario
+	// (world_source::StoreScenario()): a save of it stores it anew, with the packages it had, and its index (world/scenarioindex.h) made
+	// anew of its text. returns the empty string on success, the reason of the failure otherwise
+	std::string OpenScenario(std::string const &scenario);
+	// no file of a map is held, nor the scenario
+	bool Empty() const { return m_layers.empty() && m_scenario.empty(); }
 
-	bool Holds(std::string const &name) const override { return m_layers.contains(name); }
+	bool Holds(std::string const &name) const override { return m_layers.contains(name) || (false == m_scenario.empty() && name == m_scenario); }
 	std::shared_ptr<std::string const> Text(std::string const &name) const override;
 	// saved only where the package holds the file once, as the editor saves a file included at one place only. a package is written
 	// through world_source::write() of the regions changed, its package file kept until the new one is renamed over it; a write that
@@ -93,11 +98,16 @@ private:
 	// writes the package at the place with its runs changed (the regions: changed), its snapshot into snapshots first. returns the empty
 	// string on success, the reason of the failure otherwise
 	std::string writePackage(std::size_t place, world_source::package package, std::set<std::pair<bool, std::uint64_t>> const &changed, std::vector<Snapshot> &snapshots);
+	// stores the scenario held (OpenScenario()) with the text, and makes its index anew, their snapshot into snapshots first. returns the
+	// empty string on success, the reason of the failure otherwise
+	std::string writeScenario(std::string const &text, std::vector<Snapshot> &snapshots);
 	// the files and the packages of the snapshots back as they were, the last first. returns the empty string on success, the files
 	// which couldn't be put back otherwise
 	std::string restore(std::vector<Snapshot> &snapshots);
 
 	std::string m_sceneryFolder;
+	// the scenario held through its stored scenario (OpenScenario()), relative to the folder of the sceneries; empty if none
+	std::string m_scenario;
 	std::vector<Held> m_packages;
 	// the files of the maps, relative to the folder of the sceneries, and the package which holds each
 	std::map<std::string, std::size_t, std::less<>> m_layers;
