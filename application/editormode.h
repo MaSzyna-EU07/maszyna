@@ -3884,6 +3884,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_saved_camera();
 	void show_first_track();
 	void show_empty_origin();
+	// the parts of on_key(). returns: true when the key was taken
+	static void release_modifier(int const Key);
+	bool ride_key(int const Key, int const Action, int const Mods);
+	bool terrain_brush_key(int const Key, int const Action, int const Mods);
+	bool models_key(int const Key, int const Action);
+	bool tool_key(int const Key, int const Action, int const Mods);
+	void escape_key(int const Action);
+	// gives up what is being clicked. returns: false with nothing going on
+	bool escape_outline();
+	void escape_track_mode();
+	void tab_key(int const Action, bool const anyModifier);
+	void backspace_key(int const Action);
+	void enter_key(int const Action);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

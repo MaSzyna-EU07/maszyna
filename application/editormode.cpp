@@ -9151,76 +9151,53 @@ void editor_mode::delete_selected()
     }
 }
 
-void editor_mode::on_key(int const Key, int const Scancode, int const Action, int const Mods)
+void editor_mode::release_modifier(int const Key)
 {
-#ifndef __unix__
-    Global.shiftState = Mods & GLFW_MOD_SHIFT ? true : false;
-    Global.ctrlState = Mods & GLFW_MOD_CONTROL ? true : false;
-    Global.altState = Mods & GLFW_MOD_ALT ? true : false;
-#endif
-    bool anyModifier = Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT);
+    input::keys[Key] = GLFW_RELEASE;
+    if (Key == GLFW_KEY_LEFT_SHIFT || Key == GLFW_KEY_RIGHT_SHIFT)
+        input::key_shift = false;
+    if (Key == GLFW_KEY_LEFT_CONTROL || Key == GLFW_KEY_RIGHT_CONTROL)
+        input::key_ctrl = false;
+    if (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT)
+        input::key_alt = false;
+}
 
-    if (Action == GLFW_RELEASE && Key >= 0 && Key <= GLFW_KEY_LAST)
+bool editor_mode::ride_key(int const Key, int const Action, int const Mods)
+{
+    if (ImGui::GetIO().WantTextInput)
+        return false;
+    std::string status;
+    auto const taken{m_ride.key(Key, Action, Mods, camera_look(), m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS, status)};
+    if (false == status.empty())
+        ui()->set_status(status, m_ride.active());
+    if (taken)
     {
-        input::keys[Key] = GLFW_RELEASE;
-        if (Key == GLFW_KEY_LEFT_SHIFT || Key == GLFW_KEY_RIGHT_SHIFT)
-            input::key_shift = false;
-        if (Key == GLFW_KEY_LEFT_CONTROL || Key == GLFW_KEY_RIGHT_CONTROL)
-            input::key_ctrl = false;
-        if (Key == GLFW_KEY_LEFT_ALT || Key == GLFW_KEY_RIGHT_ALT)
-            input::key_alt = false;
+        // the right button held to drive isn't a click for the menu of the track under the cursor
+        m_track_context.armed = false;
+        return true;
     }
+    return false;
+}
 
-    // in the view of the cab the keys of the game switch the lights of the cab
-    if (cabLightKey(Key, Action, Mods))
-        return;
+bool editor_mode::terrain_brush_key(int const Key, int const Action, int const Mods)
+{
+    if (false == m_terrain_open || false == terrain_brush() || (Key != GLFW_KEY_LEFT_BRACKET && Key != GLFW_KEY_RIGHT_BRACKET) || (Action != GLFW_PRESS && Action != GLFW_REPEAT) ||
+        (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) != 0 || ImGui::GetIO().WantTextInput)
+        return false;
+    terrain_brush_sync();
+    auto const factor{Key == GLFW_KEY_RIGHT_BRACKET ? 1.1f : 1.f / 1.1f};
+    if (Mods & GLFW_MOD_SHIFT)
+        m_terrain_brush_strength = std::clamp(m_terrain_brush_strength * factor, 0.05f, 50.0f);
+    else
+        m_terrain_brush_radius = std::clamp(m_terrain_brush_radius * factor, 0.5f, 500.0f);
+    m_terrain_status = format(STR_C("Brush: radius %.1f m, strength %.2f"), m_terrain_brush_radius, m_terrain_brush_strength);
+    if (Action == GLFW_PRESS)
+        terrain_brush_sync(true);
+    return true;
+}
 
-    // first give UI a chance to handle the key
-    if (!anyModifier && m_userinterface->on_key(Key, Action))
-        return;
-
-    // riding along the track the keys drive the camera (the ride is started and left by its command, Ctrl+Shift+Y)
-    if (false == ImGui::GetIO().WantTextInput)
-    {
-        std::string status;
-        auto const taken{m_ride.key(Key, Action, Mods, camera_look(), m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) == GLFW_PRESS, status)};
-        if (false == status.empty())
-            ui()->set_status(status, m_ride.active());
-        if (taken)
-        {
-            // the right button held to drive isn't a click for the menu of the track under the cursor
-            m_track_context.armed = false;
-            return;
-        }
-    }
-
-    if (ui()->mode() == nodebank_panel::TRACK && is_press(Action) && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && typed_key(Key))
-        return;
-
-    // the brush of the terrain: [ ] the radius, Shift+[ ] the strength, a tenth at a time
-    if (m_terrain_open && terrain_brush() && (Key == GLFW_KEY_LEFT_BRACKET || Key == GLFW_KEY_RIGHT_BRACKET) && (Action == GLFW_PRESS || Action == GLFW_REPEAT) &&
-        (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && false == ImGui::GetIO().WantTextInput)
-    {
-        terrain_brush_sync();
-        auto const factor{Key == GLFW_KEY_RIGHT_BRACKET ? 1.1f : 1.f / 1.1f};
-        if (Mods & GLFW_MOD_SHIFT)
-            m_terrain_brush_strength = std::clamp(m_terrain_brush_strength * factor, 0.05f, 50.0f);
-        else
-            m_terrain_brush_radius = std::clamp(m_terrain_brush_radius * factor, 0.5f, 500.0f);
-        m_terrain_status = format(STR_C("Brush: radius %.1f m, strength %.2f"), m_terrain_brush_radius, m_terrain_brush_strength);
-        if (Action == GLFW_PRESS)
-            terrain_brush_sync(true);
-        return;
-    }
-
-    // the power lines take Enter and Esc to end the line being hung
-    if (m_power_open && ui()->mode() != nodebank_panel::TRACK && power_on_key(Key, Action, Mods))
-        return;
-
-    // the catenary tool takes Esc for what it has going on
-    if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_on_key(Key, Action, Mods))
-        return;
-
+bool editor_mode::models_key(int const Key, int const Action)
+{
     // in the field of work of the models the changes of the model are taken back first, then those of the scenery (a model put in or
     // moved as a whole); while the whole model is moved, those of the scenery. ahead of the commands of the table, whose undo, redo
     // and delete don't know the panel of the model
@@ -9232,14 +9209,235 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
             undo_last();
         else if (Key == GLFW_KEY_Y && (whole || false == panel.redo()))
             redo_last();
-        return;
+        return true;
     }
     // a light of the model; the scenery isn't changed there
     if (Key == GLFW_KEY_DELETE && is_press(Action) && m_models_open && false == (m_terrain_open && false == m_terrain_selection.empty()))
     {
         ui()->model_panel().remove_selected();
+        return true;
+    }
+    return false;
+}
+
+bool editor_mode::tool_key(int const Key, int const Action, int const Mods)
+{
+    if (ui()->mode() == nodebank_panel::TRACK && is_press(Action) && (Mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT)) == 0 && typed_key(Key))
+        return true;
+
+    // the brush of the terrain: [ ] the radius, Shift+[ ] the strength, a tenth at a time
+    if (terrain_brush_key(Key, Action, Mods))
+        return true;
+
+    // the power lines take Enter and Esc to end the line being hung
+    if (m_power_open && ui()->mode() != nodebank_panel::TRACK && power_on_key(Key, Action, Mods))
+        return true;
+
+    // the catenary tool takes Esc for what it has going on
+    if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_on_key(Key, Action, Mods))
+        return true;
+
+    return models_key(Key, Action);
+}
+
+bool editor_mode::escape_outline()
+{
+    // the switch being clicked off the view given up
+    if (m_switch_designer.open && m_switch_designer.picking)
+    {
+        m_switch_designer.picking = false;
+        return true;
+    }
+    // the download area being drawn given up, the one before stays
+    if (m_area_drawing.active)
+    {
+        area_finish(false);
+        return true;
+    }
+    // the line of the brush being clicked given up
+    if (brush_on_line() && false == m_brush_line.empty())
+    {
+        m_brush_line.clear();
+        return true;
+    }
+    // the path of the 3D grass being clicked given up, unless a field of text is being typed in
+    if (grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+    {
+        m_grass_path_points.clear();
+        return true;
+    }
+    // area fill: the outline dropped, an area picked up for a change left as it was
+    if (ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && (false == m_fill_points.empty() || false == m_fill_editing.empty()))
+    {
+        cancel_area_fill();
+        return true;
+    }
+    return false;
+}
+
+void editor_mode::escape_track_mode()
+{
+    if (m_tape.active)
+        m_tape = {};
+    else if (m_route.trace.active && route_active())
+        route_trace_end(false);
+    else if (m_lay.active && false == m_lay.points.empty())
+        lay_escape();
+    else if (m_track_style.picking)
+        m_track_style.picking = false;
+    else if (m_profile.picking)
+        m_profile.picking = false;
+    else if (track_busy())
+    {
+        cancel_track_tools();
+        m_straights.tool = 0;
+    }
+    else if (m_track_tab == track_tab::signals && m_signal.picking_read)
+        m_signal.picking_read = false;
+    else if (m_track_tab == track_tab::signals && m_signal.armed)
+        m_signal.armed = false;
+    else if (m_track_tab == track_tab::path && m_track_set.size() >= 2)
+        select_tracks({});
+    else if (m_track_tab != track_tab::path)
+        show_track_tab(track_tab::path);
+    else if (selected_track() != nullptr)
+    {
+        m_node = nullptr;
+        m_track_point = {};
+        ui()->set_node(nullptr);
+    }
+}
+
+void editor_mode::escape_key(int const Action)
+{
+    // an open list or menu takes this Esc for itself, the selection behind it stays
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        return;
+    // and so does an open drawer of the rail, which this Esc puts away: what the tool has going stays for the next one
+    if (editor_ui::drawer_takes_escape())
+        return;
+    if (false == is_press(Action) || escape_outline())
+        return;
+    // in the road window the first Esc gives up the road being drawn, the next one goes back to the selection
+    auto const &road{m_roadtool};
+    auto const next{editor_road::tool_after_escape(road.tool, road.chain || road.branchroad != nullptr || road.branchjunction != nullptr, road.lifting)};
+    road_cancel();
+    if (road.window && ui()->mode() != nodebank_panel::TRACK)
+        road_choose_tool(next);
+    // the first Esc drops what is going on in the track mode, the next one goes back to the selection
+    if (ui()->mode() == nodebank_panel::TRACK)
+        escape_track_mode();
+}
+
+void editor_mode::tab_key(int const Action, bool const anyModifier)
+{
+    // a switch dragged from a free end and bent: its diverging track the other way than the main one, or the same way
+    if (is_press(Action) && false == anyModifier && m_switch.placing && m_switch.free && false == ImGui::GetIO().WantTextInput)
+    {
+        m_switch.one_sided = false == m_switch.one_sided;
         return;
     }
+    // laying: the bends of straights or a curve traced, for the points clicked from now on
+    if (is_press(Action) && false == anyModifier && ui()->mode() == nodebank_panel::TRACK && m_lay.active && false == ImGui::GetIO().WantTextInput)
+        lay_switch_mode();
+}
+
+void editor_mode::backspace_key(int const Action)
+{
+    if (false == is_press(Action))
+        return;
+    // the switch being clicked off the view: the last point taken back
+    if (m_switch_designer.open && m_switch_designer.picking)
+    {
+        if (false == m_switch_designer.clicks.empty())
+        {
+            m_switch_designer.clicks.pop_back();
+            switch_designer_measure();
+        }
+        return;
+    }
+    // the download area: the last point taken back
+    if (m_area_drawing.active)
+    {
+        if (false == m_area_drawing.points.empty())
+            m_area_drawing.points.pop_back();
+        return;
+    }
+    // area fill: remove the last outline point
+    if (ui()->mode() == nodebank_panel::FILL && !m_fill_points.empty())
+        m_fill_points.pop_back();
+    // the line of the brush: the last point taken back
+    if (brush_on_line() && false == m_brush_line.empty())
+        m_brush_line.pop_back();
+    // the path of the 3D grass: the last point taken back, unless a field of text is being typed in
+    if (grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+        m_grass_path_points.pop_back();
+    if (ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
+        lay_back();
+    if (m_route.trace.active && route_active() && !m_route.trace.points.empty())
+    {
+        m_route.trace.points.pop_back();
+        route_trace_fit();
+    }
+}
+
+void editor_mode::enter_key(int const Action)
+{
+    if (false == is_press(Action))
+        return;
+    // the download area closed, from three points on
+    if (m_area_drawing.active)
+    {
+        if (m_area_drawing.points.size() >= 3)
+            area_finish(true);
+        return;
+    }
+    // area fill: the outline filled and put on the list, the next one can be started
+    if (ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && false == m_fill_points.empty())
+    {
+        finish_area_fill();
+        return;
+    }
+    if (ui()->mode() == nodebank_panel::TRACK && m_lay.active)
+        lay_enter();
+    // the models of the brush put along the line clicked
+    if (brush_on_line() && false == m_brush_line.empty())
+        brush_line_finish();
+    // the 3D grass grown along the path clicked, Shift+Enter: taken away
+    if (grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
+        grow_grass_along(Global.shiftState);
+    if (m_route.trace.active && route_active())
+        route_trace_end(true);
+}
+
+void editor_mode::on_key(int const Key, int const Scancode, int const Action, int const Mods)
+{
+#ifndef __unix__
+    Global.shiftState = Mods & GLFW_MOD_SHIFT ? true : false;
+    Global.ctrlState = Mods & GLFW_MOD_CONTROL ? true : false;
+    Global.altState = Mods & GLFW_MOD_ALT ? true : false;
+#endif
+    bool anyModifier = Mods & (GLFW_MOD_SHIFT | GLFW_MOD_CONTROL | GLFW_MOD_ALT);
+
+    if (Action == GLFW_RELEASE && Key >= 0 && Key <= GLFW_KEY_LAST)
+    {
+        release_modifier(Key);
+    }
+
+    // in the view of the cab the keys of the game switch the lights of the cab
+    if (cabLightKey(Key, Action, Mods))
+        return;
+
+    // first give UI a chance to handle the key
+    if (!anyModifier && m_userinterface->on_key(Key, Action))
+        return;
+
+    // riding along the track the keys drive the camera (the ride is started and left by its command, Ctrl+Shift+Y)
+    if (ride_key(Key, Action, Mods))
+        return;
+
+    if (tool_key(Key, Action, Mods))
+        return;
 
     // the commands of the table (editor/editorCommands.hpp): F1-F12, Ctrl+Shift with a key, the Ctrl keys every program has, Del.
     // ahead of the camera keys, which have the letters bound to flying
@@ -9268,159 +9466,20 @@ void editor_mode::on_key(int const Key, int const Scancode, int const Action, in
         break;
 
     case GLFW_KEY_ESCAPE:
-        // an open list or menu takes this Esc for itself, the selection behind it stays
-        if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
-            break;
-        // and so does an open drawer of the rail, which this Esc puts away: what the tool has going stays for the next one
-        if (editor_ui::drawer_takes_escape())
-            break;
-        // the switch being clicked off the view given up
-        if (is_press(Action) && m_switch_designer.open && m_switch_designer.picking)
-        {
-            m_switch_designer.picking = false;
-            break;
-        }
-        // the download area being drawn given up, the one before stays
-        if (is_press(Action) && m_area_drawing.active)
-        {
-            area_finish(false);
-            break;
-        }
-        // the line of the brush being clicked given up
-        if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
-        {
-            m_brush_line.clear();
-            break;
-        }
-        // the path of the 3D grass being clicked given up, unless a field of text is being typed in
-        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
-        {
-            m_grass_path_points.clear();
-            break;
-        }
-        // area fill: the outline dropped, an area picked up for a change left as it was
-        if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && (false == m_fill_points.empty() || false == m_fill_editing.empty()))
-        {
-            cancel_area_fill();
-            break;
-        }
-        if (is_press(Action))
-        {
-            // in the road window the first Esc gives up the road being drawn, the next one goes back to the selection
-            auto const &road{m_roadtool};
-            auto const next{editor_road::tool_after_escape(road.tool, road.chain || road.branchroad != nullptr || road.branchjunction != nullptr, road.lifting)};
-            road_cancel();
-            if (road.window && ui()->mode() != nodebank_panel::TRACK)
-                road_choose_tool(next);
-        }
-        // the first Esc drops what is going on in the track mode, the next one goes back to the selection
-        if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK)
-        {
-            if (m_tape.active)
-                m_tape = {};
-            else if (m_route.trace.active && route_active())
-                route_trace_end(false);
-            else if (m_lay.active && false == m_lay.points.empty())
-                lay_escape();
-            else if (m_track_style.picking)
-                m_track_style.picking = false;
-            else if (m_profile.picking)
-                m_profile.picking = false;
-            else if (track_busy())
-            {
-                cancel_track_tools();
-                m_straights.tool = 0;
-            }
-            else if (m_track_tab == track_tab::signals && m_signal.picking_read)
-                m_signal.picking_read = false;
-            else if (m_track_tab == track_tab::signals && m_signal.armed)
-                m_signal.armed = false;
-            else if (m_track_tab == track_tab::path && m_track_set.size() >= 2)
-                select_tracks({});
-            else if (m_track_tab != track_tab::path)
-                show_track_tab(track_tab::path);
-            else if (selected_track() != nullptr)
-            {
-                m_node = nullptr;
-                m_track_point = {};
-                ui()->set_node(nullptr);
-            }
-        }
+        escape_key(Action);
         break;
 
     case GLFW_KEY_TAB:
-        // a switch dragged from a free end and bent: its diverging track the other way than the main one, or the same way
-        if (is_press(Action) && false == anyModifier && m_switch.placing && m_switch.free && false == ImGui::GetIO().WantTextInput)
-        {
-            m_switch.one_sided = false == m_switch.one_sided;
-            break;
-        }
-        // laying: the bends of straights or a curve traced, for the points clicked from now on
-        if (is_press(Action) && false == anyModifier && ui()->mode() == nodebank_panel::TRACK && m_lay.active && false == ImGui::GetIO().WantTextInput)
-            lay_switch_mode();
+        tab_key(Action, anyModifier);
         break;
 
     case GLFW_KEY_BACKSPACE:
-        // the switch being clicked off the view: the last point taken back
-        if (m_switch_designer.open && m_switch_designer.picking)
-        {
-            if (is_press(Action) && false == m_switch_designer.clicks.empty())
-            {
-                m_switch_designer.clicks.pop_back();
-                switch_designer_measure();
-            }
-            break;
-        }
-        // the download area: the last point taken back
-        if (is_press(Action) && m_area_drawing.active)
-        {
-            if (false == m_area_drawing.points.empty())
-                m_area_drawing.points.pop_back();
-            break;
-        }
-        // area fill: remove the last outline point
-        if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && !m_fill_points.empty())
-            m_fill_points.pop_back();
-        // the line of the brush: the last point taken back
-        if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
-            m_brush_line.pop_back();
-        // the path of the 3D grass: the last point taken back, unless a field of text is being typed in
-        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
-            m_grass_path_points.pop_back();
-        if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active && !m_lay.points.empty())
-            lay_back();
-        if (is_press(Action) && m_route.trace.active && route_active() && !m_route.trace.points.empty())
-        {
-            m_route.trace.points.pop_back();
-            route_trace_fit();
-        }
+        backspace_key(Action);
         break;
 
     case GLFW_KEY_ENTER:
     case GLFW_KEY_KP_ENTER:
-        // the download area closed, from three points on
-        if (is_press(Action) && m_area_drawing.active)
-        {
-            if (m_area_drawing.points.size() >= 3)
-                area_finish(true);
-            break;
-        }
-        // area fill: the outline filled and put on the list, the next one can be started
-        if (is_press(Action) && ui()->mode() == nodebank_panel::FILL && false == ImGui::GetIO().WantTextInput && false == m_fill_points.empty())
-        {
-            finish_area_fill();
-            break;
-        }
-        if (is_press(Action) && ui()->mode() == nodebank_panel::TRACK && m_lay.active)
-            lay_enter();
-        // the models of the brush put along the line clicked
-        if (is_press(Action) && brush_on_line() && false == m_brush_line.empty())
-            brush_line_finish();
-        // the 3D grass grown along the path clicked, Shift+Enter: taken away
-        if (is_press(Action) && grass_on_path() && false == ImGui::GetIO().WantTextInput && false == m_grass_path_points.empty())
-            grow_grass_along(Global.shiftState);
-        if (is_press(Action) && m_route.trace.active && route_active())
-            route_trace_end(true);
+        enter_key(Action);
         break;
 
     default:
