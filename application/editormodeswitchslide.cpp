@@ -1407,18 +1407,10 @@ void editor_mode::switch_slide_finish()
 		slide_switch(*track, distance);
 }
 
-void editor_mode::draw_switch_slide() const
+// the paths of the switch slid with the ones going along: a slip with all it takes along, a double switch whole
+void editor_mode::add_slide_members(std::vector<segment_data> &paths) const
 {
 	auto const &slide{m_switch.slide};
-	if (false == slide.active || slide.track == nullptr || slide.track->m_paths.size() < 2)
-		return;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	if (glm::length(glm::vec2{mouse.x, mouse.y} - slide.pressed) <= kDragPixels)
-		return;
-	auto paths{slide.frame.empty() ? editor_track::slid(*slide.track, slide.distance) : bent_switch_paths(*slide.track, slide.frame, slide.station, slide.distance)};
-	if (paths.empty())
-		return;
-	// a slip with all it takes along
 	if (auto const slip{slip_of(*slide.track)})
 	{
 		slip_slide room;
@@ -1439,9 +1431,23 @@ void editor_mode::draw_switch_slide() const
 		for (auto &path : paths)
 			path.translate(shift);
 	}
+}
+
+void editor_mode::draw_switch_slide() const
+{
+	auto const &slide{m_switch.slide};
+	if (false == slide.active || slide.track == nullptr || slide.track->m_paths.size() < 2)
+		return;
+	auto const &mouse{ImGui::GetIO().MousePos};
+	if (glm::length(glm::vec2{mouse.x, mouse.y} - slide.pressed) <= kDragPixels)
+		return;
+	auto paths{slide.frame.empty() ? editor_track::slid(*slide.track, slide.distance) : bent_switch_paths(*slide.track, slide.frame, slide.station, slide.distance)};
+	if (paths.empty())
+		return;
+	add_slide_members(paths);
 	screen_projection const projection;
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const draw = [&](segment_data const &Path, ImU32 const Color, float const Width) {
+	auto const draw = [&projection, drawlist](segment_data const &Path, ImU32 const Color, float const Width) {
 		bezier const curve{Path};
 		auto previous{curve.point(0.0)};
 		for (int i = 1; i <= 24; ++i)

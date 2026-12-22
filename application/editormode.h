@@ -2732,6 +2732,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<switch_branch> diverging_branches(TTrack const &Track, std::vector<editor_track::joint> const &joints) const;
 	static segment_data path_along_curve(segment_data const &path, std::vector<curve_sample> const &Frame, glm::dvec3 const &joint, double const station, glm::dvec3 const &end);
 	static bool lay_up_to_joint(alignment::design const &laid, alignment::result const &result, double const factor, glm::dvec3 const &start, switch_branch &Branch);
+	void add_slide_members(std::vector<segment_data> &paths) const;
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
