@@ -251,6 +251,18 @@ TEST_CASE("gauge: the copies of a control and the definitions given again") {
 	test::check_golden_text("gauge/copies", text);
 }
 
+TEST_CASE("gauge: a counter on a submodel without digits turns nothing") {
+	cab cab;
+	TGauge gauge;
+	load(gauge, cab, "lever dgt 1000 7 0 next");
+	REQUIRE(gauge.SubModel == &cab.find("lever"));
+	REQUIRE(gauge.SubModel->ChildGet() == nullptr);
+	test::gauge_calls().clear();
+	gauge.UpdateValue(5.f);
+	gauge.Update();
+	CHECK(taken_calls().empty());
+}
+
 TEST_CASE("gauge: a control set up by the code") {
 	std::string text;
 	auto const set = [&text](std::string const &Name, char const *Submodel, char const *Submodelon, TGaugeAnimation const Type) {
