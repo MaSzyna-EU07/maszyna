@@ -3823,7 +3823,7 @@ namespace
             for (std::size_t ix = 0; ix < side; ++ix)
             {
                 auto const index = iz * side + ix;
-                if (Chunk.ground.height_at(Chunk.low.x + ix * cellsize, Chunk.low.y + iz * cellsize, no_ceiling, heights[index]))
+                if (Chunk.ground.height_at(Chunk.low.x + static_cast<double>(ix) * cellsize, Chunk.low.y + static_cast<double>(iz) * cellsize, no_ceiling, heights[index]))
                 {
                     found[index] = 1;
                     any = true;
@@ -3847,7 +3847,7 @@ namespace
             {
                 double height;
                 std::uint32_t triangle;
-                if (false == Chunk.ground.height_at(Chunk.low.x + ix * paintstep, Chunk.low.y + iz * paintstep, no_ceiling, height, &triangle))
+                if (false == Chunk.ground.height_at(Chunk.low.x + static_cast<double>(ix) * paintstep, Chunk.low.y + static_cast<double>(iz) * paintstep, no_ceiling, height, &triangle))
                     continue;
                 auto const index = iz * paintside + ix;
                 paint[index] = Chunk.materials[triangle];

@@ -4192,9 +4192,9 @@ void editor_mode::draw_signal_preview(signal_pen const &Pen, signal_spot const &
 	if (armed != nullptr && false == armed->lamps.empty() && Pen.projection.project(Spot.position + glm::dvec3{0.0, kSignalHead, 0.0}, head))
 	{
 		auto const lamps{static_cast<int>(armed->lamps.size())};
-		Pen.drawlist->AddRectFilled(ImVec2(head.x - 6.0f, head.y - 4.0f), ImVec2(head.x + 6.0f, head.y + lamps * 10.0f), IM_COL32(20, 20, 20, 220), 3.0f);
+		Pen.drawlist->AddRectFilled(ImVec2(head.x - 6.0f, head.y - 4.0f), ImVec2(head.x + 6.0f, head.y + static_cast<float>(lamps) * 10.0f), IM_COL32(20, 20, 20, 220), 3.0f);
 		for (int i = 0; i < lamps; ++i)
-			Pen.drawlist->AddCircleFilled(ImVec2(head.x, head.y + 1.0f + i * 10.0f), 4.0f, lamp_colour(armed->lamps[i]));
+			Pen.drawlist->AddCircleFilled(ImVec2(head.x, head.y + 1.0f + static_cast<float>(i) * 10.0f), 4.0f, lamp_colour(armed->lamps[i]));
 	}
 }
 
