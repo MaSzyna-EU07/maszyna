@@ -399,6 +399,7 @@ set(SOURCES
 "editor/editorStructure.cpp"
 "editor/editorRailData.cpp"
 "editor/editorRailDesign.cpp"
+"editor/editorGeoData.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
 "editor/editorAlignmentStore.cpp"
