@@ -92,9 +92,15 @@ struct RegionEntry {
 // the text of a byte string for the window: UTF-8 as it is, other bytes taken as Windows-1250 (the files of the sceneries written
 // before UTF-8), each byte to a character and back, so that the bytes come back as they were
 bool IsUtf8(std::string_view bytes);
+// whether the bytes of a data file are its text in UTF-8, by the game's rule (data_text_to_utf8()): valid UTF-8 without a letter of
+// U+0180 to U+07FF, which two capitals of Windows-1250 in a row (D3 AF, "ÓŻ") make and the texts of the data files don't have
+bool IsDataUtf8(std::string_view bytes);
 std::string Cp1250ToUtf8(std::string_view bytes);
 // false if the text has a character Windows-1250 hasn't
 bool Utf8ToCp1250(std::string_view text, std::string &bytes);
+// the file which keeps the key of the run of the package in the folder (world_source::KeyFile()), where the folder is in the folder
+// source/ of a folder of sceneries; empty otherwise
+std::filesystem::path KeyFileOf(std::filesystem::path const &folder);
 // the path for a person to read, in UTF-8 with / between its parts whatever the system
 std::string PathText(std::filesystem::path const &path);
 
@@ -127,15 +133,15 @@ public:
 	// taken otherwise (a character Windows-1250 hasn't)
 	std::string Edit(Node const &node, std::string_view text);
 	// edits not saved, an edit not taken (a character Windows-1250 hasn't) among them
-	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdit.empty(); }
+	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdits.empty(); }
 	bool Edited(Node const &node) const;
 	void Revert();
 	// writes the edits: the package through world_source::write() (the files of the regions edited and the package file, its key
 	// cleared as the editor's patch clears it), a stored file through world_source::StoreFile(), the index through scenario_index::
 	// Write(). refuses while an edit isn't taken, when the file changed on the disk since it was opened, and an edit of a run the
 	// text form couldn't hold (a line of the mark of the runs, the last line end taken away). the first copy of each file replaced in
-	// the session is kept (a package's beside its folder, <folder>.backup; another file's as <file>.bak), and the files are put back
-	// when the write fails. returns the empty string on success, the reason why nothing was written otherwise
+	// the session is kept (a package's beside its folder, as <folder>.backup/<file>.bak, so that no backup is taken for a package;
+	// another file's as <file>.bak), and the files are put back when the write fails. returns the empty string on success, the reason why nothing was written otherwise
 	std::string Save();
 	// whether the files of the map of the package are there, from which a compile of the scenario makes the package anew
 	bool MapFilesThere() const;
@@ -166,6 +172,7 @@ private:
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
 	void openPrefab(std::string const &bytes);
+	void openStoredScenario(std::string const &bytes);
 	void addRunNodes(std::size_t region);
 	std::string const &originalRun(std::size_t index) const;
 	std::string runReadOnly(std::size_t index) const;
@@ -218,8 +225,8 @@ private:
 	std::string m_fileBytes;
 	// the encoding a text of ASCII takes edited: that of the package (Windows-1250 unless its texts are of UTF-8)
 	bool m_cp1250Default{true};
-	// why the last edit wasn't taken, empty if it was
-	std::string m_refusedEdit;
+	// why the edits of the nodes weren't taken (by the type and the place of the node), until an edit of the node is taken
+	std::map<std::pair<NodeType, std::size_t>, std::string> m_refusedEdits;
 	// the files whose first copy of the session was made
 	std::set<std::filesystem::path> m_backedUp;
 	// the events of the runs as edited, made when asked after an edit

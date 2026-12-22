@@ -38,7 +38,8 @@ constexpr std::string_view packageFileName{"package.eu07"};
 constexpr std::string_view standsForFileName{"stands_for.scm"};
 constexpr std::string_view indexExtension{".scenario.eu07"};
 // the backups of the files a save replaces: beside the folder of the package (<folder>.backup), outside of it, so that a repository
-// which keeps the folders of the packages whole doesn't take them along, as the editor's copy of the package file (<folder>.bak)
+// which keeps the folders of the packages whole doesn't take them along, each with .bak after its name, so that the folder holds no
+// package file which the editor (world_source_patch::ScenarioPackages()) would take for a package
 constexpr std::string_view backupSuffix{".backup"};
 // a text larger than this isn't edited in the window: the text control of the window holds and measures it whole each frame
 constexpr std::size_t editableSize{16u << 20};
@@ -125,7 +126,7 @@ std::size_t lineCount(std::string_view const text) {
 
 // a name the tape gave (the files of a package), for the window
 std::string shown(std::string_view const bytes) {
-	return IsUtf8(bytes) ? std::string{bytes} : Cp1250ToUtf8(bytes);
+	return IsDataUtf8(bytes) ? std::string{bytes} : Cp1250ToUtf8(bytes);
 }
 
 std::string sizeText(std::uint64_t const bytes) {
@@ -232,8 +233,6 @@ std::string putBack(fs::path const &path, std::optional<std::string> const &byte
 	return WriteFileWhole(path, *bytes) ? std::string{} : std::format("\"{}\" can't be written", PathText(path));
 }
 
-// the file which keeps the key of the run of the package in the folder (world_source::KeyFile()), where the folder is in the folder
-// source/ of a folder of sceneries; empty otherwise
 fs::path keyFileOf(fs::path const &folder) {
 	std::error_code error;
 	auto const absolute{fs::absolute(folder, error).lexically_normal()};
@@ -310,6 +309,15 @@ bool IsUtf8(std::string_view const bytes) {
 		place += length;
 	}
 	return true;
+}
+
+bool IsDataUtf8(std::string_view const bytes) {
+	// in valid UTF-8 a byte of C6 to DF is the lead of a letter of U+0180 to U+07FF
+	return IsUtf8(bytes) && std::ranges::none_of(bytes, [](char const byte) { return static_cast<unsigned char>(byte) >= 0xC6 && static_cast<unsigned char>(byte) <= 0xDF; });
+}
+
+fs::path KeyFileOf(fs::path const &folder) {
+	return keyFileOf(folder);
 }
 
 std::string Cp1250ToUtf8(std::string_view const bytes) {
@@ -442,6 +450,10 @@ std::string Document::openBinary(std::string const &bytes) {
 		openPrefab(bytes);
 		return {};
 	}
+	if (type == world_source_binary::scenario_type) {
+		openStoredScenario(bytes);
+		return {};
+	}
 	m_kind = FileKind::otherBinary;
 	m_readOnly = "a file of the binary form of a kind this tool doesn't show";
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
@@ -526,7 +538,7 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 		addRunNodes(region);
 	}
 	// the encoding a run of ASCII takes edited: that of the package, Windows-1250 if any of its texts is of it or none is past ASCII
-	auto const utf8Only{std::ranges::all_of(m_package.runs, [](world_source::run const &part) { return IsUtf8(part.text); }) && IsUtf8(m_package.stands_for)};
+	auto const utf8Only{std::ranges::all_of(m_package.runs, [](world_source::run const &part) { return IsDataUtf8(part.text); }) && IsDataUtf8(m_package.stands_for)};
 	auto const anyNonAscii{std::ranges::any_of(m_package.runs, [](world_source::run const &part) { return hasNonAscii(part.text); })};
 	m_cp1250Default = false == utf8Only || false == anyNonAscii;
 	// the writer of this build writes the package file of the package as it is, so that a save changes only what was edited
@@ -600,7 +612,7 @@ std::string Document::NodeBytes(Node const &node) const {
 }
 
 bool Document::isCp1250(std::string_view const bytes) const {
-	if (false == IsUtf8(bytes))
+	if (false == IsDataUtf8(bytes))
 		return true;
 	// a text of ASCII is either; it takes the encoding of its package, Windows-1250 where nothing tells
 	return false == hasNonAscii(bytes) && m_cp1250Default;
@@ -612,7 +624,7 @@ bool Document::NodeIsCp1250(Node const &node) const {
 
 std::string Document::NodeText(Node const &node) const {
 	auto const bytes{NodeBytes(node)};
-	return IsUtf8(bytes) ? bytes : Cp1250ToUtf8(bytes);
+	return IsDataUtf8(bytes) ? bytes : Cp1250ToUtf8(bytes);
 }
 
 std::string Document::runReadOnly(std::size_t const index) const {
@@ -657,11 +669,12 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	auto const &original{node.type == NodeType::run ? originalRun(node.index) : m_bytes};
 	std::string bytes;
 	if (auto const failure{editedBytes(original, text, bytes)}; false == failure.empty()) {
-		// the edit isn't taken: the text counts as not saved, and isn't saved, until an edit is taken or the edits are dropped
-		m_refusedEdit = failure;
+		// the edit isn't taken: the text counts as not saved, and isn't saved, until an edit of the node is taken or the edits are
+		// dropped
+		m_refusedEdits.insert_or_assign({node.type, node.index}, failure);
 		return failure;
 	}
-	m_refusedEdit.clear();
+	m_refusedEdits.erase({node.type, node.index});
 	if (node.type == NodeType::run) {
 		setRun(node.index, std::move(bytes));
 		return {};
@@ -692,7 +705,7 @@ void Document::Revert() {
 	m_runEdits.clear();
 	m_events.reset();
 	m_fileEdit.reset();
-	m_refusedEdit.clear();
+	m_refusedEdits.clear();
 }
 
 std::string Document::checkRunEdits() const {
@@ -706,8 +719,11 @@ std::string Document::checkRunEdits() const {
 }
 
 std::string Document::Save() {
-	if (false == m_refusedEdit.empty())
-		return std::format("an edit isn't taken ({}): change it or drop it first", m_refusedEdit);
+	if (false == m_refusedEdits.empty()) {
+		auto const &[node, reason]{*m_refusedEdits.begin()};
+		auto const what{node.first == NodeType::run ? std::format("an edit of the run {}", node.second) : std::string{"an edit"}};
+		return std::format("{} isn't taken ({}): change it or drop it first", what, reason);
+	}
 	if (false == Dirty())
 		return {};
 	if (false == m_readOnly.empty())
@@ -791,7 +807,10 @@ std::string Document::savePackage() {
 	auto backups{m_folder};
 	backups += backupSuffix;
 	for (auto const &[file, bytes] : replaced) {
-		if (auto const failure{backUpOnce(file, backups / file.lexically_relative(m_folder), bytes)}; false == failure.empty())
+		// the files of the package are there: one which can't be read now couldn't be put back
+		if (false == bytes.has_value())
+			return std::format("\"{}\" can't be read for its backup: nothing is written", PathText(file));
+		if (auto const failure{backUpOnce(file, withBak(backups / file.lexically_relative(m_folder)), bytes)}; false == failure.empty())
 			return failure;
 	}
 	world_source::write_counts counts;
@@ -842,6 +861,27 @@ bool Document::MapFilesThere() const {
 	std::error_code error;
 	return m_kind == FileKind::package && false == game.empty()
 	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) { return fs::exists(game / fs::path{file}, error); });
+}
+
+void Document::openStoredScenario(std::string const &bytes) {
+	m_kind = FileKind::stored;
+	m_fileBytes = bytes;
+	m_readOnly = "a stored scenario is made by the store of the scenario, its runs named by their packages: shown as the game puts its text together";
+	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+	std::string fields;
+	if (auto const failure{world_source_binary::Unpack(bytes, world_source_binary::scenario_type, fields)}; false == failure.empty()) {
+		m_problem = std::format("the stored scenario can't be read: {}", failure);
+		return;
+	}
+	world_source_binary::FieldReader reader{fields};
+	m_storedName.assign(reader.Text());
+	// as the parser reads it (cParser::ReadStoredFiles()): the runs put back from the packages of the folder of the sceneries
+	if (false == world_source::ReadStoredFile(native(m_path), m_bytes)) {
+		m_problem = "the stored scenario can't be put together from the packages of its folder of sceneries (the log says why)";
+		return;
+	}
+	m_nodes.emplace_back(NodeType::file, 1, shown(m_storedName), 0);
+	m_firstNode = 1;
 }
 
 std::string Document::describePackage() const {

@@ -1894,10 +1894,11 @@ it reads and writes exactly what the game does. It is built with the game on Win
   so that no split takes it over as the run it was made of (the key kept apart for its folder, `logic/<hash>.key`, goes too); its
   stamps and source hash stay, as the files of its map didn't change. A stored file by `StoreFile()`, the index by
   `scenario_index::Write()`. A run of ASCII takes the encoding of its package when Polish letters are typed into it: Windows-1250,
-  unless the texts of the package are of UTF-8. The files are written through a file beside them renamed over them. The first copy
+  unless the texts of the package are of UTF-8. A text is taken for UTF-8 by the game's rule (`data_text_to_utf8()`): valid UTF-8
+  without a letter of U+0180 to U+07FF, which two capitals of Windows-1250 in a row make ("ÓŻ" is `D3 AF`). The files are written through a file beside them renamed over them. The first copy
   of the session of each file a save replaces is kept: those of a package beside its folder (`<folder>.backup`, outside the folder,
-  as the editor's `<folder>.bak`, so that a repository keeping the folders whole doesn't take them along), the others beside them
-  (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
+  so that a repository keeping the folders whole doesn't take them along, each as `<file>.bak`, so that the editor doesn't take the
+  backup for a package), the others beside them (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
   (a character Windows-1250 hasn't in a text of Windows-1250, a line the index doesn't read), when the file changed on the disk since
   it was opened (the scenery editor, an SVN update), and for an edit of a run the text form couldn't hold (a line starting with
   `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
@@ -1905,7 +1906,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   file that can't be read whole, a file the writer of the build doesn't write to the same content (the key and the line ends of the
   text a package stands for aside, which the writer no longer keeps), a package of version 6 (its instance records: the tool has no
   templates to make their definitions of, so a save would leave the directives of the edited regions as text; `pack` writes
-  version 5 for the same reason, as a load without `world.binary.standalone` does), a region file away from its package, what the package file
+  version 5 for the same reason, as a load without `world.binary.standalone` does), a region file away from its package, a stored scenario (shown as the game puts its text together from the packages), what the package file
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
@@ -1927,7 +1928,8 @@ it reads and writes exactly what the game does. It is built with the game on Win
   text form, versions 3 and 4, as `world.source` without `world.binary.standalone` writes it) and `eu07-package pack <text folder>
   <package folder>` (back in the binary form, to the same bytes: a package unpacked, edited as text and packed is the package the
   game writes). Their folder out is a new or an empty one, as the writer removes what else it finds in `logic/` and `surroundings/`
-  there; `--force` takes one which isn't, copied first to `<out>.bak`. For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
+  there; `--force` takes one which isn't, copied first to `<out>.previous` with its package file as `package.eu07.bak` (not
+  `<out>.bak`, the name of the editor's copy of a package file), and removes the key of its run kept apart. For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
   a `--diff-cmd` script which runs `eu07-package cat` on both files and compares the texts. On Windows the program is one of the
   window, so in a console its output goes to the console it was started from, which doesn't wait for it: a pipe
   (`eu07-package info <file> | more`) does.

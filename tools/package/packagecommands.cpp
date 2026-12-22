@@ -58,7 +58,9 @@ std::string checkWritten(fs::path const &folder, world_source::package const &wr
 }
 
 // the folder written into: a new or an empty one, as the writer removes what else it finds in logic/ and surroundings/ there; one
-// which isn't empty only by force, copied first to <out>.bak
+// which isn't empty only by force, copied first to <out>.previous with its package file as package.eu07.bak: not <out>.bak, the
+// name of the editor's copy of a package file, and with no package file the editor (world_source_patch::ScenarioPackages()) would
+// take for a package
 std::string checkOut(fs::path const &out, bool const force) {
 	std::error_code error;
 	if (false == fs::exists(out, error))
@@ -69,15 +71,19 @@ std::string checkOut(fs::path const &out, bool const force) {
 		return {};
 	if (false == force)
 		return std::format("the folder \"{}\" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, "
-		                   "or --force, which copies it to \"{}.bak\" first",
+		                   "or --force, which copies it to \"{}.previous\" first",
 		                   PathText(out), PathText(out));
 	auto backup{out};
-	backup += ".bak";
+	backup += ".previous";
 	if (fs::exists(backup, error))
 		return std::format("\"{}\" is there already: move it away first", PathText(backup));
 	fs::copy(out, backup, fs::copy_options::recursive, error);
 	if (error)
 		return std::format("\"{}\" can't be copied to \"{}\": {}", PathText(out), PathText(backup), error.message());
+	if (fs::exists(backup / "package.eu07", error))
+		fs::rename(backup / "package.eu07", backup / "package.eu07.bak", error);
+	if (error)
+		return std::format("the package file in \"{}\" can't be renamed: {}", PathText(backup), error.message());
 	return {};
 }
 
@@ -99,6 +105,11 @@ std::string convert(fs::path const &from, fs::path const &out, bool const binary
 	package.binary = binary;
 	if (auto const failure{world_source::write(out.string(), package)}; false == failure.empty())
 		return failure;
+	// the key of the run of the package which was there, kept apart, would let a compile take the package written for it
+	if (auto const key{KeyFileOf(out)}; force && false == key.empty()) {
+		std::error_code removed;
+		fs::remove(key, removed);
+	}
 	return checkWritten(out, package);
 }
 
@@ -184,7 +195,7 @@ std::string HelpText() {
 	       "  eu07-package events <file> [<text>]  the events of a package (or of a region file): name, type, run, and why the game's parser\n"
 	       "                                     doesn't take one; with a text, those whose name, type or a name they refer to holds it\n"
 	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out, a new or\n"
-	       "                                     an empty one (--force: one which isn't, copied to <out>.bak first)\n"
+	       "                                     an empty one (--force: one which isn't, copied to <out>.previous first)\n"
 	       "  eu07-package pack <text> <out>     a package of the text form in the binary form (version 5): unpacked and packed, the same bytes\n"
 	       "  eu07-package --register            opens the files .eu07 with this program, for this user (HKCU\\Software\\Classes, Windows)\n"
 	       "  eu07-package --unregister          takes that back\n"
@@ -192,7 +203,7 @@ std::string HelpText() {
 	       "\n"
 	       "A file is one of: package.eu07 of a package folder (binary or text), a region file (logic/*.eu07, surroundings/*.eu07), a stored\n"
 	       "file (source/files/**/*.eu07), the index of a scenario (source/*.scenario.eu07). A save keeps the first copy of this session of the\n"
-	       "files it replaces: those of a package beside its folder (<folder>.backup), the others beside them (.bak). It refuses an edit of a run\n"
+	       "files it replaces: those of a package beside its folder (<folder>.backup/<file>.bak), the others beside them (.bak). It refuses an edit of a run\n"
 	       "the text form couldn't hold (a line starting with //$x, the last line end taken away) and a file changed on the disk since it was\n"
 	       "opened; it doesn't check that a node stays in its region.\n";
 }

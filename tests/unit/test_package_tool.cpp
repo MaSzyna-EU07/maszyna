@@ -21,6 +21,7 @@
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcepatch.h"
 #include "world/worldsourceprefab.h"
 
 // eu07-package (tools/package): the files of the source of the world format shown, unpacked to the text form and packed back to the
@@ -143,8 +144,12 @@ TEST_CASE("a package unpacked to the text form and packed again has the same byt
 		CHECK(filesOf(back) == filesOf(binary));
 		REQUIRE(package_tool::UnpackPackage(binary, back, true) == "");
 		auto saved{back};
-		saved += ".bak";
-		CHECK(filesOf(saved) == filesOf(binary));
+		saved += ".previous";
+		auto expected{filesOf(binary)};
+		auto packageFile{expected.extract("package.eu07")};
+		packageFile.key() = "package.eu07.bak";
+		expected.insert(std::move(packageFile));
+		CHECK(filesOf(saved) == expected);
 		CHECK(filesOf(back) == filesOf(text));
 	}
 }
@@ -341,8 +346,9 @@ TEST_CASE("a run edited and saved changes its region file and the package file o
 	auto backups{folder};
 	backups += ".backup";
 	auto const kept{filesOf(backups)};
-	CHECK(kept.at("package.eu07") == before.at("package.eu07"));
-	CHECK(kept.at(regionName) == before.at(regionName));
+	CHECK(kept.size() == 2);
+	CHECK(kept.at("package.eu07.bak") == before.at("package.eu07"));
+	CHECK(kept.at(regionName + ".bak") == before.at(regionName));
 	// read back by the game: the run edited, the others as they were, the key cleared
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
@@ -357,7 +363,46 @@ TEST_CASE("a run edited and saved changes its region file and the package file o
 	// a second save of the session keeps the first copy: the files before the session
 	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 3000 0 track1 track normal 100 1.435 0.2 20 10 0 1.5 vis\nendtrack\n") == "");
 	REQUIRE(document.Save() == "");
-	CHECK(filesOf(backups).at(regionName) == before.at(regionName));
+	CHECK(filesOf(backups).at(regionName + ".bak") == before.at(regionName));
+}
+
+TEST_CASE("the backups of a save and of pack --force aren't taken by the editor for packages") {
+	Scratch scratch{"backups"};
+	auto const scenery{scratch.path / "scenery"};
+	fs::create_directories(scenery / "source" / "sample");
+	auto const folder{writePackage(scenery / "source" / "sample", false)};
+	std::string const scenarioText{"include sample/map.scm end\r\n"};
+	auto const found{[&scenery, &scenarioText] {
+		std::string error;
+		auto folders{world_source_patch::ScenarioPackages(scenery.generic_string() + "/", scenarioText, error)};
+		CHECK(error == "");
+		return folders;
+	}};
+	REQUIRE(found() == std::vector{folder.generic_string()});
+
+	// a save of each region of the package: the backup holds every file of it
+	package_tool::Document document;
+	REQUIRE(document.Open(folder / "package.eu07") == "");
+	for (std::size_t run = 1; run <= 2; ++run) {
+		auto text{document.NodeText(document.Nodes()[nodeOf(document, package_tool::NodeType::run, run)])};
+		REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, run)], "// saved\n" + text) == "");
+	}
+	REQUIRE(document.Save() == "");
+	CHECK(found() == std::vector{folder.generic_string()});
+
+	// packed over it by force, the key of its run kept apart going too
+	auto const text{scratch.path / "text"};
+	REQUIRE(package_tool::UnpackPackage(folder, text) == "");
+	auto const key{package_tool::KeyFileOf(folder)};
+	REQUIRE_FALSE(key.empty());
+	fs::create_directories(key.parent_path());
+	std::ofstream{key, std::ios_base::binary} << "key";
+	REQUIRE(package_tool::PackPackage(text, folder, true) == "");
+	auto previous{folder};
+	previous += ".previous";
+	CHECK(fs::exists(previous / "package.eu07.bak"));
+	CHECK_FALSE(fs::exists(key));
+	CHECK(found() == std::vector{folder.generic_string()});
 }
 
 TEST_CASE("the edits that would break a package are refused, and nothing is written") {
@@ -380,6 +425,10 @@ TEST_CASE("the edits that would break a package are refused, and nothing is writ
 	CHECK(document.Edit(windows, "// \xe2\x86\x92\n") != "");
 	CHECK(document.Dirty());
 	CHECK(document.Save().find("isn't taken") != std::string::npos);
+	CHECK(filesOf(folder) == before);
+	// an edit of another run taken meanwhile doesn't make it forgotten
+	REQUIRE(document.Edit(run, "node 2 0 b\nendtrack\n") == "");
+	CHECK(document.Save().find("the run 3 isn't taken") != std::string::npos);
 	CHECK(filesOf(folder) == before);
 	document.Revert();
 	CHECK_FALSE(document.Dirty());
@@ -430,6 +479,48 @@ TEST_CASE("Polish letters typed into a run of ASCII take the encoding of the pac
 		REQUIRE(world_source::ReadPackage(other.string(), back) == "");
 		CHECK(back.runs[1].text == (utf8 ? "node 1000 0 \xc5\x84\nendtrack\n" : "node 1000 0 \xf1\nendtrack\n"));
 	}
+}
+
+TEST_CASE("Windows-1250 that happens to be valid UTF-8 is taken for Windows-1250, by the game's rule") {
+	Scratch scratch{"rozana"};
+	// a package of ASCII only: Polish letters typed into it go in Windows-1250
+	auto package{samplePackage(false)};
+	package.runs[3].text = "node 1000 0 track2 track normal 100\nendtrack\n";
+	auto const folder{scratch.path / "ascii.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(folder.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(folder / "package.eu07") == "");
+	// "RÓŻANA": in Windows-1250 the bytes D3 AF of "ÓŻ" are a valid sequence of UTF-8 as well (U+06EF)
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 1000 0 R\xc3\x93\xc5\xbb" "ANA\nendtrack\n") == "");
+	REQUIRE(document.Save() == "");
+	world_source::package back;
+	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
+	CHECK(back.runs[1].text == "node 1000 0 R\xd3\xaf" "ANA\nendtrack\n");
+	CHECK_FALSE(package_tool::IsDataUtf8(back.runs[1].text));
+	CHECK(package_tool::IsUtf8(back.runs[1].text));
+
+	// opened again (a save reopens it): shown as Windows-1250, and the package stays of Windows-1250
+	auto const run{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)]};
+	CHECK(document.NodeIsCp1250(run));
+	CHECK(document.NodeText(run) == "node 1000 0 R\xc3\x93\xc5\xbb" "ANA\nendtrack\n");
+	CHECK(document.NodeIsCp1250(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 3)]));
+	REQUIRE(document.Edit(run, "node 1000 0 R\xc3\x93\xc5\xbb" "ANA\xc5\x84\nendtrack\n") == "");
+	REQUIRE(document.Save() == "");
+	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
+	CHECK(back.runs[1].text == "node 1000 0 R\xd3\xaf" "ANA\xf1\nendtrack\n");
+}
+
+TEST_CASE("a stored scenario is shown read only, as the game puts its text together") {
+	Scratch scratch{"scenario"};
+	auto const path{scratch.path / "scenery" / "source" / "files" / "sample.scn.eu07"};
+	world_source::write_counts counts;
+	REQUIRE(world_source::StoreScenario(path.string(), "sample.scn", "// the scenario\nFirstInit\n", {}, counts) == "");
+	package_tool::Document document;
+	REQUIRE(document.Open(path) == "");
+	CHECK(document.Kind() == package_tool::FileKind::stored);
+	CHECK(document.ReadOnly().find("stored scenario") != std::string::npos);
+	CHECK(document.Cat() == "// the scenario\nFirstInit\n");
+	CHECK(document.Edit(document.Nodes()[document.FirstNode()], "x") != "");
 }
 
 TEST_CASE("a save refuses a file that changed on the disk since it was opened") {
