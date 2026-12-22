@@ -3897,6 +3897,35 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void tab_key(int const Action, bool const anyModifier);
 	void backspace_key(int const Action);
 	void enter_key(int const Action);
+	// what a node was picked for, as it was when the button was pressed: the pick comes a few frames later
+	struct node_pick
+	{
+		nodebank_panel::edit_mode mode;
+		functions_panel::rotation_mode rotation_mode;
+		float fixed_rotation_value;
+		bool additive;
+	};
+	// the parts of on_mouse_button()
+	// a tool or a field of work which has the left button. returns: false if none has
+	bool tool_takes_left(int const Action);
+	bool workspace_takes_left(int const Action, int const Mods);
+	bool terrain_takes_left(int const Action);
+	void terrain_brush_left(int const Action);
+	void road_left(int const Action);
+	void left_pressed(int const Mods);
+	void left_released();
+	void switch_placing_released();
+	// returns: true for the menu at the cursor, the mouse input doesn't get the button then
+	bool right_button(int const Action, int const Mods);
+	void middle_pressed();
+	bool pick_in_reach(scene::basic_node const *node) const;
+	void copy_picked(scene::basic_node const *node);
+	void node_picked(scene::basic_node *node, node_pick const &Pick);
+	// a node a tool of its own edits: a point of the train protection, a power pole, a part of the catenary. returns: true if taken
+	bool pick_for_tool(scene::basic_node *node);
+	// returns: the node, nullptr if it can't be edited; its include is selected in place of a node of a template
+	scene::basic_node *editable_pick(scene::basic_node *node);
+	void place_picked(node_pick const &Pick);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

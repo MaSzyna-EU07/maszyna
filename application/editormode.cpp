@@ -9496,83 +9496,86 @@ void editor_mode::on_cursor_pos(double const Horizontal, double const Vertical)
     m_input.mouse.position(Horizontal, Vertical);
 }
 
-void editor_mode::on_mouse_button(int const Button, int const Action, int const Mods)
+bool editor_mode::tool_takes_left(int const Action)
 {
-    // UI first
-    if (m_userinterface->on_mouse_button(Button, Action))
-    {
-        m_input.mouse.button(Button, Action);
-        return;
-    }
-
     // a switch being clicked off the view for the template editor takes the left button
-    if (m_switch_designer.open && m_switch_designer.picking && Button == GLFW_MOUSE_BUTTON_LEFT)
+    if (m_switch_designer.open && m_switch_designer.picking)
     {
         // on the terrain under the cursor, then on the level of the first point: no track or ballast in the view catches the point
         if (is_press(Action))
             switch_designer_click(m_switch_designer.clicks.empty() ? cursor_terrain(std::as_const(*this).cursor_ground().y) : cursor_level(m_switch_designer.clicks.front().y));
-        m_input.mouse.button(Button, Action);
-        return;
+        return true;
     }
 
     // the download area drawn on the map takes the left button while it's drawn
-    if (m_area_drawing.active && Button == GLFW_MOUSE_BUTTON_LEFT)
+    if (m_area_drawing.active)
     {
         if (is_press(Action))
             area_click(Global.shiftState);
         else
             m_area_drawing.dragged = -1;
-        m_input.mouse.button(Button, Action);
-        return;
+        return true;
     }
 
+    return terrain_takes_left(Action);
+}
+
+bool editor_mode::terrain_takes_left(int const Action)
+{
     // Alt+LMB with the ground texture or the 3D grass picks what's under the cursor instead of painting
-    if (Global.altState && Button == GLFW_MOUSE_BUTTON_LEFT && (m_terrain_tool == terrain_tool::paint || m_terrain_tool == terrain_tool::grass))
+    if (Global.altState && (m_terrain_tool == terrain_tool::paint || m_terrain_tool == terrain_tool::grass))
     {
         if (is_press(Action))
             pick_terrain_under_cursor();
         mouseHold = false;
-        m_input.mouse.button(Button, Action);
-        return;
+        return true;
     }
 
     // the brush and the outline of TreeGenX take the left button while they're on
-    if (treegenx_takes_click() && Button == GLFW_MOUSE_BUTTON_LEFT)
+    if (treegenx_takes_click())
     {
         if (is_press(Action))
             treegenx_click(Global.shiftState);
-        m_input.mouse.button(Button, Action);
-        return;
+        return true;
     }
 
     // the chunk, spacing and water tools of the terrain work on a click (Shift: the other way round)
-    if (terrain_clicking() && Button == GLFW_MOUSE_BUTTON_LEFT)
+    if (terrain_clicking())
     {
         if (is_press(Action))
             handle_terrain_click(Global.shiftState);
-        m_input.mouse.button(Button, Action);
-        return;
+        return true;
     }
 
     // with a brush of the terrain the left button works the brush instead of picking nodes
-    if (terrain_brush() && Button == GLFW_MOUSE_BUTTON_LEFT)
+    if (terrain_brush())
     {
-        if (m_terrain_tool == terrain_tool::level && is_press(Action) && (Global.ctrlState || m_terrain_picking))
-        {
-            // a click which picks the target height doesn't level anything
-            pick_terrain_target();
-            m_terrain_picking = false;
-            mouseHold = false;
-            m_input.mouse.button(Button, Action);
-            return;
-        }
-        mouseHold = is_press(Action);
-        m_input.mouse.button(Button, Action);
+        terrain_brush_left(Action);
+        return true;
+    }
+    return false;
+}
+
+void editor_mode::terrain_brush_left(int const Action)
+{
+    if (m_terrain_tool == terrain_tool::level && is_press(Action) && (Global.ctrlState || m_terrain_picking))
+    {
+        // a click which picks the target height doesn't level anything
+        pick_terrain_target();
+        m_terrain_picking = false;
+        mouseHold = false;
         return;
     }
+    mouseHold = is_press(Action);
+}
+
+bool editor_mode::workspace_takes_left(int const Action, int const Mods)
+{
+    if (ui()->mode() == nodebank_panel::TRACK)
+        return false;
 
     // with the power lines the field of work the left button works their tools
-    if (m_power_open && Button == GLFW_MOUSE_BUTTON_LEFT && ui()->mode() != nodebank_panel::TRACK)
+    if (m_power_open)
     {
         if (is_press(Action))
         {
@@ -9582,310 +9585,358 @@ void editor_mode::on_mouse_button(int const Button, int const Action, int const 
                     power_click();
             });
         }
-        m_input.mouse.button(Button, Action);
-        return;
+        return true;
     }
 
     // with the road window open the left button works its tools, whichever edit mode is on but the track one
-    if (m_roadtool.window && Button == GLFW_MOUSE_BUTTON_LEFT && ui()->mode() != nodebank_panel::TRACK)
+    if (m_roadtool.window)
     {
-        // Alt+LMB on a point: its height (and the other selected ones') dragged up or down
-        if (is_press(Action) && Global.altState && false == ImGui::GetIO().WantCaptureMouse && road_lift_start())
-        {
-            m_input.mouse.button(Button, Action);
-            return;
-        }
-        if (false == is_press(Action) && m_roadtool.lifting)
-        {
-            road_lift_finish();
-            m_input.mouse.button(Button, Action);
-            return;
-        }
-        if (is_press(Action))
-        {
-            // NOTE: the pick is resolved a few frames later, by then it's known whether the press was meant for the UI
-            GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
-                if (viewport_click())
-                    road_click();
-            });
-            m_roadtool.held = true;
-        }
-        else if (is_release(Action))
-        {
-            m_roadtool.held = false;
-            road_drag_end();
-        }
-        m_input.mouse.button(Button, Action);
-        return;
+        road_left(Action);
+        return true;
     }
 
-    if (Button == GLFW_MOUSE_BUTTON_LEFT && is_press(Action) && false == m_bend.picking && ui()->mode() != nodebank_panel::TRACK && (bend_drag_start(Mods) || bend_click()))
-    {
-        m_input.mouse.button(Button, Action);
-        return;
-    }
+    if (is_press(Action) && false == m_bend.picking && (bend_drag_start(Mods) || bend_click()))
+        return true;
 
-    if (m_bend.picking && Button == GLFW_MOUSE_BUTTON_LEFT && ui()->mode() != nodebank_panel::TRACK)
+    if (m_bend.picking)
     {
         if (is_press(Action))
             bend_pick(Global.pCamera.Pos + GfxRenderer->Mouse_Position());
+        return true;
+    }
+    return false;
+}
+
+void editor_mode::road_left(int const Action)
+{
+    // Alt+LMB on a point: its height (and the other selected ones') dragged up or down
+    if (is_press(Action) && Global.altState && false == ImGui::GetIO().WantCaptureMouse && road_lift_start())
+        return;
+    if (false == is_press(Action) && m_roadtool.lifting)
+    {
+        road_lift_finish();
+        return;
+    }
+    if (is_press(Action))
+    {
+        // NOTE: the pick is resolved a few frames later, by then it's known whether the press was meant for the UI
+        GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
+            if (viewport_click())
+                road_click();
+        });
+        m_roadtool.held = true;
+    }
+    else if (is_release(Action))
+    {
+        m_roadtool.held = false;
+        road_drag_end();
+    }
+}
+
+bool editor_mode::pick_for_tool(scene::basic_node *node)
+{
+    // the model of a point of the train protection: the point is edited in its tool, not the model the game made for it
+    if (auto *point{simulation::TrackPoints.OfModel(node)}; point != nullptr)
+    {
+        choose_work_area(work_area::tracks);
+        show_track_tab(track_tab::atp);
+        m_atp.SelectPoint(point);
+        return true;
+    }
+    // the model of a power pole: the power lines tool takes the pole
+    if (power_pick_instance(node))
+        return true;
+    // a part of the catenary: the catenary tool takes what it belongs to (moved or deleted as a node it would part
+    // from the catenary which keeps it)
+    if (false == node->m_catenary)
+        return false;
+    if (false == catenary_pick_part(node))
+        ui()->set_status(std::format("{} ({})", STR_C("A part of the catenary: it's changed with the Catenary tool"), editor_commands::key_text(editor_commands::command::area_catenary)), true);
+    return true;
+}
+
+scene::basic_node *editor_mode::editable_pick(scene::basic_node *node)
+{
+    std::string reason;
+    if (node->from_template() && scene::Layers.removable(node->m_instance, &reason))
+    {
+        select_include(node->m_instance);
+        ui()->set_status(format(STR_C("Include of \"%s\" selected. Its parameters are in the inspector, Del removes it from the scenery"), scene::Layers.instance(m_instance).file->c_str()));
+        return nullptr;
+    }
+    if (node->from_template() || false == scene::Layers.editable(node, &reason))
+    {
+        ui()->set_status(format(STR_C("\"%s\" can't be edited: %s"), name_of(*node).c_str(), reason.c_str()), true);
+        return nullptr;
+    }
+    return node;
+}
+
+void editor_mode::place_picked(node_pick const &Pick)
+{
+    const std::string *src = ui()->get_active_node_template();
+    if (!src)
+        return;
+
+    if (src->starts_with(editor_includes::directive_mark))
+    {
+        // a scenery template rather than a single node
+        place_include(src->substr(editor_includes::directive_mark.size()), Pick.rotation_mode, Pick.fixed_rotation_value);
+        return;
+    }
+
+    std::string const name = "editor_";
+    glm::dvec3 const mouseOffset = clamp_mouse_offset_to_max(GfxRenderer->Mouse_Position());
+    TAnimModel *cloned = simulation::State.create_model(*src, name, placement_on_ground(Camera.Pos + mouseOffset));
+    if (!cloned)
+        return;
+
+    std::string const new_name = "editor_" + cloned->uuid.to_string();
+    cloned->m_name = new_name;
+    apply_rotation_for_new_node(cloned, Pick.rotation_mode, Pick.fixed_rotation_value);
+
+    // record addition for undo (after rotation, so a redo recreates the same thing)
+    std::string as_text;
+    cloned->export_as_text(as_text);
+    push_snapshot(cloned, EditorSnapshot::Action::Add, as_text);
+
+    m_node = cloned;
+    ui()->set_node(m_node);
+}
+
+bool editor_mode::pick_in_reach(scene::basic_node const *node) const
+{
+    // models stay within placement distance; tracks in the track workspace have no range cap
+    if (Global.editor_tracks && dynamic_cast<TTrack const *>(node) != nullptr)
+        return true;
+    double const dist = glm::distance(node->location(), glm::dvec3{Global.pCamera.Pos});
+    return false == (dist > static_cast<double>(kMaxPlacementDistance));
+}
+
+void editor_mode::copy_picked(scene::basic_node const *node)
+{
+    if (node && typeid(*node) == typeid(TAnimModel))
+    {
+        std::string as_text;
+        node->export_as_text(as_text);
+        ui()->add_node_template(as_text);
+    }
+
+    m_dragging = false;
+}
+
+void editor_mode::node_picked(scene::basic_node *node, node_pick const &Pick)
+{
+    // the press turned out to be meant for the UI, or for the gizmo or a mark of a light of the model window
+    if (!viewport_click() || ui()->model_took_press())
+        return;
+    // in the field of work of the models a click picks a part of the model shown, or another model; anything else
+    // leaves the selection as it is
+    if (m_models_open && modelsClick(node))
+        return;
+
+    auto *const previous{m_node};
+    m_node = nullptr;
+    select_include(0);
+    ui()->set_node(Pick.additive ? previous : nullptr);
+
+    // in a scenery opened for editing selection has its limits. nodes of locked layers are off limits.
+    // nodes defined by a scenery template can't be rewritten one by one on save, so a click on one
+    // selects the include of the template as a whole
+    if (node && Pick.mode == nodebank_panel::MODIFY)
+    {
+        if (pick_for_tool(node))
+            return;
+        node = editable_pick(node);
+    }
+
+    if (node && false == pick_in_reach(node))
+    {
+        if (Pick.additive)
+            m_node = previous;
+        return;
+    }
+    if (Pick.mode == nodebank_panel::MODIFY)
+    {
+        if (Pick.additive)
+            m_node = previous;
+        select_node(node, Pick.additive);
+    }
+    else if (Pick.mode == nodebank_panel::COPY)
+        copy_picked(node);
+    else if (Pick.mode == nodebank_panel::ADD)
+        place_picked(Pick);
+}
+
+void editor_mode::left_pressed(int const Mods)
+{
+    auto const mode = ui()->mode();
+    mouseHold = true;
+    m_brush_has_last = false; // every brush stroke starts with a placement
+
+    // the brush puts models, it doesn't select
+    if (mode == nodebank_panel::BRUSH)
+    {
+        brush_press();
+        return;
+    }
+
+    // in area fill mode the left button only adds outline points, it doesn't touch the selection
+    if (mode == nodebank_panel::FILL)
+    {
+        GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
+            if (viewport_click())
+                add_area_fill_point();
+        });
+        return;
+    }
+
+    if (mode == nodebank_panel::TRACK)
+    {
+        track_press(track_intent_at(Mods));
+        return;
+    }
+
+    // delegate node picking behaviour depending on current panel mode.
+    // NOTE: the pick is resolved a few frames later, often after the button was already released,
+    // so the callback mustn't depend on the button still being held
+    // Shift+LMB adds a model to the selection, or takes it out
+    node_pick const pick{mode, ui()->rot_mode(), ui()->rot_val(), mode == nodebank_panel::MODIFY && (Mods & GLFW_MOD_SHIFT) != 0};
+    GfxRenderer->Pick_Node_Callback([this, pick](scene::basic_node *node) { node_picked(node, pick); });
+
+    m_dragging = true;
+    m_takesnapshot = true;
+}
+
+void editor_mode::switch_placing_released()
+{
+    // a press let go with no drag places no switch: the track it took is only selected, the ground with no track there
+    // selects nothing
+    auto const &io{ImGui::GetIO()};
+    if (glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_switch.pressed_at) <= 10.0f)
+    {
+        m_switch.placing = false;
+        if (m_switch.free)
+        {
+            m_switch.free = false;
+            track_click_select(nullptr);
+        }
+    }
+    else
+        finish_switch_placement();
+}
+
+void editor_mode::left_released()
+{
+    mouseHold = false;
+    finish_track_box();
+    point_drag_finish();
+    m_handle_drag = {};
+    sweep_release();
+    if (m_straights.tool_mouse)
+        finish_straight_gesture();
+    if (m_extend.active)
+        finish_extend();
+    if (m_switch.placing)
+        switch_placing_released();
+    if (m_turntable.placing)
+        turntable_finish_placement();
+    if (m_signal.placing || m_signal.moving)
+        signal_release();
+    if (m_atp.Grabbing())
+        m_atp.Release();
+    if (m_switch.slide.active)
+        switch_slide_finish();
+    if (catenary_dragging())
+        catenary_release();
+}
+
+bool editor_mode::right_button(int const Action, int const Mods)
+{
+    // Ctrl+RMB: the menu at the cursor, for the model under it or the selection; RMB alone turns the camera
+    if ((Mods & GLFW_MOD_CONTROL) != 0 && ui()->mode() != nodebank_panel::TRACK)
+    {
+        if (is_press(Action))
+        {
+            m_contextpoint = cursor_ground();
+            GfxRenderer->Pick_Node_Callback([this](scene::basic_node *node) {
+                if (!viewport_click())
+                    return;
+                auto const selection{selected_nodes()};
+                if (node != nullptr && false == node->from_template() && scene::Layers.editable(node) && std::ranges::find(selection, node) == selection.end())
+                    select_node(node, false);
+                m_contextopen = true;
+            });
+        }
+        return true;
+    }
+    if (ui()->mode() == nodebank_panel::TRACK)
+    {
+        if (is_press(Action))
+            track_context_press();
+        else if (is_release(Action))
+            track_context_release();
+    }
+    // game-engine style look: hide & grab the cursor while flying, restore it on release
+    Application.set_cursor(is_press(Action) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
+    return false;
+}
+
+void editor_mode::middle_pressed()
+{
+    m_ortho_pan = true;
+    m_ortho_pan_cursor = m_input.mouse.position();
+    m_focus_active = false;
+    Camera.Velocity = {};
+    // in the perspective view the ground under the cursor goes along with it: metres of it to a pixel there, as far as it is
+    m_pan_metres = 0.0;
+    if (false == Global.EditorOrtho)
+    {
+        auto const &io{ImGui::GetIO()};
+        auto const distance{glm::length(GfxRenderer->Mouse_Position())};
+        if (GfxRenderer->Mouse_Hit() && io.DisplaySize.y > 0.0f && distance > 0.5 && distance < 20000.0)
+            m_pan_metres = 2.0 * distance * std::tan(glm::radians(Global.FieldOfView / Global.ZoomFactor) * 0.5) / static_cast<double>(io.DisplaySize.y);
+        else
+            m_ortho_pan = false; // nothing under the cursor to hold
+    }
+}
+
+void editor_mode::on_mouse_button(int const Button, int const Action, int const Mods)
+{
+    // UI first
+    if (m_userinterface->on_mouse_button(Button, Action))
+    {
+        m_input.mouse.button(Button, Action);
+        return;
+    }
+
+    if (Button == GLFW_MOUSE_BUTTON_LEFT && (tool_takes_left(Action) || workspace_takes_left(Action, Mods)))
+    {
         m_input.mouse.button(Button, Action);
         return;
     }
 
     if (Button == GLFW_MOUSE_BUTTON_LEFT)
     {
-		
-        auto const mode = ui()->mode();
-        auto const rotation_mode = ui()->rot_mode();
-        auto const fixed_rotation_value = ui()->rot_val();
-
         if (is_press(Action))
-        {
-            mouseHold = true;
-            m_brush_has_last = false; // every brush stroke starts with a placement
-
-            // the brush puts models, it doesn't select
-            if (mode == nodebank_panel::BRUSH)
-            {
-                brush_press();
-                m_input.mouse.button(Button, Action);
-                return;
-            }
-
-            // in area fill mode the left button only adds outline points, it doesn't touch the selection
-            if (mode == nodebank_panel::FILL)
-            {
-                GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
-                    if (viewport_click())
-                        add_area_fill_point();
-                });
-                m_input.mouse.button(Button, Action);
-                return;
-            }
-
-            if (mode == nodebank_panel::TRACK)
-            {
-                track_press(track_intent_at(Mods));
-                m_input.mouse.button(Button, Action);
-                return;
-            }
-
-            // delegate node picking behaviour depending on current panel mode.
-            // NOTE: the pick is resolved a few frames later, often after the button was already released,
-            // so the callback mustn't depend on the button still being held
-            // Shift+LMB adds a model to the selection, or takes it out
-            auto const additive{mode == nodebank_panel::MODIFY && (Mods & GLFW_MOD_SHIFT) != 0};
-            GfxRenderer->Pick_Node_Callback(
-                [this, mode, rotation_mode, fixed_rotation_value, additive](scene::basic_node *node) {
-                    // the press turned out to be meant for the UI, or for the gizmo or a mark of a light of the model window
-                    if (!viewport_click() || ui()->model_took_press())
-                        return;
-                    // in the field of work of the models a click picks a part of the model shown, or another model; anything else
-                    // leaves the selection as it is
-                    if (m_models_open && modelsClick(node))
-                        return;
-
-                    auto *const previous{m_node};
-                    m_node = nullptr;
-                    select_include(0);
-                    ui()->set_node(additive ? previous : nullptr);
-
-                    // in a scenery opened for editing selection has its limits. nodes of locked layers are off limits.
-                    // nodes defined by a scenery template can't be rewritten one by one on save, so a click on one
-                    // selects the include of the template as a whole
-                    // a part of the catenary: the catenary tool takes what it belongs to (moved or deleted as a node it would part
-                    // from the catenary which keeps it)
-                    // the model of a point of the train protection: the point is edited in its tool, not the model the game made for it
-                    if (auto *point{node != nullptr && mode == nodebank_panel::MODIFY ? simulation::TrackPoints.OfModel(node) : nullptr}; point != nullptr)
-                    {
-                        choose_work_area(work_area::tracks);
-                        show_track_tab(track_tab::atp);
-                        m_atp.SelectPoint(point);
-                        return;
-                    }
-                    // the model of a power pole: the power lines tool takes the pole
-                    if (node && mode == nodebank_panel::MODIFY && power_pick_instance(node))
-                        return;
-                    if (node && node->m_catenary && mode == nodebank_panel::MODIFY)
-                    {
-                        if (false == catenary_pick_part(node))
-                            ui()->set_status(std::format("{} ({})", STR_C("A part of the catenary: it's changed with the Catenary tool"), editor_commands::key_text(editor_commands::command::area_catenary)), true);
-                        return;
-                    }
-                    if (node && mode == nodebank_panel::MODIFY)
-                    {
-                        std::string reason;
-                        if (node->from_template() && scene::Layers.removable(node->m_instance, &reason))
-                        {
-                            select_include(node->m_instance);
-                            ui()->set_status(format(STR_C("Include of \"%s\" selected. Its parameters are in the inspector, Del removes it from the scenery"), scene::Layers.instance(m_instance).file->c_str()));
-                            node = nullptr;
-                        }
-                        else if (node->from_template() || false == scene::Layers.editable(node, &reason))
-                        {
-                            ui()->set_status(format(STR_C("\"%s\" can't be edited: %s"), name_of(*node).c_str(), reason.c_str()), true);
-                            node = nullptr;
-                        }
-                    }
-
-                    // models stay within placement distance; tracks in the track workspace have no range cap
-                    if (node && false == (Global.editor_tracks && dynamic_cast<TTrack *>(node) != nullptr)) {
-                        double const dist = glm::distance(node->location(), glm::dvec3{Global.pCamera.Pos});
-                        if (dist > static_cast<double>(kMaxPlacementDistance))
-                        {
-                            if (additive)
-                                m_node = previous;
-                            return;
-                        }
-                    }
-                    if (mode == nodebank_panel::MODIFY)
-                    {
-                        if (additive)
-                            m_node = previous;
-                        select_node(node, additive);
-                    }
-                    else if (mode == nodebank_panel::COPY)
-                    {
-                        if (node && typeid(*node) == typeid(TAnimModel))
-                        {
-                            std::string as_text;
-                            node->export_as_text(as_text);
-                            ui()->add_node_template(as_text);
-                        }
-
-                        m_dragging = false;
-                    }
-                    else if (mode == nodebank_panel::ADD)
-                    {
-                        const std::string *src = ui()->get_active_node_template();
-                        if (!src)
-                            return;
-
-                        if (src->starts_with(editor_includes::directive_mark))
-                        {
-                            // a scenery template rather than a single node
-                            place_include(src->substr(editor_includes::directive_mark.size()), rotation_mode, fixed_rotation_value);
-                            return;
-                        }
-
-                        std::string name = "editor_";
-                        glm::dvec3 mouseOffset = clamp_mouse_offset_to_max(GfxRenderer->Mouse_Position());
-                        TAnimModel *cloned = simulation::State.create_model(*src, name, placement_on_ground(Camera.Pos + mouseOffset));
-                        if (!cloned)
-                            return;
-
-                        std::string new_name = "editor_" + cloned->uuid.to_string();
-                        cloned->m_name = new_name;
-                        apply_rotation_for_new_node(cloned, rotation_mode, fixed_rotation_value);
-
-                        // record addition for undo (after rotation, so a redo recreates the same thing)
-                        std::string as_text;
-                        cloned->export_as_text(as_text);
-                        push_snapshot(cloned, EditorSnapshot::Action::Add, as_text);
-
-                        m_node = cloned;
-                        ui()->set_node(m_node);
-                    }
-                });
-
-            m_dragging = true;
-            m_takesnapshot = true;
-        }
+            left_pressed(Mods);
         else
         {
             if (is_release(Action))
-            {
-                mouseHold = false;
-                finish_track_box();
-                point_drag_finish();
-                m_handle_drag = {};
-                sweep_release();
-                if (m_straights.tool_mouse)
-                    finish_straight_gesture();
-                if (m_extend.active)
-                    finish_extend();
-                if (m_switch.placing)
-                {
-                    // a press let go with no drag places no switch: the track it took is only selected, the ground with no track there
-                    // selects nothing
-                    auto const &io{ImGui::GetIO()};
-                    if (glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_switch.pressed_at) <= 10.0f)
-                    {
-                        m_switch.placing = false;
-                        if (m_switch.free)
-                        {
-                            m_switch.free = false;
-                            track_click_select(nullptr);
-                        }
-                    }
-                    else
-                        finish_switch_placement();
-                }
-                if (m_turntable.placing)
-                    turntable_finish_placement();
-                if (m_signal.placing || m_signal.moving)
-                    signal_release();
-                if (m_atp.Grabbing())
-                    m_atp.Release();
-                if (m_switch.slide.active)
-                    switch_slide_finish();
-                if (catenary_dragging())
-                    catenary_release();
-            }
+                left_released();
 
             m_dragging = false;
         }
     }
     else if (Button == GLFW_MOUSE_BUTTON_RIGHT)
     {
-        // Ctrl+RMB: the menu at the cursor, for the model under it or the selection; RMB alone turns the camera
-        if ((Mods & GLFW_MOD_CONTROL) != 0 && ui()->mode() != nodebank_panel::TRACK)
-        {
-            if (is_press(Action))
-            {
-                m_contextpoint = cursor_ground();
-                GfxRenderer->Pick_Node_Callback([this](scene::basic_node *node) {
-                    if (!viewport_click())
-                        return;
-                    auto const selection{selected_nodes()};
-                    if (node != nullptr && false == node->from_template() && scene::Layers.editable(node) && std::find(selection.begin(), selection.end(), node) == selection.end())
-                        select_node(node, false);
-                    m_contextopen = true;
-                });
-            }
+        if (right_button(Action, Mods))
             return;
-        }
-        if (ui()->mode() == nodebank_panel::TRACK)
-        {
-            if (is_press(Action))
-                track_context_press();
-            else if (is_release(Action))
-                track_context_release();
-        }
-        // game-engine style look: hide & grab the cursor while flying, restore it on release
-        Application.set_cursor(is_press(Action) ? GLFW_CURSOR_DISABLED : GLFW_CURSOR_NORMAL);
     }
     else if (Button == GLFW_MOUSE_BUTTON_MIDDLE)
     {
         if (is_press(Action))
-        {
-            m_ortho_pan = true;
-            m_ortho_pan_cursor = m_input.mouse.position();
-            m_focus_active = false;
-            Camera.Velocity = {};
-            // in the perspective view the ground under the cursor goes along with it: metres of it to a pixel there, as far as it is
-            m_pan_metres = 0.0;
-            if (false == Global.EditorOrtho)
-            {
-                auto const &io{ImGui::GetIO()};
-                auto const distance{glm::length(GfxRenderer->Mouse_Position())};
-                if (GfxRenderer->Mouse_Hit() && io.DisplaySize.y > 0.0f && distance > 0.5 && distance < 20000.0)
-                    m_pan_metres = 2.0 * distance * std::tan(glm::radians(Global.FieldOfView / Global.ZoomFactor) * 0.5) / static_cast<double>(io.DisplaySize.y);
-                else
-                    m_ortho_pan = false; // nothing under the cursor to hold
-            }
-        }
+            middle_pressed();
         else if (is_release(Action))
             ortho_pan_stop();
     }
