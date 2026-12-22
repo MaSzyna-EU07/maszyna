@@ -51,9 +51,16 @@ class itemproperties_panel : public ui_panel
 	// panel content without the window, also drawn inside the toolset window
 	void render_body();
 
+	// told of each change of the model made here, once for a whole drag of a field, to keep it in the history: the model still has
+	// the place, the angles and the scale it had, Name is the name it had
+	std::function<void(TAnimModel &Model, std::string const &Name)> onChange;
+
   private:
 	// methods
 	void update_group();
+	// called after each field of the transform; Changed: the field has a new value, about to be given to the model. tells of it,
+	// once for the drag or the typing it's a part of, and returns Changed
+	bool edited(TAnimModel &Model, bool const Changed);
 	bool render_group();
 	// renders DragFloat3/DragScalarN widgets for position, rotation and scale
 	// of the currently bound TAnimModel; no-op for other node subclasses.
@@ -69,6 +76,7 @@ class itemproperties_panel : public ui_panel
 	char m_namebuffer[128]{}; // name of the node, as shown and typed in
 	bool m_nameactive{false}; // the name is being typed in
 	std::string m_nameissue; // why the name typed in wasn't taken
+	bool editTold{false}; // the drag or the typing going on in a field of the transform has been told of
 	include_selection *m_include{nullptr}; // include of a scenery template bound to the panel
 	scene::group_handle m_grouphandle{null_handle}; // scene group bound to the panel
 	std::string m_groupprefix;
