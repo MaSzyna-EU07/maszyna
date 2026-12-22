@@ -725,6 +725,37 @@ editor_orthophoto::~editor_orthophoto()
 namespace
 {
 
+// a character given by its number, as UTF-8; carriage returns left out
+std::string characterOf(unsigned long const Code)
+{
+	if (Code == 13)
+		return {};
+	if (Code < 0x80)
+		return {static_cast<char>(Code)};
+	if (Code < 0x800)
+		return {static_cast<char>(0xC0 | (Code >> 6)), static_cast<char>(0x80 | (Code & 0x3F))};
+	return {static_cast<char>(0xE0 | (Code >> 12)), static_cast<char>(0x80 | ((Code >> 6) & 0x3F)), static_cast<char>(0x80 | (Code & 0x3F))};
+}
+
+// the text of an entity, its name between & and ;
+std::string entityText(std::string const &Entity)
+{
+	if (Entity == "amp")
+		return "&";
+	if (Entity == "lt")
+		return "<";
+	if (Entity == "gt")
+		return ">";
+	if (Entity == "quot")
+		return "\"";
+	if (Entity == "apos")
+		return "'";
+	if (false == Entity.starts_with('#'))
+		return "&" + Entity + ";";
+	bool const hexadecimal{Entity.size() > 1 && (Entity[1] == 'x' || Entity[1] == 'X')};
+	return characterOf(hexadecimal ? std::strtoul(Entity.c_str() + 2, nullptr, 16) : std::strtoul(Entity.c_str() + 1, nullptr, 10));
+}
+
 // the text of an element of the capabilities, its entities read
 std::string xml_text(std::string const &Text)
 {
@@ -742,39 +773,7 @@ std::string xml_text(std::string const &Text)
 			out += Text[i];
 			continue;
 		}
-		auto const entity{Text.substr(i + 1, end - i - 1)};
-		if (entity == "amp")
-			out += '&';
-		else if (entity == "lt")
-			out += '<';
-		else if (entity == "gt")
-			out += '>';
-		else if (entity == "quot")
-			out += '"';
-		else if (entity == "apos")
-			out += '\'';
-		else if (false == entity.empty() && entity[0] == '#')
-		{
-			auto const code{entity.size() > 1 && (entity[1] == 'x' || entity[1] == 'X') ? std::strtoul(entity.c_str() + 2, nullptr, 16) : std::strtoul(entity.c_str() + 1, nullptr, 10)};
-			// carriage returns left out, the rest as UTF-8
-			if (code == 13)
-				;
-			else if (code < 0x80)
-				out += static_cast<char>(code);
-			else if (code < 0x800)
-			{
-				out += static_cast<char>(0xC0 | (code >> 6));
-				out += static_cast<char>(0x80 | (code & 0x3F));
-			}
-			else
-			{
-				out += static_cast<char>(0xE0 | (code >> 12));
-				out += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
-				out += static_cast<char>(0x80 | (code & 0x3F));
-			}
-		}
-		else
-			out += Text.substr(i, end - i + 1);
+		out += entityText(Text.substr(i + 1, end - i - 1));
 		i = end;
 	}
 	// the blanks at the ends of the text dropped
