@@ -12205,6 +12205,7 @@ rename_own_suspensions( std::string_view const File, std::map<std::string, std::
         Rename( data.pull_from );
         suspensions.push_back( k );
     }
+    if( false == suspensions.empty() ) { forget_suspension_names(); }
     return suspensions;
 }
 
