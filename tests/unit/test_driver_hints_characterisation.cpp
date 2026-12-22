@@ -860,23 +860,37 @@ void describeEffects(std::vector<std::string> &lines, bench &panel, std::string 
 	}
 }
 
+void describeEffectsInState(std::vector<std::string> &lines, bench &panel, std::string const &train, effectCase const &effect, bench::state const &state, bool const isOn, bool const isAi) {
+	for (auto const &cue : cueCases()) {
+		if (std::ranges::find(effect.hints, cue.hint) == effect.hints.end()) {
+			continue;
+		}
+		panel.base(isOn);
+		state.set(panel);
+		lines.emplace_back(std::format("{} {}, {}, {} {}: {}", train, onOff(isOn), effect.state, isAi ? "ai" : "human", cue.text(), panel.effects(cue.hint, cue.parameter, isAi)));
+	}
+}
+
 void describeEffectsInStates(std::vector<std::string> &lines, bench &panel, std::string const &train) {
-	for (auto const &[name, hints] : effectCases()) {
-		auto const state{std::ranges::find(bench::states(), name, &bench::state::name)};
+	for (auto const &effect : effectCases()) {
+		auto const state{std::ranges::find(bench::states(), effect.state, &bench::state::name)};
 		REQUIRE(state != bench::states().end());
 		for (auto const isOn : {false, true}) {
 			for (auto const isAi : {true, false}) {
-				for (auto const &cue : cueCases()) {
-					if (std::ranges::find(hints, cue.hint) == hints.end()) {
-						continue;
-					}
-					panel.base(isOn);
-					state->set(panel);
-					lines.emplace_back(std::format("{} {}, {}, {} {}: {}", train, onOff(isOn), name, isAi ? "ai" : "human", cue.text(), panel.effects(cue.hint, cue.parameter, isAi)));
-				}
+				describeEffectsInState(lines, panel, train, effect, *state, isOn, isAi);
 			}
 		}
 	}
+}
+
+// whether a hint kept waiting counts as done: a digit, a dot when none was kept, a question mark when another one was
+char keptDigit(std::vector<bench::keptHint> const &waiting, driver_hint const cued) {
+	if (waiting.empty()) {
+		return '.';
+	}
+	auto const &[hint, predicate, parameter]{waiting.front()};
+	auto const done{predicate(parameter) ? '1' : '0'};
+	return hint == cued ? done : '?';
 }
 
 // for each hint, in which states it is done: a digit for each of bench::states(). a hint kept waiting has to tell the
@@ -893,13 +907,7 @@ void describeConditions(std::vector<std::string> &lines, bench &panel, std::stri
 			for (std::size_t index{0}; index < cueCases().size(); ++index) {
 				auto const &cue{cueCases()[index]};
 				fresh[index] += panel.isDone(cue.hint, cue.parameter) ? '1' : '0';
-				if (waiting[index].empty()) {
-					kept[index] += '.';
-					continue;
-				}
-				auto const &[hint, predicate, parameter]{waiting[index].front()};
-				auto const done{predicate(parameter) ? '1' : '0'};
-				kept[index] += hint == cue.hint ? done : '?';
+				kept[index] += keptDigit(waiting[index], cue.hint);
 			}
 		}
 		for (std::size_t index{0}; index < cueCases().size(); ++index) {
