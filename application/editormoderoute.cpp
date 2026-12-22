@@ -2619,7 +2619,7 @@ void editor_mode::route_band_view::tooltip() const
 bool editor_mode::render_route_band()
 {
 	auto &route{m_route};
-	auto &design{route.design};
+	auto const &design{route.design};
 	auto const &result{route.result};
 	auto &band{route.band};
 	band.hot = -1;

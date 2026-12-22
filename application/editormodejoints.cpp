@@ -373,7 +373,7 @@ void check_free_end(TTrack &Track, editor_track::point_ref const &point, glm::dv
 {
 	joints_tool::joint_issue nearest;
 	nearest.value = std::numeric_limits<double>::max();
-	for (auto *section : simulation::Region->sections(position, static_cast<float>(gap)))
+	for (auto const *section : simulation::Region->sections(position, static_cast<float>(gap)))
 		for (auto const &cell : section->m_cells)
 			for (auto *other : cell.m_directories.paths)
 				take_nearer(Track, point, position, other, gap, nearest);
