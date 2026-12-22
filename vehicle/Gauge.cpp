@@ -60,16 +60,17 @@ void read_motion( cParser &Parser, gauge_config &Config ) {
 
 TGaugeAnimation animation_type( std::string const &Name ) {
 
+    using enum TGaugeAnimation;
     std::map<std::string, TGaugeAnimation, std::less<>> const gaugetypes {
-        { "rot", TGaugeAnimation::gt_Rotate },
-        { "rotvar", TGaugeAnimation::gt_Rotate },
-        { "mov", TGaugeAnimation::gt_Move },
-        { "movvar", TGaugeAnimation::gt_Move },
-        { "wip", TGaugeAnimation::gt_Wiper },
-        { "dgt", TGaugeAnimation::gt_Digital }
+        { "rot", gt_Rotate },
+        { "rotvar", gt_Rotate },
+        { "mov", gt_Move },
+        { "movvar", gt_Move },
+        { "wip", gt_Wiper },
+        { "dgt", gt_Digital }
     };
     auto const lookup = gaugetypes.find( Name );
-    return lookup != gaugetypes.end() ? lookup->second : TGaugeAnimation::gt_Unknown;
+    return lookup != gaugetypes.end() ? lookup->second : gt_Unknown;
 }
 
 // the submodel of the first of the names found in the first of the models which has any, with that model
@@ -278,32 +279,34 @@ TGauge::Load_block( cParser &Input, TGauge::scratch_data &Scratchpad, double con
 void
 TGauge::Load_type( cParser &Input ) {
 
+    using enum TGaugeType;
     static std::map<std::string, TGaugeType, std::less<>> const gaugetypes {
-        { "push", TGaugeType::push },
-        { "impulse", TGaugeType::push },
-        { "return", TGaugeType::push },
-        { "delayed", TGaugeType::push_delayed },
-        { "pushtoggle", TGaugeType::pushtoggle }
+        { "push", push },
+        { "impulse", push },
+        { "return", push },
+        { "delayed", push_delayed },
+        { "pushtoggle", pushtoggle }
     };
     auto const lookup { gaugetypes.find( Input.getToken<std::string>( true, "\n\r\t  ,;" ) ) };
-    m_type = lookup != gaugetypes.end() ? lookup->second : TGaugeType::toggle; // "toggle" and default
+    m_type = lookup != gaugetypes.end() ? lookup->second : toggle; // "toggle" and default
     m_typedeclared = true;
 }
 
 void
 TGauge::Load_sound( cParser &Input, std::string_view const Key ) {
 
+    using enum sound_type;
     if( Key == "soundinc:" ) {
-        m_soundfxincrease.deserialize( Input, sound_type::single );
+        m_soundfxincrease.deserialize( Input, single );
     }
     else if( Key == "sounddec:" ) {
-        m_soundfxdecrease.deserialize( Input, sound_type::single );
+        m_soundfxdecrease.deserialize( Input, single );
     }
     else if( Key == "soundon:" ) {
-        m_soundfxon.deserialize( Input, sound_type::single );
+        m_soundfxon.deserialize( Input, single );
     }
     else if( Key == "soundoff:" ) {
-        m_soundfxoff.deserialize( Input, sound_type::single );
+        m_soundfxoff.deserialize( Input, single );
     }
     else if( Key.starts_with("sound") ) {
         // sounds assigned to specific gauge values, defined by key soundX: where X = value
@@ -312,7 +315,7 @@ TGauge::Load_sound( cParser &Input, std::string_view const Key ) {
         if( indexstart != std::string_view::npos ) {
             m_soundfxvalues.try_emplace(
                 std::stoi( std::string { Key.substr( indexstart, indexend - indexstart ) } ),
-                sound_source( m_soundtemplate ).deserialize( Input, sound_type::single ) );
+                sound_source( m_soundtemplate ).deserialize( Input, single ) );
         }
     }
 }
