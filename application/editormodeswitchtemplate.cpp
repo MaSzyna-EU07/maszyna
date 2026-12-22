@@ -411,7 +411,7 @@ std::vector<TTrack *> editor_mode::slip_to_throughs(std::optional<slip_set> cons
 void editor_mode::select_slip_laid(std::string const &name)
 {
 	auto const &records{switch_store::records()};
-	if (auto const again{std::find_if(records.begin(), records.end(), [&name](switch_store::record const &Entry) { return Entry.name == name && false == Entry.parts.empty(); })}; again != records.end())
+	if (auto const again{std::ranges::find_if(records, [&name](switch_store::record const &Entry) { return Entry.name == name && false == Entry.parts.empty(); })}; again != records.end())
 		if (auto *first{simulation::Paths.find(again->parts.front())}; first != nullptr && false == first->m_editorremoved)
 			select_track(first);
 }

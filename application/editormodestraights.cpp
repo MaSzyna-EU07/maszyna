@@ -257,7 +257,7 @@ void neighbours_in(std::vector<TTrack *> const &paths, editor_track::straight co
 {
 	for (auto *track : paths)
 	{
-		if (std::find(visited.begin(), visited.end(), track) != visited.end() || false == editor_track::is_straight(*track, tolerance))
+		if (std::ranges::find(visited, track) != visited.end() || false == editor_track::is_straight(*track, tolerance))
 			continue;
 		auto other{editor_track::find_straight(*track, tolerance)};
 		visited.insert(visited.end(), other.tracks.begin(), other.tracks.end());
