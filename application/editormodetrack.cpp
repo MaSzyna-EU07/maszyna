@@ -1209,6 +1209,373 @@ void editor_mode::render_track_name(TTrack &Track)
 		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events belong to the path by the old name: %s"), listed(edit.uses.loose).c_str());
 }
 
+// the switch shown by the switch tool, or the first one of a double switch, along the axis from its start to the end of its main track
+struct editor_mode::turnout_view
+{
+	TTrack *track{nullptr};
+	std::optional<double_switch> set;
+	glm::dvec3 origin{0.0};
+	glm::dvec2 axis{0.0, 1.0};
+	glm::dvec2 normal{-1.0, 0.0};
+	double length{0.0};
+	double offset{0.0}; // of the end of the diverging track across the axis
+	double angle{0.0}; // between the tracks at that end
+};
+
+namespace
+{
+// the tracks of a switch along its axis and across it, and how far they reach
+struct turnout_lines
+{
+	std::vector<std::vector<glm::dvec2>> lines;
+	double far_along{0.0};
+	double low_across{0.0};
+	double high_across{0.0};
+};
+
+turnout_lines turnout_lines_of(std::vector<TTrack *> const &switches, glm::dvec3 const &origin, glm::dvec2 const &axis, glm::dvec2 const &normal)
+{
+	auto const local = [&origin, &axis, &normal](glm::dvec3 const &Point) {
+		glm::dvec2 const relative{Point.x - origin.x, Point.z - origin.z};
+		return glm::dvec2{glm::dot(relative, axis), glm::dot(relative, normal)};
+	};
+	turnout_lines shape;
+	auto &[lines, far_along, low_across, high_across]{shape};
+	for (auto *each : switches)
+		for (auto const &path : each->m_paths)
+		{
+			geometry::bezier const curve{path};
+			std::vector<glm::dvec2> points;
+			for (int i = 0; i <= 24; ++i)
+			{
+				auto const point{local(curve.point(i / 24.0))};
+				far_along = std::max(far_along, point.x);
+				low_across = std::min(low_across, point.y);
+				high_across = std::max(high_across, point.y);
+				points.push_back(point);
+			}
+			lines.push_back(std::move(points));
+		}
+	return shape;
+}
+
+// where a point of the switch is drawn, given along its axis and across it
+struct turnout_scale
+{
+	float left;
+	float base;
+	float scale;
+	ImVec2 screen(glm::dvec2 const &Point) const { return ImVec2(left + static_cast<float>(Point.x) * scale, base + static_cast<float>(Point.y) * scale); }
+};
+
+// the diverging tracks first, the main ones over them
+void draw_turnout_lines(ImDrawList *list, std::vector<std::vector<glm::dvec2>> const &lines, turnout_scale const &place)
+{
+	for (auto const main : {false, true})
+		for (auto const &line : lines)
+		{
+			if ((std::abs(line.back().y - line.front().y) < 0.05) != main)
+				continue;
+			std::vector<ImVec2> drawn;
+			for (auto const &point : line)
+				drawn.push_back(place.screen(point));
+			list->AddPolyline(drawn.data(), static_cast<int>(drawn.size()), main ? IM_COL32(235, 235, 235, 255) : IM_COL32(255, 210, 60, 255), 0, 2.0f);
+		}
+}
+} // namespace
+
+// the switch in plan at one scale: the main track white, the diverging one yellow, the angle at its end, the length under
+void editor_mode::draw_turnout_plan(turnout_view const &view, std::string const &about)
+{
+	auto const &diverging{view.track->m_paths[1]};
+	auto const offset{view.offset};
+	auto const angle{view.angle};
+	auto const font{ImGui::GetFontSize()};
+	auto const width{ImGui::GetContentRegionAvail().x};
+	auto const height{std::round(font * 4.2f)};
+	auto const top{ImGui::GetCursorScreenPos()};
+	ImGui::Dummy(ImVec2(width, height));
+	if (false == about.empty() && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", about.c_str());
+	auto *list{ImGui::GetWindowDrawList()};
+	list->AddRectFilled(top, ImVec2(top.x + width, top.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
+	std::vector switches{view.track};
+	if (view.set.has_value())
+		switches.push_back(view.set->second);
+	auto const shape{turnout_lines_of(switches, view.origin, view.axis, view.normal)};
+	auto const far_along{shape.far_along};
+	auto const low_across{shape.low_across};
+	auto const high_across{shape.high_across};
+	auto const pad{std::round(font * 0.7f)};
+	auto const label{ImGui::GetTextLineHeight()};
+	auto const room{height - 2.0f * pad - label};
+	auto const scale{static_cast<float>(std::min((width - 2.0 * pad) / std::max(1.0, far_along), room / std::max(0.5, high_across - low_across)))};
+	auto const base{top.y + pad + (room - static_cast<float>(high_across - low_across) * scale) * 0.5f - static_cast<float>(low_across) * scale};
+	turnout_scale const place{top.x + pad, base, scale};
+	draw_turnout_lines(list, shape.lines, place);
+	// the point of the blades, and the angle at the end of the diverging track
+	list->AddCircleFilled(place.screen(glm::dvec2{0.0, 0.0}), 3.0f, IM_COL32(230, 80, 230, 255));
+	if (angle > 1e-6)
+	{
+		auto const text{format("1:%.1f", 1.0 / std::tan(angle))};
+		auto const size{ImGui::CalcTextSize(text.c_str())};
+		auto const at{place.screen(glm::dvec2{far_along, offset})};
+		list->AddText(ImVec2(std::round(at.x - size.x - 2.0f), std::round(offset > 0.0 ? at.y - size.y - 1.0f : at.y + 1.0f)), IM_COL32(255, 210, 60, 255), text.c_str());
+	}
+	if (diverging.radius > 0.0f)
+	{
+		auto const text{format("R %.0f", static_cast<double>(diverging.radius))};
+		auto const size{ImGui::CalcTextSize(text.c_str())};
+		auto const at{place.screen(glm::dvec2{far_along * 0.45, offset * 0.25})};
+		list->AddText(ImVec2(std::round(at.x - size.x * 0.5f), std::round(offset > 0.0 ? at.y + 3.0f : at.y - size.y - 3.0f)), IM_COL32(255, 210, 60, 200), text.c_str());
+	}
+	auto const text{format("%.2f m", far_along)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	auto const y{top.y + height - pad * 0.4f - label};
+	list->AddLine(ImVec2(top.x + pad, y + label * 0.5f), ImVec2(top.x + width - pad, y + label * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
+	list->AddRectFilled(ImVec2(top.x + (width - size.x) * 0.5f - 4.0f, y), ImVec2(top.x + (width + size.x) * 0.5f + 4.0f, y + label), ImGui::GetColorU32(ImGuiCol_FrameBg));
+	list->AddText(ImVec2(std::round(top.x + (width - size.x) * 0.5f), y), ImGui::GetColorU32(ImGuiCol_TextDisabled), text.c_str());
+}
+
+// the drives to put in place of the one of the family
+void editor_mode::render_drive_items(TTrack &Switch, int const family)
+{
+	for (int i = 0; i < static_cast<int>(m_switch.drives.size()); ++i)
+		if (ImGui::Selectable(m_switch.drives[i].name.c_str(), family == i) && i != family)
+			replace_switch_drive(Switch, i, false);
+}
+
+// the drive standing by the switch: another one in its place, the side it's on
+void editor_mode::render_standing_drive(TTrack &Switch, switch_drive const &drive)
+{
+	auto const family{drive.family};
+	auto const variant{drive.index};
+	// a drive not described for the editor is shown by its file
+	auto const described{family >= 0 && family < static_cast<int>(m_switch.drives.size())};
+	auto const &file{drive.standing.file};
+	auto const shown{described ? m_switch.drives[family].name : format("%s (%s)", file.substr(file.find_last_of('/') + 1).c_str(), STR_C("not described"))};
+	if (begin_fields("##standingdrive", 0.3f))
+	{
+		field_row("Drive##standing");
+		if (false == described)
+			ImGui::TextUnformatted(shown.c_str());
+		else if (ImGui::BeginCombo("##standing", shown.c_str()))
+		{
+			render_drive_items(Switch, family);
+			ImGui::EndCombo();
+		}
+		if (described && ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s\n%s", STR_C("Puts another drive in place of the drive of this switch, on the same side"), format(STR_C("Drive: events %s+ and %s- switch it, also in the map"), Switch.name().c_str(), Switch.name().c_str()).c_str());
+		ImGui::EndTable();
+	}
+	int side{((variant >> 1) == (variant & 1)) ? 0 : 1};
+	if (false == described)
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextDisabled("%s", STR_C("A drive not described for the editor, as the one of a double switch, which may also set the speed or carry the ballast of the switch: the editor keeps it as it is, it stays where it is when the switch is moved and goes when the last switch it throws is deleted"));
+		ImGui::PopTextWrapPos();
+	}
+	else if (segmented("standingside", side, {{0, STR_C("diverging side"), "Puts the drive of the switch on the other side of the track: the same drive, its variant for the other side"},
+	                                     {1, STR_C("other side"), "Puts the drive of the switch on the other side of the track: the same drive, its variant for the other side"}}))
+		flip_switch_drive(Switch);
+}
+
+// the drive of the switch, or one to put by it; Named: with the name of the switch, of the two of a double one
+void editor_mode::render_turnout_drive(TTrack &Switch, bool const Named)
+{
+	ImGui::PushID(&Switch);
+	if (Named)
+		ImGui::TextUnformatted(Switch.name().c_str());
+	if (false == EditorIncludes.scanned())
+		ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
+	else if (auto const drive{find_switch_drive(Switch, false)})
+		render_standing_drive(Switch, *drive);
+	else if ((simulation::Events.FindEvent(Switch.name() + "+") != nullptr && simulation::Events.FindEvent(Switch.name() + "-") != nullptr) || (m_track_name.track == &Switch && m_track_name.uses.includes > 0))
+		ImGui::TextDisabled(STR_C("Drive: events %s+ and %s- switch it, also in the map"), Switch.name().c_str(), Switch.name().c_str());
+	else
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", STR_C("No drive: the switch can't be switched during the game"));
+		render_switch_drive_choice();
+		if (m_switch.drive >= 0 && ImGui::Button(STR_C("Put the drive by the switch")))
+			place_switch_drive(Switch);
+	}
+	ImGui::PopID();
+}
+
+// the rails of the switch cut at its frog, and its movable nose
+void editor_mode::render_turnout_frogs(TTrack *track)
+{
+	bool frogs{track->SwitchExtension->m_frogs};
+	bool movable{track->SwitchExtension->m_movablenose};
+	char const *const frogtip{"Cuts the rails of the switch at its frog and lays wing rails and check rails.\n"
+	                          "Off for a switch whose include has its own model of them"};
+	char const *const nosetip{"The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails"};
+	ImGui::BeginDisabled(false == Global.Frogs);
+	if (frogs)
+		toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}, {STR_C("Movable nose"), &movable, nosetip}});
+	else
+		toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}});
+	ImGui::EndDisabled();
+	if (false == Global.Frogs && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", STR_C("Turned on with frogs yes in eu07.ini"));
+	if (Global.Frogs && (frogs != track->SwitchExtension->m_frogs || movable != track->SwitchExtension->m_movablenose))
+	{
+		auto const before{editor_track::capture(*track)};
+		track->SwitchExtension->m_frogs = frogs;
+		track->SwitchExtension->m_movablenose = movable;
+		push_track_snapshot({{track, before}});
+		editor_track::commit_parameters(*track);
+	}
+}
+
+// the double switch mirrored in the axis of its first switch
+void editor_mode::flip_double_turnout(turnout_view const &view)
+{
+	auto const &set{view.set};
+	auto const &origin{view.origin};
+	auto const &normal{view.normal};
+	auto const mirror = [&normal](glm::dvec3 const &Vector) {
+		auto const across{glm::dot(plan_of(Vector), normal)};
+		return glm::dvec3{Vector.x - 2.0 * across * normal.x, Vector.y, Vector.z - 2.0 * across * normal.y};
+	};
+	auto paths{double_paths(*set)};
+	for (auto &path : paths)
+		path.transform([&origin, &mirror](glm::dvec3 const &Point) { return origin + mirror(Point - origin); }, mirror);
+	std::string status;
+	if (false == move_double_paths(*set, paths, status))
+		ui()->set_status(status, true);
+	else
+	{
+		if (auto entry{switch_store::named(*set->first)})
+		{
+			switch_store::place(*entry, *set->first);
+			switch_store::classify(*entry, *set->first);
+			switch_store::put(*entry, alignment_store::layer_of(*set->first));
+		}
+		switch_store::follow();
+		records_to_history();
+		straight_refresh();
+		if (false == status.empty())
+			ui()->set_status(status, true);
+	}
+}
+
+// the switch turned over: of its template where it's bent into a curve, else its own shape mirrored
+void editor_mode::flip_turnout(turnout_view const &view)
+{
+	auto *track{view.track};
+	auto const &main{track->m_paths[0]};
+	auto const &origin{view.origin};
+	auto const &axis{view.axis};
+	auto const &normal{view.normal};
+	auto &tool{m_switch};
+	int const side{view.offset > 0.0 ? 1 : -1};
+	std::string notes;
+	bool done{false};
+	if (geometry::has_controls(main))
+	{
+		// bent into a curve: bent into it again of its template, turned over
+		if (auto const index{switch_template_index(*track)}; index >= 0)
+			done = apply_switch_template(*track, tool.templates[index], true, notes);
+		else
+			notes = STR_C("A switch bent into a curve of no template of the catalogue isn't flipped: delete it and lay it again");
+	}
+	else
+	{
+		// its own shape, mirrored
+		editor_track::switch_template own;
+		own.source = track;
+		for (int i = 0; i < 2; ++i)
+		{
+			auto &local{own.local[i]};
+			local = track->m_paths[i];
+			auto const tolocal = [&axis, &normal, side](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), normal) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
+			local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
+			if (side < 0)
+			{
+				local.rolls = {-local.rolls[0], -local.rolls[1]};
+				for (auto &piece : local.pieces)
+					piece.rolls = {-piece.rolls[0], -piece.rolls[1]};
+			}
+		}
+		done = apply_switch_template(*track, own, true, notes);
+	}
+	if (false == notes.empty())
+		ui()->set_status(notes, false == done);
+}
+
+void editor_mode::render_turnout_flip(turnout_view const &view)
+{
+	auto const *track{view.track};
+	// a switch of a connection laid whole or of a slip turns over with it only
+	auto const flips{template_change_blocked(*track).empty() && false == slip_of(*track).has_value() && false == crossover_of(*track).has_value()};
+	if (flips && view.set.has_value() && ImGui::Button(STR_C("Flip the side")))
+		flip_double_turnout(view);
+	else if (flips && false == view.set.has_value() && ImGui::Button(STR_C("Flip the side")))
+		flip_turnout(view);
+	if (flips)
+		item_tooltip("Mirrors the switch: the diverging track goes to the other side");
+}
+
+// one bent into a curve slides along it, the tracks next to it keeping a metre; its curve found only while the settings are open
+void editor_mode::render_bent_turnout_slide(TTrack *track)
+{
+	auto &tool{m_switch};
+	std::vector<curve_sample> bentframe;
+	std::array<TTrack *, 2> bentsides{};
+	double bentstation{0.0};
+	if (bent_switch_frame(*track, bentframe, bentsides, bentstation))
+	{
+		auto const along{nearest_station(bentframe, track->m_paths.front().points[segment_data::point::end]) - bentstation};
+		auto const back{std::max(0.0, bentstation)};
+		auto const ahead{std::max(0.0, bentframe.back().station - bentstation - along)};
+		switch_position_title();
+		ImGui::PushItemWidth(100.0f);
+		ImGui::InputDouble("##switchslide", &tool.slide_typed, 0.0, 0.0, "%.2f m");
+		item_tooltip("How far to slide the switch, in m; + goes towards the frog, - back");
+		ImGui::PopItemWidth();
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Slide along the curve")))
+			slide_switch(*track, std::clamp(tool.slide_typed, -back, ahead));
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s\n%s", STR_C("Moves the switch along the curve it's bent into by the distance typed, + towards the frog; the tracks of the curve on both sides get shorter or longer, one taken up whole goes and the switch joins what it joined, P4 of another switch say. Dragging the switch with the mouse does the same"),
+			                  format(STR_C("Room on the curve: %.2f m back, %.2f m ahead"), back, ahead).c_str());
+	}
+}
+
+void editor_mode::render_turnout_slide(turnout_view const &view)
+{
+	auto *track{view.track};
+	auto const &set{view.set};
+	auto &tool{m_switch};
+	double low{0.0};
+	double high{0.0};
+	double reach{view.length};
+	auto const slides{switch_slides(*track) && (set.has_value() ? switch_slides(*set->second) && double_room(*set, low, high, reach, m_switch.status) : switch_room(*track, low, high, m_switch.status))};
+	ImGui::PushID("turnout");
+	if (ImGui::TreeNode(STR_C("More settings")))
+	{
+		if (slides)
+		{
+			switch_position_title();
+			ImGui::PushItemWidth(100.0f);
+			ImGui::InputDouble("##switchslide", &tool.slide_typed, 0.0, 0.0, "%.2f m");
+			item_tooltip("How far to slide the switch, in m; + goes towards the frog, - back");
+			ImGui::PopItemWidth();
+			ImGui::SameLine();
+			if (ImGui::Button(STR_C("Slide along the straight")))
+				slide_switch(*track, std::clamp(tool.slide_typed, low, high - reach));
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s\n%s", STR_C("Moves the switch along its straight by the distance typed, + towards the frog; the straight paths on both sides get shorter or longer. Dragging the switch with the mouse does the same"),
+				                  format(STR_C("Room on the straight: %.2f m back, %.2f m ahead"), -low, high - reach).c_str());
+		}
+		else if (false == set.has_value())
+			render_bent_turnout_slide(track);
+		ImGui::TreePop();
+	}
+	ImGui::PopID();
+}
+
 void editor_mode::render_turnout_ui()
 {
 	auto *track{selected_track()};
@@ -1235,6 +1602,7 @@ void editor_mode::render_turnout_ui()
 	auto const offset{glm::dot(end, normal)};
 	glm::dvec2 const tangent{glm::normalize(glm::dvec2{-control.x, -control.z})};
 	auto const angle{std::atan2(std::abs(tangent.x * axis.y - tangent.y * axis.x), glm::dot(tangent, axis))};
+	turnout_view const view{track, set, origin, axis, normal, length, offset, angle};
 	std::string about;
 	if (set.has_value())
 	{
@@ -1244,83 +1612,7 @@ void editor_mode::render_turnout_ui()
 	}
 	else
 		ImGui::Text(STR_C("Length %.3f m, diverging %s, end offset %.3f m"), length, offset > 0.0 ? STR_C("right") : STR_C("left"), std::abs(offset));
-	{
-		// the switch in plan at one scale: the main track white, the diverging one yellow, the angle at its end, the length under
-		auto const font{ImGui::GetFontSize()};
-		auto const width{ImGui::GetContentRegionAvail().x};
-		auto const height{std::round(font * 4.2f)};
-		auto const top{ImGui::GetCursorScreenPos()};
-		ImGui::Dummy(ImVec2(width, height));
-		if (false == about.empty() && ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", about.c_str());
-		auto *list{ImGui::GetWindowDrawList()};
-		list->AddRectFilled(top, ImVec2(top.x + width, top.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
-		auto const local = [&](glm::dvec3 const &Point) {
-			glm::dvec2 const relative{Point.x - origin.x, Point.z - origin.z};
-			return glm::dvec2{glm::dot(relative, axis), glm::dot(relative, normal)};
-		};
-		std::vector<std::vector<glm::dvec2>> lines;
-		std::vector switches{track};
-		if (set.has_value())
-			switches.push_back(set->second);
-		double far_along{0.0};
-		double low_across{0.0};
-		double high_across{0.0};
-		for (auto *each : switches)
-			for (auto const &path : each->m_paths)
-			{
-				geometry::bezier const curve{path};
-				std::vector<glm::dvec2> points;
-				for (int i = 0; i <= 24; ++i)
-				{
-					auto const point{local(curve.point(i / 24.0))};
-					far_along = std::max(far_along, point.x);
-					low_across = std::min(low_across, point.y);
-					high_across = std::max(high_across, point.y);
-					points.push_back(point);
-				}
-				lines.push_back(std::move(points));
-			}
-		auto const pad{std::round(font * 0.7f)};
-		auto const label{ImGui::GetTextLineHeight()};
-		auto const room{height - 2.0f * pad - label};
-		auto const scale{static_cast<float>(std::min((width - 2.0 * pad) / std::max(1.0, far_along), room / std::max(0.5, high_across - low_across)))};
-		auto const base{top.y + pad + (room - static_cast<float>(high_across - low_across) * scale) * 0.5f - static_cast<float>(low_across) * scale};
-		auto const screen = [&](glm::dvec2 const &Point) { return ImVec2(top.x + pad + static_cast<float>(Point.x) * scale, base + static_cast<float>(Point.y) * scale); };
-		// the diverging tracks first, the main ones over them
-		for (auto const main : {false, true})
-			for (auto const &line : lines)
-			{
-				if ((std::abs(line.back().y - line.front().y) < 0.05) != main)
-					continue;
-				std::vector<ImVec2> drawn;
-				for (auto const &point : line)
-					drawn.push_back(screen(point));
-				list->AddPolyline(drawn.data(), static_cast<int>(drawn.size()), main ? IM_COL32(235, 235, 235, 255) : IM_COL32(255, 210, 60, 255), 0, 2.0f);
-			}
-		// the point of the blades, and the angle at the end of the diverging track
-		list->AddCircleFilled(screen(glm::dvec2{0.0, 0.0}), 3.0f, IM_COL32(230, 80, 230, 255));
-		if (angle > 1e-6)
-		{
-			auto const text{format("1:%.1f", 1.0 / std::tan(angle))};
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			auto const at{screen(glm::dvec2{far_along, offset})};
-			list->AddText(ImVec2(std::round(at.x - size.x - 2.0f), std::round(offset > 0.0 ? at.y - size.y - 1.0f : at.y + 1.0f)), IM_COL32(255, 210, 60, 255), text.c_str());
-		}
-		if (diverging.radius > 0.0f)
-		{
-			auto const text{format("R %.0f", static_cast<double>(diverging.radius))};
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			auto const at{screen(glm::dvec2{far_along * 0.45, offset * 0.25})};
-			list->AddText(ImVec2(std::round(at.x - size.x * 0.5f), std::round(offset > 0.0 ? at.y + 3.0f : at.y - size.y - 3.0f)), IM_COL32(255, 210, 60, 200), text.c_str());
-		}
-		auto const text{format("%.2f m", far_along)};
-		auto const size{ImGui::CalcTextSize(text.c_str())};
-		auto const y{top.y + height - pad * 0.4f - label};
-		list->AddLine(ImVec2(top.x + pad, y + label * 0.5f), ImVec2(top.x + width - pad, y + label * 0.5f), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
-		list->AddRectFilled(ImVec2(top.x + (width - size.x) * 0.5f - 4.0f, y), ImVec2(top.x + (width + size.x) * 0.5f + 4.0f, y + label), ImGui::GetColorU32(ImGuiCol_FrameBg));
-		list->AddText(ImVec2(std::round(top.x + (width - size.x) * 0.5f), y), ImGui::GetColorU32(ImGuiCol_TextDisabled), text.c_str());
-	}
+	draw_turnout_plan(view, about);
 	render_switch_template(*track, false);
 	// the name, the number, the rail and the kilometre of the switch, with what the scenery keeps of it
 	if (ImGui::CollapsingHeader(STR_C("Details##switchdetails")))
@@ -1330,207 +1622,16 @@ void editor_mode::render_turnout_ui()
 		if (angle > 1e-6)
 			ImGui::Text(STR_C("Angle 1:%.2f (%.4f deg), R in the entry %.0f m"), 1.0 / std::tan(angle), glm::degrees(angle), diverging.radius);
 	}
-	auto const drive_ui = [&](TTrack &Switch) {
-		ImGui::PushID(&Switch);
-		if (set.has_value())
-			ImGui::TextUnformatted(Switch.name().c_str());
-		if (false == EditorIncludes.scanned())
-			ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
-		else if (auto const drive{find_switch_drive(Switch, false)})
-		{
-			auto const family{drive->family};
-			auto const variant{drive->index};
-			// a drive not described for the editor is shown by its file
-			auto const described{family >= 0 && family < static_cast<int>(m_switch.drives.size())};
-			auto const &file{drive->standing.file};
-			auto const shown{described ? m_switch.drives[family].name : format("%s (%s)", file.substr(file.find_last_of('/') + 1).c_str(), STR_C("not described"))};
-			if (begin_fields("##standingdrive", 0.3f))
-			{
-				field_row("Drive##standing");
-				if (false == described)
-					ImGui::TextUnformatted(shown.c_str());
-				else if (ImGui::BeginCombo("##standing", shown.c_str()))
-				{
-					for (int i = 0; i < static_cast<int>(m_switch.drives.size()); ++i)
-						if (ImGui::Selectable(m_switch.drives[i].name.c_str(), family == i) && i != family)
-							replace_switch_drive(Switch, i, false);
-					ImGui::EndCombo();
-				}
-				if (described && ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s\n%s", STR_C("Puts another drive in place of the drive of this switch, on the same side"), format(STR_C("Drive: events %s+ and %s- switch it, also in the map"), Switch.name().c_str(), Switch.name().c_str()).c_str());
-				ImGui::EndTable();
-			}
-			int side{((variant >> 1) == (variant & 1)) ? 0 : 1};
-			if (false == described)
-			{
-				ImGui::PushTextWrapPos(0.0f);
-				ImGui::TextDisabled("%s", STR_C("A drive not described for the editor, as the one of a double switch, which may also set the speed or carry the ballast of the switch: the editor keeps it as it is, it stays where it is when the switch is moved and goes when the last switch it throws is deleted"));
-				ImGui::PopTextWrapPos();
-			}
-			else if (segmented("standingside", side, {{0, STR_C("diverging side"), "Puts the drive of the switch on the other side of the track: the same drive, its variant for the other side"},
-			                                     {1, STR_C("other side"), "Puts the drive of the switch on the other side of the track: the same drive, its variant for the other side"}}))
-				flip_switch_drive(Switch);
-		}
-		else if ((simulation::Events.FindEvent(Switch.name() + "+") != nullptr && simulation::Events.FindEvent(Switch.name() + "-") != nullptr) || (m_track_name.track == &Switch && m_track_name.uses.includes > 0))
-			ImGui::TextDisabled(STR_C("Drive: events %s+ and %s- switch it, also in the map"), Switch.name().c_str(), Switch.name().c_str());
-		else
-		{
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", STR_C("No drive: the switch can't be switched during the game"));
-			render_switch_drive_choice();
-			if (m_switch.drive >= 0 && ImGui::Button(STR_C("Put the drive by the switch")))
-				place_switch_drive(Switch);
-		}
-		ImGui::PopID();
-	};
-	drive_ui(*track);
+	render_turnout_drive(*track, set.has_value());
 	if (set.has_value())
-		drive_ui(*set->second);
-	{
-		bool frogs{track->SwitchExtension->m_frogs};
-		bool movable{track->SwitchExtension->m_movablenose};
-		char const *const frogtip{"Cuts the rails of the switch at its frog and lays wing rails and check rails.\n"
-		                          "Off for a switch whose include has its own model of them"};
-		char const *const nosetip{"The nose of the frog moves with the blades over to the wing rail of the track set, leaving no gap; the frog has no check rails"};
-		ImGui::BeginDisabled(false == Global.Frogs);
-		if (frogs)
-			toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}, {STR_C("Movable nose"), &movable, nosetip}});
-		else
-			toggle_chips("switchfrogs", {{STR_C("Frog and check rails made from the rails"), &frogs, frogtip}});
-		ImGui::EndDisabled();
-		if (false == Global.Frogs && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", STR_C("Turned on with frogs yes in eu07.ini"));
-		if (Global.Frogs && (frogs != track->SwitchExtension->m_frogs || movable != track->SwitchExtension->m_movablenose))
-		{
-			auto const before{editor_track::capture(*track)};
-			track->SwitchExtension->m_frogs = frogs;
-			track->SwitchExtension->m_movablenose = movable;
-			push_track_snapshot({{track, before}});
-			editor_track::commit_parameters(*track);
-		}
-	}
+		render_turnout_drive(*set->second, true);
+	render_turnout_frogs(track);
 	if (false == m_switch.status.empty())
 		ImGui::TextWrapped("%s", m_switch.status.c_str());
 
-	auto &tool{m_switch};
 	ImGui::Separator();
-	auto const finish_set = [&](std::string const &Status) {
-		switch_store::follow();
-		records_to_history();
-		straight_refresh();
-		if (false == Status.empty())
-			ui()->set_status(Status, true);
-	};
-	int const side{offset > 0.0 ? 1 : -1};
-	// a switch of a connection laid whole or of a slip turns over with it only
-	auto const flips{template_change_blocked(*track).empty() && false == slip_of(*track).has_value() && false == crossover_of(*track).has_value()};
-	if (flips && set.has_value() && ImGui::Button(STR_C("Flip the side")))
-	{
-		auto const mirror = [&](glm::dvec3 const &Vector) {
-			auto const across{glm::dot(plan_of(Vector), normal)};
-			return glm::dvec3{Vector.x - 2.0 * across * normal.x, Vector.y, Vector.z - 2.0 * across * normal.y};
-		};
-		auto paths{double_paths(*set)};
-		for (auto &path : paths)
-			path.transform([&origin, &mirror](glm::dvec3 const &Point) { return origin + mirror(Point - origin); }, mirror);
-		std::string status;
-		if (false == move_double_paths(*set, paths, status))
-			ui()->set_status(status, true);
-		else
-		{
-			if (auto entry{switch_store::named(*set->first)})
-			{
-				switch_store::place(*entry, *set->first);
-				switch_store::classify(*entry, *set->first);
-				switch_store::put(*entry, alignment_store::layer_of(*set->first));
-			}
-			finish_set(status);
-		}
-	}
-	else if (flips && false == set.has_value() && ImGui::Button(STR_C("Flip the side")))
-	{
-		std::string notes;
-		bool done{false};
-		if (geometry::has_controls(main))
-		{
-			// bent into a curve: bent into it again of its template, turned over
-			if (auto const index{switch_template_index(*track)}; index >= 0)
-				done = apply_switch_template(*track, tool.templates[index], true, notes);
-			else
-				notes = STR_C("A switch bent into a curve of no template of the catalogue isn't flipped: delete it and lay it again");
-		}
-		else
-		{
-			// its own shape, mirrored
-			editor_track::switch_template own;
-			own.source = track;
-			for (int i = 0; i < 2; ++i)
-			{
-				auto &local{own.local[i]};
-				local = track->m_paths[i];
-				auto const tolocal = [&](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), normal) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
-				local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
-				if (side < 0)
-				{
-					local.rolls = {-local.rolls[0], -local.rolls[1]};
-					for (auto &piece : local.pieces)
-						piece.rolls = {-piece.rolls[0], -piece.rolls[1]};
-				}
-			}
-			done = apply_switch_template(*track, own, true, notes);
-		}
-		if (false == notes.empty())
-			ui()->set_status(notes, false == done);
-	}
-	if (flips)
-		item_tooltip("Mirrors the switch: the diverging track goes to the other side");
-	double low{0.0};
-	double high{0.0};
-	double reach{length};
-	auto const slides{switch_slides(*track) && (set.has_value() ? switch_slides(*set->second) && double_room(*set, low, high, reach, m_switch.status) : switch_room(*track, low, high, m_switch.status))};
-	ImGui::PushID("turnout");
-	if (ImGui::TreeNode(STR_C("More settings")))
-	{
-		if (slides)
-		{
-			switch_position_title();
-			ImGui::PushItemWidth(100.0f);
-			ImGui::InputDouble("##switchslide", &tool.slide_typed, 0.0, 0.0, "%.2f m");
-			item_tooltip("How far to slide the switch, in m; + goes towards the frog, - back");
-			ImGui::PopItemWidth();
-			ImGui::SameLine();
-			if (ImGui::Button(STR_C("Slide along the straight")))
-				slide_switch(*track, std::clamp(tool.slide_typed, low, high - reach));
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s\n%s", STR_C("Moves the switch along its straight by the distance typed, + towards the frog; the straight paths on both sides get shorter or longer. Dragging the switch with the mouse does the same"),
-				                  format(STR_C("Room on the straight: %.2f m back, %.2f m ahead"), -low, high - reach).c_str());
-		}
-		else if (false == set.has_value())
-		{
-			// one bent into a curve slides along it, the tracks next to it keeping a metre; its curve found only while the settings are open
-			std::vector<curve_sample> bentframe;
-			std::array<TTrack *, 2> bentsides{};
-			double bentstation{0.0};
-			if (bent_switch_frame(*track, bentframe, bentsides, bentstation))
-			{
-				auto const along{nearest_station(bentframe, track->m_paths.front().points[segment_data::point::end]) - bentstation};
-				auto const back{std::max(0.0, bentstation)};
-				auto const ahead{std::max(0.0, bentframe.back().station - bentstation - along)};
-				switch_position_title();
-				ImGui::PushItemWidth(100.0f);
-				ImGui::InputDouble("##switchslide", &tool.slide_typed, 0.0, 0.0, "%.2f m");
-				item_tooltip("How far to slide the switch, in m; + goes towards the frog, - back");
-				ImGui::PopItemWidth();
-				ImGui::SameLine();
-				if (ImGui::Button(STR_C("Slide along the curve")))
-					slide_switch(*track, std::clamp(tool.slide_typed, -back, ahead));
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s\n%s", STR_C("Moves the switch along the curve it's bent into by the distance typed, + towards the frog; the tracks of the curve on both sides get shorter or longer, one taken up whole goes and the switch joins what it joined, P4 of another switch say. Dragging the switch with the mouse does the same"),
-					                  format(STR_C("Room on the curve: %.2f m back, %.2f m ahead"), back, ahead).c_str());
-			}
-		}
-		ImGui::TreePop();
-	}
-	ImGui::PopID();
+	render_turnout_flip(view);
+	render_turnout_slide(view);
 	ImGui::Separator();
 	ImGui::TextDisabled("%s", STR_C("The textures, the speed and the other properties of the switch are in the inspector"));
 }

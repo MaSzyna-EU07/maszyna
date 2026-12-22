@@ -3719,6 +3719,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_path_geometry(TTrack *track, bool const geometry);
 	void path_events_changed(TTrack *track, editor_track::state const &before);
 	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
+	struct turnout_view;
+	static void draw_turnout_plan(turnout_view const &view, std::string const &about);
+	void render_standing_drive(TTrack &Switch, switch_drive const &drive);
+	void render_turnout_drive(TTrack &Switch, bool const Named);
+	void render_turnout_frogs(TTrack *track);
+	void flip_double_turnout(turnout_view const &view);
+	void flip_turnout(turnout_view const &view);
+	void render_turnout_flip(turnout_view const &view);
+	void render_bent_turnout_slide(TTrack *track);
+	void render_turnout_slide(turnout_view const &view);
+	void render_drive_items(TTrack &Switch, int const family);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
