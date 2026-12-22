@@ -36,7 +36,6 @@ using world_source_record::MakeField;
 using world_source_record::Measured;
 using world_source_record::Naming;
 using world_source_record::Optional;
-using world_source_record::Ranged;
 
 // a text which is what is ahead of a word as written (its line end, the white space, the comments), not a value: no slot
 constexpr Field leading(std::string_view const name, std::string_view const help) {
@@ -128,15 +127,15 @@ std::vector<std::string> configWords(Record const &record) {
 
 // atmo ... endatmo (state_serializer::deserialize_atmo()): the colour of old, the range of the fog, its colour of old and the overcast;
 // what follows the overcast the game reads past
-constexpr std::array atmo_fields{Ranged(MakeField("red", FieldKind::real, "the colour of the atmosphere, no longer used: red"), 0., 1.),
-                                 Ranged(MakeField("green", FieldKind::real, "the colour of the atmosphere, no longer used: green"), 0., 1.),
-                                 Ranged(MakeField("blue", FieldKind::real, "the colour of the atmosphere, no longer used: blue"), 0., 1.),
-                                 Ranged(Measured(MakeField("fog start", FieldKind::real, "the range of the fog, drawn between this and the end"), "m"), 0., 25000.),
-                                 Ranged(Measured(MakeField("fog end", FieldKind::real, "the range of the fog, drawn between the start and this"), "m"), 0., 25000.),
-                                 Ranged(MakeField("fog red", FieldKind::real, "the colour of the fog, no longer used: red"), 0., 1.),
-                                 Ranged(MakeField("fog green", FieldKind::real, "the colour of the fog, no longer used: green"), 0., 1.),
-                                 Ranged(MakeField("fog blue", FieldKind::real, "the colour of the fog, no longer used: blue"), 0., 1.),
-                                 Optional(Ranged(MakeField("overcast", FieldKind::real, "the clouds, 0 to 2; a negative value draws one up to its size"), -2., 2.))};
+constexpr std::array atmo_fields{MakeField("red", FieldKind::real, "the colour of the atmosphere, no longer used: red, 0 to 1"),
+                                 MakeField("green", FieldKind::real, "the colour of the atmosphere, no longer used: green, 0 to 1"),
+                                 MakeField("blue", FieldKind::real, "the colour of the atmosphere, no longer used: blue, 0 to 1"),
+                                 Measured(MakeField("fog start", FieldKind::real, "the range of the fog, drawn between this and the end"), "m"),
+                                 Measured(MakeField("fog end", FieldKind::real, "the range of the fog, drawn between the start and this"), "m"),
+                                 MakeField("fog red", FieldKind::real, "the colour of the fog, no longer used: red, 0 to 1"),
+                                 MakeField("fog green", FieldKind::real, "the colour of the fog, no longer used: green, 0 to 1"),
+                                 MakeField("fog blue", FieldKind::real, "the colour of the fog, no longer used: blue, 0 to 1"),
+                                 Optional(MakeField("overcast", FieldKind::real, "the clouds, 0 to 2; a negative value draws one up to its size"))};
 constexpr std::array atmo_forms{Form{"atmo", atmo_fields}};
 
 std::string readAtmo(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
@@ -164,8 +163,8 @@ std::vector<std::string> atmoWords(Record const &record) {
 
 // time ... endtime (state_serializer::deserialize_time()): the hour and the minute of the start, written h:mm, and the sunrise and the
 // sunset of old, which the game reads past and the starters show
-constexpr std::array time_fields{Ranged(Measured(MakeField("hour", FieldKind::integer, "the hour of the start"), "h"), 0., 23.),
-                                 Ranged(Measured(MakeField("minute", FieldKind::integer, "the minute of the start"), "min"), 0., 59.),
+constexpr std::array time_fields{Measured(MakeField("hour", FieldKind::integer, "the hour of the start, 0 to 23"), "h"),
+                                 Measured(MakeField("minute", FieldKind::integer, "the minute of the start, 0 to 59"), "min"),
                                  Listed(MakeField("old", FieldKind::text, "the sunrise and the sunset of old, no longer used"))};
 constexpr std::array time_forms{Form{"time", time_fields}};
 
@@ -274,7 +273,7 @@ constexpr std::array camera_fields{Measured(MakeField("x", FieldKind::real, "whe
                                    Measured(MakeField("pitch", FieldKind::real, "the turn of the camera about the axis x"), "deg"),
                                    Measured(MakeField("heading", FieldKind::real, "the turn of the camera about the axis y"), "deg"),
                                    Measured(MakeField("roll", FieldKind::real, "the turn of the camera about the axis z"), "deg"),
-                                   Optional(Ranged(MakeField("number", FieldKind::integer, "the number of the camera, 0 to 9; -1 or none for the next one"), -1., 9.))};
+                                   Optional(MakeField("number", FieldKind::integer, "the number of the camera, 0 to 9; -1 or none for the next one"))};
 constexpr std::array camera_forms{Form{"camera", camera_fields}};
 
 std::string readCamera(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
@@ -372,7 +371,7 @@ constexpr Field skin{MakeField("skin", FieldKind::text, "its skin")};
 constexpr Field mmd{MakeField("mmd", FieldKind::text, "its .mmd and .fiz, without the extension")};
 constexpr Field vehicle_offset{Measured(MakeField("offset", FieldKind::real, "alone: its place from the start of the track; in a trainset the gap to the one ahead, -1 turned"), "m")};
 constexpr Field driver{MakeField("driver", FieldKind::text, "who drives it: nobody, headdriver, reardriver, passenger, ...")};
-constexpr Field load_count{Ranged(MakeField("load count", FieldKind::integer, "how much it carries"), 0., 1.e9)};
+constexpr Field load_count{MakeField("load count", FieldKind::integer, "how much it carries, 0 for nothing")};
 constexpr Field load_type{Optional(MakeField("load type", FieldKind::text, "what it carries; none with a count of 0"))};
 constexpr std::array vehicle_fields{range_max,
                                     range_min,
@@ -532,7 +531,8 @@ std::string TrainsetReading::vehicle() {
 	auto const &coupling{all[at + 10]};
 	auto const dot{coupling.find('.')};
 	vehicle.push_back(integer(coupling.substr(0, dot)));
-	vehicle.push_back(dot == std::string::npos ? world_source_record::AbsentValue() : text(coupling.substr(dot + 1)));
+	// "3." the game reads as 3 with no parameters
+	vehicle.push_back(dot == std::string::npos || dot + 1 == coupling.size() ? world_source_record::AbsentValue() : text(coupling.substr(dot + 1)));
 	auto const end{readLoad(all, at + 11, vehicle, dropped)};
 	if (end == 0)
 		return "a vehicle in it which doesn't end where the game ends it";

@@ -179,6 +179,27 @@ TEST_CASE("a trainset is laid out as written: its vehicles each with what is ahe
 	}
 }
 
+TEST_CASE("what pctga writes oddly still makes records: a coupling with an empty parameters, an endtrainset alone, values past the usual ranges") {
+	// "3." the game reads as 3 with no parameters
+	auto const trainset{made(TrainsetType(), "trainset a Tor 0 0 node -1 0 A dynamic f s m 0 headdriver 3. 0 enddynamic endtrainset")};
+	CHECK_FALSE(trainset.values[static_cast<std::size_t>(TrainsetField::vehicles)].groups[0][static_cast<std::size_t>(VehicleField::parameters)].present);
+	// the game reads these as they are: a hard range would keep them text
+	static_cast<void>(made(AtmoType(), "atmo 0 0 0 500 40000 0.5 0.5 0.5 3 endatmo"));
+	static_cast<void>(made(TimeType(), "time 25:70 0:00 0:00 endtime"));
+	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 12 endcamera"));
+	static_cast<void>(made(VehicleType(), "node -1 0 A dynamic f s m Tor 5 nobody 0 -1 coal enddynamic"));
+	// the statements after an endtrainset without its trainset, and after words no statement begins with (a mark written "/$n"), which
+	// the loader reads past, are scanned on
+	world_source_checks::Register();
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::RecordPieces("endtrainset\n/$n The name\nsky cumulus endsky\n")};
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	CHECK(census.records.contains("sky"));
+	CHECK(world_source_record::Text(pieces) == "endtrainset\n/$n The name\nsky cumulus endsky\n");
+	CHECK(std::ranges::any_of(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }));
+}
+
 TEST_CASE("a comment glued to a word of a trainset is kept: ahead of the next vehicle, or after the end of the trainset") {
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);

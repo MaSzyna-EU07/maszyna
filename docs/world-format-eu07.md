@@ -1977,6 +1977,10 @@ records of these types, each made only where the game reads its statement made a
 | vehicle (`node dynamic` alone) | `DYNC` | the ranges, the name, the folder, the skin, the `.mmd`, the track, the offset in m, the driver, the speed in km/h, the load count, the load type (optional), the destination (optional) |
 | `trainset` | `TRNS` | the name, the track, the offset in m, the speed in km/h, whether it is `reversed`, its vehicles (a list of groups: what is ahead of the vehicle as written, the ranges, the name, the folder, the skin, the `.mmd`, the offset, the driver, the couplings, the parameters after them, the load count, the load type, the destination), the assignment (optional: the language and the text) and what is ahead of `endtrainset` |
 
+No field of these types has a hard range: the loader reads the values as they are, so a value past the usual one is a record too, and
+the usual ranges are in the help of the fields. The scan takes an `endtrainset` alone as a statement and reads past a word no statement
+of the loader begins with (a mark written `/$n`), as the loader does, rather than leaving the rest of the file text.
+
 A trainset keeps its lines: the marks of the starters (`//$o`), the vehicles commented out and the line ends between its vehicles
 are in what is ahead of each vehicle, given back as written (the fields kept as written, `Field::verbatim`, are only these: `lead`
 of a vehicle, `reversed lead`, `assignment lead` and `end lead` of a trainset; each holds nothing but white space, comments and the

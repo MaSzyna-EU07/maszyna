@@ -613,6 +613,16 @@ struct Found {
 	Type const *type{nullptr};
 };
 
+// a word the loader begins a statement with (the table of state_serializer::deserialize_statement() and the words it reads apart), or
+// which the parser reads itself (cond, include): the scan reads past only a word that is neither
+bool loaderReads(std::string_view const keyword) {
+	static constexpr std::array<std::string_view, 32> words{"area",      "isolated",  "assignment", "atmo",      "camera",    "config",   "description", "event",
+	                                                       "lua",       "firstinit", "group",      "endgroup",  "light",     "node",     "origin",      "endorigin",
+	                                                       "scale",     "endscale",  "rotate",     "sky",       "test",      "time",     "trainset",    "weather",
+	                                                       "terrain",   "editorterrain", "endtrainset", "reversed", "catenary", "skin", "cond", "include"};
+	return std::ranges::find(words, keyword) != words.end() || keyword == "endcond";
+}
+
 // the statement starting at the keyword read; false where the text holds something the scan doesn't know (the rest of it then text)
 bool scanStatement(Tokens &tokens, Found &found) {
 	auto const keyword{tokens.Lower()};
@@ -627,7 +637,9 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		found.end = tokens.End();
 		return true;
 	}
-	if (keyword == "endorigin" || keyword == "endscale" || keyword == "group" || keyword == "endgroup" || keyword == "firstinit" || keyword == "lua") {
+	// a word alone, as the loader reads it: an endtrainset without its trainset is one too (calkowo_v2/v2_dekoracje.scm has one)
+	if (keyword == "endorigin" || keyword == "endscale" || keyword == "group" || keyword == "endgroup" || keyword == "firstinit" || keyword == "lua"
+	    || keyword == "endtrainset") {
 		if (keyword == "lua" && false == tokens.Next())
 			return false;
 		found.end = tokens.End();
@@ -655,6 +667,13 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		return true;
 	}
 	auto const end{world_source_prefab::StatementEnd(keyword)};
+	if (end.empty() && false == loaderReads(keyword)) {
+		// a word no statement begins with: the loader logs it and goes on from the next word (state_serializer::deserialize_statement()),
+		// and so does the scan (baltyk_euro2012.scn begins with "/$n")
+		found.kind = "a word no statement begins with";
+		found.end = tokens.End();
+		return true;
+	}
 	if (end.empty() || false == tokens.SkipUntil(end))
 		return false;
 	found.end = tokens.End();
