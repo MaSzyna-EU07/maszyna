@@ -1100,33 +1100,87 @@ void editor_mode::draw_tape() const
 	}
 }
 
+// a point of the tape; the third one starts a new measurement
+void editor_mode::press_measure()
+{
+	if (m_tape.points.size() >= 2)
+		m_tape.points.clear();
+	m_tape.points.push_back(m_tape.mouse);
+}
+
+// a point of the trace of the route taken away or added
+void editor_mode::press_route_trace(track_intent const &Intent)
+{
+	if (Intent.index >= 0)
+		m_route.trace.points.erase(m_route.trace.points.begin() + Intent.index);
+	else
+		m_route.trace.points.push_back(Intent.position);
+	route_trace_fit();
+}
+
+// a point of the track being laid, once the press is known to have hit the view
+void editor_mode::press_lay()
+{
+	GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
+		if (viewport_click())
+			lay_click();
+	});
+}
+
+// the track in or out of the set of straights
+void editor_mode::press_straight_set(TTrack *hovered)
+{
+	GfxRenderer->Pick_Node_Callback([this, hovered](scene::basic_node *node) {
+		auto *track{hovered != nullptr ? hovered : dynamic_cast<TTrack *>(node)};
+		if (viewport_click() && track != nullptr)
+			toggle_straight_set(*track);
+	});
+}
+
+// the drag which places a switch on the track
+void editor_mode::press_switch_at(track_intent const &Intent)
+{
+	// the press took a track not selected for the switch: let go with no drag it only selects the track
+	if (Intent.track != nullptr && Intent.track != selected_track())
+		select_track(Intent.track);
+	auto const &io{ImGui::GetIO()};
+	m_switch.pressed_at = {io.MousePos.x, io.MousePos.y};
+	start_switch_placement();
+}
+
+// the switch taken to be slid along its track
+void editor_mode::press_switch_slide(track_intent const &Intent)
+{
+	if (Intent.track != nullptr)
+	{
+		if (m_track_tab == track_tab::path)
+			m_track_set.clear();
+		select_track(Intent.track);
+		switch_slide_start(*Intent.track);
+	}
+}
+
+// a marker of a fouling point standing wrong moved to its place, or one put where there is none
+void editor_mode::press_fouling(track_intent const &Intent)
+{
+	if (Intent.path == 1)
+		m_fouling.fix(Intent.index);
+	else
+		m_fouling.place(Intent.index);
+}
+
 void editor_mode::track_press(track_intent const &Intent)
 {
 	using kind = track_intent::kind;
 	switch (Intent.what)
 	{
-	case kind::measure:
-		if (m_tape.points.size() >= 2)
-			m_tape.points.clear();
-		m_tape.points.push_back(m_tape.mouse);
-		return;
-	case kind::route_trace:
-		if (Intent.index >= 0)
-			m_route.trace.points.erase(m_route.trace.points.begin() + Intent.index);
-		else
-			m_route.trace.points.push_back(Intent.position);
-		route_trace_fit();
-		return;
+	case kind::measure: press_measure(); return;
+	case kind::route_trace: press_route_trace(Intent); return;
 	case kind::lay_end:
 		if (m_lay.points.empty() && start_extend(Intent.snap))
 			return;
 		[[fallthrough]];
-	case kind::lay:
-		GfxRenderer->Pick_Node_Callback([this](scene::basic_node * /*node*/) {
-			if (viewport_click())
-				lay_click();
-		});
-		return;
+	case kind::lay: press_lay(); return;
 	case kind::sweep: sweep_press(); return;
 	case kind::box: start_track_box(Intent.index == 1); return;
 	case kind::pick_style:
@@ -1143,16 +1197,7 @@ void editor_mode::track_press(track_intent const &Intent)
 		return;
 	case kind::point: point_drag_start(Intent.point); return;
 	case kind::gizmo: return;
-	case kind::straight_set:
-	{
-		auto *hovered{Intent.track};
-		GfxRenderer->Pick_Node_Callback([this, hovered](scene::basic_node *node) {
-			auto *track{hovered != nullptr ? hovered : dynamic_cast<TTrack *>(node)};
-			if (viewport_click() && track != nullptr)
-				toggle_straight_set(*track);
-		});
-		return;
-	}
+	case kind::straight_set: press_straight_set(Intent.track); return;
 	case kind::straight_break: start_straight_gesture(1); return;
 	case kind::detour: add_detour_point(); return;
 	case kind::straight_tool:
@@ -1175,16 +1220,7 @@ void editor_mode::track_press(track_intent const &Intent)
 		m_route.grip = Intent.index;
 		handle_drag_start(Intent.position);
 		return;
-	case kind::switch_at:
-	{
-		// the press took a track not selected for the switch: let go with no drag it only selects the track
-		if (Intent.track != nullptr && Intent.track != selected_track())
-			select_track(Intent.track);
-		auto const &io{ImGui::GetIO()};
-		m_switch.pressed_at = {io.MousePos.x, io.MousePos.y};
-		start_switch_placement();
-		return;
-	}
+	case kind::switch_at: press_switch_at(Intent); return;
 	case kind::switch_free:
 	{
 		auto const &io{ImGui::GetIO()};
@@ -1199,12 +1235,7 @@ void editor_mode::track_press(track_intent const &Intent)
 	case kind::srk_boundary: m_srk.boundary_click(); return;
 	case kind::srk_joint: m_srk.joint_click(); return;
 	case kind::atp: m_atp.Click(); return;
-	case kind::fouling:
-		if (Intent.path == 1)
-			m_fouling.fix(Intent.index);
-		else
-			m_fouling.place(Intent.index);
-		return;
+	case kind::fouling: press_fouling(Intent); return;
 	case kind::extend_end:
 		if (false == start_extend(Intent.snap))
 			point_drag_start(Intent.snap.point);
@@ -1219,15 +1250,7 @@ void editor_mode::track_press(track_intent const &Intent)
 		if (Intent.track != nullptr)
 			signal_read_pick(*Intent.track, Intent.path, Intent.index == 1);
 		return;
-	case kind::switch_slide:
-		if (Intent.track != nullptr)
-		{
-			if (m_track_tab == track_tab::path)
-				m_track_set.clear();
-			select_track(Intent.track);
-			switch_slide_start(*Intent.track);
-		}
-		return;
+	case kind::switch_slide: press_switch_slide(Intent); return;
 	case kind::select:
 	case kind::none: track_click_select(Intent.track); return;
 	}
