@@ -2723,6 +2723,112 @@ int srk_tool::length_of(TTrack const *Track) const
 	return -1;
 }
 
+// the switches can be given their names; false, told why, when not
+bool srk_tool::names_allowed(std::vector<std::pair<TTrack *, std::string>> &names, std::unordered_set<TTrack const *> const &own)
+{
+	for (auto &[track, name] : names)
+	{
+		std::string reason;
+		TTrack *owner{nullptr};
+		if (false == scene::Layers.editable(track, &reason))
+		{
+			refuse(format(STR_C("%s can't be renamed: %s"), track->name().c_str(), reason.c_str()));
+			return false;
+		}
+		if (false == editor_track::name_valid(*track, name, reason, &owner) && (owner == nullptr || own.count(owner) == 0))
+		{
+			refuse(format(STR_C("%s can't be named %s: %s"), track->name().c_str(), name.c_str(), reason.c_str()));
+			return false;
+		}
+	}
+	return true;
+}
+
+// the events aiming at a switch by its old name or named after it, <name>:event0, the editor doesn't write: renamed, the
+// switch would lose them. they're listed first, the same renames clicked again go ahead
+bool srk_tool::numbering_confirmed(std::vector<std::pair<TTrack *, std::string>> const &names, std::string const &code)
+{
+	std::vector<std::string> unwritten;
+	std::string key{code};
+	for (auto const &[track, name] : names)
+	{
+		if (track->name() == name)
+			continue;
+		key += ' ' + track->name() + '>' + name;
+		auto const uses{editor_track::uses_of_name(*track)};
+		for (auto const *events : {&uses.events, &uses.loose})
+			for (auto const &event : *events)
+				unwritten.push_back(track->name() + ": " + event);
+	}
+	if (unwritten.empty() || m_numbering_confirm == key)
+		m_numbering_confirm.clear();
+	else
+	{
+		m_numbering_confirm = key;
+		std::string listed;
+		for (std::size_t i = 0; i < unwritten.size() && i < 6; ++i)
+			listed += (i > 0 ? ", " : "") + unwritten[i];
+		if (unwritten.size() > 6)
+			listed += format(" (+%zu)", unwritten.size() - 6);
+		refuse(format(STR_C("These events aim at the switches by their old names, the editor doesn't write them and they'd lose them: %s. Number the switches again to rename them anyway"), listed.c_str()));
+		return false;
+	}
+	return true;
+}
+
+// the switches renamed in the store of the switches, their states before captured
+void srk_tool::rename_in_store(std::vector<std::pair<TTrack *, std::string>> const &names, std::vector<station::unit> const &units, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before)
+{
+	std::map<std::string, std::string, std::less<>> parts;
+	std::map<std::string, std::string, std::less<>> bases;
+	for (auto const &[track, name] : names)
+		if (track->name() != name)
+		{
+			before.emplace_back(track, editor_track::capture(*track));
+			parts[track->name()] = name;
+		}
+	for (std::size_t index = 0; index < units.size(); ++index)
+		if (false == units[index].record.empty())
+			bases[units[index].record] = station::switch_name(code, static_cast<int>(index) + 1, 0, 1);
+	switch_store::rename(parts, bases);
+}
+
+// the objects of the scenery naming a switch, as the lanterns of rainsted/lwzm.inc, follow it
+std::vector<std::pair<scene::instance_handle, std::vector<std::string>>> srk_tool::objects_following(std::vector<std::pair<TTrack *, std::string>> const &names) const
+{
+	std::map<std::string, std::string, std::less<>> renamed;
+	for (auto const &[track, name] : names)
+		if (track->name() != name)
+			renamed[ToLower(track->name())] = name;
+	std::vector<std::pair<scene::instance_handle, std::vector<std::string>>> following;
+	for (auto &standing : m_templates.standing_templates([](std::string const &) { return true; }))
+	{
+		auto changed{false};
+		for (auto &value : standing.values)
+			if (auto const found{renamed.find(ToLower(value))}; found != renamed.end())
+			{
+				value = found->second;
+				changed = true;
+			}
+		if (changed)
+			following.emplace_back(standing.instance, std::move(standing.values));
+	}
+	return following;
+}
+
+// the numbers of the switches in the store of the switches; how many changed
+std::size_t srk_tool::number_in_store(std::vector<station::unit> const &units)
+{
+	std::size_t numbered{0};
+	for (std::size_t index = 0; index < units.size(); ++index)
+		if (auto const record{switch_store::named(*units[index].parts.front())}; record && record->number != std::to_string(index + 1))
+		{
+			switch_store::number(record->name, std::to_string(index + 1));
+			++numbered;
+		}
+	return numbered;
+}
+
 void srk_tool::number_switches()
 {
 	begin_status();
@@ -2746,94 +2852,18 @@ void srk_tool::number_switches()
 			names.emplace_back(units[index].parts[part], station::switch_name(code, static_cast<int>(index) + 1, part, units[index].parts.size()));
 			own.insert(units[index].parts[part]);
 		}
-	for (auto &[track, name] : names)
-	{
-		std::string reason;
-		TTrack *owner{nullptr};
-		if (false == scene::Layers.editable(track, &reason))
-		{
-			refuse(format(STR_C("%s can't be renamed: %s"), track->name().c_str(), reason.c_str()));
-			return;
-		}
-		if (false == editor_track::name_valid(*track, name, reason, &owner) && (owner == nullptr || own.count(owner) == 0))
-		{
-			refuse(format(STR_C("%s can't be named %s: %s"), track->name().c_str(), name.c_str(), reason.c_str()));
-			return;
-		}
-	}
-	// the events aiming at a switch by its old name or named after it, <name>:event0, the editor doesn't write: renamed, the
-	// switch would lose them. they're listed first, the same renames clicked again go ahead
-	{
-		std::vector<std::string> unwritten;
-		std::string key{code};
-		for (auto const &[track, name] : names)
-		{
-			if (track->name() == name)
-				continue;
-			key += ' ' + track->name() + '>' + name;
-			auto const uses{editor_track::uses_of_name(*track)};
-			for (auto const *events : {&uses.events, &uses.loose})
-				for (auto const &event : *events)
-					unwritten.push_back(track->name() + ": " + event);
-		}
-		if (unwritten.empty() || m_numbering_confirm == key)
-			m_numbering_confirm.clear();
-		else
-		{
-			m_numbering_confirm = key;
-			std::string listed;
-			for (std::size_t i = 0; i < unwritten.size() && i < 6; ++i)
-				listed += (i > 0 ? ", " : "") + unwritten[i];
-			if (unwritten.size() > 6)
-				listed += format(" (+%zu)", unwritten.size() - 6);
-			refuse(format(STR_C("These events aim at the switches by their old names, the editor doesn't write them and they'd lose them: %s. Number the switches again to rename them anyway"), listed.c_str()));
-			return;
-		}
-	}
+	if (false == names_allowed(names, own) || false == numbering_confirmed(names, code))
+		return;
 	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::map<std::string, std::string, std::less<>> parts;
-	std::map<std::string, std::string, std::less<>> bases;
-	for (auto const &[track, name] : names)
-		if (track->name() != name)
-		{
-			before.emplace_back(track, editor_track::capture(*track));
-			parts[track->name()] = name;
-		}
-	for (std::size_t index = 0; index < units.size(); ++index)
-		if (false == units[index].record.empty())
-			bases[units[index].record] = station::switch_name(code, static_cast<int>(index) + 1, 0, 1);
-	switch_store::rename(parts, bases);
-	// the objects of the scenery naming a switch, as the lanterns of rainsted/lwzm.inc, follow it
-	std::map<std::string, std::string, std::less<>> renamed;
-	for (auto const &[track, name] : names)
-		if (track->name() != name)
-			renamed[ToLower(track->name())] = name;
-	std::vector<std::pair<scene::instance_handle, std::vector<std::string>>> following;
-	for (auto &standing : m_templates.standing_templates([](std::string const &) { return true; }))
-	{
-		auto changed{false};
-		for (auto &value : standing.values)
-			if (auto const found{renamed.find(ToLower(value))}; found != renamed.end())
-			{
-				value = found->second;
-				changed = true;
-			}
-		if (changed)
-			following.emplace_back(standing.instance, std::move(standing.values));
-	}
+	rename_in_store(names, units, code, before);
+	auto following{objects_following(names)};
 	// the names go round among the switches: a switch whose name another one gets gives it up first
 	for (auto const &entry : names)
 		if (entry.first->name() != entry.second && std::any_of(names.begin(), names.end(), [&](auto const &Other) { return Other.first != entry.first && Other.second == entry.first->name(); }))
 			editor_track::rename(*entry.first, entry.first->name() + "~");
 	for (auto const &[track, name] : names)
 		editor_track::rename(*track, name);
-	std::size_t numbered{0};
-	for (std::size_t index = 0; index < units.size(); ++index)
-		if (auto const record{switch_store::named(*units[index].parts.front())}; record && record->number != std::to_string(index + 1))
-		{
-			switch_store::number(record->name, std::to_string(index + 1));
-			++numbered;
-		}
+	auto const numbered{number_in_store(units)};
 	if (before.empty() && numbered == 0)
 	{
 		m_status = STR_C("The switches have these numbers already");

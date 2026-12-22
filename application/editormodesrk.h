@@ -404,6 +404,12 @@ class srk_tool final : public editor_tool
 	void find_all();
 	// the switches numbered along the station and named after its code; one step of the history
 	void number_switches();
+	// parts of number_switches(): what can't be renamed, the events that would lose a switch, the renames, the objects naming a switch
+	bool names_allowed(std::vector<std::pair<TTrack *, std::string>> &names, std::unordered_set<TTrack const *> const &own);
+	bool numbering_confirmed(std::vector<std::pair<TTrack *, std::string>> const &names, std::string const &code);
+	static void rename_in_store(std::vector<std::pair<TTrack *, std::string>> const &names, std::vector<station::unit> const &units, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before);
+	std::vector<std::pair<scene::instance_handle, std::vector<std::string>>> objects_following(std::vector<std::pair<TTrack *, std::string>> const &names) const;
+	static std::size_t number_in_store(std::vector<station::unit> const &units);
 	// the station cut at the joints of its track circuits and the circuits named; one step of the history
 	void set_circuits();
 	// parts of set_circuits(): the joints changed by hand, what can't be cut or changed, the cuts, the names and the tracks of the circuits
