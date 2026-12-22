@@ -45,7 +45,8 @@ std::vector<triangle> scatter(unsigned const Seed, int const Count, float const 
 		auto const z1{uniform(random, -Size, Size)};
 		auto const x2{uniform(random, -Size, Size)};
 		auto const z2{uniform(random, -Size, Size)};
-		result.emplace_back(triangle{base, base + glm::vec3{x1, 1.f, z1}, base + glm::vec3{x2, 2.f, z2}});
+		triangle const corners{base, base + glm::vec3{x1, 1.f, z1}, base + glm::vec3{x2, 2.f, z2}};
+		result.push_back(corners);
 	}
 	return result;
 }
@@ -180,7 +181,10 @@ TEST_CASE("ground mesh: a triangle spanning many cells is reported once, and one
 	// a long thin triangle across the mesh, and small ones around it
 	std::vector<triangle> triangles{{glm::vec3{0.f, 0.f, 0.f}, glm::vec3{500.f, 0.f, 1.f}, glm::vec3{500.f, 0.f, 0.f}}};
 	for (int i = 0; i < 20; ++i)
-		triangles.emplace_back(triangle{glm::vec3{i * 25.f, 0.f, 10.f}, glm::vec3{i * 25.f + 2.f, 0.f, 10.f}, glm::vec3{i * 25.f, 0.f, 12.f}});
+	{
+		triangle const beside{glm::vec3{i * 25.f, 0.f, 10.f}, glm::vec3{i * 25.f + 2.f, 0.f, 10.f}, glm::vec3{i * 25.f, 0.f, 12.f}};
+		triangles.push_back(beside);
+	}
 	ground_mesh mesh;
 	mesh.assign(triangles, glm::dvec3{0.0});
 	CHECK(ask(mesh, {0.0, 0.0}, {500.0, 20.0}).size() == 21);

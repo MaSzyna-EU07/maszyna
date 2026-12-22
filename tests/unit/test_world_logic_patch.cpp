@@ -103,7 +103,8 @@ void readDirective(cParser &Input, std::string_view const Keyword, Placement &Pl
 		std::array<double, 3> offset{};
 		Input >> offset[0] >> offset[1] >> offset[2];
 		auto const top{Place.offset()};
-		Place.offsets.emplace(std::array{offset[0] + top[0], offset[1] + top[1], offset[2] + top[2]});
+		std::array const origin{offset[0] + top[0], offset[1] + top[1], offset[2] + top[2]};
+		Place.offsets.push(origin);
 	}
 	else
 		Input >> Place.rotation[0] >> Place.rotation[1] >> Place.rotation[2];

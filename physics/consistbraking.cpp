@@ -317,7 +317,7 @@ void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::vector<Ve
                 FzEP[i] > vehicle->TotalMass() * vehicle->inductionMotor.braking.maxEpDeceleration + std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 &&
                 !PrzekrF[i])
             {
-                float przek1 = static_cast<float>(-std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 +
+                auto przek1 = static_cast<float>(-std::min(vehicle->inductionMotor.state.maxForce, 0.) * 1000 +
                                FzEP[i] -
                                vehicle->TotalMass() *
                                    vehicle->inductionMotor.braking.maxEpDeceleration * 0.999);
@@ -348,7 +348,7 @@ void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::vector<Ve
 void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step const &state, float const Force, double const dt1)
 {
     auto *vehicle { &Unit };
-    float Nmax = static_cast<float>(((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
+    auto Nmax = static_cast<float>(((vehicle->brakes.config.pressureToForce * vehicle->brakes.config.maxCylinderPressure[0] -
                    vehicle->brakes.config.cylinders.springForce) *
                       vehicle->brakes.config.cylinders.leverRatio[0] -
                   vehicle->brakes.config.cylinders.slackAdjusterForce) *
@@ -358,8 +358,8 @@ void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step c
     else
         vehicle->brakes.blending.epCorrectionTimer += dt1;
     bool EPVC = vehicle->brakes.blending.epCorrection && (vehicle->brakes.blending.epCorrectionTime < 0 || vehicle->brakes.blending.epCorrectionTimer < vehicle->brakes.blending.epCorrectionTime);
-    float VelC = static_cast<float>(EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed);//korekcja EP po prędkości
-    float FmaxPoj = static_cast<float>(Nmax *
+    auto VelC = static_cast<float>(EPVC ? safe_clamp(vehicle->Vel, vehicle->brakes.blending.minSpeed, vehicle->brakes.blending.maxSpeed) : vehicle->brakes.blending.referenceSpeed);//korekcja EP po prędkości
+    auto FmaxPoj = static_cast<float>(Nmax *
         vehicle->brakes.distributor->GetFC(
             Nmax / static_cast<float>(vehicle->NAxles() * vehicle->brakes.config.blocksPerAxle), VelC) *
         1000); // sila hamowania pn
@@ -368,7 +368,7 @@ void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step c
         if (vehicle->brakes.config.pressureToForce * vehicle->brakes.config.cylinders.leverRatio[0] *
             vehicle->brakes.config.maxCylinderPressure[0] != 0)
         {
-            float x = static_cast<float>((vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
+            auto x = static_cast<float>((vehicle->brakes.config.cylinders.slackAdjusterForce / vehicle->brakes.config.cylinders.leverRatio[0] +
                 vehicle->brakes.config.cylinders.springForce) / (vehicle->brakes.config.pressureToForce *
                     vehicle->brakes.config.maxCylinderPressure[0]));
             vehicle->brakes.SetIndependentPositionEim(x + (1 - x) * vehicle->brakes.IndependentPositionEim());
