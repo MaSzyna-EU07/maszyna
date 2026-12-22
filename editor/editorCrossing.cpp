@@ -1419,6 +1419,45 @@ std::vector<flat_polygon> outside_of(flat_polygon const &Polygon, flat_polygon c
 	}
 	return pieces;
 }
+// a triangle of the terrain, the height of its plane over a point
+struct GroundTriangle
+{
+	std::array<glm::dvec3, 3> points;
+	glm::dvec3 normal;
+
+	glm::dvec3 at(glm::dvec2 const &P) const { return {P.x, points[0].y - (normal.x * (P.x - points[0].x) + normal.z * (P.y - points[0].z)) / normal.y, P.y}; }
+};
+
+// the triangle on the plan with the holes cut out
+std::vector<flat_polygon> outsideAll(std::array<glm::dvec3, 3> const &Triangle, std::vector<std::vector<glm::dvec2>> const &Holes)
+{
+	std::vector<flat_polygon> pieces{{{Triangle[0].x, Triangle[0].z}, {Triangle[1].x, Triangle[1].z}, {Triangle[2].x, Triangle[2].z}}};
+	for (auto const &hole : Holes)
+	{
+		if (hole.size() < 3)
+			continue;
+		std::vector<flat_polygon> next;
+		for (auto const &piece : pieces)
+			for (auto &outer : outside_of(piece, hole))
+				next.push_back(std::move(outer));
+		pieces = std::move(next);
+	}
+	return pieces;
+}
+
+void addPiece(std::vector<glm::dvec3> &Triangles, flat_polygon const &Piece, GroundTriangle const &Ground)
+{
+	auto const counter{area_of(Piece) > 0.0};
+	for (std::size_t i = 1; i + 1 < Piece.size(); ++i)
+	{
+		// seen from above (y up, x east, z south): counter-clockwise on the plan of x and z is clockwise from above
+		auto const &a{Piece[0]};
+		auto const &b{Piece[counter ? i + 1 : i]};
+		auto const &c{Piece[counter ? i : i + 1]};
+		Triangles.insert(Triangles.end(), {Ground.at(a), Ground.at(b), Ground.at(c)});
+	}
+}
+
 
 } // namespace
 
@@ -1439,32 +1478,9 @@ std::vector<glm::dvec3> ground_outside(std::vector<ground_cell> const &Cells, st
 			auto const normal{glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])};
 			if (std::abs(normal.y) < 1e-12)
 				continue;
-			auto const height_at = [&normal, &triangle](glm::dvec2 const &P) {
-				return triangle[0].y - (normal.x * (P.x - triangle[0].x) + normal.z * (P.y - triangle[0].z)) / normal.y;
-			};
-			std::vector<flat_polygon> pieces{{{triangle[0].x, triangle[0].z}, {triangle[1].x, triangle[1].z}, {triangle[2].x, triangle[2].z}}};
-			for (auto const &hole : Holes)
-			{
-				if (hole.size() < 3)
-					continue;
-				std::vector<flat_polygon> next;
-				for (auto const &piece : pieces)
-					for (auto &outer : outside_of(piece, hole))
-						next.push_back(std::move(outer));
-				pieces = std::move(next);
-			}
-			for (auto const &piece : pieces)
-			{
-				auto const counter{area_of(piece) > 0.0};
-				for (std::size_t i = 1; i + 1 < piece.size(); ++i)
-				{
-					// seen from above (y up, x east, z south): counter-clockwise on the plan of x and z is clockwise from above
-					auto const &a{piece[0]};
-					auto const &b{piece[counter ? i + 1 : i]};
-					auto const &c{piece[counter ? i : i + 1]};
-					triangles.insert(triangles.end(), {glm::dvec3{a.x, height_at(a), a.y}, glm::dvec3{b.x, height_at(b), b.y}, glm::dvec3{c.x, height_at(c), c.y}});
-				}
-			}
+			GroundTriangle const plane{triangle, normal};
+			for (auto const &piece : outsideAll(triangle, Holes))
+				addPiece(triangles, piece, plane);
 		}
 	}
 	return triangles;
