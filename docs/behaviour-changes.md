@@ -162,7 +162,7 @@ existing data.
   heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
   without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
 - **The AI keeps a diesel-electric under the speed of the overspeed relay of its excitation**
-  (fix/ai-de-overspeed-relay). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
+  (#1068). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
   the AI, allowed that speed, ran into the relay at full power: the excitation and the line contactors went, the AI
   took the controller to 0 and notched up again, and the load regulator needed about 18 s to bring 20 kN back, so the
   speed went between 73 and 80 km/h. Now the AI reads the speed 5 s ahead at the rate it rises, takes no further
