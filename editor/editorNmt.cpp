@@ -489,6 +489,86 @@ std::shared_ptr<std::vector<float> const> editor_nmt::sheet_heights(sheet const 
 	return heights;
 }
 
+namespace
+{
+
+// the places of the pixels of a square in the system of a sheet, worked out exactly on a coarse net and between its knots along
+// straight lines: over 50 m the turn of a zone of 2000 against 1992 bends nothing
+struct PlaceNet
+{
+	static int constexpr knots{50};
+	int pixels;
+	int net;
+	std::vector<glm::dvec2> places;
+
+	PlaceNet(int const Zone, double const East, double const North, int const Pixels) : pixels{Pixels}, net{Pixels / knots + 2}, places(static_cast<std::size_t>(net) * net)
+	{
+		for (int j = 0; j < net; ++j)
+			for (int i = 0; i < net; ++i)
+				regrid(0, Zone, East + std::min(i * knots, pixels), North - std::min(j * knots, pixels), places[j * net + i].x, places[j * net + i].y);
+	}
+
+	// the middle of the pixel on the net
+	glm::dvec2 at(int const Column, int const Row) const
+	{
+		auto const u{(Column + 0.5) / knots};
+		auto const v{(Row + 0.5) / knots};
+		auto const i{std::min(static_cast<int>(u), net - 2)};
+		auto const j{std::min(static_cast<int>(v), net - 2)};
+		// the knots lie every 50 px but the last one at the edge
+		auto const spanu{std::min((i + 1) * knots, pixels) - i * knots};
+		auto const spanv{std::min((j + 1) * knots, pixels) - j * knots};
+		auto const fu{(Column + 0.5 - i * knots) / spanu};
+		auto const fv{(Row + 0.5 - j * knots) / spanv};
+		return (places[j * net + i] * (1.0 - fu) + places[j * net + i + 1] * fu) * (1.0 - fv) + (places[(j + 1) * net + i] * (1.0 - fu) + places[(j + 1) * net + i + 1] * fu) * fv;
+	}
+};
+
+// the height of the sheet at the place in its system; nothing out of it or where it has none
+template <typename Sheet> std::optional<float> sheetHeight(Sheet const &Item, std::vector<float> const &Heights, glm::dvec2 const &Place)
+{
+	auto const at = [&Item, &Heights](int const C, int const R) { return Heights[static_cast<std::size_t>(R) * Item.columns + C]; };
+	auto const top{Item.south + Item.rows * Item.cell};
+	auto const c{(Place.x - Item.east) / Item.cell - 0.5};
+	auto const r{(top - Place.y) / Item.cell - 0.5};
+	if (c < -0.5 || r < -0.5 || c > Item.columns - 0.5 || r > Item.rows - 0.5)
+		return std::nullopt;
+	auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, Item.columns - 2)};
+	auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, Item.rows - 2)};
+	auto const fc{std::clamp(c - c0, 0.0, 1.0)};
+	auto const fr{std::clamp(r - r0, 0.0, 1.0)};
+	std::array<float, 4> const corners{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
+	if (std::ranges::all_of(corners, [](float const Value) { return Value > no_data; }))
+		return static_cast<float>((corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr);
+	auto const value{corners[(fr > 0.5 ? 2 : 0) + (fc > 0.5 ? 1 : 0)]};
+	if (value <= no_data)
+		return std::nullopt;
+	return value;
+}
+
+// the pixels of the square not filled yet from the sheet; true if it has a height for any of them
+template <typename Square, typename Sheet> bool fillFrom(Square &Out, std::vector<char> &Filled, Sheet const &Item, std::vector<float> const &Heights, double const Correction)
+{
+	PlaceNet const net{Item.zone, Out.east, Out.north, Out.width};
+	bool any{false};
+	for (int row = 0; row < Out.height; ++row)
+		for (int column = 0; column < Out.width; ++column)
+		{
+			auto const index{static_cast<std::size_t>(row) * Out.width + column};
+			if (Filled[index])
+				continue;
+			auto const value{sheetHeight(Item, Heights, net.at(column, row))};
+			if (false == value.has_value())
+				continue;
+			Out.heights[index] = static_cast<float>(*value + Correction);
+			Filled[index] = 1;
+			any = true;
+		}
+	return any;
+}
+
+} // namespace
+
 std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool &Missing)
 {
 	std::vector<sheet> sheets;
@@ -520,57 +600,8 @@ std::shared_ptr<editor_nmt::square> editor_nmt::fetch_local(key const &Key, bool
 	for (auto const &item : sheets)
 	{
 		auto const heights{sheet_heights(item)};
-		if (heights == nullptr)
-			continue;
-		// the place in the sheet worked out exactly on a coarse net and between its knots along straight lines: over 50 m the
-		// turn of a zone of 2000 against 1992 bends nothing
-		int constexpr knots{50};
-		auto const net{pixels / knots + 2};
-		std::vector<glm::dvec2> places(static_cast<std::size_t>(net) * net);
-		for (int j = 0; j < net; ++j)
-			for (int i = 0; i < net; ++i)
-				regrid(0, item.zone, result->east + std::min(i * knots, pixels), result->north - std::min(j * knots, pixels), places[j * net + i].x, places[j * net + i].y);
-		auto const top{item.south + item.rows * item.cell};
-		auto const at = [&](int const C, int const R) { return (*heights)[static_cast<std::size_t>(R) * item.columns + C]; };
-		for (int row = 0; row < pixels; ++row)
-			for (int column = 0; column < pixels; ++column)
-			{
-				auto const index{static_cast<std::size_t>(row) * pixels + column};
-				if (filled[index])
-					continue;
-				// the middle of the pixel on the net
-				auto const u{(column + 0.5) / knots};
-				auto const v{(row + 0.5) / knots};
-				auto const i{std::min(static_cast<int>(u), net - 2)};
-				auto const j{std::min(static_cast<int>(v), net - 2)};
-				// the knots lie every 50 px but the last one at the edge
-				auto const spanu{std::min((i + 1) * knots, pixels) - i * knots};
-				auto const spanv{std::min((j + 1) * knots, pixels) - j * knots};
-				auto const fu{(column + 0.5 - i * knots) / spanu};
-				auto const fv{(row + 0.5 - j * knots) / spanv};
-				auto const p{(places[j * net + i] * (1.0 - fu) + places[j * net + i + 1] * fu) * (1.0 - fv) + (places[(j + 1) * net + i] * (1.0 - fu) + places[(j + 1) * net + i + 1] * fu) * fv};
-				auto const c{(p.x - item.east) / item.cell - 0.5};
-				auto const r{(top - p.y) / item.cell - 0.5};
-				if (c < -0.5 || r < -0.5 || c > item.columns - 0.5 || r > item.rows - 0.5)
-					continue;
-				auto const c0{std::clamp(static_cast<int>(std::floor(c)), 0, item.columns - 2)};
-				auto const r0{std::clamp(static_cast<int>(std::floor(r)), 0, item.rows - 2)};
-				auto const fc{std::clamp(c - c0, 0.0, 1.0)};
-				auto const fr{std::clamp(r - r0, 0.0, 1.0)};
-				std::array<float, 4> const corners{at(c0, r0), at(c0 + 1, r0), at(c0, r0 + 1), at(c0 + 1, r0 + 1)};
-				float value;
-				if (std::all_of(std::begin(corners), std::end(corners), [](float const Value) { return Value > no_data; }))
-					value = static_cast<float>((corners[0] * (1.0 - fc) + corners[1] * fc) * (1.0 - fr) + (corners[2] * (1.0 - fc) + corners[3] * fc) * fr);
-				else
-				{
-					value = corners[(fr > 0.5 ? 2 : 0) + (fc > 0.5 ? 1 : 0)];
-					if (value <= no_data)
-						continue;
-				}
-				result->heights[index] = static_cast<float>(value + correction);
-				filled[index] = 1;
-				any = true;
-			}
+		if (heights != nullptr && fillFrom(*result, filled, item, *heights, correction))
+			any = true;
 	}
 	if (false == any)
 		return nullptr;
