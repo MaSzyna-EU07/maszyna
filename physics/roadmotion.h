@@ -74,6 +74,18 @@ struct Demand {
 	bool power{false}; // whether the driver gives power: it asks to speed up and nothing stops it from doing it now
 };
 
+// what the driver of a road vehicle looks at when it decides whether to give power (TController::handRoadDemand())
+struct Driver {
+	bool engine{false}; // its engine runs
+	bool asks{false}; // it asks to speed up (AccDesired above EU07_AI_NOACCELERATION)
+	bool pressing{false}; // it presses the buffers
+	bool waiting{false}; // it is told to wait with setting off: the warning of the closing doors and the time after (fActionTime below 0)
+	bool doors{false}; // a door of the vehicle is open, or the permit to open one is on
+};
+// whether the driver gives power, as TController::increase_tractive_force() would: asked to speed up, with the doors closed and
+// nothing to wait for. the speed doesn't count: Acceleration() takes it up to the speed allowed and holds it there, up a hill and
+// down; a driver giving power only below it would let it coast between its decisions, and it would saw around that speed
+bool GivesPower(Driver const &Driver);
 // [m/s²] the acceleration of the next step of Dt [s] of a vehicle going at Speed [m/s] along its way (0 or more), Outside [m/s²]
 // what the slope and the resistance of the rolling and the air give it along its way (below 0 uphill). the engine and the brakes
 // make up for them as far as they can: the speed it gets to stays within the speed allowed when it speeds up, and doesn't go

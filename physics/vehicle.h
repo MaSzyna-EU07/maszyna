@@ -2226,7 +2226,7 @@ class Vehicle
 	double distCounter = 0.0;
 	double moveLength = 0.0;
 	// physics.roadsimple, see SetRoadSimple()
-	struct road_simple_state
+	struct RoadSimpleState
 	{
 		bool active{false};
 		road_motion::Demand demand;
@@ -2234,10 +2234,10 @@ class Vehicle
 		road_motion::Limits limits;
 		double acceleration{0.0}; // [m/s²] along the axis of the vehicle, of the step under way
 	} roadSimple;
-	int road_simple_way() const;
-	double road_simple_outside(int Way) const;
-	void road_simple_forces(double dt);
-	double road_simple_movement(double dt, TLocation const &NewLoc);
+	int roadSimpleWay() const;
+	double roadSimpleOutside(int Way) const;
+	void roadSimpleForces(double dt);
+	double roadSimpleMovement(double dt, TLocation const &NewLoc);
 	double wheelFlat = 0.0;
 	bool truckHunting{true};
 	double derailmentDistance = 0.0;

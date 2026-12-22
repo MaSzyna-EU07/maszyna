@@ -310,7 +310,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 	if (roadSimple.active)
 	{
 		// physics.roadsimple: the light model instead of the forces
-		return road_simple_movement(dt, NewLoc);
+		return roadSimpleMovement(dt, NewLoc);
 	}
 
 	if (CategoryFlag == 4)
@@ -425,7 +425,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 	if (roadSimple.active)
 	{
 		// physics.roadsimple: the light model instead of the forces
-		return road_simple_movement(dt, NewLoc);
+		return roadSimpleMovement(dt, NewLoc);
 	}
 	location = NewLoc;
 
@@ -873,7 +873,7 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 	if (roadSimple.active)
 	{
 		// physics.roadsimple: the light model instead of the forces
-		road_simple_forces(dt);
+		roadSimpleForces(dt);
 		return;
 	}
 

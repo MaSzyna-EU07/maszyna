@@ -1360,13 +1360,16 @@ void TDynamicObject::OverheadTrack(float o)
 // physics.roadsimple: the light model of physics/roadmotion.h takes a road vehicle going alone, which the AI drives with nobody in it,
 // once its driver got its engine going and asked for something. not in a network session, as physics.roadlod. the forces take it
 // back when that changes: a person getting into it or taking it over, a vehicle coupled to it or coming close enough to touch
-// it (the buffers of the train model act between them, the light model has none), a derailment, a wreck of a road collision, or
-// rolling back against the way its driver goes
+// it (the buffers of the train model act between them, the light model has none), a derailment, a wreck of a road collision, a
+// track not for road vehicles (the forces derail it there, WRONG_TRACK_TYPE), or rolling back against the way its driver goes
 bool TDynamicObject::roadSimpleEligible() const
 {
-    // [m] the gap to a vehicle ahead or behind which it may close within this many seconds at its own speed [s]
+    // [m] the gap to a vehicle ahead or behind which the two may close within this many seconds [s], each at its own speed,
+    // whichever way it goes: the light model hands it back to the forces before then. having handed it back, it takes it again
+    // only once the gap is twice that, so that a vehicle in a slow queue doesn't go from one model to the other all the time
     auto constexpr nearGap { 1.0 };
     auto constexpr nearTime { 0.5 };
+    auto constexpr takeBack { 2.0 };
     if( false == Global.physics_roadsimple
      || ( false == Global.network_servers.empty() )
      || Global.network_client.has_value() ) {
@@ -1381,7 +1384,8 @@ bool TDynamicObject::roadSimpleEligible() const
      || ( false == physics->PhysicActivation() )
      || physics->RoadWreck()
      || physics->DamageFlag.HasAny( VehicleDamage::derailed )
-     || physics->OffTrack.active() ) {
+     || physics->OffTrack.active()
+     || ( false == TestFlag( physics->RunningTrack.CategoryFlag, physics->CategoryFlag ) ) ) {
         return false;
     }
     // going back against the way its driver goes: the light model goes along it only
@@ -1389,13 +1393,17 @@ bool TDynamicObject::roadSimpleEligible() const
         return false;
     }
     auto const speed { std::abs( physics->V() ) };
+    auto const margin { physics->RoadSimple() ? 1.0 : takeBack };
     for( auto const end : VehicleEnds ) {
         if( physics->Couplers[ end ].Connected != nullptr ) {
             return false;
         }
         auto const &neighbour { physics->Neighbours[ end ] };
-        if( ( neighbour.vehicle != nullptr )
-         && ( neighbour.distance < nearGap + speed * nearTime ) ) {
+        if( neighbour.vehicle == nullptr ) {
+            continue;
+        }
+        auto const closing { speed + std::abs( neighbour.vehicle->physics->V() ) };
+        if( neighbour.distance < margin * ( nearGap + closing * nearTime ) ) {
             return false;
         }
     }

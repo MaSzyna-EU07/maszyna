@@ -362,7 +362,7 @@ TController::Update( double const Timedelta ) {
     if( iEngineActive ) {
         control_tractive_and_braking_force();
     }
-    hand_road_demand();
+    handRoadDemand();
     SetTimeControllers();
 }
 

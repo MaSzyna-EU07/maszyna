@@ -485,7 +485,7 @@ private:
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
     // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
-    void hand_road_demand();
+    void handRoadDemand();
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
@@ -913,7 +913,7 @@ private:
     int iVehicles = 0; // ilość pojazdów w składzie
     int ControlledEnginesCount{ 0 }; // number of powered vehicles under driver's control
     bool iEngineActive{ false }; // ABu: Czy silnik byl juz zalaczony
-    bool roadDemandHanded{ false }; // physics.roadsimple: hand_road_demand() made at least once with the engine running
+    bool roadDemandHanded{ false }; // physics.roadsimple: handRoadDemand() made at least once with the engine running
     bool IsPassengerTrain{ false };
     bool IsCargoTrain{ false };
     bool IsHeavyCargoTrain{ false };

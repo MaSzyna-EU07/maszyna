@@ -35,6 +35,59 @@ run go(double Speed, road_motion::Demand const &Demand, road_motion::Limits cons
 	return result;
 }
 
+// a vehicle and its driver, who looks at it every 0.5 s (a decision of the AI in the test mode) and gives power by
+// road_motion::GivesPower() from what it sees then; the steps of the physics between are of 0.02 s, as in the test mode
+struct driven {
+	double speed{0.0}; // [m/s] at the end
+	double slowest{1.0e9}; // [m/s] after the settling time
+	double fastest{0.0}; // [m/s] after the settling time
+	double fastestBefore{0.0}; // [m/s] before it
+	int swings{0}; // how often the acceleration changed its sign after the settling time
+};
+
+// Allowed [m/s] the speed the driver allows, Asked [m/s²] what it asks for, Grade the rise of the road along its way (below 0
+// down a hill), Sees the time [s] -> what the driver sees then (road_motion::Driver)
+template <typename Seen>
+driven drive(road_motion::Limits const &Limits, double const Allowed, double const Asked, double const Grade, double const Time, double const Settle, Seen const &Sees, double Speed = 0.0) {
+	auto constexpr decision{0.5};
+	auto constexpr dt{0.02};
+	driven result;
+	road_motion::Demand demand;
+	auto sign{0};
+	auto const steps{static_cast<int>(std::lround(Time / dt))};
+	auto const every{static_cast<int>(std::lround(decision / dt))};
+	for (auto count{0}; count < steps; ++count) {
+		auto const time{count * dt};
+		if (count % every == 0) {
+			demand = {Allowed, Asked, road_motion::GivesPower(Sees(time))};
+		}
+		// the slope, and the resistance of the air of a car: about 0.3 x 2 m² for 1200 kg
+		auto const outside{-9.81 * Grade - 0.0005 * Speed * Speed};
+		auto const acceleration{road_motion::Acceleration(Speed, demand, Limits, dt, outside)};
+		Speed += acceleration * dt;
+		if (time < Settle) {
+			result.fastestBefore = std::max(result.fastestBefore, Speed);
+			continue;
+		}
+		result.slowest = std::min(result.slowest, Speed);
+		result.fastest = std::max(result.fastest, Speed);
+		auto const now{acceleration > 1.0e-9 ? 1 : acceleration < -1.0e-9 ? -1 : 0};
+		if (now != 0) {
+			result.swings += (sign != 0 && now != sign) ? 1 : 0;
+			sign = now;
+		}
+	}
+	result.speed = Speed;
+	return result;
+}
+
+road_motion::Driver ready() {
+	road_motion::Driver driver;
+	driver.engine = true;
+	driver.asks = true;
+	return driver;
+}
+
 road_motion::Demand speed_up(double const Speedkmh, double const Acceleration = 2.0) {
 	return {Speedkmh / 3.6, Acceleration, true};
 }
@@ -215,4 +268,62 @@ TEST_CASE("road motion: the slope and the resistance") {
 		CHECK(up.fastest == 0.0);
 		CHECK(up.speed == 0.0);
 	}
+}
+
+TEST_CASE("road motion: the driver gives power as it would to the controllers, the speed aside") {
+	CHECK(road_motion::GivesPower(ready()));
+	auto driver{ready()};
+	SUBCASE("not with the engine off") {
+		driver.engine = false;
+	}
+	SUBCASE("not when it doesn't ask to speed up") {
+		driver.asks = false;
+	}
+	SUBCASE("not while it presses the buffers") {
+		driver.pressing = true;
+	}
+	SUBCASE("not while it is told to wait: the warning of the closing doors and the time after") {
+		driver.waiting = true;
+	}
+	SUBCASE("not with a door open or the permit to open one on") {
+		driver.doors = true;
+	}
+	CHECK_FALSE(road_motion::GivesPower(driver));
+}
+
+TEST_CASE("road motion: a bus leaves a stop with its doors closed, after the warning and the wait") {
+	auto const bus{road_motion::LimitsOf(12000.0, 70.0)};
+	// the doors open till 5 s, then the warning and the wait after closing them till 8 s
+	auto const sees{[](double const Time) {
+		auto driver{ready()};
+		driver.doors = Time < 5.0;
+		driver.waiting = Time < 8.0;
+		return driver;
+	}};
+	auto const result{drive(bus, 40.0 / 3.6, 1.0, 0.0, 20.0, 8.0, sees)};
+	CHECK(result.fastestBefore == 0.0);
+	CHECK(result.speed > 30.0 / 3.6);
+	// the same on a slope, up and down: it doesn't roll while it waits
+	CHECK(drive(bus, 40.0 / 3.6, 1.0, 0.06, 20.0, 8.0, sees).fastestBefore == 0.0);
+	CHECK(drive(bus, 40.0 / 3.6, 1.0, -0.06, 20.0, 8.0, sees).fastestBefore == 0.0);
+}
+
+TEST_CASE("road motion: deciding every 0.5 s, the driver holds the speed it allows and doesn't saw around it") {
+	auto const always{[](double) { return ready(); }};
+	for (auto const mass : {1200.0, 12000.0}) {
+		auto const limits{road_motion::LimitsOf(mass, 120.0)};
+		for (auto const grade : {0.0, 0.06, -0.06}) {
+			CAPTURE(mass);
+			CAPTURE(grade);
+			auto const result{drive(limits, 50.0 / 3.6, 1.0, grade, 120.0, 60.0, always)};
+			CHECK(result.fastest <= doctest::Approx(50.0 / 3.6));
+			CHECK(result.slowest >= doctest::Approx(50.0 / 3.6));
+			CHECK(result.swings == 0);
+		}
+	}
+	// and down a hill it comes down to it from a higher speed, by the braking of its engine (about 40 s from 70 km/h), and holds
+	// it there, not above
+	auto const result{drive(road_motion::LimitsOf(1200.0, 120.0), 50.0 / 3.6, 1.0, -0.06, 90.0, 50.0, always, 70.0 / 3.6)};
+	CHECK(result.fastest <= doctest::Approx(50.0 / 3.6));
+	CHECK(result.slowest >= doctest::Approx(50.0 / 3.6));
 }
