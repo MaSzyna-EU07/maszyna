@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "vehicle/cablever.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
@@ -174,6 +175,8 @@ class TTrain {
     // the direction the mouse drags universal control Index in to any position between its ends, none if the control
     // is only set to its ends (MaSzyna-EU07/maszyna#62)
     universal_drag::direction universal_drag_direction( int const Index ) const;
+    // the levers of the cab a hand can take (vr)
+    std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
     float universal_position( int const Index ) const;
     void UpdateCab();

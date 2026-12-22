@@ -1,5 +1,7 @@
 #pragma once
 #include "vr_interface.h"
+#include "vr/cabhands.h"
+#include "vr/handmodel.h"
 #include "input/command.h"
 
 #ifdef _WIN32
@@ -71,6 +73,13 @@ private:
         glm::mat4 pose{1.f};
         bool tracked{false};
         std::unique_ptr<TModel3d> pointer;
+        // the hand which holds it, or the bare hand the headset sees
+        XrSpace grip{XR_NULL_HANDLE};
+        XrHandTrackerEXT tracker{XR_NULL_HANDLE};
+        cab_hands::hand held;
+        float trigger{0.f}; // how far it's pulled, from 0 to 1
+        cab_hands::state atCab;
+        std::unique_ptr<hand_model> model;
     };
     struct button_bindings
     {
@@ -91,6 +100,13 @@ private:
     void changeState(XrSessionState State);
     void locateViews();
     void updateControllers();
+    void createTrackers();
+    void updateHands();
+    // the joints of the hand as the headset sees them, false when it doesn't
+    bool locateJoints(controller const &Controller, hand_joints &Joints) const;
+    void updateHand(controller &Controller, hand_joints &Joints) const;
+    float squeezed(XrAction Action, XrPath Hand, bool &Active) const;
+    void buzz(controller const &Controller) const;
     void updateButtons();
     void pressButton(std::size_t Hand, bool Primary);
     bool buttonHeld(XrAction Action, XrPath Hand, bool &Pressed) const;
@@ -106,6 +122,8 @@ private:
     bool openglEnabled{false};
     bool vulkanEnabled{false};
     bool visibilityMask{false};
+    bool handTracking{false};
+    PFN_xrLocateHandJointsEXT locateHandJoints{nullptr};
     bool usesVulkan{false};
     glm::ivec2 targetSize{0};
 
@@ -121,7 +139,12 @@ private:
     XrAction primaryAction{XR_NULL_HANDLE};
     XrAction secondaryAction{XR_NULL_HANDLE};
     XrAction aimAction{XR_NULL_HANDLE};
-    std::array<controller, 2> controllers;
+    XrAction gripAction{XR_NULL_HANDLE};
+    XrAction squeezeAction{XR_NULL_HANDLE};
+    XrAction triggerAction{XR_NULL_HANDLE};
+    XrAction buzzAction{XR_NULL_HANDLE};
+    std::array<controller, 2> controllers; // the left and the right one
+    cab_hands cabHands;
     std::size_t activeHand{1};
     bool activePrimary{true};
     user_command activeCommand{user_command::none};

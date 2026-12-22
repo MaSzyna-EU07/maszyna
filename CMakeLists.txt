@@ -225,6 +225,7 @@ set(SOURCES
 "vehicle/cab/couplingcommands.cpp"
 "vehicle/cab/doorcommands.cpp"
 "vehicle/cab/equipmentcommands.cpp"
+"vehicle/cab/levers.cpp"
 "vehicle/cab/lightcommands.cpp"
 "vehicle/cab/pantographcommands.cpp"
 "vehicle/cab/powercommands.cpp"
@@ -658,7 +659,7 @@ endif()
 
 if (WITH_OPENXR)
 	set(DEFINITIONS ${DEFINITIONS} "WITH_OPENXR")
-	set(SOURCES ${SOURCES} "vr/openxr_imp.cpp")
+	set(SOURCES ${SOURCES} "vr/openxr_imp.cpp" "vr/cabhands.cpp" "vr/handmodel.cpp")
 endif()
 
 if (WITH_LUA)
