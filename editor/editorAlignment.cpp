@@ -4067,6 +4067,189 @@ void settle_laid(std::vector<vertex> &Vertices, result const &Laid)
 	}
 }
 
+namespace
+{
+
+// a row of bends turning the same way, by its first and its last curve along the line
+struct BendRow
+{
+	std::size_t first;
+	std::size_t last;
+};
+
+// what one curve is to be laid along in place of a row of bends: between which straights, through which points and how close to them
+struct RowStretch
+{
+	design base;
+	std::vector<glm::dvec2> points;
+	double within{kPointsLoose};
+};
+
+enum class RowOutcome
+{
+	apart,
+	merged,
+	pending // still being fitted on the thread
+};
+
+// the rows of bends of a line laid through one curve each
+class RowMerger
+{
+  public:
+	RowMerger(design &Design, std::vector<char> &Corners, result const &Line, std::vector<glm::dvec2> const &Polygon, stretch_fit const &Fit)
+	    : plan{Design}, corners{Corners}, line{Line}, polygon{Polygon}, fitted{Fit}, curves{laid_curves(Line)}, shortest{shortest_between(Design)}
+	{
+	}
+	// the first row which makes one curve merged
+	RowOutcome merge()
+	{
+		for (auto const &row : rows())
+			if (auto const made{mergeRow(row)}; made != RowOutcome::apart)
+				return made;
+		return RowOutcome::apart;
+	}
+
+  private:
+	bool bend(int const K) const { return K >= 0 && K < static_cast<int>(corners.size()) && corners[K] == 1; }
+	// whether the curve after the Last goes on the row begun by the First
+	bool goesOn(std::size_t const First, std::size_t const Last) const
+	{
+		return bend(curves[First].vertex) && bend(curves[Last + 1].vertex) && curves[Last + 1].vertex == curves[Last].vertex + 1 && curves[Last + 1].side == curves[First].side &&
+		       curves[Last + 1].from - curves[Last].to < shortest;
+	}
+	std::vector<BendRow> rows() const
+	{
+		std::vector<BendRow> found;
+		for (std::size_t i = 0; i < curves.size();)
+		{
+			auto j{i};
+			while (j + 1 < curves.size() && goesOn(i, j))
+				++j;
+			if (j > i)
+				found.emplace_back(i, j);
+			i = j + 1;
+		}
+		return found;
+	}
+	// a row which doesn't make one curve is tried in parts, cut at its longest straight
+	RowOutcome mergeRow(BendRow const &Row)
+	{
+		std::vector<BendRow> parts{Row};
+		while (false == parts.empty())
+		{
+			auto const part{parts.back()};
+			parts.pop_back();
+			if (part.first == part.last)
+				continue;
+			auto const stretch{stretchOf(part)};
+			auto const fit{fitted ? fitted(stretch.base, stretch.points) : std::optional<trace_stretch>{fit_trace_stretch(stretch.base, stretch.points, 0, false)}};
+			// still being fitted on the thread: the bends stay apart until it's done
+			if (false == fit.has_value())
+				return RowOutcome::pending;
+			if (fit->valid && fit->vertices.size() == 1 && fit->worst <= stretch.within)
+			{
+				replaceRow(part, fit->vertices.front());
+				return RowOutcome::merged;
+			}
+			if (part.last - part.first < 2)
+				continue;
+			auto const cut{longestStraight(part)};
+			parts.emplace_back(part.first, cut);
+			parts.emplace_back(cut + 1, part.last);
+		}
+		return RowOutcome::apart;
+	}
+	// the curve of the row which the longest straight follows
+	std::size_t longestStraight(BendRow const &Row) const
+	{
+		auto cut{Row.first};
+		for (auto i{Row.first}; i < Row.last; ++i)
+			if (curves[i + 1].from - curves[i].to > curves[cut + 1].from - curves[cut].to)
+				cut = i;
+		return cut;
+	}
+	RowStretch stretchOf(BendRow const &Row) const
+	{
+		auto const k{curves[Row.first].vertex};
+		auto const m{curves[Row.last].vertex};
+		RowStretch stretch{plan, {polygon.begin() + k + 1, polygon.begin() + m + 2}};
+		auto &base{stretch.base};
+		base.vertices.clear();
+		base.start = {polygon[k].x, plan.start.y, polygon[k].y};
+		base.start_direction = glm::normalize(polygon[k + 1] - polygon[k]);
+		base.end = {polygon[m + 2].x, plan.end.y, polygon[m + 2].y};
+		base.end_direction = glm::normalize(polygon[m + 2] - polygon[m + 1]);
+		base.start_reserve = 0.0;
+		base.end_reserve = 0.0;
+		// the curve of the row goes on from the curve of the adjoining track where the row begins at the start, or ends at the end
+		base.start_curved = plan.start_curved && k == 0;
+		base.end_curved = plan.end_curved && m + 1 == static_cast<int>(plan.vertices.size());
+		if (Row.last == Row.first + 1)
+			alongTwo(Row, stretch);
+		return stretch;
+	}
+	// two bends don't show the curve between them: the curve goes through the line their two curves laid, with no
+	// straight between them, from where the first begins to where the second ends, the straights either side its room
+	void alongTwo(BendRow const &Row, RowStretch &Stretch) const
+	{
+		auto const [first, last]{Row};
+		auto &[base, points, within]{Stretch};
+		auto const from{curves[first].from};
+		auto const to{curves[last].to};
+		points.clear();
+		auto const count{std::max(4, static_cast<int>(std::ceil((to - from) / 5.0)))};
+		for (int i = 0; i <= count; ++i)
+		{
+			auto const station{evaluate(line, from + (to - from) * i / count)};
+			points.push_back(plan_of(station.position));
+		}
+		auto const before{evaluate(line, from)};
+		auto const after{evaluate(line, to)};
+		base.start = before.position;
+		base.start_direction = glm::normalize(plan_of(before.direction));
+		base.end = after.position;
+		base.end_direction = glm::normalize(plan_of(after.direction));
+		base.start_reserve = from - (first > 0 ? curves[first - 1].to : 0.0);
+		base.end_reserve = (last + 1 < curves.size() ? curves[last + 1].from : line.length) - to;
+		base.start_curved = base.start_curved && from < 1e-6;
+		base.end_curved = base.end_curved && to > line.length - 1e-6;
+		within = kPointsWithin;
+	}
+	// the row of bends one vertex, kept as it is
+	void replaceRow(BendRow const &Row, vertex const &Curve)
+	{
+		auto const k{curves[Row.first].vertex};
+		auto const m{curves[Row.last].vertex};
+		std::vector<vertex> vertices(plan.vertices.begin(), plan.vertices.begin() + k);
+		vertices.push_back(Curve);
+		vertices.insert(vertices.end(), plan.vertices.begin() + m + 1, plan.vertices.end());
+		std::vector<char> kept(corners.begin(), corners.begin() + k);
+		kept.push_back(0);
+		kept.insert(kept.end(), corners.begin() + m + 1, corners.end());
+		auto const own{static_cast<std::size_t>(k)};
+		for (std::size_t i = 0; i < vertices.size(); ++i)
+			if (i != own)
+				vertices[i].position = polygon[(i < own ? i : i + (m - k)) + 1];
+		if (vertices.size() >= 2)
+		{
+			vertices.front().offset = glm::dot(vertices.front().position - plan_of(plan.start), glm::normalize(plan.start_direction));
+			vertices.back().offset = glm::dot(plan_of(plan.end) - vertices.back().position, glm::normalize(plan.end_direction));
+		}
+		plan.vertices = std::move(vertices);
+		corners = std::move(kept);
+	}
+
+	design &plan;
+	std::vector<char> &corners;
+	result const &line;
+	std::vector<glm::dvec2> const &polygon;
+	stretch_fit const &fitted;
+	std::vector<laid_curve> curves;
+	double shortest;
+};
+
+} // namespace
+
 result ease_corners(design &Design, std::vector<char> &Corners, corner_radii const &Radii, stretch_fit const &Fit)
 {
 	// a point following a slight bend clicked closer than the curves leave a straight of the shortest length was clicked on a curve
@@ -4074,118 +4257,10 @@ result ease_corners(design &Design, std::vector<char> &Corners, corner_radii con
 	// the straights before and after them, one compound curve rather than short straights between curves, or several where one
 	// doesn't keep to them
 	auto line{ease_bends(Design, Corners, Radii)};
-	auto const shortest{shortest_between(Design)};
-	auto const bend = [&](int const K) { return K >= 0 && K < static_cast<int>(Corners.size()) && Corners[K] == 1; };
-	auto pending{false};
-	for (int pass = 0; pass < 32 && line.valid && false == pending; ++pass)
+	for (int pass = 0; pass < 32 && line.valid; ++pass)
 	{
-		auto const curves{laid_curves(line)};
 		auto const polygon{polygon_of(Design)};
-		if (polygon.size() != Design.vertices.size() + 2)
-			break;
-		// the rows of bends: each as a pair of the first and the last curve, the longest first
-		std::vector<std::pair<std::size_t, std::size_t>> rows;
-		for (std::size_t i = 0; i < curves.size();)
-		{
-			auto j{i};
-			while (j + 1 < curves.size() && bend(curves[i].vertex) && bend(curves[j + 1].vertex) && curves[j + 1].vertex == curves[j].vertex + 1 && curves[j + 1].side == curves[i].side &&
-			       curves[j + 1].from - curves[j].to < shortest)
-				++j;
-			if (j > i)
-				rows.emplace_back(i, j);
-			i = j + 1;
-		}
-		auto merged{false};
-		for (auto row{rows.begin()}; row != rows.end() && false == merged && false == pending; ++row)
-		{
-			// a row which doesn't make one curve is tried in parts, cut at its longest straight
-			std::vector<std::pair<std::size_t, std::size_t>> parts{*row};
-			while (false == parts.empty() && false == merged && false == pending)
-			{
-				auto const [first, last]{parts.back()};
-				parts.pop_back();
-				if (first == last)
-					continue;
-				auto const k{curves[first].vertex};
-				auto const m{curves[last].vertex};
-				design base{Design};
-				base.vertices.clear();
-				base.start = {polygon[k].x, Design.start.y, polygon[k].y};
-				base.start_direction = glm::normalize(polygon[k + 1] - polygon[k]);
-				base.end = {polygon[m + 2].x, Design.end.y, polygon[m + 2].y};
-				base.end_direction = glm::normalize(polygon[m + 2] - polygon[m + 1]);
-				base.start_reserve = 0.0;
-				base.end_reserve = 0.0;
-				// the curve of the row goes on from the curve of the adjoining track where the row begins at the start, or ends at the end
-				base.start_curved = Design.start_curved && k == 0;
-				base.end_curved = Design.end_curved && m + 1 == static_cast<int>(Design.vertices.size());
-				std::vector<glm::dvec2> points(polygon.begin() + k + 1, polygon.begin() + m + 2);
-				// two bends don't show the curve between them: the curve goes through the line their two curves laid, with no
-				// straight between them, from where the first begins to where the second ends, the straights either side its room
-				auto within{kPointsLoose};
-				if (last == first + 1)
-				{
-					auto const from{curves[first].from};
-					auto const to{curves[last].to};
-					points.clear();
-					auto const count{std::max(4, static_cast<int>(std::ceil((to - from) / 5.0)))};
-					for (int i = 0; i <= count; ++i)
-					{
-						auto const station{evaluate(line, from + (to - from) * i / count)};
-						points.push_back(plan_of(station.position));
-					}
-					auto const before{evaluate(line, from)};
-					auto const after{evaluate(line, to)};
-					base.start = before.position;
-					base.start_direction = glm::normalize(plan_of(before.direction));
-					base.end = after.position;
-					base.end_direction = glm::normalize(plan_of(after.direction));
-					base.start_reserve = from - (first > 0 ? curves[first - 1].to : 0.0);
-					base.end_reserve = (last + 1 < curves.size() ? curves[last + 1].from : line.length) - to;
-					base.start_curved = base.start_curved && from < 1e-6;
-					base.end_curved = base.end_curved && to > line.length - 1e-6;
-					within = kPointsWithin;
-				}
-				auto const fit{Fit ? Fit(base, points) : std::optional<trace_stretch>{fit_trace_stretch(base, points, 0, false)}};
-				// still being fitted on the thread: the bends stay apart until it's done
-				if (false == fit.has_value())
-				{
-					pending = true;
-					break;
-				}
-				if (fit->valid && fit->vertices.size() == 1 && fit->worst <= within)
-				{
-					// the row of bends one vertex, kept as it is
-					std::vector<vertex> vertices(Design.vertices.begin(), Design.vertices.begin() + k);
-					vertices.push_back(fit->vertices.front());
-					vertices.insert(vertices.end(), Design.vertices.begin() + m + 1, Design.vertices.end());
-					std::vector<char> corners(Corners.begin(), Corners.begin() + k);
-					corners.push_back(0);
-					corners.insert(corners.end(), Corners.begin() + m + 1, Corners.end());
-					for (std::size_t i = 0; i < vertices.size(); ++i)
-						if (i < static_cast<std::size_t>(k) || i > static_cast<std::size_t>(k))
-							vertices[i].position = polygon[(i < static_cast<std::size_t>(k) ? i : i + (m - k)) + 1];
-					if (vertices.size() >= 2)
-					{
-						vertices.front().offset = glm::dot(vertices.front().position - plan_of(Design.start), glm::normalize(Design.start_direction));
-						vertices.back().offset = glm::dot(plan_of(Design.end) - vertices.back().position, glm::normalize(Design.end_direction));
-					}
-					Design.vertices = std::move(vertices);
-					Corners = std::move(corners);
-					merged = true;
-					break;
-				}
-				if (last - first < 2)
-					continue;
-				auto cut{first};
-				for (auto i{first}; i < last; ++i)
-					if (curves[i + 1].from - curves[i].to > curves[cut + 1].from - curves[cut].to)
-						cut = i;
-				parts.emplace_back(first, cut);
-				parts.emplace_back(cut + 1, last);
-			}
-		}
-		if (false == merged || pending)
+		if (polygon.size() != Design.vertices.size() + 2 || RowMerger{Design, Corners, line, polygon, Fit}.merge() != RowOutcome::merged)
 			break;
 		line = ease_bends(Design, Corners, Radii);
 	}
