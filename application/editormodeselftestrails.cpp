@@ -45,7 +45,7 @@ bool is_rail_track(TTrack const *track)
 }
 
 // a rail track of the scenery, the one named or any without a name
-bool rail_track_named(TTrack const *track, std::string const &name)
+bool rail_track_named(TTrack const *track, std::string_view const name)
 {
 	return is_rail_track(track) && (name.empty() || track->name() == name);
 }
@@ -105,7 +105,7 @@ std::vector<rail_id> rail_ids_of(std::vector<TTrack *> const &Tracks)
 }
 
 // a switch of the scenery, the one named or any without a name
-bool switch_named(TTrack const *track, std::string const &name)
+bool switch_named(TTrack const *track, std::string_view const name)
 {
 	if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->SwitchExtension == nullptr)
 		return false;
@@ -1084,7 +1084,7 @@ class space_test
 {
   public:
 	space_test(bool const All, double const Tolerance) : all{All}, tolerance{Tolerance} {}
-	void check_track(TTrack *track, std::string const &name)
+	void check_track(TTrack *track, std::string_view const name)
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty() || false == track_rails::cut_rails(*track) || track->rail_dimensions().grooved)
 			return;

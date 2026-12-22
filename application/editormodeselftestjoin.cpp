@@ -46,6 +46,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <random>
 #include <sstream>
+#include <string_view>
 #include <array>
 #include "application/editormodeselftest.h"
 #include "application/editormodetrackshared.h"
@@ -744,7 +745,7 @@ struct lay_dice
 };
 
 // the point kind of its name in the script: c1, c2, end, else the start
-editor_track::point_kind gizmo_point_kind(std::string const &kind)
+editor_track::point_kind gizmo_point_kind(std::string_view const kind)
 {
 	if (kind == "c1")
 		return editor_track::point_kind::control1;
@@ -875,10 +876,10 @@ struct editor_mode::selftest_monkey_lines
 		return clicked;
 	}
 
-	void count_faults(std::string const &faults)
+	void count_faults(std::string_view const faults)
 	{
 		for (auto const *fault : {"start joint", "end joint", "pieces", "loop", "turning", "R "})
-			if (faults.find(fault) != std::string::npos)
+			if (faults.find(fault) != std::string_view::npos)
 				++tally[fault];
 	}
 
@@ -1725,7 +1726,7 @@ editor_mode::selftest_result editor_mode::selftest_lay_clicks(std::istringstream
 	return selftest_result::handled;
 }
 
-editor_mode::gizmo_operation editor_mode::selftest_gizmo_operation(std::string const &operation)
+editor_mode::gizmo_operation editor_mode::selftest_gizmo_operation(std::string_view const operation)
 {
 	if (operation == "rotate")
 		return gizmo_operation::rotate;

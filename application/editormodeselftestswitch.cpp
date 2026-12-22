@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include "application/editormodeselftest.h"
 
 namespace
@@ -94,7 +95,7 @@ TTrack *nearest_plain_track(glm::dvec3 const &point, double &distance)
 }
 
 // the first of the templates whose label starts so, -1 for none
-int template_by_label(std::vector<editor_track::switch_template> const &templates, std::string const &label)
+int template_by_label(std::vector<editor_track::switch_template> const &templates, std::string_view const label)
 {
 	for (int i = 0; i < static_cast<int>(templates.size()); ++i)
 		if (templates[i].label.rfind(label, 0) == 0)
@@ -200,7 +201,7 @@ std::string walk_text(TTrack const *track, double direction, int const steps)
 }
 
 // the files of the drives set to the switch of the name, with their parameters
-std::string drive_files(std::vector<standing_template> const &standings, std::string const &name)
+std::string drive_files(std::vector<standing_template> const &standings, std::string_view const name)
 {
 	std::string files;
 	for (auto const &standing : standings)
@@ -325,7 +326,7 @@ void log_branch_pieces(TTrack const *track, double const radius, double const ra
 }
 
 // switchpieces <R> <n> [name], switchbreak [name]
-void selftest_switch_pieces(std::string const &command, std::istringstream &words)
+void selftest_switch_pieces(std::string_view const command, std::istringstream &words)
 {
 	double radius{0.0};
 	double ratio{0.0};
@@ -653,7 +654,7 @@ editor_mode::selftest_result editor_mode::selftest_connection_drag()
 }
 
 // the connection planned, and laid unless only the plan was asked for
-editor_mode::selftest_result editor_mode::selftest_connection_plan(std::string const &command, std::string const &kindword)
+editor_mode::selftest_result editor_mode::selftest_connection_plan(std::string_view const command, std::string const &kindword)
 {
 	auto &tool{m_switch};
 	connection::request request;
@@ -891,7 +892,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_throw(std::string cons
 		std::string name;
 		words >> name;
 		scan_switch_drives();
-		auto files{drive_files(standing_templates([](std::string const &File) { return File.find("napedy/") != std::string::npos; }), name)};
+		auto files{drive_files(standing_templates([](std::string_view const File) { return File.find("napedy/") != std::string_view::npos; }), name)};
 		files += drive_instances();
 		WriteLog("SELFTEST drives " + name + ": chosen " + (m_switch.drive >= 0 ? m_switch.drives[m_switch.drive].name : std::string{"none"}) + ", side " + std::to_string(m_switch.drive_side) + ", standing" + files + ", steps " + std::to_string(m_history.size()));
 		return selftest_result::handled;
@@ -1051,7 +1052,7 @@ void editor_mode::selftest_log_curved_slip()
 }
 
 // a switch or a slip put into the curve of the track; false with no curve there
-bool editor_mode::selftest_curve_place(TTrack *nearest, glm::dvec3 const &point, int const direction, int const side, std::string const &snap)
+bool editor_mode::selftest_curve_place(TTrack *nearest, glm::dvec3 const &point, int const direction, int const side, std::string_view const snap)
 {
 	auto &tool{m_switch};
 	editor_track::curve curve;

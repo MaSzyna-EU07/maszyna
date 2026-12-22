@@ -3908,7 +3908,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_switch_layhold(std::string const &command, std::istringstream &words);
 	static void selftest_connection_options(std::istringstream &words, switch_tool &tool);
 	selftest_result selftest_connection_drag();
-	selftest_result selftest_connection_plan(std::string const &command, std::string const &kindword);
+	selftest_result selftest_connection_plan(std::string_view const command, std::string const &kindword);
 	selftest_result selftest_connection(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_connections(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_walk(std::string const &command, std::istringstream &words);
@@ -3917,7 +3917,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_switch_free(std::string const &command, std::istringstream &words);
 	void selftest_log_curve_frame();
 	void selftest_log_curved_slip();
-	bool selftest_curve_place(TTrack *nearest, glm::dvec3 const &point, int const direction, int const side, std::string const &snap);
+	bool selftest_curve_place(TTrack *nearest, glm::dvec3 const &point, int const direction, int const side, std::string_view const snap);
 	selftest_result selftest_switch_place(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_placing(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_link(std::string const &label, glm::dvec3 const &point, glm::dvec3 const &target);
@@ -3949,7 +3949,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<TTrack const *> selftest_laid_since(std::size_t const before) const;
 	void selftest_ballast_foot(TTrack const *track, double &hanging, double &buried) const;
 	selftest_result selftest_lay_clicks(std::istringstream &words);
-	static gizmo_operation selftest_gizmo_operation(std::string const &operation);
+	static gizmo_operation selftest_gizmo_operation(std::string_view const operation);
 	void selftest_gizmo_set(std::istringstream &words);
 	void selftest_gizmo_op(std::istringstream &words);
 	void selftest_gizmo_begin(TTrack *track, std::istringstream &words);
@@ -3958,9 +3958,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_join_clicks(std::string const &command, std::istringstream &words);
 	struct selftest_fit_places;
 	selftest_result selftest_terrain_orthophoto(std::string const &command, std::istringstream &words);
-	void selftest_ortho_setting(editor_orthophoto::config &config, std::string const &key, double const value);
+	void selftest_ortho_setting(editor_orthophoto::config &config, std::string_view const key, double const value);
 	selftest_result selftest_ortho_settings(std::istringstream &words);
-	void selftest_nmt_setting(std::string const &key, double const value);
+	void selftest_nmt_setting(std::string_view const key, double const value);
 	selftest_result selftest_nmt_settings(std::istringstream &words);
 	selftest_result selftest_terrain_layers(std::string const &command, std::istringstream &words);
 	void selftest_log_pending();
@@ -4024,7 +4024,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void selftest_sweep_drag(std::istringstream &words);
 	void selftest_spread(std::istringstream &words);
 	void selftest_turntable(std::istringstream &words);
-	void selftest_bend(std::string const &command, std::istringstream &words);
+	void selftest_bend(std::string_view const command, std::istringstream &words);
 	void selftest_bend_new(selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
 	void selftest_bend_set(sweep_node const &sweep, selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
 	void selftest_bend_probe() const;
@@ -4044,7 +4044,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void selftest_signal_indicator(std::string const &command, selftest_value_map &values);
 	void selftest_signal_indicators(std::string const &command, std::string const &name) const;
 	void selftest_signal_across(std::string const &command, selftest_value_map &values);
-	bool selftest_signal_read_change(std::string const &command, selftest_value_map &values, signal_standing const &standing);
+	bool selftest_signal_read_change(std::string_view const command, selftest_value_map &values, signal_standing const &standing);
 	void selftest_signal_read(std::string const &command, selftest_value_map &values);
 	void selftest_signal_delete(selftest_value_map &values);
 	void selftest_signal_gizmo(selftest_value_map &values);

@@ -378,7 +378,7 @@ void editor_mode::selftest_signal_across(std::string const &command, selftest_va
 }
 
 // a read of the list of the signal removed, or turned the other way
-bool editor_mode::selftest_signal_read_change(std::string const &command, selftest_value_map &values, signal_standing const &standing)
+bool editor_mode::selftest_signal_read_change(std::string_view const command, selftest_value_map &values, signal_standing const &standing)
 {
 	auto reads{standing.reads};
 	auto const index{values.count("index") ? static_cast<std::size_t>(std::stoul(values["index"])) : std::size_t{0}};

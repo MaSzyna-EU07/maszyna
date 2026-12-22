@@ -51,6 +51,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <sstream>
+#include <string_view>
 #include "application/editormodeselftest.h"
 #include "application/editormodepower.h"
 
@@ -478,7 +479,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_orthophoto(std::strin
 	return selftest_result::unhandled;
 }
 
-void editor_mode::selftest_ortho_setting(editor_orthophoto::config &config, std::string const &key, double const value)
+void editor_mode::selftest_ortho_setting(editor_orthophoto::config &config, std::string_view const key, double const value)
 {
 	if (key == "radius")
 		config.radius = std::clamp(static_cast<int>(value), 0, editor_orthophoto::max_radius);
@@ -524,7 +525,7 @@ editor_mode::selftest_result editor_mode::selftest_ortho_settings(std::istringst
 	return selftest_result::handled;
 }
 
-void editor_mode::selftest_nmt_setting(std::string const &key, double const value)
+void editor_mode::selftest_nmt_setting(std::string_view const key, double const value)
 {
 	auto &state{m_nmt_state};
 	if (key == "band")

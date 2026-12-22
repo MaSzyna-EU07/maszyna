@@ -257,7 +257,7 @@ void editor_mode::selftest_bend_set(sweep_node const &sweep, selftest_value_map 
 	WriteLog("SELFTEST bendset done");
 }
 
-void editor_mode::selftest_bend(std::string const &command, std::istringstream &words)
+void editor_mode::selftest_bend(std::string_view const command, std::istringstream &words)
 {
 	auto values{selftest_values(words)};
 	auto const &tool{m_bend};
