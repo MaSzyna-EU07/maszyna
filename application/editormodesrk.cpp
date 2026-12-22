@@ -972,6 +972,34 @@ void srk_tool::load()
 		}
 }
 
+// the lists of a station as its line keeps them, empty without any
+std::string srk_tool::blocks_text(record const &entry)
+{
+	std::string blocks;
+	for (auto const &[signal, kind] : entry.blocks)
+		if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
+			blocks += (blocks.empty() ? " blocks " : ",") + signal + (kind == block_kind::four ? "=sbl4" : kind == block_kind::three ? "=sbl" : "=semi");
+	return blocks;
+}
+
+std::string srk_tool::ways_text(record const &entry)
+{
+	std::string ways;
+	for (auto const &[signal, both] : entry.ways)
+		if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
+			ways += (ways.empty() ? " ways " : ",") + signal + (both ? "=2" : "=1");
+	return ways;
+}
+
+std::string srk_tool::joints_text(record const &entry)
+{
+	std::string joints;
+	for (auto const *list : {&entry.joints_added, &entry.joints_removed})
+		for (auto const &point : *list)
+			joints += (joints.empty() ? " joints " : ",") + format("%c%.3f/%.3f/%.3f", list == &entry.joints_added ? '+' : '-', point.x, point.y, point.z);
+	return joints;
+}
+
 void srk_tool::store()
 {
 	if (false == m_changed || scene::Layers.empty())
@@ -991,18 +1019,9 @@ void srk_tool::store()
 			if (lines.empty())
 				lines.emplace_back("# stations described in the track editor, the simulation skips these lines");
 			auto const braking{entry.braking > 0 ? format(" braking %d", entry.braking) : std::string{}};
-			std::string blocks;
-			for (auto const &[signal, kind] : entry.blocks)
-				if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
-					blocks += (blocks.empty() ? " blocks " : ",") + signal + (kind == block_kind::four ? "=sbl4" : kind == block_kind::three ? "=sbl" : "=semi");
-			std::string ways;
-			for (auto const &[signal, both] : entry.ways)
-				if (false == signal.empty() && signal.find_first_of(" ,=\t") == std::string::npos)
-					ways += (ways.empty() ? " ways " : ",") + signal + (both ? "=2" : "=1");
-			std::string joints;
-			for (auto const *list : {&entry.joints_added, &entry.joints_removed})
-				for (auto const &point : *list)
-					joints += (joints.empty() ? " joints " : ",") + format("%c%.3f/%.3f/%.3f", list == &entry.joints_added ? '+' : '-', point.x, point.y, point.z);
+			auto const blocks{blocks_text(entry)};
+			auto const ways{ways_text(entry)};
+			auto const joints{joints_text(entry)};
 			lines.push_back(format("station %s line %s km %s from %s anchor %s%s%s%s%s name %s", word_of(entry.code).c_str(), word_of(entry.line).c_str(), word_of(entry.km).c_str(), entry.reversed ? "right" : "left", anchor_of(entry).c_str(), braking.c_str(), blocks.c_str(), ways.c_str(), joints.c_str(), utf8_to_win1250(entry.name).c_str()));
 		}
 		scene::Layers.mark(layer, kMark, std::move(lines));

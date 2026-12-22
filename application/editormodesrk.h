@@ -384,6 +384,9 @@ class srk_tool final : public editor_tool
 	std::string m_numbering_confirm;
 
 	void load();
+	static std::string blocks_text(record const &entry);
+	static std::string ways_text(record const &entry);
+	static std::string joints_text(record const &entry);
 	void open(TTrack &Track);
 	void refresh();
 	record &record_of_open();
