@@ -5643,183 +5643,62 @@ trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Po
 	return GoingOnFitter{Base, Points}.fitted().value_or(trace_stretch{});
 }
 
-trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights)
+namespace
 {
-	trace_stretch chosen;
-	if (Points.empty() || glm::length(Base.start_direction) < 1e-9 || glm::length(Base.end_direction) < 1e-9)
-		return chosen;
-	auto const speed{std::max(1.0, Base.speed)};
-	auto const start{plan_of(Base.start)};
-	auto const startdirection{glm::normalize(Base.start_direction)};
-	auto const end{plan_of(Base.end)};
-	auto const enddirection{glm::normalize(Base.end_direction)};
-	// one compound curve with an arc flattened to a straight between its curves, where straights between curves may be laid
-	auto const flat = [&]() { return Straights && chosen.valid && chosen.vertices.size() == 1 && flattened(chosen.vertices.front()); };
-	// a shape with more curves is taken where it follows the points much closer than the simpler one, which doesn't keep to them; curves
-	// with straights between them over such a compound curve where they keep to the points about as closely
-	auto const take = [&](std::optional<trace_stretch> const &Candidate) {
-		if (false == Candidate.has_value())
-			return;
-		if (false == chosen.valid || (chosen.rms > kStretchClose && Candidate->rms < 0.6 * chosen.rms) ||
-		    (flat() && Candidate->vertices.size() >= 2 && Candidate->rms < std::max(kStretchClose, 2.0 * chosen.rms)))
-			chosen = *Candidate;
-	};
 
-	// one straight, where the two are one
-	if (auto const offset{end - start}; glm::dot(startdirection, enddirection) > std::cos(2e-3) && std::abs(cross(startdirection, offset)) < 0.25 && glm::dot(startdirection, offset) > 0.0)
+// two curves with a straight between them laid from their parameters: the direction of the straight, its distance from the start across
+// it, the logarithms of the radii, then the square roots of the lengths of the transitions of each curve, or none: the Transition given
+class TwoCurves
+{
+  public:
+	TwoCurves(design const &Base, double const Transition, double const Speed)
+	    : base{Base}, transition{Transition}, speed{Speed}, start{plan_of(Base.start)}, startdirection{glm::normalize(Base.start_direction)}, end{plan_of(Base.end)}, enddirection{glm::normalize(Base.end_direction)}
 	{
-		auto straight{Base};
-		straight.vertices.clear();
-		auto const along{glm::dot(startdirection, offset)};
-		straight.end = {Base.start.x + startdirection.x * along, Base.end.y, Base.start.z + startdirection.y * along};
-		straight.end_direction = startdirection;
-		take(stretch_of(straight, Points));
 	}
+	// the parameters without the transitions
+	static constexpr std::size_t kParameters{4};
 
-	// one curve where the straights meet: the radius of a plain arc first, then the radius and the transitions together; the radii of
-	// a compound curve where one radius doesn't keep to the points, or where they're asked for
-	std::optional<trace_stretch> one;
-	if (glm::dvec2 meeting; tangent_intersection(Base, meeting))
+	// false where the straight doesn't meet the ones of the ends one after another
+	bool shaped(std::vector<double> const &Parameters, design &Trial) const
 	{
-		auto single{Base};
-		single.vertices.assign(1, vertex{});
-		auto &curve{single.vertices.front()};
-		curve.cant = 0.0;
-		curve.transition_out = curve.cant;
-		curve.transition_in = curve.transition_out;
-		// a curve going on from the curve of the adjoining track at the start, or into the one at the end, turning its way: the
-		// transitions the points show, the radius the one which begins it there; the radii of a compound curve where they're asked for
-		// or one doesn't keep to the points
-		int const side{cross(startdirection, enddirection) > 0.0 ? 1 : -1};
-		auto const fromstart{Base.start_curved && Base.start_radius > 0.0 && Base.start_turn == side};
-		auto const curved{fromstart || (Base.end_curved && Base.end_radius > 0.0 && Base.end_turn == side)};
-		// going on from the diverging track of a switch: at its radius, the transition on the other side of the arc making it begin there
-		auto const held{fromstart ? Base.start_held : Base.end_held};
-		if (curved && held)
-		{
-			curve.radius = fromstart ? Base.start_radius : Base.end_radius;
-			one = stretch_of(single, Points);
-		}
-		else if (curved)
-		{
-			curve.radius = fromstart ? Base.start_radius : Base.end_radius;
-			fit_curved(single, 0, Points, fromstart);
-			one = stretch_of(single, Points);
-			// a compound curve where one radius doesn't keep to points enough for two; where it doesn't reach the end at all, as where a
-			// curve sharper than the one it goes on from ends the stretch, of two radii from fewer points too. Its transition from the curve
-			// of the adjoining track as long as the norms ask for at least, the curvature not jumping at the joint
-			auto const loose{one.has_value() && (one->rms > kStretchClose || one->worst > kPointsWithin)};
-			auto const missing{false == one.has_value()};
-			if (Radii != 1 && (missing || ((Radii > 1 || loose) && Points.size() >= 4)))
-				if (auto const fit{fit_trace(single, 0, Points, Radii > 1 ? Radii : 2)}; fit.valid && fit.fitted.compound)
-				{
-					auto several{single};
-					several.vertices.front() = fit.fitted;
-					fit_compound(several, 0, Points);
-					auto &shape{several.vertices.front()};
-					auto const joining{fromstart ? shape.radius : shape.arcs.empty() ? shape.radius : shape.arcs.back().radius};
-					auto const adjoining{fromstart ? Base.start_radius : Base.end_radius};
-					auto const allowed{std::max(1.0, std::min(speed, speed_limit(std::min(joining, adjoining), Base.norms)))};
-					auto const needed{std::min(between_curves(allowed, 1.0 / adjoining, std::max(0.0, fromstart ? Base.start_cant : Base.end_cant), 1.0 / std::max(1.0, joining), 0.0, Base.norms),
-					                           0.9 * longest_transition(speed, adjoining, Base.norms))};
-					auto &between{fromstart ? shape.transition_in : shape.transition_out};
-					between = std::max(between, std::round(needed));
-					if (auto const compound{stretch_of(several, Points)}; compound.has_value() && (Radii > 1 || false == one.has_value() || compound->rms < 0.75 * one->rms))
-						one = compound;
-				}
-		}
-		else if (auto const arc{fit_trace(single, 0, Points, 1)}; arc.valid)
-		{
-			curve = arc.fitted;
-			fit_curve(single, 0, Points);
-			// a fit running off to the largest radius, its transitions eating the arc, is two transitions meeting
-			auto const &fitted{single.vertices.front()};
-			auto const runaway{fitted.radius > 0.95 * kTraceRadiusMax};
-			if (false == runaway)
-				one = stretch_of(single, Points);
-			auto spirals{single};
-			spirals.vertices.front() = {};
-			spirals.vertices.front().spirals = true;
-			residuals_of const peak{[&spirals, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
-				auto trial{spirals};
-				trial.vertices.front().radius = std::exp(std::clamp(Parameters[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)));
-				return stretch_residuals(trial, Points, Residuals);
-			}};
-			std::vector<double> radius{std::log(std::clamp(arc.fitted.radius, kTraceRadiusMin, kTraceRadiusMax))};
-			least_squares(radius, peak);
-			spirals.vertices.front().radius = std::round(std::exp(std::clamp(radius[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax))));
-			if (auto const candidate{stretch_of(spirals, Points)}; candidate.has_value() && (false == one.has_value() || candidate->rms < one->rms))
-				one = candidate;
-			// a compound curve is the one curve which keeps to the points the closest: of as few radii as keep within kPointsWithin of
-			// them, up to three, or up to eight where three don't; fitted with the transitions between the arcs from several starts,
-			// the problem having more than one bottom
-			auto const loose = [&]() { return one->rms > kStretchClose || one->worst > kPointsWithin; };
-			if (one.has_value() && Radii != 1 && (Radii > 1 || loose()))
-			{
-				std::optional<trace_stretch> compound;
-				if (auto const fit{fit_trace(single, 0, Points, Radii)}; fit.valid && fit.fitted.compound)
-				{
-					auto several{single};
-					several.vertices.front() = fit.fitted;
-					fit_compound(several, 0, Points);
-					compound = stretch_of(several, Points);
-				}
-				// no more radii than half the points: a few points clicked a little off don't show a curve of many radii
-				if (auto const more{fit_arcs(single, Points, Radii > 1 ? Radii : std::clamp(static_cast<int>(Points.size()) / 2, 2, 8))}; more.has_value() && (false == compound.has_value() || more->worst < compound->worst))
-					compound = more;
-				// one with an arc as flat as a straight between its curves only where it keeps to all the points much closer: not to come
-				// nearer to a point clicked a little off, sharp curves either side of a straight
-				if (compound.has_value() && (Radii > 1 || compound->rms < 0.75 * one->rms || (one->worst > kPointsWithin && compound->worst < one->worst && (compound->vertices.empty() || false == flattened(compound->vertices.front())))))
-					one = compound;
-			}
-		}
-		take(one);
-	}
-
-	// two curves with a straight between them, turning the same way or not: the straight is where the points keep to a line between
-	// the curves. The parameters: the direction of the straight, its distance from the start across it, the logarithms of the radii,
-	// first with the transitions of the single curve, then with the square roots of the lengths of the transitions of each curve too
-	constexpr std::size_t kParameters{4};
-	if (Straights && Points.size() > kParameters && (false == chosen.valid || chosen.rms > kStretchClose || flat()))
-	{
-		auto const transition{one.has_value() && false == one->vertices.empty() ? one->vertices.front().transition_in : 0.0};
-		auto const shaped = [&start, &startdirection, &end, &enddirection, &Base, &transition, &speed](std::vector<double> const &Parameters, design &Trial) {
-			glm::dvec2 const direction{std::cos(Parameters[0]), std::sin(Parameters[0])};
-			glm::dvec2 const across{-direction.y, direction.x};
-			auto const meet = [&](glm::dvec2 const &From, glm::dvec2 const &Along, double &Distance) {
-				auto const denominator{glm::dot(across, Along)};
-				if (std::abs(denominator) < 1e-9)
-					return false;
-				Distance = (Parameters[1] - glm::dot(across, From - start)) / denominator;
-				return Distance > 0.0;
-			};
-			double first;
-			double second;
-			if (false == meet(start, startdirection, first) || false == meet(end, -enddirection, second))
+		glm::dvec2 const direction{std::cos(Parameters[0]), std::sin(Parameters[0])};
+		glm::dvec2 const across{-direction.y, direction.x};
+		auto const meet = [this, &across, &Parameters](glm::dvec2 const &From, glm::dvec2 const &Along, double &Distance) {
+			auto const denominator{glm::dot(across, Along)};
+			if (std::abs(denominator) < 1e-9)
 				return false;
-			if (glm::dot((end - enddirection * second) - (start + startdirection * first), direction) <= 0.0)
-				return false;
-			Trial = Base;
-			Trial.vertices.assign(2, vertex{});
-			Trial.vertices[0].offset = first;
-			Trial.vertices[1].offset = second;
-			for (std::size_t i = 0; i < 2; ++i)
-			{
-				auto const radius{std::exp(std::clamp(Parameters[2 + i], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)))};
-				auto const length{Parameters.size() > kParameters ? Parameters[kParameters + i] * Parameters[kParameters + i] : transition};
-				plain_curve(Trial.vertices[i], radius, std::min({length, radius * vertex_deflection(Trial, i), longest_transition(speed, radius, Trial.norms)}), speed, Trial.norms);
-			}
-			return true;
+			Distance = (Parameters[1] - glm::dot(across, From - start)) / denominator;
+			return Distance > 0.0;
 		};
-		residuals_of const residuals{[&shaped, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+		double first;
+		double second;
+		if (false == meet(start, startdirection, first) || false == meet(end, -enddirection, second))
+			return false;
+		if (glm::dot((end - enddirection * second) - (start + startdirection * first), direction) <= 0.0)
+			return false;
+		Trial = base;
+		Trial.vertices.assign(2, vertex{});
+		Trial.vertices[0].offset = first;
+		Trial.vertices[1].offset = second;
+		for (std::size_t i = 0; i < 2; ++i)
+		{
+			auto const radius{std::exp(std::clamp(Parameters[2 + i], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)))};
+			auto const length{Parameters.size() > kParameters ? Parameters[kParameters + i] * Parameters[kParameters + i] : transition};
+			plain_curve(Trial.vertices[i], radius, std::min({length, radius * vertex_deflection(Trial, i), longest_transition(speed, radius, Trial.norms)}), speed, Trial.norms);
+		}
+		return true;
+	}
+	// the parameters following the points best, first with the transitions given, then with those of each curve too; empty where none do.
+	// Guess: the logarithm of the radii to start from
+	std::vector<double> fitted(std::vector<glm::dvec2> const &Points, double const Guess) const
+	{
+		residuals_of const residuals{[this, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 			design trial;
 			return shaped(Parameters, trial) && stretch_residuals(trial, Points, Residuals);
 		}};
-		// started from the lines through neighbouring points spread over the stretch, short of the two on the straight at its end
-		auto const guess{std::log(one.has_value() && false == one->vertices.empty() ? std::max(kTraceRadiusMin, one->vertices.front().radius) : 1000.0)};
-		auto const travel{end - start};
 		std::vector<double> best;
 		auto lowest{std::numeric_limits<double>::max()};
+		// started from the lines through neighbouring points spread over the stretch, short of the two on the straight at its end
 		auto const pairs{Points.size() - 2};
 		auto const starts{std::min<std::size_t>(4, pairs)};
 		for (std::size_t s = 0; s < starts; ++s)
@@ -5828,58 +5707,264 @@ trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> cons
 			auto along{Points[i + 1] - Points[i]};
 			if (glm::length(along) < 1e-3)
 				continue;
-			if (glm::dot(along, travel) < 0.0)
+			if (glm::dot(along, end - start) < 0.0)
 				along = -along;
 			auto const angle{std::atan2(along.y, along.x)};
 			glm::dvec2 const across{-std::sin(angle), std::cos(angle)};
-			std::vector<double> parameters{angle, glm::dot(across, Points[i] - start), guess, guess};
+			std::vector<double> parameters{angle, glm::dot(across, Points[i] - start), Guess, Guess};
 			if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
 			{
 				lowest = cost;
 				best = parameters;
 			}
 		}
-		if (false == best.empty())
+		if (best.empty())
+			return best;
+		auto longer{best};
+		longer.push_back(std::sqrt(std::max(transition, 10.0)));
+		longer.push_back(longer.back());
+		return least_squares(longer, residuals) < lowest ? longer : best;
+	}
+
+  private:
+	design const &base;
+	double transition;
+	double speed;
+	glm::dvec2 start;
+	glm::dvec2 startdirection;
+	glm::dvec2 end;
+	glm::dvec2 enddirection;
+};
+
+// the shapes of a stretch through points tried one after another, from the simplest one, the best kept
+class StretchChooser
+{
+  public:
+	StretchChooser(design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights)
+	    : base{Base}, points{Points}, radii{Radii}, straights{Straights}, speed{std::max(1.0, Base.speed)}, startdirection{glm::normalize(Base.start_direction)}, enddirection{glm::normalize(Base.end_direction)}
+	{
+	}
+	trace_stretch const &choose()
+	{
+		tryStraight();
+		tryOne();
+		tryTwo();
+		tryChain();
+		return chosen;
+	}
+
+  private:
+	// one compound curve with an arc flattened to a straight between its curves, where straights between curves may be laid
+	bool flat() const { return straights && chosen.valid && chosen.vertices.size() == 1 && flattened(chosen.vertices.front()); }
+	// a shape with more curves is taken where it follows the points much closer than the simpler one, which doesn't keep to them; curves
+	// with straights between them over such a compound curve where they keep to the points about as closely
+	void take(std::optional<trace_stretch> const &Candidate)
+	{
+		if (false == Candidate.has_value())
+			return;
+		if (false == chosen.valid || (chosen.rms > kStretchClose && Candidate->rms < 0.6 * chosen.rms) ||
+		    (flat() && Candidate->vertices.size() >= 2 && Candidate->rms < std::max(kStretchClose, 2.0 * chosen.rms)))
+			chosen = *Candidate;
+	}
+	static bool loose(trace_stretch const &Stretch) { return Stretch.rms > kStretchClose || Stretch.worst > kPointsWithin; }
+
+	// one straight, where the two are one
+	void tryStraight()
+	{
+		auto const offset{plan_of(base.end) - plan_of(base.start)};
+		if (false == (glm::dot(startdirection, enddirection) > std::cos(2e-3) && std::abs(cross(startdirection, offset)) < 0.25 && glm::dot(startdirection, offset) > 0.0))
+			return;
+		auto straight{base};
+		straight.vertices.clear();
+		auto const along{glm::dot(startdirection, offset)};
+		straight.end = {base.start.x + startdirection.x * along, base.end.y, base.start.z + startdirection.y * along};
+		straight.end_direction = startdirection;
+		take(stretch_of(straight, points));
+	}
+
+	// one curve where the straights meet: the radius of a plain arc first, then the radius and the transitions together; the radii of
+	// a compound curve where one radius doesn't keep to the points, or where they're asked for
+	void tryOne()
+	{
+		if (glm::dvec2 meeting; false == tangent_intersection(base, meeting))
+			return;
+		auto single{base};
+		single.vertices.assign(1, vertex{});
+		auto &curve{single.vertices.front()};
+		curve.cant = 0.0;
+		curve.transition_out = curve.cant;
+		curve.transition_in = curve.transition_out;
+		int const side{cross(startdirection, enddirection) > 0.0 ? 1 : -1};
+		auto const fromstart{base.start_curved && base.start_radius > 0.0 && base.start_turn == side};
+		if (fromstart || (base.end_curved && base.end_radius > 0.0 && base.end_turn == side))
+			one = goingOn(single, fromstart);
+		else if (auto const arc{fit_trace(single, 0, points, 1)}; arc.valid)
+			one = apart(single, arc.fitted);
+		take(one);
+	}
+	// a curve going on from the curve of the adjoining track at the start, or into the one at the end, turning its way: the
+	// transitions the points show, the radius the one which begins it there; the radii of a compound curve where they're asked for
+	// or one doesn't keep to the points
+	std::optional<trace_stretch> goingOn(design &Single, bool const Fromstart) const
+	{
+		Single.vertices.front().radius = Fromstart ? base.start_radius : base.end_radius;
+		// going on from the diverging track of a switch: at its radius, the transition on the other side of the arc making it begin there
+		if (Fromstart ? base.start_held : base.end_held)
+			return stretch_of(Single, points);
+		fit_curved(Single, 0, points, Fromstart);
+		auto const plain{stretch_of(Single, points)};
+		// a compound curve where one radius doesn't keep to points enough for two; where it doesn't reach the end at all, as where a
+		// curve sharper than the one it goes on from ends the stretch, of two radii from fewer points too
+		if (radii == 1 || (plain.has_value() && (points.size() < 4 || (radii <= 1 && false == loose(*plain)))))
+			return plain;
+		auto const compound{goingOnCompound(Single, Fromstart)};
+		return compound.has_value() && (radii > 1 || false == plain.has_value() || compound->rms < 0.75 * plain->rms) ? compound : plain;
+	}
+	// its transition from the curve of the adjoining track as long as the norms ask for at least, the curvature not jumping at the joint
+	std::optional<trace_stretch> goingOnCompound(design const &Single, bool const Fromstart) const
+	{
+		auto const fit{fit_trace(Single, 0, points, radii > 1 ? radii : 2)};
+		if (false == fit.valid || false == fit.fitted.compound)
+			return std::nullopt;
+		auto several{Single};
+		several.vertices.front() = fit.fitted;
+		fit_compound(several, 0, points);
+		auto &shape{several.vertices.front()};
+		auto const joining{Fromstart || shape.arcs.empty() ? shape.radius : shape.arcs.back().radius};
+		auto const adjoining{Fromstart ? base.start_radius : base.end_radius};
+		auto const allowed{std::max(1.0, std::min(speed, speed_limit(std::min(joining, adjoining), base.norms)))};
+		auto const needed{std::min(between_curves(allowed, 1.0 / adjoining, std::max(0.0, Fromstart ? base.start_cant : base.end_cant), 1.0 / std::max(1.0, joining), 0.0, base.norms),
+		                           0.9 * longest_transition(speed, adjoining, base.norms))};
+		auto &between{Fromstart ? shape.transition_in : shape.transition_out};
+		between = std::max(between, std::round(needed));
+		return stretch_of(several, points);
+	}
+	// a curve between two straights, from the arc fitted
+	std::optional<trace_stretch> apart(design &Single, vertex const &Arc) const
+	{
+		Single.vertices.front() = Arc;
+		fit_curve(Single, 0, points);
+		// a fit running off to the largest radius, its transitions eating the arc, is two transitions meeting
+		std::optional<trace_stretch> best;
+		if (auto const runaway{Single.vertices.front().radius > 0.95 * kTraceRadiusMax}; false == runaway)
+			best = stretch_of(Single, points);
+		if (auto const spirals{meeting(Single, Arc.radius)}; spirals.has_value() && (false == best.has_value() || spirals->rms < best->rms))
+			best = spirals;
+		// a compound curve is the one curve which keeps to the points the closest: of as few radii as keep within kPointsWithin of
+		// them, up to three, or up to eight where three don't; fitted with the transitions between the arcs from several starts,
+		// the problem having more than one bottom
+		if (best.has_value() && radii != 1 && (radii > 1 || loose(*best)))
+			if (auto const compound{compoundOf(Single)}; compound.has_value() && closer(*compound, *best))
+				best = compound;
+		return best;
+	}
+	// two transitions meeting, the radius they meet at sought from the one given
+	std::optional<trace_stretch> meeting(design const &Single, double const Radius) const
+	{
+		auto spirals{Single};
+		spirals.vertices.front() = {};
+		spirals.vertices.front().spirals = true;
+		residuals_of const peak{[this, &spirals](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+			auto trial{spirals};
+			trial.vertices.front().radius = std::exp(std::clamp(Parameters[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)));
+			return stretch_residuals(trial, points, Residuals);
+		}};
+		std::vector<double> radius{std::log(std::clamp(Radius, kTraceRadiusMin, kTraceRadiusMax))};
+		least_squares(radius, peak);
+		spirals.vertices.front().radius = std::round(std::exp(std::clamp(radius[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax))));
+		return stretch_of(spirals, points);
+	}
+	std::optional<trace_stretch> compoundOf(design const &Single) const
+	{
+		std::optional<trace_stretch> compound;
+		if (auto const fit{fit_trace(Single, 0, points, radii)}; fit.valid && fit.fitted.compound)
 		{
-			auto longer{best};
-			longer.push_back(std::sqrt(std::max(transition, 10.0)));
-			longer.push_back(longer.back());
-			if (least_squares(longer, residuals) < lowest)
-				best = longer;
+			auto several{Single};
+			several.vertices.front() = fit.fitted;
+			fit_compound(several, 0, points);
+			compound = stretch_of(several, points);
 		}
-		if (design two; false == best.empty() && shaped(best, two))
-		{
-			// a curve ending at the last point, filling the room up to the end, as it was laid
-			two = settled_curves(two, speed);
-			// none where a curve ran to the end of the radii tried, turns hardly at all, or doesn't fit between the straights: the
-			// points made the fit find two curves where they show one
-			auto const laid{compute(two)};
-			// a curve of the two going on from the curve of an adjoining track has its transitions tied together here, to the straight
-			// and between the curves alike: none such, the one curve going on from it is fitted on its own
-			auto const sound{laid.valid && laid.radius_warnings.empty() && laid.curves.size() == 2 && std::all_of(laid.curves.begin(), laid.curves.end(), [](curve_report const &Curve) {
-				return Curve.radius > 1.05 * kTraceRadiusMin && Curve.radius < 0.95 * kTraceRadiusMax && Curve.deflection > 0.25 * kPi / 180.0 && Curve.curvature_in <= 0.0 && Curve.curvature_out <= 0.0;
-			})};
-			// one compound curve rather than two turning the same way with a short straight between them; two such only where the
-			// straight is long and they keep to the points much closer
-			auto const candidate{sound ? stretch_of(two, Points) : std::nullopt};
-			auto const curves{laid_curves(laid)};
-			auto const same{curves.size() == 2 && curves[0].side == curves[1].side};
-			if (candidate.has_value() && (false == same || (curves[1].from - curves[0].to >= shortest_between(Base) && (false == chosen.valid || candidate->rms < 0.5 * chosen.rms || flat()))))
-				take(candidate);
-		}
+		// no more radii than half the points: a few points clicked a little off don't show a curve of many radii
+		if (auto const more{fit_arcs(Single, points, radii > 1 ? radii : std::clamp(static_cast<int>(points.size()) / 2, 2, 8))}; more.has_value() && (false == compound.has_value() || more->worst < compound->worst))
+			compound = more;
+		return compound;
+	}
+	// one with an arc as flat as a straight between its curves only where it keeps to all the points much closer: not to come
+	// nearer to a point clicked a little off, sharp curves either side of a straight
+	bool closer(trace_stretch const &Compound, trace_stretch const &Plain) const
+	{
+		return radii > 1 || Compound.rms < 0.75 * Plain.rms || (Plain.worst > kPointsWithin && Compound.worst < Plain.worst && (Compound.vertices.empty() || false == flattened(Compound.vertices.front())));
+	}
+
+	// two curves with a straight between them, turning the same way or not: the straight is where the points keep to a line between
+	// the curves
+	void tryTwo()
+	{
+		if (auto const wanted{false == chosen.valid || chosen.rms > kStretchClose || flat()}; false == straights || points.size() <= TwoCurves::kParameters || false == wanted)
+			return;
+		auto const known{one.has_value() && false == one->vertices.empty()};
+		TwoCurves const shape{base, known ? one->vertices.front().transition_in : 0.0, speed};
+		auto const best{shape.fitted(points, std::log(known ? std::max(kTraceRadiusMin, one->vertices.front().radius) : 1000.0))};
+		design two;
+		if (best.empty() || false == shape.shaped(best, two))
+			return;
+		// a curve ending at the last point, filling the room up to the end, as it was laid
+		two = settled_curves(two, speed);
+		auto const laid{compute(two)};
+		if (false == soundPair(laid))
+			return;
+		if (auto const candidate{stretch_of(two, points)}; candidate.has_value() && separate(laid_curves(laid), *candidate))
+			take(candidate);
+	}
+	// not where a curve ran to the end of the radii tried, turns hardly at all, or doesn't fit between the straights: the points made
+	// the fit find two curves where they show one. A curve of the two going on from the curve of an adjoining track has its transitions
+	// tied together here, to the straight and between the curves alike: none such, the one curve going on from it is fitted on its own
+	static bool soundPair(result const &Laid)
+	{
+		return Laid.valid && Laid.radius_warnings.empty() && Laid.curves.size() == 2 && std::ranges::all_of(Laid.curves, [](curve_report const &Curve) {
+			return Curve.radius > 1.05 * kTraceRadiusMin && Curve.radius < 0.95 * kTraceRadiusMax && Curve.deflection > 0.25 * kPi / 180.0 && Curve.curvature_in <= 0.0 && Curve.curvature_out <= 0.0;
+		});
+	}
+	// one compound curve rather than two turning the same way with a short straight between them; two such only where the
+	// straight is long and they keep to the points much closer
+	bool separate(std::vector<laid_curve> const &Curves, trace_stretch const &Pair) const
+	{
+		if (Curves.size() != 2 || Curves[0].side != Curves[1].side)
+			return true;
+		return Curves[1].from - Curves[0].to >= shortest_between(base) && (false == chosen.valid || Pair.rms < 0.5 * chosen.rms || flat());
 	}
 
 	// a reverse curve, or more curves turning to and fro or the same way with straights between them; of no more curves than the two
 	// fitted above, the closer one
-	if (false == chosen.valid || chosen.rms > kStretchClose || chosen.vertices.size() >= 2 || flat())
-		if (auto const chain{fit_chain(Base, Points, speed, Straights)}; chain.has_value())
-		{
-			if (chosen.valid && chosen.vertices.size() >= 2 && chain->vertices.size() <= chosen.vertices.size() && chain->rms < chosen.rms)
-				chosen = *chain;
-			else
-				take(chain);
-		}
-	return chosen;
+	void tryChain()
+	{
+		if (auto const wanted{false == chosen.valid || chosen.rms > kStretchClose || chosen.vertices.size() >= 2 || flat()}; false == wanted)
+			return;
+		auto const chain{fit_chain(base, points, speed, straights)};
+		if (chain.has_value() && chosen.valid && chosen.vertices.size() >= 2 && chain->vertices.size() <= chosen.vertices.size() && chain->rms < chosen.rms)
+			chosen = *chain;
+		else
+			take(chain);
+	}
+
+	design const &base;
+	std::vector<glm::dvec2> const &points;
+	int radii;
+	bool straights;
+	double speed;
+	glm::dvec2 startdirection;
+	glm::dvec2 enddirection;
+	trace_stretch chosen;
+	std::optional<trace_stretch> one; // the best of one curve
+};
+
+} // namespace
+
+trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights)
+{
+	if (Points.empty() || glm::length(Base.start_direction) < 1e-9 || glm::length(Base.end_direction) < 1e-9)
+		return {};
+	return StretchChooser{Base, Points, Radii, Straights}.choose();
 }
 
 stretch_fitter::~stretch_fitter()
