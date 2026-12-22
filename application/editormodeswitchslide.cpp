@@ -421,6 +421,86 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 	return true;
 }
 
+namespace
+{
+
+// the corner next to the switch moved along its other leg to the line from the switch; false where they don't meet ahead of it
+bool move_corner(std::vector<glm::dvec2> const &corners, alignment::design const &laid, bool const atstart, std::size_t const k, std::vector<alignment::vertex> &vertices)
+{
+	auto const outward{laid.start_direction};
+	auto const corner{corners[k]};
+	auto const leg{corners[atstart ? 1 : k - 1] - corner};
+	auto const determinant{cross(outward, leg)};
+	if (std::abs(determinant) < 1e-9)
+		return false;
+	auto const offset{cross(corner - plan_of(laid.start), leg) / determinant};
+	if (offset <= 0.0)
+		return false;
+	vertices[k].offset = offset;
+	return true;
+}
+
+// the curve next to the switch takes the shape it was laid with
+void shape_corner(alignment::vertex const &shape, double const factor, bool const atstart, alignment::vertex &vertex)
+{
+	if (shape.compound || vertex.compound)
+		vertex = scaled(vertex, factor);
+	else
+	{
+		vertex.radius = shape.radius;
+		vertex.transition_in = atstart ? shape.transition_in : shape.transition_out;
+		vertex.transition_out = atstart ? shape.transition_out : shape.transition_in;
+	}
+}
+
+} // namespace
+
+// the design kept of the index, of the line starting, atstart, or ending at the switch, follows it
+void editor_mode::follow_switch_branch(switch_branch const &Branch, std::size_t const index, bool const atstart)
+{
+	auto const &record{alignment_store::records()[index]};
+	auto const joint{Branch.part.end};
+	auto design{record.design};
+	auto &vertices{design.vertices};
+	if (vertices.empty())
+		return;
+	auto const outward{Branch.laid.start_direction};
+	auto const k{atstart ? std::size_t{0} : vertices.size() - 1};
+	if (atstart)
+	{
+		design.start = Branch.laid.start;
+		design.start_direction = outward;
+		design.start_grade = Branch.laid.start_grade;
+	}
+	else
+	{
+		design.end = Branch.laid.start;
+		design.end_direction = -outward;
+		design.end_grade = -Branch.laid.start_grade;
+	}
+	auto const &corners{record.result.vertices};
+	if (vertices.size() >= 2 && corners.size() == vertices.size() && false == move_corner(corners, Branch.laid, atstart, k, vertices))
+		return;
+	shape_corner(Branch.laid.vertices.front(), Branch.factor, atstart, vertices[k]);
+	auto const result{alignment::compute(design)};
+	if (false == result.valid || false == alignment_store::follows(result, Branch.part.tracks))
+		return;
+	// the km of the joint the paths are laid up to stays as it was
+	auto origin{record.origin};
+	if (atstart)
+	{
+		auto const before{alignment_store::chainage_on(record.result, joint)};
+		auto const after{alignment_store::chainage_on(result, joint)};
+		if (before.has_value() && after.has_value())
+			origin += *before - *after;
+	}
+	auto const layer{record.layer};
+	auto const source{record.source};
+	auto const fit{record.fit};
+	alignment_store::forget(static_cast<int>(index));
+	alignment_store::store(design, result, origin, layer, source, fit);
+}
+
 void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit)
 {
 	for (auto *track : Branch.part.tracks)
@@ -430,7 +510,6 @@ void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::e
 	// the design kept for the line starting or ending at the switch follows it
 	auto const &records{alignment_store::records()};
 	auto const from{Branch.chain.start};
-	auto const joint{Branch.part.end};
 	for (std::size_t i = 0; i < records.size(); ++i)
 	{
 		auto const &record{records[i]};
@@ -439,65 +518,7 @@ void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::e
 		auto const atstart{plan_distance(record.design.start, from) < geometry::same_point};
 		if (false == atstart && plan_distance(record.design.end, from) >= geometry::same_point)
 			continue;
-		auto design{record.design};
-		auto &vertices{design.vertices};
-		if (vertices.empty())
-			return;
-		auto const outward{Branch.laid.start_direction};
-		auto const k{atstart ? std::size_t{0} : vertices.size() - 1};
-		if (atstart)
-		{
-			design.start = Branch.laid.start;
-			design.start_direction = outward;
-			design.start_grade = Branch.laid.start_grade;
-		}
-		else
-		{
-			design.end = Branch.laid.start;
-			design.end_direction = -outward;
-			design.end_grade = -Branch.laid.start_grade;
-		}
-		auto const &corners{record.result.vertices};
-		if (vertices.size() >= 2 && corners.size() == vertices.size())
-		{
-			// the corner moves along its other leg to the line from the switch
-			auto const corner{corners[k]};
-			auto const leg{corners[atstart ? 1 : k - 1] - corner};
-			auto const determinant{cross(outward, leg)};
-			if (std::abs(determinant) < 1e-9)
-				return;
-			auto const offset{cross(corner - plan_of(Branch.laid.start), leg) / determinant};
-			if (offset <= 0.0)
-				return;
-			vertices[k].offset = offset;
-		}
-		// the curve next to the switch takes the shape it was laid with
-		auto const &shape{Branch.laid.vertices.front()};
-		if (shape.compound || vertices[k].compound)
-			vertices[k] = scaled(vertices[k], Branch.factor);
-		else
-		{
-			vertices[k].radius = shape.radius;
-			vertices[k].transition_in = atstart ? shape.transition_in : shape.transition_out;
-			vertices[k].transition_out = atstart ? shape.transition_out : shape.transition_in;
-		}
-		auto const result{alignment::compute(design)};
-		if (false == result.valid || false == alignment_store::follows(result, Branch.part.tracks))
-			return;
-		// the km of the joint the paths are laid up to stays as it was
-		auto origin{record.origin};
-		if (atstart)
-		{
-			auto const before{alignment_store::chainage_on(record.result, joint)};
-			auto const after{alignment_store::chainage_on(result, joint)};
-			if (before.has_value() && after.has_value())
-				origin += *before - *after;
-		}
-		auto const layer{record.layer};
-		auto const source{record.source};
-		auto const fit{record.fit};
-		alignment_store::forget(static_cast<int>(i));
-		alignment_store::store(design, result, origin, layer, source, fit);
+		follow_switch_branch(Branch, i, atstart);
 		return;
 	}
 }
