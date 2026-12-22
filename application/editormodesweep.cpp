@@ -767,7 +767,7 @@ std::string parameter_name(int const Id, include_parameter const &Parameter)
 {
 	if (false == Parameter.label.empty())
 		return Parameter.label;
-	return "p" + std::to_string(Id) + (Parameter.role != "free" ? " (" + Parameter.role + ")" : std::string{});
+	return Parameter.role != "free" ? std::format("p{} ({})", Id, Parameter.role) : std::format("p{}", Id);
 }
 
 }
@@ -849,7 +849,7 @@ void editor_mode::render_sweep_parameter(std::size_t const Index)
 {
 	auto &tool{m_sweep};
 	ImGui::PushID(static_cast<int>(Index));
-	auto const label{Index < tool.parameter_labels.size() ? tool.parameter_labels[Index] : "p" + std::to_string(Index + 1)};
+	auto const label{Index < tool.parameter_labels.size() ? tool.parameter_labels[Index] : std::format("p{}", Index + 1)};
 	field_row(label.c_str(), false);
 	auto const *choices{Index < tool.parameter_choices.size() && false == tool.parameter_choices[Index].empty() ? &tool.parameter_choices[Index] : nullptr};
 	if (choices != nullptr && ImGui::BeginCombo("##parameter", tool.parameters[Index].data()))
