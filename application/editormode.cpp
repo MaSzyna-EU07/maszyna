@@ -4367,10 +4367,8 @@ void editor_mode::set_include_directive(scene::instance_handle const Instance, s
     }
 }
 
-void editor_mode::apply_include()
+bool editor_mode::include_values_fit()
 {
-    if (m_instance == 0 || false == m_include.issue.empty())
-        return;
     for (auto const &value : m_include.values)
     {
         if (value == "end" || value.find_first_of("\"\r\n") != std::string::npos)
@@ -4378,57 +4376,69 @@ void editor_mode::apply_include()
             // either would cut the directive short
             ui()->set_status(STR_C("A parameter of an include can't be \"end\", or have a quotation mark in it"), true);
             select_include(m_instance); // back to the values of the directive
-            return;
+            return false;
         }
     }
-    auto before = scene::Layers.directive(m_instance);
-    if (false == m_include.info.signal_kind.empty()
-     && std::ranges::any_of(m_include.info.parameters, [](auto const &Parameter) { return Parameter.id == 6 && Parameter.role == "texture"; }))
-    {
-        // the drawn plate of a signal follows its name; a plate picked from the textures stays, and so does a drawn one given
-        // another name by hand. While the name is cleared or one the plate can't carry, the plate keeps the last name, and
-        // follows again once a usable name is typed. No plate, or the texture named like the signal the editor gave before the
-        // plates were drawn, become the drawn one. The look, the index and the m of the plate go with it
-        std::string file;
-        std::vector<std::string> previous;
-        if (editor_includes::parse_directive(before, file, previous) && previous.size() >= 6 && m_include.values.size() >= 6)
-        {
-            auto const look{signal_plate_style(previous[5])};
-            auto const carried = [&](std::string const &Name) { return Name != "none" && signal_plate_drawn(signal_plate(Name, look)); };
-            if (previous[0] != m_include.values[0] && m_include.values[5] == previous[5] && carried(m_include.values[0])
-             && (previous[5] == signal_plate(previous[0], look) || (false == carried(previous[0]) && signal_plate_drawn(previous[5])) || signal_plate_blank(previous[0], previous[5])))
-                m_include.values[5] = signal_plate(m_include.values[0], look);
-        }
-    }
-    auto const directive = editor_includes::compose_directive(m_include.target, m_include.values);
-    if (directive == before)
+    return true;
+}
+
+void editor_mode::follow_signal_plate(std::string const &before)
+{
+    if (m_include.info.signal_kind.empty()
+     || std::ranges::none_of(m_include.info.parameters, [](auto const &Parameter) { return Parameter.id == 6 && Parameter.role == "texture"; }))
         return;
-    std::string read_before;
-    std::string read_after;
-    // a signal renamed: its indicators are named after it
-    std::string name_before;
-    glm::dvec3 standing{0.0};
+    // the drawn plate of a signal follows its name; a plate picked from the textures stays, and so does a drawn one given
+    // another name by hand. While the name is cleared or one the plate can't carry, the plate keeps the last name, and
+    // follows again once a usable name is typed. No plate, or the texture named like the signal the editor gave before the
+    // plates were drawn, become the drawn one. The look, the index and the m of the plate go with it
+    std::string file;
+    std::vector<std::string> previous;
+    if (false == editor_includes::parse_directive(before, file, previous) || previous.size() < 6 || m_include.values.size() < 6)
+        return;
+    auto const look{signal_plate_style(previous[5])};
+    auto const carried = [look](std::string const &Name) { return Name != "none" && signal_plate_drawn(signal_plate(Name, look)); };
+    if (previous[0] != m_include.values[0] && m_include.values[5] == previous[5] && carried(m_include.values[0])
+     && (previous[5] == signal_plate(previous[0], look) || (false == carried(previous[0]) && signal_plate_drawn(previous[5])) || signal_plate_blank(previous[0], previous[5])))
+        m_include.values[5] = signal_plate(m_include.values[0], look);
+}
+
+editor_mode::changed_signal editor_mode::signal_change(std::string const &before)
+{
+    changed_signal change;
     // the signal templates known, though no signal tool looked for them yet
     if (m_include.info.category == "signal")
         signal_scan(true);
-    if (false == m_include.info.signal_read.empty() || signal_template_of(m_include.target) != nullptr)
+    if (m_include.info.signal_read.empty() && signal_template_of(m_include.target) == nullptr)
+        return change;
+    std::string file;
+    std::vector<std::string> previous;
+    if (false == editor_includes::parse_directive(before, file, previous))
+        return change;
+    if (false == m_include.info.signal_read.empty())
     {
-        std::string file;
-        std::vector<std::string> previous;
-        if (editor_includes::parse_directive(before, file, previous))
-        {
-            if (false == m_include.info.signal_read.empty())
-            {
-                read_before = editor_includes::substitute(m_include.info.signal_read, previous);
-                read_after = editor_includes::substitute(m_include.info.signal_read, m_include.values);
-            }
-            if (previous.size() >= 4 && false == m_include.values.empty() && previous.front() != m_include.values.front())
-            {
-                name_before = previous.front();
-                standing = scene::Layers.instance(m_instance).context.offset + glm::dvec3{std::strtod(previous[1].c_str(), nullptr), std::strtod(previous[2].c_str(), nullptr), std::strtod(previous[3].c_str(), nullptr)};
-            }
-        }
+        change.read_before = editor_includes::substitute(m_include.info.signal_read, previous);
+        change.read_after = editor_includes::substitute(m_include.info.signal_read, m_include.values);
     }
+    if (previous.size() >= 4 && false == m_include.values.empty() && previous.front() != m_include.values.front())
+    {
+        change.name_before = previous.front();
+        change.standing = scene::Layers.instance(m_instance).context.offset + glm::dvec3{std::strtod(previous[1].c_str(), nullptr), std::strtod(previous[2].c_str(), nullptr), std::strtod(previous[3].c_str(), nullptr)};
+    }
+    return change;
+}
+
+void editor_mode::apply_include()
+{
+    if (m_instance == 0 || false == m_include.issue.empty())
+        return;
+    if (false == include_values_fit())
+        return;
+    auto before = scene::Layers.directive(m_instance);
+    follow_signal_plate(before);
+    auto const directive = editor_includes::compose_directive(m_include.target, m_include.values);
+    if (directive == before)
+        return;
+    auto const [read_before, read_after, name_before, standing]{signal_change(before)};
     if (false == m_include_gesture)
     {
         // a single undo step for the whole drag

@@ -3811,6 +3811,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void mark_scenery_state();
 	void settle_saved(save_pass const &Pass, scene::save_result const &result);
 	static void insert_starter_vehicle(std::vector<std::string> const &trailing);
+	// a signal whose directive is changed: what it's read by before and after, and the name it had if it's another now
+	struct changed_signal
+	{
+		std::string read_before;
+		std::string read_after;
+		// a signal renamed: its indicators are named after it
+		std::string name_before;
+		glm::dvec3 standing{0.0};
+	};
+	// returns: false if a parameter would cut the directive short, the values of the directive are back then
+	bool include_values_fit();
+	void follow_signal_plate(std::string const &before);
+	changed_signal signal_change(std::string const &before);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
