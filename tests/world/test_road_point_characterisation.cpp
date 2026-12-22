@@ -142,6 +142,22 @@ void two_lanes(road_node::state &Road)
 	Road.backward = 1;
 }
 
+// the traffic of the lanes goes from the piece Before on to the Road, and back
+void join_lanes(road_node const &Before, road_node const &Road)
+{
+	for (std::size_t lane = 0; lane < Road.definition().lanes.size(); ++lane)
+	{
+		auto *near_end{Before.lane_track(lane, 1)};
+		auto *far_end{Road.lane_track(lane, 0)};
+		if (near_end == nullptr || far_end == nullptr)
+		{
+			continue;
+		}
+		auto const against{lane < static_cast<std::size_t>(Road.definition().backward)};
+		test::join_paths(against ? *far_end : *near_end, against ? *near_end : *far_end);
+	}
+}
+
 // a road along x of Pieces pieces, Length m each, from X on, with their lanes joined
 std::vector<road_node *> lay_street(std::string const &Name, double const X, int const Pieces, double const Length, std::function<void(road_node::state &)> const &Define = two_lanes)
 {
@@ -151,14 +167,7 @@ std::vector<road_node *> lay_street(std::string const &Name, double const X, int
 		auto &road{test::lay_road(std::format("{}{}", Name, idx), straight_path({X + idx * Length, 0.0, 0.0}, {X + (idx + 1) * Length, 0.0, 0.0}), Define)};
 		if (false == street.empty())
 		{
-			auto const &before{*street.back()};
-			for (std::size_t lane = 0; lane < road.definition().lanes.size(); ++lane)
-			{
-				auto *near_end{before.lane_track(lane, 1)};
-				auto *far_end{road.lane_track(lane, 0)};
-				auto const against{lane < static_cast<std::size_t>(road.definition().backward)};
-				test::join_paths(against ? *far_end : *near_end, against ? *near_end : *far_end);
-			}
+			join_lanes(*street.back(), road);
 		}
 		street.push_back(&road);
 	}
