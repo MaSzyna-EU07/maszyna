@@ -2443,6 +2443,66 @@ TEST_CASE("a file of a map with no line end after its last statement has that st
 	}
 }
 
+TEST_CASE("a scenario is read from packages by default only where it includes a file with a package it can read") {
+	test::scratch_folder const folder{"world_source_includes_packages"};
+	write_scenery(folder);
+	std::string scenario;
+	REQUIRE(read_file(folder.path("main.scn"), scenario));
+	// another scenario of the same map, with other directives after its first include
+	std::string const other{"include map/a.scm end\ninclude map/b.scm end\nFirstInit\n"};
+	// no folder of the packages at all
+	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	// an empty folder named as a package isn't one
+	std::filesystem::create_directories(folder.path("source/map/a.0123abcd.eu07"));
+	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	std::filesystem::remove_all(folder.path("source"));
+
+	world_source::split_result result;
+	record_and_split(folder, result);
+	world_logic_cache::load_settings const settings{};
+	write_current(folder, result, settings);
+	auto const mapfolder{world_source::folder_name(folder.path(), folder.path() + "map/a.scm")};
+	// named by a tag, as the packages are written
+	REQUIRE(mapfolder.ends_with(".eu07"));
+	std::filesystem::rename(mapfolder, mapfolder.substr(0, mapfolder.size() - 5) + ".0123abcd.eu07");
+
+	SUBCASE("a current package of the scenario") {
+		CHECK(world_source::IncludesPackages(folder.path(), scenario));
+		// the line ends of another checkout
+		std::string crlf;
+		for (auto const character : scenario) {
+			if (character == '\n')
+				crlf += '\r';
+			crlf += character;
+		}
+		CHECK(world_source::IncludesPackages(folder.path(), crlf));
+	}
+	SUBCASE("the packages of another scenario of the map, of another tag") {
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), other));
+	}
+	SUBCASE("a package whose map files changed since") {
+		for (auto const *name : {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"}) {
+			std::string text;
+			REQUIRE(read_file(folder.path(name), text));
+			folder.write(name, text + "// edited\n");
+		}
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	}
+	SUBCASE("a package whose map files are gone") {
+		remove_maps(folder, {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"});
+		CHECK(world_source::IncludesPackages(folder.path(), scenario));
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), other));
+	}
+	SUBCASE("a package whose map files are gone, made with other settings of the load") {
+		auto changed{settings};
+		changed.load_traction = false;
+		std::filesystem::remove_all(folder.path("source"));
+		write_current(folder, result, changed);
+		remove_maps(folder, {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"});
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	}
+}
+
 namespace {
 
 // a file the editor reads where it isn't there: a map from the map store, a template from the definition a record read names
@@ -2520,4 +2580,70 @@ TEST_CASE("the editor opens packages of records with the templates gone, saves a
 	REQUIRE(read_file(folder.path("export/tpl/pole.inc"), exported));
 	CHECK(exported == pole);
 	world_source_prefab::Forget();
+}
+
+TEST_CASE("the stored scenario holds the scenario file without the runs of its packages, and gives it back whole") {
+	test::scratch_folder const folder{"world_source_stored_scenario"};
+	write_scenery(folder);
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result)};
+	write_named(folder, result);
+	std::vector<world_source::stored_run> runs;
+	for (auto const &package : result.packages)
+		runs.emplace_back(world_source::PackageFolder(folder.path(), package).substr(folder.path().size()), package.stands_for);
+	std::string original;
+	{
+		std::ifstream file{folder.path("main.scn"), std::ios_base::binary};
+		original.assign(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
+	}
+	auto const stored{world_source::StoredFileName(folder.path(), folder.path() + "main.scn")};
+	CHECK(stored == folder.path() + "source/files/main.scn.eu07");
+	world_source::write_counts counts;
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", original, runs, counts).empty());
+	CHECK(counts.written == 1);
+
+	// the text of the maps isn't in it, only in the packages; what the scenario has itself is
+	std::string packed;
+	{
+		std::ifstream file{stored, std::ios_base::binary};
+		packed.assign(std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{});
+	}
+	std::string fields;
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields).empty());
+	CHECK(fields.find("include map/a.scm end") == std::string::npos);
+	CHECK(fields.find("node 500 0 Last track") != std::string::npos);
+
+	// read back, the text of the scenario file, which loads as the file did, with the packages
+	std::string text;
+	REQUIRE(world_source::ReadStoredFile(stored, text));
+	CHECK(text == world_source::LfLineEnds(original));
+	folder.write("main.scn", text);
+	std::vector<std::string> substituted;
+	CHECK(read_with_packages(folder, {}, false, substituted).transcript == recorded.transcript);
+	CHECK(substituted.size() == result.packages.size());
+
+	SUBCASE("stored again the same, its file is left as it was") {
+		world_source::write_counts again;
+		REQUIRE(world_source::StoreScenario(stored, "main.scn", original, runs, again).empty());
+		CHECK(again.kept == 1);
+	}
+	SUBCASE("with a package of it gone it can't be read") {
+		std::filesystem::remove_all(world_source::PackageFolder(folder.path(), result.packages.front()));
+		CHECK_FALSE(world_source::ReadStoredFile(stored, text));
+	}
+	SUBCASE("the converter's prune leaves it, though no index lists it among the files read, and it's read after") {
+		scenario_index::Index index;
+		index.scenario = "main.scn";
+		index.stored = std::vector<std::string>{};
+		for (auto const &package : result.packages)
+			for (auto const &file : package.files)
+				index.held.push_back(file.substr(folder.path().size()));
+		REQUIRE(scenario_index::Write(scenario_index::FileName(folder.path(), "main.scn"), index).empty());
+		std::size_t removed{0};
+		auto const failure{world_source_editor::PruneStoredFiles(folder.path(), removed)};
+		INFO(failure);
+		REQUIRE(failure.empty());
+		CHECK(removed == 0);
+		CHECK(world_source::ReadStoredFile(stored, text));
+	}
 }

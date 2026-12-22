@@ -225,7 +225,8 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
 // already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
-// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
+// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
+// (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"
 bool ReadStoredFile(std::string const &path, std::string &bytes);
 // the name and the bytes of the file a stored file holds, from the bytes of the stored file. returns the empty string on success, the
 // reason why it can't be read otherwise
@@ -235,6 +236,16 @@ std::string UnpackStoredFile(std::string_view packed, std::string &name, std::st
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
 // the bytes of the file; false if it can't be read
 bool ReadBytes(std::string const &path, std::string &bytes);
+// a package of the scenario for its stored scenario: its folder relative to the folder of the sceneries, and the text it stands for
+struct stored_run {
+	std::string folder;
+	std::string standsFor;
+};
+// the stored scenario (docs/world-format-eu07.md, section 13, "The stored scenario"): the scenario file (Name: relative to the folder
+// of the sceneries) into its stored file (Path), so that the scenario loads with its file gone too, unless that holds the same already.
+// what isn't of a run of the packages (Runs) is held as text, its line ends "\n"; each place the scenario has the text a package
+// stands for, by the name of the package. counted into Counts; returns the empty string on success, the reason of the failure otherwise
+std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order
@@ -289,5 +300,11 @@ struct RegionFile {
 std::string ReadRegionFile(std::string bytes, RegionFile &result);
 // the runs as the region file of the text form holds them, each after its mark line
 std::string RegionFileText(std::vector<RegionRun> const &runs);
+
+// whether one of the include directives of the scenario (its text, not that of the files it includes) opens a file of the folder of
+// the sceneries with a package (PackageFolders()) which can be read there: it stands for a part of the text of the scenario, and it is
+// current or its map files are gone (Standalone()). such a scenario is read from its packages with world.source.read; the memo of the
+// stamps (world_logic_cache::use_stamp_memo()) is to be set first
+bool IncludesPackages(std::string const &sceneryFolder, std::string const &scenarioText);
 
 } // namespace world_source
