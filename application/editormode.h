@@ -836,6 +836,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed);
 	int nmt_make_pending(std::vector<heightmap::chunk_key> &changed);
 	void nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed);
+	char const *nmt_area_reason() const;
+	void nmt_area_held(char const *Reason);
+	void nmt_area_list(heightmap::chunk_key const &centre);
+	void nmt_area_chunk(heightmap::chunk_key const &key, double const now);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

@@ -1157,71 +1157,141 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 	return count;
 }
 
-void editor_mode::nmt_area_terrain()
+// what holds the terrain of the download area; empty: nothing
+char const *editor_mode::nmt_area_reason() const
 {
-	auto &area{m_area_terrain};
+	auto const &area{m_area_terrain};
 	auto const &config{m_orthophoto.settings()};
 	auto const &state{m_nmt_state};
-	// what holds it, logged as it changes: nothing was made and nothing told why
-	auto const held = [&](char const *Reason) {
-		if (area.held != Reason)
-		{
-			area.held = Reason;
-			WriteLog(std::string{"Editor: NMT - the terrain of the download area "} + (*Reason != '\0' ? std::string{"held: "} + Reason : std::string{"goes on"}), logtype::generic);
-		}
-	};
 	if (false == area.run_only.value_or(EditorSettings.terrain_model().area))
-		return held("turned off");
+		return "turned off";
 	if (m_orthophoto.area().empty())
-		return held("no area");
+		return "no area";
 	if (m_area_paused)
-		return held("the area paused");
+		return "the area paused";
 	if (config.north == 0.0 && config.east == 0.0)
-		return held("no origin of the scenery");
+		return "no origin of the scenery";
 	// after the work with the model the user asked for
 	if (state.stage != nmt_state::automatic::idle || state.fitting || false == state.pending.empty())
-		return held("other work with the model");
+		return "other work with the model";
 	// a stroke of the terrain brush keeps its step of the history open to its end: closed around a chunk, its undo would lose the
 	// part brushed before
 	if (terrain_brush() && mouseHold)
-		return held("a stroke of the terrain brush");
-	held("");
+		return "a stroke of the terrain brush";
+	return "";
+}
+
+// what holds it, logged as it changes: nothing was made and nothing told why
+void editor_mode::nmt_area_held(char const *Reason)
+{
+	auto &area{m_area_terrain};
+	if (area.held != Reason)
+	{
+		area.held = Reason;
+		WriteLog(std::string{"Editor: NMT - the terrain of the download area "} + (*Reason != '\0' ? std::string{"held: "} + Reason : std::string{"goes on"}), logtype::generic);
+	}
+}
+
+// the chunks of the area in the square around the camera, the nearest first
+void editor_mode::nmt_area_list(heightmap::chunk_key const &centre)
+{
+	auto &area{m_area_terrain};
+	int constexpr reach{4};
+	area.keys.clear();
+	area.next = 0;
+	area.centre = centre;
+	area.listed = true;
+	area.waiting = -1.0;
+	area.square_made = 0;
+	area.took = 0.0;
+	area.took_most = 0.0;
+	for (int dz = -reach; dz <= reach; ++dz)
+		for (int dx = -reach; dx <= reach; ++dx)
+		{
+			heightmap::chunk_key const key{centre.first + dx, centre.second + dz};
+			if (auto const low{heightmap::chunk_corner(key)}; false == area.empty.contains(key) && in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
+				area.keys.push_back(key);
+		}
+	std::ranges::stable_sort(area.keys, [&](heightmap::chunk_key const &Left, heightmap::chunk_key const &Right) {
+		auto const distance = [&centre](heightmap::chunk_key const &Key) { return sq(Key.first - centre.first) + sq(Key.second - centre.second); };
+		return distance(Left) < distance(Right);
+	});
+	auto const missing{std::count_if(area.keys.begin(), area.keys.end(), [&](heightmap::chunk_key const &Key) { return false == m_streamer.active() || false == m_streamer.exists(Key); })};
+	// told only where there's terrain to make: the camera crosses a chunk every few seconds
+	if (missing > 0)
+		WriteLog(format("Editor: NMT - the download area around the camera (chunk %d,%d): %zu chunks in it, %zu with no terrain yet", centre.first, centre.second, area.keys.size(),
+		                static_cast<std::size_t>(missing)),
+		         logtype::generic);
+}
+
+// the terrain of a chunk of the area made, when its model is in
+void editor_mode::nmt_area_chunk(heightmap::chunk_key const &key, double const now)
+{
+	auto &area{m_area_terrain};
+	if (false == ensure_terrain())
+		return;
+	nmt_locate();
+	auto const low{heightmap::chunk_corner(key)};
+	auto const high{low + glm::dvec2{heightmap::chunk_size}};
+	// the model under it and a little around, for the heights along the terrain beside: read from the cache or downloaded
+	// meanwhile; one that doesn't come is left for the camera's next move
+	if (false == nmt_ready(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
+	{
+		if (area.waiting < 0.0)
+			area.waiting = now;
+		else if (now - area.waiting > 5.0)
+		{
+			area.waiting = -1.0;
+			++area.next;
+		}
+		return;
+	}
+	area.waiting = -1.0;
+	++area.next;
+	auto const started{std::chrono::steady_clock::now()};
+	// the editor keeps a step of the history of the terrain open all the time: the chunk isn't a step of it, as the terrain grown
+	// under the track laid; the step there is closed before, and a new one opened after
+	auto const recording{m_streamer.recording()};
+	if (recording)
+	{
+		terrain_history_step();
+		m_streamer.end_change();
+	}
+	auto const chunk{add_chunk_from_nmt(key, nmt_chunk_offset(key))};
+	if (recording)
+		m_streamer.begin_change();
+	auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()};
+	// a chunk at most every 0.1 s, and the editor left at least three times as long for itself as the chunk took
+	area.resume = now + std::max(0.1, 3.0 * took);
+	area.took += took;
+	area.took_most = std::max(area.took_most, took);
+	// one outside the region of the scenery isn't added either
+	if (chunk == nmt_chunk::made && m_streamer.exists(key))
+	{
+		++area.made;
+		++area.square_made;
+		area.refit = true;
+		forget_ground_in(low, high);
+	}
+	else
+		area.empty.insert(key);
+}
+
+void editor_mode::nmt_area_terrain()
+{
+	auto &area{m_area_terrain};
+	auto const *reason{nmt_area_reason()};
+	nmt_area_held(reason);
+	if (*reason != '\0')
+		return;
 	// light: the time after a chunk set by how long it took. not held by slow frames: a large scenery has them all the time, and
 	// nothing was made there
 	auto const now{ImGui::GetTime()};
 	if (now < area.resume)
 		return;
-	// the chunks of the area in the square around the camera, the nearest first
-	int constexpr reach{4};
 	auto const centre{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
 	if (false == area.listed || centre != area.centre)
-	{
-		area.keys.clear();
-		area.next = 0;
-		area.centre = centre;
-		area.listed = true;
-		area.waiting = -1.0;
-		area.square_made = 0;
-		area.took = 0.0;
-		area.took_most = 0.0;
-		for (int dz = -reach; dz <= reach; ++dz)
-			for (int dx = -reach; dx <= reach; ++dx)
-			{
-				heightmap::chunk_key const key{centre.first + dx, centre.second + dz};
-				if (auto const low{heightmap::chunk_corner(key)}; false == area.empty.contains(key) && in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
-					area.keys.push_back(key);
-			}
-		std::ranges::stable_sort(area.keys, [&](heightmap::chunk_key const &Left, heightmap::chunk_key const &Right) {
-			auto const distance = [&](heightmap::chunk_key const &Key) { return sq(Key.first - centre.first) + sq(Key.second - centre.second); };
-			return distance(Left) < distance(Right);
-		});
-		auto const missing{std::count_if(area.keys.begin(), area.keys.end(), [&](heightmap::chunk_key const &Key) { return false == m_streamer.active() || false == m_streamer.exists(Key); })};
-		// told only where there's terrain to make: the camera crosses a chunk every few seconds
-		if (missing > 0)
-			WriteLog(format("Editor: NMT - the download area around the camera (chunk %d,%d): %zu chunks in it, %zu with no terrain yet", centre.first, centre.second, area.keys.size(),
-			                static_cast<std::size_t>(missing)),
-			         logtype::generic);
-	}
+		nmt_area_list(centre);
 	// those there already cost a lookup only, a few of them a frame; the terrain made by hand is left as it is
 	for (int looked = 0; looked < 8 && area.next < area.keys.size(); ++looked)
 	{
@@ -1231,53 +1301,7 @@ void editor_mode::nmt_area_terrain()
 			++area.next;
 			continue;
 		}
-		if (false == ensure_terrain())
-			return;
-		nmt_locate();
-		auto const low{heightmap::chunk_corner(key)};
-		auto const high{low + glm::dvec2{heightmap::chunk_size}};
-		// the model under it and a little around, for the heights along the terrain beside: read from the cache or downloaded
-		// meanwhile; one that doesn't come is left for the camera's next move
-		if (false == nmt_ready(low - glm::dvec2{2.0}, high + glm::dvec2{2.0}))
-		{
-			if (area.waiting < 0.0)
-				area.waiting = now;
-			else if (now - area.waiting > 5.0)
-			{
-				area.waiting = -1.0;
-				++area.next;
-			}
-			return;
-		}
-		area.waiting = -1.0;
-		++area.next;
-		auto const started{std::chrono::steady_clock::now()};
-		// the editor keeps a step of the history of the terrain open all the time: the chunk isn't a step of it, as the terrain grown
-		// under the track laid; the step there is closed before, and a new one opened after
-		auto const recording{m_streamer.recording()};
-		if (recording)
-		{
-			terrain_history_step();
-			m_streamer.end_change();
-		}
-		auto const chunk{add_chunk_from_nmt(key, nmt_chunk_offset(key))};
-		if (recording)
-			m_streamer.begin_change();
-		auto const took{std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()};
-		// a chunk at most every 0.1 s, and the editor left at least three times as long for itself as the chunk took
-		area.resume = now + std::max(0.1, 3.0 * took);
-		area.took += took;
-		area.took_most = std::max(area.took_most, took);
-		// one outside the region of the scenery isn't added either
-		if (chunk == nmt_chunk::made && m_streamer.exists(key))
-		{
-			++area.made;
-			++area.square_made;
-			area.refit = true;
-			forget_ground_in(low, high);
-		}
-		else
-			area.empty.insert(key);
+		nmt_area_chunk(key, now);
 		return;
 	}
 	// the square done: the photos laid onto the new ground once, not after each chunk
