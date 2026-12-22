@@ -5,10 +5,7 @@
 #include "world/worldsource.h"
 
 #include <algorithm>
-#include <fstream>
-#include <iterator>
 #include <sstream>
-#include <string_view>
 #include <system_error>
 
 scenery_scanner::scenery_scanner(ui::vehicles_bank &bank)
@@ -37,23 +34,9 @@ void scenery_scanner::scan()
 		if (name.ends_with(".scn"))
 			scan_scn(path);
 	}
-	// the scenarios whose files are gone, stored beside the packages of their maps (world_source::StoreScenario()): source/files/<name>.eu07
-	constexpr std::string_view stored{".scn.eu07"};
-	for (std::filesystem::directory_iterator f{"scenery/source/files", std::filesystem::directory_options::skip_permission_denied, error}, end; f != end; f.increment(error)) {
-		std::string name;
-		try {
-			name = f->path().filename().string();
-		}
-		catch (std::system_error const &) {
-			continue;
-		}
-		if (false == f->is_regular_file(error) || false == name.ends_with(stored) || name.front() == '$')
-			continue;
-		name.resize(name.size() - stored.size() + 4);
-		if (std::filesystem::exists("scenery/" + name, error))
-			continue;
+	// the scenarios whose files are gone, stored beside the packages of their maps (world_source::StoreScenario())
+	for (auto const &name : world_source::StoredOnlyScenarios("scenery/", [](std::string const &file) { return file; }))
 		scan_scn(name);
-	}
 
 	std::ranges::sort(scenarios,
 	          [](const scenery_desc &a, const scenery_desc &b) { return a.path < b.path; });
@@ -70,9 +53,7 @@ void scenery_scanner::scan_scn(std::filesystem::path path)
 	std::string file_path = "scenery/" + path.string();
 
 	std::string bytes;
-	if (std::ifstream stream{file_path, std::ios_base::binary | std::ios_base::in}; stream.is_open())
-		bytes.assign(std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{});
-	else if (false == world_source::ReadStoredFile(world_source::StoredFileName("scenery/", file_path), bytes))
+	if (false == world_source::ScenarioText("scenery/", path.generic_string(), [](std::string const &file) { return file; }, bytes))
 		ErrorLog("Failed to open file \"" + file_path + "\"");
 
 	// what the index of the scenario holds of it, read alike (world/scenarioindex.h)
