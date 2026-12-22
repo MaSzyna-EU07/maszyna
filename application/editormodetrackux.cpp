@@ -1795,31 +1795,56 @@ void editor_mode::finish_track_box()
 	select_tracks(found);
 }
 
+namespace
+{
+material_handle bed_of(TTrack const &Track)
+{
+	if (Track.eType != tt_Switch)
+		return Track.m_material2;
+	return Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle;
+}
+} // namespace
+
+// whether the track is like the one the selection spreads from, in what the rules ask for
+bool editor_mode::spread_alike(TTrack const &Track, TTrack const &Start) const
+{
+	auto const &rules{m_spread};
+	if (rules.same_rails && Track.m_material1 != Start.m_material1)
+		return false;
+	if (rules.same_bed && bed_of(Track) != bed_of(Start))
+		return false;
+	if (rules.same_speed && std::abs(editor_track::velocity(Track) - editor_track::velocity(Start)) > 0.5)
+		return false;
+	return true;
+}
+
+// the ends the selection spreads on from: of the main track, of the diverging ones too where the rules let it
+std::vector<glm::dvec3> editor_mode::spread_exits(TTrack const &Track) const
+{
+	auto const &rules{m_spread};
+	std::vector<glm::dvec3> result;
+	if (Track.m_paths.empty())
+		return result;
+	auto const &main{Track.m_paths.front()};
+	result = {main.points[segment_data::point::start], main.points[segment_data::point::end]};
+	if (Track.eType == tt_Switch && rules.stop == 2)
+		for (std::size_t i = 1; i < Track.m_paths.size(); ++i)
+			result.push_back(Track.m_paths[i].points[segment_data::point::end]);
+	return result;
+}
+
+// whether the selection spreads onto the track by that point of it
+bool editor_mode::spread_takes(TTrack const &Track, editor_track::point_ref const &point, TTrack const &Start) const
+{
+	auto const &rules{m_spread};
+	if (false == rail(Track) || Track.eType == tt_Table || false == spread_alike(Track, Start))
+		return false;
+	return Track.eType != tt_Switch || false == (rules.stop == 0 || (rules.stop == 1 && point.path != 0));
+}
+
 std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 {
 	auto const &rules{m_spread};
-	auto const bed = [](TTrack const &Track) { return Track.eType == tt_Switch ? (Track.SwitchExtension ? Track.SwitchExtension->m_material3 : null_handle) : Track.m_material2; };
-	auto const startspeed{editor_track::velocity(Start)};
-	auto const alike = [&](TTrack const &Track) {
-		if (rules.same_rails && Track.m_material1 != Start.m_material1)
-			return false;
-		if (rules.same_bed && bed(Track) != bed(Start))
-			return false;
-		if (rules.same_speed && std::abs(editor_track::velocity(Track) - startspeed) > 0.5)
-			return false;
-		return true;
-	};
-	auto const exits = [&](TTrack const &Track) {
-		std::vector<glm::dvec3> result;
-		if (Track.m_paths.empty())
-			return result;
-		auto const &main{Track.m_paths.front()};
-		result = {main.points[segment_data::point::start], main.points[segment_data::point::end]};
-		if (Track.eType == tt_Switch && rules.stop == 2)
-			for (std::size_t i = 1; i < Track.m_paths.size(); ++i)
-				result.push_back(Track.m_paths[i].points[segment_data::point::end]);
-		return result;
-	};
 	std::size_t constexpr limit{20000};
 	std::vector<TTrack *> result;
 	std::unordered_map<TTrack const *, double> reached{{&Start, 0.0}};
@@ -1827,6 +1852,15 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 	using entry = std::pair<double, TTrack *>;
 	std::priority_queue<entry, std::vector<entry>, std::greater<entry>> queue;
 	queue.push({0.0, &Start});
+	auto const reach_on = [this, &Start, &reached, &done, &queue](TTrack *other, editor_track::point_ref const &point, double const further) {
+		if (other == nullptr || done.count(other) > 0 || false == spread_takes(*other, point, Start))
+			return;
+		auto const known{reached.find(other)};
+		if (known != reached.end() && known->second <= further)
+			return;
+		reached[other] = further;
+		queue.push({further, other});
+	};
 	while (false == queue.empty() && result.size() < limit)
 	{
 		auto const [distance, track] = queue.top();
@@ -1837,19 +1871,9 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 		auto const further{distance + track->Length()};
 		if (rules.reach > 0.f && further > static_cast<double>(rules.reach))
 			continue;
-		for (auto const &end : exits(*track))
+		for (auto const &end : spread_exits(*track))
 			for (auto const &[other, point] : editor_track::connected_points(*track, end))
-			{
-				if (other == nullptr || done.count(other) > 0 || false == rail(*other) || other->eType == tt_Table || false == alike(*other))
-					continue;
-				if (other->eType == tt_Switch && (rules.stop == 0 || (rules.stop == 1 && point.path != 0)))
-					continue;
-				auto const known{reached.find(other)};
-				if (known != reached.end() && known->second <= further)
-					continue;
-				reached[other] = further;
-				queue.push({further, other});
-			}
+				reach_on(other, point, further);
 	}
 	// the filter of the selection leaves out what it doesn't take, the walk goes on over it
 	std::erase_if(result, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });

@@ -3770,6 +3770,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void settle_lay_cursor();
 	void log_slow_lay(std::vector<lay_mode> const &modes, bool const joined, lay_watch const &watch) const;
 	void update_lay_line(lay_watch &watch);
+	bool spread_alike(TTrack const &Track, TTrack const &Start) const;
+	std::vector<glm::dvec3> spread_exits(TTrack const &Track) const;
+	bool spread_takes(TTrack const &Track, editor_track::point_ref const &point, TTrack const &Start) const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
