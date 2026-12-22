@@ -130,6 +130,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# the lights gathered around the camera and the maps of the sky held back by the scenery, on stand-ins of what they go through
 	# (test_local_lights_characterisation.cpp, test_sky_occlusion_characterisation.cpp)
 	light_stubs.cpp
+	# the lamps of the vehicles, with their submodels (test_air_coupler.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/AirCoupler.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
