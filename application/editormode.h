@@ -3826,6 +3826,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	changed_signal signal_change(std::string const &before);
 	void render_grass_kinds();
 	void render_grass_kind_edit();
+	// changes of the list of the WMS layers made by its buttons: the place of the layer swapped with the next one, and of the one removed
+	void arrange_wms_layers(int const moved, int const removed);
+	void render_orthophoto_row();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

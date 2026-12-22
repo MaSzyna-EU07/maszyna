@@ -5153,62 +5153,68 @@ bool editor_mode::orthophoto_settings_open() const
     return ImGui::GetCurrentContext() != nullptr && ImGui::GetFrameCount() - m_orthophoto_frame <= 1;
 }
 
-void editor_mode::render_base_layers()
+namespace
+{
+    struct wms_list_change
+    {
+        int moved{-1};
+        int removed{-1};
+        bool save{false};
+    };
+
+    void render_wms_row(int const i, std::vector<editorSettings::wms_layer> &stored, wms_list_change &Change)
+    {
+        auto &[moved, removed, save]{Change};
+    auto &entry{stored[static_cast<std::size_t>(i)]};
+    ImGui::PushID(i + 1);
+    save |= ImGui::Checkbox("##visible", &entry.visible);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Show or hide the layer"));
+    ImGui::SameLine();
+    if (ImGui::TreeNode("##wms", "%s", entry.title.empty() ? entry.layers.c_str() : entry.title.c_str()))
+    {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("%s", entry.url.c_str());
+        ImGui::TextDisabled(STR_C("Layers: %s"), entry.layers.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::SetNextItemWidth(160.0f);
+        ImGui::SliderFloat(STR_C("Opacity"), &entry.opacity, 0.0f, 1.0f, "%.2f");
+        save |= ImGui::IsItemDeactivatedAfterEdit();
+        if (false == entry.terms.empty())
+        {
+            ImGui::TextUnformatted(STR_C("Terms of the service:"));
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextDisabled("%s", entry.terms.c_str());
+            ImGui::PopTextWrapPos();
+        }
+        if (i > 0)
+        {
+            if (ImGui::SmallButton(STR_C("Up")))
+                moved = i - 1;
+            ImGui::SameLine();
+        }
+        if (i + 1 < static_cast<int>(stored.size()))
+        {
+            if (ImGui::SmallButton(STR_C("Down")))
+                moved = i;
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton(STR_C("Remove")))
+            removed = i;
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+    }
+} // namespace
+
+void editor_mode::arrange_wms_layers(int const moved, int const removed)
 {
     auto &stored{EditorSettings.wms_layers()};
-    bool save{false};
-    // the WMS layers of the user's, the top one first, each drawn over the ones under it
-    int moved{-1};
-    int removed{-1};
-    for (int i = 0; i < static_cast<int>(stored.size()); ++i)
-    {
-        auto &entry{stored[static_cast<std::size_t>(i)]};
-        ImGui::PushID(i + 1);
-        save |= ImGui::Checkbox("##visible", &entry.visible);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Show or hide the layer"));
-        ImGui::SameLine();
-        if (ImGui::TreeNode("##wms", "%s", entry.title.empty() ? entry.layers.c_str() : entry.title.c_str()))
-        {
-            ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("%s", entry.url.c_str());
-            ImGui::TextDisabled(STR_C("Layers: %s"), entry.layers.c_str());
-            ImGui::PopTextWrapPos();
-            ImGui::SetNextItemWidth(160.0f);
-            ImGui::SliderFloat(STR_C("Opacity"), &entry.opacity, 0.0f, 1.0f, "%.2f");
-            save |= ImGui::IsItemDeactivatedAfterEdit();
-            if (false == entry.terms.empty())
-            {
-                ImGui::TextUnformatted(STR_C("Terms of the service:"));
-                ImGui::PushTextWrapPos(0.0f);
-                ImGui::TextDisabled("%s", entry.terms.c_str());
-                ImGui::PopTextWrapPos();
-            }
-            if (i > 0)
-            {
-                if (ImGui::SmallButton(STR_C("Up")))
-                    moved = i - 1;
-                ImGui::SameLine();
-            }
-            if (i + 1 < static_cast<int>(stored.size()))
-            {
-                if (ImGui::SmallButton(STR_C("Down")))
-                    moved = i;
-                ImGui::SameLine();
-            }
-            if (ImGui::SmallButton(STR_C("Remove")))
-                removed = i;
-            ImGui::TreePop();
-        }
-        ImGui::PopID();
-    }
-    // a layer swapped with the one under it, or one taken away; the ones of the view go along
-    if (moved >= 0 && moved + 1 < static_cast<int>(stored.size()))
+    if (moved >= 0)
     {
         std::swap(stored[static_cast<std::size_t>(moved)], stored[static_cast<std::size_t>(moved) + 1]);
         if (moved + 1 < static_cast<int>(m_wms.size()))
             std::swap(m_wms[static_cast<std::size_t>(moved)], m_wms[static_cast<std::size_t>(moved) + 1]);
-        save = true;
     }
     if (removed >= 0)
     {
@@ -5219,12 +5225,11 @@ void editor_mode::render_base_layers()
             m_wms[static_cast<std::size_t>(removed)]->detach_scene();
             m_wms.erase(m_wms.begin() + removed);
         }
-        save = true;
     }
-    if (save)
-        EditorSettings.save();
+}
 
-    // the orthophoto at the bottom, its settings in a window of their own
+void editor_mode::render_orthophoto_row()
+{
     ImGui::PushID("orthophoto");
     bool enabled{m_orthophoto.enabled()};
     if (ImGui::Checkbox("##visible", &enabled))
@@ -5238,6 +5243,23 @@ void editor_mode::render_base_layers()
     if (ImGui::SmallButton(STR_C("Orthophoto settings...")))
         m_orthophoto_window = true;
     ImGui::PopID();
+}
+
+void editor_mode::render_base_layers()
+{
+    auto &stored{EditorSettings.wms_layers()};
+    // the WMS layers of the user's, the top one first, each drawn over the ones under it
+    wms_list_change change;
+    for (int i = 0; i < static_cast<int>(stored.size()); ++i)
+        render_wms_row(i, stored, change);
+    // a layer swapped with the one under it, or one taken away; the ones of the view go along
+    auto const moved{change.moved + 1 < static_cast<int>(stored.size()) ? change.moved : -1};
+    arrange_wms_layers(moved, change.removed);
+    if (change.save || moved >= 0 || change.removed >= 0)
+        EditorSettings.save();
+
+    // the orthophoto at the bottom, its settings in a window of their own
+    render_orthophoto_row();
 
     // the terrain of the model under the tracks laid, as the terrain panel has it too
     if (ImGui::Checkbox(STR_C("Terrain of the model right away while laying"), &m_nmt_state.grow))
