@@ -680,7 +680,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream 
 			under.emplace_back(finding{off, place.position, name});
 	}
 	std::ranges::sort(offs);
-	auto const quantile = [&offs](double const Q) { return offs.empty() ? 0.0 : offs[static_cast<std::size_t>(Q * (offs.size() - 1))]; };
+	auto const quantile = [&offs](double const Q) { return offs.empty() ? 0.0 : offs[static_cast<std::size_t>(Q * static_cast<double>(offs.size() - 1))]; };
 	WriteLog(format("SELFTEST nmtcheck: %zu places, %zu without terrain, %zu on bridges or in tunnels; ground less formation: 5%% %.2f, median %.2f, 95%% %.2f m; over the top of the ballast %zu, more than 0.3 m under the formation %zu; modifiers %zu",
 	                places, none, bridges, quantile(0.05), quantile(0.5), quantile(0.95), over.size(), under.size(), m_streamer.manifest().modifiers.size()));
 	log_findings("over the crown", over, top);
