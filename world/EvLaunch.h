@@ -55,6 +55,10 @@ public:
 
 private:
 // methods
+    // Load() details: the condition of the definition, each of its values, and the time the launcher goes by
+    void load_condition( cParser &Parser, std::string &Token );
+    double load_condition_value( cParser &Parser, std::string &Token, int const Flag );
+    void set_activation_time();
     // radius() subclass details, calculates node's bounding radius
     float radius_() const override;
     // serialize() subclass details, sends content of the subclass to provided stream

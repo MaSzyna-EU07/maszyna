@@ -132,11 +132,6 @@ void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
 }
 
-// the game's error of a reader, a line of the log as ErrorLog() writes it (TMemCell::Load(), world/worldsourcechecks.cpp)
-void Error(const std::string &asMessage, bool const) {
-	ErrorLog(asMessage, logtype::generic);
-}
-
 // the log's own overloads, which LogRecorded() calls (utilities/LogRecording.cpp)
 void WriteLog(std::string_view const str, logtype const Type, bool const isError) {
 	capture_kind(isError ? '!' : '-');

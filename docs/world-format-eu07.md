@@ -1908,7 +1908,7 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   the game reads two spellings the same, gives the one the check compares.
 - **Exact means read the same by the game.** A record is made only where the game's own parser reads its statement, made again
   from the fields, to the same words as the statement written. The parser is the loader's own (`world/worldsourcechecks.cpp`:
-  `make_event()` and `basic_event::deserialize()` for an event, `TMemCell::Load()` for a cell), set as the checker of the type by the
+  `make_event()` and `basic_event::deserialize()` for an event; for a cell the calls of the parser of `TMemCell::Load()`, whose file reaches into the whole simulation), set as the checker of the type by the
   game and by eu07-package. Both statements are read with the tape on, and their tokens have to be the same: the same text, or a
   number that the game reads to the same value as `double`, `float`, `long long` and `int`, or a word `Canonical` makes the same
   (the targets of an event split by `|` or `,`, a flag written `true`, `yes` or `1`). Both have to end where the statement ends. So
@@ -1936,9 +1936,9 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   | values | text: the values of the fields of the form, in their order |
 
   A value: of an optional field a uint8, 1 there and 0 not; of a list a uint32 count; then each item: a uint8, 0 a constant (a text
-  or a name as a text, a real number as float64, an integer or a choice as uint64, a flag as uint8), 1 a parameter (uint32), 2 a
-  text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its fields. A list of vertices
-  is a uint32 count of its points, then their numbers, each the digits of its shortest form (`std::to_chars()`) as a whole number,
+  or a name as a text, a real number as a compact decimal (below), an integer or a choice as uint64, a flag as uint8), 1 a
+  parameter (uint32), 2 a text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its
+  fields. A list of vertices is a uint32 count of its points, then their numbers as compact decimals. A compact decimal is the digits of its shortest form (`std::to_chars()`) as a whole number,
   twice that plus 1 if it is negative, and its exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3), both as varints (7 bits a byte, the
   lowest first, the high bit set where another byte follows): `-9073.36` is the digits 907336 and the exponent -2, 4 bytes, and
   reads back to the same bits, `-0` included. All little-endian, the

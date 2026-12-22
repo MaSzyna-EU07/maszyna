@@ -13,6 +13,12 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <span>
+
 void
 TController::hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter ) {
 
@@ -79,1301 +85,981 @@ TController::remove_reverser_hints() {
     remove_hint( directionnone );
 }
 
+namespace {
+
+// the operations of the driver the cues call which are private to it; cue_action() names them, as only a member of the
+// driver can
+struct DriverOperations {
+    void ( TController::*zeroSpeed )( bool );
+    bool ( TController::*decSpeed )( bool );
+    bool ( TController::*incSpeed )();
+    void ( TController::*brakeLevelSet )( double );
+    bool ( TController::*brakeLevelAdd )( double );
+    bool ( TController::*decBrake )();
+    bool ( TController::*incBrake )();
+    void ( TController::*lapBrake )();
+    void ( TController::*zeroLocalBrake )();
+    int ( TController::*orderDirectionChange )( int, physics::Vehicle * );
+    void ( TController::*zeroDirection )();
+    void ( TController::*lights )( int, int );
+};
+
+// what the driver knows of the whole consist
+struct ConsistState {
+    bool isBraked;
+    bool isCharged;
+    bool isAnyLineBreakerOpen;
+    bool isAnyConverterEnabled;
+    bool isAnyConverterExplicitlyEnabled;
+    bool isHeatingTemperatureTooLow;
+    double shade;
+};
+
+// the driver as a cue sees it: the vehicles it works on, and its state at this moment. a hint waiting for its condition
+// gets a new one each time the condition is checked
+struct CueContext {
+    TController &driver;
+    DriverOperations const &operations;
+    TDynamicObject *vehicle; // the driver sits in
+    physics::Vehicle *occupied;
+    physics::Vehicle *controlling;
+    physics::Vehicle *pantographUnit;
+    double &brakeHandlePosition;
+    double &brakeTime;
+    TBrakeSystem brakeSystem;
+    bool isPneumaticBrakeForced;
+    bool isReady;
+    ConsistState consist;
+    int directionOrder;
+    float exchangeTime;
+    double accelerationDesired;
+    double acceleration;
+    double warningDuration;
+
+    void zeroSpeed() const { ( driver.*operations.zeroSpeed )( false ); }
+    void decSpeed() const { ( driver.*operations.decSpeed )( false ); }
+    void incSpeed() const { ( driver.*operations.incSpeed )(); }
+    void brakeLevelSet( double const level ) const { ( driver.*operations.brakeLevelSet )( level ); }
+    bool brakeLevelAdd( double const change ) const { return ( driver.*operations.brakeLevelAdd )( change ); }
+    bool decBrake() const { return ( driver.*operations.decBrake )(); }
+    bool incBrake() const { return ( driver.*operations.incBrake )(); }
+    void lapBrake() const { ( driver.*operations.lapBrake )(); }
+    void zeroLocalBrake() const { ( driver.*operations.zeroLocalBrake )(); }
+    void orderDirectionChange( int const direction ) const { ( driver.*operations.orderDirectionChange )( direction, occupied ); }
+    void zeroDirection() const { ( driver.*operations.zeroDirection )(); }
+    void lights( int const head, int const rear ) const { ( driver.*operations.lights )( head, rear ); }
+};
+
+// hints which exclude one another, taken back together
+enum class HintGroup {
+    none,
+    trainBrake,
+    masterController,
+    reverser
+};
+
+// the hints a cue takes back, a few at most
+struct HintList {
+    std::array<driver_hint, 4> hints{};
+    std::size_t count{ 0 };
+
+    constexpr std::span<driver_hint const> get() const { return std::span{ hints }.first( count ); }
+};
+
+template <typename... Hints_>
+constexpr HintList
+listOf( Hints_ const... hints ) {
+    return { { hints... }, sizeof...( hints ) };
+}
+
+struct HintCue {
+    driver_hint hint;
+    void ( *act )( CueContext const &, float ) { nullptr }; // what the ai does; none where it has nothing to do
+    bool ( *isTakenOverFromHuman )( CueContext const & ) { nullptr }; // whether it's done for a human driver as well; none if never
+    HintGroup takesBackGroup{ HintGroup::none };
+    HintList takesBack{};
+    bool ( *isMet )( CueContext const &, float ) { nullptr }; // the condition the hint waits for; none for a cue without a hint
+    float ( *parameter )( CueContext const &, float ) { nullptr }; // the parameter of the hint, from that of the cue; none for 0
+};
+
+float
+sameParameter( CueContext const &, float const parameter ) {
+
+    return parameter;
+}
+
+// converter, motor blowers, pumps and pantographs
+
+void
+converterOn( CueContext const &cue, float ) {
+
+    cue.occupied->ConverterSwitch( true );
+    // the local switch of the converter too, where the line contactors wait for the vehicle's own converter
+    // (LineContactorsInterlock): left off by the human driver, that vehicle would never take power
+    cue.vehicle->for_each(
+        Coupling::control,
+        []( TDynamicObject * Vehicle ) {
+            auto *vehicle { Vehicle->physics };
+            if( vehicle->LineContactorsHeldByLocalConverterSwitch() ) {
+                vehicle->converter.SetLocalSwitch(true); } } );
+}
+
+template <VehicleEnd End_>
+void
+motorBlowersOn( CueContext const &cue, float ) {
+
+    cue.occupied->MotorBlowersSwitchOff( false, End_ );
+    cue.occupied->MotorBlowersSwitch( true, End_ );
+}
+
+template <VehicleEnd End_>
+bool
+areMotorBlowersOn( CueContext const &cue, float ) {
+
+    auto const &device { cue.occupied->MotorBlowers[ End_ ] };
+    return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false);
+}
+
+template <VehicleEnd End_>
+bool
+isPantographValveOn( CueContext const &cue, float const parameter ) {
+
+    return cue.pantographUnit->pantographs[ End_ ].valve.is_active == true || (parameter > 0 && cue.occupied->Vel > parameter);
+}
+
+bool
+isOilPumpOn( CueContext const &cue, float ) {
+
+    auto const &device { cue.occupied->OilPump };
+    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true || cue.occupied->lineBreaker.IsClosed();
+}
+
+bool
+isWaterPumpOn( CueContext const &cue, float ) {
+
+    auto const &device { cue.controlling->WaterPump };
+    return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false) || device.is_active == true;
+}
+
+// whether a device switched by hand is off
+bool
+isDeviceOff( physics::basic_device const &device ) {
+
+    return device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false);
+}
+
+bool
+isPantographPressureSufficient( CueContext const &cue, float ) {
+
+    auto required{4.2};
+    if (cue.driver.is_emu()) {
+        required = (cue.pantographUnit->pantographAir.IsPressureLockActive() ? 4.6 : 2.6);
+    }
+    return cue.pantographUnit->pantographAir.Pressure() >= required;
+}
+
+// hand brake
+
+bool
+isHandBrakeAt( CueContext const &cue, int const position ) {
+
+    auto const &brakes { cue.occupied->brakes };
+    return brakes.config.localKind != TLocalBrake::ManualBrake || brakes.config.hasHandBrake == false || brakes.HandBrakePosition() == position;
+}
+
+// master controller
+
+void
+setIdle( CueContext const &cue, float ) {
+
+    auto *controlling { cue.controlling };
+    while( controlling->RList[controlling->MainCtrlPos()].Mn == 0
+        && controlling->IncMainCtrl(1) ) {
+        // all work is done in the loop header
+    }
+}
+
+void
+setSeriesMode( CueContext const &cue, float ) {
+
+    auto *controlling { cue.controlling };
+    if( controlling->RList[ controlling->MainCtrlPos() ].Bn <= 1 ) { return; }
+    // limit yourself to series mode
+    if( controlling->ScndCtrlPos() ) {
+        controlling->DecScndCtrl( 2 );
+    }
+    while( controlling->RList[controlling->MainCtrlPos()].Bn > 1
+        && controlling->DecMainCtrl(1) ) {
+        // all work is performed in the header
+    }
+}
+
+void
+unlockReverser( CueContext const &cue, float ) {
+
+    while( false == cue.controlling->EIMDirectionChangeAllow()
+        && cue.controlling->DecMainCtrl(1) ) {
+        // all work is done in the loop header
+    }
+}
+
+float
+decreasedTractiveForce( CueContext const &cue, float ) {
+
+    auto const force { std::abs( cue.controlling->Ft() ) };
+    return static_cast<float>(std::min(
+        0.0,
+        std::max(
+            force * 0.95,
+            force - 5.0 ) ));
+}
+
+bool
+isTractiveForceSufficient( CueContext const &cue, float ) {
+
+    if( cue.accelerationDesired <= EU07_AI_NOACCELERATION
+     || (false == cue.isReady && false == cue.occupied->ShuntMode)
+     || cue.accelerationDesired - cue.acceleration <= 0.05 ) {
+        return true;
+    }
+    return cue.occupied->EIMCtrlType > 0 ?
+        cue.controlling->EimicReal() >= 1.0 :
+        cue.controlling->IsScndCtrlMaxPowerPos() && cue.controlling->IsMainCtrlMaxPowerPos();
+}
+
+// train brake
+
+bool
+isHandleAt( CueContext const &cue, int const function ) {
+
+    return is_equal(cue.occupied->brakes.HandlePositionSmooth(), cue.occupied->brakes.driverValve->GetPos(function), 0.2);
+}
+
+void
+unlockPipe( CueContext const &cue, float ) {
+
+    auto const unlockPosition { cue.occupied->brakes.pipeLock.unlockHandlePosition };
+    if( unlockPosition == -3 ) { return; }
+    while( cue.brakeHandlePosition >= unlockPosition
+        && cue.brakeLevelAdd(-1) ) {
+        // all work is done in the header
+    }
+}
+
+bool
+isPipeUnlocked( CueContext const &cue, float ) {
+
+    auto const unlockPosition { cue.occupied->brakes.pipeLock.unlockHandlePosition };
+    return unlockPosition == -3 || cue.brakeHandlePosition == unlockPosition;
+}
+
+bool
+isTrainBrakeReleased( CueContext const &cue, float ) {
+
+    auto const &brakes { cue.occupied->brakes };
+    return isHandleAt( cue, bh_RP ) || (brakes.driverValve->Time && brakes.driverValve->GetCP() > brakes.config.pipeHighPressure - 0.05);
+}
+
+void
+applyTrainBrake( CueContext const &cue, float ) {
+
+    // za radą yB ustawiamy pozycję 3 kranu (ruszanie kranem w innych miejscach powino zostać wyłączone)
+    if( cue.brakeSystem == TBrakeSystem::ElectroPneumatic && false == cue.isPneumaticBrakeForced ) {
+        cue.occupied->BrakeLevelSet( cue.occupied->brakes.driverValve->GetPos( bh_EPB ) );
+    }
+    else {
+        cue.brakeHandlePosition = 3;
+    }
+}
+
+// sets the optional delay between brake adjustments
+void
+delayBrake( CueContext const &cue, bool const hasBrakeChanged, float const delay ) {
+
+    if( hasBrakeChanged && delay > 0 ) {
+        cue.brakeTime = delay;
+    }
+}
+
+void
+decreaseBrakingForce( CueContext const &cue, float const parameter ) {
+
+    delayBrake( cue, cue.decBrake(), parameter );
+}
+
+void
+increaseBrakingForce( CueContext const &cue, float const parameter ) {
+
+    delayBrake( cue, cue.incBrake(), parameter );
+}
+
+void
+releaseBrakes( CueContext const &cue, float ) {
+
+    while( true == cue.decBrake() ) {
+        // all work is done in the loop condition
+    }
+}
+
+float
+decreasedBrakingForce( CueContext const &cue, float ) {
+
+    return static_cast<float>(std::min( 0.0, 0.95 * std::abs( cue.controlling->Fb() ) )); // keep hint until 5% decrease
+}
+
+float
+increasedBrakingForce( CueContext const &cue, float ) {
+
+    auto const force { std::abs( cue.controlling->Fb() ) };
+    return static_cast<float>(std::max(
+        0.0,
+        std::max(
+            force * 1.05,
+            force + 5.0 ) ));
+}
+
+// independent brake
+
+void
+applyIndependentBrake( CueContext const &cue, float ) {
+
+    if( cue.occupied->brakes.IndependentPosition() >= 1.0 ) { return; }
+    cue.occupied->IncLocalBrakeLevel( LocalBrakePosNo );
+    if (cue.occupied->EIMCtrlEmergency()) {
+        cue.occupied->DecLocalBrakeLevel(1);
+    }
+}
+
+float
+appliedIndependentBrakePosition( CueContext const &cue, float ) {
+
+    return static_cast<float>( ( LocalBrakePosNo - ( cue.occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo );
+}
+
+// doors
+
+bool
+isConductorOpeningDoors( CueContext const &cue ) {
+
+    return cue.vehicle->physics->Doors.open_control == control_t::conductor;
+}
+
+template <VehicleSide Side_, bool State_>
+void
+operateDoors( CueContext const &cue, float ) {
+
+    cue.vehicle->physics->OperateDoors( Side_, State_ );
+}
+
+template <VehicleSide Side_, bool State_>
+bool
+isAnyDoorOpen( CueContext const &cue, float ) {
+
+    return cue.driver.ConsistDoorsOpen()[ Side_ ] == State_;
+}
+
+template <VehicleSide Side_, bool State_>
+void
+permitDoors( CueContext const &cue, float ) {
+
+    cue.vehicle->physics->PermitDoors( Side_, State_ );
+}
+
+template <VehicleSide Side_, bool State_>
+bool
+isAnyDoorPermitActive( CueContext const &cue, float ) {
+
+    return cue.driver.ConsistDoorPermits()[ Side_ ] == State_;
+}
+
+// whether the vehicle has no departure signal the driver has to work by hand
+bool
+isDepartureSignalNotManual( CueContext const &cue ) {
+
+    return cue.occupied->Doors.has_warning == false || cue.occupied->Doors.has_autowarning == true;
+}
+
+// lights of the coaches
+
+template <bool State_>
+void
+switchConsistLights( CueContext const &cue, float ) {
+
+    cue.occupied->CompartmentLightsSwitch( State_ );
+    cue.occupied->CompartmentLightsSwitchOff( false == State_ );
+}
+
+bool
+areConsistLightsOn( CueContext const &cue, float ) {
+
+    auto const &device { cue.occupied->CompartmentLights };
+    return Global.fLuminance * cue.consist.shade > 0.40 || device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false) || device.is_active == true;
+}
+
+bool
+areConsistLightsOff( CueContext const &cue, float ) {
+
+    return Global.fLuminance * cue.consist.shade < 0.35 || isDeviceOff( cue.occupied->CompartmentLights );
+}
+
+// coupling adapters, on the first vehicle of the consist
+
+TCoupling const &
+frontVehicleCoupler( CueContext const &cue, float const parameter ) {
+
+    return cue.driver.Vehicle( VehicleEnd::front )->physics->Couplers[ static_cast<int>( parameter ) ];
+}
+
+// lamps
+
+// whether the ends of the consist show the given lamps, the head pattern at its front and the rear one at its end
+bool
+hasSignalsOn( CueContext const &cue, int const head, int const rear ) {
+
+    auto const activeend { cue.occupied->CabActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+    auto const consistfront { cue.occupied->DirActive >= 0 ? VehicleEnd::front : VehicleEnd::rear };
+    return cue.driver.Vehicle( consistfront )->has_signal_on( activeend, head )
+        && cue.driver.Vehicle( Opposite( consistfront ) )->has_signal_on( Opposite( activeend ), rear );
+}
+
+void
+showTb1( CueContext const &cue, float ) {
+
+    // HACK: the 'front' and 'rear' of the consist is determined by current consist direction
+    // since direction shouldn't affect Tb1 light configuration, we 'counter' this behaviour by virtually swapping end vehicles
+    if( cue.occupied->DirActive >= 0 ) { cue.lights( light::headlight_right, light::headlight_left ); }
+    else                               { cue.lights( light::headlight_left, light::headlight_right ); }
+}
+
+bool
+isTrainmanForPc5( CueContext const &cue ) {
+
+    return Global.AITrainman && false == cue.driver.Vehicle( VehicleEnd::rear )->is_connected( cue.vehicle, Coupling::control );
+}
+
+using enum driver_hint;
+
+constexpr auto cues { std::to_array<HintCue>( {
+    // battery
+    { .hint = batteryon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->BatterySwitch( true ); },
+      .takesBack = listOf( batteryoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->lowVoltage.config.batteryStart != start_t::manual || cue.occupied->lowVoltage.Is24vAvailable() == true; } },
+    { .hint = batteryoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->BatterySwitch( false ); },
+      .takesBack = listOf( batteryon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->lowVoltage.config.batteryStart != start_t::manual || cue.occupied->lowVoltage.Is24vAvailable() == false; } },
+    // cab
+    { .hint = cabactivation,
+      .act = []( CueContext const &cue, float ) {
+          if( cue.occupied->lowVoltage.Is24vAvailable() ) {
+              cue.occupied->CabActivisation();
+              cue.driver.CheckVehicles();
+          } },
+      .takesBack = listOf( cabdeactivation ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->AutomaticCabActivation || cue.occupied->IsCabMaster(); } },
+    { .hint = cabdeactivation,
+      .act = []( CueContext const &cue, float ) { cue.occupied->CabDeactivisation(); },
+      .takesBack = listOf( cabactivation ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->AutomaticCabActivation || (cue.occupied->CabMaster() == false && cue.occupied->CabActive == 0); } },
+    // radio
+    { .hint = radioon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->SetRadio(true); },
+      .takesBack = listOf( radiooff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->Radio() == true; } },
+    { .hint = radiofuseon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->SetRadioFuse(true); },
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->RadioFuse() == true; } },
+    { .hint = radiochannel,
+      .act = []( CueContext const &cue, float const channel ) { cue.driver.SetRadioChannel( static_cast<int>( channel ) ); },
+      .isMet = []( CueContext const &cue, float const channel ) { return cue.driver.RadioChannel() == static_cast<int>( channel ); },
+      .parameter = sameParameter },
+    { .hint = radiooff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->SetRadio(false); },
+      .takesBack = listOf( radioon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->Radio() == false; } },
+    // oil pump
+    { .hint = oilpumpon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OilPumpSwitch( true ); },
+      .takesBack = listOf( oilpumpoff ),
+      .isMet = isOilPumpOn },
+    { .hint = oilpumpoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OilPumpSwitch( false ); },
+      .takesBack = listOf( oilpumpon ),
+      .isMet = []( CueContext const &cue, float ) { return isDeviceOff( cue.occupied->OilPump ); } },
+    // fuel pump
+    { .hint = fuelpumpon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->FuelPumpSwitch( true ); },
+      .takesBack = listOf( fuelpumpoff ),
+      .isMet = []( CueContext const &cue, float ) {
+          auto const &device { cue.occupied->FuelPump };
+          return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true; } },
+    { .hint = fuelpumpoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->FuelPumpSwitch( false ); },
+      .takesBack = listOf( fuelpumpon ),
+      .isMet = []( CueContext const &cue, float ) { return isDeviceOff( cue.occupied->FuelPump ); } },
+    // pantographs
+    { .hint = pantographairsourcesetmain,
+      .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.ConnectToMainReservoir(true); },
+      .takesBack = listOf( pantographairsourcesetauxiliary ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsConnectedToMainReservoir() == true; } },
+    { .hint = pantographairsourcesetauxiliary,
+      .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.ConnectToMainReservoir(false); },
+      .takesBack = listOf( pantographcompressoron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsConnectedToMainReservoir() == false; } },
+    { .hint = pantographcompressoron,
+      .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.SwitchCompressor(true); },
+      .takesBack = listOf( pantographcompressoroff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsCompressorRunning() == true; } },
+    { .hint = pantographcompressoroff,
+      .act = []( CueContext const &cue, float ) { cue.pantographUnit->pantographAir.SwitchCompressor(false); },
+      .takesBack = listOf( pantographcompressoron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.IsCompressorRunning() == false; } },
+    { .hint = pantographsvalveon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OperatePantographsValve( operation_t::enable ); },
+      .takesBack = listOf( pantographsvalveoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographAir.valve.is_active == true; } },
+    { .hint = frontpantographvalveon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OperatePantographValve( VehicleEnd::front, operation_t::enable ); },
+      .takesBack = listOf( frontpantographvalveoff ),
+      .isMet = isPantographValveOn<VehicleEnd::front>,
+      .parameter = sameParameter },
+    { .hint = frontpantographvalveoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OperatePantographValve( VehicleEnd::front, operation_t::disable ); },
+      .takesBack = listOf( frontpantographvalveon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographs[VehicleEnd::front].valve.is_active == false; } },
+    { .hint = rearpantographvalveon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OperatePantographValve( VehicleEnd::rear, operation_t::enable ); },
+      .takesBack = listOf( rearpantographvalveoff ),
+      .isMet = isPantographValveOn<VehicleEnd::rear>,
+      .parameter = sameParameter },
+    { .hint = rearpantographvalveoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->OperatePantographValve( VehicleEnd::rear, operation_t::disable ); },
+      .takesBack = listOf( rearpantographvalveon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == false; } },
+    // converter
+    { .hint = converteron,
+      .act = converterOn,
+      .takesBack = listOf( converteroff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isAnyConverterEnabled == true; } },
+    { .hint = converteroff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->ConverterSwitch( false ); },
+      .takesBack = listOf( converteron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isAnyConverterExplicitlyEnabled == false; } },
+    // relays
+    { .hint = primaryconverteroverloadreset,
+      .act = []( CueContext const &cue, float ) { cue.occupied->RelayReset( relay_t::primaryconverteroverload ); },
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->converter.config.overloadRelayStart != start_t::manual || cue.occupied->converter.IsOverloaded() == false; } },
+    { .hint = maincircuitgroundreset,
+      .act = []( CueContext const &cue, float ) { cue.occupied->RelayReset( relay_t::maincircuitground ); },
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->protection.config.groundStart != start_t::manual || cue.occupied->protection.GroundHolds() == true; } },
+    { .hint = tractionnmotoroverloadreset,
+      .act = []( CueContext const &cue, float ) { cue.occupied->RelayReset( relay_t::tractionnmotoroverload ); },
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->FuseFlag == false; } },
+    // line breaker
+    { .hint = linebreakerclose,
+      .act = []( CueContext const &cue, float ) { cue.occupied->MainSwitch( true ); },
+      .takesBack = listOf( linebreakeropen ),
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isAnyLineBreakerOpen == false; } },
+    { .hint = linebreakeropen,
+      .act = []( CueContext const &cue, float ) { cue.occupied->MainSwitch( false ); },
+      .takesBack = listOf( linebreakerclose ),
+      // TBD, TODO: replace with consist-wide flag set true if any line breaker is closed?
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->lineBreaker.IsClosed() == false; } },
+    // compressor
+    { .hint = compressoron,
+      .act = []( CueContext const &cue, float ) { cue.occupied->CompressorSwitch( true ); },
+      .takesBack = listOf( compressoroff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.ConsistCompressorEnabled() == true; } },
+    { .hint = compressoroff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->CompressorSwitch( false ); },
+      .takesBack = listOf( compressoron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.ConsistCompressorExplicitlyEnabled() == false; } },
+    // motor blowers
+    { .hint = frontmotorblowerson,
+      .act = motorBlowersOn<VehicleEnd::front>,
+      .takesBack = listOf( frontmotorblowersoff ),
+      .isMet = areMotorBlowersOn<VehicleEnd::front> },
+    { .hint = rearmotorblowerson,
+      .act = motorBlowersOn<VehicleEnd::rear>,
+      .takesBack = listOf( rearmotorblowersoff ),
+      .isMet = areMotorBlowersOn<VehicleEnd::rear> },
+    // spring brake
+    { .hint = springbrakeon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->SpringBrakeActivate( true ); },
+      .takesBack = listOf( springbrakeoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->brakes.spring.activate == true; } },
+    { .hint = springbrakeoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->SpringBrakeActivate( false ); },
+      .takesBack = listOf( springbrakeon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->brakes.spring.activate == false; } },
+    // manual brake
+    { .hint = manualbrakon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->IncManualBrakeLevel( ManualBrakePosNo ); },
+      .takesBack = listOf( manualbrakoff ),
+      .isMet = []( CueContext const &cue, float ) { return isHandBrakeAt( cue, ManualBrakePosNo ); } },
+    { .hint = manualbrakoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->DecManualBrakeLevel( ManualBrakePosNo ); },
+      .takesBack = listOf( manualbrakon ),
+      .isMet = []( CueContext const &cue, float ) { return isHandBrakeAt( cue, 0 ); } },
+    // master controller
+    { .hint = mastercontrollersetidle,
+      .act = setIdle,
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->RList[cue.controlling->MainCtrlPos()].Mn > 0; } },
+    { .hint = mastercontrollersetseriesmode,
+      .act = setSeriesMode,
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->RList[cue.controlling->MainCtrlPos()].Bn < 2; } },
+    { .hint = mastercontrollersetzerospeed,
+      .act = []( CueContext const &cue, float ) { cue.zeroSpeed(); },
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->IsMainCtrlNoPowerPos() && cue.controlling->IsScndCtrlNoPowerPos(); } },
+    { .hint = mastercontrollersetreverserunlock,
+      .act = unlockReverser,
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->EIMDirectionChangeAllow(); },
+      .parameter = []( CueContext const &cue, float ) { return static_cast<float>(cue.controlling->MainCtrlMaxDirChangePos()); } },
+    { .hint = tractiveforcedecrease,
+      .act = []( CueContext const &cue, float ) { cue.decSpeed(); },
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float const force ) { return std::abs(cue.controlling->Ft()) <= force; },
+      .parameter = decreasedTractiveForce },
+    { .hint = tractiveforceincrease,
+      .act = []( CueContext const &cue, float ) { cue.incSpeed(); },
+      .takesBackGroup = HintGroup::masterController,
+      // clear potentially remaining braking hints
+      // TODO: add other brake application hints, refactor into a method
+      .takesBack = listOf( brakingforceincrease, independentbrakeapply ),
+      .isMet = isTractiveForceSufficient },
+    { .hint = bufferscompress,
+      .act = []( CueContext const &cue, float ) {
+          if( std::abs( cue.controlling->Ft() ) < 50000.0 ) {
+              cue.incSpeed();
+          } },
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float ) { return std::abs(cue.controlling->Ft()) > 30.0 || false == cue.driver.order_current().HasAny(DriverOrder::disconnect); } },
+    { .hint = secondcontrollersetzero,
+      .act = []( CueContext const &cue, float ) { cue.controlling->DecScndCtrl( 2 ); },
+      .takesBackGroup = HintGroup::masterController,
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->IsScndCtrlNoPowerPos(); } },
+    // water pump, heater and circuits
+    { .hint = waterpumpon,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterPumpSwitch( true ); },
+      .takesBack = listOf( waterpumpoff ),
+      .isMet = isWaterPumpOn },
+    { .hint = waterpumpoff,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterPumpSwitch( false ); },
+      .takesBack = listOf( waterpumpon ),
+      .isMet = []( CueContext const &cue, float ) { return isDeviceOff( cue.controlling->WaterPump ); } },
+    { .hint = waterpumpbreakeron,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterPumpBreakerSwitch( true ); },
+      .takesBack = listOf( waterpumpbreakeroff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->WaterPump.breaker == true; } },
+    { .hint = waterpumpbreakeroff,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterPumpBreakerSwitch( false ); },
+      .takesBack = listOf( waterpumpbreakeron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->WaterPump.breaker == false; } },
+    { .hint = waterheateron,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterHeaterSwitch( true ); },
+      .takesBack = listOf( waterheateroff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->WaterHeater.is_enabled == true; } },
+    { .hint = waterheateroff,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterHeaterSwitch( false ); },
+      .takesBack = listOf( waterheateron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->WaterHeater.is_enabled == false; } },
+    { .hint = waterheaterbreakeron,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterHeaterBreakerSwitch( true ); },
+      .takesBack = listOf( waterheaterbreakeroff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->WaterHeater.breaker == true; } },
+    { .hint = waterheaterbreakeroff,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterHeaterBreakerSwitch( false ); },
+      .takesBack = listOf( waterheaterbreakeron ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->WaterHeater.breaker == false; } },
+    { .hint = watercircuitslinkon,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterCircuitsLinkSwitch( true ); },
+      .takesBack = listOf( watercircuitslinkoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->diesel.heat.auxiliary_water_circuit == false || cue.controlling->WaterCircuitsLink() == true; } },
+    { .hint = watercircuitslinkoff,
+      .act = []( CueContext const &cue, float ) { cue.controlling->WaterCircuitsLinkSwitch( false ); },
+      .takesBack = listOf( watercircuitslinkon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->diesel.heat.auxiliary_water_circuit == false || cue.controlling->WaterCircuitsLink() == false; } },
+    // waiting. NOTE: these actions don't have AI component
+    { .hint = waittemperaturetoolow,
+      .isMet = []( CueContext const &cue, float ) { return false == cue.consist.isHeatingTemperatureTooLow; } },
+    { .hint = waitpressuretoolow,
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->mainPipe.Pressure() > 4.5 || cue.controlling->air.config.mainReservoirVolume == 0.0; } },
+    { .hint = waitpantographpressuretoolow,
+      .isMet = isPantographPressureSufficient },
+    { .hint = waitbrakecharge, // the ai waits through Ready and DecBrake()
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isCharged; } },
+    { .hint = waitloadexchange,
+      .isMet = []( CueContext const &cue, float ) { return cue.exchangeTime <= 0; } },
+    { .hint = waitdeparturetime,
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.AtPassengerStop() == false; } },
+    // train brake and braking force. mutually exclusive:
+    // driver_hint_trainbrakesetpipeunlock
+    // driver_hint_trainbrakerelease
+    // driver_hint_brakingforcedecrease
+    // driver_hint_brakingforceincrease
+    // driver_hint_brakingforcesetzero
+    // driver_hint_brakingforcelap
+    { .hint = trainbrakesetpipeunlock,
+      .act = unlockPipe,
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = isPipeUnlocked },
+    { .hint = trainbrakerelease,
+      .act = []( CueContext const &cue, float ) { cue.brakeLevelSet( gbh_RP ); },
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = isTrainBrakeReleased },
+    { .hint = trainbrakeapply,
+      .act = applyTrainBrake,
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = []( CueContext const &cue, float ) { return cue.consist.isBraked /*|| ( false == OrderCurrentGet().HasAny(DriverOrder::disconnect) ) */; } },
+    { .hint = brakingforcedecrease,
+      .act = decreaseBrakingForce,
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = []( CueContext const &cue, float const force ) { return std::abs(cue.controlling->Fb()) <= force; },
+      .parameter = decreasedBrakingForce },
+    { .hint = brakingforceincrease,
+      .act = increaseBrakingForce,
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = []( CueContext const &cue, float const force ) { return std::abs(cue.controlling->Fb()) > force || isHandleAt( cue, bh_EB ); },
+      .parameter = increasedBrakingForce },
+    { .hint = brakingforcesetzero, // releases both train and independent brake
+      .act = releaseBrakes,
+      .takesBackGroup = HintGroup::trainBrake,
+      .isMet = []( CueContext const &cue, float ) { return cue.isReady && cue.driver.BrakesReleaseLevel() < 0.4 && isHandleAt( cue, bh_RP ); } },
+    // NOTE: this action doesn't have human component
+    // TBD, TODO: provide one?
+    { .hint = brakingforcelap,
+      .act = []( CueContext const &cue, float ) { cue.lapBrake(); },
+      .takesBackGroup = HintGroup::trainBrake },
+    // independent brake
+    { .hint = independentbrakeapply,
+      .act = applyIndependentBrake,
+      .takesBack = listOf( independentbrakerelease ),
+      .isMet = []( CueContext const &cue, float const position ) { return cue.occupied->brakes.IndependentPosition() >= position; },
+      .parameter = appliedIndependentBrakePosition },
+    { .hint = independentbrakerelease,
+      .act = []( CueContext const &cue, float ) { cue.zeroLocalBrake(); },
+      .takesBack = listOf( independentbrakeapply ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->brakes.IndependentPosition() < 0.05; } },
+    // reverser
+    { .hint = directionforward,
+      .act = []( CueContext const &cue, float ) { cue.orderDirectionChange( 1 ); },
+      .takesBackGroup = HintGroup::reverser,
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->DirActive * cue.occupied->CabActive > 0; } },
+    { .hint = directionbackward,
+      .act = []( CueContext const &cue, float ) { cue.orderDirectionChange( -1 ); },
+      .takesBackGroup = HintGroup::reverser,
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->DirActive * cue.occupied->CabActive < 0; } },
+    { .hint = directionother,
+      .act = []( CueContext const &cue, float ) {
+          cue.orderDirectionChange( cue.directionOrder );
+          cue.driver.DirectionChange(); },
+      .takesBackGroup = HintGroup::reverser,
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.Direction() == cue.directionOrder; } },
+    { .hint = directionnone,
+      .act = []( CueContext const &cue, float ) { cue.zeroDirection(); },
+      .takesBackGroup = HintGroup::reverser,
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->DirActive == 0; } },
+    // anti-slip systems
+    { .hint = sandingon,
+      .act = []( CueContext const &cue, float ) { cue.controlling->Sandbox( true ); },
+      .takesBack = listOf( sandingoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->Sand == 0 || cue.controlling->SandDose() == true || cue.controlling->SlippingWheels() == false; } },
+    { .hint = sandingoff,
+      .act = []( CueContext const &cue, float ) { cue.controlling->Sandbox( false ); },
+      .takesBack = listOf( sandingon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->Sand == 0 || cue.controlling->SandDose() == false; } },
+    { .hint = antislip,
+      .act = []( CueContext const &cue, float ) { cue.controlling->AntiSlippingButton(); },
+      .isMet = []( CueContext const &cue, float ) { return cue.controlling->brakes.config.antiSlipType != 1 || (cue.controlling->brakes.distributor->GetBrakeStatus() & b_asb) != 0 || cue.controlling->SlippingWheels() == false; } },
+    // horns
+    { .hint = hornon,
+      .act = []( CueContext const &cue, float const signal ) { cue.occupied->SetWarningSignal( static_cast<int>( signal ) ); },
+      .takesBack = listOf( hornoff ),
+      // NOTE: we provide slightly larger horn activation window for human driver
+      .isMet = []( CueContext const &cue, float ) { return cue.warningDuration + 5.0 < 0.05 || cue.occupied->WarningSignal() != 0; } },
+    // NOTE: nothing to do for human driver, the hint to switch horn on will disappear automatically
+    { .hint = hornoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->SetWarningSignal(0); } },
+    // door locks
+    // TODO: remove other door lock hints
+    { .hint = consistdoorlockson,
+      .act = []( CueContext const &cue, float ) { cue.occupied->LockDoors( true ); },
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.has_lock == false || cue.occupied->Doors.lock_enabled == true; } },
+    // departure signal
+    { .hint = departuresignalon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->signal_departure( true ); },
+      .takesBack = listOf( departuresignaloff ),
+      .isMet = []( CueContext const &cue, float ) { return isDepartureSignalNotManual( cue ) || cue.occupied->DepartureSignal() == true || cue.occupied->Vel > 5.0; } },
+    { .hint = departuresignaloff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->signal_departure( false ); },
+      .takesBack = listOf( departuresignalon ),
+      .isMet = []( CueContext const &cue, float ) { return isDepartureSignalNotManual( cue ) || cue.occupied->DepartureSignal() == false; } },
+    // consist doors
+    { .hint = doorrightopen,
+      .act = operateDoors<VehicleSide::right, true>,
+      .isTakenOverFromHuman = isConductorOpeningDoors,
+      .takesBack = listOf( doorrightclose ),
+      .isMet = isAnyDoorOpen<VehicleSide::right, true> },
+    { .hint = doorrightclose,
+      .act = operateDoors<VehicleSide::right, false>,
+      .isTakenOverFromHuman = isConductorOpeningDoors,
+      .takesBack = listOf( doorrightopen ),
+      .isMet = isAnyDoorOpen<VehicleSide::right, false> },
+    { .hint = doorleftopen,
+      .act = operateDoors<VehicleSide::left, true>,
+      .isTakenOverFromHuman = isConductorOpeningDoors,
+      .takesBack = listOf( doorleftclose ),
+      .isMet = isAnyDoorOpen<VehicleSide::left, true> },
+    { .hint = doorleftclose,
+      .act = operateDoors<VehicleSide::left, false>,
+      .isTakenOverFromHuman = isConductorOpeningDoors,
+      .takesBack = listOf( doorleftopen ),
+      .isMet = isAnyDoorOpen<VehicleSide::left, false> },
+    { .hint = doorrightpermiton,
+      .act = permitDoors<VehicleSide::right, true>,
+      .takesBack = listOf( doorrightpermitoff ),
+      .isMet = isAnyDoorPermitActive<VehicleSide::right, true> },
+    { .hint = doorrightpermitoff,
+      .act = permitDoors<VehicleSide::right, false>,
+      .takesBack = listOf( doorrightpermiton ),
+      .isMet = isAnyDoorPermitActive<VehicleSide::right, false> },
+    { .hint = doorleftpermiton,
+      .act = permitDoors<VehicleSide::left, true>,
+      .takesBack = listOf( doorleftpermitoff ),
+      .isMet = isAnyDoorPermitActive<VehicleSide::left, true> },
+    { .hint = doorleftpermitoff,
+      .act = permitDoors<VehicleSide::left, false>,
+      .takesBack = listOf( doorleftpermiton ),
+      .isMet = isAnyDoorPermitActive<VehicleSide::left, false> },
+    // doorsteps, as the timetable asks (eu07/maszyna#95)
+    { .hint = doorstepon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->PermitDoorStep( true ); },
+      .takesBack = listOf( doorstepoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.step_enabled == true; } },
+    { .hint = doorstepoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->PermitDoorStep( false ); },
+      .takesBack = listOf( doorstepon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->Doors.step_enabled == false; } },
+    // consist lights
+    { .hint = consistlightson,
+      .act = switchConsistLights<true>,
+      .takesBack = listOf( consistlightsoff ),
+      .isMet = areConsistLightsOn },
+    { .hint = consistlightsoff,
+      .act = switchConsistLights<false>,
+      .takesBack = listOf( consistlightson ),
+      .isMet = areConsistLightsOff },
+    // consist heating
+    { .hint = consistheatingon,
+      .act = []( CueContext const &cue, float ) { cue.occupied->HeatingSwitch( true ); },
+      .takesBack = listOf( consistheatingoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->trainHeating.IsAllowed() == true; } },
+    { .hint = consistheatingoff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->HeatingSwitch( false ); },
+      .takesBack = listOf( consistheatingon ),
+      .isMet = []( CueContext const &cue, float ) { return cue.occupied->trainHeating.IsAllowed() == false; } },
+    // vigilance and cab signalling
+    { .hint = securitysystemreset,
+      .act = []( CueContext const &cue, float ) {
+          if( cue.occupied->SecuritySystem.is_blinking() ) {
+              cue.occupied->SecuritySystemReset();
+          } },
+      .isMet = []( CueContext const &cue, float ) { return !cue.occupied->SecuritySystem.is_vigilance_blinking(); } },
+    { .hint = shpsystemreset,
+      .act = []( CueContext const &cue, float ) {
+          if( cue.occupied->SecuritySystem.is_cabsignal_blinking() ) {
+              cue.occupied->SecuritySystem.cabsignal_reset();
+          } },
+      .isMet = []( CueContext const &cue, float ) { return !cue.occupied->SecuritySystem.is_cabsignal_blinking(); } },
+    // coupling adapters
+    // TODO: run also for potential settings-based virtual assistant
+    { .hint = couplingadapterattach,
+      .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->attach_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
+      .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; } },
+    { .hint = couplingadapterremove,
+      .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->remove_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
+      .isTakenOverFromHuman = []( CueContext const & ) { return Global.AITrainman; },
+      .isMet = []( CueContext const &cue, float const end ) { return false == frontVehicleCoupler( cue, end ).has_adapter(); } },
+    // lights
+    { .hint = headcodepc1,
+      .act = []( CueContext const &cue, float ) {
+          cue.driver.Vehicle( VehicleEnd::front )->RaLightsSet( light::headlight_left | light::headlight_right | light::headlight_upper, -1 ); },
+      .takesBack = listOf( headcodepc2, headcodetb1, lightsoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.Vehicle( VehicleEnd::front )->has_signal_pc1_on(); } },
+    { .hint = headcodepc2,
+      .act = []( CueContext const &cue, float ) {
+          cue.driver.Vehicle( VehicleEnd::front )->RaLightsSet( light::redmarker_left | light::headlight_right | light::headlight_upper, -1 ); },
+      .takesBack = listOf( headcodepc1, headcodetb1, lightsoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.Vehicle( VehicleEnd::front )->has_signal_pc2_on(); } },
+    { .hint = headcodetb1,
+      .act = showTb1,
+      .takesBack = listOf( headcodepc1, headcodepc2, headcodepc5, lightsoff ),
+      .isMet = []( CueContext const &cue, float ) { return hasSignalsOn( cue, light::headlight_right, light::headlight_left ); } },
+    { .hint = headcodepc5,
+      .act = []( CueContext const &cue, float ) {
+          cue.driver.Vehicle( VehicleEnd::rear )->RaLightsSet( -1, light::redmarker_left | light::redmarker_right | light::rearendsignals ); },
+      .isTakenOverFromHuman = isTrainmanForPc5,
+      .takesBack = listOf( headcodetb1, lightsoff ),
+      .isMet = []( CueContext const &cue, float ) { return cue.driver.Vehicle( VehicleEnd::rear )->has_signal_pc5_on(); } },
+    { .hint = lightsoff,
+      .act = []( CueContext const &cue, float ) { cue.lights( 0, 0 ); },
+      .takesBack = listOf( headcodepc1, headcodepc2, headcodepc5, headcodetb1 ),
+      .isMet = []( CueContext const &cue, float ) { return hasSignalsOn( cue, 0, 0 ); } },
+    // releaser
+    { .hint = releaseron,
+      .act = []( CueContext const &cue, float ) { cue.occupied->BrakeReleaser( 1 ); },
+      .takesBack = listOf( releaseroff ),
+      .isMet = []( CueContext const &cue, float ) { return true == cue.occupied->brakes.distributor->Releaser(); } },
+    { .hint = releaseroff,
+      .act = []( CueContext const &cue, float ) { cue.occupied->BrakeReleaser( 0 ); },
+      .takesBack = listOf( releaseron ),
+      .isMet = []( CueContext const &cue, float ) { return false == cue.occupied->brakes.distributor->Releaser(); } }
+} ) };
+
+} // namespace
+
 void
 TController::cue_action( driver_hint const Action, float const Actionparameter ) {
 
-    switch( Action ) {
-        // battery
-        case driver_hint::batteryon: {
-            if( aiControlled ) {
-                occupied->BatterySwitch( true );
-            }
-            remove_hint( driver_hint::batteryoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->lowVoltage.config.batteryStart != start_t::manual || occupied->lowVoltage.Is24vAvailable() == true; } );
-            break;
-        }
-        case driver_hint::batteryoff: {
-            if( aiControlled ) {
-                occupied->BatterySwitch( false );
-            }
-            remove_hint( driver_hint::batteryon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->lowVoltage.config.batteryStart != start_t::manual || occupied->lowVoltage.Is24vAvailable() == false; } );
-            break;
-        }
-		// battery
-		case driver_hint::cabactivation: {
-			if (aiControlled && occupied->lowVoltage.Is24vAvailable()) {
-				occupied->CabActivisation();
-				CheckVehicles();
-			}
-			remove_hint( driver_hint::cabdeactivation );
-			hint(
-				Action,
-				[this](float const /*Parameter*/) {
-				return occupied->AutomaticCabActivation || occupied->IsCabMaster(); } );
-			break;
-		}
-		case driver_hint::cabdeactivation: {
-			if (aiControlled) {
-				occupied->CabDeactivisation();
-			}
-			remove_hint( driver_hint::cabactivation );
-			hint(
-				Action,
-				[this](float const /*Parameter*/) {
-				return occupied->AutomaticCabActivation || (occupied->CabMaster() == false && occupied->CabActive == 0); } );
-			break;
-		}
-        // radio
-        case driver_hint::radioon: {
-            if( aiControlled ) {
-                occupied->SetRadio(true);
-            }
-            remove_hint( driver_hint::radiooff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Radio() == true; } );
-            break;
-        }
-        case driver_hint::radiofuseon: {
-            if( aiControlled ) {
-                occupied->SetRadioFuse(true);
-            }
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->RadioFuse() == true; } );
-            break;
-        }
-        case driver_hint::radiochannel: {
-            if( aiControlled ) {
-                iRadioChannel = static_cast<int>( Actionparameter );
-            }
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    return iRadioChannel == static_cast<int>(Parameter); },
-                Actionparameter );
-            break;
-        }
-        case driver_hint::radiooff: {
-            if( aiControlled ) {
-                occupied->SetRadio(false);
-            }
-            remove_hint( driver_hint::radioon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Radio() == false; } );
-            break;
-        }
-        // oil pump
-        case  driver_hint::oilpumpon: {
-            if( aiControlled ) {
-                occupied->OilPumpSwitch( true );
-            }
-            remove_hint( driver_hint::oilpumpoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { occupied->OilPump };
-                    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true || occupied->lineBreaker.IsClosed(); } );
-            break;
-        }
-        case driver_hint::oilpumpoff: {
-            if( aiControlled ) {
-                occupied->OilPumpSwitch( false );
-            }
-            remove_hint( driver_hint::oilpumpon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { occupied->OilPump };
-                    return device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
-            break;
-        }
-        // fuel pump
-        case driver_hint::fuelpumpon: {
-            if( aiControlled ) {
-                occupied->FuelPumpSwitch( true );
-            }
-            remove_hint( driver_hint::fuelpumpoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { occupied->FuelPump };
-                    return device.start_type != start_t::manual || device.is_enabled == true || device.is_active == true; } );
-            break;
-        }
-        case driver_hint::fuelpumpoff: {
-            if( aiControlled ) {
-                occupied->FuelPumpSwitch( false );
-            }
-            remove_hint( driver_hint::fuelpumpon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { occupied->FuelPump };
-                    return device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
-            break;
-        }
-        // pantographs
-        case driver_hint::pantographairsourcesetmain: {
-            if( aiControlled ) {
-                pantographUnit->pantographAir.ConnectToMainReservoir(true);
-            }
-            remove_hint( driver_hint::pantographairsourcesetauxiliary );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographAir.IsConnectedToMainReservoir() == true; } );
-            break;
-        }
-        case driver_hint::pantographairsourcesetauxiliary: {
-            if( aiControlled ) {
-                pantographUnit->pantographAir.ConnectToMainReservoir(false);
-            }
-            remove_hint( driver_hint::pantographcompressoron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographAir.IsConnectedToMainReservoir() == false; } );
-            break;
-        }
-        case driver_hint::pantographcompressoron: {
-            if( aiControlled ) {
-                pantographUnit->pantographAir.SwitchCompressor(true);
-            }
-            remove_hint( driver_hint::pantographcompressoroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographAir.IsCompressorRunning() == true; } );
-            break;
-        }
-        case driver_hint::pantographcompressoroff: {
-            if( aiControlled ) {
-                pantographUnit->pantographAir.SwitchCompressor(false);
-            }
-            remove_hint( driver_hint::pantographcompressoron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographAir.IsCompressorRunning() == false; } );
-            break;
-        }
-        case driver_hint::pantographsvalveon: {
-            if( aiControlled ) {
-                occupied->OperatePantographsValve( operation_t::enable );
-            }
-            remove_hint( driver_hint::pantographsvalveoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographAir.valve.is_active == true; } );
-            break;
-        }
-        case driver_hint::frontpantographvalveon: {
-            if( aiControlled ) {
-                occupied->OperatePantographValve( VehicleEnd::front, operation_t::enable );
-            }
-            remove_hint( driver_hint::frontpantographvalveoff );
-            hint(
-                Action,
-                [ this ]( float const Parameter ) {
-                    return pantographUnit->pantographs[VehicleEnd::front].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
-                Actionparameter );
-            break;
-        }
-        case driver_hint::frontpantographvalveoff: {
-            if( aiControlled ) {
-                occupied->OperatePantographValve( VehicleEnd::front, operation_t::disable );
-            }
-            remove_hint( driver_hint::frontpantographvalveon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographs[VehicleEnd::front].valve.is_active == false; } );
-            break;
-        }
-        case driver_hint::rearpantographvalveon: {
-            if( aiControlled ) {
-                occupied->OperatePantographValve( VehicleEnd::rear, operation_t::enable );
-            }
-            remove_hint( driver_hint::rearpantographvalveoff );
-            hint(
-                Action,
-                [ this ]( float const Parameter ) {
-                    return pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == true || (Parameter > 0 && occupied->Vel > Parameter); },
-                Actionparameter );
-            break;
-        }
-        case driver_hint::rearpantographvalveoff: {
-            if( aiControlled ) {
-                occupied->OperatePantographValve( VehicleEnd::rear, operation_t::disable );
-            }
-            remove_hint( driver_hint::rearpantographvalveon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pantographUnit->pantographs[VehicleEnd::rear].valve.is_active == false; } );
-            break;
-        }
-        // converter
-        case driver_hint::converteron: {
-            if( aiControlled ) {
-                occupied->ConverterSwitch( true );
-                // the local switch of the converter too, where the line contactors wait for the vehicle's own converter
-                // (LineContactorsInterlock): left off by the human driver, that vehicle would never take power
-                pVehicle->for_each(
-                    Coupling::control,
-                    []( TDynamicObject * Vehicle ) {
-                        auto *vehicle { Vehicle->physics };
-                        if( vehicle->LineContactorsHeldByLocalConverterSwitch() ) {
-                            vehicle->converter.SetLocalSwitch(true); } } );
-            }
-            remove_hint( driver_hint::converteroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyConverterEnabled == true; } );
-            break;
-        }
-        case driver_hint::converteroff: {
-            if( aiControlled ) {
-                occupied->ConverterSwitch( false );
-            }
-            remove_hint( driver_hint::converteron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyConverterExplicitlyEnabled == false; } );
-            break;
-        }
-        // relays
-        case driver_hint::primaryconverteroverloadreset: {
-            if( aiControlled ) {
-                occupied->RelayReset( relay_t::primaryconverteroverload );
-            }
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->converter.config.overloadRelayStart != start_t::manual || occupied->converter.IsOverloaded() == false; } );
-            break;
-        }
-        case driver_hint::maincircuitgroundreset: {
-            if( aiControlled ) {
-                occupied->RelayReset( relay_t::maincircuitground );
-            }
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->protection.config.groundStart != start_t::manual || occupied->protection.GroundHolds() == true; } );
-            break;
-        }
-        case driver_hint::tractionnmotoroverloadreset: {
-            if( aiControlled ) {
-                occupied->RelayReset( relay_t::tractionnmotoroverload );
-            }
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->FuseFlag == false; } );
-            break;
-        }
-        // line breaker
-        case driver_hint::linebreakerclose: {
-            if( aiControlled ) {
-                occupied->MainSwitch( true );
-            }
-            remove_hint( driver_hint::linebreakeropen );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyLineBreakerOpen == false; } );
-            break;
-        }
-        case driver_hint::linebreakeropen: {
-            if( aiControlled ) {
-                occupied->MainSwitch( false );
-            }
-            remove_hint( driver_hint::linebreakerclose );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    // TBD, TODO: replace with consist-wide flag set true if any line breaker is closed?
-                    return mvControlling->lineBreaker.IsClosed() == false; } );
-            break;
-        }
-        // compressor
-        case driver_hint::compressoron: {
-            if( aiControlled ) {
-                occupied->CompressorSwitch( true );
-            }
-            remove_hint( driver_hint::compressoroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyCompressorEnabled == true; } );
-            break;
-        }
-        case driver_hint::compressoroff: {
-            if( aiControlled ) {
-                occupied->CompressorSwitch( false );
-            }
-            remove_hint( driver_hint::compressoron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyCompressorExplicitlyEnabled == false; } );
-            break;
-        }
-        case driver_hint::frontmotorblowerson: {
-            if( aiControlled ) {
-                occupied->MotorBlowersSwitchOff( false, VehicleEnd::front );
-                occupied->MotorBlowersSwitch( true, VehicleEnd::front );
-            }
-            remove_hint( driver_hint::frontmotorblowersoff );
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    auto const &device { occupied->MotorBlowers[ VehicleEnd::front ] };
-                    return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false); } );
-            break;
-        }
-        case driver_hint::rearmotorblowerson: {
-            if( aiControlled ) {
-                occupied->MotorBlowersSwitchOff( false, VehicleEnd::rear );
-                occupied->MotorBlowersSwitch( true, VehicleEnd::rear );
-            }
-            remove_hint( driver_hint::rearmotorblowersoff );
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    auto const &device { occupied->MotorBlowers[ VehicleEnd::rear ] };
-                    return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false); } );
-            break;
-        }
-        // spring brake
-        case driver_hint::springbrakeon: {
-            if( aiControlled ) {
-                occupied->SpringBrakeActivate( true );
-            }
-            remove_hint( driver_hint::springbrakeoff );
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    return occupied->brakes.spring.activate == true; } );
-            break;
-        }
-        case driver_hint::springbrakeoff: {
-            if( aiControlled ) {
-                occupied->SpringBrakeActivate( false );
-            }
-            remove_hint( driver_hint::springbrakeon );
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    return occupied->brakes.spring.activate == false; } );
-            break;
-        }
-        // manual brake
-        case driver_hint::manualbrakon: {
-            if( aiControlled ) {
-                occupied->IncManualBrakeLevel( ManualBrakePosNo );
-            }
-            remove_hint( driver_hint::manualbrakoff );
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    return occupied->brakes.config.localKind != TLocalBrake::ManualBrake || occupied->brakes.config.hasHandBrake == false || occupied->brakes.HandBrakePosition() == ManualBrakePosNo; } );
-            break;
-        }
-        case driver_hint::manualbrakoff: {
-            if( aiControlled ) {
-                occupied->DecManualBrakeLevel( ManualBrakePosNo );
-            }
-            remove_hint( driver_hint::manualbrakon );
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    return occupied->brakes.config.localKind != TLocalBrake::ManualBrake || occupied->brakes.config.hasHandBrake == false || occupied->brakes.HandBrakePosition() == 0; } );
-            break;
-        }
-        // master controller
-        case driver_hint::mastercontrollersetidle: {
-            if( aiControlled ) {
-                while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
-                    && mvControlling->IncMainCtrl(1) ) {
-                    // all work is done in the loop header
-                }
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    return mvControlling->RList[mvControlling->MainCtrlPos()].Mn > 0; } );
-            break;
-        }
-        case driver_hint::mastercontrollersetseriesmode: {
-            if (aiControlled && mvControlling->RList[ mvControlling->MainCtrlPos() ].Bn > 1) {
-                // limit yourself to series mode
-                if( mvControlling->ScndCtrlPos() ) {
-                    mvControlling->DecScndCtrl( 2 );
-                }
-                while( mvControlling->RList[mvControlling->MainCtrlPos()].Bn > 1
-                    && mvControlling->DecMainCtrl(1) ) {
-                    // all work is performed in the header
-                }
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this]( float const /*Parameter*/ ) {
-                    return mvControlling->RList[mvControlling->MainCtrlPos()].Bn < 2; } );
-            break;
-        }
-        case driver_hint::mastercontrollersetzerospeed: {
-            if( aiControlled ) {
-                ZeroSpeed();
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->IsMainCtrlNoPowerPos() && mvControlling->IsScndCtrlNoPowerPos(); } );
-            break;
-        }
-        case driver_hint::mastercontrollersetreverserunlock: {
-            if( aiControlled ) {
-                while( false == mvControlling->EIMDirectionChangeAllow()
-                    && mvControlling->DecMainCtrl(1) ) {
-                    // all work is done in the loop header
-                }
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->EIMDirectionChangeAllow(); },
-                static_cast<float>(mvControlling->MainCtrlMaxDirChangePos()) );
-            break;
-        }
-        case driver_hint::tractiveforcedecrease: {
-            if( aiControlled ) {
-                DecSpeed();
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    return std::abs(mvControlling->Ft()) <= Parameter; },
-                static_cast<float>(std::min(
-                    0.0,
-                    std::max(
-                        std::abs( mvControlling->Ft() ) * 0.95,
-                        std::abs( mvControlling->Ft() ) - 5.0 ) )) );
-            break;
-        }
-        case driver_hint::tractiveforceincrease: {
-            if( aiControlled ) {
-                IncSpeed();
-            }
-            remove_master_controller_hints();
-            // clear potentially remaining braking hints
-            // TODO: add other brake application hints, refactor into a method
-            {
-                remove_hint( driver_hint::brakingforceincrease );
-                remove_hint( driver_hint::independentbrakeapply );
-            }
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return AccDesired <= EU07_AI_NOACCELERATION || (false == Ready && false == occupied->ShuntMode) || AccDesired - AbsAccS <= 0.05 ||
-			                (occupied->EIMCtrlType > 0 ? mvControlling->EimicReal() >= 1.0 : mvControlling->IsScndCtrlMaxPowerPos() && mvControlling->IsMainCtrlMaxPowerPos()); } );
-            break;
-        }
-        case driver_hint::bufferscompress: {
-            if (aiControlled && std::abs( mvControlling->Ft() ) < 50000.0) {
-                IncSpeed();
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return std::abs(mvControlling->Ft()) > 30.0 || false == OrderCurrentGet().HasAny(DriverOrder::disconnect); } );
-            break;
-        }
+    auto const cue { std::ranges::find( cues, Action, &HintCue::hint ) };
+    if( cue == cues.end() ) { return; }
 
-        case driver_hint::secondcontrollersetzero: {
-            if( aiControlled ) {
-                mvControlling->DecScndCtrl( 2 );
-            }
-            remove_master_controller_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->IsScndCtrlNoPowerPos(); } );
-            break;
-        }
+    static constexpr DriverOperations operations {
+        &TController::ZeroSpeed, &TController::DecSpeed, &TController::IncSpeed,
+        &TController::BrakeLevelSet, &TController::BrakeLevelAdd, &TController::DecBrake, &TController::IncBrake, &TController::LapBrake, &TController::ZeroLocalBrake,
+        &TController::OrderDirectionChange, &TController::ZeroDirection, &TController::Lights };
+    auto const context { [this]() {
+        return CueContext {
+            *this, operations, pVehicle, occupied, mvControlling, pantographUnit,
+            BrakeCtrlPosition, fBrakeTime, BrakeSystem, ForcePNBrake,
+            Ready, { IsConsistBraked, IsConsistCharged, IsAnyLineBreakerOpen, IsAnyConverterEnabled, IsAnyConverterExplicitlyEnabled, IsHeatingTemperatureTooLow, ConsistShade },
+            iDirectionOrder, ExchangeTime, AccDesired, AbsAccS, fWarningDuration }; } };
 
-        case driver_hint::waterpumpon: {
-            if( aiControlled ) {
-                mvControlling->WaterPumpSwitch( true );
-            }
-            remove_hint( driver_hint::waterpumpoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterPump };
-                    return device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false) || device.is_active == true; } );
-            break;
-        }
-        case driver_hint::waterpumpoff: {
-            if( aiControlled ) {
-                mvControlling->WaterPumpSwitch( false );
-            }
-            remove_hint( driver_hint::waterpumpon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterPump };
-                    return device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
-            break;
-        }
-        case driver_hint::waterpumpbreakeron: {
-            if( aiControlled ) {
-                mvControlling->WaterPumpBreakerSwitch( true );
-            }
-            remove_hint( driver_hint::waterpumpbreakeroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterPump };
-                    return device.breaker == true; } );
-            break;
-        }
-        case driver_hint::waterpumpbreakeroff: {
-            if( aiControlled ) {
-                mvControlling->WaterPumpBreakerSwitch( false );
-            }
-            remove_hint( driver_hint::waterpumpbreakeron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterPump };
-                    return device.breaker == false; } );
-            break;
-        }
-        case driver_hint::waterheateron: {
-            if( aiControlled ) {
-                mvControlling->WaterHeaterSwitch( true );
-            }
-            remove_hint( driver_hint::waterheateroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterHeater };
-                    return device.is_enabled == true; } );
-            break;
-        }
-        case driver_hint::waterheateroff: {
-            if( aiControlled ) {
-                mvControlling->WaterHeaterSwitch( false );
-            }
-            remove_hint( driver_hint::waterheateron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterHeater };
-                    return device.is_enabled == false; } );
-            break;
-        }
-        case driver_hint::waterheaterbreakeron: {
-            if( aiControlled ) {
-                mvControlling->WaterHeaterBreakerSwitch( true );
-            }
-            remove_hint( driver_hint::waterheaterbreakeroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterHeater };
-                    return device.breaker == true; } );
-            break;
-        }
-        case driver_hint::waterheaterbreakeroff: {
-            if( aiControlled ) {
-                mvControlling->WaterHeaterBreakerSwitch( false );
-            }
-            remove_hint( driver_hint::waterheaterbreakeron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { mvControlling->WaterHeater };
-                    return device.breaker == false; } );
-            break;
-        }
-        case driver_hint::watercircuitslinkon: {
-            if( aiControlled ) {
-                mvControlling->WaterCircuitsLinkSwitch( true );
-            }
-            remove_hint( driver_hint::watercircuitslinkoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink() == true; } );
-            break;
-        }
-        case driver_hint::watercircuitslinkoff: {
-            if( aiControlled ) {
-                mvControlling->WaterCircuitsLinkSwitch( false );
-            }
-            remove_hint( driver_hint::watercircuitslinkon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->diesel.heat.auxiliary_water_circuit == false || mvControlling->WaterCircuitsLink() == false; } );
-            break;
-        }
-        case driver_hint::waittemperaturetoolow: {
-            // NOTE: this action doesn't have AI component
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return false == IsHeatingTemperatureTooLow; } );
-            break;
-        }
-        case driver_hint::waitpressuretoolow: {
-            // NOTE: this action doesn't have AI component
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->mainPipe.Pressure() > 4.5 || mvControlling->air.config.mainReservoirVolume == 0.0; } );
-            break;
-        }
-        case driver_hint::waitpantographpressuretoolow: {
-            // NOTE: this action doesn't have AI component
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto required{4.2};
-                    if (is_emu()) {
-                        required = (pantographUnit->pantographAir.IsPressureLockActive() ? 4.6 : 2.6);
-                    }
-                    return pantographUnit->pantographAir.Pressure() >= required; } );
-            break;
-        }
-        case driver_hint::waitbrakecharge: {
-            // NOTE: this action doesn't have AI component: the ai waits through Ready and DecBrake()
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsConsistCharged; } );
-            break;
-        }
-        case driver_hint::waitloadexchange: {
-            // NOTE: this action doesn't have AI component
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return ExchangeTime <= 0; } );
-            break;
-        }
-        case driver_hint::waitdeparturetime: {
-            // NOTE: this action doesn't have AI component
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAtPassengerStop == false; } );
-            break;
-        }
-
-        // train brake and braking force. mutually exclusive:
-        // driver_hint_trainbrakesetpipeunlock
-        // driver_hint_trainbrakerelease
-        // driver_hint_brakingforcedecrease
-        // driver_hint_brakingforceincrease
-        // driver_hint_brakingforcesetzero
-        // driver_hint_brakingforcelap
-        case driver_hint::trainbrakesetpipeunlock: {
-            if (aiControlled && occupied->brakes.pipeLock.unlockHandlePosition != -3) {
-                while( BrakeCtrlPosition >= occupied->brakes.pipeLock.unlockHandlePosition
-                    && BrakeLevelAdd(-1) ) {
-                    // all work is done in the header
-                }
-            }
-            remove_train_brake_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->brakes.pipeLock.unlockHandlePosition == -3 || BrakeCtrlPosition == occupied->brakes.pipeLock.unlockHandlePosition; } );
-            break;
-        }
-        case driver_hint::trainbrakerelease: {
-            if( aiControlled ) {
-                BrakeLevelSet( gbh_RP );
-            }
-            remove_train_brake_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_RP), 0.2) || (occupied->brakes.driverValve->Time && occupied->brakes.driverValve->GetCP() > occupied->brakes.config.pipeHighPressure - 0.05); } );
-            break;
-        }
-        case driver_hint::trainbrakeapply: {
-            if( aiControlled ) {
-                // za radą yB ustawiamy pozycję 3 kranu (ruszanie kranem w innych miejscach powino zostać wyłączone)
-                if( BrakeSystem == TBrakeSystem::ElectroPneumatic && false == ForcePNBrake ) {
-                    occupied->BrakeLevelSet( occupied->brakes.driverValve->GetPos( bh_EPB ) );
-                }
-                else {
-                    BrakeCtrlPosition = 3;
-                }
-            }
-            remove_train_brake_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsConsistBraked /*|| ( false == OrderCurrentGet().HasAny(DriverOrder::disconnect) ) */; } );
-            break;
-        }
-        case driver_hint::brakingforcedecrease: {
-            if( aiControlled ) {
-                auto const brakingcontrolschange { DecBrake() };
-                // set optional delay between brake adjustments
-                if( brakingcontrolschange && Actionparameter > 0 ) {
-                    fBrakeTime = Actionparameter;
-                }
-            }
-            remove_train_brake_hints();
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    return std::abs(mvControlling->Fb()) <= Parameter; },
-                static_cast<float>(std::min( 0.0, 0.95 * std::abs( mvControlling->Fb() ) )) ); // keep hint until 5% decrease
-            break;
-        }
-        case driver_hint::brakingforceincrease: {
-            if( aiControlled ) {
-                auto const brakingcontrolschange { IncBrake() };
-                // set optional delay between brake adjustments
-                if( brakingcontrolschange && Actionparameter > 0 ) {
-                    fBrakeTime = Actionparameter;
-                }
-            }
-            remove_train_brake_hints();
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    return std::abs(mvControlling->Fb()) > Parameter || is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_EB), 0.2); },
-                static_cast<float>(std::max(
-                    0.0,
-                    std::max(
-                        std::abs( mvControlling->Fb() ) * 1.05,
-                        std::abs( mvControlling->Fb() ) + 5.0 ) )) );
-            break;
-        }
-        case driver_hint::brakingforcesetzero: { // releases both train and independent brake
-            if( aiControlled ) {
-                while( true == DecBrake() ) {
-                    // all work is done in the loop condition
-                }
-            }
-            remove_train_brake_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return Ready && fReady < 0.4 && is_equal(occupied->brakes.HandlePositionSmooth(), occupied->brakes.driverValve->GetPos(bh_RP), 0.2); } );
-            break;
-        }
-        case driver_hint::brakingforcelap: {
-            if( aiControlled ) {
-                LapBrake();
-            }
-            remove_train_brake_hints();
-            // NOTE: this action doesn't have human component
-            // TBD, TODO: provide one?
-            break;
-        }
-        // independent brake
-        case driver_hint::independentbrakeapply: {
-            if (aiControlled && occupied->brakes.IndependentPosition() < 1.0) {
-                occupied->IncLocalBrakeLevel( LocalBrakePosNo );
-                if (occupied->EIMCtrlEmergency()) {
-                    occupied->DecLocalBrakeLevel(1);
-					}
-            }
-            remove_hint( driver_hint::independentbrakerelease );
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    return occupied->brakes.IndependentPosition() >= Parameter; },
-                ( LocalBrakePosNo - ( occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo );
-            break;
-        }
-        case driver_hint::independentbrakerelease: {
-            if( aiControlled ) {
-                ZeroLocalBrake();
-            }
-            remove_hint( driver_hint::independentbrakeapply );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->brakes.IndependentPosition() < 0.05; } );
-            break;
-        }
-        // reverser
-        case driver_hint::directionforward: {
-            if( aiControlled ) {
-                OrderDirectionChange( 1, occupied );
-            }
-            remove_reverser_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->DirActive * occupied->CabActive > 0; } );
-            break;
-        }
-        case driver_hint::directionbackward: {
-            if( aiControlled ) {
-                OrderDirectionChange( -1, occupied );
-            }
-            remove_reverser_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->DirActive * occupied->CabActive < 0; } );
-            break;
-        }
-        case driver_hint::directionother: {
-            if( aiControlled ) {
-                OrderDirectionChange( iDirectionOrder, occupied );
-                DirectionChange();
-            }
-            remove_reverser_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return iDirection == iDirectionOrder; } );
-            break;
-        }
-        case driver_hint::directionnone: {
-            if( aiControlled ) {
-                ZeroDirection();
-            }
-            remove_reverser_hints();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->DirActive == 0; } );
-            break;
-        }
-        // anti-slip systems
-        case driver_hint::sandingon: {
-            if( aiControlled ) {
-                mvControlling->Sandbox( true );
-            }
-            remove_hint( driver_hint::sandingoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->Sand == 0 || mvControlling->SandDose() == true || mvControlling->SlippingWheels() == false; } );
-            break;
-        }
-        case driver_hint::sandingoff: {
-            if( aiControlled ) {
-                mvControlling->Sandbox( false );
-            }
-            remove_hint( driver_hint::sandingon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->Sand == 0 || mvControlling->SandDose() == false; } );
-            break;
-        }
-        case driver_hint::antislip: {
-            if( aiControlled ) {
-                mvControlling->AntiSlippingButton();
-            }
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return mvControlling->brakes.config.antiSlipType != 1 || (mvControlling->brakes.distributor->GetBrakeStatus() & b_asb) != 0 || mvControlling->SlippingWheels() == false; } );
-            break;
-        }
-        // horns
-        case driver_hint::hornon: {
-            if( aiControlled ) {
-                occupied->SetWarningSignal(static_cast<int>( Actionparameter ));
-            }
-            remove_hint( driver_hint::hornoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    // NOTE: we provide slightly larger horn activation window for human driver
-                    return fWarningDuration + 5.0 < 0.05 || occupied->WarningSignal() != 0; } );
-            break;
-        }
-        case driver_hint::hornoff: {
-            if( aiControlled ) {
-                occupied->SetWarningSignal(0);
-            }
-            // NOTE: nothing to do for human driver, the hint to switch horn on will disappear automatically
-            break;
-        }
-        // door locks
-        case driver_hint::consistdoorlockson: {
-            if( aiControlled ) {
-                occupied->LockDoors( true );
-            }
-            // TODO: remove other door lock hints
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Doors.has_lock == false || occupied->Doors.lock_enabled == true; } );
-            break;
-        }
-        // departure signal
-        case driver_hint::departuresignalon: {
-            if( aiControlled ) {
-                occupied->signal_departure( true );
-            }
-            remove_hint( driver_hint::departuresignaloff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal() == true || occupied->Vel > 5.0; } );
-            break;
-        }
-        case driver_hint::departuresignaloff: {
-            if( aiControlled ) {
-                occupied->signal_departure( false );
-            }
-            remove_hint( driver_hint::departuresignalon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Doors.has_warning == false || occupied->Doors.has_autowarning == true || occupied->DepartureSignal() == false; } );
-            break;
-        }
-        // consist doors
-        case driver_hint::doorrightopen: {
-            if( aiControlled
-             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
-                pVehicle->physics->OperateDoors( VehicleSide::right, true );
-            }
-            remove_hint( driver_hint::doorrightclose );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[VehicleSide::right] == true; } );
-            break;
-        }
-        case driver_hint::doorrightclose: {
-            if( aiControlled
-             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
-                pVehicle->physics->OperateDoors( VehicleSide::right, false );
-            }
-            remove_hint( driver_hint::doorrightopen );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[VehicleSide::right] == false; } );
-            break;
-        }
-        case driver_hint::doorleftopen: {
-            if( aiControlled
-             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
-                pVehicle->physics->OperateDoors( VehicleSide::left, true );
-            }
-            remove_hint( driver_hint::doorleftclose );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[VehicleSide::left] == true; } );
-            break;
-        }
-        case driver_hint::doorleftclose: {
-            if( aiControlled
-             || pVehicle->physics->Doors.open_control == control_t::conductor ) {
-                pVehicle->physics->OperateDoors( VehicleSide::left, false );
-            }
-            remove_hint( driver_hint::doorleftopen );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorOpen[VehicleSide::left] == false; } );
-            break;
-        }
-        case driver_hint::doorrightpermiton: {
-            if( aiControlled ) {
-                pVehicle->physics->PermitDoors( VehicleSide::right, true );
-            }
-            remove_hint( driver_hint::doorrightpermitoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[VehicleSide::right] == true; } );
-            break;
-        }
-        case driver_hint::doorrightpermitoff: {
-            if( aiControlled ) {
-                pVehicle->physics->PermitDoors( VehicleSide::right, false );
-            }
-            remove_hint( driver_hint::doorrightpermiton );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[VehicleSide::right] == false; } );
-            break;
-        }
-        case driver_hint::doorleftpermiton: {
-            if( aiControlled ) {
-                pVehicle->physics->PermitDoors( VehicleSide::left, true );
-            }
-            remove_hint( driver_hint::doorleftpermitoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[VehicleSide::left] == true; } );
-            break;
-        }
-        case driver_hint::doorleftpermitoff: {
-            if( aiControlled ) {
-                pVehicle->physics->PermitDoors( VehicleSide::left, false );
-            }
-            remove_hint( driver_hint::doorleftpermiton );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return IsAnyDoorPermitActive[VehicleSide::left] == false; } );
-            break;
-        }
-        // doorsteps, as the timetable asks (eu07/maszyna#95)
-        case driver_hint::doorstepon: {
-            if( aiControlled ) {
-                occupied->PermitDoorStep( true );
-            }
-            remove_hint( driver_hint::doorstepoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Doors.step_enabled == true; } );
-            break;
-        }
-        case driver_hint::doorstepoff: {
-            if( aiControlled ) {
-                occupied->PermitDoorStep( false );
-            }
-            remove_hint( driver_hint::doorstepon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->Doors.step_enabled == false; } );
-            break;
-        }
-        // consist lights
-        case driver_hint::consistlightson: {
-            if( aiControlled ) {
-                occupied->CompartmentLightsSwitch( true );
-                occupied->CompartmentLightsSwitchOff( false );
-            }
-            remove_hint( driver_hint::consistlightsoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { occupied->CompartmentLights };
-                    return Global.fLuminance * ConsistShade > 0.40 || device.start_type != start_t::manual || (device.is_enabled == true && device.is_disabled == false) || device.is_active == true; } );
-            break;
-        }
-        case driver_hint::consistlightsoff: {
-            if( aiControlled ) {
-                occupied->CompartmentLightsSwitch( false );
-                occupied->CompartmentLightsSwitchOff( true );
-            }
-            remove_hint( driver_hint::consistlightson );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    auto const &device { occupied->CompartmentLights };
-                    return Global.fLuminance * ConsistShade < 0.35 || device.start_type != start_t::manual || (device.is_enabled == false && device.is_active == false); } );
-            break;
-        }
-        // consist heating
-        case driver_hint::consistheatingon: {
-            if( aiControlled ) {
-                occupied->HeatingSwitch( true );
-            }
-            remove_hint( driver_hint::consistheatingoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->trainHeating.IsAllowed() == true; } );
-            break;
-        }
-        case driver_hint::consistheatingoff: {
-            if( aiControlled ) {
-                occupied->HeatingSwitch( false );
-            }
-            remove_hint( driver_hint::consistheatingon );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return occupied->trainHeating.IsAllowed() == false; } );
-            break;
-        }
-
-        case driver_hint::securitysystemreset: {
-            if (aiControlled && occupied->SecuritySystem.is_blinking())
-                occupied->SecuritySystemReset();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return !occupied->SecuritySystem.is_vigilance_blinking(); } );
-            break;
-        }
-        case driver_hint::shpsystemreset: {
-            if (aiControlled && occupied->SecuritySystem.is_cabsignal_blinking())
-                occupied->SecuritySystem.cabsignal_reset();
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return !occupied->SecuritySystem.is_cabsignal_blinking(); } );
-            break;
-        }
-        case driver_hint::couplingadapterattach: {
-            // TODO: run also for potential settings-based virtual assistant
-            if( aiControlled ) {
-                pVehicles[ VehicleEnd::front ]->attach_coupler_adapter( EndOf( static_cast<int>(Actionparameter) ) );
-            }
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    auto const &device { pVehicles[ VehicleEnd::front ]->physics->Couplers[ static_cast<int>( Parameter ) ] };
-                    return device.type() == TCouplerType::Automatic; } );
-            break;
-        }
-        case driver_hint::couplingadapterremove: {
-            if( aiControlled || Global.AITrainman ) {
-                pVehicles[ VehicleEnd::front ]->remove_coupler_adapter( EndOf( static_cast<int>(Actionparameter) ) );
-            }
-            hint(
-                Action,
-                [this](float const Parameter) {
-                    auto const &device { pVehicles[ VehicleEnd::front ]->physics->Couplers[ static_cast<int>( Parameter ) ] };
-                    return false == device.has_adapter(); } );
-            break;
-        }
-        // lights
-        case driver_hint::headcodepc1: {
-            if( aiControlled ) {
-                pVehicles[ VehicleEnd::front ]->RaLightsSet( light::headlight_left | light::headlight_right | light::headlight_upper, -1 );
-            }
-            remove_hint( driver_hint::headcodepc2 );
-            remove_hint( driver_hint::headcodetb1 );
-            remove_hint( driver_hint::lightsoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pVehicles[VehicleEnd::front]->has_signal_pc1_on(); } );
-            break;
-        }
-        case driver_hint::headcodepc2: {
-            if( aiControlled ) {
-                pVehicles[ VehicleEnd::front ]->RaLightsSet( light::redmarker_left | light::headlight_right | light::headlight_upper, -1 );
-            }
-            remove_hint( driver_hint::headcodepc1 );
-            remove_hint( driver_hint::headcodetb1 );
-            remove_hint( driver_hint::lightsoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pVehicles[VehicleEnd::front]->has_signal_pc2_on(); } );
-            break;
-        }
-        case driver_hint::headcodetb1: {
-            // HACK: the 'front' and 'rear' of the consist is determined by current consist direction
-            // since direction shouldn't affect Tb1 light configuration, we 'counter' this behaviour by virtually swapping end vehicles
-            if( aiControlled ) {
-                if( occupied->DirActive >= 0 ) { Lights( light::headlight_right, light::headlight_left ); }
-                else                             { Lights( light::headlight_left, light::headlight_right ); }
-            }
-            remove_hint( driver_hint::headcodepc1 );
-            remove_hint( driver_hint::headcodepc2 );
-            remove_hint( driver_hint::headcodepc5 );
-            remove_hint( driver_hint::lightsoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    using enum VehicleEnd;
-                    auto const activeend { occupied->CabActive >= 0 ? front : rear };
-                    auto const consistfront { occupied->DirActive >= 0 ? front : rear };
-                    return pVehicles[consistfront]->has_signal_on(activeend, light::headlight_right) && pVehicles[Opposite(consistfront)]->has_signal_on(Opposite(activeend), light::headlight_left); } );
-            break;
-        }
-        case driver_hint::headcodepc5: {
-            if( aiControlled
-             || ( Global.AITrainman && false == pVehicles[VehicleEnd::rear]->is_connected(pVehicle, Coupling::control) ) ) {
-                pVehicles[ VehicleEnd::rear ]->RaLightsSet( -1, light::redmarker_left | light::redmarker_right | light::rearendsignals );
-            }
-            remove_hint( driver_hint::headcodetb1 );
-            remove_hint( driver_hint::lightsoff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return pVehicles[VehicleEnd::rear]->has_signal_pc5_on(); } );
-            break;
-        }
-        case driver_hint::lightsoff: {
-            if( aiControlled ) {
-                Lights( 0, 0 );
-            }
-            remove_hint( driver_hint::headcodepc1 );
-            remove_hint( driver_hint::headcodepc2 );
-            remove_hint( driver_hint::headcodepc5 );
-            remove_hint( driver_hint::headcodetb1 );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    using enum VehicleEnd;
-                    auto const activeend { occupied->CabActive >= 0 ? front : rear };
-                    auto const consistfront { occupied->DirActive >= 0 ? front : rear };
-                    return pVehicles[consistfront]->has_signal_on(activeend, 0) && pVehicles[Opposite(consistfront)]->has_signal_on(Opposite(activeend), 0); } );
-            break;
-        }
-        // releaser
-        case driver_hint::releaseron: {
-            if( aiControlled ) {
-                occupied->BrakeReleaser( 1 );
-            }
-            remove_hint( driver_hint::releaseroff );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return true == occupied->brakes.distributor->Releaser(); } );
-            break;
-        }
-        case driver_hint::releaseroff: {
-            if( aiControlled ) {
-                occupied->BrakeReleaser( 0 );
-            }
-            remove_hint( driver_hint::releaseron );
-            hint(
-                Action,
-                [this](float const /*Parameter*/) {
-                    return false == occupied->brakes.distributor->Releaser(); } );
-            break;
-        }
-
-        default: {
-            break;
-        }
+    if( cue->act != nullptr
+     && ( aiControlled || ( cue->isTakenOverFromHuman != nullptr && cue->isTakenOverFromHuman( context() ) ) ) ) {
+        cue->act( context(), Actionparameter );
     }
+
+    switch( cue->takesBackGroup ) {
+        using enum HintGroup;
+        case trainBrake: { remove_train_brake_hints(); break; }
+        case masterController: { remove_master_controller_hints(); break; }
+        case reverser: { remove_reverser_hints(); break; }
+        case none: { break; }
+    }
+    for( auto const takenBack : cue->takesBack.get() ) {
+        remove_hint( takenBack );
+    }
+
+    if( cue->isMet == nullptr ) { return; }
+    hint(
+        Action,
+        [context, isMet = cue->isMet]( float const Parameter ) {
+            return isMet( context(), Parameter ); },
+        cue->parameter != nullptr ? cue->parameter( context(), Actionparameter ) : 0.f );
 }
