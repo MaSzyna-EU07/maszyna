@@ -982,6 +982,89 @@ std::vector<design> catalogue()
 	return result;
 }
 
+namespace
+{
+
+// the number of a template the keyword stands before; none for another keyword
+double *numberOf(design &Design, std::string_view const Keyword)
+{
+	if (Keyword == "main")
+		return &Design.main;
+	if (Keyword == "stagger")
+		return &Design.stagger;
+	if (Keyword == "lead")
+		return &Design.lead;
+	if (Keyword == "entry")
+		return &Design.entry;
+	if (Keyword == "lead2")
+		return &Design.lead2;
+	if (Keyword == "entry2")
+		return &Design.entry2;
+	if (Keyword == "tip")
+		return &Design.tip;
+	if (Keyword == "tip2")
+		return &Design.tip2;
+	if (Keyword == "heel")
+		return &Design.heel;
+	if (Keyword == "throw")
+		return &Design.bladethrow;
+	if (Keyword == "a")
+		return &Design.a;
+	return Keyword == "b" ? &Design.b : nullptr;
+}
+
+// false for an unknown keyword and for what can't be read
+bool readField(std::istringstream &Line, std::string_view const Keyword, design &Design)
+{
+	if (Keyword == "type")
+		Line >> Design.type;
+	else if (Keyword == "rail")
+	{
+		Line >> Design.rail;
+		if (Design.rail.empty())
+			Design.rail = "-";
+	}
+	else if (Keyword == "parts")
+	{
+		if (false == read_parts(Line, Design.parts))
+			return false;
+	}
+	else if (Keyword == "parts2")
+	{
+		if (false == read_parts(Line, Design.parts2))
+			return false;
+	}
+	else if (auto *number{numberOf(Design, Keyword)})
+		Line >> *number;
+	else
+		return false;
+	return false == Line.fail();
+}
+
+// the template of a line of the file; none for a comment, another line or one with a fault
+std::optional<design> readTemplate(std::string const &Text)
+{
+	if (Text.empty() || Text.front() == '#')
+		return std::nullopt;
+	std::istringstream line{Text};
+	design entry;
+	entry.own = true;
+	std::string keyword;
+	std::string name;
+	line >> keyword >> name;
+	if (keyword != "switch")
+		return std::nullopt;
+	entry.name = unword(name);
+	while (line >> keyword)
+		if (false == readField(line, keyword, entry))
+			return std::nullopt;
+	if (entry.name.empty())
+		return std::nullopt;
+	return entry;
+}
+
+} // namespace
+
 std::vector<design> own()
 {
 	std::vector<design> result;
@@ -991,62 +1074,8 @@ std::vector<design> own()
 	std::string text;
 	while (std::getline(file, text))
 	{
-		if (text.empty() || text.front() == '#')
-			continue;
-		std::istringstream line{text};
-		design entry;
-		entry.own = true;
-		std::string keyword;
-		std::string name;
-		line >> keyword >> name;
-		if (keyword != "switch")
-			continue;
-		entry.name = unword(name);
-		bool good{true};
-		while (good && line >> keyword)
-		{
-			if (keyword == "type")
-				line >> entry.type;
-			else if (keyword == "rail")
-			{
-				line >> entry.rail;
-				if (entry.rail.empty())
-					entry.rail = "-";
-			}
-			else if (keyword == "main")
-				line >> entry.main;
-			else if (keyword == "stagger")
-				line >> entry.stagger;
-			else if (keyword == "lead")
-				line >> entry.lead;
-			else if (keyword == "entry")
-				line >> entry.entry;
-			else if (keyword == "lead2")
-				line >> entry.lead2;
-			else if (keyword == "entry2")
-				line >> entry.entry2;
-			else if (keyword == "tip")
-				line >> entry.tip;
-			else if (keyword == "tip2")
-				line >> entry.tip2;
-			else if (keyword == "heel")
-				line >> entry.heel;
-			else if (keyword == "throw")
-				line >> entry.bladethrow;
-			else if (keyword == "a")
-				line >> entry.a;
-			else if (keyword == "b")
-				line >> entry.b;
-			else if (keyword == "parts")
-				good = read_parts(line, entry.parts);
-			else if (keyword == "parts2")
-				good = read_parts(line, entry.parts2);
-			else
-				good = false;
-			good = good && false == line.fail();
-		}
-		if (good && false == entry.name.empty())
-			result.push_back(std::move(entry));
+		if (auto entry{readTemplate(text)})
+			result.push_back(std::move(*entry));
 	}
 	return result;
 }
