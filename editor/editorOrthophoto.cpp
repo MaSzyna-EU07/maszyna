@@ -1993,41 +1993,210 @@ void editor_orthophoto::worker()
 	}
 }
 
+namespace
+{
+
+// slightly wider than the view so clipped edges never show on screen
+float constexpr guard{1.02f};
+
+// where the overlay is drawn
+struct OverlayTarget
+{
+	ImDrawList *drawlist;
+	float width; // of the screen
+	float height;
+	std::size_t vertexbudget;
+	ImU32 color;
+
+	void vertex(clip_vertex const &Vertex) const
+	{
+		ImVec2 const place{(Vertex.position.x / Vertex.position.w * 0.5f + 0.5f) * width, (0.5f - Vertex.position.y / Vertex.position.w * 0.5f) * height};
+		drawlist->PrimWriteVtx(place, ImVec2(Vertex.uv.x, Vertex.uv.y), color);
+	}
+};
+
+// the sides of the view the point is beyond, a bit each
+std::uint8_t beyondSides(glm::vec4 const &Position)
+{
+	return static_cast<std::uint8_t>((Position.w < near_w ? 1 : 0) | (Position.x > Position.w * guard ? 2 : 0) | (Position.x < -Position.w * guard ? 4 : 0) |
+	                                 (Position.y > Position.w * guard ? 8 : 0) | (Position.y < -Position.w * guard ? 16 : 0));
+}
+
+// all the corners beyond one side of the view
+bool outsideView(std::array<glm::vec4, 8> const &Corners)
+{
+	std::uint8_t all{0xFF};
+	for (auto const &corner : Corners)
+		all &= beyondSides(corner);
+	return all != 0;
+}
+
+// the projection is linear before the divide, so clip positions interpolate exactly: c = c00 + du*u + dv*v + up*height
+struct TilePlane
+{
+	glm::vec4 c00;
+	glm::vec4 du;
+	glm::vec4 dv;
+	glm::vec4 up; // clip-space change per metre of height
+
+	glm::vec4 at(float const U, float const V, double const Height) const { return c00 + du * U + dv * V + up * static_cast<float>(Height); }
+};
+
+// the world extent of the tile; u runs west->east (-x), v runs north->south (-z), matching the image rows
+TilePlane tilePlane(glm::mat4 const &ViewProjection, glm::dvec3 const &CameraPos, glm::dvec2 const &Corner, double const Side)
+{
+	auto const relative = [&CameraPos, &Corner, Side](double const U, double const V) { return glm::vec3(glm::dvec3(Corner.x - U * Side, 0.0, Corner.y - V * Side) - CameraPos); };
+	glm::vec4 const c00 = ViewProjection * glm::vec4(relative(0.0, 0.0), 1.0f);
+	return {c00, ViewProjection * glm::vec4(relative(1.0, 0.0), 1.0f) - c00, ViewProjection * glm::vec4(relative(0.0, 1.0), 1.0f) - c00, ViewProjection * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f)};
+}
+
+// ImGui interpolates texture coordinates affinely, so subdivide finer where the camera is close;
+// draped tiles also need enough segments to follow the ground
+int tileSegments(double const Distance, double const Side, bool const Draped)
+{
+	double const step = std::clamp(Distance * 0.2, 4.0, Side);
+	int const segments = std::clamp(static_cast<int>(std::ceil(Side / step)), 1, 64);
+	if (!Draped)
+		return segments;
+	if (Distance < 300.0)
+		return std::max(segments, ground_grid);
+	return std::max(segments, Distance < 800.0 ? ground_grid / 2 : ground_grid / 4);
+}
+
+// the heights of the points of the grid a tile is drawn by
+struct TileHeights
+{
+	std::vector<float> const &heights; // of a draped tile
+	bool draped;
+	double base; // the height of a flat tile, the lift over the ground of a draped one
+	int segments;
+
+	double at(int const I, int const J) const
+	{
+		if (!draped)
+			return base;
+		// the grid points of the heights are taken as they are where the segments fall on them
+		if (ground_grid % segments == 0)
+		{
+			int const stride = ground_grid / segments;
+			return static_cast<double>(heights[static_cast<std::size_t>(J * stride) * (ground_grid + 1) + I * stride]) + base;
+		}
+		float const segmentsize = 1.0f / static_cast<float>(segments);
+		return sample_heights(heights, I * segmentsize, J * segmentsize) + base;
+	}
+};
+
+// a quad wholly inside the view
+void drawWhole(OverlayTarget const &Target, std::array<clip_vertex, 4> const &Quad)
+{
+	auto *drawlist{Target.drawlist};
+	drawlist->PrimReserve(6, 4);
+	auto const base = static_cast<ImDrawIdx>(drawlist->_VtxCurrentIdx);
+	drawlist->PrimWriteIdx(base);
+	drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 1));
+	drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 2));
+	drawlist->PrimWriteIdx(base);
+	drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 2));
+	drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 3));
+	for (auto const &corner : Quad)
+		Target.vertex(corner);
+}
+
+// a quad across an edge: clipped against the near plane and the (slightly widened) sides of the view
+void drawClipped(OverlayTarget const &Target, std::array<clip_vertex, 4> const &Quad)
+{
+	auto *drawlist{Target.drawlist};
+	std::array<clip_vertex, 12> buffer0;
+	std::array<clip_vertex, 12> buffer1;
+	int count = clip_polygon(Quad.data(), 4, buffer0.data(), [](glm::vec4 const &v) { return v.w - near_w; });
+	count = clip_polygon(buffer0.data(), count, buffer1.data(), [](glm::vec4 const &v) { return v.w * guard - v.x; });
+	count = clip_polygon(buffer1.data(), count, buffer0.data(), [](glm::vec4 const &v) { return v.w * guard + v.x; });
+	count = clip_polygon(buffer0.data(), count, buffer1.data(), [](glm::vec4 const &v) { return v.w * guard - v.y; });
+	count = clip_polygon(buffer1.data(), count, buffer0.data(), [](glm::vec4 const &v) { return v.w * guard + v.y; });
+	if (count < 3)
+		return;
+
+	drawlist->PrimReserve((count - 2) * 3, count);
+	auto const base = static_cast<ImDrawIdx>(drawlist->_VtxCurrentIdx);
+	for (int k = 1; k + 1 < count; ++k)
+	{
+		drawlist->PrimWriteIdx(base);
+		drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + k));
+		drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + k + 1));
+	}
+	for (int k = 0; k < count; ++k)
+		Target.vertex(buffer0[k]);
+}
+
+// each point of the grid is projected once, with the sides of the view it's beyond: a quad wholly inside goes
+// straight to the draw list, one wholly beyond a side is skipped, only the ones across an edge are clipped.
+// false when the draw list can't hold any more
+bool drawGrid(OverlayTarget const &Target, TilePlane const &Plane, TileHeights const &Heights)
+{
+	int const segments = Heights.segments;
+	float const segmentsize = 1.0f / static_cast<float>(segments);
+	int const side = segments + 1;
+	static std::vector<clip_vertex> points;
+	static std::vector<std::uint8_t> codes;
+	points.resize(static_cast<std::size_t>(side) * side);
+	codes.resize(points.size());
+	for (int j = 0; j < side; ++j)
+		for (int i = 0; i < side; ++i)
+		{
+			auto const index = static_cast<std::size_t>(j) * side + i;
+			float const u = i * segmentsize;
+			float const v = j * segmentsize;
+			glm::vec4 const position = Plane.at(u, v, Heights.at(i, j));
+			points[index] = {position, {u, v}};
+			codes[index] = beyondSides(position);
+		}
+
+	for (int j = 0; j < segments; ++j)
+		for (int i = 0; i < segments; ++i)
+		{
+			if (static_cast<std::size_t>(Target.drawlist->VtxBuffer.Size) + 16 > Target.vertexbudget)
+				return false;
+			std::array<std::size_t, 4> const corners{static_cast<std::size_t>(j) * side + i, static_cast<std::size_t>(j) * side + i + 1, static_cast<std::size_t>(j + 1) * side + i + 1,
+			                                         static_cast<std::size_t>(j + 1) * side + i};
+			auto const all = codes[corners[0]] & codes[corners[1]] & codes[corners[2]] & codes[corners[3]];
+			if (all != 0)
+				continue; // beyond one side of the view
+			std::array<clip_vertex, 4> const quad{points[corners[0]], points[corners[1]], points[corners[2]], points[corners[3]]};
+			auto const any = codes[corners[0]] | codes[corners[1]] | codes[corners[2]] | codes[corners[3]];
+			if (any == 0)
+				drawWhole(Target, quad);
+			else
+				drawClipped(Target, quad);
+		}
+	return true;
+}
+
+// the texture of the tile for the draw list, 0 when it has none yet
+std::size_t textureOf(texture_handle const Texture)
+{
+	std::size_t const id = GfxRenderer->Texture(Texture).get_id();
+	return id == static_cast<std::size_t>(static_cast<std::uint32_t>(-1)) ? 0 : id;
+}
+
+} // namespace
+
 void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &CameraPos, float ScreenWidth, float ScreenHeight) const
 {
-	if (!m_enabled || ScreenWidth <= 0.0f || ScreenHeight <= 0.0f)
-		return;
-	if (m_config.in_scene || m_config.opacity <= 0.0f)
+	if (!m_enabled || ScreenWidth <= 0.0f || ScreenHeight <= 0.0f || m_config.in_scene || m_config.opacity <= 0.0f)
 		return;
 
 	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
 	// without vertex offset support in the backend the whole list has to fit 16-bit indices
 	std::size_t const vertexbudget = (ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasVtxOffset) ? vertex_budget * 8 : vertex_budget;
-	ImU32 const color = IM_COL32(255, 255, 255, static_cast<int>(m_config.opacity * 255.0f + 0.5f));
-	auto const toscreen = [&](glm::vec4 const &Clip) { return ImVec2((Clip.x / Clip.w * 0.5f + 0.5f) * ScreenWidth, (0.5f - Clip.y / Clip.w * 0.5f) * ScreenHeight); };
-	// slightly wider than the view so clipped edges never show on screen
-	float constexpr guard{1.02f};
-	auto const outside = [&](glm::vec4 const *Corners, int Count) {
-		auto const all = [&](auto const &Test) {
-			for (int i = 0; i < Count; ++i)
-				if (!Test(Corners[i]))
-					return false;
-			return true;
-		};
-		return all([](glm::vec4 const &v) { return v.w < near_w; }) || all([](glm::vec4 const &v) { return v.x > v.w * guard; }) ||
-		       all([](glm::vec4 const &v) { return v.x < -v.w * guard; }) || all([](glm::vec4 const &v) { return v.y > v.w * guard; }) ||
-		       all([](glm::vec4 const &v) { return v.y < -v.w * guard; });
-	};
-	// clip-space change per metre of height
-	glm::vec4 const up = ViewProjection * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+	OverlayTarget const target{drawlist, ScreenWidth, ScreenHeight, vertexbudget, IM_COL32(255, 255, 255, static_cast<int>(m_config.opacity * 255.0f + 0.5f))};
 
 	for (auto const &entry : m_tiles)
 	{
 		tile const &t = entry.second;
 		if (t.level == 0 || t.empty || t.slot.texture == null_handle)
 			continue;
-		std::size_t const textureid = GfxRenderer->Texture(t.slot.texture).get_id();
-		if (textureid == 0 || textureid == static_cast<std::size_t>(static_cast<std::uint32_t>(-1)))
+		std::size_t const textureid = textureOf(t.slot.texture);
+		if (textureid == 0)
 			continue;
 
 		bool const draped = m_config.drape && !t.heights.empty();
@@ -2036,111 +2205,22 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 		double const ylo = draped ? t.height_min + lift : flat;
 		double const yhi = draped ? t.height_max + lift : flat;
 
-		// world extent of the tile; u runs west->east (-x), v runs north->south (-z), matching the image rows
 		glm::dvec2 const corner = tile_corner(entry.first);
-		auto const relative = [&](double U, double V) { return glm::vec3(glm::dvec3(corner.x - U * m_tile, 0.0, corner.y - V * m_tile) - CameraPos); };
-		// the projection is linear before the divide, so clip positions interpolate exactly: c = c00 + du*u + dv*v + up*height
-		glm::vec4 const c00 = ViewProjection * glm::vec4(relative(0.0, 0.0), 1.0f);
-		glm::vec4 const du = ViewProjection * glm::vec4(relative(1.0, 0.0), 1.0f) - c00;
-		glm::vec4 const dv = ViewProjection * glm::vec4(relative(0.0, 1.0), 1.0f) - c00;
-		auto const clip = [&](float U, float V, double Height) { return c00 + du * U + dv * V + up * static_cast<float>(Height); };
-		glm::vec4 const box[8] = {clip(0, 0, ylo), clip(1, 0, ylo), clip(1, 1, ylo), clip(0, 1, ylo), clip(0, 0, yhi), clip(1, 0, yhi), clip(1, 1, yhi), clip(0, 1, yhi)};
-		if (outside(box, 8))
+		TilePlane const plane{tilePlane(ViewProjection, CameraPos, corner, m_tile)};
+		std::array<glm::vec4, 8> const box{plane.at(0, 0, ylo), plane.at(1, 0, ylo), plane.at(1, 1, ylo), plane.at(0, 1, ylo), plane.at(0, 0, yhi), plane.at(1, 0, yhi), plane.at(1, 1, yhi), plane.at(0, 1, yhi)};
+		if (outsideView(box))
 			continue;
 
-		// ImGui interpolates texture coordinates affinely, so subdivide finer where the camera is close;
-		// draped tiles also need enough segments to follow the ground
 		double const nearestx = std::clamp(CameraPos.x, corner.x - m_tile, corner.x);
 		double const nearestz = std::clamp(CameraPos.z, corner.y - m_tile, corner.y);
 		double const nearesty = std::clamp(CameraPos.y, ylo, yhi);
 		double const distance = glm::length(glm::dvec3(nearestx, nearesty, nearestz) - CameraPos);
-		double const step = std::clamp(distance * 0.2, 4.0, m_tile);
-		int segments = std::clamp(static_cast<int>(std::ceil(m_tile / step)), 1, 64);
-		if (draped)
-			segments = std::max(segments, distance < 300.0 ? ground_grid : distance < 800.0 ? ground_grid / 2 : ground_grid / 4);
-		float const segmentsize = 1.0f / static_cast<float>(segments);
-		// the grid points of the heights are taken as they are where the segments fall on them
-		int const stride = (draped && ground_grid % segments == 0) ? ground_grid / segments : 0;
-		auto const height_at = [&](int I, int J) {
-			if (!draped)
-				return flat;
-			if (stride > 0)
-				return static_cast<double>(t.heights[static_cast<std::size_t>(J * stride) * (ground_grid + 1) + I * stride]) + lift;
-			return sample_heights(t.heights, I * segmentsize, J * segmentsize) + lift;
-		};
-
-		// each point of the grid is projected once, with the sides of the view it's beyond: a quad wholly inside goes
-		// straight to the draw list, one wholly beyond a side is skipped, only the ones across an edge are clipped
-		int const side = segments + 1;
-		static std::vector<clip_vertex> points;
-		static std::vector<std::uint8_t> codes;
-		points.resize(static_cast<std::size_t>(side) * side);
-		codes.resize(points.size());
-		for (int j = 0; j < side; ++j)
-			for (int i = 0; i < side; ++i)
-			{
-				auto const index = static_cast<std::size_t>(j) * side + i;
-				float const u = i * segmentsize;
-				float const v = j * segmentsize;
-				glm::vec4 const position = clip(u, v, height_at(i, j));
-				points[index] = {position, {u, v}};
-				codes[index] = static_cast<std::uint8_t>((position.w < near_w ? 1 : 0) | (position.x > position.w * guard ? 2 : 0) | (position.x < -position.w * guard ? 4 : 0) |
-				                                         (position.y > position.w * guard ? 8 : 0) | (position.y < -position.w * guard ? 16 : 0));
-			}
-
+		TileHeights const heights{t.heights, draped, draped ? lift : flat, tileSegments(distance, m_tile, draped)};
 		drawlist->PushTextureID((ImTextureID)(intptr_t)(textureid));
-		for (int j = 0; j < segments; ++j)
-			for (int i = 0; i < segments; ++i)
-			{
-				if (static_cast<std::size_t>(drawlist->VtxBuffer.Size) + 16 > vertexbudget)
-				{
-					drawlist->PopTextureID();
-					return;
-				}
-				std::size_t const corners[4] = {static_cast<std::size_t>(j) * side + i, static_cast<std::size_t>(j) * side + i + 1, static_cast<std::size_t>(j + 1) * side + i + 1,
-				                                static_cast<std::size_t>(j + 1) * side + i};
-				auto const all = codes[corners[0]] & codes[corners[1]] & codes[corners[2]] & codes[corners[3]];
-				if (all != 0)
-					continue; // beyond one side of the view
-				auto const any = codes[corners[0]] | codes[corners[1]] | codes[corners[2]] | codes[corners[3]];
-				if (any == 0)
-				{
-					drawlist->PrimReserve(6, 4);
-					auto const base = static_cast<ImDrawIdx>(drawlist->_VtxCurrentIdx);
-					drawlist->PrimWriteIdx(base);
-					drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 1));
-					drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 2));
-					drawlist->PrimWriteIdx(base);
-					drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 2));
-					drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + 3));
-					for (auto const corner : corners)
-						drawlist->PrimWriteVtx(toscreen(points[corner].position), ImVec2(points[corner].uv.x, points[corner].uv.y), color);
-					continue;
-				}
-
-				// clip against the near plane and the (slightly widened) sides of the view
-				clip_vertex quad[4] = {points[corners[0]], points[corners[1]], points[corners[2]], points[corners[3]]};
-				clip_vertex buffer0[12], buffer1[12];
-				int count = clip_polygon(quad, 4, buffer0, [](glm::vec4 const &v) { return v.w - near_w; });
-				count = clip_polygon(buffer0, count, buffer1, [](glm::vec4 const &v) { return v.w * guard - v.x; });
-				count = clip_polygon(buffer1, count, buffer0, [](glm::vec4 const &v) { return v.w * guard + v.x; });
-				count = clip_polygon(buffer0, count, buffer1, [](glm::vec4 const &v) { return v.w * guard - v.y; });
-				count = clip_polygon(buffer1, count, buffer0, [](glm::vec4 const &v) { return v.w * guard + v.y; });
-				if (count < 3)
-					continue;
-
-				drawlist->PrimReserve((count - 2) * 3, count);
-				auto const base = static_cast<ImDrawIdx>(drawlist->_VtxCurrentIdx);
-				for (int k = 1; k + 1 < count; ++k)
-				{
-					drawlist->PrimWriteIdx(base);
-					drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + k));
-					drawlist->PrimWriteIdx(static_cast<ImDrawIdx>(base + k + 1));
-				}
-				for (int k = 0; k < count; ++k)
-					drawlist->PrimWriteVtx(toscreen(buffer0[k].position), ImVec2(buffer0[k].uv.x, buffer0[k].uv.y), color);
-			}
+		bool const whole{drawGrid(target, plane, heights)};
 		drawlist->PopTextureID();
+		if (!whole)
+			return;
 	}
 }
 
