@@ -244,7 +244,7 @@ TEST_CASE("sweep: a definition read and written back") {
 			auto const definition{"Model.t3d skin " + property + " " + pieces + end};
 			test::log_capture const log;
 			cParser parser{definition};
-			sweep_node sweep{scene::node_data{.name = "of the test"}};
+			sweep_node sweep{scene::node_data{.range_max = 0.0, .name = "of the test"}};
 			sweep.import_from(parser, glm::dvec3{100.0, 0.0, -50.0});
 			std::ostringstream exported;
 			exported.precision(7);
@@ -265,7 +265,7 @@ TEST_CASE("sweep: a definition read and written back") {
 	state.side_anchor = 7;
 	state.height_anchor = -3;
 	state.pieces = {line{glm::dvec3{1.0 / 3.0, 0.1, 1e6 / 7.0}, 0.0}.go(12.0)};
-	sweep_node sweep{scene::node_data{}};
+	sweep_node sweep{scene::node_data{.range_max = 0.0}};
 	sweep.define(state);
 	std::ostringstream exported;
 	sweep.export_as_text(exported);

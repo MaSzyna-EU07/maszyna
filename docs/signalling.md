@@ -228,10 +228,114 @@ Ie-1 lets the closing up to the hump at Rt5 go at 15 km/h, Ir-9 at 10: `Indicati
 says, `Speed()` gives the lower of the rules. Ir-9 leaves many numbers to the rules of the station (the cut a hump with track
 brakes takes, the lower speeds): they come with the station in the world format.
 
+## The signals of a scenery: `signalling/signalnetwork.h`
+
+The logic of step 2 that doesn't depend on how a signal is stored. Nothing of the game uses it yet either.
+
+- **`SignalDefinition`** is what the record of a signal is to hold: the name, the head, the signal a warning disc or a repeater
+  belongs to, the distance to what it warns of, and what its template writes or lights in its own way (`AspectOverrides`).
+- **`SignalState`** is what changes: what is asked, the signal next on the route, whether the block is occupied, when the
+  substitute signal goes out (after 90 s, as the `_wyg_sz` of the templates), and the aspect shown.
+- **`SignalNetwork`** holds the signals. A request, a new next signal or an occupied block works out the aspect and passes the
+  change on to the signals in the rear, the warning discs and the repeaters. `TakeChanged()` names the signals whose lamps and
+  cell are to be written again. With `Compose` false (the key `signalling.compose` to come) an event asking for an aspect gets
+  that aspect, whatever the next signal shows; with it true, only while the next signal isn't known.
+
+`signalling/signalcell.h` keeps the old ways of a signal for the time of the change:
+
+- **`CellOf()`** gives what the memory cell holds for an indication: `SetVelocity`, `ShuntVelocity`, `SetProximityVelocity` of a
+  warning disc, `PointVelocity` of the disc of a level crossing. What isn't told is `-1`, the stop of the automatic block `0 20`,
+  two blocks free `-1 100`.
+- **`ReadAlias()`** reads the event of a template (`s10`, `sz1`, `m40`, `uszk`) as what it asks, with the condition the templates
+  of the automatic block have (`s2` only from S5), so that one coming late changes nothing. `w24` and `w24off` change only the
+  indicator of the track of the other direction, which stays lit until the stop.
+
+### The templates against the model
+
+`tests/unit/test_signalling_templates.cpp` compares both with the signal templates of the game data, each event of each template,
+those alike once. The rows are in `tests/unit/data/signalling/`, each with what is expected to differ:
+
+| Templates | Placed | Rows | The same cell and lamps |
+| --- | --- | --- | --- |
+| the older ones: `scenery/*.inc` and those in the folders of Bałtyk, linia053, Drawinowo and linia61 (`old_templates.txt`) | 304 templates, 11 894 times in the files; 5235 signals in the 124 scenarios | 785 | 626; 97 % of the events weighed by the placements |
+| `scenery/pkp/semafory`, those the editor places (`templates.txt`) | not yet in any scenery of the game data | 440 | 395 |
+
+The older templates `ssd*` and most of `sso*` already work out S2 to S5 and S10 to S13 from what the next signal shows: `ssd*`
+read the cell of the next signal, given to them as a parameter, and those of linia053 and Drawinowo are told of it by the next
+signal, which launches their `_os1` to `_os4`. The 153 rows of these variants are compared with the next signal at that speed. For
+the migration the parameter gives the next signal of the record, `_s2` is then the intent "proceed", which `Compose()`
+completes, and the `_os*` between main signals aren't needed.
+
+What differs, with the placements of the older templates:
+
+- **Kept as overrides of the record**, so that the AI drives as before: Sz at 20 km/h (about 840), S3 at 160 km/h and the
+  aspects of the `*sbl4` templates (about 440), Sz of the semaphores with arms telling the line speed ahead (about 65), Od2
+  telling the line speed (120), the shunting at 40 km/h under `ms2` (55), the dark signals of the automatic block (about 160,
+  and `0 19` with S3 telling the line speed in the block signals of Bałtyk, 48), the lamps lit by another chamber or not
+  blinking (about 190).
+- **The older warning disc of a level crossing** (43, `tsosp`, `top`): it writes `SetProximityVelocity 500 20`, and its `on` chooses
+  the aspect from the devices of the crossing. It needs the crossing in its record.
+- **Faults of the templates**: S4 and S5 of `ss3zcp*` (23) and `ss3pcb*` (2), S11 of `ss4zcpbi-p_to` (1), S2 to S5 of
+  `ssd4pczbiw20` (1), and of the editor's ones S5 of `ss4zcpbyn` and S4 and S5 of `ss3pcb*` and `ss3zcp*`, tell the line
+  speed at the next signal. The model tells it right.
+- **Not carried over**: `ms2` and `m40` of the semaphores with arms (`ms40` of `sk12+tms`), which write `ShuntVelocity` to the
+  cell with no aspect shown for it. The game data of December 2026 launches them 238 times (144 `ms2`, 94 `m40`) at 38 signals in
+  21 scenarios: 18 of Całkowo (31 signals), `braniewo_szeroki`, `linia_107_poludnie` and `stary_jawor_zdawka`. The shunting there
+  needs another permission once these are migrated.
+- **A fault of the signal**: `sz2` of `ss5zpcpby` (432) lights every lamp, `1 1 1 2 2`. The red and the blinking white are among
+  them, so it is the substitute signal with lamps of its own, and the AI passes it at 40 km/h on sight as before
+  (`SignalRequest::lights`). `zwierzyniec_towos.scn` launches it, once.
+- **To settle**: `w19` and `w20` lit by an event (15), as the head has them fixed; `s1` of `mk1` and `z2poc` of `tzm`.
+
+### The links between the signals
+
+The parameters of a template from the seventh on name other signals, and what the template does with the name tells what it is:
+
+| In the template | In the record |
+| --- | --- |
+| reads `(p7)_sem_mem` in a condition | the next signal |
+| launches `(p7)_os*` | the warning disc or the repeater of this signal, or a main signal or the last one of the automatic block, whose next signal this one is |
+| launches `(p7)_s*`, `(p7)_sbls*` of a block signal | the signal in the rear, whose next signal this one is |
+| launches `(p7)_sp*` | a repeater of the signal, or of the signal the warning disc belongs to |
+| reads `(p7)_sem_distmem` of a crossing disc | the crossing |
+
+`tools/signalling/signal_templates.py <data root> --links` follows them through each scenario: 1132 lead to a signal of the
+scenario and 11 to a name no signal has (six of them are the helper cells `*_pomoc` of Bałtyk). A main signal without such a
+parameter doesn't name its next signal: the migration finds it along the tracks, or leaves it unknown, and the signal then shows
+the aspect its event asks for. The same tool with `--rows` writes the data of the tests anew after a change of the game data.
+
+### The signs against the model
+
+The sign templates (`scenery/pkp/wskazniki`, and the older ones the sceneries use, most of them in `ip/pkp`) give a train one of
+these commands; the other signs (W8, W11, W13, W17, We and the like) are only seen. "Launched" counts the events of the signs in
+the 124 scenarios which a track or anything else launches (`signal_templates.py <data root> --signs`):
+
+| Signs | Command | In the scenarios | Launched | In the record |
+| --- | --- | --- | --- | --- |
+| W4, W32 | `PassengerStopPoint` | 1657 | 1531 | a stop point |
+| W6, W6a, W6b, W7 | `Warning_signal` | 1690 | 552 | a driver action |
+| SHP magnets | `CabSignal` | 1307 | 1208 | a magnet of the track |
+| W5 | `OutsideStation` | 509 | 358 | a shunting limit |
+| W9, W14 (start and end) | `SectionVelocity` | 351 | 0 | `SpeedRestriction` |
+| W27, W27a | `RoadVelocity` | 240 | 67 | `SpeedRestriction` of the kind `lineSpeed` |
+| W28 | `Radio_channel` | 69 | 64 | a driver action |
+| W9 of `pkp/w9*.inc` | `SetVelocity` | 33 | 12 | `SpeedRestriction`, not a signal |
+| W14, the warning | `SetProximityVelocity 800` | 28 | 0 | `SpeedRestriction::announce` |
+
+- **The rules agree**: the AI takes a lower speed from the head and a higher one from the end of the train, for W9 and for W27a, as
+  `SpeedRestriction` with `Release::tail` and `InForce()` do. W9 with a negative length, "until the next one", ends where the
+  next one starts.
+- **No W9 nor W14 with `SectionVelocity` is launched**: the trains slow down by the speed of the tracks, and the sign is a
+  decoration. They don't give the length either, which reads as 0, a restriction at one point. So the migration makes a
+  restriction of the speed of the tracks and places the signs by it, and doesn't switch the events of the signs on. A sign whose
+  speed isn't that of its track goes into the report.
+- **The other signs with nothing launching them** stay decorations: the record keeps them with no command, as today.
+
 ## Steps
 
-1. This one: the core, the Ie-1 system and the tests, with nothing of the game using them.
-2. After the migration of the scenery to the binary world format (`docs/world-format-eu07.md`): a `signal` record in the
+1. Done (#971): the core, the Ie-1 system and the tests, with nothing of the game using them.
+2. Begun: the signals as objects, the old cell and the old events (`signalnetwork.h`, `signalcell.h`, above). The rest comes after
+   the migration of the scenery to the binary world format (`docs/world-format-eu07.md`): a `signal` record in the
    logic layer (system, kind, place on the track with its direction, head, fixed indicators, the disc it belongs to), its
    state (intent, occupancy of the block) in the small state record of its region, the instance of the model in the tile
    reading its lamps from the logic. For the time of the change the record keeps the memory cell `<name>_sem_mem` with
@@ -241,10 +345,10 @@ brakes takes, the lower speeds): they come with the station in the world format.
    are records of the logic too. The key `signalling.compose` in `eu07.ini` turns off the aspect worked out of the next
    signal: off, a signal shows the aspect its alias asked for, as today. The scenery names the day whose edition of the
    signalling holds (see "Editions"); without it, the newest one does.
-3. The migration of the signals and signs of the game data, by the `//$e` headers of `scenery/pkp/semafory` and
-   `scenery/pkp/wskazniki`, with a table of the old templates of `scenery/*.inc`, a check of each signal (the old memory cell
-   and lamps against the new ones) and a report of what stays as it was (the MÁV library, signals written into a scenery
-   without a template).
+3. Begun: the templates compared with the model (above). The migration of the signals and signs of the game data, by the
+   `//$e` headers of `scenery/pkp/semafory` and `scenery/pkp/wskazniki`, with a table of the old templates of
+   `scenery/*.inc`, a check of each signal (the old memory cell and lamps against the new ones) and a report of what stays as
+   it was (the MÁV library, signals written into a scenery without a template).
 4. The readers: the AI (on sight, the scope of a reduced speed, S3, Ms2 of a main signal, restrictions announced and released
    by the head or the end), the ETCS track side, the cab, the map, the editor, the automatic block worked out of occupancy.
 5. Lua and shunting: an intent from Lua (`signal_set`, `signal_indication`), the `ShuntPermission` given to one driver
@@ -252,3 +356,6 @@ brakes takes, the lower speeds): they come with the station in the world format.
    timetable tricks (the old command read by `LegacyShunt()`), the speed from the `ShuntingRules` of the station, and the
    reports of a movement done, a coupling and an uncoupling made, the cuts released. Then the hump: the cuts rolling off
    by the cut list, the hump disc set by the signal box, the track brakes of the station.
+
+Later, not planned as a step yet: faults of the lamps of any signal (a burnt out lamp, a lamp lit when it shouldn't be), with
+the signal then read by what its lamps still show, and as doubtful where that is no aspect. Today only `sz2` is such a case.

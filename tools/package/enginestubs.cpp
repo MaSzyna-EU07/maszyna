@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageevents.h"
 #include "audio/sound.h"
 #include "input/command.h"
+#include "model/AnimModel.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -31,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrkFoll.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
+#include "world/catenary_scene.h"
 #include "world/catenary_suspension.h"
 
 #include <iostream>
@@ -114,12 +116,17 @@ double GetTime() {
 }
 } // namespace Timer
 
+bool catenary_disconnector_switch(std::string const &, int) {
+	return false;
+}
+
 char const *catenary::disconnector_state_name(int) {
 	return "";
 }
 
 namespace simulation {
 scenario_time Time;              // NOSONAR the engine's extern global, simulation/simulation.h
+instance_table Instances;        // NOSONAR the engine's extern global, simulation/simulation.h
 path_table Paths;                // NOSONAR the engine's extern global, simulation/simulation.h
 traction_table Traction;         // NOSONAR the engine's extern global, simulation/simulation.h
 vehicle_table Vehicles;          // NOSONAR the engine's extern global, simulation/simulation.h
