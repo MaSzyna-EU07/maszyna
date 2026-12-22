@@ -7605,6 +7605,91 @@ chain_code( std::string_view const File, std::string_view const Name ) {
     return 0;
 }
 
+// przekrój w miejscu Place innego łańcucha z tego samego pliku, o nazwie Name: jego przęsło nad tym miejscem (bez niego - nieważny)
+connector_cut
+named_chain_cut( scene_chain const &Chain, std::string_view const Name, glm::dvec3 const &Place ) {
+    auto const other { std::ranges::find_if( Chains, [ &Chain, Name ]( scene_chain const &Other ) {
+        return false == Other.removed && Other.data.dismantled <= 0 && Other.file == Chain.file && Other.data.name == Name && &Other != &Chain; } ) };
+    connector_cut cut;
+    if( other == Chains.end() ) { return cut; }
+    for( auto *span : other->spans ) {
+        if( span == nullptr ) { continue; }
+        cut = connector_cut_of( *span, Place );
+        if( cut.valid() ) { break; }
+    }
+    return cut;
+}
+
+// sieć 32/35/36/37
+bool
+heavy_network( int const Code ) {
+    return Code == 32 || Code == 35 || Code == 36 || Code == 37;
+}
+
+// connections of a chain over one of its spans, being drawn (chain_connections)
+struct connection_drawing {
+    scene_chain const &chain;
+    TTraction &span;
+    std::vector<catenary::solid_vertex> &solid;
+    connector_clamps *clamps;
+};
+
+// połączenie z linią nad siecią (0650 / 0652)
+void
+draw_line_connection( connection_drawing const &Drawing, std::string const &Linename, glm::dvec3 const &Place, connector_cut const &Here ) {
+    glm::dvec3 line;
+    std::string linetype;
+    if( false == Here.valid() || false == line_point_near( Drawing.chain.file, Linename, Place, line, &linetype ) ) { return; }
+    // przewód wzmacniający AFL: zaciski z kart 0621 / 0622
+    auto const &data { Drawing.chain.data };
+    auto const *catalog { cantilevers() };
+    auto const *type { data.type.empty() ? nullptr : catenary::types().find( data.type ) };
+    auto const *kind { catalog != nullptr ? catalog->earthing_line( linetype ) : nullptr };
+    auto const feeder { kind != nullptr && kind->feeder && linetype.starts_with( "AFL" ) };
+    auto const messenger { type != nullptr ? type->messenger_wire.area * 1e6 : 0.0 };
+    line_connection( Here, line, Drawing.solid, Drawing.clamps, feeder ? feeder_clamps( linetype, messenger ) : line_clamps {} );
+}
+
+// przekrój z zaciskami w miejscu linki numer Index; false - poza przęsłem albo bez tylu przewodów
+bool
+cable_cut( connector_cut &Cut, std::size_t const Index ) {
+    if( false == Cut.valid() || Cut.wires.size() <= Index ) { return false; }
+    connector_barrels( Cut );
+    return true;
+}
+
+// połączenie bezpośrednie z innym łańcuchem
+void
+draw_chain_connection( connection_drawing const &Drawing, std::string const &Othername, bool const Middlepiece, glm::dvec3 const &Place, connector_cut const &Here ) {
+    auto const &chain { Drawing.chain };
+    auto there { named_chain_cut( chain, Othername, Place ) };
+    if( false == Here.valid() || false == there.valid() ) { return; }
+    connector_barrels( there );
+    // sieć 32/35/36/37 z drugiej albo tej strony (karty 13-0654 / 13-0659 z 2010: z siecią C120-2C): linka do każdego przewodu
+    auto const cables { heavy_network( chain_code( chain.file, chain.data.name ) ) || heavy_network( chain_code( chain.file, Othername ) ) ? std::min( Here.wires.size(), there.wires.size() ) : std::size_t { 1 } };
+    std::vector<glm::dvec3> cable;
+    std::array<glm::dvec3, 2> ropes { glm::dvec3 { 0.0 }, glm::dvec3 { 0.0 } };
+    for( std::size_t index = 0; index < cables; ++index ) {
+        // każda linka z przekroju w swoim miejscu (Jan 2026-12-06: przesunięte brały wysokość z pierwszej i mijały linę)
+        auto const at { Place + Here.along * ( 0.3 * static_cast<double>( index ) ) };
+        auto herecut { index == 0 ? Here : connector_cut_of( Drawing.span, at ) };
+        if( index > 0 && false == cable_cut( herecut, index ) ) { continue; }
+        auto therecut { index == 0 ? there : named_chain_cut( chain, Othername, at ) };
+        if( index > 0 && false == cable_cut( therecut, index ) ) { continue; }
+        auto const wirehere { herecut.wires[ index ] };
+        auto const wirethere { therecut.wires[ index ] };
+        ropes[ 0 ] = connector_rope_over( herecut, wirehere );
+        ropes[ 1 ] = connector_rope_over( therecut, wirethere );
+        cable = connector_cable( { barrel_node( wirehere, Here.along, false ), barrel_node( ropes[ 0 ], Here.along, true ),
+            barrel_node( ropes[ 1 ], Here.along, true, kSwitchArcLift ), barrel_node( wirethere, Here.along, false ) }, Drawing.solid, Drawing.clamps );
+    }
+    if( false == Middlepiece || cable.empty() ) { return; }
+    // łącznik 9861-1 w łuku między linami - w najniższym miejscu zwisu linki między nimi (wcześniej w szczycie łuku w górę)
+    auto const middle { ( ropes[ 0 ] + ropes[ 1 ] ) * 0.5 + glm::dvec3 { 0.0, 0.75 * kSwitchArcLift, 0.0 } };
+    auto const low { std::ranges::min_element( cable, {}, [ &middle ]( glm::dvec3 const &Point ) { return glm::length( Point - middle ); } ) };
+    add_box( Drawing.solid, *low, Here.along, 0.06, 0.05 );
+}
+
 // połączenia bezpośrednie z innym łańcuchem (33-0642 równoległe, 33-0648 rozjazdowe): przewód tego łańcucha - "S" w górę na jego
 // linę - łuk - lina drugiego - "S" w dół do jego przewodu (zacisk na pierwszym przewodzie jezdnym, karta: 6601 po jednym z każdej
 // strony); 0642 z łącznikiem 9861-1 w szczycie łuku. Drugi łańcuch: jego przęsło nad tym miejscem
@@ -7613,85 +7698,25 @@ chain_connections( scene_chain const &Chain, std::size_t const Span, std::vector
     auto const &data { Chain.data };
     if( data.connections.empty() || Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
     std::array<double, 3> wa;
-    double wb[ 3 ];
-    double ra[ 3 ];
-    double rb[ 3 ];
+    std::array<double, 3> wb;
+    std::array<double, 3> ra;
+    std::array<double, 3> rb;
     bool anchoreda;
-    if( bool anchoredb; false == chain_point( Chain, Span, wa.data(), ra, anchoreda ) || false == chain_point( Chain, Span + 1, wb, rb, anchoredb ) ) { return; }
+    if( bool anchoredb; false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     auto const plan { std::hypot( b.x - a.x, b.z - a.z ) };
     if( plan < 1e-3 ) { return; }
     auto const offset { data.anchor_start.empty() ? 0u : 1u };
+    connection_drawing const drawing { Chain, *Chain.spans[ Span ], Solid, Clamps };
     for( auto const &connection : data.connections ) {
         if( auto const found { std::ranges::find( data.suspensions, connection.after ) }; found == data.suspensions.end() || static_cast<std::size_t>( found - data.suspensions.begin() ) + offset != Span ) { continue; }
         auto const t { std::clamp( ( connection.at < 0.0 ? kConnectorFromPole : connection.at ) / plan, 0.0, 1.0 ) };
         auto const place { a + ( b - a ) * t };
-        auto here { connector_cut_of( *Chain.spans[ Span ], place ) };
+        auto here { connector_cut_of( drawing.span, place ) };
         connector_barrels( here );
-        if( connection.card == "0650" || connection.card == "0652" ) {
-            glm::dvec3 line;
-            if( std::string linetype; here.valid() && line_point_near( Chain.file, connection.other, place, line, &linetype ) ) {
-                // przewód wzmacniający AFL: zaciski z kart 0621 / 0622
-                auto const *catalog { cantilevers() };
-                auto const *type { data.type.empty() ? nullptr : catenary::types().find( data.type ) };
-                auto const *kind { catalog != nullptr ? catalog->earthing_line( linetype ) : nullptr };
-                auto const feeder { kind != nullptr && kind->feeder && linetype.rfind( "AFL", 0 ) == 0 };
-                line_connection( here, line, Solid, Clamps,
-                    feeder ? feeder_clamps( linetype, type != nullptr ? type->messenger_wire.area * 1e6 : 0.0 ) : line_clamps {} );
-            }
-            continue;
-        }
-        connector_cut there;
-        for( auto const &other : Chains ) {
-            if( other.removed || other.data.dismantled > 0 || other.file != Chain.file || other.data.name != connection.other || &other == &Chain ) { continue; }
-            for( auto *span : other.spans ) {
-                if( span == nullptr ) { continue; }
-                there = connector_cut_of( *span, place );
-                if( there.valid() ) { break; }
-            }
-            break;
-        }
-        if( false == here.valid() || false == there.valid() ) { continue; }
-        connector_barrels( there );
-        // sieć 32/35/36/37 z drugiej albo tej strony (karty 13-0654 / 13-0659 z 2010: z siecią C120-2C): linka do każdego przewodu
-        auto const heavy = []( int const Code ) { return Code == 32 || Code == 35 || Code == 36 || Code == 37; };
-        auto const cables { heavy( chain_code( Chain.file, data.name ) ) || heavy( chain_code( Chain.file, connection.other ) ) ? std::min( here.wires.size(), there.wires.size() ) : std::size_t { 1 } };
-        std::vector<glm::dvec3> cable;
-        std::array<glm::dvec3, 2> ropes { glm::dvec3 { 0.0 }, glm::dvec3 { 0.0 } };
-        for( std::size_t index = 0; index < cables; ++index ) {
-            // każda linka z przekroju w swoim miejscu (Jan 2026-12-06: przesunięte brały wysokość z pierwszej i mijały linę)
-            auto const at { place + here.along * ( 0.3 * static_cast<double>( index ) ) };
-            auto herecut { index == 0 ? here : connector_cut_of( *Chain.spans[ Span ], at ) };
-            auto therecut { index == 0 ? there : connector_cut {} };
-            if( index > 0 ) {
-                if( false == herecut.valid() || herecut.wires.size() <= index ) { continue; }
-                connector_barrels( herecut );
-                for( auto const &other : Chains ) {
-                    if( other.removed || other.data.dismantled > 0 || other.file != Chain.file || other.data.name != connection.other || &other == &Chain ) { continue; }
-                    for( auto *span : other.spans ) {
-                        if( span == nullptr ) { continue; }
-                        therecut = connector_cut_of( *span, at );
-                        if( therecut.valid() ) { break; }
-                    }
-                    break;
-                }
-                if( false == therecut.valid() || therecut.wires.size() <= index ) { continue; }
-                connector_barrels( therecut );
-            }
-            auto const wirehere { herecut.wires[ index ] };
-            auto const wirethere { therecut.wires[ index ] };
-            ropes[ 0 ] = connector_rope_over( herecut, wirehere );
-            ropes[ 1 ] = connector_rope_over( therecut, wirethere );
-            cable = connector_cable( { barrel_node( wirehere, here.along, false ), barrel_node( ropes[ 0 ], here.along, true ),
-                barrel_node( ropes[ 1 ], here.along, true, kSwitchArcLift ), barrel_node( wirethere, here.along, false ) }, Solid, Clamps );
-        }
-        if( connection.card == "0642" && false == cable.empty() ) {
-            // łącznik 9861-1 w łuku między linami - w najniższym miejscu zwisu linki między nimi (wcześniej w szczycie łuku w górę)
-            auto const middle { ( ropes[ 0 ] + ropes[ 1 ] ) * 0.5 + glm::dvec3 { 0.0, 0.75 * kSwitchArcLift, 0.0 } };
-            auto const low { std::ranges::min_element( cable, {}, [ &middle ]( glm::dvec3 const &Point ) { return glm::length( Point - middle ); } ) };
-            add_box( Solid, *low, here.along, 0.06, 0.05 );
-        }
+        if( connection.card == "0650" || connection.card == "0652" ) { draw_line_connection( drawing, connection.other, place, here ); }
+        else { draw_chain_connection( drawing, connection.other, connection.card == "0642", place, here ); }
     }
 }
 
