@@ -250,12 +250,14 @@ class sky_scene {
 	// to gather, as many as the machine needs, so there's no saying how many frames that is
 	void frames() {
 		auto gathered{counters()};
-		for (auto quiet{0}; quiet < 34; ++quiet) {
+		auto quiet{0};
+		while (quiet < 34) {
 			frame();
 			if (auto const now{counters()}; now != gathered) {
 				gathered = now;
 				quiet = 0;
 			}
+			++quiet;
 		}
 	}
 	// "tiles 64/64 ready, 0 queued; gathered 64 (0 again"
