@@ -57,6 +57,9 @@ void render_poses::selectNear(TCamera const &Camera) {
 	auto const reach { nearRange() };
 	auto const rangesquared { reach * reach };
 	for (std::size_t index = 0; index < vehicles.size(); ++index) {
+		// the vehicles of the other players move with the drawn frames already, not with those of the simulation
+		if (vehicles[index]->is_remote_mp)
+			continue;
 		// one the update hasn't seen yet is taken as near
 		if (index >= positions.size() || glm::length2(positions[index] - Camera.Pos) <= rangesquared || vehicles[index] == Camera.m_owner)
 			m_near.emplace_back(static_cast<std::uint32_t>(index));

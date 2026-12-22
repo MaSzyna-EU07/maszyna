@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "network/mp_client.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
@@ -127,6 +128,8 @@ void TTrain::OnCommand_wiperhandle(TTrain *Train, command_data const &Command)
 
 void TTrain::OnCommand_reverserincrease(TTrain *Train, command_data const &Command)
 {
+	if (network::mp_client::instance().is_admin_stopped())
+		return;
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -149,6 +152,8 @@ void TTrain::OnCommand_reverserincrease(TTrain *Train, command_data const &Comma
 
 void TTrain::OnCommand_reverserdecrease(TTrain *Train, command_data const &Command)
 {
+	if (network::mp_client::instance().is_admin_stopped())
+		return;
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -171,6 +176,8 @@ void TTrain::OnCommand_reverserdecrease(TTrain *Train, command_data const &Comma
 
 void TTrain::OnCommand_reverserforwardhigh(TTrain *Train, command_data const &Command)
 {
+	if (network::mp_client::instance().is_admin_stopped())
+		return;
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -205,6 +212,8 @@ void TTrain::OnCommand_reverserforwardhigh(TTrain *Train, command_data const &Co
 
 void TTrain::OnCommand_reverserforward(TTrain *Train, command_data const &Command)
 {
+	if (network::mp_client::instance().is_admin_stopped())
+		return;
 
 	if (Command.action == GLFW_PRESS)
 	{
@@ -277,6 +286,8 @@ void TTrain::OnCommand_reverserneutral(TTrain *Train, command_data const &Comman
 
 void TTrain::OnCommand_reverserbackward(TTrain *Train, command_data const &Command)
 {
+	if (network::mp_client::instance().is_admin_stopped())
+		return;
 
 	if (Command.action == GLFW_PRESS)
 	{

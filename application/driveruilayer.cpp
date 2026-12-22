@@ -17,6 +17,10 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Train.h"
 #include "model/AnimModel.h"
 #include "rendering/renderer.h"
+#include "vehicle/Camera.h"
+#include "network/mp_client.h"
+#include <format>
+#include <glm/gtc/matrix_transform.hpp>
 
 driver_ui::driver_ui()
 {
@@ -82,6 +86,10 @@ void driver_ui::render_menu_contents()
 		ImGui::MenuItem(m_vehiclelist.name().c_str(), nullptr, &m_vehiclelist.is_open);
 		ImGui::MenuItem(m_trainingcardpanel.name().c_str(), nullptr, &m_trainingcardpanel.is_open);
 		ImGui::MenuItem(m_cameraviewpanel.name().c_str(), nullptr, &m_cameraviewpanel.is_open);
+		if (network::mp_client::instance().is_active())
+		{
+			ImGui::MenuItem("Czat pokoju", "Ctrl+T", &m_chat_open);
+		}
 		if (DebugModeFlag)
 			ImGui::MenuItem(m_perfgraphpanel.name().c_str(), nullptr, &m_perfgraphpanel.is_open);
 
@@ -101,6 +109,19 @@ void driver_ui::showDebugUI()
 // potentially processes provided input key. returns: true if key was processed, false otherwise
 bool driver_ui::on_key(int const Key, int const Action)
 {
+	if (Key == GLFW_KEY_T && Global.ctrlState && network::mp_client::instance().is_active())
+	{
+		if (Action == GLFW_PRESS)
+		{
+			m_chat_open = !m_chat_open;
+			if (m_chat_open)
+			{
+				m_chat_focus_input = true;
+			}
+		}
+		return true;
+	}
+
 	if (ui_layer::on_key(Key, Action))
 		return true;
 
@@ -276,5 +297,124 @@ void driver_ui::render_()
 		if (ImGui::Begin("network", nullptr, ImGuiWindowFlags_NoCollapse))
 			ImGui::Text("desync: %0.2f", Global.desync);
 		ImGui::End();
+	}
+
+	auto &mp = network::mp_client::instance();
+	if (mp.is_active() && m_chat_open)
+	{
+		ImGui::SetNextWindowSize(ImVec2(440, 280), ImGuiCond_FirstUseEver);
+		if (ImGui::Begin("Czat pokoju###mp_chat", &m_chat_open))
+		{
+			float const footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+			if (ImGui::BeginChild("mp_chat_history", ImVec2(0, -footer_h), true))
+			{
+				for (auto const &msg : mp.chat_messages())
+				{
+					if (msg.is_system)
+					{
+						ImGui::TextColored(ImVec4(1.0f, 0.78f, 0.25f, 1.0f), "[%s] %s", msg.login.c_str(), msg.text.c_str());
+					}
+					else
+					{
+						std::string const prefix = (msg.role == "dispatcher") ? "[Dyzurny] " : "";
+						if (!msg.time.empty())
+						{
+							ImGui::TextWrapped("[%s] %s%s: %s", msg.time.c_str(), prefix.c_str(), msg.login.c_str(), msg.text.c_str());
+						}
+						else
+						{
+							ImGui::TextWrapped("%s%s: %s", prefix.c_str(), msg.login.c_str(), msg.text.c_str());
+						}
+					}
+				}
+				if (mp.consume_chat_scroll() || ImGui::GetScrollY() >= ImGui::GetScrollMaxY())
+				{
+					ImGui::SetScrollHereY(1.0f);
+				}
+			}
+			ImGui::EndChild();
+
+			if (!mp.is_authenticated())
+			{
+				ImGui::TextDisabled("Laczenie z serwerem...");
+			}
+			else if (mp.is_muted())
+			{
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "Konto wyciszone (mute) - mozesz tylko odbierac wiadomosci.");
+			}
+			else
+			{
+				if (m_chat_focus_input)
+				{
+					ImGui::SetKeyboardFocusHere();
+					m_chat_focus_input = false;
+				}
+				ImGui::SetNextItemWidth(-70.0f);
+				bool const enter_pressed = ImGui::InputText(
+				    "##mp_chat_input",
+				    m_chat_input.data(),
+				    m_chat_input.size(),
+				    ImGuiInputTextFlags_EnterReturnsTrue);
+				ImGui::SameLine();
+				bool const btn_pressed = ImGui::Button("Wyslij", ImVec2(-1.0f, 0.0f));
+				if ((enter_pressed || btn_pressed) && m_chat_input[0] != '\0')
+				{
+					mp.send_chat(m_chat_input.data());
+					m_chat_input[0] = '\0';
+					m_chat_focus_input = true;
+				}
+			}
+		}
+		ImGui::End();
+	}
+
+	if (mp.is_active() && mp.is_authenticated())
+	{
+		ImVec2 const display = ImGui::GetIO().DisplaySize;
+		if (display.x > 1.0f && display.y > 1.0f)
+		{
+			glm::dmat4 view{1.0};
+			Global.pCamera.SetMatrix(view);
+			glm::dmat4 const proj = glm::perspective(
+			    glm::radians(static_cast<double>(Global.FieldOfView)),
+			    static_cast<double>(display.x) / static_cast<double>(display.y),
+			    0.1,
+			    10000.0);
+			glm::dmat4 const vp = proj * view;
+			ImDrawList *draw_list = ImGui::GetBackgroundDrawList();
+			for (auto const &rp : mp.remote_players_summary())
+			{
+				if (!rp.has_position)
+				{
+					continue;
+				}
+				double const dist = glm::distance(Global.pCamera.Pos, rp.position);
+				if (dist > 4000.0)
+				{
+					continue;
+				}
+				glm::dvec4 const clip = vp * glm::dvec4(rp.position + glm::dvec3(0.0, 5.2, 0.0), 1.0);
+				if (clip.w <= 0.1)
+				{
+					continue;
+				}
+				glm::dvec3 const ndc = glm::dvec3(clip) / clip.w;
+				if (ndc.x < -1.0 || ndc.x > 1.0 || ndc.y < -1.0 || ndc.y > 1.0 || ndc.z < -1.0 || ndc.z > 1.0)
+				{
+					continue;
+				}
+				float const sx = static_cast<float>((ndc.x * 0.5 + 0.5) * display.x);
+				float const sy = static_cast<float>((1.0 - (ndc.y * 0.5 + 0.5)) * display.y);
+				std::string const label = std::format("{} ({:.0f} km/h)", rp.login, std::abs(rp.speed_kmh));
+				ImVec2 const text_size = ImGui::CalcTextSize(label.c_str());
+				float const pad_x = 6.0f;
+				float const pad_y = 3.0f;
+				ImVec2 const p_min(sx - text_size.x * 0.5f - pad_x, sy - text_size.y - pad_y * 2.0f);
+				ImVec2 const p_max(sx + text_size.x * 0.5f + pad_x, sy);
+				draw_list->AddRectFilled(p_min, p_max, IM_COL32(15, 23, 42, 195), 4.0f);
+				draw_list->AddRect(p_min, p_max, IM_COL32(56, 189, 248, 220), 4.0f);
+				draw_list->AddText(ImVec2(sx - text_size.x * 0.5f, sy - text_size.y - pad_y), IM_COL32(248, 250, 252, 255), label.c_str());
+			}
+		}
 	}
 }

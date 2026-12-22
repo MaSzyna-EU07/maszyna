@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "simulation/simulation.h"
+#include "network/mp_client.h"
 #include "simulation/simulationtime.h"
 #include "simulation/simulationenvironment.h"
 #include "simulation/simulationtest.h"
@@ -446,6 +447,14 @@ void state_manager::process_commands() {
 			if (!targetvehicle)
 				continue;
 
+			if (Global.multiplayer.enabled &&
+			    (network::mp_client::instance().is_vehicle_driven_by_remote(targetvehicle) ||
+			     targetvehicle->MoverParameters == nullptr ||
+			     !targetvehicle->MoverParameters->HasDriverCab()))
+			{
+				continue;
+			}
+
             auto *senderlocaltrain { simulation::Trains.find_id( static_cast<std::uint16_t>( commanddata.param2 ) ) };
             if( senderlocaltrain  ) {
                 auto *currentvehicle { senderlocaltrain->Dynamic() };
@@ -799,6 +808,9 @@ radio_message( sound_source *Message, int const Channel ) {
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );
+        if (Global.multiplayer.enabled && Message != nullptr && !Message->name().empty()) {
+            network::mp_client::instance().send_radio_msg(Message->name(), Channel, Train->Dynamic()->GetPosition());
+        }
     }
 }
 

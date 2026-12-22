@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "network/mp_client.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/genset.h"
@@ -615,6 +616,10 @@ void TTrain::processReceivedCommands()
 	command_data commanddata;
 	while (simulation::Commands.pop(commanddata, static_cast<std::size_t>(command_target::vehicle) | id()))
 	{
+		if (this == simulation::Train && network::mp_client::instance().is_passenger())
+		{
+			continue;
+		}
 		simulation::Blackbox.command(DynamicObject, commanddata.command, commanddata.action, commanddata.param1, commanddata.param2);
 
 		auto lookup = m_commandhandlers.find(commanddata.command);

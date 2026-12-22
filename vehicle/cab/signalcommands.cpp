@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Train.h"
+#include "network/mp_client.h"
 #include "vehicle/horn.h"
 #include "vehicle/linebreaker.h"
 #include "vehicle/holdcoillever.h"
@@ -311,6 +312,10 @@ void TTrain::OnCommand_radiostopsend(TTrain *Train, command_data const &Command)
 		if (Train->occupied->RadioPowered())
 		{
 			simulation::Region->RadioStop(Train->Dynamic()->GetPosition());
+			if (Global.multiplayer.enabled && Train == simulation::Train)
+			{
+				network::mp_client::instance().send_radio_stop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
+			}
 		}
 		// visual feedback
 		Train->ggRadioStop.UpdateValue(1.0);
@@ -329,6 +334,10 @@ void TTrain::OnCommand_radiostopenable(TTrain *Train, command_data const &Comman
 		if (Train->occupied->RadioPowered())
 		{
 			simulation::Region->RadioStop(Train->Dynamic()->GetPosition());
+			if (Global.multiplayer.enabled && Train == simulation::Train)
+			{
+				network::mp_client::instance().send_radio_stop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
+			}
 		}
 		// visual feedback
 		Train->ggRadioStop.UpdateValue(1.0);
@@ -370,6 +379,10 @@ void TTrain::OnCommand_radiocall1send(TTrain *Train, command_data const &Command
 		if (Train->RadioChannel() != 10 && Train->occupied->RadioPowered())
 		{
 			simulation::Events.queue_receivers(radio_message::call1, Train->Dynamic()->GetPosition());
+			if (Global.multiplayer.enabled && Train == simulation::Train)
+			{
+				network::mp_client::instance().send_radio_call(1, Train->RadioChannel(), Train->Dynamic()->GetPosition());
+			}
 		}
 		// visual feedback
 		Train->ggRadioCall1.UpdateValue(1.0);
@@ -389,6 +402,10 @@ void TTrain::OnCommand_radiocall3send(TTrain *Train, command_data const &Command
 		if (Train->RadioChannel() != 10 && Train->occupied->RadioPowered())
 		{
 			simulation::Events.queue_receivers(radio_message::call3, Train->Dynamic()->GetPosition());
+			if (Global.multiplayer.enabled && Train == simulation::Train)
+			{
+				network::mp_client::instance().send_radio_call(3, Train->RadioChannel(), Train->Dynamic()->GetPosition());
+			}
 		}
 		// visual feedback
 		Train->ggRadioCall3.UpdateValue(1.0);

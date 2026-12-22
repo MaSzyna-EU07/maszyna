@@ -686,7 +686,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
             std::lerp(
                 0.8, 1.2,
                 std::clamp(
-                    MyTrack->iQualityFlag / 20.0,
+                    (MyTrack ? MyTrack->iQualityFlag : 20) / 20.0,
                     0.0, 1.0 ) );
         // for single sample sounds muffle the playback at low speeds
         if( false == bogiesound.is_combined() ) {
@@ -697,7 +697,7 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
                         physics->Vel / 40.0,
                         0.0, 1.0 ) );
         }
-                        switch( MyTrack->eEnvironment ) {
+                        switch( MyTrack ? MyTrack->eEnvironment : e_flat ) {
                     case e_tunnel: {
                         volume *= 1.3;
                         break;
@@ -786,7 +786,7 @@ void TDynamicObject::renderCurveSound() {
                 std::clamp(
                     physics->Vel / 40.0,
                     0.0, 1.0 ) )
-            * ( MyTrack->eType == tt_Switch && std::abs(ts.R) < 1500.0 ? 100.0 : 1.0 );
+            * ( MyTrack && MyTrack->eType == tt_Switch && std::abs(ts.R) < 1500.0 ? 100.0 : 1.0 );
     }
     else {
         volume = 0;

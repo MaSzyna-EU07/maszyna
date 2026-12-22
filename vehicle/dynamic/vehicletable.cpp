@@ -829,6 +829,22 @@ vehicle_table::kinematicTicksSeparate() {
     return true;
 }
 
+// the vehicles of the other players of a multiplayer session: the loops of the update go past them, as past those going kinematically
+// without their tick, for they are moved and set by what their players send (TDynamicObject::update_remote())
+void
+vehicle_table::leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse ) {
+
+    if( false == Global.multiplayer.enabled ) {
+        return;
+    }
+    for( std::size_t index = 0; index < m_items.size(); ++index ) {
+        if( m_items[ index ]->is_remote_mp ) {
+            Coarse[ index ] = kinematicIdle;
+            m_positions[ index ] = m_items[ index ]->GetPosition();
+        }
+    }
+}
+
 void
 vehicle_table::indexNewVehicles() {
 
@@ -1036,6 +1052,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
 
     Timer::subsystem.vehicles_prepare.start();
     updateKinematicConsists( Deltatime * Iterationcount, coarse );
+    leaveRemoteVehicles( coarse );
     for( std::size_t index = 0; index < m_items.size(); ++index ) {
         if( leftAlone( coarse, index ) ) { continue; }
         auto *vehicle { m_items[ index ] };

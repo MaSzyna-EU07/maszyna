@@ -1720,6 +1720,57 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 				start_heap_counting();
 			}
 		}
+		else if (token == "--host")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--host requires a server IP or domain" << std::endl;
+				return -1;
+			}
+			Global.multiplayer.host = Argv[++i];
+			Global.multiplayer.enabled = !Global.multiplayer.host.empty();
+		}
+		else if (token == "--port")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--port requires a port number" << std::endl;
+				return -1;
+			}
+			try
+			{
+				int const parsedport{std::stoi(Argv[++i])};
+				if (parsedport < 1 || parsedport > 65535)
+				{
+					std::cerr << "--port must be between 1 and 65535" << std::endl;
+					return -1;
+				}
+				Global.multiplayer.port = static_cast<uint16_t>(parsedport);
+			}
+			catch (...)
+			{
+				std::cerr << "invalid --port value" << std::endl;
+				return -1;
+			}
+		}
+		else if (token == "--login")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--login requires a nickname" << std::endl;
+				return -1;
+			}
+			Global.multiplayer.login = Argv[++i];
+		}
+		else if (token == "--pass")
+		{
+			if (i + 1 >= Argc)
+			{
+				std::cerr << "--pass requires a password" << std::endl;
+				return -1;
+			}
+			Global.multiplayer.password = Argv[++i];
+		}
 		else
 		{
 			// a test's standard output carries its result only
@@ -1728,11 +1779,20 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [--host ip_or_domain [--port port] --login \"nick\" --pass \"password\"]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
 			          << " [--build-caches scenariofile [--keep-binary-terrain] [--reuse-segments] (exit code 16: it wrote the .sbt, run it again)]" << std::endl;
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
+			return -1;
+		}
+	}
+	if (Global.multiplayer.enabled)
+	{
+		if (Global.multiplayer.login.empty() || Global.multiplayer.password.empty())
+		{
+			std::cerr << "--host requires both --login \"nick\" and --pass \"password\"" << std::endl;
 			return -1;
 		}
 	}

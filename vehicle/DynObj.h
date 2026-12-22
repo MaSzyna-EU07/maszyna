@@ -795,6 +795,12 @@ private:
     std::uint32_t variant_seed() const {
         return m_variantseed; }
     std::string asBaseDir;
+    std::string mp_basedir;
+    std::string mp_skin;
+    bool is_remote_mp{ false };
+    std::string const &type_name() const { return rTypeName; }
+    float interior_light_level() const { return InteriorLightLevel; }
+    void set_interior_light_level(float level) { InteriorLightLevel = level; }
 
 
 	TDynamicObject * ABuScanNearestObject(glm::vec3 pos, TTrack *Track, double ScanDir, double ScanDist,
@@ -1109,6 +1115,13 @@ private:
     void renderPhysicsEventSounds();
     void renderCouplerSounds();
     void renderDerailmentSounds();
+public:
+    // the vehicle of another player of a multiplayer session (vehicle/dynamic/remote.cpp)
+    void set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left);
+    void update_remote(double dt);
+    void stop_remote_sounds();
+private:
+    void move_remote_pantograph( TAnimPant &Pantograph, VehicleEnd const End, double const dt );
 public:
     // plays the sounds of the mirrors on the Side, of the occupied cab, starting the Event
     void play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event );
@@ -1574,6 +1587,9 @@ private:
     // arrays kept by the places. the table only grows, a vehicle keeps its place
     void
         indexNewVehicles();
+    // leaves the vehicles of the other players of a multiplayer session out of the loops of the update, in its Coarse
+    void
+        leaveRemoteVehicles( std::vector<std::uint8_t> &Coarse );
     std::size_t m_indexed { 0 }; // the vehicles given their places
     // physics.lod, by the places of the vehicles: the step of the last tick of each and whether it goes kinematically, as in
     // TDynamicObject::kinematic, so that the updates go past the vehicles left alone without reading them

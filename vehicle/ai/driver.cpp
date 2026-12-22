@@ -55,7 +55,7 @@ bool WriteLogFlag = false;
 //---------------------------------------------------------------------------
 
 TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche*/, bool Primary) :// czy ma aktywnie prowadzić?
-              aiControlled( AI ),     pVehicle( NewControll )
+              aiControlled( Global.multiplayer.enabled ? false : AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
         using enum VehicleEnd;
@@ -370,6 +370,8 @@ TController::Update( double const Timedelta ) {
 
 void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck )
 { // przejęcie kontroli przez AI albo oddanie
+    if (Global.multiplayer.enabled && Aidriver)
+        return;
     if (aiControlled == Aidriver && !Forcevehiclecheck)
         return; // już jest jak ma być
     if( aiControlled != Aidriver ) {

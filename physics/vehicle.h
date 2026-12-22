@@ -2013,6 +2013,10 @@ class Vehicle
 	void SnapshotSave(simulation::snapshot::record &Entry) const;
 	void SnapshotLoad(simulation::snapshot::record const &Entry);
 
+	// the vehicle of another player of a multiplayer session, whose physics doesn't run here (physics/components/remote.cpp):
+	// the low voltage and the air its horns and pantographs need are kept up
+	void KeepRemoteSupplied();
+
   private:
 	// the state and the definition no code outside the vehicle uses
 	// what a governor with steps of the fill goes by (DieselElectricGovernedRevolutions())

@@ -1,0 +1,53 @@
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+namespace network
+{
+
+struct ws_event
+{
+	enum class kind_t
+	{
+		connected,
+		message,
+		disconnected
+	};
+
+	kind_t kind{kind_t::message};
+	std::string text;
+	uint16_t close_code{0};
+};
+
+class mp_websocket
+{
+public:
+	mp_websocket() = default;
+	~mp_websocket();
+
+	mp_websocket(mp_websocket const &) = delete;
+	mp_websocket &operator=(mp_websocket const &) = delete;
+
+	void connect(std::string host, uint16_t port);
+	void disconnect();
+	void send_text(std::string text);
+	std::vector<ws_event> poll_events();
+
+	bool is_connected() const noexcept { return m_connected.load(std::memory_order_relaxed); }
+
+private:
+	struct impl;
+	std::shared_ptr<impl> m_impl;
+	std::jthread m_thread;
+	std::atomic<bool> m_connected{false};
+};
+
+} // namespace network

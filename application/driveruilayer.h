@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include "application/uilayer.h"
 #include "application/driveruipanels.h"
 #include "input/command.h"
@@ -64,6 +65,9 @@ private:
 	trainingcard_panel m_trainingcardpanel;
 	perfgraph_panel m_perfgraphpanel;
     bool m_paused { false };
+    bool m_chat_open { false };
+    bool m_chat_focus_input { false };
+    std::array<char, 301> m_chat_input {};
 
 	command_relay m_relay;
 	ui::vehiclelist_panel m_vehiclelist { ui::vehiclelist_panel(*this) };

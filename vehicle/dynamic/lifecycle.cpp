@@ -172,6 +172,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                      )
 { // Ustawienie początkowe pojazdu
     iDirection = Reversed ? 0 : 1; // Ra: 0, jeśli ma być wstawiony jako obrócony tyłem
+    mp_basedir = BaseDir;
+    mp_skin = asReplacableSkin;
     asBaseDir = paths::dynamic + BaseDir + "/"; // McZapkie-310302
     asName = Name;
     // derived from the name and the seed of the simulation rather than drawn at random, so that the vehicle
