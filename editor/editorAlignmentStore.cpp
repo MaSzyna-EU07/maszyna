@@ -113,15 +113,79 @@ bool agrees(std::vector<stored_element> const &Stored, std::vector<alignment::el
 	return true;
 }
 
+std::string localText(scene::layer_context const &Context, glm::dvec3 const &Point)
+{
+	auto const point{Context.to_local(Point)};
+	return format("%.4f %.4f %.4f", point.x, point.y, point.z);
+}
+
+std::string endsLine(alignment::design const &Design, scene::layer_context const &Context)
+{
+	auto const startdirection{local_direction(Context, Design.start, Design.start_direction)};
+	auto const enddirection{local_direction(Context, Design.end, Design.end_direction)};
+	auto ends{format("ends %.9f %.9f %.9f %.9f %.6f %.6f %.3f %.3f", startdirection.x, startdirection.y, enddirection.x, enddirection.y, Design.start_grade, Design.end_grade, Design.start_radius, Design.end_radius)};
+	// the sides the adjoining tracks turn to, and the curves going on from them with their cants, written since there are such
+	if (Design.start_turn != 0 || Design.end_turn != 0)
+		ends += format(" turns %d %d", Design.start_turn, Design.end_turn);
+	if (Design.start_curved || Design.end_curved)
+		ends += format(" curved %d %d %.1f %.1f", Design.start_curved ? 1 : 0, Design.end_curved ? 1 : 0, Design.start_cant, Design.end_cant);
+	return ends;
+}
+
+std::string vertexLine(alignment::vertex const &Vertex, scene::layer_context const &Context)
+{
+	auto const position{Context.to_local({Vertex.position.x, 0.0, Vertex.position.y})};
+	auto text{format("vertex %.4f %.4f %.4f %.3f %.3f %.3f %.1f %d %d %.9f %zu", position.x, position.z, Vertex.offset, Vertex.radius, Vertex.transition_in, Vertex.transition_out, Vertex.cant, Vertex.reverse_turn ? 1 : 0, Vertex.compound ? 1 : 0,
+	                  Vertex.share, Vertex.arcs.size())};
+	for (auto const &arc : Vertex.arcs)
+		text += format(" %.3f %.3f %.9f", arc.radius, arc.transition, arc.share);
+	if (Vertex.spirals)
+		text += " spirals 1";
+	if (Vertex.first_cant >= 0.0 || std::ranges::any_of(Vertex.arcs, [](alignment::compound_arc const &Arc) { return Arc.cant >= 0.0; }))
+	{
+		text += format(" cants %.1f", Vertex.first_cant);
+		for (auto const &arc : Vertex.arcs)
+			text += format(" %.1f", arc.cant);
+	}
+	if (Vertex.own_ramps())
+		text += format(" ramps %.3f %.3f %.3f %.3f", Vertex.ramp_in_offset, Vertex.ramp_in_length, Vertex.ramp_out_offset, Vertex.ramp_out_length);
+	return text;
+}
+
+std::string elementLine(record const &Entry, alignment::element const &Element, scene::layer_context const &Context)
+{
+	auto const station{alignment::evaluate(Entry.result, Element.chainage)};
+	auto const start{Context.to_local(station.position)};
+	auto const direction{local_direction(Context, station.position, glm::normalize(plan_of(station.direction)))};
+	auto const element{describe(Element)};
+	return format("element %s %d %.4f %.4f %.3f %.3f %.1f %.4f %.4f %.9f %.9f", element.kind.c_str(), element.vertex, element.chainage, element.length, element.radius_start, element.radius_end, element.cant, start.x, start.z, direction.x, direction.y);
+}
+
+void writeRecord(std::vector<std::string> &Lines, record const &Entry, scene::layer_context const &Context)
+{
+	auto const &design{Entry.design};
+	Lines.push_back("alignment " + localText(Context, design.start) + ' ' + localText(Context, design.end));
+	Lines.push_back(format("source %s origin %.4f shape %s speed %.1f", Entry.source.c_str(), Entry.origin, shape_name(design.shape), design.speed) + (Entry.fit > 0.0 ? format(" fit %.3f", Entry.fit) : std::string{}));
+	Lines.push_back(endsLine(design, Context));
+	auto const &norms{design.norms};
+	Lines.push_back(format("norms %.1f %.3f %.1f %.1f %.2f %.3f %.2f %.2f %.3f", norms.gauge, norms.unbalanced, norms.cant_max, norms.cant_rate, norms.ramp_factor, norms.jerk, norms.tangent_min_time, norms.arc_min, norms.arc_min_factor));
+	Lines.push_back(format("pieces %d %.3f", design.transition_pieces, design.arc_piece_angle));
+	if (false == Entry.whole())
+		Lines.push_back(format("kept %.4f %.4f", Entry.from, Entry.kept_to()));
+	for (auto const &vertex : design.vertices)
+		Lines.push_back(vertexLine(vertex, Context));
+	for (auto const &click : Entry.clicks)
+		Lines.push_back("click " + localText(Context, click));
+	for (auto const &e : Entry.result.elements)
+		Lines.push_back(elementLine(Entry, e, Context));
+	Lines.emplace_back("end");
+}
+
 void mark(scene::layer_handle const Layer)
 {
 	if (false == scene::Layers.valid(Layer))
 		return;
 	auto const &context{scene::Layers.layer(Layer).context_insert()};
-	auto const local = [&](glm::dvec3 const &Point) {
-		auto const point{context.to_local(Point)};
-		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-	};
 	std::vector<std::string> lines;
 	for (auto const &entry : g_records)
 	{
@@ -129,53 +193,7 @@ void mark(scene::layer_handle const Layer)
 			continue;
 		if (lines.empty())
 			lines.emplace_back("# horizontal alignments designed in the track editor, the simulation skips these lines");
-		auto const &design{entry.design};
-		lines.push_back("alignment " + local(design.start) + ' ' + local(design.end));
-		lines.push_back(format("source %s origin %.4f shape %s speed %.1f", entry.source.c_str(), entry.origin, shape_name(design.shape), design.speed) + (entry.fit > 0.0 ? format(" fit %.3f", entry.fit) : std::string{}));
-		auto const startdirection{local_direction(context, design.start, design.start_direction)};
-		auto const enddirection{local_direction(context, design.end, design.end_direction)};
-		auto ends{format("ends %.9f %.9f %.9f %.9f %.6f %.6f %.3f %.3f", startdirection.x, startdirection.y, enddirection.x, enddirection.y, design.start_grade, design.end_grade, design.start_radius, design.end_radius)};
-		// the sides the adjoining tracks turn to, and the curves going on from them with their cants, written since there are such
-		if (design.start_turn != 0 || design.end_turn != 0)
-			ends += format(" turns %d %d", design.start_turn, design.end_turn);
-		if (design.start_curved || design.end_curved)
-			ends += format(" curved %d %d %.1f %.1f", design.start_curved ? 1 : 0, design.end_curved ? 1 : 0, design.start_cant, design.end_cant);
-		lines.push_back(ends);
-		auto const &norms{design.norms};
-		lines.push_back(format("norms %.1f %.3f %.1f %.1f %.2f %.3f %.2f %.2f %.3f", norms.gauge, norms.unbalanced, norms.cant_max, norms.cant_rate, norms.ramp_factor, norms.jerk, norms.tangent_min_time, norms.arc_min, norms.arc_min_factor));
-		lines.push_back(format("pieces %d %.3f", design.transition_pieces, design.arc_piece_angle));
-		if (false == entry.whole())
-			lines.push_back(format("kept %.4f %.4f", entry.from, entry.kept_to()));
-		for (auto const &vertex : design.vertices)
-		{
-			auto const position{context.to_local({vertex.position.x, 0.0, vertex.position.y})};
-			auto text{format("vertex %.4f %.4f %.4f %.3f %.3f %.3f %.1f %d %d %.9f %zu", position.x, position.z, vertex.offset, vertex.radius, vertex.transition_in, vertex.transition_out, vertex.cant, vertex.reverse_turn ? 1 : 0, vertex.compound ? 1 : 0,
-			                  vertex.share, vertex.arcs.size())};
-			for (auto const &arc : vertex.arcs)
-				text += format(" %.3f %.3f %.9f", arc.radius, arc.transition, arc.share);
-			if (vertex.spirals)
-				text += " spirals 1";
-			if (vertex.first_cant >= 0.0 || std::any_of(vertex.arcs.begin(), vertex.arcs.end(), [](alignment::compound_arc const &Arc) { return Arc.cant >= 0.0; }))
-			{
-				text += format(" cants %.1f", vertex.first_cant);
-				for (auto const &arc : vertex.arcs)
-					text += format(" %.1f", arc.cant);
-			}
-			if (vertex.own_ramps())
-				text += format(" ramps %.3f %.3f %.3f %.3f", vertex.ramp_in_offset, vertex.ramp_in_length, vertex.ramp_out_offset, vertex.ramp_out_length);
-			lines.push_back(text);
-		}
-		for (auto const &click : entry.clicks)
-			lines.push_back("click " + local(click));
-		for (auto const &e : entry.result.elements)
-		{
-			auto const station{alignment::evaluate(entry.result, e.chainage)};
-			auto const start{context.to_local(station.position)};
-			auto const direction{local_direction(context, station.position, glm::normalize(plan_of(station.direction)))};
-			auto const element{describe(e)};
-			lines.push_back(format("element %s %d %.4f %.4f %.3f %.3f %.1f %.4f %.4f %.9f %.9f", element.kind.c_str(), element.vertex, element.chainage, element.length, element.radius_start, element.radius_end, element.cant, start.x, start.z, direction.x, direction.y));
-		}
-		lines.emplace_back("end");
+		writeRecord(lines, entry, context);
 	}
 	scene::Layers.mark(Layer, kMark, std::move(lines));
 }
