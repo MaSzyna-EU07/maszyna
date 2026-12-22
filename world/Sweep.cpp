@@ -463,6 +463,123 @@ bool lay_out(sweep_node const &Sweep, layout &Layout)
 	return true;
 }
 
+// the models which bend with the curve cut into slices
+void slice_bent(sweep_node const &Sweep, std::vector<laid_model> &Models, double const Low)
+{
+	auto const along = [&Sweep](glm::dvec3 const &Position) { return Sweep.axes(Position).x; };
+	for (auto &model : Models)
+		if (model.bent)
+			for (auto &part : model.parts)
+				part.vertices = slices(part.vertices, along, Low, slice_width);
+}
+
+// how the copies go along the curve, in the distances of the line they stand on
+struct copy_run
+{
+	double first{0.0}; // where the first one starts
+	double spacing{0.0};
+	double scale{1.0}; // of the length of a copy
+	std::size_t count{0};
+};
+
+// copies end to end fill the stretch exactly, each one squeezed or stretched a bit; repeated ones go at even steps
+copy_run run_of_copies(sweep_node const &Sweep, std::vector<laid_model> const &Models, double const Own, double const First, double const Stretch)
+{
+	auto const &definition{Sweep.definition()};
+	auto const copy_length{definition.step > 0.01 ? definition.step : Own};
+	auto const copies{definition.bend ? std::max(1, static_cast<int>(std::round(Stretch / copy_length))) : static_cast<int>(std::floor(Stretch / copy_length + 1e-6)) + 1};
+	auto const spacing{definition.bend ? Stretch / copies : copy_length};
+	auto const scale{definition.bend ? spacing / Own : 1.0};
+	std::size_t percopy{0};
+	for (auto const &model : Models)
+		for (auto const &part : model.parts)
+			percopy += part.vertices.size();
+	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
+	if (static_cast<std::size_t>(copies) > limit)
+		ErrorLog(std::format(R"(Bad sweep: "{}" would make {} copies of "{}", only {} are made)", Sweep.name(), copies, definition.model, limit));
+	return {First, spacing, scale, std::min<std::size_t>(copies, limit)};
+}
+
+// what the copies are made of put together by its look
+struct shape_batch
+{
+	material_handle material;
+	lighting_data lighting;
+	bool translucent;
+	std::vector<world_vertex> vertices;
+};
+
+std::vector<world_vertex> &batch_of(std::vector<shape_batch> &Batches, model_part const &Part)
+{
+	for (auto &entry : Batches)
+		if (entry.material == Part.material && entry.lighting == Part.lighting && entry.translucent == Part.translucent)
+			return entry.vertices;
+	Batches.push_back({Part.material, Part.lighting, Part.translucent, {}});
+	return Batches.back().vertices;
+}
+
+sweep_node::frame upright(sweep_node::frame At)
+{
+	glm::dvec3 forward{At.forward.x, 0.0, At.forward.z};
+	forward = glm::length(forward) > 1e-9 ? glm::normalize(forward) : glm::dvec3{0.0, 0.0, 1.0};
+	At.forward = forward;
+	At.left = glm::dvec3{-forward.z, 0.0, forward.x};
+	At.up = glm::dvec3{0.0, 1.0, 0.0};
+	return At;
+}
+
+// where a model of a copy goes
+struct copy_place
+{
+	bool bent{false};
+	double base{0.0}; // where the copy starts
+	double low{0.0}; // of the model, along it
+	double scale{1.0};
+	glm::dvec3 shift{0.0};
+	double anchor{0.0}; // the origin of a model which doesn't bend, along it
+	sweep_node::frame stand; // of a model which doesn't bend
+};
+
+// heights are given from the head of the rail on the side of the copies. the cant turns the track about its inner rail when the
+// simulation raises it for the cant, about the axis otherwise; a copy which leans with the cant goes up with the axis
+world_vertex placed_vertex(sweep_node const &Sweep, copy_place const &Place, world_vertex const &Vertex)
+{
+	auto const &definition{Sweep.definition()};
+	glm::dvec3 const offset{0.0, definition.height, 0.0};
+	auto const local{Sweep.axes(Vertex.position) + Place.shift};
+	auto const direction{Sweep.axes(glm::dvec3(Vertex.normal))};
+	world_vertex placed{Vertex};
+	if (Place.bent)
+	{
+		auto const at{Sweep.frame_at(Sweep.station_at(Place.base + (local.x - Place.low) * Place.scale))};
+		placed.position = at.position + at.left * (local.y + definition.lateral + Sweep.setback(at)) + at.up * local.z + offset + glm::dvec3{0.0, Sweep.rise(at), 0.0};
+		placed.normal = glm::vec3(glm::normalize(at.forward * direction.x + at.left * direction.y + at.up * direction.z));
+		return placed;
+	}
+	auto const &stand{Place.stand};
+	auto const along{definition.bend ? local.x - Place.anchor : local.x};
+	placed.position = stand.position + stand.forward * along + stand.left * (local.y + definition.lateral + Sweep.setback(stand)) + stand.up * local.z + offset + glm::dvec3{0.0, Sweep.rise(stand), 0.0};
+	placed.normal = glm::vec3(glm::normalize(stand.forward * direction.x + stand.left * direction.y + stand.up * direction.z));
+	return placed;
+}
+
+void place_copy(sweep_node const &Sweep, laid_model const &Model, copy_place const &Place, std::vector<shape_batch> &Batches)
+{
+	for (auto const &part : Model.parts)
+	{
+		auto &vertices{batch_of(Batches, part)};
+		auto const first{vertices.size()};
+		for (auto const &vertex : part.vertices)
+			vertices.push_back(placed_vertex(Sweep, Place, vertex));
+		if (Sweep.definition().mirror)
+		{
+			// a mirror image turns the triangles inside out
+			for (auto i = first; i + 2 < vertices.size(); i += 3)
+				std::swap(vertices[i + 1], vertices[i + 2]);
+		}
+	}
+}
+
 } // namespace
 
 // height of the head of the rail on the side of the offset over the points of the track, less the height of the rail; 0 for no side
@@ -1199,99 +1316,24 @@ std::vector<scene::shape_node> sweep_node::create_shapes() const
 		return shapes;
 	auto &pieces{laid.models};
 	auto const &low{laid.low};
-	auto const &high{laid.high};
-	auto const &anchor_shift{laid.shift};
-	auto const own{high.x - low.x};
+	auto const own{laid.high.x - low.x};
 	auto const first{distance_at(start())};
 	auto const stretch{distance_at(end()) - first};
 	if (own < 1e-3 || stretch < 1e-3)
 		return shapes;
 	if (definition.bend)
+		slice_bent(*this, pieces, low.x);
+	auto const run{run_of_copies(*this, pieces, own, first, stretch)};
+	std::vector<shape_batch> batches;
+	for (std::size_t copy = 0; copy < run.count; ++copy)
 	{
-		auto const along = [this](glm::dvec3 const &Position) { return axes(Position).x; };
-		for (auto &model : pieces)
-			if (model.bent)
-				for (auto &part : model.parts)
-					part.vertices = slices(part.vertices, along, low.x, slice_width);
-	}
-	auto const copy_length{definition.step > 0.01 ? definition.step : own};
-	// copies end to end fill the stretch exactly, each one squeezed or stretched a bit; repeated ones go at even steps
-	auto const copies{definition.bend ? std::max(1, static_cast<int>(std::round(stretch / copy_length))) : static_cast<int>(std::floor(stretch / copy_length + 1e-6)) + 1};
-	auto const spacing{definition.bend ? stretch / copies : copy_length};
-	auto const scale{definition.bend ? spacing / own : 1.0};
-	std::size_t percopy{0};
-	for (auto const &model : pieces)
-		for (auto const &part : model.parts)
-			percopy += part.vertices.size();
-	auto const limit{std::max<std::size_t>(1, vertex_limit / std::max<std::size_t>(1, percopy))};
-	if (static_cast<std::size_t>(copies) > limit)
-		ErrorLog(std::format(R"(Bad sweep: "{}" would make {} copies of "{}", only {} are made)", m_name, copies, definition.model, limit));
-	auto const count{std::min<std::size_t>(copies, limit)};
-	struct batch
-	{
-		material_handle material;
-		lighting_data lighting;
-		bool translucent;
-		std::vector<world_vertex> vertices;
-	};
-	std::vector<batch> batches;
-	auto const target = [&](model_part const &Part) -> std::vector<world_vertex> & {
-		for (auto &entry : batches)
-			if (entry.material == Part.material && entry.lighting == Part.lighting && entry.translucent == Part.translucent)
-				return entry.vertices;
-		batches.push_back({Part.material, Part.lighting, Part.translucent, {}});
-		return batches.back().vertices;
-	};
-	// heights are given from the head of the rail on the side of the copies. the cant turns the track about its inner rail when the
-	// simulation raises it for the cant, about the axis otherwise; a copy which leans with the cant goes up with the axis
-	auto const cone = [&](frame const &At) { return rise(At); };
-	auto const upright = [](frame At) {
-		glm::dvec3 forward{At.forward.x, 0.0, At.forward.z};
-		forward = glm::length(forward) > 1e-9 ? glm::normalize(forward) : glm::dvec3{0.0, 0.0, 1.0};
-		At.forward = forward;
-		At.left = glm::dvec3{-forward.z, 0.0, forward.x};
-		At.up = glm::dvec3{0.0, 1.0, 0.0};
-		return At;
-	};
-	glm::dvec3 const offset{0.0, definition.height, 0.0};
-	for (std::size_t copy = 0; copy < count; ++copy)
-	{
-		auto const base{first + spacing * static_cast<double>(copy)};
+		auto const base{run.first + run.spacing * static_cast<double>(copy)};
 		for (auto const &model : pieces)
 		{
 			// a model which doesn't bend stands upright at its point: the place of its origin along the curve
-			auto const anchor{axes(model.origin) + anchor_shift};
-			auto const stand{upright(frame_at(station_at(definition.bend ? base + (anchor.x - low.x) * scale : base)))};
-			for (auto const &part : model.parts)
-			{
-				auto &vertices{target(part)};
-				auto const first{vertices.size()};
-				for (auto const &vertex : part.vertices)
-				{
-					auto const local{axes(vertex.position) + anchor_shift};
-					auto const direction{axes(glm::dvec3(vertex.normal))};
-					world_vertex placed{vertex};
-					if (model.bent)
-					{
-						auto const at{frame_at(station_at(base + (local.x - low.x) * scale))};
-						placed.position = at.position + at.left * (local.y + definition.lateral + setback(at)) + at.up * local.z + offset + glm::dvec3{0.0, cone(at), 0.0};
-						placed.normal = glm::vec3(glm::normalize(at.forward * direction.x + at.left * direction.y + at.up * direction.z));
-					}
-					else
-					{
-						auto const along{definition.bend ? local.x - anchor.x : local.x};
-						placed.position = stand.position + stand.forward * along + stand.left * (local.y + definition.lateral + setback(stand)) + stand.up * local.z + offset + glm::dvec3{0.0, cone(stand), 0.0};
-						placed.normal = glm::vec3(glm::normalize(stand.forward * direction.x + stand.left * direction.y + stand.up * direction.z));
-					}
-					vertices.push_back(placed);
-				}
-				if (definition.mirror)
-				{
-					// a mirror image turns the triangles inside out
-					for (auto i = first; i + 2 < vertices.size(); i += 3)
-						std::swap(vertices[i + 1], vertices[i + 2]);
-				}
-			}
+			auto const anchor{axes(model.origin) + laid.shift};
+			auto const stand{upright(frame_at(station_at(definition.bend ? base + (anchor.x - low.x) * run.scale : base)))};
+			place_copy(*this, model, {model.bent, base, low.x, run.scale, laid.shift, anchor.x, stand}, batches);
 		}
 	}
 	for (auto &entry : batches)
