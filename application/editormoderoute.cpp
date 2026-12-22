@@ -922,7 +922,7 @@ bool editor_mode::route_ends_on_crossover(TTrack const &track, glm::dvec3 const 
 	return false;
 }
 
-std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::vector<TTrack *> const &switches)
+std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::span<TTrack *const> const switches)
 {
 	std::vector<route_again> crossovers;
 	std::vector<TTrack const *> seen;
@@ -940,7 +940,7 @@ std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::vector<
 	return crossovers;
 }
 
-void editor_mode::route_take_out_crossovers(std::vector<TTrack *> const &switches)
+void editor_mode::route_take_out_crossovers(std::span<TTrack *const> const switches)
 {
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> created;

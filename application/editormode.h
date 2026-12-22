@@ -87,6 +87,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <limits>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1980,8 +1981,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct route_again; // a crossover of the line, to be laid again on it
 	struct route_relay;
 	bool route_ends_on_crossover(TTrack const &track, glm::dvec3 const &end);
-	std::vector<route_again> route_crossovers(std::vector<TTrack *> const &switches);
-	void route_take_out_crossovers(std::vector<TTrack *> const &switches);
+	std::vector<route_again> route_crossovers(std::span<TTrack *const> const switches);
+	void route_take_out_crossovers(std::span<TTrack *const> const switches);
 	void route_refresh_chain();
 	std::pair<std::string, std::string> route_put_crossovers_back(std::vector<route_again> const &crossovers);
 	bool route_lay_crossovers(editor_track::chain const &chain);
@@ -2000,9 +2001,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure);
 	struct grade_line_carrier;
 	int grade_line_of(TTrack const &Of) const;
-	std::size_t grade_line_put_off(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
+	std::size_t grade_line_put_off(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number);
 	int grade_line_make(std::unordered_set<TTrack const *> const &route);
-	std::size_t grade_line_put_on(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
+	std::size_t grade_line_put_on(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number);
 	void grade_line_add_surfaces(std::unordered_set<TTrack const *> const &route);
 	void mark_connection(connection::kind const Kind);
 	bool beside_curve(scene::basic_section const &section, glm::dvec3 const &mouse) const;

@@ -459,7 +459,7 @@ int editor_mode::grade_line_of(TTrack const &Of) const
 }
 
 // the tracks of the run on the line of the route taken off it. returns: how many
-std::size_t editor_mode::grade_line_put_off(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number)
+std::size_t editor_mode::grade_line_put_off(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number)
 {
 	auto &lines{m_nmt_state.grade_lines};
 	auto &hand{m_nmt_state.grade_lines_hand};
@@ -495,7 +495,7 @@ int editor_mode::grade_line_make(std::unordered_set<TTrack const *> const &route
 	return number;
 }
 
-std::size_t editor_mode::grade_line_put_on(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number)
+std::size_t editor_mode::grade_line_put_on(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number)
 {
 	auto &lines{m_nmt_state.grade_lines};
 	auto &hand{m_nmt_state.grade_lines_hand};
