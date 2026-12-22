@@ -617,8 +617,8 @@ shp_trigger shp_trigger_of(TTrack const &track, int const list)
 void take_shp_events(TTrack &track, std::vector<shp_trigger> &result)
 {
 	for (auto const list : {1, 2, 4, 5})
-		for (auto const &event : editor_track::events(track, list))
-			if (shp_event(event.first))
+		for (auto const &[name, event] : editor_track::events(track, list))
+			if (shp_event(name))
 				result.emplace_back(shp_trigger_of(track, list));
 }
 
@@ -5683,8 +5683,8 @@ namespace
 void take_events(TTrack &track, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken)
 {
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(track, list))
-			taken.insert(ToLower(event.first));
+		for (auto const &[name, event] : editor_track::events(track, list))
+			taken.insert(ToLower(name));
 }
 
 } // namespace
