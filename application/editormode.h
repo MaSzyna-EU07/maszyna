@@ -2700,6 +2700,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void insert_curved_slip(int const Direction, int const Side);
 	// switch placing helpers (switchplace, straights, switchslide, switchtemplate, switchtool)
 	struct curved_switch_laying;
+	static bool shape_slip(editor_track::straight const &Line, editor_track::switch_template const &Shape, double const Angle, double const Available, slip_plan &Plan);
+	static bool plan_lone_slip(editor_track::straight const &Line, glm::dvec3 const &Point, editor_track::switch_template const &Shape, slip_plan &Plan, int const Side);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;

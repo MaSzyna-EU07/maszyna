@@ -1294,137 +1294,185 @@ glm::dvec3 editor_mode::cursor_on_straight(editor_track::straight const &Line) c
 	return cursor;
 }
 
-bool editor_mode::plan_double_slip(editor_track::straight const &Line, glm::dvec3 const &Point, editor_track::switch_template const &Shape, slip_plan &Plan, int const Side) const
+namespace
 {
-	Plan = slip_plan{};
-	// the crossing of the straight with the rail track nearest the cursor, whatever that track is: the slip goes there or
-	// nowhere, never to another crossing around
+
+// the crossing of the straight with the rail track nearest the cursor, whatever that track is: the slip goes there or
+// nowhere, never to another crossing around
+struct crossing_search
+{
+	editor_track::straight const &Line;
+	glm::dvec3 const &Point;
 	TTrack *nearest{nullptr};
 	glm::dvec2 crossing{0.0};
 	double best{kSlipReach};
-	auto const category{Line.tracks.empty() ? 1 : Line.tracks.front()->iCategoryFlag & 15};
-	for (auto *section : simulation::Region->sections(Point, 300.f))
-		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_paths)
+
+	void look_along(TTrack *track, segment_data const &path)
+	{
+		bezier const curve{path};
+		auto const straight{path.points[segment_data::point::control1] == glm::dvec3{} && path.points[segment_data::point::control2] == glm::dvec3{}};
+		int const pieces{straight ? 1 : 16};
+		auto previous{plan_of(path.points[segment_data::point::start])};
+		for (int i = 1; i <= pieces; ++i)
+		{
+			auto const next{straight ? plan_of(path.points[segment_data::point::end]) : plan_of(curve.point(static_cast<double>(i) / pieces))};
+			auto const segment{next - previous};
+			auto const determinant{cross(Line.direction, segment)};
+			if (std::abs(determinant) > 1e-9)
 			{
-				if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != category || std::find(Line.tracks.begin(), Line.tracks.end(), track) != Line.tracks.end())
-					continue;
-				for (auto const &path : track->m_paths)
+				auto const offset{previous - plan_of(Line.start)};
+				auto const along{cross(offset, segment) / determinant};
+				auto const fraction{cross(offset, Line.direction) / determinant};
+				auto const position{plan_of(Line.start) + Line.direction * along};
+				if (fraction >= -0.01 && fraction <= 1.01 && along >= 0.0 && along <= Line.length && glm::distance(position, plan_of(Point)) < best)
 				{
-					bezier const curve{path};
-					auto const straight{path.points[segment_data::point::control1] == glm::dvec3{} && path.points[segment_data::point::control2] == glm::dvec3{}};
-					int const pieces{straight ? 1 : 16};
-					auto previous{plan_of(path.points[segment_data::point::start])};
-					for (int i = 1; i <= pieces; ++i)
-					{
-						auto const next{straight ? plan_of(path.points[segment_data::point::end]) : plan_of(curve.point(static_cast<double>(i) / pieces))};
-						auto const segment{next - previous};
-						auto const determinant{cross(Line.direction, segment)};
-						if (std::abs(determinant) > 1e-9)
-						{
-							auto const offset{previous - plan_of(Line.start)};
-							auto const along{cross(offset, segment) / determinant};
-							auto const fraction{cross(offset, Line.direction) / determinant};
-							auto const position{plan_of(Line.start) + Line.direction * along};
-							if (fraction >= -0.01 && fraction <= 1.01 && along >= 0.0 && along <= Line.length && glm::distance(position, plan_of(Point)) < best)
-							{
-								best = glm::distance(position, plan_of(Point));
-								nearest = track;
-								crossing = position;
-							}
-						}
-						previous = next;
-					}
+					best = glm::distance(position, plan_of(Point));
+					nearest = track;
+					crossing = position;
 				}
 			}
+			previous = next;
+		}
+	}
+
+	void look_in(std::vector<TTrack *> const &paths, int const category)
+	{
+		for (auto *track : paths)
+		{
+			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != category || std::find(Line.tracks.begin(), Line.tracks.end(), track) != Line.tracks.end())
+				continue;
+			for (auto const &path : track->m_paths)
+				look_along(track, path);
+		}
+	}
+
+	void look()
+	{
+		auto const category{Line.tracks.empty() ? 1 : Line.tracks.front()->iCategoryFlag & 15};
+		for (auto *section : simulation::Region->sections(Point, 300.f))
+			for (auto const &cell : section->m_cells)
+				look_in(cell.m_paths, category);
+	}
+};
+
+bool slip_is_bent(TTrack const &Track)
+{
+	auto const known{switch_store::named(Track)};
+	return known.has_value() && known->main_radius != 0.0;
+}
+
+// the double slip nearest the point of these paths, nearer than the closest one so far
+void slip_in(std::vector<TTrack *> const &paths, glm::dvec3 const &Point, TTrack *&slip, double &closest)
+{
+	for (auto *track : paths)
+		if (track->eType == tt_Switch && false == track->m_editorremoved && track->DoubleSlip() && glm::distance(plan_of(track->location()), plan_of(Point)) < closest && false == slip_is_bent(*track))
+		{
+			closest = glm::distance(plan_of(track->location()), plan_of(Point));
+			slip = track;
+		}
+}
+
+TTrack *slip_near(glm::dvec3 const &Point, double &closest)
+{
+	TTrack *slip{nullptr};
+	for (auto *section : simulation::Region->sections(Point, 40.f))
+		for (auto const &cell : section->m_cells)
+			slip_in(cell.m_paths, Point, slip, closest);
+	return slip;
+}
+
+} // namespace
+
+// the curves of the slip for the angle of the tracks crossing, as long as the straights have room for them
+bool editor_mode::shape_slip(editor_track::straight const &Line, editor_track::switch_template const &Shape, double const Angle, double const Available, slip_plan &Plan)
+{
+	bool const plain{Shape.type == "Skrz"};
+	auto const *gauged{Line.tracks.front()};
+	auto const blade{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
+	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, Angle, 0.5 * std::abs(gauged->fTrackWidth) + gauged->rail_dimensions().head + 0.002, blade.first, blade.second)};
+	curve.tip = switch_design::cut_tip(Shape.rail, curve.radius);
+	auto half{plain ? Shape.a : curve.tangent()};
+	if (plain && half > Available)
+	{
+		half = Available;
+		if (half < 2.0)
+		{
+			Plan.problem = STR_C("Not enough straight track around the crossing");
+			return false;
+		}
+	}
+	else if (half > Available)
+	{
+		curve = curve.scaled(Available / half);
+		half = Available;
+		if (curve.radius < 50.0)
+		{
+			Plan.problem = STR_C("Not enough straight track around the crossing");
+			return false;
+		}
+		Plan.note = format(STR_C("R reduced to %d m, the straights end %d m from the crossing"), static_cast<int>(curve.radius), static_cast<int>(Available));
+	}
+	Plan.curve = curve;
+	Plan.half = half;
+	return true;
+}
+
+// the slip bringing its crossing track along, where no track crosses the straight
+bool editor_mode::plan_lone_slip(editor_track::straight const &Line, glm::dvec3 const &Point, editor_track::switch_template const &Shape, slip_plan &Plan, int const Side)
+{
+	Plan.lone = true;
+	Plan.problem = STR_C("No track crosses the selected straight under the cursor");
+	if (Side == 0 || Line.tracks.empty())
+		return false;
+	// no track crossing here: the slip brings the crossing one along, at its own angle, ahead to the side given, its ends free
+	auto const angle{std::atan(1.0 / (Shape.ratio > 0.0 ? Shape.ratio : 9.0))};
+	auto const first{Line.direction};
+	auto const direction{turned(first, static_cast<double>(Side) * angle)};
+	auto const alongfirst{std::clamp(glm::dot(plan_of(Point) - plan_of(Line.start), first), 0.0, Line.length)};
+	auto const crossingPoint{plan_of(Line.start) + first * alongfirst};
+	if (false == shape_slip(Line, Shape, angle, std::min(alongfirst, Line.length - alongfirst) - 0.5, Plan))
+		return false;
+	Plan.problem.clear();
+	auto const half{Plan.half};
+	auto const height = [&Line](double const Along) { return Line.start.y + Line.grade * Along; };
+	auto const at = [](glm::dvec2 const &Planar, double const Height) { return glm::dvec3{Planar.x, Height, Planar.y}; };
+	Plan.crossing = crossingPoint;
+	Plan.first = first;
+	Plan.direction = direction;
+	Plan.angle = angle;
+	Plan.alongfirst = alongfirst;
+	Plan.points = {at(crossingPoint - first * half, height(alongfirst - half)), at(crossingPoint + first * half, height(alongfirst + half)), at(crossingPoint - direction * half, height(alongfirst - half * std::cos(angle))),
+	               at(crossingPoint + direction * half, height(alongfirst + half * std::cos(angle)))};
+	// the straights of both tracks out to the joints of the template, past the frogs of the diamond, as far as the line has room
+	auto const reach{std::max(half, std::min(Shape.a, std::min(alongfirst, Line.length - alongfirst) - 0.5))};
+	Plan.reach = reach;
+	Plan.ends = {at(crossingPoint - first * reach, height(alongfirst - reach)), at(crossingPoint + first * reach, height(alongfirst + reach)), at(crossingPoint - direction * reach, height(alongfirst - reach * std::cos(angle))),
+	             at(crossingPoint + direction * reach, height(alongfirst + reach * std::cos(angle)))};
+	return true;
+}
+
+bool editor_mode::plan_double_slip(editor_track::straight const &Line, glm::dvec3 const &Point, editor_track::switch_template const &Shape, slip_plan &Plan, int const Side) const
+{
+	Plan = slip_plan{};
+	crossing_search search{Line, Point};
+	search.look();
+	auto *nearest{search.nearest};
+	auto const crossing{search.crossing};
 	// a double slip nearer the cursor than any crossing is replaced by the one chosen, one bent into a curve isn't: it's laid out of
 	// straights
 	if (Shape.type == "Rkpd")
 	{
-		TTrack *slip{nullptr};
 		double closest{25.0};
-		auto const bent = [](TTrack const &Track) {
-			auto const known{switch_store::named(Track)};
-			return known.has_value() && known->main_radius != 0.0;
-		};
-		for (auto *section : simulation::Region->sections(Point, 40.f))
-			for (auto const &cell : section->m_cells)
-				for (auto *track : cell.m_paths)
-					if (track->eType == tt_Switch && false == track->m_editorremoved && track->DoubleSlip() && glm::distance(plan_of(track->location()), plan_of(Point)) < closest && false == bent(*track))
-					{
-						closest = glm::distance(plan_of(track->location()), plan_of(Point));
-						slip = track;
-					}
-		if (slip != nullptr && (nearest == nullptr || closest < best))
+		auto *slip{slip_near(Point, closest)};
+		if (slip != nullptr && (nearest == nullptr || closest < search.best))
 		{
 			Plan.replaces = slip;
 			return true;
 		}
 	}
-	// the curves of the slip for the angle of the tracks crossing, as long as the straights have room for them
 	bool const plain{Shape.type == "Skrz"};
-	auto const shaped = [&](double const Angle, double const Available) {
-		auto const *gauged{Line.tracks.front()};
-		auto const blade{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
-		auto curve{editor_track::slip_of(Shape.radius, Shape.middle, Angle, 0.5 * std::abs(gauged->fTrackWidth) + gauged->rail_dimensions().head + 0.002, blade.first, blade.second)};
-		curve.tip = switch_design::cut_tip(Shape.rail, curve.radius);
-		auto half{plain ? Shape.a : curve.tangent()};
-		if (plain && half > Available)
-		{
-			half = Available;
-			if (half < 2.0)
-			{
-				Plan.problem = STR_C("Not enough straight track around the crossing");
-				return false;
-			}
-		}
-		else if (half > Available)
-		{
-			curve = curve.scaled(Available / half);
-			half = Available;
-			if (curve.radius < 50.0)
-			{
-				Plan.problem = STR_C("Not enough straight track around the crossing");
-				return false;
-			}
-			Plan.note = format(STR_C("R reduced to %d m, the straights end %d m from the crossing"), static_cast<int>(curve.radius), static_cast<int>(Available));
-		}
-		Plan.curve = curve;
-		Plan.half = half;
-		return true;
-	};
 	if (nearest == nullptr)
-	{
-		Plan.lone = true;
-		Plan.problem = STR_C("No track crosses the selected straight under the cursor");
-		if (Side == 0 || Line.tracks.empty())
-			return false;
-		// no track crossing here: the slip brings the crossing one along, at its own angle, ahead to the side given, its ends free
-		auto const angle{std::atan(1.0 / (Shape.ratio > 0.0 ? Shape.ratio : 9.0))};
-		auto const first{Line.direction};
-		auto const direction{turned(first, static_cast<double>(Side) * angle)};
-		auto const alongfirst{std::clamp(glm::dot(plan_of(Point) - plan_of(Line.start), first), 0.0, Line.length)};
-		auto const crossingPoint{plan_of(Line.start) + first * alongfirst};
-		if (false == shaped(angle, std::min(alongfirst, Line.length - alongfirst) - 0.5))
-			return false;
-		Plan.problem.clear();
-		auto const half{Plan.half};
-		auto const height = [&](double const Along) { return Line.start.y + Line.grade * Along; };
-		auto const at = [&](glm::dvec2 const &Planar, double const Height) { return glm::dvec3{Planar.x, Height, Planar.y}; };
-		Plan.crossing = crossingPoint;
-		Plan.first = first;
-		Plan.direction = direction;
-		Plan.angle = angle;
-		Plan.alongfirst = alongfirst;
-		Plan.points = {at(crossingPoint - first * half, height(alongfirst - half)), at(crossingPoint + first * half, height(alongfirst + half)), at(crossingPoint - direction * half, height(alongfirst - half * std::cos(angle))),
-		               at(crossingPoint + direction * half, height(alongfirst + half * std::cos(angle)))};
-		// the straights of both tracks out to the joints of the template, past the frogs of the diamond, as far as the line has room
-		auto const reach{std::max(half, std::min(Shape.a, std::min(alongfirst, Line.length - alongfirst) - 0.5))};
-		Plan.reach = reach;
-		Plan.ends = {at(crossingPoint - first * reach, height(alongfirst - reach)), at(crossingPoint + first * reach, height(alongfirst + reach)), at(crossingPoint - direction * reach, height(alongfirst - reach * std::cos(angle))),
-		             at(crossingPoint + direction * reach, height(alongfirst + reach * std::cos(angle)))};
-		return true;
-	}
+		return plan_lone_slip(Line, Point, Shape, Plan, Side);
 	if (nearest->eType != tt_Normal)
 	{
 		Plan.problem = STR_C("The track crossing here is a switch: a slip goes only where two straights cross");
@@ -1459,13 +1507,13 @@ bool editor_mode::plan_double_slip(editor_track::straight const &Line, glm::dvec
 	auto const alongfirst{glm::dot(crossing - plan_of(Line.start), Line.direction)};
 	auto const alongsecond{glm::dot(crossing - plan_of(second.start), second.direction)};
 	auto const available{std::min({alongfirst, Line.length - alongfirst, alongsecond, second.length - alongsecond}) - 0.5};
-	if (false == shaped(angle, available))
+	if (false == shape_slip(Line, Shape, angle, available, Plan))
 		return false;
 	auto const half{Plan.half};
-	auto const heightfirst = [&](double const Along) { return Line.start.y + Line.grade * Along; };
-	auto const heightsecond = [&](double const Along) { return second.start.y + second.grade * Along; };
+	auto const heightfirst = [&Line](double const Along) { return Line.start.y + Line.grade * Along; };
+	auto const heightsecond = [&second](double const Along) { return second.start.y + second.grade * Along; };
 	auto const sign{glm::dot(second.direction, direction) > 0.0 ? 1.0 : -1.0};
-	auto const at = [&](glm::dvec2 const &Planar, double const Height) { return glm::dvec3{Planar.x, Height, Planar.y}; };
+	auto const at = [](glm::dvec2 const &Planar, double const Height) { return glm::dvec3{Planar.x, Height, Planar.y}; };
 	Plan.other = nearest;
 	Plan.crossing = crossing;
 	Plan.first = first;
