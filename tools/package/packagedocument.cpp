@@ -298,6 +298,10 @@ public:
 	~PiecedWrites() {
 		world_source_prefab::MakeDefinitions(m_maker);
 		world_source_record::MakeRecords(m_making);
+		// the census of what the writes made is the load's or the compile's, which logs it, not the tool's: taken, so that it isn't
+		// left to the next of them
+		static_cast<void>(world_source_prefab::TakeCensus());
+		static_cast<void>(world_source_record::TakeCensus());
 	}
 
 private:

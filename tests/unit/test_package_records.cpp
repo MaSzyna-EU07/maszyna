@@ -231,7 +231,9 @@ TEST_CASE("the instances of the templates of a package are listed with the param
 	package.stamps = {{100, 0x1d000000, 0x1111}};
 	package.binary = true;
 	auto const path{scenery / "source" / "map.0a0b0c0d.eu07"};
-	REQUIRE(world_source::write(path.string(), package).empty());
+	auto const written{world_source::write(path.string(), package)};
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(written.empty());
 
 	package_tool::Document document;
 	REQUIRE(document.Open(path / "package.eu07") == "");
