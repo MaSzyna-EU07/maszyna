@@ -1300,82 +1300,695 @@ bool editor_mode::traced_from(std::vector<glm::dvec3> const &Points, std::vector
 	return index < Modes.size() && Modes[index] == lay_mode::curve;
 }
 
-bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<lay_mode> const &Modes, editor_track::snap_target const &End, lay_line_plan &Plan, std::string &Error, bool const Adjoining) const
+namespace
 {
-	auto const &tool{m_lay};
-	Plan = {};
-	auto &design{Plan.design};
-	design.norms = laying_norms();
-	design.shape = m_route.design.shape;
-	design.speed = design_speed(tool.start.track, End.track);
-	design.start = Points.front();
-	auto const joined{End.track != nullptr && glm::length(plan_of(End.direction)) > 1e-6};
-	// from a free end on a curve, or to one, the curve laid next to it turning its way goes on from its curvature: it begins right at the
-	// end, not on a straight, its transition going from that curvature. A line which doesn't turn its way begins from a straight there: out
-	// of the curve of a plain track by the transition lay_pieces lays, right at the end of the diverging track of a switch, as the switch
-	// goes on with a straight. The curve goes on only with a curve traced from it, the bends of straights begin with a straight
-	if (Adjoining)
-	{
-		if (tool.start.track != nullptr && glm::length(plan_of(tool.start.direction)) > 1e-6)
-			adjoining_curve(tool.start, false, traced_from(Points, Modes, false), design.norms.gauge, design);
-		if (joined)
-			adjoining_curve(End, true, traced_from(Points, Modes, true), design.norms.gauge, design);
-	}
-	auto const curved{design.start_curved || design.end_curved};
-	auto const from_straight = [&]() { return curved && lay_line(Points, Modes, End, Plan, Error, false); };
-	// the end of the transition out of the curve of the free end, the start of the line where a curve traced next to it is laid from a
-	// straight there; the same at the end
-	std::optional<std::pair<glm::dvec3, glm::dvec2>> easedstart;
-	std::optional<std::pair<glm::dvec3, glm::dvec2>> easedend;
-	// the points between the start and the end: a free end reached is the last point
-	auto const inner{Points.size() - (joined ? 1 : 0)};
-	auto const mode_of = [&](std::size_t const Index) { return Index < Modes.size() ? Modes[Index] : lay_mode::straights; };
-	auto const lifted = [](glm::dvec2 const &Point, double const Height) { return glm::dvec3{Point.x, Height, Point.y}; };
-	auto const apart = [&](glm::dvec2 const &Direction) {
-		if (glm::length(Direction) > 1e-6)
-			return true;
-		Error = STR_C("Two points lie on one another");
-		return false;
-	};
+// a point in the plan at a height
+glm::dvec3 lifted(glm::dvec2 const &Point, double const Height)
+{
+	return glm::dvec3{Point.x, Height, Point.y};
+}
 
-	// the straight the line goes on along: a point of it and, where it's fixed, its direction
-	auto anchor{Points.front()};
-	std::optional<glm::dvec2> along;
-	if (tool.start.track != nullptr && glm::length(plan_of(tool.start.direction)) > 1e-6)
-		along = glm::normalize(-plan_of(tool.start.direction));
-	auto const startdirection{along};
+// the straights meet where the two lines cross, ahead of both points
+bool lines_meet(glm::dvec2 const &From, glm::dvec2 const &Along, glm::dvec2 const &To, glm::dvec2 const &Arriving, glm::dvec2 &Point)
+{
+	double t;
+	double u;
+	if (false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
+		return false;
+	Point = From + Along * t;
+	return true;
+}
+
+// whether the free end is one of a switch
+bool at_switch(editor_track::snap_target const &Joint)
+{
+	return Joint.track != nullptr && Joint.track->eType == tt_Switch;
+}
+
+// how far along the line laid its curves reach
+double curves_reach(alignment::result const &Laid)
+{
+	double reach{0.0};
+	for (auto const &element : Laid.elements)
+		if (element.kind != alignment::element_kind::straight)
+			reach = std::max(reach, element.chainage + element.length);
+	return reach;
+}
+
+// the radius the last curve ends with
+double end_radius(alignment::vertex const &Vertex)
+{
+	return std::max(10.0, Vertex.arcs.empty() ? Vertex.radius : Vertex.arcs.back().radius);
+}
+
+// whether the curves fitted leave a straight at the start of the line, a few metres long at least
+bool starts_straight(alignment::design const &straight, alignment::trace_stretch const &Fit)
+{
+	constexpr double kStraightFirst{5.0};
+	if (Fit.vertices.empty())
+		return true;
+	auto trial{straight};
+	trial.vertices = Fit.vertices;
+	trial.norms.checked = false;
+	auto const laid{alignment::compute(trial)};
+	return laid.valid && false == laid.elements.empty() && laid.elements.front().kind == alignment::element_kind::straight && laid.elements.front().length >= kStraightFirst;
+}
+} // namespace
+
+// a line laid through the points clicked as it's worked out, from its start on: what lay_line works with
+struct editor_mode::line_layout
+{
 	struct bend
 	{
 		glm::dvec3 position{0.0};
 		alignment::vertex vertex;
 		bool corner{true};
 	};
-	std::vector<bend> bends;
-	// a bend clicked after a straight of a fixed direction goes onto it, as far along it as it was clicked
-	auto const onto = [&](glm::dvec3 const &Point) {
-		auto const distance{std::max(1.0, glm::dot(plan_of(Point - anchor), *along))};
-		Plan.guides.emplace_back(anchor, lifted(plan_of(anchor) + *along * (distance + std::max(30.0, 0.2 * distance)), anchor.y));
-		return lifted(plan_of(anchor) + *along * distance, Point.y);
-	};
-	// the straights meet where the two lines cross, ahead of both points
-	auto const meeting = [](glm::dvec2 const &From, glm::dvec2 const &Along, glm::dvec2 const &To, glm::dvec2 const &Arriving, glm::dvec2 &Point) {
-		double t;
-		double u;
-		if (false == geometry::lines_cross(From, Along, To, Arriving, t, u) || t <= 0.0 || u <= 0.0)
-			return false;
-		Point = From + Along * t;
-		return true;
-	};
-	auto const straight_bend = [&](glm::dvec3 Point) {
-		if (along.has_value())
-		{
-			Point = onto(Point);
-			along.reset();
-		}
-		bends.emplace_back(bend{Point, {}, true});
-		anchor = Point;
-	};
 
+	line_layout(editor_mode const &Editor, std::vector<glm::dvec3> const &Through, std::vector<lay_mode> const &Kinds, editor_track::snap_target const &Finish, lay_line_plan &Line, std::string &Problem);
+	// false where the line can't be laid, Error telling why; from_straight: it may be with its ends on a straight, not on the curves there
+	bool lay();
+	lay_mode mode_of(std::size_t const Index) const;
+	bool apart(glm::dvec2 const &Direction) const;
+	glm::dvec3 onto(glm::dvec3 const &Point) const;
+	void straight_bend(glm::dvec3 Point);
+	bool follow_points();
+	bool follow_start_curve();
+	bool find_end();
+	bool set_ends();
+	bool lay_shape();
+	void set_knots();
+
+	editor_mode const &editor;
+	std::vector<glm::dvec3> const &Points;
+	std::vector<lay_mode> const &Modes;
+	editor_track::snap_target const &End;
+	lay_line_plan &Plan;
+	std::string &Error;
+	lay_tool const &tool;
+	alignment::design &design;
+	bool joined{false};
+	// the points between the start and the end: a free end reached is the last point
+	std::size_t inner{0};
+	// the end of the transition out of the curve of the free end, the start of the line where a curve traced next to it is laid from a
+	// straight there; the same at the end
+	std::optional<std::pair<glm::dvec3, glm::dvec2>> easedstart;
+	std::optional<std::pair<glm::dvec3, glm::dvec2>> easedend;
+	// the straight the line goes on along: a point of it and, where it's fixed, its direction
+	glm::dvec3 anchor{0.0};
+	std::optional<glm::dvec2> along;
+	std::optional<glm::dvec2> startdirection;
+	std::vector<bend> bends;
+	// the end of the line and the way it comes into it
+	glm::dvec3 end{0.0};
+	glm::dvec2 ending{0.0};
+	bool from_straight{false};
+};
+
+// a stretch of the points clicked in the mode of the curve, from First up to Last, as a curve is fitted to it
+struct editor_mode::line_curve
+{
+	using bend = line_layout::bend;
+
+	line_curve(line_layout &Line, std::size_t const First, std::size_t const Last, bool const Reaching, bool const Fromend);
+	// the curve fitted and its bends added to the line; false as line_layout::lay
+	bool lay();
+	bool enter();
+	bool leave();
+	void set_base();
+	void leave_start_curve();
+	void leave_end_curve();
+	bool goes_on(glm::dvec2 const &Heading) const;
+	editor_track::easing easing(editor_track::snap_target const &Joint) const;
+	std::optional<alignment::trace_stretch> fit_to(glm::dvec2 const &Leaving, bool const Meanwhile, bool &Exact) const;
+	void fit_going_on();
+	void fit_into_end();
+	void fit_curve();
+	std::optional<double> short_of(alignment::trace_stretch const &Fit, glm::dvec2 const &Leaving) const;
+	std::optional<alignment::trace_stretch> fitted_heading(glm::dvec2 const &Heading);
+	glm::dvec2 closest_heading(alignment::trace_stretch &fit, glm::dvec2 const &chorded, double const step);
+	bool runs_through_last(alignment::trace_stretch const &fit, glm::dvec2 const &heading, glm::dvec2 const &chord) const;
+	std::optional<std::pair<alignment::trace_stretch, glm::dvec2>> clicked_straight();
+	void reach_last_point();
+	void turn_to_last_point(double const first, double const turn, double const ending);
+	bool add_bends();
+
+	line_layout &line;
+	editor_mode const &editor{line.editor};
+	std::vector<glm::dvec3> const &Points{line.Points};
+	editor_track::snap_target const &End{line.End};
+	std::string &Error{line.Error};
+	lay_tool const &tool{line.tool};
+	alignment::design &design{line.design};
+	std::vector<bend> &bends{line.bends};
+	glm::dvec3 const &anchor{line.anchor};
+	std::optional<glm::dvec2> const &along{line.along};
+	std::size_t last;
+	bool reaching;
+	// the stretch right from the free end the line starts at, and whether the curve of the end goes on into it: where it turns its way
+	bool fromend;
+	bool headed; // a point clicked after it in the mode of the straights
+	lay_trace trace;
+	std::vector<glm::dvec2> traced;
+	// the straight the curve comes from: the one of the free end or of the curve before, else the one through the last two
+	// points clicked before the curve, the last of them then no bend
+	glm::dvec3 entry{0.0};
+	glm::dvec2 entering{0.0};
+	// how far back the curve may begin before the point it comes from: up to the bend or the start before it, half the way back
+	// to a curve traced before, nothing before a free end
+	double behind{0.0};
+	// the first point clicked, with no heading of its own: the curve fitted may start out of it any way
+	bool loose{false};
+	glm::dvec3 exit{0.0};
+	glm::dvec2 leaving{0.0};
+	alignment::design base;
+	std::vector<glm::dvec2> fitted_points;
+	bool exact{true};
+	std::optional<alignment::trace_stretch> fitted;
+	std::optional<alignment::trace_stretch> going;
+	std::optional<alignment::trace_stretch> into;
+	// a fit of the straight clicked after the curve is still on the thread
+	bool straight_waiting{false};
+};
+
+editor_mode::line_curve::line_curve(line_layout &Line, std::size_t const First, std::size_t const Last, bool const Reaching, bool const Fromend)
+    : line{Line}, last{Last}, reaching{Reaching}, fromend{Fromend}, headed{false == Reaching && Last < Line.inner}
+{
+	for (auto k{First}; k < last; ++k)
+	{
+		trace.points.push_back(Points[k]);
+		traced.push_back(plan_of(Points[k]));
+	}
+}
+
+bool editor_mode::line_curve::goes_on(glm::dvec2 const &Heading) const
+{
+	return fromend && design.start_curved && cross(*along, Heading) * design.start_turn > 1e-9;
+}
+
+editor_track::easing editor_mode::line_curve::easing(editor_track::snap_target const &Joint) const
+{
+	return at_switch(Joint) ? editor_track::easing{} : editor_track::ease_out_of(*Joint.track, Joint.position, 0.0, design.speed, design.norms);
+}
+
+// the point and the way the curve comes from
+bool editor_mode::line_curve::enter()
+{
+	entry = anchor;
+	if (along.has_value())
+	{
+		entering = *along;
+		if (false == bends.empty())
+			behind = 0.5 * plan_distance(entry, bends.back().position);
+	}
+	else if (false == bends.empty() && bends.back().corner)
+	{
+		entry = bends.back().position;
+		bends.pop_back();
+		auto const before{bends.empty() ? Points.front() : bends.back().position};
+		entering = plan_of(entry - before);
+		behind = plan_distance(entry, before) * (bends.empty() || bends.back().corner ? 1.0 : 0.5);
+	}
+	else
+	{
+		entering = traced.front() - plan_of(anchor);
+		loose = bends.empty();
+	}
+	if (false == line.apart(entering))
+		return false;
+	entering = glm::normalize(entering);
+	return true;
+}
+
+// where the curve ends: at the free end the line finishes at, else at the last point clicked, heading as the circle through the last
+// three points does there; a point clicked after it in the mode of the straights, the curve heads for it there, the straight
+// to it as clicked
+bool editor_mode::line_curve::leave()
+{
+	exit = trace.points.back();
+	if (reaching)
+	{
+		exit = End.position;
+		leaving = glm::normalize(plan_of(End.direction));
+	}
+	else if (headed)
+	{
+		leaving = plan_of(Points[last]) - plan_of(exit);
+		if (false == line.apart(leaving))
+			return false;
+		leaving = glm::normalize(leaving);
+	}
+	else
+	{
+		std::vector chain{plan_of(entry)};
+		chain.insert(chain.end(), traced.begin(), traced.end());
+		leaving = heading_at_end(chain);
+		if (false == line.apart(leaving))
+			return false;
+		leaving = glm::normalize(leaving);
+	}
+	return true;
+}
+
+// the design the curve is fitted by: between the point it comes from and the one it ends at, or its ends out of the curves there
+void editor_mode::line_curve::set_base()
+{
+	base = design;
+	base.start = entry;
+	base.start_direction = entering;
+	base.end = exit;
+	base.end_direction = leaving;
+	// the curve may begin before the point the straight was clicked at; it ends where the last point is
+	base.start_reserve = behind;
+	base.end_reserve = 0.0;
+	// the curve of the free end it starts at goes on into it where it turns its way, as the one of the free end it finishes at;
+	// otherwise it begins, or ends, from a straight there: right at a switch, out of the curve of a plain track by a transition
+	fitted_points = traced;
+	base.start_curved = goes_on(leaving);
+	if (fromend && design.start_curved && false == base.start_curved)
+		leave_start_curve();
+	base.end_curved = reaching && design.end_curved && cross(entering, leaving) * design.end_turn > 1e-9;
+	if (reaching && design.end_curved && false == base.end_curved)
+		leave_end_curve();
+}
+
+void editor_mode::line_curve::leave_start_curve()
+{
+	design.start_curved = false;
+	if (auto const in{easing(tool.start)}; false == in.pieces.empty())
+	{
+		base.start = in.end;
+		base.start_direction = in.direction;
+		line.easedstart = std::make_pair(in.end, in.direction);
+		std::erase_if(fitted_points, [this, &in](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(entry)) <= in.length; });
+	}
+}
+
+void editor_mode::line_curve::leave_end_curve()
+{
+	design.end_curved = false;
+	if (auto const out{easing(End)}; false == out.pieces.empty())
+	{
+		base.end = out.end;
+		base.end_direction = -out.direction;
+		line.easedend = std::make_pair(out.end, -out.direction);
+		std::erase_if(fitted_points, [this, &out](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(exit)) <= out.length; });
+	}
+}
+
+// the curve fitted leaving that way
+std::optional<alignment::trace_stretch> editor_mode::line_curve::fit_to(glm::dvec2 const &Leaving, bool const Meanwhile, bool &Exact) const
+{
+	auto trial{base};
+	trial.end_direction = Leaving;
+	return fitted_points.empty() ? std::optional<alignment::trace_stretch>{alignment::trace_stretch{}} : editor.traced_stretch(trial, fitted_points, tool.radii, tool.straights_between, Meanwhile, &Exact);
+}
+
+// a curve going on from the curve of the free end the line starts at: fitted as its curvature runs from that of the end to the
+// last point, where it ends on the straight it comes out to; between the straights only where no such curve follows the points
+void editor_mode::line_curve::fit_going_on()
+{
+	if (base.start_curved && false == reaching && false == headed && false == fitted_points.empty())
+		if (auto const follows{editor.traced_stretch(base, fitted_points, tool.radii, tool.straights_between, true, &exact, true)}; follows.has_value() && follows->valid)
+			going = follows;
+	// from a switch the curve goes on at its radius; where that doesn't keep to the points, m, and they show a straight right at the
+	// switch, as the switch goes on with one, the curve fitted from it beginning a few metres on at least, not a curve of another
+	// radius right there, and keeping to them much closer, that one
+	constexpr double kGoingClose{0.08};
+	constexpr double kGoingWithin{0.3};
+	if (going.has_value() && base.start_held && (going->rms > kGoingClose || going->worst > kGoingWithin))
+	{
+		auto straight{base};
+		straight.start_curved = false;
+		if (auto const other{editor.traced_stretch(straight, fitted_points, tool.radii, tool.straights_between, true)}; other.has_value() && other->valid && other->rms < 0.75 * going->rms && starts_straight(straight, *other))
+		{
+			// the jump of the curvature there the switch has as it has one at its start: nothing to warn of
+			going.reset();
+			base.start_curved = false;
+			design.start_curved = false;
+			design.start_radius = 0.0;
+			design.start_turn = 0;
+		}
+	}
+}
+
+// the same into the curve of the free end the line finishes at, from the first point clicked: fitted from that end back, the
+// line starting from the first point on the straight the curve comes out of
+void editor_mode::line_curve::fit_into_end()
+{
+	if (false == going.has_value() && reaching && base.end_curved && loose && false == fitted_points.empty())
+	{
+		auto back{base};
+		back.start = base.end;
+		back.start_direction = -leaving;
+		back.start_curved = true;
+		back.start_held = base.end_held;
+		back.start_radius = base.end_radius;
+		back.start_turn = -base.end_turn;
+		back.start_cant = base.end_cant;
+		back.end = entry;
+		back.end_direction = -entering;
+		back.end_curved = false;
+		back.end_held = false;
+		back.end_reserve = 0.0;
+		back.start_reserve = back.end_reserve;
+		std::vector<glm::dvec2> points{fitted_points.rbegin(), fitted_points.rend()};
+		points.push_back(plan_of(entry));
+		if (auto const fit{editor.traced_stretch(back, points, tool.radii, tool.straights_between, true, &exact, true)}; fit.has_value() && fit->valid && false == fit->vertices.empty())
+			into = turned_round(*fit);
+	}
+}
+
+void editor_mode::line_curve::fit_curve()
+{
+	fit_going_on();
+	fit_into_end();
+	if (going.has_value())
+	{
+		fitted = going;
+		leaving = going->leaving;
+		base.end_direction = leaving;
+		// the arc of a switch going on ends abreast of the last point
+		exit = lifted(going->ending, exit.y);
+	}
+	else if (into.has_value())
+	{
+		fitted = into;
+		entering = into->leaving;
+		base.start_direction = entering;
+	}
+	else
+		fitted = fit_to(leaving, true, exact);
+}
+
+// how much of the line laid by the curves fitted is left after them, the straight they end with
+std::optional<double> editor_mode::line_curve::short_of(alignment::trace_stretch const &Fit, glm::dvec2 const &Leaving) const
+{
+	if (false == Fit.valid)
+		return std::nullopt;
+	auto trial{base};
+	trial.end_direction = Leaving;
+	trial.vertices = Fit.vertices;
+	trial.norms.checked = false;
+	auto const laid{alignment::compute(trial)};
+	if (false == laid.valid)
+		return std::nullopt;
+	return laid.length - curves_reach(laid);
+}
+
+std::optional<alignment::trace_stretch> editor_mode::line_curve::fitted_heading(glm::dvec2 const &Heading)
+{
+	bool again{true};
+	auto const fit{fit_to(Heading, false, again)};
+	if (false == fit.has_value())
+		straight_waiting = true;
+	if (false == fit.has_value() || false == fit->valid || fit->vertices.empty())
+		return std::nullopt;
+	return fit;
+}
+
+// the heading of two points clicked a little off is a little off too: turned a bit either way, and to where the closeness
+// to all the points says the bottom is, the heading the curve keeps closest to them with. A few fits more, done on the
+// thread from frame to frame while the cursor moves
+glm::dvec2 editor_mode::line_curve::closest_heading(alignment::trace_stretch &fit, glm::dvec2 const &chorded, double const step)
+{
+	auto const rotated = [&chorded](double const Angle) { return geometry::turned(chorded, Angle); };
+	// none for points clicked as closely as this: their heading is good as it is
+	constexpr double kClose{0.05};
+	auto const minus{fit.rms > kClose ? fitted_heading(rotated(-step)) : std::nullopt};
+	auto const plus{fit.rms > kClose ? fitted_heading(rotated(step)) : std::nullopt};
+	if (false == minus.has_value() || false == plus.has_value())
+		return chorded;
+	auto const centre{fit.rms};
+	auto angle{0.0};
+	if (minus->rms < fit.rms)
+	{
+		fit = *minus;
+		angle = -step;
+	}
+	if (plus->rms < fit.rms)
+	{
+		fit = *plus;
+		angle = step;
+	}
+	if (auto const bend{minus->rms - 2.0 * centre + plus->rms}; bend > 1e-12)
+	{
+		auto const bottom{std::clamp(0.5 * step * (minus->rms - plus->rms) / bend, -2.0 * step, 2.0 * step)};
+		if (auto const there{fitted_heading(rotated(bottom))}; there.has_value() && there->rms < fit.rms)
+		{
+			fit = *there;
+			angle = bottom;
+		}
+	}
+	return rotated(angle);
+}
+
+// whether the straight after the curves fitted goes through the last two points, or through the last one, the points before it showing
+// a line much flatter than the end of the curve
+bool editor_mode::line_curve::runs_through_last(alignment::trace_stretch const &fit, glm::dvec2 const &heading, glm::dvec2 const &chord) const
+{
+	constexpr double kFlatter{4.0};
+	auto const count{fitted_points.size()};
+	auto trial{base};
+	trial.end_direction = heading;
+	trial.vertices = fit.vertices;
+	trial.norms.checked = false;
+	auto const laid{alignment::compute(trial)};
+	if (false == laid.valid)
+		return false;
+	auto const reach{curves_reach(laid)};
+	auto const projections{alignment::project(laid, {fitted_points[count - 2], fitted_points[count - 1]})};
+	if (projections.size() < 2 || projections[1].chainage < reach)
+		return false;
+	if (projections[0].chainage < reach)
+	{
+		// the circle through the last three points
+		auto const before{fitted_points[count - 2] - fitted_points[count - 3]};
+		auto const turnCross{std::abs(cross(before, chord))};
+		auto const circle{turnCross > 1e-12 ? glm::length(before) * glm::length(chord) * glm::length(before + chord) / (2.0 * turnCross) : std::numeric_limits<double>::max()};
+		if (circle < kFlatter * end_radius(fit.vertices.back()))
+			return false;
+	}
+	return true;
+}
+
+// the last two points clicked on the straight after the curve, as the mode asks for: the straight goes through them, the curve
+// fitted with their heading ending before them; before the last one alone, where the last three points show a line much
+// flatter than the end of the curve. Only points showing the curve going on draw it on to the last one
+std::optional<std::pair<alignment::trace_stretch, glm::dvec2>> editor_mode::line_curve::clicked_straight()
+{
+	auto const count{fitted_points.size()};
+	if (count < 4)
+		return std::nullopt;
+	auto const chord{fitted_points[count - 1] - fitted_points[count - 2]};
+	if (glm::length(chord) < 1e-6)
+		return std::nullopt;
+	auto const chorded{glm::normalize(chord)};
+	auto const step{std::clamp(0.5 / glm::length(chord), 0.002, 0.03)};
+	auto fit{fitted_heading(chorded)};
+	if (false == fit.has_value())
+	{
+		// the two turned either way asked for with it, the thread fitting them one after another, not a frame after
+		if (straight_waiting && tool.whole)
+		{
+			fitted_heading(geometry::turned(chorded, -step));
+			fitted_heading(geometry::turned(chorded, step));
+		}
+		return std::nullopt;
+	}
+	auto const heading{closest_heading(*fit, chorded, step)};
+	if (false == runs_through_last(*fit, heading, chord))
+		return std::nullopt;
+	return std::make_pair(*fit, heading);
+}
+
+// the curve ends at the last point: where the one fitted ends short of it, the straight after it going on to the point, the line
+// leaves the point turning more, by bisection where it turns too much for a curve to reach the point. A few fits more, done on
+// the thread from frame to frame while the cursor moves
+void editor_mode::line_curve::reach_last_point()
+{
+	auto const turn{cross(entering, leaving) >= 0.0 ? 1.0 : -1.0};
+	auto const ending{end_radius(fitted->vertices.back())};
+	auto const first{short_of(*fitted, leaving)};
+	auto const straight{first.has_value() && *first > 0.5 ? clicked_straight() : std::nullopt};
+	if (straight.has_value())
+	{
+		fitted = straight->first;
+		leaving = straight->second;
+		base.end_direction = leaving;
+	}
+	else if (straight_waiting && tool.whole)
+	{
+		// the line waits for the straight: no more turns asked for meanwhile, the thread fitting them before it
+	}
+	else if (first.has_value() && *first > 0.5)
+		turn_to_last_point(*first, turn, ending);
+}
+
+// the way out of the curve turned on by as much as it takes to end at the last point, first m short of it
+void editor_mode::line_curve::turn_to_last_point(double const first, double const turn, double const ending)
+{
+	auto const turned = [this, turn](double const Angle) { return geometry::turned(leaving, turn * Angle); };
+	auto low{0.0};
+	auto lowshort{first};
+	std::optional<double> high;
+	auto best{fitted};
+	auto bestangle{0.0};
+	// by 15 degrees at most: more is no longer the heading the points show
+	constexpr double kMost{0.26};
+	auto angle{std::min(kMost, lowshort / ending)};
+	// the turn the line before was given first: the cursor has moved on a little since, it's near enough most often
+	if (tool.whole && editor.m_turned_last > 0.0)
+		angle = std::min(kMost, editor.m_turned_last);
+	auto waited{false};
+	for (int i = 0; i < 8; ++i)
+	{
+		bool again{true};
+		auto const trial{fit_to(turned(angle), false, again)};
+		if (false == trial.has_value())
+		{
+			waited = true;
+			break;
+		}
+		if (auto const left{short_of(*trial, turned(angle))}; left.has_value() && *left >= 0.0)
+		{
+			low = angle;
+			lowshort = *left;
+			best = trial;
+			bestangle = angle;
+			if (lowshort <= 0.5)
+				break;
+		}
+		else
+			high = angle;
+		if (false == high.has_value() && low >= kMost)
+			break;
+		angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
+	}
+	if (false == waited)
+		editor.m_turned_last = bestangle;
+	fitted = best;
+	leaving = turned(bestangle);
+	base.end_direction = leaving;
+}
+
+// the bends of the curves fitted put into the line, which goes on from where they end
+bool editor_mode::line_curve::add_bends()
+{
+	if (false == fitted.has_value())
+	{
+		Error = STR_C("Fitting the curve to the points...");
+		return false;
+	}
+	auto const &fit{*fitted};
+	if (false == fit.valid)
+	{
+		Error = STR_C("No curve follows the points clicked along it");
+		line.from_straight = true;
+		return false;
+	}
+	for (auto const &vertex : fit.vertices)
+		bends.emplace_back(bend{lifted(vertex.position, entry.y), vertex, false});
+	if (fit.vertices.empty())
+	{
+		// a straight: the two lines are one
+		exit = lifted(plan_of(entry) + entering * glm::dot(plan_of(exit - entry), entering), exit.y);
+		leaving = entering;
+	}
+	trace.offsets = fit.offsets;
+	trace.rms = fit.rms;
+	trace.worst = fit.worst;
+	trace.curves = fit.vertices.size();
+	line.Plan.traces.push_back(std::move(trace));
+	line.anchor = exit;
+	line.along = leaving;
+	return true;
+}
+
+bool editor_mode::line_curve::lay()
+{
+	if (false == enter() || false == leave())
+		return false;
+	set_base();
+	fit_curve();
+	if (false == going.has_value() && false == reaching && false == headed && exact && fitted.has_value() && fitted->valid && false == fitted->vertices.empty())
+		reach_last_point();
+	return add_bends();
+}
+
+editor_mode::line_layout::line_layout(editor_mode const &Editor, std::vector<glm::dvec3> const &Through, std::vector<lay_mode> const &Kinds, editor_track::snap_target const &Finish, lay_line_plan &Line, std::string &Problem)
+    : editor{Editor}, Points{Through}, Modes{Kinds}, End{Finish}, Plan{Line}, Error{Problem}, tool{Editor.m_lay}, design{Line.design}, joined{Finish.track != nullptr && glm::length(plan_of(Finish.direction)) > 1e-6},
+      inner{Through.size() - (joined ? 1 : 0)}, anchor{Through.front()}
+{
+	if (tool.start.track != nullptr && glm::length(plan_of(tool.start.direction)) > 1e-6)
+		along = glm::normalize(-plan_of(tool.start.direction));
+	startdirection = along;
+}
+
+editor_mode::lay_mode editor_mode::line_layout::mode_of(std::size_t const Index) const
+{
+	return Index < Modes.size() ? Modes[Index] : lay_mode::straights;
+}
+
+bool editor_mode::line_layout::apart(glm::dvec2 const &Direction) const
+{
+	if (glm::length(Direction) > 1e-6)
+		return true;
+	Error = STR_C("Two points lie on one another");
+	return false;
+}
+
+// a bend clicked after a straight of a fixed direction goes onto it, as far along it as it was clicked
+glm::dvec3 editor_mode::line_layout::onto(glm::dvec3 const &Point) const
+{
+	auto const distance{std::max(1.0, glm::dot(plan_of(Point - anchor), *along))};
+	Plan.guides.emplace_back(anchor, lifted(plan_of(anchor) + *along * (distance + std::max(30.0, 0.2 * distance)), anchor.y));
+	return lifted(plan_of(anchor) + *along * distance, Point.y);
+}
+
+void editor_mode::line_layout::straight_bend(glm::dvec3 Point)
+{
+	if (along.has_value())
+	{
+		Point = onto(Point);
+		along.reset();
+	}
+	bends.emplace_back(bend{Point, {}, true});
+	anchor = Point;
+}
+
+// one point of a curve right after a free end on a curve: the curve of the end goes on as far as abreast of the point, seen from
+// its centre, the line ending on it there; the curve fitted to the points once more of them are clicked
+bool editor_mode::line_layout::follow_start_curve()
+{
+	auto const radius{design.start_radius};
+	auto const side{design.start_turn > 0 ? 1.0 : -1.0};
+	auto const from{plan_of(anchor)};
+	glm::dvec2 const inward{-along->y * side, along->x * side};
+	auto const centre{from + inward * radius};
+	auto const outward{plan_of(Points[1]) - centre};
+	if (glm::length(outward) > 0.5)
+	{
+		// how far round the curve turns to there
+		auto sweep{std::fmod(side * (std::atan2(outward.y, outward.x) - std::atan2(from.y - centre.y, from.x - centre.x)), 2.0 * glm::pi<double>())};
+		if (sweep < 0.0)
+			sweep += 2.0 * glm::pi<double>();
+		if (sweep > 1e-3 && sweep < glm::pi<double>())
+		{
+			alignment::vertex curve;
+			curve.radius = radius;
+			curve.cant = design.start_cant;
+			bends.emplace_back(bend{lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false});
+			anchor = lifted(centre + glm::normalize(outward) * radius, Points[1].y);
+			along = turned(*along, side * sweep);
+			return true;
+		}
+	}
+	return false;
+}
+
+bool editor_mode::line_layout::follow_points()
+{
 	std::size_t i{1};
 	while (i < inner)
 	{
@@ -1385,445 +1998,32 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 		auto const reaching{last == inner && joined};
 		// the stretch right from the free end the line starts at, and whether the curve of the end goes on into it: where it turns its way
 		auto const fromend{bends.empty() && Plan.traces.empty() && along.has_value()};
-		auto const goes_on = [&](glm::dvec2 const &Heading) { return fromend && design.start_curved && cross(*along, Heading) * design.start_turn > 1e-9; };
-		// a line from the end of the diverging track of a switch which doesn't go on with its curve begins with a straight right there
-		auto const switched = [](editor_track::snap_target const &Joint) { return Joint.track != nullptr && Joint.track->eType == tt_Switch; };
-		auto const straight_from_end = [&]() {
-			if (fromend && switched(tool.start))
-				design.start_curved = false;
-		};
-		// one point of a curve right after a free end on a curve: the curve of the end goes on as far as abreast of the point, seen from
-		// its centre, the line ending on it there; the curve fitted to the points once more of them are clicked
-		if (i == 1 && last == 2 && false == reaching && fromend && design.start_curved && design.start_radius > 0.0)
+		if (i == 1 && last == 2 && false == reaching && fromend && design.start_curved && design.start_radius > 0.0 && follow_start_curve())
 		{
-			auto const radius{design.start_radius};
-			auto const side{design.start_turn > 0 ? 1.0 : -1.0};
-			auto const from{plan_of(anchor)};
-			glm::dvec2 const inward{-along->y * side, along->x * side};
-			auto const centre{from + inward * radius};
-			auto const outward{plan_of(Points[1]) - centre};
-			if (glm::length(outward) > 0.5)
-			{
-				// how far round the curve turns to there
-				auto sweep{std::fmod(side * (std::atan2(outward.y, outward.x) - std::atan2(from.y - centre.y, from.x - centre.x)), 2.0 * glm::pi<double>())};
-				if (sweep < 0.0)
-					sweep += 2.0 * glm::pi<double>();
-				if (sweep > 1e-3 && sweep < glm::pi<double>())
-				{
-					alignment::vertex curve;
-					curve.radius = radius;
-					curve.cant = design.start_cant;
-					bends.emplace_back(bend{lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false});
-					anchor = lifted(centre + glm::normalize(outward) * radius, Points[1].y);
-					along = turned(*along, side * sweep);
-					i = last;
-					continue;
-				}
-			}
+			i = last;
+			continue;
 		}
 		// a bend of straights, or a point of a curve too alone to make one
 		if (last == i || (last - i < 2 && false == reaching))
 		{
-			straight_from_end();
+			// a line from the end of the diverging track of a switch which doesn't go on with its curve begins with a straight right there
+			if (fromend && at_switch(tool.start))
+				design.start_curved = false;
 			straight_bend(Points[i]);
 			++i;
 			continue;
 		}
-		lay_trace trace;
-		std::vector<glm::dvec2> traced;
-		for (auto k{i}; k < last; ++k)
-		{
-			trace.points.push_back(Points[k]);
-			traced.push_back(plan_of(Points[k]));
-		}
+		line_curve curve{*this, i, last, reaching, fromend};
 		i = last;
-		// the straight the curve comes from: the one of the free end or of the curve before, else the one through the last two
-		// points clicked before the curve, the last of them then no bend
-		auto entry{anchor};
-		glm::dvec2 entering;
-		// how far back the curve may begin before the point it comes from: up to the bend or the start before it, half the way back
-		// to a curve traced before, nothing before a free end
-		double behind{0.0};
-		// the first point clicked, with no heading of its own: the curve fitted may start out of it any way
-		auto loose{false};
-		if (along.has_value())
-		{
-			entering = *along;
-			if (false == bends.empty())
-				behind = 0.5 * plan_distance(entry, bends.back().position);
-		}
-		else if (false == bends.empty() && bends.back().corner)
-		{
-			entry = bends.back().position;
-			bends.pop_back();
-			auto const before{bends.empty() ? Points.front() : bends.back().position};
-			entering = plan_of(entry - before);
-			behind = plan_distance(entry, before) * (bends.empty() || bends.back().corner ? 1.0 : 0.5);
-		}
-		else
-		{
-			entering = traced.front() - plan_of(anchor);
-			loose = bends.empty();
-		}
-		if (false == apart(entering))
+		if (false == curve.lay())
 			return false;
-		entering = glm::normalize(entering);
-		// where the curve ends: at the free end the line finishes at, else at the last point clicked, heading as the circle through the last
-		// three points does there; a point clicked after it in the mode of the straights, the curve heads for it there, the straight
-		// to it as clicked
-		auto exit{trace.points.back()};
-		glm::dvec2 leaving;
-		auto const headed{false == reaching && last < inner};
-		if (reaching)
-		{
-			exit = End.position;
-			leaving = glm::normalize(plan_of(End.direction));
-		}
-		else if (headed)
-		{
-			leaving = plan_of(Points[last]) - plan_of(exit);
-			if (false == apart(leaving))
-				return false;
-			leaving = glm::normalize(leaving);
-		}
-		else
-		{
-			std::vector chain{plan_of(entry)};
-			chain.insert(chain.end(), traced.begin(), traced.end());
-			leaving = heading_at_end(chain);
-			if (false == apart(leaving))
-				return false;
-			leaving = glm::normalize(leaving);
-		}
-		auto base{design};
-		base.start = entry;
-		base.start_direction = entering;
-		base.end = exit;
-		base.end_direction = leaving;
-		// the curve may begin before the point the straight was clicked at; it ends where the last point is
-		base.start_reserve = behind;
-		base.end_reserve = 0.0;
-		// the curve of the free end it starts at goes on into it where it turns its way, as the one of the free end it finishes at;
-		// otherwise it begins, or ends, from a straight there: right at a switch, out of the curve of a plain track by a transition
-		std::vector<glm::dvec2> fitted_points{traced};
-		auto const easing = [&](editor_track::snap_target const &Joint) { return switched(Joint) ? editor_track::easing{} : editor_track::ease_out_of(*Joint.track, Joint.position, 0.0, design.speed, design.norms); };
-		base.start_curved = goes_on(leaving);
-		if (fromend && design.start_curved && false == base.start_curved)
-		{
-			design.start_curved = false;
-			if (auto const in{easing(tool.start)}; false == in.pieces.empty())
-			{
-				base.start = in.end;
-				base.start_direction = in.direction;
-				easedstart = std::make_pair(in.end, in.direction);
-				std::erase_if(fitted_points, [&entry, &in](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(entry)) <= in.length; });
-			}
-		}
-		base.end_curved = reaching && design.end_curved && cross(entering, leaving) * design.end_turn > 1e-9;
-		if (reaching && design.end_curved && false == base.end_curved)
-		{
-			design.end_curved = false;
-			if (auto const out{easing(End)}; false == out.pieces.empty())
-			{
-				base.end = out.end;
-				base.end_direction = -out.direction;
-				easedend = std::make_pair(out.end, -out.direction);
-				std::erase_if(fitted_points, [&exit, &out](glm::dvec2 const &Point) { return glm::distance(Point, plan_of(exit)) <= out.length; });
-			}
-		}
-		{
-			auto const fit_to = [&](glm::dvec2 const &Leaving, bool const Meanwhile, bool &Exact) {
-				auto trial{base};
-				trial.end_direction = Leaving;
-				return fitted_points.empty() ? std::optional<alignment::trace_stretch>{alignment::trace_stretch{}} : traced_stretch(trial, fitted_points, tool.radii, tool.straights_between, Meanwhile, &Exact);
-			};
-			// a curve going on from the curve of the free end the line starts at: fitted as its curvature runs from that of the end to the
-			// last point, where it ends on the straight it comes out to; between the straights only where no such curve follows the points
-			bool exact{true};
-			std::optional<alignment::trace_stretch> fitted;
-			std::optional<alignment::trace_stretch> going;
-			if (base.start_curved && false == reaching && false == headed && false == fitted_points.empty())
-				if (auto const along{traced_stretch(base, fitted_points, tool.radii, tool.straights_between, true, &exact, true)}; along.has_value() && along->valid)
-					going = along;
-			// from a switch the curve goes on at its radius; where that doesn't keep to the points, m, and they show a straight right at the
-			// switch, as the switch goes on with one, the curve fitted from it beginning a few metres on at least, not a curve of another
-			// radius right there, and keeping to them much closer, that one
-			constexpr double kGoingClose{0.08};
-			constexpr double kGoingWithin{0.3};
-			constexpr double kStraightFirst{5.0};
-			if (going.has_value() && base.start_held && (going->rms > kGoingClose || going->worst > kGoingWithin))
-			{
-				auto straight{base};
-				straight.start_curved = false;
-				auto const straight_first = [&](alignment::trace_stretch const &Fit) {
-					if (Fit.vertices.empty())
-						return true;
-					auto trial{straight};
-					trial.vertices = Fit.vertices;
-					trial.norms.checked = false;
-					auto const laid{alignment::compute(trial)};
-					return laid.valid && false == laid.elements.empty() && laid.elements.front().kind == alignment::element_kind::straight && laid.elements.front().length >= kStraightFirst;
-				};
-				if (auto const other{traced_stretch(straight, fitted_points, tool.radii, tool.straights_between, true)}; other.has_value() && other->valid && other->rms < 0.75 * going->rms && straight_first(*other))
-				{
-					// the jump of the curvature there the switch has as it has one at its start: nothing to warn of
-					going.reset();
-					base.start_curved = false;
-					design.start_curved = false;
-					design.start_radius = 0.0;
-					design.start_turn = 0;
-				}
-			}
-			// the same into the curve of the free end the line finishes at, from the first point clicked: fitted from that end back, the
-			// line starting from the first point on the straight the curve comes out of
-			std::optional<alignment::trace_stretch> into;
-			if (false == going.has_value() && reaching && base.end_curved && loose && false == fitted_points.empty())
-			{
-				auto back{base};
-				back.start = base.end;
-				back.start_direction = -leaving;
-				back.start_curved = true;
-				back.start_held = base.end_held;
-				back.start_radius = base.end_radius;
-				back.start_turn = -base.end_turn;
-				back.start_cant = base.end_cant;
-				back.end = entry;
-				back.end_direction = -entering;
-				back.end_curved = false;
-				back.end_held = false;
-				back.end_reserve = 0.0;
-				back.start_reserve = back.end_reserve;
-				std::vector<glm::dvec2> points{fitted_points.rbegin(), fitted_points.rend()};
-				points.push_back(plan_of(entry));
-				if (auto const fit{traced_stretch(back, points, tool.radii, tool.straights_between, true, &exact, true)}; fit.has_value() && fit->valid && false == fit->vertices.empty())
-					into = turned_round(*fit);
-			}
-			if (going.has_value())
-			{
-				fitted = going;
-				leaving = going->leaving;
-				base.end_direction = leaving;
-				// the arc of a switch going on ends abreast of the last point
-				exit = lifted(going->ending, exit.y);
-			}
-			else if (into.has_value())
-			{
-				fitted = into;
-				entering = into->leaving;
-				base.start_direction = entering;
-			}
-			else
-				fitted = fit_to(leaving, true, exact);
-			// the curve ends at the last point: where the one fitted ends short of it, the straight after it going on to the point, the line
-			// leaves the point turning more, by bisection where it turns too much for a curve to reach the point. A few fits more, done on
-			// the thread from frame to frame while the cursor moves
-			if (false == going.has_value() && false == reaching && false == headed && exact && fitted.has_value() && fitted->valid && false == fitted->vertices.empty())
-			{
-				// how far along the line laid its curves reach
-				auto const curves_reach = [](alignment::result const &Laid) {
-					double reach{0.0};
-					for (auto const &element : Laid.elements)
-						if (element.kind != alignment::element_kind::straight)
-							reach = std::max(reach, element.chainage + element.length);
-					return reach;
-				};
-				// the radius the last curve ends with
-				auto const end_radius = [](alignment::vertex const &Vertex) { return std::max(10.0, Vertex.arcs.empty() ? Vertex.radius : Vertex.arcs.back().radius); };
-				auto const short_of = [&](alignment::trace_stretch const &Fit, glm::dvec2 const &Leaving) -> std::optional<double> {
-					if (false == Fit.valid)
-						return std::nullopt;
-					auto trial{base};
-					trial.end_direction = Leaving;
-					trial.vertices = Fit.vertices;
-					trial.norms.checked = false;
-					auto const laid{alignment::compute(trial)};
-					if (false == laid.valid)
-						return std::nullopt;
-					return laid.length - curves_reach(laid);
-				};
-				auto const turn{cross(entering, leaving) >= 0.0 ? 1.0 : -1.0};
-				auto const turned = [&](double const Angle) { return geometry::turned(leaving, turn * Angle); };
-				auto const ending{end_radius(fitted->vertices.back())};
-				// the last two points clicked on the straight after the curve, as the mode asks for: the straight goes through them, the curve
-				// fitted with their heading ending before them; before the last one alone, where the last three points show a line much
-				// flatter than the end of the curve. Only points showing the curve going on draw it on to the last one
-				// a fit of the straight clicked after the curve is still on the thread
-				bool straight_waiting{false};
-				auto const clicked_straight = [&]() -> std::optional<std::pair<alignment::trace_stretch, glm::dvec2>> {
-					constexpr double kFlatter{4.0};
-					auto const count{fitted_points.size()};
-					if (count < 4)
-						return std::nullopt;
-					auto const chord{fitted_points[count - 1] - fitted_points[count - 2]};
-					if (glm::length(chord) < 1e-6)
-						return std::nullopt;
-					auto const fitted_heading = [&](glm::dvec2 const &Heading) -> std::optional<alignment::trace_stretch> {
-						bool again{true};
-						auto const fit{fit_to(Heading, false, again)};
-						if (false == fit.has_value())
-							straight_waiting = true;
-						if (false == fit.has_value() || false == fit->valid || fit->vertices.empty())
-							return std::nullopt;
-						return fit;
-					};
-					auto const chorded{glm::normalize(chord)};
-					auto heading{chorded};
-					// the heading of two points clicked a little off is a little off too: turned a bit either way, and to where the closeness
-					// to all the points says the bottom is, the heading the curve keeps closest to them with. A few fits more, done on the
-					// thread from frame to frame while the cursor moves
-					auto const rotated = [&](double const Angle) { return geometry::turned(chorded, Angle); };
-					// none for points clicked as closely as this: their heading is good as it is
-					constexpr double kClose{0.05};
-					auto const step{std::clamp(0.5 / glm::length(chord), 0.002, 0.03)};
-					auto fit{fitted_heading(heading)};
-					if (false == fit.has_value())
-					{
-						// the two turned either way asked for with it, the thread fitting them one after another, not a frame after
-						if (straight_waiting && tool.whole)
-						{
-							fitted_heading(rotated(-step));
-							fitted_heading(rotated(step));
-						}
-						return std::nullopt;
-					}
-					auto const minus{fit->rms > kClose ? fitted_heading(rotated(-step)) : std::nullopt};
-					auto const plus{fit->rms > kClose ? fitted_heading(rotated(step)) : std::nullopt};
-					if (minus.has_value() && plus.has_value())
-					{
-						auto const centre{fit->rms};
-						auto angle{0.0};
-						if (minus->rms < fit->rms)
-						{
-							fit = minus;
-							angle = -step;
-						}
-						if (plus->rms < fit->rms)
-						{
-							fit = plus;
-							angle = step;
-						}
-						if (auto const bend{minus->rms - 2.0 * centre + plus->rms}; bend > 1e-12)
-						{
-							auto const bottom{std::clamp(0.5 * step * (minus->rms - plus->rms) / bend, -2.0 * step, 2.0 * step)};
-							if (auto const there{fitted_heading(rotated(bottom))}; there.has_value() && there->rms < fit->rms)
-							{
-								fit = there;
-								angle = bottom;
-							}
-						}
-						heading = rotated(angle);
-					}
-					auto trial{base};
-					trial.end_direction = heading;
-					trial.vertices = fit->vertices;
-					trial.norms.checked = false;
-					auto const laid{alignment::compute(trial)};
-					if (false == laid.valid)
-						return std::nullopt;
-					auto const reach{curves_reach(laid)};
-					auto const projections{alignment::project(laid, {fitted_points[count - 2], fitted_points[count - 1]})};
-					if (projections.size() < 2 || projections[1].chainage < reach)
-						return std::nullopt;
-					if (projections[0].chainage < reach)
-					{
-						// the circle through the last three points
-						auto const before{fitted_points[count - 2] - fitted_points[count - 3]};
-						auto const turnCross{std::abs(cross(before, chord))};
-						auto const circle{turnCross > 1e-12 ? glm::length(before) * glm::length(chord) * glm::length(before + chord) / (2.0 * turnCross) : std::numeric_limits<double>::max()};
-						if (circle < kFlatter * end_radius(fit->vertices.back()))
-							return std::nullopt;
-					}
-					return std::make_pair(*fit, heading);
-				};
-				auto const first{short_of(*fitted, leaving)};
-				auto const straight{first.has_value() && *first > 0.5 ? clicked_straight() : std::nullopt};
-				if (straight.has_value())
-				{
-					fitted = straight->first;
-					leaving = straight->second;
-					base.end_direction = leaving;
-				}
-				else if (straight_waiting && tool.whole)
-				{
-					// the line waits for the straight: no more turns asked for meanwhile, the thread fitting them before it
-				}
-				else if (first.has_value() && *first > 0.5)
-				{
-					auto low{0.0};
-					auto lowshort{*first};
-					std::optional<double> high;
-					auto best{fitted};
-					auto bestangle{0.0};
-					// by 15 degrees at most: more is no longer the heading the points show
-					constexpr double kMost{0.26};
-					auto angle{std::min(kMost, lowshort / ending)};
-					// the turn the line before was given first: the cursor has moved on a little since, it's near enough most often
-					if (tool.whole && m_turned_last > 0.0)
-						angle = std::min(kMost, m_turned_last);
-					auto waited{false};
-					for (int i = 0; i < 8; ++i)
-					{
-						bool again{true};
-						auto const trial{fit_to(turned(angle), false, again)};
-						if (false == trial.has_value())
-						{
-							waited = true;
-							break;
-						}
-						if (auto const left{short_of(*trial, turned(angle))}; left.has_value() && *left >= 0.0)
-						{
-							low = angle;
-							lowshort = *left;
-							best = trial;
-							bestangle = angle;
-							if (lowshort <= 0.5)
-								break;
-						}
-						else
-							high = angle;
-						if (false == high.has_value() && low >= kMost)
-							break;
-						angle = high.has_value() ? 0.5 * (low + *high) : std::min(kMost, low + lowshort / ending);
-					}
-					if (false == waited)
-						m_turned_last = bestangle;
-					fitted = best;
-					leaving = turned(bestangle);
-					base.end_direction = leaving;
-				}
-			}
-			if (false == fitted.has_value())
-			{
-				Error = STR_C("Fitting the curve to the points...");
-				return false;
-			}
-			auto const &fit{*fitted};
-			if (false == fit.valid)
-			{
-				Error = STR_C("No curve follows the points clicked along it");
-				return from_straight();
-			}
-			for (auto const &vertex : fit.vertices)
-				bends.emplace_back(bend{lifted(vertex.position, entry.y), vertex, false});
-			if (fit.vertices.empty())
-			{
-				// a straight: the two lines are one
-				exit = lifted(plan_of(entry) + entering * glm::dot(plan_of(exit - entry), entering), exit.y);
-				leaving = entering;
-			}
-			trace.offsets = fit.offsets;
-			trace.rms = fit.rms;
-			trace.worst = fit.worst;
-			trace.curves = fit.vertices.size();
-		}
-		Plan.traces.push_back(std::move(trace));
-		anchor = exit;
-		along = leaving;
 	}
+	return true;
+}
 
-	// the end: the free end reached, the end of a curve traced, or the last point clicked
-	glm::dvec3 end;
-	glm::dvec2 ending;
+// the end: the free end reached, the end of a curve traced, or the last point clicked
+bool editor_mode::line_layout::find_end()
+{
 	if (joined)
 	{
 		end = End.position;
@@ -1832,7 +2032,7 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 		{
 			// from the straight out of a curve traced to the one of the free end: a bend where they meet
 			glm::dvec2 corner;
-			if (meeting(plan_of(anchor), *along, plan_of(end), -ending, corner))
+			if (lines_meet(plan_of(anchor), *along, plan_of(end), -ending, corner))
 				bends.emplace_back(bend{lifted(corner, anchor.y), {}, true});
 		}
 	}
@@ -1855,6 +2055,12 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 			return false;
 		ending = glm::normalize(ending);
 	}
+	return true;
+}
+
+// the ends of the design, and the ways the line leaves the one and comes into the other
+bool editor_mode::line_layout::set_ends()
+{
 	if (plan_distance(end, Points.front()) < 1.0)
 	{
 		Error = STR_C("Click at least two points");
@@ -1885,6 +2091,11 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 		Error = STR_C("The last point clicked lies past the free end: the track can't come into it from there");
 		return false;
 	}
+	return true;
+}
+
+bool editor_mode::line_layout::lay_shape()
+{
 	for (auto const &bend : bends)
 	{
 		auto vertex{bend.corner ? alignment::vertex{} : bend.vertex};
@@ -1897,13 +2108,19 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 		design.vertices.front().offset = glm::dot(plan_of(bends.front().position - design.start), design.start_direction);
 		design.vertices.back().offset = glm::dot(plan_of(end - bends.back().position), design.end_direction);
 	}
-	Plan.shape = alignment::ease_corners(design, Plan.corners, {}, bends_fit());
+	Plan.shape = alignment::ease_corners(design, Plan.corners, {}, editor.bends_fit());
 	if (false == Plan.shape.valid)
 	{
 		Error = Plan.shape.errors.empty() ? std::string{STR_C("The track can't be laid through these points")} : Plan.shape.errors.front();
-		return from_straight();
+		from_straight = true;
+		return false;
 	}
-	// the grade breaks at the bends which stayed bends; along a curve, traced or made of bends, it goes on even from end to end
+	return true;
+}
+
+// the grade breaks at the bends which stayed bends; along a curve, traced or made of bends, it goes on even from end to end
+void editor_mode::line_layout::set_knots()
+{
 	for (std::size_t k = 0; k < design.vertices.size() && k < Plan.corners.size(); ++k)
 	{
 		if (Plan.corners[k] != 1)
@@ -1915,7 +2132,42 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 				break;
 			}
 	}
+}
+
+bool editor_mode::line_layout::lay()
+{
+	if (false == follow_points() || false == find_end() || false == set_ends() || false == lay_shape())
+		return false;
+	set_knots();
 	return true;
+}
+
+bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<lay_mode> const &Modes, editor_track::snap_target const &End, lay_line_plan &Plan, std::string &Error, bool const Adjoining) const
+{
+	auto const &tool{m_lay};
+	Plan = {};
+	auto &design{Plan.design};
+	design.norms = laying_norms();
+	design.shape = m_route.design.shape;
+	design.speed = design_speed(tool.start.track, End.track);
+	design.start = Points.front();
+	auto const joined{End.track != nullptr && glm::length(plan_of(End.direction)) > 1e-6};
+	// from a free end on a curve, or to one, the curve laid next to it turning its way goes on from its curvature: it begins right at the
+	// end, not on a straight, its transition going from that curvature. A line which doesn't turn its way begins from a straight there: out
+	// of the curve of a plain track by the transition lay_pieces lays, right at the end of the diverging track of a switch, as the switch
+	// goes on with a straight. The curve goes on only with a curve traced from it, the bends of straights begin with a straight
+	if (Adjoining)
+	{
+		if (tool.start.track != nullptr && glm::length(plan_of(tool.start.direction)) > 1e-6)
+			adjoining_curve(tool.start, false, traced_from(Points, Modes, false), design.norms.gauge, design);
+		if (joined)
+			adjoining_curve(End, true, traced_from(Points, Modes, true), design.norms.gauge, design);
+	}
+	auto const curved{design.start_curved || design.end_curved};
+	line_layout line{*this, Points, Modes, End, Plan, Error};
+	if (line.lay())
+		return true;
+	return line.from_straight && curved && lay_line(Points, Modes, End, Plan, Error, false);
 }
 
 namespace
