@@ -94,9 +94,14 @@ std::string test::number(double const Value)
 	return text == "-0" ? "0" : text;
 }
 
+bool test::dumping()
+{
+	return dump_folder() != nullptr;
+}
+
 int test::runs(int const Kept, int const Dumped)
 {
-	return dump_folder() != nullptr ? Dumped : Kept;
+	return dumping() ? Dumped : Kept;
 }
 
 void test::check_golden_text(std::string_view const Name, std::string const &Text)

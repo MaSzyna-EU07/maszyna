@@ -16,5 +16,6 @@ void check_golden_text(std::string_view Name, std::string const &Text);
 
 // how many runs of its own numbers a test makes: Kept in the repository, many more to set two builds side by side
 int runs(int Kept, int Dumped);
+bool dumping();
 
 } // namespace test

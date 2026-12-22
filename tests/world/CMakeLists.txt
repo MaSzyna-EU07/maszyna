@@ -13,9 +13,12 @@ add_executable(${WORLD_TESTS_NAME}
 	${WORLD_TEST_SOURCES}
 	"${CMAKE_SOURCE_DIR}/world/TrkFoll.cpp"
 	"${CMAKE_SOURCE_DIR}/world/RoadPoint.cpp"
-	# what it goes by, and the nodes of the scene
+	"${CMAKE_SOURCE_DIR}/scene/sceneterrain.cpp"
+	# what they go by, the nodes of the scene and the scene itself
+	"${CMAKE_SOURCE_DIR}/scene/scene.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/scenenode.cpp"
+	"${CMAKE_SOURCE_DIR}/model/vertex.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp")
