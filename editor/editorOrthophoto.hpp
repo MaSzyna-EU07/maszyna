@@ -281,6 +281,13 @@ class editor_orthophoto
 	bool hurry_tile(tile_key const &Key, int Distance);
 	tile_key camera_tile(glm::dvec3 const &Camera) const;
 	glm::dvec2 tile_corner(tile_key const &Key) const; // world (x,z) of the north-west corner
+	void take_results(double const Now);
+	// of the tile from the one of the camera (Chebyshev)
+	int camera_distance(tile_key const &Key) const;
+	void settle_alpha(double const Now);
+	void evict_tiles();
+	void request_tile(tile_key const &Key, double const Now);
+	std::map<tile_key, tile>::iterator nearest_ungrounded();
 	void schedule(tile_key const &Key, tile &Tile, int Level, std::uint8_t Alpha);
 	std::uint8_t texture_alpha() const; // alpha the textures should carry with the current settings
 	std::size_t apply(result &Result, double Now); // returns bytes uploaded

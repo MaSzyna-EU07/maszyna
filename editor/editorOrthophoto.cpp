@@ -1739,11 +1739,9 @@ void editor_orthophoto::update_scene()
 	}
 }
 
-void editor_orthophoto::update(glm::dvec3 const &Camera)
+// finished work, within a per-frame upload budget
+void editor_orthophoto::take_results(double const Now)
 {
-	double const now = steady_seconds();
-
-	// finished work first, within a per-frame upload budget
 	std::size_t uploaded{0};
 	while (uploaded < upload_budget)
 	{
@@ -1759,8 +1757,104 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 			m_done.pop_front();
 		}
 		if (m_enabled)
-			uploaded += apply(done, now);
+			uploaded += apply(done, Now);
 	}
+}
+
+int editor_orthophoto::camera_distance(tile_key const &Key) const
+{
+	return std::max(std::abs(Key.first - m_camera_tile.first), std::abs(Key.second - m_camera_tile.second));
+}
+
+// opacity of the scene shapes: the tiles are read again with the new alpha once the slider stops moving
+void editor_orthophoto::settle_alpha(double const Now)
+{
+	std::uint8_t const alpha = texture_alpha();
+	if (alpha != m_alpha_pending)
+	{
+		m_alpha_pending = alpha;
+		m_alpha_changed = Now;
+	}
+	if (m_alpha != m_alpha_pending && Now - m_alpha_changed > 0.3)
+		m_alpha = m_alpha_pending;
+}
+
+// the tiles which left the area around the camera
+void editor_orthophoto::evict_tiles()
+{
+	int const radius = m_config.radius;
+	bool evicted{false};
+	for (auto it = m_tiles.begin(); it != m_tiles.end();)
+	{
+		if (camera_distance(it->first) > radius)
+		{
+			release_tile(it->second);
+			it = m_tiles.erase(it);
+			evicted = true;
+		}
+		else
+			++it;
+	}
+	if (evicted)
+	{
+		std::scoped_lock lock(m_mutex);
+		std::erase_if(m_queue, [this, radius](job const &Job) { return camera_distance(Job.key) > radius; });
+	}
+}
+
+// the imagery of a tile asked for if it needs (different) one
+void editor_orthophoto::request_tile(tile_key const &Key, double const Now)
+{
+	// outside the download area: nothing asked for, nothing shown (a map layer of the foreign sources has tiles of its own, the area
+	// doesn't hold them back)
+	if (m_config.layer.empty() && outside_area(Key))
+	{
+		if (auto const found{m_tiles.find(Key)}; found != m_tiles.end())
+		{
+			release_tile(found->second);
+			m_tiles.erase(found);
+		}
+		return;
+	}
+	if (waits_for_ground(Key))
+		return;
+	tile &t = m_tiles[Key];
+	if (m_config.layer.empty() && !in_service_area(Key.first, Key.second) && !foreign_area(Key.first, Key.second))
+		t.empty = true;
+	int level = level_for(camera_distance(Key), m_config.hires);
+	// the larger tiles of a map layer get larger textures, so a metre of them has as many pixels as before (up to twice)
+	if (false == m_config.layer.empty() && m_tile > tile_size)
+		level = std::min(hires_pixels, level * 2);
+	level = first_level(t, level);
+	if (t.empty || (t.level == level && t.alpha == m_alpha) || (t.requested == level && t.requested_alpha == m_alpha) || Now < t.retry_at)
+		return;
+	schedule(Key, t, level, m_alpha);
+}
+
+// the tile nearest to the camera whose ground wasn't sampled yet, the end when there's none
+std::map<editor_orthophoto::tile_key, editor_orthophoto::tile>::iterator editor_orthophoto::nearest_ungrounded()
+{
+	auto nearest{m_tiles.end()};
+	int nearestdistance{INT_MAX};
+	for (auto it{m_tiles.begin()}; it != m_tiles.end(); ++it)
+	{
+		if (it->second.grounded || it->second.empty)
+			continue;
+		if (int const d = camera_distance(it->first); d < nearestdistance)
+		{
+			nearestdistance = d;
+			nearest = it;
+		}
+	}
+	return nearest;
+}
+
+void editor_orthophoto::update(glm::dvec3 const &Camera)
+{
+	double const now = steady_seconds();
+
+	// finished work first
+	take_results(now);
 
 	if (!m_enabled)
 		return;
@@ -1773,93 +1867,25 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 		m_focus = centre;
 	}
 	int const radius = m_config.radius;
-	auto const distance = [&](tile_key const &Key) { return std::max(std::abs(Key.first - centre.first), std::abs(Key.second - centre.second)); };
-
-	// opacity of the scene shapes: the tiles are read again with the new alpha once the slider stops moving
-	std::uint8_t const alpha = texture_alpha();
-	if (alpha != m_alpha_pending)
-	{
-		m_alpha_pending = alpha;
-		m_alpha_changed = now;
-	}
-	if (m_alpha != m_alpha_pending && now - m_alpha_changed > 0.3)
-		m_alpha = m_alpha_pending;
-
-	// tiles which left the area
-	bool evicted{false};
-	for (auto it = m_tiles.begin(); it != m_tiles.end();)
-	{
-		if (distance(it->first) > radius)
-		{
-			release_tile(it->second);
-			it = m_tiles.erase(it);
-			evicted = true;
-		}
-		else
-			++it;
-	}
-	if (evicted)
-	{
-		std::scoped_lock lock(m_mutex);
-		std::erase_if(m_queue, [&](job const &Job) { return distance(Job.key) > radius; });
-	}
+	settle_alpha(now);
+	evict_tiles();
 
 	// tiles which need (different) imagery
 	for (int dy = -radius; dy <= radius; ++dy)
 		for (int dx = -radius; dx <= radius; ++dx)
-		{
-			tile_key const key{centre.first + dx, centre.second + dy};
-			// outside the download area: nothing asked for, nothing shown (a map layer of the foreign sources has tiles of its own, the area
-			// doesn't hold them back)
-			if (m_config.layer.empty() && outside_area(key))
-			{
-				if (auto const found{m_tiles.find(key)}; found != m_tiles.end())
-				{
-					release_tile(found->second);
-					m_tiles.erase(found);
-				}
-				continue;
-			}
-			if (waits_for_ground(key))
-				continue;
-			tile &t = m_tiles[key];
-			if (m_config.layer.empty() && !in_service_area(key.first, key.second) && !foreign_area(key.first, key.second))
-				t.empty = true;
-			int level = level_for(std::max(std::abs(dx), std::abs(dy)), m_config.hires);
-			// the larger tiles of a map layer get larger textures, so a metre of them has as many pixels as before (up to twice)
-			if (false == m_config.layer.empty() && m_tile > tile_size)
-				level = std::min(hires_pixels, level * 2);
-			level = first_level(t, level);
-			if (t.empty || (t.level == level && t.alpha == m_alpha) || (t.requested == level && t.requested_alpha == m_alpha) || now < t.retry_at)
-				continue;
-			schedule(key, t, level, m_alpha);
-		}
+			request_tile({centre.first + dx, centre.second + dy}, now);
 
 	// ground fit, nearest first, as many tiles a frame as 4 ms let walk the scene geometry, one at least: a tile not fitted yet lies
 	// at the height of the layer, under the terrain of a scenery high above it, as if it hadn't come
 	if (m_config.drape && m_ground && simulation::Region != nullptr)
 	{
 		auto const until{now + 0.004};
-		for (;;)
+		while (true)
 		{
-			tile *nearest{nullptr};
-			tile_key nearestkey{0, 0};
-			int nearestdistance{INT_MAX};
-			for (auto &entry : m_tiles)
-			{
-				if (entry.second.grounded || entry.second.empty)
-					continue;
-				int const d = distance(entry.first);
-				if (d < nearestdistance)
-				{
-					nearestdistance = d;
-					nearest = &entry.second;
-					nearestkey = entry.first;
-				}
-			}
-			if (nearest == nullptr)
+			auto const nearest{nearest_ungrounded()};
+			if (nearest == m_tiles.end())
 				break;
-			sample_ground(nearestkey, *nearest);
+			sample_ground(nearest->first, nearest->second);
 			if (steady_seconds() >= until)
 				break;
 		}
