@@ -2788,41 +2788,61 @@ void editor_mode::profile_navigate(profile_view const &View, bool const Hovered)
 	}
 }
 
-bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hovered)
+// the edit of the plot by the mouse
+struct editor_mode::profile_canvas_editing
 {
-	auto &state{m_profile};
-	auto &line{state.line};
-	auto &points{line.points};
+	profile_state &state;
+	profile_view const &View;
+	bool const Hovered;
+	profile::line &line{state.line};
+	std::vector<profile::pvi> &points{state.line.points};
 	ImGuiIO const &io{ImGui::GetIO()};
 	ImVec2 const mouse{io.MousePos};
-
-	auto const hit_point = [&]() {
-		int hit{-1};
-		float best{64.0f};
-		for (int i = 0; i < static_cast<int>(points.size()); ++i)
-		{
-			if (points[i].joint)
-				continue;
-			if (auto const distance{View.mouse_distance2(points[i].chainage, points[i].elevation)}; distance < best)
-			{
-				best = distance;
-				hit = i;
-			}
-		}
-		return hit;
-	};
-	auto const hit_grip = [&]() {
-		for (auto const &c : profile::curves(line))
-		{
-			if (points[c.point].joint)
-				continue;
-			auto const chainage{points[c.point].chainage};
-			if (View.mouse_distance2(chainage, profile::elevation(line, chainage)) < 64.0f)
-				return static_cast<int>(c.point);
-		}
-		return -1;
-	};
 	bool changed{false};
+
+	int hit_point() const;
+	int hit_grip() const;
+	void look() const;
+	void press() const;
+	void insert_point();
+	void drag_point();
+	void move_point();
+	void drag_grip();
+};
+
+int editor_mode::profile_canvas_editing::hit_point() const
+{
+	int hit{-1};
+	float best{64.0f};
+	for (int i = 0; i < static_cast<int>(points.size()); ++i)
+	{
+		if (points[i].joint)
+			continue;
+		if (auto const distance{View.mouse_distance2(points[i].chainage, points[i].elevation)}; distance < best)
+		{
+			best = distance;
+			hit = i;
+		}
+	}
+	return hit;
+}
+
+int editor_mode::profile_canvas_editing::hit_grip() const
+{
+	for (auto const &c : profile::curves(line))
+	{
+		if (points[c.point].joint)
+			continue;
+		auto const chainage{points[c.point].chainage};
+		if (View.mouse_distance2(chainage, profile::elevation(line, chainage)) < 64.0f)
+			return static_cast<int>(c.point);
+	}
+	return -1;
+}
+
+// what's under the mouse, and the cursor telling it
+void editor_mode::profile_canvas_editing::look() const
+{
 	bool const busy{state.dragging >= 0 || state.curve_grip >= 0 || state.panning};
 	state.hover_point = Hovered && false == busy ? hit_point() : -1;
 	state.hover_grip = Hovered && false == busy && state.hover_point < 0 ? hit_grip() : -1;
@@ -2838,6 +2858,11 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 		ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
 	else if (state.hover_point >= 0 || state.hover_line)
 		ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+}
+
+// what's under the mouse taken with the button pressed
+void editor_mode::profile_canvas_editing::press() const
+{
 	if (Hovered && ImGui::IsMouseClicked(0))
 	{
 		auto const point{hit_point()};
@@ -2860,6 +2885,11 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 		else
 			state.selected = -1;
 	}
+}
+
+// a point put on the line with a double click
+void editor_mode::profile_canvas_editing::insert_point()
+{
 	if (Hovered && ImGui::IsMouseDoubleClicked(0) && state.dragging < 0 && state.curve_grip < 0 && points.size() >= 2)
 	{
 		auto const chainage{View.chainage_of(mouse.x)};
@@ -2876,6 +2906,28 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 			changed = true;
 		}
 	}
+}
+
+// the point dragged to the mouse
+void editor_mode::profile_canvas_editing::move_point()
+{
+	auto const index{state.dragging};
+	auto &point{points[index]};
+	bool const end{index == 0 || index + 1 == static_cast<int>(points.size())};
+	auto const incoming{index > 0 ? profile::grade_after(line, index - 1) : 0.0};
+	if (false == end && false == io.KeyCtrl)
+		point.chainage = std::clamp(std::round((View.chainage_of(mouse.x) + state.drag_grab.x) * 100.0) / 100.0, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
+	if (end_locked(line, state.context, index))
+		;
+	else if (io.KeyShift && index > 0)
+		point.elevation = points[index - 1].elevation + incoming * (point.chainage - points[index - 1].chainage);
+	else
+		point.elevation = std::round((View.height_of(mouse.y) + state.drag_grab.y) * 1000.0) / 1000.0;
+	changed = true;
+}
+
+void editor_mode::profile_canvas_editing::drag_point()
+{
 	if (state.dragging >= 0 && state.dragging < static_cast<int>(points.size()))
 	{
 		// a click selects the point, it moves only when dragged, by as much as the mouse went
@@ -2884,23 +2936,15 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 			state.dragging = -1;
 		else if (state.drag_moved)
 		{
-			auto const index{state.dragging};
-			auto &point{points[index]};
-			bool const end{index == 0 || index + 1 == static_cast<int>(points.size())};
-			auto const incoming{index > 0 ? profile::grade_after(line, index - 1) : 0.0};
-			if (false == end && false == io.KeyCtrl)
-				point.chainage = std::clamp(std::round((View.chainage_of(mouse.x) + state.drag_grab.x) * 100.0) / 100.0, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
-			if (end_locked(line, state.context, index))
-				;
-			else if (io.KeyShift && index > 0)
-				point.elevation = points[index - 1].elevation + incoming * (point.chainage - points[index - 1].chainage);
-			else
-				point.elevation = std::round((View.height_of(mouse.y) + state.drag_grab.y) * 1000.0) / 1000.0;
-			changed = true;
+			move_point();
 		}
 	}
 	else
 		state.dragging = -1;
+}
+
+void editor_mode::profile_canvas_editing::drag_grip()
+{
 	if (state.curve_grip > 0 && state.curve_grip + 1 < static_cast<int>(points.size()))
 	{
 		// a click on the grip leaves the radius as it is
@@ -2917,9 +2961,21 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 	}
 	else
 		state.curve_grip = -1;
+}
+
+bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hovered)
+{
+	auto &state{m_profile};
+	profile_canvas_editing edit{state, View, Hovered};
+	edit.look();
+	edit.press();
+	edit.insert_point();
+	edit.drag_point();
+	edit.drag_grip();
+	auto const &points{state.line.points};
 	if ((Hovered || ImGui::IsWindowFocused()) && state.selected > 0 && state.selected + 1 < static_cast<int>(points.size()) && false == points[state.selected].joint && ImGui::IsKeyPressed(ImGuiKey_Delete))
 		profile_remove_point(state.selected);
-	return changed;
+	return edit.changed;
 }
 
 // what draw_profile_canvas() draws with
