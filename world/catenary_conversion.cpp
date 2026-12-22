@@ -811,6 +811,13 @@ struct ChainRecord {
 	std::size_t line{0};
 };
 
+// the joints of a chain: the suspensions of those holding the wires by one, and the places in the chain of the anchors at its start and
+// at its end, if any
+struct ChainMembers {
+	std::vector<std::size_t> suspended;
+	std::array<std::optional<std::size_t>, 2> anchors;
+};
+
 struct ChainEntry {
 	std::string head;
 	std::string tail;
@@ -860,6 +867,9 @@ class Converter {
 	std::string hangersOf(Path const &Chain) const;
 	std::vector<ChainEntry> makeChains(std::size_t Number, Path const &Chain);
 	std::optional<ChainEntry> makeChain(std::string const &Name, Path const &Chain, std::string const &Network);
+	ChainMembers membersOf(Path const &chain) const;
+	std::string chainText(std::string const &name, Path const &chain, std::string const &network, std::array<std::string, 2> const &anchorNames) const;
+	std::vector<std::string> doubtsOf(Path const &chain) const;
 	std::string networkOf(Path const &Chain) const;
 	std::string makeAnchor(Path const &Chain, Key const &Joint, std::size_t Position, std::string const &Network, double Distance);
 	std::string poleType(std::size_t Pole, double X, double Z);
@@ -1336,20 +1346,50 @@ std::vector<ChainEntry> Converter::makeChains(std::size_t const Number, Path con
 	return result;
 }
 
+ChainMembers Converter::membersOf(Path const &chain) const
+{
+	ChainMembers members;
+	for (std::size_t position = 0; position < chain.joints.size(); ++position)
+	{
+		auto const &key{chain.joints[position]};
+		if ((position == 0 || position + 1 == chain.joints.size()) && anchorAt.contains(key))
+			members.anchors[position == 0 ? 0 : 1] = position;
+		else
+			members.suspended.push_back(suspensionAt.at(key));
+	}
+	return members;
+}
+
+// the entry of the chain up to its suspensions, with the values of its first span
+std::string Converter::chainText(std::string const &name, Path const &chain, std::string const &network, std::array<std::string, 2> const &anchorNames) const
+{
+	auto const &first{s.spans[chain.spans.front()]};
+	auto const material{first.material == "cu" || first.material == "al" || first.material == "none" ? first.material : std::string{"cu"}};
+	auto text{std::format("node -1 0 {} chain power {} voltage {} current {} resistivity {} material {} thickness {} state {} type {} hangers {}", name,
+	    first.power, first.voltage, first.current, first.resistivity, material, first.thickness, first.state, network, hangersOf(chain))};
+	if (false == anchorNames[0].empty())
+		text += " anchor_start " + anchorNames[0];
+	if (false == anchorNames[1].empty())
+		text += " anchor_end " + anchorNames[1];
+	return text;
+}
+
+std::vector<std::string> Converter::doubtsOf(Path const &chain) const
+{
+	auto const &spans{s.spans};
+	auto const &first{spans[chain.spans.front()]};
+	std::vector<std::string> chainDoubts;
+	if (std::ranges::any_of(chain.spans, [&spans, &first](std::size_t const I) { return spans[I].power != first.power; }))
+		chainDoubts.emplace_back("chain over spans of different power sources (the first one taken)");
+	if (std::ranges::any_of(chain.spans, [&spans](std::size_t const I) { return spans[I].tail; }))
+		chainDoubts.emplace_back("span with additions after its values (parallel, type...) not carried over");
+	return chainDoubts;
+}
+
 std::optional<ChainEntry> Converter::makeChain(std::string const &Name, Path const &Chain, std::string const &Network)
 {
 	auto const &spans{s.spans};
-	auto const &first{spans[Chain.spans.front()]};
-	std::vector<std::size_t> members;
-	std::array<std::optional<std::size_t>, 2> anchorPositions;
-	for (std::size_t position = 0; position < Chain.joints.size(); ++position)
-	{
-		auto const &key{Chain.joints[position]};
-		if ((position == 0 || position + 1 == Chain.joints.size()) && anchorAt.contains(key))
-			anchorPositions[position == 0 ? 0 : 1] = position;
-		else
-			members.push_back(suspensionAt.at(key));
-	}
+	auto const [members, anchorPositions]{membersOf(Chain)};
 	auto const anchored{std::ranges::count_if(anchorPositions, [](auto const &P) { return P.has_value(); })};
 	// as the catenary reads it: a chain needs suspensions, and two of them without an anchor
 	if (members.empty() || (members.size() < 2 && anchored == 0))
@@ -1372,21 +1412,11 @@ std::optional<ChainEntry> Converter::makeChain(std::string const &Name, Path con
 		tail += " " + suspensions[index].name;
 	}
 	convertedSpans.insert(convertedSpans.end(), Chain.spans.begin(), Chain.spans.end());
-	auto const material{first.material == "cu" || first.material == "al" || first.material == "none" ? first.material : std::string{"cu"}};
-	auto text{std::format("node -1 0 {} chain power {} voltage {} current {} resistivity {} material {} thickness {} state {} type {} hangers {}", Name,
-	    first.power, first.voltage, first.current, first.resistivity, material, first.thickness, first.state, Network, hangersOf(Chain))};
-	if (false == anchorNames[0].empty())
-		text += " anchor_start " + anchorNames[0];
-	if (false == anchorNames[1].empty())
-		text += " anchor_end " + anchorNames[1];
-	std::vector<std::string> chainDoubts;
-	if (std::ranges::any_of(Chain.spans, [&spans, &first](std::size_t const I) { return spans[I].power != first.power; }))
-		chainDoubts.emplace_back("chain over spans of different power sources (the first one taken)");
-	if (std::ranges::any_of(Chain.spans, [&spans](std::size_t const I) { return spans[I].tail; }))
-		chainDoubts.emplace_back("span with additions after its values (parallel, type...) not carried over");
+	auto const text{chainText(Name, Chain, Network, anchorNames)};
+	auto chainDoubts{doubtsOf(Chain)};
 	for (auto const &item : chainDoubts)
 		problems.add(item);
-	chainRecords.push_back(ChainRecord{Name, first.power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
+	chainRecords.push_back(ChainRecord{Name, spans[Chain.spans.front()].power, Chain.joints, Chain.spans.front(), std::move(chainDoubts)});
 	return ChainEntry{text, tail + " endchain", chainRecords.size() - 1};
 }
 

@@ -23,6 +23,12 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Timer.h"
+#include "vehicle/AirCoupler.h"
+#include "vehicle/DynObj.h"
+#include "world/EvLaunch.h"
+#include "world/MemCell.h"
+#include "world/Track.h"
+#include "world/TrkFoll.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
 #include "world/catenary_suspension.h"
@@ -65,11 +71,6 @@ void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
 }
 
-// the game's error of a reader, a line of the log as ErrorLog() writes it (TMemCell::Load(), world/worldsourcechecks.cpp)
-void Error(const std::string &asMessage, bool const) {
-	ErrorLog(asMessage, logtype::generic);
-}
-
 // the scenery the parser reports its include directives to: none here
 namespace scene {
 
@@ -102,14 +103,15 @@ float basic_node::radius_() const {
 	return 0.f;
 }
 
-// a node made of nothing but its name: the memory cell a record of the source is checked with (world/worldsourcechecks.cpp)
-basic_node::basic_node(node_data const &Nodedata) : m_name{Nodedata.name} {}
-
 } // namespace scene
 
-// what the events reach which the unit tests have of the game's own (tools/package/eventstubs.cpp has the rest)
+// what the events reach which the unit tests have already, of the game's own or stood in for (tools/package/eventstubs.cpp has the rest)
 namespace Timer {
 subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
+
+double GetTime() {
+	return 0.0;
+}
 } // namespace Timer
 
 char const *catenary::disconnector_state_name(int) {
@@ -118,7 +120,9 @@ char const *catenary::disconnector_state_name(int) {
 
 namespace simulation {
 scenario_time Time;              // NOSONAR the engine's extern global, simulation/simulation.h
+path_table Paths;                // NOSONAR the engine's extern global, simulation/simulation.h
 traction_table Traction;         // NOSONAR the engine's extern global, simulation/simulation.h
+vehicle_table Vehicles;          // NOSONAR the engine's extern global, simulation/simulation.h
 powergridsource_table Powergrid; // NOSONAR the engine's extern global, simulation/simulation.h
 } // namespace simulation
 
@@ -129,6 +133,48 @@ sound_source::sound_source(sound_placement const, float const) {
 }
 sound_source::~sound_source() = default;
 
+void sound_source::play(int const) {
+	// no sound without the simulation
+}
+
 void command_relay::post(user_command const, double const, double const, int const, uint16_t, glm::vec3, const std::string *) const {
 	// no commands without the simulation
+}
+
+// the tables of the globals above, empty
+path_table::~path_table() = default;
+TDynamicObject::~TDynamicObject() = default;
+// the parts of a vehicle, which the table of the vehicles never holds here
+AirCoupler::~AirCoupler() = default;
+TAnim::~TAnim() = default;
+TTrackFollower::~TTrackFollower() = default;
+
+void scene::basic_node::export_as_text(std::ostream &) const {
+	// nothing is written back here
+}
+
+// the parts of the scenery the events act on, never made here
+bool TMemCell::Compare(std::string const &, double const, double const, int const, comparison_operator const, comparison_operator const, comparison_operator const,
+                       comparison_pass const) const {
+	return false;
+}
+
+bool TEventLauncher::IsGlobal() const {
+	return false;
+}
+bool TEventLauncher::IsRadioActivated() const {
+	return false;
+}
+bool TEventLauncher::check_activation() {
+	return false;
+}
+bool TEventLauncher::check_activation_key() const {
+	return false;
+}
+bool TEventLauncher::check_conditions() const {
+	return false;
+}
+
+bool TDynamicObject::is_connected(TDynamicObject const *, CouplingSet const) const {
+	return false;
 }

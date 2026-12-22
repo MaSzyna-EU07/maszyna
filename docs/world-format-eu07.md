@@ -1908,7 +1908,7 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   the game reads two spellings the same, gives the one the check compares.
 - **Exact means read the same by the game.** A record is made only where the game's own parser reads its statement, made again
   from the fields, to the same words as the statement written. The parser is the loader's own (`world/worldsourcechecks.cpp`:
-  `make_event()` and `basic_event::deserialize()` for an event, `TMemCell::Load()` for a cell), set as the checker of the type by the
+  `make_event()` and `basic_event::deserialize()` for an event; for a cell the calls of the parser of `TMemCell::Load()`, whose file reaches into the whole simulation), set as the checker of the type by the
   game and by eu07-package. Both statements are read with the tape on, and their tokens have to be the same: the same text, or a
   number that the game reads to the same value as `double`, `float`, `long long` and `int`, or a word `Canonical` makes the same
   (the targets of an event split by `|` or `,`, a flag written `true`, `yes` or `1`). Both have to end where the statement ends. So
