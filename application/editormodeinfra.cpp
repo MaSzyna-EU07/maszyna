@@ -637,22 +637,40 @@ struct bindable_objects
 
 	bindable_objects()
 	{
+		add_paths();
+		add_models();
+		add_logic();
+		add_includes();
+	}
+	void add_paths()
+	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
 				for (auto const &path : track->m_paths)
 					paths.add(path.points[segment_data::point::start], track);
+	}
+	// the models and the traction
+	void add_models()
+	{
 		for (auto *model : simulation::Instances.sequence())
 			if (model != nullptr && false == model->from_template() && model->Model() != nullptr)
 				models.add(model->location(), model);
 		for (auto *piece : simulation::Traction.sequence())
 			if (piece != nullptr && false == piece->from_template())
 				traction.add(piece->pPoint1, piece);
+	}
+	// the memory cells and the event launchers
+	void add_logic()
+	{
 		for (auto *memcell : simulation::Memory.sequence())
 			if (memcell != nullptr && false == memcell->from_template())
 				logic.add(memcell->location(), memcell);
 		for (auto *launcher : simulation::Events.launchers())
 			if (launcher != nullptr && false == launcher->from_template())
 				logic.add(launcher->location(), launcher);
+	}
+	void add_includes()
+	{
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 		{
 			include_place place;
