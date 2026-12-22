@@ -103,7 +103,7 @@ constexpr std::array whois_fields{event_name, event_delay, targets("memory cell"
                                   Optional(MakeField("mask", FieldKind::integer, "which of the text and the values are written")), options};
 constexpr std::array child_members{Naming("event", "event", "an event set off"),
                                    MakeField("otherwise", FieldKind::flag, "set off when the conditions fail (after else)")};
-constexpr std::array multiple_fields{event_name, event_delay, targets("memory cell"), Listed(Grouping("events", child_members, "the events set off, in their order")),
+constexpr std::array multiple_fields{event_name, event_delay, targets("track or memory cell"), Listed(Grouping("events", child_members, "the events set off, in their order")),
                                      conditions, options};
 constexpr std::array switch_fields{event_name,
                                    event_delay,
@@ -222,6 +222,26 @@ Value unlessWord(std::string const &word, std::string_view const none, bool cons
 
 std::string const missing{"a value is missing"};
 
+// the next word as a value of a condition, absent where it is the word none (*). false past the end (a value missing)
+bool conditionValue(Words &words, Value &into, bool const isReal, std::string_view const none) {
+	std::string word;
+	if (false == words.Take(word))
+		return false;
+	into = unlessWord(word, none, false, isReal);
+	return true;
+}
+
+// an operator of memcompareex and the value after it, or * for neither. false past the end (a value missing)
+bool conditionPair(Words &words, Value &operation, Value &into, bool const isReal) {
+	std::string word;
+	if (false == words.Take(word))
+		return false;
+	if (word == "*")
+		return true;
+	operation = TextValue(word);
+	return conditionValue(words, into, isReal, {});
+}
+
 // the conditions after the word condition, up to a keyword
 void readConditions(Words &words, Value &result) {
 	result = Value{true, {}, {}, {}};
@@ -237,36 +257,19 @@ void readConditions(Words &words, Value &result) {
 		words.Take(word);
 		Group group(condition_members.size(), AbsentValue());
 		group[0] = WholeValue(found - test_words.begin());
-		auto const value{[&words, &word](Value &into, bool const isReal, std::string_view const none, bool const lowerCompared) {
-			if (false == words.Take(word))
-				return false;
-			into = unlessWord(word, none, lowerCompared, isReal);
-			return true;
-		}};
-		auto const pair{[&words, &word, &value](Value &operation, Value &into, bool const isReal) {
-			if (false == words.More())
-				return false;
-			if (words.Peek() == "*") {
-				words.Take(word);
-				return true;
-			}
-			words.Take(word);
-			operation = TextValue(word);
-			return value(into, isReal, {}, false);
-		}};
 		auto read{true};
 		switch (found - test_words.begin()) {
 		case probability:
 		case propability:
-			read = value(group[1], true, {}, false);
+			read = conditionValue(words, group[1], true, {});
 			break;
 		case memCompare:
-			read = value(group[3], false, "*", false) && value(group[5], true, "*", false) && value(group[7], true, "*", false);
+			read = conditionValue(words, group[3], false, "*") && conditionValue(words, group[5], true, "*") && conditionValue(words, group[7], true, "*");
 			break;
 		case memCompareEx:
 			read = words.Take(word);
 			group[2] = TextValue(word);
-			read = read && pair(group[4], group[3], false) && pair(group[6], group[5], true) && pair(group[8], group[7], true);
+			read = read && conditionPair(words, group[4], group[3], false) && conditionPair(words, group[6], group[5], true) && conditionPair(words, group[8], group[7], true);
 			break;
 		default:
 			break;

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <mutex>
 #include <sstream>
 #include <utility>
@@ -425,7 +426,7 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 			return std::format("the field {} holds a number", field.name);
 		auto const number{std::get<double>(value)};
 		if (false == std::isfinite(number))
-			return std::format("the field {} holds a number which isn't finite", field.name);
+			return std::format("the field {} holds a number which isn't finite or is out of the range of a double", field.name);
 		if (number < field.least || number > field.most)
 			return std::format("the field {} is {}, out of {} to {}", field.name, Word(number), Word(field.least), Word(field.most));
 		return {};
@@ -464,7 +465,7 @@ std::string checkVertices(Field const &field, Value const &value) {
 		auto const &component{components[index % components.size()]};
 		auto const number{value.numbers[index]};
 		if (false == std::isfinite(number))
-			return std::format("the field {} holds a number which isn't finite", field.name);
+			return std::format("the field {} holds a number which isn't finite or is out of the range of a double", field.name);
 		if (number < component.least || number > component.most)
 			return std::format("the {} of the vertex {} of the field {} is {}, out of {} to {}", component.name, index / components.size() + 1, field.name, Word(number), Word(component.least),
 			                   Word(component.most));
@@ -742,7 +743,15 @@ std::string Word(std::int64_t const value) {
 }
 
 double ReadReal(std::string_view const word) {
-	return gameNumber<double>(word);
+	// a number past the range of the doubles (1e999) the libraries of C++ read apart: infinity with MSVC, the largest double with
+	// libstdc++; and a denormal one (1e-320) as they please. it is read as no number (NaN), so that no record of it is made anywhere
+	auto const digits{word.starts_with('+') ? word.substr(1) : word};
+	double number{0.0};
+	if (auto const result{std::from_chars(digits.data(), digits.data() + digits.size(), number)}; result.ec == std::errc::result_out_of_range)
+		return std::numeric_limits<double>::quiet_NaN();
+	if (auto const value{gameNumber<double>(word)}; value == 0.0 || std::isnormal(value))
+		return value;
+	return std::numeric_limits<double>::quiet_NaN();
 }
 
 std::int64_t ReadInteger(std::string_view const word) {

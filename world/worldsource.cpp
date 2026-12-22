@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -1903,10 +1904,24 @@ std::string piecedRegionFields(package const &Package, std::vector<std::size_t> 
 	return world_source_binary::Pack(world_source_binary::region_type, parts, Version);
 }
 
+// the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are
+std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces) {
+	std::vector<world_source_record::Piece> result;
+	for (auto &piece : pieces) {
+		if (piece.instance.has_value() || piece.record.has_value()) {
+			result.push_back(std::move(piece));
+			continue;
+		}
+		std::ranges::move(world_source_record::RecordPieces(piece.text), std::back_inserter(result));
+	}
+	return result;
+}
+
 // the fields of a region file of the binary form: the region (or the tile of the surroundings) and its runs, each its place in the
 // order of the package, the file of the map it was read from and its text. where the load makes the definitions of the templates
 // (world_source_prefab::Maker()) or the records (world_source_record::Making()) and a run holds the directive of one or a statement
-// of a type of records, of version 6 (instance records only) or 7 with the runs as their pieces; Version is raised to it then
+// of a type of records, of version 6 (instance records only) or 7 with the runs as their pieces; Version is raised to it then. a
+// package of version 7 before (Version) keeps its records, whatever the settings of the write
 std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, std::uint32_t &Version) {
 	std::vector<std::size_t> indices;
 	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
@@ -1917,12 +1932,16 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 	head.U8(Surroundings ? 1 : 0);
 	head.U64(Region);
 	head.U64(indices.size());
-	if (world_source_prefab::Maker() != nullptr || world_source_record::Making()) {
+	// a package of records before keeps them whatever the settings of the save (an editor's save with world.binary.standalone off)
+	auto const keepRecords{Version >= world_source_record::record_version && false == world_source_record::Making()};
+	if (world_source_prefab::Maker() != nullptr || world_source_record::Making() || keepRecords) {
 		std::vector<std::vector<world_source_record::Piece>> pieces(indices.size());
 		auto instances{false};
 		auto records{false};
 		for (std::size_t run = 0; run < indices.size(); ++run) {
 			pieces[run] = world_source_record::Pieces(Package.runs[indices[run]].text);
+			if (keepRecords)
+				pieces[run] = recordsOfText(std::move(pieces[run]));
 			instances = instances || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.instance.has_value(); });
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
