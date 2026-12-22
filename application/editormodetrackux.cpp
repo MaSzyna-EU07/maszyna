@@ -536,7 +536,7 @@ struct track_labeller
 	std::unordered_set<TTrack const *> labelled;
 
 	// the row made longer past one end of the track, as long as each next one belongs with it
-	void extend_row(std::deque<std::pair<TTrack *, bool>> &run, TTrack &Track, bool const throughend, std::function<bool(TTrack const &, bool)> const &Belongs) const
+	template <typename Belonging> void extend_row(std::deque<std::pair<TTrack *, bool>> &run, TTrack &Track, bool const throughend, Belonging const &Belongs) const
 	{
 		auto const known = [&run](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
 		TTrack const *previous{&Track};
@@ -558,7 +558,7 @@ struct track_labeller
 	}
 	// the paths joined in a row with the one given, both ways, as long as each next one belongs with it; each with the flag of being
 	// gone along from its start
-	track_run row(TTrack &Track, std::function<bool(TTrack const &, bool)> const &Belongs) const
+	template <typename Belonging> track_run row(TTrack &Track, Belonging const &Belongs) const
 	{
 		std::deque<std::pair<TTrack *, bool>> run{{&Track, true}};
 		for (auto const throughend : {true, false})
