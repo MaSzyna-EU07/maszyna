@@ -85,7 +85,9 @@ TEST_CASE("every kind of a track becomes a record, which gives back a statement 
 TEST_CASE("a track record keeps the case, the numbers by their values, and leaves out the words the game passes over") {
 	auto const record{made(TrackType(), "node -1 0 Tor_A track Normal 100.0 1.4350 0.25 20 25 0 Flat VIS Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
 	                                        " strange velocity 060 endtrack")};
-	CHECK(world_source_record::Statement(record) == "node -1 0 Tor_A track normal 100 1.435 0.25 20 25 0 flat vis Rail 4 Ballast 0.2 0.5 1.1 " +
+	// the word left out stays in a comment ahead
+	CHECK(world_source_record::Statement(record) == "// words of the statement which the game reads to no effect, left out of its record: strange\n"
+	                                                "node -1 0 Tor_A track normal 100 1.435 0.25 20 25 0 flat vis Rail 4 Ballast 0.2 0.5 1.1 " +
 	                                                    path + " velocity 60 endtrack");
 	// an invisible track keeps its look out, whatever the word other than vis was
 	auto const hidden{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat invis " + path + " endtrack")};
