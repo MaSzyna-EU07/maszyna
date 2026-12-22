@@ -1175,6 +1175,197 @@ void editor_mode::infra_buffer(infra::binding const &Binding, bool const Refresh
 	m_infra_buffer.push_back(infra_state_of(Binding));
 }
 
+namespace
+{
+
+using event_reader_map = std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>>;
+
+void add_event_readers(TTrack *track, event_reader_map &readers)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(*track, list))
+			if (false == event.first.empty())
+				readers.emplace(ToLower(event.first), track);
+}
+
+} // namespace
+
+// the point objects which go with the paths being gathered
+struct editor_mode::point_gathering
+{
+	using plan_cells = std::map<std::pair<long long, long long>, std::vector<std::size_t>>;
+
+	editor_mode const &mode;
+	std::vector<point_object> &objects;
+	std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers{};
+	// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
+	// to it, which can be another one
+	std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
+	std::vector<std::pair<point_object, std::string>> marks;
+	std::vector<double> nearest{};
+
+	void add(scene::instance_handle const handle);
+	bool sort_in(include_place const &place, point_object &object, std::string &read);
+	void add_marks();
+	static long long key(double const Value);
+	void find_nearest();
+	void nearest_in_cells(TTrack *track, plan_cells const &cells);
+	void take_nearer(TTrack *track, track_area const &area, std::size_t const i);
+};
+
+// the group of the include and the event a path reads it by; false when it doesn't go with the paths
+bool editor_mode::point_gathering::sort_in(include_place const &place, point_object &object, std::string &read)
+{
+	static auto const rules{infra::default_rules()};
+	auto const file{ToLower(place.file)};
+	auto const *signal{mode.signal_template_of(place.file)};
+	if (signal != nullptr)
+	{
+		object.group = infra::category::signal;
+		read = signal->read.empty() ? std::string{} : editor_includes::substitute(signal->read, place.values);
+		signal_reads[ToLower(place.values.front())] = read;
+	}
+	else if (file == kResonatorFile)
+	{
+		object.group = infra::category::equipment;
+		read = place.values.front() + "_shp";
+	}
+	else if (file == kControlFile)
+		object.group = infra::category::logic;
+	else
+	{
+		auto const named{infra::category_named(place.category)};
+		object.group = named.has_value() ? *named : infra::classify(place.file + ' ' + place.description, rules);
+		if (object.group != infra::category::signal && object.group != infra::category::sign)
+			return false;
+	}
+	return true;
+}
+
+void editor_mode::point_gathering::add(scene::instance_handle const handle)
+{
+	include_place place;
+	if (false == include_place_of(handle, place) || place.values.empty() || false == scene::Layers.removable(handle))
+		return;
+	point_object object;
+	object.include = handle;
+	object.location = include_location(place);
+	if (mode.indicator_template_of(place.file) != nullptr)
+	{
+		object.group = infra::category::sign;
+		marks.emplace_back(std::move(object), ToLower(place.values.front()));
+		return;
+	}
+	std::string read;
+	if (false == sort_in(place, object, read))
+		return;
+	if (false == read.empty())
+		if (auto const reader{readers.find(ToLower(read))}; reader != readers.end())
+			object.reader = reader->second;
+	objects.push_back(std::move(object));
+}
+
+void editor_mode::point_gathering::add_marks()
+{
+	// one whose signal no path reads is left where it is
+	for (auto &[object, name] : marks)
+		if (auto const read{signal_reads.find(name)}; read != signal_reads.end() && false == read->second.empty())
+			if (auto const reader{readers.find(ToLower(read->second))}; reader != readers.end())
+			{
+				object.reader = reader->second;
+				objects.push_back(std::move(object));
+			}
+}
+
+long long editor_mode::point_gathering::key(double const Value)
+{
+	auto constexpr cell{200.0};
+	return static_cast<long long>(std::floor(Value / cell));
+}
+
+// the track the nearest to the object so far
+void editor_mode::point_gathering::take_nearer(TTrack *track, track_area const &area, std::size_t const i)
+{
+	auto &object{objects[i]};
+	if (plan_distance(object.location, area.centre) > area.radius + nearest[i])
+		return;
+	infra::station station;
+	bool interior;
+	auto const distance{infra::project(*track, object.location, station, interior)};
+	if (distance < nearest[i] && beside(station, object.location, interior))
+	{
+		nearest[i] = distance;
+		object.nearest = track;
+	}
+}
+
+void editor_mode::point_gathering::nearest_in_cells(TTrack *track, plan_cells const &cells)
+{
+	auto const area{area_of(*track)};
+	auto const reach{area.radius + kAdoptReach};
+	for (auto x = key(area.centre.x - reach); x <= key(area.centre.x + reach); ++x)
+		for (auto z = key(area.centre.z - reach); z <= key(area.centre.z + reach); ++z)
+		{
+			auto const found{cells.find({x, z})};
+			if (found == cells.end())
+				continue;
+			for (auto const i : found->second)
+				take_nearer(track, area, i);
+		}
+}
+
+// the path nearest to each one no path reads, the objects by cells of the plan
+void editor_mode::point_gathering::find_nearest()
+{
+	plan_cells cells;
+	for (std::size_t i = 0; i < objects.size(); ++i)
+		if (objects[i].reader == nullptr)
+			cells[{key(objects[i].location.x), key(objects[i].location.z)}].push_back(i);
+	nearest.assign(objects.size(), kAdoptReach);
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (cells.empty() || track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
+			continue;
+		nearest_in_cells(track, cells);
+	}
+}
+
+// the object of the plan bound to the track, when it goes with it
+void editor_mode::infra_adopt_object(TTrack &Track, point_object const &object)
+{
+	infra::binding binding;
+	binding.type = infra::kind::include;
+	binding.include = object.include;
+	if (infra_find(binding) != nullptr)
+		return;
+	// of the line of the track: read by it or by a path of its run, else nearest to it; not one of the track alongside
+	if (object.reader != nullptr && object.reader != &Track)
+	{
+		auto const spans{editor_track::run_route(*object.reader, 250.0).spans};
+		if (std::none_of(spans.begin(), spans.end(), [&](auto const &Span) { return Span.track == &Track; }))
+			return;
+	}
+	if (object.reader == nullptr && object.nearest != &Track)
+		return;
+	infra::station station;
+	bool interior;
+	if (infra::project(Track, object.location, station, interior) > kAdoptReach || false == beside(station, object.location, interior))
+		return;
+	std::vector<glm::dvec3> points;
+	std::optional<double> yaw;
+	if (false == object_points(binding, points, yaw) || points.empty())
+		return;
+	binding.group = object.group;
+	binding.anchors.push_back(infra::make_anchor(station, points.front()));
+	binding.turns = yaw.has_value() && object.group != infra::category::logic;
+	if (binding.turns)
+		binding.yaw = turn_of(binding, *yaw);
+	binding.label = object_label(binding);
+	binding.adopted = true;
+	binding.measured = points.front();
+	m_bindings.push_back(std::move(binding));
+}
+
 void editor_mode::infra_adopt(TTrack &Track)
 {
 	auto const revision{history_revision()};
@@ -1183,141 +1374,21 @@ void editor_mode::infra_adopt(TTrack &Track)
 		m_point_objects_revision = revision;
 		m_point_objects_count = scene::Layers.instance_count();
 		m_point_objects.clear();
-		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> readers;
+		point_gathering gathering{*this, m_point_objects};
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved)
-				for (int list = 0; list < 6; ++list)
-					for (auto const &event : editor_track::events(*track, list))
-						if (false == event.first.empty())
-							readers.emplace(ToLower(event.first), track);
-		static auto const rules{infra::default_rules()};
-		// an indicator goes with its signal: by the path reading the signal named by its first parameter, not by the path nearest
-		// to it, which can be another one
-		std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> signal_reads;
-		std::vector<std::pair<point_object, std::string>> marks;
+				add_event_readers(track, gathering.readers);
 		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
-		{
-			include_place place;
-			if (false == include_place_of(handle, place) || place.values.empty() || false == scene::Layers.removable(handle))
-				continue;
-			point_object object;
-			object.include = handle;
-			object.location = include_location(place);
-			auto const file{ToLower(place.file)};
-			if (indicator_template_of(place.file) != nullptr)
-			{
-				object.group = infra::category::sign;
-				marks.emplace_back(std::move(object), ToLower(place.values.front()));
-				continue;
-			}
-			auto const *signal{signal_template_of(place.file)};
-			std::string read;
-			if (signal != nullptr)
-			{
-				object.group = infra::category::signal;
-				read = signal->read.empty() ? std::string{} : editor_includes::substitute(signal->read, place.values);
-				signal_reads[ToLower(place.values.front())] = read;
-			}
-			else if (file == kResonatorFile)
-			{
-				object.group = infra::category::equipment;
-				read = place.values.front() + "_shp";
-			}
-			else if (file == kControlFile)
-				object.group = infra::category::logic;
-			else
-			{
-				auto const named{infra::category_named(place.category)};
-				object.group = named.has_value() ? *named : infra::classify(place.file + ' ' + place.description, rules);
-				if (object.group != infra::category::signal && object.group != infra::category::sign)
-					continue;
-			}
-			if (false == read.empty())
-				if (auto const reader{readers.find(ToLower(read))}; reader != readers.end())
-					object.reader = reader->second;
-			m_point_objects.push_back(std::move(object));
-		}
-		// one whose signal no path reads is left where it is
-		for (auto &[object, name] : marks)
-			if (auto const read{signal_reads.find(name)}; read != signal_reads.end() && false == read->second.empty())
-				if (auto const reader{readers.find(ToLower(read->second))}; reader != readers.end())
-				{
-					object.reader = reader->second;
-					m_point_objects.push_back(std::move(object));
-				}
-		// the path nearest to each one no path reads, the objects by cells of the plan
-		auto constexpr cell{200.0};
-		auto const key = [&](double const Value) { return static_cast<long long>(std::floor(Value / cell)); };
-		std::map<std::pair<long long, long long>, std::vector<std::size_t>> cells;
-		for (std::size_t i = 0; i < m_point_objects.size(); ++i)
-			if (m_point_objects[i].reader == nullptr)
-				cells[{key(m_point_objects[i].location.x), key(m_point_objects[i].location.z)}].push_back(i);
-		std::vector nearest(m_point_objects.size(), kAdoptReach);
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (cells.empty() || track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
-				continue;
-			auto const area{area_of(*track)};
-			auto const reach{area.radius + kAdoptReach};
-			for (auto x = key(area.centre.x - reach); x <= key(area.centre.x + reach); ++x)
-				for (auto z = key(area.centre.z - reach); z <= key(area.centre.z + reach); ++z)
-				{
-					auto const found{cells.find({x, z})};
-					if (found == cells.end())
-						continue;
-					for (auto const i : found->second)
-					{
-						auto &object{m_point_objects[i]};
-						if (plan_distance(object.location, area.centre) > area.radius + nearest[i])
-							continue;
-						infra::station station;
-						bool interior;
-						auto const distance{infra::project(*track, object.location, station, interior)};
-						if (distance < nearest[i] && beside(station, object.location, interior))
-						{
-							nearest[i] = distance;
-							object.nearest = track;
-						}
-					}
-				}
-		}
+			gathering.add(handle);
+		gathering.add_marks();
+		gathering.find_nearest();
 	}
 	auto const area{area_of(Track)};
 	for (auto const &object : m_point_objects)
 	{
 		if (plan_distance(object.location, area.centre) > area.radius + kAdoptReach)
 			continue;
-		infra::binding binding;
-		binding.type = infra::kind::include;
-		binding.include = object.include;
-		if (infra_find(binding) != nullptr)
-			continue;
-		// of the line of the track: read by it or by a path of its run, else nearest to it; not one of the track alongside
-		if (object.reader != nullptr && object.reader != &Track)
-		{
-			auto const spans{editor_track::run_route(*object.reader, 250.0).spans};
-			if (std::none_of(spans.begin(), spans.end(), [&](auto const &Span) { return Span.track == &Track; }))
-				continue;
-		}
-		if (object.reader == nullptr && object.nearest != &Track)
-			continue;
-		infra::station station;
-		bool interior;
-		if (infra::project(Track, object.location, station, interior) > kAdoptReach || false == beside(station, object.location, interior))
-			continue;
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (false == object_points(binding, points, yaw) || points.empty())
-			continue;
-		binding.group = object.group;
-		binding.anchors.push_back(infra::make_anchor(station, points.front()));
-		binding.turns = yaw.has_value() && object.group != infra::category::logic;
-		if (binding.turns)
-			binding.yaw = turn_of(binding, *yaw);
-		binding.label = object_label(binding);
-		binding.adopted = true;
-		binding.measured = points.front();
-		m_bindings.push_back(std::move(binding));
+		infra_adopt_object(Track, object);
 	}
 }
 

@@ -808,6 +808,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct area_sketch; // what draw_download_area() draws with
 	struct pending_sketch; // what draw_nmt_pending() draws with
 	struct infra_sketch; // what draw_infra_overlay() draws with
+	struct point_gathering; // what infra_adopt() gathers the point objects with
+	struct point_object;
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
 	void nmt_auto_queue();
 	void nmt_auto_begin();
@@ -859,6 +861,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_infra_candidate(int const i);
 	void render_infra_group(infra::category const group, std::vector<int> const &rows);
 	void infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing);
+	void infra_adopt_object(TTrack &Track, point_object const &object);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
