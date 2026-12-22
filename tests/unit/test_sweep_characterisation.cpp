@@ -13,7 +13,6 @@
 
 #include <array>
 #include <cmath>
-#include <functional>
 #include <initializer_list>
 #include <memory>
 #include <numbers>
@@ -822,7 +821,7 @@ TEST_CASE("sweep: the copies along the curve") {
 	line route{glm::dvec3{10.0, 5.0, -20.0}, 0.3};
 	std::vector const pieces{route.go(5.0, 0.0, {0.f, 1.f}, 0.01), route.go(5.2, 60.0, {1.f, 5.f})};
 	std::string text;
-	auto const described = [&text, &pieces](std::string const &Name, std::string const &Model, std::function<void(sweep_node::state &)> const &Change) {
+	auto const described = [&text, &pieces](std::string const &Name, std::string const &Model, auto const &Change) {
 		auto state{platform_by(pieces)};
 		state.model = Model;
 		state.widen = false;
