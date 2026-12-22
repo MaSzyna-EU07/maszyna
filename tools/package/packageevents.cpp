@@ -12,8 +12,10 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <format>
 #include <memory>
+#include <system_error>
 #include <utility>
 
 #include "scene/scene.h"
@@ -24,11 +26,21 @@ namespace package_tool {
 
 namespace {
 
-// a word of a text, as the parser splits it (white space and ; between the words, comments left out), in lower case
+// a word of a text, as the parser splits it (white space and ; between the words, comments left out, the text between quotes one
+// word with the quotes taken away), in lower case; whether it is the first of its line
 struct Word {
 	std::string text;
 	std::size_t begin{0};
 	std::size_t end{0};
+	bool lineStart{false};
+};
+
+// how a text ends, past its last word
+struct TextEnd {
+	// inside a comment /* which isn't closed
+	bool openComment{false};
+	// inside a comment // to the end of the line
+	bool lineComment{false};
 };
 
 bool separator(char const letter) {
@@ -59,24 +71,56 @@ std::size_t pastComment(std::string_view const text, std::size_t const position)
 	return position;
 }
 
-std::vector<Word> wordsOf(std::string_view const text) {
+// the end of the word starting at the position, and its text: the parser glues what is between quotes into it, separators and
+// comments too, and takes the quotes away
+std::size_t wordEnd(std::string_view const text, std::size_t position, std::string &word) {
+	while (position < text.size() && false == separator(text[position]) && pastComment(text, position) == position) {
+		if (text[position] != '"') {
+			word += lowerAscii(text[position++]);
+			continue;
+		}
+		auto const closing{text.find('"', position + 1)};
+		auto const end{closing == std::string_view::npos ? text.size() : closing};
+		word += lowered(text.substr(position + 1, end - position - 1));
+		position = closing == std::string_view::npos ? text.size() : closing + 1;
+	}
+	return position;
+}
+
+std::vector<Word> wordsOf(std::string_view const text, TextEnd *ending = nullptr) {
 	std::vector<Word> words;
+	TextEnd state;
 	std::size_t position{0};
+	auto lineStart{true};
 	while (position < text.size()) {
 		if (separator(text[position])) {
+			lineStart = lineStart || text[position] == '\n';
 			++position;
 			continue;
 		}
 		if (auto const past{pastComment(text, position)}; past != position) {
+			state.lineComment = text[position + 1] == '/' && past == text.size();
+			state.openComment = text[position + 1] == '*' && text.find("*/", position + 2) == std::string_view::npos;
 			position = past;
 			continue;
 		}
+		state = {};
+		std::string word;
 		auto const begin{position};
-		while (position < text.size() && false == separator(text[position]) && pastComment(text, position) == position)
-			++position;
-		words.emplace_back(lowered(text.substr(begin, position - begin)), begin, position);
+		position = wordEnd(text, position, word);
+		words.emplace_back(std::move(word), begin, position, lineStart);
+		lineStart = false;
 	}
+	if (ending != nullptr)
+		*ending = state;
 	return words;
+}
+
+// whether the word is a number with a fraction (a coordinate, a length), which names nothing; a whole number may be a name
+bool fraction(std::string_view const word) {
+	double value{0.};
+	auto const [end, error]{std::from_chars(word.data(), word.data() + word.size(), value)};
+	return error == std::errc{} && end == word.data() + word.size() && word.find('.') != std::string_view::npos;
 }
 
 // the keywords which start a statement of the scenery, and so end the words of a node ahead of them
@@ -92,14 +136,19 @@ std::string wordAt(std::vector<Word> const &words, std::size_t const index) {
 	return index < words.size() ? words[index].text : std::string{};
 }
 
-// the event statement starting at the word: its name and type, and its end past the word endevent (the end of the text without one).
+// the event statement starting at the word: its name and type, and its end past the word endevent. without its endevent it ends with
+// the word ahead of the next statement starting a line (event, node), which isn't a part of it, or with the last word of the text.
 // returns the index of the word after it
-std::size_t readEvent(std::vector<Word> const &words, std::size_t const first, std::size_t const textSize, std::vector<EventStatement> &events) {
-	auto &event{events.emplace_back(wordAt(words, first + 1), wordAt(words, first + 2), words[first].begin, textSize)};
+std::size_t readEvent(std::vector<Word> const &words, std::size_t const first, std::vector<EventStatement> &events) {
+	auto &event{events.emplace_back(wordAt(words, first + 1), wordAt(words, first + 2), words[first].begin, words.back().end)};
 	for (auto index{first + 1}; index < words.size(); ++index) {
 		if (words[index].text == "endevent") {
 			event.end = words[index].end;
 			return index + 1;
+		}
+		if (words[index].lineStart && (words[index].text == "event" || words[index].text == "node")) {
+			event.end = words[index - 1].end;
+			return index;
 		}
 	}
 	return words.size();
@@ -108,8 +157,21 @@ std::size_t readEvent(std::vector<Word> const &words, std::size_t const first, s
 std::size_t readNode(std::vector<Word> const &words, std::size_t const first, std::vector<NodeMention> &nodes) {
 	auto &node{nodes.emplace_back(wordAt(words, first + 3), wordAt(words, first + 4), std::vector<std::string>{})};
 	auto index{first + 1};
-	for (; index < words.size() && false == startsStatement(words[index].text); ++index)
-		node.words.push_back(words[index].text);
+	for (; index < words.size() && false == startsStatement(words[index].text); ++index) {
+		if (false == fraction(words[index].text))
+			node.words.push_back(words[index].text);
+	}
+	return index;
+}
+
+// an include directive: its file, and its parameters up to the word end, which may name events of the package
+std::size_t readInclude(std::vector<Word> const &words, std::size_t const first, std::vector<NodeMention> &nodes) {
+	auto &include{nodes.emplace_back(wordAt(words, first + 1), "include", std::vector<std::string>{}, true)};
+	auto index{first + 2};
+	for (; index < words.size() && words[index].text != "end" && false == startsStatement(words[index].text); ++index) {
+		if (false == fraction(words[index].text))
+			include.words.push_back(words[index].text);
+	}
 	return index;
 }
 
@@ -136,11 +198,14 @@ std::string refusalOfShape(std::string_view const statement) {
 	ScanText(statement, events, nodes);
 	if (events.size() != 1 || false == nodes.empty())
 		return "the text has to be one event statement, event <name> <type> ... endevent";
-	auto const words{wordsOf(statement)};
+	TextEnd ending;
+	auto const words{wordsOf(statement, &ending)};
 	if (words.front().text != "event")
 		return "the text has to start with the keyword event";
 	if (words.back().text != "endevent")
 		return "the statement has to end with endevent, with nothing after it";
+	if (ending.openComment)
+		return "a comment after endevent isn't closed (*/), and would take in what follows the statement";
 	return {};
 }
 
@@ -156,12 +221,20 @@ void ScanText(std::string_view const text, std::vector<EventStatement> &events, 
 	std::size_t index{0};
 	while (index < words.size()) {
 		if (words[index].text == "event")
-			index = readEvent(words, index, text.size(), events);
+			index = readEvent(words, index, events);
 		else if (words[index].text == "node")
 			index = readNode(words, index, nodes);
+		else if (words[index].text == "include")
+			index = readInclude(words, index, nodes);
 		else
 			++index;
 	}
+}
+
+bool EndsInLineComment(std::string_view const text) {
+	TextEnd ending;
+	static_cast<void>(wordsOf(text, &ending));
+	return ending.lineComment;
 }
 
 EventCheck CheckEvent(std::string_view const statement) {
@@ -176,10 +249,13 @@ EventCheck CheckEvent(std::string_view const statement) {
 	parser >> keyword;
 	scene::scratch_data scratchpad;
 	std::unique_ptr<basic_event> const event{make_event(parser, scratchpad)};
+	auto ended{true};
 	if (event != nullptr) {
 		event->deserialize(parser, scratchpad);
 		check.name = event->name();
 		event->collect_names(check.names);
+		// a value missing: the parser took endevent for it, and in the scenery reads on into what follows the statement
+		ended = parser.peek() == "endevent";
 	}
 	std::vector<EventStatement> events;
 	std::vector<NodeMention> nodes;
@@ -193,6 +269,8 @@ EventCheck CheckEvent(std::string_view const statement) {
 	}
 	if (event == nullptr && check.refusal.empty())
 		check.refusal = std::format("the type \"{}\" isn't one of the events of the game", check.type);
+	if (false == ended && check.refusal.empty())
+		check.refusal = "a value is missing: the parser takes endevent for it, and reads on past the statement";
 	return check;
 }
 
@@ -230,19 +308,20 @@ std::vector<EventCaller> EventIndex::Callers(std::string_view const name) const 
 			callers.emplace_back(std::format("event {}", entry.statement.type), entry.statement.name, entry.source);
 	}
 	for (auto const &[source, node] : m_nodes) {
-		if (node.name != wanted && std::ranges::find(node.words, wanted) != node.words.end())
-			callers.emplace_back(std::format("node {}", node.type), node.name, source);
+		if (node.name == wanted || std::ranges::find(node.words, wanted) == node.words.end())
+			continue;
+		callers.emplace_back(node.include ? std::string{"include"} : std::format("node {}", node.type), node.name, source);
 	}
 	return callers;
 }
 
 bool EventIndex::Knows(std::string_view const name) const {
 	return std::ranges::any_of(m_events, [name](EventEntry const &entry) { return entry.statement.name == name; })
-	       || std::ranges::any_of(m_nodes, [name](std::pair<std::size_t, NodeMention> const &node) { return node.second.name == name; });
+	       || std::ranges::any_of(m_nodes, [name](std::pair<std::size_t, NodeMention> const &node) { return false == node.second.include && node.second.name == name; });
 }
 
 bool EventIndex::NodeSource(std::string_view const name, std::size_t &source) const {
-	auto const node{std::ranges::find_if(m_nodes, [name](std::pair<std::size_t, NodeMention> const &mention) { return mention.second.name == name; })};
+	auto const node{std::ranges::find_if(m_nodes, [name](std::pair<std::size_t, NodeMention> const &mention) { return false == mention.second.include && mention.second.name == name; })};
 	if (node == m_nodes.end())
 		return false;
 	source = node->first;

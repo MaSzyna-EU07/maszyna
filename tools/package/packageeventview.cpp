@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cfloat>
 #include <format>
+#include <iterator>
 #include <utility>
 
 #include "imgui/imgui.h"
@@ -67,6 +68,12 @@ void EventView::Select(Document const &document, std::string_view const name) {
 	}
 }
 
+bool EventView::Pending(Document const &document) const {
+	if (m_adding)
+		return m_buffer != newEvent;
+	return m_selected.has_value() && m_buffer != document.EventText(*m_selected);
+}
+
 void EventView::BeginNew() {
 	m_selected.reset();
 	m_adding = true;
@@ -78,8 +85,10 @@ void EventView::BeginNew() {
 std::optional<ViewStatus> EventView::Apply(Document &document) {
 	std::vector<std::string> warnings;
 	std::string failure;
+	// the event again, where it is now: an edit keeps its place among the events, a new one is given its own
+	auto event{m_selected.value_or(0)};
 	if (m_adding)
-		failure = document.AddEvent(m_buffer, warnings);
+		failure = document.AddEvent(m_buffer, warnings, event);
 	else if (m_selected.has_value())
 		failure = document.EditEvent(*m_selected, m_buffer, warnings);
 	else
@@ -89,10 +98,11 @@ std::optional<ViewStatus> EventView::Apply(Document &document) {
 		return ViewStatus{std::format("The event isn't taken: {}", failure), true};
 	}
 	auto const done{m_adding ? "The event is added" : "The event is changed"};
-	// the event again, where it is now
-	auto const check{CheckEvent(m_buffer)};
 	Reset();
-	Select(document, check.name);
+	if (event < document.Events().Events().size()) {
+		selectEvent(document, event);
+		m_scrollToSelected = true;
+	}
 	m_warnings = std::move(warnings);
 	return outcome(done, m_warnings);
 }
@@ -130,6 +140,13 @@ void EventView::drawList(Document const &document, float const bottom) {
 		BeginNew();
 	ImGui::TextColored(quietColour, "filter: a name, a type, a name it refers to");
 	m_shown = document.Events().Filter(m_filter);
+	// a name of Windows-1250 in the texts, as the filter is typed in UTF-8
+	if (std::string cp1250; Utf8ToCp1250(m_filter, cp1250) && cp1250 != m_filter) {
+		auto const more{document.Events().Filter(cp1250)};
+		std::vector<std::size_t> both;
+		std::ranges::set_union(m_shown, more, std::back_inserter(both));
+		m_shown = std::move(both);
+	}
 	ImGui::BeginChild("eventlist", ImVec2{0.f, bottom - ImGui::GetCursorScreenPos().y}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
 	if (m_scrollToSelected && m_selected.has_value()) {
 		auto const row{std::ranges::find(m_shown, *m_selected) - m_shown.begin()};
@@ -146,7 +163,7 @@ void EventView::drawList(Document const &document, float const bottom) {
 			auto const refused{false == entry.check.refusal.empty()};
 			if (refused)
 				ImGui::PushStyleColor(ImGuiCol_Text, errorColour);
-			auto const label{std::format("{}  {}  ({})##{}", entry.statement.name, entry.statement.type, document.RunLabel(entry.source), index)};
+			auto const label{std::format("{}  {}  ({})##{}", document.ShownName(entry.statement.name), entry.statement.type, document.RunLabel(entry.source), index)};
 			if (ImGui::Selectable(label.c_str(), m_selected == index))
 				clicked = index;
 			if (refused)
@@ -197,7 +214,7 @@ void EventView::drawCallers(Document const &document) const {
 	ImGui::Text("Named by %zu:", callers.size());
 	ImGui::BeginChild("callers", ImVec2{0.f, 0.f}, ImGuiChildFlags_Borders);
 	for (auto const &caller : callers)
-		ImGui::Text("%s %s  (%s)", caller.kind.c_str(), caller.name.c_str(), document.RunLabel(caller.source).c_str());
+		ImGui::Text("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
 	ImGui::EndChild();
 }
 

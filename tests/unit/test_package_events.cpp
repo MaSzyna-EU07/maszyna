@@ -145,13 +145,17 @@ TEST_CASE("events edited, added and deleted are saved into their runs, and the g
 	CHECK(warnings[0].find("\"ev_elsewhere\"") != std::string::npos);
 	// a new event goes into the run of the first node it names; with none, into the last run of the logic
 	warnings.clear();
-	REQUIRE(document.AddEvent("event ev_new updatevalues 0 cell_a text 7 8 endevent", warnings) == "");
+	std::size_t added{0};
+	REQUIRE(document.AddEvent("event ev_new updatevalues 0 cell_a text 7 8 endevent", warnings, added) == "");
 	CHECK(warnings.empty());
-	CHECK(document.Events().Events()[eventNamed(document, "ev_new")].source == 1);
-	REQUIRE(document.AddEvent("event ev_far multiple 0 none ev_log endevent", warnings) == "");
+	CHECK(added == eventNamed(document, "ev_new"));
+	CHECK(document.Events().Events()[added].source == 1);
+	REQUIRE(document.AddEvent("event ev_far multiple 0 none ev_log endevent", warnings, added) == "");
 	CHECK(document.Events().Events()[eventNamed(document, "ev_far")].source == 1);
-	REQUIRE(document.AddEvent("event ev_far multiple 0 none endevent", warnings) == "");
+	REQUIRE(document.AddEvent("event ev_far multiple 0 none endevent", warnings, added) == "");
 	CHECK(warnings.back().find("is there already") != std::string::npos);
+	// the second of the name: its own place, not that of the first
+	CHECK(added == eventNamed(document, "ev_far") + 1);
 	// deleted with its line
 	REQUIRE(document.DeleteEvent(eventNamed(document, "ev_log")) == "");
 	CHECK(document.Events().Events().size() == 6);
@@ -177,6 +181,109 @@ TEST_CASE("events edited, added and deleted are saved into their runs, and the g
 	auto const set{std::ranges::find_if(loaded.Events(), [](package_tool::EventEntry const &entry) { return entry.statement.name == "ev_set"; })};
 	REQUIRE(set != loaded.Events().end());
 	CHECK(set->check.names == std::vector<std::string>{"cell_a"});
+}
+
+TEST_CASE("the statements the game would hang on or read past are refused") {
+	// a word too many or mistyped after the values of an updatevalues: the game skips it now, and says so, where it never ended before
+	CHECK(package_tool::CheckEvent("event e updatevalues 0 cell_a text 1 2 3 endevent").refusal.find("unknown word \"3\"") != std::string::npos);
+	CHECK(package_tool::CheckEvent("event e updatevalues 0 cell_a text 1 2 conditon trackfree endevent").refusal.find("unknown word \"conditon\"") != std::string::npos);
+	CHECK(package_tool::CheckEvent("event e updatevalues 0 cell_a text 1 2 condition trackfree endevent").refusal == "");
+	// a value missing: the parser takes endevent for it
+	CHECK(package_tool::CheckEvent("event e updatevalues 0 cell_a text 1 endevent").refusal.find("a value is missing") != std::string::npos);
+	CHECK(package_tool::CheckEvent("event e trackvel 0 t1 endevent").refusal.find("a value is missing") != std::string::npos);
+	CHECK(package_tool::CheckEvent("event e trackvel 0 t1 40 endevent").refusal == "");
+	// a comment after endevent which isn't closed would take in what follows the statement
+	CHECK(package_tool::CheckEvent("event e multiple 0 none a endevent /* note").refusal.find("isn't closed") != std::string::npos);
+	CHECK(package_tool::CheckEvent("event e multiple 0 none a endevent /* note */").refusal == "");
+	// a statement without its endevent, and another on the next line: two statements, not one with the second taken in
+	CHECK(package_tool::CheckEvent("event a trackvel 0 t1 40\nevent b multiple 0 none c endevent").refusal.find("one event statement") != std::string::npos);
+	// quotes glue a word, comments and all, as the parser reads them
+	auto const quoted{package_tool::CheckEvent("event e updatevalues 0 cell_a \"a//b\" 1 2 endevent")};
+	CHECK(quoted.refusal == "");
+	// the names of a sound and of the cell of a texture
+	CHECK(package_tool::CheckEvent("event s sound 0 snd_a|snd_b 1 endevent").names == std::vector<std::string>{"snd_a", "snd_b"});
+	CHECK(package_tool::CheckEvent("event t texture 0 model_a 1 skin.dds cell_t endevent").names == std::vector<std::string>{"model_a", "cell_t"});
+}
+
+TEST_CASE("a statement without its endevent is listed refused, and taken away alone") {
+	std::string const text{"event ev_a trackvel 0 t1 40\n"
+	                       "node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell\n"
+	                       "event ev_b multiple 0 none ev_c endevent\n"
+	                       "include x.inc ev_c 1.5 end\n"};
+	std::vector<package_tool::EventStatement> events;
+	std::vector<package_tool::NodeMention> nodes;
+	package_tool::ScanText(text, events, nodes);
+	REQUIRE(events.size() == 2);
+	CHECK(text.substr(events[0].begin, events[0].end - events[0].begin) == "event ev_a trackvel 0 t1 40");
+	CHECK(events[1].name == "ev_b");
+	std::vector<package_tool::EventSource> const sources{{0, text}};
+	package_tool::EventIndex const index{sources};
+	CHECK(index.Events()[0].check.refusal.find("endevent") != std::string::npos);
+	// the parameters of an include may name events of the package (its templates)
+	auto const callers{index.Callers("ev_c")};
+	REQUIRE(callers.size() == 2);
+	CHECK(callers[1].kind == "include");
+	CHECK(callers[1].name == "x.inc");
+	// the numbers with a fraction name nothing
+	CHECK(std::ranges::find(nodes.back().words, "1.5") == nodes.back().words.end());
+}
+
+TEST_CASE("a new event goes ahead of the end of the origin of its run, and a comment closing a statement keeps to its line") {
+	EventsScratch folder{"origin"};
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(region,
+	                          "rotate 0 0 0\norigin 100 0 200\n"
+	                          "node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell\n"
+	                          "event ev_a multiple 0 none endevent event ev_b multiple 0 none endevent\n"
+	                          "endorigin\n",
+	                          false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{folder.path / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+	std::size_t added{0};
+	REQUIRE(document.AddEvent("event ev_put putvalues 0 cell_a 1 2 3 text 1 2 endevent", warnings, added) == "");
+	REQUIRE(document.EditEvent(eventNamed(document, "ev_a"), "event ev_a multiple 0 none endevent // a note", warnings) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text
+	      == "rotate 0 0 0\norigin 100 0 200\n"
+	         "node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell\n"
+	         "event ev_a multiple 0 none endevent // a note\n event ev_b multiple 0 none endevent\n"
+	         "event ev_put putvalues 0 cell_a 1 2 3 text 1 2 endevent\n"
+	         "endorigin\n");
+	CHECK(document.Events().Events().size() == 3);
+}
+
+TEST_CASE("an event of Windows-1250 whose letters read as UTF-8 too is shown and edited in Windows-1250") {
+	EventsScratch folder{"cp1250"};
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	// "RÓŻANA" in Windows-1250: D3 AF is a valid sequence of UTF-8 as well
+	package.runs.emplace_back(0, "event R\xd3\xaf" "ANA multiple 0 none endevent\n", false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{folder.path / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	CHECK(document.EventText(0) == "event R\xc3\x93\xc5\xbb" "ANA multiple 0 none endevent");
+	CHECK(document.ShownName(document.Events().Events()[0].statement.name) == "r\xc3\x93\xc5\xbb" "ana");
+	std::vector<std::string> warnings;
+	REQUIRE(document.EditEvent(0, "event R\xc3\x93\xc5\xbb" "ANA multiple 5 none endevent", warnings) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text == "event R\xd3\xaf" "ANA multiple 5 none endevent\n");
 }
 
 TEST_CASE("the view of the events is drawn, and edits through it") {
@@ -217,6 +324,20 @@ TEST_CASE("the view of the events is drawn, and edits through it") {
 	CHECK(frame(window) > 0);
 	view.SetFilter("cell_a");
 	CHECK(frame(window) > 0);
+	// an edit keeps the event selected, the second of a repeated name too
+	view.BeginNew();
+	view.SetText("event ev_set multiple 0 none endevent");
+	REQUIRE(view.Apply(document).has_value());
+	auto const second{document.Events().Events().size() - 1};
+	view.SetText("event ev_set multiple 7 none endevent");
+	REQUIRE_FALSE(view.Apply(document)->error);
+	CHECK(document.EventText(second) == "event ev_set multiple 7 none endevent");
+	CHECK(document.EventText(eventNamed(document, "ev_set")) == "event ev_set updatevalues 0 cell_a text 9 9 endevent");
+	CHECK_FALSE(view.Pending(document));
+	view.SetText("event ev_set multiple 8 none endevent");
+	CHECK(view.Pending(document));
+	REQUIRE(document.DeleteEvent(second) == "");
+	view.Reset();
 	view.Select(document, "ev_copy");
 	auto const deleted{view.Delete(document)};
 	REQUIRE(deleted.has_value());

@@ -37,6 +37,8 @@ public:
 	void SetFilter(std::string_view filter) { m_filter = filter; }
 	// selects the first event of the name shown, if there is one
 	void Select(Document const &document, std::string_view name);
+	// whether the statement in the view is written but not applied, which a save would leave out
+	bool Pending(Document const &document) const;
 	// begins a new event
 	void BeginNew();
 	// the statement edited, and the actions of the buttons

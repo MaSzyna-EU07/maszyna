@@ -445,6 +445,7 @@ public:
     // prepares event for use
     void init() override;
     void collect_references( references &References ) const override;
+    void collect_names( std::vector<std::string> &Names ) const override;
 
 private:
 // types
@@ -478,6 +479,7 @@ public:
     // prepares event for use
     void init() override;
     void collect_references( references &References ) const override;
+    void collect_names( std::vector<std::string> &Names ) const override;
 
 private:
 // types

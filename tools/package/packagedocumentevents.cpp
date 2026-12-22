@@ -48,6 +48,32 @@ std::pair<std::size_t, std::size_t> lineOf(std::string_view const text, std::siz
 	return {begin, end};
 }
 
+// the start of the last line ahead of the end when it closes the origin or the scale the run's opening began (endscale, endorigin),
+// none otherwise
+std::optional<std::size_t> closingLine(std::string_view const text, std::size_t const end) {
+	if (end == 0)
+		return std::nullopt;
+	auto const last{text.find_last_not_of(" \t\r\n", end - 1)};
+	if (last == std::string_view::npos)
+		return std::nullopt;
+	auto const lineEnd{text.rfind('\n', last)};
+	auto const begin{lineEnd == std::string_view::npos ? 0 : lineEnd + 1};
+	auto line{text.substr(begin, last + 1 - begin)};
+	line.remove_prefix(std::min(line.size(), line.find_first_not_of(" \t")));
+	if (line == "endscale" || line == "endorigin")
+		return begin;
+	return std::nullopt;
+}
+
+// where a new statement goes in the run: ahead of the lines closing its origin and its scale, so that the statement is read with the
+// transformation of the run as its other statements are (putvalues adds the origin to its place)
+std::size_t insertionPoint(std::string_view const text) {
+	auto end{text.size()};
+	while (auto const begin{closingLine(text, end)})
+		end = *begin;
+	return end;
+}
+
 } // namespace
 
 EventIndex const &Document::Events() const {
@@ -74,7 +100,12 @@ std::string Document::RunLabel(std::size_t const run) const {
 std::string Document::EventText(std::size_t const event) const {
 	auto const &entry{Events().Events()[event]};
 	auto const text{std::string_view{runText(entry.source)}.substr(entry.statement.begin, entry.statement.end - entry.statement.begin)};
-	return IsUtf8(text) ? std::string{text} : Cp1250ToUtf8(text);
+	// as an edit of the run decides it (Edit()), by the text of the run as it was opened
+	return isCp1250(originalRun(entry.source)) ? Cp1250ToUtf8(text) : std::string{text};
+}
+
+std::string Document::ShownName(std::string_view const bytes) const {
+	return IsDataUtf8(bytes) ? std::string{bytes} : Cp1250ToUtf8(bytes);
 }
 
 std::string Document::runEditRefusal(std::size_t const run) const {
@@ -92,7 +123,7 @@ void Document::setRun(std::size_t const run, std::string text) {
 }
 
 std::string Document::checkedStatement(std::size_t const run, std::string_view const statement, std::string &bytes, std::vector<std::string> &warnings) const {
-	if (auto const failure{editedBytes(runText(run), statement, bytes)}; false == failure.empty())
+	if (auto const failure{editedBytes(originalRun(run), statement, bytes)}; false == failure.empty())
 		return failure;
 	if (world_source::HoldsRunMark(bytes))
 		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
@@ -101,7 +132,7 @@ std::string Document::checkedStatement(std::size_t const run, std::string_view c
 		return std::format("the game's parser of the events doesn't take it: {}", check.refusal);
 	for (auto const &name : check.names) {
 		if (name != "none" && false == Events().Knows(name))
-			warnings.push_back(std::format("\"{}\" is no event or node of this package (it may be in another one)", name));
+			warnings.push_back(std::format("\"{}\" is no event or node of this package (it may be in another one, or made by an include)", ShownName(name)));
 	}
 	return {};
 }
@@ -114,19 +145,23 @@ std::string Document::EditEvent(std::size_t const event, std::string_view const 
 	if (auto const failure{checkedStatement(entry.source, statement, bytes, warnings)}; false == failure.empty())
 		return failure;
 	auto text{runText(entry.source)};
+	// a comment to the end of the line closing the statement would take in what follows it on its line
+	if (auto const after{std::string_view{text}.substr(entry.statement.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
+		bytes += '\n';
 	text.replace(entry.statement.begin, entry.statement.end - entry.statement.begin, bytes);
 	setRun(entry.source, std::move(text));
 	return {};
 }
 
-std::string Document::AddEvent(std::string_view const statement, std::vector<std::string> &warnings) {
+std::string Document::AddEvent(std::string_view const statement, std::vector<std::string> &warnings, std::size_t &added) {
 	if (m_kind != FileKind::package)
 		return "events are added to a package";
-	// first the run of the first node the statement names, then the last run of the logic
-	auto const check{CheckEvent(statement)};
+	// first the run of the first node the statement names (as the window has it, or in Windows-1250), then the last run of the logic
 	std::optional<std::size_t> run;
-	for (auto const &name : check.names) {
-		if (std::size_t source{0}; Events().NodeSource(name, source)) {
+	for (auto const &name : CheckEvent(statement).names) {
+		std::string cp1250;
+		std::size_t source{0};
+		if (Events().NodeSource(name, source) || (Utf8ToCp1250(name, cp1250) && Events().NodeSource(cp1250, source))) {
 			run = source;
 			break;
 		}
@@ -142,14 +177,21 @@ std::string Document::AddEvent(std::string_view const statement, std::vector<std
 	std::string bytes;
 	if (auto const failure{checkedStatement(*run, statement, bytes, warnings)}; false == failure.empty())
 		return failure;
+	auto const check{CheckEvent(bytes)};
 	if (auto const &events{Events().Events()}; std::ranges::any_of(events, [&check](EventEntry const &entry) { return entry.statement.name == check.name; }))
-		warnings.push_back(std::format("an event \"{}\" is there already: the events of a repeated name run one after another", check.name));
+		warnings.push_back(std::format("an event \"{}\" is there already: the events of a repeated name run one after another", ShownName(check.name)));
 	auto text{runText(*run)};
-	if (false == text.empty() && false == text.ends_with('\n'))
-		text += '\n';
-	text += bytes;
-	text += '\n';
+	auto const place{insertionPoint(text)};
+	std::string_view const lineEnd{place > 0 && text[place - 1] != '\n' ? "\n" : ""};
+	text.insert(place, std::format("{}{}\n", lineEnd, bytes));
 	setRun(*run, std::move(text));
+	// its place among the events of the package read anew
+	auto const begin{place + lineEnd.size()};
+	auto const &events{Events().Events()};
+	auto const entry{std::ranges::find_if(events, [run, begin, &bytes](EventEntry const &event) {
+		return event.source == *run && event.statement.begin >= begin && event.statement.begin < begin + bytes.size();
+	})};
+	added = static_cast<std::size_t>(entry - events.begin());
 	return {};
 }
 

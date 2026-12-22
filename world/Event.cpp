@@ -430,6 +430,11 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
             m_conditions.deserialize( Input, m_name );
             // NOTE: condition deserialization leaves preloaded next token
         }
+        else {
+            // a word mistyped or one too many; without moving past it the load would never end
+            ErrorLog( std::format( R"(Bad event: "{}" has an unknown word "{}", it's skipped)", m_name, token ) );
+            Input.getTokens();
+        }
     }
 }
 
@@ -832,7 +837,6 @@ copyvalues_event::type() const {
     return "copyvalues";
 }
 
-// deserialize() subclass details
 void
 copyvalues_event::collect_names( std::vector<std::string> &Names ) const {
 
@@ -842,6 +846,7 @@ copyvalues_event::collect_names( std::vector<std::string> &Names ) const {
     }
 }
 
+// deserialize() subclass details
 void
 copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
@@ -1527,6 +1532,15 @@ sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     }
 }
 
+void
+sound_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    for( auto const &sound : m_sounds ) {
+        Names.push_back( std::get<std::string>( sound ) );
+    }
+}
+
 // run() subclass details
 void
 sound_event::run_() {
@@ -1655,6 +1669,15 @@ texture_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     m_skinindex = std::clamp( m_skinindex, 1, 4 ); // TODO: define-based upper bound in case of future extension
 
     Input.getTokens(); // preload next token
+}
+
+void
+texture_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    if( auto const &source { std::get<std::string>( m_input.data_source ) }; false == source.empty() ) {
+        Names.push_back( source );
+    }
 }
 
 // run() subclass details

@@ -27,7 +27,7 @@ struct EventSource {
 };
 
 // an event statement of a text: its name and type as the parser reads them (lower case), and its bytes, from the keyword event to past
-// endevent
+// endevent. one without its endevent ends ahead of the next statement starting a line (event, node), or with the text
 struct EventStatement {
 	std::string name;
 	std::string type;
@@ -35,11 +35,13 @@ struct EventStatement {
 	std::size_t end{0};
 };
 
-// a node of a text, and the words of its statement (lower case), which name what it refers to
+// a node of a text, and the words of its statement (lower case) but the numbers with a fraction, which name what it refers to; or an include
+// directive (include true), its file as the name and its parameters as the words, which the templates of a package are
 struct NodeMention {
 	std::string name;
 	std::string type;
 	std::vector<std::string> words;
+	bool include{false};
 };
 
 // what the game's parser makes of an event statement
@@ -71,6 +73,8 @@ struct EventCaller {
 
 // the event statements and the nodes of a text, in their order
 void ScanText(std::string_view text, std::vector<EventStatement> &events, std::vector<NodeMention> &nodes);
+// whether the text ends inside a comment to the end of the line (//), so that a text after it on the same line would be one with it
+bool EndsInLineComment(std::string_view text);
 
 // the statement read by the game's parser, as the scenery loads it
 EventCheck CheckEvent(std::string_view statement);

@@ -1914,12 +1914,19 @@ it reads and writes exactly what the game does. It is built with the game on Win
   name, type and run, read by the game's own parser of the events (`make_event()` and `basic_event::deserialize()` of
   `world/Event.cpp`, linked into the program with stand-ins of what the events reach when they run, `tools/package/eventstubs.cpp`).
   A filter by the name, the type or a name an event refers to (its targets, the events a multiple sets off, the cell a copyvalues
-  copies from), and for the event selected what names it: the multiples that set it off and the nodes with its name among their
-  words (a track's `event1`, a launcher, a cell). An event is edited as its statement (`event ... endevent`), added or deleted; the
-  statement is taken only when the parser takes it: one statement alone, a type the game knows, no error the parser logs. A name it
-  refers to that no event or node of the package has is a warning, not a refusal, as it may be in another package. A new event goes
-  into the run of the first node it names, or into the last run of the logic of the package, as the editor puts a new node at the
-  end of a map file; a deleted one takes its line with it. Each is an edit of its run, saved as any (above). A scenario of the
+  copies from, the sounds of a sound, the cell of a texture), and for the event selected what names it: the multiples that set it
+  off, the nodes with its name among their words (a track's `event1`, a launcher, a cell) and the include directives with it among
+  their parameters (the templates). An event is edited as its statement (`event ... endevent`), added or deleted; the statement is
+  taken only when the parser takes it: one statement alone, a type the game knows, no error the parser logs, the parser standing on
+  `endevent` after it (with a value missing it takes `endevent` for the value and, in a scenery, reads on into what follows), no
+  comment after it left open. A statement without its `endevent` ends ahead of the next statement starting a line (`event`,
+  `node`); it is listed as refused, and a delete takes it alone. A name it refers to that no event or node of the package has is a
+  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node it names, or into the
+  last run of the logic of the package, as the editor puts a new node at the end of a map file, ahead of the lines that close the
+  origin and the scale of the run (`endscale`, `endorigin`), so that it is read with the run's transformation; a deleted one takes
+  its line with it, and a statement edited to end in a `//` comment gets a line end when something follows it on its line. A
+  statement is shown and saved in the encoding of its run as it was opened. Each is an edit of its run, saved as any (above); a
+  save waits while a statement in the view isn't applied. A scenario of the
   binary form, once there is one, gives its texts to the same index (`package_tool::EventIndex`). `eu07-package events <file>
   [<text>]` lists them on the command line.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a

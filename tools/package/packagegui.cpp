@@ -74,6 +74,10 @@ void Window::Open(std::filesystem::path const &path) {
 void Window::ShowEvents(bool const show) {
 	m_showEvents = show && holdsEvents(m_document);
 	m_editing = false;
+	// what one view changed shows in the other: the text of the node with the edits of the events, the events with the edits of the
+	// text, whose places among the events may have moved
+	m_eventView.Reset();
+	refreshText();
 }
 
 void Window::ApplyEvent() {
@@ -184,6 +188,10 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
+	if (m_showEvents && m_eventView.Pending(m_document)) {
+		setStatus("Not saved: the statement in the view of the events isn't applied: apply it or cancel it first.", true);
+		return;
+	}
 	if (false == m_document.Dirty())
 		return;
 	auto const selected{m_selected};
