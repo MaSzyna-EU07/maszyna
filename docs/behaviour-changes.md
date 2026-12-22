@@ -161,6 +161,14 @@ existing data.
   tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
   heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
   without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
+- **The AI keeps a diesel-electric under the speed of the overspeed relay of its excitation**
+  (fix/ai-de-overspeed-relay). On a vehicle with `OverspeedExcitationOff=` (the SM31 with the file of `docs/`, 80 km/h)
+  the AI, allowed that speed, ran into the relay at full power: the excitation and the line contactors went, the AI
+  took the controller to 0 and notched up again, and the load regulator needed about 18 s to bring 20 kN back, so the
+  speed went between 73 and 80 km/h. Now the AI reads the speed 5 s ahead at the rate it rises, takes no further
+  position from 1.5 km/h under the speed of the relay and takes a position back, one in 2 s, from 0.5 km/h under it.
+  Notices: the SM31 running light holds 79 km/h on position 7 with a steady 12 kN, the relay not picking up. Vehicles
+  without the key are driven as before. Needs: nothing.
 
 ## Cab controls
 
