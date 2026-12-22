@@ -1975,6 +1975,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 route_vertex_position(int const Vertex) const;
 	bool route_active() const;
 	route_design m_route;
+	// route and geometry helpers (route, joints, gradeline, connection, speed, parallel)
+	struct route_band_view;
 
 	struct straights_state
 	{

@@ -1831,43 +1831,109 @@ void editor_mode::render_route_ui()
 	}
 }
 
-// the curvature along the fragment, the way the designers draw it: straights on the axis, the transitions as ramps,
-// the arcs as plateaus at 1/R, in the colours of the overlay in the view. dragging a plateau changes its radius,
-// dragging a ramp sideways the length of the transition, the wheel does both in steps
-bool editor_mode::render_route_band()
+// the band of the curvature as it's drawn in this frame: where it lies in the panel, its scale, what of its vertex each element is, and
+// what the mouse is over
+struct editor_mode::route_band_view
 {
-	auto &route{m_route};
-	auto &design{route.design};
-	auto const &result{route.result};
-	auto &band{route.band};
-	band.hot = -1;
-	band.at = -1.0;
-	if (result.elements.empty() || result.length <= 1e-3 || design.vertices.empty())
+	// what of its vertex each element is: an arc, the arcs of a compound curve counted from the first one, which are elements of an even
+	// curvature as an arc is, or a transition, in from the straight, out to it, or between two arcs, which goes on from the arc before it
+	struct role
 	{
-		band.vertex = -1;
-		return false;
-	}
-	auto const font{ImGui::GetFontSize()};
-	auto const pad{std::round(font * 0.5f)};
-	auto const width{ImGui::GetContentRegionAvail().x};
-	auto const height{std::round(font * 6.0f)};
-	auto const top{ImGui::GetCursorScreenPos()};
+		int part{0};
+		int arc{0};
+	};
+
+	explicit route_band_view(route_design &Route) : route{Route}, design{Route.design}, result{Route.result}, band{Route.band} {}
+	void draw_frame();
+	void measure();
+	void assign_roles();
+	void near_edge(alignment::element const &element);
+	void find_under();
+	void press();
+	int dragged_turn() const;
+	bool drag();
+	bool wheel();
+	void draw_elements(ImU32 const disabled) const;
+	bool place(float const Left, float const Right);
+	void draw_ends(ImU32 const disabled);
+	void draw_radius(alignment::element const &element, float const from, float const to, float const middle) const;
+	void draw_length(alignment::element const &element, float const from, float const to, float const middle);
+	void draw_labels(ImU32 const disabled);
+	void draw_pointed();
+	void draw_dragged() const;
+	void tooltip() const;
+	static std::pair<double, double> ends(alignment::element const &Element);
+	static ImU32 colour(alignment::element const &Element);
+	static role transition_role(double const from, double const to, int const number);
+	static double rounded_radius(double const Radius);
+	float x_of(double const Chainage) const { return inner_left + static_cast<float>(Chainage) * metres; }
+	float y_of(double const K) const { return axis - flip * static_cast<float>(K) * curvature; }
+	double &value_of(int const Vertex, int const Part, int const Arc) const;
+
+	route_design &route;
+	alignment::design &design;
+	alignment::result const &result;
+	route_design::curvature_band &band;
+	float font{0.0f};
+	float pad{0.0f};
+	float width{0.0f};
+	float height{0.0f};
+	ImVec2 top;
+	ImVec2 bottom;
+	bool hovered{false};
+	bool active{false};
+	ImDrawList *list{nullptr};
+	float line{0.0f};
+	float inner_left{0.0f};
+	float inner_width{0.0f};
+	float plot_top{0.0f};
+	float plot_bottom{0.0f};
+	bool both{false};
+	float axis{0.0f};
+	float flip{1.0f};
+	bool dragging{false};
+	float metres{1.0f};
+	float curvature{0.0f};
+	ImVec2 mouse;
+	int count{0};
+	std::vector<role> roles;
+	std::vector<int> arcs; // of each vertex
+	int under{-1};
+	int part{0};
+	int arc{0};
+	std::vector<std::pair<float, float>> taken; // by the labels at the bottom
+};
+
+void editor_mode::route_band_view::draw_frame()
+{
+	font = ImGui::GetFontSize();
+	pad = std::round(font * 0.5f);
+	width = ImGui::GetContentRegionAvail().x;
+	height = std::round(font * 6.0f);
+	top = ImGui::GetCursorScreenPos();
 	ImGui::InvisibleButton("##curvature", ImVec2(width, height));
 	ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
-	auto const hovered{ImGui::IsItemHovered()};
-	auto const active{ImGui::IsItemActive()};
-	auto *list{ImGui::GetWindowDrawList()};
-	ImVec2 const bottom{top.x + width, top.y + height};
+	hovered = ImGui::IsItemHovered();
+	active = ImGui::IsItemActive();
+	list = ImGui::GetWindowDrawList();
+	bottom = ImVec2{top.x + width, top.y + height};
 	list->AddRectFilled(top, bottom, ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
+}
 
-	auto const ends = [](alignment::element const &Element) -> std::pair<double, double> {
-		auto const sign{static_cast<double>(Element.turn)};
-		auto const [start, end]{alignment::end_curvatures(Element)};
-		return {sign * start, sign * end};
-	};
-	auto const colour = [](alignment::element const &Element) {
-		return Element.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
-	};
+std::pair<double, double> editor_mode::route_band_view::ends(alignment::element const &Element)
+{
+	auto const sign{static_cast<double>(Element.turn)};
+	auto const [start, end]{alignment::end_curvatures(Element)};
+	return {sign * start, sign * end};
+}
+
+ImU32 editor_mode::route_band_view::colour(alignment::element const &Element)
+{
+	return Element.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
+}
+
+void editor_mode::route_band_view::measure()
+{
 	double peak{0.0};
 	bool left{false};
 	bool right{false};
@@ -1878,66 +1944,80 @@ bool editor_mode::render_route_band()
 		left |= from > 1e-9 || to > 1e-9;
 		right |= from < -1e-9 || to < -1e-9;
 	}
-	auto const line{ImGui::GetTextLineHeight()};
-	auto const inner_left{top.x + pad};
-	auto const inner_width{width - 2.0f * pad};
-	auto const plot_top{top.y + pad * 0.5f + line};
-	auto const plot_bottom{bottom.y - pad * 0.5f - line};
-	auto const both{left && right};
-	auto const axis{both ? std::round((plot_top + plot_bottom) * 0.5f) : plot_bottom};
+	line = ImGui::GetTextLineHeight();
+	inner_left = top.x + pad;
+	inner_width = width - 2.0f * pad;
+	plot_top = top.y + pad * 0.5f + line;
+	plot_bottom = bottom.y - pad * 0.5f - line;
+	both = left && right;
+	axis = both ? std::round((plot_top + plot_bottom) * 0.5f) : plot_bottom;
 	// the curves to one side only grow upwards
-	auto const flip{(false == both && right) ? -1.0f : 1.0f};
-	auto const dragging{band.vertex >= 0};
-	auto const metres{dragging ? band.metres : inner_width / static_cast<float>(result.length)};
-	auto const curvature{dragging ? band.curvature : (peak > 0.0 ? (axis - plot_top) * 0.85f / static_cast<float>(peak) : 0.0f)};
-	auto const x_of = [&](double const Chainage) { return inner_left + static_cast<float>(Chainage) * metres; };
-	auto const y_of = [&](double const K) { return axis - flip * static_cast<float>(K) * curvature; };
-	auto const mouse{ImGui::GetIO().MousePos};
-	auto const count{static_cast<int>(result.elements.size())};
+	flip = (false == both && right) ? -1.0f : 1.0f;
+	dragging = band.vertex >= 0;
+	metres = dragging ? band.metres : inner_width / static_cast<float>(result.length);
+	curvature = dragging ? band.curvature : (peak > 0.0 ? (axis - plot_top) * 0.85f / static_cast<float>(peak) : 0.0f);
+	mouse = ImGui::GetIO().MousePos;
+	count = static_cast<int>(result.elements.size());
+}
 
-	// what of its vertex each element is: an arc, the arcs of a compound curve counted from the first one, which are elements of an even
-	// curvature as an arc is, or a transition, in from the straight, out to it, or between two arcs, which goes on from the arc before it
-	struct role
+// a transition: in from the straight, out to it, or between two arcs
+editor_mode::route_band_view::role editor_mode::route_band_view::transition_role(double const from, double const to, int const number)
+{
+	return std::abs(from) <= 1e-9 ? role{2, 0} : std::abs(to) <= 1e-9 ? role{3, 0} : role{4, number + 1};
+}
+
+void editor_mode::route_band_view::assign_roles()
+{
+	roles.resize(static_cast<std::size_t>(count));
+	arcs.assign(design.vertices.size(), 0);
+	int vertex{-1};
+	int number{-1}; // of the arc
+	double last{0.0};
+	for (int i = 0; i < count; ++i)
 	{
-		int part{0};
-		int arc{0};
-	};
-	std::vector<role> roles(static_cast<std::size_t>(count));
-	std::vector arcs(design.vertices.size(), 0);
-	{
-		int vertex{-1};
-		int arc{-1};
-		double last{0.0};
-		for (int i = 0; i < count; ++i)
+		auto const &element{result.elements[i]};
+		if (element.vertex != vertex)
 		{
-			auto const &element{result.elements[i]};
-			if (element.vertex != vertex)
-			{
-				vertex = element.vertex;
-				arc = -1;
-				last = 0.0;
-			}
-			if (element.vertex < 0 || element.vertex >= static_cast<int>(design.vertices.size()) || element.kind == alignment::element_kind::straight)
-				continue;
-			auto const [from, to]{ends(element)};
-			if (element.kind == alignment::element_kind::arc || (std::abs(from - to) <= 1e-6 * std::abs(from) && std::abs(from) > 1e-9))
-			{
-				// the next arc where the curvature isn't the one of the arc before, an arc cut in parts staying one
-				if (arc < 0 || std::abs(std::abs(from) - last) > 1e-6 * std::abs(from))
-					++arc;
-				last = std::abs(from);
-				roles[i] = {1, arc};
-				arcs[element.vertex] = std::max(arcs[element.vertex], arc + 1);
-			}
-			else
-				roles[i] = std::abs(from) <= 1e-9 ? role{2, 0} : std::abs(to) <= 1e-9 ? role{3, 0} : role{4, arc + 1};
+			vertex = element.vertex;
+			number = -1;
+			last = 0.0;
 		}
+		if (element.vertex < 0 || element.vertex >= static_cast<int>(design.vertices.size()) || element.kind == alignment::element_kind::straight)
+			continue;
+		auto const [from, to]{ends(element)};
+		if (element.kind == alignment::element_kind::arc || (std::abs(from - to) <= 1e-6 * std::abs(from) && std::abs(from) > 1e-9))
+		{
+			// the next arc where the curvature isn't the one of the arc before, an arc cut in parts staying one
+			if (number < 0 || std::abs(std::abs(from) - last) > 1e-6 * std::abs(from))
+				++number;
+			last = std::abs(from);
+			roles[i] = {1, number};
+			arcs[element.vertex] = std::max(arcs[element.vertex], number + 1);
+		}
+		else
+			roles[i] = transition_role(from, to, number);
 	}
-	// the element under the mouse and what of it a drag changes: near the ends of a plateau the transitions either side of it, also the
-	// ones of no length yet
-	int under{-1};
-	int part{0};
-	int arc{0};
+}
+
+// near the ends of a plateau the transitions either side of it
+void editor_mode::route_band_view::near_edge(alignment::element const &element)
+{
+	auto const from{x_of(element.chainage)};
+	auto const to{x_of(element.chainage + element.length)};
+	auto const edge{std::min(std::round(font * 0.5f), (to - from) * 0.25f)};
+	if (mouse.x < from + edge)
+		part = arc == 0 ? 2 : 4;
+	else if (mouse.x >= to - edge)
+	{
+		part = arc + 1 >= arcs[element.vertex] ? 3 : 4;
+		arc += 1;
+	}
+}
+
+// the element under the mouse and what of it a drag changes: near the ends of a plateau the transitions either side of it, also the
+// ones of no length yet
+void editor_mode::route_band_view::find_under()
+{
 	if (hovered && false == dragging)
 	{
 		for (int i = 0; i < count; ++i)
@@ -1949,37 +2029,33 @@ bool editor_mode::render_route_band()
 			part = roles[i].part;
 			arc = roles[i].arc;
 			if (part == 1)
-			{
-				auto const from{x_of(element.chainage)};
-				auto const to{x_of(element.chainage + element.length)};
-				auto const edge{std::min(std::round(font * 0.5f), (to - from) * 0.25f)};
-				if (mouse.x < from + edge)
-					part = arc == 0 ? 2 : 4;
-				else if (mouse.x >= to - edge)
-				{
-					part = arc + 1 >= arcs[element.vertex] ? 3 : 4;
-					arc += 1;
-				}
-			}
+				near_edge(element);
 			break;
 		}
 	}
-	auto const value_of = [&](int const Vertex, int const Part, int const Arc) -> double & {
-		auto &vertex{design.vertices[Vertex]};
-		auto const later{Arc >= 1 && Arc <= static_cast<int>(vertex.arcs.size())};
-		switch (Part)
-		{
-		case 1: return later ? vertex.arcs[Arc - 1].radius : vertex.radius;
-		case 2: return vertex.transition_in;
-		case 3: return vertex.transition_out;
-		default: return later ? vertex.arcs[Arc - 1].transition : vertex.transition_in;
-		}
-	};
-	auto const rounded_radius = [](double const Radius) {
-		auto const step{Radius < 1000.0 ? 1.0 : 10.0};
-		return std::clamp(std::round(Radius / step) * step, 10.0, 100000.0);
-	};
-	bool changed{false};
+}
+
+double &editor_mode::route_band_view::value_of(int const Vertex, int const Part, int const Arc) const
+{
+	auto &vertex{design.vertices[Vertex]};
+	auto const later{Arc >= 1 && Arc <= static_cast<int>(vertex.arcs.size())};
+	switch (Part)
+	{
+	case 1: return later ? vertex.arcs[Arc - 1].radius : vertex.radius;
+	case 2: return vertex.transition_in;
+	case 3: return vertex.transition_out;
+	default: return later ? vertex.arcs[Arc - 1].transition : vertex.transition_in;
+	}
+}
+
+double editor_mode::route_band_view::rounded_radius(double const Radius)
+{
+	auto const step{Radius < 1000.0 ? 1.0 : 10.0};
+	return std::clamp(std::round(Radius / step) * step, 10.0, 100000.0);
+}
+
+void editor_mode::route_band_view::press()
+{
 	if (part != 0 && ImGui::IsItemActivated())
 	{
 		band.vertex = result.elements[under].vertex;
@@ -1990,16 +2066,27 @@ bool editor_mode::render_route_band()
 		band.metres = metres;
 		band.curvature = curvature;
 	}
+}
+
+int editor_mode::route_band_view::dragged_turn() const
+{
+	int turn{1};
+	for (auto const &element : result.elements)
+		if (element.vertex == band.vertex && element.turn != 0)
+			turn = element.turn;
+	return turn;
+}
+
+bool editor_mode::route_band_view::drag()
+{
+	bool changed{false};
 	if (band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()) && active)
 	{
 		auto &value{value_of(band.vertex, band.part, band.arc)};
 		double wanted{value};
 		if (band.part == 1)
 		{
-			int turn{1};
-			for (auto const &element : result.elements)
-				if (element.vertex == band.vertex && element.turn != 0)
-					turn = element.turn;
+			int const turn{dragged_turn()};
 			auto const start{y_of(turn / std::max(1.0, band.value)) + (mouse.y - band.press.y)};
 			auto const k{(axis - start) * flip * turn / std::max(1e-6f, curvature)};
 			wanted = rounded_radius(1.0 / std::max(1e-5, static_cast<double>(k)));
@@ -2021,6 +2108,12 @@ bool editor_mode::render_route_band()
 	{
 		band.vertex = -1;
 	}
+	return changed;
+}
+
+bool editor_mode::route_band_view::wheel()
+{
+	bool changed{false};
 	if (part != 0)
 	{
 		ImGui::SetMouseCursor(part == 1 ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_ResizeEW);
@@ -2031,9 +2124,11 @@ bool editor_mode::render_route_band()
 			changed = true;
 		}
 	}
+	return changed;
+}
 
-	ImGui::PushClipRect(top, bottom, true);
-	auto const disabled{ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+void editor_mode::route_band_view::draw_elements(ImU32 const disabled) const
+{
 	list->AddLine(ImVec2(inner_left, axis), ImVec2(inner_left + inner_width, axis), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
 	auto const hot_vertex{dragging ? band.vertex : under >= 0 ? result.elements[under].vertex : -1};
 	for (int i = 0; i < count; ++i)
@@ -2050,15 +2145,19 @@ bool editor_mode::render_route_band()
 		if (i > 0)
 			list->AddLine(ImVec2(a.x, axis - 3.0f), ImVec2(a.x, axis + 3.0f), disabled);
 	}
-	// the labels: the radius over its plateau, the transition lengths along the axis, the km of the ends at the bottom
-	std::vector<std::pair<float, float>> taken;
-	auto const place = [&](float const Left, float const Right) {
-		for (auto const &range : taken)
-			if (Left < range.second + 4.0f && Right > range.first - 4.0f)
-				return false;
-		taken.emplace_back(Left, Right);
-		return true;
-	};
+}
+
+bool editor_mode::route_band_view::place(float const Left, float const Right)
+{
+	for (auto const &range : taken)
+		if (Left < range.second + 4.0f && Right > range.first - 4.0f)
+			return false;
+	taken.emplace_back(Left, Right);
+	return true;
+}
+
+void editor_mode::route_band_view::draw_ends(ImU32 const disabled)
+{
 	auto const start_km{format("km %s", profile::format_chainage(route.origin).c_str())};
 	auto const end_km{format("km %s", profile::format_chainage(route.origin + result.length).c_str())};
 	auto const label_y{bottom.y - pad * 0.25f - line};
@@ -2068,6 +2167,43 @@ bool editor_mode::render_route_band()
 	list->AddText(ImVec2(inner_left, label_y), disabled, start_km.c_str());
 	if (place(inner_left + inner_width - end_size.x, inner_left + inner_width))
 		list->AddText(ImVec2(inner_left + inner_width - end_size.x, label_y), disabled, end_km.c_str());
+}
+
+void editor_mode::route_band_view::draw_radius(alignment::element const &element, float const from, float const to, float const middle) const
+{
+	auto const &vertex{design.vertices[std::clamp(element.vertex, 0, static_cast<int>(design.vertices.size()) - 1)]};
+	auto text{format("R %.0f", element.radius)};
+	if (vertex.cant > 0.0)
+	{
+		auto const longer{text + format(" \xc2\xb7 %.0f mm", vertex.cant)};
+		if (ImGui::CalcTextSize(longer.c_str()).x <= to - from)
+			text = longer;
+	}
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	auto const y{ends(element).first * flip >= 0.0 ? y_of(ends(element).first) - size.y - 1.0f : y_of(ends(element).first) + 1.0f};
+	if (size.x <= std::max(to - from, size.x * 0.8f))
+		list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(std::max(top.y + 1.0f, y))), colour(element), text.c_str());
+}
+
+void editor_mode::route_band_view::draw_length(alignment::element const &element, float const from, float const to, float const middle)
+{
+	auto const label_y{bottom.y - pad * 0.25f - line};
+	auto const text{format("%.0f m", element.length)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	if (both)
+	{
+		auto const y{ends(element).first + ends(element).second > 0.0 ? axis + 2.0f : axis - size.y - 2.0f};
+		if (size.x <= to - from + 8.0f)
+			list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(y)), colour(element), text.c_str());
+	}
+	else if (place(middle - size.x * 0.5f, middle + size.x * 0.5f))
+		list->AddText(ImVec2(std::round(middle - size.x * 0.5f), label_y), colour(element), text.c_str());
+}
+
+// the labels: the radius over its plateau, the transition lengths along the axis, the km of the ends at the bottom
+void editor_mode::route_band_view::draw_labels(ImU32 const disabled)
+{
+	draw_ends(disabled);
 	for (auto const &element : result.elements)
 	{
 		auto const from{x_of(element.chainage)};
@@ -2076,35 +2212,15 @@ bool editor_mode::render_route_band()
 		if (dragging && element.vertex == band.vertex)
 			continue;
 		if (element.kind == alignment::element_kind::arc || (element.kind == alignment::element_kind::spiral && element.curvature_start == element.curvature_end && element.radius > 0.0))
-		{
-			auto const &vertex{design.vertices[std::clamp(element.vertex, 0, static_cast<int>(design.vertices.size()) - 1)]};
-			auto text{format("R %.0f", element.radius)};
-			if (vertex.cant > 0.0)
-			{
-				auto const longer{text + format(" \xc2\xb7 %.0f mm", vertex.cant)};
-				if (ImGui::CalcTextSize(longer.c_str()).x <= to - from)
-					text = longer;
-			}
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			auto const y{ends(element).first * flip >= 0.0 ? y_of(ends(element).first) - size.y - 1.0f : y_of(ends(element).first) + 1.0f};
-			if (size.x <= std::max(to - from, size.x * 0.8f))
-				list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(std::max(top.y + 1.0f, y))), colour(element), text.c_str());
-		}
+			draw_radius(element, from, to, middle);
 		else if (element.kind == alignment::element_kind::transition_in || element.kind == alignment::element_kind::transition_out)
-		{
-			auto const text{format("%.0f m", element.length)};
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			if (both)
-			{
-				auto const y{ends(element).first + ends(element).second > 0.0 ? axis + 2.0f : axis - size.y - 2.0f};
-				if (size.x <= to - from + 8.0f)
-					list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(y)), colour(element), text.c_str());
-			}
-			else if (place(middle - size.x * 0.5f, middle + size.x * 0.5f))
-				list->AddText(ImVec2(std::round(middle - size.x * 0.5f), label_y), colour(element), text.c_str());
-		}
+			draw_length(element, from, to, middle);
 	}
-	// the point under the mouse, shown in the view too
+}
+
+// the point under the mouse, shown in the view too
+void editor_mode::route_band_view::draw_pointed()
+{
 	if (hovered || dragging)
 	{
 		auto const at{std::clamp(static_cast<double>((mouse.x - inner_left) / std::max(1e-6f, metres)), 0.0, result.length)};
@@ -2113,6 +2229,10 @@ bool editor_mode::render_route_band()
 		if (false == dragging)
 			list->AddLine(ImVec2(mouse.x, plot_top), ImVec2(mouse.x, plot_bottom), IM_COL32(255, 255, 255, 60));
 	}
+}
+
+void editor_mode::route_band_view::draw_dragged() const
+{
 	if (dragging && band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()))
 	{
 		auto const value{value_of(band.vertex, band.part, band.arc)};
@@ -2122,10 +2242,10 @@ bool editor_mode::render_route_band()
 		list->AddRectFilled(ImVec2(at.x - 3.0f, at.y - 1.0f), ImVec2(at.x + size.x + 3.0f, at.y + size.y + 1.0f), IM_COL32(0, 0, 0, 170), 3.0f);
 		list->AddText(at, IM_COL32(255, 255, 255, 255), text.c_str());
 	}
-	ImGui::PopClipRect();
-	if (changed)
-		first_step_done(first_step::plan_band);
+}
 
+void editor_mode::route_band_view::tooltip() const
+{
 	if (part != 0 && false == dragging && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
 	{
 		auto const index{result.elements[under].vertex};
@@ -2145,6 +2265,44 @@ bool editor_mode::render_route_band()
 	}
 	else if (part == 0 && false == dragging)
 		item_tooltip("The curvature along the line: an arc is a plateau at 1/R, a transition curve a ramp. Drag a plateau up or down for its radius, a ramp sideways for its length in m; the wheel changes them in steps");
+}
+
+// the curvature along the fragment, the way the designers draw it: straights on the axis, the transitions as ramps,
+// the arcs as plateaus at 1/R, in the colours of the overlay in the view. dragging a plateau changes its radius,
+// dragging a ramp sideways the length of the transition, the wheel does both in steps
+bool editor_mode::render_route_band()
+{
+	auto &route{m_route};
+	auto &design{route.design};
+	auto const &result{route.result};
+	auto &band{route.band};
+	band.hot = -1;
+	band.at = -1.0;
+	if (result.elements.empty() || result.length <= 1e-3 || design.vertices.empty())
+	{
+		band.vertex = -1;
+		return false;
+	}
+	route_band_view view{route};
+	view.draw_frame();
+	view.measure();
+	view.assign_roles();
+	view.find_under();
+	view.press();
+	auto changed{view.drag()};
+	changed |= view.wheel();
+
+	ImGui::PushClipRect(view.top, view.bottom, true);
+	auto const disabled{ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+	view.draw_elements(disabled);
+	view.draw_labels(disabled);
+	view.draw_pointed();
+	view.draw_dragged();
+	ImGui::PopClipRect();
+	if (changed)
+		first_step_done(first_step::plan_band);
+
+	view.tooltip();
 	return changed;
 }
 
