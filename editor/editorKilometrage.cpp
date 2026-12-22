@@ -958,6 +958,33 @@ int growth_at(std::string const &Line, glm::dvec3 const &Point, glm::dvec2 const
 	return glm::dot(direction_on(*found, chainage) * static_cast<double>(found->growth), Way) >= 0.0 ? 1 : -1;
 }
 
+namespace
+{
+
+// the hectometres along the points of a line or of a track running apart from it, Km and Chainage: of the points; none across a jump
+void addHectometres(std::vector<hectometre> &Result, std::vector<double> const &Jumps, std::vector<glm::dvec3> const &Points, std::vector<double> const &Km, std::vector<double> const &Chainage)
+{
+	for (std::size_t i = 1; i < Points.size(); ++i)
+	{
+		auto const from{std::min(Chainage[i - 1], Chainage[i])};
+		auto const to{std::max(Chainage[i - 1], Chainage[i])};
+		if (std::ranges::any_of(Jumps, [from, to](double const Jump) { return Jump >= from - 1e-6 && Jump <= to + 1e-6; }))
+			continue;
+		auto const k0{Km[i - 1]};
+		auto const k1{Km[i]};
+		if (std::abs(k1 - k0) < 1e-9)
+			continue;
+		auto way{plan_of(Points[i] - Points[i - 1])};
+		way = glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec2{0.0, 1.0};
+		auto const first{static_cast<int>(std::floor(std::min(k0, k1) * 10.0 + 1e-9)) + 1};
+		auto const last{static_cast<int>(std::floor(std::max(k0, k1) * 10.0 + 1e-9))};
+		for (auto number = first; number <= last && number < first + 10; ++number)
+			Result.emplace_back(glm::mix(Points[i - 1], Points[i], (number / 10.0 - k0) / (k1 - k0)), k1 > k0 ? way : -way, number);
+	}
+}
+
+} // namespace
+
 std::vector<hectometre> hectometres(axis const &Axis)
 {
 	std::vector<hectometre> result;
@@ -965,25 +992,6 @@ std::vector<hectometre> hectometres(axis const &Axis)
 	for (auto const &anchor : Axis.anchors)
 		if (std::abs(anchor.after - anchor.before) >= 1e-6)
 			jumps.push_back(anchor.chainage);
-	auto const along = [&](std::vector<glm::dvec3> const &Points, std::vector<double> const &Km, std::vector<double> const &Chainage) {
-		for (std::size_t i = 1; i < Points.size(); ++i)
-		{
-			auto const from{std::min(Chainage[i - 1], Chainage[i])};
-			auto const to{std::max(Chainage[i - 1], Chainage[i])};
-			if (std::any_of(jumps.begin(), jumps.end(), [&](double const Jump) { return Jump >= from - 1e-6 && Jump <= to + 1e-6; }))
-				continue;
-			auto const k0{Km[i - 1]};
-			auto const k1{Km[i]};
-			if (std::abs(k1 - k0) < 1e-9)
-				continue;
-			auto way{plan_of(Points[i] - Points[i - 1])};
-			way = glm::length(way) > 1e-9 ? glm::normalize(way) : glm::dvec2{0.0, 1.0};
-			auto const first{static_cast<int>(std::floor(std::min(k0, k1) * 10.0 + 1e-9)) + 1};
-			auto const last{static_cast<int>(std::floor(std::max(k0, k1) * 10.0 + 1e-9))};
-			for (auto number = first; number <= last && number < first + 10; ++number)
-				result.push_back({glm::mix(Points[i - 1], Points[i], (number / 10.0 - k0) / (k1 - k0)), k1 > k0 ? way : -way, number});
-		}
-	};
 	// at a jump the post of the km on from it, as the posts of a line built anew begin there, else of the km the jump is reached at
 	for (auto const &anchor : Axis.anchors)
 	{
@@ -997,13 +1005,13 @@ std::vector<hectometre> hectometres(axis const &Axis)
 	std::vector<double> km;
 	for (auto const chainage : Axis.chainage)
 		km.push_back(km_on(Axis, chainage));
-	along(Axis.points, km, Axis.chainage);
+	addHectometres(result, jumps, Axis.points, km, Axis.chainage);
 	for (auto const &side : Axis.sides)
 	{
 		km.clear();
 		for (auto const distance : side.along)
 			km.push_back(km_on(Axis, side, distance));
-		along(side.points, km, side.chainage);
+		addHectometres(result, jumps, side.points, km, side.chainage);
 	}
 	return result;
 }
