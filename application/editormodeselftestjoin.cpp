@@ -584,8 +584,7 @@ struct monkey_line
 	std::array<double, 3> across{};
 	std::array<int, 5> modes_drawn{};
 	bool near_end{false};
-	double near_back{0.0};
-	double near_side{0.0};
+	glm::dvec2 near_shift{0.0}; // back from the end, then to the side
 	glm::dvec2 beside{0.0};
 	bool from_end{false};
 	editor_track::snap_target start;
@@ -650,7 +649,7 @@ struct monkey_line
 			if (near_end && end.track != nullptr)
 			{
 				auto const way{plan_way(end)};
-				points.back() = lifted(geometry::plan_of(last) - way * near_back + glm::dvec2{-way.y, way.x} * near_side, last.y);
+				points.back() = lifted(geometry::plan_of(last) - way * near_shift.x + glm::dvec2{-way.y, way.x} * near_shift.y, last.y);
 			}
 		}
 	}
@@ -739,8 +738,7 @@ struct lay_dice
 		        .across = across,
 		        .modes_drawn = modes_drawn,
 		        .near_end = near_end,
-		        .near_back = near_back,
-		        .near_side = near_side,
+		        .near_shift = {near_back, near_side},
 		        .beside = beside};
 	}
 };
