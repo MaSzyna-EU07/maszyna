@@ -803,6 +803,95 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_merge_laid(std::unordered_set<TTrack const *> &Laid);
 	// the points of the paths of the track about a metre apart, in squares of the plan
 	static void nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> &Points);
+	// terrain and survey helpers (srk, nmt, infra, profile)
+	struct nmt_line_fit; // what nmt_fit_line() works out step by step
+	struct nmt_grade_share; // what nmt_share_grades() does
+	struct area_sketch; // what draw_download_area() draws with
+	struct pending_sketch; // what draw_nmt_pending() draws with
+	struct infra_sketch; // what draw_infra_overlay() draws with
+	struct point_gathering; // what infra_adopt() gathers the point objects with
+	struct point_object;
+	struct infra_recognition; // what infra_recognize() looks for the objects with
+	void nmt_auto_offset(double const lift, std::vector<double> &kept);
+	void nmt_auto_queue();
+	void nmt_auto_begin();
+	bool nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const;
+	bool nmt_auto_line();
+	static std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> nmt_sample_around(std::unordered_set<TTrack const *> const &laid);
+	std::unordered_set<TTrack const *> nmt_laid_since(std::size_t const From) const;
+	void nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model);
+	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const;
+	void nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models);
+	void render_nmt_placed(bool const busy);
+	void render_nmt_load(bool const busy);
+	void render_nmt_sheets();
+	void render_nmt_band(bool const tracks, bool const busy);
+	void render_nmt_formation(bool const tracks, bool const busy);
+	void render_nmt_settings(bool const tracks, bool const busy);
+	void render_nmt_messages(bool const busy);
+	void render_area_drawing();
+	void render_area_square_popup();
+	void render_area_squares();
+	void render_area_progress(editor_orthophoto::statistics const &Stats);
+	double nmt_pending_level(glm::dvec2 const &camera) const;
+	static void render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked);
+	void render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready);
+	void select_unfitted();
+	void render_nmt_unfitted(std::size_t const unfitted, std::size_t const all);
+	bool nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed);
+	int nmt_make_pending(std::vector<heightmap::chunk_key> &changed);
+	void nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed);
+	char const *nmt_area_reason() const;
+	void nmt_area_held(char const *Reason);
+	void nmt_area_list(heightmap::chunk_key const &centre);
+	void nmt_area_chunk(heightmap::chunk_key const &key, double const now);
+	void nmt_begin_formation(heightmap::modifier &modifier, nmt_place const &place, int const piece) const;
+	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const;
+	void nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid);
+	std::vector<std::string> nmt_formations_gone() const;
+	std::vector<TTrack *> nmt_changed_shaped() const;
+	static double nmt_usual_bed();
+	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
+	void nmt_mark_over(std::vector<nmt_place> &result) const;
+	std::vector<std::size_t> infra_along() const;
+	void render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const;
+	struct infra_candidate;
+	bool infra_shown(infra_candidate const &Candidate) const;
+	void infra_choose(std::optional<infra::category> const Group, bool const Chosen);
+	void render_infra_filter();
+	static std::string infra_candidate_text(infra_candidate const &candidate);
+	void render_infra_candidate(int const i);
+	void render_infra_group(infra::category const group, std::vector<int> const &rows);
+	void infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing);
+	void infra_adopt_object(TTrack &Track, point_object const &object);
+	struct profile_sketch; // what draw_profile_overlay() draws with
+	struct profile_plot; // what draw_profile_canvas() draws with
+	struct profile_canvas_editing; // what profile_canvas_edit() edits with
+	void profile_drag_tooltip() const;
+	struct profile_point_fields; // the fields of render_profile_point()
+	void render_profile_joint() const;
+	void render_profile_findings() const;
+	void render_profile_tabs();
+	std::vector<TTrack *> profile_tracks_changed(std::size_t const Edits) const;
+	void profile_tell_applied(std::vector<editor_track::height_gap> const &gaps, std::size_t const changed, std::size_t const added, std::size_t const bridged);
+	void profile_follow_beside(std::vector<editor_track::route_sample> const &before);
+	void render_profile_shaping();
+	void render_conversion_offer();
+	void render_ground_file(std::size_t const index);
+	void render_ground_materials();
+	void profile_ballast_formations(std::vector<std::pair<double, double>> &beds) const;
+	void profile_generate_chunk(heightmap::chunk_key const &key, std::vector<std::pair<double, double>> const &Beds, double const Reach, int &made, int &skipped);
+	void profile_resample_beds();
+	void profile_zone_switches();
+	void profile_zone_timbers();
+	profile::line profile_refit_line(profile::line const &Line) const;
+	void profile_tell_unfitted(stored_profile const &entry, double const before) const;
+	struct profile_joining; // what profile_restore_parts() puts the designs together with
+	void fitted_mark_layer(scene::layer_handle const layer, std::set<std::pair<std::string, std::uint64_t>> const &standing) const;
+	std::vector<std::string> profile_library_lines(scene::layer_handle const layer) const;
+	static std::optional<stored_profile> profile_read_start(std::istringstream &line, scene::layer_context const &context, scene::layer_handle const layer);
+	static void profile_read_line(std::istringstream &line, std::string_view const keyword, scene::layer_context const &context, stored_profile &entry);
+	void profile_read_text(std::string const &text, scene::layer_context const &context, scene::layer_handle const layer, std::optional<stored_profile> &current);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
