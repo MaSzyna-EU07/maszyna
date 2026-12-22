@@ -64,6 +64,7 @@ TEST_CASE("the include directives of templates in a run become instance records,
 	    "include tpl/pole.inc Pole_1 12.5 endmodel end\n"
 	    "include\ttpl/pole.inc  Pole_2 20 endmodel\r\nend // after it\n"
 	    "include tr/mast.inc M1 end\n"
+	    "include;tpl/pole.inc;Pole_4;2;endmodel;end\n"
 	    "include [ tpl/pole.inc tpl/other.inc ] P end\n"
 	    "include tpl/pole.inc /* a comment */ Pole_3 1 endmodel end\n"
 	    "include tpl/none.inc X end\n"
@@ -73,7 +74,7 @@ TEST_CASE("the include directives of templates in a run become instance records,
 	auto const pieces{world_source_prefab::Pieces(text, &make_known, made)};
 	CHECK(world_source_prefab::Text(pieces) == text);
 	auto const instances{instances_of(pieces)};
-	REQUIRE(instances.size() == 3);
+	REQUIRE(instances.size() == 4);
 
 	auto const &first{instances[0]};
 	CHECK(first.file == "tpl/pole.inc");
@@ -91,12 +92,15 @@ TEST_CASE("the include directives of templates in a run become instance records,
 	CHECK(world_source_prefab::Directive(instances[1]) == "include\ttpl/pole.inc  Pole_2 20 endmodel\r\nend");
 	// a template of the traction is marked, as the parser leaves it out with loadtraction off
 	CHECK(instances[2].traction);
+	// the parser takes a semicolon for a separator too
+	CHECK(instances[3].separators == std::vector<std::string>{";", ";", ";", ";", ";"});
+	CHECK(world_source_prefab::Directive(instances[3]) == "include;tpl/pole.inc;Pole_4;2;endmodel;end");
 
 	// what stays text: a random set, a comment inside the directive, a template that isn't there, and an include inside a statement
 	auto const census{world_source_prefab::TakeCensus()};
-	CHECK(census.instances == 3);
+	CHECK(census.instances == 4);
 	CHECK(census.uses.size() == 2);
-	CHECK(census.parameterSets.at(first.definition).size() == 2);
+	CHECK(census.parameterSets.at(first.definition).size() == 3);
 	CHECK(census.kept.at("a random set") == 1);
 	CHECK(census.kept.at("a directive of another form") == 1);
 	CHECK(census.kept.at("a template with no definition (not there, or including one by a parameter)") == 1);

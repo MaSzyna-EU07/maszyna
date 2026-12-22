@@ -1728,7 +1728,7 @@ byte as before. `world/worldsourceprefab.h`.
   | template | text, as the directive names it |
   | parameters | uint32 count, then each a text, as written |
   | marks | text: the editor's lines (`//$`) right ahead of the directive, with their line ends |
-  | flags | uint8: 1 the white space between the words isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`) |
+  | flags | uint8: 1 what separates the words (white space, `;`) isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`) |
   | rotation | float32 × 3, the rotation the run opens with |
   | origin, scale | a flag and float64 × 3, a flag and float32 × 3: those the run opens with, relative to the ones ahead of the package (its package file) |
 

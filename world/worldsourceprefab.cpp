@@ -61,8 +61,9 @@ std::string lower(std::string_view const text) {
 	return result;
 }
 
-bool white(std::string_view const text) {
-	return std::ranges::all_of(text, [](char const character) { return character == ' ' || character == '\t' || character == '\r' || character == '\n'; });
+// what the parser passes over between the tokens (the break characters of cParser::readToken())
+bool separating(std::string_view const text) {
+	return std::ranges::all_of(text, [](char const character) { return character == ' ' || character == '\t' || character == '\r' || character == '\n' || character == ';'; });
 }
 
 // the tokens of a text as the loader's parser reads them, with their places in it
@@ -148,7 +149,7 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 	for (std::size_t word = 1; word < words.size(); ++word) {
 		auto const separator{text.substr(words[word - 1].second, words[word].first - words[word - 1].second)};
 		auto const written{text.substr(words[word].first, words[word].second - words[word].first)};
-		if (separator.empty() || false == white(separator) || (word + 1 < words.size() && written != values[word - 1])) {
+		if (separator.empty() || false == separating(separator) || (word + 1 < words.size() && written != values[word - 1])) {
 			// a comment or a quote in the directive: its words aren't what the parser reads
 			result.refusal = "a directive of another form";
 			return result;
@@ -339,7 +340,7 @@ void Write(world_source_binary::FieldWriter &fields, Instance const &instance) {
 	for (auto const &parameter : instance.parameters)
 		fields.Text(parameter);
 	fields.Text(instance.marks);
-	// the white space between the words, only where it isn't one space each; and the traction
+	// what separates the words, only where it isn't one space each; and the traction
 	fields.U8(static_cast<std::uint8_t>((instance.separators.empty() ? 0 : 1) | (instance.traction ? 2 : 0)));
 	if (false == instance.separators.empty()) {
 		for (auto const &separator : instance.separators)
