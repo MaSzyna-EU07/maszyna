@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <ranges>
 #include <string_view>
 #include <tuple>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -2364,58 +2365,104 @@ std::string editor_mode::signal_read_label(TTrack const &Track, int const Path, 
 	return format(STR_C("Click: %s read by %s of %s only. Shift+click: one read more or less, Esc: done"), standing->name.c_str(), editor_track::event_keyword(list), name_of(Track).c_str());
 }
 
+namespace
+{
+
+using text_set = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
+
+// an event or a circuit of the track
+bool carries_records(TTrack &Track)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(Track, list))
+			if (false == event.first.empty())
+				return true;
+	return false == Track.Isolated.empty();
+}
+
+// the events on the tracks of the scenery, in small letters
+text_set events_on_tracks()
+{
+	text_set carried;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (int list = 0; list < 6; ++list)
+			for (auto const &event : editor_track::events(*track, list))
+				carried.insert(ToLower(event.first));
+	}
+	return carried;
+}
+
+// the circuits of the tracks, in small letters
+text_set circuits_on(std::span<TTrack *const> const Tracks)
+{
+	text_set circuits;
+	for (auto *track : Tracks)
+	{
+		if (track == nullptr || track->m_editorremoved)
+			continue;
+		for (auto const *isolated : track->Isolated)
+			if (isolated != nullptr)
+				circuits.insert(ToLower(isolated->asName));
+	}
+	return circuits;
+}
+
+// the events of the deleted track no other one carries, each with the list it was on
+std::vector<std::pair<std::string, int>> events_lost(TTrack &Track, text_set const &Carried)
+{
+	std::vector<std::pair<std::string, int>> events;
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(Track, list))
+		{
+			auto const name{ToLower(event.first)};
+			if (false == name.empty() && false == Carried.contains(name) && std::ranges::none_of(events, [&](auto const &Event) { return Event.first == name; }))
+				events.emplace_back(name, list);
+		}
+	return events;
+}
+
+// its circuits none of the tracks kept has
+std::vector<std::string> circuits_lost(TTrack const &Track, text_set const &Kept)
+{
+	std::vector<std::string> circuits;
+	for (auto const *isolated : Track.Isolated)
+		if (isolated != nullptr && false == Kept.contains(ToLower(isolated->asName)))
+			circuits.push_back(isolated->asName);
+	return circuits;
+}
+
+} // namespace
+
 void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::vector<TTrack *> const &Kept)
 {
-	auto const carries = [](TTrack &Track) {
-		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(Track, list))
-				if (false == event.first.empty())
-					return true;
-		return false == Track.Isolated.empty();
-	};
 	// a record of a track removed again, after an undo brought it back, is the step's to make anew
 	std::erase_if(m_orphans, [&](orphan_record const &Record) { return std::ranges::find(Removed, Record.track) != Removed.end(); });
 	// a track which took the circuits over, removed by the step, leaves them to what the step made
 	for (auto &record : m_orphans)
-		if (std::any_of(record.given.begin(), record.given.end(), [&](TTrack const *Track) { return std::find(Removed.begin(), Removed.end(), Track) != Removed.end(); }))
+		if (std::ranges::any_of(record.given, [&](TTrack const *Track) { return std::ranges::find(Removed, Track) != Removed.end(); }))
 		{
 			record.circuits.clear();
 			record.given.clear();
 		}
 	std::vector<TTrack *> gone;
 	for (auto *track : Removed)
-		if (track != nullptr && track->m_editorremoved && false == track->m_paths.empty() && carries(*track))
+		if (track != nullptr && track->m_editorremoved && false == track->m_paths.empty() && carries_records(*track))
 			gone.push_back(track);
 	if (gone.empty())
 		return;
 	// what the step moved onto the tracks left isn't lost
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> carried;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved)
-			for (int list = 0; list < 6; ++list)
-				for (auto const &event : editor_track::events(*track, list))
-					carried.insert(ToLower(event.first));
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
-	for (auto *track : Kept)
-		if (track != nullptr && false == track->m_editorremoved)
-			for (auto const *isolated : track->Isolated)
-				if (isolated != nullptr)
-					circuits.insert(ToLower(isolated->asName));
+	auto const carried{events_on_tracks()};
+	auto const circuits{circuits_on(Kept)};
 	for (auto *track : gone)
 	{
 		orphan_record record;
 		record.track = track;
 		record.fresh = true;
-		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-			{
-				auto const name{ToLower(event.first)};
-				if (false == name.empty() && carried.count(name) == 0 && std::none_of(record.events.begin(), record.events.end(), [&](auto const &Event) { return Event.first == name; }))
-					record.events.emplace_back(name, list);
-			}
-		for (auto const *isolated : track->Isolated)
-			if (isolated != nullptr && circuits.count(ToLower(isolated->asName)) == 0)
-				record.circuits.push_back(isolated->asName);
+		record.events = events_lost(*track, carried);
+		record.circuits = circuits_lost(*track, circuits);
 		if (record.events.empty() && record.circuits.empty())
 			continue;
 		m_orphans.push_back(std::move(record));
