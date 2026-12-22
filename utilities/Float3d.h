@@ -207,10 +207,10 @@ public:
 	void deserialize_float64(std::istream&);
 	void serialize_float32(std::ostream&) const;
     float4x4() = default;
-    explicit float4x4(const float f[16])
+    explicit float4x4(glm::mat4 const &m)
     {
         for (int i = 0; i < 16; ++i)
-            e[i] = f[i];
+            e[i] = m[i / 4][i % 4];
     };
     float * operator()(int i)
     {
