@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // the maps of the sky and of the key light held back by the scenery around the camera (rendering/common/skyocclusion.cpp), from the
@@ -58,11 +59,14 @@ namespace {
 
 class kept_maps final : public gfx::sky_occlusion {
   public:
-	bool refused{false}; // the textures can't be made
-	bool snow{false}; // the renderer draws the lying snow
-	std::string calls;
-
 	~kept_maps() override = default;
+
+	// the textures can't be made
+	void refuse_textures() { m_refused = true; }
+	// whether the renderer draws the lying snow
+	void draw_snow(bool const Snow) { m_snow = Snow; }
+	// what was asked of the renderer since the last time
+	std::string taken_calls() { return std::exchange(m_calls, {}); }
 
 	// the thread done with what it was given: a job of no tile is let go of as soon as the thread comes to it, after what it had under way
 	void settle() {
@@ -105,11 +109,11 @@ class kept_maps final : public gfx::sky_occlusion {
 
   protected:
 	bool gpu_allocate(int const Side) override {
-		calls += "allocate " + std::to_string(Side) + "\n";
+		m_calls += "allocate " + std::to_string(Side) + "\n";
 		m_texels.assign(static_cast<std::size_t>(Side) * Side, nothing);
-		return false == refused;
+		return false == m_refused;
 	}
-	void gpu_release() override { calls += "release\n"; }
+	void gpu_release() override { m_calls += "release\n"; }
 	void gpu_upload(int const X, int const Y, int const Size, float const *Heights, std::uint16_t const *Occlusion) override {
 		for (int texel = 0; texel < Size * Size; ++texel) {
 			auto &kept{at(X, Y, Size, texel)};
@@ -124,7 +128,7 @@ class kept_maps final : public gfx::sky_occlusion {
 			std::copy_n(Surface + texel * 4, 4, at(X, Y, Size, texel).begin() + 8);
 		}
 	}
-	bool draws_snow() const override { return snow; }
+	bool draws_snow() const override { return m_snow; }
 
   private:
 	using texel_values = std::array<float, 12>;
@@ -132,7 +136,7 @@ class kept_maps final : public gfx::sky_occlusion {
 
 	std::string text_of(int const X, int const Z, texel_values const &Texel) const {
 		auto text{std::to_string(X) + " " + std::to_string(Z) + " :"};
-		for (std::size_t i = 0; i < (snow ? Texel.size() : 8); ++i) {
+		for (std::size_t i = 0; i < (m_snow ? Texel.size() : 8); ++i) {
 			text += (i % 4 == 0 && i > 0 ? " / " : " ") + test::number(Texel[i]);
 		}
 		return text + "\n";
@@ -151,6 +155,9 @@ class kept_maps final : public gfx::sky_occlusion {
 		return m_texels[static_cast<std::size_t>(Y + Texel / Size) * side + X + Texel % Size];
 	}
 
+	bool m_refused{false};
+	bool m_snow{false};
+	std::string m_calls;
 	std::vector<texel_values> m_texels;
 };
 
@@ -259,8 +266,8 @@ class sky_scene {
 	}
 	// the maps as they come out
 	std::string seen(std::string const &What, bool const Whole = true) {
-		auto text{"==== " + What + "\n" + maps->calls + counters() + ")\n"};
-		maps->calls.clear();
+		auto const calls{maps->taken_calls()};
+		auto const text{"==== " + What + "\n" + calls + counters() + ")\n"};
 		return Whole ? text + maps->text() : text;
 	}
 
@@ -268,8 +275,7 @@ class sky_scene {
 	glm::dvec3 camera{3.0, 2.0, 5.0};
 	glm::vec3 light;
 	test::scene_renderer_scope renderer;
-
-  private:
+	// what the scene is made in, which the tests leave alone
 	test::scenery_scope m_scenery;
 	world_geometry::body m_body{world_geometry::current_body()};
 	glm::dvec3 m_origin{0.0};
@@ -344,7 +350,7 @@ TEST_CASE("sky occlusion: the surface for the snow") {
 	test::setting const snow{Global.gfx_snow, 1};
 	test::setting const lying{Global.physics_snow, true};
 	test::setting const time{test::simulation_time(), 100.0};
-	scene.maps->snow = true;
+	scene.maps->draw_snow(true);
 	scene.build();
 	auto &track{scene.path({-20.3, 0.9, -40.0}, {-4.6, 0.7, 45.0})};
 	scene.path({10.0, 0.5, -60.0}, {14.0, 0.5, 40.0}, 2).fTrackWidth = 5.5f;
@@ -363,7 +369,7 @@ TEST_CASE("sky occlusion: the surface for the snow") {
 	scene.light = {0.5f, 0.6f, 0.2f};
 	scene.frames(3);
 	text += scene.seen("the track removed");
-	scene.maps->snow = false;
+	scene.maps->draw_snow(false);
 	scene.frames(3);
 	text += scene.seen("a renderer without the snow", false);
 	test::check_golden_text("skyocclusion/snow", text, tolerance);
@@ -588,7 +594,7 @@ TEST_CASE("sky occlusion: the maps come and go") {
 		test::setting const snow{Global.gfx_snow, 1};
 		scene.frames(3);
 		text += scene.seen("the snow the renderer doesn't draw", false) + lamp();
-		scene.maps->snow = true;
+		scene.maps->draw_snow(true);
 		scene.frames(3);
 		text += scene.seen("the snow", false) + lamp();
 	}
@@ -598,7 +604,7 @@ TEST_CASE("sky occlusion: the maps come and go") {
 	text += scene.seen("cleared again", false) + lamp();
 	scene.frames(3);
 	text += scene.seen("seen again", false) + lamp();
-	scene.maps->refused = true;
+	scene.maps->refuse_textures();
 	scene.maps->clear();
 	text += scene.seen("no textures", false) + lamp();
 	scene.frames(2);
