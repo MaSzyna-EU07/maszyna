@@ -238,6 +238,8 @@ std::string Make(Type const &type, std::string_view statement, std::string_view 
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
+// the check of one field of a record or of a group, as Check() makes it: for an editor which shows the fault at its field
+std::string CheckField(Field const &field, Value const &value);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 

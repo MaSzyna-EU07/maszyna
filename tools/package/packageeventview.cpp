@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageeventview.h"
 
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <format>
 #include <iterator>
@@ -23,17 +24,7 @@ namespace package_tool {
 
 namespace {
 
-constexpr ImVec4 errorColour{1.f, .45f, .4f, 1.f};
-constexpr ImVec4 warningColour{.95f, .8f, .35f, 1.f};
-constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
 constexpr std::string_view newEvent{"event new_event multiple 0 none\nendevent"};
-
-// a line of the colour, wrapped at the edge of the pane
-void wrapped(ImVec4 const &colour, std::string const &text) {
-	ImGui::PushStyleColor(ImGuiCol_Text, colour);
-	ImGui::TextWrapped("%s", text.c_str());
-	ImGui::PopStyleColor();
-}
 
 // what an action says: the warnings after it, when there are any
 ViewStatus outcome(std::string_view const done, std::vector<std::string> const &warnings) {
@@ -116,29 +107,17 @@ std::optional<ViewStatus> EventView::Delete(Document &document) {
 	return ViewStatus{"The event is deleted, not saved (Ctrl+S).", false};
 }
 
-std::optional<ViewStatus> EventView::Draw(Document &document, float const bottom) {
-	std::optional<ViewStatus> status;
-	if (ImGui::BeginTable("events", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
-		ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthStretch, .4f);
-		ImGui::TableSetupColumn("statement", ImGuiTableColumnFlags_WidthStretch, .6f);
-		ImGui::TableNextRow();
-		ImGui::TableSetColumnIndex(0);
-		drawList(document, bottom);
-		ImGui::TableSetColumnIndex(1);
-		status = drawStatement(document, bottom);
-		ImGui::EndTable();
-	}
-	return status;
+std::optional<ViewStatus> EventView::Draw(Document &document, Area const &area) {
+	auto const [list, rest]{SplitColumns("##eventsplit", area, m_listShare, Scaled(240.f))};
+	auto const [statement, callers]{SplitColumns("##callersplit", rest, m_statementShare, Scaled(220.f))};
+	drawList(document, list);
+	// the callers first: an action of the statement may take the event away
+	drawCallers(document, callers);
+	return drawStatement(document, statement);
 }
 
-void EventView::drawList(Document const &document, float const bottom) {
+void EventView::drawList(Document const &document, Area const &area) {
 	auto const &events{document.Events().Events()};
-	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .6f);
-	InputText("##filter", m_filter, ImGuiInputTextFlags_None);
-	ImGui::SameLine();
-	if (ImGui::Button("New event"))
-		BeginNew();
-	ImGui::TextColored(quietColour, "filter: a name, a type, a name it refers to");
 	m_shown = document.Events().Filter(m_filter);
 	// a name of Windows-1250 in the texts, as the filter is typed in UTF-8
 	if (std::string cp1250; Utf8ToCp1250(m_filter, cp1250) && cp1250 != m_filter) {
@@ -147,10 +126,18 @@ void EventView::drawList(Document const &document, float const bottom) {
 		std::ranges::set_union(m_shown, more, std::back_inserter(both));
 		m_shown = std::move(both);
 	}
-	ImGui::BeginChild("eventlist", ImVec2{0.f, bottom - ImGui::GetCursorScreenPos().y}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+	BeginIsland("eventlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	constexpr std::array<char const *, 1> labels{"New event"};
+	HeadingWithButtons("Events", CountText(m_shown.size(), events.size()), labels, [this, &labels]() {
+		if (ImGui::Button(labels.front()))
+			BeginNew();
+		Describe(labels.front(), "Begins a new event, whose statement you write on the right. It is added to the run of the first node it names, or to the end of the logic of the package.");
+	});
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	InputTextHint("##filter", "Filter: a name, a type, a name it refers to", m_filter, ImGuiInputTextFlags_None);
+	BeginRows("rows");
 	if (m_scrollToSelected && m_selected.has_value()) {
-		auto const row{std::ranges::find(m_shown, *m_selected) - m_shown.begin()};
-		ImGui::SetScrollY(std::max(0.f, static_cast<float>(row) * ImGui::GetTextLineHeightWithSpacing() - ImGui::GetWindowHeight() * .3f));
+		ScrollToRow(std::ranges::find(m_shown, *m_selected) - m_shown.begin());
 		m_scrollToSelected = false;
 	}
 	ImGuiListClipper clipper;
@@ -160,62 +147,90 @@ void EventView::drawList(Document const &document, float const bottom) {
 		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
 			auto const index{m_shown[static_cast<std::size_t>(row)]};
 			auto const &entry{events[index]};
-			auto const refused{false == entry.check.refusal.empty()};
-			if (refused)
-				ImGui::PushStyleColor(ImGuiCol_Text, errorColour);
-			auto const label{std::format("{}  {}  ({})##{}", document.ShownName(entry.statement.name), entry.statement.type, document.RunLabel(entry.source), index)};
-			if (ImGui::Selectable(label.c_str(), m_selected == index))
+			Row shown{.text = document.ShownName(entry.statement.name), .detail = entry.statement.type};
+			shown.tooltip = std::format("{}\n{}\n{}", shown.text, shown.detail, document.RunLabel(entry.source));
+			if (false == entry.check.refusal.empty())
+				shown.colour = ErrorColour();
+			if (SelectableRow(static_cast<int>(index), shown, m_selected == index))
 				clicked = index;
-			if (refused)
-				ImGui::PopStyleColor();
 		}
 	}
-	ImGui::EndChild();
+	EndRows();
+	EndIsland();
 	if (clicked.has_value())
 		selectEvent(document, *clicked);
 }
 
-std::optional<ViewStatus> EventView::drawStatement(Document &document, float const bottom) {
-	if (false == m_selected.has_value() && false == m_adding) {
-		ImGui::TextWrapped("%zu events. Select one to see its statement and what names it, or add a new one.", document.Events().Events().size());
-		return std::nullopt;
-	}
+std::optional<ViewStatus> EventView::drawButtons(Document &document) {
 	std::optional<ViewStatus> status;
-	if (ImGui::Button(m_adding ? "Add" : "Apply"))
+	auto const *const apply{m_adding ? "Add" : "Apply"};
+	if (MainButton(apply, m_adding || Pending(document)))
 		status = Apply(document);
+	Describe(apply, "Takes the statement into the package, if the game's parser of the events reads it. It is written to the disk with Save.");
 	if (m_selected.has_value()) {
 		ImGui::SameLine();
 		if (ImGui::Button("Delete"))
 			status = Delete(document);
+		Describe("Delete", "Takes the statement of the event out of its run. What names the event stays as it is.");
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel"))
 		Reset();
-	if (m_selected.has_value()) {
-		auto const &entry{document.Events().Events()[*m_selected]};
-		ImGui::SameLine();
-		ImGui::TextColored(quietColour, "%s", document.RunLabel(entry.source).c_str());
-		if (false == entry.check.refusal.empty())
-			wrapped(errorColour, std::format("The game's parser doesn't take it: {}", entry.check.refusal));
-	}
-	if (false == m_refusal.empty())
-		wrapped(errorColour, std::format("Not taken: {}", m_refusal));
-	for (auto const &warning : m_warnings)
-		wrapped(warningColour, warning);
-	InputMultiline("##statement", m_buffer, ImVec2{-FLT_MIN, (bottom - ImGui::GetCursorScreenPos().y) * .6f}, ImGuiInputTextFlags_AllowTabInput);
-	if (m_selected.has_value())
-		drawCallers(document);
+	Describe("Cancel", "Leaves the event as it was, and closes it.");
 	return status;
 }
 
-void EventView::drawCallers(Document const &document) const {
-	auto const &entry{document.Events().Events()[*m_selected]};
-	auto const callers{document.Events().Callers(entry.statement.name)};
-	ImGui::Text("Named by %zu:", callers.size());
-	ImGui::BeginChild("callers", ImVec2{0.f, 0.f}, ImGuiChildFlags_Borders);
+std::optional<ViewStatus> EventView::drawStatement(Document &document, Area const &area) {
+	BeginIsland("statement", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	if (false == m_selected.has_value() && false == m_adding) {
+		Heading("Statement", "No event is selected");
+		ImGui::TextWrapped("%zu events. Select one to see its statement and what names it, or add a new one.", document.Events().Events().size());
+		EndIsland();
+		return std::nullopt;
+	}
+	std::string kind{"New event"};
+	std::string name{"not added yet"};
+	if (m_selected.has_value()) {
+		auto const &entry{document.Events().Events()[*m_selected]};
+		kind = std::format("Event {}, {}", entry.statement.type, document.RunLabel(entry.source));
+		name = document.ShownName(entry.statement.name);
+	}
+	std::optional<ViewStatus> status;
+	std::vector<char const *> labels{m_adding ? "Add" : "Apply", "Cancel"};
+	if (m_selected.has_value())
+		labels.push_back("Delete");
+	HeadingWithButtons(kind, name, labels, [this, &document, &status]() { status = drawButtons(document); });
+	// an action may have closed the event
+	if (m_selected.has_value()) {
+		if (auto const &refusal{document.Events().Events()[*m_selected].check.refusal}; false == refusal.empty())
+			Wrapped(ErrorColour(), std::format("The game's parser doesn't take it: {}", refusal));
+	}
+	if (false == m_refusal.empty())
+		Wrapped(ErrorColour(), std::format("Not taken: {}", m_refusal));
+	for (auto const &warning : m_warnings)
+		Wrapped(WarningColour(), warning);
+	PushMono();
+	InputMultiline("##statement", m_buffer, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y}, ImGuiInputTextFlags_AllowTabInput);
+	ImGui::PopFont();
+	EndIsland();
+	return status;
+}
+
+void EventView::drawCallers(Document const &document, Area const &area) const {
+	BeginIsland("callers", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	if (false == m_selected.has_value()) {
+		Heading("References", "Named by");
+		ImGui::TextDisabled("Shown for the event selected.");
+		EndIsland();
+		return;
+	}
+	auto const callers{document.Events().Callers(document.Events().Events()[*m_selected].statement.name)};
+	Heading("References", std::format("Named by {}", callers.size()));
+	BeginRows("rows");
 	for (auto const &caller : callers)
-		ImGui::Text("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
-	ImGui::EndChild();
+		PlainRow({.text = document.ShownName(caller.name), .detail = caller.kind, .tooltip = std::format("{}\n{}\n{}", document.ShownName(caller.name), caller.kind, document.RunLabel(caller.source))});
+	EndRows();
+	EndIsland();
 }
 
 } // namespace package_tool

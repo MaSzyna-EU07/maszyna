@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageeventview.h"
+#include "tools/package/packageui.h"
 
 // the view of the prefabs of eu07-package's window, of the instances or of the definitions. the instances of the templates of the
 // package on the left, filtered by the template or a value; the instance selected on the right as a form of the parameters of its
@@ -31,7 +32,7 @@ namespace package_tool {
 
 class PrefabView {
 public:
-	std::optional<ViewStatus> Draw(Document &document, float bottom);
+	std::optional<ViewStatus> Draw(Document &document, Area const &area);
 	void Reset();
 	void SetFilter(std::string_view filter) { m_filter = filter; }
 	// selects the first instance whose template holds the text
@@ -56,10 +57,15 @@ public:
 	std::optional<ViewStatus> Repoint(Document &document);
 
 private:
-	void drawList(Document const &document, float bottom);
-	std::optional<ViewStatus> drawInstance(Document &document, float bottom);
+	std::optional<ViewStatus> drawInstances(Document &document, Area const &area);
+	std::optional<ViewStatus> drawDefinitions(Document &document, Area const &area);
+	void drawMode();
+	void drawList(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawInstance(Document &document, Area const &area);
 	void drawParameters(TemplateInfo const &info);
-	void drawPreview(TemplateInfo const &info, float bottom);
+	void drawParameter(TemplateInfo const &info, std::size_t row);
+	void drawPreview(Area const &area);
+	void drawPreviewText(Area const &area);
 	void selectInstance(Document const &document, std::size_t instance);
 	void preview(TemplateInfo const &info);
 
@@ -79,11 +85,20 @@ private:
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
 
-	void drawTemplates(Document const &document, float bottom);
-	std::optional<ViewStatus> drawDefinition(Document &document, float bottom);
+	void drawTemplates(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawDefinition(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawDefinitionButtons(Document const &document);
 	void drawDeclarations();
-	void drawBody(float height);
-	std::optional<ViewStatus> drawUses(Document &document);
+	void drawBody(Area const &area);
+	std::optional<ViewStatus> drawUses(Document &document, Area const &area);
+	std::optional<ViewStatus> drawUsesButtons(Document &document);
+	void drawPackageUses(Document const &document);
+	// the parts of the view: of the width the lists have, of the height the parameters and the templates have, and of the width of the
+	// records their list
+	float m_listShare{.28f};
+	float m_parametersShare{.42f};
+	float m_templatesShare{.5f};
+	float m_recordsShare{.38f};
 
 	bool m_definitions{false};
 	std::string m_template;

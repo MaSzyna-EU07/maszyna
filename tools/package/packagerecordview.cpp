@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <iterator>
+#include <span>
 #include <utility>
 #include <variant>
 
@@ -32,28 +33,62 @@ using world_source_record::Record;
 using world_source_record::Scalar;
 using world_source_record::Value;
 
-constexpr ImVec4 errorColour{1.f, .45f, .4f, 1.f};
-constexpr ImVec4 warningColour{.95f, .8f, .35f, 1.f};
-constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
-constexpr ImVec4 fineColour{.5f, .85f, .5f, 1.f};
-constexpr ImVec4 slotColour{.55f, .75f, 1.f, 1.f};
-
-void wrapped(ImVec4 const &colour, std::string const &text) {
-	ImGui::PushStyleColor(ImGuiCol_Text, colour);
-	ImGui::TextWrapped("%s", text.c_str());
-	ImGui::PopStyleColor();
-}
-
 ViewStatus outcome(std::string_view const done, std::vector<std::string> const &warnings) {
 	if (warnings.empty())
 		return {std::format("{}, not saved (Ctrl+S).", done), false};
 	return {std::format("{}, not saved (Ctrl+S); {} warning(s), see the view.", done, warnings.size()), false};
 }
 
-// the label of a field: its name and unit, its help and range as a tooltip
-void fieldLabel(Field const &field) {
-	auto const label{field.unit.empty() ? std::string{field.name} : std::format("{} [{}]", field.name, field.unit)};
-	ImGui::TextUnformatted(label.c_str());
+// where the parts of the fields of a form go, across: the values in one column whatever group they are in, a cross at the right end
+struct FormLayout {
+	FormUse use{FormUse::record};
+	float values{0.f};
+	float right{0.f};
+	// how deep in the groups the field is, in pixels
+	float indent{0.f};
+
+	float ValueWidth() const { return std::max(right - ImGui::GetCursorPosX(), Scaled(40.f)); }
+	bool Editable() const { return use != FormUse::preview; }
+};
+
+float groupIndent() {
+	return Scaled(16.f);
+}
+
+// the width of the widest label of the fields and of those of their groups
+float labelWidth(std::span<Field const> const fields, float const indent) {
+	auto widest{0.f};
+	for (auto const &field : fields) {
+		widest = std::max(widest, indent + ImGui::CalcTextSize(field.name.data(), field.name.data() + field.name.size()).x);
+		if (field.kind == FieldKind::group)
+			widest = std::max(widest, labelWidth(field.Group(), indent + groupIndent()));
+	}
+	return widest;
+}
+
+FormLayout layoutOf(Record const &record, FormUse const use) {
+	auto const *form{world_source_record::FormOf(record)};
+	auto const left{ImGui::GetCursorPosX()};
+	auto const width{ImGui::GetContentRegionAvail().x};
+	auto const labels{form == nullptr ? 0.f : labelWidth(form->fields, 0.f)};
+	return {use, left + std::clamp(labels + Scaled(20.f), Scaled(90.f), std::max(Scaled(90.f), width * .45f)), left + width - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x, 0.f};
+}
+
+// a label of the form at its place, the cursor then where the value goes
+void label(FormLayout const &layout, std::string const &text) {
+	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + layout.indent);
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted(text.c_str());
+}
+
+void toValue(FormLayout const &layout) {
+	ImGui::SameLine();
+	ImGui::SetCursorPosX(layout.values);
+}
+
+// the label of a field, its help and range as a tooltip
+void fieldLabel(FormLayout const &layout, Field const &field) {
+	label(layout, std::string{field.name});
 	if (false == ImGui::IsItemHovered())
 		return;
 	auto help{std::string{field.help}};
@@ -62,6 +97,13 @@ void fieldLabel(Field const &field) {
 	if (false == field.refers.empty())
 		help += std::format("\nnames: {}", field.refers);
 	ImGui::SetTooltip("%s", help.c_str());
+}
+
+// the cross at the right end of the row
+bool removeAtRight(FormLayout const &layout) {
+	ImGui::SameLine();
+	ImGui::SetCursorPosX(layout.right + ImGui::GetStyle().ItemSpacing.x);
+	return RemoveButton("##remove");
 }
 
 // what a slot holds: a value of the kind of the field, a parameter of a prefab, a text of words and parameters
@@ -84,11 +126,15 @@ Scalar valueOfKind(Field const &field) {
 // the choice of what the slot holds; true if it changed
 bool drawSlotChoice(Field const &field, Scalar &value) {
 	auto mode{slotMode(value)};
-	constexpr std::array<char const *, 3> names{"value", "parameter", "text of parameters"};
+	constexpr std::array<char const *, 3> names{"value", "parameter", "text with (pN)"};
 	auto const textual{field.kind == FieldKind::text || field.kind == FieldKind::name};
-	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.f);
-	if (false == ImGui::BeginCombo("##slot", names[static_cast<std::size_t>(mode)]))
+	ImGui::SetNextItemWidth(ImGui::CalcTextSize(names.back()).x + 2.f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight());
+	auto const open{ImGui::BeginCombo("##slot", names[static_cast<std::size_t>(mode)])};
+	if (false == open) {
+		Describe("What the field holds", "A value of its own, the same in each instance; a parameter (pN), which each instance gives its value of; or a text put together of words and parameters, as "
+		                                 "(p1)_warning.");
 		return false;
+	}
 	auto changed{false};
 	for (std::size_t index = 0; index < (textual ? names.size() : 2); ++index) {
 		if (false == ImGui::Selectable(names[index], index == static_cast<std::size_t>(mode)) || index == static_cast<std::size_t>(mode))
@@ -105,8 +151,21 @@ bool drawSlotChoice(Field const &field, Scalar &value) {
 	return changed;
 }
 
-bool drawPlain(Field const &field, Scalar &value) {
-	ImGui::SetNextItemWidth(-FLT_MIN);
+// the unit of a number, beside it
+void drawUnit(Field const &field) {
+	if (field.unit.empty())
+		return;
+	ImGui::SameLine(0.f, Scaled(6.f));
+	ImGui::TextDisabled("%s", std::string{field.unit}.c_str());
+}
+
+bool isNumber(Field const &field) {
+	return field.kind == FieldKind::real || field.kind == FieldKind::integer;
+}
+
+bool drawPlain(FormLayout const &layout, Field const &field, Scalar &value) {
+	// a number needs no more than its digits, its unit is beside it; a word has the width of the column
+	ImGui::SetNextItemWidth(isNumber(field) || field.kind == FieldKind::choice ? std::min(layout.ValueWidth(), Scaled(170.f)) : layout.ValueWidth());
 	switch (field.kind) {
 	case FieldKind::text:
 	case FieldKind::name: {
@@ -154,12 +213,12 @@ bool drawPlain(Field const &field, Scalar &value) {
 }
 
 // a slot holding a parameter or a text of parameters
-bool drawSlot(Field const &field, Scalar &value) {
-	ImGui::PushStyleColor(ImGuiCol_Text, slotColour);
+bool drawSlot(FormLayout const &layout, Field const &field, Scalar &value) {
 	auto changed{false};
-	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::PushStyleColor(ImGuiCol_Text, SlotColour());
 	if (auto *const parameter{std::get_if<world_source_record::Parameter>(&value)}; parameter != nullptr) {
 		auto number{static_cast<int>(parameter->number)};
+		ImGui::SetNextItemWidth(std::min(layout.ValueWidth(), Scaled(170.f)));
 		if (ImGui::InputInt("##parameter", &number) && number > 0) {
 			parameter->number = static_cast<std::uint32_t>(number);
 			changed = true;
@@ -167,6 +226,7 @@ bool drawSlot(Field const &field, Scalar &value) {
 	}
 	else {
 		auto text{SlotText(value)};
+		ImGui::SetNextItemWidth(layout.ValueWidth());
 		if (InputText("##template", text, ImGuiInputTextFlags_None)) {
 			// a text without a parameter left is a plain word again
 			value = SlotOf(text).value_or(Scalar{text});
@@ -176,92 +236,108 @@ bool drawSlot(Field const &field, Scalar &value) {
 	ImGui::PopStyleColor();
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("a slot of a prefab: the instance gives the value of the parameter (pN)");
-	if (false == field.slots)
-		ImGui::TextColored(errorColour, "this field can't hold a parameter");
 	return changed;
 }
 
-bool drawScalar(Field const &field, Scalar &value) {
+bool drawScalar(FormLayout const &layout, Field const &field, Scalar &value) {
 	auto changed{false};
-	if (field.slots || slotMode(value) != SlotMode::value) {
+	if (slotMode(value) != SlotMode::value || (field.slots && layout.use == FormUse::definition)) {
 		changed = drawSlotChoice(field, value);
 		ImGui::SameLine();
 	}
-	if (slotMode(value) == SlotMode::value)
-		return drawPlain(field, value) || changed;
-	return drawSlot(field, value) || changed;
+	changed = (slotMode(value) == SlotMode::value ? drawPlain(layout, field, value) : drawSlot(layout, field, value)) || changed;
+	if (isNumber(field))
+		drawUnit(field);
+	return changed;
 }
 
-bool drawValue(Field const &field, Value &value);
+bool drawValue(FormLayout const &layout, Field const &field, Value &value);
 
 // the members of a group, each a field of its own
-bool drawGroup(Field const &field, world_source_record::Group &group) {
+bool drawGroup(FormLayout layout, Field const &field, world_source_record::Group &group) {
 	auto changed{false};
 	auto const members{field.Group()};
 	group.resize(members.size());
+	layout.indent += groupIndent();
 	for (std::size_t member = 0; member < members.size(); ++member) {
 		ImGui::PushID(static_cast<int>(member));
-		changed = drawValue(members[member], group[member]) || changed;
+		changed = drawValue(layout, members[member], group[member]) || changed;
 		ImGui::PopID();
 	}
 	return changed;
 }
 
-// the groups of a field: one, or a list of them each with a button to take it away, and one to add another
-bool drawGroups(Field const &field, Value &value) {
+// the row over the members of a group: its name, folded with a click, and the cross which takes it away; whether it is open
+bool drawGroupTitle(FormLayout const &layout, std::string const &title, bool const removable, bool &removed) {
+	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + layout.indent - ImGui::GetStyle().FramePadding.x);
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4{0.f, 0.f, 0.f, 0.f});
+	ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4{0.f, 0.f, 0.f, 0.f});
+	auto const open{ImGui::TreeNodeEx("##group", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding, "%s", title.c_str())};
+	ImGui::PopStyleColor(2);
+	if (removable && layout.Editable() && removeAtRight(layout))
+		removed = true;
+	return open;
+}
+
+// the groups of a field: one, or a list of them each with a cross to take it away, and a button to add another
+bool drawGroups(FormLayout const &layout, Field const &field, Value &value) {
 	auto changed{false};
 	if (false == field.list && value.groups.empty())
 		value.groups.emplace_back();
 	std::optional<std::size_t> removed;
 	for (std::size_t index = 0; index < value.groups.size(); ++index) {
 		ImGui::PushID(static_cast<int>(index));
-		auto const title{field.list ? std::format("{} {}", field.name, index + 1) : std::string{field.name}};
-		auto const open{ImGui::TreeNodeEx("##group", ImGuiTreeNodeFlags_DefaultOpen, "%s", title.c_str())};
-		if (field.list) {
-			ImGui::SameLine();
-			if (ImGui::SmallButton("remove"))
-				removed = index;
-		}
-		if (open) {
-			changed = drawGroup(field, value.groups[index]) || changed;
-			ImGui::TreePop();
-		}
+		auto taken{false};
+		if (drawGroupTitle(layout, field.list ? std::format("{} {}", field.name, index + 1) : std::string{field.name}, field.list || field.optional, taken))
+			changed = drawGroup(layout, field, value.groups[index]) || changed;
+		if (taken)
+			removed = index;
 		ImGui::PopID();
 	}
 	if (removed.has_value()) {
-		value.groups.erase(value.groups.begin() + static_cast<std::ptrdiff_t>(*removed));
+		if (field.list)
+			value.groups.erase(value.groups.begin() + static_cast<std::ptrdiff_t>(*removed));
+		else
+			value = world_source_record::AbsentValue();
 		changed = true;
 	}
-	if (field.list && ImGui::SmallButton(std::format("add {}", field.name).c_str())) {
-		auto single{field};
-		single.list = false;
-		value.groups.push_back(NewValue(single).groups.front());
-		changed = true;
+	if (field.list && layout.Editable()) {
+		fieldLabel(layout, field);
+		toValue(layout);
+		if (QuietButton("+ add")) {
+			auto single{field};
+			single.list = false;
+			value.groups.push_back(NewValue(single).groups.front());
+			changed = true;
+		}
 	}
 	return changed;
 }
 
-// a list of vertices as a table: a row each, a column each number, a button to take a row away, one to add a row
-bool drawVertices(Field const &field, Value &value) {
+// a list of vertices as a table: a row each, a column each number, a cross to take a row away, a button to add a row
+bool drawVertices(FormLayout const &layout, Field const &field, Value &value) {
 	auto const columns{field.Group()};
 	if (columns.empty())
 		return false;
 	auto changed{false};
 	auto const rows{value.numbers.size() / columns.size()};
-	ImGui::Text("%zu vertices", rows);
-	ImGui::SameLine();
-	if (ImGui::SmallButton("add vertex")) {
-		value.numbers.insert(value.numbers.end(), columns.size(), 0.0);
-		changed = true;
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("%zu vertices", rows);
+	if (layout.Editable()) {
+		ImGui::SameLine();
+		if (QuietButton("+ add vertex")) {
+			value.numbers.insert(value.numbers.end(), columns.size(), 0.0);
+			changed = true;
+		}
 	}
-	if (auto const height{std::min(static_cast<float>(rows + 1), 12.f) * ImGui::GetFrameHeightWithSpacing()};
-	    false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, height}))
+	auto const height{(std::min(static_cast<float>(rows), 12.f) + 1.f) * (ImGui::GetFrameHeight() + 2.f * ImGui::GetStyle().CellPadding.y) + Scaled(4.f)};
+	if (false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, height}))
 		return changed;
 	ImGui::TableSetupScrollFreeze(0, 1);
-	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed);
+	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, Scaled(40.f));
 	for (auto const &column : columns)
 		ImGui::TableSetupColumn(column.unit.empty() ? std::string{column.name}.c_str() : std::format("{} [{}]", column.name, column.unit).c_str());
-	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed);
+	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 	ImGui::TableHeadersRow();
 	std::optional<std::size_t> removed;
 	ImGuiListClipper clipper;
@@ -272,7 +348,8 @@ bool drawVertices(Field const &field, Value &value) {
 			ImGui::PushID(row);
 			ImGui::TableNextRow();
 			ImGui::TableSetColumnIndex(0);
-			ImGui::Text("%zu", vertex + 1);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextDisabled("%zu", vertex + 1);
 			for (std::size_t column = 0; column < columns.size(); ++column) {
 				ImGui::TableSetColumnIndex(static_cast<int>(column) + 1);
 				ImGui::PushID(static_cast<int>(column));
@@ -281,7 +358,7 @@ bool drawVertices(Field const &field, Value &value) {
 				ImGui::PopID();
 			}
 			ImGui::TableSetColumnIndex(static_cast<int>(columns.size()) + 1);
-			if (ImGui::SmallButton("x"))
+			if (layout.Editable() && RemoveButton("##remove"))
 				removed = vertex;
 			ImGui::PopID();
 		}
@@ -295,85 +372,111 @@ bool drawVertices(Field const &field, Value &value) {
 	return changed;
 }
 
-// the values of a field which is a list of words or numbers: each with a button to take it away, one to add another
-bool drawItems(Field const &field, Value &value) {
+// the values of a field which is a list of words or numbers: each with a cross to take it away, and a button to add another
+bool drawItems(FormLayout const &layout, Field const &field, Value &value) {
 	auto changed{false};
 	if (false == field.list) {
 		if (value.items.empty())
 			value.items.push_back(valueOfKind(field));
-		return drawScalar(field, value.items.front());
+		return drawScalar(layout, field, value.items.front());
 	}
 	std::optional<std::size_t> removed;
 	for (std::size_t index = 0; index < value.items.size(); ++index) {
 		ImGui::PushID(static_cast<int>(index));
-		if (ImGui::SmallButton("x"))
+		ImGui::SetCursorPosX(layout.values);
+		changed = drawScalar(layout, field, value.items[index]) || changed;
+		if (layout.Editable() && removeAtRight(layout))
 			removed = index;
-		ImGui::SameLine();
-		changed = drawScalar(field, value.items[index]) || changed;
 		ImGui::PopID();
 	}
 	if (removed.has_value()) {
 		value.items.erase(value.items.begin() + static_cast<std::ptrdiff_t>(*removed));
 		changed = true;
 	}
-	if (ImGui::SmallButton("add")) {
+	if (false == layout.Editable())
+		return changed;
+	ImGui::SetCursorPosX(layout.values);
+	if (QuietButton("+ add")) {
 		value.items.push_back(valueOfKind(field));
 		changed = true;
 	}
 	return changed;
 }
 
-// a field of the form: its label, whether it is there (an optional one), and its value by its kind
-bool drawValue(Field const &field, Value &value) {
+// an optional field which isn't there: its label and a faint button to add it
+bool drawAbsent(FormLayout const &layout, Field const &field, Value &value) {
+	if (false == layout.Editable())
+		return false;
+	fieldLabel(layout, field);
+	toValue(layout);
+	if (false == QuietButton("+ add"))
+		return false;
+	value = NewValue(field);
+	return true;
+}
+
+// the value of a field which isn't a group, with its fault under it
+bool drawLeaf(FormLayout const &layout, Field const &field, Value &value) {
+	auto const fault{world_source_record::CheckField(field, value)};
+	if (false == fault.empty()) {
+		ImGui::PushStyleColor(ImGuiCol_Border, ErrorColour());
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, Scaled(1.f));
+	}
+	auto changed{field.kind == FieldKind::vertices ? drawVertices(layout, field, value) : drawItems(layout, field, value)};
+	if (false == fault.empty()) {
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor();
+	}
+	if (field.optional && false == field.list && layout.Editable() && removeAtRight(layout)) {
+		value = world_source_record::AbsentValue();
+		changed = true;
+	}
+	if (false == fault.empty()) {
+		ImGui::SetCursorPosX(layout.values);
+		Wrapped(ErrorColour(), fault);
+	}
+	return changed;
+}
+
+// a field of the form: its label and its value by its kind, or the button which adds it where it is optional and isn't there
+bool drawValue(FormLayout const &layout, Field const &field, Value &value) {
 	ImGui::PushID(field.name.data(), field.name.data() + field.name.size());
 	auto changed{false};
-	if (field.kind != FieldKind::group || field.optional) {
-		fieldLabel(field);
-		ImGui::SameLine(ImGui::GetFontSize() * 9.f);
-	}
-	if (field.optional) {
-		if (auto present{value.present}; ImGui::Checkbox("##present", &present)) {
-			value = present ? NewValue(field) : world_source_record::AbsentValue();
-			changed = true;
-		}
-		if (false == value.present) {
-			ImGui::SameLine();
-			ImGui::TextColored(quietColour, "(none)");
-			ImGui::PopID();
-			return changed;
-		}
-		if (field.kind != FieldKind::group)
-			ImGui::SameLine();
-	}
-	ImGui::BeginGroup();
-	if (field.kind == FieldKind::vertices)
-		changed = drawVertices(field, value) || changed;
+	if (field.optional && false == value.present)
+		changed = drawAbsent(layout, field, value);
 	else if (field.kind == FieldKind::group)
-		changed = drawGroups(field, value) || changed;
-	else
-		changed = drawItems(field, value) || changed;
-	ImGui::EndGroup();
+		changed = drawGroups(layout, field, value);
+	else {
+		fieldLabel(layout, field);
+		toValue(layout);
+		changed = drawLeaf(layout, field, value);
+	}
 	ImGui::PopID();
 	return changed;
 }
 
 } // namespace
 
-bool DrawFields(Record &record) {
+bool DrawFields(Record &record, FormUse const use) {
 	auto const *form{world_source_record::FormOf(record)};
 	if (form == nullptr)
 		return false;
+	auto const layout{layoutOf(record, use)};
 	auto changed{false};
 	auto const fields{form->fields};
 	record.values.resize(fields.size());
 	for (std::size_t index = 0; index < fields.size(); ++index) {
 		ImGui::PushID(static_cast<int>(index));
-		changed = drawValue(fields[index], record.values[index]) || changed;
+		changed = drawValue(layout, fields[index], record.values[index]) || changed;
 		ImGui::PopID();
 	}
-	ImGui::Separator();
-	ImGui::TextColored(quietColour, "comments ahead of the statement (its lead)");
-	return InputMultiline("##lead", record.lead, ImVec2{-FLT_MIN, ImGui::GetTextLineHeight() * 4.f}, ImGuiInputTextFlags_None) || changed;
+	if (use == FormUse::preview && record.lead.empty())
+		return changed;
+	SmallHeading("Comments ahead of the statement");
+	PushMono();
+	changed = InputMultiline("##lead", record.lead, ImVec2{-FLT_MIN, ImGui::GetTextLineHeight() * 4.f + 2.f * ImGui::GetStyle().FramePadding.y}, ImGuiInputTextFlags_None) || changed;
+	ImGui::PopFont();
+	return changed;
 }
 
 void RecordView::Reset() {
@@ -466,30 +569,17 @@ std::optional<ViewStatus> RecordView::Delete(Document &document) {
 	return ViewStatus{"The record is deleted, not saved (Ctrl+S).", false};
 }
 
-std::optional<ViewStatus> RecordView::Draw(Document &document, float const bottom) {
-	std::optional<ViewStatus> status;
-	if (ImGui::BeginTable("records", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
-		ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthStretch, .36f);
-		ImGui::TableSetupColumn("form", ImGuiTableColumnFlags_WidthStretch, .64f);
-		ImGui::TableNextRow();
-		ImGui::TableSetColumnIndex(0);
-		drawList(document, bottom);
-		ImGui::TableSetColumnIndex(1);
-		status = drawForm(document, bottom);
-		ImGui::EndTable();
-	}
+std::optional<ViewStatus> RecordView::Draw(Document &document, Area const &area) {
+	auto const [list, rest]{SplitColumns("##recordsplit", area, m_listShare, Scaled(240.f))};
+	auto const [form, links]{SplitColumns("##linksplit", rest, m_formShare, Scaled(240.f))};
+	drawList(document, list);
+	auto status{drawForm(document, form)};
+	drawLinks(document, links);
 	return status;
 }
 
-void RecordView::drawList(Document const &document, float const bottom) {
+void RecordView::drawList(Document const &document, Area const &area) {
 	auto const &records{document.Records().Records()};
-	drawTypeFilter(records);
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .6f);
-	InputText("##filter", m_filter, ImGuiInputTextFlags_None);
-	ImGui::SameLine();
-	if (ImGui::Button("New record"))
-		BeginNew();
 	m_shown = document.Records().Filter(m_type, m_filter);
 	if (std::string cp1250; Utf8ToCp1250(m_filter, cp1250) && cp1250 != m_filter) {
 		auto const more{document.Records().Filter(m_type, cp1250)};
@@ -497,13 +587,21 @@ void RecordView::drawList(Document const &document, float const bottom) {
 		std::ranges::set_union(m_shown, more, std::back_inserter(both));
 		m_shown = std::move(both);
 	}
-	ImGui::TextColored(quietColour, "%zu of %zu records; filter: a name, a type, a name it refers to", m_shown.size(), records.size());
+	BeginIsland("recordlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	constexpr std::array<char const *, 1> labels{"New record"};
+	HeadingWithButtons("Records", CountText(m_shown.size(), records.size()), labels, [this, &labels]() {
+		if (ImGui::Button(labels.front()))
+			BeginNew();
+		Describe(labels.front(), "Begins a new record of the type shown, whose fields you fill in the form. It is added to the end of the logic of the package.");
+	});
+	drawTypeFilter(records);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	InputTextHint("##filter", "Filter: a name, a type, a name it refers to", m_filter, ImGuiInputTextFlags_None);
 	if (auto const &unplaced{document.Records().Unplaced()}; false == unplaced.empty())
-		ImGui::TextColored(warningColour, "%zu runs whose records couldn't be placed in their text", unplaced.size());
-	ImGui::BeginChild("recordlist", ImVec2{0.f, bottom - ImGui::GetCursorScreenPos().y}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+		Wrapped(WarningColour(), std::format("{} runs whose records couldn't be placed in their text", unplaced.size()));
+	BeginRows("rows");
 	if (m_scrollToSelected && m_selected.has_value()) {
-		auto const row{std::ranges::find(m_shown, *m_selected) - m_shown.begin()};
-		ImGui::SetScrollY(std::max(0.f, static_cast<float>(row) * ImGui::GetTextLineHeightWithSpacing() - ImGui::GetWindowHeight() * .3f));
+		ScrollToRow(std::ranges::find(m_shown, *m_selected) - m_shown.begin());
 		m_scrollToSelected = false;
 	}
 	ImGuiListClipper clipper;
@@ -513,23 +611,26 @@ void RecordView::drawList(Document const &document, float const bottom) {
 		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
 			auto const index{m_shown[static_cast<std::size_t>(row)]};
 			auto const &entry{records[index]};
-			if (auto const label{std::format("{}  {}##{}", document.ShownName(entry.name), RecordKind(entry.record), index)}; ImGui::Selectable(label.c_str(), m_selected == index))
+			Row shown{.text = document.ShownName(entry.name), .detail = RecordKind(entry.record)};
+			// the run and its file in the tooltip, so that the list keeps the names readable
+			shown.tooltip = std::format("{}\n{}\n{}", shown.text, shown.detail, document.RunLabel(entry.source));
+			if (SelectableRow(static_cast<int>(index), shown, m_selected == index))
 				clicked = index;
-			// the run and its file in a tooltip, so that the list keeps the names readable
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", document.RunLabel(entry.source).c_str());
 		}
 	}
-	ImGui::EndChild();
+	EndRows();
+	EndIsland();
 	if (clicked.has_value())
 		selectRecord(document, *clicked);
 }
 
 void RecordView::drawTypeFilter(std::vector<RecordEntry> const &records) {
 	auto const *type{world_source_record::FindType(m_type)};
-	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
-	if (false == ImGui::BeginCombo("##type", type == nullptr ? "all types" : std::string{type->name}.c_str()))
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	if (false == ImGui::BeginCombo("##type", type == nullptr ? "all types" : std::string{type->name}.c_str())) {
+		Describe("The type shown", "Shows the records of one type, or of all. A new record is of the type shown.");
 		return;
+	}
 	if (ImGui::Selectable("all types", m_type == 0))
 		m_type = 0;
 	for (auto const *each : world_source_record::Types()) {
@@ -542,29 +643,30 @@ void RecordView::drawTypeFilter(std::vector<RecordEntry> const &records) {
 
 std::optional<ViewStatus> RecordView::drawButtons(Document &document) {
 	std::optional<ViewStatus> status;
-	if (ImGui::Button(m_adding ? "Add" : "Apply"))
+	auto const *const apply{m_adding ? "Add" : "Apply"};
+	if (MainButton(apply, m_adding || Pending()))
 		status = Apply(document);
+	Describe(apply, "Takes the fields into the package: the statement made of them replaces the one of the record, if the game reads it to its end. It is written to the disk with Save.");
 	if (m_selected.has_value()) {
 		ImGui::SameLine();
 		if (ImGui::Button("Delete"))
 			status = Delete(document);
+		Describe("Delete", "Takes the statement of the record out of its run. What names the record stays as it is.");
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel"))
 		Reset();
-	ImGui::SameLine();
-	ImGui::Checkbox("Statement", &m_showStatement);
-	if (m_selected.has_value()) {
-		ImGui::SameLine();
-		ImGui::TextColored(quietColour, "%s", document.RunLabel(document.Records().Records()[*m_selected].source).c_str());
-	}
+	Describe("Cancel", "Leaves the record as it was, and closes it.");
 	return status;
 }
 
 void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form) {
+	auto const layout{layoutOf(m_edited, FormUse::record)};
 	if (m_adding) {
-		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
-		if (ImGui::BeginCombo("type", std::string{type.name}.c_str())) {
+		label(layout, "type");
+		toValue(layout);
+		ImGui::SetNextItemWidth(std::min(layout.ValueWidth(), Scaled(170.f)));
+		if (ImGui::BeginCombo("##newtype", std::string{type.name}.c_str())) {
 			for (auto const *each : world_source_record::Types()) {
 				if (ImGui::Selectable(std::string{each->name}.c_str(), each == &type)) {
 					m_edited = NewRecord(*each, 0);
@@ -573,16 +675,21 @@ void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_so
 			}
 			ImGui::EndCombo();
 		}
-		ImGui::SameLine();
 	}
-	else
-		ImGui::Text("%s", std::string{type.name}.c_str());
-	if (type.forms.size() < 2)
+	// the type chosen just now has its forms with the next frame
+	if (type.forms.size() < 2 || m_edited.type != type.tag)
 		return;
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
-	if (false == ImGui::BeginCombo("form", std::string{form.name}.c_str()))
+	label(layout, "form");
+	toValue(layout);
+	ImGui::SetNextItemWidth(std::min(layout.ValueWidth(), Scaled(170.f)));
+	drawFormChoice(type, form);
+}
+
+void RecordView::drawFormChoice(world_source_record::Type const &type, world_source_record::Form const &form) {
+	if (false == ImGui::BeginCombo("##form", std::string{form.name}.c_str())) {
+		Describe("The form of the record", "The kind of the statement, with fields of its own. With another form the fields of the same name and kind keep their values, the others are new.");
 		return;
+	}
 	std::optional<std::uint32_t> chosen;
 	for (std::uint32_t index = 0; index < type.forms.size(); ++index) {
 		if (ImGui::Selectable(std::string{type.forms[index].name}.c_str(), index == m_edited.form))
@@ -602,68 +709,125 @@ void RecordView::drawCheck(Document const &document) {
 		m_checked = true;
 	}
 	if (m_check.empty())
-		ImGui::TextColored(fineColour, "%s", Pending() ? "The fields are fine: the game reads the statement to its end." : "The fields are fine.");
+		Wrapped(FineColour(), Pending() ? "The fields are fine: the game reads the statement to its end." : "The fields are fine.");
 	else
-		wrapped(errorColour, std::format("Not as its form has it: {}", m_check));
+		Wrapped(ErrorColour(), std::format("Not as its form has it: {}", m_check));
 	if (false == m_refusal.empty())
-		wrapped(errorColour, std::format("Not taken: {}", m_refusal));
+		Wrapped(ErrorColour(), std::format("Not taken: {}", m_refusal));
 	for (auto const &warning : m_warnings)
-		wrapped(warningColour, warning);
+		Wrapped(WarningColour(), warning);
 }
 
-std::optional<ViewStatus> RecordView::drawForm(Document &document, float const bottom) {
-	if (false == m_selected.has_value() && false == m_adding) {
-		ImGui::TextWrapped("%zu records. Select one to edit its fields and see what it names and who names it, or add a new one.", document.Records().Records().size());
-		return std::nullopt;
+std::optional<ViewStatus> RecordView::drawFormHeading(Document &document, world_source_record::Type const &type, world_source_record::Form const &form) {
+	auto const kind{type.forms.size() < 2 ? std::string{type.name} : std::format("{} {}", type.name, form.name)};
+	std::string title{std::format("New {}", kind)};
+	std::string name{"not added yet"};
+	if (m_selected.has_value()) {
+		auto const &entry{document.Records().Records()[*m_selected]};
+		title = std::format("{}, {}", kind, document.RunLabel(entry.source));
+		name = document.ShownName(entry.name);
 	}
-	auto status{drawButtons(document)};
-	if (false == m_adding && false == m_selected.has_value())
-		return status;
-	auto const *type{world_source_record::FindType(m_edited.type)};
-	auto const *form{world_source_record::FormOf(m_edited)};
-	if (type == nullptr || form == nullptr) {
-		wrapped(errorColour, "A record of a type or a form this build doesn't know.");
-		return status;
-	}
-	drawTypeAndForm(*type, *form);
-	drawCheck(document);
-	auto const formHeight{(bottom - ImGui::GetCursorScreenPos().y) * (m_showStatement ? .5f : .7f)};
-	ImGui::BeginChild("fields", ImVec2{0.f, formHeight}, ImGuiChildFlags_Borders);
-	if (DrawFields(m_edited))
-		edited();
-	ImGui::EndChild();
-	if (m_showStatement) {
-		auto statement{world_source_record::Statement(m_edited)};
-		ImGui::TextColored(quietColour, "the statement of the fields (read only; the records are edited in the form)");
-		InputMultiline("##statement", statement, ImVec2{-FLT_MIN, ImGui::GetTextLineHeight() * 5.f}, ImGuiInputTextFlags_ReadOnly);
-	}
-	drawLinks(document);
+	std::optional<ViewStatus> status;
+	std::vector<char const *> labels{m_adding ? "Add" : "Apply", "Cancel"};
+	if (m_selected.has_value())
+		labels.push_back("Delete");
+	HeadingWithButtons(title, name, labels, [this, &document, &status]() { status = drawButtons(document); });
 	return status;
 }
 
-void RecordView::drawLinks(Document const &document) {
+std::optional<ViewStatus> RecordView::drawForm(Document &document, Area const &area) {
+	BeginIsland("form", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	if (false == m_selected.has_value() && false == m_adding) {
+		Heading("Form", "No record is selected");
+		ImGui::TextWrapped("%zu records. Select one to edit its fields and see what it names and who names it, or add a new one.", document.Records().Records().size());
+		EndIsland();
+		return std::nullopt;
+	}
+	auto const *type{world_source_record::FindType(m_edited.type)};
+	auto const *form{world_source_record::FormOf(m_edited)};
+	if (type == nullptr || form == nullptr) {
+		Heading("Form", "A record this build doesn't know");
+		Wrapped(ErrorColour(), "A record of a type or a form this build doesn't know.");
+		EndIsland();
+		return std::nullopt;
+	}
+	auto status{drawFormHeading(document, *type, *form)};
+	// an action may have closed the record, or put it back as the package has it
+	if (m_adding || m_selected.has_value()) {
+		drawCheck(document);
+		auto const statement{m_showStatement ? ImGui::GetTextLineHeight() * 6.f + 2.f * ImGui::GetFrameHeightWithSpacing() : ImGui::GetFrameHeightWithSpacing()};
+		ImGui::BeginChild("fields", ImVec2{0.f, std::max(ImGui::GetContentRegionAvail().y - statement, ImGui::GetFrameHeight())});
+		if (auto const *shown{world_source_record::FormOf(m_edited)}; shown == form)
+			drawTypeAndForm(*type, *form);
+		if (DrawFields(m_edited, FormUse::record))
+			edited();
+		ImGui::EndChild();
+		drawStatement();
+	}
+	EndIsland();
+	return status;
+}
+
+void RecordView::drawStatement() {
+	ImGui::Checkbox("Statement", &m_showStatement);
+	Describe("Statement", "Shows the statement made of the fields, as the package will have it. It is only read here: the record is edited in the form.");
+	if (false == m_showStatement)
+		return;
+	auto statement{world_source_record::Statement(m_edited)};
+	// the empty lines ahead of it would take the place of the statement
+	statement.erase(0, std::min(statement.find_first_not_of("\r\n"), statement.size()));
+	PushMono();
+	InputMultiline("##statement", statement, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y}, ImGuiInputTextFlags_ReadOnly);
+	ImGui::PopFont();
+}
+
+void RecordView::drawNames(Document const &document) const {
 	auto const references{world_source_record::References(m_edited)};
-	ImGui::BeginChild("links", ImVec2{0.f, 0.f}, ImGuiChildFlags_Borders);
-	ImGui::Text("Names %zu:", references.size());
+	SmallHeading(std::format("Names {}", references.size()));
 	for (auto const &[refers, name] : references) {
 		// what the name is, where the package has it; else what the field refers to, as its schema says
 		auto const kind{document.NamedKind(name)};
-		ImGui::BulletText("%s  (%s)", name.c_str(), kind.empty() ? std::string{refers}.c_str() : kind.c_str());
+		Row row{.text = name, .detail = kind.empty() ? std::string{refers} : kind};
+		auto const start{std::format("\"{}\"", name)};
+		if (auto const unknown{std::ranges::find_if(m_unknown, [&start](std::string const &each) { return each.starts_with(start); })}; unknown != m_unknown.end()) {
+			row.colour = WarningColour();
+			row.tooltip = *unknown;
+		}
+		PlainRow(row);
 	}
-	for (auto const &unknown : m_unknown)
-		wrapped(warningColour, unknown);
+	if (false == m_unknown.empty())
+		Wrapped(WarningColour(), std::format("{} of them not in this package: in another one, or made by an include.", m_unknown.size()));
+}
+
+std::optional<std::size_t> RecordView::drawReferrers(Document const &document) const {
 	auto const &records{document.Records().Records()};
-	ImGui::Text("Named by %zu:", m_referrers.size() + m_callers.size());
+	SmallHeading(std::format("Named by {}", m_referrers.size() + m_callers.size()));
 	std::optional<std::size_t> clicked;
 	for (auto const referrer : m_referrers) {
 		auto const &entry{records[referrer]};
-		auto const label{std::format("{} {}  ({})##referrer{}", RecordKind(entry.record), document.ShownName(entry.name), document.RunLabel(entry.source), referrer)};
-		if (ImGui::Selectable(label.c_str()))
+		Row row{.text = document.ShownName(entry.name), .detail = RecordKind(entry.record)};
+		row.tooltip = std::format("{}\n{}\n{}\nA click opens it.", row.text, row.detail, document.RunLabel(entry.source));
+		if (SelectableRow(static_cast<int>(referrer), row, false))
 			clicked = referrer;
 	}
 	for (auto const &caller : m_callers)
-		ImGui::BulletText("%s %s  (%s)", caller.kind.c_str(), document.ShownName(caller.name).c_str(), document.RunLabel(caller.source).c_str());
-	ImGui::EndChild();
+		PlainRow({.text = document.ShownName(caller.name), .detail = caller.kind, .tooltip = std::format("{}\n{}\n{}", document.ShownName(caller.name), caller.kind, document.RunLabel(caller.source))});
+	return clicked;
+}
+
+void RecordView::drawLinks(Document const &document, Area const &area) {
+	BeginIsland("links", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+	Heading("References", "What it names, who names it");
+	std::optional<std::size_t> clicked;
+	if (m_selected.has_value() || m_adding) {
+		BeginRows("rows");
+		drawNames(document);
+		clicked = drawReferrers(document);
+		EndRows();
+	}
+	else
+		ImGui::TextDisabled("Shown for the record selected.");
+	EndIsland();
 	if (clicked.has_value()) {
 		selectRecord(document, *clicked);
 		m_scrollToSelected = true;

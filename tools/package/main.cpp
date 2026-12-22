@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -38,10 +40,13 @@ http://mozilla.org/MPL/2.0/.
 // utilities/parser.h, under the package headers, takes glm from stdafx.h, which this file doesn't include for its glad
 #include <glm/glm.hpp>
 
+#include "application/uidescription.h"
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_glfw.h"
 #include "tools/package/packagecommands.h"
 #include "tools/package/packagegui.h"
+#include "tools/package/packagelook.h"
+#include "tools/package/packagesettings.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -99,28 +104,59 @@ fs::path programPath(char const *name) {
 
 #endif
 
-// the font with the letters of the latin scripts of central europe: the game's, beside the program, else one of the system
-void loadFont(ImGuiIO &io, fs::path const &program, float const scale) {
+std::optional<std::string> environment(char const *name) {
+	auto const *const value{std::getenv(name)};
+	return value != nullptr && *value != '\0' ? std::optional<std::string>{value} : std::nullopt;
+}
+
+// the first of the files there as a font of the atlas, nullptr if none is; with the letters of the latin scripts of central europe
+ImFont *addFont(ImFontAtlas &atlas, std::vector<fs::path> const &candidates, float const size) {
 	static constexpr std::array<ImWchar, 13> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
-	std::vector candidates{program.parent_path() / "fonts" / "dejavusansmono.ttf"};
-#ifdef _WIN32
-	if (auto const *const windows{std::getenv("WINDIR")}; windows != nullptr) {
-		candidates.push_back(fs::path{windows} / "Fonts" / "consola.ttf");
-		candidates.push_back(fs::path{windows} / "Fonts" / "cour.ttf");
-	}
-#else
-	candidates.emplace_back("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");
-	candidates.emplace_back("/usr/share/fonts/TTF/DejaVuSansMono.ttf");
-	candidates.emplace_back("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf");
-#endif
 	for (auto const &candidate : candidates) {
 		std::error_code error;
-		if (fs::is_regular_file(candidate, error) && io.Fonts->AddFontFromFileTTF(utf8(candidate).c_str(), 15.f * scale, nullptr, ranges.data()) != nullptr)
-			return;
+		if (false == fs::is_regular_file(candidate, error))
+			continue;
+		if (auto *const font{atlas.AddFontFromFileTTF(utf8(candidate).c_str(), size, nullptr, ranges.data())}; font != nullptr)
+			return font;
 	}
-	ImFontConfig config;
-	config.SizePixels = 13.f * scale;
-	io.Fonts->AddFontDefault(&config);
+	return nullptr;
+}
+
+// where a font of the interface may be: the game's, beside the program, else one of the system
+std::vector<fs::path> fontFiles(fs::path const &program, char const *const game, [[maybe_unused]] std::vector<char const *> const &windows, [[maybe_unused]] char const *const dejavu) {
+	std::vector candidates{program.parent_path() / "fonts" / game};
+#ifdef _WIN32
+	if (auto const *const folder{std::getenv("WINDIR")}; folder != nullptr) {
+		for (auto const *const name : windows)
+			candidates.push_back(fs::path{folder} / "Fonts" / name);
+	}
+#else
+	for (auto const *const folder : {"/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/dejavu-sans-fonts", "/usr/share/fonts/dejavu-sans-mono-fonts"})
+		candidates.push_back(fs::path{folder} / dejavu);
+#endif
+	return candidates;
+}
+
+// the fonts of the look: of the interface (the first of the atlas), the bold one of its headings, the one of the statements
+void loadFonts(ImFontAtlas &atlas, fs::path const &program, package_tool::Look &look) {
+	auto const size{std::round(14.f * look.scale)};
+	if (addFont(atlas, fontFiles(program, "dejavusans.ttf", {"segoeui.ttf"}, "DejaVuSans.ttf"), size) == nullptr) {
+		ImFontConfig config;
+		config.SizePixels = 13.f * look.scale;
+		atlas.AddFontDefault(&config);
+	}
+	look.bold = addFont(atlas, fontFiles(program, "dejavusans-bold.ttf", {"segoeuib.ttf"}, "DejaVuSans-Bold.ttf"), std::round(size * 1.2f));
+	look.mono = addFont(atlas, fontFiles(program, "dejavusansmono.ttf", {"consola.ttf", "cour.ttf"}, "DejaVuSansMono.ttf"), size);
+}
+
+// the palette the window starts with: as a test asks (EU07_PACKAGE_COLOURS=dark or light, not kept), else the one chosen, which may
+// follow the editor's
+void choosePalette(package_tool::Look &look) {
+	look.editorPalette = package_tool::EditorPalette();
+	if (auto const asked{environment("EU07_PACKAGE_COLOURS")}; asked.has_value())
+		look.palette = *asked == "light" ? package_tool::Palette::light : package_tool::Palette::dark;
+	else if (auto const file{package_tool::SettingsFile()}; false == file.empty())
+		look.palette = package_tool::ReadPalette(file);
 }
 
 GLuint uploadFont(ImGuiIO &io) {
@@ -192,19 +228,14 @@ bool closing(GLFWwindow *const handle, package_tool::Window &window) {
 	return window.CloseConfirmed();
 }
 
-// the back buffer of the frame drawn, as a PNG: for the screenshots of a test (EU07_PACKAGE_SCREENSHOT)
+// the back buffer of the frame drawn, as a PNG without its alpha, which the shadows leave less than whole: for the screenshots of a test (EU07_PACKAGE_SCREENSHOT)
 bool writeScreenshot(fs::path const &file, int const width, int const height) {
-	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4);
+	std::vector<unsigned char> pixels(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 3);
 	glReadBuffer(GL_BACK);
 	glPixelStorei(GL_PACK_ALIGNMENT, 1);
-	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+	glReadPixels(0, 0, width, height, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
 	stbi_flip_vertically_on_write(1);
-	return stbi_write_png(file.string().c_str(), width, height, 4, pixels.data(), width * 4) != 0;
-}
-
-std::optional<std::string> environment(char const *name) {
-	auto const *const value{std::getenv(name)};
-	return value != nullptr && *value != '\0' ? std::optional<std::string>{value} : std::nullopt;
+	return stbi_write_png(file.string().c_str(), width, height, 3, pixels.data(), width * 3) != 0;
 }
 
 // the files dropped on the window, into the list the window points to, which the loop of the frames opens
@@ -313,6 +344,30 @@ void prepareScreenshot(package_tool::Window &window) {
 	preparePrefabsScreenshot(window);
 }
 
+// the pointer a test puts over the window before its screenshot, in place of the user's (EU07_PACKAGE_POINTER=x,y or x,y,click): it
+// clicks once, which opens a menu, or rests until the description of what is under it shows
+struct Pointer {
+	float x{0.f};
+	float y{0.f};
+	bool click{false};
+};
+std::optional<Pointer> askedPointer() {
+	auto const asked{environment("EU07_PACKAGE_POINTER")};
+	if (false == asked.has_value())
+		return std::nullopt;
+	std::istringstream stream{*asked};
+	Pointer pointer;
+	auto comma{','};
+	stream >> pointer.x >> comma >> pointer.y;
+	pointer.click = asked->ends_with(",click");
+	return pointer;
+}
+void feed(ImGuiIO &io, Pointer const &pointer, int const frame) {
+	io.AddMousePosEvent(pointer.x, pointer.y);
+	if (pointer.click && (frame == 3 || frame == 5))
+		io.AddMouseButtonEvent(0, frame == 3);
+}
+
 std::string title(package_tool::Window const &window) {
 	if (false == window.HasDocument())
 		return "eu07-package";
@@ -347,17 +402,20 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 	auto &io{ImGui::GetIO()};
 	io.IniFilename = nullptr;
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
-	ImGui::StyleColorsDark();
-	ImGui::GetStyle().ScaleAllSizes(scale);
-	loadFont(io, program, scale);
+	package_tool::Look look{.scale = scale};
+	choosePalette(look);
+	loadFonts(*io.Fonts, program, look);
 	ImGui_ImplGlfw_InitForOpenGL(handle, true);
 	auto const font{uploadFont(io)};
 	package_tool::Window window;
+	window.SetLook(look);
 	if (file.has_value())
 		window.Open(*file);
+	auto const pointer{screenshot.has_value() ? askedPointer() : std::nullopt};
 	if (screenshot.has_value()) {
 		// the pointer of the user, wherever it is, doesn't hover over the window shot
-		io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
+		if (false == pointer.has_value())
+			io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
 		prepareScreenshot(window);
 	}
 	auto frame{0};
@@ -372,15 +430,22 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 			window.RequestOpen(path);
 		dropped.clear();
 		ImGui_ImplGlfw_NewFrame();
+		if (pointer.has_value())
+			feed(io, *pointer, frame);
 		ImGui::NewFrame();
 		window.Draw();
+		if (window.ChosenPalette() != look.palette) {
+			look.palette = window.ChosenPalette();
+			if (auto const kept{package_tool::SettingsFile()}; false == kept.empty())
+				package_tool::WritePalette(kept, look.palette);
+		}
 		ImGui::Render();
 		auto width{0};
 		auto height{0};
 		glfwGetFramebufferSize(handle, &width, &height);
 		render(*ImGui::GetDrawData(), width, height);
 		// a few frames first, which the layout of the tables and the scrolling settle in
-		if (screenshot.has_value() && frame == 5) {
+		if (screenshot.has_value() && frame >= 5 && (false == pointer.has_value() || (pointer->click ? frame == 10 : ImGui::GetTime() > ui::rest_description_seconds + 1.0))) {
 			result = writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
 			break;
 		}

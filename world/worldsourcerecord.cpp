@@ -858,6 +858,10 @@ std::string Check(Record const &record) {
 	return {};
 }
 
+std::string CheckField(Field const &field, Value const &value) {
+	return checkValue(field, value);
+}
+
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record) {
 	std::vector<std::pair<std::string_view, std::string>> result;
 	if (auto const *form{FormOf(record)}; form != nullptr)

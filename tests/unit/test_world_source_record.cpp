@@ -170,6 +170,17 @@ TEST_CASE("the fields of a record of a type or a layout this build doesn't know 
 	CHECK_FALSE(world_source_record::Read(reader, read).empty());
 }
 
+TEST_CASE("the fault of a field is told of the field alone, as the check of its record tells it") {
+	auto record{made(EventType(), "event e1 updatevalues 0 cell1 text 1 2 endevent")};
+	auto const fields{world_source_record::FormOf(record)->fields};
+	record.values[0].items.front() = std::string{};
+	auto const fault{world_source_record::CheckField(fields[0], record.values[0])};
+	CHECK_FALSE(fault.empty());
+	CHECK(fault == world_source_record::Check(record));
+	for (std::size_t index = 1; index < fields.size(); ++index)
+		CHECK(world_source_record::CheckField(fields[index], record.values[index]).empty());
+}
+
 TEST_CASE("a record's slots of a prefab give their parameters back in its statement") {
 	auto record{made(EventType(), "event e1 updatevalues 0 cell1 text 1 2 endevent")};
 	record.values[0].items.front() = world_source_record::TextTemplate{{std::string{"ev_"}, world_source_record::Parameter{1}}};

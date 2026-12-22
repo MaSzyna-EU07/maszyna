@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagedocument.h"
+#include "tools/package/packageui.h"
 
 // the view of the events of eu07-package's window: the events of the package on the left, filtered by a name, a type or a name they
 // refer to; the statement of the one selected on the right, edited, deleted or a new one added through the document
@@ -30,8 +31,8 @@ struct ViewStatus {
 
 class EventView {
 public:
-	// draws the view in the space left down to Bottom (on the screen); what an action did, for the status line
-	std::optional<ViewStatus> Draw(Document &document, float bottom);
+	// draws the view in the area; what an action did, for the status line
+	std::optional<ViewStatus> Draw(Document &document, Area const &area);
 	// forgets the event selected and the edit, as another file opens or the document is read again
 	void Reset();
 	void SetFilter(std::string_view filter) { m_filter = filter; }
@@ -47,9 +48,10 @@ public:
 	std::optional<ViewStatus> Delete(Document &document);
 
 private:
-	void drawList(Document const &document, float bottom);
-	std::optional<ViewStatus> drawStatement(Document &document, float bottom);
-	void drawCallers(Document const &document) const;
+	void drawList(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawStatement(Document &document, Area const &area);
+	std::optional<ViewStatus> drawButtons(Document &document);
+	void drawCallers(Document const &document, Area const &area) const;
 	void selectEvent(Document const &document, std::size_t event);
 
 	std::string m_filter;
@@ -61,6 +63,9 @@ private:
 	std::vector<std::string> m_warnings;
 	// the event selected other than by a click is brought into view
 	bool m_scrollToSelected{false};
+	// the part of the width the list has, and of the rest the statement
+	float m_listShare{.32f};
+	float m_statementShare{.68f};
 	// why the last statement applied wasn't taken, empty if it was
 	std::string m_refusal;
 };

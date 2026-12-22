@@ -1839,8 +1839,10 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packagecommands.cpp"
 	"tools/package/packageassociation.cpp"
 	"tools/package/packagegui.cpp"
-	# the look of the scenery editor: its palettes, the sizes of its elements
+	# the look of the scenery editor (its palettes, the sizes of its elements), and the islands and the widgets of the window in it
 	"application/uistyle.cpp"
+	"tools/package/packagelook.cpp"
+	"tools/package/packageui.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
 	"tools/package/packageevents.cpp"
 	"tools/package/packagedocumentevents.cpp"
@@ -1866,7 +1868,8 @@ set_target_properties(eu07_package_tool PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${C
 option(EU07_BUILD_PACKAGE_TOOL "Build eu07-package, the viewer and editor of the world source files, with the game" ON)
 if (EU07_BUILD_PACKAGE_TOOL)
 	find_package(OpenGL REQUIRED)
-	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
+	# with the settings of the scenery editor, whose palette the window follows
+	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "tools/package/packagesettings.cpp" "editor/editorSettings.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
 	if (MSVC)
 		# the icon of the program and of the files .eu07 it opens; GLFW gives its windows the icon of this name
 		file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_package.rc" CONTENT "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)

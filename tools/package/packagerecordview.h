@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageeventview.h"
+#include "tools/package/packageui.h"
 
 // the view of the records of eu07-package's window: the records of the package on the left, of a type or all, filtered by a name, a
 // type or a name they refer to; the record selected on the right as a form made of the schema of its type (world_source_record::Field),
@@ -26,14 +27,23 @@ http://mozilla.org/MPL/2.0/.
 // rest), checked as it is typed, with what it names and who names it; its statement is shown, not edited
 namespace package_tool {
 
-// the fields of the record as the form draws them, by the schema of its type, its lead after them; true if one changed. nothing for a
-// record of a type or a form this build doesn't know
-bool DrawFields(world_source_record::Record &record);
+// how the form of a record is drawn
+enum class FormUse {
+	// a record of a run: what a field holds (a value, a parameter, a text of parameters) is chosen only where it holds a slot already
+	record,
+	// a record of the definition of a prefab: chosen for each field which can hold a slot
+	definition,
+	// only to read: the fields which are there, nothing to add or take away
+	preview
+};
+// the fields of the record as the form draws them, by the schema of its type, its lead after them, each with its fault under it; true
+// if one changed. nothing for a record of a type or a form this build doesn't know
+bool DrawFields(world_source_record::Record &record, FormUse use);
 
 class RecordView {
 public:
-	// draws the view in the space left down to Bottom (on the screen); what an action did, for the status line
-	std::optional<ViewStatus> Draw(Document &document, float bottom);
+	// draws the view in the area; what an action did, for the status line
+	std::optional<ViewStatus> Draw(Document &document, Area const &area);
 	// forgets the record selected and the edit, as another file opens or the document is read again
 	void Reset();
 	void SetFilter(std::string_view filter) { m_filter = filter; }
@@ -52,13 +62,18 @@ public:
 	std::optional<ViewStatus> Delete(Document &document);
 
 private:
-	void drawList(Document const &document, float bottom);
-	std::optional<ViewStatus> drawForm(Document &document, float bottom);
+	void drawList(Document const &document, Area const &area);
+	std::optional<ViewStatus> drawForm(Document &document, Area const &area);
+	std::optional<ViewStatus> drawFormHeading(Document &document, world_source_record::Type const &type, world_source_record::Form const &form);
+	void drawStatement();
 	void drawTypeFilter(std::vector<RecordEntry> const &records);
 	std::optional<ViewStatus> drawButtons(Document &document);
 	void drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form);
+	void drawFormChoice(world_source_record::Type const &type, world_source_record::Form const &form);
 	void drawCheck(Document const &document);
-	void drawLinks(Document const &document);
+	void drawLinks(Document const &document, Area const &area);
+	void drawNames(Document const &document) const;
+	std::optional<std::size_t> drawReferrers(Document const &document) const;
 	void selectRecord(Document const &document, std::size_t record);
 	void edited();
 
@@ -81,6 +96,9 @@ private:
 	bool m_showStatement{false};
 	bool m_scrollToSelected{false};
 	bool m_checked{false};
+	// the part of the width the list has, and of the rest the form
+	float m_listShare{.28f};
+	float m_formShare{.68f};
 };
 
 } // namespace package_tool

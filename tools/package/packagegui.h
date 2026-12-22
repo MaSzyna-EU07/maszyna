@@ -12,24 +12,31 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageeventview.h"
+#include "tools/package/packagelook.h"
 #include "tools/package/packageprefabview.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packageui.h"
 
-// the window of eu07-package, drawn with Dear ImGui over the whole viewport: the tree of the file on the left, the text of what is
-// selected in it on the right, with a search; the texts the document lets edit are edited there and saved with Ctrl+S. it draws only
-// (no window of the system, no renderer), so a test draws it without a screen
+// the window of eu07-package, drawn with Dear ImGui over the whole viewport in the look of the scenery editor: a menu, a capsule with the
+// views, the saving and the name of the file, the islands of the view shown, a line of the status. the first view is the tree of the
+// file on the left and the text of what is selected in it on the right, with a search; the texts the document lets edit are edited there
+// and saved with Ctrl+S. it draws only (no window of the system, no renderer), so a test draws it without a screen
 namespace package_tool {
 
 class Window {
 public:
 	// opens the file; the reason in the status line when it can't be
 	void Open(std::filesystem::path const &path);
+	// how the window looks, before its first frame; the palette is chosen in its menu later
+	void SetLook(Look const &look) { m_look = look; }
+	Palette ChosenPalette() const { return m_look.palette; }
 	// one frame of the window
 	void Draw();
 	// opens the file another file was dropped on the window for: asks first when the file open has edits not saved
@@ -64,18 +71,31 @@ public:
 	void Report(std::optional<ViewStatus> const &status);
 
 private:
-	void drawToolbar();
-	void drawTree();
-	void drawTextPane();
+	// what the window shows: the tree and the text, or a view of the package
+	enum class View { text, events, records, prefabs };
+	struct ViewInfo;
+	static std::span<ViewInfo const> views();
+
+	void drawMenu();
+	void drawViewMenu();
+	void drawPaletteMenu();
+	void drawCapsule(Area const &area);
+	void drawCapsuleViews(float height);
+	void drawCapsuleActions(float height);
+	void drawFileName(float height) const;
+	void drawView(Area const &area);
+	void drawTree(Area const &area);
+	void drawTextPane(Area const &area);
+	void drawSearch();
 	void drawTextLines();
-	float paneHeight() const;
 	void drawEditor();
-	void drawStatus() const;
+	void drawStatus(Area const &area) const;
 	void drawCloseQuestion();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
 	void answerQuestion(bool goOn);
 	void shortcuts();
 	void save();
+	void revert();
 	void refreshText();
 	void refreshVisible();
 	void findMatches();
@@ -105,11 +125,11 @@ private:
 	long long m_scrollToLine{-1};
 	bool m_focusSearch{false};
 	bool m_scrollTreeToSelected{false};
-	// where the panes end on the screen, above the status line
-	float m_panesBottom{0.f};
+	// the part of the width the tree has
+	float m_treeShare{.3f};
 
-	// what the window shows: the tree and the text, or a view of the package
-	enum class View { text, events, records, prefabs };
+	Look m_look;
+
 	void showView(View view);
 	// the view whose edit isn't applied, empty if none is
 	std::string pendingView() const;
