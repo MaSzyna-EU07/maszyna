@@ -2220,12 +2220,13 @@ std::vector<std::pair<sweep_node *, double>> bent_models(TTrack const *Track, st
 			listed.emplace_back(sweep, 0.0);
 	else
 		for (auto *sweep : simulation::Sweeps.sequence())
-			if (sweep != nullptr && false == sweep->m_editorremoved)
-			{
-				auto const distance{glm::distance(sweep->location(), glm::dvec3{Global.pCamera.Pos})};
-				if (distance < 0.5 * (sweep->end() - sweep->start()) + 300.0)
-					listed.emplace_back(sweep, distance);
-			}
+		{
+			if (sweep == nullptr || sweep->m_editorremoved)
+				continue;
+			auto const distance{glm::distance(sweep->location(), glm::dvec3{Global.pCamera.Pos})};
+			if (distance < 0.5 * (sweep->end() - sweep->start()) + 300.0)
+				listed.emplace_back(sweep, distance);
+		}
 	return listed;
 }
 
