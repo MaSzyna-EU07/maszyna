@@ -227,6 +227,11 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
 bool ReadStoredFile(std::string const &path, std::string &bytes);
+// writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
+// Counts. returns the empty string on success, the reason of the failure otherwise
+std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
+// the bytes of the file; false if it can't be read
+bool ReadBytes(std::string const &path, std::string &bytes);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order

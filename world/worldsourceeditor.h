@@ -68,7 +68,8 @@ public:
 	std::string TakeBack() override;
 	std::string CheckScenario(std::string_view text) const override;
 
-	// a file the load read from its stored file (cParser::ReadStoredFiles()), as the parser names it; the export writes it as a text.
+	// a file the load read from its stored file or, a template, from its definition (cParser::ReadStoredFiles()), as the parser names
+	// it; the export writes it as a text, read the same way.
 	// the parsers of all threads note them
 	void NoteStored(std::string const &name);
 	// "Export to .scn": the scenario file (Scenario, relative to the folder of the sceneries), the files of the maps (ExportLayers()) and
