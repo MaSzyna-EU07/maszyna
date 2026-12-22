@@ -100,7 +100,7 @@ fs::path programPath(char const *name) {
 // the font with the letters of the latin scripts of central europe: the game's, beside the program, else one of the system
 void loadFont(ImGuiIO &io, fs::path const &program, float const scale) {
 	static constexpr std::array<ImWchar, 13> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
-	std::vector<fs::path> candidates{program.parent_path() / "fonts" / "dejavusansmono.ttf"};
+	std::vector candidates{program.parent_path() / "fonts" / "dejavusansmono.ttf"};
 #ifdef _WIN32
 	if (auto const *const windows{std::getenv("WINDIR")}; windows != nullptr) {
 		candidates.push_back(fs::path{windows} / "Fonts" / "consola.ttf");
@@ -178,6 +178,16 @@ void render(ImDrawData const &data, int const width, int const height) {
 		}
 	}
 	glDisable(GL_SCISSOR_TEST);
+}
+
+// whether the window goes: closed by the user, the edits saved or dropped (a close with edits not saved asks first)
+bool closing(GLFWwindow *const handle, package_tool::Window &window) {
+	if (glfwWindowShouldClose(handle) != 0) {
+		if (window.RequestClose())
+			return true;
+		glfwSetWindowShouldClose(handle, GLFW_FALSE);
+	}
+	return window.CloseConfirmed();
 }
 
 // the back buffer of the frame drawn, as a PNG: for the screenshots of a test (EU07_PACKAGE_SCREENSHOT)
@@ -262,12 +272,7 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 	auto frame{0};
 	std::string shownTitle;
 	auto result{0};
-	while (true) {
-		if (glfwWindowShouldClose(handle) != 0 && window.RequestClose())
-			break;
-		glfwSetWindowShouldClose(handle, GLFW_FALSE);
-		if (window.CloseConfirmed())
-			break;
+	while (false == closing(handle, window)) {
 		if (screenshot.has_value())
 			glfwPollEvents();
 		else
@@ -284,10 +289,11 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 		glfwGetFramebufferSize(handle, &width, &height);
 		render(*ImGui::GetDrawData(), width, height);
 		// a few frames first, which the layout of the tables and the scrolling settle in
-		if (screenshot.has_value() && ++frame == 6) {
+		if (screenshot.has_value() && frame == 5) {
 			result = writeScreenshot(package_tool::PathOf(*screenshot), width, height) ? 0 : 1;
 			break;
 		}
+		++frame;
 		glfwSwapBuffers(handle);
 		if (auto const now{title(window)}; now != shownTitle) {
 			shownTitle = now;

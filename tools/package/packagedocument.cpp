@@ -143,15 +143,22 @@ public:
 	TemporaryFolder() {
 		std::random_device random;
 		std::error_code error;
-		auto const base{fs::temp_directory_path(error)};
-		m_path = base / std::format("eu07-package-{:08x}{:08x}", random(), random());
-		fs::create_directories(m_path, error);
+		auto const base{fs::temp_directory_path(error)}; // NOSONAR(cpp:S5443): the folder is made anew below, never one found there, and only its owner may use it
+		// a new folder of a random name, made by this call (an existing one, which someone else may have made, is never taken)
+		for (auto attempt{0}; attempt < 16 && m_path.empty(); ++attempt) {
+			auto const candidate{base / std::format("eu07-package-{:08x}{:08x}", random(), random())};
+			if (fs::create_directory(candidate, error))
+				m_path = candidate;
+		}
+		if (false == m_path.empty())
+			fs::permissions(m_path, fs::perms::owner_all, fs::perm_options::replace, error);
 	}
 	TemporaryFolder(TemporaryFolder const &) = delete;
 	TemporaryFolder &operator=(TemporaryFolder const &) = delete;
 	~TemporaryFolder() {
 		std::error_code error;
-		fs::remove_all(m_path, error);
+		if (false == m_path.empty())
+			fs::remove_all(m_path, error);
 	}
 	fs::path const &Path() const { return m_path; }
 
@@ -233,8 +240,7 @@ bool IsUtf8(std::string_view const bytes) {
 				return false;
 		}
 		// the overlong sequences of three and four bytes, the surrogates and what lies past U+10FFFF
-		auto const second{length > 1 ? static_cast<unsigned char>(bytes[place + 1]) : 0u};
-		if ((lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0) || (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90))
+		if (auto const second{length > 1 ? static_cast<unsigned char>(bytes[place + 1]) : 0u}; (lead == 0xE0 && second < 0xA0) || (lead == 0xED && second >= 0xA0) || (lead == 0xF0 && second < 0x90) || (lead == 0xF4 && second >= 0x90))
 			return false;
 		place += length;
 	}
@@ -290,8 +296,7 @@ std::string Document::Open(fs::path const &path) {
 }
 
 std::string Document::open(fs::path const &path) {
-	std::error_code error;
-	if (fs::is_directory(path, error)) {
+	if (std::error_code error; fs::is_directory(path, error)) {
 		if (false == fs::is_regular_file(path / packageFileName, error))
 			return std::format("\"{}\" is a folder without a package file", PathText(path));
 		return openPackage(path, path / packageFileName, {});
@@ -423,8 +428,7 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	if (false == binary && !error)
 		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
 	std::set<std::pair<bool, std::uint64_t>> const none;
-	std::string written;
-	if (error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
+	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == sameContent(bytes, written, world_source_binary::package_type))
 		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
 	return {};
@@ -498,15 +502,16 @@ std::string Document::runReadOnly(std::size_t const index) const {
 }
 
 std::string Document::NodeReadOnly(Node const &node) const {
-	if (node.type == NodeType::header)
+	using enum NodeType;
+	if (node.type == header)
 		return "what the package file says follows from the runs; edit the runs";
-	if (node.type == NodeType::standsFor)
+	if (node.type == standsFor)
 		return "the text the package stands for is that of the scenario: a package is found by it";
-	if (node.type == NodeType::regionFile)
+	if (node.type == regionFile)
 		return "a region file is its runs: edit a run";
 	if (false == m_readOnly.empty())
 		return m_readOnly;
-	if (node.type == NodeType::run)
+	if (node.type == run)
 		return runReadOnly(node.index);
 	if (m_bytes.find('\0') != std::string::npos)
 		return "the text holds a NUL byte, which the text control can't";
@@ -578,20 +583,21 @@ std::string Document::Save() {
 	return Open(path);
 }
 
-std::string Document::saveFile() {
+std::string Document::saveFile() const {
+	using enum FileKind;
 	switch (m_kind) {
-	case FileKind::package:
+	case package:
 		return savePackage();
-	case FileKind::stored:
+	case stored:
 		return saveStored();
-	case FileKind::scenarioIndex:
+	case scenarioIndex:
 		return saveIndex();
 	default:
 		return "this file isn't written by this tool";
 	}
 }
 
-std::string Document::savePackage() {
+std::string Document::savePackage() const {
 	if (auto const failure{checkRunEdits()}; false == failure.empty())
 		return failure;
 	auto edited{m_package};
@@ -618,14 +624,14 @@ std::string Document::savePackage() {
 	return {};
 }
 
-std::string Document::saveStored() {
+std::string Document::saveStored() const {
 	if (auto const failure{backUp(m_path, withBak(m_path))}; false == failure.empty())
 		return failure;
 	world_source::write_counts counts;
 	return world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts);
 }
 
-std::string Document::saveIndex() {
+std::string Document::saveIndex() const {
 	scenario_index::Index index;
 	if (auto const failure{scenario_index::Parse(*m_fileEdit, index)}; false == failure.empty())
 		return std::format("the index wouldn't read back: {}", failure);
@@ -711,18 +717,19 @@ std::string Document::Describe() const {
 }
 
 std::string Document::Cat() const {
+	using enum FileKind;
 	switch (m_kind) {
-	case FileKind::package:
+	case package:
 		if (m_openedRegion.has_value())
 			return NodeBytes(m_nodes[m_firstNode]);
 		return std::format("{}// the text the package stands for:\n{}", describePackage(), m_packageFile.header.stands_for);
-	case FileKind::region:
+	case region:
 		return world_source::RegionFileText(m_regionFile.runs);
-	case FileKind::stored:
-	case FileKind::scenarioIndex:
-	case FileKind::text:
+	case stored:
+	case scenarioIndex:
+	case text:
 		return m_bytes;
-	case FileKind::otherBinary:
+	case otherBinary:
 		return Describe();
 	}
 	return {};

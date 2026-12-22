@@ -7,6 +7,7 @@
 #include <fstream>
 #include <optional>
 #include <sstream>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -80,11 +81,11 @@ std::string bytesOf(fs::path const &file) {
 }
 
 // the files of the folder, by their paths in it, with their bytes
-std::map<std::string, std::string> filesOf(fs::path const &folder) {
-	std::map<std::string, std::string> files;
+std::map<std::string, std::string, std::less<>> filesOf(fs::path const &folder) {
+	std::map<std::string, std::string, std::less<>> files;
 	for (auto const &entry : fs::recursive_directory_iterator{folder}) {
 		if (entry.is_regular_file())
-			files.emplace(entry.path().lexically_relative(folder).generic_string(), bytesOf(entry.path()));
+			files.try_emplace(entry.path().lexically_relative(folder).generic_string(), bytesOf(entry.path()));
 	}
 	return files;
 }
@@ -96,11 +97,11 @@ std::size_t nodeOf(package_tool::Document const &document, package_tool::NodeTyp
 	return static_cast<std::size_t>(found - nodes.begin());
 }
 
-std::string storedFile(fs::path const &folder) {
+fs::path storedFile(fs::path const &folder) {
 	auto const path{folder / "files" / "tr" / "siec_3kv.inc.eu07"};
 	world_source::write_counts counts;
 	REQUIRE(world_source::StoreFile(path.string(), "tr/sie\xe6_3kv.inc", "// a template\r\nnode -1 0 (p1) traction none\r\n", counts).empty());
-	return path.string();
+	return path;
 }
 
 fs::path indexFile(fs::path const &folder) {
@@ -164,7 +165,7 @@ TEST_CASE("each kind of file of the source opens with what it holds") {
 	CHECK(document.NodeText(document.Nodes()[windows]).starts_with("// \xc5\x82\xc3\xb3\x64\xc5\xba"));
 
 	// a region file opens its package, with itself selected
-	auto const regionName{world_source::region_file_name(logicRegion, true)};
+	fs::path const regionName{world_source::region_file_name(logicRegion, true)};
 	REQUIRE(document.Open(folder / regionName) == "");
 	CHECK(document.Kind() == package_tool::FileKind::package);
 	CHECK(document.Nodes()[document.FirstNode()].type == package_tool::NodeType::regionFile);
@@ -310,7 +311,7 @@ TEST_CASE("a stored file and the index of a scenario are edited and saved throug
 	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes) == "");
 	CHECK(name == "tr/sie\xe6_3kv.inc");
 	CHECK(bytes == "// a template\r\nnode -1 0 (p2) traction none\r\n");
-	CHECK(fs::exists(stored + ".bak"));
+	CHECK(fs::exists(fs::path{stored.native() + fs::path{".bak"}.native()}));
 
 	auto const index{indexFile(scratch.path)};
 	REQUIRE(document.Open(index) == "");
@@ -334,7 +335,7 @@ TEST_CASE("the window is drawn over each kind of file") {
 	auto const folder{writePackage(scratch.path, false)};
 	REQUIRE(package_tool::UnpackPackage(folder, scratch.path / "text") == "");
 	fs::copy_file(folder / world_source::region_file_name(logicRegion, true), scratch.path / "alone.eu07");
-	std::vector<fs::path> const files{folder / "package.eu07", folder / world_source::region_file_name(logicRegion, true), scratch.path / "alone.eu07", fs::path{storedFile(scratch.path)},
+	std::vector const files{folder / "package.eu07", folder / world_source::region_file_name(logicRegion, true), scratch.path / "alone.eu07", storedFile(scratch.path),
 	                                  indexFile(scratch.path), scratch.path / "text" / "package.eu07"};
 	ImGui::CreateContext();
 	auto &io{ImGui::GetIO()};

@@ -381,7 +381,7 @@ void Window::drawTextLines() {
 	ImGui::EndChild();
 }
 
-void Window::drawStatus() {
+void Window::drawStatus() const {
 	if (m_document.Dirty()) {
 		ImGui::TextColored(errorColour, "Not saved.");
 		ImGui::SameLine();

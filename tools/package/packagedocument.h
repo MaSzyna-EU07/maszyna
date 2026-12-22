@@ -144,10 +144,10 @@ private:
 	std::string const &originalRun(std::size_t index) const;
 	std::string runReadOnly(std::size_t index) const;
 	std::string checkRunEdits() const;
-	std::string saveFile();
-	std::string savePackage();
-	std::string saveStored();
-	std::string saveIndex();
+	std::string saveFile() const;
+	std::string savePackage() const;
+	std::string saveStored() const;
+	std::string saveIndex() const;
 	std::string describePackage() const;
 	std::string describeOpenedRegion() const;
 	std::string runText(std::size_t index) const;

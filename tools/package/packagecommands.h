@@ -13,13 +13,14 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the command line of eu07-package: info, cat, unpack, pack, the association of the extension .eu07 on Windows
 namespace package_tool {
 
-// writes the package of the folder in the text form (versions 3 and 4: package.eu07 and stands_for.scm as text, logic/*.scm and
-// surroundings/*.scm with a mark line ahead of each run) into the folder Out, with the game's writer. returns the empty string on
+// writes the package of the folder in the text form (versions 3 and 4: package.eu07 and stands_for.scm as text, the .scm files of
+// logic/ and surroundings/ with a mark line ahead of each run) into the folder Out, with the game's writer. returns the empty string on
 // success, the reason otherwise
 std::string UnpackPackage(std::filesystem::path const &package, std::filesystem::path const &out);
 // writes the package of the text form in the folder Text in the binary form (version 5) into the folder Out; a package unpacked
@@ -38,6 +39,6 @@ std::string HelpText();
 std::optional<int> RunCommand(std::vector<std::string> const &arguments, std::filesystem::path const &program, std::ostream &out, std::ostream &errors);
 
 // the path of a UTF-8 argument
-std::filesystem::path PathOf(std::string const &argument);
+std::filesystem::path PathOf(std::string_view argument);
 
 } // namespace package_tool

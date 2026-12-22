@@ -113,7 +113,7 @@ int convertCommand(std::vector<std::string> const &arguments, bool const binary,
 
 } // namespace
 
-fs::path PathOf(std::string const &argument) {
+fs::path PathOf(std::string_view const argument) {
 	return fs::path{std::u8string{argument.begin(), argument.end()}};
 }
 
@@ -157,8 +157,7 @@ std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::pat
 	if (command == "unpack" || command == "pack")
 		return convertCommand(arguments, command == "pack", out, errors);
 	if (command == "--register" || command == "--unregister") {
-		auto const failure{command == "--register" ? RegisterAssociation(program) : UnregisterAssociation()};
-		if (false == failure.empty())
+		if (auto const failure{command == "--register" ? RegisterAssociation(program) : UnregisterAssociation()}; false == failure.empty())
 			return fail(errors, failure);
 		out << (command == "--register" ? std::format("The files .eu07 open with \"{}\" now.\n", PathText(program)) : std::string{"The files .eu07 aren't opened with eu07-package any more.\n"});
 		return 0;

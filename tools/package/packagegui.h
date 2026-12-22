@@ -52,7 +52,7 @@ private:
 	void drawTextLines();
 	float paneHeight() const;
 	void drawEditor();
-	void drawStatus();
+	void drawStatus() const;
 	void drawCloseQuestion();
 	void shortcuts();
 	void save();
