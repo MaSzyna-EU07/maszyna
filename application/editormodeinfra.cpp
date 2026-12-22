@@ -705,7 +705,7 @@ struct bindable_objects
 };
 
 // the object of the kind named found at the location, into the binding; false when there's none
-bool find_object(std::string const &kindname, glm::dvec3 const &location, std::string const &key, double const tolerance, bindable_objects const &Objects, infra::binding &binding)
+bool find_object(std::string_view const kindname, glm::dvec3 const &location, std::string const &key, double const tolerance, bindable_objects const &Objects, infra::binding &binding)
 {
 	auto found{false};
 	if (kindname == infra::name(infra::kind::model))

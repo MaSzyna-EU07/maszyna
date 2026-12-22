@@ -702,7 +702,7 @@ int resonator_at(std::vector<station::approach_point> const &Way, double const W
 }
 
 // the block signal standing of the template Like, empty for the one chosen in the Templates of the tool; none without it
-signal_head const *block_like(std::vector<signal_head> const &Heads, std::string const &Like)
+signal_head const *block_like(std::vector<signal_head> const &Heads, std::string_view const Like)
 {
 	signal_head const *like{nullptr};
 	for (auto const &head : Heads)
@@ -712,7 +712,7 @@ signal_head const *block_like(std::vector<signal_head> const &Heads, std::string
 }
 
 // how far the template is from the one alike: of another mount, not its counterpart, with other lights
-int block_apart(signal_head const &head, signal_head const *like, std::string const &counterpart)
+int block_apart(signal_head const &head, signal_head const *like, std::string_view const counterpart)
 {
 	if (like == nullptr)
 		return 0;
@@ -916,7 +916,7 @@ srk_tool::shp_state srk_tool::head_check::shp_of() const
 }
 
 // the block of the lines by their entry signals: A=sbl4,B=semi
-void srk_tool::read_blocks(std::string const &word, record &entry)
+void srk_tool::read_blocks(std::string_view const word, record &entry)
 {
 	for (std::size_t from = 0; from < word.size();)
 	{
@@ -925,32 +925,32 @@ void srk_tool::read_blocks(std::string const &word, record &entry)
 		if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
 		{
 			auto const kind{item.substr(equals + 1)};
-			entry.blocks[item.substr(0, equals)] = kind == "sbl4" ? block_kind::four : kind == "sbl" || kind == "sbl3" ? block_kind::three : block_kind::semi;
+			entry.blocks[std::string{item.substr(0, equals)}] = kind == "sbl4" ? block_kind::four : kind == "sbl" || kind == "sbl3" ? block_kind::three : block_kind::semi;
 		}
 		from = comma + 1;
 	}
 }
 
 // the automatic block of the lines by their entry signals both ways: A=2,B=1
-void srk_tool::read_ways(std::string const &word, record &entry)
+void srk_tool::read_ways(std::string_view const word, record &entry)
 {
 	for (std::size_t from = 0; from < word.size();)
 	{
 		auto const comma{std::min(word.find(',', from), word.size())};
 		auto const item{word.substr(from, comma - from)};
 		if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
-			entry.ways[item.substr(0, equals)] = item.substr(equals + 1) == "2";
+			entry.ways[std::string{item.substr(0, equals)}] = item.substr(equals + 1) == "2";
 		from = comma + 1;
 	}
 }
 
 // +x/y/z for one put by hand, -x/y/z for a planned one taken away
-void srk_tool::read_joints(std::string const &word, record &entry)
+void srk_tool::read_joints(std::string_view const word, record &entry)
 {
 	for (std::size_t from = 0; from < word.size();)
 	{
 		auto const comma{std::min(word.find(',', from), word.size())};
-		auto const item{word.substr(from, comma - from)};
+		std::string const item{word.substr(from, comma - from)};
 		glm::dvec3 point{0.0};
 		if (item.size() > 1 && (item.front() == '+' || item.front() == '-') && std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
 			(item.front() == '+' ? entry.joints_added : entry.joints_removed).push_back(point);
@@ -1641,7 +1641,7 @@ void srk_tool::station_text(char const *Label, char const *Id, std::string_view 
 
 void srk_tool::render_station_names(record const *entry)
 {
-	station_text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [this](std::string const &Value) { record_of_open().name = Value; });
+	station_text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [this](std::string_view const Value) { record_of_open().name = Value; });
 	item_tooltip("The name of the station, as the list of the stations and the title of its schematic show it");
 	station_text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [this](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); }, true);
 	item_tooltip("The abbreviation of the station: the names of its switches, track circuits and signals begin with it");
@@ -6988,7 +6988,7 @@ void srk_tool::selftest_shp()
 		WriteLog(format("SELFTEST srkshp resonator %s at %.2f %.2f %.2f yaw %.1f", include.values.empty() ? "-" : include.values.front().c_str(), include.location.x, include.location.y, include.location.z, include.yaw));
 }
 
-void srk_tool::selftest_block_kind(std::string const &entry, std::string const &kind)
+void srk_tool::selftest_block_kind(std::string const &entry, std::string_view const kind)
 {
 	if (kind == "auto")
 		record_of_open().blocks.erase(entry);
@@ -7000,7 +7000,7 @@ void srk_tool::selftest_block_kind(std::string const &entry, std::string const &
 		record_of_open().blocks[entry] = block_kind::semi;
 }
 
-void srk_tool::selftest_block_ways(std::string const &entry, std::string const &ways)
+void srk_tool::selftest_block_ways(std::string const &entry, std::string_view const ways)
 {
 	auto const row{std::ranges::find_if(m_lines, [&entry](line_row const &Row) { return Row.entry == entry; })};
 	std::vector<std::string> entries{entry};

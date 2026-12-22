@@ -889,7 +889,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void fitted_mark_layer(scene::layer_handle const layer, std::set<std::pair<std::string, std::uint64_t>> const &standing) const;
 	std::vector<std::string> profile_library_lines(scene::layer_handle const layer) const;
 	static std::optional<stored_profile> profile_read_start(std::istringstream &line, scene::layer_context const &context, scene::layer_handle const layer);
-	static void profile_read_line(std::istringstream &line, std::string const &keyword, scene::layer_context const &context, stored_profile &entry);
+	static void profile_read_line(std::istringstream &line, std::string_view const keyword, scene::layer_context const &context, stored_profile &entry);
 	void profile_read_text(std::string const &text, scene::layer_context const &context, scene::layer_handle const layer, std::optional<stored_profile> &current);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool

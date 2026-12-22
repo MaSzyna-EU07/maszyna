@@ -173,7 +173,7 @@ std::optional<editor_mode::stored_profile> editor_mode::profile_read_start(std::
 }
 
 // a line of a kept design after its first one
-void editor_mode::profile_read_line(std::istringstream &line, std::string const &keyword, scene::layer_context const &context, stored_profile &entry)
+void editor_mode::profile_read_line(std::istringstream &line, std::string_view const keyword, scene::layer_context const &context, stored_profile &entry)
 {
 	auto const height = [&context](double const Local) { return context.to_world({0.0, Local, 0.0}).y; };
 	std::string word;

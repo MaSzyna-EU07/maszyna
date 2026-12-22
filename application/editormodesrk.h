@@ -385,9 +385,9 @@ class srk_tool final : public editor_tool
 
 	void load();
 	// a station as its line in the file of the layer keeps it, the lists of its lines and of its joints
-	static void read_blocks(std::string const &word, record &entry);
-	static void read_ways(std::string const &word, record &entry);
-	static void read_joints(std::string const &word, record &entry);
+	static void read_blocks(std::string_view const word, record &entry);
+	static void read_ways(std::string_view const word, record &entry);
+	static void read_joints(std::string_view const word, record &entry);
 	static void read_record(std::istringstream &words, record &entry);
 	static std::string blocks_text(record const &entry);
 	static std::string ways_text(record const &entry);
@@ -594,8 +594,8 @@ class srk_tool final : public editor_tool
 	// and what came of it, the open station of srkcheck, the paths of a circuit of srkdrawing
 	static std::string routes_listed(head_check const &head);
 	static void selftest_head(head_check const &head);
-	void selftest_block_kind(std::string const &entry, std::string const &kind);
-	void selftest_block_ways(std::string const &entry, std::string const &ways);
+	void selftest_block_kind(std::string const &entry, std::string_view const kind);
+	void selftest_block_ways(std::string const &entry, std::string_view const ways);
 	static void selftest_line(line_row const &row);
 	void selftest_joint_log(std::string const &Label, bool const Valid);
 	void selftest_joint_list() const;
