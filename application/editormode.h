@@ -802,6 +802,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_merge_laid(std::unordered_set<TTrack const *> &Laid);
 	// the points of the paths of the track about a metre apart, in squares of the plan
 	static void nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> &Points);
+	// terrain and survey helpers (srk, nmt, infra, profile)
+	struct nmt_line_fit; // what nmt_fit_line() works out step by step
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
