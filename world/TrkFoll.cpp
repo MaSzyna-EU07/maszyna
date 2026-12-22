@@ -294,72 +294,128 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     return cross_straightest( Cross, joint, incoming, nearest ).value_or( Wish );
 }
 
+// tylko dla jednego członu: true if the vehicle carries the driver of its consist
+bool TTrackFollower::CarriesDriver() const {
+
+    return Owner->Mechanik != nullptr
+        && Owner->Mechanik->primary();
+}
+
+// which of the events of type 1/2 the axle going by the Distance along its track sets off: these of the start of the track (below 0),
+// of its end (above 0) or none (0). only moving vehicles activate events type 1/2
+int TTrackFollower::EventFilter( double const Distance, bool const Primary ) const {
+
+    if( false == Primary ) { return 0; } // only primary axle activates events type 1/2
+    if( Owner->ctOwner == nullptr ) {
+        // loose vehicle has no means to determine 'intended' direction so the filter does effectively nothing in such case
+        return Distance > 0 ? 1 : -1;
+    }
+    return ( fDirection > 0 ? 1 : -1 ) * Owner->ctOwner->Direction() * ( Owner->ctOwner->Vehicle()->DirectionGet() == Owner->DirectionGet() ? 1 : -1 );
+}
+
+// queues the events of the Kind (1, 2) of the current track, unless the axle set them off already
+void TTrackFollower::QueuePassingEvents( int const Kind ) {
+
+    // zawsze zeruje flagę sprawdzenia, jak mechanik dosiądzie, to się nie wykona
+    if( SetFlag( iEventFlag, -Kind ) && CarriesDriver() ) {
+        // McZapkie-280503: wyzwalanie event tylko dla pojazdow z obsada
+        pCurrentTrack->QueueEvents( Kind == 1 ? pCurrentTrack->m_events1 : pCurrentTrack->m_events2, Owner );
+    }
+    // sprawdza i zeruje na przyszłość, true jeśli zmieni z 2 na 0
+    if( SetFlag( iEventallFlag, -Kind ) ) {
+        // McZapkie-280503: wyzwalanie eventall dla wszystkich pojazdow
+        pCurrentTrack->QueueEvents( Kind == 1 ? pCurrentTrack->m_events1all : pCurrentTrack->m_events2all, Owner );
+    }
+}
+
+// queues the events of the current track the axle going by the Distance along it sets off
+// TODO: refactor following block as track method
+void TTrackFollower::QueueTrackEvents( double const Distance, bool const Moving, bool const Primary ) {
+
+    if( false == Moving ) {
+        //McZapkie-140602: wyzwalanie zdarzenia gdy pojazd stoi
+        if( CarriesDriver() ) {
+            pCurrentTrack->QueueEvents( pCurrentTrack->m_events0, Owner );
+        }
+        pCurrentTrack->QueueEvents( pCurrentTrack->m_events0all, Owner );
+        return;
+    }
+
+    int const eventfilter { EventFilter( Distance, Primary ) };
+
+    if( Distance < 0 && eventfilter < 0 ) {
+        QueuePassingEvents( 1 ); // event1, eventall1
+    }
+    else if( Distance > 0 && eventfilter > 0 ) {
+        QueuePassingEvents( 2 ); // event2, eventall2
+    }
+}
+
+// puts the axle at the Distance along the track it stays on
+bool TTrackFollower::StayOnTrack( double const Distance, bool const Primary ) {
+
+    if( Primary )
+    { // tylko gdy początkowe ustawienie, dodajemy eventy stania do kolejki
+        if (Owner->physics->CabOccupied() != 0) {
+
+            pCurrentTrack->QueueEvents( pCurrentTrack->m_events1, Owner, -1.0 );
+            pCurrentTrack->QueueEvents( pCurrentTrack->m_events2, Owner, -1.0 );
+        }
+        pCurrentTrack->QueueEvents( pCurrentTrack->m_events1all, Owner, -1.0 );
+        pCurrentTrack->QueueEvents( pCurrentTrack->m_events2all, Owner, -1.0 );
+    }
+    fCurrentDistance = Distance;
+    return ComputatePosition(); // przeliczenie XYZ, true o ile nie wyjechał na NULL
+}
+
+// takes the axle over the End (0, 1) of its path onto the next track. Distance: how far past the end the axle goes, along the path
+// it leaves; how far it goes along the new one after the call
+// returns: false if there's no such track, or it takes the vehicle off the tracks
+bool TTrackFollower::ChangeTrack( double &Distance, int const End, bool const Primary ) {
+
+    auto const handover { Primary && pCurrentTrack->CheckDynamicObject( Owner ) }; // czy przemieścić pojazd na inny tor
+    if( handover ) {
+        // tylko główna oś przenosi pojazd do innego toru
+        // zdejmujemy pojazd z dotychczasowego toru
+        Owner->MyTrack->RemoveDynamicObject( Owner );
+    }
+    auto const direction { fDirection }; // zapamiętany kierunek do sprawdzenia, czy się zmienił
+    // ustawia fDirection
+    auto *const next {
+        pCurrentTrack->eType == tt_Cross ?
+            pCurrentTrack->Connected( iSegment, fDirection ) :
+            pCurrentTrack->Connected( End ? 1 : -1, fDirection, LeavingPath() ) };
+    if( SetCurrentTrack( next, End ) == nullptr ) { return false; } // wyjście z błędem
+
+    auto const turned { direction != fDirection }; // gdy zmiana kierunku toru (Point1->Point1, Point2->Point2)
+    if( turned ) {
+        Distance = -Distance;
+    }
+    fCurrentDistance = ( turned == ( End != 0 ) ) ? pCurrentSegment->GetLength() : 0;
+    if( false == handover ) { return true; }
+
+    // jak główna oś, to dodanie pojazdu do nowego toru
+    pCurrentTrack->AddDynamicObject( Owner );
+    iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
+    iEventallFlag = 3; // McZapkie-280503: jw, dla eventall1,2
+    return Owner->MyTrack != nullptr;
+}
+
 bool TTrackFollower::Move(double fDistance, bool bPrimary)
 { // przesuwanie wózka po torach o odległość (fDistance), z wyzwoleniem eventów
     // bPrimary=true - jest pierwszą osią w pojeździe, czyli generuje eventy i przepisuje pojazd
     // Ra: zwraca false, jeśli pojazd ma być usunięty
     auto const ismoving { /* ( std::abs( fDistance ) > 0.01 ) && */ ( Owner->GetVelocity() > 0.01 ) };
     fDistance *= fDirection; // dystans mnożnony przez kierunek
-    double s; // roboczy dystans
-    double dir; // zapamiętany kierunek do sprawdzenia, czy się zmienił
-    bool bCanSkip; // czy przemieścić pojazd na inny tor
-    while (true) // pętla wychodzi, gdy przesunięcie wyjdzie zerowe
+    while( pCurrentTrack != nullptr ) // pętla wychodzi, gdy przesunięcie wyjdzie zerowe
     { // pętla przesuwająca wózek przez kolejne tory, aż do trafienia w jakiś
-        if( pCurrentTrack == nullptr ) { return false; } // nie ma toru, to nie ma przesuwania
-        // TODO: refactor following block as track method
         if( pCurrentTrack->m_events && false == probe ) { // sumaryczna informacja o eventach
             // omijamy cały ten blok, gdy tor nie ma on żadnych eventów (większość nie ma)
-            int const eventfilter { (
-                false == ismoving ? 0 : // only moving vehicles activate events type 1/2
-                false == bPrimary ? 0 : // only primary axle activates events type 1/2
-                Owner->ctOwner == nullptr ?
-                    ( fDistance > 0 ? 1 : -1 ) : // loose vehicle has no means to determine 'intended' direction so the filter does effectively nothing in such case
-                    ( fDirection > 0 ? 1 : -1 ) * Owner->ctOwner->Direction() * ( Owner->ctOwner->Vehicle()->DirectionGet() == Owner->DirectionGet() ? 1 : -1 ) ) };
-
-            if( false == ismoving ) {
-                //McZapkie-140602: wyzwalanie zdarzenia gdy pojazd stoi
-                if( Owner->Mechanik != nullptr
-                 && Owner->Mechanik->primary() ) {
-                    // tylko dla jednego członu
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events0, Owner );
-                }
-                pCurrentTrack->QueueEvents( pCurrentTrack->m_events0all, Owner );
-            }
-            else if( fDistance < 0 && eventfilter < 0 ) {
-                // event1, eventall1
-                if( SetFlag( iEventFlag, -1 ) ) {
-                    // zawsze zeruje flagę sprawdzenia, jak mechanik dosiądzie, to się nie wykona
-                    if( Owner->Mechanik != nullptr
-                     && Owner->Mechanik->primary() ) {
-                        // tylko dla jednego członu
-                        // McZapkie-280503: wyzwalanie event tylko dla pojazdow z obsada
-                        pCurrentTrack->QueueEvents( pCurrentTrack->m_events1, Owner );
-                    }
-                }
-                if( SetFlag( iEventallFlag, -1 ) ) {
-                    // McZapkie-280503: wyzwalanie eventall dla wszystkich pojazdow
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events1all, Owner );
-                }
-            }
-            else if( fDistance > 0 && eventfilter > 0 ) {
-                // event2, eventall2
-                if( SetFlag( iEventFlag, -2 ) ) {
-                    // zawsze ustawia flagę sprawdzenia, jak mechanik dosiądzie, to się nie wykona
-                    if( Owner->Mechanik != nullptr
-                     && Owner->Mechanik->primary() ) {
-                        // tylko dla jednego członu
-                         pCurrentTrack->QueueEvents( pCurrentTrack->m_events2, Owner );
-                    }
-                }
-                if( SetFlag( iEventallFlag, -2 ) ) {
-                    // sprawdza i zeruje na przyszłość, true jeśli zmieni z 2 na 0
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events2all, Owner );
-                }
-            }
+            QueueTrackEvents( fDistance, ismoving, bPrimary );
         }
         if (!pCurrentSegment) // jeżeli nie ma powiązanego segmentu toru?
             return false;
-        s = fCurrentDistance + fDistance; // doliczenie przesunięcia
+        double const s { fCurrentDistance + fDistance }; // doliczenie przesunięcia
         if( passages != nullptr ) {
             passages->push_back( { pCurrentTrack, fCurrentDistance, std::clamp( s, 0.0, pCurrentSegment->GetLength() ) } );
         }
@@ -371,87 +427,22 @@ bool TTrackFollower::Move(double fDistance, bool bPrimary)
         // Albo w postaci kąta: normalnie 0°, a 180° oznacza 100% odbicia (cosinus powyższego).
         if (s < 0)
         { // jeśli przekroczenie toru od strony Point1
-            bCanSkip = bPrimary && pCurrentTrack->CheckDynamicObject(Owner);
-            if( bCanSkip ) {
-                // tylko główna oś przenosi pojazd do innego toru
-                // zdejmujemy pojazd z dotychczasowego toru
-                Owner->MyTrack->RemoveDynamicObject( Owner );
-            }
-            dir = fDirection;
-            if (pCurrentTrack->eType == tt_Cross)
-            {
-                if (!SetCurrentTrack(pCurrentTrack->Connected(iSegment, fDirection), 0))
-                    return false; // wyjście z błędem
-            }
-            else if (!SetCurrentTrack(pCurrentTrack->Connected(-1, fDirection, LeavingPath()), 0)) // ustawia fDirection
-                return false; // wyjście z błędem
-            if (dir == fDirection) //(pCurrentTrack->iPrevDirection)
-            { // gdy kierunek bez zmiany (Point1->Point2)
-                fCurrentDistance = pCurrentSegment->GetLength();
-                fDistance = s;
-            }
-            else
-            { // gdy zmiana kierunku toru (Point1->Point1)
-                fCurrentDistance = 0;
-                fDistance = -s;
-            }
-            if (bCanSkip)
-            { // jak główna oś, to dodanie pojazdu do nowego toru
-                pCurrentTrack->AddDynamicObject(Owner);
-                iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
-                iEventallFlag = 3; // McZapkie-280503: jw, dla eventall1,2
-                if (!Owner->MyTrack)
-                    return false;
-            }
-            continue;
+            fDistance = s;
+            if( false == ChangeTrack( fDistance, 0, bPrimary ) )
+                return false;
         }
         else if (s > pCurrentSegment->GetLength())
         { // jeśli przekroczenie toru od strony Point2
-            bCanSkip = bPrimary && pCurrentTrack->CheckDynamicObject(Owner);
-            if (bCanSkip) // tylko główna oś przenosi pojazd do innego toru
-                Owner->MyTrack->RemoveDynamicObject(Owner); // zdejmujemy pojazd z dotychczasowego toru
             fDistance = s - pCurrentSegment->GetLength();
-            dir = fDirection;
-            if (pCurrentTrack->eType == tt_Cross)
-            {
-                if (!SetCurrentTrack(pCurrentTrack->Connected(iSegment, fDirection), 1))
-                    return false; // wyjście z błędem
-            }
-            else if (!SetCurrentTrack(pCurrentTrack->Connected(1, fDirection, LeavingPath()), 1)) // ustawia fDirection
-                return false; // wyjście z błędem
-            if (dir != fDirection) //(pCurrentTrack->iNextDirection)
-            { // gdy zmiana kierunku toru (Point2->Point2)
-                fDistance = -fDistance; //(s-pCurrentSegment->GetLength());
-                fCurrentDistance = pCurrentSegment->GetLength();
-            }
-            else // gdy kierunek bez zmiany (Point2->Point1)
-                fCurrentDistance = 0;
-            if (bCanSkip)
-            { // jak główna oś, to dodanie pojazdu do nowego toru
-                pCurrentTrack->AddDynamicObject(Owner);
-                iEventFlag = 3; // McZapkie-020602: umozliwienie uruchamiania event1,2 po zmianie toru
-                iEventallFlag = 3;
-                if (!Owner->MyTrack)
-                    return false;
-            }
-            continue;
+            if( false == ChangeTrack( fDistance, 1, bPrimary ) )
+                return false;
         }
         else
         { // gdy zostaje na tym samym torze (przesuwanie już nie zmienia toru)
-            if (bPrimary)
-            { // tylko gdy początkowe ustawienie, dodajemy eventy stania do kolejki
-                if (Owner->physics->CabOccupied() != 0) {
-
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events1, Owner, -1.0 );
-                    pCurrentTrack->QueueEvents( pCurrentTrack->m_events2, Owner, -1.0 );
-                }
-                pCurrentTrack->QueueEvents( pCurrentTrack->m_events1all, Owner, -1.0 );
-                pCurrentTrack->QueueEvents( pCurrentTrack->m_events2all, Owner, -1.0 );
-            }
-            fCurrentDistance = s;
-            return ComputatePosition(); // przeliczenie XYZ, true o ile nie wyjechał na NULL
+            return StayOnTrack( s, bPrimary );
         }
     }
+    return false; // nie ma toru, to nie ma przesuwania
 };
 
 path_move::Axle TTrackFollower::PathState( bool const Events ) const {

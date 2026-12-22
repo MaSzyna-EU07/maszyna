@@ -121,6 +121,13 @@ public:
     SwitchEntry EnterSwitch( TTrack &Switch, int const End );
     void EnterCross( TTrack &Cross, int const End );
     void KeepWay( SwitchEntry const &Entry );
+    // the steps of Move()
+    bool CarriesDriver() const;
+    int EventFilter( double const Distance, bool const Primary ) const;
+    void QueuePassingEvents( int const Kind );
+    void QueueTrackEvents( double const Distance, bool const Moving, bool const Primary );
+    bool StayOnTrack( double const Distance, bool const Primary );
+    bool ChangeTrack( double &Distance, int const End, bool const Primary );
     bool ComputatePosition(); // przeliczenie pozycji na torze
     // the code of the end of the next track joined to the End of the current one: on a switch thrown since the axle ran
     // onto it, of the end of the way the axle is on
