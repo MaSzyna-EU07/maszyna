@@ -1382,6 +1382,127 @@ void editor_mode::track_captured(TTrack const &Track)
 	infra_unbind(std::move(gone));
 }
 
+namespace
+{
+
+// the paths which may take the objects of the ones changed over: those changed first, then all of the scenery
+struct taking_over
+{
+	std::vector<track_area> areas;
+	std::optional<std::vector<track_area>> everywhere;
+
+	explicit taking_over(std::vector<TTrack *> const &Tracks)
+	{
+		for (auto *track : Tracks)
+			if (false == track->m_editorremoved)
+				areas.push_back(area_of(*track));
+	}
+	bool take_over(glm::dvec3 const &Foot, infra::station &Station)
+	{
+		if (nearest_beside(areas, Foot, 30.0, Station))
+			return true;
+		if (false == everywhere.has_value())
+		{
+			everywhere.emplace();
+			for (auto *track : simulation::Paths.sequence())
+				if (track != nullptr && false == track->m_editorremoved && editor_track::is_supported(*track))
+					everywhere->push_back(area_of(*track));
+		}
+		// only a path running where the old one did, not the one alongside
+		return nearest_beside(*everywhere, Foot, 1.0, Station);
+	}
+};
+
+bool on_changed(infra::binding const &binding, std::vector<TTrack *> const &Tracks)
+{
+	return std::ranges::any_of(binding.anchors, [&](infra::anchor const &Anchor) {
+		return Anchor.at.track != nullptr && (Anchor.at.track->m_editorremoved || contains(Tracks, Anchor.at.track));
+	});
+}
+
+// the object isn't where it was measured; standing, facing: how it stands
+bool moved_since(infra::binding const &binding, std::vector<glm::dvec3> &standing, std::optional<double> &facing)
+{
+	return false == object_points(binding, standing, facing) || standing.empty() || glm::distance(standing.front(), binding.measured) > 0.01;
+}
+
+// the anchor on the path as it is now, or on the one which took over; false when there's none
+bool carry_anchor(infra::binding &moved, infra::anchor &anchor, std::vector<TTrack *> const &Tracks, taking_over &over)
+{
+	auto *track{anchor.at.track};
+	if (false == track->m_editorremoved && false == contains(Tracks, track))
+		return true;
+	// the object goes square to the new axis from the point of the old one, so a shift of the track carries it
+	// sideways rather than along; its own path goes first, then the ones which took over
+	infra::station station;
+	auto found{false};
+	if (false == track->m_editorremoved && anchor.at.path < static_cast<int>(track->m_paths.size()))
+	{
+		double s;
+		bool interior;
+		auto const distance{infra::project(track->m_paths[anchor.at.path], anchor.foot, s, interior)};
+		station = {track, anchor.at.path, s};
+		found = (distance <= 30.0 && beside(station, anchor.foot, interior));
+	}
+	if (false == found && false == over.take_over(anchor.foot, station))
+		return false;
+	auto const offset{anchor.offset};
+	auto const height{anchor.height};
+	// a path taking the object over may run the other way: the object stays on its side, turned as it was
+	auto const before{plan_of(anchor.end - anchor.start)};
+	anchor = infra::make_anchor(station, anchor.foot);
+	auto const reversed{glm::length(before) > 1e-6 && glm::dot(before, infra::frame_at(anchor.at).forward) < 0.0};
+	anchor.offset = reversed ? -offset : offset;
+	anchor.height = height;
+	if (reversed && &anchor == &moved.anchors.front())
+		moved.yaw = clamp_circular(moved.yaw + 180.0);
+	return true;
+}
+
+// the binding on the paths as they are now; none when no path took it over
+std::optional<infra::binding> carried_binding(infra::binding const &binding, std::vector<TTrack *> const &Tracks, taking_over &over)
+{
+	auto moved{binding};
+	for (auto &anchor : moved.anchors)
+		if (false == carry_anchor(moved, anchor, Tracks, over))
+			return std::nullopt;
+	return moved;
+}
+
+} // namespace
+
+// the object of the binding moved to where its paths carried it; standing, facing: how an adopted one stands
+void editor_mode::infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing)
+{
+	if (binding.adopted)
+	{
+		// where nothing moved, the directive stays as it is written
+		auto const there{infra::place(moved.anchors.front())};
+		auto const turned{facing.has_value() && moved.turns ? std::abs(clamp_circular(infra::heading(infra::frame_at(moved.anchors.front().at).forward) + moved.yaw - *facing + 180.0) - 180.0) : 0.0};
+		if (glm::distance(there, standing.front()) < 0.005 && turned < 0.01)
+		{
+			moved.lost = false;
+			binding = std::move(moved);
+			return;
+		}
+	}
+	infra_buffer(binding, false);
+	moved.lost = false;
+	binding = std::move(moved);
+	infra_move(binding);
+	m_infra_carried.emplace(binding.node, binding.include);
+	if (binding.adopted)
+	{
+		std::vector<glm::dvec3> points;
+		std::optional<double> yaw;
+		if (object_points(binding, points, yaw) && false == points.empty())
+			binding.measured = points.front();
+	}
+	for (auto &entry : m_infra_buffer)
+		if (entry.saved.same(binding))
+			entry.moved = true;
+}
+
 void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 {
 	// the fouling zones of the flank contacts follow the switches moved, reshaped, connected or retired
@@ -1398,77 +1519,23 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 	if (m_bindings.empty())
 		return;
 	Live.refresh();
-	std::vector<track_area> areas;
-	for (auto *track : Tracks)
-		if (false == track->m_editorremoved)
-			areas.push_back(area_of(*track));
 	// paths which took over may have been committed before the old ones were retired
-	std::optional<std::vector<track_area>> everywhere;
-	auto const take_over = [&](glm::dvec3 const &Foot, infra::station &Station) {
-		if (nearest_beside(areas, Foot, 30.0, Station))
-			return true;
-		if (false == everywhere.has_value())
-		{
-			everywhere.emplace();
-			for (auto *track : simulation::Paths.sequence())
-				if (track != nullptr && false == track->m_editorremoved && editor_track::is_supported(*track))
-					everywhere->push_back(area_of(*track));
-		}
-		// only a path running where the old one did, not the one alongside
-		return nearest_beside(*everywhere, Foot, 1.0, Station);
-	};
+	taking_over over{Tracks};
 	std::vector<scene::instance_handle> dropped;
 	for (auto &binding : m_bindings)
 	{
-		auto const affected{std::ranges::any_of(binding.anchors, [&](infra::anchor const &Anchor) {
-			return Anchor.at.track != nullptr && (Anchor.at.track->m_editorremoved || contains(Tracks, Anchor.at.track));
-		})};
-		if (false == affected || false == alive(binding))
+		if (false == on_changed(binding, Tracks) || false == alive(binding))
 			continue;
 		std::vector<glm::dvec3> standing;
 		std::optional<double> facing;
-		if (binding.adopted && (false == object_points(binding, standing, facing) || standing.empty() || glm::distance(standing.front(), binding.measured) > 0.01))
+		if (binding.adopted && moved_since(binding, standing, facing))
 		{
 			// moved by another tool while its track was being changed: it stays where that put it, bound again with the next change
 			dropped.push_back(binding.include);
 			continue;
 		}
-		auto moved{binding};
-		auto lost{false};
-		for (auto &anchor : moved.anchors)
-		{
-			auto *track{anchor.at.track};
-			if (false == track->m_editorremoved && false == contains(Tracks, track))
-				continue;
-			// the object goes square to the new axis from the point of the old one, so a shift of the track carries it
-			// sideways rather than along; its own path goes first, then the ones which took over
-			infra::station station;
-			auto found{false};
-			if (false == track->m_editorremoved && anchor.at.path < static_cast<int>(track->m_paths.size()))
-			{
-				double s;
-				bool interior;
-				auto const distance{infra::project(track->m_paths[anchor.at.path], anchor.foot, s, interior)};
-				station = {track, anchor.at.path, s};
-				found = (distance <= 30.0 && beside(station, anchor.foot, interior));
-			}
-			if (false == found && false == take_over(anchor.foot, station))
-			{
-				lost = true;
-				break;
-			}
-			auto const offset{anchor.offset};
-			auto const height{anchor.height};
-			// a path taking the object over may run the other way: the object stays on its side, turned as it was
-			auto const before{plan_of(anchor.end - anchor.start)};
-			anchor = infra::make_anchor(station, anchor.foot);
-			auto const reversed{glm::length(before) > 1e-6 && glm::dot(before, infra::frame_at(anchor.at).forward) < 0.0};
-			anchor.offset = reversed ? -offset : offset;
-			anchor.height = height;
-			if (reversed && &anchor == &moved.anchors.front())
-				moved.yaw = clamp_circular(moved.yaw + 180.0);
-		}
-		if (lost)
+		auto moved{carried_binding(binding, Tracks, over)};
+		if (false == moved.has_value())
 		{
 			if (binding.adopted)
 				dropped.push_back(binding.include);
@@ -1476,33 +1543,7 @@ void editor_mode::tracks_committed(std::vector<TTrack *> const &Tracks)
 				binding.lost = true;
 			continue;
 		}
-		if (binding.adopted)
-		{
-			// where nothing moved, the directive stays as it is written
-			auto const there{infra::place(moved.anchors.front())};
-			auto const turned{facing.has_value() && moved.turns ? std::abs(clamp_circular(infra::heading(infra::frame_at(moved.anchors.front().at).forward) + moved.yaw - *facing + 180.0) - 180.0) : 0.0};
-			if (glm::distance(there, standing.front()) < 0.005 && turned < 0.01)
-			{
-				moved.lost = false;
-				binding = std::move(moved);
-				continue;
-			}
-		}
-		infra_buffer(binding, false);
-		moved.lost = false;
-		binding = std::move(moved);
-		infra_move(binding);
-		m_infra_carried.emplace(binding.node, binding.include);
-		if (binding.adopted)
-		{
-			std::vector<glm::dvec3> points;
-			std::optional<double> yaw;
-			if (object_points(binding, points, yaw) && false == points.empty())
-				binding.measured = points.front();
-		}
-		for (auto &entry : m_infra_buffer)
-			if (entry.saved.same(binding))
-				entry.moved = true;
+		infra_carry(binding, std::move(*moved), standing, facing);
 	}
 	if (false == dropped.empty())
 		m_bindings.erase(std::remove_if(m_bindings.begin(), m_bindings.end(), [&](infra::binding const &Binding) { return Binding.adopted && contains(dropped, Binding.include); }), m_bindings.end());

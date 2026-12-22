@@ -858,6 +858,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static std::string infra_candidate_text(infra_candidate const &candidate);
 	void render_infra_candidate(int const i);
 	void render_infra_group(infra::category const group, std::vector<int> const &rows);
+	void infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
