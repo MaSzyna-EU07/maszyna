@@ -4464,6 +4464,655 @@ drop_beam_skin( std::size_t const Index ) {
 // uchwyt 4590 bez ucha (Jan 2026-12-05: 4590-03) - na rozkradzionej sieci zostaje sam uchwyt (ZAŁOŻENIE: ucha i szakle zabrane)
 std::string const kBeamClampBare { "4590-03" };
 
+// punkt układu urządzenia (X od słupa w stronę drutów, Y w lewo, Z w górę) w scenerii; na przechylonym słupie obrócony z nim
+struct device_frame {
+    glm::dvec3 origin { 0.0 };
+    double heading { 0.0 };
+    glm::dvec3 base { 0.0 };                // zero i osie układu w scenerii
+    std::array<glm::dvec3, 3> axes {};
+    bool tilted { false };
+    glm::dvec3 foot { 0.0 };                // podstawa przechylonego słupa
+    std::array<std::array<double, 3>, 3> tilt { { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } };
+};
+
+glm::dvec3
+turned_by( std::array<std::array<double, 3>, 3> const &M, glm::dvec3 const &V ) {
+    return glm::dvec3 { M[ 0 ][ 0 ] * V.x + M[ 0 ][ 1 ] * V.y + M[ 0 ][ 2 ] * V.z, M[ 1 ][ 0 ] * V.x + M[ 1 ][ 1 ] * V.y + M[ 1 ][ 2 ] * V.z, M[ 2 ][ 0 ] * V.x + M[ 2 ][ 1 ] * V.y + M[ 2 ][ 2 ] * V.z };
+}
+
+glm::dvec3
+device_point( device_frame const &Frame, std::array<double, 3> const &Point ) {
+    catenary::cantilever_placement placement;
+    std::ranges::copy( Point, placement.position.begin() );
+    auto const part { catenary::cantilever_to_scene( placement, Frame.heading ) };
+    glm::dvec3 const at { Frame.origin.x + part.offset[ 0 ], Frame.origin.y + part.offset[ 1 ], Frame.origin.z + part.offset[ 2 ] };
+    return Frame.tilted ? Frame.foot + turned_by( Frame.tilt, at - Frame.foot ) : at;
+}
+
+// zero i osie układu urządzenia w scenerii
+void
+set_device_axes( device_frame &Frame ) {
+    Frame.base = device_point( Frame, { 0.0, 0.0, 0.0 } );
+    for( std::size_t a = 0; a < 3; ++a ) {
+        std::array<double, 3> unit { 0.0, 0.0, 0.0 };
+        unit[ a ] = 1.0;
+        Frame.axes[ a ] = device_point( Frame, unit ) - Frame.base;
+    }
+}
+
+device_frame
+device_frame_at( glm::dvec3 const &Origin, double const Heading ) {
+    device_frame frame;
+    frame.origin = Origin;
+    frame.heading = Heading;
+    set_device_axes( frame );
+    return frame;
+}
+
+// punkt sceny -> układ urządzenia (prostokątny)
+std::array<double, 3>
+to_device( device_frame const &Frame, glm::dvec3 const &Point ) {
+    auto const d { Point - Frame.base };
+    return { glm::dot( d, Frame.axes[ 0 ] ), glm::dot( d, Frame.axes[ 1 ] ), glm::dot( d, Frame.axes[ 2 ] ) };
+}
+
+glm::dvec3
+vector_of( std::array<double, 3> const &Point ) {
+    return vector_of( Point.data() );
+}
+
+// the pole an anchor stands on
+struct anchor_pole {
+    std::string type;
+    std::array<double, 3> point { 0.0, 0.0, 0.0 };
+    std::array<double, 2> cantilever { 0.0, 0.0 };   // na istniejącym słupie: kierunek jego wysięgnika w planie
+    double lean { 0.0 };                    // na istniejącym słupie: jego przechył w stronę toru [rad] (Jan 2026-10-31)
+    double lift { 0.0 };                    // słup wyżej / niżej (Jan 2026-12-01)
+    bool ongantry { false };                // na nodze bramki
+};
+
+// an anchor being assembled (assemble_anchor)
+struct anchor_job {
+    scene_anchor &anchor;
+    catenary::cantilever_catalog const &catalog;
+    catenary::tensioner_catalog const &devices;
+    catenary::tensioner_device const *device;
+    std::string label;
+    int wreck;
+    int chaindismantled;
+    anchor_pole stand {};
+    catenary::cantilever_pole liftedpole {};
+    catenary::cantilever_pole const *pole { nullptr };  // z katalogu albo liftedpole
+    bool beam { false };        // pod dźwigarem bramki
+    std::string beamskin {};
+    catenary::tensioner_input input {};
+    anchor_wire_sizes wiresizes {};
+    glm::dvec2 along { 0.0 };   // kierunek drutów w planie
+    device_frame frame {};
+};
+
+// na istniejącym słupie: typ i punkt z podwieszenia, które go stawia
+bool
+stand_on_suspension( anchor_job &Job ) {
+    auto const &on { Job.anchor.data.on };
+    auto &stand { Job.stand };
+    auto const index { suspension_named( anchor_pole_file( Job.anchor ), on ) };
+    if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_pole ) {
+        // słup w innym pliku: przed jego wczytaniem kotwienie czeka bez błędu (składa je od nowa attach_foreign_anchors)
+        if( awaits_pole_file( Job.anchor ) ) { return false; }
+        auto const &file { Job.anchor.data.file };
+        ErrorLog( Job.label + "is on the pole of suspension \"" + on + "\", which isn't in the file or has no pole"
+            + ( file.empty() ? std::string() : std::format( " (file \"{}\")", file ) ) );
+        return false;
+    }
+    auto const &owner { Suspensions[ index ].data };
+    stand.type = owner.pole_type;
+    std::ranges::copy( owner.pole, stand.point.begin() );
+    // płaszczyzna wysięgnika tego słupa (od słupa do drutu): oś słupa wzdłuż toru jest do niej prostopadła
+    if( owner.has_at ) {
+        stand.cantilever[ 0 ] = owner.at[ 0 ] - stand.point[ 0 ];
+        stand.cantilever[ 1 ] = owner.at[ 2 ] - stand.point[ 2 ];
+    }
+    // przechył słupa: jak w solve_cantilever_on_pole (bez parasoli, słupów dzielonych i słupów bramek)
+    if( auto const *ownerpole { Job.catalog.pole( owner.pole_type ) }; owner.lean != 0.0 && pole_group( index ).size() <= 1 && ownerpole != nullptr && false == ownerpole->gantry ) {
+        stand.lean = owner.lean * std::numbers::pi / 180.0;
+    }
+    stand.lift = pole_owner( Suspensions[ index ] ).pole_lift;
+    return true;
+}
+
+// na nodze bramki: typ i punkt jej słupa, płaszczyzna jak wysięgnika na nim - wzdłuż dźwigara (Jan 2026-10-31; karta 0455 wyk. 4/5)
+bool
+stand_on_gantry( anchor_job &Job ) {
+    auto const &anchor { Job.anchor };
+    auto const &data { anchor.data };
+    auto &stand { Job.stand };
+    auto const polefile { anchor_pole_file( anchor ) };
+    auto const found { std::ranges::find_if( Gantries, [ &polefile, &data ]( scene_gantry const &Gantry ) {
+        return false == Gantry.removed && Gantry.file == polefile && Gantry.data.name == data.gantry; } ) };
+    if( found == Gantries.end() || found->data.masts[ data.mast ].empty() ) {
+        // bramka w innym pliku: jak słup w innym pliku
+        if( awaits_pole_file( anchor ) ) { return false; }
+        ErrorLog( std::format( "{}is on mast {} of gantry \"{}\", which isn't in the file or has no such mast", Job.label, data.mast + 1, data.gantry ) );
+        return false;
+    }
+    stand.ongantry = true;
+    stand.type = found->data.masts[ data.mast ];
+    std::ranges::copy( found->data.points[ data.mast ], stand.point.begin() );
+    auto const &other { found->data.points[ 1 - data.mast ] };
+    stand.cantilever[ 0 ] = other[ 0 ] - stand.point[ 0 ];
+    stand.cantilever[ 1 ] = other[ 2 ] - stand.point[ 2 ];
+    return true;
+}
+
+bool
+stand_anchor( anchor_job &Job ) {
+    auto const &data { Job.anchor.data };
+    if( false == data.on.empty() ) {
+        if( false == stand_on_suspension( Job ) ) { return false; }
+    }
+    else if( false == data.gantry.empty() ) {
+        if( false == stand_on_gantry( Job ) ) { return false; }
+    }
+    else {
+        Job.stand.type = data.pole_type;
+        std::ranges::copy( data.pole, Job.stand.point.begin() );
+        Job.stand.lift = data.pole_lift;
+    }
+    Job.pole = entry_pole( Job.catalog, Job.stand.type, Job.stand.lift, Job.liftedpole );
+    if( Job.pole == nullptr ) { ErrorLog( Job.label + "uses pole \"" + Job.stand.type + "\" which isn't in the supports catalogue" ); return false; }
+    return true;
+}
+
+// kotwienie stałe na zwisie bramki (karta 43-0463, Jan 2026-12-05): pod dźwigarem uchwyt 4590 (zero w spodzie dźwigara - punkt
+// słupa zwisu), oba łańcuchy z jego ucha; bez modelu uchwytu - ucho z urządzenia
+void
+hang_under_beam( anchor_job &Job ) {
+    auto const &data { Job.anchor.data };
+    Job.beam = Job.device->fixed && false == data.on.empty() && false == Job.pole->drop.empty();
+    if( false == Job.beam ) { return; }
+    Job.beamskin = drop_beam_skin( suspension_named( anchor_pole_file( Job.anchor ), data.on ) );
+    Job.input.beam = true;
+    glm::dvec3 eye { 0.0 };
+    if( CatenaryFittings.point != nullptr && CatenaryFittings.point( Job.catalog.models() + Job.device->beam_clamp + ".t3d", "eye", eye ) && std::abs( eye.z ) > 1e-3 ) {
+        Job.input.beam_reach = std::abs( eye.z );
+    }
+}
+
+// łańcuch kończy się na tym kotwieniu; Start - na jego początku
+bool
+chain_ends_at( scene_chain const &Chain, scene_anchor const &Anchor, bool &Start ) {
+    return false == Chain.removed && Chain.file == Anchor.file && false == Anchor.data.name.empty() && anchors_chain( Chain.data, Anchor.data.name, &Start );
+}
+
+// typ sieci: łańcucha, który się na tym kotwieniu kończy (zmiana typu w łańcuchu zmienia kotwienie), inaczej z wpisu
+std::string const &
+anchor_network( scene_anchor const &Anchor ) {
+    auto const found { std::ranges::find_if( Chains, [ &Anchor ]( scene_chain const &Chain ) {
+        bool start { false };
+        return false == Chain.data.type.empty() && chain_ends_at( Chain, Anchor, start ); } ) };
+    return found != Chains.end() ? found->data.type : Anchor.data.network;
+}
+
+// urządzenie bez danych dla tego typu (np. 0461 dla dwóch lin nośnych, 0403 dla sieci 32): najpierw z tej samej karty
+// (nazwa do "-": 0461-2x2, 0403-32), potem dowolne tego samego rodzaju (ciężarowe / stałe); nullptr - nie ma takiego
+catenary::tensioner_device const *
+device_for_network( catenary::tensioner_catalog const &Devices, catenary::tensioner_device const &Device, std::string const &Name, int const Type ) {
+    auto const card { Name.substr( 0, Name.find( '-' ) ) };
+    catenary::tensioner_device const *kind { nullptr };
+    for( auto const &other : Devices.devices() ) {
+        if( other.fixed != Device.fixed || other.only != Device.only || other.type( Type ) == nullptr ) { continue; }
+        if( other.name.substr( 0, other.name.find( '-' ) ) == card ) { return &other; }
+        if( kind == nullptr ) { kind = &other; }
+    }
+    return kind;
+}
+
+void
+anchor_network_input( anchor_job &Job ) {
+    std::string const network { anchor_network( Job.anchor ) };
+    if( network.empty() ) { return; }
+    auto const *type { catenary::types().find( network ) };
+    if( type == nullptr ) { ErrorLog( Job.label + "uses network type \"" + network + "\" which has no file" ); return; }
+    auto &input { Job.input };
+    auto const &net { type->type };
+    input.type = Job.devices.code_for( net.symbol, net.code );
+    input.contacts = net.contact_count;
+    input.messengers = net.messenger_count;
+    input.messenger_stack = net.messenger_stack;
+    // sztywności i ciężar sieci do skracania przy brakujących ciężarach (przekrój i moduł z traction_tables.txt)
+    input.messenger_stiffness = net.messenger_count * type->messenger_wire.area * type->messenger_wire.modulus * 0.1;
+    input.contact_stiffness = net.contact_count * type->contact_wire.area * type->contact_wire.modulus * 0.1;
+    input.load = ( net.messenger_count * net.messenger_mass + net.contact_count * net.contact_mass ) * input.gravity;
+    if( type->messenger_wire.diameter > 0.0 ) { Job.wiresizes.messenger = 0.5 * type->messenger_wire.diameter; }
+    if( type->contact_wire.diameter > 0.0 ) { Job.wiresizes.contact = 0.5 * type->contact_wire.diameter; }
+    if( Job.device->type( input.type ) != nullptr ) { return; }
+    if( auto const *other { device_for_network( Job.devices, *Job.device, Job.anchor.data.device, input.type ) }; other != nullptr ) { Job.device = other; }
+    // nikt nie ma danych dla tej sieci (brak wpisu "network ... as"): pierwsze dane urządzenia, żeby kotwienie stało
+    auto const &device { *Job.device };
+    if( device.type( input.type ) == nullptr && false == device.types.empty() ) {
+        WriteLog( std::format( "{}network type \"{}\" has no data in the anchor devices; device {} uses the data of network type {}", Job.label, network, device.name, device.types.front().code ).c_str() );
+        input.type = device.types.front().code;
+    }
+}
+
+// wysokość rolek: z wpisu, inaczej z tablicy urządzenia; z przesunięciem urządzenia z wpisu
+double
+roller_height( anchor_job const &Job ) {
+    auto const &data { Job.anchor.data };
+    if( data.height > 0.0 ) { return data.height + data.shift; }
+    auto const *table { Job.devices.table( Job.device->table ) };
+    return ( table != nullptr ? table->height : 6.7 ) + data.shift;
+}
+
+void
+anchor_entry_input( anchor_job &Job ) {
+    auto const &data { Job.anchor.data };
+    auto &input { Job.input };
+    auto const *pole { Job.pole };
+    input.temperature = Global.AirTemperature;
+    input.distance = data.distance;
+    input.elongation = data.elongation;
+    input.missing = data.missing;
+    input.ground = data.ground;
+    input.height = data.height;
+    input.rope_height = data.rope_height;
+    input.shift = data.shift;
+    // uchwyty do słupa: tył po drugiej stronie słupa; zero urządzenia na czole przy wysokości rolek, słup zbieżny
+    input.pole = Job.stand.type;
+    // słup z szerokością wzdłuż toru (161x): urządzenie i uchwyty na ścianach wzdłuż drutów, śruby przez szerokość
+    input.depth = [ pole, rollers = roller_height( Job ) ]( double const Height ) { return pole->width > 0.0 ? pole->width : 0.5 * pole->depth( rollers ) + 0.5 * pole->depth( Height ); };
+    if( Job.stand.ongantry ) {
+        // noga bramki z dwóch ceowników: uchwyty 4520-4/-5 chwytają jeden ceownik (Jan 2026-10-31), jego półkę (śruby 0,107 / 0,127); ZAŁOŻENIE: półka
+        // 75 mm (C160-200, wyk. 4), 85 mm (C240, wyk. 5)
+        // wymiar ceownika (wysokość) z danych masztu - słup bramki w katalogu słupów nie ma szerokości
+        auto const *mast { Job.catalog.mast( Job.stand.type ) };
+        auto const channel { mast != nullptr ? mast->width : pole->width };
+        auto const flange { channel >= 0.235 ? 0.085 : 0.075 };
+        input.depth = [ flange ]( double ) { return flange; };
+    }
+    input.color = data.color;
+    input.top_color = data.top_color;
+}
+
+// łańcuch z kotwieniem środkowym: odległość od niego do kotwienia w Pole liczona wzdłuż łańcucha (podwieszenia aż do słupa
+// kotwienia); false - nie ma go albo któreś podwieszenie nie ma punktu
+bool
+distance_from_middle( scene_chain const &Chain, bool const Start, std::array<double, 3> const &Pole, double &Distance ) {
+    auto const &names { Chain.data.suspensions };
+    if( Chain.data.middle.empty() ) { return false; }
+    auto const middle { std::ranges::find( names, Chain.data.middle ) };
+    if( middle == names.end() ) { return false; }
+    // od podwieszenia środkowego do końca łańcucha po stronie kotwienia
+    std::vector<std::string> way { Start ? names.begin() : middle, Start ? middle + 1 : names.end() };
+    if( Start ) { std::ranges::reverse( way ); }
+    double along { 0.0 };
+    std::array<double, 2> previous {};
+    for( std::size_t k = 0; k < way.size(); ++k ) {
+        auto const index { suspension_named( Chain.file, way[ k ] ) };
+        if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
+        auto const &at { Suspensions[ index ].data.at };
+        if( k > 0 ) { along += std::hypot( at[ 0 ] - previous[ 0 ], at[ 2 ] - previous[ 1 ] ); }
+        previous = { at[ 0 ], at[ 2 ] };
+    }
+    Distance = along + std::hypot( Pole[ 0 ] - previous[ 0 ], Pole[ 2 ] - previous[ 1 ] );
+    return true;
+}
+
+// średnia rozpiętość przęseł łańcucha między podwieszeniami; false - nie ma takich
+bool
+mean_span( scene_chain const &Chain, double &Span ) {
+    double total { 0.0 };
+    int spans { 0 };
+    std::array<double, 2> previous {};
+    bool has { false };
+    for( auto const &name : Chain.data.suspensions ) {
+        auto const index { suspension_named( Chain.file, name ) };
+        if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { has = false; continue; }
+        auto const &at { Suspensions[ index ].data.at };
+        if( has ) { total += std::hypot( at[ 0 ] - previous[ 0 ], at[ 2 ] - previous[ 1 ] ); ++spans; }
+        previous = { at[ 0 ], at[ 2 ] };
+        has = true;
+    }
+    if( spans == 0 ) { return false; }
+    Span = total / spans;
+    return true;
+}
+
+// stare złożenie: łańcuch z tym kotwieniem ma druty zaśniedziałe (stan 1); średnia rozpiętość jego przęseł między podwieszeniami
+void
+anchor_chain_input( anchor_job &Job ) {
+    auto const &anchor { Job.anchor };
+    auto const &data { anchor.data };
+    auto &input { Job.input };
+    for( auto const &chain : Chains ) {
+        bool start { false };
+        if( false == chain_ends_at( chain, anchor, start ) ) { continue; }
+        input.old_fittings = ( chain.data.state == 1 );
+        if( double distance { 0.0 }; distance_from_middle( chain, start, Job.stand.point, distance ) ) { input.distance = distance; }
+        if( double span { 0.0 }; mean_span( chain, span ) ) { input.span = span; }
+    }
+    // izolatory: rolkowe ESN-2025 z wyboru, a bez wyboru przy drutach zaśniedziałych (jak uchwyty 5110)
+    if( data.insulators.empty() ) { input.old_messenger = input.old_contact = input.old_fittings; }
+    else {
+        input.old_messenger = ( data.insulators == "old" || data.insulators == "messenger" );
+        input.old_contact = ( data.insulators == "old" || data.insulators == "contact" );
+    }
+    input.old_guide = data.old_guide;
+    input.safety_up = data.safety_up;
+}
+
+// czoło: kotwienie ciągnie wzdłuż toru, więc słup kratowy z szerokością wzdłuż toru ma czoło w połowie szerokości
+double
+anchor_face( anchor_job const &Job ) {
+    if( Job.beam ) { return 0.0; }
+    // noga bramki: dwa ceowniki rozstawione wzdłuż toru o "length" z masztu (wzdłuż dźwigara noga ma 2 x offset); uchwyty na zewnętrznej
+    // ścianie ceownika bliższego kotwionemu przęsłu, nie w osi kratownicy (Jan 2026-11-01)
+    if( Job.stand.ongantry ) {
+        if( auto const *mast { Job.catalog.mast( Job.stand.type ) }; mast != nullptr && mast->length > 0.0 ) { return 0.5 * mast->length; }
+    }
+    return Job.pole->width > 0.0 ? 0.5 * Job.pole->width : 0.5 * Job.pole->depth( roller_height( Job ) );
+}
+
+// przechylony słup: urządzenie obraca się z nim wokół jego podstawy (oś wzdłuż toru), góra w stronę wysięgnika
+// macierz obrotu wierszami (Rodrigues wokół osi u przez podstawę słupa)
+void
+tilt_device_frame( device_frame &Frame, anchor_pole const &Stand ) {
+    if( Stand.lean == 0.0 ) { return; }
+    auto const &cantilever { Stand.cantilever };
+    auto const reach { std::hypot( cantilever[ 0 ], cantilever[ 1 ] ) };
+    std::array<double, 3> const u { cantilever[ 1 ] / reach, 0.0, -cantilever[ 0 ] / reach };   // u x góra = kierunek wysięgnika
+    auto const c { std::cos( Stand.lean ) };
+    auto const s { std::sin( Stand.lean ) };
+    std::array<std::array<double, 3>, 3> const cross { { { 0.0, -u[ 2 ], u[ 1 ] }, { u[ 2 ], 0.0, -u[ 0 ] }, { -u[ 1 ], u[ 0 ], 0.0 } } };
+    for( std::size_t i = 0; i < 3; ++i ) {
+        for( std::size_t j = 0; j < 3; ++j ) { Frame.tilt[ i ][ j ] = ( i == j ? c : 0.0 ) + s * cross[ i ][ j ] + ( 1.0 - c ) * u[ i ] * u[ j ]; }
+    }
+    Frame.tilted = true;
+}
+
+// kierunek drutów w planie; zero urządzenia na czole słupa. false - punkt "toward" za blisko
+bool
+anchor_frame( anchor_job &Job ) {
+    auto const &toward { Job.anchor.data.toward };
+    auto const &cantilever { Job.stand.cantilever };
+    auto const axis { vector_of( Job.stand.point ) };
+    auto dx { toward[ 0 ] - axis.x };
+    auto dz { toward[ 2 ] - axis.z };
+    auto const distance { std::sqrt( dx * dx + dz * dz ) };
+    if( distance < 1.0 ) { ErrorLog( Job.label + "has its \"toward\" point less than 1 m from the pole" ); return false; }
+    dx /= distance;
+    dz /= distance;
+    auto const face { anchor_face( Job ) };
+    // oś słupa wzdłuż toru (w stronę kotwionego przęsła): własny słup kotwowy stoi w linii drutów; istniejący - prostopadle
+    // do swojego wysięgnika. Uchwyty, prowadnica i stos są przy słupie, urządzenie od przegubu ciągnie do drutów
+    auto ax { dx };
+    auto az { dz };
+    if( auto const reach { std::hypot( cantilever[ 0 ], cantilever[ 1 ] ) }; reach > 0.1 ) {
+        ax = -cantilever[ 1 ] / reach;
+        az = cantilever[ 0 ] / reach;
+        if( ax * dx + az * dz < 0.0 ) { ax = -ax; az = -az; }
+    }
+    glm::dvec3 const origin { axis.x + ax * face, axis.y, axis.z + az * face };
+    // urządzenie od czoła w stronę ostatniego podwieszenia
+    auto const ex { toward[ 0 ] - origin.x };
+    auto const ez { toward[ 2 ] - origin.z };
+    if( auto const reach { std::hypot( ex, ez ) }; reach > 0.5 ) { dx = ex / reach; dz = ez / reach; }
+    Job.along = { dx, dz };
+    auto &frame { Job.frame };
+    frame.origin = origin;
+    frame.heading = std::atan2( dz, -dx );
+    frame.foot = axis;
+    tilt_device_frame( frame, Job.stand );
+    set_device_axes( frame );
+    // oś słupa w układzie urządzenia
+    glm::dvec3 const structure { ax, 0.0, az };
+    Job.input.structure_angle = Job.beam ? 0.0 : std::atan2( glm::dot( structure, frame.axes[ 1 ] ), glm::dot( structure, frame.axes[ 0 ] ) );
+    return true;
+}
+
+// łańcuchy do drutów wycelowane w ostatnie podwieszenie przed kotwieniem (przewody podchodzą pod kątem)
+void
+aim_anchor( anchor_job &Job ) {
+    auto const &anchor { Job.anchor };
+    bool start { false };
+    auto const found { std::ranges::find_if( Chains, [ &anchor, &start ]( scene_chain const &Chain ) {
+        start = false;
+        return false == Chain.data.suspensions.empty() && chain_ends_at( Chain, anchor, start ); } ) };
+    if( found == Chains.end() ) { return; }
+    auto const &names { found->data.suspensions };
+    // lina kotwiona na słupie wysięgnika samych przewodów: idzie do niego od podwieszenia przed nim
+    auto const early { anchor.data.name == ( start ? found->data.anchor_start : found->data.anchor_end ) && messenger_ends_early( *found, start ? 0 : 1 ) };
+    std::size_t const skipped { early ? 1u : 0u };
+    auto const index { suspension_named( anchor.file, names[ start ? skipped : names.size() - 1 - skipped ] ) };
+    if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return; }
+    auto const &neighbour { Suspensions[ index ].data };
+    std::array<double, 3> rope;
+    rope_of( neighbour, rope.data() );
+    Job.input.contact_target = to_device( Job.frame, vector_of( neighbour.at ) );
+    Job.input.messenger_target = to_device( Job.frame, vector_of( rope ) );
+    Job.input.aimed = true;
+}
+
+// the device solved, a dismantled one changed the way its state says; Stubs - the ends of cut wires
+bool
+solve_anchor( anchor_job &Job, std::vector<catenary::tensioner_vertex> &Stubs ) {
+    auto const &data { Job.anchor.data };
+    auto &input { Job.input };
+    auto &result { Job.anchor.result };
+    auto const wreck { Job.wreck };
+    // bez naciągu drutów (całe, ucięte, w budowie): urządzenie zwisa wyprostowane (2026-11-28)
+    input.slack = ( wreck == wreck_intact || wreck == wreck_cut || ( wreck == wreck_construction && Job.chaindismantled != 5 ) );
+    input.messenger_only = ( Job.chaindismantled == 5 );
+    if( false == catenary::solve_tensioner( Job.devices, *Job.device, input, result ) ) {
+        for( auto const &warning : result.warnings ) { ErrorLog( Job.label + "can't be assembled: " + warning ); }
+        return false;
+    }
+    for( auto const &warning : result.warnings ) {
+        if( Notes.insert( warning ).second ) { WriteLog( ( "Catenary: " + warning + " (first seen in anchor \"" + data.name + "\")" ).c_str() ); }
+    }
+    // rozebrana sieć: końce drutów do końcówek zapamiętane przed zmianami (przęsło do kotwienia ich nie używa - nie ma drutów)
+    if( wreck != wreck_none ) {
+        anchor_apply_wreck( anchor_wreck_input { wreck, Job.chaindismantled == 5, data.dismantled_weights, input.ground, anchor_wreck_key( data ), Job.wiresizes, data.dismantled_lift }, input, result, Stubs );
+    }
+    return true;
+}
+
+// lina: ucha jako części, reszta jedną bryłą proceduralną (bez łączeń na łukach rolek), przeliczoną na scenerię;
+// rysuje ją z bliska przęsło dochodzące do kotwienia (rebuild_span)
+void
+draw_anchor_rope( anchor_job const &Job, std::vector<catenary::tensioner_vertex> const &Stubs ) {
+    auto &Anchor { Job.anchor };
+    auto &result { Anchor.result };
+    auto const *device { Job.device };
+    std::vector<catenary::tensioner_vertex> tube;
+    // rozebrana sieć: lina bez uch i przekładki (Jan 2026-11-25)
+    auto const eye { Job.wreck == wreck_none ? device->rope_eye : std::string() };
+    auto const spacer { Job.wreck == wreck_none ? device->rope_spacer : std::string() };
+    catenary::tensioner_rope_solid( result, 0.5 * device->rope_diameter, 8, eye, device->rope_eye_length, tube, spacer, device->rope_spacer_length );
+    // kotwienie rozdzielone: druga lina (urządzenie przewodów), z uchami
+    if( false == result.rope2.empty() ) {
+        catenary::tensioner_result second;
+        second.rope = result.rope2;
+        catenary::tensioner_rope_solid( second, 0.5 * device->rope_diameter, 8, eye, device->rope_eye_length, tube, spacer, device->rope_spacer_length );
+        for( auto part : second.parts ) { part.role = "contact_device." + part.role; result.parts.push_back( part ); }
+    }
+    tube.insert( tube.end(), Stubs.begin(), Stubs.end() );
+    // przeliczenie na scenerię może odbijać (zamiana osi): wtedy odwrócić kolejność wierzchołków trójkątów
+    auto const &axisx { Job.frame.axes[ 0 ] };
+    auto const &axisy { Job.frame.axes[ 1 ] };
+    auto const &axisz { Job.frame.axes[ 2 ] };
+    auto const mirrored { axisx.x * ( axisy.y * axisz.z - axisy.z * axisz.y ) + axisx.y * ( axisy.z * axisz.x - axisy.x * axisz.z ) + axisx.z * ( axisy.x * axisz.y - axisy.y * axisz.x ) < 0.0 };
+    Anchor.rope.clear();
+    Anchor.rope.reserve( tube.size() );
+    for( std::size_t k = 0; k < tube.size(); ++k ) {
+        auto const &item { tube[ mirrored ? ( k - k % 3 ) + ( 2 - k % 3 ) : k ] };
+        auto const at { device_point( Job.frame, item.position ) };
+        catenary::solid_vertex vertex;
+        vertex.position = catenary::vec3 { at.x, at.y, at.z };
+        vertex.normal = catenary::vec3 {
+            axisx.x * item.normal[ 0 ] + axisy.x * item.normal[ 1 ] + axisz.x * item.normal[ 2 ],
+            axisx.y * item.normal[ 0 ] + axisy.y * item.normal[ 1 ] + axisz.y * item.normal[ 2 ],
+            axisx.z * item.normal[ 0 ] + axisy.z * item.normal[ 1 ] + axisz.z * item.normal[ 2 ] };
+        Anchor.rope.push_back( vertex );
+    }
+}
+
+template <typename Target_>
+void
+store_point( glm::dvec3 const &Point, Target_ &Target ) {
+    Target[ 0 ] = Point.x;
+    Target[ 1 ] = Point.y;
+    Target[ 2 ] = Point.z;
+}
+
+// where the wires end on the anchor and its outline for the editor
+void
+keep_anchor_ends( anchor_job const &Job ) {
+    auto &Anchor { Job.anchor };
+    auto const &result { Anchor.result };
+    auto const &frame { Job.frame };
+    store_point( device_point( frame, result.messenger_end ), Anchor.messenger );
+    // druga lina nośna: koniec na jej uchwycie krańcowym, przęsło do kotwienia dociąga tam dolną linę (dopisek "rope2")
+    auto const second { result.messenger2_end[ 0 ] != 0.0 || result.messenger2_end[ 1 ] != 0.0 || result.messenger2_end[ 2 ] != 0.0 };
+    Anchor.has_messenger2 = second && Job.input.messengers >= 2;
+    if( Anchor.has_messenger2 ) { store_point( device_point( frame, result.messenger2_end ), Anchor.messenger2 ); }
+    glm::dvec3 contact { 0.0 };
+    for( auto const &end : result.contact_ends ) { contact += device_point( frame, { end[ 0 ], end[ 1 ], end[ 2 ] } ); }
+    auto const ends { static_cast<double>( std::max<std::size_t>( 1, result.contact_ends.size() ) ) };
+    store_point( contact / ends, Anchor.contact );
+    // obrys dla edytora: czoło słupa i rolka ruchoma na wysokości rolek, kolumna ciężarów od wolnego końca liny do spodu
+    auto const column { result.rope.empty() ? std::vector<double> { 0.0, 0.0, result.height } : result.rope.back() };
+    std::array<std::array<double, 3>, 4> const points { {
+        { 0.0, 0.0, result.height },
+        { result.b, 0.0, result.height },
+        { column[ 0 ], column[ 1 ], column[ 2 ] },
+        { column[ 0 ], column[ 1 ], result.s } } };
+    for( std::size_t k = 0; k < 4; ++k ) { store_point( device_point( frame, points[ k ] ), Anchor.shape[ k ] ); }
+}
+
+// a model of the anchor put in the scenery; Skin empty - the skin of the fittings
+void
+place_anchor_model( anchor_job const &Job, std::string const &Model, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin, std::string const &Skin ) {
+    auto &Anchor { Job.anchor };
+    auto const &data { Anchor.data };
+    auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
+    auto const entry {
+        "node " + text_number( Model == Job.pole->model ? support_range( data.range_max, Model ) : data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Model + ".t3d " + ( Skin.empty() ? fitting_skin( data.skin ) : Skin )
+        + placement_tail( part ) };
+    glm::dvec3 const position { Origin.x + part.offset[ 0 ], Origin.y + part.offset[ 1 ], Origin.z + part.offset[ 2 ] };
+    if( auto *model { part_model( entry, position ) }; model != nullptr ) {
+        catenary_part_detach( model );
+        // pył: zero słupa kotwowego (także cudzego - podwieszenia albo bramki, na którym kotwienie stoi); pod dźwigarem - szyna
+        // z nóg bramki (punkt zwisu jest w spodzie dźwigara)
+        if( Job.beam ) { part_rail_near( model, Anchor.file, position ); }
+        else { catenary_part_rail( model, Job.stand.point[ 1 ] ); }
+        Anchor.parts.push_back( model );
+    }
+}
+
+bool anchor_pole_shared_earlier( scene_anchor const &Anchor );
+
+// słup: Y wysięgnika od toru do słupa (słup po tej stronie drutów, po której stoi względem punktu "toward");
+// istniejący słup stawia jego podwieszenie
+void
+put_anchor_pole( anchor_job const &Job ) {
+    auto &Anchor { Job.anchor };
+    auto const &data { Anchor.data };
+    auto const *pole { Job.pole };
+    auto const axis { vector_of( Job.stand.point ) };
+    double sidex { Job.along.y };
+    double sidez { -Job.along.x };
+    if( ( axis.x - data.toward[ 0 ] ) * sidex + ( axis.z - data.toward[ 2 ] ) * sidez < 0.0 ) { sidex = -sidex; sidez = -sidez; }
+    auto const poleheading { std::atan2( sidex, sidez ) };
+    catenary::cantilever_placement placement;
+    if( pole->turn != 0.0 ) {
+        auto const angle { pole->turn * std::numbers::pi / 180.0 };
+        auto const c { std::cos( angle ) };
+        auto const s { std::sin( angle ) };
+        std::array<double, 9> const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
+        std::ranges::copy( turned, placement.rotation.begin() );
+    }
+    glm::dvec3 const base { axis.x, axis.y + pole->lift, axis.z };
+    // słup dzielony z kotwieniem wcześniejszym: jego model już stoi, tu tylko układ dla odciągów
+    auto const shared { anchor_pole_shared_earlier( Anchor ) };
+    if( false == shared ) { place_anchor_model( Job, pole->model, placement, poleheading, base, pole->skin.empty() ? std::string( "none" ) : pole->skin ); }
+    if( false == shared && false == pole->foundation.empty() ) {
+        if( pole->foundation_skin.empty() ) { place_anchor_model( Job, pole->foundation, placement, poleheading, base, "none" ); }
+        else {
+            place_anchor_model( Job, foundation_variant( pole->foundation, data.foundation_variant, true ), placement, poleheading, base + glm::dvec3 { 0.0, data.foundation_lift, 0.0 },
+                   foundation_variant( pole->foundation_skin, data.foundation_skin, false ) );
+        }
+    }
+    if( data.guys.empty() ) { return; }
+    // odciągi własnego słupa kotwowego (na cudzym słupie - wpis podwieszenia, które go stawia); rysuje je przęsło do kotwienia, jak linę
+    guy_pole frame;     // układ modelu dla odciągów (Jan 2026-12-01)
+    frame.pole = pole;
+    frame.base = base;
+    for( int a = 0; a < 3; ++a ) {
+        auto unit { placement };
+        for( int row = 0; row < 3; ++row ) { unit.position[ row ] = placement.rotation[ row * 3 + a ]; }
+        auto const offset { catenary::cantilever_to_scene( unit, poleheading ).offset };
+        frame.axes[ a ] = glm::dvec3 { offset[ 0 ], offset[ 1 ], offset[ 2 ] };
+    }
+    std::vector<catenary::vec3> lines;
+    pole_guys( frame, data.guys, "anchor \"" + data.name + "\": ", Notes, Anchor.rope, lines, Anchor.guy_ends );
+}
+
+// przechył w układzie urządzenia (osie urządzenia w scenie bez przechyłu), punkt obrotu - podstawa słupa
+struct device_tilt {
+    std::array<std::array<double, 3>, 3> turn { { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } };
+    glm::dvec3 pivot { 0.0 };
+};
+
+device_tilt
+tilt_in_device( device_frame const &Frame ) {
+    device_tilt tilt;
+    if( false == Frame.tilted ) { return tilt; }
+    auto const flat { device_frame_at( Frame.origin, Frame.heading ) };
+    for( std::size_t i = 0; i < 3; ++i ) {
+        for( std::size_t j = 0; j < 3; ++j ) { tilt.turn[ i ][ j ] = glm::dot( flat.axes[ i ], turned_by( Frame.tilt, flat.axes[ j ] ) ); }
+    }
+    auto const foot { Frame.foot - flat.base };
+    tilt.pivot = { glm::dot( foot, flat.axes[ 0 ] ), glm::dot( foot, flat.axes[ 1 ] ), glm::dot( foot, flat.axes[ 2 ] ) };
+    return tilt;
+}
+
+void
+tilt_placement( device_tilt const &Tilt, catenary::cantilever_placement &Placement ) {
+    store_point( Tilt.pivot + turned_by( Tilt.turn, vector_of( Placement.position ) - Tilt.pivot ), Placement.position );
+    // obrót części: wierszami, kolumny to osie części w układzie urządzenia
+    std::array<double, 9> rotated;
+    for( std::size_t cell = 0; cell < 9; ++cell ) {
+        double sum { 0.0 };
+        for( std::size_t k = 0; k < 3; ++k ) { sum += Tilt.turn[ cell / 3 ][ k ] * Placement.rotation[ k * 3 + cell % 3 ]; }
+        rotated[ cell ] = sum;
+    }
+    std::ranges::copy( rotated, Placement.rotation.begin() );
+}
+
+void
+put_anchor_device( anchor_job const &Job ) {
+    auto const &catalog { Job.catalog };
+    auto const &frame { Job.frame };
+    auto const tilt { tilt_in_device( frame ) };
+    for( auto const &item : Job.anchor.result.parts ) {
+        catenary::cantilever_placement placement;
+        std::ranges::copy( item.position, placement.position.begin() );
+        std::ranges::copy( item.rotation, placement.rotation.begin() );
+        std::ranges::copy( item.scale, placement.scale.begin() );
+        if( frame.tilted ) { tilt_placement( tilt, placement ); }
+        // uchwyt pod dźwigarem: tekstura bramki; na rozkradzionej sieci bez ucha
+        if( item.role == "bracket_beam" ) {
+            place_anchor_model( Job, catalog.models() + ( Job.wreck == wreck_looted ? kBeamClampBare : item.part ), placement, frame.heading, frame.origin, Job.beamskin );
+            continue;
+        }
+        auto const *part { catalog.part( item.part ) };
+        auto const model { catalog.models() + ( part != nullptr && false == part->model.empty() ? part->model : item.part ) };
+        place_anchor_model( Job, model, placement, frame.heading, frame.origin, {} );
+    }
+}
+
 // składa kotwienie: słup i urządzenie naprężające przy temperaturze powietrza; zapamiętuje końce drutów.
 // Układ urządzenia (X od słupa w stronę drutów, Y w lewo, Z w górę) to układ wysięgnika obrócony tak, że jego X leży
 // dwa kotwienia z dwóch stron na jednym słupie kotwowym (użytkownik 2026-12-19): własne słupy tego samego typu w tym samym punkcie
@@ -4520,506 +5169,24 @@ assemble_anchor( scene_anchor &Anchor ) {
     if( catalog == nullptr || devices == nullptr ) { return 0; }
     auto const *device { devices->device( data.device ) };
     if( device == nullptr ) { ErrorLog( label + "uses device \"" + data.device + "\" which isn't in traction_tensioners.txt" ); return 0; }
-    // na istniejącym słupie: typ i punkt z podwieszenia, które go stawia
-    auto poletype { data.pole_type };
-    std::array<double, 3> polepoint { data.pole[ 0 ], data.pole[ 1 ], data.pole[ 2 ] };
-    std::array<double, 2> cantilever { 0.0, 0.0 };   // na istniejącym słupie: kierunek jego wysięgnika w planie
-    double lean { 0.0 };                    // na istniejącym słupie: jego przechył w stronę toru [rad] (Jan 2026-10-31)
-    auto polelift { data.on.empty() && data.gantry.empty() ? data.pole_lift : 0.0 };   // słup wyżej / niżej (Jan 2026-12-01)
-    // słup albo bramka w innym pliku: przed jego wczytaniem kotwienie czeka bez błędu (składa je od nowa attach_foreign_anchors)
-    auto const polefile { anchor_pole_file( Anchor ) };
-    auto const waiting { awaits_pole_file( Anchor ) };
-    if( false == data.on.empty() ) {
-        auto const index { suspension_named( polefile, data.on ) };
-        if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_pole ) {
-            if( waiting ) { return 0; }
-            ErrorLog( label + "is on the pole of suspension \"" + data.on + "\", which isn't in the file or has no pole"
-                + ( data.file.empty() ? std::string() : std::format( " (file \"{}\")", data.file ) ) );
-            return 0;
-        }
-        poletype = Suspensions[ index ].data.pole_type;
-        std::ranges::copy( Suspensions[ index ].data.pole, polepoint.begin() );
-        // płaszczyzna wysięgnika tego słupa (od słupa do drutu): oś słupa wzdłuż toru jest do niej prostopadła
-        if( Suspensions[ index ].data.has_at ) {
-            cantilever[ 0 ] = Suspensions[ index ].data.at[ 0 ] - polepoint[ 0 ];
-            cantilever[ 1 ] = Suspensions[ index ].data.at[ 2 ] - polepoint[ 2 ];
-        }
-        // przechył słupa: jak w solve_cantilever_on_pole (bez parasoli, słupów dzielonych i słupów bramek)
-        auto const &owner { Suspensions[ index ].data };
-        if( auto const *ownerpole { catalog->pole( owner.pole_type ) }; owner.lean != 0.0 && pole_group( index ).size() <= 1 && ownerpole != nullptr && false == ownerpole->gantry ) {
-            lean = owner.lean * std::numbers::pi / 180.0;
-        }
-        polelift = pole_owner( Suspensions[ index ] ).pole_lift;
-    }
-    // na nodze bramki: typ i punkt jej słupa, płaszczyzna jak wysięgnika na nim - wzdłuż dźwigara (Jan 2026-10-31; karta 0455 wyk. 4/5)
-    if( data.on.empty() && false == data.gantry.empty() ) {
-        auto const found { std::ranges::find_if( Gantries, [ & ]( scene_gantry const &Gantry ) {
-            return false == Gantry.removed && Gantry.file == polefile && Gantry.data.name == data.gantry; } ) };
-        if( found == Gantries.end() || found->data.masts[ data.mast ].empty() ) {
-            if( waiting ) { return 0; }
-            ErrorLog( std::format( "{}is on mast {} of gantry \"{}\", which isn't in the file or has no such mast", label, data.mast + 1, data.gantry ) );
-            return 0;
-        }
-        poletype = found->data.masts[ data.mast ];
-        std::ranges::copy( found->data.points[ data.mast ], polepoint.begin() );
-        auto const &other { found->data.points[ 1 - data.mast ] };
-        cantilever[ 0 ] = other[ 0 ] - polepoint[ 0 ];
-        cantilever[ 1 ] = other[ 2 ] - polepoint[ 2 ];
-    }
-    catenary::cantilever_pole liftedpole;
-    auto const *pole { entry_pole( *catalog, poletype, polelift, liftedpole ) };
-    if( pole == nullptr ) { ErrorLog( label + "uses pole \"" + poletype + "\" which isn't in the supports catalogue" ); return 0; }
-    catenary::tensioner_input input;
-    // kotwienie stałe na zwisie bramki (karta 43-0463, Jan 2026-12-05): pod dźwigarem uchwyt 4590 (zero w spodzie dźwigara - punkt
-    // słupa zwisu), oba łańcuchy z jego ucha; bez modelu uchwytu - ucho z urządzenia
-    auto const beam { device->fixed && false == data.on.empty() && false == pole->drop.empty() };
-    auto const beamskin { beam ? drop_beam_skin( suspension_named( polefile, data.on ) ) : std::string() };
-    if( beam ) {
-        input.beam = true;
-        glm::dvec3 eye { 0.0 };
-        if( CatenaryFittings.point != nullptr && CatenaryFittings.point( catalog->models() + device->beam_clamp + ".t3d", "eye", eye ) && std::abs( eye.z ) > 1e-3 ) {
-            input.beam_reach = std::abs( eye.z );
-        }
-    }
-    anchor_wire_sizes wiresizes;
-    // typ sieci: łańcucha, który się na tym kotwieniu kończy (zmiana typu w łańcuchu zmienia kotwienie), inaczej z wpisu
-    auto network { data.network };
-    for( auto const &chain : Chains ) {
-        if( chain.removed || chain.file != Anchor.file || data.name.empty() || chain.data.type.empty() ) { continue; }
-        if( anchors_chain( chain.data, data.name ) ) { network = chain.data.type; break; }
-    }
-    if( false == network.empty() ) {
-        if( auto const *type { catenary::types().find( network ) }; type != nullptr ) {
-            input.type = devices->code_for( type->type.symbol, type->type.code );
-            input.contacts = type->type.contact_count;
-            input.messengers = type->type.messenger_count;
-            input.messenger_stack = type->type.messenger_stack;
-            // sztywności i ciężar sieci do skracania przy brakujących ciężarach (przekrój i moduł z traction_tables.txt)
-            auto const &net { type->type };
-            input.messenger_stiffness = net.messenger_count * type->messenger_wire.area * type->messenger_wire.modulus * 0.1;
-            input.contact_stiffness = net.contact_count * type->contact_wire.area * type->contact_wire.modulus * 0.1;
-            input.load = ( net.messenger_count * net.messenger_mass + net.contact_count * net.contact_mass ) * input.gravity;
-            if( type->messenger_wire.diameter > 0.0 ) { wiresizes.messenger = 0.5 * type->messenger_wire.diameter; }
-            if( type->contact_wire.diameter > 0.0 ) { wiresizes.contact = 0.5 * type->contact_wire.diameter; }
-            // urządzenie bez danych dla tego typu (np. 0461 dla dwóch lin nośnych, 0403 dla sieci 32): najpierw z tej samej karty
-            // (nazwa do "-": 0461-2x2, 0403-32), potem dowolne tego samego rodzaju (ciężarowe / stałe)
-            if( device->type( input.type ) == nullptr ) {
-                auto const card { data.device.substr( 0, data.device.find( '-' ) ) };
-                catenary::tensioner_device const *same { nullptr };
-                catenary::tensioner_device const *kind { nullptr };
-                for( auto const &other : devices->devices() ) {
-                    if( other.fixed != device->fixed || other.only != device->only || other.type( input.type ) == nullptr ) { continue; }
-                    if( same == nullptr && other.name.substr( 0, other.name.find( '-' ) ) == card ) { same = &other; }
-                    if( kind == nullptr ) { kind = &other; }
-                }
-                if( same != nullptr ) { device = same; }
-                else if( kind != nullptr ) { device = kind; }
-                // nikt nie ma danych dla tej sieci (brak wpisu "network ... as"): pierwsze dane urządzenia, żeby kotwienie stało
-                if( device->type( input.type ) == nullptr && false == device->types.empty() ) {
-                    WriteLog( std::format( "{}network type \"{}\" has no data in the anchor devices; device {} uses the data of network type {}", label, network, device->name, device->types.front().code ).c_str() );
-                    input.type = device->types.front().code;
-                }
-            }
-        }
-        else { ErrorLog( label + "uses network type \"" + network + "\" which has no file" ); }
-    }
-    input.temperature = Global.AirTemperature;
-    input.distance = data.distance;
-    input.elongation = data.elongation;
-    input.missing = data.missing;
-    input.ground = data.ground;
-    input.height = data.height;
-    input.rope_height = data.rope_height;
-    input.shift = data.shift;
-    // uchwyty do słupa: tył po drugiej stronie słupa; zero urządzenia na czole przy wysokości rolek, słup zbieżny
-    input.pole = poletype;
-    {
-        auto const *devicetable { devices->table( device->table ) };
-        auto const rollers { ( data.height > 0.0 ? data.height : devicetable != nullptr ? devicetable->height : 6.7 ) + data.shift };
-        // słup z szerokością wzdłuż toru (161x): urządzenie i uchwyty na ścianach wzdłuż drutów, śruby przez szerokość
-        input.depth = [ pole, rollers ]( double const Height ) { return pole->width > 0.0 ? pole->width : 0.5 * pole->depth( rollers ) + 0.5 * pole->depth( Height ); };
-    }
-    if( data.on.empty() && false == data.gantry.empty() ) {
-        // noga bramki z dwóch ceowników: uchwyty 4520-4/-5 chwytają jeden ceownik (Jan 2026-10-31), jego półkę (śruby 0,107 / 0,127); ZAŁOŻENIE: półka
-        // 75 mm (C160-200, wyk. 4), 85 mm (C240, wyk. 5)
-        // wymiar ceownika (wysokość) z danych masztu - słup bramki w katalogu słupów nie ma szerokości
-        auto const *mast { catalog->mast( poletype ) };
-        auto const channel { mast != nullptr ? mast->width : pole->width };
-        auto const flange { channel >= 0.235 ? 0.085 : 0.075 };
-        input.depth = [ flange ]( double ) { return flange; };
-    }
-    input.color = data.color;
-    input.top_color = data.top_color;
-    // stare złożenie: łańcuch z tym kotwieniem ma druty zaśniedziałe (stan 1); średnia rozpiętość jego przęseł między podwieszeniami
-    for( auto const &chain : Chains ) {
-        if( chain.removed || chain.file != Anchor.file || data.name.empty() ) { continue; }
-        if( anchors_chain( chain.data, data.name ) ) {
-            input.old_fittings = ( chain.data.state == 1 );
-            // łańcuch z kotwieniem środkowym: odległość od niego liczona wzdłuż łańcucha (podwieszenia aż do słupa kotwienia)
-            if( false == chain.data.middle.empty() ) {
-                auto const &names { chain.data.suspensions };
-                auto const middle { std::ranges::find( names, chain.data.middle ) };
-                if( middle != names.end() ) {
-                    bool start { false };
-                    anchors_chain( chain.data, data.name, &start );
-                    auto const from { static_cast<std::ptrdiff_t>( middle - names.begin() ) };
-                    auto const to { start ? std::ptrdiff_t { 0 } : static_cast<std::ptrdiff_t>( names.size() ) - 1 };
-                    double along { 0.0 };
-                    std::array<double, 2> previous;
-                    bool has { false };
-                    bool good { true };
-                    for( auto k { from }; good; k += ( start ? -1 : 1 ) ) {
-                        auto const index { suspension_named( Anchor.file, names[ k ] ) };
-                        if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { good = false; break; }
-                        auto const *at { Suspensions[ index ].data.at };
-                        if( has ) { along += std::hypot( at[ 0 ] - previous[ 0 ], at[ 2 ] - previous[ 1 ] ); }
-                        previous[ 0 ] = at[ 0 ]; previous[ 1 ] = at[ 2 ];
-                        has = true;
-                        if( k == to ) { break; }
-                    }
-                    if( good && has ) {
-                        along += std::hypot( polepoint[ 0 ] - previous[ 0 ], polepoint[ 2 ] - previous[ 1 ] );
-                        input.distance = along;
-                    }
-                }
-            }
-            double total { 0.0 };
-            int spans { 0 };
-            std::array<double, 3> previous;
-            bool has { false };
-            for( auto const &name : chain.data.suspensions ) {
-                auto const index { suspension_named( Anchor.file, name ) };
-                if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { has = false; continue; }
-                auto const *at { Suspensions[ index ].data.at };
-                if( has ) { total += std::hypot( at[ 0 ] - previous[ 0 ], at[ 2 ] - previous[ 2 ] ); ++spans; }
-                std::copy( at, at + 3, previous.begin() );
-                has = true;
-            }
-            if( spans > 0 ) { input.span = total / spans; }
-        }
-    }
-    // izolatory: rolkowe ESN-2025 z wyboru, a bez wyboru przy drutach zaśniedziałych (jak uchwyty 5110)
-    if( data.insulators.empty() ) { input.old_messenger = input.old_contact = input.old_fittings; }
-    else {
-        input.old_messenger = ( data.insulators == "old" || data.insulators == "messenger" );
-        input.old_contact = ( data.insulators == "old" || data.insulators == "contact" );
-    }
-    input.old_guide = data.old_guide;
-    input.safety_up = data.safety_up;
-    // kierunek drutów w planie; zero urządzenia na czole słupa
-    glm::dvec3 const axis { polepoint[ 0 ], polepoint[ 1 ], polepoint[ 2 ] };
-    auto dx { data.toward[ 0 ] - axis.x };
-    auto dz { data.toward[ 2 ] - axis.z };
-    auto const along { std::sqrt( dx * dx + dz * dz ) };
-    if( along < 1.0 ) { ErrorLog( label + "has its \"toward\" point less than 1 m from the pole" ); return 0; }
-    dx /= along;
-    dz /= along;
-    auto const table { devices->table( device->table ) };
-    // czoło: kotwienie ciągnie wzdłuż toru, więc słup kratowy z szerokością wzdłuż toru ma czoło w połowie szerokości
-    auto face { pole->width > 0.0 ? 0.5 * pole->width : 0.5 * pole->depth( ( data.height > 0.0 ? data.height : table != nullptr ? table->height : 6.7 ) + data.shift ) };
-    // noga bramki: dwa ceowniki rozstawione wzdłuż toru o "length" z masztu (wzdłuż dźwigara noga ma 2 x offset); uchwyty na zewnętrznej
-    // ścianie ceownika bliższego kotwionemu przęsłu, nie w osi kratownicy (Jan 2026-11-01)
-    if( data.on.empty() && false == data.gantry.empty() ) {
-        if( auto const *mast { catalog->mast( poletype ) }; mast != nullptr && mast->length > 0.0 ) { face = 0.5 * mast->length; }
-    }
-    if( beam ) { face = 0.0; }
-    // oś słupa wzdłuż toru (w stronę kotwionego przęsła): własny słup kotwowy stoi w linii drutów; istniejący - prostopadle
-    // do swojego wysięgnika. Uchwyty, prowadnica i stos są przy słupie, urządzenie od przegubu ciągnie do drutów
-    auto ax { dx };
-    auto az { dz };
-    if( auto const reach { std::hypot( cantilever[ 0 ], cantilever[ 1 ] ) }; reach > 0.1 ) {
-        ax = -cantilever[ 1 ] / reach;
-        az = cantilever[ 0 ] / reach;
-        if( ax * dx + az * dz < 0.0 ) { ax = -ax; az = -az; }
-    }
-    glm::dvec3 const origin { axis.x + ax * face, axis.y, axis.z + az * face };
-    {
-        // urządzenie od czoła w stronę ostatniego podwieszenia
-        auto const ex { data.toward[ 0 ] - origin.x };
-        auto const ez { data.toward[ 2 ] - origin.z };
-        auto const reach { std::hypot( ex, ez ) };
-        if( reach > 0.5 ) { dx = ex / reach; dz = ez / reach; }
-    }
-    auto const heading { std::atan2( dz, -dx ) };
-    auto const flat = [ & ]( double const *Point ) {
-        catenary::cantilever_placement placement;
-        std::copy( Point, Point + 3, placement.position.begin() );
-        auto const part { catenary::cantilever_to_scene( placement, heading ) };
-        return glm::dvec3 { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
-    };
-    // przechylony słup: urządzenie obraca się z nim wokół jego podstawy (oś wzdłuż toru), góra w stronę wysięgnika
-    // macierz obrotu wierszami (Rodrigues wokół osi u przez podstawę słupa)
-    std::array<std::array<double, 3>, 3> tilt { { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } };
-    if( lean != 0.0 ) {
-        auto const reach { std::hypot( cantilever[ 0 ], cantilever[ 1 ] ) };
-        std::array<double, 3> const u { cantilever[ 1 ] / reach, 0.0, -cantilever[ 0 ] / reach };   // u x góra = kierunek wysięgnika
-        auto const c { std::cos( lean ) };
-        auto const s { std::sin( lean ) };
-        std::array<std::array<double, 3>, 3> const cross { { { 0.0, -u[ 2 ], u[ 1 ] }, { u[ 2 ], 0.0, -u[ 0 ] }, { -u[ 1 ], u[ 0 ], 0.0 } } };
-        for( int i = 0; i < 3; ++i ) {
-            for( int j = 0; j < 3; ++j ) { tilt[ i ][ j ] = ( i == j ? c : 0.0 ) + s * cross[ i ][ j ] + ( 1.0 - c ) * u[ i ] * u[ j ]; }
-        }
-    }
-    auto const turn = [ & ]( std::array<std::array<double, 3>, 3> const &M, glm::dvec3 const &V ) {
-        return glm::dvec3 { M[ 0 ][ 0 ] * V.x + M[ 0 ][ 1 ] * V.y + M[ 0 ][ 2 ] * V.z, M[ 1 ][ 0 ] * V.x + M[ 1 ][ 1 ] * V.y + M[ 1 ][ 2 ] * V.z, M[ 2 ][ 0 ] * V.x + M[ 2 ][ 1 ] * V.y + M[ 2 ][ 2 ] * V.z };
-    };
-    auto const toscene = [ & ]( double const *Point ) {
-        auto const at { flat( Point ) };
-        return lean == 0.0 ? at : axis + turn( tilt, at - axis );
-    };
-    // łańcuchy do drutów wycelowane w ostatnie podwieszenie przed kotwieniem (przewody podchodzą pod kątem)
-    {
-        // punkt sceny -> układ urządzenia: osie urządzenia w scenie z toscene, układ prostokątny
-        std::array<double, 3> const zero { 0.0, 0.0, 0.0 };
-        auto const base { toscene( zero.data() ) };
-        std::array<glm::dvec3, 3> axes;
-        for( int a = 0; a < 3; ++a ) {
-            std::array<double, 3> unit { 0.0, 0.0, 0.0 };
-            unit[ a ] = 1.0;
-            axes[ a ] = toscene( unit.data() ) - base;
-        }
-        auto const todevice = [ & ]( double const *Point, double *Out ) {
-            glm::dvec3 const d { Point[ 0 ] - base.x, Point[ 1 ] - base.y, Point[ 2 ] - base.z };
-            for( int a = 0; a < 3; ++a ) { Out[ a ] = glm::dot( d, axes[ a ] ); }
-        };
-        // oś słupa w układzie urządzenia
-        glm::dvec3 const structure { ax, 0.0, az };
-        input.structure_angle = beam ? 0.0 : std::atan2( glm::dot( structure, axes[ 1 ] ), glm::dot( structure, axes[ 0 ] ) );
-        for( auto const &chain : Chains ) {
-            if( chain.removed || chain.file != Anchor.file || data.name.empty() || chain.data.suspensions.empty() ) { continue; }
-            std::string neighbour;
-            bool start { false };
-            if( false == anchors_chain( chain.data, data.name, &start ) ) { continue; }
-            neighbour = ( start ? chain.data.suspensions.front() : chain.data.suspensions.back() );
-            // lina kotwiona na słupie wysięgnika samych przewodów: idzie do niego od podwieszenia przed nim
-            if( data.name == ( start ? chain.data.anchor_start : chain.data.anchor_end ) && messenger_ends_early( chain, start ? 0 : 1 ) ) {
-                neighbour = ( start ? chain.data.suspensions[ 1 ] : chain.data.suspensions[ chain.data.suspensions.size() - 2 ] );
-            }
-            auto const index { suspension_named( Anchor.file, neighbour ) };
-            if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { break; }
-            std::array<double, 3> rope;
-            rope_of( Suspensions[ index ].data, rope.data() );
-            todevice( Suspensions[ index ].data.at, input.contact_target.data() );
-            todevice( rope.data(), input.messenger_target.data() );
-            input.aimed = true;
-            break;
-        }
-    }
-    auto &result { Anchor.result };
-    // bez naciągu drutów (całe, ucięte, w budowie): urządzenie zwisa wyprostowane (2026-11-28)
-    input.slack = ( wreck == wreck_intact || wreck == wreck_cut || ( wreck == wreck_construction && chaindismantled != 5 ) );
-    input.messenger_only = ( chaindismantled == 5 );
-    if( false == catenary::solve_tensioner( *devices, *device, input, result ) ) {
-        for( auto const &warning : result.warnings ) { ErrorLog( label + "can't be assembled: " + warning ); }
-        return 0;
-    }
-    for( auto const &warning : result.warnings ) {
-        if( Notes.insert( warning ).second ) { WriteLog( ( "Catenary: " + warning + " (first seen in anchor \"" + data.name + "\")" ).c_str() ); }
-    }
-    // rozebrana sieć: końce drutów do końcówek zapamiętane przed zmianami (przęsło do kotwienia ich nie używa - nie ma drutów)
+    anchor_job job { Anchor, *catalog, *devices, device, label, wreck, chaindismantled };
+    if( false == stand_anchor( job ) ) { return 0; }
+    hang_under_beam( job );
+    anchor_network_input( job );
+    anchor_entry_input( job );
+    anchor_chain_input( job );
+    if( false == anchor_frame( job ) ) { return 0; }
+    aim_anchor( job );
     std::vector<catenary::tensioner_vertex> stubs;
-    if( wreck != wreck_none ) {
-        anchor_apply_wreck( anchor_wreck_input { wreck, chaindismantled == 5, data.dismantled_weights, input.ground, anchor_wreck_key( data ), wiresizes, data.dismantled_lift }, input, result, stubs );
-    }
-    // lina: ucha jako części, reszta jedną bryłą proceduralną (bez łączeń na łukach rolek), przeliczoną na scenerię;
-    // rysuje ją z bliska przęsło dochodzące do kotwienia (rebuild_span)
-    {
-        std::vector<catenary::tensioner_vertex> tube;
-        // rozebrana sieć: lina bez uch i przekładki (Jan 2026-11-25)
-        auto const eye { wreck == wreck_none ? device->rope_eye : std::string() };
-        auto const spacer { wreck == wreck_none ? device->rope_spacer : std::string() };
-        catenary::tensioner_rope_solid( result, 0.5 * device->rope_diameter, 8, eye, device->rope_eye_length, tube, spacer, device->rope_spacer_length );
-        // kotwienie rozdzielone: druga lina (urządzenie przewodów), z uchami
-        if( false == result.rope2.empty() ) {
-            catenary::tensioner_result second;
-            second.rope = result.rope2;
-            catenary::tensioner_rope_solid( second, 0.5 * device->rope_diameter, 8, eye, device->rope_eye_length, tube, spacer, device->rope_spacer_length );
-            for( auto part : second.parts ) { part.role = "contact_device." + part.role; result.parts.push_back( part ); }
-        }
-        tube.insert( tube.end(), stubs.begin(), stubs.end() );
-        std::array<double, 3> const zero { 0.0, 0.0, 0.0 };
-        auto const base { toscene( zero.data() ) };
-        std::array<glm::dvec3, 3> axes;
-        for( int a = 0; a < 3; ++a ) {
-            std::array<double, 3> unit { 0.0, 0.0, 0.0 };
-            unit[ a ] = 1.0;
-            axes[ a ] = toscene( unit.data() ) - base;
-        }
-        // przeliczenie na scenerię może odbijać (zamiana osi): wtedy odwrócić kolejność wierzchołków trójkątów
-        auto const &axisx { axes[ 0 ] };
-        auto const &axisy { axes[ 1 ] };
-        auto const &axisz { axes[ 2 ] };
-        auto const mirrored { axisx.x * ( axisy.y * axisz.z - axisy.z * axisz.y ) + axisx.y * ( axisy.z * axisz.x - axisy.x * axisz.z ) + axisx.z * ( axisy.x * axisz.y - axisy.y * axisz.x ) < 0.0 };
-        Anchor.rope.clear();
-        Anchor.rope.reserve( tube.size() );
-        for( std::size_t k = 0; k < tube.size(); ++k ) {
-            auto const &item { tube[ mirrored ? ( k - k % 3 ) + ( 2 - k % 3 ) : k ] };
-            auto const at { toscene( item.position.data() ) };
-            catenary::solid_vertex vertex;
-            vertex.position = catenary::vec3 { at.x, at.y, at.z };
-            vertex.normal = catenary::vec3 {
-                axisx.x * item.normal[ 0 ] + axisy.x * item.normal[ 1 ] + axisz.x * item.normal[ 2 ],
-                axisx.y * item.normal[ 0 ] + axisy.y * item.normal[ 1 ] + axisz.y * item.normal[ 2 ],
-                axisx.z * item.normal[ 0 ] + axisy.z * item.normal[ 1 ] + axisz.z * item.normal[ 2 ] };
-            Anchor.rope.push_back( vertex );
-        }
-    }
+    if( false == solve_anchor( job, stubs ) ) { return 0; }
+    draw_anchor_rope( job, stubs );
     Anchor.temperature = Global.AirTemperature;
-
-    {
-        auto const messenger { toscene( result.messenger_end.data() ) };
-        std::array<double, 3> contact { 0.0, 0.0, 0.0 };
-        for( auto const &end : result.contact_ends ) {
-            std::array<double, 3> point { end[ 0 ], end[ 1 ], end[ 2 ] };
-            auto const at { toscene( point.data() ) };
-            contact[ 0 ] += at.x;
-            contact[ 1 ] += at.y;
-            contact[ 2 ] += at.z;
-        }
-        auto const ends { std::max<std::size_t>( 1, result.contact_ends.size() ) };
-        Anchor.messenger[ 0 ] = messenger.x;
-        Anchor.messenger[ 1 ] = messenger.y;
-        Anchor.messenger[ 2 ] = messenger.z;
-        // druga lina nośna: koniec na jej uchwycie krańcowym, przęsło do kotwienia dociąga tam dolną linę (dopisek "rope2")
-        auto const second { result.messenger2_end[ 0 ] != 0.0 || result.messenger2_end[ 1 ] != 0.0 || result.messenger2_end[ 2 ] != 0.0 };
-        Anchor.has_messenger2 = second && input.messengers >= 2;
-        if( Anchor.has_messenger2 ) {
-            auto const at { toscene( result.messenger2_end.data() ) };
-            Anchor.messenger2[ 0 ] = at.x;
-            Anchor.messenger2[ 1 ] = at.y;
-            Anchor.messenger2[ 2 ] = at.z;
-        }
-        for( int k = 0; k < 3; ++k ) { Anchor.contact[ k ] = contact[ k ] / ends; }
-    }
-    {
-        // obrys dla edytora: czoło słupa i rolka ruchoma na wysokości rolek, kolumna ciężarów od wolnego końca liny do spodu
-        auto const column { result.rope.empty() ? std::vector<double> { 0.0, 0.0, result.height } : result.rope.back() };
-        std::array<std::array<double, 3>, 4> const points { {
-            { 0.0, 0.0, result.height },
-            { result.b, 0.0, result.height },
-            { column[ 0 ], column[ 1 ], column[ 2 ] },
-            { column[ 0 ], column[ 1 ], result.s } } };
-        for( int k = 0; k < 4; ++k ) {
-            auto const at { toscene( points[ k ].data() ) };
-            Anchor.shape[ k ][ 0 ] = at.x;
-            Anchor.shape[ k ][ 1 ] = at.y;
-            Anchor.shape[ k ][ 2 ] = at.z;
-        }
-    }
+    keep_anchor_ends( job );
     Anchor.solved = true;
-
-    auto const fittingskin { fitting_skin( data.skin ) };
-    Anchor.rope_look = rope_look( fittingskin );
-    std::size_t count { 0 };
-    auto const place = [ & ]( std::string const &Model, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin, std::string const &Skin = std::string() ) {
-        auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
-        auto entry {
-            "node " + text_number( Model == pole->model ? support_range( data.range_max, Model ) : data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Model + ".t3d " + ( Skin.empty() ? fittingskin : Skin )
-            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) };
-        if( part.scale[ 0 ] != 1.0 || part.scale[ 1 ] != 1.0 || part.scale[ 2 ] != 1.0 ) {
-            entry += " scale " + text_number( part.scale[ 0 ], 5 ) + " " + text_number( part.scale[ 1 ], 5 ) + " " + text_number( part.scale[ 2 ], 5 );
-        }
-        entry += " endmodel";
-        glm::dvec3 const position { Origin.x + part.offset[ 0 ], Origin.y + part.offset[ 1 ], Origin.z + part.offset[ 2 ] };
-        if( auto *model { part_model( entry, position ) }; model != nullptr ) {
-            catenary_part_detach( model );
-            // pył: zero słupa kotwowego (także cudzego - podwieszenia albo bramki, na którym kotwienie stoi); pod dźwigarem - szyna
-            // z nóg bramki (punkt zwisu jest w spodzie dźwigara)
-            if( beam ) { part_rail_near( model, Anchor.file, position ); }
-            else { catenary_part_rail( model, polepoint[ 1 ] ); }
-            Anchor.parts.push_back( model );
-            ++count;
-        }
-    };
-    // słup: Y wysięgnika od toru do słupa (słup po tej stronie drutów, po której stoi względem punktu "toward");
-    // istniejący słup stawia jego podwieszenie
-    std::optional<guy_pole> guyframe;     // własny słup: układ modelu dla odciągów (Jan 2026-12-01)
-    if( data.on.empty() && data.gantry.empty() ) {
-        // słup dzielony z kotwieniem wcześniejszym: jego model już stoi, tu tylko układ dla odciągów
-        auto const shared { anchor_pole_shared_earlier( Anchor ) };
-        double sidex { dz };
-        double sidez { -dx };
-        if( ( axis.x - data.toward[ 0 ] ) * sidex + ( axis.z - data.toward[ 2 ] ) * sidez < 0.0 ) { sidex = -sidex; sidez = -sidez; }
-        auto const poleheading { std::atan2( sidex, sidez ) };
-        catenary::cantilever_placement placement;
-        if( pole->turn != 0.0 ) {
-            auto const angle { pole->turn * std::numbers::pi / 180.0 };
-            auto const c { std::cos( angle ) };
-            auto const s { std::sin( angle ) };
-            std::array<double, 9> const turned { c, -s, 0.0, s, c, 0.0, 0.0, 0.0, 1.0 };
-            std::ranges::copy( turned, placement.rotation.begin() );
-        }
-        glm::dvec3 const base { axis.x, axis.y + pole->lift, axis.z };
-        if( false == shared ) { place( pole->model, placement, poleheading, base, pole->skin.empty() ? std::string( "none" ) : pole->skin ); }
-        if( false == shared && false == pole->foundation.empty() ) {
-            if( pole->foundation_skin.empty() ) { place( pole->foundation, placement, poleheading, base, std::string( "none" ) ); }
-            else {
-                place( foundation_variant( pole->foundation, data.foundation_variant, true ), placement, poleheading, base + glm::dvec3 { 0.0, data.foundation_lift, 0.0 },
-                       foundation_variant( pole->foundation_skin, data.foundation_skin, false ) );
-            }
-        }
-        guy_pole frame;
-        frame.pole = pole;
-        frame.base = base;
-        for( int a = 0; a < 3; ++a ) {
-            auto unit { placement };
-            for( int row = 0; row < 3; ++row ) { unit.position[ row ] = placement.rotation[ row * 3 + a ]; }
-            auto const offset { catenary::cantilever_to_scene( unit, poleheading ).offset };
-            frame.axes[ a ] = glm::dvec3 { offset[ 0 ], offset[ 1 ], offset[ 2 ] };
-        }
-        guyframe = frame;
-    }
-    // odciągi własnego słupa kotwowego (na cudzym słupie - wpis podwieszenia, które go stawia); rysuje je przęsło do kotwienia, jak linę
-    if( guyframe.has_value() && false == data.guys.empty() ) {
-        std::vector<catenary::vec3> lines;
-        pole_guys( *guyframe, data.guys, "anchor \"" + data.name + "\": ", Notes, Anchor.rope, lines, Anchor.guy_ends );
-    }
-    // przechył w układzie urządzenia (osie urządzenia w scenie bez przechyłu), punkt obrotu - podstawa słupa
-    std::array<std::array<double, 3>, 3> tiltdevice { { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } };
-    glm::dvec3 pivot { 0.0 };
-    if( lean != 0.0 ) {
-        std::array<double, 3> const zero { 0.0, 0.0, 0.0 };
-        auto const base { flat( zero.data() ) };
-        std::array<glm::dvec3, 3> axes;
-        for( int a = 0; a < 3; ++a ) {
-            std::array<double, 3> unit { 0.0, 0.0, 0.0 };
-            unit[ a ] = 1.0;
-            axes[ a ] = flat( unit.data() ) - base;
-        }
-        for( int i = 0; i < 3; ++i ) {
-            for( int j = 0; j < 3; ++j ) { tiltdevice[ i ][ j ] = glm::dot( axes[ i ], turn( tilt, axes[ j ] ) ); }
-            ( i == 0 ? pivot.x : i == 1 ? pivot.y : pivot.z ) = glm::dot( axis - base, axes[ i ] );
-        }
-    }
-    for( auto const &item : result.parts ) {
-        catenary::cantilever_placement placement;
-        std::ranges::copy( item.position, placement.position.begin() );
-        std::ranges::copy( item.rotation, placement.rotation.begin() );
-        std::ranges::copy( item.scale, placement.scale.begin() );
-        if( lean != 0.0 ) {
-            auto const moved { pivot + turn( tiltdevice, glm::dvec3 { placement.position[ 0 ], placement.position[ 1 ], placement.position[ 2 ] } - pivot ) };
-            placement.position[ 0 ] = moved.x; placement.position[ 1 ] = moved.y; placement.position[ 2 ] = moved.z;
-            // obrót części: wierszami, kolumny to osie części w układzie urządzenia
-            std::array<double, 9> rotated;
-            for( int row = 0; row < 3; ++row ) {
-                for( int column = 0; column < 3; ++column ) {
-                    double sum { 0.0 };
-                    for( int k = 0; k < 3; ++k ) { sum += tiltdevice[ row ][ k ] * placement.rotation[ k * 3 + column ]; }
-                    rotated[ row * 3 + column ] = sum;
-                }
-            }
-            std::ranges::copy( rotated, placement.rotation.begin() );
-        }
-        auto const *part { catalog->part( item.part ) };
-        auto const model { catalog->models() + ( part != nullptr && false == part->model.empty() ? part->model : item.part ) };
-        // uchwyt pod dźwigarem: tekstura bramki; na rozkradzionej sieci bez ucha
-        if( item.role == "bracket_beam" ) {
-            place( catalog->models() + ( wreck == wreck_looted ? kBeamClampBare : item.part ), placement, heading, origin, beamskin );
-            continue;
-        }
-        place( model, placement, heading, origin );
-    }
-    return count;
+    Anchor.rope_look = rope_look( fitting_skin( data.skin ) );
+    if( data.on.empty() && data.gantry.empty() ) { put_anchor_pole( job ); }
+    put_anchor_device( job );
+    return Anchor.parts.size();
 }
 
 // kotwienie o podanej nazwie z podanego pliku; nullptr gdy nie ma
