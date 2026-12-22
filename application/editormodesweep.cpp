@@ -1481,6 +1481,200 @@ void editor_mode::bend_find_tracks(glm::dvec3 const &Point, void const *Key)
 			tool.track = i;
 }
 
+namespace
+{
+
+// index of the path of the track nearest to the point
+int closest_path(TTrack const &Track, glm::dvec3 const &Point)
+{
+	int path{0};
+	auto best{std::numeric_limits<double>::max()};
+	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
+	{
+		bezier const curve{Track.m_paths[i]};
+		for (int k = 0; k <= 64; ++k)
+			if (auto const distance{plan_distance(curve.point(k / 64.0), Point)}; distance < best)
+			{
+				best = distance;
+				path = i;
+			}
+	}
+	return path;
+}
+
+}
+
+// the line a model is laid on where it stands: led on along the tracks joined to it as far as the model reaches
+struct editor_mode::bend_line
+{
+	bend_line(bend_source const &Source, sweep_node::state &State, bend_tool const &Tool) : source{Source}, state{State}, tool{Tool} {}
+
+	void define()
+	{
+		probe.define(state);
+	}
+	bool measure()
+	{
+		return probe.bounds(low, high, shift);
+	}
+	// where a point of the bent model is in the world, with the model as it stands now
+	glm::dvec3 world(glm::dvec3 const &Local) const;
+	// true if the point lies past the end of the line, or before its start
+	bool beyond(glm::dvec3 const &Point, bool const Atend) const;
+	// of the paths joined to the end of the line, or to its start, the one nearest to the target. Piece: how it goes in the line
+	std::optional<sweep_tool::piece> joined(bool const Atend, glm::dvec3 const &Target, segment_data &Piece) const;
+	// leads the line on towards the target. returns: false if there's nothing to lead it along
+	bool extend(bool const Atend, glm::dvec3 const &Target);
+	// leads the line on until it reaches both ends of the model as it stands
+	void reach_model();
+	// finds the place of the model on the line
+	void place();
+	glm::dvec3 ahead(bool const Atend) const;
+	// leads the line on until the model laid on it fits
+	void reach_bent();
+
+	bend_source const &source;
+	sweep_node::state &state;
+	bend_tool const &tool;
+	std::vector<sweep_tool::piece> records;
+	sweep_node probe{scene::node_data{}};
+	glm::dvec3 low{0.0};
+	glm::dvec3 high{0.0};
+	glm::dvec3 shift{0.0};
+	glm::dmat3 inverse{1.0};
+	glm::dvec3 anchor{0.0};
+	double station{0.0};
+};
+
+glm::dvec3 editor_mode::bend_line::world(glm::dvec3 const &Local) const
+{
+	return glm::dvec3(source.transform * glm::dvec4(inverse * Local, 1.0));
+}
+
+bool editor_mode::bend_line::beyond(glm::dvec3 const &Point, bool const Atend) const
+{
+	auto const at{probe.frame_at(Atend ? probe.length() : 0.0)};
+	auto const along{glm::dot(glm::dvec3{Point.x - at.position.x, 0.0, Point.z - at.position.z}, flat(at.forward))};
+	return Atend ? along > -kBendMargin : along < kBendMargin;
+}
+
+std::optional<editor_mode::sweep_tool::piece> editor_mode::bend_line::joined(bool const Atend, glm::dvec3 const &Target, segment_data &Piece) const
+{
+	auto const &edge{Atend ? records.back() : records.front()};
+	auto const &edgepiece{Atend ? state.pieces.back() : state.pieces.front()};
+	auto const point{Atend ? edgepiece.points[segment_data::point::end] : edgepiece.points[segment_data::point::start]};
+	std::optional<sweep_tool::piece> best;
+	auto bestdistance{std::numeric_limits<double>::max()};
+	for (auto const &[other, end] : editor_track::connected_points(*edge.track, point))
+	{
+		if (other == nullptr || other->m_editorremoved || other->eType == tt_Table || false == editor_track::is_supported(*other) || end.path >= static_cast<int>(other->m_paths.size()))
+			continue;
+		if (std::ranges::any_of(records, [&](sweep_tool::piece const &Record) { return Record.track == other && Record.path == end.path; }))
+			continue;
+		auto const startshere{end.kind == editor_track::point_kind::start};
+		auto const forward{Atend ? startshere : false == startshere};
+		auto const piece{forward ? other->m_paths[end.path] : reversed(other->m_paths[end.path])};
+		bezier const curve{piece};
+		auto distance{std::numeric_limits<double>::max()};
+		for (int k = 0; k <= 32; ++k)
+			distance = std::min(distance, plan_distance(curve.point(k / 32.0), Target));
+		if (distance < bestdistance)
+		{
+			bestdistance = distance;
+			best = sweep_tool::piece{other, end.path, forward};
+			Piece = piece;
+		}
+	}
+	return best;
+}
+
+bool editor_mode::bend_line::extend(bool const Atend, glm::dvec3 const &Target)
+{
+	segment_data bestpiece;
+	auto const best{joined(Atend, Target, bestpiece)};
+	if (false == best.has_value())
+		return false;
+	if (Atend)
+	{
+		records.push_back(*best);
+		state.pieces.push_back(bestpiece);
+	}
+	else
+	{
+		records.insert(records.begin(), *best);
+		state.pieces.insert(state.pieces.begin(), bestpiece);
+	}
+	define();
+	return true;
+}
+
+void editor_mode::bend_line::reach_model()
+{
+	auto const ends{std::array<glm::dvec3, 2>{world({low.x, 0.0, 0.0}), world({high.x, 0.0, 0.0})}};
+	for (int i = 0; i < 40 && probe.length() < kSweepRouteReach; ++i)
+	{
+		auto grown{false};
+		for (auto const &point : ends)
+		{
+			if (beyond(point, false) && extend(false, point))
+				grown = true;
+			else if (beyond(point, true) && extend(true, point))
+				grown = true;
+		}
+		if (false == grown)
+			break;
+	}
+}
+
+void editor_mode::bend_line::place()
+{
+	for (int pass = 0; pass < 3; ++pass)
+	{
+		define();
+		measure();
+		auto const a{along_anchor(probe, tool.along_anchor, low, high, state.point)};
+		anchor = world({a, -shift.y, -shift.z});
+		double side;
+		station = probe.project(anchor, side);
+		for (int k = 0; k < 2; ++k)
+		{
+			auto const at{probe.frame_at(station)};
+			station += glm::dot(glm::dvec3{anchor.x - at.position.x, 0.0, anchor.z - at.position.z}, flat(at.forward));
+		}
+		auto const at{probe.frame_at(station)};
+		side = glm::dot(glm::dvec3{anchor.x - at.position.x, 0.0, anchor.z - at.position.z}, flat(at.left));
+		auto const flipped{(side >= 0.0) != (state.lateral >= 0.0)};
+		state.lateral = side != 0.0 ? side : 1e-3;
+		state.height = anchor.y - at.position.y - probe.rise(at);
+		if (false == flipped)
+			break;
+	}
+	define();
+	measure();
+	auto const a{along_anchor(probe, tool.along_anchor, low, high, state.point)};
+	auto const first{probe.distance_at(station) - (a - low.x)};
+	state.from = probe.station_at(first);
+	state.to = probe.station_at(first + high.x - low.x);
+}
+
+glm::dvec3 editor_mode::bend_line::ahead(bool const Atend) const
+{
+	auto const at{probe.frame_at(Atend ? probe.length() : 0.0)};
+	auto const reach{Atend ? state.to - probe.length() : state.from};
+	return at.position + flat(at.forward) * reach;
+}
+
+void editor_mode::bend_line::reach_bent()
+{
+	for (int i = 0; i < 40 && probe.length() < kSweepRouteReach; ++i)
+	{
+		if ((state.to > probe.length() + 0.01 && extend(true, ahead(true))) || (state.from < -0.01 && extend(false, ahead(false))))
+			place();
+		else
+			break;
+	}
+}
+
 bool editor_mode::bend_definition(bend_source const &Source, TTrack &Track, sweep_node::state &State, std::vector<TTrack *> &Tracks)
 {
 	auto &tool{m_bend};
@@ -1496,26 +1690,12 @@ bool editor_mode::bend_definition(bend_source const &Source, TTrack &Track, swee
 	State.height_anchor = tool.height_anchor;
 	State.point = tool.point;
 	auto const origin{glm::dvec3(Source.transform[3])};
-	int path{0};
-	{
-		auto best{std::numeric_limits<double>::max()};
-		for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
-		{
-			bezier const curve{Track.m_paths[i]};
-			for (int k = 0; k <= 64; ++k)
-				if (auto const distance{plan_distance(curve.point(k / 64.0), origin)}; distance < best)
-				{
-					best = distance;
-					path = i;
-				}
-		}
-	}
-	std::vector<sweep_tool::piece> records{{&Track, path, true}};
+	auto const path{closest_path(Track, origin)};
+	bend_line line{Source, State, tool};
+	line.records = {{&Track, path, true}};
 	State.pieces = {Track.m_paths[path]};
-	scene::node_data data;
-	sweep_node probe{data};
-	auto const define = [&]() { probe.define(State); };
-	define();
+	auto const &probe{line.probe};
+	line.define();
 	double lateral;
 	auto const forward{flat(probe.frame_at(probe.project(origin, lateral)).forward)};
 	glm::dmat3 const rotation{Source.transform};
@@ -1525,11 +1705,8 @@ bool editor_mode::bend_definition(bend_source const &Source, TTrack &Track, swee
 	auto const direction{State.along_x ? ex : ez};
 	State.flip = (glm::dot(direction, forward) < 0.0) != tool.turned;
 	State.lateral = lateral != 0.0 ? lateral : 1e-3;
-	define();
-	glm::dvec3 low;
-	glm::dvec3 high;
-	glm::dvec3 shift;
-	if (false == probe.bounds(low, high, shift))
+	line.define();
+	if (false == line.measure())
 	{
 		tool.status = STR("The model has no triangles to bend, or it can't be loaded");
 		return false;
@@ -1537,132 +1714,29 @@ bool editor_mode::bend_definition(bend_source const &Source, TTrack &Track, swee
 	if (State.platform && probe.edge_far())
 	{
 		State.flip = false == State.flip;
-		define();
-		probe.bounds(low, high, shift);
+		line.define();
+		line.measure();
 	}
-	auto const inverse{glm::inverse(axes_matrix(probe))};
-	auto const world = [&](glm::dvec3 const &Local) { return glm::dvec3(Source.transform * glm::dvec4(inverse * Local, 1.0)); };
-	auto const ends{std::array<glm::dvec3, 2>{world({low.x, 0.0, 0.0}), world({high.x, 0.0, 0.0})}};
-	auto const beyond = [&](glm::dvec3 const &Point, bool const Atend) {
-		auto const at{probe.frame_at(Atend ? probe.length() : 0.0)};
-		auto const along{glm::dot(glm::dvec3{Point.x - at.position.x, 0.0, Point.z - at.position.z}, flat(at.forward))};
-		return Atend ? along > -kBendMargin : along < kBendMargin;
-	};
-	auto const extend = [&](bool const Atend, glm::dvec3 const &Target) {
-		auto const &edge{Atend ? records.back() : records.front()};
-		auto const &edgepiece{Atend ? State.pieces.back() : State.pieces.front()};
-		auto const point{Atend ? edgepiece.points[segment_data::point::end] : edgepiece.points[segment_data::point::start]};
-		std::optional<sweep_tool::piece> best;
-		segment_data bestpiece;
-		auto bestdistance{std::numeric_limits<double>::max()};
-		for (auto const &[other, end] : editor_track::connected_points(*edge.track, point))
-		{
-			if (other == nullptr || other->m_editorremoved || other->eType == tt_Table || false == editor_track::is_supported(*other) || end.path >= static_cast<int>(other->m_paths.size()))
-				continue;
-			if (std::any_of(records.begin(), records.end(), [&](sweep_tool::piece const &Piece) { return Piece.track == other && Piece.path == end.path; }))
-				continue;
-			auto const startshere{end.kind == editor_track::point_kind::start};
-			auto const forward{Atend ? startshere : false == startshere};
-			auto const piece{forward ? other->m_paths[end.path] : reversed(other->m_paths[end.path])};
-			bezier const curve{piece};
-			auto distance{std::numeric_limits<double>::max()};
-			for (int k = 0; k <= 32; ++k)
-				distance = std::min(distance, plan_distance(curve.point(k / 32.0), Target));
-			if (distance < bestdistance)
-			{
-				bestdistance = distance;
-				best = sweep_tool::piece{other, end.path, forward};
-				bestpiece = piece;
-			}
-		}
-		if (false == best.has_value())
-			return false;
-		if (Atend)
-		{
-			records.push_back(*best);
-			State.pieces.push_back(bestpiece);
-		}
-		else
-		{
-			records.insert(records.begin(), *best);
-			State.pieces.insert(State.pieces.begin(), bestpiece);
-		}
-		define();
-		return true;
-	};
-	for (int i = 0; i < 40 && probe.length() < kSweepRouteReach; ++i)
-	{
-		auto grown{false};
-		for (auto const &point : ends)
-		{
-			if (beyond(point, false) && extend(false, point))
-				grown = true;
-			else if (beyond(point, true) && extend(true, point))
-				grown = true;
-		}
-		if (false == grown)
-			break;
-	}
-	glm::dvec3 anchor{0.0};
-	double station{0.0};
-	auto const place = [&]() {
-		for (int pass = 0; pass < 3; ++pass)
-		{
-			define();
-			probe.bounds(low, high, shift);
-			auto const a{along_anchor(probe, tool.along_anchor, low, high, State.point)};
-			anchor = world({a, -shift.y, -shift.z});
-			double side;
-			station = probe.project(anchor, side);
-			for (int k = 0; k < 2; ++k)
-			{
-				auto const at{probe.frame_at(station)};
-				station += glm::dot(glm::dvec3{anchor.x - at.position.x, 0.0, anchor.z - at.position.z}, flat(at.forward));
-			}
-			auto const at{probe.frame_at(station)};
-			side = glm::dot(glm::dvec3{anchor.x - at.position.x, 0.0, anchor.z - at.position.z}, flat(at.left));
-			auto const flipped{(side >= 0.0) != (State.lateral >= 0.0)};
-			State.lateral = side != 0.0 ? side : 1e-3;
-			State.height = anchor.y - at.position.y - probe.rise(at);
-			if (false == flipped)
-				break;
-		}
-		define();
-		probe.bounds(low, high, shift);
-		auto const a{along_anchor(probe, tool.along_anchor, low, high, State.point)};
-		auto const first{probe.distance_at(station) - (a - low.x)};
-		State.from = probe.station_at(first);
-		State.to = probe.station_at(first + high.x - low.x);
-	};
-	place();
+	line.inverse = glm::inverse(axes_matrix(probe));
+	line.reach_model();
+	line.place();
 	// the straight model leaves the track where it curves on, short of the length it takes bent along it
-	for (int i = 0; i < 40 && probe.length() < kSweepRouteReach; ++i)
-	{
-		auto const ahead = [&](bool const Atend) {
-			auto const at{probe.frame_at(Atend ? probe.length() : 0.0)};
-			auto const reach{Atend ? State.to - probe.length() : State.from};
-			return at.position + flat(at.forward) * reach;
-		};
-		if ((State.to > probe.length() + 0.01 && extend(true, ahead(true))) || (State.from < -0.01 && extend(false, ahead(false))))
-			place();
-		else
-			break;
-	}
+	line.reach_bent();
 	if (State.platform)
 	{
 		platform_edge(State, Source.file, kRailTop);
-		define();
-		anchor = bend_marker(probe);
+		line.define();
+		line.anchor = bend_marker(probe);
 	}
 	if (State.to <= 0.0)
 	{
 		tool.status = STR("The model lies before the start of the track");
 		return false;
 	}
-	tool.marker = anchor;
+	tool.marker = line.anchor;
 	tool.marker_valid = true;
 	Tracks.clear();
-	for (auto const &record : records)
+	for (auto const &record : line.records)
 		Tracks.push_back(record.track);
 	auto const residual{glm::degrees(std::acos(std::clamp(std::abs(glm::dot(direction, forward)), 0.0, 1.0)))};
 	tool.status = residual > 1.0 ? format(STR_C("The model stands %.1f° off the track, bent it'll follow the track"), residual) : std::string{};

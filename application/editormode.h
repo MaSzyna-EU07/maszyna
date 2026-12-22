@@ -4350,6 +4350,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_sweep_flags();
 	void render_sweep_stretch();
 	void render_sweep_copies() const;
+	// the line a model is laid on where it stands
+	struct bend_line;
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
