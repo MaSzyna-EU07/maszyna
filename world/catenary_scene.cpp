@@ -6924,190 +6924,266 @@ chain_common_part( scene_chain const &Other, glm::dvec3 const &A, glm::dvec3 con
     return part;
 }
 
+// connectors of two chains that share a span, being drawn (overlap_connector)
+struct overlap_drawing {
+    scene_chain const &chain;
+    scene_chain const &other;
+    glm::dvec3 a;                   // przewód na obu końcach przęsła
+    glm::dvec3 b;
+    TTraction &mine;
+    int code { 0 };                 // numer sieci
+    std::vector<catenary::solid_vertex> &solid;
+    connector_clamps *clamps;
+};
+
+// one connector: the sections of both chains in its place
+struct overlap_place {
+    glm::dvec3 at;
+    connector_cut here;
+    connector_cut there;
+    bool dropmine { true };         // "S" schodzi do łańcucha, którego jest to przęsło
+    glm::dvec3 along { 0.0 };       // wzdłuż przęsła
+};
+
+// przekrój łańcucha "up" i łańcucha, do którego schodzi "S"
+struct overlap_cuts {
+    connector_cut up;
+    connector_cut drop;
+};
+
+// łańcuch i jego przęsło, które jest przęsłem Span; numer łańcucha poza listą, gdy żaden go nie ma
+struct chain_span_index {
+    std::size_t chain { 0 };
+    std::size_t span { 0 };
+};
+
+chain_span_index
+chain_of_span( TTraction const *Span ) {
+    for( std::size_t c = 0; c < Chains.size(); ++c ) {
+        if( auto const found { std::ranges::find( Chains[ c ].spans, Span ) }; found != Chains[ c ].spans.end() ) {
+            return { c, static_cast<std::size_t>( found - Chains[ c ].spans.begin() ) };
+        }
+    }
+    return { Chains.size(), 0 };
+}
+
+// przęsło From łańcucha jest wspólne z łańcuchem Other
+bool
+runs_beside( scene_chain const &Chain, std::size_t const From, scene_chain const &Other ) {
+    std::array<double, 3> w0;
+    std::array<double, 3> r0;
+    std::array<double, 3> w1;
+    std::array<double, 3> r1;
+    bool anchored0;
+    if( bool anchored1; From + 1 >= chain_points( Chain ) || false == chain_point( Chain, From, w0.data(), r0.data(), anchored0 ) || false == chain_point( Chain, From + 1, w1.data(), r1.data(), anchored1 ) ) { return false; }
+    auto const *span { overlap_span( glm::dvec3 { w0[ 0 ], w0[ 1 ], w0[ 2 ] }, glm::dvec3 { w1[ 0 ], w1[ 1 ], w1[ 2 ] }, static_cast<std::size_t>( &Chain - Chains.data() ) ) };
+    return span != nullptr && std::ranges::find( Other.spans, span ) != Other.spans.end();
+}
+
+// drugi łańcuch: jego przęsło, które obejmuje to miejsce (wspólne albo sąsiednie - nie przycinane do końców wspólnego)
+TTraction *
+other_span_at( overlap_drawing const &Drawing, glm::dvec3 const &Place ) {
+    for( auto *span : Drawing.other.spans ) {
+        if( span != nullptr && connector_cut_of( *span, Place ).valid() ) { return span; }
+    }
+    return nullptr;
+}
+
+// przekroje obu łańcuchów w miejscu At (Jan 2026-12-06: kolejne linki brały wysokość z przekroju
+// pierwszej, przesuniętą tylko w planie - przy słupie lina nośna opada, więc zaciski dalszych linek mijały linę i przewody)
+bool
+overlap_cuts_at( overlap_drawing const &Drawing, glm::dvec3 const &At, connector_cut &Here, connector_cut &There ) {
+    Here = connector_cut_of( Drawing.mine, At );
+    There = connector_cut{};
+    if( auto *span { other_span_at( Drawing, At ) }; span != nullptr ) { There = connector_cut_of( *span, At ); }
+    if( false == Here.valid() || false == There.valid() ) { return false; }
+    connector_barrels( Here );
+    connector_barrels( There );
+    return true;
+}
+
+// przekrój przesunięty o Shift (każda linka swój): "up" i "drop" tych samych łańcuchów co w miejscu łącznika; false - poza przęsłem
+bool
+shifted_cuts( overlap_drawing const &Drawing, overlap_place const &Place, double const Shift, overlap_cuts &Cuts ) {
+    connector_cut mineat;
+    connector_cut theirsat;
+    if( false == overlap_cuts_at( Drawing, Place.at + Place.along * Shift, mineat, theirsat ) || mineat.wires.size() != Place.here.wires.size() || theirsat.wires.size() != Place.there.wires.size() ) { return false; }
+    Cuts.up = Place.dropmine ? theirsat : mineat;
+    Cuts.drop = Place.dropmine ? mineat : theirsat;
+    return true;
+}
+
+double
+lowest_wire( connector_cut const &Cut ) {
+    auto low { Cut.wires.front().y };
+    for( auto const &wire : Cut.wires ) { low = std::min( low, wire.y ); }
+    return low;
+}
+
+glm::dvec3
+nearest_in_plan( std::vector<glm::dvec3> const &Points, glm::dvec3 const &To ) {
+    return *std::ranges::min_element( Points, {}, [ &To ]( glm::dvec3 const &Point ) { return std::hypot( Point.x - To.x, Point.z - To.z ); } );
+}
+
+// linka przewód - lina - łuk w górę - lina drugiego łańcucha - jego przewód
+void
+wire_to_wire_cable( overlap_drawing const &Drawing, overlap_place const &Place, connector_cut const &Up, glm::dvec3 const &Wireup, connector_cut const &Drop, glm::dvec3 const &Wiredrop ) {
+    auto const &along { Place.along };
+    connector_cable( { barrel_node( Wireup, along, false ), barrel_node( connector_rope_over( Up, Wireup ), along, true ),
+        barrel_node( connector_rope_over( Drop, Wiredrop ), along, true, kRopeArcLift ), barrel_node( Wiredrop, along, false ) }, Drawing.solid, Drawing.clamps );
+}
+
+// osobne linki od przewodu k jednego łańcucha do przewodu k drugiego, co Step wzdłuż przęsła; zwraca, dla ilu przewodów
+std::size_t
+draw_wire_cables( overlap_drawing const &Drawing, overlap_place const &Place, double const Step ) {
+    auto const count { std::min( Place.here.wires.size(), Place.there.wires.size() ) };
+    for( std::size_t wire = 0; wire < count; ++wire ) {
+        overlap_cuts cuts;
+        if( false == shifted_cuts( Drawing, Place, Step * static_cast<double>( wire ), cuts ) ) { continue; }
+        wire_to_wire_cable( Drawing, Place, cuts.up, cuts.up.wires[ wire ], cuts.drop, cuts.drop.wires[ wire ] );
+    }
+    return count;
+}
+
+// sieci 3, 4, 26, 30: jedna linka - lina - lina i "S" do obu przewodów pracującej; zacisk drugiego przewodu dalej wzdłuż
+// przęsła, między nimi mały łuk
+void
+draw_overlap_rope_cable( overlap_drawing const &Drawing, overlap_place const &Place ) {
+    auto const &drop { Place.dropmine ? Place.here : Place.there };
+    auto const &up { Place.dropmine ? Place.there : Place.here };
+    auto const &along { Place.along };
+    auto const rope { connector_rope_over( drop, drop.wires.front() ) };
+    auto const first { nearest_in_plan( drop.wires, rope ) };
+    connector_nodes nodes;
+    if( overlap_cuts cuts; drop.wires.size() > 1 && shifted_cuts( Drawing, Place, kConnectorShift, cuts ) ) {
+        auto const second { std::ranges::max_element( cuts.drop.wires, {}, [ &first ]( glm::dvec3 const &Wire ) { return glm::length( Wire - first ); } ) };
+        nodes.push_back( barrel_node( *second, along, false ) );
+    }
+    nodes.push_back( barrel_node( first, along, false, nodes.empty() ? 0.0 : 0.05 ) );
+    nodes.push_back( barrel_node( rope, along, true ) );
+    nodes.push_back( barrel_node( nearest_in_plan( up.ropes, rope ), along, true, kRopeArcLift ) );
+    connector_cable( nodes, Drawing.solid, Drawing.clamps );
+}
+
+// sieci 32, 35, 36, 37: linka na każdy przewód pracującej - "S" na jej linę i łuk na linę drugiej (przy dwóch linach każda na swoją)
+void
+draw_overlap_wire_drops( overlap_drawing const &Drawing, overlap_place const &Place ) {
+    auto const &along { Place.along };
+    auto const count { ( Place.dropmine ? Place.here : Place.there ).wires.size() };
+    for( std::size_t wire = 0; wire < count; ++wire ) {
+        overlap_cuts cuts;
+        if( false == shifted_cuts( Drawing, Place, kConnectorShift * static_cast<double>( wire ), cuts ) ) { continue; }
+        auto const wiredrop { cuts.drop.wires[ wire ] };
+        auto const rope { cuts.drop.ropes[ std::min( wire, cuts.drop.ropes.size() - 1 ) ] };
+        auto const ropeup { cuts.up.ropes[ std::min( wire, cuts.up.ropes.size() - 1 ) ] };
+        connector_cable( { barrel_node( wiredrop, along, false ), barrel_node( rope, along, true ), barrel_node( ropeup, along, true, kRopeArcLift ) }, Drawing.solid, Drawing.clamps );
+    }
+}
+
+// linka od zacisku do zacisku (Jan 2026-12-04: bez łącznika 9861-1 nad łańcuchami, "od każdej złączki do każdej złączki"):
+// przewody łańcucha "up" (sieć 10, 20, stara 1) - jego lina - łuk w górę - lina łańcucha pracującego - jego przewody
+void
+draw_overlap_cables( overlap_drawing const &Drawing, overlap_place const &Place, int const Kind ) {
+    if( Kind == 1 ) {
+        // stara karta 13-0601 wyk. 1 (sieci 1, 2): dwa łączniki obok siebie, po jednym przewodzie każdego łańcucha
+        draw_wire_cables( Drawing, Place, 0.4 );
+        return;
+    }
+    if( Kind == 10 ) {
+        auto const &drop { Place.dropmine ? Place.here : Place.there };
+        auto const &up { Place.dropmine ? Place.there : Place.here };
+        wire_to_wire_cable( Drawing, Place, up, up.wires.front(), drop, nearest_in_plan( drop.wires, connector_rope_over( drop, drop.wires.front() ) ) );
+        return;
+    }
+    if( Kind == 3 ) { draw_overlap_rope_cable( Drawing, Place ); return; }
+    if( Kind == 32 || Kind == 36 ) { draw_overlap_wire_drops( Drawing, Place ); return; }
+    // sieć 20 (Jan 2026-12-04): osobne linki - przewód k jednego łańcucha przez liny obu do przewodu k drugiego (dla każdego
+    // przewodu) i jeszcze jedna lina - lina; kolejne linki przesunięte wzdłuż przęsła, żeby zaciski się nie nakładały - każda
+    // z przekroju w swoim miejscu
+    auto const count { draw_wire_cables( Drawing, Place, kConnectorShift ) };
+    if( overlap_cuts cuts; shifted_cuts( Drawing, Place, kConnectorShift * static_cast<double>( count ), cuts ) ) {
+        connector_cable( { barrel_node( cuts.up.ropes.front(), Place.along, true ), barrel_node( nearest_in_plan( cuts.drop.ropes, cuts.up.ropes.front() ), Place.along, true, kRopeArcLift ) }, Drawing.solid, Drawing.clamps );
+    }
+}
+
+// łącznik w ułamku T przęsła (odsunięty od wieszaków)
+void
+draw_overlap_connector( overlap_drawing const &Drawing, double const T ) {
+    auto const &a { Drawing.a };
+    auto const &b { Drawing.b };
+    auto hangers { catenary_span_hangers( Drawing.mine ) };
+    if( auto *span { other_span_at( Drawing, a + ( b - a ) * T ) }; span != nullptr ) { std::ranges::copy( catenary_span_hangers( *span ), std::back_inserter( hangers ) ); }
+    overlap_place place;
+    place.at = connector_clear_of( a, b, T, hangers );
+    auto &here { place.here };
+    auto &there { place.there };
+    if( false == overlap_cuts_at( Drawing, place.at, here, there ) ) { return; }
+    auto const singlewire { here.wires.size() < 2 && there.wires.size() < 2 };
+    auto const tworopes { here.ropes.size() > 1 || there.ropes.size() > 1 };
+    auto const kind { connector_kind( Drawing.code, singlewire, tworopes ) };
+    // "S" schodzi do łańcucha, którego przewód jest tu niżej (pracujący); drugi tylko na linie
+    place.dropmine = lowest_wire( here ) <= lowest_wire( there );
+    // przy słupie krzyżowym łańcuch, który się tu zaczyna / kończy (bliżej swojej kotwy), ma podpinkę do samej liny nośnej (Jan 2026-12-06)
+    if( kind == 3 || kind == 32 || kind == 36 ) { place.dropmine = chain_end_distance( Drawing.chain, place.at ) > chain_end_distance( Drawing.other, place.at ); }
+    place.along = ( place.dropmine ? here : there ).along;
+    draw_overlap_cables( Drawing, place, kind );
+}
+
+// sieci 10 i 20 (karta 0640 bez uwagi „przy każdym słupie krzyżowym”; użytkownik 2026-11-22: „wpierdol pomiędzy na przęśle”):
+// jeden łącznik w połowie środkowego przęsła części wspólnej (przy parzystej liczbie przęseł - pierwszego z dwóch środkowych);
+// sieć bez typu z jednym przewodem jezdnym tak samo
+bool
+one_overlap_connector( scene_chain const &Chain, int const Code ) {
+    auto const *type { Chain.data.type.empty() ? nullptr : catenary::types().find( Chain.data.type ) };
+    return Code == 10 || Code == 20 || ( Code <= 0 && type != nullptr && type->type.contact_count < 2 );
+}
+
+// przęsło Span jest środkowe w części wspólnej z łańcuchem Other
+bool
+middle_shared_span( scene_chain const &Chain, std::size_t const Span, scene_chain const &Other ) {
+    std::size_t before { 0 };
+    std::size_t after { 0 };
+    while( before < Span && runs_beside( Chain, Span - before - 1, Other ) ) { ++before; }
+    while( runs_beside( Chain, Span + after + 1, Other ) ) { ++after; }
+    return before == ( before + after ) / 2;
+}
+
 void
 overlap_connector( scene_chain const &Chain, std::size_t const Span, std::vector<catenary::solid_vertex> &Solid, connector_clamps *Clamps = nullptr ) {
     auto const index { static_cast<std::size_t>( &Chain - Chains.data() ) };
-    auto const points { chain_points( Chain ) };
-    if( index >= Chains.size() || Span + 1 >= points || Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
+    if( index >= Chains.size() || Span + 1 >= chain_points( Chain ) || Span >= Chain.spans.size() || Chain.spans[ Span ] == nullptr ) { return; }
     std::array<double, 3> wa;
-    double wb[ 3 ];
-    double ra[ 3 ];
-    double rb[ 3 ];
+    std::array<double, 3> wb;
+    std::array<double, 3> ra;
+    std::array<double, 3> rb;
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wa.data(), ra, anchoreda ) || false == chain_point( Chain, Span + 1, wb, rb, anchoredb ) ) { return; }
+    if( false == chain_point( Chain, Span, wa.data(), ra.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wb.data(), rb.data(), anchoredb ) ) { return; }
     if( anchoreda || anchoredb ) { return; }
     glm::dvec3 const a { wa[ 0 ], wa[ 1 ], wa[ 2 ] };
     glm::dvec3 const b { wb[ 0 ], wb[ 1 ], wb[ 2 ] };
     // przęsło wspólne z innym łańcuchem
-    auto const *other { overlap_span( a, b, index ) };
-    if( other == nullptr ) { return; }
-    std::size_t otherchain { Chains.size() };
-    std::size_t otherspan { 0 };
-    for( std::size_t c = 0; c < Chains.size(); ++c ) {
-        if( auto const found { std::find( Chains[ c ].spans.begin(), Chains[ c ].spans.end(), other ) }; found != Chains[ c ].spans.end() ) {
-            otherchain = c;
-            otherspan = static_cast<std::size_t>( found - Chains[ c ].spans.begin() );
-            break;
-        }
-    }
+    auto const *shared { overlap_span( a, b, index ) };
+    if( shared == nullptr ) { return; }
+    auto const [ otherchain, otherspan ] { chain_of_span( shared ) };
     if( otherchain >= Chains.size() || otherchain > index ) { return; }   // rysuje łańcuch o wyższym numerze (przy wczytaniu ten drugi już jest)
-    if( false == chains_shorted( Chain, Span, Chains[ otherchain ], otherspan ) ) { return; }
+    auto const &other { Chains[ otherchain ] };
+    if( false == chains_shorted( Chain, Span, other, otherspan ) ) { return; }
     auto const length { glm::length( b - a ) };
-    auto const common { chain_common_part( Chains[ otherchain ], a, b ) };
+    auto const common { chain_common_part( other, a, b ) };
     if( common.high - common.low < 2.0 * kConnectorFromPole ) { return; }
-    // słup krzyżowy to koniec części wspólnej: przęsło przed (za) nim nie jest już wspólne z tym łańcuchem albo go nie ma.
-    // Łącznik po stronie części wspólnej, 1,5 m od słupa krzyżowego
-    auto const shared = [ & ]( std::size_t const From ) {
-        std::array<double, 3> w0;
-        double r0[ 3 ];
-        double w1[ 3 ];
-        double r1[ 3 ];
-        bool anchored0;
-        if( bool anchored1; From + 1 >= points || false == chain_point( Chain, From, w0.data(), r0, anchored0 ) || false == chain_point( Chain, From + 1, w1, r1, anchored1 ) ) { return false; }
-        auto const *span { overlap_span( glm::dvec3 { w0[ 0 ], w0[ 1 ], w0[ 2 ] }, glm::dvec3 { w1[ 0 ], w1[ 1 ], w1[ 2 ] }, index ) };
-        return span != nullptr && std::find( Chains[ otherchain ].spans.begin(), Chains[ otherchain ].spans.end(), span ) != Chains[ otherchain ].spans.end();
-    };
-    auto const crossstart { Span == 0 || false == shared( Span - 1 ) };
-    auto const crossend { false == shared( Span + 1 ) };
     auto &mine { *Chain.spans[ Span ] };
-    auto const code { catenary_span_code( mine ) };
-    auto const draw = [ & ]( double const T ) {
-        // drugi łańcuch: jego przęsło, które obejmuje to miejsce (wspólne albo sąsiednie - nie przycinane do końców wspólnego)
-        auto const theirs = [ & ]( glm::dvec3 const &Place ) -> TTraction * {
-            for( auto *span : Chains[ otherchain ].spans ) {
-                if( span != nullptr && connector_cut_of( *span, Place ).valid() ) { return span; }
-            }
-            return nullptr;
-        };
-        auto hangers { catenary_span_hangers( mine ) };
-        if( auto *span { theirs( a + ( b - a ) * T ) }; span != nullptr ) { std::ranges::copy( catenary_span_hangers( *span ), std::back_inserter( hangers ) ); }
-        auto const place { connector_clear_of( a, b, T, hangers ) };
-        // przekroje obu łańcuchów w miejscu przesuniętym o Shift wzdłuż przęsła (Jan 2026-12-06: kolejne linki brały wysokość z przekroju
-        // pierwszej, przesuniętą tylko w planie - przy słupie lina nośna opada, więc zaciski dalszych linek mijały linę i przewody)
-        auto const cuts = [ & ]( glm::dvec3 const &Shift, connector_cut &Here, connector_cut &There ) {
-            auto const at { place + Shift };
-            Here = connector_cut_of( mine, at );
-            There = connector_cut{};
-            if( auto *span { theirs( at ) }; span != nullptr ) { There = connector_cut_of( *span, at ); }
-            if( false == Here.valid() || false == There.valid() ) { return false; }
-            connector_barrels( Here );
-            connector_barrels( There );
-            return true;
-        };
-        connector_cut here;
-        connector_cut there;
-        if( false == cuts( glm::dvec3 { 0.0 }, here, there ) ) { return; }
-        // "S" schodzi do łańcucha, którego przewód jest tu niżej (pracujący); drugi tylko na linie
-        auto const lowest = []( connector_cut const &Cut ) {
-            auto low { Cut.wires.front().y };
-            for( auto const &wire : Cut.wires ) { low = std::min( low, wire.y ); }
-            return low;
-        };
-        auto const singlewire { here.wires.size() < 2 && there.wires.size() < 2 };
-        auto const tworopes { here.ropes.size() > 1 || there.ropes.size() > 1 };
-        auto const kind { connector_kind( code, singlewire, tworopes ) };
-        auto dropmine { lowest( here ) <= lowest( there ) };
-        // przy słupie krzyżowym łańcuch, który się tu zaczyna / kończy (bliżej swojej kotwy), ma podpinkę do samej liny nośnej (Jan 2026-12-06)
-        if( kind == 3 || kind == 32 || kind == 36 ) { dropmine = chain_end_distance( Chain, place ) > chain_end_distance( Chains[ otherchain ], place ); }
-        auto const &drop { dropmine ? here : there };
-        auto const &up { dropmine ? there : here };
-        // linka od zacisku do zacisku (Jan 2026-12-04: bez łącznika 9861-1 nad łańcuchami, "od każdej złączki do każdej złączki"):
-        // przewody łańcucha "up" (sieć 10, 20, stara 1) - jego lina - łuk w górę - lina łańcucha pracującego - jego przewody
-        auto const along { drop.along };
-        auto const nearest = []( std::vector<glm::dvec3> const &Points, glm::dvec3 const &To ) {
-            return *std::ranges::min_element( Points, {}, [ &To ]( glm::dvec3 const &Point ) { return std::hypot( Point.x - To.x, Point.z - To.z ); } ); };
-        // przekrój przesunięty o Shift (każda linka swój): "up" i "drop" tych samych łańcuchów co wyżej; false - poza przęsłem
-        auto const shifted = [ & ]( glm::dvec3 const &Shift, connector_cut &Up, connector_cut &Drop ) {
-            connector_cut mineat;
-            connector_cut theirsat;
-            if( false == cuts( Shift, mineat, theirsat ) || mineat.wires.size() != here.wires.size() || theirsat.wires.size() != there.wires.size() ) { return false; }
-            Up = dropmine ? theirsat : mineat;
-            Drop = dropmine ? mineat : theirsat;
-            return true;
-        };
-        if( kind == 1 ) {
-            // stara karta 13-0601 wyk. 1 (sieci 1, 2): dwa łączniki obok siebie, po jednym przewodzie każdego łańcucha
-            auto const count { std::min( up.wires.size(), drop.wires.size() ) };
-            for( std::size_t wire = 0; wire < count; ++wire ) {
-                connector_cut upat;
-                connector_cut dropat;
-                if( false == shifted( along * ( 0.4 * static_cast<double>( wire ) ), upat, dropat ) ) { continue; }
-                auto const wireup { upat.wires[ wire ] };
-                auto const wiredrop { dropat.wires[ wire ] };
-                connector_cable( { barrel_node( wireup, along, false ), barrel_node( connector_rope_over( upat, wireup ), along, true ),
-                    barrel_node( connector_rope_over( dropat, wiredrop ), along, true, kRopeArcLift ), barrel_node( wiredrop, along, false ) }, Solid, Clamps );
-            }
-            return;
-        }
-        if( kind == 10 ) {
-            auto const wireup { up.wires.front() };
-            auto const wiredrop { nearest( drop.wires, connector_rope_over( drop, drop.wires.front() ) ) };
-            connector_cable( { barrel_node( wireup, along, false ), barrel_node( connector_rope_over( up, wireup ), along, true ),
-                barrel_node( connector_rope_over( drop, wiredrop ), along, true, kRopeArcLift ), barrel_node( wiredrop, along, false ) }, Solid, Clamps );
-            return;
-        }
-        if( kind == 3 ) {
-            // sieci 3, 4, 26, 30: jedna linka - lina - lina i "S" do obu przewodów pracującej; zacisk drugiego przewodu dalej wzdłuż
-            // przęsła, między nimi mały łuk
-            auto const rope { connector_rope_over( drop, drop.wires.front() ) };
-            auto const first { nearest( drop.wires, rope ) };
-            connector_nodes nodes;
-            if( connector_cut upat, dropat; drop.wires.size() > 1 && shifted( along * kConnectorShift, upat, dropat ) ) {
-                auto const second { std::ranges::max_element( dropat.wires, {}, [ &first ]( glm::dvec3 const &Wire ) { return glm::length( Wire - first ); } ) };
-                nodes.push_back( barrel_node( *second, along, false ) );
-            }
-            nodes.push_back( barrel_node( first, along, false, nodes.empty() ? 0.0 : 0.05 ) );
-            nodes.push_back( barrel_node( rope, along, true ) );
-            nodes.push_back( barrel_node( nearest( up.ropes, rope ), along, true, kRopeArcLift ) );
-            connector_cable( nodes, Solid, Clamps );
-            return;
-        }
-        if( kind == 32 || kind == 36 ) {
-            // sieci 32, 35, 36, 37: linka na każdy przewód pracującej - "S" na jej linę i łuk na linę drugiej (przy dwóch linach każda na swoją)
-            for( std::size_t wire = 0; wire < drop.wires.size(); ++wire ) {
-                connector_cut upat;
-                connector_cut dropat;
-                if( false == shifted( along * ( kConnectorShift * static_cast<double>( wire ) ), upat, dropat ) ) { continue; }
-                auto const wiredrop { dropat.wires[ wire ] };
-                auto const rope { dropat.ropes[ std::min( wire, dropat.ropes.size() - 1 ) ] };
-                auto const ropeup { upat.ropes[ std::min( wire, upat.ropes.size() - 1 ) ] };
-                connector_cable( { barrel_node( wiredrop, along, false ), barrel_node( rope, along, true ), barrel_node( ropeup, along, true, kRopeArcLift ) }, Solid, Clamps );
-            }
-            return;
-        }
-        // sieć 20 (Jan 2026-12-04): osobne linki - przewód k jednego łańcucha przez liny obu do przewodu k drugiego (dla każdego
-        // przewodu) i jeszcze jedna lina - lina; kolejne linki przesunięte wzdłuż przęsła, żeby zaciski się nie nakładały - każda
-        // z przekroju w swoim miejscu
-        auto const count { std::min( up.wires.size(), drop.wires.size() ) };
-        for( std::size_t wire = 0; wire < count; ++wire ) {
-            connector_cut upat;
-            connector_cut dropat;
-            if( false == shifted( along * ( kConnectorShift * static_cast<double>( wire ) ), upat, dropat ) ) { continue; }
-            auto const wireup { upat.wires[ wire ] };
-            auto const wiredrop { dropat.wires[ wire ] };
-            connector_cable( { barrel_node( wireup, along, false ), barrel_node( connector_rope_over( upat, wireup ), along, true ),
-                barrel_node( connector_rope_over( dropat, wiredrop ), along, true, kRopeArcLift ), barrel_node( wiredrop, along, false ) }, Solid, Clamps );
-        }
-        connector_cut upat;
-        connector_cut dropat;
-        if( shifted( along * ( kConnectorShift * static_cast<double>( count ) ), upat, dropat ) ) {
-            connector_cable( { barrel_node( upat.ropes.front(), along, true ), barrel_node( nearest( dropat.ropes, upat.ropes.front() ), along, true, kRopeArcLift ) }, Solid, Clamps );
-        }
-    };
-    // sieci 10 i 20 (karta 0640 bez uwagi „przy każdym słupie krzyżowym”; użytkownik 2026-11-22: „wpierdol pomiędzy na przęśle”):
-    // jeden łącznik w połowie środkowego przęsła części wspólnej (przy parzystej liczbie przęseł - pierwszego z dwóch środkowych);
-    // sieć bez typu z jednym przewodem jezdnym tak samo
-    if( auto const *type { Chain.data.type.empty() ? nullptr : catenary::types().find( Chain.data.type ) }; code == 10 || code == 20 || ( code <= 0 && type != nullptr && type->type.contact_count < 2 ) ) {
-        std::size_t before { 0 };
-        std::size_t after { 0 };
-        while( before < Span && shared( Span - before - 1 ) ) { ++before; }
-        while( shared( Span + after + 1 ) ) { ++after; }
-        if( before == ( before + after ) / 2 ) { draw( 0.5 * ( common.low + common.high ) / length ); }
+    overlap_drawing const drawing { Chain, other, a, b, mine, catenary_span_code( mine ), Solid, Clamps };
+    if( one_overlap_connector( Chain, drawing.code ) ) {
+        if( middle_shared_span( Chain, Span, other ) ) { draw_overlap_connector( drawing, 0.5 * ( common.low + common.high ) / length ); }
         return;
     }
-    if( crossstart || common.low > 0.0 ) { draw( ( common.low + kConnectorFromPole ) / length ); }
-    if( crossend || common.high < length ) { draw( ( common.high - kConnectorFromPole ) / length ); }
+    // słup krzyżowy to koniec części wspólnej: przęsło przed (za) nim nie jest już wspólne z tym łańcuchem albo go nie ma.
+    // Łącznik po stronie części wspólnej, 1,5 m od słupa krzyżowego
+    auto const crossstart { Span == 0 || false == runs_beside( Chain, Span - 1, other ) };
+    auto const crossend { false == runs_beside( Chain, Span + 1, other ) };
+    if( crossstart || common.low > 0.0 ) { draw_overlap_connector( drawing, ( common.low + kConnectorFromPole ) / length ); }
+    if( crossend || common.high < length ) { draw_overlap_connector( drawing, ( common.high - kConnectorFromPole ) / length ); }
 }
 
 // przewód rozdzielczy 3 kV (karta 0639; wpis uszynienia z przewodem "feeder", użytkownik 2026-11-22): punkt jego liny najbliżej
