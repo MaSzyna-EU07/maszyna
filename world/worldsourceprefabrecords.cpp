@@ -23,6 +23,9 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <variant>
 
+#include "utilities/Logs.h"
+#include "utilities/parser.h"
+
 namespace world_source_prefab_records {
 
 namespace {
@@ -245,11 +248,8 @@ std::map<std::string, std::shared_ptr<Body const>, std::less<>> &readBodies() {
 	return bodies;
 }
 
-} // namespace
-
-Body MakeBody(world_source_prefab::Definition const &definition) {
-	Body body;
-	// the template with a sentinel in place of each (pN) of digits
+// the template with a sentinel in place of each (pN) of digits
+std::string markedText(world_source_prefab::Definition const &definition) {
 	std::string marked;
 	std::size_t from{0};
 	auto const &bytes{definition.bytes};
@@ -264,19 +264,155 @@ Body MakeBody(world_source_prefab::Definition const &definition) {
 		from = close + 1;
 	}
 	marked.append(bytes, from);
-	for (auto &piece : world_source_record::RecordPieces(marked)) {
-		if (piece.record.has_value() && false == slotsOfRecord(*piece.record)) {
-			// a parameter where the record has no slot for it: the statement as text, its parameters back
-			piece.text = parametersBack(world_source_record::Statement(*piece.record));
-			piece.record.reset();
-		}
-		else if (false == piece.record.has_value())
-			piece.text = parametersBack(piece.text);
-		if (false == piece.record.has_value() && false == body.pieces.empty() && false == body.pieces.back().record.has_value())
-			body.pieces.back().text += piece.text;
-		else
-			body.pieces.push_back(std::move(piece));
+	return marked;
+}
+
+using Counts = std::map<std::uint32_t, std::size_t>;
+
+// the sentinels of the text by the numbers of their parameters, each as often as it stands there
+void countSentinels(std::string_view const text, Counts &counts) {
+	for (auto found{nextSentinel(text, 0)}; found.first != std::string_view::npos; found = nextSentinel(text, found.first + sentinelHead.size() + sentinelDigits))
+		++counts[found.second];
+}
+
+// the parameters of the words of a statement as the parser reads them; those of its comments aren't read
+Counts parametersOfWords(std::string_view const statement) {
+	Counts counts;
+	cParser parser{std::string{statement}, cParser::buffer_TEXT};
+	parser.expandIncludes = false;
+	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false))
+		countSentinels(word, counts);
+	return counts;
+}
+
+void countParts(TextTemplate const &made, Counts &counts) {
+	for (auto const &part : made.parts) {
+		if (auto const *parameter{std::get_if<Parameter>(&part)}; parameter != nullptr)
+			++counts[parameter->number];
 	}
+}
+
+// the slots of the value by the numbers of their parameters
+void countSlots(Value const &value, Counts &counts) {
+	for (auto const &item : value.items) {
+		if (auto const *parameter{std::get_if<Parameter>(&item)}; parameter != nullptr)
+			++counts[parameter->number];
+		else if (auto const *made{std::get_if<TextTemplate>(&item)}; made != nullptr)
+			countParts(*made, counts);
+	}
+	for (auto const &group : value.groups) {
+		for (auto const &member : group)
+			countSlots(member, counts);
+	}
+}
+
+// the last word of the statement of a record, its end word, in lower case
+std::string endWord(Record const &record) {
+	auto const statement{world_source_record::Statement(record)};
+	auto const end{statement.find_last_not_of(" \t\r\n")};
+	if (end == std::string::npos)
+		return {};
+	auto const space{statement.find_last_of(" \t\r\n", end)};
+	auto const begin{space == std::string::npos ? 0 : space + 1};
+	return world_source_record::Lowered(std::string_view{statement}.substr(begin, end + 1 - begin));
+}
+
+// the making of a body: the pieces of the template with its sentinels in their order, the text of each record found in the template, so
+// that a record is taken only where it holds every parameter of the words of its statement as often as they stand there (a type may read
+// a sentinel where it takes a word as a flag or a choice, and lose it); the statement of one which doesn't is kept as written
+struct BodyMaking {
+	std::string_view marked;
+	std::string lowered;
+	std::uint64_t name{0};
+	std::size_t at{0};
+	std::vector<world_source_record::Piece> pieces{};
+
+	// the text after the pieces, its sentinels as (pN) again; the text of the last piece goes on
+	void Text(std::string_view const text) {
+		if (false == pieces.empty() && false == pieces.back().record.has_value())
+			pieces.back().text += parametersBack(text);
+		else
+			pieces.emplace_back(parametersBack(text), std::nullopt, std::nullopt);
+	}
+
+	// the end of the statement of the record which begins here with its lead: the end of the first text from here which its type makes
+	// into this very record; npos where none does
+	std::size_t StatementEnd(Record const &record) const {
+		auto const *type{world_source_record::FindType(record.type)};
+		auto const end{endWord(record)};
+		cParser parser{std::string{marked.substr(at)}, cParser::buffer_TEXT};
+		parser.expandIncludes = false;
+		if (type == nullptr || end.empty() || parser.getToken<std::string>(false).empty())
+			return std::string_view::npos;
+		auto const begin{at + static_cast<std::size_t>(parser.TokenBegin())};
+		for (auto found{lowered.find(end, begin)}; found != std::string::npos; found = lowered.find(end, found + 1)) {
+			auto const after{found + end.size()};
+			if (Record made; world_source_record::Make(*type, marked.substr(begin, after - begin), marked.substr(at, begin - at), made).empty() && made == record)
+				return after;
+		}
+		return std::string_view::npos;
+	}
+
+	// why the record of the statement doesn't hold its parameters, its sentinels made slots; empty where it holds them all
+	static std::string Unproved(std::string_view const statement, Record &record) {
+		if (false == slotsOfRecord(record))
+			return "a parameter stands where its field holds none";
+		Counts held;
+		for (auto const &value : record.values)
+			countSlots(value, held);
+		for (auto const &[number, count] : parametersOfWords(statement)) {
+			auto const found{held.find(number)};
+			if (auto const slots{found == held.end() ? 0 : found->second}; slots != count)
+				return std::format("(p{}) stands {} times in its words and {} times in the fields of its record", number, count, slots);
+		}
+		return {};
+	}
+
+	// false where the record isn't found in the text here
+	bool Add(Record record) {
+		auto const end{StatementEnd(record)};
+		if (end == std::string_view::npos)
+			return false;
+		auto const statement{marked.substr(at, end - at)};
+		at = end;
+		if (auto const reason{Unproved(statement, record)}; false == reason.empty()) {
+			WriteLog(std::format("World source: a statement of the definition {:016x} is kept as text: {}", name, reason));
+			Text(statement);
+			return true;
+		}
+		pieces.emplace_back(std::string{}, std::nullopt, std::move(record));
+		return true;
+	}
+
+	// false where the pieces aren't the text of the template one after another
+	bool Make() {
+		for (auto &piece : world_source_record::RecordPieces(marked)) {
+			if (piece.record.has_value()) {
+				if (false == Add(std::move(*piece.record)))
+					return false;
+				continue;
+			}
+			if (marked.compare(at, piece.text.size(), piece.text) != 0)
+				return false;
+			at += piece.text.size();
+			Text(piece.text);
+		}
+		return at == marked.size();
+	}
+};
+
+} // namespace
+
+Body MakeBody(world_source_prefab::Definition const &definition) {
+	Body body;
+	auto const marked{markedText(definition)};
+	BodyMaking making{marked, world_source_record::Lowered(marked), world_source_prefab::Name(definition)};
+	if (false == making.Make()) {
+		WriteLog(std::format("World source: the statements of the definition {:016x} aren't where its records put them; it is kept as text", making.name));
+		making.pieces.clear();
+		making.Text(marked);
+	}
+	body.pieces = std::move(making.pieces);
 	body.parameters = definition.declared;
 	if (body.parameters.empty()) {
 		for (std::uint32_t number = 1; number <= definition.parameters; ++number)
