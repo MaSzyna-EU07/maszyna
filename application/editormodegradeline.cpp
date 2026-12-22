@@ -490,30 +490,68 @@ void editor_mode::grade_line_captured(TTrack const &Track)
 		m_nmt_state.grade_line_replaced.emplace_back(key, Track.m_paths.front());
 }
 
-// what the track had under its key before goes on under the one it has now; the key it had stays too, for an undo bringing it back. A
-// track never changed before is new: one lying where a track of a line lay before the change takes its line, so the pieces of it laid
-// anew and a switch put into it; one between two tracks of a line at the ends of its first path lies on it, put on by hand if both of
-// them are, so the link of a crossover between two switches of it
-void editor_mode::grade_lines_committed(std::vector<TTrack *> const &Tracks)
+namespace
 {
-	auto &state{m_nmt_state};
-	if (false == state.grade_lines_loaded)
+
+// whether the middle of a new track, going the way given there, lies on the path of one replaced
+bool lies_on_path(segment_data const &path, glm::dvec3 const &middle, glm::dvec2 const &way)
+{
+	double constexpr kOn{0.3}; // m off the path it lay on
+	geometry::bezier const theirs{path};
+	auto const reach{theirs.plan_length()};
+	if (geometry::plan_distance(middle, theirs.point(0.5)) > 0.5 * reach + kOn)
+		return false;
+	int constexpr kSteps{64};
+	for (int k = 0; k < kSteps; ++k)
+	{
+		auto const a{theirs.point(static_cast<double>(k) / kSteps)};
+		auto const b{theirs.point(static_cast<double>(k + 1) / kSteps)};
+		auto const run{geometry::plan_of(b - a)};
+		auto const square{glm::dot(run, run)};
+		if (square < 1e-12)
+			continue;
+		auto const t{std::clamp(glm::dot(geometry::plan_of(middle - a), run) / square, 0.0, 1.0)};
+		if (glm::length(geometry::plan_of(middle - a) - run * t) < kOn && std::abs(glm::dot(glm::normalize(run), glm::normalize(way))) > 0.98)
+			return true;
+	}
+	return false;
+}
+
+} // namespace
+
+// what a change of the tracks does to the grade lines of them
+struct editor_mode::grade_line_carrier
+{
+	explicit grade_line_carrier(nmt_state &State) : state{State}, lines{State.grade_lines}, hand{State.grade_lines_hand} {}
+	void carry(std::string const &From, std::string const &To);
+	void take_known(std::vector<TTrack *> const &Tracks);
+	std::string const *lying_on(TTrack const &Track) const;
+	void take_replaced();
+	std::map<int, bool> lines_at(TTrack const &Track, glm::dvec3 const &Point) const;
+	bool take_between(TTrack *&track);
+
+	nmt_state &state;
+	std::map<std::string, int> &lines;
+	std::set<std::string> &hand;
+	bool changed{false};
+	std::vector<TTrack *> fresh; // the tracks never changed before, null once they have their line
+};
+
+void editor_mode::grade_line_carrier::carry(std::string const &From, std::string const &To)
+{
+	auto const found{lines.find(From)};
+	if (From == To || found == lines.end() || lines.contains(To))
 		return;
-	auto &lines{state.grade_lines};
-	auto &hand{state.grade_lines_hand};
-	auto changed{false};
-	auto const carry = [&](std::string const &From, std::string const &To) {
-		auto const found{lines.find(From)};
-		if (From == To || found == lines.end() || lines.contains(To))
-			return;
-		auto const line{found->second};
-		auto const byhand{hand.contains(From)};
-		lines[To] = line;
-		if (byhand)
-			hand.insert(To);
-		changed = true;
-	};
-	std::vector<TTrack *> fresh;
+	auto const line{found->second};
+	auto const byhand{hand.contains(From)};
+	lines[To] = line;
+	if (byhand)
+		hand.insert(To);
+	changed = true;
+}
+
+void editor_mode::grade_line_carrier::take_known(std::vector<TTrack *> const &Tracks)
+{
 	for (auto *track : Tracks)
 	{
 		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
@@ -529,35 +567,23 @@ void editor_mode::grade_lines_committed(std::vector<TTrack *> const &Tracks)
 		carry(known->second, key);
 		known->second = key;
 	}
-	auto const lying_on = [&](TTrack const &Track) -> std::string const * {
-		double constexpr kOn{0.3}; // m off the path it lay on
-		geometry::bezier const mine{Track.m_paths.front()};
-		auto const middle{mine.point(0.5)};
-		auto const way{geometry::plan_of(mine.point(0.55) - mine.point(0.45))};
-		if (glm::length(way) < 1e-9)
-			return nullptr;
-		for (auto const &[key, path] : state.grade_line_replaced)
-		{
-			geometry::bezier const theirs{path};
-			auto const reach{theirs.plan_length()};
-			if (geometry::plan_distance(middle, theirs.point(0.5)) > 0.5 * reach + kOn)
-				continue;
-			int constexpr kSteps{64};
-			for (int k = 0; k < kSteps; ++k)
-			{
-				auto const a{theirs.point(static_cast<double>(k) / kSteps)};
-				auto const b{theirs.point(static_cast<double>(k + 1) / kSteps)};
-				auto const run{geometry::plan_of(b - a)};
-				auto const square{glm::dot(run, run)};
-				if (square < 1e-12)
-					continue;
-				auto const t{std::clamp(glm::dot(geometry::plan_of(middle - a), run) / square, 0.0, 1.0)};
-				if (glm::length(geometry::plan_of(middle - a) - run * t) < kOn && std::abs(glm::dot(glm::normalize(run), glm::normalize(way))) > 0.98)
-					return &key;
-			}
-		}
+}
+
+std::string const *editor_mode::grade_line_carrier::lying_on(TTrack const &Track) const
+{
+	geometry::bezier const mine{Track.m_paths.front()};
+	auto const middle{mine.point(0.5)};
+	auto const way{geometry::plan_of(mine.point(0.55) - mine.point(0.45))};
+	if (glm::length(way) < 1e-9)
 		return nullptr;
-	};
+	for (auto const &[key, path] : state.grade_line_replaced)
+		if (lies_on_path(path, middle, way))
+			return &key;
+	return nullptr;
+}
+
+void editor_mode::grade_line_carrier::take_replaced()
+{
 	for (auto *&track : fresh)
 		if (auto const *was{lying_on(*track)}; was != nullptr && lines.contains(*was))
 		{
@@ -571,49 +597,70 @@ void editor_mode::grade_lines_committed(std::vector<TTrack *> const &Tracks)
 			track = nullptr;
 			changed = true;
 		}
-	auto const lines_at = [&](TTrack const &Track, glm::dvec3 const &Point) {
-		std::map<int, bool> found;
-		for (auto const &[other, end] : editor_track::connected_points(Track, Point))
-			if (other != &Track && false == other->m_editorremoved)
-				if (auto const entry{lines.find(grade_line_key(*other))}; entry != lines.end() && entry->second >= 0)
-					found[entry->second] = found[entry->second] || hand.contains(entry->first);
-		return found;
-	};
+}
+
+std::map<int, bool> editor_mode::grade_line_carrier::lines_at(TTrack const &Track, glm::dvec3 const &Point) const
+{
+	std::map<int, bool> found;
+	for (auto const &[other, end] : editor_track::connected_points(Track, Point))
+		if (other != &Track && false == other->m_editorremoved)
+			if (auto const entry{lines.find(grade_line_key(*other))}; entry != lines.end() && entry->second >= 0)
+				found[entry->second] = found[entry->second] || hand.contains(entry->first);
+	return found;
+}
+
+// a new track between two of a line. returns: true when it took the line
+bool editor_mode::grade_line_carrier::take_between(TTrack *&track)
+{
+	if (track == nullptr)
+		return false;
+	auto const &path{track->m_paths.front()};
+	auto const start{lines_at(*track, path.points[segment_data::point::start])};
+	auto const end{lines_at(*track, path.points[segment_data::point::end])};
+	auto number{-1};
+	auto byhand{false};
+	for (auto const &[line, lefthand] : start)
+		if (auto const other{end.find(line)}; other != end.end())
+		{
+			// two lines at both ends tell nothing
+			number = number < 0 ? line : -2;
+			byhand = lefthand && other->second;
+		}
+	if (number < 0)
+		return false;
+	auto const key{grade_line_key(*track)};
+	lines[key] = number;
+	if (byhand)
+		hand.insert(key);
+	state.grade_line_keys.try_emplace(track, key);
+	track = nullptr;
+	changed = true;
+	return true;
+}
+
+// what the track had under its key before goes on under the one it has now; the key it had stays too, for an undo bringing it back. A
+// track never changed before is new: one lying where a track of a line lay before the change takes its line, so the pieces of it laid
+// anew and a switch put into it; one between two tracks of a line at the ends of its first path lies on it, put on by hand if both of
+// them are, so the link of a crossover between two switches of it
+void editor_mode::grade_lines_committed(std::vector<TTrack *> const &Tracks)
+{
+	auto &state{m_nmt_state};
+	if (false == state.grade_lines_loaded)
+		return;
+	grade_line_carrier carrier{state};
+	carrier.take_known(Tracks);
+	carrier.take_replaced();
 	// the switches first, the link between two of them after
 	for (int pass = 0; pass < 3; ++pass)
 	{
 		auto any{false};
-		for (auto *&track : fresh)
-		{
-			if (track == nullptr)
-				continue;
-			auto const &path{track->m_paths.front()};
-			auto const start{lines_at(*track, path.points[segment_data::point::start])};
-			auto const end{lines_at(*track, path.points[segment_data::point::end])};
-			auto number{-1};
-			auto byhand{false};
-			for (auto const &[line, lefthand] : start)
-				if (auto const other{end.find(line)}; other != end.end())
-				{
-					// two lines at both ends tell nothing
-					number = number < 0 ? line : -2;
-					byhand = lefthand && other->second;
-				}
-			if (number < 0)
-				continue;
-			auto const key{grade_line_key(*track)};
-			lines[key] = number;
-			if (byhand)
-				hand.insert(key);
-			state.grade_line_keys.try_emplace(track, key);
-			track = nullptr;
-			changed = true;
-			any = changed;
-		}
+		for (auto *&track : carrier.fresh)
+			if (carrier.take_between(track))
+				any = true;
 		if (false == any)
 			break;
 	}
-	if (changed)
+	if (carrier.changed)
 	{
 		++state.grade_lines_changes;
 		state.grade_lines_dirty = true;
