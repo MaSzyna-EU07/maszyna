@@ -28,6 +28,18 @@ constexpr ImVec4 errorColour{1.f, .45f, .4f, 1.f};
 constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
 constexpr ImVec4 slotColour{.55f, .75f, 1.f, 1.f};
 
+// the type of a parameter chosen among the types
+void typeCombo(world_source_prefab::ParameterType &type) {
+	if (false == ImGui::BeginCombo("##type", std::string{world_source_prefab_records::TypeName(type)}.c_str()))
+		return;
+	for (std::uint8_t number = 0; number <= world_source_prefab::last_parameter_type; ++number) {
+		auto const each{static_cast<world_source_prefab::ParameterType>(number)};
+		if (ImGui::Selectable(std::string{world_source_prefab_records::TypeName(each)}.c_str(), each == type))
+			type = each;
+	}
+	ImGui::EndCombo();
+}
+
 // the lines of the template a parameter is used in: the first, the others in a tooltip
 void drawParameterUses(std::vector<std::string> const &uses) {
 	ImGui::TextUnformatted(uses.front().c_str());
@@ -260,10 +272,12 @@ void PrefabView::drawDeclarations() {
 		std::uint32_t highest{0};
 		for (auto const &declaration : parameters)
 			highest = std::max(highest, declaration.number);
-		parameters.push_back({highest + 1, {}, world_source_prefab::ParameterType::any, std::nullopt});
+		world_source_prefab::Declaration added;
+		added.number = highest + 1;
+		parameters.push_back(std::move(added));
 	}
-	auto const height{std::min(static_cast<float>(parameters.size() + 1), 7.f) * ImGui::GetFrameHeightWithSpacing()};
-	if (false == ImGui::BeginTable("declarations", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2{0.f, height}))
+	if (auto const height{std::min(static_cast<float>(parameters.size() + 1), 7.f) * ImGui::GetFrameHeightWithSpacing()};
+	    false == ImGui::BeginTable("declarations", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2{0.f, height}))
 		return;
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.f);
@@ -284,17 +298,9 @@ void PrefabView::drawDeclarations() {
 		InputText("##name", declaration.name, ImGuiInputTextFlags_None);
 		ImGui::TableSetColumnIndex(2);
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		if (ImGui::BeginCombo("##type", std::string{world_source_prefab_records::TypeName(declaration.type)}.c_str())) {
-			for (std::uint8_t type = 0; type <= world_source_prefab::last_parameter_type; ++type) {
-				auto const each{static_cast<world_source_prefab::ParameterType>(type)};
-				if (ImGui::Selectable(std::string{world_source_prefab_records::TypeName(each)}.c_str(), each == declaration.type))
-					declaration.type = each;
-			}
-			ImGui::EndCombo();
-		}
+		typeCombo(declaration.type);
 		ImGui::TableSetColumnIndex(3);
-		auto fallback{declaration.fallback.has_value()};
-		if (ImGui::Checkbox("##hasfallback", &fallback))
+		if (auto fallback{declaration.fallback.has_value()}; ImGui::Checkbox("##hasfallback", &fallback))
 			declaration.fallback = fallback ? std::optional<std::string>{std::string{}} : std::nullopt;
 		if (declaration.fallback.has_value()) {
 			ImGui::SameLine();

@@ -256,8 +256,7 @@ Body MakeBody(world_source_prefab::Definition const &definition) {
 	for (auto const &place : definition.places) {
 		auto const offset{static_cast<std::size_t>(place.offset)};
 		auto const close{bytes.find(')', offset)};
-		auto const digits{std::string_view{bytes}.substr(offset + 2, close == std::string::npos ? 0 : close - offset - 2)};
-		if (offset < from || close == std::string::npos || place.parameter == 0 || place.parameter > mostParameters || digits.empty()
+		if (auto const digits{std::string_view{bytes}.substr(offset + 2, close == std::string::npos ? 0 : close - offset - 2)}; offset < from || close == std::string::npos || place.parameter == 0 || place.parameter > mostParameters || digits.empty()
 		    || false == std::ranges::all_of(digits, [](char const letter) { return letter >= '0' && letter <= '9'; }))
 			continue;
 		marked.append(bytes, from, offset - from);
@@ -313,7 +312,7 @@ std::string Instantiate(Body const &body, std::vector<std::string> const &values
 	for (auto const &declaration : body.parameters) {
 		if (declaration.number > values.size() && declaration.fallback.has_value()) {
 			words[declaration.number - 1] = *declaration.fallback;
-			fallbacks.emplace(declaration.number, *declaration.fallback);
+			fallbacks.try_emplace(declaration.number, *declaration.fallback);
 		}
 	}
 	std::string text;
@@ -345,8 +344,8 @@ std::string MakeEdited(Body const &body, world_source_prefab::DefinitionMaker co
 	auto const plain{[&body](world_source_prefab::Declaration const &declaration) {
 		return declaration.name.empty() && false == declaration.fallback.has_value() && declaration.type == InferredType(body, declaration.number);
 	}};
-	auto const numbered{std::ranges::equal(made.declared, std::views::iota(std::uint32_t{1}, made.parameters + 1), {}, &world_source_prefab::Declaration::number)};
-	if (numbered && std::ranges::all_of(made.declared, plain))
+	if (auto const numbered{std::ranges::equal(made.declared, std::views::iota(std::uint32_t{1}, made.parameters + 1), {}, &world_source_prefab::Declaration::number)};
+	    numbered && std::ranges::all_of(made.declared, plain))
 		made.declared.clear();
 	result = std::move(made);
 	return {};

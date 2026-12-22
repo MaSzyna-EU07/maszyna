@@ -1008,8 +1008,7 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     }
     // what the file is read from, for the log
     std::string source { "the definition of its prefab" };
-    world_source_prefab::Definition definition;
-    if( true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
+    if( world_source_prefab::Definition definition; true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
         // its instances are made of the definition as records (world/worldsourceprefabrecords.h)
         if( true == Global.world_prefab_records ) {
             if( auto const records { world_source_prefab_records::NoteRead( std::string_view { Name }.substr( Global.asCurrentSceneryPath.size() ), definition ) }; records.has_value() ) {
