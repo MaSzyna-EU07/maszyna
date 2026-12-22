@@ -1919,9 +1919,14 @@ reads is kept as typed fields, not as the words of its statement. A package of v
 only the uses of the templates as instance records. Version 7 adds the records: a statement of a type of records is kept in a
 region file as the fields of its form, which the schema of its type describes. The first two types are the events and the memory
 cells; the others follow in the order of the table below, each as its own pull request on the same framework. The compiler writes
-records where it writes the instance records (`world.binary.standalone`); they are read with `world.source` and
-`world.binary.standalone`; without the switches nothing changes, and a package with no statement of a type of records is of
-version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events and the cells in `world/worldsourceevents.h`.
+records where it writes the instance records (`world.binary.standalone`); they are read where the packages are, with `world.source`
+and `world.binary.standalone`, and with `world.source.read` (on by default); with `world.source` and `world.binary.standalone` off
+nothing is written differently, and a package with no statement of a type of records is of version 6 or 5, byte for byte as before.
+A save of the editor into a package of version 7 keeps its records whatever the settings say: `world.binary.standalone` only
+decides whether a compile makes binary files where there were none. With `world.binary.standalone` on, an editor save into a
+package of version 5 or 6 that holds events or cells raises it to version 7, which the builds of `staging` before the records
+refuse, also where the files of the map are gone. `world/worldsourcerecord.h`,
+the events and the cells in `world/worldsourceevents.h`.
 
 - **The schema.** A type of records (`world_source_record::Type`) has a tag (a fourcc: `EVNT`, `MEMC`), the version of its layout,
   its name, the statements it takes (a keyword, or the type of a node) and its forms: the kinds of its statements with fields of
@@ -1941,16 +1946,24 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   game and by eu07-package. Both statements are read with the tape on, and their tokens have to be the same: the same text, or a
   number that the game reads to the same value as `double`, `float`, `long long` and `int`, or a word `Canonical` makes the same
   (the targets of an event split by `|` or `,`, a flag written `true`, `yes` or `1`). Both have to end where the statement ends. So
-  the bytes of the text aren't kept: a number is written in its shortest fixed form that reads to the same bits (`0.50` as `0.5`,
-  `1e3` as `1000`), one space goes between the words, and a word that needs quotes gets them. A statement which doesn't pass stays
+  the bytes of the text aren't kept: a number is written in its shortest form that reads to the same bits (`0.50` as `0.5`), one
+  space goes between the words, and a word that needs quotes gets them. A number the game reads otherwise as an `int` than as a
+  `double` (`1e3`: 1 and 1000) has no such form, and its statement stays text. A real number past the range of the doubles or
+  denormal (`1e999`, `1e-320`), which the libraries of C++ read apart, makes no record on any system. A statement which doesn't pass stays
   text, with its reason in the census.
 - **What a record keeps, and what it leaves out.** The comments and the editor's marks (`//$`) ahead of a statement are its lead, a
   text field of the record, given back ahead of its statement. A comment between the words of a statement goes into the lead,
-  each on a line of its own, after the comments ahead of it. A word the game reads past without using it (a word the loop of an
-  event doesn't know, the extra words of a `copyvalues`) is left out: the game reads the same object without it. The layer of a
+  each on a line of its own, after the comments ahead of it; so does a comment glued to a word (`40// speed limit`), which the
+  parser counts as a part of the word's token. A word the game reads to no effect (a word the loop of an event doesn't know, the
+  extra words of a `copyvalues`, a pair of `else` in a `multiple`) is left out of the fields, as the game reads the same object
+  without it. It isn't lost: it is written into the lead as a comment (`// words of the statement which the game reads to no
+  effect, left out of its record: porpbaility 0.9`), counted in the census and logged with the statement and its file, since the
+  game's own message about it ("Bad event: ... has an unknown word") goes away once the scenery is read from its packages. The layer of a
   record is that of its run, as for the text.
 - **Parameters of prefabs.** A value of a field the schema lets hold one may be a parameter (`(pN)` in a template), or a text put
-  together of words and parameters, which is how the templates write the names of their objects (`ev_(p1)_a`). pctga has 30 632
+  together of words and parameters, which is how the templates write the names of their objects (`ev_(p1)_a`). A choice and a
+  flag hold none for now, as their words can't be written as a slot yet; a template with a parameter there stays text, with its
+  reason. pctga has 30 632
   events with `(p` in them, all in templates. The definitions of the prefabs still keep the text of the templates (version 6); the
   slots are there for when the definitions become lists of records (the type list below, step 6).
 - **The layout.** In a region file of version 7 a run is its number, its file of the map and its pieces, as in version 6; a piece
@@ -1975,12 +1988,18 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   version 7. The package file of a package with records is of version 7, with the fields of version 5.
 - **Reading.** The reader makes the statement of each record (`Statement()`) and puts it into the text of its run, so the parser,
   the editor of #1027, the editor's patch and "Export to `.scn`" work on it as on the text. A record of a type this build doesn't
-  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package. A build which reads up to
+  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package; so is a record whose values
+  no writer of this build makes (a choice none of its words, a parameter where its field holds none, a number out of range, a
+  condition without the value its test needs), from a file of another tool or a faulty one. Where the files of the map are still
+  on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
+  text the record writes otherwise (`0.50` as `0.5`, tabs, line breaks) isn't found there, so the patch is refused and the region
+  written whole more often. That is safe, only slower. A build which reads up to
   version 6 refuses the files of version 7 as newer than it reads. The objects built directly of the fields, without the parser,
   come later; the records are made so that the game reads the same objects either way.
 - **The census.** The compile logs `World source: the records: <n> of the type <type>`, for each reason the statements of a type of
-  records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), and the
-  comments moved into the leads. That list is the open work of the table below.
+  records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), the comments
+  moved into the leads and the words left out; then a line for each statement kept as text and each word left out, with the
+  statement's name and its file. That list is the open work of the table below.
 - **eu07-package** reads a package of version 7, shows its runs with the statements of their records, and edits the records in a
   form made of their schemas ("The tool eu07-package", the records), saving the edited regions with their records again.
 

@@ -11,8 +11,10 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourceevents.h"
 
 #include <algorithm>
+#include <bit>
 #include <array>
 #include <format>
+#include <limits>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -103,8 +105,15 @@ constexpr std::array whois_fields{event_name, event_delay, targets("memory cell"
                                   Optional(MakeField("mask", FieldKind::integer, "which of the text and the values are written")), options};
 constexpr std::array child_members{Naming("event", "event", "an event set off"),
                                    MakeField("otherwise", FieldKind::flag, "set off when the conditions fail (after else)")};
-constexpr std::array multiple_fields{event_name, event_delay, targets("track or memory cell"), Listed(Grouping("events", child_members, "the events set off, in their order")),
-                                     conditions, options};
+constexpr std::array multiple_fields{
+    event_name,
+    event_delay,
+    targets("track or memory cell"),
+    Listed(Grouping("events", child_members, "the events set off, in their order")),
+    Optional(MakeField("otherwise at the end", FieldKind::flag,
+                       "whether the event runs when its conditions fail, where an else after the last event changes it; none where it doesn't")),
+    conditions,
+    options};
 constexpr std::array switch_fields{event_name,
                                    event_delay,
                                    targets("track"),
@@ -195,6 +204,10 @@ public:
 		return true;
 	}
 	void Drop() { m_dropped.push_back(m_at++); }
+	// the place of the next word
+	std::size_t Place() const { return m_at; }
+	// a word taken before, at Place, which the game reads to no effect
+	void Dropped(std::size_t const place) { m_dropped.push_back(place); }
 
 private:
 	std::vector<std::string> const &m_words;
@@ -278,6 +291,37 @@ void readConditions(Words &words, Value &result) {
 			return;
 		result.groups.push_back(std::move(group));
 	}
+}
+
+// the fault of a condition whose values don't go with its test: probability needs its chance, memcompareex its pass and an operator with
+// each value it compares
+std::string conditionFault(Group const &group) {
+	auto const test{std::get<std::int64_t>(group[0].items.front())};
+	if ((test == probability || test == propability) && false == group[1].present)
+		return "a condition of probability without its chance";
+	if (test != memCompareEx)
+		return {};
+	if (false == group[2].present)
+		return "a condition of memcompareex without its pass";
+	for (std::size_t value = 3; value < 9; value += 2) {
+		if (group[value].present != group[value + 1].present)
+			return "a condition of memcompareex with a value and an operator apart";
+	}
+	return {};
+}
+
+// the fields of an event which depend on each other: those of its conditions
+std::string eventConsistent(Record const &record) {
+	auto const *form{world_source_record::FormOf(record)};
+	for (std::size_t index = 0; form != nullptr && index < form->fields.size(); ++index) {
+		if (form->fields[index].name != "conditions" || false == record.values[index].present)
+			continue;
+		for (auto const &group : record.values[index].groups) {
+			if (auto failure{conditionFault(group)}; false == failure.empty())
+				return failure;
+		}
+	}
+	return {};
 }
 
 void conditionWords(Value const &conditions, std::vector<std::string> &words) {
@@ -410,25 +454,42 @@ std::string readPut(Words &words, std::vector<Value> &values) {
 	return {};
 }
 
+// the places of the words else in a row: the record writes one where they are odd in number, none where even, so the pairs of them,
+// which the game reads to no effect, are dropped
+void dropElsePairs(Words &words, std::vector<std::size_t> &elses) {
+	for (std::size_t index = elses.size() % 2; index < elses.size(); ++index)
+		words.Dropped(elses[index]);
+	elses.clear();
+}
+
 std::string readMultiple(Words &words, std::vector<Value> &values) {
 	Value children{true, {}, {}, {}};
 	auto otherwise{false};
 	Value found{AbsentValue()};
 	std::string word;
+	std::vector<std::size_t> elses;
 	while (false == words.AtKeyword()) {
+		auto const place{words.Place()};
 		words.Take(word);
 		auto const lower{world_source_record::Lowered(word)};
+		if (lower == "else") {
+			otherwise = !otherwise;
+			elses.push_back(place);
+			continue;
+		}
+		dropElsePairs(words, elses);
 		if (lower == "condition") {
 			readConditions(words, found);
 			break;
 		}
-		if (lower == "else") {
-			otherwise = !otherwise;
-			continue;
-		}
 		children.groups.push_back(Group{TextValue(word), WholeValue(otherwise ? 1 : 0)});
 	}
+	dropElsePairs(words, elses);
+	// the game runs the event when its conditions fail where the words else it read are odd in number, which an else after the last
+	// event changes (written where it does)
+	auto const last{children.groups.empty() ? false : std::get<std::int64_t>(children.groups.back()[1].items.front()) != 0};
 	values.push_back(std::move(children));
+	values.push_back(otherwise != last ? WholeValue(otherwise ? 1 : 0) : AbsentValue());
 	values.push_back(std::move(found));
 	return {};
 }
@@ -667,7 +728,9 @@ void formWords(EventForm const form, std::vector<Value> const &values, std::vect
 			otherwise = childOtherwise;
 			words.push_back(world_source_record::Word(child[0].items.front()));
 		}
-		conditionWords(values[4], words);
+		if (values[4].present)
+			words.emplace_back("else");
+		conditionWords(values[5], words);
 		break;
 	}
 	case switchTrack:
@@ -746,8 +809,18 @@ std::vector<std::string> eventWords(Record const &record) {
 
 // the targets as the game splits them, and the flag of visible as the game reads it
 std::string eventCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	// the delay, read into a double only: a word which isn't a number (none) reads as 0, as the 0 its record writes
+	if (place == 3)
+		return std::format("#{:016x}", std::bit_cast<std::uint64_t>(world_source_record::ReadReal(word)));
 	if (place == 4)
 		return targetWord(targetValue(word));
+	// the mode and the channel of a sound, read into an int only: a word which isn't a number (a name) reads as 0, as the 0 its record
+	// writes
+	if ((place == 5 || place == 6) && record.form == static_cast<std::uint32_t>(EventForm::sound)) {
+		if (auto const number{world_source_record::ReadInteger(word)}; number >= std::numeric_limits<int>::min() && number <= std::numeric_limits<int>::max())
+			return std::format("#{}", number);
+		return std::string{word};
+	}
 	if (place == 5 && record.form == static_cast<std::uint32_t>(EventForm::visible))
 		return word == "true" || word == "yes" || word == "1" ? "1" : "0";
 	return std::string{word};
@@ -773,6 +846,15 @@ std::string readCell(std::vector<std::string> const &words, Record &record, std:
 	record.values = {real(words[1]), real(words[2]),  TextValue(words[3]),  real(words[5]),  real(words[6]),
 	                 real(words[7]), TextValue(words[8]), real(words[9]), real(words[10]), unlessWord(words[11], "none", true, false)};
 	return {};
+}
+
+// a number of a cell as the game reads it, into a double only (the ranges, the place and the values): a word which isn't one (* for a
+// value) reads as 0, as the stream gives it, and so does the 0 its record writes
+std::string cellCanonical(Record const &, std::size_t const place, std::string_view const word) {
+	constexpr std::array numbers{std::size_t{1}, std::size_t{2}, std::size_t{5}, std::size_t{6}, std::size_t{7}, std::size_t{9}, std::size_t{10}};
+	if (std::ranges::find(numbers, place) == numbers.end())
+		return std::string{word};
+	return std::format("#{:016x}", std::bit_cast<std::uint64_t>(world_source_record::ReadReal(word)));
 }
 
 std::vector<std::string> cellWords(Record const &record) {
@@ -817,12 +899,12 @@ std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Grou
 }
 
 world_source_record::Type const &EventType() {
-	static world_source_record::Type const type{event_tag, 1, "event", "event", {}, event_forms, &readEvent, &eventWords, &eventCanonical};
+	static world_source_record::Type const type{event_tag, 1, "event", "event", {}, event_forms, &readEvent, &eventWords, &eventCanonical, &eventConsistent};
 	return type;
 }
 
 world_source_record::Type const &MemoryCellType() {
-	static world_source_record::Type const type{memory_cell_tag, 1, "memory cell", "node", "memcell", cell_forms, &readCell, &cellWords, nullptr};
+	static world_source_record::Type const type{memory_cell_tag, 1, "memory cell", "node", "memcell", cell_forms, &readCell, &cellWords, &cellCanonical};
 	return type;
 }
 

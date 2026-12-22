@@ -130,7 +130,8 @@ TEST_CASE("the comments inside a statement go ahead of its record, the words the
 	CHECK(moved == 2);
 	CHECK(record.lead == "// ahead\n/* inside */\n// a note\n");
 	auto const dropped{made(EventType(), "event e2 copyvalues 0 cell1 cell2 3 4 5 endevent")};
-	CHECK(world_source_record::Statement(dropped) == "event e2 copyvalues 0 cell1 cell2 3 endevent");
+	CHECK(world_source_record::Statement(dropped) == "// words of the statement which the game reads to no effect, left out of its record: 4 5\n"
+	                                                 "event e2 copyvalues 0 cell1 cell2 3 endevent");
 }
 
 TEST_CASE("a statement the game wouldn't read the same from the fields stays text, with the reason") {
@@ -322,4 +323,148 @@ TEST_CASE("a comment glued to the end word of an event or a memory cell stays af
 	CHECK(again.find("endevent//glued\n") != std::string::npos);
 	CHECK(again.find("endmemcell/* glued */\n") != std::string::npos);
 	CHECK(words_of(again) == words_of(text));
+}
+
+TEST_CASE("the census names each word a record leaves out, and each statement kept as text, with its statement and its file") {
+	// calkowo_v2, v2_eventy.scm: the game logs the two words it passes over in the condition, which a binary scenery no longer holds
+	std::string const text{"event mac_wyjazdA_tor3_wruchu multiple 0.0 none mac_wyjazdA_tor3 condition porpbaility 0.9 randomdelay 15 endevent\n"
+	                       "event e1 lights 0 m 1 1 1 1 1 1 1 1 1 endevent\n"};
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::Pieces(text, "scenery/calkowo_v2/v2_eventy.scm")};
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
+	REQUIRE(census.notes.size() == 3);
+	CHECK(census.notes[0] == R"(event "mac_wyjazdA_tor3_wruchu" in "scenery/calkowo_v2/v2_eventy.scm" has the word "porpbaility", which the game reads to no effect; its record leaves it out, writing it in a comment ahead)");
+	CHECK(census.notes[1] == R"(event "mac_wyjazdA_tor3_wruchu" in "scenery/calkowo_v2/v2_eventy.scm" has the word "0.9", which the game reads to no effect; its record leaves it out, writing it in a comment ahead)");
+	CHECK(census.notes[2].starts_with(R"(event "e1" in "scenery/calkowo_v2/v2_eventy.scm" stays text, )"));
+	CHECK(census.dropped == 2);
+	// the author still sees the words, in a comment ahead of the statement
+	auto const record{std::ranges::find_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); })};
+	REQUIRE(record != pieces.end());
+	CHECK(record->record->lead == "// words of the statement which the game reads to no effect, left out of its record: porpbaility 0.9\n");
+}
+
+TEST_CASE("an else of multiple after its last event, which makes the event run when its conditions fail, is kept in its record") {
+	// linia_107_poludnie: else with no event after it, before the condition
+	auto const trailing{made(EventType(), "event ust_t2073_1 multiple 0 Ustrzyki_Dolne_1 Os741_Ud_wjazd_1 else condition memcompare Os7923 * * endevent")};
+	CHECK(world_source_record::Statement(trailing) == "event ust_t2073_1 multiple 0 Ustrzyki_Dolne_1 Os741_Ud_wjazd_1 else condition memcompare Os7923 * * endevent");
+	auto const back{made(EventType(), "event e1 multiple 0 none a else b else endevent")};
+	CHECK(world_source_record::Statement(back) == "event e1 multiple 0 none a else b else endevent");
+	// two which cancel each other, and three which make one: the game reads them as the record writes them
+	auto const twice{made(EventType(), "event e1 multiple 0 none a else else b endevent")};
+	CHECK(world_source_record::Statement(twice) == "// words of the statement which the game reads to no effect, left out of its record: else else\n"
+	                                               "event e1 multiple 0 none a b endevent");
+	auto const thrice{made(EventType(), "event e1 multiple 0 none a else else else b condition trackfree endevent")};
+	CHECK(world_source_record::Statement(thrice) == "// words of the statement which the game reads to no effect, left out of its record: else else\n"
+	                                                "event e1 multiple 0 none a else b condition trackfree endevent");
+	auto const alone{made(EventType(), "event e1 multiple 0 none else endevent")};
+	CHECK(world_source_record::Statement(alone) == "event e1 multiple 0 none else endevent");
+}
+
+TEST_CASE("a comment glued to a word inside a statement goes ahead of its record") {
+	auto const plain{made(EventType(), "event e1 updatevalues 0 c1 a 40// speed limit\n 2 endevent")};
+	CHECK(world_source_record::Statement(plain) == "// speed limit\nevent e1 updatevalues 0 c1 a 40 2 endevent");
+	auto const quoted{made(EventType(), "event e1 updatevalues 0 c1 \"a b\"// note\n 40 2 endevent")};
+	CHECK(world_source_record::Statement(quoted) == "// note\nevent e1 updatevalues 0 c1 \"a b\" 40 2 endevent");
+	auto const block{made(EventType(), "event e1 updatevalues 0 c1 a/* block */ 40 2 endevent")};
+	CHECK(world_source_record::Statement(block) == "/* block */\nevent e1 updatevalues 0 c1 a 40 2 endevent");
+}
+
+namespace {
+
+// the reason why the record, written as it is, is refused as it is read back
+std::string readBack(world_source_record::Record const &Record) {
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, Record);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	return world_source_record::Read(reader, read);
+}
+
+// the index of the field of the record's form
+std::size_t fieldIndex(world_source_record::Record const &Record, std::string_view const Name) {
+	auto const *form{world_source_record::FormOf(Record)};
+	REQUIRE(form != nullptr);
+	auto const found{std::ranges::find_if(form->fields, [Name](world_source_record::Field const &Field) { return Field.name == Name; })};
+	REQUIRE(found != form->fields.end());
+	return static_cast<std::size_t>(found - form->fields.begin());
+}
+
+} // namespace
+
+TEST_CASE("a record read whose fields a writer of this build doesn't make is refused with the reason") {
+	using world_source_record::Parameter;
+	auto const conditions{[](world_source_record::Record const &Record) { return fieldIndex(Record, "conditions"); }};
+	// a choice none of its words
+	auto choice{made(EventType(), "event e1 multiple 0 none a condition trackfree endevent")};
+	choice.values[conditions(choice)].groups[0][0].items[0] = std::int64_t{99};
+	CHECK(readBack(choice).find("none of its choices") != std::string::npos);
+	// probability without its chance
+	auto chance{made(EventType(), "event e1 multiple 0 none a condition probability 0.25 endevent")};
+	chance.values[conditions(chance)].groups[0][1] = world_source_record::AbsentValue();
+	CHECK(readBack(chance).find("without its chance") != std::string::npos);
+	// memcompareex with a value and no operator
+	auto compared{made(EventType(), "event e1 multiple 0 none a condition memcompareex all == t * * endevent")};
+	compared.values[conditions(compared)].groups[0][4] = world_source_record::AbsentValue();
+	CHECK(readBack(compared).find("an operator apart") != std::string::npos);
+	// a flag holding a parameter
+	auto flag{made(EventType(), "event e_visible visible 0 model1 0 endevent")};
+	flag.values[fieldIndex(flag, "visible")].items[0] = Parameter{1};
+	CHECK(readBack(flag).find("can't hold a parameter") != std::string::npos);
+	// a real number whose exponent is out of the range of the doubles: 9e307 written, 9e319 read
+	auto number{made(EventType(), "event e1 trackvel 0 t1 40 endevent")};
+	number.values[fieldIndex(number, "delay")].items[0] = 9e307;
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, number);
+	auto bytes{fields.Bytes()};
+	auto const at{bytes.find(std::string{"\x12\xE6\x04"})};
+	REQUIRE(at != std::string::npos);
+	bytes[at + 1] = '\xFE';
+	world_source_binary::FieldReader reader{bytes};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).find("isn't finite") != std::string::npos);
+}
+
+TEST_CASE("a value of a memory cell written * becomes a record, as the game reads it into a double as 0") {
+	// calkowo/events_lotos.ctr
+	auto const cell{made(MemoryCellType(), "node -1 0 mac_br285_stat memcell 1.0 1.0 1.0 a 0 * none endmemcell")};
+	CHECK(world_source_record::Statement(cell) == "node -1 0 mac_br285_stat memcell 1 1 1 a 0 0 none endmemcell");
+}
+
+TEST_CASE("an event whose delay is written none becomes a record, as the game reads it into a double as 0") {
+	// linia053/scenariusz_os/l053_poludnie_events.ctr
+	auto const event{made(EventType(), "event cos_tks202376_6zwr multiple none andebtow03bc debtow_zwr1+ endevent")};
+	CHECK(world_source_record::Statement(event) == "event cos_tks202376_6zwr multiple 0 andebtow03bc debtow_zwr1+ endevent");
+}
+
+TEST_CASE("an event whose word holds quotes inside it becomes a record which writes the word as it is") {
+	// baltyk/mod/events_sdm.ctr: the parser keeps the quoted parts in their case, where the event lowers the rest
+	auto const event{made(EventType(), R"(event bal_lcd_45141 texture 0 monitor1a|monitor3a 1 make:scripts/tablica_pti?peron=3&tor=1&do="Wejherowo"&godzina="9:12"&numer="45151" none endevent)")};
+	CHECK(world_source_record::Statement(event)
+	      == R"(event bal_lcd_45141 texture 0 monitor1a|monitor3a 1 make:scripts/tablica_pti?peron=3&tor=1&do="Wejherowo"&godzina="9:12"&numer="45151" none endevent)");
+	// quotes not in pairs, or a glued comment where the word's own text can't be told: text
+	CHECK_FALSE(refused(EventType(), R"(event e1 texture 0 m 1 a"b none endevent)").empty());
+	CHECK_FALSE(refused(EventType(), "event e1 texture 0 m 1 a\"b\"c//x\n none endevent").empty());
+}
+
+TEST_CASE("a sound event whose mode is written as a name becomes a record, as the game reads it into an int as 0") {
+	// calkowo/events_turkol.ctr
+	auto const event{made(EventType(), "event ctk_g23 sound 1 1 ctk_g23 1 endevent")};
+	CHECK(world_source_record::Statement(event) == "event ctk_g23 sound 1 1 0 1 endevent");
+}
+
+TEST_CASE("the scan passes over a cond of the old builds up to its endcond and goes on") {
+	std::string const text{"cond !renamedevents endcond //a comment\ninclude a.ctr end\ncond 1 endcond\nevent e1 multiple 0 none a endevent\n"};
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::Pieces(text)};
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
+	CHECK(census.untyped.contains("cond"));
+	CHECK(world_source_record::Text(pieces) == text);
 }

@@ -642,6 +642,10 @@ editor_mode::editor_mode() {
 	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
+	ui()->OnModelChange([this](TAnimModel &Model, std::string const &Name) {
+		push_snapshot(&Model, EditorSnapshot::Action::Properties);
+		m_history.back().node_name = Name;
+	});
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
 	ui()->set_model_focus([this](glm::dvec3 const &Point, double const Radius) { focus_sphere(Point, Radius); });
 	ui()->set_edit_menu([this]() { render_edit_menu(); });
@@ -1140,6 +1144,13 @@ void editor_mode::undo_one()
         return;
     }
 
+    if (snap.action == EditorSnapshot::Action::Properties)
+    {
+        swapProperties(snap);
+        g_redo.push_back(std::move(snap));
+        return;
+    }
+
     if (snap.action == EditorSnapshot::Action::TrackPoints)
     {
         restore_trackpoints(snap, true);
@@ -1342,6 +1353,13 @@ void editor_mode::redo_one()
     if (snap.action == EditorSnapshot::Action::Lamps)
     {
         swapLamps(snap);
+        m_history.push_back(std::move(snap));
+        return;
+    }
+
+    if (snap.action == EditorSnapshot::Action::Properties)
+    {
+        swapProperties(snap);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -6682,6 +6700,32 @@ void editor_mode::swapLamps(EditorSnapshot &Snapshot)
 	model->mark_dirty();
 }
 
+void editor_mode::swapProperties(EditorSnapshot &Snapshot)
+{
+	auto *const model{dynamic_cast<TAnimModel *>(find_node_by_any(Snapshot.node_ptr, Snapshot.uuid.to_string(), Snapshot.node_name))};
+	if (model == nullptr)
+	{
+		return;
+	}
+	auto const name{model->name()};
+	auto const position{model->location()};
+	auto const rotation{model->Angles()};
+	auto const scale{model->Scale()};
+	if (name != Snapshot.node_name)
+	{
+		simulation::State.rename_model(model, Snapshot.node_name);
+	}
+	scene::basic_editor::place(model, Snapshot.position);
+	model->Angles(Snapshot.rotation);
+	scene::basic_editor::scale(model, Snapshot.scale);
+	Snapshot.node_name = name;
+	Snapshot.position = position;
+	Snapshot.rotation = rotation;
+	Snapshot.scale = scale;
+	m_node = model;
+	ui()->set_node(m_node);
+}
+
 editor_mode::work_area editor_mode::current_work_area() const
 {
 	if (m_models_open)
@@ -9347,6 +9391,7 @@ char const *editor_mode::history_tag(EditorSnapshot::Action const Action)
     case Terrain: return "TER";
     case Kilometrage: return "KM";
     case Fill: return "FILL";
+    case Properties: return "PROP";
     default: return "OTH";
     }
 }
