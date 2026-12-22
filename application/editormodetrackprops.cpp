@@ -1086,12 +1086,12 @@ int editor_mode::track_property_index(std::string const &Key) const
 	return -1;
 }
 
-std::size_t editor_mode::track_property_apply(int const Property, std::vector<TTrack *> const &Tracks, std::string const &Text)
+namespace
 {
-	auto const &property{properties()[Property]};
-	std::string const key{property.key};
+// the tracks the property can be set on, none while it is turned off; the others counted
+std::vector<TTrack *> tracks_having(track_property const &property, std::vector<TTrack *> const &Tracks, std::size_t &without)
+{
 	std::vector<TTrack *> targets;
-	std::size_t without{0};
 	for (auto *track : Tracks)
 	{
 		if (track == nullptr || track->m_editorremoved)
@@ -1101,7 +1101,27 @@ std::size_t editor_mode::track_property_apply(int const Property, std::vector<TT
 		else
 			++without;
 	}
-	auto const tell = [&](std::string const &Outcome, bool const Refused) {
+	return targets;
+}
+
+// why the first of the tracks which can't be changed is left as it is
+std::string locked_reason(std::vector<TTrack *> const &targets)
+{
+	std::string reason;
+	for (auto const *track : targets)
+		if (false == scene::Layers.editable(track, &reason))
+			break;
+	return reason;
+}
+} // namespace
+
+std::size_t editor_mode::track_property_apply(int const Property, std::vector<TTrack *> const &Tracks, std::string const &Text)
+{
+	auto const &property{properties()[Property]};
+	std::string const key{property.key};
+	std::size_t without{0};
+	auto const targets{tracks_having(property, Tracks, without)};
+	auto const tell = [this, Property, &Tracks, &property](std::string const &Outcome, bool const Refused) {
 		m_track_outcome = {Property, Outcome, Refused, tracks_signature(Tracks), m_history.size(), ImGui::GetTime()};
 		ui()->set_status(format("%s: %s", STR_C(property.label), Outcome.c_str()), Refused);
 	};
@@ -1128,7 +1148,7 @@ std::size_t editor_mode::track_property_apply(int const Property, std::vector<TT
 	auto const locked{targets.size() - changed - same - occupied - nomodel};
 
 	auto outcome{changed > 0 ? format(STR_P("Set on %d track, Ctrl+Z takes it back", "Set on %d tracks, Ctrl+Z takes it back", static_cast<long long>(changed)), static_cast<int>(changed)) : std::string{STR_C("Nothing changed")}};
-	auto const also = [&](std::size_t const Count, char const *Format) {
+	auto const also = [&outcome](std::size_t const Count, char const *Format) {
 		if (Count > 0)
 			outcome += "; " + format(Format, static_cast<int>(Count));
 	};
@@ -1137,13 +1157,7 @@ std::size_t editor_mode::track_property_apply(int const Property, std::vector<TT
 	also(occupied, STR_P("%d track has vehicles on it", "%d tracks have vehicles on them", static_cast<long long>(occupied)));
 	also(nomodel, STR_P("%d track has no sleeper model", "%d tracks have no sleeper model", static_cast<long long>(nomodel)));
 	if (locked > 0)
-	{
-		std::string reason;
-		for (auto const *track : targets)
-			if (false == scene::Layers.editable(track, &reason))
-				break;
-		outcome += "; " + format(STR_P("%d track can't be changed: %s", "%d tracks can't be changed: %s", static_cast<long long>(locked)), static_cast<int>(locked), reason.c_str());
-	}
+		outcome += "; " + format(STR_P("%d track can't be changed: %s", "%d tracks can't be changed: %s", static_cast<long long>(locked)), static_cast<int>(locked), locked_reason(targets).c_str());
 	tell(outcome, locked > 0 || occupied > 0 || nomodel > 0);
 	return changed;
 }
