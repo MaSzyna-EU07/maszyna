@@ -1291,6 +1291,160 @@ lift_steady( glm::dvec2 const &Pivot, glm::dvec2 const &Tie, double const Above,
     return true;
 }
 
+// część o tej roli; nullptr - nie ma
+catenary::cantilever_placement *
+placement_of( catenary::cantilever_result &Result, std::string_view const Role ) {
+    auto const found { std::ranges::find_if( Result.parts, [ Role ]( catenary::cantilever_placement const &Placement ) { return Placement.role == Role; } ) };
+    return found != Result.parts.end() ? &*found : nullptr;
+}
+
+// części podwiązywanego odciągu w liście części wysięgnika: ważne, dopóki nic do niej nie dochodzi ani z niej nie ubywa
+struct tied_parts {
+    catenary::cantilever_placement const *steady { nullptr };
+    catenary::cantilever_placement const *head { nullptr };     // zaczep odciągu; nullptr - w zerze rury
+    catenary::cantilever_placement *cordclamp { nullptr };      // obejma 4210
+    catenary::cantilever_placement *cord { nullptr };
+    catenary::cantilever_placement *clamp { nullptr };          // uchwyt liny nośnej; może go nie być
+};
+
+tied_parts
+tied_parts_of( catenary::cantilever_result &Result ) {
+    return { placement_of( Result, "steady" ), placement_of( Result, "steady_head" ), placement_of( Result, "cord_clamp" ), placement_of( Result, "cord" ), placement_of( Result, "messenger_clamp" ) };
+}
+
+// podwiązanie odciągu pomocniczego, punkty (Y, Z) w układzie wysięgnika
+struct steady_tie {
+    catenary::cantilever_part const *cordpart { nullptr };
+    catenary::cantilever_part const *steadypart { nullptr };    // nullptr - katalog jej nie zna
+    glm::dvec2 pivot { 0.0 };       // zaczep odciągu
+    glm::dvec2 along { 0.0 };       // jego oś przed podwiązaniem
+    double above { 0.0 };           // początek linki nad tą osią
+    double reach { 0.0 };           // najdalsze miejsce obejmy 4210 od zaczepu
+    glm::dvec3 to { 0.0 };          // koniec linki przed podwiązaniem
+    double length { 0.0 };          // i jej długość
+    bool pulled { false };          // uchwyt liny ciągnięty linką
+    glm::dvec2 hook { 0.0 };        // zawieszenie uchwytu liny
+    glm::dvec2 end { 0.0 };         // mocowanie linki na nim
+    glm::dvec2 tie { 0.0 };         // punkt podwiązania
+    steady_lift lift;
+    double swing { 0.0 };           // obrót uchwytu liny
+};
+
+// uchwyt liny z punktami zawieszenia i mocowania linki; nullptr - uchwyt bez nich
+catenary::cantilever_part const *
+hanging_clamp( catenary::cantilever_catalog const &Catalog, catenary::cantilever_placement const *Clamp ) {
+    auto const *part { Clamp != nullptr ? Catalog.part( Clamp->part ) : nullptr };
+    return part != nullptr && std::hypot( part->hook[ 0 ] - part->end[ 0 ], part->hook[ 1 ] - part->end[ 1 ] ) > 1e-4 ? part : nullptr;
+}
+
+// oś odciągu pomocniczego: od zaczepu przez uchwyt 4210; linka zaczyna się Above nad tą osią. false - uchwyt w zaczepie
+bool
+tie_axis( tied_parts const &Parts, steady_tie &Tie ) {
+    auto const &head { Parts.head != nullptr ? *Parts.head : *Parts.steady };
+    Tie.pivot = { head.position[ 1 ], head.position[ 2 ] };
+    auto const &line { *Parts.cord };
+    glm::dvec3 const from { line.position[ 0 ], line.position[ 1 ], line.position[ 2 ] };
+    Tie.to = stretch_end( line, Tie.cordpart->length );
+    Tie.length = glm::length( Tie.to - from );
+    glm::dvec2 const clampon { Parts.cordclamp->position[ 1 ], Parts.cordclamp->position[ 2 ] };
+    if( glm::length( clampon - Tie.pivot ) < 1e-3 ) { return false; }
+    Tie.along = glm::normalize( clampon - Tie.pivot );
+    Tie.above = std::max( 0.0, glm::dot( glm::dvec2 { from.y, from.z } - Tie.pivot, glm::dvec2 { Tie.along.y, -Tie.along.x } ) );
+    return true;
+}
+
+// punkt podwiązania: koniec linki; uchwyt liny ciągnięty linką tylko, gdy linka szła do jego mocowania (teowniki: do uchwytu na ukośniku)
+void
+tie_point( catenary::cantilever_placement const &Clamp, catenary::cantilever_part const &Part, bool const Vee, steady_tie &Tie ) {
+    Tie.hook = part_point( Clamp, Part.hook[ 0 ], Part.hook[ 1 ] );
+    Tie.end = part_point( Clamp, Part.end[ 0 ], Part.end[ 1 ] );
+    Tie.pulled = Vee || glm::length( Tie.end - Tie.tie ) < 0.03;
+    if( Tie.pulled ) { Tie.tie = Tie.end; }
+}
+
+// obejma 4210 zostaje na rurze odciągu pomocniczego (Jan 2026-12-01 / 2026-12-05: ucho wyjeżdżało daleko za koniec rury, gdy rura jest
+// krótsza niż miejsce podwiązania): najdalej kTiedClampMargin od końca rury, dalej linka dłuższa niż minimum
+void
+tie_reach( catenary::cantilever_placement const &Steady, steady_tie &Tie ) {
+    auto const scale { std::max( { Steady.scale[ 0 ], Steady.scale[ 1 ], Steady.scale[ 2 ] } ) };
+    Tie.reach = glm::length( glm::dvec2 { Steady.position[ 1 ], Steady.position[ 2 ] } - Tie.pivot )
+              + ( Tie.steadypart != nullptr ? Tie.steadypart->length * scale : 0.0 ) - kTiedClampMargin;
+}
+
+void
+keep_on_tube( steady_tie &Tie ) {
+    auto &lift { Tie.lift };
+    if( Tie.steadypart != nullptr && Tie.steadypart->length > 0.0 && Tie.reach > 0.1 && glm::length( lift.foot - Tie.pivot ) > Tie.reach ) {
+        glm::dvec2 const direction { std::cos( lift.angle ), std::sin( lift.angle ) };
+        lift.foot = Tie.pivot + direction * Tie.reach;
+        lift.start = lift.foot + glm::dvec2 { direction.y, -direction.x } * Tie.above;
+    }
+}
+
+// uchwyt i odciąg ustawiają się nawzajem: kilka przybliżeń wystarcza (linka krótka, kąty małe). false - za blisko zaczepu
+bool
+settle_tie( steady_tie &Tie ) {
+    for( int step = 0; step < 8; ++step ) {
+        if( false == lift_steady( Tie.pivot, Tie.tie, Tie.above, kTiedCord, Tie.lift ) ) { return false; }
+        keep_on_tube( Tie );
+        if( false == Tie.pulled ) { return true; }
+        Tie.swing = std::atan2( Tie.lift.start.y - Tie.hook.y, Tie.lift.start.x - Tie.hook.x ) - std::atan2( Tie.end.y - Tie.hook.y, Tie.end.x - Tie.hook.x );
+        Tie.tie = turned( Tie.end, Tie.swing, Tie.hook );
+    }
+    return true;
+}
+
+// pętla wokół pręta o osi Axis i promieniu Radius (zwoje przesuwają się o Pitch wzdłuż osi), od strony From
+void
+wrap_round( std::vector<glm::dvec3> &Path, glm::dvec3 const &Centre, glm::dvec3 const &Axis, glm::dvec3 const &From, double const Radius, double const Pitch ) {
+    auto normal { From - Centre - Axis * glm::dot( From - Centre, Axis ) };
+    normal = glm::length( normal ) > 1e-6 ? glm::normalize( normal ) : glm::dvec3 { 0.0, 0.0, 1.0 };
+    auto const side { glm::length( glm::cross( Axis, normal ) ) > 1e-6 ? glm::normalize( glm::cross( Axis, normal ) ) : glm::dvec3 { 1.0, 0.0, 0.0 } };
+    int constexpr steps { 12 };
+    for( int k = 0; k <= steps; ++k ) {
+        auto const angle { 3.0 * std::numbers::pi * k / steps };
+        Path.push_back( Centre + normal * ( Radius * std::cos( angle ) ) + side * ( Radius * std::sin( angle ) ) + Axis * ( Pitch * k / steps ) );
+    }
+}
+
+// odcinki linki wzdłuż Path. Cord - kopia: dokładanie części przenosi listę, wskaźnik na linkę przestaje wtedy być ważny
+void
+add_slack( catenary::cantilever_result &Result, catenary::cantilever_placement Cord, std::vector<glm::dvec3> const &Path, double const Length ) {
+    Cord.role = "cord_slack";
+    for( std::size_t k = 1; k < Path.size(); ++k ) {
+        if( glm::length( Path[ k ] - Path[ k - 1 ] ) < 1e-4 ) { continue; }
+        auto loose { Cord };
+        stretch_between( loose, Path[ k - 1 ], Path[ k ], Length );
+        Result.parts.push_back( loose );
+    }
+}
+
+// uchwyt liny, odciąg, obejma 4210 i linka na nowych miejscach, z naddatkiem linki
+void
+put_tie( catenary::cantilever_result &Result, tied_parts const &Parts, steady_tie const &Tie ) {
+    auto const &lift { Tie.lift };
+    if( Tie.pulled ) { turn_part( *Parts.clamp, Tie.swing, Tie.hook ); }
+    turn_steady( Result, lift.angle - std::atan2( Tie.along.y, Tie.along.x ), Tie.pivot.x, Tie.pivot.y );
+    Parts.cordclamp->position[ 1 ] = lift.foot.x;
+    Parts.cordclamp->position[ 2 ] = lift.foot.y;
+    // linka w płaszczyźnie wysięgnika (Jan 2026-12-05: kausza nie siedziała w osi wysięgnika)
+    glm::dvec3 const tied { Tie.pulled ? Parts.clamp->position[ 0 ] : Tie.to.x, Tie.tie.x, Tie.tie.y };
+    glm::dvec3 const start { tied.x, lift.start.x, lift.start.y };
+    // linka nie przez obejmę 4210, tylko obok niej, od strony słupa (Jan 2026-12-06)
+    glm::dvec3 const axis { 0.0, std::cos( lift.angle ), std::sin( lift.angle ) };
+    glm::dvec3 const beside { start - axis * kTiedWrapAside };
+    stretch_between( *Parts.cord, beside, tied, Tie.cordpart->length );
+    // naddatek (Jan 2026-12-05 / 2026-12-06): przy uchwycie liny linka zagnieciona na gotowo z kauszą, dalej luźno: pętla wokół rury
+    // odciągu pomocniczego obok obejmy 4210 (od strony słupa, w osi obejmy chowała się w niej) i koniec zwisa pionowo kilkadziesiąt cm.
+    // Owinięcie 1,5 zwoju (ZAŁOŻENIE na oko). Ramion (łapek) w budowie nie ma (Jan 2026-12-06), więc bez obwiązki na nich
+    auto const wrap { ( Tie.steadypart != nullptr ? Tie.steadypart->radius : 0.03 ) + Tie.cordpart->solid };
+    std::vector<glm::dvec3> path { beside };
+    wrap_round( path, glm::dvec3 { start.x, lift.foot.x, lift.foot.y } - axis * kTiedWrapAside, axis, beside, wrap, -0.02 );
+    // koniec zwisa pionowo (Jan 2026-12-06: kutasika nie było widać)
+    path.push_back( path.back() + glm::dvec3 { 0.0, 0.0, -std::max( kTiedTail, Tie.length - glm::length( tied - start ) - 3.0 * std::numbers::pi * wrap ) } );
+    add_slack( Result, *Parts.cord, path, Tie.cordpart->length );
+}
+
 // odciąg pomocniczy podwiązany (użytkownik 2026-11-28): zostaje na swoim uchu na ukośniku i jest podciągnięty linką - tą samą co zwykle,
 // od uchwytu 4210 do dolnego mocowania uchwytu liny nośnej - skróconą do minimum; naddatek linki wisi luzem obok z miejsca podwiązania.
 // Odciąg zwykle jest dłuższy niż odległość ucha od uchwytu liny, więc uchwyt 4210 zsunięty po rurze pod to mocowanie (inaczej końcówka
@@ -1299,108 +1453,26 @@ lift_steady( glm::dvec2 const &Pivot, glm::dvec2 const &Tie, double const Above,
 // false - złożenie bez linki z uchwytem 4210 (niczego nie zmienia)
 bool
 tie_steady( catenary::cantilever_result &Result ) {
-    auto const find = [ &Result ]( std::string_view const Role ) -> catenary::cantilever_placement * {
-        for( auto &placement : Result.parts ) { if( placement.role == Role ) { return &placement; } }
-        return nullptr; };
     auto const *catalog { cantilevers() };
-    auto const *cord { find( "cord" ) };
-    auto const *cordpart { cord != nullptr && catalog != nullptr ? catalog->part( cord->part ) : nullptr };
-    if( find( "steady" ) == nullptr || find( "cord_clamp" ) == nullptr || cordpart == nullptr ) { return false; }
-    // uchwyt liny z punktami zawieszenia i mocowania linki
-    auto const *clampat { find( "messenger_clamp" ) };
-    auto const *clamppart { clampat != nullptr ? catalog->part( clampat->part ) : nullptr };
-    auto const hangs { clamppart != nullptr && std::hypot( clamppart->hook[ 0 ] - clamppart->end[ 0 ], clamppart->hook[ 1 ] - clamppart->end[ 1 ] ) > 1e-4 };
+    auto parts { tied_parts_of( Result ) };
+    if( catalog == nullptr || parts.steady == nullptr || parts.cordclamp == nullptr || parts.cord == nullptr ) { return false; }
+    steady_tie tie;
+    tie.cordpart = catalog->part( parts.cord->part );
+    if( tie.cordpart == nullptr ) { return false; }
+    auto const *clamppart { hanging_clamp( *catalog, parts.clamp ) };
     // linki w V: zostaje jedna, do mocowania uchwytu liny
-    auto const vee { find( "cord_2" ) != nullptr && hangs };
-    if( vee ) { std::erase_if( Result.parts, []( catenary::cantilever_placement const &Placement ) { return Placement.role == "cord_2"; } ); }
-    auto *steady { find( "steady" ) };
-    auto *cordclamp { find( "cord_clamp" ) };
-    auto *line { find( "cord" ) };
-    auto *clamp { find( "messenger_clamp" ) };
-    auto const *head { find( "steady_head" ) };
-    glm::dvec2 const pivot { head != nullptr ? head->position[ 1 ] : steady->position[ 1 ], head != nullptr ? head->position[ 2 ] : steady->position[ 2 ] };
-    glm::dvec3 const from { line->position[ 0 ], line->position[ 1 ], line->position[ 2 ] };
-    auto const to { stretch_end( *line, cordpart->length ) };
-    auto const length { glm::length( to - from ) };
-    // oś odciągu pomocniczego: od zaczepu przez uchwyt 4210; linka zaczyna się Above nad tą osią
-    glm::dvec2 const clampon { cordclamp->position[ 1 ], cordclamp->position[ 2 ] };
-    if( glm::length( clampon - pivot ) < 1e-3 ) { return false; }
-    auto const along { glm::normalize( clampon - pivot ) };
-    auto const above { std::max( 0.0, glm::dot( glm::dvec2 { from.y, from.z } - pivot, glm::dvec2 { along.y, -along.x } ) ) };
-    // punkt podwiązania: koniec linki; uchwyt liny ciągnięty linką tylko, gdy linka szła do jego mocowania (teowniki: do uchwytu na ukośniku)
-    glm::dvec2 hook;
-    glm::dvec2 end;
-    if( hangs ) {
-        hook = part_point( *clamp, clamppart->hook[ 0 ], clamppart->hook[ 1 ] );
-        end = part_point( *clamp, clamppart->end[ 0 ], clamppart->end[ 1 ] );
+    auto const vee { clamppart != nullptr && placement_of( Result, "cord_2" ) != nullptr };
+    if( vee ) {
+        std::erase_if( Result.parts, []( catenary::cantilever_placement const &Placement ) { return Placement.role == "cord_2"; } );
+        parts = tied_parts_of( Result );
     }
-    auto const pulled { hangs && ( vee || glm::length( end - glm::dvec2 { to.y, to.z } ) < 0.03 ) };
-    auto tie { pulled ? end : glm::dvec2 { to.y, to.z } };
-    // obejma 4210 zostaje na rurze odciągu pomocniczego (Jan 2026-12-01 / 2026-12-05: ucho wyjeżdżało daleko za koniec rury, gdy rura jest
-    // krótsza niż miejsce podwiązania): najdalej kTiedClampMargin od końca rury, dalej linka dłuższa niż minimum
-    auto const *steadypart { catalog->part( steady->part ) };
-    auto const scale { std::max( { steady->scale[ 0 ], steady->scale[ 1 ], steady->scale[ 2 ] } ) };
-    auto const reach { glm::length( glm::dvec2 { steady->position[ 1 ], steady->position[ 2 ] } - pivot )
-                     + ( steadypart != nullptr ? steadypart->length * scale : 0.0 ) - kTiedClampMargin };
-    steady_lift lift;
-    auto swing { 0.0 };
-    // uchwyt i odciąg ustawiają się nawzajem: kilka przybliżeń wystarcza (linka krótka, kąty małe)
-    for( int step = 0; step < 8; ++step ) {
-        if( false == lift_steady( pivot, tie, above, kTiedCord, lift ) ) { return false; }
-        if( steadypart != nullptr && steadypart->length > 0.0 && reach > 0.1 ) {
-            if( auto const on { glm::length( lift.foot - pivot ) }; on > reach ) {
-                glm::dvec2 const direction { std::cos( lift.angle ), std::sin( lift.angle ) };
-                lift.foot = pivot + direction * reach;
-                lift.start = lift.foot + glm::dvec2 { direction.y, -direction.x } * above;
-            }
-        }
-        if( false == pulled ) { break; }
-        swing = std::atan2( lift.start.y - hook.y, lift.start.x - hook.x ) - std::atan2( end.y - hook.y, end.x - hook.x );
-        tie = turned( end, swing, hook );
-    }
-    if( pulled ) { turn_part( *clamp, swing, hook ); }
-    turn_steady( Result, lift.angle - std::atan2( along.y, along.x ), pivot.x, pivot.y );
-    cordclamp = find( "cord_clamp" );
-    cordclamp->position[ 1 ] = lift.foot.x;
-    cordclamp->position[ 2 ] = lift.foot.y;
-    // linka w płaszczyźnie wysięgnika (Jan 2026-12-05: kausza nie siedziała w osi wysięgnika)
-    glm::dvec3 const tied { pulled ? clamp->position[ 0 ] : to.x, tie.x, tie.y };
-    glm::dvec3 const start { tied.x, lift.start.x, lift.start.y };
-    // linka nie przez obejmę 4210, tylko obok niej, od strony słupa (Jan 2026-12-06)
-    glm::dvec2 const direction { std::cos( lift.angle ), std::sin( lift.angle ) };
-    glm::dvec3 const axis { 0.0, direction.x, direction.y };
-    glm::dvec3 const beside { start - axis * kTiedWrapAside };
-    line = find( "cord" );
-    stretch_between( *line, beside, tied, cordpart->length );
-    // naddatek (Jan 2026-12-05 / 2026-12-06): przy uchwycie liny linka zagnieciona na gotowo z kauszą, dalej luźno: pętla wokół rury
-    // odciągu pomocniczego obok obejmy 4210 (od strony słupa, w osi obejmy chowała się w niej) i koniec zwisa pionowo kilkadziesiąt cm.
-    // Owinięcie 1,5 zwoju (ZAŁOŻENIE na oko). Ramion (łapek) w budowie nie ma (Jan 2026-12-06), więc bez obwiązki na nich
-    glm::dvec3 const across { 1.0, 0.0, 0.0 };
-    // pętla wokół pręta o osi Axis i promieniu Radius (zwoje przesuwają się o Pitch wzdłuż osi), od strony From
-    auto const loop = [ &across ]( std::vector<glm::dvec3> &Path, glm::dvec3 const &Centre, glm::dvec3 const &Axis, glm::dvec3 const &From, double const Radius, double const Pitch ) {
-        auto normal { From - Centre - Axis * glm::dot( From - Centre, Axis ) };
-        normal = glm::length( normal ) > 1e-6 ? glm::normalize( normal ) : glm::dvec3 { 0.0, 0.0, 1.0 };
-        auto const side { glm::length( glm::cross( Axis, normal ) ) > 1e-6 ? glm::normalize( glm::cross( Axis, normal ) ) : across };
-        int constexpr steps { 12 };
-        for( int k = 0; k <= steps; ++k ) {
-            auto const angle { 3.0 * std::numbers::pi * k / steps };
-            Path.push_back( Centre + normal * ( Radius * std::cos( angle ) ) + side * ( Radius * std::sin( angle ) ) + Axis * ( Pitch * k / steps ) );
-        }
-    };
-    auto const wrap { ( steadypart != nullptr ? steadypart->radius : 0.03 ) + cordpart->solid };
-    std::vector<glm::dvec3> path { beside };
-    loop( path, glm::dvec3 { start.x, lift.foot.x, lift.foot.y } - axis * kTiedWrapAside, axis, beside, wrap, -0.02 );
-    // koniec zwisa pionowo (Jan 2026-12-06: kutasika nie było widać)
-    path.push_back( path.back() + glm::dvec3 { 0.0, 0.0, -std::max( kTiedTail, length - glm::length( tied - start ) - 3.0 * std::numbers::pi * wrap ) } );
-    // kopia: dokładanie części przenosi wektor, wskaźnik na linkę przestaje wtedy być ważny
-    auto slack { *line };
-    slack.role = "cord_slack";
-    for( std::size_t k = 1; k < path.size(); ++k ) {
-        if( glm::length( path[ k ] - path[ k - 1 ] ) < 1e-4 ) { continue; }
-        auto loose { slack };
-        stretch_between( loose, path[ k - 1 ], path[ k ], cordpart->length );
-        Result.parts.push_back( loose );
-    }
+    tie.steadypart = catalog->part( parts.steady->part );
+    if( false == tie_axis( parts, tie ) ) { return false; }
+    tie.tie = { tie.to.y, tie.to.z };
+    if( clamppart != nullptr ) { tie_point( *parts.clamp, *clamppart, vee, tie ); }
+    tie_reach( *parts.steady, tie );
+    if( false == settle_tie( tie ) ) { return false; }
+    put_tie( Result, parts, tie );
     return true;
 }
 
