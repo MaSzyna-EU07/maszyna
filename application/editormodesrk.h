@@ -420,6 +420,8 @@ class srk_tool final : public editor_tool
 	struct signal_setting;
 	// the signals standing by the station, for the schematic
 	void survey_signals();
+	void place_mark(signal_mark &mark, glm::dvec2 const &at) const;
+	void mark_signal(standing_signal const &signal, std::string const &stem, std::vector<station::signal> &stops);
 	// the lengths of the station tracks, the signals given by them
 	void measure(std::vector<station::signal> const &Signals);
 	// km/h, the highest of the speeds the tracks of the open station are set to, 0 while none is

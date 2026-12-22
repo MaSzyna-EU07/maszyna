@@ -4862,6 +4862,41 @@ void srk_tool::set_lines(block_edit const *Edit)
 	work.finish(controlled, removed);
 }
 
+// the mark of a signal in the plot: on the track it stands by, to its side
+void srk_tool::place_mark(signal_mark &mark, glm::dvec2 const &at) const
+{
+	mark.drawn = m_plot.at(at);
+	auto nearest{6.0};
+	for (std::size_t path = 0; path < m_layout->paths.size(); ++path)
+		for (std::size_t k = 0; k < m_layout->paths[path].schematic.size(); ++k)
+			if (auto const &point{m_layout->paths[path].schematic[k]}; glm::distance(point, at) < nearest)
+			{
+				nearest = glm::distance(point, at);
+				mark.drawn = m_plot.paths[path][k];
+				mark.side = at.y > point.y ? 1.0f : -1.0f;
+			}
+}
+
+// a signal standing by the station marked in the schematic, a main or a shunting one put among those the trains stop by
+void srk_tool::mark_signal(standing_signal const &signal, std::string const &stem, std::vector<station::signal> &stops)
+{
+	if (gap_to(*m_layout, signal.position) > 8.0)
+		return;
+	auto const travel{travel_of(signal.yaw)};
+	auto const at{station::project(*m_layout, signal.position)};
+	auto const ahead{station::project(*m_layout, signal.position + glm::dvec3{travel.x, 0.0, travel.y} * 5.0)};
+	auto const unfit{std::any_of(m_heads.begin(), m_heads.end(), [&](head_check const &Head) { return Head.instance == signal.instance && (false == Head.fits || false == Head.problems.empty()); })};
+	m_signal_marks.emplace_back(signal_mark{at, ahead.x > at.x, signal_shown(signal.name, stem), signal.position + glm::dvec3{0.0, signal.kind == "shunt" ? 3.0 : 7.0, 0.0}, unfit});
+	place_mark(m_signal_marks.back(), at);
+	if (signal.kind != "main" && signal.kind != "shunt")
+		return;
+	station::signal stop;
+	stop.name = signal_shown(signal.name, stem);
+	stop.point = signal.position;
+	stop.travel = glm::dvec3{travel.x, 0.0, travel.y};
+	stops.push_back(std::move(stop));
+}
+
 void srk_tool::survey_signals()
 {
 	m_signal_marks.clear();
@@ -4888,34 +4923,7 @@ void srk_tool::survey_signals()
 	auto const stem{stem_of_open()};
 	std::vector<station::signal> stops;
 	for (auto const &signal : standing)
-	{
-		if (gap_to(*m_layout, signal.position) > 8.0)
-			continue;
-		auto const travel{travel_of(signal.yaw)};
-		auto const at{station::project(*m_layout, signal.position)};
-		auto const ahead{station::project(*m_layout, signal.position + glm::dvec3{travel.x, 0.0, travel.y} * 5.0)};
-		auto const unfit{std::any_of(m_heads.begin(), m_heads.end(), [&](head_check const &Head) { return Head.instance == signal.instance && (false == Head.fits || false == Head.problems.empty()); })};
-		m_signal_marks.emplace_back(signal_mark{at, ahead.x > at.x, signal_shown(signal.name, stem), signal.position + glm::dvec3{0.0, signal.kind == "shunt" ? 3.0 : 7.0, 0.0}, unfit});
-		// in the plot on the track it stands by, to its side
-		auto &mark{m_signal_marks.back()};
-		mark.drawn = m_plot.at(at);
-		auto nearest{6.0};
-		for (std::size_t path = 0; path < m_layout->paths.size(); ++path)
-			for (std::size_t k = 0; k < m_layout->paths[path].schematic.size(); ++k)
-				if (auto const &point{m_layout->paths[path].schematic[k]}; glm::distance(point, at) < nearest)
-				{
-					nearest = glm::distance(point, at);
-					mark.drawn = m_plot.paths[path][k];
-					mark.side = at.y > point.y ? 1.0f : -1.0f;
-				}
-		if (signal.kind != "main" && signal.kind != "shunt")
-			continue;
-		station::signal stop;
-		stop.name = signal_shown(signal.name, stem);
-		stop.point = signal.position;
-		stop.travel = glm::dvec3{travel.x, 0.0, travel.y};
-		stops.push_back(std::move(stop));
-	}
+		mark_signal(signal, stem, stops);
 	measure(stops);
 }
 
