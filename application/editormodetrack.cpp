@@ -1624,6 +1624,203 @@ void editor_mode::render_path_events(TTrack &Track)
 		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("No such events: %s"), m_track_events_missing.c_str());
 }
 
+// the track at a glance: tiles of its length, radius, grade, cant and speed, going on to the next row at the edge
+void editor_mode::render_path_tiles(TTrack const *track) const
+{
+	auto const &path{track->m_paths.front()};
+	geometry::bezier const curve{path};
+	auto const length{curve.plan_length()};
+	auto const first{curve.first(0.5)};
+	auto const second{curve.second(0.5)};
+	auto const speed{std::hypot(first.x, first.z)};
+	auto const bend{speed > 1e-9 ? std::abs(first.x * second.z - first.z * second.x) / (speed * speed * speed) : 0.0};
+	auto const straight{editor_track::is_straight(*track, m_straights.tolerance) || bend < 1e-5};
+	auto const rise{path.points[segment_data::point::end].y - path.points[segment_data::point::start].y};
+	auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
+	metric_tiles({{format("%.2f m", track->Length()), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
+	              {straight ? std::string{STR_C("straight")} : format("R %.0f m", 1.0 / bend), STR_C("plan"), straight ? IM_COL32(255, 255, 255, 230) : overlay_color::grip},
+	              {format("%+.1f mm/m", length > 1e-6 ? rise / length * 1000.0 : 0.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
+	              {format("%.0f mm", 1500.0 * std::sin(glm::radians(static_cast<double>(roll)))), STR_C("cant"), IM_COL32(240, 170, 60, 255)},
+	              {editor_track::velocity(*track) > 0.0 ? format("%.0f km/h", editor_track::velocity(*track)) : std::string{"-"}, STR_C("speed"), ImGui::GetColorU32(ImGuiCol_Text)}});
+}
+
+// the buttons of a switch by its name: to its tool, and thrown over
+void editor_mode::render_path_switch_buttons(TTrack *track)
+{
+	if (track->eType == tt_Switch && m_track_tab == track_tab::path)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(ui::with_key(STR_C("Edit the switch"), editor_commands::command::tracks_switch)))
+			show_track_tab(track_tab::turnout);
+		item_tooltip("A switch: the turnout tool sets its geometry, side and drive");
+	}
+	if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(ui::with_key(STR_C("Throw"), editor_commands::command::tracks_throw_switch)))
+			throw_switch(*track);
+		item_tooltip(track->SwitchExtension->CurrentIndex ? "Set to the diverging track: throws it over to the main one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track"
+		                                                   : "Set to the main track: throws it over to the diverging one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track");
+	}
+}
+
+// the field of the geometry of the path just drawn: what the track was as its edit started, one step of the history as it ends
+void editor_mode::finish_path_field(TTrack *track, editor_track::state const &before)
+{
+	if (ImGui::IsItemActivated())
+		m_track_field_before = before;
+	if (ImGui::IsItemDeactivatedAfterEdit())
+	{
+		push_track_snapshot({{track, m_track_field_before}});
+		editor_track::commit({track});
+	}
+}
+
+namespace
+{
+bool is_finite(glm::dvec3 const &Point)
+{
+	return std::isfinite(Point.x) && std::isfinite(Point.y) && std::isfinite(Point.z);
+}
+} // namespace
+
+// the points of the path to pick
+void editor_mode::render_path_points(TTrack const *track, int const i)
+{
+	for (auto const kind : kPointKinds)
+	{
+		editor_track::point_ref const point{i, kind};
+		if (kind != editor_track::point_kind::start)
+			ImGui::SameLine();
+		std::string label = point_label(kind);
+		if (editor_track::is_end(kind))
+			label += editor_track::is_connected(*track, point) ? " (+)" : " (-)";
+		if (ImGui::Selectable(label.c_str(), m_track_point == point, 0, ImVec2(90.0f, 0.0f)))
+			m_track_point = (m_track_point == point ? editor_track::point_ref{} : point);
+	}
+	item_tooltip("(+) joined with another track, (-) a free end");
+}
+
+// the place of the end picked, or its control vector
+void editor_mode::render_path_point_fields(TTrack *track, segment_data &path, editor_track::state const &before)
+{
+	auto const kind{m_track_point.kind};
+	if (editor_track::is_end(kind))
+	{
+		auto position = path.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end];
+		if (ImGui::DragScalarN("x, y, z##point", ImGuiDataType_Double, glm::value_ptr(position), 3, 0.01f, nullptr, nullptr, "%.3f") && is_finite(position))
+			editor_track::move_point(*track, m_track_point, position);
+		item_tooltip("The place of the end, x, y (height) and z in m: drag to move it, Ctrl+click to type the value");
+		finish_path_field(track, before);
+	}
+	else
+	{
+		auto &vector{path.points[kind == editor_track::point_kind::control1 ? segment_data::point::control1 : segment_data::point::control2]};
+		auto typed{vector};
+		if (ImGui::DragScalarN(STR_C("vector##point"), ImGuiDataType_Double, glm::value_ptr(typed), 3, 0.01f, nullptr, nullptr, "%.3f") && is_finite(typed) && glm::length(typed) < 1e5)
+			vector = typed;
+		item_tooltip("Control vector, relative to its end, x, y and z in m; zero for a straight");
+		finish_path_field(track, before);
+	}
+}
+
+// the rows of the cant and of the radius of the path
+void editor_mode::render_path_cant_fields(TTrack *track, segment_data &path, editor_track::state const &before)
+{
+	field_row("Cant (mm)");
+	auto const lift = [](float const Roll) { return static_cast<float>(1500.0 * std::sin(glm::radians(static_cast<double>(Roll)))); };
+	auto const roll = [](float const Lift) { return static_cast<float>(glm::degrees(std::asin(std::clamp(static_cast<double>(Lift) / 1500.0, -1.0, 1.0)))); };
+	if (std::array<float, 2> cants{lift(path.rolls[0]), lift(path.rolls[1])}; ImGui::DragFloat2("##roll", cants.data(), 0.5f, -388.0f, 388.0f, "%.0f") && std::isfinite(cants[0]) && std::isfinite(cants[1]))
+		path.rolls = {roll(cants[0]), roll(cants[1])};
+	item_tooltip("Cant at the start and at the end: how much higher one rail is, + raises the left rail looking along the path");
+	finish_path_field(track, before);
+	field_row("Radius (m)");
+	if (auto radius{path.radius}; ImGui::InputFloat("##radius", &radius, 0.0f, 0.0f, "%.1f") && std::isfinite(radius))
+		path.radius = radius;
+	item_tooltip("Radius stored with the path in the scenery; the shape itself comes from the control vectors");
+	finish_path_field(track, before);
+}
+
+// one path of the track: its points, the numbers of the one picked, the cant and the radius
+void editor_mode::render_path_shape(TTrack *track, int const i, bool const geometry, editor_track::state const &before)
+{
+	ImGui::PushID(i);
+	if (track->m_paths.size() > 1)
+		ImGui::TextDisabled(STR_C("Path %d"), i + 1);
+	render_path_points(track, i);
+
+	auto &path = track->m_paths[i];
+	// the second path of a tributary is only kept to be written back, nothing is drawn nor run on it
+	if (false == geometry || (track->m_tributary && i > 0))
+	{
+		auto const &start = path.points[segment_data::point::start];
+		auto const &end = path.points[segment_data::point::end];
+		ImGui::TextDisabled(STR_C("Start (%.2f, %.2f, %.2f)  End (%.2f, %.2f, %.2f)"), start.x, start.y, start.z, end.x, end.y, end.z);
+		ImGui::PopID();
+		return;
+	}
+	ImGui::PushItemWidth(-110.0f);
+	if (m_track_point.valid() && m_track_point.path == i)
+		render_path_point_fields(track, path, before);
+	auto const cantradius{ImGui::TreeNode(STR_C("Cant and radius"))};
+	item_tooltip("The cant at both ends of the path in mm and the radius it keeps in the scenery, in m");
+	if (cantradius)
+	{
+		if (begin_fields("##cantradius", 0.3f))
+		{
+			render_path_cant_fields(track, path, before);
+			ImGui::EndTable();
+		}
+		if (ImGui::Button(STR_C("Straighten"), ImVec2(-FLT_MIN, 0.0f)))
+		{
+			push_track_snapshot({{track, before}});
+			path.points[segment_data::point::control1] = glm::dvec3{};
+			path.points[segment_data::point::control2] = glm::dvec3{};
+			path.radius = 0.0f;
+			editor_track::commit({track});
+		}
+		item_tooltip("Removes the control vectors and the radius, the path becomes a straight between its ends");
+		ImGui::TreePop();
+	}
+	ImGui::PopItemWidth();
+	ImGui::PopID();
+}
+
+// how the ends dragged snap
+void editor_mode::render_path_snapping(bool const geometry)
+{
+	auto const snapping{geometry && ImGui::TreeNode(STR_C("Snapping of the ends"))};
+	if (geometry)
+		item_tooltip("How close a dragged free end has to come to another one to join it, and what joining it does");
+	if (snapping)
+	{
+		if (begin_fields("##snapfields", 0.45f))
+		{
+			field_row("Snap radius (m)");
+			ImGui::DragFloat("##snapradius", &m_track_snap_radius, 0.05f, 0.0f, 50.0f, "%.2f");
+			item_tooltip("How far, in m, a dragged free end, or the cursor laying a track or a switch, reaches for another free end to join on release. A free end close to the cursor on the screen is taken first, whatever this distance; 0: only those");
+			ImGui::EndTable();
+		}
+		toggle_chips("snapflags", {{STR_C("Align with snapped path"), &m_track_align_tangent, "On joining, the end also takes over the direction of the other path, so the joint has no kink"},
+		                           {STR_C("Drag connected ends"), &m_track_drag_connected, "Dragging a joined end, or moving and turning the whole path or switch,\nmoves the ends of the neighbouring paths with it"}});
+		ImGui::TreePop();
+	}
+}
+
+// the shape is given by dragging in the view, the numbers are for the exact values
+void editor_mode::render_path_geometry(TTrack *track, bool const geometry)
+{
+	auto const before = editor_track::capture(*track);
+	auto const shape{ImGui::CollapsingHeader(track->eType == tt_Switch ? STR_C("Geometry of the paths") : STR_C("Geometry"))};
+	item_tooltip("The ends and the control vectors of each path, in m, typed or dragged; its cant and radius; how a dragged end snaps");
+	if (shape)
+	{
+		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
+			render_path_shape(track, i, geometry, before);
+		render_path_snapping(geometry);
+	}
+}
+
 void editor_mode::render_path_ui()
 {
 	auto *track = selected_track();
@@ -1641,43 +1838,12 @@ void editor_mode::render_path_ui()
 	render_track_name(*track);
 	ImGui::TextDisabled("%s, %.2f m", STR_C(track_type_name(*track)), track->Length());
 	if (track->eType == tt_Normal && false == track->m_paths.empty())
-	{
-		// the track at a glance: tiles of its length, radius, grade, cant and speed, going on to the next row at the edge
-		auto const &path{track->m_paths.front()};
-		geometry::bezier const curve{path};
-		auto const length{curve.plan_length()};
-		auto const first{curve.first(0.5)};
-		auto const second{curve.second(0.5)};
-		auto const speed{std::hypot(first.x, first.z)};
-		auto const bend{speed > 1e-9 ? std::abs(first.x * second.z - first.z * second.x) / (speed * speed * speed) : 0.0};
-		auto const straight{editor_track::is_straight(*track, m_straights.tolerance) || bend < 1e-5};
-		auto const rise{path.points[segment_data::point::end].y - path.points[segment_data::point::start].y};
-		auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
-		metric_tiles({{format("%.2f m", track->Length()), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
-		              {straight ? std::string{STR_C("straight")} : format("R %.0f m", 1.0 / bend), STR_C("plan"), straight ? IM_COL32(255, 255, 255, 230) : overlay_color::grip},
-		              {format("%+.1f mm/m", length > 1e-6 ? rise / length * 1000.0 : 0.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
-		              {format("%.0f mm", 1500.0 * std::sin(glm::radians(static_cast<double>(roll)))), STR_C("cant"), IM_COL32(240, 170, 60, 255)},
-		              {editor_track::velocity(*track) > 0.0 ? format("%.0f km/h", editor_track::velocity(*track)) : std::string{"-"}, STR_C("speed"), ImGui::GetColorU32(ImGuiCol_Text)}});
-	}
+		render_path_tiles(track);
 	std::string reason;
 	bool const geometry = editor_track::can_edit_geometry(*track, reason);
 	if (false == geometry)
 		ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), STR_C("Geometry locked: %s"), reason.c_str());
-	if (track->eType == tt_Switch && m_track_tab == track_tab::path)
-	{
-		ImGui::SameLine();
-		if (ImGui::SmallButton(ui::with_key(STR_C("Edit the switch"), editor_commands::command::tracks_switch)))
-			show_track_tab(track_tab::turnout);
-		item_tooltip("A switch: the turnout tool sets its geometry, side and drive");
-	}
-	if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
-	{
-		ImGui::SameLine();
-		if (ImGui::SmallButton(ui::with_key(STR_C("Throw"), editor_commands::command::tracks_throw_switch)))
-			throw_switch(*track);
-		item_tooltip(track->SwitchExtension->CurrentIndex ? "Set to the diverging track: throws it over to the main one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track"
-		                                                   : "Set to the main track: throws it over to the diverging one. In the editor only, to see the blades and the route; the simulation starts with the switches set to the main track");
-	}
+	render_path_switch_buttons(track);
 	// the template of a switch, a slip or a crossing, another one picked in place
 	if (geometry)
 		render_switch_template(*track, true);
@@ -1688,133 +1854,8 @@ void editor_mode::render_path_ui()
 	render_track_properties(tracks);
 	render_track_style(tracks);
 	render_path_events(*track);
-	// the shape is given by dragging in the view, the numbers are for the exact values
-	if (m_track_tab != track_tab::path)
-		return;
-
-	auto const before = editor_track::capture(*track);
-	enum class rebuild { none, parameters, geometry };
-	auto const finish_edit = [&](rebuild const Rebuild) {
-		if (ImGui::IsItemActivated())
-			m_track_field_before = before;
-		if (ImGui::IsItemDeactivatedAfterEdit())
-		{
-			push_track_snapshot({{track, m_track_field_before}});
-			switch (Rebuild)
-			{
-			case rebuild::geometry: editor_track::commit({track}); break;
-			case rebuild::parameters: editor_track::commit_parameters(*track); break;
-			default: track->mark_dirty(); break;
-			}
-		}
-	};
-
-	auto const finite = [](glm::dvec3 const &Point) { return std::isfinite(Point.x) && std::isfinite(Point.y) && std::isfinite(Point.z); };
-	auto const shape{ImGui::CollapsingHeader(track->eType == tt_Switch ? STR_C("Geometry of the paths") : STR_C("Geometry"))};
-	item_tooltip("The ends and the control vectors of each path, in m, typed or dragged; its cant and radius; how a dragged end snaps");
-	if (shape)
-	{
-		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
-		{
-			ImGui::PushID(i);
-			if (track->m_paths.size() > 1)
-				ImGui::TextDisabled(STR_C("Path %d"), i + 1);
-			for (auto const kind : kPointKinds)
-			{
-				editor_track::point_ref const point{i, kind};
-				if (kind != editor_track::point_kind::start)
-					ImGui::SameLine();
-				std::string label = point_label(kind);
-				if (editor_track::is_end(kind))
-					label += editor_track::is_connected(*track, point) ? " (+)" : " (-)";
-				if (ImGui::Selectable(label.c_str(), m_track_point == point, 0, ImVec2(90.0f, 0.0f)))
-					m_track_point = (m_track_point == point ? editor_track::point_ref{} : point);
-			}
-			item_tooltip("(+) joined with another track, (-) a free end");
-
-			auto &path = track->m_paths[i];
-			// the second path of a tributary is only kept to be written back, nothing is drawn nor run on it
-			if (false == geometry || (track->m_tributary && i > 0))
-			{
-				auto const &start = path.points[segment_data::point::start];
-				auto const &end = path.points[segment_data::point::end];
-				ImGui::TextDisabled(STR_C("Start (%.2f, %.2f, %.2f)  End (%.2f, %.2f, %.2f)"), start.x, start.y, start.z, end.x, end.y, end.z);
-				ImGui::PopID();
-				continue;
-			}
-			ImGui::PushItemWidth(-110.0f);
-			if (m_track_point.valid() && m_track_point.path == i)
-			{
-				auto const kind{m_track_point.kind};
-				if (editor_track::is_end(kind))
-				{
-					auto position = path.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end];
-					if (ImGui::DragScalarN("x, y, z##point", ImGuiDataType_Double, glm::value_ptr(position), 3, 0.01f, nullptr, nullptr, "%.3f") && finite(position))
-						editor_track::move_point(*track, m_track_point, position);
-					item_tooltip("The place of the end, x, y (height) and z in m: drag to move it, Ctrl+click to type the value");
-					finish_edit(rebuild::geometry);
-				}
-				else
-				{
-					auto &vector{path.points[kind == editor_track::point_kind::control1 ? segment_data::point::control1 : segment_data::point::control2]};
-					auto typed{vector};
-					if (ImGui::DragScalarN(STR_C("vector##point"), ImGuiDataType_Double, glm::value_ptr(typed), 3, 0.01f, nullptr, nullptr, "%.3f") && finite(typed) && glm::length(typed) < 1e5)
-						vector = typed;
-					item_tooltip("Control vector, relative to its end, x, y and z in m; zero for a straight");
-					finish_edit(rebuild::geometry);
-				}
-			}
-			auto const cantradius{ImGui::TreeNode(STR_C("Cant and radius"))};
-			item_tooltip("The cant at both ends of the path in mm and the radius it keeps in the scenery, in m");
-			if (cantradius)
-			{
-				if (begin_fields("##cantradius", 0.3f))
-				{
-					field_row("Cant (mm)");
-					auto const lift = [](float const Roll) { return static_cast<float>(1500.0 * std::sin(glm::radians(static_cast<double>(Roll)))); };
-					auto const roll = [](float const Lift) { return static_cast<float>(glm::degrees(std::asin(std::clamp(static_cast<double>(Lift) / 1500.0, -1.0, 1.0)))); };
-					if (std::array<float, 2> cants{lift(path.rolls[0]), lift(path.rolls[1])}; ImGui::DragFloat2("##roll", cants.data(), 0.5f, -388.0f, 388.0f, "%.0f") && std::isfinite(cants[0]) && std::isfinite(cants[1]))
-						path.rolls = {roll(cants[0]), roll(cants[1])};
-					item_tooltip("Cant at the start and at the end: how much higher one rail is, + raises the left rail looking along the path");
-					finish_edit(rebuild::geometry);
-					field_row("Radius (m)");
-					if (auto radius{path.radius}; ImGui::InputFloat("##radius", &radius, 0.0f, 0.0f, "%.1f") && std::isfinite(radius))
-						path.radius = radius;
-					item_tooltip("Radius stored with the path in the scenery; the shape itself comes from the control vectors");
-					finish_edit(rebuild::geometry);
-					ImGui::EndTable();
-				}
-				if (ImGui::Button(STR_C("Straighten"), ImVec2(-FLT_MIN, 0.0f)))
-				{
-					push_track_snapshot({{track, before}});
-					path.points[segment_data::point::control1] = glm::dvec3{};
-					path.points[segment_data::point::control2] = glm::dvec3{};
-					path.radius = 0.0f;
-					editor_track::commit({track});
-				}
-				item_tooltip("Removes the control vectors and the radius, the path becomes a straight between its ends");
-				ImGui::TreePop();
-			}
-			ImGui::PopItemWidth();
-			ImGui::PopID();
-		}
-		auto const snapping{geometry && ImGui::TreeNode(STR_C("Snapping of the ends"))};
-		if (geometry)
-			item_tooltip("How close a dragged free end has to come to another one to join it, and what joining it does");
-		if (snapping)
-		{
-			if (begin_fields("##snapfields", 0.45f))
-			{
-				field_row("Snap radius (m)");
-				ImGui::DragFloat("##snapradius", &m_track_snap_radius, 0.05f, 0.0f, 50.0f, "%.2f");
-				item_tooltip("How far, in m, a dragged free end, or the cursor laying a track or a switch, reaches for another free end to join on release. A free end close to the cursor on the screen is taken first, whatever this distance; 0: only those");
-				ImGui::EndTable();
-			}
-			toggle_chips("snapflags", {{STR_C("Align with snapped path"), &m_track_align_tangent, "On joining, the end also takes over the direction of the other path, so the joint has no kink"},
-			                           {STR_C("Drag connected ends"), &m_track_drag_connected, "Dragging a joined end, or moving and turning the whole path or switch,\nmoves the ends of the neighbouring paths with it"}});
-			ImGui::TreePop();
-		}
-	}
+	if (m_track_tab == track_tab::path)
+		render_path_geometry(track, geometry);
 }
 
 

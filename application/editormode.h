@@ -3708,6 +3708,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static void hidden_gizmo_key_hints(std::vector<key_hint> &hints);
 	void delete_double_switch(double_switch const &set);
 	void delete_slip(slip_set const &slip);
+	void render_path_tiles(TTrack const *track) const;
+	void render_path_switch_buttons(TTrack *track);
+	void finish_path_field(TTrack *track, editor_track::state const &before);
+	void render_path_points(TTrack const *track, int const i);
+	void render_path_point_fields(TTrack *track, segment_data &path, editor_track::state const &before);
+	void render_path_cant_fields(TTrack *track, segment_data &path, editor_track::state const &before);
+	void render_path_shape(TTrack *track, int const i, bool const geometry, editor_track::state const &before);
+	void render_path_snapping(bool const geometry);
+	void render_path_geometry(TTrack *track, bool const geometry);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
