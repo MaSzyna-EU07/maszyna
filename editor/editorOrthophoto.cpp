@@ -520,26 +520,65 @@ bool may_be_black(image const &Image)
 	return editor_foreign::black_share(Image.rgba) > 0.002;
 }
 
+// a map layer: its tiles alone, anywhere (its larger tiles at larger textures)
+bool load_layer(http_client &Client, tile_request const &Request, image &Out, bool &Empty, std::string &Error, stop_check const &Stop)
+{
+	Empty = false;
+	auto const pixels{std::min(Request.level, hires_pixels)};
+	Out.height = pixels;
+	Out.width = Out.height;
+	if (false == editor_foreign::layer(Client, Request.layer, tile_area(Request.ix, Request.iy, Request.size), pixels, Out.rgba, cache_root() / "foreign", Error, Stop))
+		return false;
+	if (std::ranges::none_of(Out.rgba, [](std::uint8_t const Value) { return Value != 0; }))
+	{
+		Empty = true;
+		Out = image{};
+	}
+	return true;
+}
+
+// the imagery of geoportal.gov.pl with what it doesn't have told: transparent, or none at all. Whole: it has everything
+bool load_national(http_client &Client, tile_request const &Request, image &Out, bool &Whole, std::string &Error, stop_check const &Stop, stop_check const &Superseded)
+{
+	Whole = false;
+	bool none{false};
+	if (false == load_polish(Client, Request, Out, none, Error, Stop, Superseded))
+		return false;
+	if (none)
+	{
+		Out = image{};
+		return true;
+	}
+	if (false == may_have_holes(Out))
+	{
+		// inside the country: as it is, the high-resolution imagery included
+		Whole = false == may_be_black(Out);
+		return true;
+	}
+	// where it has nothing exactly: the png of the standard imagery is transparent there
+	std::vector<std::uint8_t> data;
+	return fetch(Client, wms_url(Request, false, standard_pixels, true), cache_file(Request, false, std::to_string(standard_pixels) + ".png"), data, Error, Stop) && decode(data, Out, Error);
+}
+
+// the imagery of geoportal.gov.pl made ready to be filled from the other sources: at the size asked for, let through where it has nothing
+void prepare_national(image &Image, int const Pixels)
+{
+	if (Image.width > 0)
+		while (Image.width > Pixels && Image.width > 1)
+			halve(Image);
+	// the black where it has nothing: let through, at the size it's shown at (the patch then needs 7 px of it)
+	if (Image.width > 0 && may_be_black(Image))
+		editor_foreign::clear_black(Image.rgba, Image.width, Image.height);
+	if (Image.width != Pixels || Image.height != Pixels)
+		Image = image{};
+}
+
 // the tile from geoportal.gov.pl, and where it has nothing from the sources of editor_foreign
 bool load_tile(http_client &Client, tile_request const &Request, image &Out, bool &Empty, std::string &Error, stop_check const &Stop, stop_check const &Superseded)
 {
-	auto const area{tile_area(Request.ix, Request.iy, Request.size)};
 	if (false == Request.layer.empty())
-	{
-		// a map layer: its tiles alone, anywhere (its larger tiles at larger textures)
-		Empty = false;
-		auto const pixels{std::min(Request.level, hires_pixels)};
-		Out.height = pixels;
-		Out.width = Out.height;
-		if (false == editor_foreign::layer(Client, Request.layer, area, pixels, Out.rgba, cache_root() / "foreign", Error, Stop))
-			return false;
-		if (std::none_of(Out.rgba.begin(), Out.rgba.end(), [](std::uint8_t const Value) { return Value != 0; }))
-		{
-			Empty = true;
-			Out = image{};
-		}
-		return true;
-	}
+		return load_layer(Client, Request, Out, Empty, Error, Stop);
+	auto const area{tile_area(Request.ix, Request.iy, Request.size)};
 	if (false == editor_foreign::reaches(editor_foreign::kind::ortho, area))
 		return load_polish(Client, Request, Out, Empty, Error, Stop, Superseded);
 	Empty = false;
@@ -548,34 +587,16 @@ bool load_tile(http_client &Client, tile_request const &Request, image &Out, boo
 	image polish;
 	if (in_service_area(Request.ix, Request.iy))
 	{
-		bool none{false};
-		if (false == load_polish(Client, Request, polish, none, Error, Stop, Superseded))
+		bool whole{false};
+		if (false == load_national(Client, Request, polish, whole, Error, Stop, Superseded))
 			return false;
-		if (none)
-			polish = image{};
-		else if (false == may_have_holes(polish) && false == may_be_black(polish))
+		if (whole)
 		{
-			// inside the country: as it is, the high-resolution imagery included
 			Out = std::move(polish);
 			return true;
 		}
-		else if (may_have_holes(polish))
-		{
-			// where it has nothing exactly: the png of the standard imagery is transparent there
-			std::vector<std::uint8_t> data;
-			if (false == fetch(Client, wms_url(Request, false, standard_pixels, true), cache_file(Request, false, std::to_string(standard_pixels) + ".png"), data, Error, Stop) ||
-			    false == decode(data, polish, Error))
-				return false;
-		}
 	}
-	if (polish.width > 0)
-		while (polish.width > pixels && polish.width > 1)
-			halve(polish);
-	// the black where it has nothing: let through, at the size it's shown at (the patch then needs 7 px of it)
-	if (polish.width > 0 && may_be_black(polish))
-		editor_foreign::clear_black(polish.rgba, polish.width, polish.height);
-	if (polish.width != pixels || polish.height != pixels)
-		polish = image{};
+	prepare_national(polish, pixels);
 	Out.width = pixels;
 	Out.height = pixels;
 	Out.rgba = std::move(polish.rgba);
