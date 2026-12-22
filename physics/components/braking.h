@@ -234,8 +234,6 @@ struct Braking
 	double cylinderPressureRate = 0.0; // how fast it changes, averaged over about a second [bar/s], see accelerating()
 	double independentCylinderPressure = 0.0; // the pressure in the cylinders from the independent brake
 	IndependentBrakeWatch independentWatch; // of the independent brake of the Traxx kind applied while running
-	double independentAckLeft = 0.0; // how long the traction is still let have with it applied [s], LocalBrakeTraxxAck
-	bool independentTractionAsked = false; // the controller asked for traction at the step before
 	double pipeCylinderPressure = 0.0; // the pressure in the cylinders from the brake pipe
 	double equivalentPipePressure = 0.0; // the pressure of the brake pipe of the consist
 	double pipeLimiterPressure = 0.0; // the pressure the stabiliser holds

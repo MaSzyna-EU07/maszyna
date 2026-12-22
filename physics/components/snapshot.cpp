@@ -368,7 +368,6 @@ struct physics::Vehicle::snapshot_members
 		Visit("eimicanalog", V.eimicAnalog);
 		Visit("eimicreal", V.eimicReal);
 		Visit("eimlocalbrake", V.eim_localbrake);
-		Visit("localbrakeackleft", V.brakes.independentAckLeft);
 		Visit("anpos", V.anPos);
 		Visit("speedctrl", V.SpeedCtrlValue);
 		Visit("mainsinit", P.lineBreaker.initCountdown);
@@ -435,7 +434,6 @@ struct physics::Vehicle::snapshot_members
 		Visit("unlockpipe", V.brakes.pipeLock.unlockPressed);
 		Visit("departuresignal", V.departureSignalOn);
 		Visit("sanddoseauto", V.SandDoseAuto);
-		Visit("localbrakeasked", V.brakes.independentTractionAsked);
 		Visit("sanddoseautoallow", V.SandDoseAutoAllow);
 		Visit("inspectorcutout", V.brakes.cutOutByInspector);
 		Visit("physicactivation", V.physicActivation);
@@ -1032,10 +1030,16 @@ struct physics::Vehicle::snapshot_members
 		Entry.set("springbrakepress", spring.pressure);
 		if (spring.cylinder != nullptr)
 			capture_reservoir(Entry, "springbrakevolume", *spring.cylinder);
-		// the watch over the independent brake of the Traxx kind, only where it has counted something
-		if (auto const watch{V.brakes.independentWatch.Save()}; watch.time > 0.0 || watch.distance > 0.0 || watch.braking)
+		// the watch over the independent brake of the Traxx kind, only where it has counted something, and the traction
+		// it acknowledged, only where there is some
+		auto const watch{V.brakes.independentWatch.Save()};
+		if (watch.time > 0.0 || watch.distance > 0.0 || watch.braking)
 		{
 			Entry.set("locbrakewatchtime", watch.time).set("locbrakewatchdistance", watch.distance).set("locbrakewatchbraking", watch.braking);
+		}
+		if (watch.ackLeft > 0.0 || watch.tractionAsked)
+		{
+			Entry.set("localbrakeackleft", watch.ackLeft).set("localbrakeasked", watch.tractionAsked);
 		}
 	}
 
@@ -1114,6 +1118,8 @@ struct physics::Vehicle::snapshot_members
 		Entry.get("locbrakewatchtime", watch.time);
 		Entry.get("locbrakewatchdistance", watch.distance);
 		Entry.get("locbrakewatchbraking", watch.braking);
+		Entry.get("localbrakeackleft", watch.ackLeft);
+		Entry.get("localbrakeasked", watch.tractionAsked);
 		V.brakes.independentWatch.Restore(watch);
 	}
 

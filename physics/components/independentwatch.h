@@ -39,20 +39,28 @@ class IndependentBrakeWatch
 	bool IsBraking() const { return braking; }
 	// the warning before the distance
 	bool IsWarning() const { return false == braking && config.warning > 0.0 && distance >= config.warning; }
+	// a step of the traction held by the brake applied, with or without the watch: the controller moved from 0 into
+	// traction acknowledges the brake, and the traction is let have for AckTime [s] (LocalBrakeTraxxAck; 0, never).
+	// true while the traction asked for is held off
+	bool UpdateTractionAck(bool Applied, bool TractionAsked, double AckTime, double Dt);
 
 	struct State
 	{
 		double time{0.0};
 		double distance{0.0};
 		bool braking{false};
+		double ackLeft{0.0};
+		bool tractionAsked{false};
 	};
-	State Save() const { return {time, distance, braking}; }
+	State Save() const { return {time, distance, braking, ackLeft, tractionAsked}; }
 	void Restore(State const &Saved);
 
   private:
 	double time{0.0}; // applied over the speed [s]
 	double distance{0.0}; // applied [m]
 	bool braking{false};
+	double ackLeft{0.0}; // how long the traction is still let have with the brake applied [s]
+	bool tractionAsked{false}; // the controller asked for traction at the step before
 };
 
 } // namespace physics

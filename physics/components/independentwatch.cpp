@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/components/independentwatch.h"
 
+#include <algorithm>
 #include <cmath>
 
 void physics::IndependentBrakeWatch::Update(bool const Applied, double const Speed, double const Dt)
@@ -38,9 +39,23 @@ void physics::IndependentBrakeWatch::Update(bool const Applied, double const Spe
 	braking = (config.time > 0.0 && time >= config.time) || (config.distance > 0.0 && distance >= config.distance);
 }
 
+bool physics::IndependentBrakeWatch::UpdateTractionAck(bool const Applied, bool const TractionAsked, double const AckTime, double const Dt)
+{
+	if (Applied && TractionAsked && false == tractionAsked && AckTime > 0.0)
+	{
+		ackLeft = AckTime;
+	}
+	tractionAsked = TractionAsked;
+	auto const held{Applied && TractionAsked && ackLeft <= 0.0};
+	ackLeft = std::max(0.0, ackLeft - Dt);
+	return held;
+}
+
 void physics::IndependentBrakeWatch::Restore(State const &Saved)
 {
 	time = Saved.time;
 	distance = Saved.distance;
 	braking = Saved.braking;
+	ackLeft = Saved.ackLeft;
+	tractionAsked = Saved.tractionAsked;
 }
