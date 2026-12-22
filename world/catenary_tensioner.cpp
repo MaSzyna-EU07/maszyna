@@ -685,8 +685,7 @@ bool catalog_table( catalog_reader const &Reader, std::vector<std::string> const
     auto derived { false };
     std::size_t k { 2 };
     while( k + 1 < Words.size() ) {
-        auto const &key { Words[ k ] };
-        if( key == "height" ) { number_of( Words[ k + 1 ], Entry.height ); }
+        if( auto const &key { Words[ k ] }; key == "height" ) { number_of( Words[ k + 1 ], Entry.height ); }
         else if( key == "rod" ) { number_of( Words[ k + 1 ], Entry.rod ); }
         else if( key == "shift_b" ) { number_of( Words[ k + 1 ], shiftb ); }
         else if( key == "shift_s" ) { number_of( Words[ k + 1 ], shifts ); }

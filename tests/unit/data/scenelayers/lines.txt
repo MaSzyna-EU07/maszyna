@@ -1,0 +1,450 @@
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel$node -1 0 b model 1 2 3 0 a.t3d none endmodel$" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 92 bytes
+  edit root.scn [0, 46) node - 0 ""
+  root.scn
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel$node -1 0 b model 1 2 3 0 a.t3d none endmodel$" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 92 bytes
+  edit root.scn [46, 92) node - 0 ""
+  root.scn
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel$node -1 0 b model 1 2 3 0 a.t3d none endmodel$" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 92 bytes
+  edit root.scn [0, 46) node - 0 ""
+  edit root.scn [46, 92) node - 0 ""
+  root.scn
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size none
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 94 bytes
+  edit root.scn [0, 47) node - 0 ""
+  root.scn
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 94 bytes
+  edit root.scn [47, 94) node - 0 ""
+  root.scn
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 94 bytes
+  edit root.scn [0, 47) node - 0 ""
+  edit root.scn [47, 94) node - 0 ""
+  root.scn
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^M$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel^M$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size none
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "// before$ ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$node -1 0 b model 1 2 3 0 a.t3d none endmodel" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 105 bytes
+  edit root.scn [10, 60) node - 0 ""
+  root.scn
+    // before$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel<end>
+  root.scn.bak
+    // before$
+     ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "// before$ ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$node -1 0 b model 1 2 3 0 a.t3d none endmodel" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 105 bytes
+  edit root.scn [60, 105) node - 0 ""
+  root.scn
+    // before$
+     ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$
+    <end>
+  root.scn.bak
+    // before$
+     ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "// before$ ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$node -1 0 b model 1 2 3 0 a.t3d none endmodel" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 105 bytes
+  edit root.scn [10, 60) node - 0 ""
+  edit root.scn [60, 105) node - 0 ""
+  root.scn
+    // before$
+    <end>
+  root.scn.bak
+    // before$
+     ^Inode -1 0 a model 1 2 3 0 a.t3d none endmodel ^I$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "// before^M$node -1 0 a model 1 2 3 0 a.t3d none endmodel" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 56 bytes
+  edit root.scn [11, 56) node - 0 ""
+  root.scn
+    // before^M$
+    <end>
+  root.scn.bak
+    // before^M$
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "// before^M$  node -1 0 a model 1 2 3 0 a.t3d none endmodel  " without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 60 bytes
+  edit root.scn [11, 60) node - 0 ""
+  root.scn
+    // before^M$
+    <end>
+  root.scn.bak
+    // before^M$
+      node -1 0 a model 1 2 3 0 a.t3d none endmodel  <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel node -1 0 b model 1 2 3 0 a.t3d none endmodel$// after$" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 101 bytes
+  edit root.scn [0, 45) node - 0 ""
+  root.scn
+     node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    // after$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    // after$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel node -1 0 b model 1 2 3 0 a.t3d none endmodel$// after$" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 101 bytes
+  edit root.scn [46, 91) node - 0 ""
+  root.scn
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel $
+    // after$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    // after$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel node -1 0 b model 1 2 3 0 a.t3d none endmodel$// after$" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 101 bytes
+  edit root.scn [0, 45) node - 0 ""
+  edit root.scn [46, 91) node - 0 ""
+  root.scn
+     $
+    // after$
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    // after$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$node -1 0 b model 1 2 3 0 a.t3d none endmodel$" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 100 bytes
+  edit root.scn [8, 53) node - 0 ""
+  root.scn
+    time 10 $
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$node -1 0 b model 1 2 3 0 a.t3d none endmodel$" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 100 bytes
+  edit root.scn [54, 100) node - 0 ""
+  root.scn
+    time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn.bak
+    time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$node -1 0 b model 1 2 3 0 a.t3d none endmodel$" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 100 bytes
+  edit root.scn [8, 53) node - 0 ""
+  edit root.scn [54, 100) node - 0 ""
+  root.scn
+    time 10 $
+    <end>
+  root.scn.bak
+    time 10 node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 100 bytes
+  edit root.scn [0, 45) node - 0 ""
+  root.scn
+     // why$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M<end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 100 bytes
+  edit root.scn [53, 98) node - 0 ""
+  root.scn
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$
+     ^M<end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 100 bytes
+  edit root.scn [0, 45) node - 0 ""
+  edit root.scn [53, 98) node - 0 ""
+  root.scn
+     // why$
+     ^M<end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel // why$
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel ^M<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 92 bytes
+  edit root.scn [0, 45) node - 0 ""
+  root.scn
+    ^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M<end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 92 bytes
+  edit root.scn [46, 91) node - 0 ""
+  root.scn
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^M^M<end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 92 bytes
+  edit root.scn [0, 45) node - 0 ""
+  edit root.scn [46, 91) node - 0 ""
+  root.scn
+    ^M^M<end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel^Mnode -1 0 b model 1 2 3 0 a.t3d none endmodel^M<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "// before$$node -1 0 a model 1 2 3 0 a.t3d none endmodel$$node -1 0 b model 1 2 3 0 a.t3d none endmodel$$// after" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 113 bytes
+  edit root.scn [11, 57) node - 0 ""
+  root.scn
+    // before$
+    $
+    $
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    $
+    // after<end>
+  root.scn.bak
+    // before$
+    $
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    $
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    $
+    // after<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "// before$$node -1 0 a model 1 2 3 0 a.t3d none endmodel$$node -1 0 b model 1 2 3 0 a.t3d none endmodel$$// after" without b
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 113 bytes
+  edit root.scn [58, 104) node - 0 ""
+  root.scn
+    // before$
+    $
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    $
+    $
+    // after<end>
+  root.scn.bak
+    // before$
+    $
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    $
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    $
+    // after<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 1 good, 0 bad
+  still changed:
+==== lines of "// before$$node -1 0 a model 1 2 3 0 a.t3d none endmodel$$node -1 0 b model 1 2 3 0 a.t3d none endmodel$$// after" without ab
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 113 bytes
+  edit root.scn [11, 57) node - 0 ""
+  edit root.scn [58, 104) node - 0 ""
+  root.scn
+    // before$
+    $
+    $
+    $
+    // after<end>
+  root.scn.bak
+    // before$
+    $
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    $
+    node -1 0 b model 1 2 3 0 a.t3d none endmodel$
+    $
+    // after<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 0 good, 0 bad
+  still changed:
+==== lines of "node -1 0 a model 1 2 3 0 a.t3d none endmodel$" without a
+-- save: deleted
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 46 bytes
+  edit root.scn [0, 46) node - 0 ""
+  root.scn
+    <end>
+  root.scn.bak
+    node -1 0 a model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size none
+  sources: 0 good, 0 bad
+  still changed:

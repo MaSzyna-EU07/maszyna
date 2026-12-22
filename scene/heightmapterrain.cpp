@@ -774,8 +774,8 @@ double slopedHeight(modifier const &Modifier, double const X, double const Z, do
 }
 
 // what the ground of a slope may be at a probe Run metres out of the edge: the drops from the shallowest to the steepest, and the
-// bumps of the face on top, as slopedHeight() shapes them. At a known place the noise of the natural shape is the very one the shape
-// has there; with no place, the worst of it
+// bumps of the face on top, as slopedHeight() shapes them. At a known place the noise of the wander and the gentler slope is the very
+// one the shape has there, the bumps their whole roughness; with no place, the worst of it
 struct SlopeBand
 {
 	double shallow{0.0}; // the least drop of the ground, with the gentlest slope
@@ -798,7 +798,9 @@ SlopeBand slopeBandAt(modifier const &Modifier, double const Run, std::optional<
 	{
 		auto const run{std::max(0.0, Run - natural.wander * natural_noise(At->x, At->y, natural.scale, 1) * smooth)};
 		auto const gentlest{slope * (1.0 + gentler * (0.5 + 0.5 * natural_noise(At->x, At->y, natural.scale * 0.7, 2)) * smooth)};
-		return {run / gentlest, run / gentlest, roughness * std::abs(natural_noise(At->x, At->y, 3.0, 3)) * fade, smooth};
+		// the bumps keep their whole roughness: the ground the probe has comes from a grid of 2 m (chunk_data::height_in), which
+		// can't follow their 3 m wave, so the bump at the probe isn't the one the ground there shows (eu07/maszyna#967)
+		return {run / gentlest, run / gentlest, roughness * fade, smooth};
 	}
 	auto const wander{std::max(0.0, natural.wander) * smooth};
 	return {std::max(0.0, Run - wander) / (slope * (1.0 + gentler * smooth)), (Run + wander) / slope, roughness * fade, smooth};

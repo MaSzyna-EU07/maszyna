@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_io.h"
@@ -170,9 +171,8 @@ TEST_CASE("gref: a primitive sharing its vertices can't be kept in the store") {
 }
 
 TEST_CASE("gref: a folder packed and unpacked") {
-	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "gref_family"};
-	std::filesystem::remove_all(folder);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{"gref_family"};
+	auto const &folder{scratch.root()};
 	// two variants with the same grid, one with a grid of its own; the quads differ
 	auto const a{variant(40, 0.f, 1.f)};
 	auto const b{variant(40, 0.f, 2.f)};
@@ -210,5 +210,4 @@ TEST_CASE("gref: a folder packed and unpacked") {
 	REQUIRE(eu07m::read(load(folder / "b.ng3d"), whole, {}).ok);
 	CHECK(whole.geometry_references.empty());
 	CHECK(same_streams(whole, b));
-	std::filesystem::remove_all(folder);
 }

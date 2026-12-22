@@ -294,6 +294,12 @@ class cParser //: public std::stringstream
     bool hasChar();
     bool getChar( char &Char );
     void updateCharClasses( char const *Break );
+    // the parts of readTokenFromStream(), for the class of the next character of the text; there has to be one. inline, as every
+    // token goes through them: defined and used in parser.cpp only
+    inline void appendPlainRun( std::string &token, bool toLower );
+    // true if the token ends with the character
+    inline bool readSpecialChar( std::string &token, bool toLower, bool &separated );
+    inline void skipSeparators();
     // members:
     bool m_autoclear { true }; // unretrieved tokens are discarded when another read command is issued (legacy behaviour)
     bool LoadTraction { true }; // load traction?

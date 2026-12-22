@@ -94,7 +94,7 @@ TEST_CASE("wiper blades: the channels of the vehicle's blades, the other way rou
 
 	auto forward{fresh_scene()};
 	std::array<double, 4> last{-1.0, -1.0, 0.5, 0.5};
-	gl::wiper_blades(forward, last, positions, directions, false, 0.f, glm::vec2{0.f});
+	gl::wiper_blades(forward, last, positions, directions, {0, 1, -1, -1}, 0.f, glm::vec2{0.f});
 	CHECK(forward.wiper_pos[0] == doctest::Approx(0.25));
 	CHECK(forward.wiper_pos[1] == doctest::Approx(1.75)); // on its way back
 	CHECK(last[0] == doctest::Approx(0.25));
@@ -108,7 +108,7 @@ TEST_CASE("wiper blades: the channels of the vehicle's blades, the other way rou
 
 	auto reversed{fresh_scene()};
 	std::array<double, 4> lastreversed{-1.0, -1.0, -1.0, -1.0};
-	gl::wiper_blades(reversed, lastreversed, positions, directions, true, 0.f, glm::vec2{0.f});
+	gl::wiper_blades(reversed, lastreversed, positions, directions, {1, 0, -1, -1}, 0.f, glm::vec2{0.f});
 	CHECK(reversed.wiper_pos[0] == doctest::Approx(1.75));
 	CHECK(reversed.wiper_pos[1] == doctest::Approx(0.25));
 }

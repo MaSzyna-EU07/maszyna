@@ -17,6 +17,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+struct ImDrawList;
+struct ImVec2;
+
 // the place of a scenery in Poland: PUWG 1992 (EPSG:2180), the metres of the Polish maps, as (east, north)
 namespace editor_geo
 {
@@ -76,6 +79,19 @@ class editor_map
 		std::vector<std::uint8_t> pixels;
 		std::string error;
 	};
+
+	// the map as it lies on the screen in the frame drawn
+	struct MapView
+	{
+		glm::vec2 mouse{0.f};
+		glm::vec2 middle{0.f};
+		bool hovered{false};
+	};
+	glm::dvec2 worldAt(glm::vec2 const &Screen, glm::vec2 const &Middle) const;
+	ImVec2 screenAt(glm::dvec2 const &World, glm::vec2 const &Middle) const;
+	void navigate(MapView const &View, bool const Active);
+	void drawOutline(ImDrawList &Drawlist, MapView const &View) const;
+	std::string statusLine(MapView const &View) const;
 
 	void request(glm::vec2 const &Size);
 	void upload();

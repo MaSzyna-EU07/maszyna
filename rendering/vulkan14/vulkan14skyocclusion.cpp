@@ -74,7 +74,7 @@ bool sky_occlusion_maps::gpu_allocate(int const Side)
 		let_go();
 		return false;
 	}
-	m_side = Side;
+	m_mapside = Side;
 	m_ready = false;
 	return true;
 }
@@ -87,7 +87,7 @@ void sky_occlusion_maps::gpu_release()
 void sky_occlusion_maps::let_go()
 {
 	m_ready = false;
-	m_side = 0;
+	m_mapside = 0;
 	m_squares.clear();
 	m_surfacesquares.clear();
 	m_data.clear();

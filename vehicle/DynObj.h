@@ -390,6 +390,12 @@ private:
 	// (0 parked .. 1 at the far end) and whether it goes back
 	std::vector<double> dWiperPos;
 	std::vector<bool> wiperDirection;
+	// the cab the masks of the glasses are read in (1 the front one, -1 the rear one, 0 none): the one the vehicle is driven from,
+	// or with CabWipers (WiperMaskByCab()) the one the crew is in, the cab drawn
+	int WiperMaskCab() const;
+	bool WiperMaskByCab() const;
+	// the wiper each channel of the masks follows (R, G, B, A), -1 none, read in Cab (Wipers::MaskChannelWiper())
+	std::array<int, 4> WiperMaskChannels( int const Cab ) const;
     double NoVoltTime { 0 }; // czas od utraty zasilania
     double dMirrorMoveL{ 0.0 };
     double dMirrorMoveR{ 0.0 };
@@ -960,6 +966,9 @@ private:
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
+    // physics.roadsimple: whether the vehicle may go by the light model of physics/roadmotion.h: a road vehicle going alone, the AI
+    // driving it with nobody in it, on the road and whole. checked in every update, after its driver
+    bool roadSimpleEligible() const;
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
     void moveByPhysics( double moveLength, double dt1 );

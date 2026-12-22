@@ -243,12 +243,14 @@ TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the s
 		settings->world_terrain = terrain;
 		settings->world_binary = false;
 		settings->world_source = true;
+		settings->world_source_read = true;
 		settings->test.no_assets = true;
 		simulation::apply_cache_build_settings(*settings);
 		CHECK(settings->world_terrain == terrain);
 		// the caches are those of world.binary, recorded from the files with the assets
 		CHECK(settings->world_binary);
 		CHECK_FALSE(settings->world_source);
+		CHECK_FALSE(settings->world_source_read);
 		CHECK_FALSE(settings->test.no_assets);
 	}
 	// a run which doesn't build the caches keeps all of them

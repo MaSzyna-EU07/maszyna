@@ -103,8 +103,8 @@ TEST_CASE("a file of the binary form of another kind, of a newer version or brok
 	CHECK(world_source_binary::Unpack(bytes, world_source_binary::package_type, fields) == "a file of another kind");
 
 	auto newer{bytes};
-	newer[8] = '\x06';
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (5)") != std::string::npos);
+	newer[8] = static_cast<char>(world_source_binary::version + 1);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find(std::format("newer than this build reads ({})", world_source_binary::version)) != std::string::npos);
 
 	CHECK_FALSE(world_source_binary::Unpack(bytes.substr(0, bytes.size() - 3), world_source_binary::region_type, fields).empty());
 	CHECK_FALSE(world_source_binary::Unpack(bytes.substr(0, 10), world_source_binary::region_type, fields).empty());

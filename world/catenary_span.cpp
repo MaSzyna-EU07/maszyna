@@ -34,8 +34,13 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 
 catenary_settings CatenarySettings;
-catenary_crossing_candidates CatenaryCrossingCandidates { nullptr };
 catenary_fitting_hooks CatenaryFittings;
+
+catenary_crossing_candidates &
+catenary_crossing_hook() {
+    static catenary_crossing_candidates hook { nullptr };
+    return hook;
+}
 
 // bank na bryły przęsła z fragmentami zrobionymi w nim dotąd: ponowne wczytanie brył wypełnia te same fragmenty (opróżnione przy
 // zwalnianiu), nowe powstają tylko za pierwszym razem - bank nie rośnie przy każdym podejściu kamery
@@ -1150,7 +1155,7 @@ private:
     // przęsła innych łańcuchów przy tym odcinku, z sąsiednimi
     void find_others() {
         for( auto const &[ ownspan, ownshape ] : mine ) {
-            for( auto *other : CatenaryCrossingCandidates( *ownspan ) ) {
+            for( auto *other : catenary_crossing_hook()( *ownspan ) ) {
                 add_other( other );
                 if( other != nullptr ) { add_other( other->hvNext[ 0 ] ); add_other( other->hvNext[ 1 ] ); }
             }
@@ -1332,7 +1337,7 @@ catenary_span_solid( TTraction &Traction, glm::dvec3 const &Camera ) {
                               || std::ranges::any_of( span.attached_alu, []( auto const &Bucket ) { return false == Bucket.empty(); } )
                               || std::ranges::any_of( span.attached_paint, []( auto const &Bucket ) { return false == Bucket.empty(); } ) };
         wires.empty() && false == attachments ) { return {}; }
-    if( CatenaryCrossingCandidates != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
+    if( catenary_crossing_hook() != nullptr ) { crossing_limiters( Traction, geometry, profile, lod, wires, fittings, clamps ).place(); }
     take_solid_bank( span );
     fetch_solid_material();
     auto const &bank { span.solidbank.handle };
@@ -1447,7 +1452,7 @@ catenary_span_contact_gap( TTraction const &Traction, double &From, double &To )
 }
 
 std::vector<glm::dvec3>
-catenary_span_hangers( TTraction &Traction ) {
+catenary_span_hangers( TTraction const &Traction ) {
     std::vector<glm::dvec3> hangers;
     if( definition( Traction ) == nullptr ) { return hangers; }
     catenary::span_geometry geometry;
@@ -1460,7 +1465,7 @@ catenary_span_hangers( TTraction &Traction ) {
 }
 
 bool
-catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool const Hangers, std::vector<catenary::solid_vertex> &Solid ) {
+catenary_span_messenger_solid( TTraction const &Traction, double const Lift, bool const Hangers, std::vector<catenary::solid_vertex> &Solid ) {
     if( definition( Traction ) == nullptr ) { return false; }
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry, false ) ) { return false; }
@@ -1489,7 +1494,7 @@ catenary_span_messenger_solid( TTraction &Traction, double const Lift, bool cons
 
 // punkt liny nośnej albo osi przewodów jezdnych w odległości Along w planie od pierwszego końca (średnia z przewodów, które tam są)
 bool
-catenary_span_point( TTraction &Traction, double const Along, bool const Messenger, glm::dvec3 &Point, int const Index ) {
+catenary_span_point( TTraction const &Traction, double const Along, bool const Messenger, glm::dvec3 &Point, int const Index ) {
     if( definition( Traction ) == nullptr ) { return false; }
     catenary::span_geometry geometry;
     if( false == build( Traction, geometry, false ) ) { return false; }

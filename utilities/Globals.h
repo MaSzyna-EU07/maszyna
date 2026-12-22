@@ -190,6 +190,12 @@ struct global_settings {
     // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
     // includes are read from their files, as always
     bool world_source{ false };
+    // world.source.read: without world.source, a scenario one of whose include directives opens a file with a package of the source it can
+    // read (scenery/source/, world_source::IncludesPackages()) is read as with world.source: its maps from the packages which stand for
+    // its text and are current, or whose map files aren't there (stage E3, as with world.binary.standalone), and a file it reads as a file
+    // from its stored file when it isn't there. the scenarios without such a package load as before, and the editor reads the maps whose
+    // files are gone and the stored files with it. on by default; off: the packages are read only with world.source, as before
+    bool world_source_read{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -272,6 +278,9 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // road vehicles the AI drives with nobody in them go by a light model instead of the forces of the train model, see
+    // physics/roadmotion.h and TDynamicObject::roadSimpleEligible(). off by default
+    bool physics_roadsimple{ false };
     bool physics_parallelupdate{ false }; // the update of the vehicles in stages, the movement of their physics on the threads, see vehicle_table::update_staged()
     // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
     // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes

@@ -1,10 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <iosfwd>
 #include <map>
-#include <set>
 #include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,7 +23,7 @@ public:
 	editorSettings() = default;
 
 	bool load();
-	bool save();
+	bool save() const;
 
 	movement_scheme movement() const { return m_movement; }
 	void movement(movement_scheme scheme) { m_movement = scheme; }
@@ -164,6 +166,13 @@ public:
 	camera_settings &camera() { return m_camera; }
 
 private:
+	bool readTools(std::string_view const Key, std::string const &Value);
+	bool readTopView(std::string_view const Key, std::string const &Value);
+	void readKept(std::string const &Key, std::string const &Value);
+	void writeTools(std::ostream &Stream) const;
+	void writeTopView(std::ostream &Stream) const;
+	void writeSceneries(std::ostream &Stream) const;
+
 	movement_scheme m_movement{movement_scheme::wsad};
 	orthophoto_settings m_orthophoto;
 	camera_settings m_camera;

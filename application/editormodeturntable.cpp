@@ -1200,8 +1200,10 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		std::vector<int> slots;
 		std::string events;
 		scan_turntables();
-		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count() && slots.empty(); ++handle)
+		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
 		{
+			if (false == slots.empty())
+				break;
 			if (false == scene::Layers.tracked(handle))
 				continue;
 			auto const &included{scene::Layers.instance(handle)};
@@ -1224,12 +1226,16 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 					events.replace(at, parameter.size(), name);
 			}
 			std::vector<double> seen;
-			for (int i = 0; i < kind->positions && kind->angles - 1 + i < static_cast<int>(values.size()); ++i)
+			for (int i = 0; i < kind->positions; ++i)
+			{
+				if (kind->angles - 1 + i >= static_cast<int>(values.size()))
+					break;
 				if (double angle; numeric(values[kind->angles - 1 + i], angle) && std::none_of(seen.begin(), seen.end(), [&](double const Other) { return std::abs(circular(Other - angle)) < 0.01; }))
 				{
 					seen.push_back(angle);
 					slots.push_back(i + 1);
 				}
+			}
 		}
 		if (slots.empty())
 			for (int position = 1; position <= 64; ++position)
@@ -1304,8 +1310,10 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 			WriteLog("Editor: " + name + " left out of the scenery, the turntable controls are in " + file + " now");
 	}
 	auto included{m_turntable_included};
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
 	{
+		if (included)
+			break;
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
 		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
