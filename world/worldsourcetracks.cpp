@@ -406,9 +406,11 @@ std::string readTailEntry(Words &words, std::int64_t const entry, Group &group) 
 	std::string word;
 	if (entry == no_y) {
 		// without start or end the word after it is read as the next entry
-		if (words.More() && choiceOf(end_words, words.Peek()).has_value()) {
-			words.Take(word);
-			group[3] = WholeValue(*choiceOf(end_words, word));
+		if (false == words.More())
+			return {};
+		if (auto const end{choiceOf(end_words, words.Peek())}; end.has_value()) {
+			static_cast<void>(words.Take(word));
+			group[3] = WholeValue(*end);
 		}
 		return {};
 	}
