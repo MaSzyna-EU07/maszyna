@@ -1421,7 +1421,8 @@ std::vector<TIsolated *> apply_isolated(document const &Document, section_counts
 	if (false == moved.empty())
 		Summary.notes.emplace_back(std::format("{} isolated sections count the axles of vehicles left where the scenery put them instead of where the snapshot has them; the first one {}",
 		                                       moved.size(), moved.front()->asName));
-	// not a fault as such: the vehicles a consist leaves behind as it goes through a portal stay counted where they were
+	// not a fault as such: in a snapshot of an older build the vehicles a consist left behind as it went through a portal
+	// are still counted where they were
 	if (differing != 0)
 		Summary.remarks.emplace_back(std::format("{} isolated sections counted other axles with the vehicles placed than the snapshot has, set to its counts; the first one {}",
 		                                       differing, example));
