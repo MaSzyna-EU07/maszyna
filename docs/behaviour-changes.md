@@ -485,7 +485,7 @@ existing data.
   there (on the SP32, whose two voltages are the same, only under `HGeneratorMinRPM`). Before it took
   the whole `HeatingP` at any revolutions, which stalled the SP32's engine when the heating was switched on at idling.
   Notices: no vehicle of the SVN (none has both). Needs: nothing.
-- **The SP32 brakes with its motors on their resistors** (branch `feat/sp32-ed-brake`, no pull request yet).
+- **The SP32 brakes with its motors on their resistors** (#1038).
   `RheostaticBrake:` (`Resistance`, `FieldCurrent`, `CurrentLimit`, `SwitchDelay`, `FanVoltage`) on a vehicle with the
   SP32's main circuit (`Alternator:`): the force of the rheostatic brake comes from the currents of the motors, each
   group on its resistor, the fields fed by the alternator, see `docs/sp32-physics.md`. Against the lever brake of
@@ -494,7 +494,7 @@ existing data.
   rather than being a fixed share; the brake comes on 2 s after the lever, and the drive 2 s after the brake; the
   ammeters of the groups show the currents of the resistors, and the engine carries the fields. Without the section
   the SP32 brakes as before. Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. Needs: nothing.
-- **The SP32 gives less power on the positions under the last** (branch `feat/sp32-ed-brake`, no pull request yet). The
+- **The SP32 gives less power on the positions under the last** (#1038). The
   `LoadSchedule:` of `docs/sp32_v1/sp32.fiz` goes with the cube of the revolutions, as the power curve of a published
   characteristic of the M820SR does, rather than with their square, which was an assumption: 120 / 174 / 284 / 431 /
   623 / 778 kW on positions 1 / 3 / 6 / 9 / 12 / 14 where it had 239 / 307 / 425 / 562 / 719 / 834, and at 30 km/h a
