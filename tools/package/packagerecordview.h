@@ -54,6 +54,10 @@ public:
 private:
 	void drawList(Document const &document, float bottom);
 	std::optional<ViewStatus> drawForm(Document &document, float bottom);
+	void drawTypeFilter(std::vector<RecordEntry> const &records);
+	std::optional<ViewStatus> drawButtons(Document &document);
+	void drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form);
+	void drawCheck(Document const &document);
 	void drawLinks(Document const &document);
 	void selectRecord(Document const &document, std::size_t record);
 	void edited();

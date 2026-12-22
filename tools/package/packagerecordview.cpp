@@ -132,8 +132,8 @@ bool drawPlain(Field const &field, Scalar &value) {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			value = std::int64_t{0};
 		auto &choice{std::get<std::int64_t>(value)};
-		auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? std::string{field.choices[static_cast<std::size_t>(choice)]} : std::string{"?"}};
-		if (false == ImGui::BeginCombo("##choice", current.c_str()))
+		if (auto const current{choice >= 0 && static_cast<std::size_t>(choice) < field.choices.size() ? std::string{field.choices[static_cast<std::size_t>(choice)]} : std::string{"?"}};
+		    false == ImGui::BeginCombo("##choice", current.c_str()))
 			return false;
 		auto changed{false};
 		for (std::size_t index = 0; index < field.choices.size(); ++index) {
@@ -254,8 +254,8 @@ bool drawVertices(Field const &field, Value &value) {
 		value.numbers.insert(value.numbers.end(), columns.size(), 0.0);
 		changed = true;
 	}
-	auto const height{std::min(static_cast<float>(rows + 1), 12.f) * ImGui::GetFrameHeightWithSpacing()};
-	if (false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, height}))
+	if (auto const height{std::min(static_cast<float>(rows + 1), 12.f) * ImGui::GetFrameHeightWithSpacing()};
+	    false == ImGui::BeginTable("vertices", static_cast<int>(columns.size()) + 2, ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg, ImVec2{0.f, height}))
 		return changed;
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed);
@@ -332,8 +332,7 @@ bool drawValue(Field const &field, Value &value) {
 		ImGui::SameLine(ImGui::GetFontSize() * 9.f);
 	}
 	if (field.optional) {
-		auto present{value.present};
-		if (ImGui::Checkbox("##present", &present)) {
+		if (auto present{value.present}; ImGui::Checkbox("##present", &present)) {
 			value = present ? NewValue(field) : world_source_record::AbsentValue();
 			changed = true;
 		}
@@ -485,18 +484,7 @@ std::optional<ViewStatus> RecordView::Draw(Document &document, float const botto
 
 void RecordView::drawList(Document const &document, float const bottom) {
 	auto const &records{document.Records().Records()};
-	auto const *type{world_source_record::FindType(m_type)};
-	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
-	if (ImGui::BeginCombo("##type", type == nullptr ? "all types" : std::string{type->name}.c_str())) {
-		if (ImGui::Selectable("all types", m_type == 0))
-			m_type = 0;
-		for (auto const *each : world_source_record::Types()) {
-			auto const count{std::ranges::count_if(records, [each](RecordEntry const &entry) { return entry.record.type == each->tag; })};
-			if (ImGui::Selectable(std::format("{}  ({})", each->name, count).c_str(), m_type == each->tag))
-				m_type = each->tag;
-		}
-		ImGui::EndCombo();
-	}
+	drawTypeFilter(records);
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * .6f);
 	InputText("##filter", m_filter, ImGuiInputTextFlags_None);
@@ -526,8 +514,7 @@ void RecordView::drawList(Document const &document, float const bottom) {
 		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
 			auto const index{m_shown[static_cast<std::size_t>(row)]};
 			auto const &entry{records[index]};
-			auto const label{std::format("{}  {}##{}", document.ShownName(entry.name), RecordKind(entry.record), index)};
-			if (ImGui::Selectable(label.c_str(), m_selected == index))
+			if (auto const label{std::format("{}  {}##{}", document.ShownName(entry.name), RecordKind(entry.record), index)}; ImGui::Selectable(label.c_str(), m_selected == index))
 				clicked = index;
 			// the run and its file in a tooltip, so that the list keeps the names readable
 			if (ImGui::IsItemHovered())
@@ -539,11 +526,22 @@ void RecordView::drawList(Document const &document, float const bottom) {
 		selectRecord(document, *clicked);
 }
 
-std::optional<ViewStatus> RecordView::drawForm(Document &document, float const bottom) {
-	if (false == m_selected.has_value() && false == m_adding) {
-		ImGui::TextWrapped("%zu records. Select one to edit its fields and see what it names and who names it, or add a new one.", document.Records().Records().size());
-		return std::nullopt;
+void RecordView::drawTypeFilter(std::vector<RecordEntry> const &records) {
+	auto const *type{world_source_record::FindType(m_type)};
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
+	if (false == ImGui::BeginCombo("##type", type == nullptr ? "all types" : std::string{type->name}.c_str()))
+		return;
+	if (ImGui::Selectable("all types", m_type == 0))
+		m_type = 0;
+	for (auto const *each : world_source_record::Types()) {
+		auto const count{std::ranges::count_if(records, [each](RecordEntry const &entry) { return entry.record.type == each->tag; })};
+		if (ImGui::Selectable(std::format("{}  ({})", each->name, count).c_str(), m_type == each->tag))
+			m_type = each->tag;
 	}
+	ImGui::EndCombo();
+}
+
+std::optional<ViewStatus> RecordView::drawButtons(Document &document) {
 	std::optional<ViewStatus> status;
 	if (ImGui::Button(m_adding ? "Add" : "Apply"))
 		status = Apply(document);
@@ -561,19 +559,15 @@ std::optional<ViewStatus> RecordView::drawForm(Document &document, float const b
 		ImGui::SameLine();
 		ImGui::TextColored(quietColour, "%s", document.RunLabel(document.Records().Records()[*m_selected].source).c_str());
 	}
-	if (false == m_adding && false == m_selected.has_value())
-		return status;
-	auto const *type{world_source_record::FindType(m_edited.type)};
-	auto const *form{world_source_record::FormOf(m_edited)};
-	if (type == nullptr || form == nullptr) {
-		wrapped(errorColour, "A record of a type or a form this build doesn't know.");
-		return status;
-	}
+	return status;
+}
+
+void RecordView::drawTypeAndForm(world_source_record::Type const &type, world_source_record::Form const &form) {
 	if (m_adding) {
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
-		if (ImGui::BeginCombo("type", std::string{type->name}.c_str())) {
+		if (ImGui::BeginCombo("type", std::string{type.name}.c_str())) {
 			for (auto const *each : world_source_record::Types()) {
-				if (ImGui::Selectable(std::string{each->name}.c_str(), each == type)) {
+				if (ImGui::Selectable(std::string{each->name}.c_str(), each == &type)) {
 					m_edited = NewRecord(*each, 0);
 					edited();
 				}
@@ -583,20 +577,26 @@ std::optional<ViewStatus> RecordView::drawForm(Document &document, float const b
 		ImGui::SameLine();
 	}
 	else
-		ImGui::Text("%s", std::string{type->name}.c_str());
-	if (type->forms.size() > 1) {
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
-		if (ImGui::BeginCombo("form", std::string{form->name}.c_str())) {
-			for (std::uint32_t index = 0; index < type->forms.size(); ++index) {
-				if (ImGui::Selectable(std::string{type->forms[index].name}.c_str(), index == m_edited.form)) {
-					m_edited = WithForm(m_edited, index);
-					edited();
-				}
-			}
-			ImGui::EndCombo();
-		}
+		ImGui::Text("%s", std::string{type.name}.c_str());
+	if (type.forms.size() < 2)
+		return;
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9.f);
+	if (false == ImGui::BeginCombo("form", std::string{form.name}.c_str()))
+		return;
+	std::optional<std::uint32_t> chosen;
+	for (std::uint32_t index = 0; index < type.forms.size(); ++index) {
+		if (ImGui::Selectable(std::string{type.forms[index].name}.c_str(), index == m_edited.form))
+			chosen = index;
 	}
+	ImGui::EndCombo();
+	if (chosen.has_value()) {
+		m_edited = WithForm(m_edited, *chosen);
+		edited();
+	}
+}
+
+void RecordView::drawCheck(Document const &document) {
 	if (false == m_checked) {
 		m_check = world_source_record::Check(m_edited);
 		m_unknown = document.UnknownReferences(m_edited);
@@ -610,6 +610,24 @@ std::optional<ViewStatus> RecordView::drawForm(Document &document, float const b
 		wrapped(errorColour, std::format("Not taken: {}", m_refusal));
 	for (auto const &warning : m_warnings)
 		wrapped(warningColour, warning);
+}
+
+std::optional<ViewStatus> RecordView::drawForm(Document &document, float const bottom) {
+	if (false == m_selected.has_value() && false == m_adding) {
+		ImGui::TextWrapped("%zu records. Select one to edit its fields and see what it names and who names it, or add a new one.", document.Records().Records().size());
+		return std::nullopt;
+	}
+	auto status{drawButtons(document)};
+	if (false == m_adding && false == m_selected.has_value())
+		return status;
+	auto const *type{world_source_record::FindType(m_edited.type)};
+	auto const *form{world_source_record::FormOf(m_edited)};
+	if (type == nullptr || form == nullptr) {
+		wrapped(errorColour, "A record of a type or a form this build doesn't know.");
+		return status;
+	}
+	drawTypeAndForm(*type, *form);
+	drawCheck(document);
 	auto const formHeight{(bottom - ImGui::GetCursorScreenPos().y) * (m_showStatement ? .5f : .7f)};
 	ImGui::BeginChild("fields", ImVec2{0.f, formHeight}, ImGuiChildFlags_Borders);
 	if (DrawFields(m_edited))

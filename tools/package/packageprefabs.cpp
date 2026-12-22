@@ -51,13 +51,13 @@ void scanRun(std::size_t const source, std::string_view const text, std::vector<
 		entry.source = source;
 		entry.begin = static_cast<std::size_t>(parser.TokenBegin());
 		entry.file = parser.getToken<std::string>(false);
-		for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false)) {
-			if (world_source_record::Lowered(word) == "end") {
-				entry.end = static_cast<std::size_t>(parser.TokenEnd());
-				break;
-			}
+		auto word{parser.getToken<std::string>(false)};
+		while (false == word.empty() && world_source_record::Lowered(word) != "end") {
 			entry.parameters.push_back(std::move(word));
+			word = parser.getToken<std::string>(false);
 		}
+		if (false == word.empty())
+			entry.end = static_cast<std::size_t>(parser.TokenEnd());
 		// a directive without its end isn't one the parser reads to a template
 		if (entry.end > entry.begin && false == entry.file.empty())
 			instances.push_back(std::move(entry));
@@ -74,8 +74,7 @@ std::string lineAt(std::string_view const bytes, std::size_t const place) {
 	std::ranges::replace(line, '\t', ' ');
 	if (auto const first{line.find_first_not_of(' ')}; first != std::string::npos)
 		line.erase(0, first);
-	constexpr std::size_t longest{96};
-	if (line.size() > longest)
+	if (constexpr std::size_t longest{96}; line.size() > longest)
 		line = line.substr(0, longest) + "...";
 	return line;
 }
@@ -173,10 +172,10 @@ std::string Expanded(world_source_prefab::Definition const &definition, std::vec
 }
 
 std::string DirectiveText(std::string_view const file, std::vector<std::string> const &parameters) {
-	auto const plain{[](std::string_view const word) {
-		return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && false == word.starts_with("//") && false == word.starts_with("/*");
-	}};
-	if (false == plain(file) || false == std::ranges::all_of(parameters, plain))
+	if (auto const plain{[](std::string_view const word) {
+		    return false == word.empty() && word.find_first_of(" \t\r\n;\"") == std::string_view::npos && false == word.starts_with("//") && false == word.starts_with("/*");
+	    }};
+	    false == plain(file) || false == std::ranges::all_of(parameters, plain))
 		return {};
 	auto text{std::format("include {}", file)};
 	for (auto const &parameter : parameters)

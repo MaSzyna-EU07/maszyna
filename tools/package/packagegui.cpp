@@ -98,11 +98,12 @@ void Window::ShowPrefabs(bool const show) {
 }
 
 std::string Window::pendingView() const {
-	if (m_view == View::events && m_eventView.Pending(m_document))
+	using enum View;
+	if (m_view == events && m_eventView.Pending(m_document))
 		return "the statement in the view of the events isn't applied";
-	if (m_view == View::records && m_recordView.Pending())
+	if (m_view == records && m_recordView.Pending())
 		return "the record in the form isn't applied";
-	if (m_view == View::prefabs && m_prefabView.Pending())
+	if (m_view == prefabs && m_prefabView.Pending())
 		return "the values of the instance aren't applied";
 	return {};
 }
