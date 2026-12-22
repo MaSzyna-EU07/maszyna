@@ -15251,6 +15251,64 @@ void catenary_editor::render_catenary_gantry_selected(bool const Semi)
 	}
 }
 
+// what a click does on the gantries page, as the poles page has it (Jan 2026-12-19): placing gantries one after another, placing drops
+// and cantilevers on the selected one, or only selecting and changing what stands
+void catenary_editor::render_catenary_gantry_modes(bool const Semi)
+{
+	auto &tool{m_catenary};
+	auto const half{(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f};
+	auto const mode = [](char const *Label, bool const Active, float const Width) {
+		if (Active)
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+		auto const pressed{ImGui::Button(Label, ImVec2(Width, 32.0f))};
+		if (Active)
+			ImGui::PopStyleColor();
+		return pressed;
+	};
+	auto const placing{tool.gantry_placing};
+	auto const hanging{false == placing && tool.gantry_hanging};
+	if (mode(Semi ? STR_C("Placing semi-gantries") : STR_C("Placing gantries"), placing, half))
+	{
+		if (false == placing)
+		{
+			tool.gantry_single = false;
+			tool.gantry_first.reset();
+		}
+		tool.gantry_placing = true;
+		tool.gantry_hanging = false;
+		// the placing goes by the first mast of the gantries
+		if (Semi && tool.semi_mast >= 0)
+		{
+			tool.mast_first = tool.semi_mast;
+			tool.mast_second = tool.semi_mast;
+		}
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", Semi ? STR_C("LMB the mast, LMB where the beam points (a T gantry: both ways); a mast with a beam of its own: LMB where the beam ends, the element nearest that length")
+		                             : STR_C("LMB the first mast, LMB the second: the beam is the one of the catalogue nearest to that distance"));
+	ImGui::SameLine();
+	if (mode(STR_C("Placing drops and cantilevers"), hanging, half))
+	{
+		tool.gantry_placing = false;
+		tool.gantry_single = false;
+		tool.gantry_first.reset();
+		tool.gantry_hanging = true;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("LMB by a track puts a drop with a cantilever on the selected gantry (on a semi-gantry also a cantilever on its mast)"));
+	if (mode(Semi ? STR_C("Editing semi-gantries and drops") : STR_C("Editing gantries and drops"), false == placing && false == hanging, -1.0f))
+	{
+		tool.gantry_placing = false;
+		tool.gantry_single = false;
+		tool.gantry_first.reset();
+		tool.gantry_hanging = false;
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("LMB only selects the gantries and the drops standing, a drag moves them; nothing new by a click"));
+	if (tool.gantry_hanging)
+		render_insert_spans_toggle(tool.insert_spans);
+}
+
 // the texture of the semi-gantry
 void catenary_editor::render_catenary_semi_skin()
 {

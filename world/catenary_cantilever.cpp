@@ -920,13 +920,6 @@ void cantilever_catalog::parse( std::vector<std::string> const &Tokens, std::str
         if( false == more ) { break; }
     }
     check_references( reader, *this, m_registrations, m_assemblies );
-    // "beam none": sam słup półbramki bez dźwigara (użytkownik 2026-12-19: słupy przestrzenne stoją czasem same), pojedynczy element bez
-    // modelu i długości; jak dźwigar w modelu półbramki - nie do wyboru jako pojedynczy element
-    gantry_beam bare;
-    bare.name = "none";
-    bare.single = true;
-    bare.semi = true;
-    m_beams.try_emplace( bare.name, bare );
 }
 
 bool cantilever_catalog::load( std::string const &Filename, std::vector<std::string> &Errors ) {
@@ -1068,8 +1061,17 @@ bool cantilever_catalog::drops_interchangeable( std::string const &First, std::s
 }
 
 gantry_beam const *cantilever_catalog::beam( std::string const &Name ) const {
-    auto const lookup { m_beams.find( Name ) };
-    return ( lookup != m_beams.end() ? &lookup->second : nullptr );
+    if( auto const lookup { m_beams.find( Name ) }; lookup != m_beams.end() ) { return &lookup->second; }
+    if( Name != "none" ) { return nullptr; }
+    // "beam none": sam słup półbramki bez dźwigara (użytkownik 2026-12-19: słupy przestrzenne stoją czasem same), pojedynczy element bez
+    // modelu i długości; poza listą dźwigarów katalogu - nie do wyboru jako pojedynczy element
+    static gantry_beam const bare { []() {
+        gantry_beam beam;
+        beam.name = "none";
+        beam.single = true;
+        beam.semi = true;
+        return beam; }() };
+    return &bare;
 }
 
 cantilever_input cantilever_nominal_input( cantilever_scheme const &Scheme, double const Reach ) {
@@ -2725,7 +2727,7 @@ private:
         m_result.parts.push_back( plate );
         if( Sign.twin.has_value() ) {
             // tyłem do drugiego boku płaskownika
-            double const back[ 9 ] { 0.0, Sign.facing, 0.0, -Sign.facing, 0.0, 0.0, 0.0, 0.0, 1.0 };
+            std::array<double, 9> const back { 0.0, Sign.facing, 0.0, -Sign.facing, 0.0, 0.0, 0.0, 0.0, 1.0 };
             cantilever_placement other { plate };
             other.role = "sign2";
             other.model = Sign.twin->model;
