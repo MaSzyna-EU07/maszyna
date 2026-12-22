@@ -39,9 +39,11 @@ std::string const binaryfile{folder + "piece.btf"};
 // the messages with no folder of this machine in them
 std::string placeless(std::string Text)
 {
-	for (auto place{Text.find(folder)}; place != std::string::npos; place = Text.find(folder))
+	auto place{Text.find(folder)};
+	while (place != std::string::npos)
 	{
 		Text.erase(place, folder.size());
+		place = Text.find(folder);
 	}
 	return Text;
 }
@@ -200,7 +202,7 @@ std::string triangles_read(bool const Whole)
 	reference.file = "piece";
 	auto const done{scene::terrain_file::read_triangles(
 	    reference,
-	    [&](std::string const &Material, std::array<glm::dvec3, 3> const &Triangle) {
+	    [&count, &triangles](std::string const &Material, std::array<glm::dvec3, 3> const &Triangle) {
 		    ++count;
 		    triangles += "    " + Material;
 		    for (auto const &vertex : Triangle)

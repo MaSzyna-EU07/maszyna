@@ -95,9 +95,9 @@ struct Line
 	}
 	TTrack &laid(std::string const &Name, double const From, bool const Turned)
 	{
-		glm::dvec3 const from{0.0, 1.0, From};
-		glm::dvec3 const to{0.0, 1.0, From + 64.0};
-		return Turned ? railway.straight(Name, to, from) : railway.straight(Name, from, to);
+		glm::dvec3 const nearer{0.0, 1.0, From};
+		glm::dvec3 const farther{0.0, 1.0, From + 64.0};
+		return Turned ? railway.straight(Name, farther, nearer) : railway.straight(Name, nearer, farther);
 	}
 
 	Railway railway;
@@ -312,7 +312,7 @@ std::string yard_run(std::uint32_t const Seed, int const Steps)
 	car.driven(true, draw.below(2) == 0 ? 1 : -1);
 	other.led_by(car);
 	test::couple(car, other);
-	std::vector<TTrackFollower *> const axles{&car.object().Axle0, &car.object().Axle1, &other.object().Axle0, &other.object().Axle1};
+	std::vector const axles{&car.object().Axle0, &car.object().Axle1, &other.object().Axle0, &other.object().Axle1};
 	auto place{45.0};
 	for (auto *axle : axles)
 	{

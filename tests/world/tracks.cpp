@@ -122,10 +122,9 @@ TTrack *TTrack::NullCreate(int const dir)
 	auto const from{dir == 0 ? Segment->FastGetPoint_0() : Segment->FastGetPoint_1()};
 	auto const way{dir == 0 ? Segment->GetDirection1() : Segment->GetDirection2()};
 	auto &track{*made_tracks().emplace_back(std::make_unique<TTrack>(named(name() + ":end")))};
-	auto to{from - 450.0 * glm::normalize(way)};
-	auto start{from};
+	auto const to{from - 450.0 * glm::normalize(way)};
 	track.Segment = std::make_shared<TSegment>(&track);
-	track.Segment->Init(start, to, 5.0);
+	track.Segment->Init(from, to, 5.0);
 	track.trPrev = this;
 	track.iPrevDirection = dir;
 	(dir == 0 ? trPrev : trNext) = &track;

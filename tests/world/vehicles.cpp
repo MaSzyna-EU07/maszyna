@@ -84,7 +84,7 @@ bool TDynamicObject::bDynamicRemove{false}; // NOSONAR(cpp:S5421) a member of th
 double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, TTrack *Track, double fDist, std::string DriverType, double fVel,
                             std::string const &TrainName, float Load, std::string const &LoadType, bool Reversed, std::string)
 {
-	test::note(std::format("made {}: {} {} {} on {} at {} with {} at {} km/h, train \"{}\", {} of \"{}\"{}", Name, BaseDir, asReplacableSkin, Type_Name, test::name_of(Track), test::number(fDist), DriverType,
+	test::note(std::format(R"(made {}: {} {} {} on {} at {} with {} at {} km/h, train "{}", {} of "{}"{})", Name, BaseDir, asReplacableSkin, Type_Name, test::name_of(Track), test::number(fDist), DriverType,
 	                       fVel, TrainName, Load, LoadType, Reversed ? ", turned" : ""));
 	asName = Name;
 	if (Type_Name == "missing")
@@ -136,9 +136,8 @@ sound_source::~sound_source() = default;
 
 // the drivers --------------------------------------------------------------------------------------------------------------
 
-TController::TController(bool const, TDynamicObject *NewControll, bool const, bool const primary)
+TController::TController(bool const, TDynamicObject *NewControll, bool const, bool const primary) : pVehicle(NewControll)
 {
-	pVehicle = NewControll;
 	drivingFlags.primary = primary;
 	iDirection = direction_of_next_driver();
 }
