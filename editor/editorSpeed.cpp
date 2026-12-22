@@ -172,8 +172,8 @@ double limitChanges(PointLimit &Limit, CheckedPath const &Path, CheckedRoute con
 		Limit.lower(1.0 / (Path.asked.norms.ramp_factor * std::abs(cantchange)), cause::cant_ramp);
 	}
 	// switches have no transitions by design, their limits cover it
-	auto const regular{std::ranges::all_of(Route.route.spans, [Start, End](editor_track::route_span const &Span) { return Span.to < Start || Span.from > End || Span.track->eType == tt_Normal; })};
-	if (regular && (std::abs(curvaturechange) > 1e-9 || std::abs(cantchange) > 1e-9))
+	if (auto const regular{std::ranges::all_of(Route.route.spans, [Start, End](editor_track::route_span const &Span) { return Span.to < Start || Span.from > End || Span.track->eType == tt_Normal; })};
+	    regular && (std::abs(curvaturechange) > 1e-9 || std::abs(cantchange) > 1e-9))
 		Limit.lower(jerk_limit(curvaturechange, cantchange, Path.gauge, Path.asked.norms.jerk, Path.asked.top), cause::jerk);
 	return cantchange;
 }

@@ -2374,8 +2374,8 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 
 		glm::dvec2 const corner = tile_corner(entry.first);
 		TilePlane const plane{tilePlane(ViewProjection, CameraPos, corner, m_tile)};
-		std::array<glm::vec4, 8> const box{plane.at(0, 0, ylo), plane.at(1, 0, ylo), plane.at(1, 1, ylo), plane.at(0, 1, ylo), plane.at(0, 0, yhi), plane.at(1, 0, yhi), plane.at(1, 1, yhi), plane.at(0, 1, yhi)};
-		if (outsideView(box))
+		if (std::array<glm::vec4, 8> const box{plane.at(0, 0, ylo), plane.at(1, 0, ylo), plane.at(1, 1, ylo), plane.at(0, 1, ylo), plane.at(0, 0, yhi), plane.at(1, 0, yhi), plane.at(1, 1, yhi), plane.at(0, 1, yhi)};
+		    outsideView(box))
 			continue;
 
 		double const nearestx = std::clamp(CameraPos.x, corner.x - m_tile, corner.x);

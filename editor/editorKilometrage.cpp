@@ -656,8 +656,7 @@ void LineCourse::lead(TTrack *First, glm::dvec3 const &Origin)
 			return;
 		tried.insert(away);
 		editor_track::route found;
-		std::string error;
-		if (false == editor_track::find_route(First, tracks[away], found, error) || found.spans.size() < 2)
+		if (std::string error; false == editor_track::find_route(First, tracks[away], found, error) || found.spans.size() < 2)
 			continue;
 		auto const at{index_of(route.spans, First)};
 		if (at == route.spans.size())
@@ -690,8 +689,7 @@ void anchorMarks(axis &Result, std::vector<std::size_t> const &Own)
 int growthOf(axis const &Axis)
 {
 	auto const &low{Axis.anchors.front()};
-	auto const &high{Axis.anchors.back()};
-	if (Axis.anchors.size() > 1 && std::abs(high.before - low.before) > 1e-6)
+	if (auto const &high{Axis.anchors.back()}; Axis.anchors.size() > 1 && std::abs(high.before - low.before) > 1e-6)
 		return high.before > low.before ? 1 : -1;
 	return glm::dot(g_marks[low.mark].way, direction_on(Axis, low.chainage)) >= 0.0 ? 1 : -1;
 }
@@ -1147,8 +1145,7 @@ void addHectometres(std::vector<hectometre> &Result, std::vector<double> const &
 	for (std::size_t i = 1; i < Points.size(); ++i)
 	{
 		auto const from{std::min(Chainage[i - 1], Chainage[i])};
-		auto const to{std::max(Chainage[i - 1], Chainage[i])};
-		if (std::ranges::any_of(Jumps, [from, to](double const Jump) { return Jump >= from - 1e-6 && Jump <= to + 1e-6; }))
+		if (auto const to{std::max(Chainage[i - 1], Chainage[i])}; std::ranges::any_of(Jumps, [from, to](double const Jump) { return Jump >= from - 1e-6 && Jump <= to + 1e-6; }))
 			continue;
 		auto const k0{Km[i - 1]};
 		auto const k1{Km[i]};

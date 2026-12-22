@@ -185,8 +185,7 @@ std::optional<double> readKm(std::string const &Km)
 	if (Km == "-")
 		return std::nullopt;
 	char *end{nullptr};
-	auto const value{std::strtod(Km.c_str(), &end)};
-	if (end != Km.c_str() && *end == '\0' && std::isfinite(value))
+	if (auto const value{std::strtod(Km.c_str(), &end)}; end != Km.c_str() && *end == '\0' && std::isfinite(value))
 		return value * 1000.0;
 	return std::nullopt;
 }

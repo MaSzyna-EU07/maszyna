@@ -792,8 +792,7 @@ std::optional<designed_vertex> vertex_of(std::vector<std::pair<TTrack *, bool>> 
 		// the tracks of a part of the curve only, as on either side of a switch laid into it, aren't laid by its design: it's theirs only
 		// where they reach over the whole curve, else they're recognized as they lie
 		auto const low{std::min(start->chainage, end->chainage) - 0.5};
-		auto const high{std::max(start->chainage, end->chainage) + 0.5};
-		if (reachesOut(entry, *vertex, low, high))
+		if (auto const high{std::max(start->chainage, end->chainage) + 0.5}; reachesOut(entry, *vertex, low, high))
 			continue;
 		designed_vertex result;
 		result.record = static_cast<int>(r);

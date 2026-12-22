@@ -459,8 +459,7 @@ void editor_nmt::index_sheets()
 	m_sheets.clear();
 	m_indexednorth = m_north;
 	m_indexedeast = m_east;
-	std::error_code fault;
-	if (false == fs::is_directory(from_utf8(m_folder), fault))
+	if (std::error_code fault; false == fs::is_directory(from_utf8(m_folder), fault))
 	{
 		m_localstatus = STR("The folder isn't there");
 		return;
@@ -997,8 +996,7 @@ template <typename Square> bool readOld(fs::path const &File, Square &Out)
 std::optional<std::string> askCoverage(editor_http::client &Client, editor_http::stop_check const &Stop)
 {
 	std::vector<std::uint8_t> capabilities;
-	std::string unused;
-	if (false == Client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, Stop))
+	if (std::string unused; false == Client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, Stop))
 		return std::nullopt;
 	return coverage_of(std::string(capabilities.begin(), capabilities.end()));
 }
@@ -1084,9 +1082,9 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	auto const east{Key.first * square_size - border};
 	auto const north{Key.second * square_size - border};
 	auto const bbox{std::format("{:.0f},{:.0f},{:.0f},{:.0f}", east, north, east + pixels, north + pixels)};
-	auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
-	               "&WIDTH=" + std::to_string(pixels) + "&HEIGHT=" + std::to_string(pixels) + "&FORMAT=GEOTIFF"};
-	if (download(client, url, file, *result, Error, stop))
+	if (auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
+	                   "&WIDTH=" + std::to_string(pixels) + "&HEIGHT=" + std::to_string(pixels) + "&FORMAT=GEOTIFF"};
+	    download(client, url, file, *result, Error, stop))
 		return result;
 	if (Yielded != nullptr && yield())
 	{
