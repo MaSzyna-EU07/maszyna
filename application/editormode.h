@@ -3776,6 +3776,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_context_alike(TTrack *track);
 	void render_context_tools(TTrack *track, glm::dvec3 const &point, bool const normal);
 	void render_context_track(TTrack *track, glm::dvec3 const &point, std::vector<TTrack *> const &tracks);
+	static void draw_intent_mark(track_intent const &intent, ImDrawList *drawlist, ImVec2 const &at);
+	std::string hover_details(TTrack const *track) const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

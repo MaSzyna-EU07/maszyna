@@ -1256,6 +1256,64 @@ void editor_mode::track_click_select(TTrack *Hovered)
 	});
 }
 
+// the mark in the view where the press would act
+void editor_mode::draw_intent_mark(track_intent const &intent, ImDrawList *drawlist, ImVec2 const &at)
+{
+	using kind = track_intent::kind;
+	switch (intent.what)
+	{
+	case kind::point:
+	case kind::straight_handle:
+	case kind::route_vertex:
+	case kind::route_grip: drawlist->AddCircle(at, 13.0f, overlay_color::marked, 24, 2.5f); break;
+	case kind::switch_at:
+	case kind::switch_free:
+	case kind::straight_tool:
+		drawlist->AddCircleFilled(at, 4.0f, overlay_color::grip);
+		drawlist->AddCircle(at, 11.0f, overlay_color::grip, 20, 2.0f);
+		break;
+	case kind::lay_end:
+	case kind::extend_end:
+	case kind::turntable_fit: drawlist->AddCircleFilled(at, 5.0f, IM_COL32(255, 60, 255, 255)); break;
+	case kind::turntable_exit: drawlist->AddCircle(at, 11.0f, overlay_color::grip, 20, 2.0f); break;
+	case kind::lay:
+	case kind::route_trace: drawlist->AddCircle(at, 6.0f, IM_COL32(255, 255, 255, 200), 12, 1.5f); break;
+	default: break;
+	}
+}
+
+// the data of the track the cursor rests on: its name and type, and what its path is like at the cursor
+std::string editor_mode::hover_details(TTrack const *track) const
+{
+	std::string details;
+	auto const &path{track->m_paths[std::min<std::size_t>(m_hover.path, track->m_paths.size() - 1)]};
+	details = name_of(*track);
+	details += "\n" + std::string{STR_C(track_type_name(*track))};
+	if (track->eType == tt_Switch)
+		details += m_hover.path == 0 ? STR(" (main)") : STR(" (branch)");
+	bezier const curve{path};
+	details += format("   L %.1f m", curve.plan_length());
+	auto const radius{::track_mode::piece_plan_radius(path)};
+	details += radius >= 0.5 ? format("   R %.0f m", radius) : std::string{"   "} + STR_C("straight");
+	auto const velocity{editor_track::velocity(*track)};
+	details += velocity > 0.0 ? format("   V %.0f km/h", velocity) : std::string{};
+	double nearest{std::numeric_limits<double>::max()};
+	double bestAt{0.0};
+	for (int k = 0; k <= 64; ++k)
+		if (auto const distance{geometry::plan_distance(curve.point(k / 64.0), m_hover.point)}; distance < nearest)
+		{
+			nearest = distance;
+			bestAt = k / 64.0;
+		}
+	auto const tangent{curve.first(bestAt)};
+	if (auto const run{glm::length(plan_of(tangent))}; run > 1e-9)
+		details += "\n" + format(STR_C("grade %+.1f per mille"), tangent.y / run * 1000.0);
+	auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
+	if (roll > 1e-3f)
+		details += format(STR_C("   cant %.0f mm"), 1500.0 * std::sin(glm::radians(static_cast<double>(roll))));
+	return details;
+}
+
 void editor_mode::draw_track_intent() const
 {
 	using kind = track_intent::kind;
@@ -1267,60 +1325,13 @@ void editor_mode::draw_track_intent() const
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 	ImVec2 at;
 	if (projection.project(intent.position, at))
-	{
-		switch (intent.what)
-		{
-		case kind::point:
-		case kind::straight_handle:
-		case kind::route_vertex:
-		case kind::route_grip: drawlist->AddCircle(at, 13.0f, overlay_color::marked, 24, 2.5f); break;
-		case kind::switch_at:
-		case kind::switch_free:
-		case kind::straight_tool:
-			drawlist->AddCircleFilled(at, 4.0f, overlay_color::grip);
-			drawlist->AddCircle(at, 11.0f, overlay_color::grip, 20, 2.0f);
-			break;
-		case kind::lay_end:
-		case kind::extend_end:
-		case kind::turntable_fit: drawlist->AddCircleFilled(at, 5.0f, IM_COL32(255, 60, 255, 255)); break;
-		case kind::turntable_exit: drawlist->AddCircle(at, 11.0f, overlay_color::grip, 20, 2.0f); break;
-		case kind::lay:
-		case kind::route_trace: drawlist->AddCircle(at, 6.0f, IM_COL32(255, 255, 255, 200), 12, 1.5f); break;
-		default: break;
-		}
-	}
+		draw_intent_mark(intent, drawlist, at);
 	if (intent.action.empty() || false == track_readout().empty())
 		return;
 	std::string details;
 	auto const *track{m_hover.track};
 	if (intent.what == kind::select && track != nullptr && track == intent.track && ImGui::GetTime() - m_hover.since >= kHoverLabelDelay)
-	{
-		auto const &path{track->m_paths[std::min<std::size_t>(m_hover.path, track->m_paths.size() - 1)]};
-		details = name_of(*track);
-		details += "\n" + std::string{STR_C(track_type_name(*track))};
-		if (track->eType == tt_Switch)
-			details += m_hover.path == 0 ? STR(" (main)") : STR(" (branch)");
-		bezier const curve{path};
-		details += format("   L %.1f m", curve.plan_length());
-		auto const radius{::track_mode::piece_plan_radius(path)};
-		details += radius >= 0.5 ? format("   R %.0f m", radius) : std::string{"   "} + STR_C("straight");
-		auto const velocity{editor_track::velocity(*track)};
-		details += velocity > 0.0 ? format("   V %.0f km/h", velocity) : std::string{};
-		double nearest{std::numeric_limits<double>::max()};
-		double bestAt{0.0};
-		for (int k = 0; k <= 64; ++k)
-			if (auto const distance{geometry::plan_distance(curve.point(k / 64.0), m_hover.point)}; distance < nearest)
-			{
-				nearest = distance;
-				bestAt = k / 64.0;
-			}
-		auto const tangent{curve.first(bestAt)};
-		if (auto const run{glm::length(plan_of(tangent))}; run > 1e-9)
-			details += "\n" + format(STR_C("grade %+.1f per mille"), tangent.y / run * 1000.0);
-		auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
-		if (roll > 1e-3f)
-			details += format(STR_C("   cant %.0f mm"), 1500.0 * std::sin(glm::radians(static_cast<double>(roll))));
-	}
+		details = hover_details(track);
 	auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
 	auto const actionsize{ImGui::CalcTextSize(intent.action.c_str())};
 	auto const detailsize{details.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(details.c_str())};
