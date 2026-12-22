@@ -3777,6 +3777,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_paint_outline(terrain_pen const &Pen) const;
 	void draw_grass_path(terrain_pen const &Pen) const;
 	void draw_water_outline(terrain_pen const &Pen) const;
+	// the settings of the orthophoto as edited in this frame, in editormode.cpp
+	struct orthophoto_edit;
+	static void render_orthophoto_layer(orthophoto_edit &Edit);
+	void render_orthophoto_origin(orthophoto_edit &Edit);
+	static void render_orthophoto_look(orthophoto_edit &Edit);
+	void render_orthophoto_height(orthophoto_edit &Edit);
+	static void render_orthophoto_picture(orthophoto_edit &Edit);
+	static void render_orthophoto_year(orthophoto_edit &Edit);
+	void render_orthophoto_cache(editor_orthophoto::statistics const &stats);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

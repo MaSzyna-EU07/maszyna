@@ -3019,51 +3019,54 @@ void editor_mode::keep_nmt_settings()
         EditorSettings.save();
 }
 
-void editor_mode::render_orthophoto_ui()
+struct editor_mode::orthophoto_edit
 {
-    load_orthophoto_settings();
+    editor_orthophoto::config config;
+    bool changed{false}; // apply to the layer
+    bool persist{false}; // and store in the editor settings
+};
 
-    editor_orthophoto::config config = m_orthophoto.settings();
-    bool changed = false; // apply to the layer
-    bool persist = false; // and store in the editor settings
-
-    // what lies under the scenery: the orthophoto of geoportal.gov.pl, or a map layer which comes much quicker
-    {
-        auto const layers{editor_foreign::layers()};
-        std::string current{STR("Orthophoto (geoportal.gov.pl)")};
-        std::string credit;
-        for (auto const &item : layers)
-            if (item.name == config.layer)
-            {
-                current = STR(item.title);
-                credit = item.credit;
-            }
-        ImGui::SetNextItemWidth(260.0f);
-        if (ImGui::BeginCombo(STR_C("Layer"), current.c_str()))
+// what lies under the scenery: the orthophoto of geoportal.gov.pl, or a map layer which comes much quicker
+void editor_mode::render_orthophoto_layer(orthophoto_edit &Edit)
+{
+    auto &[config, changed, persist]{Edit};
+    auto const layers{editor_foreign::layers()};
+    std::string current{STR("Orthophoto (geoportal.gov.pl)")};
+    std::string credit;
+    for (auto const &item : layers)
+        if (item.name == config.layer)
         {
-            if (ImGui::Selectable(STR_C("Orthophoto (geoportal.gov.pl)"), config.layer.empty()))
+            current = STR(item.title);
+            credit = item.credit;
+        }
+    ImGui::SetNextItemWidth(260.0f);
+    if (ImGui::BeginCombo(STR_C("Layer"), current.c_str()))
+    {
+        if (ImGui::Selectable(STR_C("Orthophoto (geoportal.gov.pl)"), config.layer.empty()))
+        {
+            config.layer.clear();
+            persist = true;
+            changed = persist;
+        }
+        for (auto const &item : layers)
+            if (ImGui::Selectable((STR(item.title) + "###layer_" + item.name).c_str(), config.layer == item.name))
             {
-                config.layer.clear();
+                config.layer = item.name;
                 persist = true;
                 changed = persist;
             }
-            for (auto const &item : layers)
-                if (ImGui::Selectable((STR(item.title) + "###layer_" + item.name).c_str(), config.layer == item.name))
-                {
-                    config.layer = item.name;
-                    persist = true;
-                    changed = persist;
-                }
-            ImGui::EndCombo();
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("The orthophoto of geoportal.gov.pl (and of the other countries where it has none), or instead of it a map or the world-wide imagery,\n"
-                                         "which come much quicker: to find the way around, then back to the orthophoto for the work. The list: editor/foreign_sources.txt, map lines"));
-        if (false == credit.empty())
-            ImGui::TextDisabled(STR_C("Map: %s"), credit.c_str());
+        ImGui::EndCombo();
     }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("The orthophoto of geoportal.gov.pl (and of the other countries where it has none), or instead of it a map or the world-wide imagery,\n"
+                                     "which come much quicker: to find the way around, then back to the orthophoto for the work. The list: editor/foreign_sources.txt, map lines"));
+    if (false == credit.empty())
+        ImGui::TextDisabled(STR_C("Map: %s"), credit.c_str());
+}
 
-    ImGui::Separator();
+void editor_mode::render_orthophoto_origin(orthophoto_edit &Edit)
+{
+    auto &[config, changed, persist]{Edit};
     ImGui::TextUnformatted(STR_C("Scenery origin (0,0,0) in PUWG 1992 / EPSG:2180"));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("%s", STR_C("PUWG 1992 (EPSG:2180): the coordinate system of the maps of Poland, in metres; the numbers as on geoportal.gov.pl"));
@@ -3110,6 +3113,187 @@ void editor_mode::render_orthophoto_ui()
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("Enter the origin of this scenery first"));
     else
         ImGui::TextDisabled(STR_C("Camera at X %.1f  Y %.1f"), config.north + Camera.Pos.z, config.east - Camera.Pos.x);
+}
+
+void editor_mode::render_orthophoto_look(orthophoto_edit &Edit)
+{
+    auto &[config, changed, persist]{Edit};
+    // one choice of three, what it means under it: drawn over the view (laid on the ground, where there's none at the height), a
+    // surface of the scene on the ground, or a flat sheet in the scene; flat over the view says nothing more than on the ground
+    enum class look
+    {
+        overlay,
+        ground,
+        sheet
+    };
+    auto current{look::overlay};
+    if (config.in_scene)
+        current = config.drape ? look::ground : look::sheet;
+    auto const choice = [&config, &changed, &persist, current](char const *Label, look const Look) {
+        if (ImGui::RadioButton(Label, current == Look) && current != Look)
+        {
+            config.in_scene = Look != look::overlay;
+            config.drape = Look != look::sheet;
+            changed = true;
+            persist = true;
+        }
+    };
+    auto const explain = [](char const *Text) {
+        ImGui::Indent();
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.0f);
+        ImGui::TextDisabled("%s", Text);
+        ImGui::PopTextWrapPos();
+        ImGui::Unindent();
+    };
+
+    ImGui::TextUnformatted(STR_C("Show the photos"));
+    // the radio buttons tell what they do as the text under the chosen one does
+    choice(STR_C("Over the view"), look::overlay);
+    item_tooltip("The photos are drawn over the whole view, over the tracks and models as well: lower the opacity to see "
+                 "what's under them. The quickest way to compare the scenery with the map.");
+    choice(STR_C("On the terrain, in the scene"), look::ground);
+    item_tooltip("The photos lie on the terrain as its surface: tracks and models standing on them cover them, the scene lights "
+                 "them, and fully opaque the mouse places objects on them as on the ground.");
+    choice(STR_C("A flat sheet in the scene"), look::sheet);
+    item_tooltip("One flat sheet at the height below, in the scene: for a scenery with no terrain yet. Where there is "
+                 "terrain, it cuts through the sheet.");
+    switch (current)
+    {
+    case look::overlay:
+        explain(STR_C("The photos are drawn over the whole view, over the tracks and models as well: lower the opacity to see "
+                      "what's under them. The quickest way to compare the scenery with the map."));
+        break;
+    case look::ground:
+        explain(STR_C("The photos lie on the terrain as its surface: tracks and models standing on them cover them, the scene lights "
+                      "them, and fully opaque the mouse places objects on them as on the ground."));
+        break;
+    case look::sheet:
+        explain(STR_C("One flat sheet at the height below, in the scene: for a scenery with no terrain yet. Where there is "
+                      "terrain, it cuts through the sheet."));
+        break;
+    }
+}
+
+void editor_mode::render_orthophoto_height(orthophoto_edit &Edit)
+{
+    auto &[config, changed, persist]{Edit};
+    if (config.drape)
+    {
+        if (ImGui::Button(STR_C("Refit")))
+        {
+            // the ground was edited: what's kept of it has to go as well
+            ground_tiles.clear();
+            forget_ground_shapes();
+            m_orthophoto.refit();
+            for (auto &layer : m_wms)
+                layer->refit();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Samples the ground again, after it was edited"));
+        // the lift only matters where the scene can cover the photos
+        if (config.in_scene)
+        {
+            ImGui::SetNextItemWidth(160.0f);
+            changed |= ImGui::DragFloat(STR_C("Lift above ground (m)"), &config.lift, 0.01f, 0.0f, 50.0f, "%.2f");
+            persist |= ImGui::IsItemDeactivatedAfterEdit();
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", STR_C("Raises the photos above the ground.\n"
+                                              "Whatever is lower than this, the rails and the sleepers too, ends up under them: keep it small."));
+        }
+    }
+    ImGui::SetNextItemWidth(160.0f);
+    changed |= ImGui::DragFloat(config.drape ? STR_C("Height where there's no ground (m)") : STR_C("Height (m)"), &config.height, 0.1f, -1000.0f, 3000.0f, "%.2f");
+    persist |= ImGui::IsItemDeactivatedAfterEdit();
+    item_tooltip(config.drape ? "Height in metres the photos lie at where there's no terrain under them, as the heights of the scenery go"
+                              : "Height in metres of the flat sheet of the photos, as the heights of the scenery go");
+}
+
+void editor_mode::render_orthophoto_year(orthophoto_edit &Edit)
+{
+    auto &[config, changed, persist]{Edit};
+    // newest imagery, or the newest imagery taken up to the end of the selected year
+    auto const thisyear = static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())}.year());
+    std::string const yearlabel = config.year ? std::to_string(config.year) : std::string(STR_C("Newest"));
+    ImGui::SetNextItemWidth(160.0f);
+    if (ImGui::BeginCombo(STR_C("Photo year"), yearlabel.c_str()))
+    {
+        if (ImGui::Selectable(STR_C("Newest"), config.year == 0))
+        {
+            config.year = 0;
+            changed = true;
+            persist = true;
+        }
+        for (int year = thisyear; year >= editor_orthophoto::oldest_year; --year)
+        {
+            if (ImGui::Selectable(std::to_string(year).c_str(), config.year == year))
+            {
+                config.year = year;
+                changed = true;
+                persist = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    item_tooltip("Newest: the newest photos of each place; a year: the newest taken up to the end of that year");
+}
+
+void editor_mode::render_orthophoto_picture(orthophoto_edit &Edit)
+{
+    auto &[config, changed, persist]{Edit};
+    ImGui::SetNextItemWidth(160.0f);
+    changed |= ImGui::SliderFloat(STR_C("Opacity"), &config.opacity, 0.0f, 1.0f, "%.2f");
+    persist |= ImGui::IsItemDeactivatedAfterEdit();
+    if (config.in_scene && ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
+                          "shortly after the slider stops, which takes a moment."));
+    else if (false == config.in_scene)
+        item_tooltip("0: the photos not seen at all, 1: they cover what's under them fully");
+
+    render_orthophoto_year(Edit);
+
+    if (ImGui::Checkbox(STR_C("4K tiles where available"), &config.hires))
+    {
+        changed = true;
+        persist = true;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
+                          "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
+}
+
+void editor_mode::render_orthophoto_cache(editor_orthophoto::statistics const &stats)
+{
+    if (stats.failed == 0)
+        ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
+    if (!editor_orthophoto::can_download())
+        ImGui::TextDisabled("%s", STR_C("This build has no HTTP client, only cached tiles are shown"));
+    ImGui::TextDisabled(STR_C("Cache: %s"), editor_orthophoto::cache_directory().c_str());
+    if (ImGui::Button(STR_C("Clear cache")))
+        m_orthophoto.clear_cache();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
+    ImGui::SameLine();
+    if (ImGui::Button(STR_C("Reload other sources")))
+    {
+        editor_foreign::reload();
+        m_orthophoto.retry_failed();
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(STR_C("Reads the list of the sources beyond geoportal.gov.pl again (the services of other countries and the world-wide imagery and terrain): %s\n%s"),
+                          editor_foreign::sources_file().c_str(), editor_foreign::status().c_str());
+}
+
+void editor_mode::render_orthophoto_ui()
+{
+    load_orthophoto_settings();
+
+    orthophoto_edit edit{m_orthophoto.settings()};
+    auto &[config, changed, persist]{edit};
+
+    render_orthophoto_layer(edit);
+
+    ImGui::Separator();
+    render_orthophoto_origin(edit);
 
     ImGui::Separator();
     ImGui::SetNextItemWidth(160.0f);
@@ -3152,152 +3336,15 @@ void editor_mode::render_orthophoto_ui()
     item_tooltip("How the photos are shown, their height, opacity and year, the 4K tiles and the cache of the tiles");
     if (more)
     {
-        // one choice of three, what it means under it: drawn over the view (laid on the ground, where there's none at the height), a
-        // surface of the scene on the ground, or a flat sheet in the scene; flat over the view says nothing more than on the ground
-        enum class look
-        {
-            overlay,
-            ground,
-            sheet
-        };
-        auto const current{false == config.in_scene ? look::overlay : config.drape ? look::ground : look::sheet};
-        auto const choice = [&](char const *Label, look const Look) {
-            if (ImGui::RadioButton(Label, current == Look) && current != Look)
-            {
-                config.in_scene = Look != look::overlay;
-                config.drape = Look != look::sheet;
-                changed = true;
-                persist = true;
-            }
-        };
-        auto const explain = [](char const *Text) {
-            ImGui::Indent();
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 360.0f);
-            ImGui::TextDisabled("%s", Text);
-            ImGui::PopTextWrapPos();
-            ImGui::Unindent();
-        };
+        render_orthophoto_look(edit);
 
-        ImGui::TextUnformatted(STR_C("Show the photos"));
-        // the radio buttons tell what they do as the text under the chosen one does
-        choice(STR_C("Over the view"), look::overlay);
-        item_tooltip("The photos are drawn over the whole view, over the tracks and models as well: lower the opacity to see "
-                     "what's under them. The quickest way to compare the scenery with the map.");
-        choice(STR_C("On the terrain, in the scene"), look::ground);
-        item_tooltip("The photos lie on the terrain as its surface: tracks and models standing on them cover them, the scene lights "
-                     "them, and fully opaque the mouse places objects on them as on the ground.");
-        choice(STR_C("A flat sheet in the scene"), look::sheet);
-        item_tooltip("One flat sheet at the height below, in the scene: for a scenery with no terrain yet. Where there is "
-                     "terrain, it cuts through the sheet.");
-        switch (current)
-        {
-        case look::overlay:
-            explain(STR_C("The photos are drawn over the whole view, over the tracks and models as well: lower the opacity to see "
-                          "what's under them. The quickest way to compare the scenery with the map."));
-            break;
-        case look::ground:
-            explain(STR_C("The photos lie on the terrain as its surface: tracks and models standing on them cover them, the scene lights "
-                          "them, and fully opaque the mouse places objects on them as on the ground."));
-            break;
-        case look::sheet:
-            explain(STR_C("One flat sheet at the height below, in the scene: for a scenery with no terrain yet. Where there is "
-                          "terrain, it cuts through the sheet."));
-            break;
-        }
-
-        if (config.drape)
-        {
-            if (ImGui::Button(STR_C("Refit")))
-            {
-                // the ground was edited: what's kept of it has to go as well
-                ground_tiles.clear();
-                forget_ground_shapes();
-                m_orthophoto.refit();
-                for (auto &layer : m_wms)
-                    layer->refit();
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Samples the ground again, after it was edited"));
-            // the lift only matters where the scene can cover the photos
-            if (config.in_scene)
-            {
-                ImGui::SetNextItemWidth(160.0f);
-                changed |= ImGui::DragFloat(STR_C("Lift above ground (m)"), &config.lift, 0.01f, 0.0f, 50.0f, "%.2f");
-                persist |= ImGui::IsItemDeactivatedAfterEdit();
-                if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("%s", STR_C("Raises the photos above the ground.\n"
-                                                  "Whatever is lower than this, the rails and the sleepers too, ends up under them: keep it small."));
-            }
-        }
-        ImGui::SetNextItemWidth(160.0f);
-        changed |= ImGui::DragFloat(config.drape ? STR_C("Height where there's no ground (m)") : STR_C("Height (m)"), &config.height, 0.1f, -1000.0f, 3000.0f, "%.2f");
-        persist |= ImGui::IsItemDeactivatedAfterEdit();
-        item_tooltip(config.drape ? "Height in metres the photos lie at where there's no terrain under them, as the heights of the scenery go"
-                                  : "Height in metres of the flat sheet of the photos, as the heights of the scenery go");
+        render_orthophoto_height(edit);
         ImGui::Spacing();
 
-        ImGui::SetNextItemWidth(160.0f);
-        changed |= ImGui::SliderFloat(STR_C("Opacity"), &config.opacity, 0.0f, 1.0f, "%.2f");
-        persist |= ImGui::IsItemDeactivatedAfterEdit();
-        if (config.in_scene && ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("In the scene the opacity is part of the textures: the tiles are read again from the cache\n"
-                              "shortly after the slider stops, which takes a moment."));
-        else if (false == config.in_scene)
-            item_tooltip("0: the photos not seen at all, 1: they cover what's under them fully");
-
-        // newest imagery, or the newest imagery taken up to the end of the selected year
-        auto const thisyear = static_cast<int>(std::chrono::year_month_day{std::chrono::floor<std::chrono::days>(std::chrono::system_clock::now())}.year());
-        std::string const yearlabel = config.year ? std::to_string(config.year) : std::string(STR_C("Newest"));
-        ImGui::SetNextItemWidth(160.0f);
-        if (ImGui::BeginCombo(STR_C("Photo year"), yearlabel.c_str()))
-        {
-            if (ImGui::Selectable(STR_C("Newest"), config.year == 0))
-            {
-                config.year = 0;
-                changed = true;
-                persist = true;
-            }
-            for (int year = thisyear; year >= editor_orthophoto::oldest_year; --year)
-            {
-                if (ImGui::Selectable(std::to_string(year).c_str(), config.year == year))
-                {
-                    config.year = year;
-                    changed = true;
-                    persist = true;
-                }
-            }
-            ImGui::EndCombo();
-        }
-        item_tooltip("Newest: the newest photos of each place; a year: the newest taken up to the end of that year");
-
-        if (ImGui::Checkbox(STR_C("4K tiles where available"), &config.hires))
-        {
-            changed = true;
-            persist = true;
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("4096 px tiles (~6 cm/px) from the high-resolution orthophoto, for the tiles around the camera.\n"
-                              "Areas it doesn't cover use the standard imagery. Each 4K tile takes ~85 MB of video memory."));
+        render_orthophoto_picture(edit);
 
         ImGui::Separator();
-        if (stats.failed == 0)
-            ImGui::Text(STR_C("Tiles: %d shown, %d loading, %d failed"), stats.resident, stats.loading, stats.failed);
-        if (!editor_orthophoto::can_download())
-            ImGui::TextDisabled("%s", STR_C("This build has no HTTP client, only cached tiles are shown"));
-        ImGui::TextDisabled(STR_C("Cache: %s"), editor_orthophoto::cache_directory().c_str());
-        if (ImGui::Button(STR_C("Clear cache")))
-            m_orthophoto.clear_cache();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Deletes downloaded tiles from disk. They are fetched again around the camera."));
-        ImGui::SameLine();
-        if (ImGui::Button(STR_C("Reload other sources")))
-        {
-            editor_foreign::reload();
-            m_orthophoto.retry_failed();
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("Reads the list of the sources beyond geoportal.gov.pl again (the services of other countries and the world-wide imagery and terrain): %s\n%s"),
-                              editor_foreign::sources_file().c_str(), editor_foreign::status().c_str());
+        render_orthophoto_cache(stats);
         ImGui::TreePop();
     }
 
