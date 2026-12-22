@@ -3416,149 +3416,167 @@ void editor_mode::render_road_tool_options()
 	}
 }
 
-// what the select tool of the roads picked, in the inspector
-void editor_mode::render_road_selection()
+// a level crossing or a traffic point picked
+void editor_mode::render_roadpoint_selection()
+{
+	auto const &tool{m_roadtool};
+	auto &point{*tool.marker};
+	auto state{point.definition()};
+	ImGui::Text("%s, %s", point.name().c_str(), point_label(state.kind));
+	if (render_roadpoint_layout(state, &point))
+		roadpoint_apply(point, state);
+	if (ImGui::Button(STR_C("Delete (Del)")))
+		road_delete();
+	item_tooltip("Deletes the selected level crossing or traffic point; Ctrl+Z brings it back");
+}
+
+// heights of the selected points: set outright, moved by a step, or taken from the ground
+void editor_mode::render_road_heights()
 {
 	auto &tool{m_roadtool};
-	// typed values are taken when confirmed, so nothing is made anew with each digit
-	auto const number = [](char const *Label, float &Value, float const Step, char const *Format) {
-		ImGui::SetNextItemWidth(120.0f);
-		return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, ImGuiInputTextFlags_EnterReturnsTrue);
-	};
-	if (tool.tool != 0)
-		ImGui::TextDisabled("%s", STR_C("The Select tool shows the road picked in the view here"));
-	else if (tool.marker != nullptr)
+	auto height{static_cast<float>(tool.points.front().y)};
+	if (number_field(STR_C("Height [m]"), height, 0.1f, "%.2f"))
+		road_point_heights(std::vector<double>(tool.points.size(), height));
+	item_tooltip("Height of the axis of the road at the point; with several points selected all are put at this height.\nThe slopes of the pieces at the point are kept, so the road stays smooth");
+	std::vector<double> heights;
+	for (auto const &point : tool.points)
+		heights.emplace_back(point.y);
+	auto const lowering{ImGui::Button(STR_C("Lower"))};
+	item_tooltip("Each selected point goes down from where it is by the step beside, so the shape of the road between them is kept");
+	auto const moved{lowering ? -1.0 : 0.0};
+	ImGui::SameLine();
+	auto const raising{ImGui::Button(STR_C("Raise"))};
+	item_tooltip("Each selected point goes up from where it is by the step beside, so the shape of the road between them is kept");
+	auto const raised{raising ? 1.0 : 0.0};
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(80.0f);
+	if (ImGui::InputFloat(STR_C("by [m]##heightstep"), &tool.heightstep, 0.0f, 0.0f, "%.2f"))
+		tool.heightstep = std::clamp(tool.heightstep, 0.01f, 50.0f);
+	item_tooltip("The step Lower and Raise move the points by, in metres (0.01 to 50 m)");
+	if (moved + raised != 0.0)
 	{
-		auto &point{*tool.marker};
-		auto state{point.definition()};
-		ImGui::Text("%s, %s", point.name().c_str(), point_label(state.kind));
-		if (render_roadpoint_layout(state, &point))
-			roadpoint_apply(point, state);
-		if (ImGui::Button(STR_C("Delete (Del)")))
-			road_delete();
-		item_tooltip("Deletes the selected level crossing or traffic point; Ctrl+Z brings it back");
+		// each point moves from where it is, so the shape of the road between them is kept
+		for (auto &entry : heights)
+			entry += (moved + raised) * tool.heightstep;
+		road_point_heights(heights);
 	}
-	else if (false == tool.points.empty())
+	if (ImGui::Button(STR_C("Put on the ground")))
 	{
-		// the road at the selected points
-		ImGui::Text(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
-		gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {editor_commands::key_text(editor_commands::command::roads_split), "on a selected piece: a point at the cursor"}});
-		ImGui::Checkbox(STR_C("Drag the points"), &tool.dragpoints);
-		auto const ends{editor_road::ends_at(tool.points.front())};
-		if (false == ends.empty())
-		{
-			auto const &layout{ends.front().road->definition()};
-			auto width{static_cast<float>(layout.width(ends.front().atend ? 1 : 0) * layout.taper[ends.front().atend ? 1 : 0])};
-			if (number(STR_C("Road width here [m]"), width, 0.25f, "%.2f"))
-				road_point_width(std::clamp(width, 1.0f, 100.0f));
-			item_tooltip("Combined width of the lanes at this point; each lane takes its share of it.\nThe pieces on both sides get wider or narrower along their length to meet it.\nSelect several points to keep the width over the pieces between them");
-			// heights: set outright, moved by a step, or taken from the ground
-			auto height{static_cast<float>(tool.points.front().y)};
-			if (number(STR_C("Height [m]"), height, 0.1f, "%.2f"))
-				road_point_heights(std::vector<double>(tool.points.size(), height));
-			item_tooltip("Height of the axis of the road at the point; with several points selected all are put at this height.\nThe slopes of the pieces at the point are kept, so the road stays smooth");
-			std::vector<double> heights;
-			for (auto const &point : tool.points)
-				heights.emplace_back(point.y);
-			auto const lowering{ImGui::Button(STR_C("Lower"))};
-			item_tooltip("Each selected point goes down from where it is by the step beside, so the shape of the road between them is kept");
-			auto const moved{lowering ? -1.0 : 0.0};
-			ImGui::SameLine();
-			auto const raising{ImGui::Button(STR_C("Raise"))};
-			item_tooltip("Each selected point goes up from where it is by the step beside, so the shape of the road between them is kept");
-			auto const raised{raising ? 1.0 : 0.0};
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(80.0f);
-			if (ImGui::InputFloat(STR_C("by [m]##heightstep"), &tool.heightstep, 0.0f, 0.0f, "%.2f"))
-				tool.heightstep = std::clamp(tool.heightstep, 0.01f, 50.0f);
-			item_tooltip("The step Lower and Raise move the points by, in metres (0.01 to 50 m)");
-			if (moved + raised != 0.0)
-			{
-				// each point moves from where it is, so the shape of the road between them is kept
-				for (auto &entry : heights)
-					entry += (moved + raised) * tool.heightstep;
-				road_point_heights(heights);
-			}
-			if (ImGui::Button(STR_C("Put on the ground")))
-			{
-				// a point with nothing under it comes back with the height it has, and is left where it is
-				auto const ground{ground_heights(tool.points, true)};
-				for (std::size_t index = 0; index < heights.size(); ++index)
-					if (ground[index] != tool.points[index].y)
-						heights[index] = ground[index] + tool.offset;
-				road_point_heights(heights);
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip(STR_C("Puts each point %.2f m over the ground under it; the height above the ground is set in the Build tool"), tool.offset);
-			// the roll: shown as the first piece has it, in % of the width, positive toward the inside of the bend
-			{
-				auto const &front{ends.front()};
-				auto const t0{front.atend ? 1.0 : 0.0};
-				auto const side{axis_bend(layout.axis, t0).second};
-				auto roll{static_cast<float>(std::tan(glm::radians(static_cast<double>(layout.axis.rolls[front.atend ? 1 : 0]))) * 100.0 * (side < 0 ? -1.0 : 1.0))};
-				if (number(STR_C("Roll [%]"), roll, 0.5f, "%.1f"))
-					road_point_roll(std::clamp(static_cast<double>(roll), -12.0, 12.0), false);
-				item_tooltip("How much the road leans across at the point, in % of its width: positive lowers the inside of the bend,\nnegative the outside; on a straight positive lowers the right side going the way the first piece there goes.\nThe pieces lean over from the roll at one of their ends to the one at the other; a junction stays level");
-				ImGui::SameLine();
-				if (ImGui::Button(STR_C("By the bend")))
-					road_point_roll(0.0, true);
-				item_tooltip("The roll the bend at each selected point calls for at the speed limit of the road (60 km/h where it has none):\nv² / 127 R less what the tyres hold, at least 2 % on a bend and at most 7 %; none on a straight");
-			}
-		}
-		if (ImGui::Button(tool.points.size() == 1 ? STR_C("Delete the point (Del)") : STR_C("Delete the points (Del)")))
-			road_points_delete();
-		item_tooltip("Takes the point out of the road: the pieces on its two sides become one piece,\n"
-		             "led from the far end of one to the far end of the other the way the road goes there.\n"
-		             "A point the road ends at takes the last piece of the road with it");
+		// a point with nothing under it comes back with the height it has, and is left where it is
+		auto const ground{ground_heights(tool.points, true)};
+		for (std::size_t index = 0; index < heights.size(); ++index)
+			if (ground[index] != tool.points[index].y)
+				heights[index] = ground[index] + tool.offset;
+		road_point_heights(heights);
 	}
-	else if (tool.junction != nullptr)
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(STR_C("Puts each point %.2f m over the ground under it; the height above the ground is set in the Build tool"), tool.offset);
+}
+
+// the road at the selected points. End: the end of the first piece at the first of them
+void editor_mode::render_road_point_shape(editor_road::piece_end const &End)
+{
+	auto const &layout{End.road->definition()};
+	auto width{static_cast<float>(layout.width(End.atend ? 1 : 0) * layout.taper[End.atend ? 1 : 0])};
+	if (number_field(STR_C("Road width here [m]"), width, 0.25f, "%.2f"))
+		road_point_width(std::clamp(width, 1.0f, 100.0f));
+	item_tooltip("Combined width of the lanes at this point; each lane takes its share of it.\nThe pieces on both sides get wider or narrower along their length to meet it.\nSelect several points to keep the width over the pieces between them");
+	render_road_heights();
+	// the roll: shown as the first piece has it, in % of the width, positive toward the inside of the bend
+	auto const t0{End.atend ? 1.0 : 0.0};
+	auto const side{axis_bend(layout.axis, t0).second};
+	auto roll{static_cast<float>(std::tan(glm::radians(static_cast<double>(layout.axis.rolls[End.atend ? 1 : 0]))) * 100.0 * (side < 0 ? -1.0 : 1.0))};
+	if (number_field(STR_C("Roll [%]"), roll, 0.5f, "%.1f"))
+		road_point_roll(std::clamp(static_cast<double>(roll), -12.0, 12.0), false);
+	item_tooltip("How much the road leans across at the point, in % of its width: positive lowers the inside of the bend,\nnegative the outside; on a straight positive lowers the right side going the way the first piece there goes.\nThe pieces lean over from the roll at one of their ends to the one at the other; a junction stays level");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("By the bend")))
+		road_point_roll(0.0, true);
+	item_tooltip("The roll the bend at each selected point calls for at the speed limit of the road (60 km/h where it has none):\nv² / 127 R less what the tyres hold, at least 2 % on a bend and at most 7 %; none on a straight");
+}
+
+// points where pieces meet or end picked
+void editor_mode::render_road_points_selection()
+{
+	auto &tool{m_roadtool};
+	// the road at the selected points
+	ImGui::Text(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
+	gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {editor_commands::key_text(editor_commands::command::roads_split), "on a selected piece: a point at the cursor"}});
+	ImGui::Checkbox(STR_C("Drag the points"), &tool.dragpoints);
+	auto const ends{editor_road::ends_at(tool.points.front())};
+	if (false == ends.empty())
+		render_road_point_shape(ends.front());
+	if (ImGui::Button(tool.points.size() == 1 ? STR_C("Delete the point (Del)") : STR_C("Delete the points (Del)")))
+		road_points_delete();
+	item_tooltip("Takes the point out of the road: the pieces on its two sides become one piece,\n"
+	             "led from the far end of one to the far end of the other the way the road goes there.\n"
+	             "A point the road ends at takes the last piece of the road with it");
+}
+
+void editor_mode::render_junction_selection()
+{
+	auto const &tool{m_roadtool};
+	auto &junction{*tool.junction};
+	if (junction.definition().arms.size() == 2)
 	{
-		auto &junction{*tool.junction};
-		if (junction.definition().arms.size() == 2)
-		{
-			ImGui::Text(STR_C("%s, a stretch where the road changes its lanes"), junction.name().c_str());
-			ImGui::TextDisabled("%s", STR_C("A part of the road, leading the lanes of one side to the other"));
-		}
-		else
-		{
-			ImGui::Text(STR_C("%s, roads: %d, ways through: %d"), junction.name().c_str(), static_cast<int>(junction.definition().arms.size()), static_cast<int>(junction.movements().size()));
-			ImGui::TextDisabled("%s", STR_C("The ways through follow the roads attached now"));
-			item_tooltip("Build tool, LMB on the junction: lead another road out of it");
-		}
-		render_junction_layout(junction);
-		if (ImGui::Button(STR_C("Delete (Del)")))
-			road_delete();
-		item_tooltip("Deletes the selected junction; Ctrl+Z brings it back");
-	}
-	else if (tool.selected != nullptr)
-	{
-		auto const &road{*tool.selected};
-		auto const &layout{road.definition()};
-		if (layout.changing())
-			ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d to %d + %d"), road.name().c_str(), layout.length(), layout.lanes_at(0, true), layout.lanes_at(0, false), layout.lanes_at(1, true),
-			            layout.lanes_at(1, false));
-		else
-			ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d"), road.name().c_str(), layout.length(), layout.forward, layout.backward);
-		if (ImGui::Button(STR_C("Delete (Del)")))
-			road_delete();
-		item_tooltip("Deletes the selected piece of the road; Ctrl+Z brings it back");
-		ImGui::SameLine();
-		ImGui::TextDisabled("%s", format(STR_C("%s: split at the cursor"), editor_commands::key_text(editor_commands::command::roads_split)).c_str());
-		if (tool.settings.changing())
-			ImGui::TextDisabled("%s", STR_C("This piece has lanes of its own at its end, so it's changed alone"));
-		else
-			ImGui::Checkbox(STR_C("Changes go to the whole road"), &tool.whole);
-		key_tooltip("A road is a string of pieces. With this on a change of the layout is made to all of them,\nexcept for the lane change rules, which are always set for the selected piece alone.\nWith this off the selected piece alone is changed, and the road next to it is fitted to it:\nmade wider or narrower towards it, or given a stretch where the lanes change if their number differs.\nSplit a piece (%s) to get a piece of the length you need",
-		            editor_commands::command::roads_split);
-		ImGui::Separator();
-		if (tool.selected != nullptr && render_road_layout(tool.settings))
-			road_apply();
-		render_road_barriers();
+		ImGui::Text(STR_C("%s, a stretch where the road changes its lanes"), junction.name().c_str());
+		ImGui::TextDisabled("%s", STR_C("A part of the road, leading the lanes of one side to the other"));
 	}
 	else
 	{
-		gesture_rows({{"LMB", "a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"}});
+		ImGui::Text(STR_C("%s, roads: %d, ways through: %d"), junction.name().c_str(), static_cast<int>(junction.definition().arms.size()), static_cast<int>(junction.movements().size()));
+		ImGui::TextDisabled("%s", STR_C("The ways through follow the roads attached now"));
+		item_tooltip("Build tool, LMB on the junction: lead another road out of it");
 	}
+	render_junction_layout(junction);
+	if (ImGui::Button(STR_C("Delete (Del)")))
+		road_delete();
+	item_tooltip("Deletes the selected junction; Ctrl+Z brings it back");
+}
+
+void editor_mode::render_road_piece_selection()
+{
+	auto &tool{m_roadtool};
+	auto const &road{*tool.selected};
+	auto const &layout{road.definition()};
+	if (layout.changing())
+		ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d to %d + %d"), road.name().c_str(), layout.length(), layout.lanes_at(0, true), layout.lanes_at(0, false), layout.lanes_at(1, true),
+		            layout.lanes_at(1, false));
+	else
+		ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d"), road.name().c_str(), layout.length(), layout.forward, layout.backward);
+	if (ImGui::Button(STR_C("Delete (Del)")))
+		road_delete();
+	item_tooltip("Deletes the selected piece of the road; Ctrl+Z brings it back");
+	ImGui::SameLine();
+	ImGui::TextDisabled("%s", format(STR_C("%s: split at the cursor"), editor_commands::key_text(editor_commands::command::roads_split)).c_str());
+	if (tool.settings.changing())
+		ImGui::TextDisabled("%s", STR_C("This piece has lanes of its own at its end, so it's changed alone"));
+	else
+		ImGui::Checkbox(STR_C("Changes go to the whole road"), &tool.whole);
+	key_tooltip("A road is a string of pieces. With this on a change of the layout is made to all of them,\nexcept for the lane change rules, which are always set for the selected piece alone.\nWith this off the selected piece alone is changed, and the road next to it is fitted to it:\nmade wider or narrower towards it, or given a stretch where the lanes change if their number differs.\nSplit a piece (%s) to get a piece of the length you need",
+	            editor_commands::command::roads_split);
+	ImGui::Separator();
+	if (tool.selected != nullptr && render_road_layout(tool.settings))
+		road_apply();
+	render_road_barriers();
+}
+
+// what the select tool of the roads picked, in the inspector
+void editor_mode::render_road_selection()
+{
+	auto const &tool{m_roadtool};
+	if (tool.tool != 0)
+		ImGui::TextDisabled("%s", STR_C("The Select tool shows the road picked in the view here"));
+	else if (tool.marker != nullptr)
+		render_roadpoint_selection();
+	else if (false == tool.points.empty())
+		render_road_points_selection();
+	else if (tool.junction != nullptr)
+		render_junction_selection();
+	else if (tool.selected != nullptr)
+		render_road_piece_selection();
+	else
+		gesture_rows({{"LMB", "a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"}});
 }
 
 void editor_mode::draw_road_overlay() const
