@@ -833,8 +833,7 @@ class template_reader
 		m_input >> rangemax >> rangemin >> nodename >> type;
 		if (type == "model")
 		{
-			auto const entry{read_model()};
-			if (entry.model != nullptr && rangemin >= 0.0)
+			if (auto const entry{read_model()}; entry.model != nullptr && rangemin >= 0.0)
 				Items.push_back(entry);
 			return;
 		}
