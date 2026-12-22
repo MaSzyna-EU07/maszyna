@@ -5458,680 +5458,878 @@ void srk_tool::render_windows()
 	ImGui::End();
 }
 
+namespace
+{
+
+// what runs along the line, by the distance out: the signals standing by it, the track circuits
+std::string line_along(station::line const &line, std::vector<standing_signal> const &standing)
+{
+	std::vector<std::pair<double, std::string>> along;
+	for (auto const &signal : standing)
+	{
+		double gap{0.0};
+		auto const distance{station::distance_on(line, signal.position, gap)};
+		if (gap < 4.5 && distance < line.length())
+			along.emplace_back(distance, format("%s(%s,%s)", signal.name.c_str(), signal.kind.c_str(), signal.linked.c_str()));
+	}
+	std::string last;
+	for (std::size_t i = 1; i < line.points.size(); ++i)
+	{
+		auto const *track{line.tracks[line.owners[i]]};
+		auto const name{track->Isolated.empty() ? std::string{"-"} : track->Isolated.front()->asName};
+		if (name != last)
+			along.emplace_back(line.distances[i], "[" + name + "]");
+		last = name;
+	}
+	std::ranges::sort(along);
+	std::string list;
+	for (auto const &[distance, text] : along)
+		list += format(" %.0f:%s", distance, text.c_str());
+	return list;
+}
+
+// the speeds in the log: 40/60, - for none
+std::string speeds_listed(std::vector<int> const &Speeds)
+{
+	std::string text;
+	for (auto const speed : Speeds)
+		text += (text.empty() ? "" : "/") + std::to_string(speed);
+	return text.empty() ? std::string{"-"} : text;
+}
+
+// the block signals along a line in the log, each with its distance out
+std::string stops_listed(std::vector<std::pair<double, std::string>> const &Stops)
+{
+	std::string text;
+	for (auto const &[distance, name] : Stops)
+		text += format(" %s@%.0f", name.c_str(), distance);
+	return text;
+}
+
+// the point at the share of the length of the path
+std::optional<glm::dvec3> point_at_share(station::path const &path, double const share)
+{
+	std::optional<glm::dvec3> point;
+	double length{0.0};
+	for (std::size_t i = 1; i < path.points.size(); ++i)
+		length += glm::distance(path.points[i - 1], path.points[i]);
+	auto left{length * share};
+	for (std::size_t i = 1; i < path.points.size() && false == point.has_value(); ++i)
+	{
+		auto const step{glm::distance(path.points[i - 1], path.points[i])};
+		if (left <= step || i + 1 == path.points.size())
+			point = glm::mix(path.points[i - 1], path.points[i], step > 0.0 ? std::min(1.0, left / step) : 0.0);
+		left -= step;
+	}
+	return point;
+}
+
+// the block sections each switched by a block signal standing, none twice; Bad: counts the ones which aren't
+void check_sections(std::vector<standing_template> const &controls, std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> const &names, std::size_t &bad)
+{
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sections;
+	for (auto const &control : controls)
+	{
+		if (control.values.size() < 6)
+		{
+			++bad;
+			WriteLog("SELFTEST srkcheck: a block section without its signal");
+			continue;
+		}
+		if (++sections[ToLower(control.values[0])] > 1)
+		{
+			++bad;
+			WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " twice");
+		}
+		for (std::size_t index = 5; index < control.values.size() && index < 7; ++index)
+			if (names.count(ToLower(control.values[index])) == 0)
+			{
+				++bad;
+				WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " switched by " + control.values[index] + ", which doesn't stand");
+			}
+	}
+}
+
+void add_circuits(TTrack const &track, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &circuits)
+{
+	for (auto const *isolated : track.Isolated)
+		if (isolated != nullptr)
+			circuits.insert(ToLower(isolated->asName));
+}
+
+// the track circuits of the scenery, lower case
+std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuit_names()
+{
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved)
+			add_circuits(*track, circuits);
+	return circuits;
+}
+
+// the points of a path in the plot: on the rows and on the slants between them, the corners
+void count_drawn(std::vector<glm::dvec2> const &points, std::size_t &on_rows, std::size_t &between, std::size_t &bends)
+{
+	for (auto const &point : points)
+	{
+		auto const rowIndex{point.y / station::row_height};
+		if (std::abs(rowIndex - std::round(rowIndex)) < 1e-6)
+			++on_rows;
+		else
+			++between;
+	}
+	for (std::size_t k = 2; k < points.size(); ++k)
+	{
+		auto const a{points[k - 1] - points[k - 2]};
+		auto const b{points[k] - points[k - 1]};
+		if (std::abs(a.x) > 1e-6 && std::abs(b.x) > 1e-6 && (std::abs(a.y) > 1e-6 || std::abs(b.y) > 1e-6) && std::abs(a.y / a.x - b.y / b.x) > 1e-3)
+			++bends;
+	}
+}
+
+} // namespace
+
+void srk_tool::selftest_open(std::istringstream &Words)
+{
+	// srkopen track=<name>: the station of the track, as a click on it opens it
+	auto const values{selftest_values(Words)};
+	auto const found{values.find("track")};
+	auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
+	m_open = true;
+	// a tool of the station shown, so it stays open
+	if (auto const tab{m_view.current_track_tab()}; tab != editor_track_tab::station && tab != editor_track_tab::station_signals && tab != editor_track_tab::line_block)
+		m_view.show_track_tab(editor_track_tab::station);
+	load();
+	if (track == nullptr)
+	{
+		WriteLog("SELFTEST srkopen: no such track");
+		return;
+	}
+	open(*track);
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkopen: " + m_status);
+		return;
+	}
+	auto const &layout{*m_layout};
+	std::unordered_set<TTrack const *> tracks;
+	std::size_t approach{0};
+	for (auto const &path : layout.paths)
+		if (path.approach)
+			++approach;
+		else
+			tracks.insert(path.track);
+	WriteLog(format("SELFTEST srkopen %s: %zu switches, %zu tracks, %zu paths out, axis %.0f m, switches over %.0f..%.0f, offsets %.1f..%.1f, km %s, record %d", m_anchor->name().c_str(), layout.switches.size(), tracks.size(), approach,
+	                layout.chainage.back(), layout.from, layout.to, layout.low, layout.high, layout.kilometrage ? format("%.3f", layout.km).c_str() : "-", m_record));
+	WriteLog(format("SELFTEST srkopen lines %zu, main %zu tracks, second %zu tracks", layout.lines.size(), layout.main.size(), layout.second.size()));
+	for (auto const *track : layout.switches)
+	{
+		auto const at{station::project(layout, track->m_paths.front().points[segment_data::point::start])};
+		WriteLog(format("SELFTEST srkopen switch %s at %.1f offset %.1f", track->name().c_str(), at.x, at.y));
+	}
+}
+
+void srk_tool::selftest_number(std::istringstream &Words)
+{
+	// srknumber [from=right]: the switches of the open station numbered
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srknumber: no station open");
+		return;
+	}
+	auto const values{selftest_values(Words)};
+	auto const from{values.find("from")};
+	m_reversed = from != values.end() && from->second == "right";
+	number_switches();
+	std::string list;
+	for (auto const &unit : station::numbering(*m_layout, m_reversed))
+		for (auto const *part : unit.parts)
+		{
+			auto const record{switch_store::named(*part)};
+			list += ' ' + part->name() + '/' + (record ? record->number : std::string{"?"});
+		}
+	WriteLog("SELFTEST srknumber: " + m_status);
+	WriteLog("SELFTEST srknumber names:" + list);
+}
+
+void srk_tool::selftest_circuits()
+{
+	// srkcircuits: the open station cut into its track circuits
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkcircuits: no station open");
+		return;
+	}
+	set_circuits();
+	WriteLog("SELFTEST srkcircuits: " + m_status);
+	refresh();
+	std::map<std::string, std::pair<std::size_t, double>, std::less<>> found;
+	for (auto const &path : m_layout->paths)
+		if (false == path.track->Isolated.empty())
+		{
+			auto &entry{found[path.track->Isolated.front()->asName]};
+			++entry.first;
+			entry.second += path.length;
+		}
+	std::string list;
+	for (auto const &[name, entry] : found)
+		list += format(" %s:%zu/%.0f", name.c_str(), entry.first, entry.second);
+	WriteLog(format("SELFTEST srkcircuits %zu named, %zu joints:", found.size(), m_ticks.size()) + list);
+}
+
+void srk_tool::selftest_track(std::istringstream &Words)
+{
+	// srktrack circuit=<name> number=<number>: the station track of the circuit renumbered
+	auto const values{selftest_values(Words)};
+	auto const circuit{values.find("circuit")};
+	auto const number{values.find("number")};
+	TTrack const *found{nullptr};
+	if (m_layout.has_value() && circuit != values.end())
+		for (auto const &path : m_layout->paths)
+			if (false == path.track->Isolated.empty() && path.track->Isolated.front()->asName == circuit->second)
+				found = path.track;
+	if (found == nullptr || number == values.end())
+	{
+		WriteLog("SELFTEST srktrack: no station open, or no such circuit");
+		return;
+	}
+	renumber_track(*found, number->second);
+	WriteLog("SELFTEST srktrack: " + m_status);
+}
+
+void srk_tool::selftest_signals()
+{
+	// srksignals: the signals of the open station set
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srksignals: no station open");
+		return;
+	}
+	set_signals();
+	WriteLog("SELFTEST srksignals: " + m_status);
+	refresh();
+	std::string list;
+	for (auto const &mark : m_signal_marks)
+	{
+		// and the joint nearest to it, in the plan
+		auto nearest{std::numeric_limits<double>::max()};
+		for (auto const &joint : m_joints)
+			nearest = std::min(nearest, glm::distance(glm::dvec2{joint.at.x, joint.at.z}, glm::dvec2{mark.head.x, mark.head.z}));
+		list += format(" %s@%.0f/%.1f%s~%.1f", mark.text.c_str(), mark.at.x, mark.at.y, mark.ahead ? ">" : "<", nearest);
+	}
+	WriteLog(format("SELFTEST srksignals %zu:", m_signal_marks.size()) + list);
+}
+
+void srk_tool::selftest_lines()
+{
+	// srklines: the signals of the lines out of the open station set
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srklines: no station open");
+		return;
+	}
+	set_lines();
+	WriteLog("SELFTEST srklines: " + m_status);
+	refresh();
+	std::vector<station::numbered> tracks;
+	std::unordered_set<TTrack const *> inside;
+	if (false == station_tracks(tracks, inside))
+		return;
+	auto const plan{station::signals(*m_layout, tracks, [&inside](TTrack const &Track) { return inside.contains(&Track); })};
+	std::vector<standing_signal> standing;
+	m_signals.standing_signals(standing, true);
+	for (auto const &line : station::lines_out(*m_layout, plan, kLineLimit))
+	{
+		auto const list{line_along(line, standing)};
+		WriteLog(format("SELFTEST srklines %s track %d %s %.0f m%s:", plan[line.entry].name.c_str(), line.number, line.inbound ? "in" : "out", line.length(), line.station ? " to a station" : "") + list);
+	}
+}
+
+void srk_tool::selftest_lengths(std::istringstream &Words)
+{
+	// srklengths [show=<number>]: the lengths of the station tracks of the open station, the one shown drawn
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srklengths: no station open");
+		return;
+	}
+	std::vector<standing_signal> standing;
+	m_signals.standing_signals(standing, true);
+	refresh();
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srklengths: the station is gone");
+		return;
+	}
+	auto const values{selftest_values(Words)};
+	auto const show{values.find("show")};
+	auto const code = [](station::limit const &Limit) {
+		std::array const kinds = {"S", "J", "F", "St", "B", "X"};
+		return std::string{kinds[static_cast<int>(Limit.what)]} + ":" + Limit.name + format("@%.1f", Limit.along);
+	};
+	for (std::size_t index = 0; index < m_lengths.size(); ++index)
+	{
+		auto const &track{m_lengths[index]};
+		WriteLog(format("SELFTEST srklengths %s: right %.1f (%s .. %s), left %.1f (%s .. %s), construction %.1f", track.number.c_str(), track.ways[0].length, code(track.ways[0].rear).c_str(), code(track.ways[0].head).c_str(), track.ways[1].length,
+		                code(track.ways[1].rear).c_str(), code(track.ways[1].head).c_str(), track.construction));
+	}
+	WriteLog(format("SELFTEST srklengths: %zu tracks", m_lengths.size()));
+	if (auto const copy{values.find("copy")}; copy != values.end() && copy->second == "1")
+		WriteLog("SELFTEST srklengths table:\n" + lengths_table());
+	// the track shown selected
+	for (auto const &path : m_layout->paths)
+		if (show != values.end() && false == path.track->Isolated.empty() && track_of(path.track->Isolated.front()->asName, stem_of_open()) == show->second)
+		{
+			m_selection.set_current_node(path.track);
+			m_picked = path.track;
+			break;
+		}
+}
+
+std::string srk_tool::routes_listed(head_check const &head)
+{
+	std::string routes;
+	for (std::size_t k = 0; k < head.routes.size(); ++k)
+	{
+		auto const &route{head.routes[k]};
+		routes += format(" %s:%.0f:%.0f%s%s", route.next >= 0 ? head.nexts[k].c_str() : route.ended ? "end" : "none", route.length, route.speed, route.warning >= 0 ? ":to" : "", route.turnouts.empty() ? "" : format(":%zut", route.turnouts.size()).c_str());
+	}
+	return routes;
+}
+
+void srk_tool::selftest_head(head_check const &head)
+{
+	auto const routes{routes_listed(head)};
+	WriteLog(format("SELFTEST srkheads %s %s%s %s lamps=%s own=%s need=%s%s%s short=%d%s fits=%d more=%d told=%d%s fit=%s shp=%.0f/%.0f routes%s problems=%zu", head.name.c_str(), head.kind.c_str(), head.station ? "" : "(line)", head.file.c_str(), head.lamps.c_str(), speeds_listed(head.own).c_str(), speeds_listed(head.speeds).c_str(), head.informs ? "+inform" : "",
+	                head.white ? "+white" : "", head.shortened, head.indicator ? " w21" : "", head.fits ? 1 : 0, head.more ? 1 : 0, head.told ? 1 : 0, head.unsaid ? "(unsaid)" : "", head.fit.empty() ? "-" : head.fit.c_str(), head.shp, head.shp_found, routes.c_str(), head.problems.size()));
+	for (auto const &problem : head.problems)
+		WriteLog("SELFTEST srkheads   " + problem);
+}
+
+void srk_tool::selftest_heads(std::istringstream &Words)
+{
+	// srkheads [braking=<m>] [fit=1]: the lights of the signals of the open station checked, fitted
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkheads: no station open");
+		return;
+	}
+	auto const values{selftest_values(Words)};
+	if (auto const braking{values.find("braking")}; braking != values.end())
+	{
+		record_of_open().braking = std::atoi(braking->second.c_str());
+		m_changed = true;
+	}
+	std::vector<standing_signal> standing;
+	m_signals.standing_signals(standing, true);
+	std::vector<signal_head> heads;
+	m_signals.signal_heads(heads, true);
+	refresh();
+	if (auto const fit{values.find("fit")}; fit != values.end() && fit->second == "1" && m_layout.has_value())
+	{
+		fit_heads();
+		WriteLog("SELFTEST srkheads fit: " + m_status);
+		refresh();
+	}
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkheads: the station is gone");
+		return;
+	}
+	WriteLog(format("SELFTEST srkheads: speed %.0f (set %.0f), braking %.0f, %zu checked, templates %zu", speed_of_open(), set_speed_of_open(), braking_of_open(), m_heads.size(), heads.size()));
+	for (auto const &head : m_heads)
+		selftest_head(head);
+}
+
+void srk_tool::selftest_shp()
+{
+	// srkshp: the SHP resonators of the open station placed, the signals listed with them
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkshp: no station open");
+		return;
+	}
+	set_shp();
+	WriteLog("SELFTEST srkshp: " + m_status);
+	refresh();
+	if (false == m_layout.has_value())
+		return;
+	std::vector<standing_signal> standing;
+	m_signals.standing_signals(standing, true);
+	check_heads(standing);
+	for (auto const &head : m_heads)
+		if (head.shp >= 0.0)
+			WriteLog(format("SELFTEST srkshp %s %s wanted %.0f found %.0f", head.name.c_str(), head.kind.c_str(), head.shp, head.shp_found));
+	for (auto const &include : m_templates.standing_templates([](std::string const &File) { return File == kResonator; }))
+		WriteLog(format("SELFTEST srkshp resonator %s at %.2f %.2f %.2f yaw %.1f", include.values.empty() ? "-" : include.values.front().c_str(), include.location.x, include.location.y, include.location.z, include.yaw));
+}
+
+void srk_tool::selftest_block_kind(std::string const &entry, std::string const &kind)
+{
+	if (kind == "auto")
+		record_of_open().blocks.erase(entry);
+	else
+		record_of_open().blocks[entry] = kind == "sbl4" ? block_kind::four : kind == "sbl" ? block_kind::three : block_kind::semi;
+}
+
+void srk_tool::selftest_block_ways(std::string const &entry, std::string const &ways)
+{
+	auto const row{std::ranges::find_if(m_lines, [&entry](line_row const &Row) { return Row.entry == entry; })};
+	std::vector<std::string> entries{entry};
+	if (row != m_lines.end() && row->partner >= 0 && row->partner < static_cast<int>(m_lines.size()))
+		entries.push_back(m_lines[row->partner].entry);
+	for (auto const &name : entries)
+		if (ways == "auto")
+			record_of_open().ways.erase(name);
+		else
+			record_of_open().ways[name] = ways == "2";
+}
+
+void srk_tool::selftest_line(line_row const &row)
+{
+	WriteLog(format("SELFTEST srkblock %s track %d %s to %s %.0f m blocks %zu: %s why %d own %d ways %d%s leftovers %zu legacy %d stops%s wrong%s", row.entry.c_str(), row.number, row.inbound ? "in" : "out", row.next.empty() ? "-" : row.next.c_str(), row.length, row.blocks,
+	                row.block == block_kind::four ? "sbl4" : row.block == block_kind::three ? "sbl" : "semi", static_cast<int>(row.why), static_cast<int>(row.own), row.both ? 2 : 1, row.both_hand ? " hand" : "", row.leftovers, row.legacy ? 1 : 0, stops_listed(row.stops).c_str(), stops_listed(row.wrong).c_str()));
+}
+
+void srk_tool::selftest_block(std::istringstream &Words)
+{
+	// srkblock entry=<A> [kind=sbl|sbl4|semi|auto] [ways=1|2|auto]: the block of the line out beyond the entry signal, both ways or
+	// not with the other track of the line, the lines listed
+	if (m_history.history_revision() != m_history_revision)
+		refresh();
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkblock: no station open");
+		return;
+	}
+	auto const values{selftest_values(Words)};
+	auto const entry{values.find("entry")};
+	auto const kind{values.find("kind")};
+	if (entry != values.end() && kind != values.end())
+	{
+		selftest_block_kind(entry->second, kind->second);
+		m_changed = true;
+	}
+	if (auto const ways{values.find("ways")}; entry != values.end() && ways != values.end())
+	{
+		selftest_block_ways(entry->second, ways->second);
+		m_changed = true;
+	}
+	survey_signals();
+	if (false == m_lines_problem.empty())
+		WriteLog("SELFTEST srkblock: " + m_lines_problem);
+	for (auto const &row : m_lines)
+		selftest_line(row);
+}
+
+void srk_tool::selftest_joint_log(std::string const &Label, bool const Valid)
+{
+	if (m_history.history_revision() != m_history_revision)
+		refresh();
+	auto const added{m_record >= 0 ? m_records[m_record].joints_added.size() : 0};
+	auto const removed{m_record >= 0 ? m_records[m_record].joints_removed.size() : 0};
+	WriteLog(format("SELFTEST srkjoint: %s valid %d held %d joints %zu circuits %zu added %zu removed %zu status %s", Label.c_str(), Valid ? 1 : 0, m_joint_held.has_value() ? 1 : 0, m_joints.size(), m_circuits.size(), added, removed, m_status.c_str()));
+}
+
+void srk_tool::selftest_joint_list() const
+{
+	for (std::size_t index = 0; index < m_layout->paths.size(); ++index)
+	{
+		auto const &path{m_layout->paths[index]};
+		WriteLog(format("SELFTEST srkjoint path #%zu %s%s%s %.1f m %s", index, path.track->name().c_str(), is_switch(*path.track) ? " switch" : "", path.approach ? " approach" : "", path.length, path.track->Isolated.empty() ? "-" : path.track->Isolated.front()->asName.c_str()));
+	}
+}
+
+std::optional<glm::dvec3> srk_tool::selftest_joint_on_track(std::map<std::string, std::string, std::less<>> const &values) const
+{
+	std::optional<glm::dvec3> point;
+	auto const share{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.5};
+	for (auto const &path : m_layout->paths)
+		if ((path.track->name() == values.at("track") || (values.at("track").front() == '#' && &path == &m_layout->paths[std::min<std::size_t>(std::atoi(values.at("track").c_str() + 1), m_layout->paths.size() - 1)])) && path.points.size() > 1 && false == point.has_value())
+			point = point_at_share(path, share);
+	return point;
+}
+
+std::optional<glm::dvec3> srk_tool::selftest_joint_point(std::map<std::string, std::string, std::less<>> const &values) const
+{
+	std::optional<glm::dvec3> point;
+	if (values.count("joint") > 0)
+	{
+		auto const index{static_cast<std::size_t>(std::atoi(values.at("joint").c_str()))};
+		if (index < m_joints.size())
+			point = m_joints[index].at;
+	}
+	else if (values.count("hand") > 0 && m_record >= 0)
+	{
+		auto const &added{m_records[m_record].joints_added};
+		if (auto const index{static_cast<std::size_t>(std::atoi(values.at("hand").c_str()))}; index < added.size())
+			point = added[index];
+	}
+	else if (values.count("track") > 0)
+		point = selftest_joint_on_track(values);
+	else if (values.count("aside") > 0 && false == m_layout->paths.empty())
+		point = m_layout->paths.front().points.front() + glm::dvec3{std::atof(values.at("aside").c_str()), 0.0, 0.0};
+	return point;
+}
+
+void srk_tool::selftest_joint(std::istringstream &Words)
+{
+	// srkjoint [edit=0|1] [track=<name>|#<path> at=<0..1>|joint=<n>|hand=<n>|aside=<m>] [click=0] [plan=1]: a click while the joints are edited, on
+	// the track at the share of its length, on the n-th joint standing, on the n-th one put by hand, or that far aside of the track; the hover alone with
+	// click=0; plan=1 the joints by hand forgotten
+	if (m_history.history_revision() != m_history_revision)
+		refresh();
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkjoint: no station open");
+		return;
+	}
+	auto const values{selftest_values(Words)};
+	if (values.count("edit") > 0)
+		m_joint_editing = values.at("edit") != "0";
+	if (values.count("list") > 0)
+		selftest_joint_list();
+	if (values.count("plan") > 0 && m_record >= 0)
+	{
+		auto &entry{record_of_open()};
+		srk_hand_joints const before{entry.track, entry.joints_added, entry.joints_removed};
+		entry.joints_added.clear();
+		entry.joints_removed.clear();
+		joints_changed(before, true);
+		selftest_joint_log("plan", true);
+		return;
+	}
+	auto const point{selftest_joint_point(values)};
+	if (false == point.has_value())
+	{
+		selftest_joint_log("no point", false);
+		return;
+	}
+	bool valid{false};
+	auto const label{joint_hover(*point, valid)};
+	if (values.count("click") == 0 || values.at("click") != "0")
+	{
+		begin_status();
+		joint_click();
+	}
+	selftest_joint_log(label, valid);
+}
+
+void srk_tool::selftest_boundary(std::istringstream &Words)
+{
+	// srkboundary entry=<A> at=<m>|stop=<n> [nudge=<m>]: a click while drawing the block boundaries, on the line beyond the entry
+	// signal at the distance out or at a block signal standing along it, nudge metres aside
+	if (m_history.history_revision() != m_history_revision)
+		refresh();
+	auto const values{selftest_values(Words)};
+	auto const entry{values.count("entry") > 0 ? values.at("entry") : std::string{}};
+	auto at{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.0};
+	auto const nudge{values.count("nudge") > 0 ? std::atof(values.at("nudge").c_str()) : 0.0};
+	auto const found{std::ranges::find_if(m_lines, [&entry](line_row const &Row) { return Row.entry == entry; })};
+	if (false == m_layout.has_value() || found == m_lines.end())
+	{
+		WriteLog("SELFTEST srkboundary: no line beyond " + entry);
+		return;
+	}
+	if (values.count("stop") > 0 && false == found->stops.empty())
+		at = found->stops[static_cast<std::size_t>(std::abs(std::atoi(values.at("stop").c_str()))) % found->stops.size()].first;
+	auto const place{station::point_on(m_line_ways[found - m_lines.begin()], at)};
+	m_drawing = true;
+	bool valid{false};
+	auto const label{boundary_hover(place.point + glm::dvec3{-place.way.z, 0.0, place.way.x} * nudge, valid)};
+	WriteLog(format("SELFTEST srkboundary %s at %.0f: %s%s", entry.c_str(), at, valid ? "" : "(refused) ", label.c_str()));
+	if (valid)
+	{
+		boundary_click();
+		WriteLog("SELFTEST srkboundary: " + m_status);
+	}
+	m_drawing = false;
+}
+
+void srk_tool::selftest_fit(std::istringstream &Words)
+{
+	// srkfit lines|station|from=<m> to=<m>: the schematic fitting the lines out, the station, or the chainage between
+	std::string word;
+	std::string mode;
+	std::map<std::string, std::string, std::less<>> range;
+	while (Words >> word)
+		if (auto const equals{word.find('=')}; equals != std::string::npos)
+			range[word.substr(0, equals)] = word.substr(equals + 1);
+		else
+			mode = word;
+	m_fit_lines = mode == "lines";
+	m_view_state.exaggeration = 0.0f;
+	if (range.count("from") > 0 && range.count("to") > 0 && m_layout.has_value())
+	{
+		fit_view(1000.0f, 400.0f);
+		m_view_state.from = std::atof(range.at("from").c_str());
+		m_view_state.to = std::atof(range.at("to").c_str());
+	}
+	WriteLog("SELFTEST srkfit " + mode);
+}
+
+void srk_tool::selftest_draw(std::istringstream &Words)
+{
+	// srkdraw on|off: the block boundaries drawn by hand, or not
+	std::string word;
+	Words >> word;
+	m_drawing = word != "off";
+	WriteLog(std::string{"SELFTEST srkdraw "} + (m_drawing ? "on" : "off"));
+}
+
+void srk_tool::selftest_check_open()
+{
+	survey_signals();
+	for (auto const &problem : m_problems)
+		WriteLog(format("SELFTEST srkcheck: open station: %s at %.1f %.1f%s%s", problem.text.c_str(), problem.at.x, problem.at.z, problem.signal != 0 ? " (signal)" : "", problem.lines ? " (lines)" : ""));
+}
+
+void srk_tool::selftest_check()
+{
+	// srkcheck: the block sections of the scenery checked: each switched by a block signal standing, none twice, no two signals of
+	// one name
+	std::vector<standing_signal> standing;
+	m_signals.standing_signals(standing, true);
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> names;
+	for (auto const &signal : standing)
+		++names[ToLower(signal.name)];
+	std::size_t bad{0};
+	for (auto const &[name, count] : names)
+		if (count > 1)
+		{
+			++bad;
+			WriteLog(format("SELFTEST srkcheck: %d signals named %s", count, name.c_str()));
+		}
+	auto const controls{m_templates.standing_templates([](std::string_view const File) { return File == kControl; })};
+	check_sections(controls, names, bad);
+	std::size_t unread{0};
+	for (auto const &signal : standing)
+		if (false == signal.read.empty() && signal.track == nullptr)
+		{
+			++unread;
+			WriteLog("SELFTEST srkcheck: signal " + signal.name + " read by no track, its event " + signal.read);
+		}
+	auto const circuits{circuit_names()};
+	std::size_t bare{0};
+	for (auto const &control : controls)
+		if (false == control.values.empty() && circuits.count(ToLower(control.values[0])) == 0)
+		{
+			++bare;
+			WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " without a track");
+		}
+	bad += unread + bare;
+	if (m_layout.has_value())
+		selftest_check_open();
+	WriteLog(format("SELFTEST srkcheck: %zu signals, %zu block sections, %zu unread, %zu without a track, %zu problems of the open station, %zu bad", standing.size(), controls.size(), unread, bare, m_problems.size(), bad));
+}
+
+void srk_tool::selftest_fix()
+{
+	// srkfix: the Repair of the check of the open station
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkfix: no station open");
+		return;
+	}
+	survey_signals();
+	auto const before{m_problems.size()};
+	fix_problems();
+	WriteLog(format("SELFTEST srkfix: %zu problems before, status %s", before, m_status.c_str()));
+}
+
+void srk_tool::selftest_drawing_circuit(std::map<std::string, std::string, std::less<>> const &values) const
+{
+	for (std::size_t index = 0; index < m_layout->paths.size(); ++index)
+		if (auto const &path{m_layout->paths[index]}; false == path.track->Isolated.empty() && path.track->Isolated.front()->asName == values.at("track"))
+		{
+			std::string schematicText;
+			for (std::size_t k = 0; k < path.schematic.size(); k += 4)
+				schematicText += format(" %.0f/%.2f>%.2f", path.schematic[k].x, path.schematic[k].y, m_plot.paths[index][k].y / station::row_height);
+			WriteLog(format("SELFTEST srkdrawing %s/%d:", path.track->name().c_str(), path.index) + schematicText);
+		}
+}
+
+void srk_tool::selftest_drawing(std::istringstream &Words) const
+{
+	// srkdrawing [track=<circuit>]: the schematic as the plot draws it: the rows of the tracks, the shortened chainage, the points
+	// on the rows, on slants, the corners; the points of the paths of the circuit, offset > row
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkdrawing: no station open");
+		return;
+	}
+	auto const &layout{*m_layout};
+	std::map<int, std::string> rows;
+	for (auto const &run : m_plot.runs)
+		if (false == run.paths.empty())
+			rows[run.row] += format(" %s@%.1f", layout.paths[run.paths.front()].track->name().c_str(), run.offset);
+	std::string list;
+	for (auto const &[row, names] : rows)
+		list += format(" |%d:", row) + names;
+	WriteLog(format("SELFTEST srkdrawing tracks %zu, rows %zu, spacing %.2f", m_plot.runs.size(), rows.size(), m_plot.spacing));
+	WriteLog("SELFTEST srkdrawing rows" + list);
+	WriteLog(format("SELFTEST srkdrawing switches over %.0f..%.0f m drawn %.0f..%.0f, back %.1f..%.1f", layout.from, layout.to, m_plot.x(layout.from), m_plot.x(layout.to), m_plot.chainage(m_plot.x(layout.from)), m_plot.chainage(m_plot.x(layout.to))));
+	std::size_t on_rows{0};
+	std::size_t between{0};
+	std::size_t bends{0};
+	std::size_t backwards{0};
+	for (std::size_t index = 0; index < layout.paths.size(); ++index)
+	{
+		if (layout.paths[index].approach)
+			continue;
+		auto const &points{m_plot.paths[index]};
+		count_drawn(points, on_rows, between, bends);
+		for (std::size_t k = 1; k < points.size(); ++k)
+			if ((points[k].x - points[k - 1].x) * (layout.paths[index].schematic[k].x - layout.paths[index].schematic[k - 1].x) < 0.0)
+				++backwards;
+	}
+	WriteLog(format("SELFTEST srkdrawing points on rows %zu, between %zu, bends %zu, x backwards %zu", on_rows, between, bends, backwards));
+	if (auto const values{selftest_values(Words)}; values.count("track"))
+		selftest_drawing_circuit(values);
+}
+
+void srk_tool::selftest_strip(std::istringstream &Words)
+{
+	// srkstrip shown=0: the schematic hidden, the 3d view whole for a screenshot
+	auto const values{selftest_values(Words)};
+	auto const shown{values.find("shown")};
+	m_strip = shown == values.end() || shown->second != "0";
+}
+
+void srk_tool::selftest_stations()
+{
+	load();
+	find_all();
+	WriteLog(format("SELFTEST srkstations: %zu", m_found.size()));
+	for (auto const &[name, count] : m_found)
+		WriteLog(format("SELFTEST srkstations %s: %zu switches", name.c_str(), count));
+}
+
+void srk_tool::selftest_set(std::istringstream &Words)
+{
+	// srkset code=<code> line=<line> name=<words joined by _>
+	if (false == m_layout.has_value())
+	{
+		WriteLog("SELFTEST srkset: no station open");
+		return;
+	}
+	auto const values{selftest_values(Words)};
+	auto &entry{record_of_open()};
+	if (auto const code{values.find("code")}; code != values.end())
+		entry.code = code->second;
+	if (auto const line{values.find("line")}; line != values.end())
+		entry.line = line->second;
+	if (auto const name{values.find("name")}; name != values.end())
+	{
+		entry.name = name->second;
+		std::ranges::replace(entry.name, '_', ' ');
+	}
+	if (auto const km{values.find("km")}; km != values.end())
+		entry.km = km->second;
+	m_changed = true;
+	WriteLog("SELFTEST srkset: " + title());
+}
+
 editor_selftest_result srk_tool::selftest(std::string const &Command, std::istringstream &Words)
 {
 	if (Command == "srkopen")
 	{
-		// srkopen track=<name>: the station of the track, as a click on it opens it
-		auto const values{selftest_values(Words)};
-		auto const found{values.find("track")};
-		auto *track{found != values.end() ? simulation::Paths.find(found->second) : nullptr};
-		m_open = true;
-		// a tool of the station shown, so it stays open
-		if (auto const tab{m_view.current_track_tab()}; tab != editor_track_tab::station && tab != editor_track_tab::station_signals && tab != editor_track_tab::line_block)
-			m_view.show_track_tab(editor_track_tab::station);
-		load();
-		if (track == nullptr)
-		{
-			WriteLog("SELFTEST srkopen: no such track");
-			return editor_selftest_result::handled;
-		}
-		open(*track);
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkopen: " + m_status);
-			return editor_selftest_result::handled;
-		}
-		auto const &layout{*m_layout};
-		std::unordered_set<TTrack const *> tracks;
-		std::size_t approach{0};
-		for (auto const &path : layout.paths)
-			if (path.approach)
-				++approach;
-			else
-				tracks.insert(path.track);
-		WriteLog(format("SELFTEST srkopen %s: %zu switches, %zu tracks, %zu paths out, axis %.0f m, switches over %.0f..%.0f, offsets %.1f..%.1f, km %s, record %d", m_anchor->name().c_str(), layout.switches.size(), tracks.size(), approach,
-		                layout.chainage.back(), layout.from, layout.to, layout.low, layout.high, layout.kilometrage ? format("%.3f", layout.km).c_str() : "-", m_record));
-		WriteLog(format("SELFTEST srkopen lines %zu, main %zu tracks, second %zu tracks", layout.lines.size(), layout.main.size(), layout.second.size()));
-		for (auto const *track : layout.switches)
-		{
-			auto const at{station::project(layout, track->m_paths.front().points[segment_data::point::start])};
-			WriteLog(format("SELFTEST srkopen switch %s at %.1f offset %.1f", track->name().c_str(), at.x, at.y));
-		}
+		selftest_open(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srknumber")
 	{
-		// srknumber [from=right]: the switches of the open station numbered
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srknumber: no station open");
-			return editor_selftest_result::handled;
-		}
-		auto const values{selftest_values(Words)};
-		auto const from{values.find("from")};
-		m_reversed = from != values.end() && from->second == "right";
-		number_switches();
-		std::string list;
-		for (auto const &unit : station::numbering(*m_layout, m_reversed))
-			for (auto const *part : unit.parts)
-			{
-				auto const record{switch_store::named(*part)};
-				list += ' ' + part->name() + '/' + (record ? record->number : std::string{"?"});
-			}
-		WriteLog("SELFTEST srknumber: " + m_status);
-		WriteLog("SELFTEST srknumber names:" + list);
+		selftest_number(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkcircuits")
 	{
-		// srkcircuits: the open station cut into its track circuits
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkcircuits: no station open");
-			return editor_selftest_result::handled;
-		}
-		set_circuits();
-		WriteLog("SELFTEST srkcircuits: " + m_status);
-		refresh();
-		std::map<std::string, std::pair<std::size_t, double>, std::less<>> found;
-		for (auto const &path : m_layout->paths)
-			if (false == path.track->Isolated.empty())
-			{
-				auto &entry{found[path.track->Isolated.front()->asName]};
-				++entry.first;
-				entry.second += path.length;
-			}
-		std::string list;
-		for (auto const &[name, entry] : found)
-			list += format(" %s:%zu/%.0f", name.c_str(), entry.first, entry.second);
-		WriteLog(format("SELFTEST srkcircuits %zu named, %zu joints:", found.size(), m_ticks.size()) + list);
+		selftest_circuits();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srktrack")
 	{
-		// srktrack circuit=<name> number=<number>: the station track of the circuit renumbered
-		auto const values{selftest_values(Words)};
-		auto const circuit{values.find("circuit")};
-		auto const number{values.find("number")};
-		TTrack const *found{nullptr};
-		if (m_layout.has_value() && circuit != values.end())
-			for (auto const &path : m_layout->paths)
-				if (false == path.track->Isolated.empty() && path.track->Isolated.front()->asName == circuit->second)
-					found = path.track;
-		if (found == nullptr || number == values.end())
-		{
-			WriteLog("SELFTEST srktrack: no station open, or no such circuit");
-			return editor_selftest_result::handled;
-		}
-		renumber_track(*found, number->second);
-		WriteLog("SELFTEST srktrack: " + m_status);
+		selftest_track(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srksignals")
 	{
-		// srksignals: the signals of the open station set
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srksignals: no station open");
-			return editor_selftest_result::handled;
-		}
-		set_signals();
-		WriteLog("SELFTEST srksignals: " + m_status);
-		refresh();
-		std::string list;
-		for (auto const &mark : m_signal_marks)
-		{
-			// and the joint nearest to it, in the plan
-			auto nearest{std::numeric_limits<double>::max()};
-			for (auto const &joint : m_joints)
-				nearest = std::min(nearest, glm::distance(glm::dvec2{joint.at.x, joint.at.z}, glm::dvec2{mark.head.x, mark.head.z}));
-			list += format(" %s@%.0f/%.1f%s~%.1f", mark.text.c_str(), mark.at.x, mark.at.y, mark.ahead ? ">" : "<", nearest);
-		}
-		WriteLog(format("SELFTEST srksignals %zu:", m_signal_marks.size()) + list);
+		selftest_signals();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srklines")
 	{
-		// srklines: the signals of the lines out of the open station set
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srklines: no station open");
-			return editor_selftest_result::handled;
-		}
-		set_lines();
-		WriteLog("SELFTEST srklines: " + m_status);
-		refresh();
-		std::vector<station::numbered> tracks;
-		std::unordered_set<TTrack const *> inside;
-		if (false == station_tracks(tracks, inside))
-			return editor_selftest_result::handled;
-		auto const plan{station::signals(*m_layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
-		std::vector<standing_signal> standing;
-		m_signals.standing_signals(standing, true);
-		for (auto const &line : station::lines_out(*m_layout, plan, kLineLimit))
-		{
-			std::vector<std::pair<double, std::string>> along;
-			for (auto const &signal : standing)
-			{
-				double gap{0.0};
-				auto const distance{station::distance_on(line, signal.position, gap)};
-				if (gap < 4.5 && distance < line.length())
-					along.emplace_back(distance, format("%s(%s,%s)", signal.name.c_str(), signal.kind.c_str(), signal.linked.c_str()));
-			}
-			std::string last;
-			for (std::size_t i = 1; i < line.points.size(); ++i)
-			{
-				auto const *track{line.tracks[line.owners[i]]};
-				auto const name{track->Isolated.empty() ? std::string{"-"} : track->Isolated.front()->asName};
-				if (name != last)
-					along.emplace_back(line.distances[i], "[" + name + "]");
-				last = name;
-			}
-			std::ranges::sort(along);
-			std::string list;
-			for (auto const &[distance, text] : along)
-				list += format(" %.0f:%s", distance, text.c_str());
-			WriteLog(format("SELFTEST srklines %s track %d %s %.0f m%s:", plan[line.entry].name.c_str(), line.number, line.inbound ? "in" : "out", line.length(), line.station ? " to a station" : "") + list);
-		}
+		selftest_lines();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srklengths")
 	{
-		// srklengths [show=<number>]: the lengths of the station tracks of the open station, the one shown drawn
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srklengths: no station open");
-			return editor_selftest_result::handled;
-		}
-		std::vector<standing_signal> standing;
-		m_signals.standing_signals(standing, true);
-		refresh();
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srklengths: the station is gone");
-			return editor_selftest_result::handled;
-		}
-		auto const values{selftest_values(Words)};
-		auto const show{values.find("show")};
-		auto const code = [](station::limit const &Limit) {
-			std::array const kinds = {"S", "J", "F", "St", "B", "X"};
-			return std::string{kinds[static_cast<int>(Limit.what)]} + ":" + Limit.name + format("@%.1f", Limit.along);
-		};
-		for (std::size_t index = 0; index < m_lengths.size(); ++index)
-		{
-			auto const &track{m_lengths[index]};
-			WriteLog(format("SELFTEST srklengths %s: right %.1f (%s .. %s), left %.1f (%s .. %s), construction %.1f", track.number.c_str(), track.ways[0].length, code(track.ways[0].rear).c_str(), code(track.ways[0].head).c_str(), track.ways[1].length,
-			                code(track.ways[1].rear).c_str(), code(track.ways[1].head).c_str(), track.construction));
-		}
-		WriteLog(format("SELFTEST srklengths: %zu tracks", m_lengths.size()));
-		if (auto const copy{values.find("copy")}; copy != values.end() && copy->second == "1")
-			WriteLog("SELFTEST srklengths table:\n" + lengths_table());
-		// the track shown selected
-		for (auto const &path : m_layout->paths)
-			if (show != values.end() && false == path.track->Isolated.empty() && track_of(path.track->Isolated.front()->asName, stem_of_open()) == show->second)
-			{
-				m_selection.set_current_node(path.track);
-				m_picked = path.track;
-				break;
-			}
+		selftest_lengths(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkheads")
 	{
-		// srkheads [braking=<m>] [fit=1]: the lights of the signals of the open station checked, fitted
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkheads: no station open");
-			return editor_selftest_result::handled;
-		}
-		auto const values{selftest_values(Words)};
-		if (auto const braking{values.find("braking")}; braking != values.end())
-		{
-			record_of_open().braking = std::atoi(braking->second.c_str());
-			m_changed = true;
-		}
-		std::vector<standing_signal> standing;
-		m_signals.standing_signals(standing, true);
-		std::vector<signal_head> heads;
-		m_signals.signal_heads(heads, true);
-		refresh();
-		if (auto const fit{values.find("fit")}; fit != values.end() && fit->second == "1" && m_layout.has_value())
-		{
-			fit_heads();
-			WriteLog("SELFTEST srkheads fit: " + m_status);
-			refresh();
-		}
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkheads: the station is gone");
-			return editor_selftest_result::handled;
-		}
-		WriteLog(format("SELFTEST srkheads: speed %.0f (set %.0f), braking %.0f, %zu checked, templates %zu", speed_of_open(), set_speed_of_open(), braking_of_open(), m_heads.size(), heads.size()));
-		auto const list = [](std::vector<int> const &Speeds) {
-			std::string text;
-			for (auto const speed : Speeds)
-				text += (text.empty() ? "" : "/") + std::to_string(speed);
-			return text.empty() ? std::string{"-"} : text;
-		};
-		for (auto const &head : m_heads)
-		{
-			std::string routes;
-			for (std::size_t k = 0; k < head.routes.size(); ++k)
-			{
-				auto const &route{head.routes[k]};
-				routes += format(" %s:%.0f:%.0f%s%s", route.next >= 0 ? head.nexts[k].c_str() : route.ended ? "end" : "none", route.length, route.speed, route.warning >= 0 ? ":to" : "", route.turnouts.empty() ? "" : format(":%zut", route.turnouts.size()).c_str());
-			}
-			WriteLog(format("SELFTEST srkheads %s %s%s %s lamps=%s own=%s need=%s%s%s short=%d%s fits=%d more=%d told=%d%s fit=%s shp=%.0f/%.0f routes%s problems=%zu", head.name.c_str(), head.kind.c_str(), head.station ? "" : "(line)", head.file.c_str(), head.lamps.c_str(), list(head.own).c_str(), list(head.speeds).c_str(), head.informs ? "+inform" : "",
-			                head.white ? "+white" : "", head.shortened, head.indicator ? " w21" : "", head.fits ? 1 : 0, head.more ? 1 : 0, head.told ? 1 : 0, head.unsaid ? "(unsaid)" : "", head.fit.empty() ? "-" : head.fit.c_str(), head.shp, head.shp_found, routes.c_str(), head.problems.size()));
-			for (auto const &problem : head.problems)
-				WriteLog("SELFTEST srkheads   " + problem);
-		}
+		selftest_heads(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkshp")
 	{
-		// srkshp: the SHP resonators of the open station placed, the signals listed with them
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkshp: no station open");
-			return editor_selftest_result::handled;
-		}
-		set_shp();
-		WriteLog("SELFTEST srkshp: " + m_status);
-		refresh();
-		if (false == m_layout.has_value())
-			return editor_selftest_result::handled;
-		std::vector<standing_signal> standing;
-		m_signals.standing_signals(standing, true);
-		check_heads(standing);
-		for (auto const &head : m_heads)
-			if (head.shp >= 0.0)
-				WriteLog(format("SELFTEST srkshp %s %s wanted %.0f found %.0f", head.name.c_str(), head.kind.c_str(), head.shp, head.shp_found));
-		for (auto const &include : m_templates.standing_templates([](std::string const &File) { return File == kResonator; }))
-			WriteLog(format("SELFTEST srkshp resonator %s at %.2f %.2f %.2f yaw %.1f", include.values.empty() ? "-" : include.values.front().c_str(), include.location.x, include.location.y, include.location.z, include.yaw));
+		selftest_shp();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkblock")
 	{
-		// srkblock entry=<A> [kind=sbl|sbl4|semi|auto] [ways=1|2|auto]: the block of the line out beyond the entry signal, both ways or
-		// not with the other track of the line, the lines listed
-		if (m_history.history_revision() != m_history_revision)
-			refresh();
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkblock: no station open");
-			return editor_selftest_result::handled;
-		}
-		auto const values{selftest_values(Words)};
-		auto const entry{values.find("entry")};
-		auto const kind{values.find("kind")};
-		if (entry != values.end() && kind != values.end())
-		{
-			if (kind->second == "auto")
-				record_of_open().blocks.erase(entry->second);
-			else
-				record_of_open().blocks[entry->second] = kind->second == "sbl4" ? block_kind::four : kind->second == "sbl" ? block_kind::three : block_kind::semi;
-			m_changed = true;
-		}
-		if (auto const ways{values.find("ways")}; entry != values.end() && ways != values.end())
-		{
-			auto const row{std::ranges::find_if(m_lines, [&](line_row const &Row) { return Row.entry == entry->second; })};
-			std::vector<std::string> entries{entry->second};
-			if (row != m_lines.end() && row->partner >= 0 && row->partner < static_cast<int>(m_lines.size()))
-				entries.push_back(m_lines[row->partner].entry);
-			for (auto const &name : entries)
-				if (ways->second == "auto")
-					record_of_open().ways.erase(name);
-				else
-					record_of_open().ways[name] = ways->second == "2";
-			m_changed = true;
-		}
-		survey_signals();
-		if (false == m_lines_problem.empty())
-			WriteLog("SELFTEST srkblock: " + m_lines_problem);
-		auto const listed = [](std::vector<std::pair<double, std::string>> const &Stops) {
-			std::string text;
-			for (auto const &[distance, name] : Stops)
-				text += format(" %s@%.0f", name.c_str(), distance);
-			return text;
-		};
-		for (auto const &row : m_lines)
-			WriteLog(format("SELFTEST srkblock %s track %d %s to %s %.0f m blocks %zu: %s why %d own %d ways %d%s leftovers %zu legacy %d stops%s wrong%s", row.entry.c_str(), row.number, row.inbound ? "in" : "out", row.next.empty() ? "-" : row.next.c_str(), row.length, row.blocks,
-			                row.block == block_kind::four ? "sbl4" : row.block == block_kind::three ? "sbl" : "semi", static_cast<int>(row.why), static_cast<int>(row.own), row.both ? 2 : 1, row.both_hand ? " hand" : "", row.leftovers, row.legacy ? 1 : 0, listed(row.stops).c_str(), listed(row.wrong).c_str()));
+		selftest_block(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkjoint")
 	{
-		// srkjoint [edit=0|1] [track=<name>|#<path> at=<0..1>|joint=<n>|hand=<n>|aside=<m>] [click=0] [plan=1]: a click while the joints are edited, on
-		// the track at the share of its length, on the n-th joint standing, on the n-th one put by hand, or that far aside of the track; the hover alone with
-		// click=0; plan=1 the joints by hand forgotten
-		if (m_history.history_revision() != m_history_revision)
-			refresh();
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkjoint: no station open");
-			return editor_selftest_result::handled;
-		}
-		auto const values{selftest_values(Words)};
-		if (values.count("edit") > 0)
-			m_joint_editing = values.at("edit") != "0";
-		auto const log = [&](std::string const &Label, bool const Valid) {
-			if (m_history.history_revision() != m_history_revision)
-				refresh();
-			auto const added{m_record >= 0 ? m_records[m_record].joints_added.size() : 0};
-			auto const removed{m_record >= 0 ? m_records[m_record].joints_removed.size() : 0};
-			WriteLog(format("SELFTEST srkjoint: %s valid %d held %d joints %zu circuits %zu added %zu removed %zu status %s", Label.c_str(), Valid ? 1 : 0, m_joint_held.has_value() ? 1 : 0, m_joints.size(), m_circuits.size(), added, removed, m_status.c_str()));
-		};
-		if (values.count("list") > 0)
-			for (std::size_t index = 0; index < m_layout->paths.size(); ++index)
-			{
-				auto const &path{m_layout->paths[index]};
-				WriteLog(format("SELFTEST srkjoint path #%zu %s%s%s %.1f m %s", index, path.track->name().c_str(), is_switch(*path.track) ? " switch" : "", path.approach ? " approach" : "", path.length, path.track->Isolated.empty() ? "-" : path.track->Isolated.front()->asName.c_str()));
-			}
-		if (values.count("plan") > 0 && m_record >= 0)
-		{
-			auto &entry{record_of_open()};
-			srk_hand_joints const before{entry.track, entry.joints_added, entry.joints_removed};
-			entry.joints_added.clear();
-			entry.joints_removed.clear();
-			joints_changed(before, true);
-			log("plan", true);
-			return editor_selftest_result::handled;
-		}
-		std::optional<glm::dvec3> point;
-		if (values.count("joint") > 0)
-		{
-			auto const index{static_cast<std::size_t>(std::atoi(values.at("joint").c_str()))};
-			if (index < m_joints.size())
-				point = m_joints[index].at;
-		}
-		else if (values.count("hand") > 0 && m_record >= 0)
-		{
-			auto const &added{m_records[m_record].joints_added};
-			if (auto const index{static_cast<std::size_t>(std::atoi(values.at("hand").c_str()))}; index < added.size())
-				point = added[index];
-		}
-		else if (values.count("track") > 0)
-		{
-			auto const share{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.5};
-			for (auto const &path : m_layout->paths)
-				if ((path.track->name() == values.at("track") || (values.at("track").front() == '#' && &path == &m_layout->paths[std::min<std::size_t>(std::atoi(values.at("track").c_str() + 1), m_layout->paths.size() - 1)])) && path.points.size() > 1 && false == point.has_value())
-				{
-					double length{0.0};
-					for (std::size_t i = 1; i < path.points.size(); ++i)
-						length += glm::distance(path.points[i - 1], path.points[i]);
-					auto left{length * share};
-					for (std::size_t i = 1; i < path.points.size() && false == point.has_value(); ++i)
-					{
-						auto const step{glm::distance(path.points[i - 1], path.points[i])};
-						if (left <= step || i + 1 == path.points.size())
-							point = glm::mix(path.points[i - 1], path.points[i], step > 0.0 ? std::min(1.0, left / step) : 0.0);
-						left -= step;
-					}
-				}
-		}
-		else if (values.count("aside") > 0 && false == m_layout->paths.empty())
-			point = m_layout->paths.front().points.front() + glm::dvec3{std::atof(values.at("aside").c_str()), 0.0, 0.0};
-		if (false == point.has_value())
-		{
-			log("no point", false);
-			return editor_selftest_result::handled;
-		}
-		bool valid{false};
-		auto const label{joint_hover(*point, valid)};
-		if (values.count("click") == 0 || values.at("click") != "0")
-		{
-			begin_status();
-			joint_click();
-		}
-		log(label, valid);
+		selftest_joint(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkboundary")
 	{
-		// srkboundary entry=<A> at=<m>|stop=<n> [nudge=<m>]: a click while drawing the block boundaries, on the line beyond the entry
-		// signal at the distance out or at a block signal standing along it, nudge metres aside
-		if (m_history.history_revision() != m_history_revision)
-			refresh();
-		auto const values{selftest_values(Words)};
-		auto const entry{values.count("entry") > 0 ? values.at("entry") : std::string{}};
-		auto at{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.0};
-		auto const nudge{values.count("nudge") > 0 ? std::atof(values.at("nudge").c_str()) : 0.0};
-		auto const found{std::ranges::find_if(m_lines, [&](line_row const &Row) { return Row.entry == entry; })};
-		if (false == m_layout.has_value() || found == m_lines.end())
-		{
-			WriteLog("SELFTEST srkboundary: no line beyond " + entry);
-			return editor_selftest_result::handled;
-		}
-		if (values.count("stop") > 0 && false == found->stops.empty())
-			at = found->stops[static_cast<std::size_t>(std::abs(std::atoi(values.at("stop").c_str()))) % found->stops.size()].first;
-		auto const place{station::point_on(m_line_ways[found - m_lines.begin()], at)};
-		m_drawing = true;
-		bool valid{false};
-		auto const label{boundary_hover(place.point + glm::dvec3{-place.way.z, 0.0, place.way.x} * nudge, valid)};
-		WriteLog(format("SELFTEST srkboundary %s at %.0f: %s%s", entry.c_str(), at, valid ? "" : "(refused) ", label.c_str()));
-		if (valid)
-		{
-			boundary_click();
-			WriteLog("SELFTEST srkboundary: " + m_status);
-		}
-		m_drawing = false;
+		selftest_boundary(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkfit")
 	{
-		// srkfit lines|station|from=<m> to=<m>: the schematic fitting the lines out, the station, or the chainage between
-		std::string word;
-		std::string mode;
-		std::map<std::string, std::string, std::less<>> range;
-		while (Words >> word)
-			if (auto const equals{word.find('=')}; equals != std::string::npos)
-				range[word.substr(0, equals)] = word.substr(equals + 1);
-			else
-				mode = word;
-		m_fit_lines = mode == "lines";
-		m_view_state.exaggeration = 0.0f;
-		if (range.count("from") > 0 && range.count("to") > 0 && m_layout.has_value())
-		{
-			fit_view(1000.0f, 400.0f);
-			m_view_state.from = std::atof(range.at("from").c_str());
-			m_view_state.to = std::atof(range.at("to").c_str());
-		}
-		WriteLog("SELFTEST srkfit " + mode);
+		selftest_fit(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkdraw")
 	{
-		// srkdraw on|off: the block boundaries drawn by hand, or not
-		std::string word;
-		Words >> word;
-		m_drawing = word != "off";
-		WriteLog(std::string{"SELFTEST srkdraw "} + (m_drawing ? "on" : "off"));
+		selftest_draw(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkcheck")
 	{
-		// srkcheck: the block sections of the scenery checked: each switched by a block signal standing, none twice, no two signals of
-		// one name
-		std::vector<standing_signal> standing;
-		m_signals.standing_signals(standing, true);
-		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> names;
-		for (auto const &signal : standing)
-			++names[ToLower(signal.name)];
-		std::size_t bad{0};
-		for (auto const &[name, count] : names)
-			if (count > 1)
-			{
-				++bad;
-				WriteLog(format("SELFTEST srkcheck: %d signals named %s", count, name.c_str()));
-			}
-		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sections;
-		auto const controls{m_templates.standing_templates([](std::string_view const File) { return File == kControl; })};
-		for (auto const &control : controls)
-		{
-			if (control.values.size() < 6)
-			{
-				++bad;
-				WriteLog("SELFTEST srkcheck: a block section without its signal");
-				continue;
-			}
-			if (++sections[ToLower(control.values[0])] > 1)
-			{
-				++bad;
-				WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " twice");
-			}
-			for (std::size_t index = 5; index < control.values.size() && index < 7; ++index)
-				if (names.count(ToLower(control.values[index])) == 0)
-				{
-					++bad;
-					WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " switched by " + control.values[index] + ", which doesn't stand");
-				}
-		}
-		std::size_t unread{0};
-		for (auto const &signal : standing)
-			if (false == signal.read.empty() && signal.track == nullptr)
-			{
-				++unread;
-				WriteLog("SELFTEST srkcheck: signal " + signal.name + " read by no track, its event " + signal.read);
-			}
-		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && false == track->m_editorremoved)
-				for (auto const *isolated : track->Isolated)
-					if (isolated != nullptr)
-						circuits.insert(ToLower(isolated->asName));
-		std::size_t bare{0};
-		for (auto const &control : controls)
-			if (false == control.values.empty() && circuits.count(ToLower(control.values[0])) == 0)
-			{
-				++bare;
-				WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " without a track");
-			}
-		bad += unread + bare;
-		if (m_layout.has_value())
-		{
-			survey_signals();
-			for (auto const &problem : m_problems)
-				WriteLog(format("SELFTEST srkcheck: open station: %s at %.1f %.1f%s%s", problem.text.c_str(), problem.at.x, problem.at.z, problem.signal != 0 ? " (signal)" : "", problem.lines ? " (lines)" : ""));
-		}
-		WriteLog(format("SELFTEST srkcheck: %zu signals, %zu block sections, %zu unread, %zu without a track, %zu problems of the open station, %zu bad", standing.size(), controls.size(), unread, bare, m_problems.size(), bad));
+		selftest_check();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkfix")
 	{
-		// srkfix: the Repair of the check of the open station
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkfix: no station open");
-			return editor_selftest_result::handled;
-		}
-		survey_signals();
-		auto const before{m_problems.size()};
-		fix_problems();
-		WriteLog(format("SELFTEST srkfix: %zu problems before, status %s", before, m_status.c_str()));
+		selftest_fix();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkdrawing")
 	{
-		// srkdrawing [track=<circuit>]: the schematic as the plot draws it: the rows of the tracks, the shortened chainage, the points
-		// on the rows, on slants, the corners; the points of the paths of the circuit, offset > row
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkdrawing: no station open");
-			return editor_selftest_result::handled;
-		}
-		auto const &layout{*m_layout};
-		std::map<int, std::string> rows;
-		for (auto const &run : m_plot.runs)
-			if (false == run.paths.empty())
-				rows[run.row] += format(" %s@%.1f", layout.paths[run.paths.front()].track->name().c_str(), run.offset);
-		std::string list;
-		for (auto const &[row, names] : rows)
-			list += format(" |%d:", row) + names;
-		WriteLog(format("SELFTEST srkdrawing tracks %zu, rows %zu, spacing %.2f", m_plot.runs.size(), rows.size(), m_plot.spacing));
-		WriteLog("SELFTEST srkdrawing rows" + list);
-		WriteLog(format("SELFTEST srkdrawing switches over %.0f..%.0f m drawn %.0f..%.0f, back %.1f..%.1f", layout.from, layout.to, m_plot.x(layout.from), m_plot.x(layout.to), m_plot.chainage(m_plot.x(layout.from)), m_plot.chainage(m_plot.x(layout.to))));
-		std::size_t on_rows{0};
-		std::size_t between{0};
-		std::size_t bends{0};
-		std::size_t backwards{0};
-		for (std::size_t index = 0; index < layout.paths.size(); ++index)
-		{
-			if (layout.paths[index].approach)
-				continue;
-			auto const &points{m_plot.paths[index]};
-			for (auto const &point : points)
-			{
-				auto const rowIndex{point.y / station::row_height};
-				if (std::abs(rowIndex - std::round(rowIndex)) < 1e-6)
-					++on_rows;
-				else
-					++between;
-			}
-			for (std::size_t k = 2; k < points.size(); ++k)
-			{
-				auto const a{points[k - 1] - points[k - 2]};
-				auto const b{points[k] - points[k - 1]};
-				if (std::abs(a.x) > 1e-6 && std::abs(b.x) > 1e-6 && (std::abs(a.y) > 1e-6 || std::abs(b.y) > 1e-6) && std::abs(a.y / a.x - b.y / b.x) > 1e-3)
-					++bends;
-			}
-			for (std::size_t k = 1; k < points.size(); ++k)
-				if ((points[k].x - points[k - 1].x) * (layout.paths[index].schematic[k].x - layout.paths[index].schematic[k - 1].x) < 0.0)
-					++backwards;
-		}
-		WriteLog(format("SELFTEST srkdrawing points on rows %zu, between %zu, bends %zu, x backwards %zu", on_rows, between, bends, backwards));
-		if (auto const values{selftest_values(Words)}; values.count("track"))
-			for (std::size_t index = 0; index < layout.paths.size(); ++index)
-				if (auto const &path{layout.paths[index]}; false == path.track->Isolated.empty() && path.track->Isolated.front()->asName == values.at("track"))
-				{
-					std::string schematicText;
-					for (std::size_t k = 0; k < path.schematic.size(); k += 4)
-						schematicText += format(" %.0f/%.2f>%.2f", path.schematic[k].x, path.schematic[k].y, m_plot.paths[index][k].y / station::row_height);
-					WriteLog(format("SELFTEST srkdrawing %s/%d:", path.track->name().c_str(), path.index) + schematicText);
-				}
+		selftest_drawing(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkstrip")
 	{
-		// srkstrip shown=0: the schematic hidden, the 3d view whole for a screenshot
-		auto const values{selftest_values(Words)};
-		auto const shown{values.find("shown")};
-		m_strip = shown == values.end() || shown->second != "0";
+		selftest_strip(Words);
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkstations")
 	{
-		load();
-		find_all();
-		WriteLog(format("SELFTEST srkstations: %zu", m_found.size()));
-		for (auto const &[name, count] : m_found)
-			WriteLog(format("SELFTEST srkstations %s: %zu switches", name.c_str(), count));
+		selftest_stations();
 		return editor_selftest_result::handled;
 	}
 	if (Command == "srkset")
 	{
-		// srkset code=<code> line=<line> name=<words joined by _>
-		if (false == m_layout.has_value())
-		{
-			WriteLog("SELFTEST srkset: no station open");
-			return editor_selftest_result::handled;
-		}
-		auto const values{selftest_values(Words)};
-		auto &entry{record_of_open()};
-		if (auto const code{values.find("code")}; code != values.end())
-			entry.code = code->second;
-		if (auto const line{values.find("line")}; line != values.end())
-			entry.line = line->second;
-		if (auto const name{values.find("name")}; name != values.end())
-		{
-			entry.name = name->second;
-			std::ranges::replace(entry.name, '_', ' ');
-		}
-		if (auto const km{values.find("km")}; km != values.end())
-			entry.km = km->second;
-		m_changed = true;
-		WriteLog("SELFTEST srkset: " + title());
+		selftest_set(Words);
 		return editor_selftest_result::handled;
 	}
 	return editor_selftest_result::unhandled;

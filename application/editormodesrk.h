@@ -480,4 +480,39 @@ class srk_tool final : public editor_tool
 	bool station_tracks(std::vector<station::numbered> &Tracks, std::unordered_set<TTrack const *> &Inside) const;
 	// the circuits of the station track of the track renamed after another number; one step of the history
 	void renumber_track(TTrack const &Track, std::string const &Number);
+
+	// selftest(): a function for each of its commands
+	void selftest_open(std::istringstream &Words);
+	void selftest_number(std::istringstream &Words);
+	void selftest_circuits();
+	void selftest_track(std::istringstream &Words);
+	void selftest_signals();
+	void selftest_lines();
+	void selftest_lengths(std::istringstream &Words);
+	void selftest_heads(std::istringstream &Words);
+	void selftest_shp();
+	void selftest_block(std::istringstream &Words);
+	void selftest_joint(std::istringstream &Words);
+	void selftest_boundary(std::istringstream &Words);
+	void selftest_fit(std::istringstream &Words);
+	void selftest_draw(std::istringstream &Words);
+	void selftest_check();
+	void selftest_fix();
+	void selftest_drawing(std::istringstream &Words) const;
+	void selftest_strip(std::istringstream &Words);
+	void selftest_stations();
+	void selftest_set(std::istringstream &Words);
+	// parts of the commands: a signal of srkheads with its routes, a line of srkblock set and listed, the point of a click of srkjoint
+	// and what came of it, the open station of srkcheck, the paths of a circuit of srkdrawing
+	static std::string routes_listed(head_check const &head);
+	static void selftest_head(head_check const &head);
+	void selftest_block_kind(std::string const &entry, std::string const &kind);
+	void selftest_block_ways(std::string const &entry, std::string const &ways);
+	static void selftest_line(line_row const &row);
+	void selftest_joint_log(std::string const &Label, bool const Valid);
+	void selftest_joint_list() const;
+	std::optional<glm::dvec3> selftest_joint_on_track(std::map<std::string, std::string, std::less<>> const &values) const;
+	std::optional<glm::dvec3> selftest_joint_point(std::map<std::string, std::string, std::less<>> const &values) const;
+	void selftest_check_open();
+	void selftest_drawing_circuit(std::map<std::string, std::string, std::less<>> const &values) const;
 };
