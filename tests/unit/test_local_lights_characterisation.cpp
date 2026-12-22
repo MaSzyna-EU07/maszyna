@@ -127,7 +127,7 @@ class night {
 	void inside(TDynamicObject &Vehicle, TSubModel &First, float const Level = 1.f) {
 		Vehicle.mdLowPolyInt = &model(submodel("inside", TP_ROTATOR, {0.f, 1.f, 0.f}, &First));
 		for (auto *section = &First; section != nullptr; section = section->Next) {
-			Vehicle.Sections.push_back({section, nullptr, 0, Level});
+			Vehicle.Sections.emplace_back(section, nullptr, 0, Level);
 		}
 	}
 	TAnimModel &instance(std::string const &Name, TModel3d &Model, glm::dvec3 const &At) {
