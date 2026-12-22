@@ -325,29 +325,30 @@ std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack
 	return branch;
 }
 
-bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joint const &Joint, switch_branch &Branch) const
+namespace
 {
-	auto const atend{Joint.own.kind == editor_track::point_kind::end};
-	auto const start{Path.points[atend ? segment_data::point::end : segment_data::point::start]};
-	auto const outward{end_outward(Path, atend)};
-	auto laid{Branch.design};
-	laid.start = start;
-	laid.start_direction = glm::normalize(plan_of(outward));
-	laid.start_grade = grade_of(outward);
-	auto const original{Branch.design.vertices.front()};
-	auto const make = [&](double const Factor) {
+
+// the curve next to a switch, laid from the new end of the switch with its shape made larger or tighter by a factor
+struct branch_curve
+{
+	alignment::design &laid;
+	alignment::vertex const &original;
+
+	alignment::result make(double const Factor) const
+	{
 		laid.vertices = {scaled(original, Factor)};
 		return alignment::compute(laid);
-	};
+	}
+
 	// compute() makes the curve tighter when it doesn't fit between the ends
-	auto const fits = [&](alignment::result const &Result) { return Result.valid && false == Result.curves.empty() && Result.curves.front().radius >= laid.vertices.front().radius * (1.0 - 1e-6); };
-	double factor{1.0};
-	auto result{make(factor)};
-	if (false == result.valid || result.curves.empty())
-		return false;
-	if (false == fits(result))
+	bool fits(alignment::result const &Result) const
 	{
-		// the design keeps the curve the way it was made to fit
+		return Result.valid && false == Result.curves.empty() && Result.curves.front().radius >= laid.vertices.front().radius * (1.0 - 1e-6);
+	}
+
+	// the design keeps the curve the way it was made to fit
+	bool tighten(alignment::result &result, double &factor) const
+	{
 		auto &vertex{laid.vertices.front()};
 		auto const &report{result.curves.front()};
 		auto const reduced{report.radius / vertex.radius};
@@ -361,12 +362,12 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 		}
 		factor = reduced;
 		result = alignment::compute(laid);
-		if (false == result.valid)
-			return false;
+		return result.valid;
 	}
-	else if (opening(Branch.result) < 0.1 && opening(result) >= 0.1)
+
+	// the curve which adjoined the switch keeps to it: the largest one which fits
+	bool enlarge(alignment::result &result, double &factor) const
 	{
-		// the curve which adjoined the switch keeps to it: the largest one which fits
 		double low{1.0};
 		double high{1.5};
 		while (fits(make(high)) && high < 5.0)
@@ -380,13 +381,18 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 		}
 		factor = low;
 		result = make(factor);
-		if (false == result.valid)
-			return false;
+		return result.valid;
 	}
-	// the paths are laid up to the first joint on the straight past the old and the new curve
+};
+
+} // namespace
+
+// the paths are laid up to the first joint on the straight past the old and the new curve
+bool editor_mode::lay_up_to_joint(alignment::design const &laid, alignment::result const &result, double const factor, glm::dvec3 const &start, switch_branch &Branch)
+{
 	auto const &chain{Branch.chain};
 	auto const end{plan_of(chain.end)};
-	auto const behind = [&](glm::dvec3 const &Point) { return glm::dot(end - plan_of(Point), laid.end_direction); };
+	auto const behind = [&end, &laid](glm::dvec3 const &Point) { return glm::dot(end - plan_of(Point), laid.end_direction); };
 	auto const curveend{closing(result)};
 	auto last{chain.tracks.size()};
 	for (auto k{Branch.straight - 1}; k < chain.tracks.size(); ++k)
@@ -419,6 +425,34 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 	Branch.laid = laid;
 	Branch.factor = factor;
 	return true;
+}
+
+bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joint const &Joint, switch_branch &Branch) const
+{
+	auto const atend{Joint.own.kind == editor_track::point_kind::end};
+	auto const start{Path.points[atend ? segment_data::point::end : segment_data::point::start]};
+	auto const outward{end_outward(Path, atend)};
+	auto laid{Branch.design};
+	laid.start = start;
+	laid.start_direction = glm::normalize(plan_of(outward));
+	laid.start_grade = grade_of(outward);
+	auto const original{Branch.design.vertices.front()};
+	branch_curve const curve{laid, original};
+	double factor{1.0};
+	auto result{curve.make(factor)};
+	if (false == result.valid || result.curves.empty())
+		return false;
+	if (false == curve.fits(result))
+	{
+		if (false == curve.tighten(result, factor))
+			return false;
+	}
+	else if (opening(Branch.result) < 0.1 && opening(result) >= 0.1)
+	{
+		if (false == curve.enlarge(result, factor))
+			return false;
+	}
+	return lay_up_to_joint(laid, result, factor, start, Branch);
 }
 
 namespace
