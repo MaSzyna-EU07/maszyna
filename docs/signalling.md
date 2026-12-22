@@ -329,6 +329,20 @@ the 124 scenarios which a track or anything else launches (`signal_templates.py 
   decoration. They don't give the length either, which reads as 0, a restriction at one point. So the migration makes a
   restriction of the speed of the tracks and places the signs by it, and doesn't switch the events of the signs on. A sign whose
   speed isn't that of its track goes into the report.
+- **The speed of the signs against that of the tracks** (December 2026; each sign once, matched with the track on its side, then
+  up to 300 m along the joined tracks):
+
+  | Sign | Signs | The same | Track faster | Track slower | Track with no speed | No speed given, no track near |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | W9 | 259 | 167 | 31 | 11 | 4 | 46 |
+  | W14 | 31 | 14 | 6 | 0 | 0 | 11 |
+  | W27a | 124 | 80 | 3 | 12 | 29 | 0 |
+  | W27 | 198 | 130 | 7 | 17 | 41 | 3 |
+
+  Where a W9 or a W14 gives less than its track, it is often the parameter that is wrong: `w9_mac_70a` of Całkowo has 40 on a
+  track of 70, and the board shows no number, so nobody sees it. So the speed of the track goes into the record, and the sign goes
+  into the report. A launched W27 on a track with no speed (25, Drawinowo and Zwierzyniec) is the one whose speed has to come
+  from the sign, as it is the only one there.
 - **The other signs with nothing launching them** stay decorations: the record keeps them with no command, as today.
 
 ## Steps
