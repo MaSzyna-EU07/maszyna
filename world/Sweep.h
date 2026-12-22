@@ -161,6 +161,8 @@ class sweep_node : public scene::basic_node
 		std::array<double, 2> cant;
 	};
 	static void sample_piece(segment_data const &Piece, std::vector<sample> &Samples, double &Station);
+	// length of the piece in the plan, as the samples measure it
+	static double piece_length(segment_data const &Piece);
 	static void gauge_along(std::vector<sample> &Samples);
 	void beside_switches(std::vector<sample> &Samples);
 	// a switch whose point lies on the curve: the point, how far along the curve it is and the way the curve goes there

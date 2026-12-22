@@ -182,6 +182,64 @@ std::vector<segment_data> paths_beyond(segment_data Last, std::vector<segment_da
 	return result;
 }
 
+// the path of the tracks which goes on from the end of Previous and ends the nearest to Target
+class nearest_path
+{
+  public:
+	nearest_path(segment_data const &Previous, glm::dvec3 const &Target) : m_previous{Previous}, m_target{Target} {}
+
+	void consider(segment_data const &Candidate)
+	{
+		if (glm::distance(Candidate.points[segment_data::point::start], m_previous.points[segment_data::point::end]) > 0.01 || same_points(Candidate, m_previous) || same_points(turned_piece(Candidate), m_previous))
+			return;
+		if (glm::dot(plan_heading(m_previous, 1.0), plan_heading(Candidate, 0.0)) < 0.5)
+			return;
+		if (auto const distance{glm::distance(Candidate.points[segment_data::point::end], m_target)}; distance < m_distance)
+		{
+			m_distance = distance;
+			m_best = Candidate;
+		}
+	}
+	std::optional<segment_data> const &best() const
+	{
+		return m_best;
+	}
+
+  private:
+	segment_data m_previous;
+	glm::dvec3 m_target;
+	std::optional<segment_data> m_best;
+	double m_distance{std::numeric_limits<double>::max()};
+};
+
+// paths of the tracks one after another from the end of the piece to the target; none when they don't get there
+std::vector<segment_data> paths_between(segment_data const &Piece, glm::dvec3 const &Target)
+{
+	std::vector<segment_data> result;
+	auto previous{Piece};
+	for (int step = 0; step < 20; ++step)
+	{
+		nearest_path next{previous, Target};
+		for (auto const *track : simulation::Paths.sequence())
+		{
+			if (track == nullptr || track->m_editorremoved)
+				continue;
+			for (auto const &path : track->m_paths)
+			{
+				next.consider(path);
+				next.consider(turned_piece(path));
+			}
+		}
+		if (false == next.best().has_value())
+			return {};
+		previous = *next.best();
+		result.push_back(previous);
+		if (glm::distance(previous.points[segment_data::point::end], Target) < 0.01)
+			return result;
+	}
+	return {};
+}
+
 // triangles of the model which share the look, in the space of the model
 struct model_part
 {
@@ -565,6 +623,14 @@ void sweep_node::sample_piece(segment_data const &Piece, std::vector<sample> &Sa
 	}
 }
 
+double sweep_node::piece_length(segment_data const &Piece)
+{
+	std::vector<sample> samples;
+	double station{0.0};
+	sample_piece(Piece, samples, station);
+	return station;
+}
+
 // the structure gauge widens ahead of the curves and of the cant, the same way the gauge check of the editor has it
 void sweep_node::gauge_along(std::vector<sample> &Samples)
 {
@@ -721,91 +787,35 @@ void sweep_node::beside_switches(std::vector<sample> &Samples)
 
 bool sweep_node::bridge()
 {
-	auto const turned = [](segment_data const &Path) {
-		segment_data result{Path};
-		result.points[segment_data::point::start] = Path.points[segment_data::point::end];
-		result.points[segment_data::point::end] = Path.points[segment_data::point::start];
-		result.points[segment_data::point::control1] = Path.points[segment_data::point::control2];
-		result.points[segment_data::point::control2] = Path.points[segment_data::point::control1];
-		result.rolls = {-Path.rolls[1], -Path.rolls[0]};
-		return result;
-	};
-	auto const same = [](segment_data const &A, segment_data const &B) {
-		for (int i = 0; i < 4; ++i)
-			if (glm::distance(A.points[i], B.points[i]) > 1e-3)
-				return false;
-		return true;
-	};
-	auto const length = [](segment_data const &Piece) {
-		std::vector<sample> samples;
-		double station{0.0};
-		sample_piece(Piece, samples, station);
-		return station;
-	};
-	auto const heading = [](segment_data const &Piece, double const T) {
-		auto const direction{cubic{Piece}.first(T)};
-		glm::dvec3 const plan{direction.x, 0.0, direction.z};
-		return glm::length(plan) > 1e-9 ? glm::normalize(plan) : glm::dvec3{0.0, 0.0, 1.0};
-	};
 	auto state{m_state};
 	auto changed{false};
 	double station{0.0};
-	for (std::size_t i = 0; i + 1 < state.pieces.size(); ++i)
+	std::size_t next{1};
+	while (next < state.pieces.size())
 	{
-		station += length(state.pieces[i]);
-		auto const target{state.pieces[i + 1].points[segment_data::point::start]};
-		auto at{state.pieces[i].points[segment_data::point::end]};
-		if (glm::distance(at, target) < 0.01)
-			continue;
-		auto const chord{plan_distance(at, target)};
+		auto const &piece{state.pieces[next - 1]};
+		station += piece_length(piece);
+		auto const at{piece.points[segment_data::point::end]};
+		auto const target{state.pieces[next].points[segment_data::point::start]};
 		std::vector<segment_data> fill;
-		auto previous{state.pieces[i]};
-		auto reached{false};
-		for (int step = 0; step < 20 && false == reached; ++step)
+		if (false == (glm::distance(at, target) < 0.01))
+			fill = paths_between(piece, target);
+		if (false == fill.empty())
 		{
-			std::optional<segment_data> best;
-			auto bestdistance{std::numeric_limits<double>::max()};
-			for (auto *track : simulation::Paths.sequence())
-			{
-				if (track == nullptr || track->m_editorremoved)
-					continue;
-				for (auto const &path : track->m_paths)
-					for (auto const forward : {true, false})
-					{
-						auto const candidate{forward ? path : turned(path)};
-						if (glm::distance(candidate.points[segment_data::point::start], at) > 0.01 || same(candidate, previous) || same(turned(candidate), previous))
-							continue;
-						if (glm::dot(heading(previous, 1.0), heading(candidate, 0.0)) < 0.5)
-							continue;
-						auto const distance{glm::distance(candidate.points[segment_data::point::end], target)};
-						if (distance < bestdistance)
-						{
-							bestdistance = distance;
-							best = candidate;
-						}
-					}
-			}
-			if (false == best.has_value())
-				break;
-			fill.push_back(*best);
-			previous = *best;
-			at = best->points[segment_data::point::end];
-			reached = glm::distance(at, target) < 0.01;
+			double added{0.0};
+			for (auto const &path : fill)
+				added += piece_length(path);
+			auto const shift{added - plan_distance(at, target)};
+			if (state.from >= station)
+				state.from += shift;
+			if (state.to >= station)
+				state.to += shift;
+			state.pieces.insert(state.pieces.begin() + next, fill.begin(), fill.end());
+			station += added;
+			next += fill.size();
+			changed = true;
 		}
-		if (false == reached)
-			continue;
-		double added{0.0};
-		for (auto const &piece : fill)
-			added += length(piece);
-		auto const shift{added - chord};
-		if (state.from >= station)
-			state.from += shift;
-		if (state.to >= station)
-			state.to += shift;
-		state.pieces.insert(state.pieces.begin() + i + 1, fill.begin(), fill.end());
-		station += added;
-		i += fill.size();
-		changed = true;
+		++next;
 	}
 	if (changed)
 	{
