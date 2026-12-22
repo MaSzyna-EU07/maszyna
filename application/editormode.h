@@ -2010,6 +2010,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void recognise_crossover(TTrack *track, connection::line const &line, connection::line const &otherline, double const forward, double const press, double &nearest);
 	void recognise_crossovers(connection::line const &line, connection::line const &otherline);
 	struct connection_laying;
+	struct connection_fan;
+	void plan_connection_fan(connection::request &Request, connection::line const &target, glm::dvec2 const &travel, glm::dvec2 const &offset, std::vector<TTrack const *> const &exclude) const;
 
 	struct straights_state
 	{

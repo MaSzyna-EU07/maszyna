@@ -142,6 +142,58 @@ editor_track::straight editor_mode::straight_through(glm::dvec3 const &Point, gl
 	return {};
 }
 
+// the straights running along the starting track, the nearest one of each distance from it
+struct editor_mode::connection_fan
+{
+	double lateral(glm::dvec3 const &Point) const { return side * cross(travel, plan_of(Point - point)); }
+	void take(TTrack *track, std::vector<TTrack const *> const &exclude);
+
+	editor_track::straight_tolerance const &tolerance;
+	glm::dvec2 travel;
+	glm::dvec2 heading; // of the starting track
+	glm::dvec3 point;
+	double side;
+	double outermost{0.0};
+	std::map<long, std::pair<double, TTrack *>> tracks;
+};
+
+void editor_mode::connection_fan::take(TTrack *track, std::vector<TTrack const *> const &exclude)
+{
+	auto const better = [](double const One, double const Two) { return (One < 0.0) != (Two < 0.0) ? One >= 0.0 : std::abs(One) < std::abs(Two); };
+	if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::find(exclude.begin(), exclude.end(), track) != exclude.end() || false == editor_track::is_straight(*track, tolerance))
+		return;
+	auto const &path{track->m_paths.front()};
+	auto const a{path.points[segment_data::point::start]};
+	auto const b{path.points[segment_data::point::end]};
+	auto const direction{plan_of(b - a)};
+	if (glm::length(direction) < 1e-6 || std::abs(cross(glm::normalize(direction), heading)) > 1e-3)
+		return;
+	auto const distance{lateral(a)};
+	auto const along1{glm::dot(travel, plan_of(a - point))};
+	auto const along2{glm::dot(travel, plan_of(b - point))};
+	if (distance < 1.0 || distance > outermost + 0.05 || std::max(along1, along2) <= 0.0)
+		return;
+	auto const nearer{std::min(along1, along2)};
+	auto &entry{tracks[std::lround(distance * 20.0)]};
+	if (entry.second == nullptr || better(nearer, entry.first))
+		entry = {nearer, track};
+}
+
+void editor_mode::plan_connection_fan(connection::request &Request, connection::line const &target, glm::dvec2 const &travel, glm::dvec2 const &offset, std::vector<TTrack const *> const &exclude) const
+{
+	auto const &tool{m_switch};
+	auto const side{cross(travel, plan_of(target.point(target.along(tool.point)) - tool.point)) > 0.0 ? 1.0 : -1.0};
+	connection_fan fan{m_straights.tolerance, travel, tool.line.direction, tool.point, side};
+	fan.outermost = fan.lateral(target.point(target.along(tool.point)));
+	auto const centre{(tool.point + tool.mouse) * 0.5};
+	for (auto *section : simulation::Region->sections(centre, static_cast<float>(glm::length(offset) * 0.5 + 200.0)))
+		for (auto const &cell : section->m_cells)
+			for (auto *track : cell.m_paths)
+				fan.take(track, exclude);
+	for (auto const &entry : fan.tracks)
+		Request.to.push_back(connection::of(editor_track::find_straight(*entry.second.second, m_straights.tolerance)));
+}
+
 bool editor_mode::plan_connection(connection::request &Request, connection::result &Result) const
 {
 	auto const &tool{m_switch};
@@ -176,38 +228,7 @@ bool editor_mode::plan_connection(connection::request &Request, connection::resu
 			Request.target = target.along(tool.mouse);
 		}
 		else if (std::abs(cross(target.direction, line.direction)) < 1e-3)
-		{
-			auto const side{cross(travel, plan_of(target.point(target.along(tool.point)) - tool.point)) > 0.0 ? 1.0 : -1.0};
-			auto const lateral = [&](glm::dvec3 const &Point) { return side * cross(travel, plan_of(Point - tool.point)); };
-			auto const outermost{lateral(target.point(target.along(tool.point)))};
-			std::map<long, std::pair<double, TTrack *>> fan;
-			auto const better = [](double const One, double const Two) { return (One < 0.0) != (Two < 0.0) ? One >= 0.0 : std::abs(One) < std::abs(Two); };
-			auto const centre{(tool.point + tool.mouse) * 0.5};
-			for (auto *section : simulation::Region->sections(centre, static_cast<float>(glm::length(offset) * 0.5 + 200.0)))
-				for (auto const &cell : section->m_cells)
-					for (auto *track : cell.m_paths)
-					{
-						if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::find(exclude.begin(), exclude.end(), track) != exclude.end() || false == editor_track::is_straight(*track, m_straights.tolerance))
-							continue;
-						auto const &path{track->m_paths.front()};
-						auto const a{path.points[segment_data::point::start]};
-						auto const b{path.points[segment_data::point::end]};
-						auto const direction{plan_of(b - a)};
-						if (glm::length(direction) < 1e-6 || std::abs(cross(glm::normalize(direction), line.direction)) > 1e-3)
-							continue;
-						auto const distance{lateral(a)};
-						auto const along1{glm::dot(travel, plan_of(a - tool.point))};
-						auto const along2{glm::dot(travel, plan_of(b - tool.point))};
-						if (distance < 1.0 || distance > outermost + 0.05 || std::max(along1, along2) <= 0.0)
-							continue;
-						auto const nearer{std::min(along1, along2)};
-						auto &entry{fan[std::lround(distance * 20.0)]};
-						if (entry.second == nullptr || better(nearer, entry.first))
-							entry = {nearer, track};
-					}
-			for (auto const &entry : fan)
-				Request.to.push_back(connection::of(editor_track::find_straight(*entry.second.second, m_straights.tolerance)));
-		}
+			plan_connection_fan(Request, target, travel, offset, exclude);
 	}
 	Result = connection::plan(Request);
 	return Result.valid;
