@@ -4338,6 +4338,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_road_piece_selection();
 	// what the road tools draw over the view
 	struct road_overlay;
+	void render_sweep_models();
+	// finds the variants of the textures the Count parameters of the template are parts of the names of
+	void sweep_template_variants(std::string const &Model, int const Count);
+	void sweep_template_load(std::string const &Model);
+	void render_sweep_parameter(std::size_t const Index);
+	void render_sweep_parameters();
+	void render_sweep_platform();
+	void render_sweep_lay();
+	void render_sweep_place();
+	void render_sweep_flags();
+	void render_sweep_stretch();
+	void render_sweep_copies() const;
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)

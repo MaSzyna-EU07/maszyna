@@ -721,25 +721,61 @@ void editor_mode::sweeps_split(TTrack &Original, TTrack &Created)
 	m_sweep_links.insert(m_sweep_links.end(), added.begin(), added.end());
 }
 
-void editor_mode::render_sweep_ui()
+namespace
+{
+
+// what the names of the textures in the scenery have in the place of the parameter of a template. Word: the name in the template,
+// Open and Close: the brackets of the parameter in it
+std::set<std::string, std::less<>> texture_variants(std::string const &Word, std::size_t const Open, std::size_t const Close)
+{
+	auto const prefix{ToLower(Word.substr(0, Open))};
+	auto suffix{Word.substr(Close + 1)};
+	suffix = suffix.substr(0, suffix.find(':'));
+	auto const slash{prefix.rfind('/')};
+	auto const folder{std::string{"textures/"} + prefix.substr(0, slash)};
+	auto const start{prefix.substr(slash + 1)};
+	std::set<std::string, std::less<>> variants;
+	std::error_code innerError;
+	for (std::filesystem::directory_iterator entry{folder, innerError}, end; entry != end; entry.increment(innerError))
+	{
+		std::string stem;
+		try
+		{
+			stem = ToLower(entry->path().stem().string());
+		}
+		catch (std::exception const &)
+		{
+			continue;
+		}
+		if (stem.size() > start.size() + suffix.size() && stem.compare(0, start.size(), start) == 0 && (suffix.empty() || stem.compare(stem.size() - suffix.size(), suffix.size(), ToLower(suffix)) == 0))
+			variants.insert(stem.substr(start.size(), stem.size() - start.size() - suffix.size()));
+	}
+	return variants;
+}
+
+// what a parameter of a template is filled in with at first
+std::string parameter_filling(bool const Placement, std::string const &Value, std::vector<std::string> const &Choices)
+{
+	if (Placement)
+		return "0";
+	if (false == Value.empty())
+		return Value;
+	return Choices.empty() ? std::string{"none"} : Choices.front();
+}
+
+std::string parameter_name(int const Id, include_parameter const &Parameter)
+{
+	if (false == Parameter.label.empty())
+		return Parameter.label;
+	return "p" + std::to_string(Id) + (Parameter.role != "free" ? " (" + Parameter.role + ")" : std::string{});
+}
+
+}
+
+// the models which have the text looked for in their names
+void editor_mode::render_sweep_models()
 {
 	auto &tool{m_sweep};
-	sweep_curve();
-	sweep_scan_models();
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("A model bent to follow the track, or repeated along it: platforms, walls, fences, barriers, lamps"));
-	ImGui::PopTextWrapPos();
-
-	bool changed{false};
-	auto const edited = [&](bool const Changed) { changed |= Changed; };
-
-	ImGui::SetNextItemWidth(-1.0f);
-	if (ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model, sizeof(tool.model)))
-		changed = true;
-	item_tooltip("The model to lay along the track: its path in the models folder without the extension, or a scenery template (.inc)");
-	ImGui::SetNextItemWidth(-1.0f);
-	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search, sizeof(tool.search));
-	item_tooltip("A part of the name of a model: the models which have it are listed below, a click on one takes it");
 	std::string const text{ToLower(tool.search)};
 	if (false == text.empty())
 	{
@@ -752,128 +788,292 @@ void editor_mode::render_sweep_ui()
 			if (++listed > kSweepModelList)
 				break;
 			if (ImGui::Selectable(model.c_str(), model == tool.model))
-			{
 				*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", model).out = '\0';
-				changed = true;
-			}
 			item_tooltip("Click: this model is laid along the track");
 		}
 		ImGui::EndChild();
 	}
+}
+
+// a parameter which makes a part of the name of a texture gets the variants of that texture to choose from
+void editor_mode::sweep_template_variants(std::string const &Model, int const Count)
+{
+	auto &tool{m_sweep};
+	std::ifstream file(Global.asCurrentSceneryPath + Model);
+	std::stringstream content;
+	content << file.rdbuf();
+	std::string word;
+	while (content >> word)
+	{
+		auto const open{word.find("(p")};
+		auto const close{open != std::string::npos ? word.find(')', open) : std::string::npos};
+		if (close == std::string::npos || word.find('/') == std::string::npos || word.find('/') > open)
+			continue;
+		auto const id{std::atoi(word.substr(open + 2, close - open - 2).c_str())};
+		if (id < 1 || id > Count || false == tool.parameter_choices[id - 1].empty())
+			continue;
+		auto const variants{texture_variants(word, open, close)};
+		tool.parameter_choices[id - 1].assign(variants.begin(), variants.end());
+	}
+}
+
+// takes the parameters of the template which is going to be laid along the track
+void editor_mode::sweep_template_load(std::string const &Model)
+{
+	auto &tool{m_sweep};
+	tool.parameters_for = Model;
+	include_info info;
+	std::string error;
+	editor_includes::load(Model, info, error);
+	editor_includes::suggest(Model, info);
+	auto const count{editor_includes::parameter_count(Model)};
+	tool.parameters.assign(static_cast<std::size_t>(count), {});
+	tool.parameter_labels.assign(static_cast<std::size_t>(count), {});
+	tool.parameter_placement.assign(static_cast<std::size_t>(count), false);
+	tool.parameter_choices.assign(static_cast<std::size_t>(count), {});
+	sweep_template_variants(Model, count);
+	for (int id = 1; id <= count; ++id)
+	{
+		auto const &parameter{info.parameter(id)};
+		auto const placement{parameter.role.rfind("pos.", 0) == 0 || parameter.role.rfind("rot.", 0) == 0};
+		auto const &choices{tool.parameter_choices[id - 1]};
+		auto const value{parameter_filling(placement, parameter.value, choices)};
+		*std::format_to_n(tool.parameters[id - 1].data(), static_cast<std::ptrdiff_t>(tool.parameters[id - 1].size()) - 1, "{}", value).out = '\0';
+		tool.parameter_labels[id - 1] = parameter_name(id, parameter);
+		tool.parameter_placement[id - 1] = placement;
+	}
+	tool.measured.clear();
+}
+
+void editor_mode::render_sweep_parameter(std::size_t const Index)
+{
+	auto &tool{m_sweep};
+	ImGui::PushID(static_cast<int>(Index));
+	auto const label{Index < tool.parameter_labels.size() ? tool.parameter_labels[Index] : "p" + std::to_string(Index + 1)};
+	field_row(label.c_str(), false);
+	auto const *choices{Index < tool.parameter_choices.size() && false == tool.parameter_choices[Index].empty() ? &tool.parameter_choices[Index] : nullptr};
+	if (choices != nullptr && ImGui::BeginCombo("##parameter", tool.parameters[Index].data()))
+	{
+		for (auto const &choice : *choices)
+			if (ImGui::Selectable(choice.c_str(), choice == tool.parameters[Index].data()))
+			{
+				*std::format_to_n(tool.parameters[Index].data(), static_cast<std::ptrdiff_t>(tool.parameters[Index].size()) - 1, "{}", choice).out = '\0';
+				tool.measured.clear();
+			}
+		ImGui::EndCombo();
+	}
+	if (choices != nullptr)
+		item_tooltip("The value of this parameter of the template, one of those the template lists for it");
+	else
+	{
+		ImGui::InputText("##parameter", tool.parameters[Index].data(), tool.parameters[Index].size());
+		item_tooltip("The value of this parameter of the template, put in its place in the include; leaving the field applies it");
+		if (ImGui::IsItemDeactivatedAfterEdit())
+			tool.measured.clear();
+	}
+	ImGui::PopID();
+}
+
+void editor_mode::render_sweep_parameters()
+{
+	auto &tool{m_sweep};
+	if (tool.parameters.empty() || false == ImGui::TreeNodeEx(STR_C("Parameters of the template"), ImGuiTreeNodeFlags_DefaultOpen))
+		return;
+	auto const table{begin_fields("##sweepparameters", 0.45f)};
+	for (std::size_t i = 0; table && i < tool.parameters.size(); ++i)
+		render_sweep_parameter(i);
+	if (table)
+		ImGui::EndTable();
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("The location and the rotation are zeros, the template is laid out along the track"));
+	ImGui::PopTextWrapPos();
+	ImGui::TreePop();
+}
+
+// the heights a platform is set to with a click
+void editor_mode::render_sweep_platform()
+{
+	auto const &tool{m_sweep};
+	auto &settings{m_sweep.settings};
+	if (false == platform_model(tool.model) && false == settings.platform)
+		return;
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("%s", STR_C("Platform height:"));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
+	for (auto const height : {0.55, 0.76, 0.96})
+	{
+		ImGui::SameLine();
+		if (ImGui::Button(format("%.2f m##platform", height).c_str()))
+		{
+			platform_edge(settings, tool.model, 0.0);
+			settings.height = height;
+			settings.face = true;
+		}
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip(STR_C("The edge of the platform %.3f m from the axis of the track, its top this high over the rail top"), EditorSettings.platform_edge());
+	}
+	ImGui::PopStyleVar();
+	if (platform_distance() && settings.platform)
+		settings.lateral = std::copysign(EditorSettings.platform_edge(), settings.lateral == 0.0 ? 1.0 : settings.lateral);
+}
+
+void editor_mode::render_sweep_lay()
+{
+	auto const &tool{m_sweep};
+	auto const &settings{tool.settings};
+	if (tool.curve.empty() || tool.model_length <= 0.0)
+		return;
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
+	if (ImGui::Button(STR_C("Lay it along the selected path"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f)))
+		sweep_create();
+	ImGui::PopStyleColor(2);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip(STR_C("%.2f m %s of the axis, %.2f m over the rail top"), std::abs(settings.lateral), settings.lateral >= 0.0 ? STR_C("on the right") : STR_C("on the left"), settings.height);
+}
+
+// the texture, the place of the model by the track and its axis
+void editor_mode::render_sweep_place()
+{
+	auto &tool{m_sweep};
+	auto &settings{tool.settings};
+	if (false == begin_fields("##sweepplace", 0.4f))
+		return;
+	field_row("Texture (skin)");
+	ImGui::InputText("##sweepskin", tool.skin, sizeof(tool.skin), ImGuiInputTextFlags_EnterReturnsTrue);
+	item_tooltip("The texture put on the model instead of its own; empty or none: its own texture. Enter or leaving the field applies it");
+	auto const split = [] { return std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.4f); };
+	field_row("Sideways (m, + right)");
+	ImGui::SetNextItemWidth(split());
+	ImGui::InputDouble("##sweeplateral", &settings.lateral, 0.0, 0.0, "%.3f");
+	item_tooltip("How far from the axis of the track the model stands, in metres: + to the right, - to the left");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	std::array sides{STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle")};
+	ImGui::Combo("##sweepsideanchor", &settings.side_anchor, sides.data(), static_cast<int>(sides.size()));
+	item_tooltip("The point of the model the sideways distance is measured to");
+	field_row("Up (m, from the rail top)");
+	ImGui::SetNextItemWidth(split());
+	ImGui::InputDouble("##sweepheight", &settings.height, 0.0, 0.0, "%.3f");
+	item_tooltip("How high over the top of the rails the model stands, in metres");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	std::array heights{STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track")};
+	ImGui::Combo("##sweepheightanchor", &settings.height_anchor, heights.data(), static_cast<int>(heights.size()));
+	item_tooltip("The point of the model the height is measured to");
+	if (settings.bend)
+	{
+		field_row("Copy length (m, 0: the model's)");
+		ImGui::InputDouble("##sweepcopy", &settings.step, 0.0, 0.0, "%.2f");
+		item_tooltip("Each bent copy takes about this many metres of the track, in m; 0: the length of the model. The copies fill the stretch whole, each squeezed or stretched a little");
+		settings.step = std::max(0.0, settings.step);
+	}
+	field_row("Axis of the model along the track");
+	if (segmented("sweepaxis", tool.axis,
+	              {{0, "auto", "The longer of the axes x and z of the model runs along the track"},
+	               {1, "z", "The z axis of the model runs along the track"},
+	               {2, "x", "The x axis of the model runs along the track"}}))
+		tool.measured.clear();
+	ImGui::EndTable();
+}
+
+void editor_mode::render_sweep_flags()
+{
+	auto const &tool{m_sweep};
+	auto &settings{m_sweep.settings};
+	auto const platform{settings.platform};
+	toggle_chips("sweepflags", {{STR_C("Edge to the track"), &settings.face, "The model is turned so its -x side faces the track, the way the platforms and the walls of the scenery are made"},
+	                            {STR_C("Turned around"), &settings.flip, "The model turned end for end: its front faces the other way along the track"},
+	                            {STR_C("Mirrored"), &settings.mirror, "The model mirrored across the track: its left and right sides swapped"},
+	                            {STR_C("Leans with the cant"), &settings.tilt, "The model leans with the cant of the track in the curves; off, it stays upright"},
+	                            {STR_C("Gauge widening in the curves"), &settings.widen,
+	                             "The offset grows by the widening of the gauge below the platforms: 3.75/R in the curves of R >= 250 m,\n"
+	                             "more in the sharper ones, and on the inner side of a canted curve by the cant times the height of the edge / 1.5;\n"
+	                             "it begins 20 m (inner side) and 26 m (outer side) ahead of the curve, as in the gauge check"},
+	                            {STR_C("Platform"), &settings.platform,
+	                             "Puts the edge facing the track at the distance chosen from its axis, set back by the widening of the gauge in the curves.\n"
+	                             "Stands on the plane of the rail heads carried on to its edge: lower on the inner side of a canted curve,\n"
+	                             "higher on the outer one; on the inner side also set back by the cant times the height of the edge / 1.5"}});
+	if (settings.platform && false == platform)
+		platform_edge(settings, tool.model, 0.0);
+}
+
+// how much of the track is taken
+void editor_mode::render_sweep_stretch()
+{
+	auto &tool{m_sweep};
+	auto &settings{tool.settings};
+	ImGui::TextDisabled("%s", STR_C("Length"));
+	segmented("sweeplength", tool.length_mode,
+	          {{0, STR_C("as the original"), "One length of the model, from the point given in From"},
+	           {1, STR_C("given"), "The length given below, in metres, from the point given in From"},
+	           {2, STR_C("the whole stretch"), "From the point given in From to the one given in To, or to the end of the path"}});
+	if (begin_fields("##sweepstretch", 0.4f))
+	{
+		field_row("From (m)");
+		ImGui::InputDouble("##sweepfrom", &settings.from, 0.0, 0.0, "%.1f");
+		item_tooltip("Where the model begins, in metres from the start of the selected path");
+		if (tool.length_mode == 1)
+		{
+			field_row("Length (m)");
+			ImGui::InputDouble("##sweeplength", &tool.length, 0.0, 0.0, "%.1f");
+			item_tooltip("How many metres of the track the model takes");
+		}
+		else if (tool.length_mode == 2)
+		{
+			field_row("To (m, -1: the end)");
+			ImGui::InputDouble("##sweepto", &settings.to, 0.0, 0.0, "%.1f");
+			item_tooltip("Where the model ends, in metres from the start of the selected path; -1: at the end of the path");
+		}
+		ImGui::EndTable();
+	}
+	settings.from = std::max(0.0, settings.from);
+}
+
+void editor_mode::render_sweep_copies() const
+{
+	auto const &tool{m_sweep};
+	auto const &settings{tool.settings};
+	if (tool.model_length <= 0.0)
+		return;
+	auto const state{sweep_definition()};
+	auto const end{state.to < 0.0 ? tool.curve_length : std::min(state.to, tool.curve_length)};
+	auto const stretch{std::max(0.0, end - state.from)};
+	auto const own{settings.step > 0.01 ? settings.step : tool.model_length};
+	auto const copies{settings.bend ? std::max(1, static_cast<int>(std::round(stretch / own))) : static_cast<int>(std::floor(stretch / own + 1e-6)) + 1};
+	if (settings.bend)
+		ImGui::TextDisabled(STR_C("%.1f m: %d copies of %.2f m (the original %.2f m)"), stretch, copies, stretch / copies, tool.model_length);
+	else
+		ImGui::TextDisabled(STR_C("%.1f m: %d copies every %.2f m"), stretch, copies, own);
+}
+
+void editor_mode::render_sweep_ui()
+{
+	auto &tool{m_sweep};
+	sweep_curve();
+	sweep_scan_models();
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("A model bent to follow the track, or repeated along it: platforms, walls, fences, barriers, lamps"));
+	ImGui::PopTextWrapPos();
+
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputTextWithHint("##sweepmodel", STR_C("model, e.g. peronowe/1k96w200m"), tool.model, sizeof(tool.model));
+	item_tooltip("The model to lay along the track: its path in the models folder without the extension, or a scenery template (.inc)");
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputTextWithHint("##sweepsearch", STR_C("search the models"), tool.search, sizeof(tool.search));
+	item_tooltip("A part of the name of a model: the models which have it are listed below, a click on one takes it");
+	render_sweep_models();
 	// a template takes its parameters, the ones which place it are zeros: it's laid out in its own space
 	std::string const model{tool.model};
 	bool const istemplate{model.size() > 4 && ToLower(model.substr(model.size() - 4)) == ".inc"};
 	if (istemplate && model != tool.parameters_for)
-	{
-		tool.parameters_for = model;
-		include_info info;
-		std::string error;
-		editor_includes::load(model, info, error);
-		editor_includes::suggest(model, info);
-		auto const count{editor_includes::parameter_count(model)};
-		tool.parameters.assign(static_cast<std::size_t>(count), {});
-		tool.parameter_labels.assign(static_cast<std::size_t>(count), {});
-		tool.parameter_placement.assign(static_cast<std::size_t>(count), false);
-		tool.parameter_choices.assign(static_cast<std::size_t>(count), {});
-		// a parameter which makes a part of the name of a texture gets the variants of that texture to choose from
-		{
-			std::ifstream file(Global.asCurrentSceneryPath + model);
-			std::stringstream content;
-			content << file.rdbuf();
-			std::string word;
-			while (content >> word)
-			{
-				auto const open{word.find("(p")};
-				auto const close{open != std::string::npos ? word.find(')', open) : std::string::npos};
-				if (close == std::string::npos || word.find('/') == std::string::npos || word.find('/') > open)
-					continue;
-				auto const id{std::atoi(word.substr(open + 2, close - open - 2).c_str())};
-				if (id < 1 || id > count || false == tool.parameter_choices[id - 1].empty())
-					continue;
-				auto const prefix{ToLower(word.substr(0, open))};
-				auto suffix{word.substr(close + 1)};
-				suffix = suffix.substr(0, suffix.find(':'));
-				auto const slash{prefix.rfind('/')};
-				auto const folder{std::string{"textures/"} + prefix.substr(0, slash)};
-				auto const start{prefix.substr(slash + 1)};
-				std::set<std::string, std::less<>> variants;
-				std::error_code innerError;
-				for (std::filesystem::directory_iterator entry{folder, innerError}, end; entry != end; entry.increment(innerError))
-				{
-					std::string stem;
-					try
-					{
-						stem = ToLower(entry->path().stem().string());
-					}
-					catch (std::exception const &)
-					{
-						continue;
-					}
-					if (stem.size() > start.size() + suffix.size() && stem.compare(0, start.size(), start) == 0 && (suffix.empty() || stem.compare(stem.size() - suffix.size(), suffix.size(), ToLower(suffix)) == 0))
-						variants.insert(stem.substr(start.size(), stem.size() - start.size() - suffix.size()));
-				}
-				tool.parameter_choices[id - 1].assign(variants.begin(), variants.end());
-			}
-		}
-		for (int id = 1; id <= count; ++id)
-		{
-			auto const &parameter{info.parameter(id)};
-			auto const placement{parameter.role.rfind("pos.", 0) == 0 || parameter.role.rfind("rot.", 0) == 0};
-			auto const &choices{tool.parameter_choices[id - 1]};
-			auto const value{placement ? std::string{"0"} : false == parameter.value.empty() ? parameter.value : choices.empty() ? std::string{"none"} : choices.front()};
-			*std::format_to_n(tool.parameters[id - 1].data(), static_cast<std::ptrdiff_t>(tool.parameters[id - 1].size()) - 1, "{}", value).out = '\0';
-			tool.parameter_labels[id - 1] = parameter.label.empty() ? "p" + std::to_string(id) + (parameter.role != "free" ? " (" + parameter.role + ")" : std::string{}) : parameter.label;
-			tool.parameter_placement[id - 1] = placement;
-		}
-		tool.measured.clear();
-		changed = true;
-	}
+		sweep_template_load(model);
 	else if (false == istemplate && false == tool.parameters.empty())
 	{
 		tool.parameters.clear();
 		tool.parameters_for.clear();
 	}
-	if (false == tool.parameters.empty() && ImGui::TreeNodeEx(STR_C("Parameters of the template"), ImGuiTreeNodeFlags_DefaultOpen))
-	{
-		auto const table{begin_fields("##sweepparameters", 0.45f)};
-		for (std::size_t i = 0; table && i < tool.parameters.size(); ++i)
-		{
-			ImGui::PushID(static_cast<int>(i));
-			auto const label{i < tool.parameter_labels.size() ? tool.parameter_labels[i] : "p" + std::to_string(i + 1)};
-			field_row(label.c_str(), false);
-			auto const *choices{i < tool.parameter_choices.size() && false == tool.parameter_choices[i].empty() ? &tool.parameter_choices[i] : nullptr};
-			if (choices != nullptr && ImGui::BeginCombo("##parameter", tool.parameters[i].data()))
-			{
-				for (auto const &choice : *choices)
-					if (ImGui::Selectable(choice.c_str(), choice == tool.parameters[i].data()))
-					{
-						*std::format_to_n(tool.parameters[i].data(), static_cast<std::ptrdiff_t>(tool.parameters[i].size()) - 1, "{}", choice).out = '\0';
-						tool.measured.clear();
-						changed = true;
-					}
-				ImGui::EndCombo();
-			}
-			if (choices != nullptr)
-				item_tooltip("The value of this parameter of the template, one of those the template lists for it");
-			else
-			{
-				ImGui::InputText("##parameter", tool.parameters[i].data(), tool.parameters[i].size());
-				item_tooltip("The value of this parameter of the template, put in its place in the include; leaving the field applies it");
-				if (ImGui::IsItemDeactivatedAfterEdit())
-				{
-					tool.measured.clear();
-					changed = true;
-				}
-			}
-			ImGui::PopID();
-		}
-		if (table)
-			ImGui::EndTable();
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("The location and the rotation are zeros, the template is laid out along the track"));
-		ImGui::PopTextWrapPos();
-		ImGui::TreePop();
-	}
+	render_sweep_parameters();
 	sweep_measure();
 	if (tool.model_length > 0.0)
 		ImGui::TextDisabled(STR_C("The model is %.2f m long along the track"), tool.model_length);
@@ -882,154 +1082,27 @@ void editor_mode::render_sweep_ui()
 
 	auto &settings{tool.settings};
 	int mode{settings.bend ? 0 : 1};
-	edited(segmented("sweepmode", mode, {{0, STR_C("Bent along the track"), "One model stretched and bent along the curve of the track"}, {1, STR_C("Repeated"), "Copies of the model one after another, each one straight"}}));
+	segmented("sweepmode", mode, {{0, STR_C("Bent along the track"), "One model stretched and bent along the curve of the track"}, {1, STR_C("Repeated"), "Copies of the model one after another, each one straight"}});
 	settings.bend = mode == 0;
 	if (false == settings.bend && begin_fields("##sweepstep", 0.45f))
 	{
 		field_row("every (m, 0: its length)");
-		edited(ImGui::InputDouble("##sweepevery", &settings.step, 0.1, 1.0, "%.2f"));
+		ImGui::InputDouble("##sweepevery", &settings.step, 0.1, 1.0, "%.2f");
 		item_tooltip("The distance from one copy to the next along the track, in metres; 0 puts them end to end");
 		settings.step = std::max(0.0, settings.step);
 		ImGui::EndTable();
 	}
-	if (platform_model(tool.model) || settings.platform)
-	{
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextDisabled("%s", STR_C("Platform height:"));
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
-		for (auto const height : {0.55, 0.76, 0.96})
-		{
-			ImGui::SameLine();
-			if (ImGui::Button(format("%.2f m##platform", height).c_str()))
-			{
-				platform_edge(settings, tool.model, 0.0);
-				settings.height = height;
-				settings.face = true;
-				changed = true;
-			}
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip(STR_C("The edge of the platform %.3f m from the axis of the track, its top this high over the rail top"), EditorSettings.platform_edge());
-		}
-		ImGui::PopStyleVar();
-		if (platform_distance() && settings.platform)
-		{
-			settings.lateral = std::copysign(EditorSettings.platform_edge(), settings.lateral == 0.0 ? 1.0 : settings.lateral);
-			changed = true;
-		}
-	}
-	if (false == tool.curve.empty() && tool.model_length > 0.0)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
-		if (ImGui::Button(STR_C("Lay it along the selected path"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.4f)))
-			sweep_create();
-		ImGui::PopStyleColor(2);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip(STR_C("%.2f m %s of the axis, %.2f m over the rail top"), std::abs(settings.lateral), settings.lateral >= 0.0 ? STR_C("on the right") : STR_C("on the left"), settings.height);
-	}
+	render_sweep_platform();
+	render_sweep_lay();
 
-	changed = false;
 	auto const more{ImGui::CollapsingHeader(STR_C("More settings"))};
 	item_tooltip("The texture, the place of the model by the track, its axis, the turn and the stretch of the track it takes");
 	if (more)
 	{
-		if (begin_fields("##sweepplace", 0.4f))
-		{
-			field_row("Texture (skin)");
-			edited(ImGui::InputText("##sweepskin", tool.skin, sizeof(tool.skin), ImGuiInputTextFlags_EnterReturnsTrue));
-			edited(ImGui::IsItemDeactivatedAfterEdit());
-			item_tooltip("The texture put on the model instead of its own; empty or none: its own texture. Enter or leaving the field applies it");
-			auto const split = [] { return std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.4f); };
-			field_row("Sideways (m, + right)");
-			ImGui::SetNextItemWidth(split());
-			edited(ImGui::InputDouble("##sweeplateral", &settings.lateral, 0.0, 0.0, "%.3f"));
-			item_tooltip("How far from the axis of the track the model stands, in metres: + to the right, - to the left");
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			std::array sides{STR_C("model origin"), STR_C("side facing the track"), STR_C("far side"), STR_C("middle")};
-			edited(ImGui::Combo("##sweepsideanchor", &settings.side_anchor, sides.data(), static_cast<int>(sides.size())));
-			item_tooltip("The point of the model the sideways distance is measured to");
-			field_row("Up (m, from the rail top)");
-			ImGui::SetNextItemWidth(split());
-			edited(ImGui::InputDouble("##sweepheight", &settings.height, 0.0, 0.0, "%.3f"));
-			item_tooltip("How high over the top of the rails the model stands, in metres");
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			std::array heights{STR_C("model origin"), STR_C("bottom"), STR_C("top"), STR_C("top of the edge by the track")};
-			edited(ImGui::Combo("##sweepheightanchor", &settings.height_anchor, heights.data(), static_cast<int>(heights.size())));
-			item_tooltip("The point of the model the height is measured to");
-			if (settings.bend)
-			{
-				field_row("Copy length (m, 0: the model's)");
-				edited(ImGui::InputDouble("##sweepcopy", &settings.step, 0.0, 0.0, "%.2f"));
-				item_tooltip("Each bent copy takes about this many metres of the track, in m; 0: the length of the model. The copies fill the stretch whole, each squeezed or stretched a little");
-				settings.step = std::max(0.0, settings.step);
-			}
-			field_row("Axis of the model along the track");
-			if (segmented("sweepaxis", tool.axis,
-			              {{0, "auto", "The longer of the axes x and z of the model runs along the track"},
-			               {1, "z", "The z axis of the model runs along the track"},
-			               {2, "x", "The x axis of the model runs along the track"}}))
-			{
-				tool.measured.clear();
-				changed = true;
-			}
-			ImGui::EndTable();
-		}
-		auto const platform{settings.platform};
-		auto const toggled{toggle_chips("sweepflags", {{STR_C("Edge to the track"), &settings.face, "The model is turned so its -x side faces the track, the way the platforms and the walls of the scenery are made"},
-		                                               {STR_C("Turned around"), &settings.flip, "The model turned end for end: its front faces the other way along the track"},
-		                                               {STR_C("Mirrored"), &settings.mirror, "The model mirrored across the track: its left and right sides swapped"},
-		                                               {STR_C("Leans with the cant"), &settings.tilt, "The model leans with the cant of the track in the curves; off, it stays upright"},
-		                                               {STR_C("Gauge widening in the curves"), &settings.widen,
-		                                                "The offset grows by the widening of the gauge below the platforms: 3.75/R in the curves of R >= 250 m,\n"
-		                                                "more in the sharper ones, and on the inner side of a canted curve by the cant times the height of the edge / 1.5;\n"
-		                                                "it begins 20 m (inner side) and 26 m (outer side) ahead of the curve, as in the gauge check"},
-		                                               {STR_C("Platform"), &settings.platform,
-		                                                "Puts the edge facing the track at the distance chosen from its axis, set back by the widening of the gauge in the curves.\n"
-		                                                "Stands on the plane of the rail heads carried on to its edge: lower on the inner side of a canted curve,\n"
-		                                                "higher on the outer one; on the inner side also set back by the cant times the height of the edge / 1.5"}})};
-		if (toggled >= 0)
-			changed = true;
-		if (settings.platform && false == platform)
-			platform_edge(settings, tool.model, 0.0);
-		ImGui::TextDisabled("%s", STR_C("Length"));
-		edited(segmented("sweeplength", tool.length_mode,
-		                 {{0, STR_C("as the original"), "One length of the model, from the point given in From"},
-		                  {1, STR_C("given"), "The length given below, in metres, from the point given in From"},
-		                  {2, STR_C("the whole stretch"), "From the point given in From to the one given in To, or to the end of the path"}}));
-		if (begin_fields("##sweepstretch", 0.4f))
-		{
-			field_row("From (m)");
-			edited(ImGui::InputDouble("##sweepfrom", &settings.from, 0.0, 0.0, "%.1f"));
-			item_tooltip("Where the model begins, in metres from the start of the selected path");
-			if (tool.length_mode == 1)
-			{
-				field_row("Length (m)");
-				edited(ImGui::InputDouble("##sweeplength", &tool.length, 0.0, 0.0, "%.1f"));
-				item_tooltip("How many metres of the track the model takes");
-			}
-			else if (tool.length_mode == 2)
-			{
-				field_row("To (m, -1: the end)");
-				edited(ImGui::InputDouble("##sweepto", &settings.to, 0.0, 0.0, "%.1f"));
-				item_tooltip("Where the model ends, in metres from the start of the selected path; -1: at the end of the path");
-			}
-			ImGui::EndTable();
-		}
-		settings.from = std::max(0.0, settings.from);
-		if (tool.model_length > 0.0)
-		{
-			auto const state{sweep_definition()};
-			auto const end{state.to < 0.0 ? tool.curve_length : std::min(state.to, tool.curve_length)};
-			auto const stretch{std::max(0.0, end - state.from)};
-			auto const own{settings.step > 0.01 ? settings.step : tool.model_length};
-			auto const copies{settings.bend ? std::max(1, static_cast<int>(std::round(stretch / own))) : static_cast<int>(std::floor(stretch / own + 1e-6)) + 1};
-			if (settings.bend)
-				ImGui::TextDisabled(STR_C("%.1f m: %d copies of %.2f m (the original %.2f m)"), stretch, copies, stretch / copies, tool.model_length);
-			else
-				ImGui::TextDisabled(STR_C("%.1f m: %d copies every %.2f m"), stretch, copies, own);
-		}
+		render_sweep_place();
+		render_sweep_flags();
+		render_sweep_stretch();
+		render_sweep_copies();
 	}
 	if (false == tool.status.empty())
 		ImGui::TextWrapped("%s", tool.status.c_str());
