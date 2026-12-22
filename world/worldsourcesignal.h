@@ -1,0 +1,52 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include <glm/glm.hpp>
+
+#include "signalling/signalnetwork.h"
+#include "world/worldcache.h"
+#include "world/worldsourcerecord.h"
+
+class cParser;
+
+// a signal of a scenery (docs/signalling.md, step 2), as a statement and as a record of the source packages
+// (docs/world-format-eu07.md, section 13, "Records"):
+//
+//   node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
+//     [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
+//     [refersto <signal>] [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+//
+// refersto is the signal the template of this one names, only where it names one. the properties may come in any order, each but
+// aspect once; the records write them in the order above. the loader and the check of the records read a signal by the same function
+namespace world_source_signal {
+
+inline constexpr std::uint32_t signal_tag{world_cache::four_cc('S', 'G', 'N', 'L')};
+
+world_source_record::Type const &SignalType();
+
+// a signal as its statement gives it
+struct PlacedSignal {
+	glm::dvec3 position{};
+	// [degrees] the way it faces
+	double heading{0.0};
+	std::string system{"pl.ie1"};
+	signalling::SignalDefinition definition;
+};
+
+// reads a signal from the parser, which stands past the word signal of its header, up to endsignal. the empty string on success, the
+// fault otherwise: the signal isn't made then, and the parser stands past endsignal, or at the end of the text where there is none
+std::string ReadSignal(cParser &parser, std::string_view name, PlacedSignal &signal);
+
+} // namespace world_source_signal

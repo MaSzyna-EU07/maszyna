@@ -257,6 +257,32 @@ shows it.
   of the automatic block have (`s2` only from S5), so that one coming late changes nothing. `w24` and `w24off` change only the
   indicator of the track of the other direction, which stays lit until the stop.
 
+### The record of a signal: `world/worldsourcesignal.h`
+
+A signal is a statement of the scenery, kept in the packages of the world format as a record of the type `SGNL`
+(`docs/world-format-eu07.md`, "Records"):
+
+```
+node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
+  [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
+  [refersto <signal>] [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+```
+
+- `kind` is `main`, `block`, `distant`, `repeater`, `shunting`, `crossing`, `blocking` or `hump`; `system` is `pl.ie1` where it
+  isn't given.
+- `traits` are the properties of the head which are there or not: `entry`, `exit`, `exittoblock`, `lastautomatic`,
+  `fouraspects`, `shunting`, `freightmaypass`, `lefttrack`, `independent` (doesn't tell what the next signal shows), `cancelled`,
+  `shortblock`, `shortblockafternext`.
+- `refersto` is the optional reference to another signal (above), written only where the template has it.
+- `aspect` is what the signal writes or lights in its own way for an aspect (`AspectOverrides`); `dark` is the signal with its
+  lamps out.
+
+The properties may come in any order, each but `aspect` once; a record writes them in the order above, and a statement in another
+order stays text in the packages. `ReadSignal()` reads the statement for the loader and for the check of the records alike, and
+refuses it with a reason where a property is unknown or without its value. The numbers have no hard range, so that they may be
+parameters of a prefab; `kind` and `traits` may not. The game doesn't make a signal of the statement yet: the memory cell, the
+events and the lamps of its model come next.
+
 ### The templates against the model
 
 `tests/unit/test_signalling_templates.cpp` compares both with the signal templates of the game data, each event of each template,
