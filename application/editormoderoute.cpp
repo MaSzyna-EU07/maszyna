@@ -780,6 +780,334 @@ void editor_mode::route_apply()
 		refused(m_route.error);
 }
 
+struct editor_mode::route_again
+{
+	int shape;
+	glm::dvec3 press;
+	glm::dvec3 release;
+	std::string name;
+	std::vector<std::string> names; // of the switches at the press and at the release
+};
+
+// the line being laid again: the edges of the fragment, how far its curves take over the straights beyond them, and the paths as they
+// were, for the undo
+struct editor_mode::route_relay
+{
+	void undo() const;
+	std::size_t clear_ramps(std::vector<TTrack *> &beyond);
+
+	TTrack *from{nullptr};
+	TTrack *to{nullptr};
+	double startextension{0.0};
+	double endextension{0.0};
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+};
+
+// takes back what was done before the paths were re-laid
+void editor_mode::route_relay::undo() const
+{
+	for (auto *track : created)
+		editor_track::retire(*track);
+	for (auto entry = states.rbegin(); entry != states.rend(); ++entry)
+	{
+		editor_track::apply(*entry->first, entry->second);
+		editor_track::commit({entry->first});
+	}
+}
+
+// the cant ramp of the old curve on the straights beyond the line, now ending without cant there, would be a step at its ends: off
+// the straights and the parts cut off them
+std::size_t editor_mode::route_relay::clear_ramps(std::vector<TTrack *> &beyond)
+{
+	beyond.insert(beyond.end(), created.begin(), created.end());
+	std::size_t cleared{0};
+	std::string unread;
+	if (editor_track::chain laid; editor_track::find_chain(from, to, laid, unread, true))
+		for (auto const atend : {false, true})
+			cleared += clearOldRamp(laid, atend, beyond, created, states);
+	return cleared;
+}
+
+namespace
+{
+
+bool endsAt(TTrack const &track, glm::dvec3 const &Point)
+{
+	for (auto const which : {segment_data::point::start, segment_data::point::end})
+		if (plan_distance(track.m_paths.front().points[which], Point) < 0.01)
+			return true;
+	return false;
+}
+
+TTrack *trackEndingAt(glm::dvec3 const &Point)
+{
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty() && endsAt(*track, Point))
+			return track;
+	return nullptr;
+}
+
+} // namespace
+
+// a line which ends on a switch of a crossover would be laid again only up to it, the crossover left on a kink
+bool editor_mode::route_ends_on_crossover(TTrack const &track, glm::dvec3 const &end)
+{
+	auto &route{m_route};
+	for (auto const &[other, point] : editor_track::connected_points(track, end))
+		if (other != nullptr && other->eType == tt_Switch && crossover_of(*other).has_value())
+		{
+			route.error = format(STR_C("The line ends on the switch %s of a crossover: move the crossover off the curve or take it out, change both lines, then lay it again"), other->name().c_str());
+			return true;
+		}
+	return false;
+}
+
+std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::vector<TTrack *> const &switches)
+{
+	std::vector<route_again> crossovers;
+	std::vector<TTrack const *> seen;
+	for (auto *switchtrack : switches)
+	{
+		auto const crossover{crossover_of(*switchtrack)};
+		if (false == crossover.has_value() || std::find(seen.begin(), seen.end(), crossover->first) != seen.end())
+			continue;
+		seen.push_back(crossover->first);
+		// the press on this line, the release on the other one
+		auto *here{crossover->first == switchtrack ? crossover->first : crossover->second};
+		auto *there{here == crossover->first ? crossover->second : crossover->first};
+		crossovers.emplace_back(route_again{crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
+	}
+	return crossovers;
+}
+
+void editor_mode::route_take_out_crossovers(std::vector<TTrack *> const &switches)
+{
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	std::vector<TTrack *> removed;
+	// the designs of the outer tracks come down with the lifts taken back, an undo puts them back
+	profile_library_load();
+	auto library{m_profiles};
+	bool lifted{false};
+	for (auto *switchtrack : switches)
+		if (auto const crossover{crossover_of(*switchtrack)})
+		{
+			TTrack *first{nullptr};
+			TTrack *second{nullptr};
+			lifted = lifted || crossover->record.lifted();
+			take_out_crossover(*crossover, states, created, removed, first, second);
+		}
+	switch_store::follow();
+	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
+	records_to_history();
+	if (lifted)
+		profiles_to_history(std::move(library));
+}
+
+// the line between the same points again: taking the lift back may have cut its paths
+void editor_mode::route_refresh_chain()
+{
+	auto &route{m_route};
+	auto *start{trackEndingAt(route.chain.start)};
+	auto *finish{trackEndingAt(route.chain.end)};
+	editor_track::chain refreshed;
+	std::string error;
+	if (start != nullptr && finish != nullptr && editor_track::find_chain(start, finish, refreshed, error, true))
+	{
+		route.from = start;
+		route.to = finish;
+		route.chain = refreshed;
+	}
+}
+
+// the names of the crossovers laid again on the new line, and of the ones left out, which don't fit it
+std::pair<std::string, std::string> editor_mode::route_put_crossovers_back(std::vector<route_again> const &crossovers)
+{
+	auto &route{m_route};
+	std::string back;
+	std::string left;
+	for (auto const &crossover : crossovers)
+	{
+		// the new line moved sideways: the press onto it, the release onto the other line
+		if (lay_crossover(crossover.shape, crossover.press, crossover.release, 30.0, crossover.names))
+		{
+			join_last_steps();
+			back += (back.empty() ? "" : ", ") + crossover.name;
+		}
+		else
+		{
+			left += (left.empty() ? "" : ", ") + crossover.name;
+			route.crossovers_out.emplace_back(crossover.shape, crossover.press, crossover.release, crossover.name, crossover.names);
+		}
+	}
+	return {back, left};
+}
+
+// true when the line needs no laying after it: it was laid here with its crossovers taken out, or it can't be laid
+bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
+{
+	auto &route{m_route};
+	for (auto const &end : {chain.start, chain.end})
+		for (auto *track : chain.tracks)
+			if (route_ends_on_crossover(*track, end))
+				return true;
+	std::vector<TTrack *> switches;
+	for (auto const &passage : chain.switches)
+		switches.push_back(passage.track);
+	auto const crossovers{route_crossovers(switches)};
+	if (false == crossovers.empty())
+	{
+		auto const tab{m_track_tab};
+		route_take_out_crossovers(switches);
+		show_track_tab(tab);
+		route_refresh_chain();
+		route.relaying = true;
+		auto const steps{m_history.size()};
+		route_apply();
+		route.relaying = false;
+		if (m_history.size() == steps)
+		{
+			undo_last();
+			return true;
+		}
+		join_last_steps();
+		auto const [back, left]{route_put_crossovers_back(crossovers)};
+		show_track_tab(tab);
+		if (false == back.empty())
+			route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
+		if (false == left.empty())
+			route.status += "\n" + format(STR_C("Crossovers taken out which don't fit the new line, lay them again: %s"), left.c_str());
+		return true;
+	}
+	return false;
+}
+
+void editor_mode::route_cut_failed(editor_track::chain const &before, editor_track::chain const &chain, route_relay const &step, bool const found, double const startoff, double const endoff, std::string const &error)
+{
+	auto &route{m_route};
+	auto const *from{step.from};
+	auto const *to{step.to};
+	auto const startextension{step.startextension};
+	auto const endextension{step.endextension};
+	auto const startrun{editor_track::straight_beyond(before, false, m_straights.tolerance)};
+	auto const endrun{editor_track::straight_beyond(before, true, m_straights.tolerance)};
+	WriteLog(format("editor: cutting the straights failed: found %d, start %.2f m off (extension %.2f, run %zu paths %.2f m), end %.2f m off (extension %.2f, run %zu paths %.2f m), chain %zu paths, from %s, to %s, error '%s'", found ? 1 : 0, startoff,
+	                startextension, startrun.tracks.size(), startrun.length, endoff, endextension, endrun.tracks.size(), endrun.length, chain.tracks.size(), from != nullptr ? from->name().c_str() : "-", to != nullptr ? to->name().c_str() : "-", error.c_str()));
+	step.undo();
+	route.error = error.empty() ? format(STR_C("The adjoining straights can't be cut at the ends of the curve: the start misses by %.1f m, the end by %.1f m"), startoff, endoff) : error;
+}
+
+// the straights beyond the ends cut where the curves of the design take them over. returns: false, all of it taken back, when they can't be
+bool editor_mode::route_cut_straights(editor_track::chain &chain, route_relay &step)
+{
+	auto &route{m_route};
+	auto &[from, to, startextension, endextension, states, created]{step};
+	if (startextension > 0.0 || endextension > 0.0)
+	{
+		auto const before{chain};
+		if (startextension > 0.0)
+			from = editor_track::take_straight(editor_track::straight_beyond(before, false, m_straights.tolerance), from, before.start, route.result.start, states, created);
+		if (endextension > 0.0)
+			to = editor_track::take_straight(editor_track::straight_beyond(before, true, m_straights.tolerance), to, before.end, route.result.end, states, created);
+		std::string error;
+		auto const found{editor_track::find_chain(from, to, chain, error, true)};
+		auto const startoff{found && startextension > 0.0 ? plan_distance(chain.start, route.result.start) : 0.0};
+		auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0};
+		if (false == found || startoff > 5.0 || endoff > 5.0)
+		{
+			route_cut_failed(before, chain, step, found, startoff, endoff, error);
+			return false;
+		}
+		if (false == tracks_editable(chain.tracks, route.error))
+		{
+			step.undo();
+			return false;
+		}
+	}
+	return true;
+}
+
+bool editor_mode::route_relay_paths(editor_track::chain const &chain, route_relay &step, std::vector<TTrack *> &relaid)
+{
+	auto const &route{m_route};
+	auto &to{step.to};
+	auto &states{step.states};
+	auto const &created{step.created};
+	// the parts cut off the straights by this step are left out: the undo retires them, a state of theirs would put them back
+	for (auto *track : chain.tracks)
+		if (std::ranges::find(created, track) == created.end() && std::ranges::none_of(states, [track](auto const &Entry) { return Entry.first == track; }))
+			states.emplace_back(track, editor_track::capture(*track));
+	if (chain.switches.empty())
+	{
+		std::vector<std::size_t> intervals;
+		auto pieces{alignment::pieces_at(route.result, route.design, chain.tracks.size(), editor_track::chain_joints(chain), intervals)};
+		editor_track::keep_heights(chain, pieces);
+		relaid = editor_track::relay(chain, pieces, &to, &intervals);
+	}
+	else if (false == route_relay_through_switches(chain, states, relaid, to))
+	{
+		step.undo();
+		return false;
+	}
+	return true;
+}
+
+void editor_mode::route_take_ends(route_relay const &step)
+{
+	auto &route{m_route};
+	route.from = step.from;
+	route.to = step.to;
+	editor_track::find_chain(route.from, route.to, route.chain, route.error, true);
+	if (step.startextension > 0.0 || step.endextension > 0.0)
+	{
+		route_bind_ends();
+		auto &vertices{route.design.vertices};
+		if (vertices.size() >= 2)
+		{
+			vertices.front().offset += step.startextension;
+			vertices.back().offset += step.endextension;
+		}
+		route_update();
+	}
+}
+
+void editor_mode::route_tell_laid(route_relay const &step, std::size_t const count, std::size_t const added, std::size_t const cleared)
+{
+	auto &route{m_route};
+	auto const startextension{step.startextension};
+	auto const endextension{step.endextension};
+	route.status = added > 0 ? format(STR_P("Re-laid %zu path, added %zu", "Re-laid %zu paths, added %zu", count), count, added) : format(STR_P("Re-laid %zu path", "Re-laid %zu paths", count), count);
+	if (startextension > 0.0 || endextension > 0.0)
+		route.status += format(STR_C(", the curve took over %.2f / %.2f m of the adjoining straights"), startextension, endextension);
+	if (cleared > 0)
+		route.status += format(STR_P(", the old cant ramp cleared from the straights beyond: %zu path", ", the old cant ramp cleared from the straights beyond: %zu paths", cleared), cleared);
+	route.status += infra_carried_note();
+}
+
+// the crossovers taken out before which fit the lines now
+void editor_mode::route_retry_crossovers()
+{
+	auto &route{m_route};
+	if (false == route.relaying && false == route.crossovers_out.empty())
+	{
+		auto const tab{m_track_tab};
+		std::string back;
+		for (auto out{route.crossovers_out.begin()}; out != route.crossovers_out.end();)
+			if (lay_crossover(out->shape, out->press, out->release, 30.0, out->names))
+			{
+				join_last_steps();
+				back += (back.empty() ? "" : ", ") + out->name;
+				out = route.crossovers_out.erase(out);
+			}
+			else
+				++out;
+		show_track_tab(tab);
+		if (false == back.empty())
+			route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
+	}
+}
+
 void editor_mode::route_lay()
 {
 	auto &route{m_route};
@@ -802,236 +1130,34 @@ void editor_mode::route_lay()
 		return;
 	// the crossovers of the line can't be moved as their switches are: they're taken out, the line laid again, and they go back
 	// where they were, onto the new line
-	if (false == route.relaying)
-	{
-		struct again
-		{
-			int shape;
-			glm::dvec3 press;
-			glm::dvec3 release;
-			std::string name;
-			std::vector<std::string> names; // of the switches at the press and at the release
-		};
-		std::vector<again> crossovers;
-		std::vector<TTrack const *> seen;
-		// a line which ends on a switch of a crossover would be laid again only up to it, the crossover left on a kink
-		for (auto const &end : {chain.start, chain.end})
-			for (auto *track : chain.tracks)
-				for (auto const &[other, point] : editor_track::connected_points(*track, end))
-					if (other != nullptr && other->eType == tt_Switch && crossover_of(*other).has_value())
-					{
-						route.error = format(STR_C("The line ends on the switch %s of a crossover: move the crossover off the curve or take it out, change both lines, then lay it again"), other->name().c_str());
-						return;
-					}
-		std::vector<TTrack *> switches;
-		for (auto const &passage : chain.switches)
-			switches.push_back(passage.track);
-		for (auto *switchtrack : switches)
-		{
-			auto const crossover{crossover_of(*switchtrack)};
-			if (false == crossover.has_value() || std::find(seen.begin(), seen.end(), crossover->first) != seen.end())
-				continue;
-			seen.push_back(crossover->first);
-			// the press on this line, the release on the other one
-			auto *here{crossover->first == switchtrack ? crossover->first : crossover->second};
-			auto *there{here == crossover->first ? crossover->second : crossover->first};
-			crossovers.emplace_back(again{crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
-		}
-		if (false == crossovers.empty())
-		{
-			auto const tab{m_track_tab};
-			std::vector<std::pair<TTrack *, editor_track::state>> states;
-			std::vector<TTrack *> created;
-			std::vector<TTrack *> removed;
-			// the designs of the outer tracks come down with the lifts taken back, an undo puts them back
-			profile_library_load();
-			auto library{m_profiles};
-			bool lifted{false};
-			for (auto *switchtrack : switches)
-				if (auto const crossover{crossover_of(*switchtrack)})
-				{
-					TTrack *first{nullptr};
-					TTrack *second{nullptr};
-					lifted = lifted || crossover->record.lifted();
-					take_out_crossover(*crossover, states, created, removed, first, second);
-				}
-			switch_store::follow();
-			push_track_snapshot(std::move(states), std::move(created), std::move(removed));
-			records_to_history();
-			if (lifted)
-				profiles_to_history(std::move(library));
-			show_track_tab(tab);
-			// the line between the same points again: taking the lift back may have cut its paths
-			auto const end_at = [&](glm::dvec3 const &Point) -> TTrack * {
-				for (auto *track : simulation::Paths.sequence())
-					if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty())
-						for (auto const which : {segment_data::point::start, segment_data::point::end})
-							if (plan_distance(track->m_paths.front().points[which], Point) < 0.01)
-								return track;
-				return nullptr;
-			};
-			auto *start{end_at(route.chain.start)};
-			auto *finish{end_at(route.chain.end)};
-			editor_track::chain refreshed;
-			std::string error;
-			if (start != nullptr && finish != nullptr && editor_track::find_chain(start, finish, refreshed, error, true))
-			{
-				route.from = start;
-				route.to = finish;
-				route.chain = refreshed;
-			}
-			route.relaying = true;
-			auto const steps{m_history.size()};
-			route_apply();
-			route.relaying = false;
-			if (m_history.size() == steps)
-			{
-				undo_last();
-				return;
-			}
-			join_last_steps();
-			std::string back;
-			std::string left;
-			for (auto const &crossover : crossovers)
-			{
-				// the new line moved sideways: the press onto it, the release onto the other line
-				if (lay_crossover(crossover.shape, crossover.press, crossover.release, 30.0, crossover.names))
-				{
-					join_last_steps();
-					back += (back.empty() ? "" : ", ") + crossover.name;
-				}
-				else
-				{
-					left += (left.empty() ? "" : ", ") + crossover.name;
-					route.crossovers_out.emplace_back(crossover.shape, crossover.press, crossover.release, crossover.name, crossover.names);
-				}
-			}
-			show_track_tab(tab);
-			if (false == back.empty())
-				route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
-			if (false == left.empty())
-				route.status += "\n" + format(STR_C("Crossovers taken out which don't fit the new line, lay them again: %s"), left.c_str());
-			return;
-		}
-	}
+	if (false == route.relaying && route_lay_crossovers(chain))
+		return;
 
-	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	std::vector<TTrack *> created;
-	// takes back what was done before the paths were re-laid
-	auto const undo = [&]() {
-		for (auto *track : created)
-			editor_track::retire(*track);
-		for (auto entry = states.rbegin(); entry != states.rend(); ++entry)
-		{
-			editor_track::apply(*entry->first, entry->second);
-			editor_track::commit({entry->first});
-		}
-	};
-	auto *from{route.from};
-	auto *to{route.to};
+	route_relay step;
+	step.from = route.from;
+	step.to = route.to;
 	// the straights beyond the ends as they are before the line is laid, for the old cant ramp to be cleared off them afterwards
 	std::vector<TTrack *> beyond;
 	for (auto const atend : {false, true})
 		std::ranges::copy(editor_track::straight_beyond(chain, atend, m_straights.tolerance).tracks, std::back_inserter(beyond));
-	auto const startextension{route.result.start_extension};
-	auto const endextension{route.result.end_extension};
-	if (startextension > 0.0 || endextension > 0.0)
-	{
-		auto const before{chain};
-		if (startextension > 0.0)
-			from = editor_track::take_straight(editor_track::straight_beyond(before, false, m_straights.tolerance), from, before.start, route.result.start, states, created);
-		if (endextension > 0.0)
-			to = editor_track::take_straight(editor_track::straight_beyond(before, true, m_straights.tolerance), to, before.end, route.result.end, states, created);
-		std::string error;
-		auto const found{editor_track::find_chain(from, to, chain, error, true)};
-		auto const startoff{found && startextension > 0.0 ? plan_distance(chain.start, route.result.start) : 0.0};
-		auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0};
-		if (false == found || startoff > 5.0 || endoff > 5.0)
-		{
-			auto const startrun{editor_track::straight_beyond(before, false, m_straights.tolerance)};
-			auto const endrun{editor_track::straight_beyond(before, true, m_straights.tolerance)};
-			WriteLog(format("editor: cutting the straights failed: found %d, start %.2f m off (extension %.2f, run %zu paths %.2f m), end %.2f m off (extension %.2f, run %zu paths %.2f m), chain %zu paths, from %s, to %s, error '%s'", found ? 1 : 0, startoff,
-			                startextension, startrun.tracks.size(), startrun.length, endoff, endextension, endrun.tracks.size(), endrun.length, chain.tracks.size(), from != nullptr ? from->name().c_str() : "-", to != nullptr ? to->name().c_str() : "-", error.c_str()));
-			undo();
-			route.error = error.empty() ? format(STR_C("The adjoining straights can't be cut at the ends of the curve: the start misses by %.1f m, the end by %.1f m"), startoff, endoff) : error;
-			return;
-		}
-		if (false == tracks_editable(chain.tracks, route.error))
-		{
-			undo();
-			return;
-		}
-	}
-	// the parts cut off the straights by this step are left out: the undo retires them, a state of theirs would put them back
-	for (auto *track : chain.tracks)
-		if (std::ranges::find(created, track) == created.end() && std::ranges::none_of(states, [track](auto const &Entry) { return Entry.first == track; }))
-			states.emplace_back(track, editor_track::capture(*track));
-	std::vector<TTrack *> relaid;
-	if (chain.switches.empty())
-	{
-		std::vector<std::size_t> intervals;
-		auto pieces{alignment::pieces_at(route.result, route.design, chain.tracks.size(), editor_track::chain_joints(chain), intervals)};
-		editor_track::keep_heights(chain, pieces);
-		relaid = editor_track::relay(chain, pieces, &to, &intervals);
-	}
-	else if (false == route_relay_through_switches(chain, states, relaid, to))
-	{
-		undo();
+	step.startextension = route.result.start_extension;
+	step.endextension = route.result.end_extension;
+	if (false == route_cut_straights(chain, step))
 		return;
-	}
+	std::vector<TTrack *> relaid;
+	if (false == route_relay_paths(chain, step, relaid))
+		return;
 	// the straights were cut along their own direction, the curve ends where the design says: the ends are brought together
 	auto const added{relaid.size()};
-	// the cant ramp of the old curve on the straights beyond the line, now ending without cant there, would be a step at its ends: off
-	// the straights and the parts cut off them
-	beyond.insert(beyond.end(), created.begin(), created.end());
-	std::size_t cleared{0};
-	std::string unread;
-	if (editor_track::chain laid; editor_track::find_chain(from, to, laid, unread, true))
-		for (auto const atend : {false, true})
-			cleared += clearOldRamp(laid, atend, beyond, created, states);
-	created.insert(created.end(), relaid.begin(), relaid.end());
-	push_track_snapshot(std::move(states), std::move(created));
+	auto const cleared{step.clear_ramps(beyond)};
+	step.created.insert(step.created.end(), relaid.begin(), relaid.end());
+	push_track_snapshot(std::move(step.states), std::move(step.created));
 
-	route.from = from;
-	route.to = to;
-	editor_track::find_chain(route.from, route.to, route.chain, route.error, true);
-	if (startextension > 0.0 || endextension > 0.0)
-	{
-		route_bind_ends();
-		auto &vertices{route.design.vertices};
-		if (vertices.size() >= 2)
-		{
-			vertices.front().offset += startextension;
-			vertices.back().offset += endextension;
-		}
-		route_update();
-	}
+	route_take_ends(step);
 	route_store();
 	records_to_history();
-	route.status = added > 0 ? format(STR_P("Re-laid %zu path, added %zu", "Re-laid %zu paths, added %zu", chain.tracks.size()), chain.tracks.size(), added) : format(STR_P("Re-laid %zu path", "Re-laid %zu paths", chain.tracks.size()), chain.tracks.size());
-	if (startextension > 0.0 || endextension > 0.0)
-		route.status += format(STR_C(", the curve took over %.2f / %.2f m of the adjoining straights"), startextension, endextension);
-	if (cleared > 0)
-		route.status += format(STR_P(", the old cant ramp cleared from the straights beyond: %zu path", ", the old cant ramp cleared from the straights beyond: %zu paths", cleared), cleared);
-	route.status += infra_carried_note();
-	// the crossovers taken out before which fit the lines now
-	if (false == route.relaying && false == route.crossovers_out.empty())
-	{
-		auto const tab{m_track_tab};
-		std::string back;
-		for (auto out{route.crossovers_out.begin()}; out != route.crossovers_out.end();)
-			if (lay_crossover(out->shape, out->press, out->release, 30.0, out->names))
-			{
-				join_last_steps();
-				back += (back.empty() ? "" : ", ") + out->name;
-				out = route.crossovers_out.erase(out);
-			}
-			else
-				++out;
-		show_track_tab(tab);
-		if (false == back.empty())
-			route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
-	}
+	route_tell_laid(step, chain.tracks.size(), added, cleared);
+	route_retry_crossovers();
 	WriteLog("Editor: route design - " + route.status, logtype::generic);
 }
 

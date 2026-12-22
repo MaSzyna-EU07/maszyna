@@ -1977,6 +1977,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	route_design m_route;
 	// route and geometry helpers (route, joints, gradeline, connection, speed, parallel)
 	struct route_band_view;
+	struct route_again; // a crossover of the line, to be laid again on it
+	struct route_relay;
+	bool route_ends_on_crossover(TTrack const &track, glm::dvec3 const &end);
+	std::vector<route_again> route_crossovers(std::vector<TTrack *> const &switches);
+	void route_take_out_crossovers(std::vector<TTrack *> const &switches);
+	void route_refresh_chain();
+	std::pair<std::string, std::string> route_put_crossovers_back(std::vector<route_again> const &crossovers);
+	bool route_lay_crossovers(editor_track::chain const &chain);
+	void route_cut_failed(editor_track::chain const &before, editor_track::chain const &chain, route_relay const &step, bool const found, double const startoff, double const endoff, std::string const &error);
+	bool route_cut_straights(editor_track::chain &chain, route_relay &step);
+	bool route_relay_paths(editor_track::chain const &chain, route_relay &step, std::vector<TTrack *> &relaid);
+	void route_take_ends(route_relay const &step);
+	void route_tell_laid(route_relay const &step, std::size_t const count, std::size_t const added, std::size_t const cleared);
+	void route_retry_crossovers();
 
 	struct straights_state
 	{
