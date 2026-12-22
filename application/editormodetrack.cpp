@@ -1538,6 +1538,30 @@ void editor_mode::flip_double_turnout(turnout_view const &view)
 	}
 }
 
+namespace
+{
+// the own shape of the switch mirrored in its axis, to be laid in place of it
+editor_track::switch_template mirrored_template(TTrack *track, glm::dvec3 const &origin, glm::dvec2 const &axis, glm::dvec2 const &normal, int const side)
+{
+	editor_track::switch_template own;
+	own.source = track;
+	for (int i = 0; i < 2; ++i)
+	{
+		auto &local{own.local[i]};
+		local = track->m_paths[i];
+		auto const tolocal = [&axis, &normal, side](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), normal) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
+		local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
+		if (side < 0)
+		{
+			local.rolls = {-local.rolls[0], -local.rolls[1]};
+			for (auto &piece : local.pieces)
+				piece.rolls = {-piece.rolls[0], -piece.rolls[1]};
+		}
+	}
+	return own;
+}
+} // namespace
+
 // the switch turned over: of its template where it's bent into a curve, else its own shape mirrored
 void editor_mode::flip_turnout(turnout_view const &view)
 {
@@ -1561,22 +1585,7 @@ void editor_mode::flip_turnout(turnout_view const &view)
 	else
 	{
 		// its own shape, mirrored
-		editor_track::switch_template own;
-		own.source = track;
-		for (int i = 0; i < 2; ++i)
-		{
-			auto &local{own.local[i]};
-			local = track->m_paths[i];
-			auto const tolocal = [&axis, &normal, side](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), normal) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
-			local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
-			if (side < 0)
-			{
-				local.rolls = {-local.rolls[0], -local.rolls[1]};
-				for (auto &piece : local.pieces)
-					piece.rolls = {-piece.rolls[0], -piece.rolls[1]};
-			}
-		}
-		done = apply_switch_template(*track, own, true, notes);
+		done = apply_switch_template(*track, mirrored_template(track, origin, axis, normal, side), true, notes);
 	}
 	if (false == notes.empty())
 		ui()->set_status(notes, false == done);
