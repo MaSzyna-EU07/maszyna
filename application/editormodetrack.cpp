@@ -1904,8 +1904,7 @@ void editor_mode::render_path_point_fields(TTrack *track, segment_data &path, ed
 	auto const kind{m_track_point.kind};
 	if (editor_track::is_end(kind))
 	{
-		auto position = path.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end];
-		if (ImGui::DragScalarN("x, y, z##point", ImGuiDataType_Double, glm::value_ptr(position), 3, 0.01f, nullptr, nullptr, "%.3f") && is_finite(position))
+		if (auto position{path.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end]}; ImGui::DragScalarN("x, y, z##point", ImGuiDataType_Double, glm::value_ptr(position), 3, 0.01f, nullptr, nullptr, "%.3f") && is_finite(position))
 			editor_track::move_point(*track, m_track_point, position);
 		item_tooltip("The place of the end, x, y (height) and z in m: drag to move it, Ctrl+click to type the value");
 		finish_path_field(track, before);
@@ -1913,8 +1912,7 @@ void editor_mode::render_path_point_fields(TTrack *track, segment_data &path, ed
 	else
 	{
 		auto &vector{path.points[kind == editor_track::point_kind::control1 ? segment_data::point::control1 : segment_data::point::control2]};
-		auto typed{vector};
-		if (ImGui::DragScalarN(STR_C("vector##point"), ImGuiDataType_Double, glm::value_ptr(typed), 3, 0.01f, nullptr, nullptr, "%.3f") && is_finite(typed) && glm::length(typed) < 1e5)
+		if (auto typed{vector}; ImGui::DragScalarN(STR_C("vector##point"), ImGuiDataType_Double, glm::value_ptr(typed), 3, 0.01f, nullptr, nullptr, "%.3f") && is_finite(typed) && glm::length(typed) < 1e5)
 			vector = typed;
 		item_tooltip("Control vector, relative to its end, x, y and z in m; zero for a straight");
 		finish_path_field(track, before);
@@ -2281,8 +2279,7 @@ void editor_mode::switch_placing_key_hints(std::vector<key_hint> &hints) const
 // the switch tool with nothing being placed; true where the selected switch has the gizmo
 bool editor_mode::turnout_key_hints(std::vector<key_hint> &hints) const
 {
-	auto const *selected{selected_track()};
-	if (selected == nullptr || selected->eType == tt_Switch)
+	if (auto const *selected{selected_track()}; selected == nullptr || selected->eType == tt_Switch)
 	{
 		switch (current_switch_kind())
 		{
@@ -3357,8 +3354,7 @@ void editor_mode::draw_track_joints(screen_projection const &projection, ImDrawL
 {
 	auto const &display{ImGui::GetIO().DisplaySize};
 	// far out the joints of the pieces would cover the tracks, only the free ends are told
-	auto const joints{false == Global.EditorOrtho || display.y <= 0.0f || 2.0 * static_cast<double>(Global.EditorOrthoExtent) / display.y <= 1.0};
-	if (m_track_tab == track_tab::catenary || false == joints)
+	if (auto const joints{false == Global.EditorOrtho || display.y <= 0.0f || 2.0 * static_cast<double>(Global.EditorOrthoExtent) / display.y <= 1.0}; m_track_tab == track_tab::catenary || false == joints)
 		return;
 	for (auto const *track : simulation::Paths.sequence())
 	{

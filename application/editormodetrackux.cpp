@@ -484,8 +484,7 @@ std::string curve_cants_text(editor_track::curve const &Curve)
 {
 	std::string text;
 	// the arcs of a compound curve kept with its design have each a cant of their own: all shown where they aren't the same
-	auto const cants{Curve.designed.has_value() && Curve.compound ? alignment::compound_cants(*Curve.designed) : std::vector<double>{}};
-	if (std::any_of(cants.begin(), cants.end(), [&cants](double const Cant) { return std::abs(Cant - cants.front()) >= 0.5; }))
+	if (auto const cants{Curve.designed.has_value() && Curve.compound ? alignment::compound_cants(*Curve.designed) : std::vector<double>{}}; std::any_of(cants.begin(), cants.end(), [&cants](double const Cant) { return std::abs(Cant - cants.front()) >= 0.5; }))
 		for (std::size_t i = 0; i < cants.size(); ++i)
 			text += format(i == 0 ? "  h %.0f" : "/%.0f", cants[i]);
 	else if (Curve.cant >= 0.5)
@@ -698,8 +697,7 @@ void editor_mode::draw_track_labels() const
 	{
 		if (track == nullptr || false == rail(*track) || track->m_paths.empty())
 			continue;
-		bezier const first{track->m_paths.front()};
-		if (false == plan_near(first, centre, reach))
+		if (bezier const first{track->m_paths.front()}; false == plan_near(first, centre, reach))
 			continue;
 		cover_track(grid, projection, *track, metres);
 		if (track->eType == tt_Switch)
@@ -1000,8 +998,7 @@ bool editor_mode::marking_intent(track_intent &intent, glm::dvec3 const &ground)
 bool editor_mode::point_intent(track_intent &intent, TTrack *selected, editor_track::point_ref const &hit, bool const control) const
 {
 	using kind = track_intent::kind;
-	std::string reason;
-	if (false == editor_track::can_edit_geometry(*selected, reason))
+	if (std::string reason; false == editor_track::can_edit_geometry(*selected, reason))
 		return false;
 	intent.track = selected;
 	intent.point = hit;

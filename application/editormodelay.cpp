@@ -746,8 +746,7 @@ bool editor_mode::extend_along_branch(std::vector<segment_data> &result) const
 	auto const begin{plan_of(curve.first(0.0))};
 	auto const finish{plan_of(curve.first(1.0))};
 	auto const turn{glm::length(begin) > 1e-9 && glm::length(finish) > 1e-9 ? geometry::signed_angle(begin, finish) : 0.0};
-	auto const branch{editor_track::branch_radius(diverging)};
-	if (branch > 0.0)
+	if (auto const branch{editor_track::branch_radius(diverging)}; branch > 0.0)
 	{
 		int const side{turn > 0.0 ? 1 : -1};
 		auto const &direction{tool.direction};
@@ -2136,8 +2135,7 @@ bool editor_mode::line_layout::follow_start_curve()
 	auto const from{plan_of(anchor)};
 	glm::dvec2 const inward{-along->y * side, along->x * side};
 	auto const centre{from + inward * radius};
-	auto const outward{plan_of(Points[1]) - centre};
-	if (glm::length(outward) > 0.5)
+	if (auto const outward{plan_of(Points[1]) - centre}; glm::length(outward) > 0.5)
 	{
 		// how far round the curve turns to there
 		auto sweep{std::fmod(side * (std::atan2(outward.y, outward.x) - std::atan2(from.y - centre.y, from.x - centre.x)), 2.0 * glm::pi<double>())};
@@ -2484,8 +2482,7 @@ std::string editor_mode::laid_arcs_note(std::vector<TTrack *> const &created, ed
 		run.emplace_back(track, true);
 	if (End.track != nullptr && End.track->eType == tt_Normal)
 		run.emplace_back(End.track, End.point.kind == editor_track::point_kind::start);
-	editor_track::curve curve;
-	if (run.size() > created.size() && editor_track::analyse_curve(run, m_route.design.norms.gauge, curve) && curve.compound)
+	if (editor_track::curve curve; run.size() > created.size() && editor_track::analyse_curve(run, m_route.design.norms.gauge, curve) && curve.compound)
 		for (std::size_t i = 1; i < curve.arcs.size(); ++i)
 			if (curve.arcs[i].transition < 1.0)
 				return "\n" + format(STR_C("Compound curve: R %.0f m meets R %.0f m with no transition curve between them"), curve.arcs[i - 1].radius, curve.arcs[i].radius);
