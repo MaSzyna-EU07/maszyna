@@ -3726,6 +3726,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_signal_height(signal_standing const &Found, signal_metre const &Metre, signal_template const *Shape, bool const Gantry);
 	// its entry into the gauge of the tracks around. returns: true when it was taken off it
 	bool render_signal_gauge(signal_standing const &Found);
+	// the path at Index of those reading the signal. returns: true when Reads, a copy of them all, was changed by its buttons
+	static bool render_signal_read(signal_standing const &Found, std::size_t const Index, std::vector<std::pair<TTrack *, int>> &Reads);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

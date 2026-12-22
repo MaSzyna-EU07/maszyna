@@ -3724,6 +3724,49 @@ void editor_mode::render_signal_selected()
 	ImGui::Separator();
 }
 
+namespace
+{
+
+// the list of the trains running the other way than those of the list, the same for one of all the trains
+int other_way(int const List)
+{
+	if (List % 3 == 2)
+		return List - 1;
+	return List % 3 == 1 ? List + 1 : List;
+}
+
+} // namespace
+
+bool editor_mode::render_signal_read(signal_standing const &Found, std::size_t const Index, std::vector<std::pair<TTrack *, int>> &Reads)
+{
+	auto const &[track, list] = Found.reads[Index];
+	ImGui::PushID(static_cast<int>(Index));
+	auto const &events{editor_track::events(*track, list)};
+	auto const bound{std::ranges::any_of(events, [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(Found.read); })};
+	ImGui::Bullet();
+	ImGui::SameLine();
+	ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kReadColour), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
+	if (false == bound)
+		item_tooltip("Bound to its event when the scenery is saved and opened again");
+	ImGui::SameLine();
+	auto changed{false};
+	if (ImGui::SmallButton(STR_C("Other way")))
+	{
+		Reads[Index].second = other_way(list);
+		changed = true;
+	}
+	item_tooltip("The trains of the other direction read it on this path: event1 and event2 swapped");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("Remove")))
+	{
+		Reads.erase(Reads.begin() + static_cast<std::ptrdiff_t>(Index));
+		changed = true;
+	}
+	item_tooltip("This path doesn't read it any more");
+	ImGui::PopID();
+	return changed;
+}
+
 bool editor_mode::render_signal_reads(signal_standing const &Found)
 {
 	auto &tool{m_signal};
@@ -3732,36 +3775,8 @@ bool editor_mode::render_signal_reads(signal_standing const &Found)
 	else
 		ImGui::TextDisabled(STR_C("Read by %s on:"), Found.read.c_str());
 	for (std::size_t i = 0; i < Found.reads.size(); ++i)
-	{
-		auto const &[track, list] = Found.reads[i];
-		ImGui::PushID(static_cast<int>(i));
-		auto const &events{editor_track::events(*track, list)};
-		auto const bound{std::any_of(events.begin(), events.end(), [&](auto const &Event) { return Event.second != nullptr && ToLower(Event.first) == ToLower(Found.read); })};
-		ImGui::Bullet();
-		ImGui::SameLine();
-		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kReadColour), "%s %s", editor_track::event_keyword(list), name_of(*track).c_str());
-		if (false == bound)
-			item_tooltip("Bound to its event when the scenery is saved and opened again");
-		ImGui::SameLine();
-		auto changed{false};
-		auto reads{Found.reads};
-		if (ImGui::SmallButton(STR_C("Other way")))
-		{
-			reads[i].second = list % 3 == 2 ? list - 1 : list % 3 == 1 ? list + 1 : list;
-			changed = true;
-		}
-		item_tooltip("The trains of the other direction read it on this path: event1 and event2 swapped");
-		ImGui::SameLine();
-		if (ImGui::SmallButton(STR_C("Remove")))
-		{
-			reads.erase(reads.begin() + static_cast<std::ptrdiff_t>(i));
-			changed = true;
-		}
-		item_tooltip("This path doesn't read it any more");
-		ImGui::PopID();
-		if (changed)
+		if (auto reads{Found.reads}; render_signal_read(Found, i, reads))
 			return signal_read_set(Found, reads);
-	}
 	auto const width{(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f};
 	if (tool.picking_read)
 		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
