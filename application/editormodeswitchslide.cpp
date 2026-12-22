@@ -1017,6 +1017,58 @@ bool editor_mode::slide_bent_switch(TTrack &Track, double const Distance)
 	return true;
 }
 
+namespace
+{
+
+// what the user is told of the switch laid: the tracks taken up whole, the ones left unjoined, the lines leaving it
+void tell_bent_laid(std::vector<std::string> const &gone, std::string const &loose, std::string const &notes, std::string &Notes)
+{
+	for (auto const &name : gone)
+		Notes += (Notes.empty() ? "" : "\n") + format(STR_C("%s taken up whole, the switch joins what it joined"), name.c_str());
+	if (false == loose.empty())
+		Notes += (Notes.empty() ? "" : "\n") + std::string{STR_C("Too far from the new ends of the switch, left unjoined: ")} + loose;
+	if (false == notes.empty())
+		Notes += (Notes.empty() ? "" : "\n") + notes;
+}
+
+} // namespace
+
+std::vector<editor_mode::switch_branch> editor_mode::diverging_branches(TTrack const &Track, std::vector<editor_track::joint> const &joints) const
+{
+	std::vector<switch_branch> branches;
+	for (std::size_t i = 0; i < joints.size(); ++i)
+		if (joints[i].own.path == 1)
+			if (auto branch{take_switch_branch(Track, joints[i], i)})
+				branches.push_back(std::move(*branch));
+	return branches;
+}
+
+// the path of a track next to the switch, joined to it at the joint, laid along the curve up to its new end there, at the station
+segment_data editor_mode::path_along_curve(segment_data const &path, std::vector<curve_sample> const &Frame, glm::dvec3 const &joint, double const station, glm::dvec3 const &end)
+{
+	auto const atend{glm::distance(path.points[segment_data::point::end], joint) < glm::distance(path.points[segment_data::point::start], joint)};
+	auto from{nearest_station(Frame, path.points[segment_data::point::start])};
+	auto to{nearest_station(Frame, path.points[segment_data::point::end])};
+	(atend ? to : from) = station;
+	auto const a{sample_at(Frame, from)};
+	auto const b{sample_at(Frame, to)};
+	auto const way{to >= from ? 1.0 : -1.0};
+	auto const span{std::abs(to - from)};
+	auto const turn{std::abs(geometry::signed_angle(a.tangent, b.tangent))};
+	auto const handle{turn > 1e-6 ? 4.0 / 3.0 * std::tan(turn / 4.0) * span / turn : span / 3.0};
+	segment_data laid{path};
+	laid.pieces.clear();
+	laid.points[segment_data::point::start] = a.position;
+	laid.points[segment_data::point::end] = b.position;
+	// right at the new end of the switch
+	laid.points[atend ? segment_data::point::end : segment_data::point::start] = end;
+	auto const rise{laid.points[segment_data::point::end].y - laid.points[segment_data::point::start].y};
+	laid.points[segment_data::point::control1] = {a.tangent.x * way * handle, rise / 3.0, a.tangent.y * way * handle};
+	laid.points[segment_data::point::control2] = {-b.tangent.x * way * handle, -rise / 3.0, -b.tangent.y * way * handle};
+	laid.rolls = {static_cast<float>(a.roll * way), static_cast<float>(b.roll * way)};
+	return laid;
+}
+
 bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const &Frame, std::array<TTrack *, 2> const &Sides, std::vector<segment_data> const &Paths, std::string &Notes)
 {
 	Notes.clear();
@@ -1028,11 +1080,7 @@ bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const
 	auto const joints{editor_track::joints(Track)};
 	std::vector<bool> handled(joints.size(), false);
 	// the line leaving the end of the diverging track: the curve past it laid again up to the straight beyond it
-	std::vector<switch_branch> branches;
-	for (std::size_t i = 0; i < joints.size(); ++i)
-		if (joints[i].own.path == 1)
-			if (auto branch{take_switch_branch(Track, joints[i], i)})
-				branches.push_back(std::move(*branch));
+	auto branches{diverging_branches(Track, joints)};
 	editor_track::edit edit;
 	edit.capture(Track);
 	// the tracks of the curve on both sides laid along it up to the new ends of the switch
@@ -1053,26 +1101,7 @@ bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const
 		}
 		auto const joint{Track.m_paths.front().points[k == 0 ? segment_data::point::start : segment_data::point::end]};
 		auto const &path{side.m_paths.front()};
-		auto const atend{glm::distance(path.points[segment_data::point::end], joint) < glm::distance(path.points[segment_data::point::start], joint)};
-		auto from{nearest_station(Frame, path.points[segment_data::point::start])};
-		auto to{nearest_station(Frame, path.points[segment_data::point::end])};
-		(atend ? to : from) = ends[k];
-		auto const a{sample_at(Frame, from)};
-		auto const b{sample_at(Frame, to)};
-		auto const way{to >= from ? 1.0 : -1.0};
-		auto const span{std::abs(to - from)};
-		auto const turn{std::abs(geometry::signed_angle(a.tangent, b.tangent))};
-		auto const handle{turn > 1e-6 ? 4.0 / 3.0 * std::tan(turn / 4.0) * span / turn : span / 3.0};
-		segment_data laid{path};
-		laid.pieces.clear();
-		laid.points[segment_data::point::start] = a.position;
-		laid.points[segment_data::point::end] = b.position;
-		// right at the new end of the switch
-		laid.points[atend ? segment_data::point::end : segment_data::point::start] = main.points[k == 0 ? segment_data::point::start : segment_data::point::end];
-		auto const rise{laid.points[segment_data::point::end].y - laid.points[segment_data::point::start].y};
-		laid.points[segment_data::point::control1] = {a.tangent.x * way * handle, rise / 3.0, a.tangent.y * way * handle};
-		laid.points[segment_data::point::control2] = {-b.tangent.x * way * handle, -rise / 3.0, -b.tangent.y * way * handle};
-		laid.rolls = {static_cast<float>(a.roll * way), static_cast<float>(b.roll * way)};
+		auto const laid{path_along_curve(path, Frame, joint, ends[k], main.points[k == 0 ? segment_data::point::start : segment_data::point::end])};
 		edit.capture(side);
 		side.m_paths.front() = laid;
 	}
@@ -1083,12 +1112,7 @@ bool editor_mode::lay_bent_switch(TTrack &Track, std::vector<curve_sample> const
 	for (auto const &branch : branches)
 		lay_switch_branch(branch, edit);
 	push_track_snapshot(std::move(edit.states), std::move(edit.created), std::move(edit.removed));
-	for (auto const &name : gone)
-		Notes += (Notes.empty() ? "" : "\n") + format(STR_C("%s taken up whole, the switch joins what it joined"), name.c_str());
-	if (false == loose.empty())
-		Notes += (Notes.empty() ? "" : "\n") + std::string{STR_C("Too far from the new ends of the switch, left unjoined: ")} + loose;
-	if (false == notes.empty())
-		Notes += (Notes.empty() ? "" : "\n") + notes;
+	tell_bent_laid(gone, loose, notes, Notes);
 	return true;
 }
 

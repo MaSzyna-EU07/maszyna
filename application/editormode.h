@@ -2729,6 +2729,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void start_bent_slide(TTrack &Track);
 	void collect_slide_joints(std::vector<TTrack *> const &members, editor_track::straight_axis const &axis);
 	void collect_slide_branches(std::vector<TTrack *> const &members, std::optional<double_switch> const &set);
+	std::vector<switch_branch> diverging_branches(TTrack const &Track, std::vector<editor_track::joint> const &joints) const;
+	static segment_data path_along_curve(segment_data const &path, std::vector<curve_sample> const &Frame, glm::dvec3 const &joint, double const station, glm::dvec3 const &end);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
