@@ -2012,6 +2012,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct connection_laying;
 	struct connection_fan;
 	void plan_connection_fan(connection::request &Request, connection::line const &target, glm::dvec2 const &travel, glm::dvec2 const &offset, std::vector<TTrack const *> const &exclude) const;
+	void track_gizmo_fix_end(bool const own, editor_track::point_ref const &end, TTrack const *other, editor_track::point_ref const &theirs);
 
 	struct straights_state
 	{
