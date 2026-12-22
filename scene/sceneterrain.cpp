@@ -396,102 +396,135 @@ std::uint32_t terrain_file::checksum(char const *Data, std::size_t Size)
 	return crc ^ 0xFFFFFFFFu;
 }
 
-// converts provided content of a text terrain file to binary format and stores it in specified file. returns: true on success, false otherwise
-bool terrain_file::write(std::string const &Text, std::string const &Binaryfile, std::string &Message)
+namespace
 {
-	conversion_scope scope;
-	auto region{std::make_unique<basic_region>()};
-	scratch_data scratchpad{};
-	std::string extra;
-	{
-		std::size_t begin{0};
-		while (begin < Text.size())
-		{
-			auto end{Text.find('\n', begin)};
-			end = (end == std::string::npos ? Text.size() : end + 1);
-			auto const first{Text.find_first_not_of(" \t", begin)};
-			if (first < end && Text.compare(first, 3, "//$") == 0)
-			{
-				auto line{Text.substr(first, end - first)};
-				while (false == line.empty() && (line.back() == '\n' || line.back() == '\r'))
-					line.pop_back();
-				extra += line + "\n";
-			}
-			begin = end;
-		}
-	}
 
+// a text terrain file on its way to the binary format
+struct conversion
+{
+	explicit conversion(std::string const &Text) : text(Text) {}
+
+	std::string const &text;
+	std::unique_ptr<basic_region> region{std::make_unique<basic_region>()}; // the geometry of the text
+	std::string extra; // parts of the text meant for the editor
+	std::vector<std::uint32_t> sections; // sections holding any geometry
+	std::uint64_t shapecount{0};
+	std::uint64_t vertexcount{0};
+};
+
+// lines of the text holding data of the editor
+std::string editor_lines(std::string const &Text)
+{
+	std::string extra;
+	std::size_t begin{0};
+	while (begin < Text.size())
 	{
-		cParser input{Text, cParser::buffer_TEXT};
-		// content of the files the text would include isn't covered by its checksum, so there can't be any
-		input.expandIncludes = false;
-		auto token{input.getToken<std::string>()};
-		while (false == token.empty())
+		auto end{Text.find('\n', begin)};
+		end = (end == std::string::npos ? Text.size() : end + 1);
+		auto const first{Text.find_first_not_of(" \t", begin)};
+		if (first < end && Text.compare(first, 3, "//$") == 0)
 		{
-			if (token == "node")
+			auto line{Text.substr(first, end - first)};
+			while (false == line.empty() && (line.back() == '\n' || line.back() == '\r'))
+				line.pop_back();
+			extra += line + "\n";
+		}
+		begin = end;
+	}
+	return extra;
+}
+
+// passes the sweep node starting at specified place of the text to the data of the editor, along with its offset
+void convert_sweep(cParser &Input, std::size_t const Begin, scratch_data const &Scratchpad, conversion &Conversion)
+{
+	auto rest{Input.getToken<std::string>()};
+	while (false == rest.empty() && rest != "endsweep")
+		rest = Input.getToken<std::string>();
+	auto const end{static_cast<std::size_t>(Input.TokenEnd())};
+	auto const offset{Scratchpad.location.offset.empty() ? glm::dvec3{0.0} : Scratchpad.location.offset.top()};
+	auto const placed{offset != glm::dvec3{0.0}};
+	if (placed)
+		Conversion.extra += std::format("origin {:f} {:f} {:f}\n", offset.x, offset.y, offset.z);
+	Conversion.extra += Conversion.text.substr(Begin, end - Begin) + "\n";
+	if (placed)
+		Conversion.extra += "endorigin\n";
+}
+
+// takes in the node which starts with the token read last. returns: true on success, false otherwise
+bool convert_node(cParser &Input, scratch_data &Scratchpad, conversion &Conversion, std::string &Message)
+{
+	auto const begin{static_cast<std::size_t>(Input.TokenBegin())};
+	node_data nodedata;
+	Input.getTokens(4);
+	Input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	if (nodedata.type == "sweep")
+	{
+		convert_sweep(Input, begin, Scratchpad, Conversion);
+		return true;
+	}
+	if (nodedata.type != "triangles" && nodedata.type != "triangle_strip" && nodedata.type != "triangle_fan")
+	{
+		Message = std::format("node of type \"{}\" (line {}) can't be a part of binary terrain", nodedata.type, Input.Line());
+		return false;
+	}
+	auto shape{shape_node().import_from(Input, nodedata)};
+	// the shapes are all sent to the section cells, which groups them the way it'd be done for translucent geometry.
+	// whether they can be merged into section-wide pieces instead is decided when the file is loaded, see the layout notes
+	shape.translucent(true);
+	Conversion.region->insert(shape, Scratchpad, true);
+	return true;
+}
+
+// takes in the content of the text. returns: true on success, false if there's anything in it the binary terrain can't hold
+bool convert_text(conversion &Conversion, std::string &Message)
+{
+	scratch_data scratchpad{};
+	cParser input{Conversion.text, cParser::buffer_TEXT};
+	// content of the files the text would include isn't covered by its checksum, so there can't be any
+	input.expandIncludes = false;
+	auto token{input.getToken<std::string>()};
+	while (false == token.empty())
+	{
+		if (token == "node")
+		{
+			if (false == convert_node(input, scratchpad, Conversion, Message))
 			{
-				auto const begin{static_cast<std::size_t>(input.TokenBegin())};
-				node_data nodedata;
-				input.getTokens(4);
-				input >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
-				if (nodedata.type == "sweep")
-				{
-					auto rest{input.getToken<std::string>()};
-					while (false == rest.empty() && rest != "endsweep")
-						rest = input.getToken<std::string>();
-					auto const end{static_cast<std::size_t>(input.TokenEnd())};
-					auto const offset{scratchpad.location.offset.empty() ? glm::dvec3{0.0} : scratchpad.location.offset.top()};
-					auto const placed{offset != glm::dvec3{0.0}};
-					if (placed)
-						extra += std::format("origin {:f} {:f} {:f}\n", offset.x, offset.y, offset.z);
-					extra += Text.substr(begin, end - begin) + "\n";
-					if (placed)
-						extra += "endorigin\n";
-					token = input.getToken<std::string>();
-					continue;
-				}
-				if (nodedata.type != "triangles" && nodedata.type != "triangle_strip" && nodedata.type != "triangle_fan")
-				{
-					Message = std::format("node of type \"{}\" (line {}) can't be a part of binary terrain", nodedata.type, input.Line());
-					return false;
-				}
-				auto shape{shape_node().import_from(input, nodedata)};
-				// the shapes are all sent to the section cells, which groups them the way it'd be done for translucent geometry.
-				// whether they can be merged into section-wide pieces instead is decided when the file is loaded, see the layout notes
-				shape.m_data.translucent = true;
-				region->insert(shape, scratchpad, true);
-			}
-			else if (token == "origin")
-			{
-				glm::dvec3 offset;
-				input.getTokens(3);
-				input >> offset.x >> offset.y >> offset.z;
-				scratchpad.location.offset.emplace(offset + (scratchpad.location.offset.empty() ? glm::dvec3() : scratchpad.location.offset.top()));
-			}
-			else if (token == "endorigin")
-			{
-				if (false == scratchpad.location.offset.empty())
-				{
-					scratchpad.location.offset.pop();
-				}
-			}
-			else if (token == "rotate")
-			{
-				input.getTokens(3);
-				input >> scratchpad.location.rotation.x >> scratchpad.location.rotation.y >> scratchpad.location.rotation.z;
-			}
-			else
-			{
-				Message = std::format("\"{}\" (line {}) can't be a part of binary terrain", token, input.Line());
 				return false;
 			}
-			token = input.getToken<std::string>();
 		}
+		else if (token == "origin")
+		{
+			glm::dvec3 offset;
+			input.getTokens(3);
+			input >> offset.x >> offset.y >> offset.z;
+			scratchpad.location.offset.emplace(offset + (scratchpad.location.offset.empty() ? glm::dvec3() : scratchpad.location.offset.top()));
+		}
+		else if (token == "endorigin")
+		{
+			if (false == scratchpad.location.offset.empty())
+			{
+				scratchpad.location.offset.pop();
+			}
+		}
+		else if (token == "rotate")
+		{
+			input.getTokens(3);
+			input >> scratchpad.location.rotation.x >> scratchpad.location.rotation.y >> scratchpad.location.rotation.z;
+		}
+		else
+		{
+			Message = std::format("\"{}\" (line {}) can't be a part of binary terrain", token, input.Line());
+			return false;
+		}
+		token = input.getToken<std::string>();
 	}
+	return true;
+}
 
-	// sections holding any geometry
-	std::vector<std::uint32_t> sections;
-	for (auto const &[key, section] : region->all_sections())
+// finds the sections holding any geometry. returns: true on success, false if there's a section the file has no index for
+bool list_sections(conversion &Conversion, std::string &Message)
+{
+	for (auto const &[key, section] : Conversion.region->all_sections())
 	{
 		if (false == classic_section(key))
 		{
@@ -500,137 +533,173 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 			return false;
 		}
 		auto const index{classic_section_index(key)};
-		if (std::any_of(std::begin(section->m_cells), std::end(section->m_cells), [](basic_cell const &Cell) { return false == Cell.m_shapestranslucent.empty(); }))
+		if (std::ranges::any_of(section->m_cells, [](basic_cell const &Cell) { return false == Cell.m_shapestranslucent.empty(); }))
 		{
-			sections.emplace_back(static_cast<std::uint32_t>(index));
+			Conversion.sections.emplace_back(index);
 		}
+	}
+	return true;
+}
+
+// adds data of a shape located in specified cell of the section with specified centre
+void put_shape(std::string &Output, shape_node &Shape, std::size_t const Cell, glm::dvec3 const &Sectioncentre)
+{
+	auto const radius{Shape.radius()};
+	auto const &shapedata{Shape.data()};
+	put(Output, static_cast<std::uint32_t>(shapedata.material - 1));
+	put(Output, static_cast<std::uint32_t>(Cell));
+	put(Output, shapedata.rangesquared_min);
+	put(Output, shapedata.rangesquared_max);
+	for (auto const &colour : {shapedata.lighting.diffuse, shapedata.lighting.ambient, shapedata.lighting.specular})
+	{
+		put(Output, colour.r);
+		put(Output, colour.g);
+		put(Output, colour.b);
+		put(Output, colour.a);
+	}
+	put(Output, shapedata.area.center.x);
+	put(Output, shapedata.area.center.y);
+	put(Output, shapedata.area.center.z);
+	put(Output, radius);
+	put(Output, static_cast<std::uint32_t>(shapedata.vertices.size()));
+	for (auto const &vertex : shapedata.vertices)
+	{
+		glm::vec3 const position{vertex.position - Sectioncentre};
+		put(Output, position.x);
+		put(Output, position.y);
+		put(Output, position.z);
+		put(Output, vertex.normal.x);
+		put(Output, vertex.normal.y);
+		put(Output, vertex.normal.z);
+		put(Output, vertex.texture.x);
+		put(Output, vertex.texture.y);
+	}
+}
+
+// adds data of specified section, keeping count of its shapes and their vertices
+void put_section(std::string &Output, std::uint32_t const Sectionindex, basic_section &Section, conversion &Conversion)
+{
+	put(Output, EU07_TERRAINBLOCK);
+	put(Output, Sectionindex);
+	std::uint32_t sectionshapecount{0};
+	for (auto const &cell : Section.m_cells)
+	{
+		sectionshapecount += static_cast<std::uint32_t>(cell.m_shapestranslucent.size());
+	}
+	put(Output, sectionshapecount);
+	for (std::size_t cellindex{0}; cellindex < Section.m_cells.size(); ++cellindex)
+	{
+		for (auto &shape : Section.m_cells[cellindex].m_shapestranslucent)
+		{
+			put_shape(Output, shape, cellindex, Section.m_area.center);
+			++Conversion.shapecount;
+			Conversion.vertexcount += shape.data().vertices.size();
+		}
+	}
+}
+
+// gives up on the file being written. returns: false, for the caller to pass on
+bool discard(std::ofstream &Output, std::string const &Filename)
+{
+	Output.close();
+	std::error_code error;
+	std::filesystem::remove(Filename, error);
+	return false;
+}
+
+// stores what was taken in from the text in specified file. returns: true on success, false otherwise
+bool write_content(conversion &Conversion, std::vector<std::string> const &Materials, std::string const &Filename, std::string &Message)
+{
+	std::ofstream output{Filename, std::ios::binary | std::ios::trunc};
+	if (output.fail())
+	{
+		Message = "can't write to file \"" + Filename + "\"";
+		return false;
+	}
+
+	std::string data;
+	put(data, EU07_FILEHEADER);
+	put(data, EU07_FILEVERSION_TERRAIN);
+	put(data, static_cast<std::uint64_t>(Conversion.text.size()));
+	put(data, terrain_file::checksum(Conversion.text.data(), Conversion.text.size()));
+	put(data, static_cast<std::uint32_t>(EU07_SECTIONSIZE));
+	put(data, static_cast<std::uint32_t>(EU07_CELLSIZE));
+	put(data, static_cast<std::uint32_t>(EU07_REGIONSIDESECTIONCOUNT));
+	put(data, static_cast<std::uint32_t>(Materials.size()));
+	put(data, static_cast<std::uint32_t>(Conversion.sections.size()));
+	auto const vertexcountposition{data.size()};
+	put(data, Conversion.vertexcount); // filled in when the count is known
+	auto const extraposition{data.size()};
+	put(data, std::uint64_t{0});
+	put(data, std::uint32_t{0});
+	for (auto const &material : Materials)
+	{
+		data.append(material.c_str(), material.size() + 1);
+	}
+	auto const directoryposition{data.size()};
+	// the directory is written once the section data is in place and its location known
+	std::size_t const directoryentrysize{sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)};
+	data.append(Conversion.sections.size() * directoryentrysize, '\0');
+	output.write(data.data(), static_cast<std::streamsize>(data.size()));
+	std::uint64_t offset{data.size()};
+
+	std::string directory;
+	for (auto const sectionindex : Conversion.sections)
+	{
+		auto *section{Conversion.region->find_section(classic_section_key(sectionindex))};
+		data.clear();
+		put_section(data, sectionindex, *section, Conversion);
+		if (data.size() > std::numeric_limits<std::uint32_t>::max())
+		{
+			Message = "too much geometry in a single section of the scene";
+			return discard(output, Filename);
+		}
+		output.write(data.data(), static_cast<std::streamsize>(data.size()));
+		put(directory, sectionindex);
+		put(directory, offset);
+		put(directory, static_cast<std::uint32_t>(data.size()));
+		put(directory, section->m_area.radius);
+		offset += data.size();
+	}
+	output.write(Conversion.extra.data(), static_cast<std::streamsize>(Conversion.extra.size()));
+	data.clear();
+	put(data, offset);
+	put(data, static_cast<std::uint32_t>(Conversion.extra.size()));
+	output.seekp(static_cast<std::streamoff>(extraposition));
+	output.write(data.data(), static_cast<std::streamsize>(data.size()));
+	// fill in the parts left for later
+	output.seekp(static_cast<std::streamoff>(directoryposition));
+	output.write(directory.data(), static_cast<std::streamsize>(directory.size()));
+	data.clear();
+	put(data, Conversion.vertexcount);
+	output.seekp(static_cast<std::streamoff>(vertexcountposition));
+	output.write(data.data(), static_cast<std::streamsize>(data.size()));
+	output.flush();
+	if (output.fail())
+	{
+		Message = "can't write to file \"" + Filename + "\"";
+		return discard(output, Filename);
+	}
+	return true;
+}
+
+} // namespace
+
+// converts provided content of a text terrain file to binary format and stores it in specified file. returns: true on success, false otherwise
+bool terrain_file::write(std::string const &Text, std::string const &Binaryfile, std::string &Message)
+{
+	conversion_scope const scope;
+	conversion terrain{Text};
+	terrain.extra = editor_lines(Text);
+	if (false == convert_text(terrain, Message) || false == list_sections(terrain, Message))
+	{
+		return false;
 	}
 
 	auto const temporaryfile{Binaryfile + ".tmp"};
-	std::uint64_t shapecount{0};
-	std::uint64_t vertexcount{0};
+	if (false == write_content(terrain, scope.materials(), temporaryfile, Message))
 	{
-		std::ofstream output{temporaryfile, std::ios::binary | std::ios::trunc};
-		if (output.fail())
-		{
-			Message = "can't write to file \"" + temporaryfile + "\"";
-			return false;
-		}
-
-		std::string data;
-		put(data, EU07_FILEHEADER);
-		put(data, EU07_FILEVERSION_TERRAIN);
-		put(data, static_cast<std::uint64_t>(Text.size()));
-		put(data, terrain_file::checksum(Text.data(), Text.size()));
-		put(data, static_cast<std::uint32_t>(EU07_SECTIONSIZE));
-		put(data, static_cast<std::uint32_t>(EU07_CELLSIZE));
-		put(data, static_cast<std::uint32_t>(EU07_REGIONSIDESECTIONCOUNT));
-		put(data, static_cast<std::uint32_t>(scope.materials().size()));
-		put(data, static_cast<std::uint32_t>(sections.size()));
-		auto const vertexcountposition{data.size()};
-		put(data, vertexcount); // filled in when the count is known
-		auto const extraposition{data.size()};
-		put(data, std::uint64_t{0});
-		put(data, std::uint32_t{0});
-		for (auto const &material : scope.materials())
-		{
-			data.append(material.c_str(), material.size() + 1);
-		}
-		auto const directoryposition{data.size()};
-		// the directory is written once the section data is in place and its location known
-		std::size_t const directoryentrysize{sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)};
-		data.append(sections.size() * directoryentrysize, '\0');
-		output.write(data.data(), static_cast<std::streamsize>(data.size()));
-		std::uint64_t offset{data.size()};
-
-		std::string directory;
-		for (auto const sectionindex : sections)
-		{
-			auto *section{region->find_section(classic_section_key(sectionindex))};
-			data.clear();
-			put(data, EU07_TERRAINBLOCK);
-			put(data, sectionindex);
-			std::uint32_t sectionshapecount{0};
-			for (auto const &cell : section->m_cells)
-			{
-				sectionshapecount += static_cast<std::uint32_t>(cell.m_shapestranslucent.size());
-			}
-			put(data, sectionshapecount);
-			for (std::size_t cellindex{0}; cellindex < section->m_cells.size(); ++cellindex)
-			{
-				for (auto &shape : section->m_cells[cellindex].m_shapestranslucent)
-				{
-					auto const radius{shape.radius()};
-					auto const &shapedata{shape.data()};
-					put(data, static_cast<std::uint32_t>(shapedata.material - 1));
-					put(data, static_cast<std::uint32_t>(cellindex));
-					put(data, shapedata.rangesquared_min);
-					put(data, shapedata.rangesquared_max);
-					for (auto const &colour : {shapedata.lighting.diffuse, shapedata.lighting.ambient, shapedata.lighting.specular})
-					{
-						put(data, colour.r);
-						put(data, colour.g);
-						put(data, colour.b);
-						put(data, colour.a);
-					}
-					put(data, shapedata.area.center.x);
-					put(data, shapedata.area.center.y);
-					put(data, shapedata.area.center.z);
-					put(data, radius);
-					put(data, static_cast<std::uint32_t>(shapedata.vertices.size()));
-					for (auto const &vertex : shapedata.vertices)
-					{
-						glm::vec3 const position{vertex.position - section->m_area.center};
-						put(data, position.x);
-						put(data, position.y);
-						put(data, position.z);
-						put(data, vertex.normal.x);
-						put(data, vertex.normal.y);
-						put(data, vertex.normal.z);
-						put(data, vertex.texture.x);
-						put(data, vertex.texture.y);
-					}
-					++shapecount;
-					vertexcount += shapedata.vertices.size();
-				}
-			}
-			if (data.size() > std::numeric_limits<std::uint32_t>::max())
-			{
-				Message = "too much geometry in a single section of the scene";
-				output.close();
-				std::error_code error;
-				std::filesystem::remove(temporaryfile, error);
-				return false;
-			}
-			output.write(data.data(), static_cast<std::streamsize>(data.size()));
-			put(directory, sectionindex);
-			put(directory, offset);
-			put(directory, static_cast<std::uint32_t>(data.size()));
-			put(directory, section->m_area.radius);
-			offset += data.size();
-		}
-		output.write(extra.data(), static_cast<std::streamsize>(extra.size()));
-		data.clear();
-		put(data, offset);
-		put(data, static_cast<std::uint32_t>(extra.size()));
-		output.seekp(static_cast<std::streamoff>(extraposition));
-		output.write(data.data(), static_cast<std::streamsize>(data.size()));
-		// fill in the parts left for later
-		output.seekp(static_cast<std::streamoff>(directoryposition));
-		output.write(directory.data(), static_cast<std::streamsize>(directory.size()));
-		data.clear();
-		put(data, vertexcount);
-		output.seekp(static_cast<std::streamoff>(vertexcountposition));
-		output.write(data.data(), static_cast<std::streamsize>(data.size()));
-		output.flush();
-		if (output.fail())
-		{
-			Message = "can't write to file \"" + temporaryfile + "\"";
-			output.close();
-			std::error_code error;
-			std::filesystem::remove(temporaryfile, error);
-			return false;
-		}
+		return false;
 	}
 	// the finished file replaces the previous version in one go, so an interrupted conversion doesn't leave a broken one behind
 	std::error_code error;
@@ -642,7 +711,7 @@ bool terrain_file::write(std::string const &Text, std::string const &Binaryfile,
 		return false;
 	}
 
-	Message = std::format("{} section(s), {} shape(s), {} triangle(s)", sections.size(), shapecount, vertexcount / 3);
+	Message = std::format("{} section(s), {} shape(s), {} triangle(s)", terrain.sections.size(), terrain.shapecount, terrain.vertexcount / 3);
 	return true;
 }
 
