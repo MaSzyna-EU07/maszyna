@@ -82,11 +82,12 @@ struct Line
 {
 	Line(bool const Firstturned, bool const Lastturned)
 	{
+		using enum test::PathEnd;
 		first = &laid("first", 0.0, Firstturned);
 		middle = &laid("middle", 64.0, false);
 		last = &laid("last", 128.0, Lastturned);
-		railway.join(*first, Firstturned ? PathEnd::start : PathEnd::end, *middle, PathEnd::start);
-		railway.join(*middle, PathEnd::end, *last, Lastturned ? PathEnd::end : PathEnd::start);
+		railway.join(*first, Firstturned ? start : end, *middle, start);
+		railway.join(*middle, end, *last, Lastturned ? end : start);
 		for (auto *track : {first, middle, last})
 		{
 			railway.isolate(*track, "section-" + track->name());
@@ -110,14 +111,15 @@ struct Turnout
 {
 	Turnout()
 	{
+		using enum test::PathEnd;
 		approach = &railway.straight("approach", {0.0, 0.0, 0.0}, {0.0, 0.0, 64.0});
 		points = &railway.turnout("points", {0.0, 0.0, 64.0}, {0.0, 0.0, 96.0}, {3.0, 0.0, 96.0});
 		straight = &railway.straight("straight", {0.0, 0.0, 96.0}, {0.0, 0.0, 160.0});
 		// this one laid towards the switch
 		siding = &railway.curve("siding", {{{9.0, 0.5, 160.0}, {8.0, 0.5, 140.0}, {5.0, 0.2, 118.0}, {3.0, 0.0, 96.0}}});
-		railway.join(*approach, PathEnd::end, *points, PathEnd::start);
-		railway.join(*points, PathEnd::end, *straight, PathEnd::start);
-		railway.join(*points, PathEnd::diverging, *siding, PathEnd::end);
+		railway.join(*approach, end, *points, start);
+		railway.join(*points, end, *straight, start);
+		railway.join(*points, diverging, *siding, end);
 		railway.isolate(*points, "section");
 	}
 

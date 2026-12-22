@@ -267,26 +267,27 @@ TTrack &test::Railway::crossroads(std::string const &Name, std::vector<glm::dvec
 
 void test::Railway::join_end(TTrack &Track, PathEnd const End, TTrack *Neighbour, PathEnd const Neighbourend) const
 {
+	using enum PathEnd;
 	auto const code{static_cast<int>(Neighbourend)};
 	if (Track.eType == tt_Switch)
 	{
 		auto &extension{*Track.SwitchExtension};
-		if (End == PathEnd::start)
+		if (End == start)
 		{
 			extension.pPrevs.fill(Neighbour);
 			extension.iPrevDirection.fill(code);
 		}
 		else
 		{
-			auto const path{End == PathEnd::diverging ? 1 : 0};
+			auto const path{End == diverging ? 1 : 0};
 			extension.pNexts[path] = Neighbour;
 			extension.iNextDirection[path] = code;
 		}
 		set_switch(Track, extension.CurrentIndex);
 		return;
 	}
-	(End == PathEnd::start ? Track.trPrev : Track.trNext) = Neighbour;
-	(End == PathEnd::start ? Track.iPrevDirection : Track.iNextDirection) = code;
+	(End == start ? Track.trPrev : Track.trNext) = Neighbour;
+	(End == start ? Track.iPrevDirection : Track.iNextDirection) = code;
 }
 
 void test::Railway::join(TTrack &First, PathEnd const Firstend, TTrack &Second, PathEnd const Secondend) const
