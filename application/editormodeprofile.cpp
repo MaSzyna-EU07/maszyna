@@ -437,174 +437,267 @@ bool editor_mode::profile_restore()
 	return true;
 }
 
-// the designs kept for routes lying along this one, as the lines the tracks were fitted with one by one: their points carried
-// over to the chainage of this route, straight between them where none lies, as over a switch none of them runs through
-bool editor_mode::profile_restore_parts()
+// the designs kept for the routes along this one, being put together
+struct editor_mode::profile_joining
 {
-	auto &state{m_profile};
-	auto const &samples{state.samples};
-	if (samples.size() < 2)
-		return false;
-	auto const locate = [&](glm::dvec3 const &Point, double &Chainage) { return sampled_chainage(samples, Point, Chainage); };
-	auto const length{state.route.length};
-	// the direction of the route at the chainage, in the plan
-	auto const heading = [&](double const Chainage) {
-		auto const a{editor_track::sampled_position(samples, std::max(0.0, Chainage - 1.0))};
-		auto const b{editor_track::sampled_position(samples, std::min(length, Chainage + 1.0))};
-		return glm::dvec2{b.x - a.x, b.z - a.z};
-	};
-	std::vector<profile::pvi> points;
+	struct part;
+
+	editor_mode const &mode;
+	profile_state const &state;
+	std::vector<editor_track::route_sample> const &samples{state.samples};
+	double const length{state.route.length};
+	std::vector<profile::pvi> points{};
 	std::size_t parts{0};
 	std::size_t retaken{0};
 	// the ends of this route inside a kept design take their heights from it
 	std::optional<double> start;
 	std::optional<double> end;
-	// the newer designs first: where two lie over the same stretch, the one kept later is the one meant
-	std::vector<std::pair<double, double>> covered;
-	auto const taken = [&](double const Chainage) { return std::any_of(covered.begin(), covered.end(), [&](auto const &Stretch) { return Chainage > Stretch.first + 0.25 && Chainage < Stretch.second - 0.25; }); };
-	for (auto entries{m_profiles.rbegin()}; entries != m_profiles.rend(); ++entries)
-	{
-		auto const &entry{*entries};
-		// the design laid over this route at least in part: one of its ends on it, the route running on towards the other
-		double a{0.0};
-		double b{0.0};
-		auto const first{locate(entry.start, a)};
-		auto const last{locate(entry.end, b)};
-		if (false == first && false == last)
-			continue;
-		double origin;
-		double direction;
-		double scale{1.0};
-		if (first && last)
-		{
-			// the route between the ends of the design got longer or shorter, as when a track of it was moved: the points go along
-			scale = std::abs(b - a) / std::max(1.0, entry.length);
-			if (scale < 0.8 || scale > 1.25)
-				continue;
-			direction = b >= a ? 1.0 : -1.0;
-			origin = a;
-		}
-		else
-		{
-			auto const anchor{first ? a : b};
-			auto const towards{first ? entry.end - entry.start : entry.start - entry.end};
-			auto const along{glm::dot(heading(anchor), glm::dvec2{towards.x, towards.z})};
-			if (std::abs(along) < 1e-9)
-				continue;
-			// the chainage of the design grows along the route or against it
-			direction = (along > 0.0) == first ? 1.0 : -1.0;
-			origin = first ? a : b - direction * entry.length;
-		}
-		auto const local = [&](double const Chainage) { return (Chainage - origin) * direction / scale; };
-		// the stretch of this route over the paths of the design, from where it meets it: off it, as past the switch where this
-		// route turns away, the design says nothing
-		auto const extent_low{std::min(origin, origin + direction * entry.length * scale)};
-		auto const extent_high{std::max(origin, origin + direction * entry.length * scale)};
-		auto low{extent_low};
-		auto high{extent_high};
-		if (auto const own{profile_stored_route(entry)})
-		{
-			std::set<std::pair<TTrack const *, int>> paths;
-			for (auto const &span : own->spans)
-				paths.emplace(span.track, span.path);
-			auto const &spans{state.route.spans};
-			auto const on = [&](std::size_t const Index) { return paths.contains({spans[Index].track, spans[Index].path}); };
-			auto const anchor{first ? a : b};
-			std::optional<std::size_t> at;
-			for (std::size_t i = 0; i < spans.size(); ++i)
-				if (on(i) && anchor >= spans[i].from - 0.3 && anchor <= spans[i].to + 0.3)
-				{
-					at = i;
-					break;
-				}
-			if (false == at.has_value())
-				continue;
-			auto left{*at};
-			auto right{*at};
-			while (left > 0 && on(left - 1))
-				--left;
-			while (right + 1 < spans.size() && on(right + 1))
-				++right;
-			low = std::max(low, spans[left].from);
-			high = std::min(high, spans[right].to);
-		}
-		auto const inside = [&](double const Chainage) { return Chainage > 0.25 && Chainage < length - 0.25 && Chainage >= low - 0.25 && Chainage <= high + 0.25; };
-		// where the track was changed since the design was applied to it, by the gizmo or by dragging its points, the track holds:
-		// the design gives way there to the line read from the track
-		std::vector<std::pair<double, double>> stale;
-		if (entry.departure >= 0.0 && entry.departure <= kApplied)
-		{
-			for (auto const &sample : samples)
-			{
-				if (sample.chainage < low - 0.25 || sample.chainage > high + 0.25)
-					continue;
-				auto const designed{profile::elevation(entry.line, std::clamp(local(sample.chainage), 0.0, entry.length))};
-				if (std::abs(designed - sample.position.y) <= kStale)
-					continue;
-				if (false == stale.empty() && sample.chainage - stale.back().second <= kStaleMargin)
-					stale.back().second = sample.chainage;
-				else
-					stale.emplace_back(sample.chainage, sample.chainage);
-			}
-			for (auto &stretch : stale)
-			{
-				stretch.first = std::max(low, stretch.first - kStaleMargin);
-				stretch.second = std::min(high, stretch.second + kStaleMargin);
-			}
-		}
-		auto const changed = [&](double const Chainage) { return std::any_of(stale.begin(), stale.end(), [&](auto const &Stretch) { return Chainage >= Stretch.first - 0.25 && Chainage <= Stretch.second + 0.25; }); };
-		for (auto point : entry.line.points)
-		{
-			point.chainage = origin + direction * point.chainage * scale;
-			point.joint = false;
-			if (inside(point.chainage) && false == taken(point.chainage) && false == changed(point.chainage))
-				points.push_back(point);
-		}
-		for (auto const &stretch : stale)
-		{
-			std::vector<double> chainages;
-			std::vector<double> elevations;
-			std::vector<double> grades;
-			for (auto const &sample : samples)
-				if (sample.chainage >= stretch.first - 1e-6 && sample.chainage <= stretch.second + 1e-6)
-				{
-					chainages.push_back(sample.chainage);
-					elevations.push_back(sample.position.y);
-					grades.push_back(sample.grade);
-				}
-			if (chainages.size() < 2)
-				continue;
-			profile::recognition options;
-			options.minimum_length = 5.0;
-			options.detail = kStale;
-			for (auto point : profile::recognize(chainages, elevations, grades, options).points)
-			{
-				point.joint = false;
-				if (point.chainage >= 0.0 && point.chainage <= length && false == taken(point.chainage))
-					points.push_back(point);
-			}
-			++retaken;
-		}
-		// where this route turns off the design, its height there: between two designs the line goes straight, over the switches.
-		// where it runs on past the end of the design, onto track laid since, the break gets the vertical curve of the limits
-		for (auto const edge : {low, high})
-			if (edge > 0.5 && edge < length - 0.5 && false == taken(edge) && false == changed(edge))
-			{
-				profile::pvi point;
-				point.chainage = edge;
-				point.elevation = profile::elevation(entry.line, std::clamp(local(edge), 0.0, entry.length));
-				point.automatic = std::abs(edge - (edge == low ? extent_low : extent_high)) < 0.5;
-				points.push_back(point);
-			}
-		if (false == start.has_value() && false == changed(0.0) && local(0.0) >= -0.25 && local(0.0) <= entry.length + 0.25)
-			start = profile::elevation(entry.line, std::clamp(local(0.0), 0.0, entry.length));
-		if (false == end.has_value() && false == changed(length) && local(length) >= -0.25 && local(length) <= entry.length + 0.25)
-			end = profile::elevation(entry.line, std::clamp(local(length), 0.0, entry.length));
-		covered.emplace_back(low, high);
-		++parts;
-	}
-	if (parts == 0)
+	std::vector<std::pair<double, double>> covered{};
+
+	bool locate(glm::dvec3 const &Point, double &Chainage) const;
+	glm::dvec2 heading(double const Chainage) const;
+	bool taken(double const Chainage) const;
+	void add(stored_profile const &entry);
+	std::vector<profile::pvi> joined_points();
+};
+
+// a kept design over this route
+struct editor_mode::profile_joining::part
+{
+	profile_joining &whole;
+	stored_profile const &entry;
+	std::vector<editor_track::route_sample> const &samples{whole.samples};
+	double const length{whole.length};
+	// the design laid over this route at least in part: one of its ends on it, the route running on towards the other
+	double a{0.0};
+	double b{0.0};
+	bool first{false};
+	double origin{0.0};
+	double direction{1.0};
+	double scale{1.0};
+	double extent_low{0.0};
+	double extent_high{0.0};
+	double low{0.0};
+	double high{0.0};
+	// where the track was changed since the design was applied to it, by the gizmo or by dragging its points, the track holds:
+	// the design gives way there to the line read from the track
+	std::vector<std::pair<double, double>> stale;
+
+	bool lay();
+	bool follow();
+	double local(double const Chainage) const;
+	bool inside(double const Chainage) const;
+	bool changed(double const Chainage) const;
+	void find_stale();
+	void carry_points();
+	void read_again(std::pair<double, double> const &stretch);
+	void add_edges();
+	void take_ends();
+};
+
+bool editor_mode::profile_joining::locate(glm::dvec3 const &Point, double &Chainage) const
+{
+	return sampled_chainage(samples, Point, Chainage);
+}
+
+// the direction of the route at the chainage, in the plan
+glm::dvec2 editor_mode::profile_joining::heading(double const Chainage) const
+{
+	auto const a{editor_track::sampled_position(samples, std::max(0.0, Chainage - 1.0))};
+	auto const b{editor_track::sampled_position(samples, std::min(length, Chainage + 1.0))};
+	return glm::dvec2{b.x - a.x, b.z - a.z};
+}
+
+bool editor_mode::profile_joining::taken(double const Chainage) const
+{
+	return std::any_of(covered.begin(), covered.end(), [&](auto const &Stretch) { return Chainage > Stretch.first + 0.25 && Chainage < Stretch.second - 0.25; });
+}
+
+// the chainage of the design on the route; false when it isn't over it
+bool editor_mode::profile_joining::part::lay()
+{
+	first = whole.locate(entry.start, a);
+	auto const last{whole.locate(entry.end, b)};
+	if (false == first && false == last)
 		return false;
+	if (first && last)
+	{
+		// the route between the ends of the design got longer or shorter, as when a track of it was moved: the points go along
+		scale = std::abs(b - a) / std::max(1.0, entry.length);
+		if (scale < 0.8 || scale > 1.25)
+			return false;
+		direction = b >= a ? 1.0 : -1.0;
+		origin = a;
+	}
+	else
+	{
+		auto const anchor{first ? a : b};
+		auto const towards{first ? entry.end - entry.start : entry.start - entry.end};
+		auto const along{glm::dot(whole.heading(anchor), glm::dvec2{towards.x, towards.z})};
+		if (std::abs(along) < 1e-9)
+			return false;
+		// the chainage of the design grows along the route or against it
+		direction = (along > 0.0) == first ? 1.0 : -1.0;
+		origin = first ? a : b - direction * entry.length;
+	}
+	return true;
+}
+
+double editor_mode::profile_joining::part::local(double const Chainage) const
+{
+	return (Chainage - origin) * direction / scale;
+}
+
+// the stretch of this route over the paths of the design, from where it meets it: off it, as past the switch where this
+// route turns away, the design says nothing
+bool editor_mode::profile_joining::part::follow()
+{
+	extent_low = std::min(origin, origin + direction * entry.length * scale);
+	extent_high = std::max(origin, origin + direction * entry.length * scale);
+	low = extent_low;
+	high = extent_high;
+	if (auto const own{whole.mode.profile_stored_route(entry)})
+	{
+		std::set<std::pair<TTrack const *, int>> paths;
+		for (auto const &span : own->spans)
+			paths.emplace(span.track, span.path);
+		auto const &spans{whole.state.route.spans};
+		auto const on = [&paths, &spans](std::size_t const Index) { return paths.contains({spans[Index].track, spans[Index].path}); };
+		auto const anchor{first ? a : b};
+		std::optional<std::size_t> at;
+		for (std::size_t i = 0; i < spans.size(); ++i)
+			if (on(i) && anchor >= spans[i].from - 0.3 && anchor <= spans[i].to + 0.3)
+			{
+				at = i;
+				break;
+			}
+		if (false == at.has_value())
+			return false;
+		auto left{*at};
+		auto right{*at};
+		while (left > 0 && on(left - 1))
+			--left;
+		while (right + 1 < spans.size() && on(right + 1))
+			++right;
+		low = std::max(low, spans[left].from);
+		high = std::min(high, spans[right].to);
+	}
+	return true;
+}
+
+bool editor_mode::profile_joining::part::inside(double const Chainage) const
+{
+	return Chainage > 0.25 && Chainage < length - 0.25 && Chainage >= low - 0.25 && Chainage <= high + 0.25;
+}
+
+bool editor_mode::profile_joining::part::changed(double const Chainage) const
+{
+	return std::any_of(stale.begin(), stale.end(), [&](auto const &Stretch) { return Chainage >= Stretch.first - 0.25 && Chainage <= Stretch.second + 0.25; });
+}
+
+void editor_mode::profile_joining::part::find_stale()
+{
+	if (entry.departure >= 0.0 && entry.departure <= kApplied)
+	{
+		for (auto const &sample : samples)
+		{
+			if (sample.chainage < low - 0.25 || sample.chainage > high + 0.25)
+				continue;
+			auto const designed{profile::elevation(entry.line, std::clamp(local(sample.chainage), 0.0, entry.length))};
+			if (std::abs(designed - sample.position.y) <= kStale)
+				continue;
+			if (false == stale.empty() && sample.chainage - stale.back().second <= kStaleMargin)
+				stale.back().second = sample.chainage;
+			else
+				stale.emplace_back(sample.chainage, sample.chainage);
+		}
+		for (auto &stretch : stale)
+		{
+			stretch.first = std::max(low, stretch.first - kStaleMargin);
+			stretch.second = std::min(high, stretch.second + kStaleMargin);
+		}
+	}
+}
+
+void editor_mode::profile_joining::part::carry_points()
+{
+	for (auto point : entry.line.points)
+	{
+		point.chainage = origin + direction * point.chainage * scale;
+		point.joint = false;
+		if (inside(point.chainage) && false == whole.taken(point.chainage) && false == changed(point.chainage))
+			whole.points.push_back(point);
+	}
+}
+
+// the points of a stretch changed since, read from the track
+void editor_mode::profile_joining::part::read_again(std::pair<double, double> const &stretch)
+{
+	std::vector<double> chainages;
+	std::vector<double> elevations;
+	std::vector<double> grades;
+	for (auto const &sample : samples)
+		if (sample.chainage >= stretch.first - 1e-6 && sample.chainage <= stretch.second + 1e-6)
+		{
+			chainages.push_back(sample.chainage);
+			elevations.push_back(sample.position.y);
+			grades.push_back(sample.grade);
+		}
+	if (chainages.size() < 2)
+		return;
+	profile::recognition options;
+	options.minimum_length = 5.0;
+	options.detail = kStale;
+	for (auto point : profile::recognize(chainages, elevations, grades, options).points)
+	{
+		point.joint = false;
+		if (point.chainage >= 0.0 && point.chainage <= length && false == whole.taken(point.chainage))
+			whole.points.push_back(point);
+	}
+	++whole.retaken;
+}
+
+// where this route turns off the design, its height there: between two designs the line goes straight, over the switches.
+// where it runs on past the end of the design, onto track laid since, the break gets the vertical curve of the limits
+void editor_mode::profile_joining::part::add_edges()
+{
+	for (auto const edge : {low, high})
+		if (edge > 0.5 && edge < length - 0.5 && false == whole.taken(edge) && false == changed(edge))
+		{
+			profile::pvi point;
+			point.chainage = edge;
+			point.elevation = profile::elevation(entry.line, std::clamp(local(edge), 0.0, entry.length));
+			point.automatic = std::abs(edge - (edge == low ? extent_low : extent_high)) < 0.5;
+			whole.points.push_back(point);
+		}
+}
+
+// the heights of the ends of this route inside the design
+void editor_mode::profile_joining::part::take_ends()
+{
+	if (false == whole.start.has_value() && false == changed(0.0) && local(0.0) >= -0.25 && local(0.0) <= entry.length + 0.25)
+		whole.start = profile::elevation(entry.line, std::clamp(local(0.0), 0.0, entry.length));
+	if (false == whole.end.has_value() && false == changed(length) && local(length) >= -0.25 && local(length) <= entry.length + 0.25)
+		whole.end = profile::elevation(entry.line, std::clamp(local(length), 0.0, entry.length));
+}
+
+void editor_mode::profile_joining::add(stored_profile const &entry)
+{
+	part design{*this, entry};
+	if (false == design.lay() || false == design.follow())
+		return;
+	design.find_stale();
+	design.carry_points();
+	for (auto const &stretch : design.stale)
+		design.read_again(stretch);
+	design.add_edges();
+	design.take_ends();
+	covered.emplace_back(design.low, design.high);
+	++parts;
+}
+
+std::vector<profile::pvi> editor_mode::profile_joining::joined_points()
+{
 	std::ranges::sort(points, [](auto const &Left, auto const &Right) { return Left.chainage < Right.chainage; });
 	std::vector<profile::pvi> line;
 	for (auto point : points)
@@ -624,7 +717,24 @@ bool editor_mode::profile_restore_parts()
 		line.back().chainage = length;
 	line.front().radius = 0.0;
 	line.back().radius = 0.0;
-	state.line.points = std::move(line);
+	return line;
+}
+
+// the designs kept for routes lying along this one, as the lines the tracks were fitted with one by one: their points carried
+// over to the chainage of this route, straight between them where none lies, as over a switch none of them runs through
+bool editor_mode::profile_restore_parts()
+{
+	auto &state{m_profile};
+	auto const &samples{state.samples};
+	if (samples.size() < 2)
+		return false;
+	profile_joining joining{*this, state};
+	// the newer designs first: where two lie over the same stretch, the one kept later is the one meant
+	for (auto entries{m_profiles.rbegin()}; entries != m_profiles.rend(); ++entries)
+		joining.add(*entries);
+	if (joining.parts == 0)
+		return false;
+	state.line.points = joining.joined_points();
 	state.selected = -1;
 	state.changed = false;
 	profile_check();
@@ -634,9 +744,9 @@ bool editor_mode::profile_restore_parts()
 		profile_recognize();
 		return true;
 	}
-	state.status = format(STR_C("Design put together from %zu designs kept for the routes along this one, largest departure from the track %.3f m"), parts, state.departure);
-	if (retaken > 0)
-		state.status += format(STR_C("; %zu stretches changed on the track since read from it again"), retaken);
+	state.status = format(STR_C("Design put together from %zu designs kept for the routes along this one, largest departure from the track %.3f m"), joining.parts, state.departure);
+	if (joining.retaken > 0)
+		state.status += format(STR_C("; %zu stretches changed on the track since read from it again"), joining.retaken);
 	return true;
 }
 
