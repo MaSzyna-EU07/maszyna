@@ -3692,102 +3692,9 @@ void srk_tool::fix_problems()
 		m_status = status;
 }
 
-void srk_tool::set_lines(block_edit const *Edit)
+// the lines out of the station being set: what set_lines() works out step by step, each step a function
+struct srk_tool::line_setting
 {
-	begin_status();
-	auto const stem{stem_of_open()};
-	std::vector<standing_signal> standing;
-	m_signals.standing_signals(standing, true);
-	std::vector<station::line> lines;
-	std::vector<station::signal> entries;
-	std::vector<std::size_t> entry_standing;
-	if (false == lines_of_open(standing, lines, entries, entry_standing, m_status))
-		return;
-	std::vector<signal_head> heads;
-	m_signals.signal_heads(heads, true);
-	auto const controls{m_templates.standing_templates([](std::string_view const File) { return File == kControl; })};
-	auto const guards{guarded(controls)};
-	auto const facing_out = [&](station::line const &Line, standing_signal const &Signal, double const Distance) {
-		auto const way{station::point_on(Line, Distance).way};
-		return glm::dot(travel_of(Signal.yaw), glm::dvec2{way.x, way.z});
-	};
-	// of each line, 1: the automatic block, placed on a double-track line only, 2: the automatic block left as it stands, on a
-	// single-track line its signals facing both ways on a track, or with block signals the block sections of the editor don't switch,
-	// 0: the semi-automatic one
-	std::vector<char> automatic(lines.size(), 0);
-	std::vector aspects(lines.size(), 3);
-	std::vector<char> both(lines.size(), 0); // the automatic block both ways
-	std::vector<std::vector<std::size_t>> along(lines.size()); // the block signals standing along each line facing its trains
-	std::vector<std::vector<std::size_t>> wrong(lines.size()); // and facing its wrong-track trains
-	for (std::size_t index = 0; index < lines.size(); ++index)
-	{
-		auto const &line{lines[index]};
-		auto why{block_reason::single};
-		auto own{block_kind::semi};
-		auto own_why{block_reason::single};
-		std::size_t blocks{0};
-		auto const kind{block_of(line, entries[line.entry].name, standing, heads, why, own, own_why, blocks)};
-		aspects[index] = kind == block_kind::four ? 4 : 3;
-		auto hand{false};
-		auto own_both{false};
-		both[index] = both_ways(lines, index, entries[line.entry].name, standing, hand, own_both) ? 1 : 0;
-		auto switched{false};
-		for (std::size_t k = 0; k < standing.size(); ++k)
-		{
-			double distance{0.0};
-			if (block_along(line, standing[k], distance, true))
-				wrong[index].push_back(k);
-			else if (block_along(line, standing[k], distance))
-				along[index].push_back(k);
-			else
-				continue;
-			switched = switched || guards.count(ToLower(standing[k].name)) > 0;
-		}
-		if (kind != block_kind::semi)
-			automatic[index] = line.number > 0 && (along[index].empty() || switched) ? 1 : 2;
-	}
-	// the lines set: all of them, or the one a block boundary is drawn on with the other track of a double-track one
-	std::vector<char> processed(lines.size(), Edit == nullptr ? 1 : 0);
-	int edited{-1};
-	double drawn{0.0};
-	if (Edit != nullptr)
-	{
-		for (std::size_t index = 0; index < lines.size(); ++index)
-			if (entries[lines[index].entry].name == Edit->entry)
-				edited = static_cast<int>(index);
-		double gap{0.0};
-		if (edited >= 0)
-			drawn = station::distance_on(lines[edited], Edit->point, gap);
-		if (edited < 0 || gap > 5.0)
-		{
-			refuse(STR_C("The line drawn on isn't there any more"));
-			return;
-		}
-		if (automatic[edited] != 1)
-		{
-			refuse(format(STR_C("The line beyond %s has no automatic block the editor sets: choose one for it in the table of the lines"), Edit->entry.c_str()));
-			return;
-		}
-		processed[edited] = 1;
-		if (auto const partner{lines[edited].partner}; partner >= 0 && automatic[partner] == 1)
-		{
-			station::distance_on(lines[partner], station::point_on(lines[edited], drawn).point, gap);
-			processed[partner] = gap < 12.0 ? 1 : 0;
-		}
-	}
-	auto const described{line_of_open()};
-	double known{0.0};
-	auto const blocked{[&] {
-		for (std::size_t index = 0; index < lines.size(); ++index)
-			if (processed[index] && automatic[index] == 1)
-				return true;
-		return false;
-	}()};
-	if (blocked && (false == km_of_open(0.0, known) || described.empty()))
-	{
-		refuse(STR_C("Give the station its line and its km first: the block signals and the block sections are named after them"));
-		return;
-	}
 	struct planned_signal
 	{
 		station::signal::role kind{station::signal::role::block};
@@ -3806,178 +3713,463 @@ void srk_tool::set_lines(block_edit const *Edit)
 		int signal{-1}; // the entry signal of the next station standing, of the standing signals
 		double distance{0.0}; // out to it, or to where the signals of the line end
 	};
+	struct section
+	{
+		std::string name;
+		std::size_t line{0};
+		double from{0.0};
+		double to{0.0};
+		std::string guard; // the block signal at its start, empty for a station one
+		std::string wrong_guard; // the one at its end facing the wrong-track trains, empty for none
+		glm::dvec3 start{0.0};
+	};
+	struct stop
+	{
+		double distance{0.0};
+		std::string name;
+		int signal{-1}; // of the planned ones, -1 for a station signal
+		int standing{-1};
+	};
+	struct cut
+	{
+		TTrack *track{nullptr};
+		glm::dvec3 point{0.0};
+	};
+	struct counts
+	{
+		std::size_t blocks{0};
+		std::size_t discs{0};
+		std::size_t swapped{0};
+		std::size_t renamed{0};
+	};
+
+	srk_tool &tool;
+	block_edit const *Edit{nullptr};
+	std::string stem;
+	std::vector<standing_signal> standing;
+	std::vector<station::line> lines;
+	std::vector<station::signal> entries;
+	std::vector<std::size_t> entry_standing;
+	std::vector<signal_head> heads;
+	std::vector<standing_template> controls;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> guards;
+	// of each line, 1: the automatic block, placed on a double-track line only, 2: the automatic block left as it stands, on a
+	// single-track line its signals facing both ways on a track, or with block signals the block sections of the editor don't switch,
+	// 0: the semi-automatic one
+	std::vector<char> automatic;
+	std::vector<int> aspects;
+	std::vector<char> both; // the automatic block both ways
+	std::vector<std::vector<std::size_t>> along; // the block signals standing along each line facing its trains
+	std::vector<std::vector<std::size_t>> wrong; // and facing its wrong-track trains
+	// the lines set: all of them, or the one a block boundary is drawn on with the other track of a double-track one
+	std::vector<char> processed;
+	int edited{-1};
+	double drawn{0.0};
 	std::vector<planned_signal> planned;
-	std::vector<far_end> ends(lines.size());
+	std::vector<far_end> ends;
 	// the lines of the kilometrage the lines out run along, at a junction another one than the line of the station
 	std::vector<std::string> numbers;
+	// the standing signals taken away: of a boundary drawn away, of the other block left along a line
+	std::vector<char> gone;
+	std::vector<char> used; // the standing ones taken: gone, matched with a planned one, the entry signals of the stations
+	std::vector<section> sections;
+	std::vector<std::pair<std::size_t, std::string>> relinked; // standing station signals, the block signal before each
+	std::string disc_mount;
+	std::vector<cut> cuts;
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	std::unordered_set<TTrack const *> captured;
+	std::unordered_map<TTrack const *, std::vector<TTrack *>> pieces; // of each track cut, itself and the pieces cut off it
+	signal_changes changes;
+	counts count;
+
+	bool take_lines();
+	bool sort_signals(std::size_t const index);
+	bool choose_edited();
+	bool has_blocks() const;
+	void take_ends();
+	static double facing_out(station::line const &Line, standing_signal const &Signal, double const Distance);
+	double km_on(std::size_t const Index, double const Distance) const;
+	bool rising(std::size_t const Index) const;
+	double braking(std::size_t const Index) const;
+	int plan(std::size_t const index, double const Distance, std::string const &Name, int const Match, bool const Wrong);
+	int nearest_wrong(std::size_t const index, std::unordered_set<std::size_t> const &paired, double const Wanted, double &At) const;
+	void add_wrong(std::size_t const index, std::unordered_set<std::size_t> &paired, int const Normal);
+	std::optional<double> boundary_on(std::size_t const index) const;
+	void keep_blocks(std::size_t const index, std::unordered_set<std::size_t> &paired, std::optional<double> const &boundary);
+	void part_evenly(std::size_t const index, std::unordered_set<std::size_t> &Paired);
+	void plan_blocks(std::size_t const index);
+	void plan_disc(std::size_t const index);
+	bool shares_track(std::size_t const index, std::size_t const k) const;
+	void clear_other_block(std::size_t const index);
+	void plan_line(std::size_t const index);
+	void plan_lines();
+	void take_used();
+	void add_candidates(std::size_t const i, std::vector<std::tuple<double, std::size_t, std::size_t>> &candidates) const;
+	void match_places();
+	void match_names();
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names_taken() const;
+	void name_blocks();
+	std::vector<stop> stops_on(std::size_t const index) const;
+	static double joint_of(station::line const &line, stop const &Stop);
+	int twin_of(std::vector<stop> const &order, std::size_t const At) const;
+	void link_stop(std::vector<stop> const &order, std::size_t const i);
+	void add_section(std::size_t const index, std::vector<stop> const &order, std::size_t const i);
+	void part_sections(std::size_t const index);
+	void part_lines();
+	std::string template_of(planned_signal const &Signal) const;
+	bool templates_there();
+	bool add_cut(station::line const &Line, double const Distance);
+	bool check_cuts();
+	TTrack *piece_at(TTrack *Track, glm::dvec3 const &Point) const;
+	void cut_tracks();
+	std::vector<TTrack *> parts_of(std::size_t const index) const;
+	void name_part(std::size_t const index, TTrack *part);
+	void name_tracks();
+	void change_standing(planned_signal const &signal, bool const block);
+	void place(planned_signal const &signal, bool const block);
+	void change_signals();
+	void guard_section(section const &found);
+	void change_controls();
+	void finish(bool const controlled, std::size_t const removed);
+};
+
+// the signals standing, the lines beyond the entry signals with their blocks; false, told why, while there are none
+bool srk_tool::line_setting::take_lines()
+{
+	stem = tool.stem_of_open();
+	tool.m_signals.standing_signals(standing, true);
+	if (false == tool.lines_of_open(standing, lines, entries, entry_standing, tool.m_status))
+		return false;
+	tool.m_signals.signal_heads(heads, true);
+	controls = tool.m_templates.standing_templates([](std::string_view const File) { return File == kControl; });
+	guards = guarded(controls);
+	automatic.assign(lines.size(), 0);
+	aspects.assign(lines.size(), 3);
+	both.assign(lines.size(), 0);
+	along.resize(lines.size());
+	wrong.resize(lines.size());
+	for (std::size_t index = 0; index < lines.size(); ++index)
+	{
+		auto const &line{lines[index]};
+		auto why{block_reason::single};
+		auto own{block_kind::semi};
+		auto own_why{block_reason::single};
+		std::size_t blocks{0};
+		auto const kind{tool.block_of(line, entries[line.entry].name, standing, heads, why, own, own_why, blocks)};
+		aspects[index] = kind == block_kind::four ? 4 : 3;
+		auto hand{false};
+		auto own_both{false};
+		both[index] = tool.both_ways(lines, index, entries[line.entry].name, standing, hand, own_both) ? 1 : 0;
+		auto const switched{sort_signals(index)};
+		if (kind != block_kind::semi)
+			automatic[index] = line.number > 0 && (along[index].empty() || switched) ? 1 : 2;
+	}
+	return true;
+}
+
+// the block signals along the line, facing its trains and its wrong-track ones; true once one is switched by a block section
+bool srk_tool::line_setting::sort_signals(std::size_t const index)
+{
+	auto const &line{lines[index]};
+	auto switched{false};
+	for (std::size_t k = 0; k < standing.size(); ++k)
+	{
+		double distance{0.0};
+		if (block_along(line, standing[k], distance, true))
+			wrong[index].push_back(k);
+		else if (block_along(line, standing[k], distance))
+			along[index].push_back(k);
+		else
+			continue;
+		switched = switched || guards.count(ToLower(standing[k].name)) > 0;
+	}
+	return switched;
+}
+
+// the line a block boundary is drawn on and the other track of it; false, told why, when it can't be set
+bool srk_tool::line_setting::choose_edited()
+{
+	for (std::size_t index = 0; index < lines.size(); ++index)
+		if (entries[lines[index].entry].name == Edit->entry)
+			edited = static_cast<int>(index);
+	double gap{0.0};
+	if (edited >= 0)
+		drawn = station::distance_on(lines[edited], Edit->point, gap);
+	if (edited < 0 || gap > 5.0)
+	{
+		tool.refuse(STR_C("The line drawn on isn't there any more"));
+		return false;
+	}
+	if (automatic[edited] != 1)
+	{
+		tool.refuse(format(STR_C("The line beyond %s has no automatic block the editor sets: choose one for it in the table of the lines"), Edit->entry.c_str()));
+		return false;
+	}
+	processed[edited] = 1;
+	if (auto const partner{lines[edited].partner}; partner >= 0 && automatic[partner] == 1)
+	{
+		station::distance_on(lines[partner], station::point_on(lines[edited], drawn).point, gap);
+		processed[partner] = gap < 12.0 ? 1 : 0;
+	}
+	return true;
+}
+
+bool srk_tool::line_setting::has_blocks() const
+{
+	for (std::size_t index = 0; index < lines.size(); ++index)
+		if (processed[index] && automatic[index] == 1)
+			return true;
+	return false;
+}
+
+// where the lines end and the km along them
+void srk_tool::line_setting::take_ends()
+{
+	ends.resize(lines.size());
 	for (auto const &line : lines)
-		numbers.push_back(km_line(line));
-	auto const km_on = [&](std::size_t const Index, double const Distance) { return km_along(lines[Index], numbers[Index], Distance); };
-	auto const rising = [&](std::size_t const Index) { return km_rising(lines[Index], numbers[Index]); };
-	auto const braking = [&](std::size_t const Index) { return line_braking(lines[Index]); };
+		numbers.push_back(tool.km_line(line));
 	for (std::size_t index = 0; index < lines.size(); ++index)
 		ends[index].signal = next_entry(lines[index], standing, ends[index].distance);
-	// the standing signals taken away: of a boundary drawn away, of the other block left along a line
-	std::vector<char> gone(standing.size(), 0);
+}
+
+double srk_tool::line_setting::facing_out(station::line const &Line, standing_signal const &Signal, double const Distance)
+{
+	auto const way{station::point_on(Line, Distance).way};
+	return glm::dot(travel_of(Signal.yaw), glm::dvec2{way.x, way.z});
+}
+
+double srk_tool::line_setting::km_on(std::size_t const Index, double const Distance) const
+{
+	return tool.km_along(lines[Index], numbers[Index], Distance);
+}
+
+bool srk_tool::line_setting::rising(std::size_t const Index) const
+{
+	return tool.km_rising(lines[Index], numbers[Index]);
+}
+
+double srk_tool::line_setting::braking(std::size_t const Index) const
+{
+	return tool.line_braking(lines[Index]);
+}
+
+// a block signal planned on the line; its place among the planned ones
+int srk_tool::line_setting::plan(std::size_t const index, double const Distance, std::string const &Name, int const Match, bool const Wrong)
+{
+	planned_signal signal;
+	signal.name = Name;
+	signal.plate = Match >= 0 ? std::string{} : signal_shown(Name, stem);
+	signal.line = index;
+	signal.distance = Distance;
+	signal.match = Match;
+	signal.kept = Match >= 0;
+	signal.wrong = Wrong;
+	planned.push_back(std::move(signal));
+	return static_cast<int>(planned.size() - 1);
+}
+
+int srk_tool::line_setting::nearest_wrong(std::size_t const index, std::unordered_set<std::size_t> const &paired, double const Wanted, double &At) const
+{
+	auto const &line{lines[index]};
+	int found{-1};
+	auto nearest{kWrongTrack};
+	for (auto const k : wrong[index])
+	{
+		double distance{0.0};
+		block_along(line, standing[k], distance, true);
+		if (0 == gone[k] && 0 == paired.count(k) && std::abs(distance - Wanted) < nearest)
+		{
+			nearest = std::abs(distance - Wanted);
+			found = static_cast<int>(k);
+			At = distance;
+		}
+	}
+	return found;
+}
+
+// the wrong-track one: the one standing beyond the joint, else a new one there; none of one way only
+void srk_tool::line_setting::add_wrong(std::size_t const index, std::unordered_set<std::size_t> &paired, int const Normal)
+{
+	// the block signal of a boundary facing its trains before the joint, the wrong-track one beyond it
+	auto const drop{station::signal_drop * out_of(lines[index])};
+	auto at{planned[Normal].distance + 2.0 * drop};
+	auto const match{nearest_wrong(index, paired, at, at)};
+	if (match >= 0)
+		paired.insert(static_cast<std::size_t>(match));
+	if (false == both[index])
+	{
+		if (match >= 0)
+			gone[match] = 1;
+		return;
+	}
+	auto const twin{plan(index, at, match >= 0 ? standing[match].name : planned[Normal].name + "N", match, true)};
+	planned[twin].twin = Normal;
+	planned[Normal].twin = twin;
+}
+
+// the boundary drawn, the joint on the line drawn on and across on its other track
+std::optional<double> srk_tool::line_setting::boundary_on(std::size_t const index) const
+{
+	auto const &line{lines[index]};
+	std::optional<double> boundary;
+	if (static_cast<int>(index) == edited)
+		boundary = drawn;
+	else if (edited >= 0)
+		if (double gap{0.0}; true)
+			if (auto const across{station::distance_on(line, station::point_on(lines[edited], drawn).point, gap)}; gap < 12.0)
+				boundary = across;
+	return boundary;
+}
+
+// the block signals standing kept as they stand, the boundary drawn added or the ones standing at it taken away
+void srk_tool::line_setting::keep_blocks(std::size_t const index, std::unordered_set<std::size_t> &paired, std::optional<double> const &boundary)
+{
+	auto const &line{lines[index]};
+	auto const drop{station::signal_drop * out_of(line)};
+	for (auto const k : along[index])
+	{
+		double distance{0.0};
+		block_along(line, standing[k], distance);
+		if (boundary.has_value() && Edit->remove && std::abs(distance + drop - *boundary) < kBoundaryReach)
+		{
+			gone[k] = 1;
+			auto at{distance + 2.0 * drop};
+			if (auto const twin{nearest_wrong(index, paired, at, at)}; twin >= 0)
+				gone[twin] = 1;
+			continue;
+		}
+		add_wrong(index, paired, plan(index, distance, standing[k].name, static_cast<int>(k), false));
+	}
+	if (boundary.has_value() && false == Edit->remove)
+		add_wrong(index, paired, plan(index, *boundary - drop, station::block_number(km_on(index, *boundary - drop), line.number, rising(index)), -1, false));
+}
+
+// the block signals, Ie-4 § 51: the sections no shorter than the braking distance, half of it with four aspects, and no
+// longer than twice it, the line to the next station parted evenly, towards the end of the tracks a little over the
+// least each
+void srk_tool::line_setting::part_evenly(std::size_t const index, std::unordered_set<std::size_t> &Paired)
+{
+	auto const &line{lines[index]};
+	auto const &end{ends[index]};
+	auto const least{braking(index) * (aspects[index] == 4 ? 0.5 : 1.0)};
+	std::vector<double> places;
+	if (line.station || end.signal >= 0)
+	{
+		// as many on both tracks of the line, where both have the automatic block
+		auto const paired{line.partner >= 0 && line.partner < static_cast<int>(lines.size()) && automatic[line.partner] == 1};
+		auto const reach{paired ? (end.distance + ends[line.partner].distance) * 0.5 : end.distance};
+		auto const other{paired ? braking(line.partner) * (aspects[line.partner] == 4 ? 0.5 : 1.0) : least};
+		auto const sections{std::max(1.0, std::floor(reach / std::max(least, other)))};
+		for (int k = 1; k < sections; ++k)
+			places.push_back(end.distance * k / sections);
+	}
+	else
+		for (int k = 1; least * kBlockShare * k <= end.distance - 100.0; ++k)
+			places.push_back(least * kBlockShare * k);
+	for (auto const distance : places)
+		add_wrong(index, Paired, plan(index, distance, station::block_number(km_on(index, distance), line.number, rising(index)), -1, false));
+}
+
+// the block signals of a line of the automatic block
+void srk_tool::line_setting::plan_blocks(std::size_t const index)
+{
+	std::unordered_set<std::size_t> paired;
+	auto const boundary{boundary_on(index)};
+	if (false == along[index].empty() || boundary.has_value())
+		keep_blocks(index, paired, boundary);
+	else
+		part_evenly(index, paired);
+	// the wrong-track ones of no boundary taken away
+	for (auto const k : wrong[index])
+		if (0 == paired.count(k))
+			gone[k] = 1;
+}
+
+// the warning disc of the entry signal, the braking distance before it: of the semi-automatic block, or of the mixed one where
+// it's the entry signal of the wrong-track trains, on the outside of the line facing them
+void srk_tool::line_setting::plan_disc(std::size_t const index)
+{
+	auto const &line{lines[index]};
+	auto const &end{ends[index]};
+	auto const &entry{entries[line.entry]};
+	auto const mixed{automatic[index] == 1 && line.number > 0 && false == line.inbound && false == both[index] && Edit == nullptr};
+	if (automatic[index] == 0 || mixed)
+	{
+		auto const distance{std::min(braking(index), end.distance - 100.0)};
+		if (distance >= 400.0)
+		{
+			planned_signal signal;
+			signal.kind = station::signal::role::warning;
+			signal.name = stem + "to" + ToLower(entry.name);
+			signal.plate = signal_shown("to" + entry.name, {});
+			signal.line = index;
+			signal.distance = distance;
+			signal.wrong = mixed;
+			planned.push_back(std::move(signal));
+		}
+	}
+}
+
+// the line shares its track by the standing signal with one of the other block
+bool srk_tool::line_setting::shares_track(std::size_t const index, std::size_t const k) const
+{
+	auto shared{false};
+	for (std::size_t other = 0; other < lines.size() && false == shared; ++other)
+	{
+		if ((automatic[other] == 0) == (automatic[index] == 0))
+			continue;
+		double gap{0.0};
+		auto const distance{station::distance_on(lines[other], standing[k].position, gap)};
+		shared = gap < 4.5 && distance > 50.0 && distance < lines[other].length() - 1.0;
+	}
+	return shared;
+}
+
+// the signals of the other block left along the line: the warning discs of a line of the automatic block, the block signals of
+// one of the semi-automatic one
+void srk_tool::line_setting::clear_other_block(std::size_t const index)
+{
+	auto const &line{lines[index]};
+	for (std::size_t k = 0; k < standing.size(); ++k)
+	{
+		if (automatic[index] == 1 ? standing[k].kind != "warning" : std::find(along[index].begin(), along[index].end(), k) == along[index].end())
+			continue;
+		// the one of the wrong-track trains of the mixed block kept
+		if (automatic[index] == 1 && false == both[index] && wrong_disc(lines, index, standing[k]))
+			continue;
+		// not where the line shares its track with one of the other block
+		auto const shared{shares_track(index, k)};
+		double gap{0.0};
+		auto const distance{station::distance_on(line, standing[k].position, gap)};
+		if (false == shared && gap < 4.5 && distance > 50.0 && distance < line.length() - 1.0)
+			gone[k] = 1;
+	}
+}
+
+void srk_tool::line_setting::plan_line(std::size_t const index)
+{
+	if (automatic[index] == 1)
+		plan_blocks(index);
+	plan_disc(index);
+	if (Edit != nullptr || automatic[index] == 2)
+		return;
+	clear_other_block(index);
+}
+
+void srk_tool::line_setting::plan_lines()
+{
 	for (std::size_t index = 0; index < lines.size(); ++index)
 	{
 		if (false == processed[index])
 			continue;
-		auto const &line{lines[index]};
-		auto const &end{ends[index]};
-		auto const &entry{entries[line.entry]};
-		auto const least{braking(index) * (aspects[index] == 4 ? 0.5 : 1.0)};
-		// the block signal of a boundary facing its trains before the joint, the wrong-track one beyond it
-		auto const drop{station::signal_drop * out_of(line)};
-		auto const plan = [&](double const Distance, std::string const &Name, int const Match, bool const Wrong) {
-			planned_signal signal;
-			signal.name = Name;
-			signal.plate = Match >= 0 ? std::string{} : signal_shown(Name, stem);
-			signal.line = index;
-			signal.distance = Distance;
-			signal.match = Match;
-			signal.kept = Match >= 0;
-			signal.wrong = Wrong;
-			planned.push_back(std::move(signal));
-			return static_cast<int>(planned.size() - 1);
-		};
-		std::unordered_set<std::size_t> paired;
-		auto const nearest_wrong = [&](double const Wanted, double &At) {
-			int found{-1};
-			auto nearest{kWrongTrack};
-			for (auto const k : wrong[index])
-			{
-				double distance{0.0};
-				block_along(line, standing[k], distance, true);
-				if (0 == gone[k] && 0 == paired.count(k) && std::abs(distance - Wanted) < nearest)
-				{
-					nearest = std::abs(distance - Wanted);
-					found = static_cast<int>(k);
-					At = distance;
-				}
-			}
-			return found;
-		};
-		// the wrong-track one: the one standing beyond the joint, else a new one there; none of one way only
-		auto const add_wrong = [&](int const Normal) {
-			auto at{planned[Normal].distance + 2.0 * drop};
-			auto const match{nearest_wrong(at, at)};
-			if (match >= 0)
-				paired.insert(static_cast<std::size_t>(match));
-			if (false == both[index])
-			{
-				if (match >= 0)
-					gone[match] = 1;
-				return;
-			}
-			auto const twin{plan(at, match >= 0 ? standing[match].name : planned[Normal].name + "N", match, true)};
-			planned[twin].twin = Normal;
-			planned[Normal].twin = twin;
-		};
-		if (automatic[index] == 1)
-		{
-			// the boundary drawn, the joint on the line drawn on and across on its other track
-			std::optional<double> boundary;
-			if (static_cast<int>(index) == edited)
-				boundary = drawn;
-			else if (edited >= 0)
-				if (double gap{0.0}; true)
-					if (auto const across{station::distance_on(line, station::point_on(lines[edited], drawn).point, gap)}; gap < 12.0)
-						boundary = across;
-			if (false == along[index].empty() || boundary.has_value())
-			{
-				// the block signals standing kept as they stand, the boundary drawn added or the ones standing at it taken away
-				for (auto const k : along[index])
-				{
-					double distance{0.0};
-					block_along(line, standing[k], distance);
-					if (boundary.has_value() && Edit->remove && std::abs(distance + drop - *boundary) < kBoundaryReach)
-					{
-						gone[k] = 1;
-						auto at{distance + 2.0 * drop};
-						if (auto const twin{nearest_wrong(at, at)}; twin >= 0)
-							gone[twin] = 1;
-						continue;
-					}
-					add_wrong(plan(distance, standing[k].name, static_cast<int>(k), false));
-				}
-				if (boundary.has_value() && false == Edit->remove)
-					add_wrong(plan(*boundary - drop, station::block_number(km_on(index, *boundary - drop), line.number, rising(index)), -1, false));
-			}
-			else
-			{
-				// the block signals, Ie-4 § 51: the sections no shorter than the braking distance, half of it with four aspects, and no
-				// longer than twice it, the line to the next station parted evenly, towards the end of the tracks a little over the
-				// least each
-				std::vector<double> places;
-				if (line.station || end.signal >= 0)
-				{
-					// as many on both tracks of the line, where both have the automatic block
-					auto const paired{line.partner >= 0 && line.partner < static_cast<int>(lines.size()) && automatic[line.partner] == 1};
-					auto const reach{paired ? (end.distance + ends[line.partner].distance) * 0.5 : end.distance};
-					auto const other{paired ? braking(line.partner) * (aspects[line.partner] == 4 ? 0.5 : 1.0) : least};
-					auto const sections{std::max(1.0, std::floor(reach / std::max(least, other)))};
-					for (int k = 1; k < sections; ++k)
-						places.push_back(end.distance * k / sections);
-				}
-				else
-					for (int k = 1; least * kBlockShare * k <= end.distance - 100.0; ++k)
-						places.push_back(least * kBlockShare * k);
-				for (auto const distance : places)
-					add_wrong(plan(distance, station::block_number(km_on(index, distance), line.number, rising(index)), -1, false));
-			}
-			// the wrong-track ones of no boundary taken away
-			for (auto const k : wrong[index])
-				if (0 == paired.count(k))
-					gone[k] = 1;
-		}
-		// the warning disc of the entry signal, the braking distance before it: of the semi-automatic block, or of the mixed one where
-		// it's the entry signal of the wrong-track trains, on the outside of the line facing them
-		auto const mixed{automatic[index] == 1 && line.number > 0 && false == line.inbound && false == both[index] && Edit == nullptr};
-		if (automatic[index] == 0 || mixed)
-		{
-			auto const distance{std::min(braking(index), end.distance - 100.0)};
-			if (distance >= 400.0)
-			{
-				planned_signal signal;
-				signal.kind = station::signal::role::warning;
-				signal.name = stem + "to" + ToLower(entry.name);
-				signal.plate = signal_shown("to" + entry.name, {});
-				signal.line = index;
-				signal.distance = distance;
-				signal.wrong = mixed;
-				planned.push_back(std::move(signal));
-			}
-		}
-		// the signals of the other block left along the line: the warning discs of a line of the automatic block, the block signals of
-		// one of the semi-automatic one
-		if (Edit != nullptr || automatic[index] == 2)
-			continue;
-		for (std::size_t k = 0; k < standing.size(); ++k)
-		{
-			if (automatic[index] == 1 ? standing[k].kind != "warning" : std::find(along[index].begin(), along[index].end(), k) == along[index].end())
-				continue;
-			// the one of the wrong-track trains of the mixed block kept
-			if (automatic[index] == 1 && false == both[index] && wrong_disc(lines, index, standing[k]))
-				continue;
-			// not where the line shares its track with one of the other block
-			auto shared{false};
-			for (std::size_t other = 0; other < lines.size() && false == shared; ++other)
-			{
-				if ((automatic[other] == 0) == (automatic[index] == 0))
-					continue;
-				double gap{0.0};
-				auto const distance{station::distance_on(lines[other], standing[k].position, gap)};
-				shared = gap < 4.5 && distance > 50.0 && distance < lines[other].length() - 1.0;
-			}
-			double gap{0.0};
-			auto const distance{station::distance_on(line, standing[k].position, gap)};
-			if (false == shared && gap < 4.5 && distance > 50.0 && distance < line.length() - 1.0)
-				gone[k] = 1;
-		}
+		plan_line(index);
 	}
-	// the standing ones by their places, then by their names
-	std::vector<char> used(gone);
+}
+
+void srk_tool::line_setting::take_used()
+{
+	used = gone;
 	for (auto const &signal : planned)
 		if (signal.match >= 0)
 			used[signal.match] = 1;
@@ -3986,26 +4178,35 @@ void srk_tool::set_lines(block_edit const *Edit)
 	for (auto const &end : ends)
 		if (end.signal >= 0)
 			used[end.signal] = 1;
+}
+
+// the standing signals by the place of the planned one
+void srk_tool::line_setting::add_candidates(std::size_t const i, std::vector<std::tuple<double, std::size_t, std::size_t>> &candidates) const
+{
+	auto const &signal{planned[i]};
+	if (signal.match >= 0)
+		return;
+	auto const &line{lines[signal.line]};
+	auto const kind{signal.kind == station::signal::role::block ? "block" : "warning"};
+	auto const reach{signal.kind == station::signal::role::block ? 300.0 : 400.0};
+	for (std::size_t k = 0; k < standing.size(); ++k)
+	{
+		if (standing[k].kind != kind)
+			continue;
+		double gap{0.0};
+		auto const distance{station::distance_on(line, standing[k].position, gap)};
+		auto const facing{facing_out(line, standing[k], distance)};
+		if (gap < 4.5 && std::abs(distance - signal.distance) < reach && (line.inbound != signal.wrong ? -facing : facing) > 0.87)
+			candidates.emplace_back(std::abs(distance - signal.distance) + gap * 10.0, i, k);
+	}
+}
+
+// the standing ones by their places, then by their names
+void srk_tool::line_setting::match_places()
+{
 	std::vector<std::tuple<double, std::size_t, std::size_t>> candidates;
 	for (std::size_t i = 0; i < planned.size(); ++i)
-	{
-		auto const &signal{planned[i]};
-		if (signal.match >= 0)
-			continue;
-		auto const &line{lines[signal.line]};
-		auto const kind{signal.kind == station::signal::role::block ? "block" : "warning"};
-		auto const reach{signal.kind == station::signal::role::block ? 300.0 : 400.0};
-		for (std::size_t k = 0; k < standing.size(); ++k)
-		{
-			if (standing[k].kind != kind)
-				continue;
-			double gap{0.0};
-			auto const distance{station::distance_on(line, standing[k].position, gap)};
-			auto const facing{facing_out(line, standing[k], distance)};
-			if (gap < 4.5 && std::abs(distance - signal.distance) < reach && (line.inbound != signal.wrong ? -facing : facing) > 0.87)
-				candidates.emplace_back(std::abs(distance - signal.distance) + gap * 10.0, i, k);
-		}
-	}
+		add_candidates(i, candidates);
 	std::ranges::sort(candidates);
 	for (auto const &[score, i, k] : candidates)
 		if (planned[i].match < 0 && 0 == used[k])
@@ -4015,6 +4216,10 @@ void srk_tool::set_lines(block_edit const *Edit)
 			double gap{0.0};
 			planned[i].distance = station::distance_on(lines[planned[i].line], standing[k].position, gap);
 		}
+}
+
+void srk_tool::line_setting::match_names()
+{
 	for (auto &signal : planned)
 		for (std::size_t k = 0; k < standing.size() && signal.match < 0; ++k)
 			if (0 == used[k] && ToLower(standing[k].name) == ToLower(signal.name))
@@ -4022,7 +4227,11 @@ void srk_tool::set_lines(block_edit const *Edit)
 				signal.match = static_cast<int>(k);
 				used[k] = 1;
 			}
-	// a number another signal of the scenery has already gets a letter
+}
+
+// the names of the other signals of the scenery and of the ones kept, lower case
+std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> srk_tool::line_setting::names_taken() const
+{
 	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
 	for (std::size_t k = 0; k < standing.size(); ++k)
 		if (0 == used[k])
@@ -4030,6 +4239,13 @@ void srk_tool::set_lines(block_edit const *Edit)
 	for (auto const &signal : planned)
 		if (signal.kept)
 			taken.insert(ToLower(signal.name));
+	return taken;
+}
+
+// a number another signal of the scenery has already gets a letter
+void srk_tool::line_setting::name_blocks()
+{
+	auto taken{names_taken()};
 	// the wrong-track ones after their twins: 523N beside 523
 	for (auto const wrong_track : {false, true})
 		for (auto &signal : planned)
@@ -4043,171 +4259,197 @@ void srk_tool::set_lines(block_edit const *Edit)
 			taken.insert(ToLower(signal.name));
 			signal.plate = signal_shown(signal.name, stem);
 		}
-	// the block sections of each track of a double-track line, between the signals in the order the trains pass them
-	struct section
+}
+
+// the signals the trains of the line pass, in their order
+std::vector<srk_tool::line_setting::stop> srk_tool::line_setting::stops_on(std::size_t const index) const
+{
+	auto const &line{lines[index]};
+	std::vector<stop> order{{0.0, standing[entry_standing[line.entry]].name, -1, static_cast<int>(entry_standing[line.entry])}};
+	for (std::size_t i = 0; i < planned.size(); ++i)
+		if (planned[i].line == index && false == planned[i].wrong)
+			order.emplace_back(stop{planned[i].distance, planned[i].name, static_cast<int>(i), planned[i].match});
+	if (ends[index].signal >= 0)
+		order.emplace_back(stop{ends[index].distance, standing[ends[index].signal].name, -1, ends[index].signal});
+	std::ranges::sort(order, [](stop const &A, stop const &B) { return A.distance < B.distance; });
+	if (line.inbound)
+		std::ranges::reverse(order);
+	return order;
+}
+
+// the joints the trains pass the signals to: on beyond a block signal, in towards the station from an entry one
+double srk_tool::line_setting::joint_of(station::line const &line, stop const &Stop)
+{
+	if (Stop.signal >= 0)
+		return Stop.distance + (line.inbound ? -station::signal_drop : station::signal_drop);
+	return Stop.distance + (Stop.distance > 0.0 ? station::signal_drop : -station::signal_drop);
+}
+
+// the wrong-track one of a stop, the wrong-track trains pass them the other way
+int srk_tool::line_setting::twin_of(std::vector<stop> const &order, std::size_t const At) const
+{
+	return At < order.size() && order[At].signal >= 0 ? planned[order[At].signal].twin : -1;
+}
+
+// each signal told the one before it, for the trains of the line and the wrong-track ones
+void srk_tool::line_setting::link_stop(std::vector<stop> const &order, std::size_t const i)
+{
+	auto const &here{order[i]};
+	auto const block_before{i > 0 && order[i - 1].signal >= 0};
+	auto const linked{block_before ? order[i - 1].name : std::string{"none"}};
+	if (here.signal >= 0)
+		planned[here.signal].linked = linked;
+	else if (block_before && here.standing >= 0 && false == standing[here.standing].linked.empty() && ToLower(standing[here.standing].linked) != ToLower(linked))
+		relinked.emplace_back(here.standing, linked);
+	auto const wrong_before{twin_of(order, i + 1)};
+	auto const wrong_linked{wrong_before >= 0 ? planned[wrong_before].name : std::string{"none"}};
+	if (auto const twin{twin_of(order, i)}; twin >= 0)
+		planned[twin].linked = wrong_linked;
+	else if (i == 0 && here.signal < 0 && here.standing >= 0 && false == standing[here.standing].linked.empty())
 	{
-		std::string name;
-		std::size_t line{0};
-		double from{0.0};
-		double to{0.0};
-		std::string guard; // the block signal at its start, empty for a station one
-		std::string wrong_guard; // the one at its end facing the wrong-track trains, empty for none
-		glm::dvec3 start{0.0};
-	};
-	std::vector<section> sections;
-	std::vector<std::pair<std::size_t, std::string>> relinked; // standing station signals, the block signal before each
+		// the station signal the wrong-track trains come to: after the last wrong-track block signal, after none once it's gone
+		auto const &had{standing[here.standing].linked};
+		auto dropped{false};
+		for (std::size_t k = 0; k < standing.size() && false == dropped; ++k)
+			dropped = gone[k] && ToLower(standing[k].name) == ToLower(had);
+		if (ToLower(had) != ToLower(wrong_linked) && (wrong_before >= 0 || dropped))
+			relinked.emplace_back(here.standing, wrong_linked);
+	}
+}
+
+// the block section the trains end at the stop, from the one before it
+void srk_tool::line_setting::add_section(std::size_t const index, std::vector<stop> const &order, std::size_t const i)
+{
+	auto const &line{lines[index]};
+	auto const &here{order[i]};
+	auto const &before{order[i - 1]};
+	// the lower km first, as on the lines of PKP PLK: 2411-2571@LK2.1
+	auto const ascending{rising(index)};
+	auto const &low{ascending ? before : here};
+	auto const &high{ascending ? here : before};
+	section found;
+	found.name = ToLower(std::format("{}-{}@lk{}.{}", section_tag(low.name, line.number), section_tag(high.name, line.number), numbers[index], line.number));
+	found.line = index;
+	found.from = std::min(joint_of(line, before), joint_of(line, here));
+	found.to = std::max(joint_of(line, before), joint_of(line, here));
+	found.guard = before.signal >= 0 ? before.name : std::string{};
+	if (auto const twin{twin_of(order, i)}; twin >= 0)
+		found.wrong_guard = planned[twin].name;
+	found.start = station::point_on(line, before.distance).point;
+	sections.push_back(std::move(found));
+}
+
+void srk_tool::line_setting::part_sections(std::size_t const index)
+{
+	auto const order{stops_on(index)};
+	for (std::size_t i = 0; i < order.size(); ++i)
+	{
+		link_stop(order, i);
+		if (i == 0)
+			continue;
+		add_section(index, order, i);
+	}
+}
+
+// the block sections of each track of a double-track line, between the signals in the order the trains pass them
+void srk_tool::line_setting::part_lines()
+{
 	for (std::size_t index = 0; index < lines.size(); ++index)
 	{
-		auto const &line{lines[index]};
 		if (automatic[index] != 1 || false == processed[index])
 			continue;
-		struct stop
-		{
-			double distance{0.0};
-			std::string name;
-			int signal{-1}; // of the planned ones, -1 for a station signal
-			int standing{-1};
-		};
-		std::vector<stop> order{{0.0, standing[entry_standing[line.entry]].name, -1, static_cast<int>(entry_standing[line.entry])}};
-		for (std::size_t i = 0; i < planned.size(); ++i)
-			if (planned[i].line == index && false == planned[i].wrong)
-				order.emplace_back(stop{planned[i].distance, planned[i].name, static_cast<int>(i), planned[i].match});
-		if (ends[index].signal >= 0)
-			order.emplace_back(stop{ends[index].distance, standing[ends[index].signal].name, -1, ends[index].signal});
-		std::ranges::sort(order, [](stop const &A, stop const &B) { return A.distance < B.distance; });
-		if (line.inbound)
-			std::ranges::reverse(order);
-		// the joints the trains pass the signals to: on beyond a block signal, in towards the station from an entry one
-		auto const joint_of = [&](stop const &Stop) {
-			if (Stop.signal >= 0)
-				return Stop.distance + (line.inbound ? -station::signal_drop : station::signal_drop);
-			return Stop.distance + (Stop.distance > 0.0 ? station::signal_drop : -station::signal_drop);
-		};
-		// the wrong-track one of a stop, the wrong-track trains pass them the other way
-		auto const twin_of = [&](std::size_t const At) { return At < order.size() && order[At].signal >= 0 ? planned[order[At].signal].twin : -1; };
-		for (std::size_t i = 0; i < order.size(); ++i)
-		{
-			auto const &here{order[i]};
-			auto const block_before{i > 0 && order[i - 1].signal >= 0};
-			auto const linked{block_before ? order[i - 1].name : std::string{"none"}};
-			if (here.signal >= 0)
-				planned[here.signal].linked = linked;
-			else if (block_before && here.standing >= 0 && false == standing[here.standing].linked.empty() && ToLower(standing[here.standing].linked) != ToLower(linked))
-				relinked.emplace_back(here.standing, linked);
-			auto const wrong_before{twin_of(i + 1)};
-			auto const wrong_linked{wrong_before >= 0 ? planned[wrong_before].name : std::string{"none"}};
-			if (auto const twin{twin_of(i)}; twin >= 0)
-				planned[twin].linked = wrong_linked;
-			else if (i == 0 && here.signal < 0 && here.standing >= 0 && false == standing[here.standing].linked.empty())
-			{
-				// the station signal the wrong-track trains come to: after the last wrong-track block signal, after none once it's gone
-				auto const &had{standing[here.standing].linked};
-				auto dropped{false};
-				for (std::size_t k = 0; k < standing.size() && false == dropped; ++k)
-					dropped = gone[k] && ToLower(standing[k].name) == ToLower(had);
-				if (ToLower(had) != ToLower(wrong_linked) && (wrong_before >= 0 || dropped))
-					relinked.emplace_back(here.standing, wrong_linked);
-			}
-			if (i == 0)
-				continue;
-			auto const &before{order[i - 1]};
-			// the lower km first, as on the lines of PKP PLK: 2411-2571@LK2.1
-			auto const ascending{rising(index)};
-			auto const &low{ascending ? before : here};
-			auto const &high{ascending ? here : before};
-			section found;
-			found.name = ToLower(std::format("{}-{}@lk{}.{}", section_tag(low.name, line.number), section_tag(high.name, line.number), numbers[index], line.number));
-			found.line = index;
-			found.from = std::min(joint_of(before), joint_of(here));
-			found.to = std::max(joint_of(before), joint_of(here));
-			found.guard = before.signal >= 0 ? before.name : std::string{};
-			if (auto const twin{twin_of(i)}; twin >= 0)
-				found.wrong_guard = planned[twin].name;
-			found.start = station::point_on(line, before.distance).point;
-			sections.push_back(std::move(found));
-		}
+		part_sections(index);
 	}
-	// the template of a signal placed: of a block signal by the aspects of its line, of the warning disc by the entry signal it tells
-	// of, of the mount of the disc chosen
-	auto const disc_mount{m_signals.signal_mount("warning", {})};
-	auto const template_of = [&](planned_signal const &Signal) {
-		if (Signal.kind == station::signal::role::block)
-			return block_template(heads, {}, aspects[Signal.line], Signal.wrong);
-		auto const &entry{standing[entry_standing[lines[Signal.line].entry]]};
-		auto const main{std::ranges::find_if(heads, [&entry](signal_head const &Head) { return Head.file == entry.file; })};
-		return disc_template(heads, main != heads.end() ? std::to_address(main) : nullptr, disc_mount);
-	};
-	// a template for each signal placed, before any track is cut for them
-	{
-		std::vector<signal_order> wanted;
-		for (auto const &signal : planned)
-			if (signal.match < 0)
-			{
-				auto const block{signal.kind == station::signal::role::block};
-				wanted.emplace_back();
-				wanted.back().kind = block ? "block" : "warning";
-				wanted.back().file = template_of(signal);
-			}
-		if (auto const missing{m_signals.signal_templates_missing(wanted)}; false == missing.empty())
+}
+
+// the template of a signal placed: of a block signal by the aspects of its line, of the warning disc by the entry signal it tells
+// of, of the mount of the disc chosen
+std::string srk_tool::line_setting::template_of(planned_signal const &Signal) const
+{
+	if (Signal.kind == station::signal::role::block)
+		return block_template(heads, {}, aspects[Signal.line], Signal.wrong);
+	auto const &entry{standing[entry_standing[lines[Signal.line].entry]]};
+	auto const main{std::ranges::find_if(heads, [&entry](signal_head const &Head) { return Head.file == entry.file; })};
+	return disc_template(heads, main != heads.end() ? std::to_address(main) : nullptr, disc_mount);
+}
+
+// a template for each signal placed, before any track is cut for them
+bool srk_tool::line_setting::templates_there()
+{
+	std::vector<signal_order> wanted;
+	for (auto const &signal : planned)
+		if (signal.match < 0)
 		{
-			refuse(format(STR_C("The signals couldn't be placed: %s"), missing.c_str()));
-			return;
+			auto const block{signal.kind == station::signal::role::block};
+			wanted.emplace_back();
+			wanted.back().kind = block ? "block" : "warning";
+			wanted.back().file = template_of(signal);
 		}
+	if (auto const missing{tool.m_signals.signal_templates_missing(wanted)}; false == missing.empty())
+	{
+		tool.refuse(format(STR_C("The signals couldn't be placed: %s"), missing.c_str()));
+		return false;
 	}
-	// the tracks cut where the sections meet, all of it checked before any is
-	struct cut
-	{
-		TTrack *track{nullptr};
-		glm::dvec3 point{0.0};
-	};
-	std::vector<cut> cuts;
-	auto const add_cut = [&](station::line const &Line, double const Distance) -> bool {
-		auto const at{station::point_on(Line, Distance)};
-		if (at.track == nullptr || std::any_of(cuts.begin(), cuts.end(), [&](cut const &Cut) { return glm::distance(Cut.point, at.point) < 0.5; }))
-			return true;
-		auto const &ends_of{at.track->m_paths.front().points};
-		if (std::min(glm::distance(at.point, ends_of[segment_data::point::start]), glm::distance(at.point, ends_of[segment_data::point::end])) <= 0.3)
-			return true;
-		std::string reason;
-		if (false == editor_track::can_edit_geometry(*at.track, reason))
-		{
-			refuse(format(STR_C("%s can't be cut: %s"), name_of(*at.track).c_str(), reason.c_str()));
-			return false;
-		}
-		cuts.emplace_back(cut{at.track, at.point});
+	return true;
+}
+
+// the track cut at the distance along the line, unless it's cut there already or ends there; false, told why, when it can't be
+bool srk_tool::line_setting::add_cut(station::line const &Line, double const Distance)
+{
+	auto const at{station::point_on(Line, Distance)};
+	if (at.track == nullptr || std::any_of(cuts.begin(), cuts.end(), [&](cut const &Cut) { return glm::distance(Cut.point, at.point) < 0.5; }))
 		return true;
-	};
+	auto const &ends_of{at.track->m_paths.front().points};
+	if (std::min(glm::distance(at.point, ends_of[segment_data::point::start]), glm::distance(at.point, ends_of[segment_data::point::end])) <= 0.3)
+		return true;
+	std::string reason;
+	if (false == editor_track::can_edit_geometry(*at.track, reason))
+	{
+		tool.refuse(format(STR_C("%s can't be cut: %s"), name_of(*at.track).c_str(), reason.c_str()));
+		return false;
+	}
+	cuts.emplace_back(cut{at.track, at.point});
+	return true;
+}
+
+// the tracks cut where the sections meet, all of it checked before any is
+bool srk_tool::line_setting::check_cuts()
+{
 	for (auto const &found : sections)
 		if (false == add_cut(lines[found.line], found.from) || false == add_cut(lines[found.line], found.to))
-			return;
+			return false;
 	for (auto const &line : lines)
 		for (auto *part : line.tracks)
 			if (std::string reason; false == scene::Layers.editable(part, &reason) && std::any_of(sections.begin(), sections.end(), [&](section const &Found) { return &lines[Found.line] == &line; }))
 			{
-				refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
-				return;
+				tool.refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
+				return false;
 			}
-	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::vector<TTrack *> created;
-	std::unordered_set<TTrack const *> captured;
-	std::unordered_map<TTrack const *, std::vector<TTrack *>> pieces; // of each track cut, itself and the pieces cut off it
-	auto const piece_at = [&](TTrack *Track, glm::dvec3 const &Point) {
-		auto found{pieces.find(Track)};
-		if (found == pieces.end())
-			return Track;
-		TTrack *best{Track};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (auto *piece : found->second)
+	return true;
+}
+
+// of the track and the pieces cut off it, the one the point lies on
+TTrack *srk_tool::line_setting::piece_at(TTrack *Track, glm::dvec3 const &Point) const
+{
+	auto found{pieces.find(Track)};
+	if (found == pieces.end())
+		return Track;
+	TTrack *best{Track};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (auto *piece : found->second)
+	{
+		auto const point{editor_track::point_at(*piece, editor_track::nearest_parameter(*piece, Point))};
+		if (auto const distance{glm::distance(point, Point)}; distance < nearest)
 		{
-			auto const point{editor_track::point_at(*piece, editor_track::nearest_parameter(*piece, Point))};
-			if (auto const distance{glm::distance(point, Point)}; distance < nearest)
-			{
-				nearest = distance;
-				best = piece;
-			}
+			nearest = distance;
+			best = piece;
 		}
-		return best;
-	};
+	}
+	return best;
+}
+
+void srk_tool::line_setting::cut_tracks()
+{
 	for (auto const &entry : cuts)
 	{
 		auto *track{piece_at(entry.track, entry.point)};
@@ -4216,7 +4458,7 @@ void srk_tool::set_lines(block_edit const *Edit)
 		if (std::min(glm::distance(entry.point, ends_of[segment_data::point::start]), glm::distance(entry.point, ends_of[segment_data::point::end])) <= 0.3)
 			continue;
 		if (captured.insert(track).second)
-			before.emplace_back(track, editor_track::capture(*track));
+			states.emplace_back(track, editor_track::capture(*track));
 		if (auto *piece{editor_track::split_path(*track, parameter)})
 		{
 			created.push_back(piece);
@@ -4227,168 +4469,236 @@ void srk_tool::set_lines(block_edit const *Edit)
 			list.push_back(piece);
 		}
 	}
-	// the sections named, each track by its middle
+}
+
+std::vector<TTrack *> srk_tool::line_setting::parts_of(std::size_t const index) const
+{
+	std::vector<TTrack *> parts;
+	for (auto *track : lines[index].tracks)
+	{
+		auto const found{pieces.find(track)};
+		if (found == pieces.end())
+			parts.push_back(track);
+		else
+			parts.insert(parts.end(), found->second.begin(), found->second.end());
+	}
+	return parts;
+}
+
+void srk_tool::line_setting::name_part(std::size_t const index, TTrack *part)
+{
+	double gap{0.0};
+	auto const distance{station::distance_on(lines[index], editor_track::point_at(*part, 0.5), gap)};
+	if (gap > 1.0)
+		return;
+	auto const found{std::find_if(sections.begin(), sections.end(), [&](section const &Section) { return Section.line == index && distance > Section.from && distance < Section.to; })};
+	if (found == sections.end() || (part->Isolated.size() == 1 && ToLower(part->Isolated.front()->asName) == found->name))
+		return;
+	if (captured.insert(part).second)
+		states.emplace_back(part, editor_track::capture(*part));
+	editor_track::isolated(*part, {found->name});
+}
+
+// the sections named, each track by its middle
+void srk_tool::line_setting::name_tracks()
+{
 	for (std::size_t index = 0; index < lines.size(); ++index)
 	{
 		if (false == processed[index])
 			continue;
-		std::vector<TTrack *> parts;
-		for (auto *track : lines[index].tracks)
-		{
-			auto const found{pieces.find(track)};
-			if (found == pieces.end())
-				parts.push_back(track);
-			else
-				parts.insert(parts.end(), found->second.begin(), found->second.end());
-		}
+		auto const parts{parts_of(index)};
 		for (auto *part : parts)
-		{
-			double gap{0.0};
-			auto const distance{station::distance_on(lines[index], editor_track::point_at(*part, 0.5), gap)};
-			if (gap > 1.0)
-				continue;
-			auto const found{std::find_if(sections.begin(), sections.end(), [&](section const &Section) { return Section.line == index && distance > Section.from && distance < Section.to; })};
-			if (found == sections.end() || (part->Isolated.size() == 1 && ToLower(part->Isolated.front()->asName) == found->name))
-				continue;
-			if (captured.insert(part).second)
-				before.emplace_back(part, editor_track::capture(*part));
-			editor_track::isolated(*part, {found->name});
-		}
+			name_part(index, part);
 	}
-	// the signals placed on the track the trains run on up to them
-	signal_changes changes;
-	std::size_t blocks{0};
-	std::size_t discs{0};
-	std::size_t swapped{0};
-	std::size_t renamed{0};
+}
+
+// a standing signal of the line: its name, the signal before it, the template of the aspects of its line
+void srk_tool::line_setting::change_standing(planned_signal const &signal, bool const block)
+{
+	auto const &found{standing[signal.match]};
+	auto const relink{block && false == found.linked.empty() && ToLower(found.linked) != ToLower(signal.linked)};
+	if (ToLower(found.name) != ToLower(signal.name) || relink)
+		changes.renamed.emplace_back(signal_rename{found.instance, signal.name, signal.plate, relink ? signal.linked : std::string{}});
+	if (ToLower(found.name) != ToLower(signal.name))
+		++count.renamed;
+	// of the aspects of its line
+	auto const head{std::ranges::find_if(heads, [&](signal_head const &Head) { return Head.file == found.file; })};
+	if (block && head != heads.end() && head->aspects != 0 && (head->aspects != aspects[signal.line] || (head->lean == "right") != signal.wrong))
+		if (auto const other{block_template(heads, found.file, aspects[signal.line], signal.wrong)}; false == other.empty() && other != found.file)
+		{
+			changes.files.emplace_back(found.instance, other);
+			++count.swapped;
+		}
+}
+
+void srk_tool::line_setting::place(planned_signal const &signal, bool const block)
+{
+	auto const &line{lines[signal.line]};
+	// its trains run in, the wrong-track ones of an outbound track too; a wrong-track one stands on the outside, on their left
+	auto const inbound{line.inbound != signal.wrong};
+	auto const at{station::point_on(line, signal.distance)};
+	auto const approach{station::point_on(line, signal.distance + (inbound ? 1.0 : -1.0))};
+	signal_order order;
+	order.track = piece_at(approach.track, approach.point);
+	order.point = at.point;
+	order.facing = inbound == approach.outward ? -1 : 1;
+	order.side = signal.wrong ? -order.facing : order.facing;
+	order.kind = block ? "block" : "warning";
+	order.file = template_of(signal);
+	order.name = signal.name;
+	order.plate = signal.plate;
+	order.linked = signal.linked;
+	changes.placed.push_back(std::move(order));
+	++(block ? count.blocks : count.discs);
+}
+
+// the signals placed on the track the trains run on up to them
+void srk_tool::line_setting::change_signals()
+{
 	for (auto const &signal : planned)
 	{
 		auto const block{signal.kind == station::signal::role::block};
 		if (signal.match >= 0)
 		{
-			auto const &found{standing[signal.match]};
-			auto const relink{block && false == found.linked.empty() && ToLower(found.linked) != ToLower(signal.linked)};
-			if (ToLower(found.name) != ToLower(signal.name) || relink)
-				changes.renamed.emplace_back(signal_rename{found.instance, signal.name, signal.plate, relink ? signal.linked : std::string{}});
-			if (ToLower(found.name) != ToLower(signal.name))
-				++renamed;
-			// of the aspects of its line
-			auto const head{std::ranges::find_if(heads, [&](signal_head const &Head) { return Head.file == found.file; })};
-			if (block && head != heads.end() && head->aspects != 0 && (head->aspects != aspects[signal.line] || (head->lean == "right") != signal.wrong))
-				if (auto const other{block_template(heads, found.file, aspects[signal.line], signal.wrong)}; false == other.empty() && other != found.file)
-				{
-					changes.files.emplace_back(found.instance, other);
-					++swapped;
-				}
+			change_standing(signal, block);
 			continue;
 		}
-		auto const &line{lines[signal.line]};
-		// its trains run in, the wrong-track ones of an outbound track too; a wrong-track one stands on the outside, on their left
-		auto const inbound{line.inbound != signal.wrong};
-		auto const at{station::point_on(line, signal.distance)};
-		auto const approach{station::point_on(line, signal.distance + (inbound ? 1.0 : -1.0))};
-		signal_order order;
-		order.track = piece_at(approach.track, approach.point);
-		order.point = at.point;
-		order.facing = inbound == approach.outward ? -1 : 1;
-		order.side = signal.wrong ? -order.facing : order.facing;
-		order.kind = block ? "block" : "warning";
-		order.file = template_of(signal);
-		order.name = signal.name;
-		order.plate = signal.plate;
-		order.linked = signal.linked;
-		changes.placed.push_back(std::move(order));
-		++(block ? blocks : discs);
+		place(signal, block);
 	}
 	for (auto const &[index, linked] : relinked)
 		changes.renamed.emplace_back(standing[index].instance, standing[index].name, std::string{}, linked);
 	for (std::size_t k = 0; k < standing.size(); ++k)
 		if (gone[k])
 			changes.removed.push_back(standing[k].instance);
-	auto const removed{changes.removed.size()};
+}
+
+// the control of the block section: the one standing with its signals, a new one, none for a section without block signals
+void srk_tool::line_setting::guard_section(section const &found)
+{
+	auto const already{std::find_if(controls.begin(), controls.end(), [&](standing_template const &Control) { return false == Control.values.empty() && ToLower(Control.values[0]) == found.name; })};
+	if (found.guard.empty() && found.wrong_guard.empty())
+	{
+		// guarded by station signals only, once its wrong-track signal is gone
+		if (already != controls.end())
+			changes.removed.push_back(already->instance);
+		return;
+	}
+	std::array<std::string, 2> const guards_of{found.guard.empty() ? found.wrong_guard : found.guard, found.wrong_guard.empty() ? found.guard : found.wrong_guard};
+	if (already != controls.end())
+	{
+		auto values{already->values};
+		values.resize(std::max<std::size_t>(values.size(), 7));
+		auto differ{false};
+		for (std::size_t k = 0; k < guards_of.size(); ++k)
+			if (ToLower(values[5 + k]) != ToLower(guards_of[k]))
+			{
+				values[5 + k] = guards_of[k];
+				differ = true;
+			}
+		if (differ)
+			changes.values.emplace_back(already->instance, std::move(values));
+		return;
+	}
+	template_item item;
+	item.file = kControl;
+	item.location = found.start;
+	item.described = true;
+	item.values["name"] = found.name;
+	item.values["#6"] = guards_of[0];
+	item.values["#7"] = guards_of[1];
+	changes.others.push_back(std::move(item));
+}
+
+void srk_tool::line_setting::change_controls()
+{
+	for (auto const &found : sections)
+		guard_section(found);
+	// those of the sections gone from the lines set taken away with them
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> named;
+	for (auto const &found : sections)
+		named.insert(found.name);
+	for (auto const &standing_control : controls)
+	{
+		if (standing_control.values.empty() || named.count(ToLower(standing_control.values[0])) > 0)
+			continue;
+		for (std::size_t index = 0; index < lines.size(); ++index)
+		{
+			double gap{0.0};
+			auto const distance{station::distance_on(lines[index], standing_control.location, gap)};
+			if (processed[index] && automatic[index] != 2 && gap < 4.5 && distance > 0.0 && distance < lines[index].length())
+			{
+				changes.removed.push_back(standing_control.instance);
+				break;
+			}
+		}
+	}
+}
+
+void srk_tool::line_setting::finish(bool const controlled, std::size_t const removed)
+{
+	if (changes.placed.empty() && changes.renamed.empty() && changes.others.empty() && changes.values.empty() && changes.files.empty() && changes.removed.empty() && states.empty() && created.empty())
+	{
+		tool.m_status = STR_C("The lines are set already");
+		return;
+	}
+	std::string error;
+	auto const touched{false == states.empty() || false == created.empty()};
+	tool.m_signals.signal_batch(changes, std::move(states), std::move(created), error);
+	if (false == error.empty())
+	{
+		tool.refuse(format(STR_C("The signals couldn't be placed: %s"), error.c_str()) + (touched ? ". " + STR("Ctrl+Z takes back the tracks cut") : std::string{}));
+		return;
+	}
+	tool.m_status = format(STR_P("%zu block signal placed", "%zu block signals placed", count.blocks), count.blocks) + ", " + format(STR_P("%zu warning disc", "%zu warning discs", count.discs), count.discs) + ", " +
+	           format(STR_P("%zu renamed", "%zu renamed", count.renamed), count.renamed) + ", " + format(STR_P("%zu block section", "%zu block sections", sections.size()), sections.size());
+	if (removed > 0)
+		tool.m_status += ", " + format(STR_P("%zu signal taken away", "%zu signals taken away", removed), removed);
+	if (count.swapped > 0)
+		tool.m_status += ", " + format(STR_P("%zu given the template of the aspects of its line", "%zu given the templates of the aspects of their lines", count.swapped), count.swapped);
+	tool.m_status += ". " + STR("Ctrl+Z takes it back");
+	if (false == controlled && std::any_of(sections.begin(), sections.end(), [](section const &Found) { return false == Found.guard.empty(); }))
+		tool.m_status += "\n" + format(STR_C("%s isn't in the scenery folder: the block signals won't change their lights"), kControl);
+}
+
+void srk_tool::set_lines(block_edit const *Edit)
+{
+	begin_status();
+	line_setting work{*this, Edit};
+	if (false == work.take_lines())
+		return;
+	work.processed.assign(work.lines.size(), Edit == nullptr ? 1 : 0);
+	if (Edit != nullptr && false == work.choose_edited())
+		return;
+	auto const described{line_of_open()};
+	double known{0.0};
+	auto const blocked{work.has_blocks()};
+	if (blocked && (false == km_of_open(0.0, known) || described.empty()))
+	{
+		refuse(STR_C("Give the station its line and its km first: the block signals and the block sections are named after them"));
+		return;
+	}
+	work.take_ends();
+	work.gone.assign(work.standing.size(), 0);
+	work.plan_lines();
+	work.take_used();
+	work.match_places();
+	work.match_names();
+	work.name_blocks();
+	work.part_lines();
+	work.disc_mount = m_signals.signal_mount("warning", {});
+	if (false == work.templates_there() || false == work.check_cuts())
+		return;
+	work.cut_tracks();
+	work.name_tracks();
+	work.change_signals();
+	auto const removed{work.changes.removed.size()};
 	// the block signals switched by the sections they guard, the wrong-track one the 7th, or the one guard twice
 	include_info control;
 	std::string missing;
 	auto const controlled{editor_includes::load(kControl, control, missing)};
 	if (controlled)
-	{
-		for (auto const &found : sections)
-		{
-			auto const already{std::find_if(controls.begin(), controls.end(), [&](standing_template const &Control) { return false == Control.values.empty() && ToLower(Control.values[0]) == found.name; })};
-			if (found.guard.empty() && found.wrong_guard.empty())
-			{
-				// guarded by station signals only, once its wrong-track signal is gone
-				if (already != controls.end())
-					changes.removed.push_back(already->instance);
-				continue;
-			}
-			std::array<std::string, 2> const guards_of{found.guard.empty() ? found.wrong_guard : found.guard, found.wrong_guard.empty() ? found.guard : found.wrong_guard};
-			if (already != controls.end())
-			{
-				auto values{already->values};
-				values.resize(std::max<std::size_t>(values.size(), 7));
-				auto differ{false};
-				for (std::size_t k = 0; k < guards_of.size(); ++k)
-					if (ToLower(values[5 + k]) != ToLower(guards_of[k]))
-					{
-						values[5 + k] = guards_of[k];
-						differ = true;
-					}
-				if (differ)
-					changes.values.emplace_back(already->instance, std::move(values));
-				continue;
-			}
-			template_item item;
-			item.file = kControl;
-			item.location = found.start;
-			item.described = true;
-			item.values["name"] = found.name;
-			item.values["#6"] = guards_of[0];
-			item.values["#7"] = guards_of[1];
-			changes.others.push_back(std::move(item));
-		}
-		// those of the sections gone from the lines set taken away with them
-		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> named;
-		for (auto const &found : sections)
-			named.insert(found.name);
-		for (auto const &standing_control : controls)
-		{
-			if (standing_control.values.empty() || named.count(ToLower(standing_control.values[0])) > 0)
-				continue;
-			for (std::size_t index = 0; index < lines.size(); ++index)
-			{
-				double gap{0.0};
-				auto const distance{station::distance_on(lines[index], standing_control.location, gap)};
-				if (processed[index] && automatic[index] != 2 && gap < 4.5 && distance > 0.0 && distance < lines[index].length())
-				{
-					changes.removed.push_back(standing_control.instance);
-					break;
-				}
-			}
-		}
-	}
-	if (changes.placed.empty() && changes.renamed.empty() && changes.others.empty() && changes.values.empty() && changes.files.empty() && changes.removed.empty() && before.empty() && created.empty())
-	{
-		m_status = STR_C("The lines are set already");
-		return;
-	}
-	std::string error;
-	auto const touched{false == before.empty() || false == created.empty()};
-	m_signals.signal_batch(changes, std::move(before), std::move(created), error);
-	if (false == error.empty())
-	{
-		refuse(format(STR_C("The signals couldn't be placed: %s"), error.c_str()) + (touched ? ". " + STR("Ctrl+Z takes back the tracks cut") : std::string{}));
-		return;
-	}
-	m_status = format(STR_P("%zu block signal placed", "%zu block signals placed", blocks), blocks) + ", " + format(STR_P("%zu warning disc", "%zu warning discs", discs), discs) + ", " +
-	           format(STR_P("%zu renamed", "%zu renamed", renamed), renamed) + ", " + format(STR_P("%zu block section", "%zu block sections", sections.size()), sections.size());
-	if (removed > 0)
-		m_status += ", " + format(STR_P("%zu signal taken away", "%zu signals taken away", removed), removed);
-	if (swapped > 0)
-		m_status += ", " + format(STR_P("%zu given the template of the aspects of its line", "%zu given the templates of the aspects of their lines", swapped), swapped);
-	m_status += ". " + STR("Ctrl+Z takes it back");
-	if (false == controlled && std::any_of(sections.begin(), sections.end(), [](section const &Found) { return false == Found.guard.empty(); }))
-		m_status += "\n" + format(STR_C("%s isn't in the scenery folder: the block signals won't change their lights"), kControl);
+		work.change_controls();
+	work.finish(controlled, removed);
 }
 
 void srk_tool::survey_signals()
