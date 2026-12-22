@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <map>
 #include <set>
+#include <span>
 #include <sstream>
 
 namespace alignment_store
@@ -840,7 +841,7 @@ namespace
 {
 
 // the records the tracks lay along
-std::set<std::size_t> alongRecords(std::vector<TTrack *> const &Tracks)
+std::set<std::size_t> alongRecords(std::span<TTrack *const> const Tracks)
 {
 	std::set<std::size_t> touched;
 	for (auto const *track : Tracks)
