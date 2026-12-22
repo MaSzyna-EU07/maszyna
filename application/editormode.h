@@ -3731,6 +3731,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the template the signals of the kind are placed with, and the list of the others of the kind
 	void render_signal_kind(int const Kind);
 	void render_signal_kind_list(int const Kind, int const Chosen);
+	// draws over the view: the projection, the list and the marks of the signals, in editormodesignal.cpp
+	struct signal_pen;
+	void draw_signal_reads(signal_pen const &Pen, signal_standing const &Standing, bool const Selected) const;
+	// the signal at Index of the ones standing
+	void draw_signal_standing(signal_pen const &Pen, int const Index) const;
+	void draw_signal_preview(signal_pen const &Pen, signal_spot const &Spot, ImU32 const Colour, bool const Read) const;
+	// the signal placed, dragged, or placed by a click at the cursor
+	void draw_signal_placing(signal_pen const &Pen) const;
+	void draw_signal_gauge(signal_pen const &Pen) const;
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

@@ -4000,13 +4000,34 @@ void editor_mode::render_signal_defaults(signal_template const *Armed)
 	ImGui::EndTable();
 }
 
-void editor_mode::draw_signal_overlay() const
+namespace
 {
-	auto const &tool{m_signal};
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	glm::dvec3 const camera{Global.pCamera.Pos};
-	auto const arrow = [&](glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour) {
+
+ImU32 dimmed(ImU32 const Colour)
+{
+	return (Colour & 0x00FFFFFFu) | (static_cast<ImU32>(160) << IM_COL32_A_SHIFT);
+}
+
+ImU32 standing_colour(bool const Selected, bool const Hovered, bool const Unread)
+{
+	if (Selected)
+		return overlay_color::selected;
+	if (Hovered)
+		return overlay_color::highlight;
+	return Unread ? overlay_color::invalid : IM_COL32(255, 210, 60, 160);
+}
+
+} // namespace
+
+struct editor_mode::signal_pen
+{
+	screen_projection projection;
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 lift{0.0, kRailTop + 0.05, 0.0};
+	ImU32 outline{IM_COL32(15, 15, 25, 170)};
+
+	void arrow(glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour) const
+	{
 		glm::dvec3 const tip{From.x + Direction.x * 6.0, From.y, From.z + Direction.y * 6.0};
 		ImVec2 a;
 		ImVec2 b;
@@ -4021,17 +4042,18 @@ void editor_mode::draw_signal_overlay() const
 		ImVec2 const unit{dx / size, dy / size};
 		ImVec2 const side{-unit.y, unit.x};
 		drawlist->AddTriangleFilled(ImVec2(b.x + unit.x * 9.0f, b.y + unit.y * 9.0f), ImVec2(b.x + side.x * 6.0f, b.y + side.y * 6.0f), ImVec2(b.x - side.x * 6.0f, b.y - side.y * 6.0f), Colour);
-	};
-	auto const mast = [&](glm::dvec3 const &Foot, ImU32 const Colour, float const Width) { projection.line(drawlist, Foot, Foot + glm::dvec3{0.0, kSignalHead, 0.0}, Colour, Width); };
-	// a path reading a signal: a thick band along it over the rails, outlined dark to stand out of the ballast, arrows of the way of
-	// the trains reading it along the band, a line from the foot of the signal to the path, the event and the path named on a plate
-	glm::dvec3 const lift{0.0, kRailTop + 0.05, 0.0};
-	ImU32 const outline{IM_COL32(15, 15, 25, 170)};
-	auto const thick = [&](glm::dvec3 const &A, glm::dvec3 const &B, ImU32 const Colour, float const Width) {
+	}
+	void mast(glm::dvec3 const &Foot, ImU32 const Colour, float const Width) const
+	{
+		projection.line(drawlist, Foot, Foot + glm::dvec3{0.0, kSignalHead, 0.0}, Colour, Width);
+	}
+	void thick(glm::dvec3 const &A, glm::dvec3 const &B, ImU32 const Colour, float const Width) const
+	{
 		projection.line(drawlist, A, B, outline, Width + 3.0f);
 		projection.line(drawlist, A, B, Colour, Width);
-	};
-	auto const read_arrow = [&](glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour, float const Width) {
+	}
+	void read_arrow(glm::dvec3 const &From, glm::dvec2 const &Direction, ImU32 const Colour, float const Width) const
+	{
 		ImVec2 a;
 		ImVec2 b;
 		if (false == projection.project(From, a) || false == projection.project(glm::dvec3{From.x + Direction.x * 4.0, From.y, From.z + Direction.y * 4.0}, b))
@@ -4049,8 +4071,9 @@ void editor_mode::draw_signal_overlay() const
 		ImVec2 const right{b.x - side.x * head * 0.7f, b.y - side.y * head * 0.7f};
 		drawlist->AddTriangleFilled(tip, left, right, Colour);
 		drawlist->AddTriangle(tip, left, right, outline, 1.5f);
-	};
-	auto const plate = [&](glm::dvec3 const &At, ImU32 const Colour, std::string const &Text) {
+	}
+	void plate(glm::dvec3 const &At, ImU32 const Colour, std::string const &Text) const
+	{
 		ImVec2 at;
 		if (false == projection.project(At, at))
 			return;
@@ -4060,8 +4083,11 @@ void editor_mode::draw_signal_overlay() const
 		ImVec2 const corner{at.x + 10.0f, at.y + 8.0f};
 		drawlist->AddRectFilled(ImVec2(corner.x - 4.0f, corner.y - 2.0f), ImVec2(corner.x + extent.x + 4.0f, corner.y + extent.y + 2.0f), IM_COL32(15, 15, 25, 210), 4.0f);
 		drawlist->AddText(font, size, corner, Colour, Text.c_str());
-	};
-	auto const reading = [&](TTrack const &Track, int const List, glm::dvec3 const &Foot, ImU32 const Colour, float const Width) {
+	}
+	// a path reading a signal: a thick band along it over the rails, outlined dark to stand out of the ballast, arrows of the way of
+	// the trains reading it along the band, a line from the foot of the signal to the path, the event and the path named on a plate
+	void reading(TTrack const &Track, int const List, glm::dvec3 const &Foot, ImU32 const Colour, float const Width) const
+	{
 		if (Track.m_paths.empty())
 			return;
 		auto const way{List % 3 == 1 ? -1.0 : 1.0};
@@ -4090,11 +4116,11 @@ void editor_mode::draw_signal_overlay() const
 		auto const closest{bezier{Track.m_paths[path]}.point(parameter) + lift};
 		thick(Foot, closest, Colour, std::max(2.0f, Width * 0.5f));
 		plate(closest, Colour, format("%s %s", editor_track::event_keyword(List), name_of(Track).c_str()));
-	};
-	auto const dim = [](ImU32 const Colour) { return (Colour & 0x00FFFFFFu) | (static_cast<ImU32>(160) << IM_COL32_A_SHIFT); };
+	}
 	// the way of a signal along its track to the switch ahead, a bar across at the place, how far written there, and its distance from
 	// the axis of the track by its foot
-	auto const way = [&](signal_spot const &Spot, track_trace::danger const &Danger) {
+	void way_ahead(signal_spot const &Spot, track_trace::danger const &Danger) const
+	{
 		plate(Spot.axis + lift, IM_COL32(220, 220, 220, 235), format(STR_C("%.2f m from the axis"), Spot.offset));
 		if (Danger.what == track_trace::danger::kind::none || Danger.line.size() < 2)
 			return;
@@ -4104,11 +4130,11 @@ void editor_mode::draw_signal_overlay() const
 		// a dimension line by the track on the side of the signal, off the band of the path reading it
 		auto const sign{glm::dot(right_of(Spot.travel), plan_of(Spot.position) - plan_of(Spot.axis)) >= 0.0 ? 1.0 : -1.0};
 		std::pair<TTrack *, int> unused;
-		auto const across_at = [&](double const Distance) {
+		auto const across_at = [&Danger, &unused](double const Distance) {
 			auto const along{plan_of(Danger.at(Distance + 1.0, unused) - Danger.at(Distance - 1.0, unused))};
 			return glm::length(along) > 1e-6 ? right_of(glm::normalize(along)) : glm::dvec2{0.0};
 		};
-		auto const aside = [&](double const Distance, double const Off) {
+		auto const aside = [this, &across_at, &Danger, &unused, sign](double const Distance, double const Off) {
 			auto const across{across_at(Distance) * sign * Off};
 			return Danger.at(Distance, unused) + lift + glm::dvec3{across.x, 0.0, across.y};
 		};
@@ -4126,82 +4152,115 @@ void editor_mode::draw_signal_overlay() const
 		thick(aside(0.0, kWayAside - 0.5), aside(0.0, kWayAside + 0.5), colour, 3.0f);
 		thick(aside(Danger.distance, -2.5), aside(Danger.distance, 2.5), colour, 4.0f);
 		plate(aside(Danger.distance, kWayAside), colour, danger_text(Danger));
-	};
-	for (int i = 0; i < static_cast<int>(tool.standing.size()); ++i)
-	{
-		auto const &standing{tool.standing[i]};
-		auto const &location{standing.include.location};
-		if (glm::distance(location, camera) > kSignalRange)
-			continue;
-		auto const selected{standing.include.instance == tool.selected};
-		auto const hovered{m_intent.what == track_intent::kind::signal_move && m_intent.index == i};
-		auto const unread{false == standing.read.empty() && standing.track == nullptr};
-		auto const colour{selected ? overlay_color::selected : hovered ? overlay_color::highlight : unread ? overlay_color::invalid : IM_COL32(255, 210, 60, 160)};
-		mast(location, colour, selected || hovered ? 3.0f : 1.5f);
-		ImVec2 head;
-		if ((selected || hovered || unread) && projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
-		{
-			auto const label{standing.name + (unread ? std::string{"  "} + STR(" not read") : std::string{})};
-			drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
-		}
-		if (selected && false == tool.moving)
-			if (auto const &metre{signal_metre_of(standing)}; metre.valid)
-				way(metre.spot, metre.danger);
-		if (selected || hovered)
-		{
-			arrow(location, travel_of(standing.include.yaw), colour);
-			// not while it is dragged: the read it gets where it is dropped is drawn then
-			if (false == (selected && tool.moving && tool.moved_valid))
-				for (auto const &[track, list] : standing.reads)
-					reading(*track, list, location, selected ? kReadColour : dim(kReadColour), selected ? 7.0f : 4.0f);
-		}
 	}
-	// the path a click gives the read of the selected signal to
-	if (tool.picking_read && m_intent.what == track_intent::kind::signal_read && m_intent.track != nullptr)
-		if (auto const *picked{signal_standing_of(tool.selected)}; picked != nullptr)
-			reading(*m_intent.track, signal_read_list(*picked, *m_intent.track, m_intent.path), picked->include.location, overlay_color::highlight, 8.0f);
-	auto const preview = [&](signal_spot const &Spot, ImU32 const Colour, bool const Read) {
-		projection.line(drawlist, Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.position, Colour, 2.0f);
-		mast(Spot.position, Colour, 3.0f);
-		arrow(Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.travel, Colour);
-		if (Read && Spot.reader != nullptr)
-			reading(*Spot.reader, Spot.reader_list, Spot.position, kReadColour, 6.0f);
-		way(Spot, signal_danger(Spot));
-		ImVec2 head;
-		auto const *armed{signal_armed()};
-		if (armed != nullptr && false == armed->lamps.empty() && projection.project(Spot.position + glm::dvec3{0.0, kSignalHead, 0.0}, head))
-		{
-			auto const lamps{static_cast<int>(armed->lamps.size())};
-			drawlist->AddRectFilled(ImVec2(head.x - 6.0f, head.y - 4.0f), ImVec2(head.x + 6.0f, head.y + lamps * 10.0f), IM_COL32(20, 20, 20, 220), 3.0f);
-			for (int i = 0; i < lamps; ++i)
-				drawlist->AddCircleFilled(ImVec2(head.x, head.y + 1.0f + i * 10.0f), 4.0f, lamp_colour(armed->lamps[i]));
-		}
-	};
+};
+
+void editor_mode::draw_signal_reads(signal_pen const &Pen, signal_standing const &Standing, bool const Selected) const
+{
+	// not while it is dragged: the read it gets where it is dropped is drawn then
+	if (Selected && m_signal.moving && m_signal.moved_valid)
+		return;
+	for (auto const &[track, list] : Standing.reads)
+		Pen.reading(*track, list, Standing.include.location, Selected ? kReadColour : dimmed(kReadColour), Selected ? 7.0f : 4.0f);
+}
+
+void editor_mode::draw_signal_standing(signal_pen const &Pen, int const Index) const
+{
+	auto const &tool{m_signal};
+	auto const &standing{tool.standing[Index]};
+	auto const &location{standing.include.location};
+	auto const selected{standing.include.instance == tool.selected};
+	auto const hovered{m_intent.what == track_intent::kind::signal_move && m_intent.index == Index};
+	auto const unread{false == standing.read.empty() && standing.track == nullptr};
+	auto const colour{standing_colour(selected, hovered, unread)};
+	Pen.mast(location, colour, selected || hovered ? 3.0f : 1.5f);
+	ImVec2 head;
+	if ((selected || hovered || unread) && Pen.projection.project(location + glm::dvec3{0.0, kSignalHead, 0.0}, head))
+	{
+		auto const label{standing.name + (unread ? std::string{"  "} + STR(" not read") : std::string{})};
+		Pen.drawlist->AddText(ImVec2(head.x + 6.0f, head.y - 6.0f), colour, label.c_str());
+	}
+	if (selected && false == tool.moving)
+		if (auto const &metre{signal_metre_of(standing)}; metre.valid)
+			Pen.way_ahead(metre.spot, metre.danger);
+	if (selected || hovered)
+	{
+		Pen.arrow(location, travel_of(standing.include.yaw), colour);
+		draw_signal_reads(Pen, standing, selected);
+	}
+}
+
+void editor_mode::draw_signal_preview(signal_pen const &Pen, signal_spot const &Spot, ImU32 const Colour, bool const Read) const
+{
+	Pen.projection.line(Pen.drawlist, Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.position, Colour, 2.0f);
+	Pen.mast(Spot.position, Colour, 3.0f);
+	Pen.arrow(Spot.axis + glm::dvec3{0.0, kRailTop, 0.0}, Spot.travel, Colour);
+	if (Read && Spot.reader != nullptr)
+		Pen.reading(*Spot.reader, Spot.reader_list, Spot.position, kReadColour, 6.0f);
+	Pen.way_ahead(Spot, signal_danger(Spot));
+	ImVec2 head;
+	auto const *armed{signal_armed()};
+	if (armed != nullptr && false == armed->lamps.empty() && Pen.projection.project(Spot.position + glm::dvec3{0.0, kSignalHead, 0.0}, head))
+	{
+		auto const lamps{static_cast<int>(armed->lamps.size())};
+		Pen.drawlist->AddRectFilled(ImVec2(head.x - 6.0f, head.y - 4.0f), ImVec2(head.x + 6.0f, head.y + lamps * 10.0f), IM_COL32(20, 20, 20, 220), 3.0f);
+		for (int i = 0; i < lamps; ++i)
+			Pen.drawlist->AddCircleFilled(ImVec2(head.x, head.y + 1.0f + i * 10.0f), 4.0f, lamp_colour(armed->lamps[i]));
+	}
+}
+
+void editor_mode::draw_signal_placing(signal_pen const &Pen) const
+{
+	auto const &tool{m_signal};
 	auto const *template_armed{signal_armed()};
 	auto const *dragged{tool.moving ? signal_standing_of(tool.selected) : nullptr};
 	if (tool.placing)
-		preview(tool.press, overlay_color::grip, template_armed != nullptr && false == template_armed->read.empty());
+		draw_signal_preview(Pen, tool.press, overlay_color::grip, template_armed != nullptr && false == template_armed->read.empty());
 	else if (tool.moving && tool.moved_valid)
-		preview(tool.moved, overlay_color::selected, dragged != nullptr && false == dragged->read.empty());
+		draw_signal_preview(Pen, tool.moved, overlay_color::selected, dragged != nullptr && false == dragged->read.empty());
 	else if (m_intent.what == track_intent::kind::signal_place && m_hover.track != nullptr && template_armed != nullptr)
 	{
 		signal_spot spot;
 		if (signal_spot_at(*m_hover.track, m_hover.path, m_hover.point, cursor_level(m_hover.point.y), 0, 0, *template_armed, spot))
 		{
 			signal_snap(spot, *template_armed);
-			preview(spot, overlay_color::marked, false == template_armed->read.empty());
+			draw_signal_preview(Pen, spot, overlay_color::marked, false == template_armed->read.empty());
 		}
 	}
-	// the deepest place of the selected signal in the gauge of a track
+}
+
+void editor_mode::draw_signal_gauge(signal_pen const &Pen) const
+{
+	auto const &tool{m_signal};
 	if (auto const &gauge{tool.gauge}; tool.selected != 0 && gauge.instance == tool.selected && gauge.history == history_revision() && gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
 	{
 		ImU32 const warning{IM_COL32(255, 70, 50, 255)};
 		ImVec2 at;
-		if (projection.project(gauge.hit.point, at))
+		if (Pen.projection.project(gauge.hit.point, at))
 		{
-			drawlist->AddCircle(at, 9.0f, outline, 0, 5.0f);
-			drawlist->AddCircle(at, 9.0f, warning, 0, 3.0f);
+			Pen.drawlist->AddCircle(at, 9.0f, Pen.outline, 0, 5.0f);
+			Pen.drawlist->AddCircle(at, 9.0f, warning, 0, 3.0f);
 		}
-		plate(gauge.hit.point, warning, format(STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0));
+		Pen.plate(gauge.hit.point, warning, format(STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0));
 	}
+}
+
+void editor_mode::draw_signal_overlay() const
+{
+	auto const &tool{m_signal};
+	signal_pen const pen;
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	for (int i = 0; i < static_cast<int>(tool.standing.size()); ++i)
+	{
+		if (glm::distance(tool.standing[i].include.location, camera) > kSignalRange)
+			continue;
+		draw_signal_standing(pen, i);
+	}
+	// the path a click gives the read of the selected signal to
+	if (tool.picking_read && m_intent.what == track_intent::kind::signal_read && m_intent.track != nullptr)
+		if (auto const *picked{signal_standing_of(tool.selected)}; picked != nullptr)
+			pen.reading(*m_intent.track, signal_read_list(*picked, *m_intent.track, m_intent.path), picked->include.location, overlay_color::highlight, 8.0f);
+	draw_signal_placing(pen);
+	// the deepest place of the selected signal in the gauge of a track
+	draw_signal_gauge(pen);
 }
