@@ -227,11 +227,10 @@ TTrack *parallel_tool::parallel_target() const
 	return set.back() != set.front() ? set.back() : nullptr;
 }
 
-void parallel_tool::parallel_update()
+// the offset between the tracks of the pair, taken over by the tool when another pair gets selected
+void parallel_tool::parallel_measure(TTrack *track, TTrack *target)
 {
 	auto &tool{m_parallel};
-	auto *track{parallel_source()};
-	auto *target{parallel_target()};
 	if (track != tool.pair_src || target != tool.pair_dst)
 	{
 		tool.pair_src = track;
@@ -247,27 +246,16 @@ void parallel_tool::parallel_update()
 	}
 	else if (track != nullptr && target != nullptr)
 		tool.measured = std::abs(lateral_of(*track, *target));
+}
 
-	if (track == tool.built_for && tool.spacing == tool.built_spacing && tool.side == tool.built_side && tool.scope == tool.built_scope && m_history.history_revision() == tool.built_history)
-		return;
-	tool.built_for = track;
-	tool.built_spacing = tool.spacing;
-	tool.built_side = tool.side;
-	tool.built_scope = tool.scope;
-	tool.built_history = m_history.history_revision();
-	tool.pieces.clear();
-	tool.styles.clear();
-	tool.length = 0.0;
-	tool.error.clear();
-	if (track == nullptr)
-		return;
-	if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
-	{
-		tool.error = STR_C("A switch has no line of its own: select a plain path");
-		return;
-	}
+namespace
+{
+
+// the paths the new track goes along, each as it runs along the line
+std::vector<std::pair<TTrack *, segment_data>> sources_of(TTrack *track, int const scope)
+{
 	std::vector<std::pair<TTrack *, segment_data>> sources;
-	if (tool.scope == 1)
+	if (scope == 1)
 	{
 		editor_track::chain run;
 		std::string error;
@@ -277,23 +265,26 @@ void parallel_tool::parallel_update()
 	}
 	if (sources.empty())
 		sources.emplace_back(track, track->m_paths.front());
-	auto const offset{tool.spacing * tool.side};
-	// the joints are moved once, along the mean direction of the paths meeting there, so the new paths meet too
-	std::vector<glm::dvec3> joints;
-	for (std::size_t k = 0; k <= sources.size(); ++k)
-	{
-		bool const first{k == 0};
-		bool const last{k == sources.size()};
-		auto const &before{sources[last ? k - 1 : (first ? 0 : k - 1)].second};
-		auto const &after{sources[last ? k - 1 : k].second};
-		auto const point{first ? after.points[segment_data::point::start] : before.points[segment_data::point::end]};
-		glm::dvec2 heading{first ? direction(after, false) : last ? direction(before, true) : direction(before, true) + direction(after, false)};
-		heading = glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
-		auto const roll{first ? after.rolls[0] : last ? before.rolls[1] : 0.5f * (before.rolls[1] + after.rolls[0])};
-		glm::dvec2 const left{-heading.y, heading.x};
-		auto const planar{plan_of(point) + left * offset};
-		joints.emplace_back(planar.x, point.y - offset * std::tan(glm::radians(static_cast<double>(roll))), planar.y);
-	}
+	return sources;
+}
+
+// the place of a joint, moved aside from where the paths before and after it meet
+glm::dvec3 joint_place(segment_data const &before, segment_data const &after, bool const first, bool const last, double const offset)
+{
+	auto const point{first ? after.points[segment_data::point::start] : before.points[segment_data::point::end]};
+	glm::dvec2 heading{first ? direction(after, false) : last ? direction(before, true) : direction(before, true) + direction(after, false)};
+	heading = glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
+	auto const roll{first ? after.rolls[0] : last ? before.rolls[1] : 0.5f * (before.rolls[1] + after.rolls[0])};
+	glm::dvec2 const left{-heading.y, heading.x};
+	auto const planar{plan_of(point) + left * offset};
+	return {planar.x, point.y - offset * std::tan(glm::radians(static_cast<double>(roll))), planar.y};
+}
+
+} // namespace
+
+void parallel_tool::parallel_lay(std::vector<std::pair<TTrack *, segment_data>> const &sources, std::vector<glm::dvec3> const &joints, double const offset)
+{
+	auto &tool{m_parallel};
 	for (std::size_t i = 0; i < sources.size(); ++i)
 	{
 		auto const &source{sources[i].second};
@@ -321,6 +312,46 @@ void parallel_tool::parallel_update()
 		tool.pieces.push_back(piece);
 		tool.styles.push_back(sources[i].first);
 	}
+}
+
+void parallel_tool::parallel_update()
+{
+	auto &tool{m_parallel};
+	auto *track{parallel_source()};
+	auto *target{parallel_target()};
+	parallel_measure(track, target);
+
+	if (track == tool.built_for && tool.spacing == tool.built_spacing && tool.side == tool.built_side && tool.scope == tool.built_scope && m_history.history_revision() == tool.built_history)
+		return;
+	tool.built_for = track;
+	tool.built_spacing = tool.spacing;
+	tool.built_side = tool.side;
+	tool.built_scope = tool.scope;
+	tool.built_history = m_history.history_revision();
+	tool.pieces.clear();
+	tool.styles.clear();
+	tool.length = 0.0;
+	tool.error.clear();
+	if (track == nullptr)
+		return;
+	if (track->eType != tt_Normal || false == editor_track::is_supported(*track))
+	{
+		tool.error = STR_C("A switch has no line of its own: select a plain path");
+		return;
+	}
+	auto const sources{sources_of(track, tool.scope)};
+	auto const offset{tool.spacing * tool.side};
+	// the joints are moved once, along the mean direction of the paths meeting there, so the new paths meet too
+	std::vector<glm::dvec3> joints;
+	for (std::size_t k = 0; k <= sources.size(); ++k)
+	{
+		bool const first{k == 0};
+		bool const last{k == sources.size()};
+		auto const &before{sources[last ? k - 1 : (first ? 0 : k - 1)].second};
+		auto const &after{sources[last ? k - 1 : k].second};
+		joints.push_back(joint_place(before, after, first, last, offset));
+	}
+	parallel_lay(sources, joints, offset);
 }
 
 void parallel_tool::parallel_build()
