@@ -1762,162 +1762,180 @@ void srk_tool::render_shp()
 	}
 }
 
-void srk_tool::render_lines()
+char const *srk_tool::reason_text(block_reason const Why)
 {
-	if (m_lines.empty())
+	switch (Why)
 	{
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("%s", m_lines_problem.empty() ? STR_C("No line leads out of the station beyond its entry signals") : m_lines_problem.c_str());
+	case block_reason::hand: return STR_C("set by hand");
+	case block_reason::standing: return STR_C("block signals stand along it");
+	case block_reason::double_track: return STR_C("a double-track line");
+	default: return STR_C("a single-track line");
+	}
+}
+
+char const *srk_tool::block_text(block_kind const Kind)
+{
+	switch (Kind)
+	{
+	case block_kind::three: return STR_C("SBL, 3 aspects");
+	case block_kind::four: return STR_C("SBL, 4 aspects");
+	default: return STR_C("semi-automatic");
+	}
+}
+
+// the block of the line, the other track of a double-track one alike, set by hand; none: the one it has by itself
+void srk_tool::set_block(line_row const &Row, std::optional<block_kind> const Kind)
+{
+	auto &entry{record_of_open()};
+	for (auto const *row : std::initializer_list<line_row const *>{&Row, Row.partner >= 0 && Row.partner < static_cast<int>(m_lines.size()) ? &m_lines[Row.partner] : nullptr})
+		if (row != nullptr)
+		{
+			if (Kind.has_value())
+				entry.blocks[row->entry] = *Kind;
+			else
+				entry.blocks.erase(row->entry);
+		}
+	m_changed = true;
+}
+
+void srk_tool::set_ways(line_row const &Row, std::optional<bool> const Both)
+{
+	auto &entry{record_of_open()};
+	if (Both.has_value())
+		entry.ways[Row.entry] = *Both;
+	else
+		entry.ways.erase(Row.entry);
+	m_changed = true;
+}
+
+void srk_tool::render_line_tooltip(line_row const &row)
+{
+	ImGui::BeginTooltip();
+	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+	ImGui::TextUnformatted(format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()).c_str());
+	if (row.number > 0)
+		ImGui::TextUnformatted((format(STR_C("Track %d of a double-track line"), row.number) + ", " + (row.inbound ? STR("its trains run in to the station") : STR("its trains run out of the station"))).c_str());
+	else
+		ImGui::TextUnformatted(STR_C("A single-track line"));
+	ImGui::TextUnformatted(format(STR_P("%zu block signal stands along it", "%zu block signals stand along it", row.blocks), row.blocks).c_str());
+	ImGui::TextUnformatted(format(STR_C("Block: %s, %s"), block_text(row.block), reason_text(row.why)).c_str());
+	if (row.number > 0 && row.block != block_kind::semi)
+		ImGui::TextUnformatted(row.both ? STR_C("Wrong-track running: SBL both ways, the block signals with N") : STR_C("Wrong-track running: the mixed block, a warning disc before the entry signal"));
+	if (row.legacy)
+		ImGui::TextColored(kDoubtful, "%s", STR_C("No block section of the editor switches its block signals: it keeps the block of the scenery as it stands"));
+	if (row.leftovers > 0)
+	{
+		ImGui::TextColored(kDoubtful, "%s", (row.block != block_kind::semi ? format(STR_P("%zu warning disc stands along it, of the semi-automatic block: Set the line signals takes it away", "%zu warning discs stand along it, of the semi-automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)
+		                                                                  : format(STR_P("%zu block signal stands along it, of the automatic block: Set the line signals takes it away", "%zu block signals stand along it, of the automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)).c_str());
+		ImGui::TextDisabled("%s", STR_C("LMB: fly to the first of them"));
+	}
+	else
+		ImGui::TextDisabled("%s", STR_C("LMB: fly to the entry signal"));
+	ImGui::PopTextWrapPos();
+	ImGui::EndTooltip();
+}
+
+// the line in its row of the list: the entry signal it begins at, its track
+void srk_tool::render_line_name(line_row const &row)
+{
+	auto const track{row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number)};
+	if (row.leftovers > 0)
+		ImGui::PushStyleColor(ImGuiCol_Text, kDoubtful);
+	auto const clicked{ImGui::Selectable(format("%s, %s##srkline", row.entry.c_str(), track.c_str()).c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)};
+	if (row.leftovers > 0)
 		ImGui::PopStyleColor();
-		return;
-	}
-	auto const reason = [](block_reason const Why) {
-		switch (Why)
-		{
-		case block_reason::hand: return STR_C("set by hand");
-		case block_reason::standing: return STR_C("block signals stand along it");
-		case block_reason::double_track: return STR_C("a double-track line");
-		default: return STR_C("a single-track line");
-		}
-	};
-	auto const kind = [](block_kind const Kind) {
-		switch (Kind)
-		{
-		case block_kind::three: return STR_C("SBL, 3 aspects");
-		case block_kind::four: return STR_C("SBL, 4 aspects");
-		default: return STR_C("semi-automatic");
-		}
-	};
-	auto const set = [&](line_row const &Row, std::optional<block_kind> const Kind) {
-		auto &entry{record_of_open()};
-		for (auto const *row : std::initializer_list<line_row const *>{&Row, Row.partner >= 0 && Row.partner < static_cast<int>(m_lines.size()) ? &m_lines[Row.partner] : nullptr})
-			if (row != nullptr)
-			{
-				if (Kind.has_value())
-					entry.blocks[row->entry] = *Kind;
-				else
-					entry.blocks.erase(row->entry);
-			}
-		m_changed = true;
-	};
-	auto const set_ways = [&](line_row const &Row, std::optional<bool> const Both) {
-		auto &entry{record_of_open()};
-		if (Both.has_value())
-			entry.ways[Row.entry] = *Both;
-		else
-			entry.ways.erase(Row.entry);
-		m_changed = true;
-	};
-	auto changed{false};
-	if (ImGui::BeginTable("##srklinelist", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+	if (clicked)
 	{
-		ImGui::TableSetupColumn(STR_C("Line"), ImGuiTableColumnFlags_WidthStretch, 0.26f);
-		ImGui::TableSetupColumn(STR_C("To"), ImGuiTableColumnFlags_WidthStretch, 0.29f);
-		ImGui::TableSetupColumn(STR_C("Block"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
-		ImGui::TableHeadersRow();
-		for (std::size_t index = 0; index < m_lines.size() && false == changed; ++index)
-		{
-			auto const &row{m_lines[index]};
-			ImGui::PushID(static_cast<int>(index));
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			auto const track{row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number)};
-			if (row.leftovers > 0)
-				ImGui::PushStyleColor(ImGuiCol_Text, kDoubtful);
-			auto const clicked{ImGui::Selectable(format("%s, %s##srkline", row.entry.c_str(), track.c_str()).c_str(), false, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap)};
-			if (row.leftovers > 0)
-				ImGui::PopStyleColor();
-			if (clicked)
-			{
-				auto const &position{row.leftovers > 0 ? row.leftover : row.position};
-				auto const &travel{row.leftovers > 0 ? row.leftover_travel : row.travel};
-				m_view.fly_to(position + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{travel.x, -0.3, travel.y}), 30.0);
-			}
-			if (ImGui::IsItemHovered())
-			{
-				ImGui::BeginTooltip();
-				ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
-				ImGui::TextUnformatted(format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()).c_str());
-				if (row.number > 0)
-					ImGui::TextUnformatted((format(STR_C("Track %d of a double-track line"), row.number) + ", " + (row.inbound ? STR("its trains run in to the station") : STR("its trains run out of the station"))).c_str());
-				else
-					ImGui::TextUnformatted(STR_C("A single-track line"));
-				ImGui::TextUnformatted(format(STR_P("%zu block signal stands along it", "%zu block signals stand along it", row.blocks), row.blocks).c_str());
-				ImGui::TextUnformatted(format(STR_C("Block: %s, %s"), kind(row.block), reason(row.why)).c_str());
-				if (row.number > 0 && row.block != block_kind::semi)
-					ImGui::TextUnformatted(row.both ? STR_C("Wrong-track running: SBL both ways, the block signals with N") : STR_C("Wrong-track running: the mixed block, a warning disc before the entry signal"));
-				if (row.legacy)
-					ImGui::TextColored(kDoubtful, "%s", STR_C("No block section of the editor switches its block signals: it keeps the block of the scenery as it stands"));
-				if (row.leftovers > 0)
-				{
-					ImGui::TextColored(kDoubtful, "%s", (row.block != block_kind::semi ? format(STR_P("%zu warning disc stands along it, of the semi-automatic block: Set the line signals takes it away", "%zu warning discs stand along it, of the semi-automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)
-					                                                                  : format(STR_P("%zu block signal stands along it, of the automatic block: Set the line signals takes it away", "%zu block signals stand along it, of the automatic block: Set the line signals takes them away", row.leftovers), row.leftovers)).c_str());
-					ImGui::TextDisabled("%s", STR_C("LMB: fly to the first of them"));
-				}
-				else
-					ImGui::TextDisabled("%s", STR_C("LMB: fly to the entry signal"));
-				ImGui::PopTextWrapPos();
-				ImGui::EndTooltip();
-			}
-			ImGui::TableNextColumn();
-			auto const where{false == row.next.empty() ? row.next : row.station ? std::string{STR_C("station")} : std::string{STR_C("track end")}};
-			ImGui::TextUnformatted(format("%s %.1f km", where.c_str(), row.length / 1000.0).c_str());
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", (false == row.next.empty() ? format(STR_C("To the entry signal %s of the next station"), row.next.c_str()) : row.station ? std::string{STR_C("To the next station, its entry signal not standing yet")} : std::string{STR_C("To the end of the tracks")}).c_str());
-			ImGui::TableNextColumn();
-			ImGui::SetNextItemWidth(-1.0f);
-			auto const preview{row.legacy ? std::string{STR_C("of the scenery")} : row.why == block_reason::hand ? std::string{kind(row.block)} : format(STR_C("%s, auto"), kind(row.block))};
-			ImGui::BeginDisabled(row.legacy);
-			if (ImGui::BeginCombo("##srkblock", preview.c_str()))
-			{
-				if (ImGui::Selectable(format(STR_C("Auto: %s, %s"), kind(row.own), reason(row.own_why)).c_str(), row.why != block_reason::hand))
-				{
-					set(row, std::nullopt);
-					changed = true;
-				}
-				for (auto const automatic : {block_kind::three, block_kind::four})
-				{
-					ImGui::BeginDisabled(row.number == 0);
-					if (ImGui::Selectable(automatic == block_kind::three ? STR_C("Automatic block, 3 aspects (SBL)") : STR_C("Automatic block, 4 aspects (SBL)"), row.why == block_reason::hand && row.block == automatic))
-					{
-						set(row, automatic);
-						changed = true;
-					}
-					ImGui::EndDisabled();
-					if (row.number == 0)
-						item_tooltip("Placed on a double-track line only: on a single track the block signals would face both ways, the editor leaves those standing as they are");
-					else
-						item_tooltip(automatic == block_kind::three ? "A block signal tells of the next one, Ie-1: red, orange for the next at stop, green. The block sections no shorter than the braking distance" :
-						                                              "A block signal tells of the next two, Ie-1: red, orange for the next at stop, green flashing for the one after it at stop, green. The block sections no shorter than half the braking distance, two of them no shorter than it");
-				}
-				if (ImGui::Selectable(STR_C("Semi-automatic block"), row.why == block_reason::hand && row.block == block_kind::semi))
-				{
-					set(row, block_kind::semi);
-					changed = true;
-				}
-				item_tooltip("No block signals along the line: a warning disc ToA the braking distance before the entry signal");
-				ImGui::EndCombo();
-			}
-			ImGui::EndDisabled();
-			item_tooltip(row.legacy ? "Block signals stand along the line, none of them switched by a block section of the editor: the line keeps the block of the scenery as it stands" :
-			                          "The block of the line, both tracks of a double-track one alike. Automatic (SBL): block signals with block sections, no "
-			                          "warning disc, of 3 or 4 aspects, the templates of the block signals standing swapped for those of the aspects. "
-			                          "Semi-automatic: a warning disc ToA the braking distance before the entry signal. By itself: the automatic one where "
-			                          "block signals stand along the line, of their aspects, or it's double-track, of the aspects of the block signal "
-			                          "chosen in Templates below, else the semi-automatic one");
-			ImGui::PopID();
-		}
-		ImGui::EndTable();
+		auto const &position{row.leftovers > 0 ? row.leftover : row.position};
+		auto const &travel{row.leftovers > 0 ? row.leftover_travel : row.travel};
+		m_view.fly_to(position + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{travel.x, -0.3, travel.y}), 30.0);
 	}
-	// the wrong-track trains on the automatic block too, or on the semi-automatic one: the mixed block, the double-track lines of the
-	// automatic block of the station alike
+	if (ImGui::IsItemHovered())
+		render_line_tooltip(row);
+}
+
+// where the line runs to, in its row
+void srk_tool::render_line_next(line_row const &row)
+{
+	auto const where{false == row.next.empty() ? row.next : row.station ? std::string{STR_C("station")} : std::string{STR_C("track end")}};
+	ImGui::TextUnformatted(format("%s %.1f km", where.c_str(), row.length / 1000.0).c_str());
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", (false == row.next.empty() ? format(STR_C("To the entry signal %s of the next station"), row.next.c_str()) : row.station ? std::string{STR_C("To the next station, its entry signal not standing yet")} : std::string{STR_C("To the end of the tracks")}).c_str());
+}
+
+// the automatic block in the list of the blocks of a line, of either count of aspects; true when chosen
+bool srk_tool::render_line_automatic(line_row const &row)
+{
+	auto changed{false};
+	for (auto const automatic : {block_kind::three, block_kind::four})
+	{
+		ImGui::BeginDisabled(row.number == 0);
+		if (ImGui::Selectable(automatic == block_kind::three ? STR_C("Automatic block, 3 aspects (SBL)") : STR_C("Automatic block, 4 aspects (SBL)"), row.why == block_reason::hand && row.block == automatic))
+		{
+			set_block(row, automatic);
+			changed = true;
+		}
+		ImGui::EndDisabled();
+		if (row.number == 0)
+			item_tooltip("Placed on a double-track line only: on a single track the block signals would face both ways, the editor leaves those standing as they are");
+		else
+			item_tooltip(automatic == block_kind::three ? "A block signal tells of the next one, Ie-1: red, orange for the next at stop, green. The block sections no shorter than the braking distance" :
+			                                              "A block signal tells of the next two, Ie-1: red, orange for the next at stop, green flashing for the one after it at stop, green. The block sections no shorter than half the braking distance, two of them no shorter than it");
+	}
+	return changed;
+}
+
+// the block of a line in its row of the list; true when another one was chosen
+bool srk_tool::render_line_kind(line_row const &row)
+{
+	auto changed{false};
+	auto const preview{row.legacy ? std::string{STR_C("of the scenery")} : row.why == block_reason::hand ? std::string{block_text(row.block)} : format(STR_C("%s, auto"), block_text(row.block))};
+	ImGui::BeginDisabled(row.legacy);
+	if (ImGui::BeginCombo("##srkblock", preview.c_str()))
+	{
+		if (ImGui::Selectable(format(STR_C("Auto: %s, %s"), block_text(row.own), reason_text(row.own_why)).c_str(), row.why != block_reason::hand))
+		{
+			set_block(row, std::nullopt);
+			changed = true;
+		}
+		if (render_line_automatic(row))
+			changed = true;
+		if (ImGui::Selectable(STR_C("Semi-automatic block"), row.why == block_reason::hand && row.block == block_kind::semi))
+		{
+			set_block(row, block_kind::semi);
+			changed = true;
+		}
+		item_tooltip("No block signals along the line: a warning disc ToA the braking distance before the entry signal");
+		ImGui::EndCombo();
+	}
+	ImGui::EndDisabled();
+	item_tooltip(row.legacy ? "Block signals stand along the line, none of them switched by a block section of the editor: the line keeps the block of the scenery as it stands" :
+	                          "The block of the line, both tracks of a double-track one alike. Automatic (SBL): block signals with block sections, no "
+	                          "warning disc, of 3 or 4 aspects, the templates of the block signals standing swapped for those of the aspects. "
+	                          "Semi-automatic: a warning disc ToA the braking distance before the entry signal. By itself: the automatic one where "
+	                          "block signals stand along the line, of their aspects, or it's double-track, of the aspects of the block signal "
+	                          "chosen in Templates below, else the semi-automatic one");
+	return changed;
+}
+
+// the double-track lines of the automatic block the editor sets
+std::vector<srk_tool::line_row const *> srk_tool::automatic_lines() const
+{
 	std::vector<line_row const *> two_track;
 	for (auto const &row : m_lines)
 		if (row.number > 0 && row.block != block_kind::semi && false == row.legacy)
 			two_track.push_back(&row);
+	return two_track;
+}
+
+// the wrong-track trains on the automatic block too, or on the semi-automatic one: the mixed block, the double-track lines of the
+// automatic block of the station alike
+void srk_tool::render_line_ways(bool &changed)
+{
+	auto const two_track{automatic_lines()};
 	if (false == two_track.empty())
 	{
-		auto const all = [&](bool const Both) { return std::ranges::all_of(two_track, [&](line_row const *Row) { return Row->both == Both; }); };
+		auto const all = [&two_track](bool const Both) { return std::ranges::all_of(two_track, [Both](line_row const *Row) { return Row->both == Both; }); };
 		int ways{all(true) ? 2 : all(false) ? 1 : 0};
 		ImGui::TextDisabled("%s", STR_C("Wrong-track running"));
 		ImGui::BeginDisabled(changed);
@@ -1937,6 +1955,42 @@ void srk_tool::render_lines()
 		if (ways == 0)
 			ImGui::TextDisabled("%s", STR_C("Each line as it stands: a choice sets all of them"));
 	}
+}
+
+void srk_tool::render_lines()
+{
+	if (m_lines.empty())
+	{
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("%s", m_lines_problem.empty() ? STR_C("No line leads out of the station beyond its entry signals") : m_lines_problem.c_str());
+		ImGui::PopStyleColor();
+		return;
+	}
+	auto changed{false};
+	if (ImGui::BeginTable("##srklinelist", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))
+	{
+		ImGui::TableSetupColumn(STR_C("Line"), ImGuiTableColumnFlags_WidthStretch, 0.26f);
+		ImGui::TableSetupColumn(STR_C("To"), ImGuiTableColumnFlags_WidthStretch, 0.29f);
+		ImGui::TableSetupColumn(STR_C("Block"), ImGuiTableColumnFlags_WidthStretch, 0.45f);
+		ImGui::TableHeadersRow();
+		for (std::size_t index = 0; index < m_lines.size() && false == changed; ++index)
+		{
+			auto const &row{m_lines[index]};
+			ImGui::PushID(static_cast<int>(index));
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			render_line_name(row);
+			ImGui::TableNextColumn();
+			render_line_next(row);
+			ImGui::TableNextColumn();
+			ImGui::SetNextItemWidth(-1.0f);
+			if (render_line_kind(row))
+				changed = true;
+			ImGui::PopID();
+		}
+		ImGui::EndTable();
+	}
+	render_line_ways(changed);
 	if (changed)
 		survey_signals();
 	ImGui::Checkbox(STR_C("Draw the block boundaries"), &m_drawing);

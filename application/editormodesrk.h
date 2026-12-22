@@ -468,6 +468,17 @@ class srk_tool final : public editor_tool
 	// the lines out of the open station, for the panel
 	void survey_lines(std::vector<standing_signal> const &Standing);
 	void render_lines();
+	static char const *reason_text(block_reason const Why);
+	static char const *block_text(block_kind const Kind);
+	void set_block(line_row const &Row, std::optional<block_kind> const Kind);
+	void set_ways(line_row const &Row, std::optional<bool> const Both);
+	static void render_line_tooltip(line_row const &row);
+	void render_line_name(line_row const &row);
+	static void render_line_next(line_row const &row);
+	bool render_line_automatic(line_row const &row);
+	bool render_line_kind(line_row const &row);
+	std::vector<line_row const *> automatic_lines() const;
+	void render_line_ways(bool &changed);
 	void survey_problems(std::vector<standing_signal> const &Standing);
 	void render_problems();
 	// the signals no track reads read by the tracks they stand by, the lines with tracks in no block section set again; a step of
