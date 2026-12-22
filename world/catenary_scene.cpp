@@ -2627,7 +2627,7 @@ standing_pole( catenary::cantilever_result const &Result ) {
 struct arrester_frame {
     // kopia: części odgromnika dokładane do result.parts przenoszą ich tablicę w pamięci
     catenary::cantilever_placement standing;
-    catenary::earthing_arm const *arm;
+    catenary::earthing_arm const &arm;
     bool away;              // na drugiej stronie słupa
     double height;
     double face;
@@ -2680,38 +2680,38 @@ arrester_point( cantilever_job const &Job, arrester_frame const &Frame, double c
 void
 put_arrester( cantilever_job &Job, cantilever_drawing &Drawing, arrester_frame const &Frame, std::string const &Mount, double const Depth, bool const Earthed ) {
     auto &Suspension { Job.suspension };
-    auto const *arm { Frame.arm };
+    auto const &arm { Frame.arm };
     auto front { arrester_local( Frame, 0.0, Frame.face, Frame.height ) };
     front.role = "arrester";
     front.part = Mount;
-    arrester_turn( front, arm->turn );
+    arrester_turn( front, arm.turn );
     Job.result.parts.push_back( front );
-    if( false == arm->back.empty() ) {
+    if( false == arm.back.empty() ) {
         auto back { arrester_local( Frame, 0.0, Frame.face + Depth, Frame.height ) };
         back.role = "arrester";
-        back.part = arm->back;
-        arrester_turn( back, arm->turn + arm->back_turn );
+        back.part = arm.back;
+        arrester_turn( back, arm.turn + arm.back_turn );
         Job.result.parts.push_back( back );
     }
-    Drawing.arresterskin = arm->skin;
-    Drawing.arresterskin_default = arm->skin_default;
+    Drawing.arresterskin = arm.skin;
+    Drawing.arresterskin_default = arm.skin_default;
     // linka 9812-6: od punktu "wire" odgromnika łukiem do uchwytu równoległego na linie nośnej 1 m od słupa (karty 0683 / 0684;
     // uchwyt wg przekroju liny - arrester_clamp_part). Uchwyt i linkę rysuje przęsło (arrester_lead) z linii tak, jak ją
     // rysuje (Jan 2026-12-06: liczone tu z punktu uchwytu liny przy wysięgniku nie trafiały w linę - na metrze lina już opada
     // ze zwisu i ucieka w bok na łuku). Tu tylko przyłącze odgromnika: wire_2 i kierunek wire_2_end modelu, w scenerii
     if( Drawing.carrying != nullptr ) {
-        auto const lug { arrester_point( Job, Frame, arm->wire.data() ) };
+        auto const lug { arrester_point( Job, Frame, arm.wire.data() ) };
         Suspension.arrester_lead[ 0 ] = lug;
-        Suspension.arrester_lead[ 1 ] = arm->has_wire_end ? arrester_point( Job, Frame, arm->wire_end ) : lug + glm::dvec3 { 0.0, -0.1, 0.0 };
+        Suspension.arrester_lead[ 1 ] = arm.has_wire_end ? arrester_point( Job, Frame, arm.wire_end ) : lug + glm::dvec3 { 0.0, -0.1, 0.0 };
         auto const &chaintype { Drawing.carrying->data.type };
         Suspension.arrester_clamp = arrester_clamp_part( chaintype.empty() ? nullptr : catenary::types().find( chaintype ) );
         Suspension.has_arrester_lead = true;
     }
     // przyłącze do uszynienia: punkty w scenerii, linkę do liny uszynienia dorysuje przęsło z tą liną. Tylko jako opcja na
     // słupach, które ją dopuszczają (betonowe; Jan 2026-12-06: na stalowych tej linki nie ma)
-    if( arm->has_earth && Earthed ) {
-        Suspension.arrester_earth[ 0 ] = arrester_point( Job, Frame, arm->earth.data() );
-        Suspension.arrester_earth[ 1 ] = arrester_point( Job, Frame, arm->earth_end.data() );
+    if( arm.has_earth && Earthed ) {
+        Suspension.arrester_earth[ 0 ] = arrester_point( Job, Frame, arm.earth.data() );
+        Suspension.arrester_earth[ 1 ] = arrester_point( Job, Frame, arm.earth_end.data() );
         Suspension.has_arrester_earth = true;
     }
 }
@@ -2734,7 +2734,8 @@ job_arrester( cantilever_job &Job, cantilever_drawing &Drawing ) {
     auto const *pole { Job.catalog.pole( data.pole_type ) };
     auto const *arm { pole != nullptr && false == pole->arrester.empty() ? Job.catalog.arrester( pole->arrester ) : nullptr };
     auto const *standing { standing_pole( Job.result ) };
-    if( auto const problem { arrester_problem( data, pole, arm, standing ) }; false == problem.empty() ) {
+    // z pustym opisem są wszystkie trzy (arrester_problem)
+    if( auto const problem { arrester_problem( data, pole, arm, standing ) }; pole == nullptr || arm == nullptr || standing == nullptr || false == problem.empty() ) {
         note_once( problem );
         return;
     }
@@ -2746,7 +2747,7 @@ job_arrester( cantilever_job &Job, cantilever_drawing &Drawing ) {
         return;
     }
     auto const angle { arm->turn * std::numbers::pi / 180.0 };
-    put_arrester( Job, Drawing, { *standing, arm, data.arrester_away, height, -0.5 * depth, std::sin( angle ), std::cos( angle ) }, mount, depth, pole->arrester_earth && data.arrester_earth );
+    put_arrester( Job, Drawing, { *standing, *arm, data.arrester_away, height, -0.5 * depth, std::sin( angle ), std::cos( angle ) }, mount, depth, pole->arrester_earth && data.arrester_earth );
 }
 
 // odciągi słupa do ziemi (Jan 2026-12-01): przy wpisie, który stawia słup; bryły jak linki (rysuje je przęsło łańcucha)
@@ -3776,7 +3777,7 @@ gantry_mast_placement( gantry_design const &Design, std::string const &Model, do
     placement.position[ 2 ] = Z;
     // słup: X modelu (szerokość) wzdłuż dźwigara, jak dźwigar; półbramka obrócona dodatkowo o swój "turn"
     // (Jan 2026-12-01: także słup bez dźwigara w modelu, np. ESN-541 z mocowaniem dźwigara po -X)
-    auto const &own { Model == Design.first->model ? *Design.first : *Design.second };
+    auto const &own { Design.second == nullptr || Model == Design.first->model ? *Design.first : *Design.second };
     auto const extra { own.turn * std::numbers::pi / 180.0 };
     auto const c { std::cos( extra ) };
     auto const s { std::sin( extra ) };
@@ -10341,13 +10342,14 @@ next_section( scene_earthing const &Earthing, std::size_t &Next, earthing_place 
 void
 split_earthing_end( earthing_job const &Job, earthing_place const &Place ) {
     auto &Earthing { Job.earthing };
-    if( Job.last == 0 || Earthing.data.end != "split" || Job.line == nullptr || Job.line->chain( "split" ) == nullptr ) { return; }
+    if( Job.last == 0 || Earthing.data.end != "split" || Job.line == nullptr ) { return; }
+    auto const *splitlinks { Job.line->chain( "split" ) };
+    if( splitlinks == nullptr ) { return; }
     std::size_t next { 0 };
     earthing_place other;
     if( false == next_section( Earthing, next, other ) ) { return; }
-    auto const &splitlinks { *Job.line->chain( "split" ) };
     auto total { 0.0 };
-    for( auto const &link : splitlinks ) { total += link.length; }
+    for( auto const &link : *splitlinks ) { total += link.length; }
     auto const chord { other.wire - Place.wire };
     auto const span { glm::length( chord ) };
     if( span < total + 1.0 ) { return; }
@@ -10356,7 +10358,7 @@ split_earthing_end( earthing_job const &Job, earthing_place const &Place ) {
     auto const middle { Place.wire + chord * 0.5 - glm::dvec3 { 0.0, Job.line->sag( span ), 0.0 } };
     std::vector<catenary::cantilever_placement> parts;
     Earthing.split_from = middle - way * ( 0.5 * total );
-    Earthing.split_to = earthing_chain( splitlinks, Place.origin, Place.heading, Earthing.split_from, way, parts, &Earthing.tails[ next ], Job.line );
+    Earthing.split_to = earthing_chain( *splitlinks, Place.origin, Place.heading, Earthing.split_from, way, parts, &Earthing.tails[ next ], Job.line );
     put_earthing_parts( Job, parts, Place );
     Earthing.split_next = next;
 }
