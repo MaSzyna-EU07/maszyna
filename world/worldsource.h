@@ -225,13 +225,24 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
 // already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
-// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
+// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
+// (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"
 bool ReadStoredFile(std::string const &path, std::string &bytes);
 // writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
 // Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
 // the bytes of the file; false if it can't be read
 bool ReadBytes(std::string const &path, std::string &bytes);
+// a package of the scenario for its stored scenario: its folder relative to the folder of the sceneries, and the text it stands for
+struct stored_run {
+	std::string folder;
+	std::string standsFor;
+};
+// the stored scenario (docs/world-format-eu07.md, section 13, "The stored scenario"): the scenario file (Name: relative to the folder
+// of the sceneries) into its stored file (Path), so that the scenario loads with its file gone too, unless that holds the same already.
+// what isn't of a run of the packages (Runs) is held as text, its line ends "\n"; each place the scenario has the text a package
+// stands for, by the name of the package. counted into Counts; returns the empty string on success, the reason of the failure otherwise
+std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order

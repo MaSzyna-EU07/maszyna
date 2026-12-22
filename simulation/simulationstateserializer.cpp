@@ -931,6 +931,22 @@ world_source_write_asked() {
     return asked != nullptr && std::string_view { asked } == "write";
 }
 
+// a scenario whose file isn't there, but its stored scenario is (world_source::StoreScenario(), stage E3): it's read from the world
+// source alone, whatever world.source says, its maps from the packages whose files aren't there (as with world.binary.standalone). so
+// is a starter's copy of such a scenario ($ ahead of its name), written from its text (eu07 -scenario-text)
+bool
+stored_scenario_only( std::string_view const Scenariofile ) {
+
+    auto scenario { std::string { Scenariofile } };
+    if( auto const name { scenario.find_last_of( "/\\" ) + 1 }; name < scenario.size() && scenario[ name ] == '$' ) {
+        scenario.erase( name, 1 );
+    }
+    auto const file { std::format( "{}{}", Global.asCurrentSceneryPath, scenario ) };
+    auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
+    std::error_code error;
+    return false == stored.empty() && false == std::filesystem::exists( FileOnDisk( file ), error ) && true == std::filesystem::exists( FileOnDisk( stored ), error );
+}
+
 bool
 read_scenery_file( std::string const &Name, std::string &Bytes ) {
 
@@ -940,8 +956,8 @@ read_scenery_file( std::string const &Name, std::string &Bytes ) {
     return false == file.bad();
 }
 
-// the maps of the scenario are read from their packages where they're current: with world.source, or with world.source.read when the
-// scenario includes a file with a package it can read (world_source::IncludesPackages()). not in the editor, nor for a Rainsted
+// the maps of the scenario are read from their packages where they're current: with world.source, for a stored scenario only, or with
+// world.source.read when the scenario includes a file with a package it can read (world_source::IncludesPackages()). not in the editor, nor for a Rainsted
 // override, nor where the load is to write the packages anew (EU07_WORLD_SOURCE=write), which a recorded load does. it looks into the
 // folder of the packages and the scenario file, so a load asks it once (scene::scratch_data::worldSource)
 bool
@@ -950,7 +966,7 @@ world_source_load( std::string_view const Scenariofile ) {
     if( true == Global.editor_session || Scenariofile == "$.scn" ) {
         return false;
     }
-    if( true == Global.world_source ) {
+    if( true == Global.world_source || true == stored_scenario_only( Scenariofile ) ) {
         return true;
     }
     if( false == Global.world_source_read || true == world_source_write_asked() ) {
@@ -1007,8 +1023,8 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
         // written as a text by "Export to .scn", from the definition or the stored file as here
         maps->NoteStored( relative );
     }
-    if( false == Global.world_binary_standalone && true == firstStoredRead( Name ) ) {
-        // where the files aren't meant to be gone, a file deleted by mistake shows in the log
+    if( false == Global.world_binary_standalone && true == firstStoredRead( Name ) && false == stored_scenario_only( Global.SceneryFile ) ) {
+        // where the files aren't meant to be gone (not for a stored scenario only), a file deleted by mistake shows in the log
         WriteLog( std::format( "World source: \"{}\" isn't there, read from {}", Name, source ) );
     }
     return true;
@@ -1024,21 +1040,22 @@ editorReadsPackages() {
 
 // whether a load reads the files of the scenery which aren't on the disk from their stored files (read_stored_file()): with world.source
 // and world.binary.standalone, or with world.source.read where its maps are read from their packages (Worldsource, world_source_load()),
-// and in the editor as editorReadsPackages() says
+// in the editor as editorReadsPackages() says, and for a stored scenario only (stored_scenario_only()) whatever the settings
 bool
-storedFilesRead( bool const Worldsource ) {
+storedFilesRead( bool const Worldsource, std::string_view const Scenariofile ) {
 
     return ( true == Global.world_source && true == Global.world_binary_standalone )
         || ( true == Worldsource && ( true == Global.world_binary_standalone || true == Global.world_source_read ) )
-        || ( true == Global.editor_session && true == editorReadsPackages() );
+        || ( true == Global.editor_session && true == editorReadsPackages() )
+        || true == stored_scenario_only( Scenariofile );
 }
 
 // whether the file of the scenery (as the parser names it) has a stored file of the world source the parser reads when it isn't on the
-// disk (read_stored_file())
+// disk (read_stored_file()), in the load of the scenario as storedFilesRead() decides for it
 bool
-storedFilePresent( std::string const &Name, bool const Worldsource ) {
+storedFilePresent( std::string const &Name, bool const Worldsource, std::string_view const Scenariofile ) {
 
-    if( false == storedFilesRead( Worldsource ) ) {
+    if( false == storedFilesRead( Worldsource, Scenariofile ) ) {
         return false;
     }
     auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
@@ -1046,17 +1063,25 @@ storedFilePresent( std::string const &Name, bool const Worldsource ) {
     return false == stored.empty() && std::filesystem::is_regular_file( FileOnDisk( stored ), error );
 }
 
-// in the editor with the packages the source of the maps (editorReadsPackages()), those of the maps of the scenario whose files aren't
-// there are read and saved through their packages
+// in the editor with the packages the source of the maps (editorReadsPackages(), or a stored scenario only), those of the maps of the
+// scenario whose files aren't there are read and saved through their packages
 void
 openMapStore( std::string const &Scenariofile ) {
 
-    if( false == editorReadsPackages() || Scenariofile == "$.scn" ) {
+    auto const storedonly { stored_scenario_only( Scenariofile ) };
+    if( ( false == editorReadsPackages() && false == storedonly ) || Scenariofile == "$.scn" ) {
         return;
     }
+    // of a stored scenario, its text (world_source::StoreScenario())
     std::string scenario;
-    if( false == read_scenery_file( Global.asCurrentSceneryPath + Scenariofile, scenario ) ) {
+    if( false == read_scenery_file( Global.asCurrentSceneryPath + Scenariofile, scenario )
+     && ( false == storedonly || false == read_stored_file( Global.asCurrentSceneryPath + Scenariofile, scenario ) ) ) {
         return;
+    }
+    if( true == storedonly ) {
+        // the save reads the scenario file first and refuses without it (node_layers::save()), so an edit can't be saved
+        ErrorLog( std::format( "Editor: \"{}\" is stored only, its scenario file isn't there, so nothing of it can be saved: "
+                               "Export to .scn first and edit the text", Scenariofile ) );
     }
     auto maps { std::make_shared<world_source_editor::MapStore>() };
     auto const report { maps->Open( Global.asCurrentSceneryPath, scenario ) };
@@ -1306,6 +1331,35 @@ writeStoredFiles( std::vector<std::string> const &files ) {
     WriteLog( std::format( "World source: the files read as files stored: {} written, {} as they were, {} not there, their stored files kept", counts.written, counts.kept, absent ) );
 }
 
+// the scenario file into its stored scenario (world_source::StoreScenario()), the runs of the packages written by their names, so that
+// the scenario loads with its file gone too (stage E3). not a starter's copy ($), which is made anew for each start
+void
+writeStoredScenario( deserializer_state const &Loading, std::vector<world_source::package> const &Packages ) {
+
+    auto const &scenario { Loading.scenariofile };
+    if( auto const name { scenario.find_last_of( "/\\" ) + 1 }; name >= scenario.size() || scenario[ name ] == '$' ) { return; }
+    auto const file { Global.asCurrentSceneryPath + scenario };
+    std::string bytes;
+    if( false == read_scenery_file( file, bytes ) ) {
+        ErrorLog( std::format( R"(Bad world source: the scenario "{}" can't be stored, it can't be read)", file ) );
+        return;
+    }
+    std::vector<world_source::stored_run> runs;
+    for( auto const &package : Packages ) {
+        auto const folder { world_source::PackageFolder( Global.asCurrentSceneryPath, package ) };
+        if( world_source::package header; false == folder.empty() && true == world_source::read_header( FileOnDiskToWrite( folder ), header ) ) {
+            runs.emplace_back( folder.substr( Global.asCurrentSceneryPath.size() ), header.stands_for );
+        }
+    }
+    auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, file ) };
+    world_source::write_counts counts;
+    if( auto const failure { world_source::StoreScenario( FileOnDiskToWrite( stored ), scenario, bytes, runs, counts ) }; false == failure.empty() ) {
+        ErrorLog( std::format( "Bad world source: {}", failure ) );
+        return;
+    }
+    WriteLog( std::format( R"(World source: the scenario stored: "{}", the runs of {} packages by their names, {})", stored, runs.size(), counts.written > 0 ? "written" : "as it was" ) );
+}
+
 // writes the packages of the maps of the scenario recorded on the tape; the folders written and the failures go to the state. Includes:
 // where the outermost parser opened its includes on the tape; Engine: the hash of the build, which the packages written before have to
 // be made by to be taken over
@@ -1400,6 +1454,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
+        writeStoredScenario( Loading, result.packages );
     }
 }
 
@@ -1568,9 +1623,10 @@ std::shared_ptr<deserializer_state>
 state_serializer::make_deserializer_state( std::string const &Scenariofile, bool const Binaryterrain, bool const Terrainblocks, bool const Classicterrain, bool const Worldsource ) {
 
     // with the packages the source of their maps (stage E3), a file of the scenery that isn't there is read from its stored file, and
-    // a package whose map files aren't there is read in place of them
-    auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) };
-    cParser::ReadStoredFiles( true == storedFilesRead( Worldsource ) ? &read_stored_file : nullptr );
+    // a package whose map files aren't there is read in place of them; so for a stored scenario only (stored_scenario_only())
+    auto const storedonly { stored_scenario_only( Scenariofile ) };
+    auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) || true == storedonly };
+    cParser::ReadStoredFiles( true == storedFilesRead( Worldsource, Scenariofile ) ? &read_stored_file : nullptr );
     if( true == Worldsource ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
@@ -1745,6 +1801,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // world.source, which reads none), nor on a planet its sections can't go onto whole, nor in a test run without the assets, which has
     // no shapes. the binary terrain files are neither read nor written then
     auto const worldsource { world_source_load( Scenariofile ) };
+    if( true == world_source_write_asked() && false == Global.editor_session && true == stored_scenario_only( Scenariofile ) ) {
+        // the load reads the packages it would write: they're written from the text
+        WriteLog( std::format( "World source: \"{}\" is stored only, its scenario file isn't there, so its packages aren't written anew: "
+                               "export it to .scn first (eu07 -scenario-text, or Export to .scn in the editor)", Scenariofile ) );
+    }
     auto terrainblocks {
         true == Global.world_terrain && true == Global.world_binary && false == worldsource && false == Global.editor_session && true == placedcache && Scenariofile != "$.scn"
         && false == Global.test.skip_assets() };
@@ -4352,7 +4413,7 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     Input.recordFile( textfile );
     Input.recordFile( binaryfile );
     // not on the disk, the text is read from its stored file of the world source, if it has one
-    auto const textpresent { FileExists( textfile ) || storedFilePresent( textfile, Scratchpad.worldSource ) };
+    auto const textpresent { FileExists( textfile ) || storedFilePresent( textfile, Scratchpad.worldSource, Scratchpad.name ) };
     // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation,
     // nor on the planet (world.planet)
     auto const relocated {
