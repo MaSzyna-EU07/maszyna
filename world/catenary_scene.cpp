@@ -13194,21 +13194,21 @@ catenary_chain_insulators( std::size_t const Index ) {
 namespace {
 
 bool
-owns_part( std::vector<TAnimModel *> const &Parts, void const *Part ) {
+owns_part( std::vector<TAnimModel *> const &Parts, void const *Part ) { // NOSONAR(cpp:S5008) the type of catenary_scene_part_owner()
     return std::ranges::any_of( Parts, [ Part ]( TAnimModel const *Model ) { return static_cast<void const *>( Model ) == Part; } );
 }
 
 // numer wpisu z listy, którego częścią (List - jego lista części) jest Part; brak - rozmiar listy
 template <typename Item_>
 std::size_t
-part_owner_in( std::vector<Item_> const &Items, std::vector<TAnimModel *> Item_::*List, void const *Part ) {
+part_owner_in( std::vector<Item_> const &Items, std::vector<TAnimModel *> Item_::*List, void const *Part ) { // NOSONAR(cpp:S5008) the type of catenary_scene_part_owner()
     return static_cast<std::size_t>( std::ranges::find_if( Items, [ List, Part ]( Item_ const &Item ) { return false == Item.removed && owns_part( Item.*List, Part ); } ) - Items.begin() );
 }
 
 // słup sekcji uszynienia najbliższy części w planie (na bramce uchwyt bywa kilka metrów od zwisu, sąsiedni słup jest kilkadziesiąt
 // metrów dalej); numer poza listą - nie ma słupa
 std::size_t
-earthing_pole_of_part( scene_earthing const &Earthing, void const *Part ) {
+earthing_pole_of_part( scene_earthing const &Earthing, void const *Part ) { // NOSONAR(cpp:S5008) the type of catenary_scene_part_owner()
     auto const found { std::ranges::find_if( Earthing.parts, [ Part ]( TAnimModel const *Model ) { return static_cast<void const *>( Model ) == Part; } ) };
     if( found == Earthing.parts.end() ) { return Suspensions.size(); }
     auto const where { sceneryOf( ( *found )->location() ) };
@@ -13225,7 +13225,7 @@ earthing_pole_of_part( scene_earthing const &Earthing, void const *Part ) {
 
 // przęsło łańcucha, którego częścią jest Part; brak - liczba przęseł z częściami
 std::size_t
-span_of_part( scene_chain const &Chain, void const *Part ) {
+span_of_part( scene_chain const &Chain, void const *Part ) { // NOSONAR(cpp:S5008) the type of catenary_scene_part_owner()
     return static_cast<std::size_t>( std::ranges::find_if( Chain.span_parts, [ Part ]( auto const &Parts ) { return owns_part( Parts, Part ); } ) - Chain.span_parts.begin() );
 }
 
