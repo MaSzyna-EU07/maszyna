@@ -2244,95 +2244,122 @@ void arc_end(glm::dvec2 &Position, glm::dvec2 &Direction, double const Curvature
 	Direction = turned(Direction, angle);
 }
 
-} // namespace
-
-std::optional<lay_result> lay_on(lay_request const &Request)
+// the transitions of the norms cut to the share, the cant of the arc lowered to what they can ramp
+struct LayoutPlan
 {
-	auto const &norms{Request.norms};
-	if (glm::length(Request.start.direction) < 1e-9)
+	double out{0.0}; // out of the curvature of the end to the straight, before the straight of the layout
+	double entry{0.0};
+	double exit{0.0};
+	double cant{0.0};
+	double from{0.0}; // the curvature and the cant the entry starts from
+	double fromcant{0.0};
+	bool lowered{false};
+};
+
+// the layouts of a track laid on from an end, each made with a share of the length of the transitions of the norms
+class LayoutMaker
+{
+  public:
+	using Layout = std::optional<lay_result> (LayoutMaker::*)(double) const;
+
+	LayoutMaker(lay_request const &Request, glm::dvec2 const &Start, glm::dvec2 const &Direction, glm::dvec2 const &Target)
+	    : request{Request}, norms{Request.norms}, start{Start}, direction{Direction}, target{Target}, lateral{cross(Direction, Target - Start)}, chord{glm::length(Target - Start)}, side{lateral > 0.0 ? 1 : -1},
+	      k0{Request.curvature}, c0{norms.gauge * std::sin(glm::radians(Request.start.roll))}
+	{
+	}
+	double cant() const { return c0; }
+	// the layout asked for with the longest transitions it can be made with, or the arc through the target where it can't
+	std::optional<lay_result> made() const
+	{
+		using enum lay_kind;
+		if (request.kind == straight)
+			return longest(&LayoutMaker::straightOn);
+		if (request.kind == arc)
+			return longest(&LayoutMaker::arcThrough);
+		if (auto laid{longest(request.kind == straight_arc ? &LayoutMaker::straightArc : &LayoutMaker::arcStraight)}; laid.has_value())
+			return laid;
+		return longest(&LayoutMaker::arcThrough);
+	}
+
+  private:
+	std::optional<lay_result> longest(Layout const Made) const
+	{
+		for (auto const share : {1.0, 0.75, 0.5, 0.35, 0.25})
+			if (auto laid{(this->*Made)(share)}; laid.has_value())
+				return laid;
 		return std::nullopt;
-	glm::dvec2 const start{Request.start.position.x, Request.start.position.z};
-	auto const direction{glm::normalize(Request.start.direction)};
-	glm::dvec2 const target{Request.target.x, Request.target.z};
-	auto const offset{target - start};
-	auto const chord{glm::length(offset)};
-	auto const lateral{cross(direction, offset)};
-	if (chord < 0.5 || glm::dot(offset, direction) <= 0.0)
-		return std::nullopt;
-	auto const k0{Request.curvature};
-	auto const c0{norms.gauge * std::sin(glm::radians(Request.start.roll))};
-	if (Request.kind == lay_kind::straight && std::abs(k0) < 1e-9 && std::abs(c0) < 5.0)
-		return std::nullopt;
-	if (Request.kind == lay_kind::arc && std::abs(lateral) < 0.005 * chord + 0.05 && std::abs(k0) < 1e-9 && std::abs(c0) < 5.0)
-		return std::nullopt;
-	int const side{lateral > 0.0 ? 1 : -1};
+	}
 	// the speed the arc allows and its cant; a transition is ramped for the lower speed of its two ends
-	auto const allowed = [&](double const Curvature) { return std::abs(Curvature) < 1e-9 ? Request.speed : std::max(1.0, std::min(Request.speed, speed_limit(1.0 / std::abs(Curvature), norms))); };
-	auto const cant_of = [&](double const Curvature) { return std::abs(Curvature) < 1e-9 ? 0.0 : std::copysign(recommend(allowed(Curvature), 1.0 / std::abs(Curvature), norms).cant, Curvature); };
-	auto const slower = [&allowed](double const From, double const To) { return std::min(allowed(From), allowed(To)); };
-	auto const between = [&slower, &norms](double const From, double const Fromcant, double const To, double const Tocant) {
+	double allowed(double const Curvature) const { return std::abs(Curvature) < 1e-9 ? request.speed : std::max(1.0, std::min(request.speed, speed_limit(1.0 / std::abs(Curvature), norms))); }
+	double cantOf(double const Curvature) const { return std::abs(Curvature) < 1e-9 ? 0.0 : std::copysign(recommend(allowed(Curvature), 1.0 / std::abs(Curvature), norms).cant, Curvature); }
+	double slower(double const From, double const To) const { return std::min(allowed(From), allowed(To)); }
+	double between(double const From, double const Fromcant, double const To, double const Tocant) const
+	{
 		if (std::abs(To - From) <= 0.05 * std::max(std::abs(From), std::abs(To)) && std::abs(Tocant - Fromcant) < 5.0)
 			return 0.0;
 		return transition_between(slower(From, To), From, Fromcant, To, Tocant, norms);
-	};
+	}
 	// the change of the cant a transition of the length ramps at the speed
-	auto const ramped = [&norms](double const Length, double const Speed) { return std::min(Length * 1000.0 / (norms.ramp_factor * Speed), norms.cant_rate * 3.6 * Length / Speed); };
+	double ramped(double const Length, double const Speed) const { return std::min(Length * 1000.0 / (norms.ramp_factor * Speed), norms.cant_rate * 3.6 * Length / Speed); }
 
-	// the transitions of the norms cut to the share, the cant of the arc lowered to what they can ramp; none where the cant of the
-	// end can't be ramped to one leaning into the arc
-	struct layout_plan
+	// none where the cant of the end can't be ramped to one leaning into the arc
+	std::optional<LayoutPlan> planned(double const Curvature, bool const Lead, bool const Exit, double const Share) const
 	{
-		double out{0.0}; // out of the curvature of the end to the straight, before the straight of the layout
-		double entry{0.0};
-		double exit{0.0};
-		double cant{0.0};
-		double from{0.0}; // the curvature and the cant the entry starts from
-		double fromcant{0.0};
-		bool lowered{false};
-	};
-	auto const planned = [&cant_of, &between, &k0, &c0, &ramped, &slower, &allowed](double const Curvature, bool const Lead, bool const Exit, double const Share) -> std::optional<layout_plan> {
-		layout_plan result;
-		auto const wanted{cant_of(Curvature)};
+		LayoutPlan plan;
+		auto const wanted{cantOf(Curvature)};
 		if (Lead)
 		{
-			result.out = between(k0, c0, 0.0, 0.0) * Share;
-			if (std::abs(c0) > ramped(result.out, slower(k0, 0.0)) + 1e-6)
+			plan.out = between(k0, c0, 0.0, 0.0) * Share;
+			if (std::abs(c0) > ramped(plan.out, slower(k0, 0.0)) + 1e-6)
 				return std::nullopt;
 		}
 		else
 		{
-			result.from = k0;
-			result.fromcant = c0;
+			plan.from = k0;
+			plan.fromcant = c0;
 		}
-		result.entry = between(result.from, result.fromcant, Curvature, wanted) * Share;
-		result.exit = Exit ? between(Curvature, wanted, 0.0, 0.0) * Share : 0.0;
-		auto cant{wanted};
-		if (result.entry > 0.0)
+		plan.entry = between(plan.from, plan.fromcant, Curvature, wanted) * Share;
+		plan.exit = Exit ? between(Curvature, wanted, 0.0, 0.0) * Share : 0.0;
+		plan.cant = rampedCant(plan, Curvature, wanted, Exit);
+		if (plan.cant * Curvature < -1e-9 || outOfReach(plan, Curvature))
+			return std::nullopt;
+		plan.lowered = std::abs(plan.cant) < std::abs(wanted) - 0.5;
+		return plan;
+	}
+	double rampedCant(LayoutPlan const &Plan, double const Curvature, double const Wanted, bool const Exit) const
+	{
+		auto cant{Wanted};
+		if (Plan.entry > 0.0)
 		{
-			auto const reach{ramped(result.entry, slower(result.from, Curvature))};
-			cant = std::clamp(cant, result.fromcant - reach, result.fromcant + reach);
+			auto const reach{ramped(Plan.entry, slower(Plan.from, Curvature))};
+			cant = std::clamp(cant, Plan.fromcant - reach, Plan.fromcant + reach);
 		}
 		else
-			cant = result.fromcant;
+			cant = Plan.fromcant;
 		if (Exit)
 		{
-			auto const reach{result.exit > 0.0 ? ramped(result.exit, allowed(Curvature)) : 0.0};
+			auto const reach{Plan.exit > 0.0 ? ramped(Plan.exit, allowed(Curvature)) : 0.0};
 			cant = std::clamp(cant, -reach, reach);
 		}
-		if (cant * Curvature < -1e-9 || (result.entry > 0.0 && std::abs(cant - result.fromcant) > ramped(result.entry, slower(result.from, Curvature)) + 1e-6) || (result.entry <= 0.0 && std::abs(cant - result.fromcant) > 1e-6))
-			return std::nullopt;
-		result.cant = cant;
-		result.lowered = std::abs(cant) < std::abs(wanted) - 0.5;
-		return result;
-	};
-	auto const begin = [&start, &direction]() {
+		return cant;
+	}
+	// the cant of the arc further from the one the entry starts from than the entry can ramp
+	bool outOfReach(LayoutPlan const &Plan, double const Curvature) const
+	{
+		if (Plan.entry > 0.0)
+			return std::abs(Plan.cant - Plan.fromcant) > ramped(Plan.entry, slower(Plan.from, Curvature)) + 1e-6;
+		return Plan.entry <= 0.0 && std::abs(Plan.cant - Plan.fromcant) > 1e-6;
+	}
+	element_chain begin() const
+	{
 		element_chain chain;
 		chain.position = start;
 		chain.direction = direction;
 		return chain;
-	};
-	auto const made = [&Request, &k0](element_chain &Chain, double const Curvature, layout_plan const &Plan, double const Share) {
-		auto result{chain_pieces(Chain, Request)};
+	}
+	lay_result finished(element_chain &Chain, double const Curvature, LayoutPlan const &Plan, double const Share) const
+	{
+		auto result{chain_pieces(Chain, request)};
 		result.radius = std::abs(Curvature) > 1e-9 ? 1.0 / std::abs(Curvature) : 0.0;
 		result.cant = std::abs(Plan.cant);
 		result.entry = Plan.out > 0.0 ? Plan.out : Plan.entry;
@@ -2344,35 +2371,44 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		if (Plan.lowered)
 			result.note += (result.note.empty() ? "" : "\n") + format(STR_C("The cant is lowered to %.0f mm, what the transition curves ramp"), std::abs(Plan.cant));
 		return result;
-	};
+	}
 
-	auto const arc_through = [&lateral, &chord, &planned, &start, &direction, &k0, &target, &side, &begin, &c0, &made](double const Share) -> std::optional<lay_result> {
+	// the curvature of the arc which runs through the target after the entry of the plan; none where no arc does
+	std::optional<double> curvatureThrough(LayoutPlan const &Plan) const
+	{
+		// over the curvatures turning to the target, from flat to sharp, it goes from inside of the circle of the arc to outside
+		auto const outside = [this, &Plan](double const Curvature) {
+			auto position{start};
+			auto heading{direction};
+			spiral_end{k0, Curvature, Plan.entry}.apply(position, heading);
+			return glm::distance(target, position + perpendicular(heading) / Curvature) - 1.0 / std::abs(Curvature);
+		};
+		auto low{std::log(1e-6)};
+		auto high{std::log(0.1)};
+		if (outside(side * std::exp(low)) >= 0.0 || outside(side * std::exp(high)) <= 0.0)
+			return std::nullopt;
+		for (int i = 0; i < 60; ++i)
+		{
+			auto const middle{(low + high) * 0.5};
+			(outside(side * std::exp(middle)) < 0.0 ? low : high) = middle;
+		}
+		return side * std::exp((low + high) * 0.5);
+	}
+	std::optional<lay_result> arcThrough(double const Share) const
+	{
 		auto const reference{2.0 * lateral / (chord * chord)};
 		auto curvature{reference};
-		std::optional<layout_plan> plan;
+		std::optional<LayoutPlan> plan;
 		// the transition and the cant follow the curvature found, which moves with them
 		for (int pass = 0; pass < 4; ++pass)
 		{
 			plan = planned(curvature, false, false, Share);
 			if (false == plan.has_value())
 				return std::nullopt;
-			// over the curvatures turning to the target, from flat to sharp, it goes from inside of the circle of the arc to outside
-			auto const outside = [&](double const Curvature) {
-				auto position{start};
-				auto heading{direction};
-				spiral_end{k0, Curvature, plan->entry}.apply(position, heading);
-				return glm::distance(target, position + perpendicular(heading) / Curvature) - 1.0 / std::abs(Curvature);
-			};
-			auto low{std::log(1e-6)};
-			auto high{std::log(0.1)};
-			if (outside(side * std::exp(low)) >= 0.0 || outside(side * std::exp(high)) <= 0.0)
+			auto const through{curvatureThrough(*plan)};
+			if (false == through.has_value())
 				return std::nullopt;
-			for (int i = 0; i < 60; ++i)
-			{
-				auto const middle{(low + high) * 0.5};
-				(outside(side * std::exp(middle)) < 0.0 ? low : high) = middle;
-			}
-			curvature = side * std::exp((low + high) * 0.5);
+			curvature = *through;
 		}
 		// a transition too long for the way to the target squeezes the arc after it, a shorter one is tried then
 		if (std::abs(curvature) > 1.3 * std::abs(reference) + 1e-5)
@@ -2384,11 +2420,12 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		if (angle <= 1e-4 || angle >= kPi)
 			return std::nullopt;
 		chain_arc(chain, curvature, angle / std::abs(curvature), plan->cant);
-		return made(chain, curvature, *plan, Share);
-	};
+		return finished(chain, curvature, *plan, Share);
+	}
 
-	auto const arc_straight = [&side, &Request, &planned, &start, &direction, &k0, &target, &begin, &c0, &made](double const Share) -> std::optional<lay_result> {
-		auto const curvature{side / std::max(1.0, Request.radius)};
+	std::optional<lay_result> arcStraight(double const Share) const
+	{
+		auto const curvature{side / std::max(1.0, request.radius)};
 		auto const plan{planned(curvature, false, true, Share)};
 		if (false == plan.has_value())
 			return std::nullopt;
@@ -2397,7 +2434,7 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		spiral_end{k0, curvature, plan->entry}.apply(position, heading);
 		spiral_end const out{curvature, 0.0, plan->exit};
 		// the arc grows until the straight after the transition out of it runs through the target
-		auto const miss = [&](double const Arc) {
+		auto const miss = [this, &position, &heading, &curvature, &out](double const Arc) {
 			auto at{position};
 			auto towards{heading};
 			arc_end(at, towards, curvature, Arc);
@@ -2410,15 +2447,10 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		auto const step{std::max(0.5, radius * glm::radians(2.0))};
 		double low{0.0};
 		double high{-1.0};
-		for (int k = 1; k * step < 2.0 * kPi * radius; ++k)
+		for (int k = 1; k * step < 2.0 * kPi * radius && high < 0.0; ++k)
 		{
 			auto const arc{k * step};
-			if (miss(arc)[0] <= 0.0)
-			{
-				high = arc;
-				break;
-			}
-			low = arc;
+			(miss(arc)[0] <= 0.0 ? high : low) = arc;
 		}
 		if (high < 0.0)
 			return std::nullopt;
@@ -2436,11 +2468,12 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		chain_arc(chain, curvature, arc, plan->cant);
 		chain_spiral(chain, curvature, 0.0, plan->exit, plan->cant, 0.0);
 		chain_straight(chain, straight);
-		return made(chain, curvature, *plan, Share);
-	};
+		return finished(chain, curvature, *plan, Share);
+	}
 
-	auto const straight_arc = [&side, &Request, &planned, &begin, &k0, &c0, &target, &made](double const Share) -> std::optional<lay_result> {
-		auto const curvature{side / std::max(1.0, Request.radius)};
+	std::optional<lay_result> straightArc(double const Share) const
+	{
+		auto const curvature{side / std::max(1.0, request.radius)};
 		auto const plan{planned(curvature, true, false, Share)};
 		if (false == plan.has_value())
 			return std::nullopt;
@@ -2448,14 +2481,14 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		chain_spiral(lead, k0, 0.0, plan->out, c0, 0.0);
 		spiral_end const into{0.0, curvature, plan->entry};
 		// the end of the arc with no straight before it; the straight moves it along the lead, the arc sideways
-		auto const end = [&](double const Arc) {
+		auto const end = [&lead, &into, &curvature](double const Arc) {
 			auto at{lead.position};
 			auto towards{lead.direction};
 			into.apply(at, towards);
 			arc_end(at, towards, curvature, Arc);
 			return at;
 		};
-		auto const miss = [&](double const Arc) { return cross(lead.direction, target - end(Arc)) * side; };
+		auto const miss = [this, &lead, &end](double const Arc) { return cross(lead.direction, target - end(Arc)) * side; };
 		auto const most{kPi / std::abs(curvature)};
 		if (miss(0.0) <= 0.0 || miss(most) > 0.0)
 			return std::nullopt;
@@ -2474,10 +2507,11 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		chain_straight(chain, straight);
 		chain_spiral(chain, 0.0, curvature, plan->entry, 0.0, plan->cant);
 		chain_arc(chain, curvature, arc, plan->cant);
-		return made(chain, curvature, *plan, Share);
-	};
+		return finished(chain, curvature, *plan, Share);
+	}
 
-	auto const straight = [&planned, &begin, &k0, &c0, &target, &made](double const Share) -> std::optional<lay_result> {
+	std::optional<lay_result> straightOn(double const Share) const
+	{
 		auto const plan{planned(0.0, true, false, Share)};
 		if (false == plan.has_value())
 			return std::nullopt;
@@ -2487,36 +2521,43 @@ std::optional<lay_result> lay_on(lay_request const &Request)
 		if (along < 0.5)
 			return std::nullopt;
 		chain_straight(chain, along);
-		return made(chain, 0.0, *plan, Share);
-	};
-
-	auto const first = [](auto const &Layout) -> std::optional<lay_result> {
-		for (auto const share : {1.0, 0.75, 0.5, 0.35, 0.25})
-			if (auto laid{Layout(share)}; laid.has_value())
-				return laid;
-		return std::nullopt;
-	};
-	std::optional<lay_result> laid;
-	switch (Request.kind)
-	{
-	case lay_kind::straight: laid = first(straight); break;
-	case lay_kind::arc: laid = first(arc_through); break;
-	case lay_kind::straight_arc:
-		laid = first(straight_arc);
-		if (false == laid.has_value())
-			laid = first(arc_through);
-		break;
-	default:
-		laid = first(arc_straight);
-		if (false == laid.has_value())
-			laid = first(arc_through);
-		break;
+		return finished(chain, 0.0, *plan, Share);
 	}
-	if (laid.has_value())
+
+	lay_request const &request;
+	limits const &norms;
+	glm::dvec2 start;
+	glm::dvec2 direction;
+	glm::dvec2 target;
+	double lateral;
+	double chord;
+	int side;
+	double k0; // the curvature and the cant of the end
+	double c0;
+};
+
+} // namespace
+
+std::optional<lay_result> lay_on(lay_request const &Request)
+{
+	if (glm::length(Request.start.direction) < 1e-9)
+		return std::nullopt;
+	glm::dvec2 const start{Request.start.position.x, Request.start.position.z};
+	auto const direction{glm::normalize(Request.start.direction)};
+	glm::dvec2 const target{Request.target.x, Request.target.z};
+	auto const offset{target - start};
+	auto const chord{glm::length(offset)};
+	if (chord < 0.5 || glm::dot(offset, direction) <= 0.0)
+		return std::nullopt;
+	LayoutMaker const maker{Request, start, direction, target};
+	auto const cant{maker.cant()};
+	if (std::abs(Request.curvature) < 1e-9 && std::abs(cant) < 5.0 && (Request.kind == lay_kind::straight || (Request.kind == lay_kind::arc && std::abs(cross(direction, offset)) < 0.005 * chord + 0.05)))
+		return std::nullopt;
+	if (auto const laid{maker.made()}; laid.has_value())
 		return laid;
 	lay_result refused;
-	refused.note = std::abs(c0) >= 5.0 ? format(STR_C("No room to ramp the cant of %.0f mm the track ends with, the track is laid without transition curves"), std::abs(c0))
-	                                   : std::string{STR_C("No room for the transition curves of the norms, the track is laid without them")};
+	refused.note = std::abs(cant) >= 5.0 ? format(STR_C("No room to ramp the cant of %.0f mm the track ends with, the track is laid without transition curves"), std::abs(cant))
+	                                     : std::string{STR_C("No room for the transition curves of the norms, the track is laid without them")};
 	return refused;
 }
 
