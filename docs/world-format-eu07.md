@@ -1936,9 +1936,9 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   | values | text: the values of the fields of the form, in their order |
 
   A value: of an optional field a uint8, 1 there and 0 not; of a list a uint32 count; then each item: a uint8, 0 a constant (a text
-  or a name as a text, a real number as float64, an integer or a choice as uint64, a flag as uint8), 1 a parameter (uint32), 2 a
-  text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its fields. A list of vertices
-  is a uint32 count of its points, then their numbers, each the digits of its shortest form (`std::to_chars()`) as a whole number,
+  or a name as a text, a real number as a compact decimal (below), an integer or a choice as uint64, a flag as uint8), 1 a
+  parameter (uint32), 2 a text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its
+  fields. A list of vertices is a uint32 count of its points, then their numbers as compact decimals. A compact decimal is the digits of its shortest form (`std::to_chars()`) as a whole number,
   twice that plus 1 if it is negative, and its exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3), both as varints (7 bits a byte, the
   lowest first, the high bit set where another byte follows): `-9073.36` is the digits 907336 and the exponent -2, 4 bytes, and
   reads back to the same bits, `-0` included. All little-endian, the

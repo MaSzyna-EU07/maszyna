@@ -138,6 +138,8 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK_FALSE(refused(EventType(), "event e1 lights 0 m 1 1 1 1 1 1 1 1 1 endevent").empty());
 	CHECK_FALSE(refused(MemoryCellType(), "node 1 0 c memcell 0 0 0 t 1 endmemcell").empty());
 	CHECK_FALSE(refused(EventType(), "event e1 animation 0 m spin s 0 0 0 0 endevent").empty());
+	// a number the compact decimals can't hold
+	CHECK(refused(EventType(), "event e1 updatevalues 0 c t 1e999 0 endevent").find("isn't finite") != std::string::npos);
 }
 
 TEST_CASE("the fields of a record of a type or a layout this build doesn't know are refused") {
