@@ -1120,13 +1120,19 @@ void editor_mode::signal_carry(signal_spot const &From, signal_spot &To, signal_
 		To.position.y = signal_default_height(Template, To.axis, To.position) + raised;
 }
 
-bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_spot &Spot, bool const Moved) const
+namespace
 {
-	auto const &location{Standing.include.location};
+
+// the path nearest to a place in the plan of the tracks considered, none farther than the reach of a signal
+struct nearest_signal_path
+{
+	glm::dvec3 location;
 	TTrack *track{nullptr};
 	int path{0};
-	auto best{kSignalReach};
-	auto const consider = [&](TTrack *Track) {
+	double best{kSignalReach};
+
+	void consider(TTrack *Track)
+	{
 		if (Track == nullptr || Track->m_editorremoved)
 			return;
 		for (int p = 0; p < static_cast<int>(Track->m_paths.size()); ++p)
@@ -1144,39 +1150,56 @@ bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_s
 				path = p;
 			}
 		}
-	};
-	consider(Standing.track);
-	// a signal past the frog of a switch is read by the track joined to its path: it stands by the switch
-	if (Standing.track != nullptr && Standing.track->eType == tt_Normal)
-		for (auto *neighbour : editor_track::neighbours(*Standing.track))
-		{
-			if (neighbour == nullptr || neighbour->eType != tt_Switch)
-				continue;
-			auto const kept{std::make_tuple(track, path, best)};
-			consider(neighbour);
-			if (track == neighbour && reader_at(*neighbour, path, bezier{neighbour->m_paths[path]}.point(nearest_on(*neighbour, path, location)), 2).first != Standing.track)
-				std::tie(track, path, best) = kept;
-		}
-	// moved, by another track: that one if it's the nearer by more than a little, so a signal only turned between two tracks keeps
-	// its own; dropped onto a track it keeps its own too, its side of that one unsure, the gauge would push it anywhere
-	if (track == nullptr || Moved)
-	{
-		auto const kept{std::make_tuple(track, path, best)};
-		if (track != nullptr)
-		{
-			best -= kTrackNearer;
-			track = nullptr;
-		}
-		for (auto *candidate : simulation::Paths.sequence())
-			consider(candidate);
-		if (track == nullptr || (std::get<0>(kept) != nullptr && best < kOnTrack))
-			std::tie(track, path, best) = kept;
 	}
-	if (track == nullptr)
+};
+
+// a signal past the frog of a switch is read by the track joined to its path: it stands by the switch
+void consider_switches(TTrack &Read, nearest_signal_path &Nearest)
+{
+	for (auto *neighbour : editor_track::neighbours(Read))
+	{
+		if (neighbour == nullptr || neighbour->eType != tt_Switch)
+			continue;
+		auto const kept{Nearest};
+		Nearest.consider(neighbour);
+		if (Nearest.track == neighbour && reader_at(*neighbour, Nearest.path, bezier{neighbour->m_paths[Nearest.path]}.point(nearest_on(*neighbour, Nearest.path, Nearest.location)), 2).first != &Read)
+			Nearest = kept;
+	}
+}
+
+// moved, by another track: that one if it's the nearer by more than a little, so a signal only turned between two tracks keeps
+// its own; dropped onto a track it keeps its own too, its side of that one unsure, the gauge would push it anywhere
+void consider_all(nearest_signal_path &Nearest)
+{
+	auto const kept{Nearest};
+	if (Nearest.track != nullptr)
+	{
+		Nearest.best -= kTrackNearer;
+		Nearest.track = nullptr;
+	}
+	for (auto *candidate : simulation::Paths.sequence())
+		Nearest.consider(candidate);
+	if (Nearest.track == nullptr || (kept.track != nullptr && Nearest.best < kOnTrack))
+		Nearest = kept;
+}
+
+} // namespace
+
+bool editor_mode::signal_standing_spot(signal_standing const &Standing, signal_spot &Spot, bool const Moved) const
+{
+	auto const &location{Standing.include.location};
+	nearest_signal_path nearest{location};
+	nearest.consider(Standing.track);
+	if (Standing.track != nullptr && Standing.track->eType == tt_Normal)
+		consider_switches(*Standing.track, nearest);
+	if (nearest.track == nullptr || Moved)
+		consider_all(nearest);
+	if (nearest.track == nullptr)
 		return false;
-	auto const axis{bezier{track->m_paths[path]}.point(nearest_on(*track, path, location))};
+	auto &track{*nearest.track};
+	auto const axis{bezier{track.m_paths[nearest.path]}.point(nearest_on(track, nearest.path, location))};
 	auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1};
-	if (false == signal_drop_at(Standing, *track, path, location, side, Spot))
+	if (false == signal_drop_at(Standing, track, nearest.path, location, side, Spot))
 		return false;
 	Spot.offset = geometry::plan_distance(location, axis);
 	Spot.position = location;
