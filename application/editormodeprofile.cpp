@@ -1303,47 +1303,14 @@ std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<d
 	return {made, skipped};
 }
 
-void editor_mode::profile_shape_ground()
+namespace
 {
-	auto &state{m_profile};
-	auto &works{state.earthworks};
-	auto const &samples{state.samples};
-	if (samples.size() < 2 || state.line.points.size() < 2)
-		return;
-	if (false == ensure_terrain())
-	{
-		state.error = STR_C("The heightmap terrain can't be opened");
-		return;
-	}
-	auto const slope{std::max(0.1, works.slope)};
-	std::vector<std::pair<double, double>> beds(samples.size(), {works.depth, works.half_width});
-	if (works.from_ballast)
-		for (std::size_t i = 0; i < samples.size(); ++i)
-			if (samples[i].span < state.route.spans.size())
-				if (auto const *track{state.route.spans[samples[i].span].track}; track != nullptr)
-					beds[i] = profile_ballast(*track);
-	double widest{0.0};
-	for (auto const &bed : beds)
-		widest = std::max(widest, bed.second);
-	auto const reach{widest + works.reach};
-	works.generated.clear();
-	auto const generated{works.generate ? profile_generate_ground(beds, reach) : std::pair<int, int>{0, 0}};
 
-	// the shaping is a modifier of the terrain: the formation along the axis of the route, followed by the ground
-	// around it. shaped again, the route replaces its modifier, and the terrain follows the new grade line
-	heightmap::modifier modifier;
-	auto const name = [](TTrack const *Track) { return Track != nullptr && false == Track->name().empty() ? Track->name() : std::string{"?"}; };
-	modifier.name = "route " + name(state.from) + " - " + name(state.to);
-	modifier.slope = slope;
-	modifier.reach = works.reach;
-	modifier.rounding = std::max(0.0, works.rounding);
-	std::vector<heightmap::corridor_point> points;
-	points.reserve(samples.size());
-	for (std::size_t i = 0; i < samples.size(); ++i)
-		points.emplace_back(heightmap::corridor_point{{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
-	// the points the line between their neighbours passes within a few millimetres of are left out
+// the points the line between their neighbours passes within a few millimetres of are left out
+void add_bends(std::vector<heightmap::corridor_point> const &points, std::vector<heightmap::corridor_point> &kept)
+{
 	double constexpr tolerance{0.005};
-	modifier.points.push_back(points.front());
+	kept.push_back(points.front());
 	std::size_t anchor{0};
 	for (std::size_t next = 2; next < points.size(); ++next)
 	{
@@ -1363,10 +1330,61 @@ void editor_mode::profile_shape_ground()
 		if (false == straight)
 		{
 			anchor = next - 1;
-			modifier.points.push_back(points[anchor]);
+			kept.push_back(points[anchor]);
 		}
 	}
-	modifier.points.push_back(points.back());
+	kept.push_back(points.back());
+}
+
+} // namespace
+
+// the formation at the samples of the route by the ballast of its paths: how deep under the grade line it lies, and half its width
+void editor_mode::profile_ballast_formations(std::vector<std::pair<double, double>> &beds) const
+{
+	auto const &state{m_profile};
+	auto const &samples{state.samples};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		if (samples[i].span < state.route.spans.size())
+			if (auto const *track{state.route.spans[samples[i].span].track}; track != nullptr)
+				beds[i] = profile_ballast(*track);
+}
+
+void editor_mode::profile_shape_ground()
+{
+	auto &state{m_profile};
+	auto &works{state.earthworks};
+	auto const &samples{state.samples};
+	if (samples.size() < 2 || state.line.points.size() < 2)
+		return;
+	if (false == ensure_terrain())
+	{
+		state.error = STR_C("The heightmap terrain can't be opened");
+		return;
+	}
+	auto const slope{std::max(0.1, works.slope)};
+	std::vector<std::pair<double, double>> beds(samples.size(), {works.depth, works.half_width});
+	if (works.from_ballast)
+		profile_ballast_formations(beds);
+	double widest{0.0};
+	for (auto const &bed : beds)
+		widest = std::max(widest, bed.second);
+	auto const reach{widest + works.reach};
+	works.generated.clear();
+	auto const generated{works.generate ? profile_generate_ground(beds, reach) : std::pair<int, int>{0, 0}};
+
+	// the shaping is a modifier of the terrain: the formation along the axis of the route, followed by the ground
+	// around it. shaped again, the route replaces its modifier, and the terrain follows the new grade line
+	heightmap::modifier modifier;
+	auto const name = [](TTrack const *Track) { return Track != nullptr && false == Track->name().empty() ? Track->name() : std::string{"?"}; };
+	modifier.name = "route " + name(state.from) + " - " + name(state.to);
+	modifier.slope = slope;
+	modifier.reach = works.reach;
+	modifier.rounding = std::max(0.0, works.rounding);
+	std::vector<heightmap::corridor_point> points;
+	points.reserve(samples.size());
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		points.emplace_back(heightmap::corridor_point{{samples[i].position.x, samples[i].position.z}, profile::elevation(state.line, samples[i].chainage) - beds[i].first, beds[i].second});
+	add_bends(points, modifier.points);
 
 	double fill{0.0};
 	double cut{0.0};
