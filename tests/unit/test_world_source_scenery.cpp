@@ -12,9 +12,11 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 // the records of what a scenery is built of (world/worldsourcescenery.h): the models, the triangles, the lines, the sounds, the event
@@ -87,7 +89,7 @@ TEST_CASE("the triangles become records of their material and vertices, any word
 	world_source_checks::Register();
 	Record dropped;
 	REQUIRE(world_source_record::Make(ShapeType(), "node -1 0 s triangles material shiny diffuse: 1 2 3 endmaterial t 0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri", "", dropped).empty());
-	CHECK(world_source_record::Statement(dropped).starts_with("node -1 0 s triangles material diffuse: 1 2 3 endmaterial t "));
+	CHECK(world_source_record::Statement(dropped).find("\nnode -1 0 s triangles material diffuse: 1 2 3 endmaterial t ") != std::string::npos);
 
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 endtri").empty());
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 (p1) endtri").empty());
@@ -136,11 +138,9 @@ TEST_CASE("the models become records, their options in the order the game reads 
 	static_cast<void>(record_of(ModelType(), "node 500 0 m2 model 1 2 3 4 a.t3d none lights 1 0.5 lightcolors ff0000 -1 angles 1 2 3 scale 2 2 2 notransition endmodel"));
 	static_cast<void>(record_of(ModelType(), "node 500 0 m3 model 1 2 3 4 a.t3d none lights endmodel"));
 	static_cast<void>(record_of(ModelType(), "node 500 -1 terrain model 0 0 0 0 teren.t3d none endmodel"));
-	// the options in another order, given twice, or a word the game passes over stay text
+	// the options in another order or given twice stay text
 	CHECK_FALSE(reason_of(ModelType(), "node 500 0 m model 1 2 3 4 a.t3d none angles 1 2 3 lights 1 endmodel").empty());
-	CHECK_FALSE(reason_of(ModelType(), "node 500 0 m model 1 2 3 4 a.t3d none lightcolors ff0000 lights 1 endmodel").empty());
 	CHECK_FALSE(reason_of(ModelType(), "node 500 0 m model 1 2 3 4 a.t3d none notransition notransition endmodel").empty());
-	CHECK_FALSE(reason_of(ModelType(), "node 500 0 m model 1 2 3 4 a.t3d none shiny endmodel").empty());
 	CHECK_FALSE(reason_of(ModelType(), "node 500 0 m model 1 2 3 a.t3d none endmodel").empty());
 }
 
@@ -151,7 +151,7 @@ TEST_CASE("the sounds, the event launchers, the isolated circuits and the terrai
 	world_source_checks::Register();
 	Record extra;
 	REQUIRE(world_source_record::Make(SoundType(), "node 300 0 snd2 sound 1 2 3 a.wav 10 20 endsound", "", extra).empty());
-	CHECK(world_source_record::Statement(extra) == "node 300 0 snd2 sound 1 2 3 a.wav endsound");
+	CHECK(world_source_record::Statement(extra).ends_with("\nnode 300 0 snd2 sound 1 2 3 a.wav endsound"));
 	CHECK_FALSE(reason_of(SoundType(), "node 300 0 snd3 sound 1 2 3 [ a.wav b.wav ] endsound").empty());
 
 	auto const launcher{record_of(LauncherType(), "node 100 0 l1 eventlauncher 10 0 20 15 none 0 ev_a end")};
@@ -254,4 +254,146 @@ TEST_CASE("numbers written with an exponent become records where the game reads 
 	// a denormal number or one past the range of the doubles, which the libraries read apart, stays text
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles t 0 1e-320 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri").empty());
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles t 0 1e999 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri").empty());
+}
+
+TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream reads, words the game passes over, a launcher ended otherwise") {
+	using namespace world_source_scenery;
+	// lines wider than the usual 30 px (tr/l-stb1-2d.inc): the game draws them, so the width has no hard range
+	auto const lines{record_of(LinesType(), "node 800 200 none lines 110 100 50 300.0 -2.5 -6.0 0.0 -2.5 1.8 0.0 endline")};
+	CHECK(lines.values[6] == world_source_record::RealValue(300.));
+	// a number word the parser leaves to the stream, which reads the number at its start or 0 for a word of letters
+	auto const launcher{record_of(LauncherType(), "node -1 0 p1ev eventlauncher 2017.6 5.0 6785.5 10 none przeszkadzajka1 przeszkadzajka1 end")};
+	CHECK(launcher.values[8] == world_source_record::RealValue(0.));
+	auto const lights{record_of(ModelType(), "node -1 0 none model 0 0 0 0 elektryczne/lampa.t3d none lights 3.7.75 endmodel")};
+	CHECK(lights.values[9].items.front() == world_source_record::Scalar{3.7});
+	auto const minus{record_of(ModelType(), "node 300 0 none model - 12338.5 -1.50267 30608.8 plants/krzak.t3d plants/krzak1 scale 1 0.75 1 endmodel")};
+	CHECK(minus.values[3] == world_source_record::RealValue(0.));
+	static_cast<void>(record_of(ShapeType(), "node 1000 0 none triangles t 0 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end 1 0 1 -0.19 0.97998< 0 1 1 endtri"));
+	// the libraries read these apart, or the light keeps its state: text
+	CHECK_FALSE(reason_of(ModelType(), "node -1 0 none model 0 0 0 0 a.t3d none lights on endmodel").empty());
+	CHECK_FALSE(reason_of(PlacementType(), "origin 1e 0 0").empty());
+	CHECK_FALSE(reason_of(PlacementType(), "origin 0x10 0 0").empty());
+	CHECK_FALSE(reason_of(PlacementType(), "origin inf 0 0").empty());
+	CHECK_FALSE(reason_of(PlacementType(), "origin (p2) 0 0").empty());
+
+	// the words a model passes over are left out of its record, written in a comment ahead of it (sbl3ynw18.inc, pm/jelcz315.inc)
+	world_source_checks::Register();
+	for (std::string const statement : {"node 400 0 none model 0 2.5 0.0025 180 pkp/w18.t3d none sem/slupy endmodel", "node -1 0 none model 0 0 0 0 pm/jelcz315.t3d pm/j1 none endmodel"}) {
+		Record passed;
+		std::vector<std::string> dropped;
+		REQUIRE(world_source_record::Make(ModelType(), statement, "", passed, nullptr, &dropped).empty());
+		CHECK(dropped.size() == 1);
+		CHECK(passed.lead.find(dropped.front()) != std::string::npos);
+		CHECK(world_source_record::Statement(passed).find(dropped.front() + " endmodel") == std::string::npos);
+		CHECK(world_source_record::Check(passed).empty());
+	}
+	// but not a word which may stand for a parameter of a template (notransition given as one), nor a number: a model after an
+	// endmodel' (scm_wrzosy/10-posers.scm), which the game reads as words passed over, stays text too
+	CHECK_FALSE(reason_of(ModelType(), "node -1 0 none model 0 0 0 0 a.t3d none (p3) endmodel").empty());
+	CHECK_FALSE(reason_of(ModelType(), "node -1 0 none model 0 0 0 0 a.t3d none -987600003 endmodel").empty());
+	CHECK_FALSE(reason_of(ModelType(), "node 500 0 none model 1 2 3 4 a.t3d none endmodel' node 500 0 none model 5 6 7 8 b.t3d none endmodel").empty());
+
+	// a launcher ends at the word after its events, whatever it is, as the game reads it (skp_retro_events.ctr); the event after it is
+	// a statement of its own
+	std::string const text{"node -1 0 l1 eventlauncher 1.0 1.0 1.0 -1 none 742 ev_a ev_a endevent   event ev_a multiple 0 none ev_b endevent\n"};
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::RecordPieces(text)};
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	CHECK(census.records.contains("event launcher"));
+	CHECK(census.kept.empty());
+	CHECK(census.records.contains("event"));
+	CHECK(world_source_record::Text(pieces).starts_with("node -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
+	// one in place of traintriggered, or which may be a parameter, stays text
+	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b (p3)").empty());
+	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b traintriggered endevent").empty());
+}
+
+TEST_CASE("a list of vertices holds parameters of a template in place of some of its numbers, where its schema allows them") {
+	using namespace world_source_scenery;
+	// as eng/most1-2.inc has them: (p6) at z and at v
+	auto record{record_of(ShapeType(), "node 1000 0 none triangles eng/most 1.9 0 0 0 1 0 1 0 end -1.9 0 0 0 1 0 0 0 end -1.9 0 0 0 1 0 0 0 endtri")};
+	auto &vertices{record.values[5]};
+	using world_source_record::Parameter;
+	vertices.numberSlots = {{18, Parameter{6}}, {23, Parameter{6}}};
+	CHECK(world_source_record::Check(record).empty());
+	CHECK(world_source_record::Statement(record) == "node 1000 0 none triangles eng/most 1.9 0 0 0 1 0 1 0 end -1.9 0 0 0 1 0 0 0 end -1.9 0 (p6) 0 1 0 0 (p6) endtri");
+	CHECK(written_and_read(record) == record);
+	// the slots take room of their own; an ordinary list has only their count, 0
+	auto plain{record};
+	plain.values[5].numberSlots.clear();
+	world_source_binary::FieldWriter with;
+	world_source_record::Write(with, record);
+	world_source_binary::FieldWriter without;
+	world_source_record::Write(without, plain);
+	CHECK(without.Bytes().size() < with.Bytes().size());
+	// out of the numbers, out of their order, parameter 0
+	for (std::vector<world_source_record::NumberSlot> const slots : {std::vector<world_source_record::NumberSlot>{{24, Parameter{1}}},
+	                                                                std::vector<world_source_record::NumberSlot>{{5, Parameter{1}}, {2, Parameter{1}}},
+	                                                                std::vector<world_source_record::NumberSlot>{{2, Parameter{0}}}}) {
+		auto broken{plain};
+		broken.values[5].numberSlots = slots;
+		CHECK_FALSE(world_source_record::Check(broken).empty());
+	}
+	auto points{record_of(LinesType(), "node 800 100 none lines 110 100 50 1 2.5 -6 0 2.5 1.8 0 endline")};
+	points.values[7].numberSlots = {{1, Parameter{2}}};
+	CHECK(world_source_record::Check(points).empty());
+	CHECK(world_source_record::Statement(points) == "node 800 100 none lines 110 100 50 1 2.5 (p2) 0 2.5 1.8 0 endline");
+}
+
+TEST_CASE("a number of a template put together of a parameter and words (-(p6)) is a text of parameters, read as the text path reads it") {
+	using namespace world_source_scenery;
+	using world_source_record::SentinelWord;
+	using world_source_record::TextTemplate;
+	world_source_checks::Register();
+	// the template's statements as the definitions of the prefabs are read into records: its parameters as sentinels
+	auto const sentinels{[](std::string text) {
+		for (std::uint32_t number = 1; number < 10; ++number) {
+			auto const name{std::format("(p{})", number)};
+			for (auto place{text.find(name)}; place != std::string::npos; place = text.find(name, place))
+				text.replace(place, name.size(), SentinelWord(number));
+		}
+		return text;
+	}};
+	// the parameters put in as the parser puts them in, as text
+	auto const filled{[](std::string text, std::string_view const value) {
+		for (auto place{text.find("(p6)")}; place != std::string::npos; place = text.find("(p6)", place))
+			text.replace(place, 4, value);
+		return text;
+	}};
+	std::string const model{"node -1 0 none model -(p6) 0 0 90 linia61/barierki_13m_s.t3d none endmodel"};
+	Record record;
+	REQUIRE(world_source_record::Make(ModelType(), sentinels(model), "", record).empty());
+	CHECK(record.values[3].items.front() == world_source_record::Scalar{TextTemplate{{std::string{"-"}, world_source_record::Parameter{6}}}});
+	CHECK(world_source_record::Check(record).empty());
+	CHECK(world_source_record::Statement(record) == model);
+	CHECK(written_and_read(record) == record);
+	// the record's statement and the template's text read the same with a positive value and a negative one: -0.5, and --0.5, which
+	// the stream reads as 0
+	for (std::string_view const value : {"0.5", "-0.5"}) {
+		auto const viaRecord{filled(world_source_record::Statement(record), value)};
+		CHECK(viaRecord == filled(model, value));
+		cParser parser{tokens_of(viaRecord)[5], cParser::buffer_TEXT, "", false};
+		double x{1.};
+		parser.getTokens();
+		parser >> x;
+		CHECK(x == (value == "0.5" ? -0.5 : 0.));
+	}
+	// in a list of vertices (tree.inc): a slot of a text of parameters, 0 in its place
+	std::string const tree{"node -1 0 none triangles (p1) (p7) (p6) 0 0 0 -1 0 0.99 end -(p7) 0 0 0 0 -1 1 0 end -(p7) (p6) 0 0 0 -1 1 0.99 endtri"};
+	Record shape;
+	REQUIRE(world_source_record::Make(ShapeType(), sentinels(tree), "", shape).empty());
+	auto const &slots{shape.values[5].numberSlots};
+	REQUIRE(slots.size() == 2);
+	CHECK(slots[0].number == 8);
+	CHECK(slots[0].value == std::variant<world_source_record::Parameter, TextTemplate>{TextTemplate{{std::string{"-"}, world_source_record::Parameter{7}}}});
+	CHECK(shape.values[5].numbers[8] == 0.);
+	CHECK(world_source_record::Check(shape).empty());
+	CHECK(written_and_read(shape) == shape);
+	// the pure sentinels stay numbers, which the definition turns into slots of its own (#1083)
+	CHECK(shape.values[5].numbers[0] == -987600007.);
+	// a text of parameters isn't a value of a choice or a flag
+	auto launcher{record_of(LauncherType(), "node -1 0 l eventlauncher 1 2 3 4 none 0 ev_a end")};
+	launcher.values[12].items.front() = TextTemplate{{std::string{"x"}, world_source_record::Parameter{1}}};
+	CHECK_FALSE(world_source_record::Check(launcher).empty());
 }

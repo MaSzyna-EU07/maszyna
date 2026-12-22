@@ -1951,7 +1951,15 @@ the events and the cells in `world/worldsourceevents.h`.
   A value: of an optional field a uint8, 1 there and 0 not; of a list a uint32 count; then each item: a uint8, 0 a constant (a text
   or a name as a text, a real number as a compact decimal (below), an integer or a choice as uint64, a flag as uint8), 1 a
   parameter (uint32), 2 a text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its
-  fields. A list of vertices is a uint32 count of its points, then their numbers as compact decimals. A compact decimal is the digits of its shortest form (`std::to_chars()`) as a whole number,
+  fields. A list of vertices is a uint32 count of its points, then their numbers as compact decimals, then the parameters of a prefab
+  in place of some of them (`Value::numberSlots`): a varint count, a byte of 0 for a list without them, then of each the index of the
+  number (varint) and a uint8, 1 and the parameter (varint) or 2 and a text of parts (a varint count, each a uint8, 0 and a text or 1
+  and a varint parameter); the number there is 0. A slot stands only at a component whose field takes one, in the order of the
+  numbers (`Check()`), and `Statement()` writes it `(pN)` or as its text (`-(p7)`). A real or an integer field which takes a slot
+  may hold a text of parts too: a template writes `-(p6)` for a coordinate, and the parser puts the value in as text (`--0.5` for
+  -0.5, which it reads as 0), so the number is read from the text once it is put together. As the definitions of the prefabs are
+  read into records, a parameter stands as a sentinel, `-9876` and its number in five digits (`SentinelWord()`, `SlotOfWord()`), a
+  number no template has, which the readers read as a number and inside a word alike. A compact decimal is the digits of its shortest form (`std::to_chars()`) as a whole number,
   twice that plus 1 if it is negative, and its exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3), both as varints (7 bits a byte, the
   lowest first, the high bit set where another byte follows): `-9073.36` is the digits 907336 and the exponent -2, 4 bytes, and
   reads back to the same bits, `-0` included. All little-endian, the
@@ -2027,10 +2035,19 @@ The vertices and the points are lists of vertices (the kind `vertices`): the num
 game reads past without using it is left out: the word after each vertex but the last (any word but `endtri`, written `end`), a
 word inside a material which isn't a colour, the words of a sound between its file and `endsound`. What stays text, with its
 reason in the census: a number the game reads as a real is compared by its value in the type it is read into (a number written
-with an exponent becomes a record too); the options of a model in another order than the one above, or given twice, or a word among them the game
-passes over; a sound with a block (`{`) or a random set (`[`) of files; a number the parser doesn't convert as it is written (a
-text, `1e3` where the game reads a whole number, a parameter of a template); a launcher with a word after it the loader reads
-apart. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
+with an exponent becomes a record too); the options of a model in another order than the one above, or given twice; a sound with a
+block (`{`) or a random set (`[`) of files; a number the libraries read apart (`1e`, `0x10`, `inf`, out of the range of its type,
+denormal) or a parameter of a template, `(pN)`; a launcher with a word after it the loader reads apart. A number word the parser
+leaves to the stream is read as the stream reads it, the number at its start (`3.7.75` as 3.7, `0.97998<` as 0.97998) and a word of
+letters or a lone `-` as 0 (a launcher's time written as an event's name), and its record holds that value; the states of `lights`,
+which the model reads with `std::stof()`, only where a number starts the word (one without keeps the light's state: text). A word
+among the options of a model which the game passes over (`none`, `sem/slupy` after the skin) is left out and written in a comment
+ahead of the record (`Make()`), but not a number or `(pN)`, which may stand for a parameter of a template (`notransition` given as
+one): a model after an `endmodel'`, which the game reads as words passed over, stays text. A launcher ends where the game ends it,
+at the word after its events, after its condition, or the `end` after `traintriggered`: the scan takes the statement so far
+(`skp_retro_events.ctr` closes one with `endevent`, and the event after it is a statement of its own), and the record writes `end`
+there. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
+wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
 make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to
 its statement; any other stored file keeps its bytes (version 5).
 

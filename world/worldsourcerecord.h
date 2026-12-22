@@ -105,13 +105,22 @@ using Scalar = std::variant<std::string, double, std::int64_t, Parameter, TextTe
 
 struct Value;
 using Group = std::vector<Value>;
+// a parameter of a prefab in place of a number of a list of vertices, or a text put together of parameters and words (-(p6)): the index
+// of the number among Value::numbers, which holds 0 there
+struct NumberSlot {
+	std::uint64_t number{0};
+	std::variant<Parameter, TextTemplate> value;
+	friend bool operator==(NumberSlot const &, NumberSlot const &) = default;
+};
 // the value of a field: whether it is there (an optional one), and its values, one unless the field is a list; of a group its groups,
-// each the values of the fields of the group; of a list of vertices their numbers
+// each the values of the fields of the group; of a list of vertices their numbers, and the parameters in place of some of them (in the
+// order of their numbers, each at a component whose field takes a slot)
 struct Value {
 	bool present{true};
 	std::vector<Scalar> items;
 	std::vector<Group> groups;
 	std::vector<double> numbers;
+	std::vector<NumberSlot> numberSlots;
 	friend bool operator==(Value const &, Value const &) = default;
 };
 
@@ -222,6 +231,14 @@ bool Making();
 // the words of a value as a statement has them: a number in its shortest fixed form that reads back to the same bits, a parameter as
 // (pN). a word which the parser would split or take for a comment is quoted by Statement()
 std::string Word(Scalar const &value);
+// the word of a number of a list of vertices: (pN), or the text of parameters, where one is in its place, else the number
+std::string NumberWord(Value const &value, std::size_t index);
+// a parameter of a template as the definitions of the prefabs are read into records: in place of (pN) a number no template has, which
+// the game reads as a number and as a word alike, -9876 and N in five digits (N up to 99999)
+std::string SentinelWord(std::uint32_t parameter);
+// the word with its sentinels as slots: a parameter for a word which is one, a text of parameters for a word holding them among other
+// letters (-(p6) as -(p6) put in); none for a word without one
+std::optional<Scalar> SlotOfWord(std::string_view word);
 std::string Word(double value);
 std::string Word(std::int64_t value);
 // a word read as a number as the game reads one (cParser::operator>>()): for the readers of the types. a real number past the range

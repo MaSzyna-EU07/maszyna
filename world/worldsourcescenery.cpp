@@ -12,11 +12,13 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <format>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "utilities/parser.h"
@@ -36,7 +38,6 @@ using world_source_record::MakeField;
 using world_source_record::Measured;
 using world_source_record::Naming;
 using world_source_record::Optional;
-using world_source_record::Ranged;
 using world_source_record::RealValue;
 using world_source_record::Record;
 using world_source_record::Scalar;
@@ -47,14 +48,50 @@ using world_source_record::WholeValue;
 std::string const missing{"a value is missing"};
 std::string const odd_number{"a number the game reads in a way of its own"};
 
+// a word as the game's parser reads it into a Number_ (cParser::operator>>()): the word where it is a number, else as the stream reads
+// it, the number at its start ("0.97998<" as 0.97998, "3.7.75" as 3.7) and, where WordsAsZero, a word of letters or a lone minus as 0.
+// false where the libraries could read it apart (an exponent or a hexadecimal number cut short, inf, nan, a number past the range of
+// the type or denormal), and for a word which may stand for a parameter of a template, (pN)
+template <typename Number_> bool streamRead(std::string_view const word, Number_ &value, bool const wordsAsZero = true) {
+	if (word.empty())
+		return false;
+	if (cParser::parseNumber(word, value))
+		return std::isfinite(value) && false == std::isnan(world_source_record::ReadReal(word));
+	Number_ start{};
+	auto const [end, error]{std::from_chars(word.data(), word.data() + word.size(), start)};
+	if (error == std::errc{}) {
+		// the number at the start, where what follows can't go on with it in any library
+		if (end == word.data() + word.size() || false == std::isfinite(start) || std::string_view{"0123456789eEpPxX"}.find(*end) != std::string_view::npos)
+			return false;
+		value = start;
+		return true;
+	}
+	auto const lower{Lowered(word)};
+	auto const letters{(word.front() >= 'a' && word.front() <= 'z') || (word.front() >= 'A' && word.front() <= 'Z')};
+	if (error != std::errc::invalid_argument || false == wordsAsZero || lower.starts_with("inf") || lower.starts_with("nan") || (word != "-" && false == letters))
+		return false;
+	value = Number_{};
+	return true;
+}
+
 // a number word as the game reads it into a Number_, in the shortest form of that value: the words the game reads to the same value come
 // out the same, a number written with an exponent (1.7914e-006) and written out (0.0000017914) among them, which a whole number would read
-// otherwise. any other word as it is
+// otherwise, and a word the stream reads as a number (streamRead()). any other word as it is
 template <typename Number_> std::string readAs(std::string_view const word) {
+	// a text of parameters of a template as it is read into a record (-(p6)), its sentinels as (pN)
+	if (auto const slot{world_source_record::SlotOfWord(word)}; slot.has_value() && std::holds_alternative<world_source_record::TextTemplate>(*slot))
+		return world_source_record::Word(*slot);
 	Number_ value{};
-	if (false == cParser::parseNumber(word, value) || false == std::isfinite(value))
+	if (false == streamRead(word, value))
 		return std::string{word};
 	return std::format("{}", value);
+}
+
+// whether a word the game passes over may stand for a parameter of a template, (pN) or the number a template made into records has in
+// its place: its record can't leave it out
+bool mayBeParameter(std::string_view const word) {
+	double number{0.};
+	return word.find("(p") != std::string_view::npos || streamRead(word, number, false);
 }
 
 // the place of a node as state_serializer reads it, its three numbers after the header (doubles)
@@ -77,17 +114,32 @@ public:
 		word = m_words[m_at++];
 		return true;
 	}
-	// the next word as a number the parser converts as it is written
-	std::string Number(double &value) {
+	// the next word as a number the parser reads it as (streamRead()), or a text of parameters of a template (-(p6) as the definitions of
+	// the prefabs are read into records), which is read from its text once it is put together
+	std::string Number(Scalar &value) {
 		if (false == More())
 			return missing;
-		return world_source_record::PlainNumber(m_words[m_at++], value) ? std::string{} : odd_number;
+		std::string_view const word{m_words[m_at++]};
+		if (auto slot{world_source_record::SlotOfWord(word)}; slot.has_value() && std::holds_alternative<world_source_record::TextTemplate>(*slot)) {
+			value = std::move(*slot);
+			return {};
+		}
+		double number{0.};
+		if (false == streamRead(word, number))
+			return odd_number;
+		value = number;
+		return {};
 	}
 	// the next word, which the game passes over
 	void Drop() {
 		if (m_dropped != nullptr)
 			m_dropped->push_back(m_at);
 		++m_at;
+	}
+	// the word taken last, which the game passes over
+	void DropTaken() const {
+		if (m_dropped != nullptr && m_at > 0)
+			m_dropped->push_back(m_at - 1);
 	}
 
 private:
@@ -99,21 +151,23 @@ private:
 // the next numbers of the cursor, the values of a field each
 std::string numbers(Cursor &cursor, std::vector<Value> &values, std::size_t const count) {
 	for (std::size_t number = 0; number < count; ++number) {
-		double value{0.};
+		Scalar value;
 		if (auto failure{cursor.Number(value)}; false == failure.empty())
 			return failure;
-		values.push_back(RealValue(value));
+		values.push_back(Value{true, {std::move(value)}, {}, {}});
 	}
 	return {};
 }
 
-// the next numbers of the cursor, onto a list of vertices
-std::string vertexNumbers(Cursor &cursor, std::vector<double> &into, std::size_t const count) {
+// the next numbers of the cursor, onto a list of vertices: a text of parameters as a slot, 0 in its place
+std::string vertexNumbers(Cursor &cursor, Value &into, std::size_t const count) {
 	for (std::size_t number = 0; number < count; ++number) {
-		double value{0.};
+		Scalar value;
 		if (auto failure{cursor.Number(value)}; false == failure.empty())
 			return failure;
-		into.push_back(value);
+		if (auto *made{std::get_if<world_source_record::TextTemplate>(&value)}; made != nullptr)
+			into.numberSlots.push_back({into.numbers.size(), std::move(*made)});
+		into.numbers.push_back(std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 	}
 	return {};
 }
@@ -158,7 +212,7 @@ constexpr Field angle(std::string_view const name, std::string_view const help) 
 	return Measured(MakeField(name, FieldKind::real, help), "deg");
 }
 constexpr Field colour(std::string_view const name) {
-	return Ranged(MakeField(name, FieldKind::real, "a part of the colour, 0 to 255"), 0., 255.);
+	return MakeField(name, FieldKind::real, "a part of the colour, usually 0 to 255");
 }
 
 // the triangles (scene::shape_node::import_from())
@@ -218,7 +272,7 @@ std::string readShape(std::vector<std::string> const &words, Record &record, std
 	Value vertices{true, {}, {}, {}};
 	std::string separator;
 	do {
-		if (auto failure{vertexNumbers(cursor, vertices.numbers, shape_vertex.size())}; false == failure.empty())
+		if (auto failure{vertexNumbers(cursor, vertices, shape_vertex.size())}; false == failure.empty())
 			return failure;
 		// the word after a vertex: endtri, or any other the game passes over
 		if (false == cursor.Take(separator))
@@ -244,9 +298,10 @@ std::vector<std::string> shapeWords(Record const &record) {
 		words.emplace_back("endmaterial");
 	}
 	words.push_back(wordOf(record.values[4]));
-	auto const &numbers{record.values[5].numbers};
+	auto const &vertices{record.values[5]};
+	auto const &numbers{vertices.numbers};
 	for (std::size_t index = 0; index < numbers.size(); ++index) {
-		words.push_back(world_source_record::Word(numbers[index]));
+		words.push_back(world_source_record::NumberWord(vertices, index));
 		if (index % shape_vertex.size() == shape_vertex.size() - 1)
 			words.emplace_back(index + 1 == numbers.size() ? "endtri" : "end");
 	}
@@ -278,7 +333,7 @@ constexpr std::array lines_fields{range_max,
                                   colour("red"),
                                   colour("green"),
                                   colour("blue"),
-                                  Ranged(Measured(MakeField("width", FieldKind::real, "the width of the lines, at most 30"), "px"), 0., 30.),
+                                  Measured(MakeField("width", FieldKind::real, "the width of the lines, usually up to 30; the driver draws a wider one at the widest it can"), "px"),
                                   Grouping("points", line_vertex, "the points: two of each line, or a strip or a loop of them by the form", FieldKind::vertices)};
 constexpr std::array lines_forms{Form{"lines", lines_fields}, Form{"line_strip", lines_fields}, Form{"line_loop", lines_fields}};
 
@@ -291,7 +346,7 @@ std::string readLines(std::vector<std::string> const &words, Record &record, std
 	if (auto failure{numbers(cursor, record.values, 4)}; false == failure.empty())
 		return failure;
 	Value points{true, {}, {}, {}};
-	if (auto failure{vertexNumbers(cursor, points.numbers, words.size() - 10)}; false == failure.empty())
+	if (auto failure{vertexNumbers(cursor, points, words.size() - 10)}; false == failure.empty())
 		return failure;
 	record.values.push_back(std::move(points));
 	return {};
@@ -301,16 +356,17 @@ std::vector<std::string> linesWords(Record const &record) {
 	auto words{headerWords(record, lines_forms)};
 	for (std::size_t index = 3; index < 7; ++index)
 		words.push_back(wordOf(record.values[index]));
-	for (auto const value : record.values[7].numbers)
-		words.push_back(world_source_record::Word(value));
+	auto const &points{record.values[7]};
+	for (std::size_t index = 0; index < points.numbers.size(); ++index)
+		words.push_back(world_source_record::NumberWord(points, index));
 	words.emplace_back("endline");
 	return words;
 }
 
 // the model instances (TAnimModel::Load())
 constexpr std::array angles_members{angle("x", "about the x axis"), angle("y", "about the y axis"), angle("z", "about the z axis")};
-constexpr std::array scale_members{Ranged(MakeField("x", FieldKind::real, "the scale along x"), 0., 1e6), Ranged(MakeField("y", FieldKind::real, "the scale along y"), 0., 1e6),
-                                   Ranged(MakeField("z", FieldKind::real, "the scale along z"), 0., 1e6)};
+constexpr std::array scale_members{MakeField("x", FieldKind::real, "the scale along x, 1 as it is; a negative one mirrors it"),
+                                   MakeField("y", FieldKind::real, "the scale along y"), MakeField("z", FieldKind::real, "the scale along z")};
 constexpr std::array model_fields{range_max,
                                   range_min,
                                   node_name,
@@ -348,7 +404,8 @@ struct ModelOptions {
 			std::string value;
 			cursor.Take(value);
 			double state{0.};
-			if (isNumber && false == world_source_record::PlainNumber(value, state))
+			// read as std::stof() reads it, the number at its start; a word without one keeps the state the light had
+			if (isNumber && false == streamRead(std::string_view{value}, state, false))
 				return odd_number;
 			into.items.push_back(isNumber ? Scalar{state} : Scalar{value});
 		}
@@ -388,12 +445,17 @@ struct ModelOptions {
 			return {};
 		}
 		done = token == "endmodel";
-		// lights after lightcolors, which the game passes over with its values, or another word it passes over
-		return done ? std::string{} : std::format("the word \"{}\", which the game passes over", token);
+		if (done)
+			return {};
+		// lights after lightcolors, or another word, which the game passes over; one which may be a parameter stays
+		if (mayBeParameter(token))
+			return std::format("the word \"{}\", which the game passes over and which may stand for a parameter", token);
+		cursor.DropTaken();
+		return {};
 	}
 };
 
-std::string readModel(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
+std::string readModel(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped) {
 	if (auto failure{readHeader(words, 12, model_forms, record)}; false == failure.empty())
 		return failure;
 	Cursor cursor{words, 5};
@@ -401,7 +463,7 @@ std::string readModel(std::vector<std::string> const &words, Record &record, std
 		return failure;
 	record.values.push_back(TextValue(words[9]));
 	record.values.push_back(TextValue(words[10]));
-	Cursor options{words, 11};
+	Cursor options{words, 11, &dropped};
 	ModelOptions read;
 	for (auto done{false}; false == done;) {
 		if (auto failure{read.Step(options, done)}; false == failure.empty())
@@ -565,7 +627,8 @@ std::string readLauncher(std::vector<std::string> const &words, Record &record, 
 	auto const triggered{Lowered(token) == "traintriggered"};
 	if (triggered && false == rest.Take(token))
 		return missing;
-	if (Lowered(token) != "end" || rest.More())
+	// the word which ends it, end, or another the game takes for it (endevent); one which may be a parameter stays
+	if (rest.More() || (Lowered(token) != "end" && (triggered || mayBeParameter(token))))
 		return "a word the game passes over, or reads after the launcher";
 	record.values.push_back(WholeValue(triggered ? 1 : 0));
 	return {};
@@ -640,8 +703,8 @@ std::vector<std::string> terrainWords(Record const &record) {
 // the placement of what follows (state_serializer::deserialize_origin(), _rotate(), _scale(), their ends and the groups)
 constexpr std::array origin_fields{coordinate("x", "the shift along x, added to the one in force"), coordinate("y", "the shift along y"), coordinate("z", "the shift along z")};
 constexpr std::array rotate_fields{angle("x", "the turn about x of what follows"), angle("y", "the turn about the vertical"), angle("z", "the turn about z")};
-constexpr std::array scale_fields{Ranged(MakeField("x", FieldKind::real, "the scale along x, times the one in force"), 0., 1e6),
-                                  Ranged(MakeField("y", FieldKind::real, "the scale along y"), 0., 1e6), Ranged(MakeField("z", FieldKind::real, "the scale along z"), 0., 1e6)};
+constexpr std::array scale_fields{MakeField("x", FieldKind::real, "the scale along x, times the one in force; 1 as it is, a negative one mirrors"),
+                                  MakeField("y", FieldKind::real, "the scale along y"), MakeField("z", FieldKind::real, "the scale along z")};
 constexpr std::array<Field, 0> no_fields{};
 constexpr std::array placement_forms{Form{"origin", origin_fields}, Form{"endorigin", no_fields}, Form{"rotate", rotate_fields}, Form{"scale", scale_fields},
                                      Form{"endscale", no_fields},   Form{"group", no_fields},     Form{"endgroup", no_fields}};
@@ -691,9 +754,15 @@ bool modelOptionNumber(Record const &record, std::size_t const place) {
 	return false;
 }
 
-// the place of a model is read as doubles, its angle and the numbers of its angles and scale as floats
+// whether the place of the statement of a model holds one of the states after lights, which the game reads as floats (std::stof())
+bool modelLight(Record const &record, std::size_t const place) {
+	auto const &lights{record.values[9]};
+	return lights.present && place > 11 && place <= 11 + lights.items.size();
+}
+
+// the place of a model is read as doubles, its angle, its lights and the numbers of its angles and scale as floats
 std::string modelCanonical(Record const &record, std::size_t const place, std::string_view const word) {
-	if (place == 8 || modelOptionNumber(record, place))
+	if (place == 8 || modelLight(record, place) || modelOptionNumber(record, place))
 		return readAs<float>(word);
 	return placeCanonical(place, word);
 }
@@ -702,8 +771,13 @@ std::string soundCanonical(Record const &, std::size_t const place, std::string_
 	return placeCanonical(place, word);
 }
 
-// the place, the radius and the time of a launcher are read as doubles
-std::string launcherCanonical(Record const &, std::size_t const place, std::string_view const word) {
+// the place, the radius and the time of a launcher are read as doubles; the word which ends it, where no traintriggered is ahead, the
+// game takes for end whatever it is
+std::string launcherCanonical(Record const &record, std::size_t const place, std::string_view const word) {
+	auto const &values{record.values};
+	auto const closing{12 + (values[10].present ? 1 : 0) + (values[11].present ? 5 : 0)};
+	if (place == closing && std::get<std::int64_t>(values[12].items.front()) == 0)
+		return "end";
 	return place == 8 || place == 10 ? readAs<double>(word) : placeCanonical(place, word);
 }
 

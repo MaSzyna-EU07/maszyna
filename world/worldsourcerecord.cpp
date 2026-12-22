@@ -322,6 +322,48 @@ void writeVertices(world_source_binary::FieldWriter &fields, Field const &field,
 	fields.U32(static_cast<std::uint32_t>(value.numbers.size() / components));
 	for (std::size_t index = 0; index < value.numbers.size() / components * components; ++index)
 		writeNumber(fields, value.numbers[index]);
+	// the parameters in place of numbers: their count (a byte of 0 for a list without them), then the index and the parameter of each
+	writeVarint(fields, value.numberSlots.size());
+	for (auto const &slot : value.numberSlots) {
+		writeVarint(fields, slot.number);
+		// 1 a parameter, 2 a text of parts (a varint count, each 0 and a text or 1 and a parameter)
+		if (auto const *parameter{std::get_if<Parameter>(&slot.value)}; parameter != nullptr) {
+			fields.U8(1);
+			writeVarint(fields, parameter->number);
+			continue;
+		}
+		auto const &parts{std::get<TextTemplate>(slot.value).parts};
+		fields.U8(2);
+		writeVarint(fields, parts.size());
+		for (auto const &part : parts) {
+			fields.U8(std::holds_alternative<Parameter>(part) ? 1 : 0);
+			if (auto const *number{std::get_if<Parameter>(&part)}; number != nullptr)
+				writeVarint(fields, number->number);
+			else
+				fields.Text(std::get<std::string>(part));
+		}
+	}
+}
+
+// a slot of a list of vertices, as writeVertices() writes it; false for a broken one
+bool readNumberSlot(world_source_binary::FieldReader &fields, NumberSlot &slot) {
+	slot.number = readVarint(fields);
+	auto const kind{fields.U8()};
+	if (kind == 1) {
+		slot.value = Parameter{static_cast<std::uint32_t>(readVarint(fields))};
+		return false == fields.Failed();
+	}
+	if (kind != 2)
+		return false;
+	TextTemplate made;
+	for (auto count{readVarint(fields)}; count > 0 && false == fields.Failed(); --count) {
+		if (fields.U8() == 1)
+			made.parts.emplace_back(Parameter{static_cast<std::uint32_t>(readVarint(fields))});
+		else
+			made.parts.emplace_back(std::string{fields.Text()});
+	}
+	slot.value = std::move(made);
+	return false == fields.Failed();
 }
 bool readVertices(world_source_binary::FieldReader &fields, Field const &field, Value &value) {
 	auto const count{static_cast<std::size_t>(fields.U32()) * field.Group().size()};
@@ -329,7 +371,13 @@ bool readVertices(world_source_binary::FieldReader &fields, Field const &field, 
 	value.numbers.reserve(std::min<std::size_t>(count, 1u << 20));
 	for (std::size_t index = 0; index < count && false == fields.Failed(); ++index)
 		value.numbers.push_back(readNumber(fields));
-	return false == fields.Failed();
+	auto const slots{readVarint(fields)};
+	for (std::uint64_t slot = 0; slot < slots && slot < count && false == fields.Failed(); ++slot) {
+		if (false == readNumberSlot(fields, value.numberSlots.emplace_back()))
+			return false;
+	}
+	// more parameters than numbers: broken fields
+	return slots <= count && false == fields.Failed();
 }
 
 void writeValue(world_source_binary::FieldWriter &fields, Field const &field, Value const &value) {
@@ -425,7 +473,9 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 	if (std::holds_alternative<Parameter>(value) || std::holds_alternative<TextTemplate>(value)) {
 		if (false == field.slots)
 			return std::format("the field {} can't hold a parameter", field.name);
-		if (std::holds_alternative<TextTemplate>(value) && field.kind != FieldKind::text && field.kind != FieldKind::name)
+		// a number put together of a parameter and words (-(p6)) is read from its text as the parser reads it
+		if (std::holds_alternative<TextTemplate>(value) && field.kind != FieldKind::text && field.kind != FieldKind::name && field.kind != FieldKind::real
+		    && field.kind != FieldKind::integer)
 			return std::format("the field {} can't hold a text of parameters", field.name);
 		return {};
 	}
@@ -489,6 +539,17 @@ std::string checkVertices(Field const &field, Value const &value) {
 		if (number < component.least || number > component.most)
 			return std::format("the {} of the vertex {} of the field {} is {}, out of {} to {}", component.name, index / components.size() + 1, field.name, Word(number), Word(component.least),
 			                   Word(component.most));
+	}
+	for (std::size_t slot = 0; slot < value.numberSlots.size(); ++slot) {
+		auto const &[number, held]{value.numberSlots[slot]};
+		if (number >= value.numbers.size() || (slot > 0 && number <= value.numberSlots[slot - 1].number))
+			return std::format("the field {} has a parameter out of its numbers or out of their order", field.name);
+		auto const &component{components[number % components.size()]};
+		auto const *parameter{std::get_if<Parameter>(&held)};
+		auto const *made{std::get_if<TextTemplate>(&held)};
+		auto const empty{parameter != nullptr ? parameter->number == 0 : made->parts.empty()};
+		if (false == component.slots || empty)
+			return std::format("the {} of the vertex {} of the field {} can't hold a parameter", component.name, number / components.size() + 1, field.name);
 	}
 	return {};
 }
@@ -615,6 +676,29 @@ struct Found {
 	Type const *type{nullptr};
 };
 
+// an event launcher after its type, to the word which ends it as TEventLauncher::Load() reads it (launcher_words::Read()): the word
+// after its events, or after its condition, and the end after a traintriggered. the game takes any word there for end (endevent)
+bool scanLauncher(Tokens &tokens, Found &found) {
+	// its place, the radius, the key, the time, the first event and the word after it
+	for (auto word = 0; word < 8; ++word) {
+		if (false == tokens.Next())
+			return false;
+	}
+	auto const second{tokens.Lower()};
+	if (second != "end" && second != "condition" && second != "traintriggered" && false == tokens.Next())
+		return false;
+	if (tokens.Lower() == "condition") {
+		for (auto word = 0; word < 5; ++word) {
+			if (false == tokens.Next())
+				return false;
+		}
+	}
+	if (tokens.Lower() == "traintriggered" && false == tokens.Next())
+		return false;
+	found.end = tokens.End();
+	return true;
+}
+
 // the statement starting at the keyword read; false where the text holds something the scan doesn't know (the rest of it then text)
 bool scanStatement(Tokens &tokens, Found &found) {
 	auto const keyword{tokens.Lower()};
@@ -651,6 +735,8 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		auto const end{world_source_prefab::NodeEnd(type)};
 		found.kind = std::format("node {}", type);
 		found.type = typeOf(keyword, type);
+		if (type == "eventlauncher")
+			return scanLauncher(tokens, found);
 		if (end.empty() || false == tokens.SkipUntil(end))
 			return false;
 		found.end = tokens.End();
@@ -830,6 +916,42 @@ Value AbsentValue() {
 bool PlainNumber(std::string_view const word, double &value) {
 	// past the range of the doubles or denormal it is no number, as ReadReal() reads it, alike with every library
 	return cParser::parseNumber(word, value) && false == std::isnan(ReadReal(word));
+}
+
+std::string NumberWord(Value const &value, std::size_t const index) {
+	auto const slot{std::ranges::find(value.numberSlots, std::uint64_t{index}, &NumberSlot::number)};
+	if (slot != value.numberSlots.end())
+		return std::visit([](auto const &held) { return Word(Scalar{held}); }, slot->value);
+	return index < value.numbers.size() ? Word(value.numbers[index]) : std::string{};
+}
+
+std::string SentinelWord(std::uint32_t const parameter) {
+	return std::format("-9876{:05}", parameter);
+}
+
+std::optional<Scalar> SlotOfWord(std::string_view const word) {
+	constexpr std::string_view head{"-9876"};
+	constexpr std::size_t digits{5};
+	TextTemplate made;
+	std::size_t from{0};
+	for (auto place{word.find(head)}; place != std::string_view::npos; place = word.find(head, place + 1)) {
+		auto const number{word.substr(place + head.size(), digits)};
+		std::uint32_t parameter{0};
+		if (auto const [end, error]{std::from_chars(number.data(), number.data() + number.size(), parameter)};
+		    place < from || number.size() != digits || error != std::errc{} || end != number.data() + number.size() || parameter == 0)
+			continue;
+		if (place > from)
+			made.parts.emplace_back(std::string{word.substr(from, place - from)});
+		made.parts.emplace_back(Parameter{parameter});
+		from = place + head.size() + digits;
+	}
+	if (made.parts.empty())
+		return std::nullopt;
+	if (from < word.size())
+		made.parts.emplace_back(std::string{word.substr(from)});
+	if (made.parts.size() == 1)
+		return Scalar{std::get<Parameter>(made.parts.front())};
+	return Scalar{std::move(made)};
 }
 
 std::string Word(Scalar const &value) {
