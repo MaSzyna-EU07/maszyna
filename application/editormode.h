@@ -3717,6 +3717,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_path_shape(TTrack *track, int const i, bool const geometry, editor_track::state const &before);
 	void render_path_snapping(bool const geometry);
 	void render_path_geometry(TTrack *track, bool const geometry);
+	void path_events_changed(TTrack *track, editor_track::state const &before);
+	bool render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

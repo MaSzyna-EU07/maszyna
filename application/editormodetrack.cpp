@@ -1535,6 +1535,43 @@ void editor_mode::render_turnout_ui()
 	ImGui::TextDisabled("%s", STR_C("The textures, the speed and the other properties of the switch are in the inspector"));
 }
 
+void editor_mode::path_events_changed(TTrack *track, editor_track::state const &before)
+{
+	push_track_snapshot({{track, before}});
+	track->mark_dirty();
+}
+
+// an event of the list of the path; true when it was taken off
+bool editor_mode::render_path_event(TTrack *track, int const list, std::size_t const i, bool const editable_events, editor_track::state const &before)
+{
+	auto &events{editor_track::events(*track, list)};
+	auto const &listedEvent{events[i]};
+	// bound by the name of the path, not written in the file
+	if (listedEvent.first.empty())
+	{
+		ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), listedEvent.second != nullptr ? STR_C("auto") : "?");
+		return false;
+	}
+	ImGui::PushID(list * 1000 + static_cast<int>(i));
+	auto const remove{ImGui::SmallButton("x")};
+	item_tooltip("Takes this event off the path; not while vehicles stand on it");
+	if (remove && editable_events)
+	{
+		events.erase(events.begin() + i);
+		editor_track::bind_events(*track, m_track_events_missing);
+		path_events_changed(track, before);
+		ImGui::PopID();
+		return true;
+	}
+	ImGui::SameLine();
+	if (listedEvent.second == nullptr)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), listedEvent.first.c_str());
+	else
+		ImGui::Text("%s  %s", editor_track::event_keyword(list), listedEvent.first.c_str());
+	ImGui::PopID();
+	return false;
+}
+
 void editor_mode::render_path_events(TTrack &Track)
 {
 	auto *track{&Track};
@@ -1555,44 +1592,16 @@ void editor_mode::render_path_events(TTrack &Track)
 	if (false == open)
 		return;
 	auto const before{editor_track::capture(*track)};
-	auto const changed = [&](editor_track::state const &Before) {
-		push_track_snapshot({{track, Before}});
-		track->mark_dirty();
-	};
 	ImGui::TextDisabled("%s", STR_C("What the track sets off as the vehicles run on it"));
 	item_tooltip("event0: a vehicle with a crew stands on the path, event1: runs along it towards its start, event2: towards its end.\n"
 	             "eventall0/1/2: the same for any vehicle");
 	auto const editable_events{track->Dynamics.empty()};
 	for (int list = 0; list < 6; ++list)
 	{
-		auto &events{editor_track::events(*track, list)};
+		auto const &events{editor_track::events(*track, list)};
 		for (std::size_t i = 0; i < events.size(); ++i)
-		{
-			auto const &listedEvent{events[i]};
-			// bound by the name of the path, not written in the file
-			if (listedEvent.first.empty())
-			{
-				ImGui::TextDisabled(STR_C("%s  %s (by the name of the path)"), editor_track::event_keyword(list), listedEvent.second != nullptr ? STR_C("auto") : "?");
-				continue;
-			}
-			ImGui::PushID(list * 1000 + static_cast<int>(i));
-			auto const remove{ImGui::SmallButton("x")};
-			item_tooltip("Takes this event off the path; not while vehicles stand on it");
-			if (remove && editable_events)
-			{
-				events.erase(events.begin() + i);
-				editor_track::bind_events(*track, m_track_events_missing);
-				changed(before);
-				ImGui::PopID();
+			if (render_path_event(track, list, i, editable_events, before))
 				break;
-			}
-			ImGui::SameLine();
-			if (listedEvent.second == nullptr)
-				ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), STR_C("%s  %s (no such event)"), editor_track::event_keyword(list), listedEvent.first.c_str());
-			else
-				ImGui::Text("%s  %s", editor_track::event_keyword(list), listedEvent.first.c_str());
-			ImGui::PopID();
-		}
 	}
 	ImGui::PushItemWidth(100.0f);
 	ImGui::Combo("##eventlist", &m_track_event_list, "event0\0event1\0event2\0eventall0\0eventall1\0eventall2\0");
@@ -1616,7 +1625,7 @@ void editor_mode::render_path_events(TTrack &Track)
 		{
 			editor_track::events(*track, m_track_event_list).emplace_back(m_track_event.data(), nullptr);
 			editor_track::bind_events(*track, m_track_events_missing);
-			changed(before);
+			path_events_changed(track, before);
 			m_track_event[0] = '\0';
 		}
 	}
