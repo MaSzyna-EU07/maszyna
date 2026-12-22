@@ -362,6 +362,72 @@ bool prefetch_tile(http_client &Client, tile_request const &Request, std::string
 	return fs::exists(path, ec) || fetch(Client, wms_url(Request, true, hires_pixels, png), path, data, Error, Stop);
 }
 
+// the holes of the image, transparent, filled from the standard imagery
+void fill_holes(image &Out, image const &Standard)
+{
+	for (int y = 0; y < Out.height; ++y)
+		for (int x = 0; x < Out.width; ++x)
+		{
+			std::uint8_t *pixel = &Out.rgba[(static_cast<std::size_t>(y) * Out.width + x) * 4];
+			if (pixel[3] == 255)
+				continue;
+			int const sx = std::min(Standard.width - 1, x * Standard.width / Out.width);
+			int const sy = std::min(Standard.height - 1, y * Standard.height / Out.height);
+			std::uint8_t const *source = &Standard.rgba[(static_cast<std::size_t>(sy) * Standard.width + sx) * 4];
+			unsigned const alpha = pixel[3];
+			for (int c = 0; c < 3; ++c)
+				pixel[c] = static_cast<std::uint8_t>((pixel[c] * alpha + source[c] * (255u - alpha) + 127u) / 255u);
+			pixel[3] = 255;
+		}
+}
+
+// the high-resolution product covers only parts of the country; a tiny transparent png tells whether this tile is covered
+enum class hires_cover
+{
+	none,
+	part,
+	whole
+};
+
+std::optional<hires_cover> probe_hires(http_client &Client, tile_request const &Request, std::string &Error, stop_check const &Stop)
+{
+	std::vector<std::uint8_t> data;
+	image probe;
+	if (!fetch(Client, wms_url(Request, true, probe_pixels, true), cache_file(Request, true, "probe.png"), data, Error, Stop) || !decode(data, probe, Error))
+		return std::nullopt;
+	std::size_t covered{0};
+	for (std::size_t i = 3; i < probe.rgba.size(); i += 4)
+		covered += (probe.rgba[i] != 0);
+	using enum hires_cover;
+	if (covered == probe.rgba.size() / 4)
+		return whole;
+	return covered > 0 ? part : none;
+}
+
+// the high-resolution image of a tile covered by it, wholly or in a part
+bool load_hires(http_client &Client, tile_request const &Request, hires_cover const Cover, image &Out, std::string &Error, stop_check const &Stop, stop_check const &Superseded)
+{
+	// edge of the covered area: transparent png, holes filled from the standard imagery
+	auto const png{Cover == hires_cover::part};
+	std::vector<std::uint8_t> data;
+	if (!fetch(Client, wms_url(Request, true, hires_pixels, png), cache_file(Request, true, std::to_string(hires_pixels) + (png ? ".png" : ".jpg")), data, Error, Stop))
+		return false;
+	if (Superseded())
+	{
+		Error = "superseded";
+		return false;
+	}
+	if (!decode(data, Out, Error))
+		return false;
+	if (!png)
+		return true;
+	image standard;
+	std::string ignored;
+	if (load_standard(Client, Request, standard, ignored, Stop) && standard.width > 0 && standard.height > 0)
+		fill_holes(Out, standard);
+	return true;
+}
+
 // returns false on failure (to be retried later); Empty is set when the place has no imagery. Superseded: the tile wants another image
 // now, the large one downloaded isn't decoded for nothing
 bool load_polish(http_client &Client, tile_request const &Request, image &Out, bool &Empty, std::string &Error, stop_check const &Stop, stop_check const &Superseded)
@@ -369,52 +435,11 @@ bool load_polish(http_client &Client, tile_request const &Request, image &Out, b
 	Empty = false;
 	if (Request.hires && Request.level >= hires_pixels)
 	{
-		// the high-resolution product covers only parts of the country; a tiny transparent png tells whether this tile is covered
-		std::vector<std::uint8_t> data;
-		image probe;
-		if (!fetch(Client, wms_url(Request, true, probe_pixels, true), cache_file(Request, true, "probe.png"), data, Error, Stop) || !decode(data, probe, Error))
+		auto const cover{probe_hires(Client, Request, Error, Stop)};
+		if (false == cover.has_value())
 			return false;
-		std::size_t covered{0};
-		for (std::size_t i = 3; i < probe.rgba.size(); i += 4)
-			covered += (probe.rgba[i] != 0);
-		std::size_t const total = probe.rgba.size() / 4;
-
-		auto const superseded = [&]() {
-			if (false == Superseded())
-				return false;
-			Error = "superseded";
-			return true;
-		};
-		if (covered == total)
-		{
-			return fetch(Client, wms_url(Request, true, hires_pixels, false), cache_file(Request, true, std::to_string(hires_pixels) + ".jpg"), data, Error, Stop) && false == superseded() && decode(data, Out, Error);
-		}
-		if (covered > 0)
-		{
-			// edge of the covered area: transparent png, holes filled from the standard imagery
-			if (!fetch(Client, wms_url(Request, true, hires_pixels, true), cache_file(Request, true, std::to_string(hires_pixels) + ".png"), data, Error, Stop) || superseded() || !decode(data, Out, Error))
-				return false;
-			image standard;
-			std::string ignored;
-			if (load_standard(Client, Request, standard, ignored, Stop) && standard.width > 0 && standard.height > 0)
-			{
-				for (int y = 0; y < Out.height; ++y)
-					for (int x = 0; x < Out.width; ++x)
-					{
-						std::uint8_t *pixel = &Out.rgba[(static_cast<std::size_t>(y) * Out.width + x) * 4];
-						if (pixel[3] == 255)
-							continue;
-						int const sx = std::min(standard.width - 1, x * standard.width / Out.width);
-						int const sy = std::min(standard.height - 1, y * standard.height / Out.height);
-						std::uint8_t const *source = &standard.rgba[(static_cast<std::size_t>(sy) * standard.width + sx) * 4];
-						unsigned const alpha = pixel[3];
-						for (int c = 0; c < 3; ++c)
-							pixel[c] = static_cast<std::uint8_t>((pixel[c] * alpha + source[c] * (255u - alpha) + 127u) / 255u);
-						pixel[3] = 255;
-					}
-			}
-			return true;
-		}
+		if (*cover != hires_cover::none)
+			return load_hires(Client, Request, *cover, Out, Error, Stop, Superseded);
 		// not covered at all: fall back to the standard imagery
 	}
 
