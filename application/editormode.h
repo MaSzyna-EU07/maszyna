@@ -2003,6 +2003,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::size_t grade_line_put_off(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
 	int grade_line_make(std::unordered_set<TTrack const *> const &route);
 	std::size_t grade_line_put_on(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
+	void grade_line_add_surfaces(std::unordered_set<TTrack const *> const &route);
 
 	struct straights_state
 	{

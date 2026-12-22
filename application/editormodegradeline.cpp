@@ -142,9 +142,38 @@ bool editor_mode::on_route_grade_line(TTrack const &Track)
 	});
 }
 
+namespace
+{
+
+double constexpr kBeside{200.0}; // m from the route, the width of a station; farther it has nothing to do with this one
+
+bool lying_by(std::vector<editor_track::route_sample> const &samples, glm::dvec3 const &Point)
+{
+	for (auto const &sample : samples)
+		if (glm::length(glm::dvec2{sample.position.x - Point.x, sample.position.z - Point.z}) < kBeside)
+			return true;
+	return false;
+}
+
+} // namespace
+
+// and whatever lies on common timbers with them, on a grade line or not: those stay on one surface
+void editor_mode::grade_line_add_surfaces(std::unordered_set<TTrack const *> const &route)
+{
+	auto &state{m_profile};
+	std::unordered_set<TTrack const *> taken{route};
+	taken.insert(state.beside.begin(), state.beside.end());
+	std::unordered_set<int> surfaces;
+	for (auto const &place : m_nmt_state.surface_places)
+		if (taken.contains(place.track))
+			surfaces.insert(place.surface);
+	for (auto const &place : m_nmt_state.surface_places)
+		if (surfaces.contains(place.surface) && taken.insert(place.track).second && false == place.track->m_editorremoved)
+			state.beside.push_back(const_cast<TTrack *>(place.track));
+}
+
 std::vector<TTrack *> const &editor_mode::grade_line_beside()
 {
-	double constexpr kBeside{200.0}; // m from the route, the width of a station; farther it has nothing to do with this one
 	auto &state{m_profile};
 	std::tuple<TTrack const *, std::size_t, std::size_t, std::size_t> const of{state.route.spans.empty() ? nullptr : state.route.spans.front().track, state.route.spans.size(), static_cast<std::size_t>(m_track_edits), m_nmt_state.grade_lines_changes};
 	if (of == state.beside_of)
@@ -162,30 +191,15 @@ std::vector<TTrack *> const &editor_mode::grade_line_beside()
 	}
 	if (numbers.empty() || state.samples.size() < 2)
 		return state.beside;
-	auto const lying_by = [&](glm::dvec3 const &Point) {
-		for (auto const &sample : state.samples)
-			if (glm::length(glm::dvec2{sample.position.x - Point.x, sample.position.z - Point.z}) < kBeside)
-				return true;
-		return false;
-	};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || route.contains(track) || track->m_paths.empty())
 			continue;
 		auto const found{m_nmt_state.grade_lines.find(grade_line_key(*track))};
-		if (found != m_nmt_state.grade_lines.end() && numbers.contains(found->second) && (lying_by(track->m_paths.front().points[segment_data::point::start]) || lying_by(track->m_paths.front().points[segment_data::point::end])))
+		if (found != m_nmt_state.grade_lines.end() && numbers.contains(found->second) && (lying_by(state.samples, track->m_paths.front().points[segment_data::point::start]) || lying_by(state.samples, track->m_paths.front().points[segment_data::point::end])))
 			state.beside.push_back(track);
 	}
-	// and whatever lies on common timbers with them, on a grade line or not: those stay on one surface
-	std::unordered_set<TTrack const *> taken{route};
-	taken.insert(state.beside.begin(), state.beside.end());
-	std::unordered_set<int> surfaces;
-	for (auto const &place : m_nmt_state.surface_places)
-		if (taken.contains(place.track))
-			surfaces.insert(place.surface);
-	for (auto const &place : m_nmt_state.surface_places)
-		if (surfaces.contains(place.surface) && taken.insert(place.track).second && false == place.track->m_editorremoved)
-			state.beside.push_back(const_cast<TTrack *>(place.track));
+	grade_line_add_surfaces(route);
 	return state.beside;
 }
 
