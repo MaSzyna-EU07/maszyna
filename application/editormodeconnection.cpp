@@ -494,81 +494,113 @@ void editor_mode::insert_connection()
 	lay_planned_connection(request, plan, tool.line.tracks.front());
 }
 
-bool editor_mode::lay_planned_connection(connection::request const &Request, connection::result const &Plan, TTrack *Style)
+namespace
 {
-	auto &tool{m_switch};
-	auto const &request{Request};
-	auto const &plan{Plan};
+
+// the ends of the insert at the heights of the ones they meet
+void raise_to(segment_data &insert, std::vector<glm::dvec3> const &ends)
+{
+	for (auto const index : {segment_data::point::start, segment_data::point::end})
+		for (auto const &end : ends)
+			if (plan_distance(insert.points[index], end) < 0.05)
+			{
+				insert.points[index].y = end.y;
+				break;
+			}
+}
+
+} // namespace
+
+// the tracks of a connection as they're laid
+struct editor_mode::connection_laying
+{
+	void fail(std::string const &Reason);
+	bool put_switch(connection::placed const &entry);
+	void put_inserts();
+	void put_crossing();
+
+	editor_mode &editor;
+	connection::request const &request;
+	connection::result const &plan;
+	TTrack *style;
+	switch_tool &tool{editor.m_switch};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<TTrack *> created;
 	std::vector<TTrack *> removed;
-	auto *style{Style};
-	auto const fail = [&](std::string const &Reason) {
-		for (auto *track : created)
-			editor_track::retire(*track);
-		for (auto entry{states.rbegin()}; entry != states.rend(); ++entry)
-		{
-			editor_track::apply(*entry->first, entry->second);
-			editor_track::commit({entry->first});
-		}
-		for (auto *track : removed)
-		{
-			editor_track::revive(*track);
-			editor_track::commit({track});
-		}
-		if (auto before{switch_store::take_changes()})
-			switch_store::restore(std::move(*before));
-		if (auto before{alignment_store::take_changes()})
-			alignment_store::restore(std::move(*before));
-		straight_refresh();
-		tool.status = Reason;
-		ui()->set_status(Reason, true);
-	};
 	std::vector<TTrack *> switches;
-	for (auto const &entry : plan.switches)
+};
+
+void editor_mode::connection_laying::fail(std::string const &Reason)
+{
+	for (auto *track : created)
+		editor_track::retire(*track);
+	for (auto entry{states.rbegin()}; entry != states.rend(); ++entry)
 	{
-		auto const &shape{entry.second ? request.second : request.first};
-		auto const name{switch_name_for_new()};
-		auto const before{created.size()};
-		auto const start{entry.paths[0].points[segment_data::point::start]};
-		auto const end{entry.paths[0].points[segment_data::point::end]};
-		if (entry.line >= 0)
+		editor_track::apply(*entry->first, entry->second);
+		editor_track::commit({entry->first});
+	}
+	for (auto *track : removed)
+	{
+		editor_track::revive(*track);
+		editor_track::commit({track});
+	}
+	if (auto before{switch_store::take_changes()})
+		switch_store::restore(std::move(*before));
+	if (auto before{alignment_store::take_changes()})
+		alignment_store::restore(std::move(*before));
+	editor.straight_refresh();
+	tool.status = Reason;
+	editor.ui()->set_status(Reason, true);
+}
+
+bool editor_mode::connection_laying::put_switch(connection::placed const &entry)
+{
+	auto const &shape{entry.second ? request.second : request.first};
+	auto const name{editor.switch_name_for_new()};
+	auto const before{created.size()};
+	auto const start{entry.paths[0].points[segment_data::point::start]};
+	auto const end{entry.paths[0].points[segment_data::point::end]};
+	if (entry.line >= 0)
+	{
+		auto const &target{entry.line == 0 ? request.from : request.to[entry.line - 1]};
+		auto const found{editor.straight_through((start + end) * 0.5, target.direction)};
+		if (found.tracks.empty())
 		{
-			auto const &target{entry.line == 0 ? request.from : request.to[entry.line - 1]};
-			auto const found{straight_through((start + end) * 0.5, target.direction)};
-			if (found.tracks.empty())
-			{
-				fail(STR_C("A switch of the connection goes where its track isn't a plain straight"));
-				return false;
-			}
-			auto const forward{glm::dot(found.direction, plan_of(end - start)) > 0.0 ? 1 : -1};
-			if (false == place_switch_on_straight(found, shape, nullptr, found.along(start), forward, entry.side, false, states, created, removed, name))
-			{
-				fail(tool.status);
-				return false;
-			}
-		}
-		else
-		{
-			auto const made{create_switch_set(shape, entry.paths, *style, name)};
-			if (made.empty())
-			{
-				fail(tool.status);
-				return false;
-			}
-			created.insert(created.end(), made.begin(), made.end());
-		}
-		auto const made{std::find_if(created.begin() + static_cast<std::ptrdiff_t>(before), created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
-		// in the plan: the height is the track's there, which needn't keep to one grade as the line of the plan does
-		if (made == created.end() || plan_distance((*made)->m_paths.front().points[segment_data::point::start], start) > 0.01)
-		{
-			fail(STR_C("A switch of the connection doesn't fit where it was planned, its straight is too short"));
+			fail(STR_C("A switch of the connection goes where its track isn't a plain straight"));
 			return false;
 		}
-		switches.push_back(*made);
-		advance_switch_name();
+		auto const forward{glm::dot(found.direction, plan_of(end - start)) > 0.0 ? 1 : -1};
+		if (false == editor.place_switch_on_straight(found, shape, nullptr, found.along(start), forward, entry.side, false, states, created, removed, name))
+		{
+			fail(tool.status);
+			return false;
+		}
 	}
-	// the inserts meet the switches at the heights they were put at
+	else
+	{
+		auto const made{editor.create_switch_set(shape, entry.paths, *style, name)};
+		if (made.empty())
+		{
+			fail(tool.status);
+			return false;
+		}
+		created.insert(created.end(), made.begin(), made.end());
+	}
+	auto const made{std::find_if(created.begin() + static_cast<std::ptrdiff_t>(before), created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
+	// in the plan: the height is the track's there, which needn't keep to one grade as the line of the plan does
+	if (made == created.end() || plan_distance((*made)->m_paths.front().points[segment_data::point::start], start) > 0.01)
+	{
+		fail(STR_C("A switch of the connection doesn't fit where it was planned, its straight is too short"));
+		return false;
+	}
+	switches.push_back(*made);
+	editor.advance_switch_name();
+	return true;
+}
+
+// the inserts meet the switches at the heights they were put at
+void editor_mode::connection_laying::put_inserts()
+{
 	std::vector<glm::dvec3> ends;
 	for (auto const *track : switches)
 		for (auto const &path : track->m_paths)
@@ -577,31 +609,39 @@ bool editor_mode::lay_planned_connection(connection::request const &Request, con
 	std::vector<TTrack *> inserts;
 	for (auto insert : plan.inserts)
 	{
-		for (auto const index : {segment_data::point::start, segment_data::point::end})
-			for (auto const &end : ends)
-				if (plan_distance(insert.points[index], end) < 0.05)
-				{
-					insert.points[index].y = end.y;
-					break;
-				}
+		raise_to(insert, ends);
 		if (auto *track{editor_track::create_path(*style, insert)})
 			inserts.push_back(track);
 	}
 	editor_track::commit(inserts);
-	digitize_drawn(inserts);
+	editor.digitize_drawn(inserts);
 	created.insert(created.end(), inserts.begin(), inserts.end());
-	if (plan.crossing)
-	{
-		auto const first{glm::normalize(plan_of(plan.ends[1] - plan.ends[0]))};
-		auto second{glm::normalize(plan_of(plan.ends[3] - plan.ends[2]))};
-		if (glm::dot(first, second) < 0.0)
-			second = -second;
-		auto const parts{build_double_slip(plan.ends[0], plan.ends[1], plan.ends[2], plan.ends[3], plan_of(plan.centre), plan.centre.y, first, second, plan.angle, editor_track::slip_curve{}, *style, "Skrz")};
-		editor_track::commit(parts);
-		created.insert(created.end(), parts.begin(), parts.end());
-	}
-	record_connection(request.type, switches, plan, request.first);
-	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
+}
+
+void editor_mode::connection_laying::put_crossing()
+{
+	auto const first{glm::normalize(plan_of(plan.ends[1] - plan.ends[0]))};
+	auto second{glm::normalize(plan_of(plan.ends[3] - plan.ends[2]))};
+	if (glm::dot(first, second) < 0.0)
+		second = -second;
+	auto const parts{editor.build_double_slip(plan.ends[0], plan.ends[1], plan.ends[2], plan.ends[3], plan_of(plan.centre), plan.centre.y, first, second, plan.angle, editor_track::slip_curve{}, *style, "Skrz")};
+	editor_track::commit(parts);
+	created.insert(created.end(), parts.begin(), parts.end());
+}
+
+bool editor_mode::lay_planned_connection(connection::request const &Request, connection::result const &Plan, TTrack *Style)
+{
+	auto &tool{m_switch};
+	connection_laying laying{*this, Request, Plan, Style};
+	for (auto const &entry : Plan.switches)
+		if (false == laying.put_switch(entry))
+			return false;
+	laying.put_inserts();
+	if (Plan.crossing)
+		laying.put_crossing();
+	auto const &switches{laying.switches};
+	record_connection(Request.type, switches, Plan, Request.first);
+	push_track_snapshot(std::move(laying.states), std::move(laying.created), std::move(laying.removed));
 	straight_refresh();
 	first_step_done(first_step::turnout);
 	m_track_point = {};
@@ -614,7 +654,7 @@ bool editor_mode::lay_planned_connection(connection::request const &Request, con
 			join_last_steps();
 		names += (names.empty() ? "" : ", ") + track->name();
 	}
-	tool.status = format(STR_C("%s laid, switches %s"), connection_name(static_cast<int>(request.type)), names.c_str()) + "\n" + connection_readout(plan);
+	tool.status = format(STR_C("%s laid, switches %s"), connection_name(static_cast<int>(Request.type)), names.c_str()) + "\n" + connection_readout(Plan);
 	ui()->set_status(tool.status, false);
 	return true;
 }

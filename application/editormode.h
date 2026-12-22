@@ -2009,6 +2009,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void recognise_curved_connection();
 	void recognise_crossover(TTrack *track, connection::line const &line, connection::line const &otherline, double const forward, double const press, double &nearest);
 	void recognise_crossovers(connection::line const &line, connection::line const &otherline);
+	struct connection_laying;
 
 	struct straights_state
 	{
