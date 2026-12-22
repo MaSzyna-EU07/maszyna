@@ -85,7 +85,7 @@ class cab {
 			made.Next = next;
 			next = &made;
 		}
-		return *next;
+		return *m_submodels.back(); // the first of the names, made last
 	}
 
 	std::vector<std::byte> m_vehicle{std::vector<std::byte>(sizeof(TDynamicObject))}; // zeroed, only its models and its name are read
