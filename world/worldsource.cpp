@@ -1736,8 +1736,16 @@ std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, d
 	constexpr std::string_view extension{".scn.eu07"};
 	std::vector<std::string> scenarios;
 	std::error_code error;
-	for (std::filesystem::directory_iterator entry{onDisk(sceneryFolder + "source/files"), std::filesystem::directory_options::skip_permission_denied, error}, end; entry != end; entry.increment(error)) {
-		auto const name{entry->path().filename().generic_string()};
+	std::filesystem::directory_iterator entry{onDisk(sceneryFolder + "source/files"), std::filesystem::directory_options::skip_permission_denied, error};
+	for (; entry != std::filesystem::directory_iterator{}; entry.increment(error)) {
+		std::string name;
+		try {
+			name = entry->path().filename().generic_string();
+		}
+		catch (std::system_error const &) {
+			// a name the code page of the system can't hold
+			continue;
+		}
 		if (false == name.ends_with(extension) || name.starts_with('$') || false == entry->is_regular_file(error))
 			continue;
 		if (auto scenario{name.substr(0, name.size() - binary_extension.size())}; true == StoredOnly(sceneryFolder, scenario, onDisk))

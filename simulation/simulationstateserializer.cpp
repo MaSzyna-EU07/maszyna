@@ -1073,8 +1073,8 @@ openMapStore( std::string const &Scenariofile ) {
     }
     auto maps { std::make_shared<world_source_editor::MapStore>() };
     auto const report { maps->Open( Global.asCurrentSceneryPath, scenario ) };
-    if( true == storedonly ) {
-        // read and saved through its stored scenario
+    // read and saved through its stored scenario; a starter's copy ($) there is read and saved as a file
+    if( std::error_code error; true == storedonly && false == std::filesystem::exists( FileOnDisk( Global.asCurrentSceneryPath + Scenariofile ), error ) ) {
         if( auto const failure { maps->OpenScenario( Scenariofile ) }; false == failure.empty() ) {
             ErrorLog( std::format( "Bad world source: {}, the scenario can't be saved", failure ) );
         }

@@ -2761,7 +2761,9 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		std::string back;
 		REQUIRE(world_source::ReadStoredFile(stored, back));
 		CHECK(back == edited);
-		CHECK(changed_files(before, files_of(folder.path("source"))).size() == 2);
+		// the stored scenario, its index and the copy of the stored scenario before the first save
+		CHECK(changed_files(before, files_of(folder.path("source"))) == std::vector<std::string>{"files/main.scn.eu07", "files/main.scn.eu07.bak", "main.scenario.eu07"});
+		CHECK(files_of(folder.path("source")).at("files/main.scn.eu07.bak") == before.at("files/main.scn.eu07"));
 		scenario_index::Index index;
 		REQUIRE(scenario_index::Read(indexfile, index).empty());
 		REQUIRE(index.trainsets.size() == 1);
@@ -2773,10 +2775,61 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		std::string exported;
 		REQUIRE(read_file(folder.path("export/main.scn"), exported));
 		CHECK(exported == edited);
-		// and taken back, byte for byte
+		// and taken back, byte for byte; the copy stays
 		CHECK(maps.TakeBack().empty());
-		CHECK(files_of(folder.path("source")) == before);
+		CHECK(changed_files(before, files_of(folder.path("source"))) == std::vector<std::string>{"files/main.scn.eu07.bak"});
 		CHECK(*maps.Text("main.scn") == text);
+	}
+	SUBCASE("two saves in a row: the second goes on from the first, the copy is made once") {
+		auto const first{text + "trainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
+		auto const second{first + "trainset T2 Track_A 0 0\nnode -1 0 V2 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"main.scn", first}}, written).empty());
+		REQUIRE(maps.Write({{"main.scn", second}}, written).empty());
+		std::string back;
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		CHECK(back == second);
+		CHECK(files_of(folder.path("source")).at("files/main.scn.eu07.bak") == before.at("files/main.scn.eu07"));
+		scenario_index::Index index;
+		REQUIRE(scenario_index::Read(indexfile, index).empty());
+		CHECK(index.trainsets.size() == 2);
+	}
+	SUBCASE("a stored file read in the session is listed by the index with those before") {
+		maps.NoteStored("tpl/lamp.inc");
+		maps.NoteStored("TPL/Pole.inc");
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"main.scn", text + "trainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"}}, written).empty());
+		scenario_index::Index index;
+		REQUIRE(scenario_index::Read(indexfile, index).empty());
+		CHECK(index.stored == std::optional<std::vector<std::string>>{std::vector<std::string>{"tpl/pole.inc", "tpl/lamp.inc"}});
+	}
+	SUBCASE("with its file back, nothing is written") {
+		folder.write("main.scn", text);
+		auto const now{files_of(folder.path("source"))};
+		std::vector<std::string> written;
+		auto const a{*maps.Text("map/a.scm")};
+		CHECK_FALSE(maps.Write({{"map/a.scm", replaced(a, "Wire_2 model 1 2 3", "Wire_2 model 4 2 3")}, {"main.scn", text + "\n"}}, written).empty());
+		CHECK(written.empty());
+		CHECK(files_of(folder.path("source")) == now);
+	}
+	SUBCASE("with its stored scenario changed outside of the editor, nothing is written") {
+		std::vector<world_source::stored_run> runs;
+		REQUIRE(world_source::StoredScenarioRuns(stored, runs).empty());
+		world_source::write_counts counts;
+		REQUIRE(world_source::StoreScenario(stored, "main.scn", text + "// another\n", runs, counts).empty());
+		auto const now{files_of(folder.path("source"))};
+		std::vector<std::string> written;
+		CHECK_FALSE(maps.Write({{"main.scn", text + "\n"}}, written).empty());
+		CHECK(files_of(folder.path("source")) == now);
+	}
+	SUBCASE("an index that can't be written puts the stored scenario back") {
+		std::filesystem::create_directory(indexfile + ".tmp");
+		std::vector<std::string> written;
+		CHECK_FALSE(maps.Write({{"main.scn", text + "trainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"}}, written).empty());
+		CHECK(files_of(folder.path("source")).at("files/main.scn.eu07") == before.at("files/main.scn.eu07"));
+		CHECK(files_of(folder.path("source")).at("main.scenario.eu07") == before.at("main.scenario.eu07"));
+		CHECK(*maps.Text("main.scn") == text);
+		std::filesystem::remove(indexfile + ".tmp");
 	}
 	SUBCASE("a node of a map and the scenario saved at once, the scenery loads as edited") {
 		auto const a{*maps.Text("map/a.scm")};
@@ -2797,4 +2850,15 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 	SUBCASE("a scenario whose includes of a package changed is refused") {
 		CHECK_FALSE(maps.CheckScenario(replaced(text, "include map/a.scm end\n", "")).empty());
 	}
+}
+
+TEST_CASE("the repository of a scenery tracks the stored scenario and the index of a scenario stored only") {
+	test::scratch_folder const folder{"world_source_stored_files_tracked"};
+	migrate(folder);
+	CHECK(world_source_editor::StoredScenarioFiles(folder.path(), "main.scn", &as_named).empty());
+	auto const original{store_scenario_only(folder)};
+	CHECK(world_source_editor::StoredScenarioFiles(folder.path(), "main.scn", &as_named) == std::vector<std::string>{"source/files/main.scn.eu07", "source/main.scenario.eu07"});
+	// a starter's copy is a file of its own
+	folder.write("$main.scn", original);
+	CHECK(world_source_editor::StoredScenarioFiles(folder.path(), "$main.scn", &as_named).empty());
 }

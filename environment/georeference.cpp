@@ -77,9 +77,9 @@ std::optional<std::string> included_name(std::string_view const Line)
 // how far into a file of the scenery its //$g line is looked for
 constexpr int marked_lines{200};
 
-// a file of the scenery folder to read (scenery_file()), or the text of its stored file where it isn't there: a scenario stored only
-// (world_source::StoreScenario()), or a file read from its stored file
-std::unique_ptr<std::istream> scenery_stream(std::string const &Name)
+} // namespace
+
+std::unique_ptr<std::istream> georeference::SceneryStream(std::string const &Name)
 {
 	auto file{std::make_unique<std::ifstream>(scenery_file(Name))};
 	if (file->is_open())
@@ -91,6 +91,9 @@ std::unique_ptr<std::istream> scenery_stream(std::string const &Name)
 	return std::make_unique<std::istringstream>(std::move(text));
 }
 
+namespace
+{
+
 // the //$g line of the scenery file, or of a file it includes near its top
 std::optional<glm::dvec2> origin_of_files()
 {
@@ -98,7 +101,7 @@ std::optional<glm::dvec2> origin_of_files()
 	std::string line;
 	for (std::size_t index = 0; index < files.size(); ++index)
 	{
-		auto const stream{scenery_stream(files[index])};
+		auto const stream{georeference::SceneryStream(files[index])};
 		int count{0};
 		while ((count < marked_lines) && std::getline(*stream, line))
 		{
@@ -163,7 +166,7 @@ world_geometry::SceneryGeoreference georeference::ParseGeoreference(std::string 
 
 world_geometry::SceneryGeoreference georeference::MainFileGeoreference(std::string const &Scenariofile)
 {
-	auto const stream{scenery_stream(Scenariofile)};
+	auto const stream{georeference::SceneryStream(Scenariofile)};
 	std::string line;
 	for (int count = 0; (count < marked_lines) && std::getline(*stream, line); ++count)
 	{

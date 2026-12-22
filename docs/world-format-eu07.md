@@ -1835,10 +1835,13 @@ scenario, packed as the packages are.
   what was edited in the scenario itself (its trainsets, `config`, its own nodes, the directives of its templates) into its stored
   scenario, with the packages it had (`world_source::StoredScenarioRuns()`), and makes its index anew of the new text, the earlier
   index giving the files it can't read; all of it or nothing, as the packages are written (a save that fails puts back the bytes it
-  replaced), and nothing is compiled after it, as the scenario loads from what was saved. "Export to .scn" writes the text of the
-  stored scenario as the scenario file.
-- **The place** of such a scenario (`//$g`, `georeference::MainFileGeoreference()`, and the place of the live weather) is read from
-  the text of its stored scenario, as from its file.
+  replaced), and nothing is compiled after it, as the scenario loads from what was saved. A save is refused, before anything is
+  written, when the scenario file is there again or the stored scenario isn't the text the editor read; the first save of a session
+  copies the stored scenario to `<stored scenario>.bak` first. File / Repository tracks the stored scenario and its index, with the
+  packages its text names. "Export to .scn" writes the text of the stored scenario as the scenario file.
+- **The place** of such a scenario (`//$g`: `georeference::MainFileGeoreference()`, the place of the live weather, and the editor's
+  own, which places the orthophoto and the terrain model) is read from the text of its stored scenario, as from its file
+  (`georeference::SceneryStream()`).
 - **Compiled anew** only from its text: a load of a stored scenario only reads its packages, so with `--build-caches` it writes
   nothing and says to export the scenario first. The converter's prune of the stored files (`world_source_editor::UnreadStoredFiles()`)
   never counts a stored scenario as unread, since no index lists the scenario among the files read.
