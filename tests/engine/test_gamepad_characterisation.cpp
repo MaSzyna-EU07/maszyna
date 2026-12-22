@@ -202,7 +202,8 @@ TEST_CASE("gamepad: settings put together at random")
 				// in steps of 1/16, away from the edge of the dead zone and from a whole charge of the axes
 				axis = static_cast<float>(static_cast<int>(random() % 33) - 16) / 16.f;
 			}
-			test::joystick().buttons[random() % 6] ^= 1u;
+			auto &button{test::joystick().buttons[random() % 6]};
+			button = button == GLFW_PRESS ? GLFW_RELEASE : GLFW_PRESS;
 			test::clock().frame = static_cast<double>(random() % 5) / 32.0;
 			text += pad.poll("poll");
 		}
