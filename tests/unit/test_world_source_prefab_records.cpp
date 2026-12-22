@@ -82,6 +82,27 @@ TEST_CASE("an instance made of the records reads as the template expanded by the
 	CHECK(world_source_prefab_records::Instantiate(body, {"cell_c", "t", "b", "7"}).find("node -1 0 cell_c memcell 7 0 0 t 1 2 none endmemcell") != std::string::npos);
 }
 
+TEST_CASE("a statement whose record would lose a parameter, in a flag or a choice, is kept as text as written") {
+	world_source_checks::Register();
+	// the flag of visible reads any word but true, yes and 1 as 0, the state of a disconnector only its words: no slot holds (p1) there
+	std::string const flagged{"event (p2)_show visible 0 (p2) (p1) endevent\n"
+	                          "event (p2)_set disconnector 0.5 (p2) (p1) endevent\n"
+	                          "event (p2)_log logvalues 0 (p2) endevent\n"};
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(flagged))};
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(body.pieces.size() == 3);
+	CHECK(body.pieces.front().text == "event (p2)_show visible 0 (p2) (p1) endevent\nevent (p2)_set disconnector 0.5 (p2) (p1) endevent");
+	CHECK(body.pieces[1].record.has_value());
+	CHECK(body.pieces.back().text == "\n");
+	for (std::vector<std::string> const &values : {std::vector<std::string>{"1", "sw"}, std::vector<std::string>{"0", "sw"}, std::vector<std::string>{"open", "d"}})
+		CHECK(tokensOf(world_source_prefab_records::Instantiate(body, values), values) == tokensOf(flagged, values));
+	// the parameter in the type's word of a record of its own: the type is only known with the value
+	auto const chosen{world_source_prefab_records::MakeBody(definitionOf("event e (p1) 0 none endevent\n"))};
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(chosen.pieces.size() == 1);
+	CHECK(chosen.pieces.front().text == "event e (p1) 0 none endevent\n");
+}
+
 TEST_CASE("the declared parameters have names, types and values for an instance without one, and go into the name of the definition") {
 	world_source_checks::Register();
 	auto const definition{definitionOf(cellTemplate)};
