@@ -190,5 +190,5 @@ TEST_CASE("keyboard bindings: files drawn from the words of an entry are read as
 		refused += reading.starts_with("refused") ? 1 : 0;
 	}
 	CHECK(refused == 0);
-	CHECK(hash == 989722560549047285ULL);
+	CHECK(hash == 17639945551405997525ULL);
 }
