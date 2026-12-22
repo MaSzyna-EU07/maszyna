@@ -287,7 +287,7 @@ std::optional<std::uint64_t> notedDefinition(std::string const &file) {
 // types of records where the package has records. a package of an older version is written as it was
 class PiecedWrites {
 public:
-	explicit PiecedWrites(int const version) : m_maker{world_source_prefab::Maker()}, m_making{world_source_record::Making()} {
+	explicit PiecedWrites(int const version) {
 		if (version >= static_cast<int>(world_source_binary::prefab_version))
 			world_source_prefab::MakeDefinitions(&notedDefinition);
 		if (version >= static_cast<int>(world_source_binary::record_version))
@@ -301,8 +301,9 @@ public:
 	}
 
 private:
-	world_source_prefab::DefinitionMaker m_maker;
-	bool m_making;
+	// what was set before, put back after the writes
+	world_source_prefab::DefinitionMaker m_maker{world_source_prefab::Maker()};
+	bool m_making{world_source_record::Making()};
 };
 
 } // namespace

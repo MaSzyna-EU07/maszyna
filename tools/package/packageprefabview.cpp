@@ -27,6 +27,21 @@ constexpr ImVec4 errorColour{1.f, .45f, .4f, 1.f};
 constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
 constexpr ImVec4 slotColour{.55f, .75f, 1.f, 1.f};
 
+// the lines of the template a parameter is used in: the first, the others in a tooltip
+void drawParameterUses(std::vector<std::string> const &uses) {
+	ImGui::TextUnformatted(uses.front().c_str());
+	if (uses.size() < 2)
+		return;
+	if (ImGui::IsItemHovered()) {
+		std::string all;
+		for (auto const &use : uses)
+			all += use + "\n";
+		ImGui::SetTooltip("%s", all.c_str());
+	}
+	ImGui::SameLine();
+	ImGui::TextColored(quietColour, "(+%zu)", uses.size() - 1);
+}
+
 std::string valuesText(std::vector<std::string> const &values) {
 	std::string text;
 	for (auto const &value : values)
@@ -133,8 +148,7 @@ void PrefabView::drawList(Document const &document, float const bottom) {
 			auto const index{m_shown[static_cast<std::size_t>(row)]};
 			auto const &entry{prefabs.Instances()[index]};
 			// the values first, which tell the instances of a template apart; the template and the run in a tooltip
-			auto const label{std::format("{}  {}##{}", document.ShownName(valuesText(entry.parameters)), document.ShownName(entry.file), index)};
-			if (ImGui::Selectable(label.c_str(), m_selected == index))
+			if (auto const label{std::format("{}  {}##{}", document.ShownName(valuesText(entry.parameters)), document.ShownName(entry.file), index)}; ImGui::Selectable(label.c_str(), m_selected == index))
 				clicked = index;
 			if (ImGui::IsItemHovered())
 				ImGui::SetTooltip("%s\n%s", document.ShownName(entry.file).c_str(), document.RunLabel(entry.source).c_str());
@@ -195,8 +209,8 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, float con
 
 void PrefabView::drawParameters(TemplateInfo const &info) {
 	auto const rows{std::max(m_values.size(), info.parameters.size())};
-	auto const height{std::min(static_cast<float>(rows + 1), 9.f) * ImGui::GetFrameHeightWithSpacing()};
-	if (false == ImGui::BeginTable("parameters", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2{0.f, height}))
+	if (auto const height{std::min(static_cast<float>(rows + 1), 9.f) * ImGui::GetFrameHeightWithSpacing()};
+	    false == ImGui::BeginTable("parameters", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2{0.f, height}))
 		return;
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("parameter", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.f);
@@ -215,20 +229,8 @@ void PrefabView::drawParameters(TemplateInfo const &info) {
 		ImGui::TableSetColumnIndex(2);
 		if (row >= info.parameters.size() || info.parameters[row].uses.empty())
 			ImGui::TextColored(quietColour, "%s", info.definition.has_value() ? "not used by the template" : "?");
-		else {
-			auto const &uses{info.parameters[row].uses};
-			ImGui::TextUnformatted(uses.front().c_str());
-			if (uses.size() > 1 && ImGui::IsItemHovered()) {
-				std::string all;
-				for (auto const &use : uses)
-					all += use + "\n";
-				ImGui::SetTooltip("%s", all.c_str());
-			}
-			if (uses.size() > 1) {
-				ImGui::SameLine();
-				ImGui::TextColored(quietColour, "(+%zu)", uses.size() - 1);
-			}
-		}
+		else
+			drawParameterUses(info.parameters[row].uses);
 		ImGui::PopID();
 	}
 	ImGui::EndTable();

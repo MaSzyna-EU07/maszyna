@@ -39,15 +39,16 @@ std::string firstWord(Value const &value) {
 }
 
 Scalar newScalar(Field const &field) {
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::text:
+	case text:
 		return std::string{"new"};
-	case FieldKind::name:
+	case name:
 		return std::string{"none"};
-	case FieldKind::real:
+	case real:
 		return std::clamp(0.0, field.least, field.most);
 	default:
-		return field.kind == FieldKind::integer ? static_cast<std::int64_t>(std::clamp(0.0, field.least, field.most)) : std::int64_t{0};
+		return field.kind == integer ? static_cast<std::int64_t>(std::clamp(0.0, field.least, field.most)) : std::int64_t{0};
 	}
 }
 
@@ -58,9 +59,9 @@ world_source_record::Group newGroup(Field const &field) {
 	return group;
 }
 
-bool convertValue(Value &value, std::function<bool(std::string &)> const &convert);
+template <typename Convert> bool convertValue(Value &value, Convert const &convert);
 
-bool convertScalar(Scalar &value, std::function<bool(std::string &)> const &convert) {
+template <typename Convert> bool convertScalar(Scalar &value, Convert const &convert) {
 	if (auto *const text{std::get_if<std::string>(&value)}; text != nullptr)
 		return convert(*text);
 	if (auto *const parts{std::get_if<world_source_record::TextTemplate>(&value)}; parts != nullptr) {
@@ -72,7 +73,7 @@ bool convertScalar(Scalar &value, std::function<bool(std::string &)> const &conv
 	return true;
 }
 
-bool convertValue(Value &value, std::function<bool(std::string &)> const &convert) {
+template <typename Convert> bool convertValue(Value &value, Convert const &convert) {
 	for (auto &item : value.items) {
 		if (false == convertScalar(item, convert))
 			return false;

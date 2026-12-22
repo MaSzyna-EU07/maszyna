@@ -234,8 +234,7 @@ std::vector<std::string> Document::UnknownReferences(world_source_record::Record
 	for (auto const &[refers, name] : world_source_record::References(record)) {
 		auto const lower{world_source_record::Lowered(name)};
 		std::string cp1250;
-		auto const known{[this](std::string const &word) { return Records().Knows(word) || Events().Knows(word); }};
-		if (lower == "none" || known(lower) || (Utf8ToCp1250(lower, cp1250) && known(cp1250)))
+		if (auto const known{[this](std::string const &word) { return Records().Knows(word) || Events().Knows(word); }}; lower == "none" || known(lower) || (Utf8ToCp1250(lower, cp1250) && known(cp1250)))
 			continue;
 		unknown.push_back(std::format("\"{}\" ({}) is no record, event or node of this package (it may be in another one, or made by an include)", name, refers));
 	}
