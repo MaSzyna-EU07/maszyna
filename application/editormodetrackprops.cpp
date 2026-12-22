@@ -738,7 +738,7 @@ void add_sleeper_skin(std::vector<track_property> &list)
 // the models of sleepers and timbers of the scenery data, chosen by the name; the first choice leaves the one of eu07.ini
 struct model_pack
 {
-	std::vector<std::string> sleepers;
+	std::vector<std::string> sleeperNames;
 	std::vector<std::string> timbers;
 };
 
@@ -746,7 +746,7 @@ model_pack read_model_pack()
 {
 	model_pack pack;
 	for (auto const &model : track_sleepers::pack_models())
-		(model.timber ? pack.timbers : pack.sleepers).push_back(model.name);
+		(model.timber ? pack.timbers : pack.sleeperNames).push_back(model.name);
 	return pack;
 }
 
@@ -774,13 +774,13 @@ void add_sleeper_pack(std::vector<track_property> &list)
 {
 	auto &property{add(list, "sleeperpack", field::choice, section::look_sleepers, group::sleepers, "Sleeper model from the pack", "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the one set with sleepers3dplain in eu07.ini. (as in eu07.ini): the one set there")};
 	property.rebuild = true;
-	property.choices = model_choices(sleeper_models().sleepers);
-	property.get = [](TTrack const &Track) { return std::to_string(Track.m_sleeper_enabled ? model_index(sleeper_models().sleepers, Track.m_sleeper_model_name) : 0); };
+	property.choices = model_choices(sleeper_models().sleeperNames);
+	property.get = [](TTrack const &Track) { return std::to_string(Track.m_sleeper_enabled ? model_index(sleeper_models().sleeperNames, Track.m_sleeper_model_name) : 0); };
 	property.set = [](TTrack &Track, std::string const &Text) {
 		double index;
-		if (false == parse_number(Text, index) || index < 0.0 || index > static_cast<double>(sleeper_models().sleepers.size()))
+		if (false == parse_number(Text, index) || index < 0.0 || index > static_cast<double>(sleeper_models().sleeperNames.size()))
 			return false;
-		auto const model{index < 1.0 ? std::string{} : sleeper_models().sleepers[static_cast<std::size_t>(index) - 1]};
+		auto const model{index < 1.0 ? std::string{} : sleeper_models().sleeperNames[static_cast<std::size_t>(index) - 1]};
 		if (model == (Track.m_sleeper_enabled ? Track.m_sleeper_model_name : std::string{}))
 			return false;
 		Track.m_sleeper_model_name = model;
