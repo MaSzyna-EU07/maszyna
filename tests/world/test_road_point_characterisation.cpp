@@ -223,7 +223,7 @@ std::vector<roadpoint_node::vehicle_data> vehicle_kinds(std::vector<std::string>
 	std::vector<roadpoint_node::vehicle_data> kinds;
 	for (auto const &type : Types)
 	{
-		kinds.push_back({"cars", type + "-skin", type, static_cast<int>(kinds.size()), kinds.size() % 2 == 0 ? "" : "sand"});
+		kinds.emplace_back("cars", type + "-skin", type, static_cast<int>(kinds.size()), kinds.size() % 2 == 0 ? "" : "sand");
 	}
 	return kinds;
 }

@@ -343,7 +343,7 @@ std::vector<rail_reach> rails_across(glm::dvec3 const &Point, double const Reach
 		}
 		if (auto const ends{ends_from(*track, Point, Reach)}; ends)
 		{
-			reached.push_back({track, 0.0, *ends});
+			reached.emplace_back(track, 0.0, *ends);
 		}
 	}
 	return reached;
