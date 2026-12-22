@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <array>
+#include <span>
 #include <string_view>
 
 namespace
@@ -1441,6 +1442,29 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 	return std::move(plan);
 }
 
+namespace
+{
+
+// shorter pieces are called for if the ground shows through the road, or the road hangs over it.
+// the pieces attached to something are let off, as they have to get to its height one way or another
+// Ground: height of the ground under the ends of the pieces, then under the middle of each; Startattached, Endattached: whether the ends are attached.
+// returns: true if the pieces are fine as they are
+bool fits_ground(std::span<segment_data const> Pieces, std::span<double const> Ground, bool const Startattached, bool const Endattached)
+{
+	auto const count{Pieces.size()};
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		if ((i == 0 && Startattached) || (i + 1 == count && Endattached))
+			continue;
+		auto const over{path_point(Pieces[i], 0.5).y - Ground[count + 1 + i]};
+		if (over < -kSunkTolerance || over > kRaisedTolerance)
+			return false;
+	}
+	return true;
+}
+
+}
+
 // gives the pieces laid out by the planner their heights: over the ground if the road is to follow it, with the slopes
 // of the pieces matched where they meet, and with what the road is attached to
 void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh)
@@ -1482,21 +1506,7 @@ void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *
 		heights.front() = Pieces.front().points[segment_data::point::start].y;
 		heights.back() = Pieces.back().points[segment_data::point::end].y;
 		editor_road::profile(Pieces, heights, Firstgrade, Lastgrade);
-		// shorter pieces are called for if the ground shows through the road, or the road hangs over it.
-		// the pieces attached to something are let off, as they have to get to its height one way or another
-		bool fits{true};
-		for (std::size_t i = 0; i < count; ++i)
-		{
-			if ((i == 0 && Firstgrade != nullptr) || (i + 1 == count && Lastgrade != nullptr))
-				continue;
-			auto const over{path_point(Pieces[i], 0.5).y - ground[count + 1 + i]};
-			if (over < -kSunkTolerance || over > kRaisedTolerance)
-			{
-				fits = false;
-				break;
-			}
-		}
-		if (fits)
+		if (fits_ground(Pieces, ground, Firstgrade != nullptr, Lastgrade != nullptr))
 			break;
 	}
 }
