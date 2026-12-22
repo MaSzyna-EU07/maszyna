@@ -178,7 +178,7 @@ class night {
 		TDynamicObject &object() { return *std::bit_cast<TDynamicObject *>(bytes.data()); }
 	};
 
-	std::string name_of(void const *Thing) const {
+	std::string name_of(void const *Thing) const { // NOSONAR(cpp:S5008) the type of owner and part of local_lights::light
 		if (Thing == nullptr) {
 			return "none";
 		}
