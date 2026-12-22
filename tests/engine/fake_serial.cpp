@@ -131,9 +131,18 @@ sp_return sp_blocking_read(sp_port *, void *buf, std::size_t const count, unsign
 {
 	auto &incoming{test::serial().incoming};
 	auto &readsleft{test::serial().readsLeft};
-	if (fails("read") || (readsleft && (*readsleft)-- <= 0))
+	if (fails("read"))
 	{
 		return SP_ERR_FAIL;
+	}
+	if (readsleft)
+	{
+		auto const left{*readsleft};
+		--*readsleft;
+		if (left <= 0)
+		{
+			return SP_ERR_FAIL;
+		}
 	}
 	// as many bytes as there are, none once the time to wait for them is over
 	auto const read{std::min(count, incoming.size())};
