@@ -1,0 +1,99 @@
+#pragma once
+
+#include "doctest.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// what the code under test makes, written out as a text of lines of words and compared with the text kept in data/<name>.txt.
+// the kept text is written anew by a run with EU07_UNIT_TESTS_UPDATE_TEXTS=1, on the code before a change. the words have to be
+// the same and so do the whole numbers; the numbers with a fraction may differ in their last digits, as the compilers and their
+// mathematical functions do. with EU07_UNIT_TESTS_EXACT_TEXTS=1 they mayn't: the check of a change with one and the same compiler
+
+namespace test {
+
+// a number of a text with all its digits, so that it reads back as the very same one
+inline std::string number(double const Value) {
+	std::ostringstream text;
+	text.precision(17);
+	text << Value;
+	return text.str();
+}
+
+inline std::string number(float const Value) {
+	std::ostringstream text;
+	text.precision(9);
+	text << Value;
+	return text.str();
+}
+
+inline std::vector<std::string> words(std::string const &Line) {
+	std::istringstream line{Line};
+	std::vector<std::string> result;
+	for (std::string word; line >> word;) {
+		result.push_back(word);
+	}
+	return result;
+}
+
+inline bool whole_number(std::string const &Word) {
+	return Word.find_first_not_of("-0123456789") == std::string::npos;
+}
+
+inline bool same_word(std::string const &Kept, std::string const &Now) {
+	if (Kept == Now) {
+		return true;
+	}
+	if (std::getenv("EU07_UNIT_TESTS_EXACT_TEXTS") != nullptr || (whole_number(Kept) && whole_number(Now))) {
+		return false;
+	}
+	char *keptend{nullptr};
+	char *nowend{nullptr};
+	auto const kept{std::strtod(Kept.c_str(), &keptend)};
+	auto const now{std::strtod(Now.c_str(), &nowend)};
+	if (keptend == Kept.c_str() || nowend == Now.c_str() || *keptend != '\0' || *nowend != '\0') {
+		return false;
+	}
+	return std::abs(kept - now) <= 2e-6 * std::max({1.0, std::abs(kept), std::abs(now)});
+}
+
+inline bool same_line(std::string const &Kept, std::string const &Now) {
+	return Kept == Now || std::ranges::equal(words(Kept), words(Now), same_word);
+}
+
+// the lines of the text, without the line ends of the checkout
+inline std::vector<std::string> lines(std::istream &Text) {
+	std::vector<std::string> result;
+	for (std::string line; std::getline(Text, line);) {
+		std::erase(line, '\r');
+		result.push_back(line);
+	}
+	return result;
+}
+
+inline void check_golden_text(std::string const &Name, std::string const &Text) {
+	auto const path{std::filesystem::path{EU07_UNIT_TESTS_DATA} / (Name + ".txt")};
+	if (std::getenv("EU07_UNIT_TESTS_UPDATE_TEXTS") != nullptr) {
+		std::filesystem::create_directories(path.parent_path());
+		std::ofstream{path, std::ios::binary | std::ios::trunc} << Text;
+	}
+	std::ifstream file{path, std::ios::binary};
+	std::istringstream text{Text};
+	auto const kept{lines(file)};
+	auto const now{lines(text)};
+	CHECK(kept.size() == now.size());
+	for (std::size_t i = 0; i < std::min(kept.size(), now.size()); ++i) {
+		if (false == same_line(kept[i], now[i])) {
+			FAIL_CHECK(Name << ".txt, line " << i + 1 << "\nkept: " << kept[i] << "\nnow:  " << now[i]);
+			return;
+		}
+	}
+}
+
+} // namespace test
