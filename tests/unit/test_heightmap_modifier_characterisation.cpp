@@ -181,7 +181,10 @@ TEST_CASE("modifier shape: the bumps of a slope read from the grid of the ground
 			auto const x{5.0 + 0.225 * step};
 			CAPTURE(roughness);
 			CAPTURE(x);
-			CHECK(keptOnGrid(designed, x) >= unplaced - 0.5);
+			auto const kept{keptOnGrid(designed, x)};
+			CHECK(kept >= unplaced - 0.5);
+			// the slope is designed to meet the ground 5.25 m out of the edge; the bumps may carry it a metre further, not more
+			CHECK(kept <= 5.25 + 1.0);
 		}
 	}
 }
