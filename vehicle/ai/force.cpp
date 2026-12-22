@@ -767,3 +767,31 @@ bool TController::is_brake_charging_done() const {
             BrakeChargingPipeOverchargeStart,
             [this]( auto const &Vehicle ) { return ElapsedTime - Vehicle.second > FSOverchargeTime; } );
 }
+
+// physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle (physics::Vehicle::SetRoadDemand()), which
+// goes by it in each step of the physics till the next decision when the light model of physics/roadmotion.h takes it. it gives
+// power on what control_tractive_force() adds it on: asked to speed up, below the speed it may go at, and not within the least
+// distance of a stop unless the speed there is higher; and it may speed up to the speed it may go at, within that distance to the
+// speed there at the most
+void TController::hand_road_demand() {
+
+    if( false == is_car() ) { return; }
+    road_motion::Demand demand;
+    auto const velocity { DirectionalVel() };
+    auto const acceleration { DesiredAcceleration() };
+    auto const withinstop { ActualProximityDist <= fMinProximityDist };
+    auto allowed { std::max( VelDesired, 0.0 ) };
+    if( withinstop ) {
+        allowed = std::min( allowed, std::max( VelNext, 0.0 ) );
+    }
+    demand.speed = allowed / 3.6;
+    demand.acceleration = acceleration;
+    demand.power =
+        iEngineActive
+        && ( acceleration > EU07_AI_NOACCELERATION )
+        && ( false == drivingFlags.press )
+        && ( velocity < allowed )
+        && ( ( false == withinstop ) || ( velocity + 1.0 < VelNext ) );
+    occupied->SetRoadDemand( demand, iDirection );
+    roadDemandHanded = roadDemandHanded || iEngineActive;
+}

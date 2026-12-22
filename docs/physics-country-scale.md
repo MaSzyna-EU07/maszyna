@@ -23,6 +23,11 @@ in `docs/vehicle-architecture.md`):
 - **`physics.roadlod`** (off by default): road vehicles farther than 1 km from the camera, with nobody inside, take one physics step
   per frame instead of each 10 ms step. Not in a network session and not with `fullphysics` off. This depends on the camera,
   which the rule above forbids, so it is on the list to fix before streaming (below).
+- **`physics.roadsimple`** (off by default): a road vehicle the AI drives with nobody in it, going alone (nothing coupled, nothing
+  within touching distance), goes by a light model (`physics/roadmotion.h`): its speed changes by what its driver asks for, within
+  limits from its mass and top speed, in every step, and its engine, brakes, couplers and circuits aren't stepped. A person in it,
+  a coupling, a vehicle close by, a derailment or a road wreck gives it back to its forces. It doesn't depend on the camera. A first
+  step towards the light kinematic car below: the car is still a `TDynamicObject` with a mover and the train AI.
 - **Threads.** `staging` has `worker_pool` (`utilities/workerpool.h`), behind `performance.multithreading` (on by default). The force
   steps (`UpdateForce` and `FastUpdate`) run in parallel in groups of vehicles that act on each other: coupled vehicles and those seen
   ahead or behind (`vehicle_table::update_steps_parallel()`). Each group goes through all its steps in one thread; groups exchanging

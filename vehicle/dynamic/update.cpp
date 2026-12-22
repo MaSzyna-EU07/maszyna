@@ -156,6 +156,7 @@ TDynamicObject::UpdateStage TDynamicObject::UpdateBeforeMovement( double const d
     { // Ra 2F3F: do Driver.cpp to przenieść?
         updateDriver( dt1 );
     }
+    physics->SetRoadSimple( roadSimpleEligible() );
 
     switchOffMainsWithoutBattery();
     return UpdateStage::moving;
@@ -1355,3 +1356,48 @@ void TDynamicObject::OverheadTrack(float o)
         ctOwner->MarkOverhead( iOverheadMask, o );
     }
 };
+
+// physics.roadsimple: the light model of physics/roadmotion.h takes a road vehicle going alone, which the AI drives with nobody in it,
+// once its driver got its engine going and asked for something. not in a network session, as physics.roadlod. the forces take it
+// back when that changes: a person getting into it or taking it over, a vehicle coupled to it or coming close enough to touch
+// it (the buffers of the train model act between them, the light model has none), a derailment, a wreck of a road collision, or
+// rolling back against the way its driver goes
+bool TDynamicObject::roadSimpleEligible() const
+{
+    // [m] the gap to a vehicle ahead or behind which it may close within this many seconds at its own speed [s]
+    auto constexpr nearGap { 1.0 };
+    auto constexpr nearTime { 0.5 };
+    if( false == Global.physics_roadsimple
+     || ( false == Global.network_servers.empty() )
+     || Global.network_client.has_value() ) {
+        return false;
+    }
+    if( ( physics->CategoryFlag & 2 ) == 0
+     || MechInside
+     || ( ( simulation::Train != nullptr ) && ( simulation::Train->Dynamic() == this ) )
+     || ( Mechanik == nullptr )
+     || ( false == Mechanik->DrivesRoadVehicle() )
+     || ( false == bEnabled )
+     || ( false == physics->PhysicActivation() )
+     || physics->RoadWreck()
+     || physics->DamageFlag.HasAny( VehicleDamage::derailed )
+     || physics->OffTrack.active() ) {
+        return false;
+    }
+    // going back against the way its driver goes: the light model goes along it only
+    if( physics->V() * physics->RoadWay() < -0.01 ) {
+        return false;
+    }
+    auto const speed { std::abs( physics->V() ) };
+    for( auto const end : VehicleEnds ) {
+        if( physics->Couplers[ end ].Connected != nullptr ) {
+            return false;
+        }
+        auto const &neighbour { physics->Neighbours[ end ] };
+        if( ( neighbour.vehicle != nullptr )
+         && ( neighbour.distance < nearGap + speed * nearTime ) ) {
+            return false;
+        }
+    }
+    return true;
+}
