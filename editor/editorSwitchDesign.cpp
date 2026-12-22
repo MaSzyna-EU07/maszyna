@@ -349,6 +349,101 @@ std::pair<double, double> secant_blade(std::string const &Rail, double const Rad
 	return {kSecantLead, glm::radians(kSecantAngle)};
 }
 
+namespace
+{
+
+// what is wrong with the numbers of the design, empty: nothing
+std::string faultOf(design const &Design, bool const Twofold, bool const Mirrored)
+{
+	auto error{checked(Design.parts)};
+	if (error.empty() && Twofold && false == Mirrored && false == Design.parts2.empty())
+		error = checked(Design.parts2);
+	if (error.empty() && false == (Design.lead >= 0.0 && Design.lead <= 30.0))
+		error = "The pre-blade stretch has to be between 0 and 30 m";
+	if (error.empty() && false == (Design.entry >= 0.0 && Design.entry <= 5.0))
+		error = "The angle of the blade has to be between 0 and 5 degrees";
+	return error;
+}
+
+void buildSymmetric(design const &Design, path const &First, glm::dvec2 const &End, shape &Result)
+{
+	Result.length = End.y;
+	Result.b = Design.b > 0.0 ? Design.b : Result.length - Result.a;
+	auto other{First.whole};
+	mirror(other);
+	Result.paths = {other, First.whole};
+}
+
+void buildSingle(design const &Design, path const &First, glm::dvec2 const &End, shape &Result, std::string &Error)
+{
+	Result.length = Design.main > 0.0 ? Design.main : End.y;
+	if (Result.length < 1.0)
+	{
+		Error = "The main track is shorter than 1 m";
+		return;
+	}
+	Result.b = Design.b > 0.0 ? Design.b : Result.length - Result.a;
+	Result.paths = {straight_path(0.0, Result.length), First.whole};
+}
+
+// the diverging track of the second switch of a double one, where the design gives it none of its own as that of the first
+struct SecondTrack
+{
+	std::vector<part> const &parts;
+	double lead;
+	double entry;
+	double tip;
+};
+
+SecondTrack secondTrack(design const &Design, bool const Mirrored)
+{
+	auto const lead2{Design.lead2 >= 0.0 && false == Mirrored ? Design.lead2 : Design.lead};
+	auto const entry2{Design.entry2 >= 0.0 && false == Mirrored ? Design.entry2 : Design.entry};
+	auto const &parts2{Design.parts2.empty() || Mirrored ? Design.parts : Design.parts2};
+	auto const tip2{blade_tip(parts2, lead2, entry2, Design.tip2 >= 0.0 && false == Mirrored ? Design.tip2 : Design.tip, false)};
+	return {parts2, lead2, entry2, tip2};
+}
+
+void buildTwofold(design const &Design, bool const Mirrored, path const &First, double const Reach, shape &Result, std::string &Error)
+{
+	if (Design.stagger < 1.0 || Design.stagger > Reach - 1.0)
+	{
+		Error = "The second switch has to start at least 1 m along the main track and 1 m before the end of the diverging track";
+		return;
+	}
+	auto const track{secondTrack(Design, Mirrored)};
+	if (track.lead > 30.0 || track.entry > 5.0)
+	{
+		Error = "The pre-blade stretch of the second switch has to be at most 30 m and the angle of its blade at most 5 degrees";
+		return;
+	}
+	auto second{diverging(track.parts, track.lead, track.entry, track.tip)};
+	if (second.angle <= 1e-4 || second.angle >= kPi / 4.0)
+	{
+		Error = "The diverging track of the second switch has to leave to the side at an angle between 0 and 45 degrees";
+		return;
+	}
+	if (Design.type == "Rpd" || Mirrored)
+		mirror(second.whole);
+	shift(second.whole, Design.stagger);
+	auto const secondend{second.whole.points[segment_data::point::end].z};
+	Result.length = Design.main > 0.0 ? Design.main : std::max(Reach, secondend);
+	if (Result.length < Design.stagger + 1.0)
+	{
+		Error = "The main track ends less than 1 m after the start of the second switch";
+		return;
+	}
+	Result.b = Design.b > 0.0 ? Design.b : Reach - Result.a;
+	Result.stagger = Design.stagger;
+	Result.tip2 = Design.stagger + track.tip;
+	Result.radius = std::min(First.radius, second.radius > 0.0 ? second.radius : First.radius);
+	// the simulation joins switches only to plain tracks, so a short one lies between the two
+	auto const link{std::min(kLink, Design.stagger * 0.5)};
+	Result.paths = {straight_path(0.0, Design.stagger - link), First.whole, straight_path(Design.stagger, Result.length), second.whole, straight_path(Design.stagger - link, Design.stagger)};
+}
+
+} // namespace
+
 shape build(design const &Design, std::string &Error)
 {
 	shape result;
@@ -360,15 +455,9 @@ shape build(design const &Design, std::string &Error)
 		Error = "Unknown type of switch";
 		return result;
 	}
-	Error = checked(Design.parts);
 	// both switches of a symmetric double switch have the shape of the first one
 	bool const mirrored{Design.type == "Rps"};
-	if (Error.empty() && twofold && false == mirrored && false == Design.parts2.empty())
-		Error = checked(Design.parts2);
-	if (Error.empty() && false == (Design.lead >= 0.0 && Design.lead <= 30.0))
-		Error = "The pre-blade stretch has to be between 0 and 30 m";
-	if (Error.empty() && false == (Design.entry >= 0.0 && Design.entry <= 5.0))
-		Error = "The angle of the blade has to be between 0 and 5 degrees";
+	Error = faultOf(Design, twofold, mirrored);
 	if (false == Error.empty())
 		return result;
 	auto const tip{blade_tip(Design.parts, Design.lead, Design.entry, Design.tip, symmetric)};
@@ -386,64 +475,11 @@ shape build(design const &Design, std::string &Error)
 	result.tip = tip;
 	result.a = Design.a > 0.0 ? Design.a : tangent_point(end, first.angle);
 	if (symmetric)
-	{
-		result.length = end.y;
-		result.b = Design.b > 0.0 ? Design.b : result.length - result.a;
-		auto other{first.whole};
-		mirror(other);
-		result.paths = {other, first.whole};
-		return result;
-	}
-	if (false == twofold)
-	{
-		result.length = Design.main > 0.0 ? Design.main : end.y;
-		if (result.length < 1.0)
-		{
-			Error = "The main track is shorter than 1 m";
-			return result;
-		}
-		result.b = Design.b > 0.0 ? Design.b : result.length - result.a;
-		result.paths = {straight_path(0.0, result.length), first.whole};
-		return result;
-	}
-	auto const reach{end.y};
-	if (Design.stagger < 1.0 || Design.stagger > reach - 1.0)
-	{
-		Error = "The second switch has to start at least 1 m along the main track and 1 m before the end of the diverging track";
-		return result;
-	}
-	auto const lead2{Design.lead2 >= 0.0 && false == mirrored ? Design.lead2 : Design.lead};
-	auto const entry2{Design.entry2 >= 0.0 && false == mirrored ? Design.entry2 : Design.entry};
-	auto const &parts2{Design.parts2.empty() || mirrored ? Design.parts : Design.parts2};
-	auto const tip2{blade_tip(parts2, lead2, entry2, Design.tip2 >= 0.0 && false == mirrored ? Design.tip2 : Design.tip, false)};
-	if (lead2 > 30.0 || entry2 > 5.0)
-	{
-		Error = "The pre-blade stretch of the second switch has to be at most 30 m and the angle of its blade at most 5 degrees";
-		return result;
-	}
-	auto second{diverging(parts2, lead2, entry2, tip2)};
-	if (second.angle <= 1e-4 || second.angle >= kPi / 4.0)
-	{
-		Error = "The diverging track of the second switch has to leave to the side at an angle between 0 and 45 degrees";
-		return result;
-	}
-	if (Design.type == "Rpd" || mirrored)
-		mirror(second.whole);
-	shift(second.whole, Design.stagger);
-	auto const secondend{second.whole.points[segment_data::point::end].z};
-	result.length = Design.main > 0.0 ? Design.main : std::max(reach, secondend);
-	if (result.length < Design.stagger + 1.0)
-	{
-		Error = "The main track ends less than 1 m after the start of the second switch";
-		return result;
-	}
-	result.b = Design.b > 0.0 ? Design.b : reach - result.a;
-	result.stagger = Design.stagger;
-	result.tip2 = Design.stagger + tip2;
-	result.radius = std::min(first.radius, second.radius > 0.0 ? second.radius : first.radius);
-	// the simulation joins switches only to plain tracks, so a short one lies between the two
-	auto const link{std::min(kLink, Design.stagger * 0.5)};
-	result.paths = {straight_path(0.0, Design.stagger - link), first.whole, straight_path(Design.stagger, result.length), second.whole, straight_path(Design.stagger - link, Design.stagger)};
+		buildSymmetric(Design, first, end, result);
+	else if (twofold)
+		buildTwofold(Design, mirrored, first, end.y, result, Error);
+	else
+		buildSingle(Design, first, end, result, Error);
 	return result;
 }
 
