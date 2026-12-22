@@ -125,21 +125,21 @@ END-DFL
 
 WWList: Size=16
 750 0 0 0
-750 207 475 2351
-800 237 507 2351
-850 269 538 2351
-900 303 570 2351
-950 339 602 2351
-1000 378 633 2351
-1050 418 665 2351
-1100 460 697 2351
-1150 504 728 2351
-1200 551 760 2351
-1250 599 792 2351
-1300 649 823 2351
-1350 702 855 2351
-1400 756 887 2351
-1450 812 918 2351
+750 93 475 2351
+800 116 507 2351
+850 142 538 2351
+900 172 570 2351
+950 205 602 2351
+1000 242 633 2351
+1050 283 665 2351
+1100 329 697 2351
+1150 379 728 2351
+1200 434 760 2351
+1250 493 792 2351
+1300 558 823 2351
+1350 628 855 2351
+1400 703 887 2351
+1450 784 918 2351
 1500 871 950 2351
 END-WWL
 // the revolutions of each position: 750 rpm on positions 0 and 1, 50 rpm more for each next one (b p. 33-34). with the
@@ -148,25 +148,28 @@ END-WWL
 
 LoadSchedule:
 0
-239.2
-272.2
-307.3
-344.5
-383.9
-425.3
-468.9
-514.7
-562.5
-612.5
-664.6
-718.8
-775.2
-833.7
-894.3
+119.6
+145.2
+174.1
+206.7
+243.1
+283.6
+328.3
+377.4
+431.3
+490.0
+553.8
+623.0
+697.7
+778.1
+864.5
 957.0
 END-LSCH
-// the power of the engine on each position, 0 to 16 [kW] (a: 957 kW times the square of the revolutions over 1500 rpm;
-// the manual gives the power of the last position only)
+// the power of the engine on each position, 0 to 16 [kW]: 957 kW times the cube of the revolutions over 1500 rpm, which
+// the power curve of the M820SR in a published characteristic follows from 800 to 1500 rpm (read off the figure: about
+// 150 / 294 / 483 / 630 / 794 / 954 kW at 800 / 1000 / 1200 / 1300 / 1400 / 1500 rpm). a: that this curve is the load the
+// regulator holds on the positions, and position 1 at 750 rpm, which the figure doesn't reach; the manual gives the power
+// of the last position only
 
 Alternator: RatedSpeed=1500 GearRatio=1.0 MaxVoltage=950 Efficiency=0.955
 // GST-1-2, on the shaft of the engine, with its rectifier. MaxVoltage: 950 V (b p. 11, 112). Efficiency (a)

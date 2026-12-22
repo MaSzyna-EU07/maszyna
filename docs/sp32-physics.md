@@ -70,7 +70,8 @@ The numbers of `tests/unit/test_sp32.cpp`, on `docs/sp32_v1/sp32.fiz`, the motor
 | with 250 kW of heating at 20 / 30 / 40 / 60 / 80 km/h | 95.2 / 66.0 / 50.2 / 33.5 / 25.2 | 90.2 / 61.8 / 46.5 / 30.6 / 22.0 | 90.6 / 66.5 / 50.2 / 32.3 / 24.2 (fig. 2, curve 2) |
 | stages of shunting come in at [km/h] | 48.6 / 70.8 | 48.9 / 71.2 | at 870 V |
 | current standing on position 16 [A] | 2351 (2444 for a moment while notching up) | 2351 | 20.47 tf standing |
-| engine on positions 1 / 3 / 6 / 9 / 12 / 14 [kW] at 30 km/h | 239 / 307 / 425 / 562 / 719 / 834, on `LoadSchedule:` | | 957 kW at 1500 rpm |
+| engine on positions 1 / 3 / 6 / 9 / 12 / 14 [kW] at 30 km/h | 120 / 174 / 284 / 431 / 623 / 778, on `LoadSchedule:` | | about 294 / 630 / 794 kW at 1000 / 1300 / 1400 rpm (the published curve of the M820SR), 957 kW at 1500 rpm |
+| tractive effort on those positions at 30 km/h [kN] | 9.6 / 15.1 / 26.2 / 41.4 / 61.0 / 76.8 | | |
 | engine on position 16 at 30 km/h [kW] | 882 (the alternator at its limit) | 861 | 957 |
 | rheostatic brake at 30 / 50 / 100 km/h, full effort [kN] | 94.3 / 122.0 / 62.7, the resistors at 560 / 820 / 820 A | 94.9 / 122.3 / 63.8, 560 / 820 / 820 A | 820 A at the most (p. 101) |
 | rheostatic brake at 30 / 80 km/h, half the lever [kN] | 50.3 / 77.5 | 50.9 / 78.3 | |
@@ -118,7 +119,13 @@ Alone from rest, a position a second: 60 km/h in 28 s, 98 km/h in 66 s, each sta
   920 kW, not 957. Fig. 2 is met; what the engine would do with more load (a heavier excitation, another wheel diameter)
   isn't.
 - Under position 16 the characteristic is scaled by the revolutions (Z-03), which no page of the manual supports or
-  denies; the regulator holds `LoadSchedule:` there (957 kW times the square of the revolutions, I-4).
+  denies; the regulator holds `LoadSchedule:` there: 957 kW times the cube of the revolutions over 1500 rpm. That is the
+  power curve of a published characteristic of the M820SR, read off its figure as about 150 / 294 / 483 / 630 / 794 /
+  954 kW at 800 / 1000 / 1200 / 1300 / 1400 / 1500 rpm (the cube gives 145 / 284 / 490 / 623 / 778 / 957). The scale of
+  that figure has its 588 kW printed at the line of 735 kW; the lines are 147 kW apart, which puts 1500 rpm at 954 kW.
+  Assumed: that the curve is the load of the positions rather than another characteristic of the engine (its text
+  wasn't at hand), and position 1 at 750 rpm, under where the curve begins. Before, the table had the square of the
+  revolutions (I-4), an assumption with no source, which gave 425 kW rather than 284 at 1000 rpm.
 - Past the last row (2168 A) the voltage stays at 332 V up to the 2351 A limit, as in the model; a characteristic that
   goes on falling would put the knee of the force a little lower than 10 km/h.
 

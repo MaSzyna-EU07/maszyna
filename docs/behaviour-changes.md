@@ -494,6 +494,12 @@ existing data.
   rather than being a fixed share; the brake comes on 2 s after the lever, and the drive 2 s after the brake; the
   ammeters of the groups show the currents of the resistors, and the engine carries the fields. Without the section
   the SP32 brakes as before. Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. Needs: nothing.
+- **The SP32 gives less power on the positions under the last** (branch `feat/sp32-ed-brake`, no pull request yet). The
+  `LoadSchedule:` of `docs/sp32_v1/sp32.fiz` goes with the cube of the revolutions, as the power curve of a published
+  characteristic of the M820SR does, rather than with their square, which was an assumption: 120 / 174 / 284 / 431 /
+  623 / 778 kW on positions 1 / 3 / 6 / 9 / 12 / 14 where it had 239 / 307 / 425 / 562 / 719 / 834, and at 30 km/h a
+  tractive effort of 9.6 / 15.1 / 26.2 / 41.4 / 61.0 / 76.8 kN. The last position is as it was. No code changes with
+  it. Notices: nobody until `dynamic/pkp/sp32_v1` takes `docs/sp32_v1/sp32.fiz`. Needs: nothing.
 - **The main circuit of a diesel-electric can be excited by an exciter with a carbon-pile regulator, and its engine can
   have a centrifugal governor with steps of the fill** (#773, on #768): the exciter with its three
   windings, the regulator and its tachogenerator, two groups of motors with their fields ahead of their armatures, a
