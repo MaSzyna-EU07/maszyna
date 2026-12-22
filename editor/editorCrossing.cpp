@@ -488,61 +488,72 @@ class maker
 		return std::clamp(std::max(ground + kWingTop, from_abutment), f.road(f.s_of(p)) + 0.3, highest);
 	}
 
+	// under the structure, a strip a metre long at a time, from the face to the face whichever the skew
+	void floorUnder(structure::builder const &Floor) const
+	{
+		auto const lift = [this](glm::dvec2 const &P) { return f.lift(P, f.floor(f.s_of(P))); };
+		double first{0.0};
+		double last{0.0};
+		bool any{false};
+		for (auto const x : {-half, half})
+			for (auto const d : {-reach_of(-1), reach_of(1)})
+			{
+				auto const at{f.s_at(x, d)};
+				first = any ? std::min(first, at) : at;
+				last = any ? std::max(last, at) : at;
+				any = true;
+			}
+		int const strips{std::max(1, static_cast<int>(std::ceil(last - first)))};
+		for (int i = 0; i < strips; ++i)
+		{
+			auto const a{first + (last - first) * i / strips};
+			auto const b{first + (last - first) * (i + 1) / strips};
+			Floor.quad(lift(f.place(-half, a)), lift(f.place(half, a)), lift(f.place(half, b)), lift(f.place(-half, b)), kUp);
+		}
+	}
+
+	// over a hole the ground the road's cutting gives the land: flat beside the road, its slopes rising to the wings, the
+	// land's own where it's lower; a little under it, so where the hole ends the ground beyond goes on from it with no step
+	void floorOver(structure::builder const &Floor, std::vector<glm::dvec2> const &Hole) const
+	{
+		auto const outline{grown(Hole, 0.3)};
+		glm::dvec2 low{outline.front()};
+		glm::dvec2 highest{outline.front()};
+		for (auto const &p : outline)
+		{
+			low = glm::min(low, p);
+			highest = glm::max(highest, p);
+		}
+		double constexpr step{1.0};
+		int const nx{std::max(1, static_cast<int>(std::ceil((highest.x - low.x) / step)))};
+		int const nz{std::max(1, static_cast<int>(std::ceil((highest.y - low.y) / step)))};
+		for (int iz = 0; iz < nz; ++iz)
+			for (int ix = 0; ix < nx; ++ix)
+			{
+				glm::dvec2 const a{low.x + (highest.x - low.x) * ix / nx, low.y + (highest.y - low.y) * iz / nz};
+				glm::dvec2 const b{low.x + (highest.x - low.x) * (ix + 1) / nx, low.y + (highest.y - low.y) * (iz + 1) / nz};
+				// the squares of the grid within the grown hole, cut along its edges
+				for (auto const &piece : inside_of({a, {b.x, a.y}, b, {a.x, b.y}}, outline))
+					floorPiece(Floor, piece);
+			}
+	}
+
+	void floorPiece(structure::builder const &Floor, std::vector<glm::dvec2> const &Piece) const
+	{
+		auto const height = [this](glm::dvec2 const &P) { return cutting_at(P) - 0.05; };
+		for (std::size_t i = 1; i + 1 < Piece.size(); ++i)
+			Floor.triangle(f.lift(Piece[0], height(Piece[0])), f.lift(Piece[i], height(Piece[i])), f.lift(Piece[i + 1], height(Piece[i + 1])), kUp);
+	}
+
 	// the floor of the opening: under the structure from wall to wall, and under every hole and a little round it, so where the
 	// mask cuts more than asked the floor is seen, never a gap
 	void floor()
 	{
 		auto const floor_part{mesh.build("dno", true)};
-		auto const lift = [this](glm::dvec2 const &P) { return f.lift(P, f.floor(f.s_of(P))); };
 		if (false == open_kind(k))
-		{
-			// under the structure, a strip a metre long at a time, from the face to the face whichever the skew
-			double first{0.0};
-			double last{0.0};
-			bool any{false};
-			for (auto const x : {-half, half})
-				for (auto const d : {-reach_of(-1), reach_of(1)})
-				{
-					auto const at{f.s_at(x, d)};
-					first = any ? std::min(first, at) : at;
-					last = any ? std::max(last, at) : at;
-					any = true;
-				}
-			int const strips{std::max(1, static_cast<int>(std::ceil(last - first)))};
-			for (int i = 0; i < strips; ++i)
-			{
-				auto const a{first + (last - first) * i / strips};
-				auto const b{first + (last - first) * (i + 1) / strips};
-				floor_part.quad(lift(f.place(-half, a)), lift(f.place(half, a)), lift(f.place(half, b)), lift(f.place(-half, b)), kUp);
-			}
-		}
-		// over the holes the ground the road's cutting gives the land: flat beside the road, its slopes rising to the wings, the
-		// land's own where it's lower; a little under it, so where the hole ends the ground beyond goes on from it with no step
+			floorUnder(floor_part);
 		for (auto const &hole : out.holes)
-		{
-			auto const outline{grown(hole, 0.3)};
-			glm::dvec2 low{outline.front()};
-			glm::dvec2 highest{outline.front()};
-			for (auto const &p : outline)
-			{
-				low = glm::min(low, p);
-				highest = glm::max(highest, p);
-			}
-			double constexpr step{1.0};
-			int const nx{std::max(1, static_cast<int>(std::ceil((highest.x - low.x) / step)))};
-			int const nz{std::max(1, static_cast<int>(std::ceil((highest.y - low.y) / step)))};
-			auto const height = [this](glm::dvec2 const &P) { return cutting_at(P) - 0.05; };
-			for (int iz = 0; iz < nz; ++iz)
-				for (int ix = 0; ix < nx; ++ix)
-				{
-					glm::dvec2 const a{low.x + (highest.x - low.x) * ix / nx, low.y + (highest.y - low.y) * iz / nz};
-					glm::dvec2 const b{low.x + (highest.x - low.x) * (ix + 1) / nx, low.y + (highest.y - low.y) * (iz + 1) / nz};
-					// the squares of the grid within the grown hole, cut along its edges
-					for (auto const &piece : inside_of({a, {b.x, a.y}, b, {a.x, b.y}}, outline))
-						for (std::size_t i = 1; i + 1 < piece.size(); ++i)
-							floor_part.triangle(f.lift(piece[0], height(piece[0])), f.lift(piece[i], height(piece[i])), f.lift(piece[i + 1], height(piece[i + 1])), kUp);
-				}
-		}
+			floorOver(floor_part, hole);
 	}
 
 	// the ground the road's cutting gives the land at a point near the road: level with the road over its bench, rising with
