@@ -50,6 +50,60 @@ bool rail_track_named(TTrack const *track, std::string const &name)
 	return is_rail_track(track) && (name.empty() || track->name() == name);
 }
 
+// one rail of a track: its path, on the right (1) or the left (-1) of it
+struct rail_id
+{
+	TTrack *track{nullptr};
+	int path{0};
+	int side{0};
+
+	std::size_t right() const { return side > 0 ? 1 : 0; }
+	bool operator==(rail_id const &) const = default;
+};
+
+// how many of what a command checks there are, and how many at fault
+struct fault_tally
+{
+	int count{0};
+	int faults{0};
+};
+
+double rail_path_length(TTrack const &Track, int const Path)
+{
+	return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength();
+}
+
+std::vector<rail_id> rail_ids(TTrack &Track)
+{
+	std::vector<rail_id> rails;
+	for (int path = 0; path < (Track.eType == tt_Switch ? 2 : 1); ++path)
+		for (auto const side : {-1, 1})
+			rails.emplace_back(&Track, path, side);
+	return rails;
+}
+
+// the rails of the tracks around the track, its own among them, of those the filter lets through
+template <typename Filter_>
+std::vector<TTrack *> rail_tracks_around(TTrack *track, Filter_ const &Filter)
+{
+	std::vector<TTrack *> others;
+	for (auto *other : simulation::Paths.sequence())
+		if (is_rail_track(other) && Filter(*other) && glm::length(other->location() - track->location()) < other->radius() + track->radius() + 1.0)
+			others.push_back(other);
+	return others;
+}
+
+std::vector<rail_id> rail_ids_of(std::vector<TTrack *> const &Tracks)
+{
+	std::vector<rail_id> rails;
+	for (auto *track : Tracks)
+	{
+		auto const own{rail_ids(*track)};
+		rails.insert(rails.end(), own.begin(), own.end());
+	}
+	return rails;
+}
+
 // a switch of the scenery, the one named or any without a name
 bool switch_named(TTrack const *track, std::string const &name)
 {
@@ -452,6 +506,171 @@ void geomhash_command(std::istringstream &words)
 	WriteLog(format("SELFTEST geom total: tracks %d, vertices %zu, hash %016llx, exact %016llx", tracks, vertices, static_cast<unsigned long long>(total), static_cast<unsigned long long>(exacttotal)));
 }
 
+// the least gap between the heads of the two rails, by their gauge lines
+void headgap_report(rail_id const &ours, rail_id const &theirs, std::string const &first, std::string const &second)
+{
+	auto const head_a{ours.track->rail_dimensions().head};
+	auto const head_b{theirs.track->rail_dimensions().head};
+	auto const length{rail_path_length(*ours.track, ours.path)};
+	auto const lengthb{rail_path_length(*theirs.track, theirs.path)};
+	auto least{1e9};
+	auto where{0.0};
+	for (int k = 0; k * 0.02 <= length; ++k)
+	{
+		auto const at{k * 0.02};
+		double d;
+		double l;
+		track_rails::rail_offset(*theirs.track, theirs.path, theirs.side, track_rails::rail_point(*ours.track, ours.path, ours.side, at, head_a), d, l);
+		if (d < 0.0 || d > lengthb || l < -0.3 || l > 0.3)
+			continue;
+		if (l - head_b < least)
+		{
+			least = l - head_b;
+			where = at;
+		}
+	}
+	if (least < 1e8)
+		WriteLog(format("SELFTEST headgap %s/%d%+d to %s/%d%+d: %.1f mm at %.2f m (heads %.1f %.1f mm, width %.4f)", first.c_str(), ours.path, ours.side, second.c_str(), theirs.path, theirs.side, least * 1000.0, where, head_a * 1000.0,
+		                head_b * 1000.0, ours.track->fTrackWidth));
+}
+
+void headgap_command(std::istringstream &words)
+{
+	// the least gap between the heads of the rails of two tracks running side by side, by the gauge lines and the head of the profile
+	std::string first;
+	std::string second;
+	words >> first >> second;
+	auto *a{simulation::Paths.find(first)};
+	auto *b{simulation::Paths.find(second)};
+	if (a == nullptr || b == nullptr)
+	{
+		WriteLog("SELFTEST headgap: no such tracks");
+		return;
+	}
+	auto const rails{rail_ids(*b)};
+	for (auto const &ours : rail_ids(*a))
+		for (auto const &theirs : rails)
+			headgap_report(ours, theirs, first, second);
+}
+
+// the rails with their heads over the point of the check rail told in the hits, each once
+void add_check_hits(rail_id const &ours, glm::dvec3 const &point, double const at, std::vector<rail_id> const &others, std::string &hits)
+{
+	for (auto const &theirs : others)
+	{
+		if (theirs == ours)
+			continue;
+		auto const length{rail_path_length(*theirs.track, theirs.path)};
+		double d;
+		double l;
+		track_rails::rail_offset(*theirs.track, theirs.path, theirs.side, point, d, l);
+		if (d < 0.0 || d > length || l < 0.0 || l > theirs.track->rail_dimensions().head)
+			continue;
+		auto const hit{format(" %s/%d%+d", theirs.track->name().c_str(), theirs.path, theirs.side)};
+		if (hits.find(hit) == std::string::npos)
+			hits += hit + format(" at %.2f m", at);
+	}
+}
+
+std::string check_hits(rail_id const &ours, double const from, double const to, track_rails::rail_size const &size, std::vector<rail_id> const &others)
+{
+	std::string hits;
+	for (int k = 0; from + k * 0.05 <= to; ++k)
+		// the head of the check rail as drawn, 40 mm at the head of the rail of 73.5
+		for (auto const lateral : {-track_rails::check_flangeway, -track_rails::check_flangeway - 0.020 * size.head / 0.0735, -track_rails::check_flangeway - 0.040 * size.head / 0.0735})
+		{
+			auto const at{from + k * 0.05};
+			auto const point{track_rails::rail_point(*ours.track, ours.path, ours.side, at, lateral)};
+			add_check_hits(ours, point, at, others, hits);
+		}
+	return hits;
+}
+
+void check_report(rail_id const &ours, track_rails::check_rail const &check, std::vector<rail_id> const &others, fault_tally &tally)
+{
+	auto const ownlength{rail_path_length(*ours.track, ours.path)};
+	auto const from{std::max(check.from, 0.0)};
+	auto const to{std::min(check.to, ownlength)};
+	if (to - from <= 0.01)
+		return;
+	++tally.count;
+	auto const hits{check_hits(ours, from, to, ours.track->rail_dimensions(), others)};
+	if (false == hits.empty())
+		++tally.faults;
+	WriteLog(format("SELFTEST check %s path %d side %+d: %.3f-%.3f m drawn of %.3f-%.3f m%s", ours.track->name().c_str(), ours.path, ours.side, from, to, check.from, check.to, hits.empty() ? ", clear" : (", over" + hits + " FAULT").c_str()));
+}
+
+void checks_track(TTrack *track, fault_tally &tally)
+{
+	auto const layout{track->plan_rails(true)};
+	auto const others{rail_ids_of(rail_tracks_around(track, [](TTrack const &) { return true; }))};
+	for (auto const &ours : rail_ids(*track))
+		for (auto const &check : layout.checks[ours.path][ours.right()])
+			if (false == track_rails::replaced_by_wing(check, layout.wingends[ours.path][ours.right()]))
+				check_report(ours, check, others, tally);
+}
+
+void checks_command(std::istringstream &words)
+{
+	// check rails of a track as they're drawn, and the rails of the tracks they run into
+	std::string name;
+	words >> name;
+	fault_tally tally;
+	for (auto *track : simulation::Paths.sequence())
+		if (is_rail_track(track) && track->name() == name)
+			checks_track(track, tally);
+	WriteLog(format("SELFTEST checks: %d check rails, %d faults", tally.count, tally.faults));
+}
+
+std::string knots_text(knots::line const &Line)
+{
+	std::string result;
+	for (auto const &knot : Line)
+		result += format(" %.3f:%.4f", knot.x, knot.y);
+	return result;
+}
+
+// where the end of a part of the rail is, in the world too
+std::string cut_place(rail_id const &ours, double const head, double const At, knots::line const &Offsets)
+{
+	auto const point{track_rails::rail_point(*ours.track, ours.path, ours.side, At, knots::sample(Offsets, At, 0.0) + 0.5 * head)};
+	return format("%.3f m (%.3f %.3f) offset %.3f", At, point.x, point.z, knots::sample(Offsets, At, 0.0));
+}
+
+// the lines of the parts of the cut
+void cut_knots_report(track_rails::rail_cut const &cut)
+{
+	for (auto const &[label, line] : std::initializer_list<std::pair<char const *, knots::line const *>>{
+			 {"endoffsets", &cut.ending.offsets}, {"endextents", &cut.ending.extents}, {"endinner", &cut.ending.inner}, {"endrolled", &cut.ending.rolled}, {"endworn", &cut.ending.worn},
+			 {"startoffsets", &cut.starting.offsets}, {"startextents", &cut.starting.extents}, {"startinner", &cut.starting.inner}, {"startrolled", &cut.starting.rolled}, {"startworn", &cut.starting.worn}})
+		if (false == line->empty())
+			WriteLog(format("SELFTEST   %s%s", label, knots_text(*line).c_str()));
+}
+
+void cut_report(rail_id const &ours, std::string const &name, track_rails::rail_cut const &cut, double const head, bool const knots)
+{
+	WriteLog(format("SELFTEST cut %s path %d side %+d at %.3f: end %s%s, start %s%s, of %.3f m", name.c_str(), ours.path, ours.side, cut.at, cut_place(ours, head, cut.end, cut.ending.offsets).c_str(), cut.ending.extents.empty() ? "" : " extents", cut_place(ours, head, cut.start, cut.starting.offsets).c_str(), cut.starting.extents.empty() ? "" : " extents", track_rails::path_segment(*ours.track, ours.path).GetLength()));
+	if (knots)
+		cut_knots_report(cut);
+}
+
+void cuts_command(std::istringstream &words)
+{
+	// the cuts of the rails of a track, with the ends of the parts in the world
+	std::string name;
+	std::string detail;
+	words >> name >> detail;
+	auto *track{simulation::Paths.find(name)};
+	if (track == nullptr)
+		return;
+	auto const layout{track->plan_rails(true)};
+	auto const head{track->rail_dimensions().head};
+	// with knots: the lines of the parts too
+	for (auto const &ours : rail_ids(*track))
+		for (auto const &cut : layout.plans[ours.path][ours.right()].cuts)
+			cut_report(ours, name, cut, head, detail == "knots");
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -521,147 +740,17 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "headgap")
 	{
-		// the least gap between the heads of the rails of two tracks running side by side, by the gauge lines and the head of the profile
-		std::string first;
-		std::string second;
-		words >> first >> second;
-		auto const *a{simulation::Paths.find(first)};
-		auto const *b{simulation::Paths.find(second)};
-		if (a == nullptr || b == nullptr)
-		{
-			WriteLog("SELFTEST headgap: no such tracks");
-			return selftest_result::handled;
-		}
-		auto const head_a{a->rail_dimensions().head};
-		auto const head_b{b->rail_dimensions().head};
-		for (int pa = 0; pa < (a->eType == tt_Switch ? 2 : 1); ++pa)
-			for (auto const sa : {-1, 1})
-				for (int pb = 0; pb < (b->eType == tt_Switch ? 2 : 1); ++pb)
-					for (auto const sb : {-1, 1})
-					{
-						auto const length{a->eType == tt_Switch ? a->SwitchExtension->Segments[pa]->GetLength() : a->Segment->GetLength()};
-						auto const lengthb{b->eType == tt_Switch ? b->SwitchExtension->Segments[pb]->GetLength() : b->Segment->GetLength()};
-						auto least{1e9};
-						auto where{0.0};
-						for (int k = 0; k * 0.02 <= length; ++k)
-						{
-							auto const at{k * 0.02};
-							double d;
-							double l;
-							track_rails::rail_offset(*b, pb, sb, track_rails::rail_point(*a, pa, sa, at, head_a), d, l);
-							if (d < 0.0 || d > lengthb || l < -0.3 || l > 0.3)
-								continue;
-							if (l - head_b < least)
-							{
-								least = l - head_b;
-								where = at;
-							}
-						}
-						if (least < 1e8)
-							WriteLog(format("SELFTEST headgap %s/%d%+d to %s/%d%+d: %.1f mm at %.2f m (heads %.1f %.1f mm, width %.4f)", first.c_str(), pa, sa, second.c_str(), pb, sb, least * 1000.0, where, head_a * 1000.0,
-							                head_b * 1000.0, a->fTrackWidth));
-					}
+		headgap_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "checks")
 	{
-		// check rails of a track as they're drawn, and the rails of the tracks they run into
-		std::string name;
-		words >> name;
-		int count{0};
-		int faults{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->name() != name)
-				continue;
-			auto const layout{track->plan_rails(true)};
-			auto const size{track->rail_dimensions()};
-			std::vector<TTrack *> others;
-			for (auto *other : simulation::Paths.sequence())
-				if (other != nullptr && false == other->m_editorremoved && (other->iCategoryFlag & 15) == 1 && glm::length(other->location() - track->location()) < other->radius() + track->radius() + 1.0)
-					others.push_back(other);
-			for (int path = 0; path < (track->eType == tt_Switch ? 2 : 1); ++path)
-				for (int right = 0; right < 2; ++right)
-				{
-					auto const side{right ? 1 : -1};
-					for (auto const &check : layout.checks[path][right])
-					{
-						if (track_rails::replaced_by_wing(check, layout.wingends[path][right]))
-							continue;
-						auto const ownlength{track->eType == tt_Switch ? track->SwitchExtension->Segments[path]->GetLength() : track->Segment->GetLength()};
-						auto const from{std::max(check.from, 0.0)};
-						auto const to{std::min(check.to, ownlength)};
-						if (to - from <= 0.01)
-							continue;
-						++count;
-						std::string hits;
-						for (int k = 0; from + k * 0.05 <= to; ++k)
-							// the head of the check rail as drawn, 40 mm at the head of the rail of 73.5
-							for (auto const lateral : {-track_rails::check_flangeway, -track_rails::check_flangeway - 0.020 * size.head / 0.0735, -track_rails::check_flangeway - 0.040 * size.head / 0.0735})
-							{
-								auto const at{from + k * 0.05};
-								auto const point{track_rails::rail_point(*track, path, side, at, lateral)};
-								for (auto *other : others)
-									for (int otherpath = 0; otherpath < (other->eType == tt_Switch ? 2 : 1); ++otherpath)
-										for (auto const otherside : {-1, 1})
-										{
-											if (other == track && otherpath == path && otherside == side)
-												continue;
-											auto const length{other->eType == tt_Switch ? other->SwitchExtension->Segments[otherpath]->GetLength() : other->Segment->GetLength()};
-											double d;
-											double l;
-											track_rails::rail_offset(*other, otherpath, otherside, point, d, l);
-											if (d < 0.0 || d > length || l < 0.0 || l > other->rail_dimensions().head)
-												continue;
-											auto const hit{format(" %s/%d%+d", other->name().c_str(), otherpath, otherside)};
-											if (hits.find(hit) == std::string::npos)
-												hits += hit + format(" at %.2f m", at);
-										}
-							}
-						if (false == hits.empty())
-							++faults;
-						WriteLog(format("SELFTEST check %s path %d side %+d: %.3f-%.3f m drawn of %.3f-%.3f m%s", name.c_str(), path, side, from, to, check.from, check.to, hits.empty() ? ", clear" : (", over" + hits + " FAULT").c_str()));
-					}
-				}
-		}
-		WriteLog(format("SELFTEST checks: %d check rails, %d faults", count, faults));
+		checks_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "cuts")
 	{
-		// the cuts of the rails of a track, with the ends of the parts in the world
-		std::string name;
-		std::string detail;
-		words >> name >> detail;
-		auto *track{simulation::Paths.find(name)};
-		if (track == nullptr)
-			return selftest_result::handled;
-		auto const layout{track->plan_rails(true)};
-		auto const head{track->rail_dimensions().head};
-		// with knots: the lines of the parts too
-		auto const knots_of = [](knots::line const &Line) {
-			std::string result;
-			for (auto const &knot : Line)
-				result += format(" %.3f:%.4f", knot.x, knot.y);
-			return result;
-		};
-		for (int path = 0; path < (track->eType == tt_Switch ? 2 : 1); ++path)
-			for (int right = 0; right < 2; ++right)
-				for (auto const &cut : layout.plans[path][right].cuts)
-				{
-					auto const side{right ? 1 : -1};
-					auto const where = [&](double const At, knots::line const &Offsets) {
-						auto const point{track_rails::rail_point(*track, path, side, At, knots::sample(Offsets, At, 0.0) + 0.5 * head)};
-						return format("%.3f m (%.3f %.3f) offset %.3f", At, point.x, point.z, knots::sample(Offsets, At, 0.0));
-					};
-					WriteLog(format("SELFTEST cut %s path %d side %+d at %.3f: end %s%s, start %s%s, of %.3f m", name.c_str(), path, side, cut.at, where(cut.end, cut.ending.offsets).c_str(), cut.ending.extents.empty() ? "" : " extents", where(cut.start, cut.starting.offsets).c_str(), cut.starting.extents.empty() ? "" : " extents", track_rails::path_segment(*track, path).GetLength()));
-					if (detail == "knots")
-						for (auto const &[label, line] : std::initializer_list<std::pair<char const *, knots::line const *>>{
-								 {"endoffsets", &cut.ending.offsets}, {"endextents", &cut.ending.extents}, {"endinner", &cut.ending.inner}, {"endrolled", &cut.ending.rolled}, {"endworn", &cut.ending.worn},
-								 {"startoffsets", &cut.starting.offsets}, {"startextents", &cut.starting.extents}, {"startinner", &cut.starting.inner}, {"startrolled", &cut.starting.rolled}, {"startworn", &cut.starting.worn}})
-							if (false == line->empty())
-								WriteLog(format("SELFTEST   %s%s", label, knots_of(*line).c_str()));
-				}
+		cuts_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "wings")
