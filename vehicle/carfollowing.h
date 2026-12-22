@@ -30,6 +30,9 @@ inline constexpr double comfortableBraking{2.0};
 inline constexpr double hardestBraking{6.0};
 // [m/s²] the driver doesn't brake for less than this, the car rolls
 inline constexpr double leastBraking{0.3};
+// [m/s²] the hardest the driver speeds up with: a small car from 0 to 50 km/h in about 5 s. the AI holds the traction of a
+// road vehicle to it (physics::Vehicle::AccelerationCap()), as it decides once a frame, which is half a second in the test mode
+inline constexpr double briskAcceleration{3.0};
 // [m] within this of the one ahead a driver keeps an eye on it while either moves (TController looks around every 0.1 s
 // instead of every 2 s)
 inline constexpr double watchDistance{50.0};
