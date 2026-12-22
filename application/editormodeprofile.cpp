@@ -155,6 +155,79 @@ bool sampled_chainage(std::vector<editor_track::route_sample> const &Samples, gl
 
 }
 
+// a kept design begun with the ends of its route; none when they can't be read
+std::optional<editor_mode::stored_profile> editor_mode::profile_read_start(std::istringstream &line, scene::layer_context const &context, scene::layer_handle const layer)
+{
+	stored_profile entry;
+	entry.layer = layer;
+	glm::dvec3 start;
+	glm::dvec3 end;
+	glm::dvec3 middle;
+	line >> entry.length >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z >> middle.x >> middle.y >> middle.z;
+	if (line.fail())
+		return std::nullopt;
+	entry.start = context.to_world(start);
+	entry.end = context.to_world(end);
+	entry.middle = context.to_world(middle);
+	return entry;
+}
+
+// a line of a kept design after its first one
+void editor_mode::profile_read_line(std::istringstream &line, std::string const &keyword, scene::layer_context const &context, stored_profile &entry)
+{
+	auto const height = [&context](double const Local) { return context.to_world({0.0, Local, 0.0}).y; };
+	std::string word;
+	if (keyword == "speed")
+	{
+		int start{1};
+		int end{1};
+		line >> entry.line.speed >> word >> entry.origin >> word >> start >> end;
+		entry.line.join_start = (start != 0);
+		entry.line.join_end = (end != 0);
+	}
+	else if (keyword == "norms")
+	{
+		auto &norms{entry.line.norms};
+		line >> norms.grade_max >> norms.grade_switch_max >> norms.radius_factor >> norms.radius_min >> norms.curve_threshold >> norms.element_min >> norms.fixed_tolerance;
+	}
+	else if (keyword == "departure")
+		line >> entry.departure;
+	else if (keyword == "point")
+	{
+		profile::pvi point;
+		int automatic{0};
+		line >> point.chainage >> point.elevation >> point.radius >> automatic;
+		if (line.fail())
+			return;
+		point.elevation = height(point.elevation);
+		point.automatic = (automatic != 0);
+		entry.line.points.push_back(point);
+	}
+}
+
+// a line of the layer with a kept design; current: the design being read
+void editor_mode::profile_read_text(std::string const &text, scene::layer_context const &context, scene::layer_handle const layer, std::optional<stored_profile> &current)
+{
+	std::istringstream line{text};
+	std::string keyword;
+	line >> keyword;
+	if (keyword == "profile")
+	{
+		current = profile_read_start(line, context, layer);
+		return;
+	}
+	if (false == current.has_value())
+		return;
+	auto &entry{*current};
+	profile_read_line(line, keyword, context, entry);
+	if (keyword == "end")
+	{
+		if (entry.line.points.size() >= 2 && entry.length > 0.0)
+			m_profiles.push_back(entry);
+		current.reset();
+	}
+}
+
 // format of the lines, coordinates in the space of the file:
 //   profile <route length> <start x y z> <end x y z> <middle x y z>
 //   speed <km/h> origin <chainage of the start> join <start 0/1> <end 0/1>
@@ -170,69 +243,9 @@ void editor_mode::profile_library_load()
 	for (auto const layer : scene::Layers.marked_layers(kProfileMark))
 	{
 		auto const &context{scene::Layers.layer(layer).context_insert()};
-		auto const height = [&](double const Local) { return context.to_world({0.0, Local, 0.0}).y; };
 		std::optional<stored_profile> current;
 		for (auto const &text : scene::Layers.marked(layer, kProfileMark))
-		{
-			std::istringstream line{text};
-			std::string keyword;
-			line >> keyword;
-			if (keyword == "profile")
-			{
-				stored_profile entry;
-				entry.layer = layer;
-				glm::dvec3 start;
-				glm::dvec3 end;
-				glm::dvec3 middle;
-				line >> entry.length >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z >> middle.x >> middle.y >> middle.z;
-				if (line.fail())
-				{
-					current.reset();
-					continue;
-				}
-				entry.start = context.to_world(start);
-				entry.end = context.to_world(end);
-				entry.middle = context.to_world(middle);
-				current = entry;
-				continue;
-			}
-			if (false == current.has_value())
-				continue;
-			auto &entry{*current};
-			std::string word;
-			if (keyword == "speed")
-			{
-				int start{1};
-				int end{1};
-				line >> entry.line.speed >> word >> entry.origin >> word >> start >> end;
-				entry.line.join_start = (start != 0);
-				entry.line.join_end = (end != 0);
-			}
-			else if (keyword == "norms")
-			{
-				auto &norms{entry.line.norms};
-				line >> norms.grade_max >> norms.grade_switch_max >> norms.radius_factor >> norms.radius_min >> norms.curve_threshold >> norms.element_min >> norms.fixed_tolerance;
-			}
-			else if (keyword == "departure")
-				line >> entry.departure;
-			else if (keyword == "point")
-			{
-				profile::pvi point;
-				int automatic{0};
-				line >> point.chainage >> point.elevation >> point.radius >> automatic;
-				if (line.fail())
-					continue;
-				point.elevation = height(point.elevation);
-				point.automatic = (automatic != 0);
-				entry.line.points.push_back(point);
-			}
-			else if (keyword == "end")
-			{
-				if (entry.line.points.size() >= 2 && entry.length > 0.0)
-					m_profiles.push_back(entry);
-				current.reset();
-			}
-		}
+			profile_read_text(text, context, layer, current);
 	}
 	if (false == m_profiles.empty())
 		WriteLog(std::format("Editor: {} vertical profile design(s) read from the scenery", m_profiles.size()), logtype::generic);
