@@ -2371,6 +2371,39 @@ void editor_mode::road_point_heights(std::vector<double> const &Heights)
 		tool.points[index].y = Heights[index];
 }
 
+namespace
+{
+
+// the roll, % of the width, a bend calls for. Velocity: speed limit of the road, none if it isn't positive; Radius, Side: as axis_bend() gives them
+double bend_roll(float const Velocity, double const Radius, int const Side)
+{
+	// what the bend calls for at the speed of the road, less what the tyres hold by themselves; one way at least 2 % on
+	// a bend, as for the water to run off, at most 7 %; on a straight none
+	auto const speed{Velocity > 0.f ? static_cast<double>(Velocity) : 60.0};
+	auto const grip{std::clamp(0.19 - 0.0008 * speed, 0.08, 0.16)};
+	return Side == 0 || Radius > 5000.0 ? 0.0 : std::clamp(100.0 * (speed * speed / (127.0 * Radius) - grip), 2.0, 7.0);
+}
+
+// sets the roll, degrees, of the pieces at the point they meet at. Along: the way it's told for
+void roll_ends(std::span<editor_road::piece_end const> Ends, glm::dvec3 const &Along, double const Roll, std::vector<std::pair<road_node *, road_node::state>> &Changes)
+{
+	for (auto const &end : Ends)
+	{
+		auto entry{std::ranges::find_if(Changes, [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
+		if (entry == Changes.end())
+		{
+			Changes.emplace_back(end.road, end.road->definition());
+			entry = std::prev(Changes.end());
+		}
+		// a piece laid the other way round has the sides swapped
+		auto const direction{path_direction(end.road->definition().axis, end.atend ? 1.0 : 0.0)};
+		auto const same{glm::dot(glm::dvec2{direction.x, direction.z}, glm::dvec2{Along.x, Along.z}) >= 0.0};
+		entry->second.axis.rolls[end.atend ? 1 : 0] = static_cast<float>(same ? Roll : -Roll);
+	}
+}
+
+}
+
 void editor_mode::road_point_roll(double const Percent, bool const Auto)
 {
 	auto &tool{m_roadtool};
@@ -2394,28 +2427,10 @@ void editor_mode::road_point_roll(double const Percent, bool const Auto)
 		auto const [radius, side]{axis_bend(first.axis, t0)};
 		double percent{Percent};
 		if (Auto)
-		{
-			// what the bend calls for at the speed of the road, less what the tyres hold by themselves; one way at least 2 % on
-			// a bend, as for the water to run off, at most 7 %; on a straight none
-			auto const speed{first.velocity > 0.f ? static_cast<double>(first.velocity) : 60.0};
-			auto const grip{std::clamp(0.19 - 0.0008 * speed, 0.08, 0.16)};
-			percent = side == 0 || radius > 5000.0 ? 0.0 : std::clamp(100.0 * (speed * speed / (127.0 * radius) - grip), 2.0, 7.0);
-		}
+			percent = bend_roll(first.velocity, radius, side);
 		// positive roll lowers the right side going along the axis
 		auto const roll{glm::degrees(std::atan(percent / 100.0)) * (side < 0 ? -1.0 : 1.0)};
-		for (auto const &end : ends)
-		{
-			auto entry{std::ranges::find_if(changes, [&end](std::pair<road_node *, road_node::state> const &Listed) { return Listed.first == end.road; })};
-			if (entry == changes.end())
-			{
-				changes.emplace_back(end.road, end.road->definition());
-				entry = std::prev(changes.end());
-			}
-			// a piece laid the other way round has the sides swapped
-			auto const direction{path_direction(end.road->definition().axis, end.atend ? 1.0 : 0.0)};
-			auto const same{glm::dot(glm::dvec2{direction.x, direction.z}, glm::dvec2{along.x, along.z}) >= 0.0};
-			entry->second.axis.rolls[end.atend ? 1 : 0] = static_cast<float>(same ? roll : -roll);
-		}
+		roll_ends(ends, along, roll, changes);
 	}
 	if (changes.empty())
 	{
