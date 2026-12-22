@@ -72,6 +72,7 @@ TController::control_tractive_and_braking_force() {
 
     control_relays();
     control_motor_connectors();
+    control_motor_current();
 
     // if the radio-stop was issued don't waste effort trying to fight it
     if( true == occupied->RadioStopFlag() // radio-stop
@@ -142,6 +143,29 @@ void TController::control_motor_connectors() {
 		cue_action(driver_hint::mastercontrollersetzerospeed);
 		Need_TryAgain = false;
 	}
+}
+
+// a diesel-electric whose main circuit has overcurrent relays of its own: the driver watches the ammeter, and takes the
+// controller a position back before the current of a group reaches the setting of its relay (ai_notching)
+void TController::control_motor_current() {
+
+    auto share { 0.0 };
+    pVehicle->for_each(
+        Coupling::control,
+        [&share]( TDynamicObject const *Vehicle ) {
+            auto const *circuit { Vehicle->physics->DieselCircuit() };
+            if( circuit == nullptr ) { return; }
+            if( auto const threshold { circuit->OvercurrentThreshold() }; threshold > 0.0 ) {
+                share = std::max( share, std::abs( circuit->GreatestMotorCurrent() ) / threshold );
+            } } );
+    motorAmmeter.update( share, ElapsedTime );
+    if( false == aiControlled ) { return; }
+    if( motorAmmeter.advice() != ai_notching::step::down ) { return; }
+    if( mvControlling->EngineType != TEngineType::DieselElectric ) { return; }
+    // not below the first position: the power stays on, the current of that position is the circuit's own
+    if( mvControlling->MainCtrlPowerPos() > 1 ) {
+        mvControlling->DecMainCtrl( 1 );
+    }
 }
 
 void TController::control_tractive_force() {
