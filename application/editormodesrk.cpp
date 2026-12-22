@@ -2043,11 +2043,12 @@ void srk_tool::render_line_next(line_row const &row)
 // the automatic block in the list of the blocks of a line, of either count of aspects; true when chosen
 bool srk_tool::render_line_automatic(line_row const &row)
 {
+	using enum block_kind;
 	auto changed{false};
-	for (auto const automatic : {block_kind::three, block_kind::four})
+	for (auto const automatic : {three, four})
 	{
 		ImGui::BeginDisabled(row.number == 0);
-		if (ImGui::Selectable(automatic == block_kind::three ? STR_C("Automatic block, 3 aspects (SBL)") : STR_C("Automatic block, 4 aspects (SBL)"), row.why == block_reason::hand && row.block == automatic))
+		if (ImGui::Selectable(automatic == three ? STR_C("Automatic block, 3 aspects (SBL)") : STR_C("Automatic block, 4 aspects (SBL)"), row.why == block_reason::hand && row.block == automatic))
 		{
 			set_block(row, automatic);
 			changed = true;
@@ -2056,7 +2057,7 @@ bool srk_tool::render_line_automatic(line_row const &row)
 		if (row.number == 0)
 			item_tooltip("Placed on a double-track line only: on a single track the block signals would face both ways, the editor leaves those standing as they are");
 		else
-			item_tooltip(automatic == block_kind::three ? "A block signal tells of the next one, Ie-1: red, orange for the next at stop, green. The block sections no shorter than the braking distance" :
+			item_tooltip(automatic == three ? "A block signal tells of the next one, Ie-1: red, orange for the next at stop, green. The block sections no shorter than the braking distance" :
 			                                              "A block signal tells of the next two, Ie-1: red, orange for the next at stop, green flashing for the one after it at stop, green. The block sections no shorter than half the braking distance, two of them no shorter than it");
 	}
 	return changed;
@@ -2769,13 +2770,14 @@ void srk_tool::render_head_route(head_check const &head, std::size_t const k, do
 // the SHP track resonator of a signal in its tooltip
 void srk_tool::render_head_shp(head_check const &head)
 {
-	if (auto const state{head.shp_of()}; state != shp_state::needless)
+	using enum shp_state;
+	if (auto const state{head.shp_of()}; state != needless)
 	{
 		auto const wanted{head.shp > 0.0 ? format(STR_C("its SHP resonator belongs %.0f m before it"), head.shp) : std::string{STR_C("its SHP resonator belongs at it, it tells of the next signal")}};
-		if (state == shp_state::missing || state == shp_state::beyond)
-			ImGui::TextColored(kWrong, "%s", (wanted + ", " + (state == shp_state::beyond ? STR("the tracks before it end short of it") : STR("none stands"))).c_str());
+		if (state == missing || state == beyond)
+			ImGui::TextColored(kWrong, "%s", (wanted + ", " + (state == beyond ? STR("the tracks before it end short of it") : STR("none stands"))).c_str());
 		else
-			ImGui::TextColored(state == shp_state::off ? kDoubtful : kRight, "%s", (wanted + ", " + format(STR_C("its event %.0f m before it"), head.shp_found)).c_str());
+			ImGui::TextColored(state == off ? kDoubtful : kRight, "%s", (wanted + ", " + format(STR_C("its event %.0f m before it"), head.shp_found)).c_str());
 	}
 }
 
@@ -2862,12 +2864,13 @@ void srk_tool::render_head_row(std::size_t const index, double const line)
 	ImGui::TableNextColumn();
 	render_head_state(head);
 	ImGui::TableNextColumn();
+	using enum shp_state;
 	switch (head.shp_of())
 	{
-	case shp_state::needless: ImGui::TextDisabled("-"); break;
-	case shp_state::missing: ImGui::TextColored(kWrong, "%s", STR_C("none")); break;
-	case shp_state::beyond: ImGui::TextColored(kWrong, "%s", STR_C("no track")); break;
-	case shp_state::off: ImGui::TextColored(kDoubtful, "%.0f m", head.shp_found); break;
+	case needless: ImGui::TextDisabled("-"); break;
+	case missing: ImGui::TextColored(kWrong, "%s", STR_C("none")); break;
+	case beyond: ImGui::TextColored(kWrong, "%s", STR_C("no track")); break;
+	case off: ImGui::TextColored(kDoubtful, "%.0f m", head.shp_found); break;
 	default: ImGui::TextColored(kRight, "%s", head.shp > 0.0 ? format("%.0f m", head.shp_found).c_str() : STR_C("at it")); break;
 	}
 }
@@ -6990,14 +6993,15 @@ void srk_tool::selftest_shp()
 
 void srk_tool::selftest_block_kind(std::string const &entry, std::string_view const kind)
 {
+	using enum block_kind;
 	if (kind == "auto")
 		record_of_open().blocks.erase(entry);
 	else if (kind == "sbl4")
-		record_of_open().blocks[entry] = block_kind::four;
+		record_of_open().blocks[entry] = four;
 	else if (kind == "sbl")
-		record_of_open().blocks[entry] = block_kind::three;
+		record_of_open().blocks[entry] = three;
 	else
-		record_of_open().blocks[entry] = block_kind::semi;
+		record_of_open().blocks[entry] = semi;
 }
 
 void srk_tool::selftest_block_ways(std::string const &entry, std::string_view const ways)
@@ -7365,105 +7369,106 @@ void srk_tool::selftest_set(std::istringstream &Words)
 
 editor_selftest_result srk_tool::selftest(std::string const &Command, std::istringstream &Words)
 {
+	using enum editor_selftest_result;
 	if (Command == "srkopen")
 	{
 		selftest_open(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srknumber")
 	{
 		selftest_number(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkcircuits")
 	{
 		selftest_circuits();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srktrack")
 	{
 		selftest_track(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srksignals")
 	{
 		selftest_signals();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srklines")
 	{
 		selftest_lines();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srklengths")
 	{
 		selftest_lengths(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkheads")
 	{
 		selftest_heads(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkshp")
 	{
 		selftest_shp();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkblock")
 	{
 		selftest_block(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkjoint")
 	{
 		selftest_joint(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkboundary")
 	{
 		selftest_boundary(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkfit")
 	{
 		selftest_fit(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkdraw")
 	{
 		selftest_draw(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkcheck")
 	{
 		selftest_check();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkfix")
 	{
 		selftest_fix();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkdrawing")
 	{
 		selftest_drawing(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkstrip")
 	{
 		selftest_strip(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkstations")
 	{
 		selftest_stations();
-		return editor_selftest_result::handled;
+		return handled;
 	}
 	if (Command == "srkset")
 	{
 		selftest_set(Words);
-		return editor_selftest_result::handled;
+		return handled;
 	}
-	return editor_selftest_result::unhandled;
+	return unhandled;
 }

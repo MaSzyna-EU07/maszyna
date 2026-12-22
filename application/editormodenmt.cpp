@@ -1471,19 +1471,20 @@ void editor_mode::nmt_area_terrain()
 // a chunk waiting made, when its model is in; false when it waits on
 bool editor_mode::nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed)
 {
+	using enum nmt_chunk;
 	auto &state{m_nmt_state};
 	// a new chunk at the height nmt_chunk_offset() gives it; one of flat ground refilled keeps to the offset of the scenery
 	auto const offset{refilled ? std::nullopt : nmt_chunk_offset(key)};
 	auto const chunk{add_chunk_from_nmt(key, offset)};
-	if (chunk == nmt_chunk::waiting)
+	if (chunk == waiting)
 		return false;
 	// the height the track laid goes on at, over the model: from the terrain grown under it only, not from the buttons' chunks
-	if (state.grown && offset.has_value() && chunk == nmt_chunk::made)
+	if (state.grown && offset.has_value() && chunk == made)
 		state.ahead = offset;
-	if (chunk == nmt_chunk::made)
+	if (chunk == made)
 		changed.push_back(key);
 	state.refill.erase(key);
-	if (chunk == nmt_chunk::made)
+	if (chunk == made)
 		++state.made;
 	else
 		++state.empty;
