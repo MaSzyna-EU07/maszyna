@@ -80,6 +80,9 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
     basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
+    // the shift and the turn of UpdateModel()
+    void shiftStep();
+    void turnStep();
   public:
     // wyświetlania
 	TAnimContainer();
@@ -240,6 +243,7 @@ public:
 public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
+    void prepareLight( int const Light ) const;
     // RaPrepare() for the instanced draws of a model with lights (gfx.instancedlights): both parts of every light shown, the
     // shaders hide what each instance doesn't show by instance_light_bits()
     void RaPrepareInstanced();
@@ -253,6 +257,8 @@ public:
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
+    std::pair<float, float> lightPeriod( TLightState const Mode, float const Fraction ) const;
+    void animateLight( int const Light, double const Timedelta, bool const Transition );
     // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
     // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
     // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
@@ -276,8 +282,15 @@ public:
     void deserialize_( std::istream &Input ) override;
     // export() subclass details, sends basic content of the class in legacy (text) format to provided stream
     void export_as_text_( std::ostream &Output ) const override;
+    std::string exportedModel() const;
+    std::string exportedSkin() const;
+    void exportLights( std::ostream &Output ) const;
     // checks whether provided token is a legacy (text) format keyword
     bool is_keyword( std::string const &Token ) const;
+    // the parts of Load()
+    std::string readLights( cParser &Parser );
+    std::string readLightColours( cParser &Parser );
+    void readScale( cParser &Parser );
 
 // members
 	std::shared_ptr<TAnimContainer> pRoot; // pojemniki sterujące, tylko dla aniomowanych submodeli

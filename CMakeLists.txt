@@ -1904,3 +1904,18 @@ if(WITH_TESTS)
 	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS
 		$<TARGET_FILE:eu07_unit_tests> ${UNIT_TEST_DATA} "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake")
 endif()
+
+# the tests of the input devices, the models of the scenery and the cab, a program of their own (tests/engine/CMakeLists.txt): they run
+# at the end of building the game too
+if(WITH_TESTS)
+	add_subdirectory(tests/engine)
+	add_dependencies(${PROJECT_NAME} eu07_engine_tests)
+	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+		COMMAND ${CMAKE_COMMAND}
+			-DTESTS=$<TARGET_FILE:eu07_engine_tests>
+			-DGAME=$<TARGET_FILE:${PROJECT_NAME}>
+			-P "${CMAKE_CURRENT_SOURCE_DIR}/tests/unit/run_tests.cmake"
+		COMMENT "Running the engine tests"
+		VERBATIM)
+	set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS $<TARGET_FILE:eu07_engine_tests> ${ENGINE_TEST_DATA})
+endif()
