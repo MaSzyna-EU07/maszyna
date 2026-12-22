@@ -10,16 +10,23 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/worldsourcechecks.h"
 
+#include <algorithm>
+#include <initializer_list>
 #include <memory>
 #include <string>
+#include <string_view>
 
+#include "model/modelwords.h"
+#include "scene/nodewords.h"
 #include "scene/scene.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "world/Event.h"
+#include "world/launcherwords.h"
 #include "world/MemCellReading.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
+#include "world/worldsourcescenery.h"
 
 namespace world_source_checks {
 
@@ -72,11 +79,168 @@ bool readCell(cParser &parser) {
 	return ReadMemCellWords(parser).ended && parser.getToken<std::string>().empty();
 }
 
+// the header of a node as state_serializer::deserialize_node() reads it after its keyword: the text of its four words, then the words.
+// false unless the type is one of the types given
+bool readHeader(cParser &parser, scene::node_data &nodedata, std::initializer_list<std::string_view> const types) {
+	readKeyword(parser);
+	static_cast<void>(parser.headerText(4));
+	parser.getTokens(4);
+	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
+	return std::ranges::find(types, std::string_view{nodedata.type}) != types.end();
+}
+
+// whether the parser ends where the statement ends
+bool ended(cParser &parser) {
+	return parser.getToken<std::string>().empty();
+}
+
+// the words of a node up to the end word, the loop of state_serializer::skip_until(); false if the text ends first
+bool skipUntil(cParser &parser, std::string_view const end) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty() && token != end)
+		token = parser.getToken<std::string>();
+	return token == end;
+}
+
+// the options of a model instance as the check reads them: nothing is done with them
+struct ModelOptions {
+	glm::vec3 angles{};
+
+	void Model(std::string const &, std::string const &) const { /* the model isn't loaded */ }
+	void Light(int, std::string const &) const { /* nor its lights set */ }
+	void LightColour(int, std::string const &) const { /* nor their colours */ }
+	glm::vec3 &Angles() { return angles; }
+	void Scale(glm::vec3 const &) const { /* nor the instance scaled */ }
+	void NoTransition() const { /* nor its transition turned off */ }
+};
+
+// a model instance as state_serializer::deserialize_model() reads it, then the words TAnimModel::Load() reads (model_words::Read(),
+// which Load() calls too)
+bool readModel(cParser &parser) {
+	QuietLog const quiet;
+	scene::node_data nodedata;
+	if (false == readHeader(parser, nodedata, {"model"}))
+		return false;
+	glm::dvec3 location;
+	glm::vec3 rotation;
+	parser.getTokens(4);
+	parser >> location.x >> location.y >> location.z >> rotation.y;
+	ModelOptions options;
+	return model_words::Read(parser, options) && ended(parser);
+}
+
+// a node of triangles as scene::shape_node::import_from() reads it: its material, its texture and its vertices up to endtri
+// (scene::node_words, which import_from() calls too)
+bool readShape(cParser &parser) {
+	QuietLog const quiet;
+	scene::node_data nodedata;
+	if (false == readHeader(parser, nodedata, {"triangles", "triangle_strip", "triangle_fan"}))
+		return false;
+	auto token{parser.getToken<std::string>()};
+	if (token == "material") {
+		glm::vec4 colour;
+		scene::node_words::ReadMaterial(parser, token, [&colour](std::string const &word) {
+			return word == "ambient:" || word == "diffuse:" || word == "specular:" ? &colour : nullptr;
+		});
+	}
+	return scene::node_words::ReadVertices(parser, [](world_vertex const &) { /* the vertices are only read */ }) && ended(parser);
+}
+
+// a node of lines as scene::lines_node::import_from() reads it: its colour and width, then its points up to endline
+// (scene::node_words, which import_from() calls too)
+bool readLines(cParser &parser) {
+	QuietLog const quiet;
+	scene::node_data nodedata;
+	if (false == readHeader(parser, nodedata, {"lines", "line_strip", "line_loop"}))
+		return false;
+	glm::vec4 colour;
+	float width{0.f};
+	scene::node_words::ReadLinesLook(parser, colour, width);
+	return scene::node_words::ReadPoints(parser, [](world_vertex const &) { /* the points are only read */ }) && ended(parser);
+}
+
+// a sound as state_serializer::deserialize_sound() reads it: its place, its file as sound_source::deserialize() reads a single one
+// (a block or a random set of files isn't checked), and the words up to endsound
+bool readSound(cParser &parser) {
+	QuietLog const quiet;
+	scene::node_data nodedata;
+	if (false == readHeader(parser, nodedata, {"sound"}))
+		return false;
+	glm::dvec3 location;
+	parser.getTokens(3);
+	parser >> location.x >> location.y >> location.z;
+	constexpr auto breaks{"\n\r\t ,;"};
+	auto const autoclear{parser.autoclear()};
+	parser.getTokens(1, true, breaks);
+	if (parser.peek() == "{")
+		return false;
+	parser.autoclear(false);
+	auto const file{parser.getToken<std::string>(true, breaks)};
+	parser.autoclear(autoclear);
+	if (file == "[")
+		return false;
+	return skipUntil(parser, "endsound") && ended(parser);
+}
+
+// an event launcher as state_serializer::deserialize_eventlauncher() reads it, then the words TEventLauncher::Load() reads
+// (launcher_words::Read(), which Load() calls too). the end after a traintriggered, which Load() leaves, the loop of the loader reads as a
+// word of its own
+bool readLauncher(cParser &parser) {
+	QuietLog const quiet;
+	scene::node_data nodedata;
+	if (false == readHeader(parser, nodedata, {"eventlauncher"}))
+		return false;
+	glm::dvec3 location;
+	parser.getTokens(3);
+	parser >> location.x >> location.y >> location.z;
+	auto const definition{launcher_words::Read(parser)};
+	auto const rest{parser.getToken<std::string>()};
+	return rest.empty() || (definition.trainTriggered && rest == "end" && ended(parser));
+}
+
+// a statement of a name or words up to its end word, as state_serializer::deserialize_isolated() and deserialize_terrain() read them
+bool readIsolated(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endisolated") && ended(parser);
+}
+
+bool readTerrain(cParser &parser) {
+	readKeyword(parser);
+	return skipUntil(parser, "endterrain") && ended(parser);
+}
+
+// origin, rotate and scale with their three numbers as state_serializer::deserialize_origin(), _rotate() and _scale() read them, and
+// the words of the ends and the groups alone
+bool readPlacement(cParser &parser) {
+	parser.getTokens();
+	std::string keyword;
+	parser >> keyword;
+	if (keyword == "origin") {
+		glm::dvec3 offset;
+		parser.getTokens(3);
+		parser >> offset.x >> offset.y >> offset.z;
+	}
+	else if (keyword == "rotate" || keyword == "scale") {
+		glm::vec3 values;
+		parser.getTokens(3);
+		parser >> values.x >> values.y >> values.z;
+	}
+	return ended(parser);
+}
+
 } // namespace
 
 void Register() {
 	world_source_record::SetChecker(world_source_events::event_tag, &readEvent);
 	world_source_record::SetChecker(world_source_events::memory_cell_tag, &readCell);
+	world_source_record::SetChecker(world_source_scenery::model_tag, &readModel);
+	world_source_record::SetChecker(world_source_scenery::shape_tag, &readShape);
+	world_source_record::SetChecker(world_source_scenery::lines_tag, &readLines);
+	world_source_record::SetChecker(world_source_scenery::sound_tag, &readSound);
+	world_source_record::SetChecker(world_source_scenery::launcher_tag, &readLauncher);
+	world_source_record::SetChecker(world_source_scenery::isolated_tag, &readIsolated);
+	world_source_record::SetChecker(world_source_scenery::terrain_tag, &readTerrain);
+	world_source_record::SetChecker(world_source_scenery::placement_tag, &readPlacement);
 }
 
 } // namespace world_source_checks

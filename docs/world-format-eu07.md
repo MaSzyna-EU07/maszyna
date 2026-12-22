@@ -1964,11 +1964,11 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | --- | --- | --- | --- |
 | 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
 | 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files | group (a) |
-| 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`) | the region files | group (b) |
+| 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`); the `.txtf` terrain files as records | the region files; the stored files (`ESFL`) of the `.txtf` | group (b), feat/world-source-geometry-records |
 | 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, the trainsets and their vehicles, the include directives | the stored scenario (`ESSC`) | group (c) |
 | 5 | the index of a scenario: a file of the binary form of its own kind in place of `<scenario>.scenario.eu07` in text, which StarterNG (#95, #96) reads through the simulator (`eu07 -scenario-index`, written as text for it) or a reader of its own in C# | `source/<scenario>.scenario.eu07` | group (c) |
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
-| 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
+| 7 | the stored files: the catenary files as records of data (the `.txtf` terrain comes with step 3); the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
 | 8 | the text a package stands for (`stands_for`) as fields | the package file (`ESPK`) | after step 4 |
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
@@ -1987,6 +1987,33 @@ missing, an include inside a statement, too many lights, an animation of an unkn
 layout refused; the slots of a prefab; a run's records made only where the writes make them, with the census; a region file of
 version 7 the same bytes on any machine, read back to the same words, a newer one refused; a package without events and cells the
 same bytes with the records on and off. On the data: the gate on pctga is in the PR.
+
+**The records of what a scenery is built of** (step 3, group (b), `world/worldsourcescenery.h`). Eight types, their fields as the
+loader reads them, each checked by the loader's own reading of its statement (`world/worldsourcechecks.cpp`; the words of the models,
+the triangles, the lines and the launchers through the readers their loaders call too: `model/modelwords.h`, `scene/nodewords.h`,
+`world/launcherwords.h`):
+
+| Type | Tag | Statements | Forms and fields |
+| --- | --- | --- | --- |
+| model | `MODL` | `node ... model ... endmodel` | the ranges, the name, x y z, the angle, the model, the skin, then optional: the states of `lights`, the colours of `lightcolors`, `angles` x y z, `scale` x y z, the flag `notransition` |
+| triangles | `SHAP` | `node ... triangles`, `triangle_strip`, `triangle_fan` `... endtri` | a form each: the ranges, the name, the colours of the material (optional, `ambient:`, `diffuse:`, `specular:`, each r g b), the texture, the vertices (x y z, the normal, u v) |
+| lines | `LINE` | `node ... lines`, `line_strip`, `line_loop` `... endline` | a form each: the ranges, the name, r g b, the width, the points (x y z) |
+| sound | `SOND` | `node ... sound ... endsound` | the ranges, the name, x y z, the file |
+| event launcher | `LNCH` | `node ... eventlauncher ... end` | the ranges, the name, x y z, the radius, the key, the time, the event, the second event (optional), the condition (optional: the cell, the text, the two values, each optional for `*`), the flag `traintriggered` |
+| isolated circuit | `ISOL` | `isolated ... endisolated` | the name, the tracks |
+| terrain | `TERR` | `terrain ... endterrain` | the files |
+| placement | `PLCE` | `origin`, `endorigin`, `rotate`, `scale`, `endscale`, `group`, `endgroup` | a form each: x y z of `origin`, `rotate` and `scale` |
+
+The vertices and the points are lists of vertices (the kind `vertices`): the numbers of a terrain take 2 to 4 bytes each. What the
+game reads past without using it is left out: the word after each vertex but the last (any word but `endtri`, written `end`), a
+word inside a material which isn't a colour, the words of a sound between its file and `endsound`. What stays text, with its
+reason in the census: a number the game reads as a real is compared by its value in the type it is read into (a number written
+with an exponent becomes a record too); the options of a model in another order than the one above, or given twice, or a word among them the game
+passes over; a sound with a block (`{`) or a random set (`[`) of files; a number the parser doesn't convert as it is written (a
+text, `1e3` where the game reads a whole number, a parameter of a template); a launcher with a word after it the loader reads
+apart. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
+make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to
+its statement; any other stored file keeps its bytes (version 5).
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of

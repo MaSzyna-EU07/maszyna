@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcescenery.h"
 
 namespace world_source_record {
 
@@ -700,7 +701,10 @@ void recordPieces(std::string_view const text, std::vector<Piece> &pieces) {
 } // namespace
 
 std::span<Type const *const> Types() {
-	static std::array<Type const *, 2> const types{&world_source_events::EventType(), &world_source_events::MemoryCellType()};
+	static std::array<Type const *, 10> const types{&world_source_events::EventType(),      &world_source_events::MemoryCellType(), &world_source_scenery::ModelType(),
+	                                                &world_source_scenery::ShapeType(),     &world_source_scenery::LinesType(),     &world_source_scenery::SoundType(),
+	                                                &world_source_scenery::LauncherType(),  &world_source_scenery::IsolatedType(),  &world_source_scenery::TerrainType(),
+	                                                &world_source_scenery::PlacementType()};
 	return types;
 }
 
@@ -775,7 +779,8 @@ Value AbsentValue() {
 }
 
 bool PlainNumber(std::string_view const word, double &value) {
-	return cParser::parseNumber(word, value) && std::isfinite(value);
+	// past the range of the doubles or denormal it is no number, as ReadReal() reads it, alike with every library
+	return cParser::parseNumber(word, value) && false == std::isnan(ReadReal(word));
 }
 
 std::string Word(Scalar const &value) {

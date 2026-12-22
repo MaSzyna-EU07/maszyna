@@ -187,7 +187,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	std::string const text{"// the logic\n"
 	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell\n"
 	                       "event e1 updatevalues 0 c1 a 1 2 endevent\n"
-	                       "node 900 0 m model 1 2 3 none 3 endmodel\n"
+	                       "camera 0 0 0 0 0 0 1 endcamera\n"
 	                       "event e2 bogus 0 none endevent\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());
@@ -200,7 +200,7 @@ TEST_CASE("a run's events and memory cells become records only where the writes 
 	CHECK(census.records.at("event") == 1);
 	CHECK(census.records.at("memory cell") == 1);
 	CHECK(census.kept.size() == 1);
-	CHECK(census.untyped.at("node model") == 1);
+	CHECK(census.untyped.at("camera") == 1);
 	// the text the parser reads: the records' statements with their leads, in the same words
 	CHECK(words_of(world_source_record::Text(pieces)) == words_of(text));
 }
@@ -237,12 +237,12 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (7)") != std::string::npos);
 }
 
-TEST_CASE("a package without events and memory cells is written as before though the writes make records") {
+TEST_CASE("a package without statements of the types of records is written as before though the writes make records") {
 	test::scratch_folder const folder{"world_source_record_none"};
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n", false, "map/a.scm");
+	package.runs.emplace_back(0, "camera 0 0 0 0 0 0 1 endcamera\n", false, "map/a.scm");
 	package.binary = true;
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
@@ -268,7 +268,7 @@ TEST_CASE("a comment glued to the end word of an event or a memory cell stays af
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 3); // the rotate a placement
 	auto const again{world_source_record::Text(pieces)};
 	CHECK(again.find("endevent//glued\n") != std::string::npos);
 	CHECK(again.find("endmemcell/* glued */\n") != std::string::npos);

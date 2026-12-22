@@ -223,7 +223,9 @@ std::optional<include_substitute> substitute(std::string const &Sceneryfolder, s
 // file relative to that folder with .eu07 after it; empty for a file outside the folder of the sceneries
 std::string StoredFileName(std::string const &sceneryFolder, std::string const &file);
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
-// already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
+// already; counted into Counts. a terrain file (.txtf) where the writes make records (world_source_record::Making()) is written in
+// version 7, as its pieces, the statements of the types of records as records. returns the empty string on success, the reason of the
+// failure otherwise
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
 // (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"

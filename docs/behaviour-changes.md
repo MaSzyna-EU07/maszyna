@@ -625,6 +625,10 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
+  ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
+  game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
+  goes on (the node takes what was read). Valid files load as before. Needs: nothing.
 
 ## Sound
 
