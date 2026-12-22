@@ -1974,6 +1974,59 @@ std::optional<join_result> curve_join(join_frame const &Frame)
 // to this or not crossing itself, the ends aren't joined: a loop isn't a track
 double constexpr kFreeSharpest{10.0}; // m
 
+// whether the parts of the line from the two points on cross each other between their ends
+bool partsCross(std::vector<glm::dvec2> const &Line, std::size_t const One, std::size_t const Other)
+{
+	auto const r{Line[One + 1] - Line[One]};
+	auto const q{Line[Other + 1] - Line[Other]};
+	auto const denominator{cross(r, q)};
+	if (std::abs(denominator) < 1e-12)
+		return false;
+	auto const t{cross(Line[Other] - Line[One], q) / denominator};
+	auto const u{cross(Line[Other] - Line[One], r) / denominator};
+	return t > 1e-9 && t < 1.0 - 1e-9 && u > 1e-9 && u < 1.0 - 1e-9;
+}
+
+bool crossesItself(std::vector<glm::dvec2> const &Line)
+{
+	for (std::size_t i = 0; i + 1 < Line.size(); ++i)
+		for (std::size_t k = i + 2; k + 1 < Line.size(); ++k)
+			if (partsCross(Line, i, k))
+				return true;
+	return false;
+}
+
+// the sharpest bend of the cubic from From to To with the handles so long, 0 where it crosses itself or stops
+double sharpestBend(join_frame const &Frame, glm::dvec2 const &From, glm::dvec2 const &To, double const First, double const Second)
+{
+	auto const p1{From + Frame.start_direction * First};
+	auto const p2{To - Frame.end_direction * Second};
+	int constexpr steps{192};
+	std::vector<glm::dvec2> line;
+	std::vector<glm::dvec2> headings;
+	auto sharpest{std::numeric_limits<double>::max()};
+	for (int i = 0; i <= steps; ++i)
+	{
+		auto const t{static_cast<double>(i) / steps};
+		auto const s{1.0 - t};
+		line.push_back(From * (s * s * s) + p1 * (3.0 * s * s * t) + p2 * (3.0 * s * t * t) + To * (t * t * t));
+		auto const speed{((p1 - From) * (s * s) + (p2 - p1) * (2.0 * s * t) + (To - p2) * (t * t)) * 3.0};
+		auto const bend{((p2 - p1 * 2.0 + From) * s + (To - p2 * 2.0 + p1) * t) * 6.0};
+		auto const length{glm::length(speed)};
+		if (length < 1e-9)
+			return 0.0;
+		if (auto const curvature{std::abs(cross(speed, bend)) / (length * length * length)}; curvature > 1e-12)
+			sharpest = std::min(sharpest, 1.0 / curvature);
+		headings.push_back(speed / length);
+		if (i == 0)
+			continue;
+		// a point all but stopping on, a cusp between two of them, by the turn from one to the next
+		if (auto const turn{std::abs(geometry::signed_angle(headings[i - 1], headings[i]))}; turn > 1e-9)
+			sharpest = std::min(sharpest, glm::distance(line[i - 1], line[i]) / turn);
+	}
+	return crossesItself(line) ? 0.0 : sharpest;
+}
+
 join_result bezier_join(join_frame const &Frame)
 {
 	auto const &a{Frame.request.start};
@@ -1982,54 +2035,13 @@ join_result bezier_join(join_frame const &Frame)
 	auto const grade{Frame.rise / Frame.distance};
 	auto const from{plan_of(a.position)};
 	auto const to{plan_of(b.position)};
-	// the sharpest bend of the cubic with the handles so long, 0 where it crosses itself or stops
-	auto const widest = [&](double const First, double const Second) {
-		auto const p1{from + Frame.start_direction * First};
-		auto const p2{to - Frame.end_direction * Second};
-		int constexpr steps{192};
-		std::vector<glm::dvec2> line;
-		std::vector<glm::dvec2> headings;
-		auto sharpest{std::numeric_limits<double>::max()};
-		for (int i = 0; i <= steps; ++i)
-		{
-			auto const t{static_cast<double>(i) / steps};
-			auto const s{1.0 - t};
-			line.push_back(from * (s * s * s) + p1 * (3.0 * s * s * t) + p2 * (3.0 * s * t * t) + to * (t * t * t));
-			auto const speed{((p1 - from) * (s * s) + (p2 - p1) * (2.0 * s * t) + (to - p2) * (t * t)) * 3.0};
-			auto const bend{((p2 - p1 * 2.0 + from) * s + (to - p2 * 2.0 + p1) * t) * 6.0};
-			auto const length{glm::length(speed)};
-			if (length < 1e-9)
-				return 0.0;
-			if (auto const curvature{std::abs(cross(speed, bend)) / (length * length * length)}; curvature > 1e-12)
-				sharpest = std::min(sharpest, 1.0 / curvature);
-			headings.push_back(speed / length);
-			// a point all but stopping on, a cusp between two of them, by the turn from one to the next
-			if (i > 0)
-				if (auto const turn{std::abs(geometry::signed_angle(headings[i - 1], headings[i]))}; turn > 1e-9)
-					sharpest = std::min(sharpest, glm::distance(line[i - 1], line[i]) / turn);
-		}
-		for (std::size_t i = 0; i + 1 < line.size(); ++i)
-			for (std::size_t k = i + 2; k + 1 < line.size(); ++k)
-			{
-				auto const r{line[i + 1] - line[i]};
-				auto const q{line[k + 1] - line[k]};
-				auto const denominator{cross(r, q)};
-				if (std::abs(denominator) < 1e-12)
-					continue;
-				auto const t{cross(line[k] - line[i], q) / denominator};
-				auto const u{cross(line[k] - line[i], r) / denominator};
-				if (t > 1e-9 && t < 1.0 - 1e-9 && u > 1e-9 && u < 1.0 - 1e-9)
-					return 0.0;
-			}
-		return sharpest;
-	};
 	std::array const shares{0.1, 0.2, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.4};
 	auto first{Frame.distance / 3.0};
 	auto second{Frame.distance / 3.0};
-	auto best{widest(first, second)};
+	auto best{sharpestBend(Frame, from, to, first, second)};
 	for (auto const one : shares)
 		for (auto const other : shares)
-			if (auto const radius{widest(Frame.distance * one, Frame.distance * other)}; radius > best * 1.001)
+			if (auto const radius{sharpestBend(Frame, from, to, Frame.distance * one, Frame.distance * other)}; radius > best * 1.001)
 			{
 				best = radius;
 				first = Frame.distance * one;
