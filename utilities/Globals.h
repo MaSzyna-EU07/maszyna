@@ -965,7 +965,8 @@ struct global_settings {
     // layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
     // out at the shore. off: the water drawn as before
     bool gfx_water_realistic { false };
-    // the fog over the water of the scenery (water_fog) is drawn; no: nothing of it is worked out for the renderers
+    // the fog over the water of the scenery (water_fog): the map of the water around the camera is kept for the renderers
+    // (gfx::water_surroundings), which don't draw the fog yet; no: no map
     bool gfx_water_fog { false };
     // the occlusion of the sky and of the sun by the scenery around the camera (opengl 4.6 and vulkan, gfx::sky_occlusion, the track T):
     // tunnels, the ground under bridges and roofs, cuttings and the foot of slopes are dark by their geometry, worked out in the

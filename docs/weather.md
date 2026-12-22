@@ -56,6 +56,7 @@ reference (see `elevation`).
 | `elevation m` | world height (y) of the ground the heights of the weather are counted from. By default the ground under the camera where the simulation starts; give it for hilly sceneries, so the clouds and the valley fog stay at the same height whichever place the simulation starts at |
 | `seed n` | another arrangement of the clouds |
 | `snowcover depth [drift [loose]]` | snow lying from the start: its depth over open flat ground in metres, how far the wind has worked it into drifts (0..1, by default 0.5, the drifts turned to the wind at the ground of the section) and how much of it the wind can still carry (0..1, by default 0.5). Applied once: a later change of the weather keeps the snow as it lies then |
+| `ice thickness [snow]` | ice on the water from the start: its thickness on still water in metres (flowing water gets what the same frost makes on it; 0: open water) and the snow lying on it in metres, none by default. Without the entry the ice is the one the climate of the place makes up to the day. Applied once: a later change of the weather keeps the ice as it is then, and the first report of the live weather replaces it with the ice of the days before at the place |
 
 What each genus looks like:
 
@@ -146,7 +147,8 @@ spread of the temperature and the dew point gives, the middle and the high ones,
 Open-Meteo.com (CC BY 4.0)"): the free API of Open-Meteo is for non-commercial use, its data under CC BY 4.0, which asks for the
 source to be named where they're shown, and it takes fewer than 10 000 calls a day, 5 000 an hour and 600 a minute from one user.
 One simulator fetches at most one report a minute (`weather.live.interval` 60..300 s of real time, the retry after a minute), so it
-stays far within them.
+stays far within them. The first fetch of a scenery also asks for the lowest and the highest temperatures of the 92 days before,
+which the ice on the water comes from; the later ones ask for the weather of now only.
 
 ## Snow lying
 
@@ -273,6 +275,7 @@ machine: it changes nothing in the simulation.
 A test run (`--test`) turns the same settings off, so the `eu07.ini` of whoever runs a scenario test doesn't decide its result:
 the live weather would put the date and the clock of the system in place of the scenario's, a random preset would change the run,
 the weather in the physics the braking and the adhesion the test checks.
+
 ## Fog over the water
 
 Apart from the fog of the weather, the simulation keeps the fog which rises over the rivers, the ponds and the lakes

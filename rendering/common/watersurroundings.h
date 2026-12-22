@@ -65,7 +65,7 @@ class water_surroundings
 	// the triangles of the water around the middle of a map there
 	void gather(scene::basic_region *Region, glm::dvec2 const &Centre, std::vector<water_map::triangle> &Water);
 	void gather_shape(scene::shape_node const &Shape, glm::dvec2 const &Low, glm::dvec2 const &High, std::vector<water_map::triangle> &Water);
-	void gather_terrain(glm::dvec2 const &Low, glm::dvec2 const &High, std::vector<water_map::triangle> &Water) const;
+	void gather_terrain(glm::dvec2 const &Low, glm::dvec2 const &High, std::vector<water_map::triangle> &Water);
 	// whether a material is drawn by one of the water shaders
 	bool is_water(material_handle const Material);
 
@@ -78,6 +78,13 @@ class water_surroundings
 	std::size_t m_triangles{0};
 	// what is known of the materials met; one whose shader isn't there yet is asked about again
 	std::unordered_map<material_handle, bool> m_materials;
+	// the triangles of a body of water of the heightmap terrain (indices of its outline), kept while the outline stays as it was
+	struct body_triangles
+	{
+		std::uint64_t signature{0};
+		std::vector<std::uint32_t> indices;
+	};
+	std::vector<body_triangles> m_bodies; // by the place of the body in the list of the terrain
 };
 
 } // namespace gfx

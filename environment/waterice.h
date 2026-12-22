@@ -17,8 +17,8 @@ http://mozilla.org/MPL/2.0/.
 
 // the ice on the water of the scenery: the ponds, the lakes and the rivers freeze over in a frost and thaw in the warmth, by the
 // heat they lost and gained over the days and the weeks before, not by the date. the simulation keeps it (world_weather::water())
-// from the same weather the snow cover goes by (snow_weather), the renderers draw it on the materials of the water shader
-// (gl::weather_ubs::water_ice, water_surface.glsl). nothing in the physics of the vehicles reads it.
+// from the same weather the snow cover goes by (snow_weather). the fog over the water (water_fog) goes by it; nothing draws it
+// yet, and nothing in the physics of the vehicles reads it.
 // the state is one for the scenery, kept for three kinds of water, which differ in how fast they cool and how fast the ice grows:
 // still water, slowly flowing water and fast flowing water.
 // the numbers: the ice grows by the heat going through it, through the snow lying on it and through the air over it (Stefan's

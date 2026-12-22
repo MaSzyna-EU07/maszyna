@@ -152,10 +152,10 @@ void add_clouds(std::vector<std::string> &Groups, nlohmann::json const &Block, i
 
 } // namespace
 
-std::string live_weather::url(glm::dvec2 const &Place)
+std::string live_weather::url(glm::dvec2 const &Place, bool const Days)
 {
-	return std::format("https://api.open-meteo.com/v1/forecast?latitude={:.4f}&longitude={:.4f}&current={}&wind_speed_unit=ms&daily=temperature_2m_max,temperature_2m_min&past_days={}&forecast_days=1&timezone=auto",
-	                   Place.x, Place.y, CURRENT, PAST_DAYS);
+	auto const days{Days ? std::format("&daily=temperature_2m_max,temperature_2m_min&past_days={}&forecast_days=1&timezone=auto", PAST_DAYS) : std::string{}};
+	return std::format("https://api.open-meteo.com/v1/forecast?latitude={:.4f}&longitude={:.4f}&current={}&wind_speed_unit=ms{}", Place.x, Place.y, CURRENT, days);
 }
 
 std::string live_weather::present_weather(int const Code)

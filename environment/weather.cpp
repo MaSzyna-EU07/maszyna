@@ -442,6 +442,8 @@ void section_reader::read_ice()
 	if (next_number(thickness))
 	{
 		m_conditions.ice_thickness = std::max(thickness, 0.f);
+		// none unless given: not the snow of an entry before this one
+		m_conditions.ice_snow = 0.f;
 		next_number(m_conditions.ice_snow);
 	}
 }
@@ -1379,7 +1381,7 @@ void world_weather::init()
 	settle_water();
 	apply_ice();
 	// and the fog the air of the start makes over the water
-	m_waterfog.settle(water_air(), m_water);
+	settle_water_fog();
 	WriteLog("Weather: " + to_metar(m_current) + (m_scenery ? " (described)" : " (from the overcast and the fog range)"));
 }
 
@@ -1714,6 +1716,15 @@ void world_weather::settle_water(std::span<water_ice::day const> const Days)
 	WriteLog(std::format("Weather: ice on still water {:.2f} m, by the last {} days at the place", m_water.state(water_ice::water_kind::still).thickness, Days.size()));
 }
 
+void world_weather::settle_water_fog()
+{
+	// the wind of the simulation takes its time to follow the weather, and isn't set at all before the first frame: the wind
+	// of the weather itself, as the snow of the start has it
+	auto air{water_air()};
+	air.wind = glm::length(ground_wind());
+	m_waterfog.settle(air, m_water);
+}
+
 void world_weather::update_water(double const Deltatime, snow_weather const &Weather)
 {
 	// a date set by hand is another winter, or none: the ice of the days before it
@@ -1781,9 +1792,12 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 					conditions.snow_depth = report->snow_depth;
 				apply(conditions, m_liveapplied ? 120.f : 0.f, m_liveapplied);
 				m_liveapplied = true;
-				// and with the ice the days before it left there
+				// and with the ice the days before it left there, and the fog its air makes over the water
 				if (first)
+				{
 					settle_water(report->past_days);
+					settle_water_fog();
+				}
 				auto const place_text{std::format("{:.4f}, {:.4f}", report->place.x, report->place.y)};
 				m_livestatus = std::string{"Open-Meteo at "} + place_text + ": " + report->metar;
 				WriteLog("Weather: live weather of " + std::string{place_text} + " (Open-Meteo): " + report->metar);
@@ -1801,7 +1815,8 @@ void world_weather::update_live(glm::dvec3 const &Camera, bool const Running)
 	auto const place{live_place(Camera)};
 	if (false == place.has_value())
 		return;
-	m_live.request(*place);
+	// the days before are for the first report only
+	m_live.request(*place, false == m_liveapplied);
 	m_liveschedule.fetched(now, static_cast<double>(Global.WeatherLiveInterval));
 }
 

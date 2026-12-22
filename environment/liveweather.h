@@ -74,15 +74,16 @@ class live_weather
 	// clock and the date of the simulation are the ones of the system then (the weather is the one of now)
 	static bool active();
 	// starts a fetch of the weather now at Place (latitude, longitude), unless one goes on
-	void request(glm::dvec2 const &Place);
+	// Days: with the temperatures of the days before (report::past_days), which only the first report of a scenery needs
+	void request(glm::dvec2 const &Place, bool Days = true);
 	bool busy() const;
 	// the report of a finished fetch, once
 	std::optional<report> take();
 	// gives a fetch going on up and forgets it
 	void reset();
 
-	// the address the weather of Place is asked at
-	static std::string url(glm::dvec2 const &Place);
+	// the address the weather of Place is asked at; Days: with the temperatures of the days before
+	static std::string url(glm::dvec2 const &Place, bool Days = true);
 	// a report out of the answer of Open-Meteo (its "current" block); the error set when the answer doesn't hold it
 	static report read(std::string const &Answer, glm::dvec2 const &Place);
 	// the weather code of the WMO Open-Meteo gives as a present weather group of a METAR (-RA, +SHSN, FZDZ, TSRA, FG ...); empty

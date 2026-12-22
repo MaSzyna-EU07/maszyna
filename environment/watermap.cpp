@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/watermap.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -46,6 +47,37 @@ double triangle_distance2(glm::dvec2 const &Point, water_map::triangle const &Tr
 	if (inside)
 		return 0.0;
 	return std::min({segment_distance2(Point, Triangle.a, Triangle.b), segment_distance2(Point, Triangle.b, Triangle.c), segment_distance2(Point, Triangle.c, Triangle.a)});
+}
+
+// the range of x of the part of a triangle between two lines of z; false where it doesn't reach between them. the part is
+// convex with its corners on the sides of the triangle, so the ends of the sides cut to the lines give the range
+bool span_between(water_map::triangle const &Triangle, double const Low, double const High, double &First, double &Last)
+{
+	First = std::numeric_limits<double>::max();
+	Last = std::numeric_limits<double>::lowest();
+	std::array const points{Triangle.a, Triangle.b, Triangle.c};
+	for (std::size_t side = 0; side < points.size(); ++side)
+	{
+		auto const &from{points[side]};
+		auto const along{points[(side + 1) % points.size()] - from};
+		// the shares of the side where it runs between the lines
+		auto start{0.0};
+		auto end{1.0};
+		if (along.y != 0.0)
+		{
+			auto const low{(Low - from.y) / along.y};
+			auto const high{(High - from.y) / along.y};
+			start = std::max(0.0, std::min(low, high));
+			end = std::min(1.0, std::max(low, high));
+		}
+		else if ((from.y < Low) || (from.y > High))
+			continue;
+		if (start > end)
+			continue;
+		First = std::min({First, from.x + along.x * start, from.x + along.x * end});
+		Last = std::max({Last, from.x + along.x * start, from.x + along.x * end});
+	}
+	return First <= Last;
 }
 
 // the lower envelope of the parabolas of a line of cells (the distance transform of Felzenszwalb and Huttenlocher): for each cell
@@ -147,9 +179,20 @@ void water_map::stamp(triangle const &Triangle, std::vector<float> &Nearest)
 	auto const last{glm::ivec2{glm::clamp(glm::floor(high + 0.5), glm::dvec2{0.0}, glm::dvec2{limit - 1.0})}};
 	// a little over half a cell, so a bank along the line between two cells marks one of them whatever the rounding
 	auto const near2{cellsize * cellsize * 0.2501};
+	// the triangle in cells, and a little over what near2 reaches, in cells
+	triangle const cells{(Triangle.a - m_corner) / cellsize, (Triangle.b - m_corner) / cellsize, (Triangle.c - m_corner) / cellsize, Triangle.level};
+	constexpr double REACH{0.51};
 	for (int z = first.y; z <= last.y; ++z)
 	{
-		for (int x = first.x; x <= last.x; ++x)
+		// only the cells of the row near the part of the triangle which can reach their middles: a long thin triangle lying
+		// askew takes a few cells of each row, not the whole of its box
+		auto from{0.0};
+		auto to{0.0};
+		if (false == span_between(cells, z + 0.5 - REACH, z + 0.5 + REACH, from, to))
+			continue;
+		auto const rowfirst{std::max(first.x, static_cast<int>(std::ceil(std::max(from - 0.5 - REACH, -1.0))))};
+		auto const rowlast{std::min(last.x, static_cast<int>(std::floor(std::min(to - 0.5 + REACH, limit))))};
+		for (int x = rowfirst; x <= rowlast; ++x)
 		{
 			glm::dvec2 const middle{m_corner + glm::dvec2{x + 0.5, z + 0.5} * cellsize};
 			auto const distance2{triangle_distance2(middle, Triangle)};

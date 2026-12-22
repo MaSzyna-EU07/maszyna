@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -157,4 +158,58 @@ TEST_CASE("water map: built again elsewhere it forgets the water it held") {
 	map.build({0.0, 0.0}, water);
 	map.clear();
 	CHECK(map.water_cells() == 0);
+}
+
+namespace {
+
+double segment_distance(glm::dvec2 const &Point, glm::dvec2 const &A, glm::dvec2 const &B) {
+	auto const along{B - A};
+	auto const length2{glm::dot(along, along)};
+	auto const share{length2 > 0.0 ? glm::clamp(glm::dot(Point - A, along) / length2, 0.0, 1.0) : 0.0};
+	return glm::length(Point - (A + along * share));
+}
+
+// the distance of a point from a triangle, 0 within it
+double triangle_distance(glm::dvec2 const &Point, water_map::triangle const &Triangle) {
+	auto const side = [&Point](glm::dvec2 const &A, glm::dvec2 const &B) { return (B.x - A.x) * (Point.y - A.y) - (B.y - A.y) * (Point.x - A.x); };
+	auto const ab{side(Triangle.a, Triangle.b)};
+	auto const bc{side(Triangle.b, Triangle.c)};
+	auto const ca{side(Triangle.c, Triangle.a)};
+	if (((ab > 0.0) && (bc > 0.0) && (ca > 0.0)) || ((ab < 0.0) && (bc < 0.0) && (ca < 0.0)))
+		return 0.0;
+	return std::min({segment_distance(Point, Triangle.a, Triangle.b), segment_distance(Point, Triangle.b, Triangle.c), segment_distance(Point, Triangle.c, Triangle.a)});
+}
+
+} // namespace
+
+TEST_CASE("water map: long thin triangles lying askew mark the cells within half a cell of them, and no others") {
+	// a sliver across the whole map, one reaching out of it, a line with no area, one along a row and one along a column
+	std::vector<water_map::triangle> const slivers{
+	    {{-250.3, -247.1}, {251.7, 249.4}, {247.9, 252.6}, 10.f},
+	    {{-900.5, 430.2}, {40.6, -200.9}, {46.1, -194.3}, 20.f},
+	    {{-201.3, 55.7}, {13.9, -88.2}, {229.1, -232.1}, 30.f},
+	    {{-190.4, 101.3}, {203.8, 101.3}, {203.8, 103.9}, 40.f},
+	    {{77.7, -160.2}, {79.9, -160.2}, {77.7, 213.6}, 50.f},
+	};
+	for (auto const &sliver : slivers) {
+		water_map map{64, 8.f, 300.f};
+		map.build({0.0, 0.0}, {sliver});
+		auto expected{0};
+		auto wrong{0};
+		for (int z = 0; z < map.side(); ++z) {
+			for (int x = 0; x < map.side(); ++x) {
+				auto const middle{map.corner() + glm::dvec2{x + 0.5, z + 0.5} * 8.0};
+				auto const distance{triangle_distance(middle, sliver)};
+				// the cells right at the half of a cell go either way with the rounding
+				if (std::abs(distance - 4.0) < 0.01)
+					continue;
+				auto const water{map.cells()[static_cast<std::size_t>(z) * 64 + static_cast<std::size_t>(x)].distance == 0.f};
+				expected += (distance < 4.0 ? 1 : 0);
+				wrong += (water != (distance < 4.0) ? 1 : 0);
+			}
+		}
+		CAPTURE(sliver.level);
+		CHECK(expected > 20);
+		CHECK(wrong == 0);
+	}
 }

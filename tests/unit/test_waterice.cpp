@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "environment/liveweather.h"
 #include "environment/waterice.h"
+#include "environment/weather.h"
 
 namespace {
 
@@ -302,6 +303,12 @@ TEST_CASE("water ice: the live weather asks for the days before and reads them")
 	CHECK(url.find("&daily=temperature_2m_max,temperature_2m_min") != std::string::npos);
 	CHECK(url.find("&past_days=92") != std::string::npos);
 	CHECK(url.find("&timezone=auto") != std::string::npos);
+	// the reports after the first one don't ask for the days again
+	auto const later{live_weather::url({52.25, 21.0}, false)};
+	CHECK(later.find("latitude=52.2500&longitude=21.0000") != std::string::npos);
+	CHECK(later.find("daily") == std::string::npos);
+	CHECK(later.find("past_days") == std::string::npos);
+	CHECK(later.ends_with("&wind_speed_unit=ms"));
 	// the current conditions with the days: a day missing a number is left out
 	auto const report{live_weather::read(
 	    R"({"current":{"temperature_2m":-6.0,"dew_point_2m":-8.0,"snow_depth":0.1},)"
@@ -322,4 +329,13 @@ TEST_CASE("water ice: the live weather asks for the days before and reads them")
 	auto const odd{live_weather::read(R"({"current":{"temperature_2m":3.0},"daily":{"temperature_2m_max":4,"temperature_2m_min":[1]}})", {52.25, 21.0})};
 	CHECK(odd.error.empty());
 	CHECK(odd.past_days.empty());
+}
+
+TEST_CASE("water ice: an ice entry without the snow has none, whatever the entry before it had") {
+	world_weather weather;
+	REQUIRE(weather.apply_text("ice 0.3 0.2", 0.f));
+	CHECK(weather.water().state(kind::still).snow == doctest::Approx(0.2f));
+	REQUIRE(weather.apply_text("ice 0.1", 0.f));
+	CHECK(weather.water().state(kind::still).thickness == doctest::Approx(0.1f));
+	CHECK(weather.water().state(kind::still).snow == 0.f);
 }

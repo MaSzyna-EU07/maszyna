@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <numbers>
 
 #include "editor/editorTerrainStreamer.hpp"
@@ -62,6 +63,26 @@ std::uint64_t signature_of(std::vector<water_map::triangle> const &Water)
 	return hash;
 }
 
+// the box around an outline (x, z) and a number which changes with its points
+struct outline_bounds
+{
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{std::numeric_limits<double>::lowest()};
+	std::uint64_t signature{0x51ed270b};
+};
+
+outline_bounds bounds_of(std::vector<glm::dvec2> const &Outline)
+{
+	outline_bounds bounds;
+	for (auto const &point : Outline)
+	{
+		bounds.low = glm::min(bounds.low, point);
+		bounds.high = glm::max(bounds.high, point);
+		bounds.signature = hash_mix_double(hash_mix_double(bounds.signature, point.x), point.y);
+	}
+	return bounds;
+}
+
 // a triangle of a water surface in the world, taken when it lies nearly flat and reaches into the square between Low and High
 void add_triangle(std::array<glm::dvec3, 3> const &Points, glm::dvec2 const &Low, glm::dvec2 const &High, std::vector<water_map::triangle> &Water)
 {
@@ -94,6 +115,7 @@ void water_surroundings::clear()
 {
 	m_map.clear();
 	m_materials.clear();
+	m_bodies.clear();
 	m_built = false;
 	m_signature = 0;
 	m_triangles = 0;
@@ -166,19 +188,35 @@ void water_surroundings::gather_shape(scene::shape_node const &Shape, glm::dvec2
 		add_triangle({point(i), point(i + 1), point(i + 2)}, Low, High, Water);
 }
 
-void water_surroundings::gather_terrain(glm::dvec2 const &Low, glm::dvec2 const &High, std::vector<water_map::triangle> &Water) const
+void water_surroundings::gather_terrain(glm::dvec2 const &Low, glm::dvec2 const &High, std::vector<water_map::triangle> &Water)
 {
 	if (false == EditorTerrain.active())
-		return;
-	for (auto const &body : EditorTerrain.water())
 	{
+		m_bodies.clear();
+		return;
+	}
+	auto const &bodies{EditorTerrain.water()};
+	m_bodies.resize(bodies.size());
+	for (std::size_t index = 0; index < bodies.size(); ++index)
+	{
+		auto const &body{bodies[index]};
 		if (body.outline.size() < 3)
 			continue;
-		auto const indices{heightmap::triangulate(body.outline)};
+		// the bodies away from the map aren't cut into triangles at all, the others once, until their outline changes
+		auto const box{bounds_of(body.outline)};
+		if (false == ((box.high.x >= Low.x) && (box.low.x <= High.x) && (box.high.y >= Low.y) && (box.low.y <= High.y)))
+			continue;
+		auto &known{m_bodies[index]};
+		if (known.signature != box.signature)
+		{
+			known.indices = heightmap::triangulate(body.outline);
+			known.signature = box.signature;
+		}
 		auto const point = [&body](std::uint32_t const Index) {
 			auto const &place{body.outline[Index]};
 			return glm::dvec3{place.x, body.level, place.y};
 		};
+		auto const &indices{known.indices};
 		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
 			add_triangle({point(indices[i]), point(indices[i + 1]), point(indices[i + 2])}, Low, High, Water);
 	}

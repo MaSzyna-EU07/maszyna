@@ -296,6 +296,8 @@ class world_weather
 	void update_water(double const Deltatime, snow_weather const &Weather);
 	// the air the fog over the water goes by
 	water_fog::air water_air() const;
+	// the fog over the water as the weather of now makes it, at once: a start, the first live report
+	void settle_water_fog();
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
 	void update_live(glm::dvec3 const &Camera, bool Running);
 	// where the live weather is fetched for: the vehicle driven, else the camera, on a scenery laid on the map; nullopt off it

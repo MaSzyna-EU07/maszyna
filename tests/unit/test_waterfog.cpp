@@ -6,6 +6,8 @@
 
 #include "environment/psychrometry.h"
 #include "environment/waterfog.h"
+#include "environment/weather.h"
+#include "utilities/parser.h"
 
 namespace {
 
@@ -190,4 +192,18 @@ TEST_CASE("water ice: the last days of the normals give the water of the warm mo
 	water.settle(days, 0.f);
 	CHECK(water.state(kind::slow).temperature == doctest::Approx(15.f).epsilon(0.05));
 	CHECK(water.state(kind::slow).thickness == 0.f);
+}
+
+TEST_CASE("water fog: the fog of the start is the one of the wind the weather describes") {
+	auto const steam_of = [](std::string const &Section) {
+		world_weather weather;
+		cParser input{Section, cParser::buffer_TEXT};
+		weather.deserialize(input);
+		weather.init();
+		return weather.water_fog_state().steam(kind::fast).strength;
+	};
+	auto const calm{steam_of("temperature -15 humidity 95 ice 0 wind 270 0 endweather")};
+	auto const windy{steam_of("temperature -15 humidity 95 ice 0 wind 270 12 endweather")};
+	REQUIRE(calm > 0.f);
+	CHECK(windy < calm);
 }
