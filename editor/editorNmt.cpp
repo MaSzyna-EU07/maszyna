@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <charconv>
 #include <sstream>
 
@@ -870,36 +871,90 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch(key const &Key, std:
 	return local;
 }
 
+namespace
+{
+
+// the square in the file, read; one damaged is deleted, to be fetched again
+template <typename Square> bool readCached(fs::path const &File, Square &Out)
+{
+	std::vector<std::uint8_t> data;
+	if (false == read_file(File, data))
+		return false;
+	if (editor_geotiff::read(data, Out, no_data - 1.f))
+		return true;
+	std::error_code fault;
+	fs::remove(File, fault);
+	return false;
+}
+
+// a square an older build kept in the game folder, moved to the cache as it's asked for
+template <typename Square> bool readOld(fs::path const &File, Square &Out)
+{
+	auto const old{fs::path{game_cache_folder} / File.filename()};
+	std::vector<std::uint8_t> data;
+	if (old == File || false == read_file(old, data))
+		return false;
+	std::error_code fault;
+	if (false == editor_geotiff::read(data, Out, no_data - 1.f))
+	{
+		// damaged
+		fs::remove(old, fault);
+		return false;
+	}
+	// moved as it is when the cache is on the same disk, written there and deleted otherwise; one that can't be
+	// written there stays where it is
+	fs::create_directories(File.parent_path(), fault);
+	fs::rename(old, File, fault);
+	if (fault && write_file(File, data))
+		fs::remove(old, fault);
+	return true;
+}
+
+// the name of the model from the capabilities of the service; nothing when it didn't give them
+std::optional<std::string> askCoverage(editor_http::client &Client, editor_http::stop_check const &Stop)
+{
+	std::vector<std::uint8_t> capabilities;
+	std::string unused;
+	if (false == Client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, Stop))
+		return std::nullopt;
+	return coverage_of(std::string(capabilities.begin(), capabilities.end()));
+}
+
+// a few tries at the square, put into the file as well; Error tells why there's none
+template <typename Square>
+bool download(editor_http::client &Client, std::string const &Url, fs::path const &File, Square &Out, std::string &Error, editor_http::stop_check const &Stop)
+{
+	std::vector<std::uint8_t> data;
+	for (int attempt = 0; attempt < 3; ++attempt)
+	{
+		if (Client.get(Url, data, Error, Stop) && editor_geotiff::read(data, Out, no_data - 1.f))
+		{
+			write_file(File, data);
+			Error.clear();
+			return true;
+		}
+		if (Stop())
+			return false;
+		if (std::string const text(data.begin(), data.end()); text.find("outside requested coverage") != std::string::npos)
+		{
+			Error = STRN("The place lies outside of the terrain model of Poland: check the location of the scenery");
+			Out.outside = true;
+			return false;
+		}
+		if (Error.empty())
+			Error = STRN("The service gave no terrain model");
+	}
+	return false;
+}
+
+} // namespace
+
 std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &Key, std::string &Error, bool *Yielded)
 {
 	auto result{std::make_shared<square>()};
-	std::error_code fault;
 	auto const file{file_of(Key)};
-	std::vector<std::uint8_t> data;
-	if (read_file(file, data))
-	{
-		if (editor_geotiff::read(data, *result, no_data - 1.f))
-			return result;
-		// damaged: fetched again
-		fs::remove(file, fault);
-	}
-	// a square an older build kept in the game folder is moved to the cache, as it's asked for
-	if (auto const old{fs::path{game_cache_folder} / file.filename()}; old != file && read_file(old, data))
-	{
-		auto const whole{editor_geotiff::read(data, *result, no_data - 1.f)};
-		if (whole)
-		{
-			// moved as it is when the cache is on the same disk, written there and deleted otherwise; one that can't be
-			// written there stays where it is
-			fs::create_directories(file.parent_path(), fault);
-			fs::rename(old, file, fault);
-			if (fault && write_file(file, data))
-				fs::remove(old, fault);
-			return result;
-		}
-		// damaged
-		fs::remove(old, fault);
-	}
+	if (readCached(file, *result) || readOld(file, *result))
+		return result;
 	if (false == can_download())
 	{
 		Error = STRN("This build can't fetch from the internet");
@@ -929,11 +984,9 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	}
 	if (coverage.empty())
 	{
-		std::vector<std::uint8_t> capabilities;
-		std::string unused;
-		if (client.get(std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCapabilities", capabilities, unused, stop))
+		if (auto const asked{askCoverage(client, stop)})
 		{
-			coverage = coverage_of(std::string(capabilities.begin(), capabilities.end()));
+			coverage = *asked;
 			std::scoped_lock lock{m_mutex};
 			m_coverage = coverage;
 		}
@@ -950,25 +1003,8 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	auto const bbox{std::format("{:.0f},{:.0f},{:.0f},{:.0f}", east, north, east + pixels, north + pixels)};
 	auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
 	               "&WIDTH=" + std::to_string(pixels) + "&HEIGHT=" + std::to_string(pixels) + "&FORMAT=GEOTIFF"};
-	for (int attempt = 0; attempt < 3; ++attempt)
-	{
-		if (client.get(url, data, Error, stop) && editor_geotiff::read(data, *result, no_data - 1.f))
-		{
-			write_file(file, data);
-			Error.clear();
-			return result;
-		}
-		if (stop())
-			break;
-		if (std::string const text(data.begin(), data.end()); text.find("outside requested coverage") != std::string::npos)
-		{
-			Error = STRN("The place lies outside of the terrain model of Poland: check the location of the scenery");
-			result->outside = true;
-			break;
-		}
-		if (Error.empty())
-			Error = STRN("The service gave no terrain model");
-	}
+	if (download(client, url, file, *result, Error, stop))
+		return result;
 	if (Yielded != nullptr && yield())
 	{
 		// broken off, not failed: downloaded again later
