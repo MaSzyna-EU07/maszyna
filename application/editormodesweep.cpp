@@ -2727,6 +2727,159 @@ bool editor_mode::bend_drag_start(int const Mods)
 	return true;
 }
 
+namespace
+{
+
+double const kBendDragStep{0.01}; // m, a dragged model is moved and lifted by whole steps
+
+double drag_snapped(double const Value)
+{
+	return std::round(Value / kBendDragStep) * kBendDragStep;
+}
+
+}
+
+// finds the handle of the model which is under the cursor
+void editor_mode::bend_hover_handles(sweep_node const &Sweep)
+{
+	auto &tool{m_bend};
+	auto const &io{ImGui::GetIO()};
+	screen_projection const projection;
+	auto const close_to = [&](glm::dvec3 const &Point, float const Reach) {
+		ImVec2 screen;
+		return projection.project(Point, screen) && (io.MousePos.x - screen.x) * (io.MousePos.x - screen.x) + (io.MousePos.y - screen.y) * (io.MousePos.y - screen.y) < Reach * Reach;
+	};
+	tool.over_marker = close_to(bend_marker(Sweep), 14.0f);
+	auto const ends{bend_ends(Sweep)};
+	if (tool.over_marker)
+		return;
+	if (close_to(ends[1], 12.0f))
+		tool.over_end = 2;
+	else if (close_to(ends[0], 12.0f))
+		tool.over_end = 1;
+}
+
+// finds what's under the cursor, with a hint for what a press does there
+void editor_mode::bend_hover()
+{
+	auto &tool{m_bend};
+	if (tool.picking)
+	{
+		tool.label = STR("Click: the reference point, where it lands on the model");
+		return;
+	}
+	if (auto *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
+		bend_hover_handles(*sweep);
+	if (tool.over_marker)
+	{
+		tool.label = STR("Drag: along the track and aside");
+		tool.details = STR("Shift: height   Ctrl: only along the track");
+	}
+	else if (tool.over_end != 0)
+	{
+		tool.label = STR("Drag: the end of the model, on along the tracks joined there");
+		tool.details = STR("At a switch it takes the way you drag it to");
+	}
+	else if (ui()->mode() == nodebank_panel::MODIFY && m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) != GLFW_PRESS)
+	{
+		tool.hover = sweep_under(Global.pCamera.Pos + GfxRenderer->Mouse_Position());
+		if (tool.hover != nullptr && tool.hover != tool.edited)
+		{
+			tool.label = STR("Click: edit the bent model");
+			tool.details = format("%s  %s, %.1f m", tool.hover->name().c_str(), tool.hover->definition().model.c_str(), tool.hover->distance_at(tool.hover->end()) - tool.hover->distance_at(tool.hover->start()));
+		}
+	}
+}
+
+// the drag of the model is over: what it changed goes to the history
+void editor_mode::bend_drag_finish(sweep_node &Sweep)
+{
+	auto &tool{m_bend};
+	tool.dragging = 0;
+	tool.drag_label.clear();
+	tool.drag_line.reset();
+	if (Sweep.definition() == tool.drag_state)
+		return;
+	// the paths the copies no longer reach left out of the line
+	auto trimmed{Sweep.definition()};
+	trim_line(trimmed);
+	if (false == (trimmed == Sweep.definition()))
+		Sweep.define(trimmed);
+	EditorSnapshot snap;
+	snap.action = EditorSnapshot::Action::Other;
+	snap.node_name = Sweep.name();
+	snap.sweeps.emplace_back(&Sweep, tool.drag_state);
+	trim_history();
+	m_history.push_back(std::move(snap));
+	g_redo.clear();
+	Sweep.mark_dirty();
+	sweep_relink(Sweep);
+	tool.status.clear();
+}
+
+// moves the dragged end of the model to the cursor. returns: false if the cursor points at no place for it
+bool editor_mode::bend_drag_end(sweep_node::state &State)
+{
+	auto &tool{m_bend};
+	screen_projection const projection;
+	glm::dvec3 point;
+	if (false == projection.on_level(ImGui::GetIO().MousePos, tool.drag_anchor.y, point))
+		return false;
+	tool.drag_label = format(STR_C("%.1f m long"), bend_end_to(tool.dragging == 5, point, State));
+	return true;
+}
+
+// moves the model up or down after the cursor. returns: false if the cursor points at no height
+bool editor_mode::bend_drag_lift(sweep_node::state &State)
+{
+	auto &tool{m_bend};
+	screen_projection const projection;
+	glm::dvec3 origin;
+	glm::dvec3 direction;
+	projection.ray(ImGui::GetIO().MousePos, origin, direction);
+	glm::dvec3 normal{Global.pCamera.Pos.x - tool.drag_anchor.x, 0.0, Global.pCamera.Pos.z - tool.drag_anchor.z};
+	if (glm::length(normal) < 1e-6)
+		return false;
+	normal = glm::normalize(normal);
+	auto const facing{glm::dot(direction, normal)};
+	if (std::abs(facing) < 1e-6)
+		return false;
+	auto const hit{origin + direction * (glm::dot(tool.drag_anchor - origin, normal) / facing)};
+	State.height = kRailTop + drag_snapped(tool.drag_state.height - kRailTop + hit.y - tool.drag_anchor.y);
+	tool.drag_label = format(STR_C("%.2f m over the rail head"), State.height - kRailTop);
+	return true;
+}
+
+// moves the model along the track after the cursor, and aside from it unless it's held at its distance.
+// returns: false if the cursor points at no place for it
+bool editor_mode::bend_drag_along(sweep_node::state &State)
+{
+	auto &tool{m_bend};
+	screen_projection const projection;
+	glm::dvec3 point;
+	if (false == projection.on_level(ImGui::GetIO().MousePos, tool.drag_anchor.y, point))
+		return false;
+	auto const shift{drag_snapped(distance_of(*tool.drag_line, point) - tool.drag_station)};
+	// beyond the ends of its line it goes on along the tracks joined there
+	span_over(State, tool.drag_first + shift, tool.drag_last + shift, nullptr, tool.drag_line.get());
+	if (tool.dragging == 1)
+	{
+		// aside from the track the model is dragged along, in the line it's on now
+		scene::node_data data;
+		sweep_node line{data};
+		line.define(State);
+		double lateral;
+		auto const at{line.frame_at(line.project(point, lateral))};
+		State.lateral = drag_snapped(lateral - line.setback(at));
+		if (std::abs(State.lateral) < kBendDragStep)
+			State.lateral = std::copysign(kBendDragStep, tool.drag_state.lateral);
+		tool.drag_label = format(STR_C("%.2f m from the track, %+.2f m along"), std::abs(State.lateral), shift);
+	}
+	else
+		tool.drag_label = format(STR_C("%+.2f m along the track"), shift);
+	return true;
+}
+
 void editor_mode::bend_drag_update()
 {
 	auto &tool{m_bend};
@@ -2739,44 +2892,7 @@ void editor_mode::bend_drag_update()
 	if (auto *model{dynamic_cast<TAnimModel *>(m_node)}; model != nullptr && tool.edited == nullptr && false == model->from_template() && scene::Layers.editable(model))
 		bend_find_tracks(model->location(), model);
 	if (tool.dragging == 0 && false == io.WantCaptureMouse)
-	{
-		if (tool.picking)
-			tool.label = STR("Click: the reference point, where it lands on the model");
-		else
-		{
-			if (auto *sweep{tool.edited}; sweep != nullptr && false == sweep->m_editorremoved)
-			{
-				screen_projection const projection;
-				auto const close_to = [&](glm::dvec3 const &Point, float const Reach) {
-					ImVec2 screen;
-					return projection.project(Point, screen) && (io.MousePos.x - screen.x) * (io.MousePos.x - screen.x) + (io.MousePos.y - screen.y) * (io.MousePos.y - screen.y) < Reach * Reach;
-				};
-				tool.over_marker = close_to(bend_marker(*sweep), 14.0f);
-				auto const ends{bend_ends(*sweep)};
-				if (false == tool.over_marker)
-					tool.over_end = close_to(ends[1], 12.0f) ? 2 : close_to(ends[0], 12.0f) ? 1 : 0;
-			}
-			if (tool.over_marker)
-			{
-				tool.label = STR("Drag: along the track and aside");
-				tool.details = STR("Shift: height   Ctrl: only along the track");
-			}
-			else if (tool.over_end != 0)
-			{
-				tool.label = STR("Drag: the end of the model, on along the tracks joined there");
-				tool.details = STR("At a switch it takes the way you drag it to");
-			}
-			else if (ui()->mode() == nodebank_panel::MODIFY && m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT) != GLFW_PRESS)
-			{
-				tool.hover = sweep_under(Global.pCamera.Pos + GfxRenderer->Mouse_Position());
-				if (tool.hover != nullptr && tool.hover != tool.edited)
-				{
-					tool.label = STR("Click: edit the bent model");
-					tool.details = format("%s  %s, %.1f m", tool.hover->name().c_str(), tool.hover->definition().model.c_str(), tool.hover->distance_at(tool.hover->end()) - tool.hover->distance_at(tool.hover->start()));
-				}
-			}
-		}
-	}
+		bend_hover();
 	if (tool.dragging == 0)
 		return;
 	if (false == tool.drag_label.empty())
@@ -2789,26 +2905,7 @@ void editor_mode::bend_drag_update()
 	}
 	if (false == ImGui::GetIO().MouseDown[0])
 	{
-		tool.dragging = 0;
-		tool.drag_label.clear();
-		tool.drag_line.reset();
-		if (sweep->definition() == tool.drag_state)
-			return;
-		// the paths the copies no longer reach left out of the line
-		auto trimmed{sweep->definition()};
-		trim_line(trimmed);
-		if (false == (trimmed == sweep->definition()))
-			sweep->define(trimmed);
-		EditorSnapshot snap;
-		snap.action = EditorSnapshot::Action::Other;
-		snap.node_name = sweep->name();
-		snap.sweeps.emplace_back(sweep, tool.drag_state);
-		trim_history();
-		m_history.push_back(std::move(snap));
-		g_redo.clear();
-		sweep->mark_dirty();
-		sweep_relink(*sweep);
-		tool.status.clear();
+		bend_drag_finish(*sweep);
 		return;
 	}
 	if (tool.drag_line == nullptr)
@@ -2816,62 +2913,15 @@ void editor_mode::bend_drag_update()
 		tool.dragging = 0;
 		return;
 	}
-	screen_projection const projection;
-	auto const &mouse{ImGui::GetIO().MousePos};
-	auto const step{0.01};
-	auto const snap = [&](double const Value) { return std::round(Value / step) * step; };
 	auto state{tool.drag_state};
-	// the whole model moved along: beyond the ends of its line it goes on along the tracks joined there
-	auto const slide = [&](double const Shift) {
-		span_over(state, tool.drag_first + Shift, tool.drag_last + Shift, nullptr, tool.drag_line.get());
-	};
+	bool dragged{false};
 	if (tool.dragging == 4 || tool.dragging == 5)
-	{
-		glm::dvec3 point;
-		if (false == projection.on_level(mouse, tool.drag_anchor.y, point))
-			return;
-		tool.drag_label = format(STR_C("%.1f m long"), bend_end_to(tool.dragging == 5, point, state));
-	}
+		dragged = bend_drag_end(state);
 	else if (tool.dragging == 2)
-	{
-		glm::dvec3 origin;
-		glm::dvec3 direction;
-		projection.ray(mouse, origin, direction);
-		glm::dvec3 normal{Global.pCamera.Pos.x - tool.drag_anchor.x, 0.0, Global.pCamera.Pos.z - tool.drag_anchor.z};
-		if (glm::length(normal) < 1e-6)
-			return;
-		normal = glm::normalize(normal);
-		auto const facing{glm::dot(direction, normal)};
-		if (std::abs(facing) < 1e-6)
-			return;
-		auto const hit{origin + direction * (glm::dot(tool.drag_anchor - origin, normal) / facing)};
-		state.height = kRailTop + snap(tool.drag_state.height - kRailTop + hit.y - tool.drag_anchor.y);
-		tool.drag_label = format(STR_C("%.2f m over the rail head"), state.height - kRailTop);
-	}
+		dragged = bend_drag_lift(state);
 	else
-	{
-		glm::dvec3 point;
-		if (false == projection.on_level(mouse, tool.drag_anchor.y, point))
-			return;
-		auto const shift{snap(distance_of(*tool.drag_line, point) - tool.drag_station)};
-		slide(shift);
-		if (tool.dragging == 1)
-		{
-			// aside from the track the model is dragged along, in the line it's on now
-			scene::node_data data;
-			sweep_node line{data};
-			line.define(state);
-			double lateral;
-			auto const at{line.frame_at(line.project(point, lateral))};
-			state.lateral = snap(lateral - line.setback(at));
-			if (std::abs(state.lateral) < step)
-				state.lateral = std::copysign(step, tool.drag_state.lateral);
-			tool.drag_label = format(STR_C("%.2f m from the track, %+.2f m along"), std::abs(state.lateral), shift);
-		}
-		else
-			tool.drag_label = format(STR_C("%+.2f m along the track"), shift);
-	}
-	if (false == (state == sweep->definition()))
+		dragged = bend_drag_along(state);
+	if (dragged && false == (state == sweep->definition()))
 		sweep->define(state);
 }
 

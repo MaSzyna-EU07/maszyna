@@ -4364,6 +4364,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_bend_source(bend_source const &Source, void const *Key);
 	void render_bend_nearby(TTrack const *Track);
 	void render_bend_new(TTrack const *Track);
+	void bend_hover_handles(sweep_node const &Sweep);
+	void bend_hover();
+	void bend_drag_finish(sweep_node &Sweep);
+	bool bend_drag_end(sweep_node::state &State);
+	bool bend_drag_lift(sweep_node::state &State);
+	bool bend_drag_along(sweep_node::state &State);
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
