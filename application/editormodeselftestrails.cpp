@@ -1167,6 +1167,149 @@ void space_command(std::istringstream &words)
 	test.report();
 }
 
+// the edges of a guard rail, out from the gauge line of its rail
+std::array<double, 2> guard_laterals(track_rails::rail_size const &size)
+{
+	auto const guardoffset{-(track_rails::flangeway + size.head)};
+	return {size.low + guardoffset, track_rails::flangeway + size.head + size.low - 0.002 + guardoffset};
+}
+
+// how far along the rail an end of a guard rail cut along its miter reaches, by the later or the earlier of its edges
+double guard_end_at(glm::dvec2 const &Miter, double const Square, std::array<double, 2> const &laterals, bool const Latest)
+{
+	if (Miter.y == 0.0)
+		return Square;
+	auto const a{Miter.x + Miter.y * laterals[0]};
+	auto const b{Miter.x + Miter.y * laterals[1]};
+	return Latest ? std::max(a, b) : std::min(a, b);
+}
+
+// the rail the guard rails are laid by
+struct guard_side
+{
+	rail_id rail;
+	double length{0.0};
+	std::array<double, 2> laterals{};
+	std::vector<TTrack *> const *crossed{nullptr};
+
+	// whether an end of a guard rail lies on the track
+	bool drawn(glm::dvec2 const &Miter, double const Square) const
+	{
+		auto const at{Miter.y == 0.0 ? Square : Miter.x + Miter.y * 0.5 * (laterals[0] + laterals[1])};
+		return at > 0.0 && at < length;
+	}
+};
+
+// the rail an end of a guard rail is cut along the closest
+struct guard_match
+{
+	rail_id rail;
+	double best{1e9};
+	double lateral{0.0};
+	double along{0.0};
+
+	void consider(rail_id const &theirs, std::array<glm::dvec3, 2> const &points)
+	{
+		std::array<double, 2> d{};
+		std::array<double, 2> l{};
+		for (int i = 0; i < 2; ++i)
+			track_rails::rail_offset(*theirs.track, theirs.path, theirs.side, points[i], d[i], l[i]);
+		if (std::abs(l[0]) > 0.5 || std::abs(l[1]) > 0.5 || std::abs(l[0] - l[1]) >= best)
+			return;
+		best = std::abs(l[0] - l[1]);
+		lateral = 0.5 * (l[0] + l[1]);
+		along = 0.5 * (d[0] + d[1]);
+		rail = theirs;
+	}
+};
+
+// whether the end cut along the rail is on a guard rail of it
+bool on_guard(guard_match const &match)
+{
+	auto const theirlaterals{guard_laterals(match.rail.track->rail_dimensions())};
+	auto const along{match.along};
+	auto covered{false};
+	// the plan kept while its guard rails are gone through: one made in the loop would go before them
+	auto const plan{match.rail.track->plan_rails(true)};
+	for (auto const &theirs : plan.guards[match.rail.path][match.rail.right()])
+		covered |= (along > guard_end_at(theirs.frommiter, theirs.from, theirlaterals, false) - 0.002 && along < guard_end_at(theirs.tomiter, theirs.to, theirlaterals, true) + 0.002);
+	return covered;
+}
+
+// what an end of a guard rail is made like, a fault counted when it's cut along nothing or not as it should be
+std::string guard_end(guard_side const &ours, glm::dvec2 const &Miter, bool const Flared, bool const Glued, int &faults)
+{
+	if (Miter.y == 0.0)
+		return std::string{Flared ? "planed" : "square"};
+	if (false == ours.drawn(Miter, 0.0))
+		return std::string{"past the end of the track"};
+	std::array<glm::dvec3, 2> points;
+	for (int i = 0; i < 2; ++i)
+		points[i] = track_rails::rail_point(*ours.rail.track, ours.rail.path, ours.rail.side, Miter.x + Miter.y * ours.laterals[i], ours.laterals[i]);
+	guard_match match;
+	for (auto *other : *ours.crossed)
+		for (auto const &theirs : rail_ids(*other))
+			match.consider(theirs, points);
+	if (match.rail.track == nullptr)
+	{
+		++faults;
+		return std::string{"cut along nothing FAULT"};
+	}
+	auto result{format("along %s/%d%+d at %.3f m, %.1f mm off its gauge line, skew %.1f mm", match.rail.track->name().c_str(), match.rail.path, match.rail.side, match.along, match.lateral * 1000.0, match.best * 1000.0)};
+	auto fault{match.best > 0.002};
+	if (Glued)
+	{
+		auto const covered{on_guard(match)};
+		result += covered ? ", on its guard rail" : ", no guard rail there";
+		fault |= (false == covered || std::abs(match.lateral + track_rails::flangeway) > 0.002);
+	}
+	if (fault)
+	{
+		++faults;
+		result += " FAULT";
+	}
+	return result;
+}
+
+void guard_report(guard_side const &ours, track_rails::guard_rail const &guard, fault_tally &tally)
+{
+	auto const length{ours.length};
+	if (false == ours.drawn(guard.frommiter, guard.from) && false == ours.drawn(guard.tomiter, guard.to) && (guard.to <= 0.0 || guard.from >= length))
+		return;
+	++tally.count;
+	auto const end = [&ours, &tally](glm::dvec2 const &Miter, bool const Flared, bool const Glued) { return guard_end(ours, Miter, Flared, Glued, tally.faults); };
+	std::string text;
+	text += "from " + end(guard.frommiter, guard.flarefrom, false == guard.flarefrom) + "; to " + end(guard.tomiter, guard.flareto, false == guard.flareto);
+	for (auto const &cut : guard.plan.cuts)
+		if (cut.end > 0.0 && cut.start < length)
+			text += format("; break %.3f-%.3f: ", cut.end, cut.start) + end(cut.ending.miter, false, false) + " / " + end(cut.starting.miter, false, false);
+	WriteLog(format("SELFTEST guard %s path %d side %+d %.3f-%.3f m: %s", ours.rail.track->name().c_str(), ours.rail.path, ours.rail.side, guard.from, guard.to, text.c_str()));
+}
+
+void guards_track(TTrack *track, fault_tally &tally)
+{
+	auto const layout{track->plan_rails(true)};
+	auto const laterals{guard_laterals(track->rail_dimensions())};
+	for (int path = 0; path < 2; ++path)
+		for (int right = 0; right < 2; ++right)
+		{
+			guard_side const ours{{track, path, right ? 1 : -1}, rail_path_length(*track, path), laterals, &layout.crossed};
+			for (auto const &guard : layout.guards[path][right])
+				guard_report(ours, guard, tally);
+		}
+}
+
+void guards_command(std::istringstream &words)
+{
+	std::string name;
+	words >> name;
+	fault_tally tally;
+	for (auto *track : simulation::Paths.sequence())
+		if (rail_track_named(track, name))
+			guards_track(track, tally);
+	WriteLog(format("SELFTEST guards: %d guard rails, %d faults", tally.count, tally.faults));
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -1261,111 +1404,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "guards")
 	{
-		std::string name;
-		words >> name;
-		int count{0};
-		int faults{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
-				continue;
-			if (false == name.empty() && track->name() != name)
-				continue;
-			auto const layout{track->plan_rails(true)};
-			auto const size{track->rail_dimensions()};
-			auto const guardoffset{-(track_rails::flangeway + size.head)};
-			std::array<double, 2> const laterals{size.low + guardoffset, track_rails::flangeway + size.head + size.low - 0.002 + guardoffset};
-			for (int path = 0; path < 2; ++path)
-			{
-				for (int right = 0; right < 2; ++right)
-				{
-					auto const side{right ? 1 : -1};
-					auto const length{track->eType == tt_Switch ? track->SwitchExtension->Segments[path]->GetLength() : track->Segment->GetLength()};
-					auto const drawn = [&](glm::dvec2 const &Miter, double const Square) {
-						auto const at{Miter.y == 0.0 ? Square : Miter.x + Miter.y * 0.5 * (laterals[0] + laterals[1])};
-						return at > 0.0 && at < length;
-					};
-					for (auto const &guard : layout.guards[path][right])
-					{
-						if (false == drawn(guard.frommiter, guard.from) && false == drawn(guard.tomiter, guard.to) && (guard.to <= 0.0 || guard.from >= length))
-							continue;
-						++count;
-						std::string text;
-						auto const end = [&](glm::dvec2 const &Miter, bool const Flared, bool const Glued) {
-							if (Miter.y == 0.0)
-								return std::string{Flared ? "planed" : "square"};
-							if (false == drawn(Miter, 0.0))
-								return std::string{"past the end of the track"};
-							std::array<glm::dvec3, 2> points;
-							for (int i = 0; i < 2; ++i)
-								points[i] = track_rails::rail_point(*track, path, side, Miter.x + Miter.y * laterals[i], laterals[i]);
-							auto best{1e9};
-							double lateral{0.0};
-							double along{0.0};
-							TTrack *against{nullptr};
-							int againstpath{0};
-							int againstside{0};
-							for (auto *other : layout.crossed)
-								for (int otherpath = 0; otherpath < (other->eType == tt_Switch ? 2 : 1); ++otherpath)
-									for (auto const otherside : {-1, 1})
-									{
-										double d[2];
-										double l[2];
-										for (int i = 0; i < 2; ++i)
-											track_rails::rail_offset(*other, otherpath, otherside, points[i], d[i], l[i]);
-										if (std::abs(l[0]) > 0.5 || std::abs(l[1]) > 0.5 || std::abs(l[0] - l[1]) >= best)
-											continue;
-										best = std::abs(l[0] - l[1]);
-										lateral = 0.5 * (l[0] + l[1]);
-										along = 0.5 * (d[0] + d[1]);
-										against = other;
-										againstpath = otherpath;
-										againstside = otherside;
-									}
-							if (against == nullptr)
-							{
-								++faults;
-								return std::string{"cut along nothing FAULT"};
-							}
-							auto result{format("along %s/%d%+d at %.3f m, %.1f mm off its gauge line, skew %.1f mm", against->name().c_str(), againstpath, againstside, along, lateral * 1000.0, best * 1000.0)};
-							auto fault{best > 0.002};
-							if (Glued)
-							{
-								auto const theirsize{against->rail_dimensions()};
-								auto const theiroffset{-(track_rails::flangeway + theirsize.head)};
-								std::array<double, 2> const theirlaterals{theirsize.low + theiroffset, track_rails::flangeway + theirsize.head + theirsize.low - 0.002 + theiroffset};
-								auto const reach = [&](glm::dvec2 const &Miter, double const Square, bool const Latest) {
-									if (Miter.y == 0.0)
-										return Square;
-									auto const a{Miter.x + Miter.y * theirlaterals[0]};
-									auto const b{Miter.x + Miter.y * theirlaterals[1]};
-									return Latest ? std::max(a, b) : std::min(a, b);
-								};
-								auto covered{false};
-								// the plan kept while its guard rails are gone through: one made in the loop would go before them
-								auto const plan{against->plan_rails(true)};
-								for (auto const &theirs : plan.guards[againstpath][againstside > 0])
-									covered |= (along > reach(theirs.frommiter, theirs.from, false) - 0.002 && along < reach(theirs.tomiter, theirs.to, true) + 0.002);
-								result += covered ? ", on its guard rail" : ", no guard rail there";
-								fault |= (false == covered || std::abs(lateral + track_rails::flangeway) > 0.002);
-							}
-							if (fault)
-							{
-								++faults;
-								result += " FAULT";
-							}
-							return result;
-						};
-						text += "from " + end(guard.frommiter, guard.flarefrom, false == guard.flarefrom) + "; to " + end(guard.tomiter, guard.flareto, false == guard.flareto);
-						for (auto const &cut : guard.plan.cuts)
-							if (cut.end > 0.0 && cut.start < length)
-								text += format("; break %.3f-%.3f: ", cut.end, cut.start) + end(cut.ending.miter, false, false) + " / " + end(cut.starting.miter, false, false);
-						WriteLog(format("SELFTEST guard %s path %d side %+d %.3f-%.3f m: %s", track->name().c_str(), path, side, guard.from, guard.to, text.c_str()));
-					}
-				}
-			}
-		}
-		WriteLog(format("SELFTEST guards: %d guard rails, %d faults", count, faults));
+		guards_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "throw")
