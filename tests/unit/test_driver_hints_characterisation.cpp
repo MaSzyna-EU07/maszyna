@@ -990,18 +990,19 @@ TEST_CASE("driver hints: what every hint does, takes back and waits for") {
 }
 
 TEST_CASE("driver hints: a hint given again is kept once, with the parameter given last") {
+	using enum driver_hint;
 	settingsKept const settings;
 	bench panel{trainSetups().front()};
 	panel.base(false);
-	panel.cue(driver_hint::radiochannel, 6.f);
-	panel.cue(driver_hint::radiochannel, 7.f);
+	panel.cue(radiochannel, 6.f);
+	panel.cue(radiochannel, 7.f);
 	REQUIRE(panel.waiting() == 1);
 	CHECK(panel.parameterWaiting() == 7.f);
-	panel.cue(driver_hint::radiofuseon, 0.f);
+	panel.cue(radiofuseon, 0.f);
 	CHECK(panel.waiting() == 2);
 	// done meanwhile, it is taken off the list
 	panel.base(true);
-	panel.cue(driver_hint::radiochannel, 6.f);
+	panel.cue(radiochannel, 6.f);
 	REQUIRE(panel.waiting() == 1);
 	panel.update();
 	CHECK(panel.waiting() == 1);
