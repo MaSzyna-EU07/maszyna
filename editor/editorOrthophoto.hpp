@@ -301,6 +301,7 @@ class editor_orthophoto
 	// the height of the ground sampled under a tile beside Own at the point, the tiles with guessed heights left out
 	bool sampled_height(tile_key const &Own, double const X, double const Z, float &Height) const;
 	void build_shape(tile_key const &Key, tile &Tile);
+	bool store_geometry(gfx::vertex_array &Vertices, tile &Tile);
 	void remove_shape(tile &Tile) const;
 	void release_geometry(tile &Tile);
 	void update_scene();

@@ -1575,6 +1575,39 @@ void editor_orthophoto::release_geometry(tile &Tile)
 	Tile.capacity = 0;
 }
 
+// the vertices put into the chunk of the tile, one freed by another tile of the same capacity or a new one; false when there's none
+bool editor_orthophoto::store_geometry(gfx::vertex_array &Vertices, tile &Tile)
+{
+	auto const capacity{Vertices.size()};
+	gfx::userdata_array userdata;
+
+	if (Tile.geometry.chunk != 0 && Tile.capacity != capacity)
+		release_geometry(Tile);
+	if (Tile.geometry.chunk == 0)
+	{
+		auto const reusable = m_free_chunks.find(capacity);
+		if (reusable != m_free_chunks.end())
+		{
+			Tile.geometry = reusable->second;
+			Tile.capacity = capacity;
+			m_free_chunks.erase(reusable);
+		}
+	}
+	if (Tile.geometry.chunk != 0)
+	{
+		GfxRenderer->Replace(Vertices, userdata, Tile.geometry, GL_TRIANGLES);
+		return true;
+	}
+	auto const bank = GfxRenderer->Create_Bank();
+	scene_banks.push_back(bank.bank);
+	Tile.geometry = GfxRenderer->Insert(Vertices, userdata, bank, GL_TRIANGLES);
+	Tile.capacity = capacity;
+	if (Tile.geometry.chunk != 0)
+		return true;
+	Tile.capacity = 0;
+	return false;
+}
+
 void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 {
 	remove_shape(Tile);
@@ -1643,36 +1676,8 @@ void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 	padding.normal = glm::vec3(0.0f, 1.0f, 0.0f);
 	padding.texture = glm::vec2(0.0f);
 	gpuvertices.resize(capacity, gfx::basic_vertex::convert(padding, origin));
-	gfx::userdata_array userdata;
-
-	if (Tile.geometry.chunk != 0 && Tile.capacity != capacity)
-		release_geometry(Tile);
-	if (Tile.geometry.chunk == 0)
-	{
-		auto const reusable = m_free_chunks.find(capacity);
-		if (reusable != m_free_chunks.end())
-		{
-			Tile.geometry = reusable->second;
-			Tile.capacity = capacity;
-			m_free_chunks.erase(reusable);
-		}
-	}
-	if (Tile.geometry.chunk != 0)
-	{
-		GfxRenderer->Replace(gpuvertices, userdata, Tile.geometry, GL_TRIANGLES);
-	}
-	else
-	{
-		auto const bank = GfxRenderer->Create_Bank();
-		scene_banks.push_back(bank.bank);
-		Tile.geometry = GfxRenderer->Insert(gpuvertices, userdata, bank, GL_TRIANGLES);
-		Tile.capacity = capacity;
-		if (Tile.geometry.chunk == 0)
-		{
-			Tile.capacity = 0;
-			return;
-		}
-	}
+	if (!store_geometry(gpuvertices, Tile))
+		return;
 
 	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for
 	// code which reads the source vertices of the section shapes (e.g. snapping nodes to the ground)
