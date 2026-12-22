@@ -4309,7 +4309,8 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 	return applied;
 }
 
-namespace
+// what the sharing of the grade lines keeps: named, not anonymous, as a struct nested in editor_mode has fields of these types
+namespace grade_sharing
 {
 
 // things joined one to another in sets, each set told by its root
@@ -4353,6 +4354,23 @@ struct grade_term
 	double value;
 	double weight;
 };
+
+// a path going out of a joint: of which track, the way and the grade it leaves the joint with
+struct leaving
+{
+	TTrack const *track;
+	glm::dvec2 way;
+	double grade; // rising out of the joint
+};
+
+} // namespace grade_sharing
+
+namespace
+{
+
+using grade_sharing::grade_term;
+using grade_sharing::joined_sets;
+using grade_sharing::leaving;
 
 // the unknowns of the least squares of the terms, by conjugate gradients on the normal equations, with the iterations it took
 std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const Unknowns, int &Iterations)
@@ -4423,14 +4441,6 @@ double rise_out(segment_data const &Path, bool const Atend)
 	return (points[segment_data::point::end].y - points[segment_data::point::start].y) * (Atend ? -1.0 : 1.0) / std::max(1e-9, length);
 }
 
-// a path going out of a joint: of which track, the way and the grade it leaves the joint with
-struct leaving
-{
-	TTrack const *track;
-	glm::dvec2 way;
-	double grade; // rising out of the joint
-};
-
 leaving leaving_of(TTrack const *Track, segment_data const &Path, bool const Atend)
 {
 	auto const &points{Path.points};
@@ -4476,71 +4486,44 @@ void on_vertical_curve(segment_data &Path, double const First, double const Last
 
 } // namespace
 
-void editor_mode::nmt_share_grades()
+// the grade lines of the tracks side by side being made one: what nmt_share_grades() works out step by step, each step a function
+struct editor_mode::nmt_grade_share
 {
-	// one grade line for the tracks side by side: over the grade lines fitted one by one, what each joint moves by is worked out for all
-	// of them at once. Tracks nearly parallel under 5.1 m apart come to one height, the moves change evenly along a line, so what was fitted stays
-	// smooth, and each joint keeps to where it was as far as these let it: a track going away from the others is on its own again.
-	// Tracks over 1 m apart in height lie on another level; a long steep one, a hump, stays as it is and tells nothing to those beside it.
-	// It's told for a whole run of tracks from switch to switch: one with nothing beside it over 15 m and a quarter of its length has a grade line of its own.
-	// The tracks and switches on common timbers lie on one surface whatever else is told of them, a plane tilting along and across as the
-	// ground goes, each such group its own; on it they come to one grade line as far as tracks side by side do. A switch lies in its plane
-	auto &state{m_nmt_state};
-	// nothing fitted now, nothing to share: what stays lies as it was
-	if (false == state.common || (false == state.stayed.empty() && state.lines == 0))
-		return;
-	double constexpr kApart{5.1}; // m between the axes
-	double constexpr kParallel{0.985}; // the cosine of the angle of tracks nearly parallel, 10 degrees: the links of a crossover are, a track crossing isn't
-	double constexpr kLevel{1.0}; // m, as the lines keep to tracks on another level
-	double constexpr kSteep{0.025};
-	double constexpr kSteepLength{15.0}; // m, shorter ones are the links of a crossover between tracks at two heights
-	double constexpr kSpacing{5.0}; // m between the places looked at on a track
-	double constexpr kMoved{0.00001}; // m, any less stays: what a joint moves by goes on all the tracks at it, a millimetre left on a short one is a grade of its own
+	static double constexpr kApart{5.1}; // m between the axes
+	static double constexpr kParallel{0.985}; // the cosine of the angle of tracks nearly parallel, 10 degrees: the links of a crossover are, a track crossing isn't
+	static double constexpr kLevel{1.0}; // m, as the lines keep to tracks on another level
+	static double constexpr kSteep{0.025};
+	static double constexpr kSteepLength{15.0}; // m, shorter ones are the links of a crossover between tracks at two heights
+	static double constexpr kSpacing{5.0}; // m between the places looked at on a track
+	static double constexpr kMoved{0.00001}; // m, any less stays: what a joint moves by goes on all the tracks at it, a millimetre left on a short one is a grade of its own
 	// how closely each is kept to, the weights being one over the square
-	double constexpr kKeep{0.5}; // m, a joint to where it was
-	double constexpr kBeside{0.01}; // m, tracks side by side
-	double constexpr kEven{0.0005}; // the change of grade the moves make at a joint
-	double constexpr kTimbers{2.65}; // m between the axes, about the length of a sleeper
-	double constexpr kOnTimbers{0.001}; // m, how closely tracks on common timbers keep to the surface of their group
-	double constexpr kPlane{0.005}; // m, how closely the second path of a switch keeps to the plane of the first
-	double constexpr kAway{15.0}; // m of a run with no track beside it, as much as its ends at the switches may part from the others
-	double constexpr kBroken{0.015}; // a grade breaking more than this at a joint is to go, a smaller one is the vertical curve fitted
+	static double constexpr kKeep{0.5}; // m, a joint to where it was
+	static double constexpr kBeside{0.01}; // m, tracks side by side
+	static double constexpr kEven{0.0005}; // the change of grade the moves make at a joint
+	static double constexpr kTimbers{2.65}; // m between the axes, about the length of a sleeper
+	static double constexpr kOnTimbers{0.001}; // m, how closely tracks on common timbers keep to the surface of their group
+	static double constexpr kPlane{0.005}; // m, how closely the second path of a switch keeps to the plane of the first
+	static double constexpr kAway{15.0}; // m of a run with no track beside it, as much as its ends at the switches may part from the others
+	static double constexpr kBroken{0.015}; // a grade breaking more than this at a joint is to go, a smaller one is the vertical curve fitted
+	// a dead end holds firmer: nothing past it, the even moves would carry the tilt of the station on along the run as on a lever, the
+	// end of a line at the edge of the scenery going up by metres
+	static double constexpr kDeadEnd{0.05}; // m
+	static double constexpr kHandApart{40.0}; // m between the axes
+	// of a plain track only the stretch under the timbers counts: a long one with switches at both ends doesn't make one group of them
+	static double constexpr kStretch{40.0}; // m
+	static double constexpr kSurfaceScale{100.0}; // m, of the tilts worked out, for numbers of a size with the others
+	static double constexpr kTilted{0.005}; // how far the mean grade at the ends of a path may be from its grade from end to end
+	static double constexpr kTiltedShortest{5.0}; // m, a shorter one tells little by the grades at its ends
+	static double constexpr kBare{0.002}; // the change of grade which needs a vertical curve
+	static double constexpr kCrest{2000.0}; // m, the sharpest convex curve a switch may lie on
+
 	using key = std::pair<int, int>;
-	auto const key_of = [](glm::dvec3 const &Point) { return key{static_cast<int>(std::round(Point.x * 20.0)), static_cast<int>(std::round(Point.z * 20.0))}; };
-	std::vector<TTrack *> tracks;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && rail(*track) && track->eType != tt_Table)
-			tracks.push_back(track);
-	auto const steep = [&](TTrack const &Track) {
-		if (state.on_hump.contains(&Track))
-			return true;
-		return std::ranges::any_of(Track.m_paths, [&](segment_data const &Path) {
-			auto const &start{Path.points[segment_data::point::start]};
-			auto const &end{Path.points[segment_data::point::end]};
-			auto const length{geometry::plan_distance(start, end)};
-			return length >= kSteepLength && std::abs(end.y - start.y) > kSteep * length;
-		});
-	};
 	struct link
 	{
 		int to;
 		double length;
 		glm::dvec2 out;
 		double rise; // the grade rising out of the joint along the path, by its control there
-	};
-	std::map<key, int> indices;
-	std::vector<std::vector<link>> links;
-	std::vector<char> fixed;
-	std::vector<double> heights;
-	auto const index_of = [&](glm::dvec3 const &Point) {
-		auto const [found, added]{indices.try_emplace(key_of(Point), static_cast<int>(links.size()))};
-		if (added)
-		{
-			links.emplace_back();
-			fixed.push_back(0);
-			heights.push_back(Point.y);
-		}
-		return found->second;
 	};
 	struct place
 	{
@@ -4554,288 +4537,507 @@ void editor_mode::nmt_share_grades()
 		std::size_t index{0};
 		double length{0.0}; // m of the track it stands for, half a step at an end: a joint is shared by the tracks meeting at it
 	};
+	// the places in squares of a size, the ones around a place looked through for what's beside it
+	using cells = std::map<key, std::vector<place const *>>;
+	using stretch = std::tuple<TTrack const *, int, int>;
+	struct surface_sum
+	{
+		double count{0.0};
+		glm::dvec3 sum{0.0};
+	};
+	// the grade the end of a path of a switch is to rise out of the joint with, two switches meeting sharing the difference, and how much
+	// the grade breaks there now
+	struct onward
+	{
+		double grade;
+		double broken;
+	};
+
+	editor_mode &mode;
+	nmt_state &state;
+	std::vector<TTrack *> tracks{};
+	std::map<key, int> indices;
+	std::vector<std::vector<link>> links;
+	std::vector<char> fixed;
+	std::vector<double> heights;
 	std::vector<place> all;
 	std::vector<place> timber_all; // of all the tracks, the ones held apart too
 	std::unordered_set<int> hump_nodes;
 	std::unordered_set<int> stayed_nodes;
-	for (auto const *track : tracks)
-	{
-		auto const held{steep(*track)};
-		for (auto const &path : track->m_paths)
-		{
-			auto const &start{path.points[segment_data::point::start]};
-			auto const &end{path.points[segment_data::point::end]};
-			auto const a{index_of(start)};
-			auto const b{index_of(end)};
-			auto const chord{geometry::plan_of(end - start)};
-			auto const length{glm::length(chord)};
-			if (a == b || length < 1e-3)
-				continue;
-			links[a].emplace_back(b, length, chord / length, rise_out(path, false));
-			links[b].emplace_back(a, length, -chord / length, rise_out(path, true));
-			// the joints of a switch keep its heights: a track ending there meets it
-			if (track->eType == tt_Switch)
-			{
-				heights[a] = start.y;
-				heights[b] = end.y;
-			}
-			if (held)
-				fixed[a] = fixed[b] = 1;
-			if (state.on_hump.contains(track))
-				hump_nodes.insert({a, b});
-			// what stays where it is holds its ends whatever comes up to them; nothing else moves it
-			if (state.stayed.contains(track))
-			{
-				heights[a] = start.y;
-				heights[b] = end.y;
-				fixed[b] = 1;
-				fixed[a] = fixed[b];
-				stayed_nodes.insert({a, b});
-			}
-			geometry::bezier const curve{path};
-			// no farther apart than the spacing: a track beside is looked for within 0.6 of it along, sparser places leave it unseen
-			auto const count{std::max(1, static_cast<int>(std::ceil(length / kSpacing)))};
-			for (int i = 0; i <= count; ++i)
-			{
-				auto const share{static_cast<double>(i) / count};
-				auto const tangent{geometry::plan_of(curve.first(share))};
-				place const here{curve.point(share), glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : chord / length, share, a, b, track, static_cast<int>(&path - track->m_paths.data()), timber_all.size(), length / count * (i == 0 || i == count ? 0.5 : 1.0)};
-				timber_all.push_back(here);
-				if (held)
-					continue;
-				all.push_back(here);
-			}
-		}
-	}
-	// the places in squares of a size, the ones around a place looked through for what's beside it
-	using cells = std::map<key, std::vector<place const *>>;
-	auto const cell_at = [](glm::dvec3 const &Point, double const Size) { return key{static_cast<int>(std::floor(Point.x / Size)), static_cast<int>(std::floor(Point.z / Size))}; };
-	auto const cells_of = [&](std::vector<place> const &Places, double const Size, auto const &Taken) {
-		cells result;
-		for (auto const &here : Places)
-			if (Taken(here))
-				result[cell_at(here.position, Size)].push_back(&here);
-		return result;
-	};
-	auto const around = [&](cells const &Cells, glm::dvec3 const &Point, double const Size, auto const &Each) {
-		auto const cell{cell_at(Point, Size)};
-		for (int dx = -1; dx <= 1; ++dx)
-			for (int dz = -1; dz <= 1; ++dz)
-				if (auto const found{Cells.find({cell.first + dx, cell.second + dz})}; found != Cells.end())
-					for (auto const *other : found->second)
-						Each(*other);
-	};
-	auto const every = [](place const &) { return true; };
-	auto const places{cells_of(all, kApart, every)};
-	auto const timber_places{cells_of(timber_all, kApart, every)};
+	cells places{};
+	cells timber_places{};
 	std::vector<grade_term> terms;
-	auto const nodes{static_cast<int>(links.size())};
-	// a dead end holds firmer: nothing past it, the even moves would carry the tilt of the station on along the run as on a lever, the
-	// end of a line at the edge of the scenery going up by metres
-	double constexpr kDeadEnd{0.05}; // m
+	int nodes{0};
+	joined_sets<TTrack const *> runs;
+	std::unordered_map<TTrack const *, int> held_lines;
+	std::unordered_set<TTrack const *> apart;
+	std::unordered_set<TTrack const *> off;
+	std::size_t pairs{0};
+	// the tracks on one grade line together, as they're tied side by side and along the runs
+	joined_sets<TTrack const *> tied;
+	// of a group tied, the grade line one of it was put on by hand: two groups of two such lines don't tie
+	std::unordered_map<TTrack const *, int> tied_held{};
+	std::size_t hand_pairs{0};
+	std::size_t on_timbers{0};
+	joined_sets<stretch, std::map<stretch, stretch>> timbered;
+	std::vector<char> on_surface{};
+	std::map<stretch, int> surfaces;
+	std::vector<surface_sum> sums;
+	std::unordered_set<TTrack const *> timbered_tracks;
+	int unknowns{0};
+	int iterations{0};
+	std::vector<double> moves{};
+	editor_track::edit edit;
+	std::vector<TTrack *> moved;
+	double largest{0.0};
+	TTrack const *largest_at{nullptr};
+	std::size_t straightened{0};
+	std::vector<std::vector<leaving>> leaving_at{};
+	std::size_t curved{0};
+
+	static key key_of(glm::dvec3 const &Point);
+	bool steep(TTrack const &Track) const;
+	int index_of(glm::dvec3 const &Point);
+	void take_tracks();
+	void add_places(TTrack const *track, segment_data const &path, int const a, int const b, bool const is_steep);
+	void add_path(TTrack const *track, segment_data const &path, bool const is_steep);
+	static key cell_at(glm::dvec3 const &Point, double const Size);
+	template <typename Accept>
+	static cells cells_of(std::vector<place> const &Places, double const Size, Accept const &Taken);
+	template <typename Visit>
+	static void visit(std::vector<place const *> const &Places, Visit const &Each);
+	template <typename Visit>
+	static void around(cells const &Cells, glm::dvec3 const &Point, double const Size, Visit const &Each);
+	void make_places();
+	void keep_joints();
+	void even_joint(int const i);
+	void find_runs();
+	void find_held();
+	template <typename Accept>
+	static std::array<std::pair<double, place const *>, 2> nearest_of(place const &Here, cells const &Cells, double const Reach, Accept const &Taken);
+	std::array<std::pair<double, place const *>, 2> nearest_sides(place const &Here) const;
+	void side_by_side(place const &Here, place const &Other);
+	void add_lonely(place const &here, std::size_t &lonely, std::string &where) const;
+	std::size_t lonely_places(TTrack const *run, std::string &where) const;
+	void explain_track(char const *Stage, TTrack const *track) const;
+	void explain(char const *Stage) const;
+	void find_apart();
+	bool taken_off(TTrack const &Track) const;
+	void find_off();
+	int held_of(TTrack const *Root) const;
+	bool tie(TTrack const *A, TTrack const *B);
+	void tie_held();
+	void tie_place(place const &here);
+	void tie_held_place(place const &here, cells const &held_places);
+	void tie_by_hand();
+	static stretch stretch_of(place const &Here);
+	void find_timbers();
+	void sum_surfaces();
+	void keep_on_surface(int const node);
+	void lay_on_surfaces();
+	void keep_switch(TTrack const *track);
+	int line_of_run(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const;
+	int line_of(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const;
+	void number_lines();
+	void list_ends(TTrack const *other, std::string &joints) const;
+	void log_moved(TTrack const *track) const;
+	double move_of(glm::dvec3 const &Point) const;
+	static bool tilted(segment_data const &Part);
+	void settle(TTrack const *track, segment_data &Part);
+	void move_track(TTrack *track);
+	void find_leaving();
+	std::optional<onward> going_on(TTrack const *Track, segment_data const &Path, bool const Atend) const;
+	static void curve_path(segment_data &path, std::optional<onward> const &before, std::optional<onward> const &after, std::optional<double> &blades);
+	void curve_switch(TTrack *track);
+	void commit_moves();
+};
+
+editor_mode::nmt_grade_share::key editor_mode::nmt_grade_share::key_of(glm::dvec3 const &Point)
+{
+	return key{static_cast<int>(std::round(Point.x * 20.0)), static_cast<int>(std::round(Point.z * 20.0))};
+}
+
+bool editor_mode::nmt_grade_share::steep(TTrack const &Track) const
+{
+	if (state.on_hump.contains(&Track))
+		return true;
+	return std::ranges::any_of(Track.m_paths, [&](segment_data const &Path) {
+		auto const &start{Path.points[segment_data::point::start]};
+		auto const &end{Path.points[segment_data::point::end]};
+		auto const length{geometry::plan_distance(start, end)};
+		return length >= kSteepLength && std::abs(end.y - start.y) > kSteep * length;
+	});
+}
+
+int editor_mode::nmt_grade_share::index_of(glm::dvec3 const &Point)
+{
+	auto const [found, added]{indices.try_emplace(key_of(Point), static_cast<int>(links.size()))};
+	if (added)
+	{
+		links.emplace_back();
+		fixed.push_back(0);
+		heights.push_back(Point.y);
+	}
+	return found->second;
+}
+
+void editor_mode::nmt_grade_share::take_tracks()
+{
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && rail(*track) && track->eType != tt_Table)
+			tracks.push_back(track);
+}
+
+// the places looked at along a path between the joints a and b
+void editor_mode::nmt_grade_share::add_places(TTrack const *track, segment_data const &path, int const a, int const b, bool const is_steep)
+{
+	auto const &start{path.points[segment_data::point::start]};
+	auto const &end{path.points[segment_data::point::end]};
+	auto const chord{geometry::plan_of(end - start)};
+	auto const length{glm::length(chord)};
+	geometry::bezier const curve{path};
+	// no farther apart than the spacing: a track beside is looked for within 0.6 of it along, sparser places leave it unseen
+	auto const count{std::max(1, static_cast<int>(std::ceil(length / kSpacing)))};
+	for (int i = 0; i <= count; ++i)
+	{
+		auto const share{static_cast<double>(i) / count};
+		auto const tangent{geometry::plan_of(curve.first(share))};
+		place const here{curve.point(share), glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : chord / length, share, a, b, track, static_cast<int>(&path - track->m_paths.data()), timber_all.size(), length / count * (i == 0 || i == count ? 0.5 : 1.0)};
+		timber_all.push_back(here);
+		if (is_steep)
+			continue;
+		all.push_back(here);
+	}
+}
+
+void editor_mode::nmt_grade_share::add_path(TTrack const *track, segment_data const &path, bool const is_steep)
+{
+	auto const &start{path.points[segment_data::point::start]};
+	auto const &end{path.points[segment_data::point::end]};
+	auto const a{index_of(start)};
+	auto const b{index_of(end)};
+	auto const chord{geometry::plan_of(end - start)};
+	auto const length{glm::length(chord)};
+	if (a == b || length < 1e-3)
+		return;
+	links[a].emplace_back(b, length, chord / length, rise_out(path, false));
+	links[b].emplace_back(a, length, -chord / length, rise_out(path, true));
+	// the joints of a switch keep its heights: a track ending there meets it
+	if (track->eType == tt_Switch)
+	{
+		heights[a] = start.y;
+		heights[b] = end.y;
+	}
+	if (is_steep)
+		fixed[a] = fixed[b] = 1;
+	if (state.on_hump.contains(track))
+		hump_nodes.insert({a, b});
+	// what stays where it is holds its ends whatever comes up to them; nothing else moves it
+	if (state.stayed.contains(track))
+	{
+		heights[a] = start.y;
+		heights[b] = end.y;
+		fixed[b] = 1;
+		fixed[a] = fixed[b];
+		stayed_nodes.insert({a, b});
+	}
+	add_places(track, path, a, b, is_steep);
+}
+
+editor_mode::nmt_grade_share::key editor_mode::nmt_grade_share::cell_at(glm::dvec3 const &Point, double const Size)
+{
+	return key{static_cast<int>(std::floor(Point.x / Size)), static_cast<int>(std::floor(Point.z / Size))};
+}
+
+template <typename Accept>
+editor_mode::nmt_grade_share::cells editor_mode::nmt_grade_share::cells_of(std::vector<place> const &Places, double const Size, Accept const &Taken)
+{
+	cells result;
+	for (auto const &here : Places)
+		if (Taken(here))
+			result[cell_at(here.position, Size)].push_back(&here);
+	return result;
+}
+
+template <typename Visit>
+void editor_mode::nmt_grade_share::visit(std::vector<place const *> const &Places, Visit const &Each)
+{
+	for (auto const *other : Places)
+		Each(*other);
+}
+
+template <typename Visit>
+void editor_mode::nmt_grade_share::around(cells const &Cells, glm::dvec3 const &Point, double const Size, Visit const &Each)
+{
+	auto const cell{cell_at(Point, Size)};
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
+			if (auto const found{Cells.find({cell.first + dx, cell.second + dz})}; found != Cells.end())
+				visit(found->second, Each);
+}
+
+void editor_mode::nmt_grade_share::make_places()
+{
+	auto const every = [](place const &) { return true; };
+	places = cells_of(all, kApart, every);
+	timber_places = cells_of(timber_all, kApart, every);
+}
+
+void editor_mode::nmt_grade_share::keep_joints()
+{
+	nodes = static_cast<int>(links.size());
 	for (int i = 0; i < nodes; ++i)
 		terms.emplace_back(grade_term{{i, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0}, 0.0, fixed[i] != 0 ? 1e8 : links[i].size() == 1 ? 1.0 / (kDeadEnd * kDeadEnd) : 1.0 / (kKeep * kKeep)});
-	for (int i = 0; i < nodes; ++i)
-		for (std::size_t a = 0; a < links[i].size(); ++a)
-			for (std::size_t b = a + 1; b < links[i].size(); ++b)
-				if (glm::dot(links[i][a].out, links[i][b].out) < -0.7)
-				{
-					auto const in{1.0 / links[i][a].length};
-					auto const on{1.0 / links[i][b].length};
-					// the grade the joint breaks by, of the paths at it, not of their chords: the chords of a curve on few paths break where
-					// the paths don't, and taking that out would break them
-					auto const change{links[i][b].rise + links[i][a].rise};
-					// by the true lengths, an even move breaks no grade on a short track either; what a track under 0.5 m has of it goes by height, the numbers staying of a size
-					auto const scale{std::min(1.0, std::min(links[i][a].length, links[i][b].length) / 0.5)};
-					terms.emplace_back(grade_term{{links[i][b].to, i, links[i][a].to, -1}, {scale * on, -scale * (on + in), scale * in, 0.0}, std::abs(change) > kBroken ? -scale * change : 0.0, 1.0 / (kEven * kEven)});
-				}
-	// the runs from switch to switch: plain tracks meeting at a joint nothing else meets at
+}
+
+void editor_mode::nmt_grade_share::even_joint(int const i)
+{
+	for (std::size_t a = 0; a < links[i].size(); ++a)
+		for (std::size_t b = a + 1; b < links[i].size(); ++b)
+			if (glm::dot(links[i][a].out, links[i][b].out) < -0.7)
+			{
+				auto const in{1.0 / links[i][a].length};
+				auto const on{1.0 / links[i][b].length};
+				// the grade the joint breaks by, of the paths at it, not of their chords: the chords of a curve on few paths break where
+				// the paths don't, and taking that out would break them
+				auto const change{links[i][b].rise + links[i][a].rise};
+				// by the true lengths, an even move breaks no grade on a short track either; what a track under 0.5 m has of it goes by height, the numbers staying of a size
+				auto const scale{std::min(1.0, std::min(links[i][a].length, links[i][b].length) / 0.5)};
+				terms.emplace_back(grade_term{{links[i][b].to, i, links[i][a].to, -1}, {scale * on, -scale * (on + in), scale * in, 0.0}, std::abs(change) > kBroken ? -scale * change : 0.0, 1.0 / (kEven * kEven)});
+			}
+}
+
+// the runs from switch to switch: plain tracks meeting at a joint nothing else meets at
+void editor_mode::nmt_grade_share::find_runs()
+{
 	std::vector<std::vector<TTrack const *>> at_node(nodes);
 	for (auto const *track : tracks)
 		for (auto const &path : track->m_paths)
 			for (auto const end : {segment_data::point::start, segment_data::point::end})
 				at_node[indices.at(key_of(path.points[end]))].push_back(track);
-	joined_sets<TTrack const *> runs;
 	for (auto const &meeting : at_node)
 		if (meeting.size() == 2 && meeting[0] != meeting[1] && meeting[0]->eType == tt_Normal && meeting[1]->eType == tt_Normal)
 			runs.join(meeting[0], meeting[1]);
-	// who was put on a grade line by hand stays on it, with the others put on it wherever they lie, never on another one so put
-	grade_lines_load();
-	std::unordered_map<TTrack const *, int> held;
+}
+
+// who was put on a grade line by hand stays on it, with the others put on it wherever they lie, never on another one so put
+void editor_mode::nmt_grade_share::find_held()
+{
+	mode.grade_lines_load();
 	for (auto const *track : tracks)
 	{
 		auto const key{grade_line_key(*track)};
 		if (auto const found{state.grade_lines.find(key)}; found != state.grade_lines.end() && found->second >= 0 && state.grade_lines_hand.contains(key))
-			held[track] = found->second;
+			held_lines[track] = found->second;
 	}
-	// the nearest place of another track on each side of one, of those taken, under the reach from it: nearly parallel to it, on its
-	// level and across the track, not past its end - the next piece of a line isn't beside it
-	auto const nearest_of = [&](place const &Here, cells const &Cells, double const Reach, auto const &Taken) {
-		std::array<std::pair<double, place const *>, 2> sides{std::pair{Reach, nullptr}, std::pair{Reach, nullptr}};
-		around(Cells, Here.position, Reach, [&Here, &Taken, &sides](place const &Other) {
-			if (Other.track == Here.track || Other.first == Here.first || Other.first == Here.second || Other.second == Here.first || Other.second == Here.second || false == Taken(Other))
-				return;
-			glm::dvec2 const offset{Other.position.x - Here.position.x, Other.position.z - Here.position.z};
-			if (std::abs(glm::dot(offset, Here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - Here.position.y) > kLevel || std::abs(glm::dot(Here.along, Other.along)) < kParallel)
-				return;
-			auto const across{Here.along.x * offset.y - Here.along.y * offset.x};
-			auto &side{sides[across > 0.0 ? 0 : 1]};
-			if (std::abs(across) < side.first)
-				side = {std::abs(across), &Other};
-		});
-		return sides;
-	};
-	std::unordered_set<TTrack const *> apart;
-	// the nearest track on each side, of the ones not held apart
-	auto const nearest_sides = [&](place const &Here) {
-		return nearest_of(Here, places, kApart, [&](place const &Other) { return false == apart.contains(runs.root(Other.track)) || held.contains(Other.track); });
-	};
-	// two places side by side at one height: the joints of each move as the places lie between them
-	auto const side_by_side = [&](place const &Here, place const &Other) {
-		terms.emplace_back(grade_term{{Here.first, Here.second, Other.first, Other.second}, {1.0 - Here.share, Here.share, -(1.0 - Other.share), -Other.share}, Other.position.y - Here.position.y, 1.0 / (kBeside * kBeside)});
-	};
-	// the run of a track named by a selftest: how long, the places of it with nothing beside, whether it went on its own and on which line
-	auto const explain = [&](char const *Stage) {
-		for (auto const *track : tracks)
-		{
-			if (std::string::npos == state.explain.find(" " + track->name() + " "))
-				continue;
-			auto const *run{runs.root(track)};
-			std::size_t members{0};
-			auto length{0.0};
-			for (auto const *other : tracks)
-				if (runs.root(other) == run)
-				{
-					++members;
-					for (auto const &path : other->m_paths)
-						length += geometry::plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
-				}
-			std::size_t lonely{0};
-			std::string where;
-			for (auto const &here : all)
-				if (runs.root(here.track) == run && here.track->eType == tt_Normal)
-					if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
-					{
-						++lonely;
-						if (lonely <= 40)
-							where += format(" %s(%.0f,%.0f,%.2f)", here.track->name().c_str(), here.position.x, here.position.z, here.position.y);
-					}
-			auto const found{state.grade_lines.find(grade_line_key(*track))};
-			WriteLog(format("Editor: NMT share, %s: %s in a run of %zu tracks over %.0f m from %s, apart %d, line %d, %zu places with nothing beside:%s", Stage, track->name().c_str(), members, length,
-			                run->name().c_str(), apart.contains(run) ? 1 : 0, found != state.grade_lines.end() ? found->second : -100, lonely, where.c_str()),
-			         logtype::generic);
-		}
-	};
+}
+
+// the nearest place of another track on each side of one, of those taken, under the reach from it: nearly parallel to it, on its
+// level and across the track, not past its end - the next piece of a line isn't beside it
+template <typename Accept>
+std::array<std::pair<double, editor_mode::nmt_grade_share::place const *>, 2> editor_mode::nmt_grade_share::nearest_of(place const &Here, cells const &Cells, double const Reach, Accept const &Taken)
+{
+	std::array<std::pair<double, place const *>, 2> sides{std::pair{Reach, nullptr}, std::pair{Reach, nullptr}};
+	around(Cells, Here.position, Reach, [&Here, &Taken, &sides](place const &Other) {
+		if (Other.track == Here.track || Other.first == Here.first || Other.first == Here.second || Other.second == Here.first || Other.second == Here.second || false == Taken(Other))
+			return;
+		glm::dvec2 const offset{Other.position.x - Here.position.x, Other.position.z - Here.position.z};
+		if (std::abs(glm::dot(offset, Here.along)) > 0.6 * kSpacing || std::abs(Other.position.y - Here.position.y) > kLevel || std::abs(glm::dot(Here.along, Other.along)) < kParallel)
+			return;
+		auto const across{Here.along.x * offset.y - Here.along.y * offset.x};
+		auto &side{sides[across > 0.0 ? 0 : 1]};
+		if (std::abs(across) < side.first)
+			side = {std::abs(across), &Other};
+	});
+	return sides;
+}
+
+// the nearest track on each side, of the ones not held apart
+std::array<std::pair<double, editor_mode::nmt_grade_share::place const *>, 2> editor_mode::nmt_grade_share::nearest_sides(place const &Here) const
+{
+	return nearest_of(Here, places, kApart, [this](place const &Other) { return false == apart.contains(runs.root(Other.track)) || held_lines.contains(Other.track); });
+}
+
+// two places side by side at one height: the joints of each move as the places lie between them
+void editor_mode::nmt_grade_share::side_by_side(place const &Here, place const &Other)
+{
+	terms.emplace_back(grade_term{{Here.first, Here.second, Other.first, Other.second}, {1.0 - Here.share, Here.share, -(1.0 - Other.share), -Other.share}, Other.position.y - Here.position.y, 1.0 / (kBeside * kBeside)});
+}
+
+// the place when nothing lies beside it, the first forty told
+void editor_mode::nmt_grade_share::add_lonely(place const &here, std::size_t &lonely, std::string &where) const
+{
+	if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
 	{
-		// a run beside the others nearly all along stays with them: the switches at its ends often lie a few tens of metres off theirs
-		double constexpr kAwayShare{0.25};
-		std::unordered_map<TTrack const *, double> alone;
-		std::unordered_map<TTrack const *, double> whole;
-		for (auto const &here : all)
-			if (here.track->eType == tt_Normal)
-			{
-				whole[runs.root(here.track)] += here.length;
-				if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
-					alone[runs.root(here.track)] += here.length;
-			}
-		explain("alone");
-		for (auto const &[run, length] : alone)
-			if (length > kAway && length > kAwayShare * whole[run])
-				apart.insert(run);
+		++lonely;
+		if (lonely <= 40)
+			where += format(" %s(%.0f,%.0f,%.2f)", here.track->name().c_str(), here.position.x, here.position.z, here.position.y);
 	}
-	// who was taken off a grade line by hand stays off them
-	auto const taken_off = [&](TTrack const &Track) {
-		auto const found{state.grade_lines.find(grade_line_key(Track))};
-		return found != state.grade_lines.end() && (found->second == nmt_state::grade_line_off || found->second <= nmt_state::grade_line_off_number);
-	};
-	std::unordered_set<TTrack const *> off;
+}
+
+// the places of the run with nothing beside
+std::size_t editor_mode::nmt_grade_share::lonely_places(TTrack const *run, std::string &where) const
+{
+	std::size_t lonely{0};
+	for (auto const &here : all)
+		if (runs.root(here.track) == run && here.track->eType == tt_Normal)
+			add_lonely(here, lonely, where);
+	return lonely;
+}
+
+// the run of a track named by a selftest: how long, the places of it with nothing beside, whether it went on its own and on which line
+void editor_mode::nmt_grade_share::explain_track(char const *Stage, TTrack const *track) const
+{
+	if (std::string::npos == state.explain.find(" " + track->name() + " "))
+		return;
+	auto const *run{runs.root(track)};
+	std::size_t members{0};
+	auto length{0.0};
+	for (auto const *other : tracks)
+		if (runs.root(other) == run)
+		{
+			++members;
+			for (auto const &path : other->m_paths)
+				length += geometry::plan_distance(path.points[segment_data::point::start], path.points[segment_data::point::end]);
+		}
+	std::string where;
+	auto const lonely{lonely_places(run, where)};
+	auto const found{state.grade_lines.find(grade_line_key(*track))};
+	WriteLog(format("Editor: NMT share, %s: %s in a run of %zu tracks over %.0f m from %s, apart %d, line %d, %zu places with nothing beside:%s", Stage, track->name().c_str(), members, length,
+	                run->name().c_str(), apart.contains(run) ? 1 : 0, found != state.grade_lines.end() ? found->second : -100, lonely, where.c_str()),
+	         logtype::generic);
+}
+
+void editor_mode::nmt_grade_share::explain(char const *Stage) const
+{
+	for (auto const *track : tracks)
+		explain_track(Stage, track);
+}
+
+void editor_mode::nmt_grade_share::find_apart()
+{
+	// a run beside the others nearly all along stays with them: the switches at its ends often lie a few tens of metres off theirs
+	double constexpr kAwayShare{0.25};
+	std::unordered_map<TTrack const *, double> alone;
+	std::unordered_map<TTrack const *, double> whole;
+	for (auto const &here : all)
+		if (here.track->eType == tt_Normal)
+		{
+			whole[runs.root(here.track)] += here.length;
+			if (auto const sides{nearest_sides(here)}; sides[0].second == nullptr && sides[1].second == nullptr)
+				alone[runs.root(here.track)] += here.length;
+		}
+	explain("alone");
+	for (auto const &[run, length] : alone)
+		if (length > kAway && length > kAwayShare * whole[run])
+			apart.insert(run);
+}
+
+// who was taken off a grade line by hand stays off them
+bool editor_mode::nmt_grade_share::taken_off(TTrack const &Track) const
+{
+	auto const found{state.grade_lines.find(grade_line_key(Track))};
+	return found != state.grade_lines.end() && (found->second == nmt_state::grade_line_off || found->second <= nmt_state::grade_line_off_number);
+}
+
+void editor_mode::nmt_grade_share::find_off()
+{
 	for (auto const *track : tracks)
 		if (taken_off(*track))
 		{
 			off.insert(track);
 			apart.insert(runs.root(track));
 		}
-	std::size_t pairs{0};
-	// the tracks on one grade line together, as they're tied side by side and along the runs
-	joined_sets<TTrack const *> tied;
-	// of a group tied, the grade line one of it was put on by hand: two groups of two such lines don't tie
-	std::unordered_map<TTrack const *, int> tied_held(held.begin(), held.end());
-	auto const held_of = [&](TTrack const *Root) {
-		auto const found{tied_held.find(Root)};
-		return found != tied_held.end() ? found->second : -1;
-	};
-	auto const tie = [&](TTrack const *A, TTrack const *B) {
-		auto const *a{tied.root(A)};
-		auto const *b{tied.root(B)};
-		if (a == b)
-			return true;
-		auto const of_a{held_of(a)};
-		auto const of_b{held_of(b)};
-		if (of_a >= 0 && of_b >= 0 && of_a != of_b)
-			return false;
-		tied.join_roots(a, b);
-		if (of_b < 0 && of_a >= 0)
-			tied_held[b] = of_a;
+}
+
+int editor_mode::nmt_grade_share::held_of(TTrack const *Root) const
+{
+	auto const found{tied_held.find(Root)};
+	return found != tied_held.end() ? found->second : -1;
+}
+
+bool editor_mode::nmt_grade_share::tie(TTrack const *A, TTrack const *B)
+{
+	auto const *a{tied.root(A)};
+	auto const *b{tied.root(B)};
+	if (a == b)
 		return true;
-	};
+	auto const of_a{held_of(a)};
+	auto const of_b{held_of(b)};
+	if (of_a >= 0 && of_b >= 0 && of_a != of_b)
+		return false;
+	tied.join_roots(a, b);
+	if (of_b < 0 && of_a >= 0)
+		tied_held[b] = of_a;
+	return true;
+}
+
+void editor_mode::nmt_grade_share::tie_held()
+{
+	tied_held.insert(held_lines.begin(), held_lines.end());
+	std::unordered_map<int, TTrack const *> first;
+	for (auto const &[track, line] : held_lines)
+		if (auto const [found, added]{first.try_emplace(line, track)}; false == added)
+			tie(track, found->second);
+}
+
+void editor_mode::nmt_grade_share::tie_place(place const &here)
+{
+	auto const inapart{apart.contains(runs.root(here.track))};
+	if (inapart && false == held_lines.contains(here.track))
+		return;
+	for (auto const &[distance, other] : nearest_sides(here))
+		if (other != nullptr)
+		{
+			if (false == tie(here.track, other->track))
+				continue;
+			++pairs;
+			if (false == inapart)
+				tie(here.track, runs.root(here.track));
+			side_by_side(here, *other);
+		}
+}
+
+void editor_mode::nmt_grade_share::tie_held_place(place const &here, cells const &held_places)
+{
+	auto const line{held_lines.at(here.track)};
+	for (auto const &[distance, other] : nearest_of(here, held_places, kHandApart, [this, line](place const &Other) { return held_lines.at(Other.track) == line; }))
 	{
-		std::unordered_map<int, TTrack const *> first;
-		for (auto const &[track, line] : held)
-			if (auto const [found, added]{first.try_emplace(line, track)}; false == added)
-				tie(track, found->second);
-	}
-	for (auto const &here : all)
-	{
-		auto const inapart{apart.contains(runs.root(here.track))};
-		if (inapart && false == held.contains(here.track))
+		// the ones side by side are tied already
+		if (other == nullptr || distance < kApart)
 			continue;
-		for (auto const &[distance, other] : nearest_sides(here))
-			if (other != nullptr)
-			{
-				if (false == tie(here.track, other->track))
-					continue;
-				++pairs;
-				if (false == inapart)
-					tie(here.track, runs.root(here.track));
-				side_by_side(here, *other);
-			}
+		++hand_pairs;
+		side_by_side(here, *other);
 	}
-	// the tracks put on one line by hand further apart than the ones side by side, across a platform say, go up and down together too:
-	// each place of them with the nearest place of another track of that line on each side
-	double constexpr kHandApart{40.0}; // m between the axes
-	std::size_t hand_pairs{0};
-	if (false == held.empty())
+}
+
+// the tracks put on one line by hand further apart than the ones side by side, across a platform say, go up and down together too:
+// each place of them with the nearest place of another track of that line on each side
+void editor_mode::nmt_grade_share::tie_by_hand()
+{
+	if (false == held_lines.empty())
 	{
-		auto const held_places{cells_of(all, kHandApart, [&held](place const &Here) { return held.contains(Here.track); })};
+		auto const held_places{cells_of(all, kHandApart, [this](place const &Here) { return held_lines.contains(Here.track); })};
 		for (auto const &[cell, those] : held_places)
 			for (auto const *here : those)
-			{
-				auto const line{held.at(here->track)};
-				for (auto const &[distance, other] : nearest_of(*here, held_places, kHandApart, [&](place const &Other) { return held.at(Other.track) == line; }))
-				{
-					// the ones side by side are tied already
-					if (other == nullptr || distance < kApart)
-						continue;
-					++hand_pairs;
-					side_by_side(*here, *other);
-				}
-			}
+				tie_held_place(*here, held_places);
 	}
-	// the groups on common timbers: tracks and switches tied by the places under a sleeper's length apart, each group on a plane of its
-	// own, whose three numbers are worked out with the moves
-	std::size_t on_timbers{0};
-	// of a plain track only the stretch under the timbers counts: a long one with switches at both ends doesn't make one group of them
-	double constexpr kStretch{40.0}; // m
-	using stretch = std::tuple<TTrack const *, int, int>;
-	auto const stretch_of = [&](place const &Here) {
-		auto const &points{Here.track->m_paths[Here.path].points};
-		auto const along{Here.share * geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end])};
-		return stretch{Here.track, Here.track->eType == tt_Switch ? 0 : Here.path, Here.track->eType == tt_Switch ? 0 : static_cast<int>(along / kStretch)};
-	};
-	joined_sets<stretch, std::map<stretch, stretch>> timbered;
-	std::vector<char> on_surface(timber_all.size(), 0);
+}
+
+editor_mode::nmt_grade_share::stretch editor_mode::nmt_grade_share::stretch_of(place const &Here)
+{
+	auto const &points{Here.track->m_paths[Here.path].points};
+	auto const along{Here.share * geometry::plan_distance(points[segment_data::point::start], points[segment_data::point::end])};
+	return stretch{Here.track, Here.track->eType == tt_Switch ? 0 : Here.path, Here.track->eType == tt_Switch ? 0 : static_cast<int>(along / kStretch)};
+}
+
+// the groups on common timbers: tracks and switches tied by the places under a sleeper's length apart, each group on a plane of its
+// own, whose three numbers are worked out with the moves
+void editor_mode::nmt_grade_share::find_timbers()
+{
+	on_surface.assign(timber_all.size(), 0);
 	for (auto const &here : timber_all)
-		around(timber_places, here.position, kApart, [&here, &on_timbers, &on_surface, &timbered, &stretch_of](place const &Other) {
+		around(timber_places, here.position, kApart, [&here, this](place const &Other) {
 			if (Other.track <= here.track || (here.track->eType != tt_Switch && Other.track->eType != tt_Switch))
 				return;
 			glm::dvec2 const offset{Other.position.x - here.position.x, Other.position.z - here.position.z};
@@ -4846,14 +5048,11 @@ void editor_mode::nmt_share_grades()
 			on_surface[here.index] = on_surface[Other.index];
 			timbered.join(stretch_of(here), stretch_of(Other));
 		});
+}
+
+void editor_mode::nmt_grade_share::sum_surfaces()
+{
 	state.surface_places.clear();
-	std::map<stretch, int> surfaces;
-	struct surface_sum
-	{
-		double count{0.0};
-		glm::dvec3 sum{0.0};
-	};
-	std::vector<surface_sum> sums;
 	for (auto const &here : timber_all)
 		if (on_surface[here.index] != 0)
 		{
@@ -4863,16 +5062,24 @@ void editor_mode::nmt_share_grades()
 			sums[found->second].count += 1.0;
 			sums[found->second].sum += here.position;
 		}
-	double constexpr kSurfaceScale{100.0}; // m, of the tilts worked out, for numbers of a size with the others
-	std::unordered_set<TTrack const *> timbered_tracks;
+}
+
+// the joint of a track on common timbers
+void editor_mode::nmt_grade_share::keep_on_surface(int const node)
+{
+	// a steep track holds its heights, but not against the timbers it shares; a hump gives way to them as little as they let it
+	double constexpr kHumpKeep{0.05}; // m
+	if (false == stayed_nodes.contains(node))
+		terms[node].weight = 1.0 / (hump_nodes.contains(node) ? kHumpKeep * kHumpKeep : kKeep * kKeep);
+}
+
+void editor_mode::nmt_grade_share::lay_on_surfaces()
+{
 	for (auto const &here : timber_all)
 		if (on_surface[here.index] != 0)
 		{
-			// a steep track holds its heights, but not against the timbers it shares; a hump gives way to them as little as they let it
-			double constexpr kHumpKeep{0.05}; // m
 			for (auto const node : {here.first, here.second})
-				if (false == stayed_nodes.contains(node))
-					terms[node].weight = 1.0 / (hump_nodes.contains(node) ? kHumpKeep * kHumpKeep : kKeep * kKeep);
+				keep_on_surface(node);
 			timbered_tracks.insert(here.track);
 			auto const surface{surfaces.at(timbered.root(stretch_of(here)))};
 			auto const middle{sums[surface].sum / sums[surface].count};
@@ -4883,245 +5090,322 @@ void editor_mode::nmt_share_grades()
 	for (std::size_t surface = 0; surface < sums.size(); ++surface)
 		for (int k = 0; k < 3; ++k)
 			terms.emplace_back(grade_term{{nodes + 3 * static_cast<int>(surface) + k, -1, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0, 0.0}, 0.0, 1.0});
-	auto const unknowns{nodes + 3 * static_cast<int>(sums.size())};
-	// the end of the second path of a switch on the plane of the first
-	for (auto const *track : tracks)
+	unknowns = nodes + 3 * static_cast<int>(sums.size());
+}
+
+// the end of the second path of a switch on the plane of the first
+void editor_mode::nmt_grade_share::keep_switch(TTrack const *track)
+{
+	if (track->eType != tt_Switch || track->m_paths.size() < 2)
+		return;
+	auto const &main{track->m_paths[0].points};
+	auto const &branch{track->m_paths[1].points};
+	auto const start{indices.at(key_of(main[segment_data::point::start]))};
+	auto const finish{indices.at(key_of(main[segment_data::point::end]))};
+	auto const tip{indices.at(key_of(branch[segment_data::point::end]))};
+	auto const chord{geometry::plan_of(main[segment_data::point::end] - main[segment_data::point::start])};
+	auto const square{glm::dot(chord, chord)};
+	if (start == tip || finish == tip || start != indices.at(key_of(branch[segment_data::point::start])) || square < 1e-6)
+		return;
+	auto const share{glm::dot(geometry::plan_of(branch[segment_data::point::end] - main[segment_data::point::start]), chord) / square};
+	auto const heightError{heights[tip] - (heights[start] + share * (heights[finish] - heights[start]))};
+	terms.emplace_back(grade_term{{tip, start, finish, -1}, {1.0, -(1.0 - share), -share, 0.0}, -heightError, 1.0 / (kPlane * kPlane)});
+}
+
+// the number of the grade line the run of the track lies on, a new one when none of it has one yet
+int editor_mode::nmt_grade_share::line_of_run(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const
+{
+	auto line{nmt_state::grade_line_own};
+	// by the run: a track of it with nothing beside itself lies on the line the rest of the run does
+	auto const root{tied.root(runs.root(track))};
+	if (auto const by_hand{held_of(root)}; by_hand >= 0)
+		line = by_hand;
+	else if (sizes.contains(root))
 	{
-		if (track->eType != tt_Switch || track->m_paths.size() < 2)
-			continue;
-		auto const &main{track->m_paths[0].points};
-		auto const &branch{track->m_paths[1].points};
-		auto const start{indices.at(key_of(main[segment_data::point::start]))};
-		auto const finish{indices.at(key_of(main[segment_data::point::end]))};
-		auto const tip{indices.at(key_of(branch[segment_data::point::end]))};
-		auto const chord{geometry::plan_of(main[segment_data::point::end] - main[segment_data::point::start])};
-		auto const square{glm::dot(chord, chord)};
-		if (start == tip || finish == tip || start != indices.at(key_of(branch[segment_data::point::start])) || square < 1e-6)
-			continue;
-		auto const share{glm::dot(geometry::plan_of(branch[segment_data::point::end] - main[segment_data::point::start]), chord) / square};
-		auto const heightError{heights[tip] - (heights[start] + share * (heights[finish] - heights[start]))};
-		terms.emplace_back(grade_term{{tip, start, finish, -1}, {1.0, -(1.0 - share), -share, 0.0}, -heightError, 1.0 / (kPlane * kPlane)});
+		auto const [number, added]{numbers.try_emplace(root, 0)};
+		if (added)
+		{
+			while (kept.contains(next))
+				++next;
+			number->second = next++;
+		}
+		line = number->second;
 	}
-	// who lies on which, for the map of them: a number of each grade line shared, those on their own and the ones held apart
+	return line;
+}
+
+// the number of the grade line the track lies on, or what keeps it on its own
+int editor_mode::nmt_grade_share::line_of(TTrack const *track, std::unordered_map<TTrack const *, std::size_t> const &sizes, std::unordered_map<TTrack const *, int> &numbers, std::set<int> const &kept, int &next) const
+{
+	auto line{nmt_state::grade_line_own};
+	if (off.contains(track))
+		line = nmt_state::grade_line_off;
+	else if (auto const found{held_lines.find(track)}; found != held_lines.end())
+		line = found->second;
+	else if (steep(*track))
+		line = nmt_state::grade_line_steep;
+	else if (false == apart.contains(runs.root(track)))
+		line = line_of_run(track, sizes, numbers, kept, next);
+	return line;
+}
+
+// who lies on which, for the map of them: a number of each grade line shared, those on their own and the ones held apart
+void editor_mode::nmt_grade_share::number_lines()
+{
 	state.grade_lines.clear();
-	{
-		std::unordered_map<TTrack const *, int> numbers;
-		std::unordered_map<TTrack const *, std::size_t> sizes;
-		for (auto const &here : all)
-			if (false == apart.contains(runs.root(here.track)) && tied.joined(here.track))
-				++sizes[tied.root(here.track)];
-		// the lines put by hand keep their numbers, the others worked out get ones besides them
-		std::set<int> kept;
-		for (auto const &[track, line] : held)
-			kept.insert(line);
-		int next{0};
-		for (auto const *track : tracks)
-		{
-			auto line{nmt_state::grade_line_own};
-			if (off.contains(track))
-				line = nmt_state::grade_line_off;
-			else if (auto const found{held.find(track)}; found != held.end())
-				line = found->second;
-			else if (steep(*track))
-				line = nmt_state::grade_line_steep;
-			else if (false == apart.contains(runs.root(track)))
-			{
-				// by the run: a track of it with nothing beside itself lies on the line the rest of the run does
-				auto const root{tied.root(runs.root(track))};
-				if (auto const by_hand{held_of(root)}; by_hand >= 0)
-					line = by_hand;
-				else if (sizes.contains(root))
-				{
-					auto const [number, added]{numbers.try_emplace(root, 0)};
-					if (added)
-					{
-						while (kept.contains(next))
-							++next;
-						number->second = next++;
-					}
-					line = number->second;
-				}
-			}
-			state.grade_lines[grade_line_key(*track)] = line;
-		}
-		WriteLog(format("Editor: NMT - %zu grade lines shared, %zu of them put by hand, their tracks further apart tied at %zu places", numbers.size() + kept.size(), kept.size(), hand_pairs), logtype::generic);
-		explain("lines");
-		++state.grade_lines_changes;
-		grade_lines_store();
-	}
-	// the least squares of all of it
-	int iterations{0};
-	auto const moves{grade_moves(terms, unknowns, iterations)};
-	// the joints of the runs of the tracks named by a selftest: the height before and the move, held or not
+	std::unordered_map<TTrack const *, int> numbers;
+	std::unordered_map<TTrack const *, std::size_t> sizes;
+	for (auto const &here : all)
+		if (false == apart.contains(runs.root(here.track)) && tied.joined(here.track))
+			++sizes[tied.root(here.track)];
+	// the lines put by hand keep their numbers, the others worked out get ones besides them
+	std::set<int> kept;
+	for (auto const &[track, line] : held_lines)
+		kept.insert(line);
+	int next{0};
 	for (auto const *track : tracks)
-		if (std::string::npos != state.explain.find(" " + track->name() + " "))
-		{
-			std::string joints;
-			for (auto const *other : tracks)
-				if (runs.root(other) == runs.root(track))
-					for (auto const &path : other->m_paths)
-					{
-						auto const at{indices.at(key_of(path.points[segment_data::point::end]))};
-						joints += format(" %s %.2f%+.2f%s", other->name().c_str(), heights[at], moves[at], fixed[at] != 0 ? " held" : "");
-					}
-			WriteLog(format("Editor: NMT share, moved: %s, the ends of the run:%s", track->name().c_str(), joints.c_str()), logtype::generic);
-		}
-	// what the end moves by, with what it's off the others at its joint, the switch there first
-	auto const move_of = [&](glm::dvec3 const &Point) {
-		auto const at{indices.at(key_of(Point))};
-		auto const heightDelta{heights[at] - Point.y};
-		return moves[at] + (std::abs(heightDelta) <= 1.0 ? heightDelta : 0.0);
-	};
-	editor_track::edit edit;
-	std::vector<TTrack *> moved;
-	auto largest{0.0};
-	TTrack const *largest_at{nullptr};
-	double constexpr kTilted{0.005}; // how far the mean grade at the ends of a path may be from its grade from end to end
-	double constexpr kTiltedShortest{5.0}; // m, a shorter one tells little by the grades at its ends
-	std::size_t straightened{0};
-	for (auto *track : tracks)
+		state.grade_lines[grade_line_key(*track)] = line_of(track, sizes, numbers, kept, next);
+	WriteLog(format("Editor: NMT - %zu grade lines shared, %zu of them put by hand, their tracks further apart tied at %zu places", numbers.size() + kept.size(), kept.size(), hand_pairs), logtype::generic);
+	explain("lines");
+	++state.grade_lines_changes;
+	mode.grade_lines_store();
+}
+
+// the ends of the track with the heights before and the moves
+void editor_mode::nmt_grade_share::list_ends(TTrack const *other, std::string &joints) const
+{
+	for (auto const &path : other->m_paths)
 	{
-		if (state.stayed.contains(track))
-			continue;
-		auto changed{false};
-		for (auto const &path : track->m_paths)
-			for (auto const end : {segment_data::point::start, segment_data::point::end})
-			{
-				if (std::abs(move_of(path.points[end])) > largest)
-				{
-					largest = std::abs(move_of(path.points[end]));
-					largest_at = track;
-				}
-				changed = changed || std::abs(move_of(path.points[end])) >= kMoved;
-			}
-		if (false == changed)
-			continue;
-		edit.capture(*track);
-		moved.push_back(track);
-		// a switch on common timbers lies straight between its ends, no vertical curve taking it off their surface; the other paths where
-		// the grades at their ends, which average to the grade from end to end on a vertical curve, are far from it: the ends were brought
-		// to the tracks adjoining with the grades left as they were, and the path waves between them
-		auto const settle = [&track, &timbered_tracks, &straightened](segment_data &Part) {
-			auto &points{Part.points};
-			if (points[segment_data::point::control1] == glm::dvec3{} && points[segment_data::point::control2] == glm::dvec3{})
-				return;
-			auto const span{geometry::plan_of(points[segment_data::point::end] - points[segment_data::point::start])};
-			auto const rise{points[segment_data::point::end].y - points[segment_data::point::start].y};
-			auto const tilted = [&] {
-				auto const length{glm::length(span)};
-				auto const before{glm::length(geometry::plan_of(points[segment_data::point::control1]))};
-				auto const after{glm::length(geometry::plan_of(points[segment_data::point::control2]))};
-				if (length < kTiltedShortest || before < 1e-3 || after < 1e-3)
-					return false;
-				return std::abs((points[segment_data::point::control1].y / before - points[segment_data::point::control2].y / after) * 0.5 - rise / length) > kTilted;
-			};
-			if (track->eType == tt_Switch ? timbered_tracks.contains(track) : tilted())
-			{
-				auto const grade{rise / std::max(1e-9, glm::dot(span, span))};
-				points[segment_data::point::control1].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control1]), span);
-				points[segment_data::point::control2].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control2]), span);
-				straightened += track->eType == tt_Switch ? 0 : 1;
-			}
-		};
-		for (auto &path : track->m_paths)
-			move_path_heights(path, move_of(path.points[segment_data::point::start]), move_of(path.points[segment_data::point::end]), settle);
+		auto const at{indices.at(key_of(path.points[segment_data::point::end]))};
+		joints += format(" %s %.2f%+.2f%s", other->name().c_str(), heights[at], moves[at], fixed[at] != 0 ? " held" : "");
 	}
-	// a switch lies straight, but a change of grade that needs a curve isn't left bare at its joints: it goes on a vertical curve over the
-	// whole of the switch, the ends of the paths taking the grades of the tracks going on from them and staying where they are
-	double constexpr kBare{0.002}; // the change of grade which needs a vertical curve
-	double constexpr kCrest{2000.0}; // m, the sharpest convex curve a switch may lie on
-	std::vector<std::vector<leaving>> leaving_at(nodes);
+}
+
+// the joints of the runs of the tracks named by a selftest: the height before and the move, held or not
+void editor_mode::nmt_grade_share::log_moved(TTrack const *track) const
+{
+	if (std::string::npos != state.explain.find(" " + track->name() + " "))
+	{
+		std::string joints;
+		for (auto const *other : tracks)
+			if (runs.root(other) == runs.root(track))
+				list_ends(other, joints);
+		WriteLog(format("Editor: NMT share, moved: %s, the ends of the run:%s", track->name().c_str(), joints.c_str()), logtype::generic);
+	}
+}
+
+// what the end moves by, with what it's off the others at its joint, the switch there first
+double editor_mode::nmt_grade_share::move_of(glm::dvec3 const &Point) const
+{
+	auto const at{indices.at(key_of(Point))};
+	auto const heightDelta{heights[at] - Point.y};
+	return moves[at] + (std::abs(heightDelta) <= 1.0 ? heightDelta : 0.0);
+}
+
+bool editor_mode::nmt_grade_share::tilted(segment_data const &Part)
+{
+	auto const &points{Part.points};
+	auto const span{geometry::plan_of(points[segment_data::point::end] - points[segment_data::point::start])};
+	auto const rise{points[segment_data::point::end].y - points[segment_data::point::start].y};
+	auto const length{glm::length(span)};
+	auto const before{glm::length(geometry::plan_of(points[segment_data::point::control1]))};
+	auto const after{glm::length(geometry::plan_of(points[segment_data::point::control2]))};
+	if (length < kTiltedShortest || before < 1e-3 || after < 1e-3)
+		return false;
+	return std::abs((points[segment_data::point::control1].y / before - points[segment_data::point::control2].y / after) * 0.5 - rise / length) > kTilted;
+}
+
+// a switch on common timbers lies straight between its ends, no vertical curve taking it off their surface; the other paths where
+// the grades at their ends, which average to the grade from end to end on a vertical curve, are far from it: the ends were brought
+// to the tracks adjoining with the grades left as they were, and the path waves between them
+void editor_mode::nmt_grade_share::settle(TTrack const *track, segment_data &Part)
+{
+	auto &points{Part.points};
+	if (points[segment_data::point::control1] == glm::dvec3{} && points[segment_data::point::control2] == glm::dvec3{})
+		return;
+	auto const span{geometry::plan_of(points[segment_data::point::end] - points[segment_data::point::start])};
+	auto const rise{points[segment_data::point::end].y - points[segment_data::point::start].y};
+	if (track->eType == tt_Switch ? timbered_tracks.contains(track) : tilted(Part))
+	{
+		auto const grade{rise / std::max(1e-9, glm::dot(span, span))};
+		points[segment_data::point::control1].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control1]), span);
+		points[segment_data::point::control2].y = grade * glm::dot(geometry::plan_of(points[segment_data::point::control2]), span);
+		straightened += track->eType == tt_Switch ? 0 : 1;
+	}
+}
+
+void editor_mode::nmt_grade_share::move_track(TTrack *track)
+{
+	if (state.stayed.contains(track))
+		return;
+	auto changed{false};
+	for (auto const &path : track->m_paths)
+		for (auto const end : {segment_data::point::start, segment_data::point::end})
+		{
+			if (std::abs(move_of(path.points[end])) > largest)
+			{
+				largest = std::abs(move_of(path.points[end]));
+				largest_at = track;
+			}
+			changed = changed || std::abs(move_of(path.points[end])) >= kMoved;
+		}
+	if (false == changed)
+		return;
+	edit.capture(*track);
+	moved.push_back(track);
+	for (auto &path : track->m_paths)
+		move_path_heights(path, move_of(path.points[segment_data::point::start]), move_of(path.points[segment_data::point::end]), [this, track](segment_data &Part) { settle(track, Part); });
+}
+
+void editor_mode::nmt_grade_share::find_leaving()
+{
+	leaving_at.resize(nodes);
 	for (auto const *track : tracks)
 		for (auto const &path : track->m_paths)
 		{
 			leaving_at[indices.at(key_of(path.points[segment_data::point::start]))].push_back(leaving_of(track, path, false));
 			leaving_at[indices.at(key_of(path.points[segment_data::point::end]))].push_back(leaving_of(track, path, true));
 		}
-	// the grade the end of a path of a switch is to rise out of the joint with, two switches meeting sharing the difference, and how much
-	// the grade breaks there now
-	struct onward
+}
+
+std::optional<editor_mode::nmt_grade_share::onward> editor_mode::nmt_grade_share::going_on(TTrack const *Track, segment_data const &Path, bool const Atend) const
+{
+	auto const own{leaving_of(Track, Path, Atend)};
+	leaving const *best{nullptr};
+	for (auto const &other : leaving_at[indices.at(key_of(Path.points[Atend ? segment_data::point::end : segment_data::point::start]))])
+		if (other.track != Track && glm::dot(own.way, other.way) < -0.9 && (best == nullptr || glm::dot(own.way, other.way) < glm::dot(own.way, best->way)))
+			best = &other;
+	if (best == nullptr)
+		return std::nullopt;
+	return onward{best->track->eType == tt_Switch && false == state.stayed.contains(best->track) ? (own.grade - best->grade) * 0.5 : -best->grade, std::abs(own.grade + best->grade)};
+}
+
+// a path of a switch on a vertical curve, Blades: the grade the paths leave the blades with, once the first path tells it
+void editor_mode::nmt_grade_share::curve_path(segment_data &path, std::optional<onward> const &before, std::optional<onward> const &after, std::optional<double> &blades)
+{
+	auto const length{glm::length(geometry::plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]))};
+	if (length < 1e-3)
+		return;
+	auto const chord{(path.points[segment_data::point::end].y - path.points[segment_data::point::start].y) / length};
+	// the grades along the path; an end with no track going on from it makes the curve even
+	auto first{before ? before->grade : after ? 2.0 * chord + after->grade : chord};
+	auto last{after ? -after->grade : before ? 2.0 * chord - before->grade : chord};
+	auto const least_bare = [&chord](double const Grade) { return Grade + std::clamp(chord - Grade, -kBare, kBare); };
+	if (blades)
 	{
-		double grade;
-		double broken;
-	};
-	auto const going_on = [&](TTrack const *Track, segment_data const &Path, bool const Atend) -> std::optional<onward> {
-		auto const own{leaving_of(Track, Path, Atend)};
-		leaving const *best{nullptr};
-		for (auto const &other : leaving_at[indices.at(key_of(Path.points[Atend ? segment_data::point::end : segment_data::point::start]))])
-			if (other.track != Track && glm::dot(own.way, other.way) < -0.9 && (best == nullptr || glm::dot(own.way, other.way) < glm::dot(own.way, best->way)))
-				best = &other;
-		if (best == nullptr)
-			return std::nullopt;
-		return onward{best->track->eType == tt_Switch && false == state.stayed.contains(best->track) ? (own.grade - best->grade) * 0.5 : -best->grade, std::abs(own.grade + best->grade)};
-	};
-	std::size_t curved{0};
-	for (auto *track : tracks)
-	{
-		if (track->eType != tt_Switch || state.stayed.contains(track) || track->m_paths.empty())
-			continue;
-		auto const before{going_on(track, track->m_paths.front(), false)};
-		auto bare{before && before->broken > kBare};
-		std::vector<std::optional<onward>> after;
-		for (auto const &path : track->m_paths)
-		{
-			after.push_back(going_on(track, path, true));
-			bare = bare || (after.back() && after.back()->broken > kBare);
-		}
-		if (false == bare)
-			continue;
-		edit.capture(*track);
-		if (std::find(moved.begin(), moved.end(), track) == moved.end())
-			moved.push_back(track);
-		++curved;
-		std::optional<double> blades; // the paths leave the blades with one grade, the first path tells it
-		for (std::size_t i = 0; i < track->m_paths.size(); ++i)
-		{
-			auto &path{track->m_paths[i]};
-			auto const length{glm::length(geometry::plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start]))};
-			if (length < 1e-3)
-				continue;
-			auto const chord{(path.points[segment_data::point::end].y - path.points[segment_data::point::start].y) / length};
-			// the grades along the path; an end with no track going on from it makes the curve even
-			auto first{before ? before->grade : after[i] ? 2.0 * chord + after[i]->grade : chord};
-			auto last{after[i] ? -after[i]->grade : before ? 2.0 * chord - before->grade : chord};
-			auto const least_bare = [&](double const Grade) { return Grade + std::clamp(chord - Grade, -kBare, kBare); };
-			if (blades)
-			{
-				// from the grade at the blades one bend reaches only so far by the far end
-				first = *blades;
-				auto const a{-2.0 * (first - chord)};
-				auto const b{-0.5 * (first - chord)};
-				auto const bent{chord + std::clamp(last - chord, std::min(a, b), std::max(a, b))};
-				last = std::abs(bent - last) <= kBare ? bent : least_bare(last);
-			}
-			else
-			{
-				auto const bend_first{(6.0 * chord - 4.0 * first - 2.0 * last) / length};
-				auto const bend_last{(-6.0 * chord + 2.0 * first + 4.0 * last) / length};
-				// the ends can't be met by one bend: only what a curve is needed for is taken off them, the rest stays at the joints
-				if (bend_first * bend_last < 0.0 || std::min(bend_first, bend_last) < -1.0 / kCrest)
-				{
-					first = least_bare(first);
-					last = least_bare(last);
-				}
-				blades = first;
-			}
-			on_vertical_curve(path, first, last);
-		}
+		// from the grade at the blades one bend reaches only so far by the far end
+		first = *blades;
+		auto const a{-2.0 * (first - chord)};
+		auto const b{-0.5 * (first - chord)};
+		auto const bent{chord + std::clamp(last - chord, std::min(a, b), std::max(a, b))};
+		last = std::abs(bent - last) <= kBare ? bent : least_bare(last);
 	}
+	else
+	{
+		auto const bend_first{(6.0 * chord - 4.0 * first - 2.0 * last) / length};
+		auto const bend_last{(-6.0 * chord + 2.0 * first + 4.0 * last) / length};
+		// the ends can't be met by one bend: only what a curve is needed for is taken off them, the rest stays at the joints
+		if (bend_first * bend_last < 0.0 || std::min(bend_first, bend_last) < -1.0 / kCrest)
+		{
+			first = least_bare(first);
+			last = least_bare(last);
+		}
+		blades = first;
+	}
+	on_vertical_curve(path, first, last);
+}
+
+// a switch lies straight, but a change of grade that needs a curve isn't left bare at its joints: it goes on a vertical curve over the
+// whole of the switch, the ends of the paths taking the grades of the tracks going on from them and staying where they are
+void editor_mode::nmt_grade_share::curve_switch(TTrack *track)
+{
+	if (track->eType != tt_Switch || state.stayed.contains(track) || track->m_paths.empty())
+		return;
+	auto const before{going_on(track, track->m_paths.front(), false)};
+	auto bare{before && before->broken > kBare};
+	std::vector<std::optional<onward>> after;
+	for (auto const &path : track->m_paths)
+	{
+		after.push_back(going_on(track, path, true));
+		bare = bare || (after.back() && after.back()->broken > kBare);
+	}
+	if (false == bare)
+		return;
+	edit.capture(*track);
+	if (std::find(moved.begin(), moved.end(), track) == moved.end())
+		moved.push_back(track);
+	++curved;
+	std::optional<double> blades; // the paths leave the blades with one grade, the first path tells it
+	for (std::size_t i = 0; i < track->m_paths.size(); ++i)
+		curve_path(track->m_paths[i], before, after[i], blades);
+}
+
+void editor_mode::nmt_grade_share::commit_moves()
+{
 	WriteLog(format("Editor: NMT - one grade line for tracks under %.1f m apart: %zu runs of tracks on their own, %zu places side by side, %zu on common timbers in %zu groups, %d joints, %d iterations, %zu tracks moved, by %.2f m at most (%s), %zu paths straightened, %zu switches on a vertical curve", kApart, apart.size(), pairs, on_timbers, sums.size(), nodes, iterations, moved.size(), largest, largest_at != nullptr ? largest_at->name().c_str() : "-", straightened, curved), logtype::generic);
 	if (moved.empty())
 		return;
-	profile_library_load();
-	auto library{m_profiles};
+	mode.profile_library_load();
+	auto library{mode.m_profiles};
 	editor_track::commit(moved);
-	push_track_snapshot(std::move(edit.states), {});
-	fitted_set(moved);
+	mode.push_track_snapshot(std::move(edit.states), {});
+	mode.fitted_set(moved);
 	// the designs of the lines fitted one by one go with the tracks they moved
-	auto const [refitted, failed]{profile_refit_stored({moved.begin(), moved.end()})};
+	auto const [refitted, failed]{mode.profile_refit_stored({moved.begin(), moved.end()})};
 	if (refitted > 0)
-		profiles_to_history(std::move(library));
+		mode.profiles_to_history(std::move(library));
 	WriteLog(format("Editor: NMT - %zu designs laid anew onto the tracks moved, %zu left as they were", refitted, failed), logtype::generic);
+}
+
+void editor_mode::nmt_share_grades()
+{
+	// one grade line for the tracks side by side: over the grade lines fitted one by one, what each joint moves by is worked out for all
+	// of them at once. Tracks nearly parallel under 5.1 m apart come to one height, the moves change evenly along a line, so what was fitted stays
+	// smooth, and each joint keeps to where it was as far as these let it: a track going away from the others is on its own again.
+	// Tracks over 1 m apart in height lie on another level; a long steep one, a hump, stays as it is and tells nothing to those beside it.
+	// It's told for a whole run of tracks from switch to switch: one with nothing beside it over 15 m and a quarter of its length has a grade line of its own.
+	// The tracks and switches on common timbers lie on one surface whatever else is told of them, a plane tilting along and across as the
+	// ground goes, each such group its own; on it they come to one grade line as far as tracks side by side do. A switch lies in its plane
+	auto &state{m_nmt_state};
+	// nothing fitted now, nothing to share: what stays lies as it was
+	if (false == state.common || (false == state.stayed.empty() && state.lines == 0))
+		return;
+	nmt_grade_share share{*this, state};
+	share.take_tracks();
+	for (auto const *track : share.tracks)
+	{
+		auto const is_steep{share.steep(*track)};
+		for (auto const &path : track->m_paths)
+			share.add_path(track, path, is_steep);
+	}
+	share.make_places();
+	share.keep_joints();
+	for (int i = 0; i < share.nodes; ++i)
+		share.even_joint(i);
+	share.find_runs();
+	share.find_held();
+	share.find_apart();
+	share.find_off();
+	share.tie_held();
+	for (auto const &here : share.all)
+		share.tie_place(here);
+	share.tie_by_hand();
+	share.find_timbers();
+	share.sum_surfaces();
+	share.lay_on_surfaces();
+	for (auto const *track : share.tracks)
+		share.keep_switch(track);
+	share.number_lines();
+	// the least squares of all of it
+	share.moves = grade_moves(share.terms, share.unknowns, share.iterations);
+	for (auto const *track : share.tracks)
+		share.log_moved(track);
+	for (auto *track : share.tracks)
+		share.move_track(track);
+	share.find_leaving();
+	for (auto *track : share.tracks)
+		share.curve_switch(track);
+	share.commit_moves();
 }
 
 void editor_mode::nmt_auto_step()
