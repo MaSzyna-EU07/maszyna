@@ -1869,6 +1869,9 @@ includes as missing. The compile that writes the packages (`write_world_source()
 | `vehicle` | a vehicle of the trainset before it: name, folder, skin, `.mmd`, offset, driver, couplings, the parameters after them (`3.<parameters>`), load count and load type |
 | `text` | a file the scenario includes without parameters (`include <file> end`) that holds a trainset, as the include names it, and the number of its bytes, which follow the line as the file has them, then a line end |
 
+These are the keys of the text form, which `eu07 -scenario-index` writes for a starter and which the index was written in before
+step 5 (see "The statements of a scenario" below); the file itself is of the binary form now.
+
 The trainsets are those of the scenario file, then those of each `text` file in the order of the includes, read as the built-in
 launcher reads a scenario file: `scenario_index::ReadText()`, which `launcher/scenery_scanner.cpp` now reads with too, so the two
 can't differ. A float is written in the shortest form that reads back as the same float. A file included again is listed once.
@@ -1956,6 +1959,50 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   the fields of a record (built of the schema: the fields of each form, the choices, the ranges, the references, the check by the
   game's own parser), the list of the records of a type with its filter and the references to an object come with the next step.
 
+**The statements of a scenario** (steps 4, 5 and 8, `world/worldsourcescenario.h`). The statements a scenario has itself become
+records of these types, each made only where the game reads its statement made again as the one written
+(`world/worldsourcechecks.cpp` reads each as `simulation/simulationstateserializer.cpp` does):
+
+| Type | Tag | Fields |
+| --- | --- | --- |
+| `config` | `CONF` | the settings, a list of groups: the key (a word starting with a letter other than `true`, `false`, `yes`, `no`) and its values as written |
+| `atmo` | `ATMO` | the colour of old (3), the start and the end of the fog in m, the colour of the fog (3), the overcast (optional); the words after it, which the game reads past, are left out |
+| `time` | `TIME` | the hour and the minute (`08:05` and `8:05` read the same, the record writes `8:05`), the sunrise and the sunset of old as written |
+| `sky` | `SKYM` | the model; the words after it are left out |
+| `FirstInit` | `FINI` | none |
+| `lua` | `LUAS` | the file of the script |
+| `camera` | `CAMR` | the place in m, the pitch, heading and roll in degrees, the number (optional, -1 to 9) |
+| `light`, `description`, `test` | `LGHT`, `DESC`, `TEST` | the words, which the game reads past |
+| `include` | `INCL` | the file and the parameters of a template, `(p1)` on; a directive which doesn't end with `end` as written, or names a list of files (`[...]`), stays text |
+| vehicle (`node dynamic` alone) | `DYNC` | the ranges, the name, the folder, the skin, the `.mmd`, the track, the offset in m, the driver, the speed in km/h, the load count, the load type (optional), the destination (optional) |
+| `trainset` | `TRNS` | the name, the track, the offset in m, the speed in km/h, whether it is `reversed`, its vehicles (a list of groups: what is ahead of the vehicle as written, the ranges, the name, the folder, the skin, the `.mmd`, the offset, the driver, the couplings, the parameters after them, the load count, the load type, the destination), the assignment (optional: the language and the text) and what is ahead of `endtrainset` |
+
+A trainset keeps its lines: the marks of the starters (`//$o`), the vehicles commented out and the line ends between its vehicles
+are in what is ahead of each vehicle, given back as written (the fields kept as written, `Field::verbatim`, are only these: `lead`
+of a vehicle, `reversed lead`, `assignment lead` and `end lead` of a trainset; each holds nothing but white space, comments and the
+editor's marks, and the check refuses one holding a word the parser reads, as every value the game reads is a typed field of its
+own), so a starter and the built-in launcher read its lines and its
+description from the text made of the record as from the file. A vehicle added in an editor gets what is ahead of the one before
+it. Of the other types, a statement over several lines keeps its line ends (the places of the words after which a line ends, kept
+in the stored scenario beside the record), so the line of each statement after it is where it was; a comment on a line of the words
+of such a statement keeps it text, as there is no line end to move it to.
+
+- **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
+  region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
+  between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
+  before.
+- **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
+  include directives that are records and the comments and white space between them, and the records give it back byte for byte
+  (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the
+  records after them: a uint32 count, then each record. Otherwise the text stays where it was.
+- **The index of a scenario** is a file of the binary form of the kind `ESIX` (`scenario_index::Bytes()`), with a version of its
+  layout of its own (1): the scenario, the marks (line and text), the statements (line and words), the held files, whether the stored
+  files are listed and which, the trainsets with their vehicles, and the texts of the files of consists; each list with a uint32
+  count ahead, the numbers of the launcher as float32. A file of the text form, written before, is read too
+  (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
+  asks for it only when an include of a scenery isn't there, so the C# needs neither zstd nor a second reader of the layout.
+- **eu07-package** opens an index of either form, shows and edits its text form and writes it in the binary form.
+
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
 and the `.txt` timetables stay text. The `.key` files are a local cache, not a part of the data.
@@ -1965,11 +2012,11 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
 | 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files | group (a) |
 | 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`) | the region files | group (b) |
-| 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, the trainsets and their vehicles, the include directives | the stored scenario (`ESSC`) | group (c) |
-| 5 | the index of a scenario: a file of the binary form of its own kind in place of `<scenario>.scenario.eu07` in text, which StarterNG (#95, #96) reads through the simulator (`eu07 -scenario-index`, written as text for it) or a reader of its own in C# | `source/<scenario>.scenario.eu07` | group (c) |
+| 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, `camera`, the sections of old (`light`, `description`, `test`), the trainsets and their vehicles, a vehicle alone, the include directives | the stored scenario (`ESSC`) | feat/world-source-scenario-records |
+| 5 | the index of a scenario: a file of the binary form of its own kind (`ESIX`) in place of `<scenario>.scenario.eu07` in text, which StarterNG reads through the simulator (`eu07 -scenario-index`, written as text for it) | `source/<scenario>.scenario.eu07` | feat/world-source-scenario-records |
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
 | 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
-| 8 | the text a package stands for (`stands_for`) as fields | the package file (`ESPK`) | after step 4 |
+| 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
 their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,

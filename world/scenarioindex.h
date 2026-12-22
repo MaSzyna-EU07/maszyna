@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -22,7 +23,10 @@ http://mozilla.org/MPL/2.0/.
 // refuses a newer version
 namespace scenario_index {
 
+// the version of the text form, which a starter reads (eu07 -scenario-index), and of the layout of the fields of the file of the binary
+// form, which is the file of the index (a file of the text form, written before, is read too)
 constexpr int formatVersion{1};
+constexpr std::uint32_t layoutVersion{1};
 
 // a vehicle of a trainset, as the launcher reads it (launcher/scenery_scanner.cpp)
 struct Vehicle {
@@ -128,7 +132,12 @@ std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 // the index as its file holds it, and back. Parse() returns the empty string on success, the reason otherwise
 std::string Text(Index const &index);
 std::string Parse(std::string_view text, Index &result);
-// the file of the index written whole, and read. both return the empty string on success, the reason otherwise
+// the index as the file of the binary form holds it (world/worldsourcebinary.h, the kind ESIX), and back from the bytes of a file of either
+// form. Decode() returns the empty string on success, the reason otherwise (a newer layout or version refused)
+std::string Bytes(Index const &index);
+std::string Decode(std::string_view bytes, Index &result);
+// the file of the index written whole (in the binary form), and read (of either form). both return the empty string on success, the
+// reason otherwise
 std::string Write(std::filesystem::path const &path, Index const &index);
 std::string Read(std::filesystem::path const &path, Index &result);
 

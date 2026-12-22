@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
+#include "world/worldsourcebinary.h"
 
 #include <algorithm>
 #include <charconv>
@@ -297,6 +298,90 @@ std::string TextReader::readText(std::vector<std::string_view> const &parts) {
 	return {};
 }
 
+// the fields of the binary form: a count ahead of each list, lines and counts as uint32, the numbers of the launcher as float32
+void writeTrainset(world_source_binary::FieldWriter &fields, Trainset const &trainset) {
+	fields.Text(trainset.file);
+	fields.U32(static_cast<std::uint32_t>(trainset.firstLine));
+	fields.U32(static_cast<std::uint32_t>(trainset.lastLine));
+	fields.Text(trainset.name);
+	fields.Text(trainset.track);
+	fields.F32(trainset.offset);
+	fields.F32(trainset.velocity);
+	fields.U8(trainset.reversed ? 1 : 0);
+	fields.Text(trainset.description);
+	fields.U32(static_cast<std::uint32_t>(trainset.vehicles.size()));
+	for (auto const &vehicle : trainset.vehicles) {
+		fields.Text(vehicle.name);
+		fields.Text(vehicle.folder);
+		fields.Text(vehicle.skin);
+		fields.Text(vehicle.mmd);
+		fields.F32(vehicle.offset);
+		fields.Text(vehicle.driver);
+		fields.U32(vehicle.coupling);
+		fields.Text(vehicle.parameters);
+		fields.U32(static_cast<std::uint32_t>(vehicle.loadCount));
+		fields.Text(vehicle.loadType);
+	}
+}
+
+void readTrainsetFields(world_source_binary::FieldReader &fields, Trainset &trainset) {
+	trainset.file = fields.Text();
+	trainset.firstLine = static_cast<int>(fields.U32());
+	trainset.lastLine = static_cast<int>(fields.U32());
+	trainset.name = fields.Text();
+	trainset.track = fields.Text();
+	trainset.offset = fields.F32();
+	trainset.velocity = fields.F32();
+	trainset.reversed = fields.U8() != 0;
+	trainset.description = fields.Text();
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto &vehicle{trainset.vehicles.emplace_back()};
+		vehicle.name = fields.Text();
+		vehicle.folder = fields.Text();
+		vehicle.skin = fields.Text();
+		vehicle.mmd = fields.Text();
+		vehicle.offset = fields.F32();
+		vehicle.driver = fields.Text();
+		vehicle.coupling = fields.U32();
+		vehicle.parameters = fields.Text();
+		vehicle.loadCount = static_cast<int>(fields.U32());
+		vehicle.loadType = fields.Text();
+	}
+}
+
+void writeTexts(world_source_binary::FieldWriter &fields, std::vector<std::string> const &texts) {
+	fields.U32(static_cast<std::uint32_t>(texts.size()));
+	for (auto const &text : texts)
+		fields.Text(text);
+}
+
+void readTexts(world_source_binary::FieldReader &fields, std::vector<std::string> &texts) {
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
+		texts.emplace_back(fields.Text());
+}
+
+// the words of a statement, which its text has with a space between them
+std::vector<std::string> wordsOf(std::string_view const text) {
+	std::vector<std::string> words;
+	std::size_t from{0};
+	for (auto space{text.find(' ')}; space != std::string_view::npos; space = text.find(' ', from)) {
+		words.emplace_back(text.substr(from, space - from));
+		from = space + 1;
+	}
+	words.emplace_back(text.substr(from));
+	return words;
+}
+
+std::string joined(std::vector<std::string> const &words) {
+	std::string text;
+	for (std::size_t place = 0; place < words.size(); ++place) {
+		if (place > 0)
+			text += ' ';
+		text += words[place];
+	}
+	return text;
+}
+
 } // namespace
 
 FileContents ReadText(std::string const &bytes, std::string_view const file) {
@@ -405,10 +490,73 @@ std::string Parse(std::string_view const text, Index &result) {
 	return {};
 }
 
+std::string Bytes(Index const &index) {
+	world_source_binary::FieldWriter fields;
+	fields.U32(layoutVersion);
+	fields.Text(index.scenario);
+	fields.U32(static_cast<std::uint32_t>(index.marks.size()));
+	for (auto const &mark : index.marks) {
+		fields.U32(static_cast<std::uint32_t>(mark.line));
+		fields.Text(mark.text);
+	}
+	fields.U32(static_cast<std::uint32_t>(index.statements.size()));
+	for (auto const &statement : index.statements) {
+		fields.U32(static_cast<std::uint32_t>(statement.line));
+		writeTexts(fields, wordsOf(statement.text));
+	}
+	writeTexts(fields, index.held);
+	fields.U8(index.stored.has_value() ? 1 : 0);
+	if (index.stored.has_value())
+		writeTexts(fields, *index.stored);
+	fields.U32(static_cast<std::uint32_t>(index.trainsets.size()));
+	for (auto const &trainset : index.trainsets)
+		writeTrainset(fields, trainset);
+	fields.U32(static_cast<std::uint32_t>(index.texts.size()));
+	for (auto const &file : index.texts) {
+		fields.Text(file.file);
+		fields.Text(file.bytes);
+	}
+	return world_source_binary::Pack(world_source_binary::index_type, {fields.Bytes()});
+}
+
+std::string Decode(std::string_view const bytes, Index &result) {
+	result = {};
+	if (false == world_source_binary::IsBinary(bytes))
+		return Parse(bytes, result);
+	std::string unpacked;
+	if (auto const failure{world_source_binary::Unpack(bytes, world_source_binary::index_type, unpacked)}; false == failure.empty())
+		return failure;
+	world_source_binary::FieldReader fields{unpacked};
+	if (auto const layout{fields.U32()}; layout > layoutVersion)
+		return std::format("the index is of the layout {}, newer than this build reads ({})", layout, layoutVersion);
+	result.scenario = fields.Text();
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto const line{static_cast<int>(fields.U32())};
+		result.marks.emplace_back(line, std::string{fields.Text()});
+	}
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto const line{static_cast<int>(fields.U32())};
+		std::vector<std::string> words;
+		readTexts(fields, words);
+		result.statements.emplace_back(line, joined(words));
+	}
+	readTexts(fields, result.held);
+	if (fields.U8() != 0)
+		readTexts(fields, result.stored.emplace());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
+		readTrainsetFields(fields, result.trainsets.emplace_back());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		auto const file{fields.Text()};
+		result.texts.emplace_back(std::string{file}, std::string{fields.Text()});
+	}
+	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
 std::string Write(std::filesystem::path const &path, Index const &index) {
 	std::error_code error;
 	std::filesystem::create_directories(path.parent_path(), error);
-	if (false == WriteFileWhole(path, Text(index)))
+	auto const bytes{Bytes(index)};
+	if (bytes.empty() || false == WriteFileWhole(path, bytes))
 		return std::format(R"("{}" couldn't be written)", path.generic_string());
 	return {};
 }
@@ -420,7 +568,7 @@ std::string Read(std::filesystem::path const &path, Index &result) {
 	std::string const text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 	if (file.bad())
 		return std::format(R"("{}" can't be read)", path.generic_string());
-	return Parse(text, result);
+	return Decode(text, result);
 }
 
 } // namespace scenario_index

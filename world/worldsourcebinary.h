@@ -31,6 +31,8 @@ inline constexpr std::uint32_t region_type{world_cache::four_cc('E', 'S', 'R', '
 inline constexpr std::uint32_t file_type{world_cache::four_cc('E', 'S', 'F', 'L')};
 // the stored scenario: the text of a scenario file, the runs its packages stand for named by their packages (world_source::StoreScenario())
 inline constexpr std::uint32_t scenario_type{world_cache::four_cc('E', 'S', 'S', 'C')};
+// the index of a scenario for the starters (world/scenarioindex.h), its fields with a layout version of their own
+inline constexpr std::uint32_t index_type{world_cache::four_cc('E', 'S', 'I', 'X')};
 // the versions of the package, after those of the text (3 and 4): 5, its first binary form, 6, which adds the instance records of
 // the prefabs to the files of its regions and the definitions of the prefabs (world/worldsourceprefab.h), and 7, which adds the
 // records of the statements (world/worldsourcerecord.h). a file is written in the first version which holds what it holds, so a

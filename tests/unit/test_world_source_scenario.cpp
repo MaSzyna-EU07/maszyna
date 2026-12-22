@@ -1,0 +1,322 @@
+#include "stdafx.h"
+#include "doctest.h"
+#include "scratch.h"
+#include "utilities/parser.h"
+#include "world/scenarioindex.h"
+#include "world/worldsource.h"
+#include "world/worldsourcebinary.h"
+#include "world/worldsourcechecks.h"
+#include "world/worldsourcerecord.h"
+#include "world/worldsourcescenario.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// the records of the statements of a scenario (world/worldsourcescenario.h): config, atmo, time, sky, FirstInit, lua, camera, the
+// sections of old, the trainsets with their vehicles, a vehicle alone and the include directives, made only where the game reads the
+// statement made again of them as the one written; the stored scenario, the text a package stands for and the index of a scenario of
+// the binary form (docs/world-format-eu07.md, section 13, "Records")
+
+namespace {
+
+using namespace world_source_scenario;
+
+// the record of the statement, which has to be made; its statement read back gives the same record, and so do its fields
+world_source_record::Record made(world_source_record::Type const &Type, std::string const &Statement) {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	auto const failure{world_source_record::Make(Type, Statement, "", record)};
+	INFO(Statement);
+	INFO(failure);
+	REQUIRE(failure.empty());
+	auto const checked{world_source_record::Check(record)};
+	INFO(checked);
+	CHECK(checked.empty());
+	auto const again{world_source_record::Statement(record)};
+	INFO(again);
+	world_source_record::Record remade;
+	REQUIRE(world_source_record::Make(Type, again, "", remade).empty());
+	CHECK(remade == record);
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, record);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	REQUIRE(world_source_record::Read(reader, read).empty());
+	CHECK(reader.Done());
+	CHECK(read == record);
+	return record;
+}
+
+std::string refused(world_source_record::Type const &Type, std::string const &Statement) {
+	world_source_checks::Register();
+	world_source_record::Record record;
+	return world_source_record::Make(Type, Statement, "", record);
+}
+
+std::string bytes_of(std::string const &Path) {
+	std::ifstream file{Path, std::ios_base::binary};
+	return {std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
+}
+
+// a scenario with a statement of each type, a trainset laid out over its lines with the marks among them, and the include of a map
+constexpr std::string_view scenario{"//$n The test\r\n"
+                                    "config movelight 200 scenario.weather.temperature -5 hiddenevents 1 endconfig\r\n"
+                                    "atmo 0 0 0 500 3000\r\n"
+                                    "  0.5 0.5 0.5 1 endatmo\r\n"
+                                    "time 08:05 0:00 0:00 endtime\r\n"
+                                    "sky cumulus endsky\r\n"
+                                    "camera 1 2 3 0 90 0 1 endcamera\r\n"
+                                    "include map/a.scm end\r\n"
+                                    "include tpl/pole.inc pole_1 10 \"two words\" end\r\n"
+                                    "lua scripts/Main.lua\r\n"
+                                    "FirstInit\r\n"
+                                    "trainset Ex1 Tor_1 25 0 \r\n"
+                                    "//$o A train of the test, \"quoted\"\r\n"
+                                    "  node -1 0 EU07-1 dynamic pkp\\eu07 eu07a eu07 0 headdriver 3.a=1 0 enddynamic\r\n"
+                                    "//node -1 0 Old dynamic pkp\\x x x 0 nobody 3 0 enddynamic\r\n"
+                                    "  node -1 0 W1 dynamic pkp\\w w w -1 nobody -3 40 coal enddynamic\r\n"
+                                    "endtrainset\r\n"
+                                    "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 enddynamic\r\n"};
+
+} // namespace
+
+TEST_CASE("each statement of a scenario becomes a record, which gives back a statement the game reads as the one written") {
+	static_cast<void>(made(ConfigType(), "config movelight 200 scenario.weather.temperature -5 hiddenevents 1 endconfig"));
+	static_cast<void>(made(AtmoType(), "atmo 0 0 0 500 3000 0.5 0.5 0.5 endatmo"));
+	static_cast<void>(made(AtmoType(), "atmo 0 0 0 500 3000 0.5 0.5 0.5 -1.5 endatmo"));
+	static_cast<void>(made(TimeType(), "time 8:05 0:00 0:00 endtime"));
+	static_cast<void>(made(SkyType(), "sky cumulus endsky"));
+	static_cast<void>(made(FirstInitType(), "FirstInit"));
+	static_cast<void>(made(LuaType(), "lua scripts/Main.lua"));
+	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 endcamera"));
+	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 4 endcamera"));
+	static_cast<void>(made(LightType(), "light -5 5 2 0.43 endlight"));
+	static_cast<void>(made(DescriptionType(), "description a b c enddescription"));
+	static_cast<void>(made(TestType(), "test endtest"));
+	static_cast<void>(made(IncludeType(), "include tpl/pole.inc pole_1 10 \"two words\" end"));
+	static_cast<void>(made(IncludeType(), "include map/a.scm end"));
+	static_cast<void>(made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 enddynamic"));
+	static_cast<void>(made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 2 coal enddynamic"));
+	static_cast<void>(made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 to Krakow enddynamic"));
+	static_cast<void>(made(TrainsetType(), "trainset Ex1 Tor_1 25 0 node -1 0 A dynamic f s m 0 headdriver 3 0 enddynamic endtrainset"));
+	static_cast<void>(made(TrainsetType(), "trainset none Tor_1 25 0 reversed node -1 0 A dynamic f s m 0 headdriver 3.x 0 enddynamic assignment pl \"Jedz\" endassignment endtrainset"));
+}
+
+TEST_CASE("the records of the statements of a scenario keep what the game reads and leave out what it reads past") {
+	// the time as the game reads it
+	auto const time{made(TimeType(), "time 08:05 0:00 0:00 endtime")};
+	CHECK(world_source_record::Statement(time) == "time 8:05 0:00 0:00 endtime");
+	// the words after the overcast, the model of the sky and the number of a camera
+	auto const atmo{made(AtmoType(), "atmo 0 0 0 500 3000 0.5 0.5 0.5 1 extra words endatmo")};
+	CHECK(world_source_record::Statement(atmo) == "atmo 0 0 0 500 3000 0.5 0.5 0.5 1 endatmo");
+	auto const sky{made(SkyType(), "sky cumulus old endsky")};
+	CHECK(world_source_record::Statement(sky) == "sky cumulus endsky");
+	// the settings split at their keys
+	auto const config{made(ConfigType(), "config movelight 200 joinduplicatedevents true endconfig")};
+	REQUIRE(config.values[0].groups.size() == 2);
+	CHECK(std::get<std::string>(config.values[0].groups[1][1].items.front()) == "true");
+	// what stays text
+	CHECK_FALSE(refused(TimeType(), "time noon endtime").empty());
+	CHECK_FALSE(refused(AtmoType(), "atmo 0 0 0 500 endatmo").empty());
+	CHECK_FALSE(refused(CameraType(), "camera 1 2 3 endcamera").empty());
+	CHECK_FALSE(refused(IncludeType(), "include a.inc 1 END").empty());
+	CHECK_FALSE(refused(IncludeType(), "include [a.inc b.inc] end").empty());
+	CHECK_FALSE(refused(VehicleType(), "node -1 0 A dynamic f s m Tor 5 nobody 0 0").empty());
+	CHECK_FALSE(refused(TrainsetType(), "trainset a t 0 0 event e1 getvalues 0 c endevent endtrainset").empty());
+	CHECK_FALSE(refused(TrainsetType(), "trainset a t 0 0 node -1 0 A dynamic f s m 0 headdriver 3 0 // a comment\n enddynamic endtrainset").empty());
+	CHECK_FALSE(refused(TrainsetType(), "trainset a t 0 0 include v.scm end endtrainset").empty());
+	// the references the editors list
+	auto const vehicle{made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 enddynamic")};
+	auto const references{world_source_record::References(vehicle)};
+	CHECK(std::ranges::any_of(references, [](auto const &Reference) { return Reference.first == "track" && Reference.second == "Tor_2"; }));
+}
+
+TEST_CASE("a trainset is laid out as written: its vehicles each with what is ahead of it, the marks and its lines where they were") {
+	std::string const statement{"trainset Ex1 Tor_1 25 0 \n"
+	                            "//$o A train of the test, \"quoted\"\n"
+	                            "  node -1 0 EU07-1 dynamic pkp\\eu07 eu07a eu07 0 headdriver 3.a=1 0 enddynamic\n"
+	                            "//node -1 0 Old dynamic pkp\\x x x 0 nobody 3 0 enddynamic\n"
+	                            "  node -1 0 W1 dynamic pkp\\w w w -1 nobody -3 40 coal enddynamic\n"
+	                            "endtrainset"};
+	auto const record{made(TrainsetType(), statement)};
+	CHECK(world_source_record::Statement(record) == statement);
+	auto const &vehicles{record.values[static_cast<std::size_t>(TrainsetField::vehicles)].groups};
+	REQUIRE(vehicles.size() == 2);
+	CHECK(std::get<std::string>(vehicles[0][static_cast<std::size_t>(VehicleField::name)].items.front()) == "EU07-1");
+	CHECK(std::get<std::int64_t>(vehicles[0][static_cast<std::size_t>(VehicleField::coupling)].items.front()) == 3);
+	CHECK(std::get<std::string>(vehicles[0][static_cast<std::size_t>(VehicleField::parameters)].items.front()) == "a=1");
+	CHECK(std::get<std::int64_t>(vehicles[1][static_cast<std::size_t>(VehicleField::coupling)].items.front()) == -3);
+	CHECK(std::get<std::string>(vehicles[1][static_cast<std::size_t>(VehicleField::loadType)].items.front()) == "coal");
+	CHECK(std::get<std::string>(vehicles[1][static_cast<std::size_t>(VehicleField::lead)].items.front()).starts_with("\n//node"));
+
+	SUBCASE("what is ahead of a vehicle holds only comments, marks and line ends: a word the game reads is refused") {
+		auto edited{record};
+		auto &lead{edited.values[static_cast<std::size_t>(TrainsetField::vehicles)].groups[0][static_cast<std::size_t>(VehicleField::lead)]};
+		lead = world_source_record::TextValue("\n// a comment\n/* another */ ");
+		CHECK(world_source_record::Check(edited).empty());
+		lead = world_source_record::TextValue("\nnode -1 0 Hidden dynamic pkp\\w w w -1 nobody 3 0 enddynamic\n");
+		CHECK_FALSE(world_source_record::Check(edited).empty());
+		lead = world_source_record::TextValue("\n  coal ");
+		CHECK_FALSE(world_source_record::Check(edited).empty());
+	}
+	SUBCASE("a vehicle added to its list, the statement is read as the game reads one written so") {
+		auto edited{record};
+		auto &list{edited.values[static_cast<std::size_t>(TrainsetField::vehicles)].groups};
+		list.push_back(list.back());
+		list.back()[static_cast<std::size_t>(VehicleField::lead)] = world_source_record::Value{true, {std::string{"\n  "}}, {}};
+		list.back()[static_cast<std::size_t>(VehicleField::name)] = world_source_record::Value{true, {std::string{"W2"}}, {}};
+		CHECK(world_source_record::Check(edited).empty());
+		auto const text{world_source_record::Statement(edited)};
+		CHECK(text.find("\n  node -1 0 W2 dynamic pkp\\w w w -1 nobody -3 40 coal enddynamic\nendtrainset") != std::string::npos);
+		world_source_record::Record remade;
+		REQUIRE(world_source_record::Make(TrainsetType(), text, "", remade).empty());
+		CHECK(remade == edited);
+	}
+}
+
+TEST_CASE("a record of a statement over many lines keeps its lines where they matter, its comments ahead of it") {
+	world_source_checks::Register();
+	world_source_record::MakeRecords(true);
+	std::string const text{"// ahead\natmo 0 0 0\n500 3000 // the fog\n0.5 0.5 0.5\nendatmo\nFirstInit\n"};
+	auto const pieces{world_source_record::RecordPieces(text)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(pieces.size() >= 2);
+	REQUIRE(pieces[0].record.has_value());
+	auto const again{world_source_record::Text(pieces)};
+	INFO(again);
+	CHECK(std::ranges::count(again, '\n') == std::ranges::count(text, '\n'));
+	auto const lineOf{[](std::string const &Text) { return std::ranges::count(Text.substr(0, Text.find("FirstInit")), '\n'); }};
+	CHECK(lineOf(again) == lineOf(text));
+	CHECK(again.starts_with("// ahead\n// the fog\natmo 0 0 0\n"));
+	// a comment on a line of the words, whose line end isn't there to take, keeps the statement text
+	world_source_record::Record record;
+	std::vector<std::uint32_t> lineEnds;
+	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, &lineEnds).empty());
+	CHECK(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record).empty());
+}
+
+TEST_CASE("the stored scenario holds the statements of the scenario as records, and gives back its text with its lines") {
+	test::scratch_folder const folder{"world_source_scenario_records"};
+	world_source_checks::Register();
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	world_source::write_counts counts;
+	// without the records, as before
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", scenario, {}, counts).empty());
+	auto const plain{bytes_of(stored)};
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(plain, world_source_binary::scenario_type, fields, &version).empty());
+	CHECK(version == world_source_binary::first_version);
+
+	world_source_record::MakeRecords(true);
+	REQUIRE(world_source::StoreScenario(stored, "main.scn", scenario, {}, counts).empty());
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	auto const packed{bytes_of(stored)};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields, &version).empty());
+	CHECK(version == world_source_binary::record_version);
+	// no statement is kept as text
+	CHECK(fields.find("trainset") == std::string::npos);
+	CHECK(fields.find("endatmo") == std::string::npos);
+	CHECK(census.kept.empty());
+	CHECK(census.untyped.empty());
+	for (auto const *name : {"config", "atmo", "time", "sky", "camera", "include", "lua", "FirstInit", "trainset", "vehicle"})
+		CHECK(census.records.contains(name));
+
+	std::string text;
+	REQUIRE(world_source::ReadStoredFile(stored, text));
+	auto const original{world_source::LfLineEnds(scenario)};
+	INFO(text);
+	CHECK(std::ranges::count(text, '\n') == std::ranges::count(original, '\n'));
+	// the starters read the same of it
+	auto const fromRecords{scenario_index::ReadText(text, "main.scn")};
+	auto const fromText{scenario_index::ReadText(original, "main.scn")};
+	CHECK(fromRecords.trainsets == fromText.trainsets);
+	CHECK(fromRecords.marks == fromText.marks);
+	// and the game reads the same words
+	auto const words{[](std::string const &Text) {
+		cParser parser{Text, cParser::buffer_TEXT, "", false};
+		parser.expandIncludes = false;
+		std::vector<std::string> result;
+		for (auto word{parser.getToken<std::string>()}; false == word.empty(); word = parser.getToken<std::string>())
+			result.push_back(word == "08:05" ? "8:05" : word);
+		return result;
+	}};
+	CHECK(words(text) == words(original));
+}
+
+TEST_CASE("the text a package stands for is kept as the records of its include directives where they give it back byte for byte") {
+	world_source_checks::Register();
+	std::vector<world_source_record::Record> records;
+	std::string const text{"include map/a.scm end\n// between\ninclude map/b.scm 1 end"};
+	REQUIRE(IncludeRecords(text, records));
+	CHECK(records.size() == 2);
+	CHECK(IncludesText(records) == text);
+	CHECK_FALSE(IncludeRecords("include  map/a.scm end", records));
+	CHECK_FALSE(IncludeRecords("include map/a.scm end\nnode -1 0 a memcell 0 0 0 t 0 0 none endmemcell\ninclude map/b.scm end", records));
+
+	test::scratch_folder const folder{"world_source_stands_for_records"};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = text;
+	package.binary = true;
+	package.runs.push_back({0, "node -1 0 t1 track normal endtrack\n", false, "map/a.scm"});
+	world_source_record::MakeRecords(true);
+	REQUIRE(world_source::write(folder.path("p.eu07"), package).empty());
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source::PackageFile file;
+	REQUIRE(world_source::ReadPackageFile(bytes_of(folder.path("p.eu07/package.eu07")), file).empty());
+	CHECK(file.version == static_cast<int>(world_source_binary::record_version));
+	CHECK(file.header.stands_for == text);
+	std::string fields;
+	REQUIRE(world_source_binary::Unpack(bytes_of(folder.path("p.eu07/package.eu07")), world_source_binary::package_type, fields).empty());
+	CHECK(fields.find("include map") == std::string::npos);
+}
+
+TEST_CASE("the index of a scenario is a file of the binary form, read back the same, and the one of the text form is read too") {
+	test::scratch_folder const folder{"scenario_index_binary"};
+	scenario_index::Index index;
+	index.scenario = "main.scn";
+	index.marks = {{1, "n The test"}, {14, "o A train"}};
+	index.statements = {{2, "config movelight 200 endconfig"}, {5, "time 8:05 0:00 0:00 endtime"}};
+	index.held = {"map/a.scm"};
+	index.stored = std::vector<std::string>{"tpl/pole.inc"};
+	auto &trainset{index.trainsets.emplace_back()};
+	trainset.file = "main.scn";
+	trainset.firstLine = 12;
+	trainset.lastLine = 17;
+	trainset.name = "ex1";
+	trainset.track = "tor_1";
+	trainset.offset = 25.5f;
+	trainset.description = "A train";
+	auto &vehicle{trainset.vehicles.emplace_back()};
+	vehicle.name = "EU07-1";
+	vehicle.folder = "pkp\\eu07";
+	vehicle.coupling = 3;
+	vehicle.parameters = "a=1";
+	vehicle.loadCount = 40;
+	vehicle.loadType = "coal";
+	index.texts = {{"sklady.scm", "trainset a b 0 0\r\nendtrainset\r\n"}};
+	auto const path{folder.path("source/main.scenario.eu07")};
+	REQUIRE(scenario_index::Write(path, index).empty());
+	auto const bytes{bytes_of(path)};
+	CHECK(world_source_binary::IsKind(bytes, world_source_binary::index_type));
+	scenario_index::Index read;
+	REQUIRE(scenario_index::Read(path, read).empty());
+	CHECK(read == index);
+	// the text form, of the indexes written before, and as eu07 -scenario-index gives it to a starter
+	folder.write("source/main.scenario.eu07", scenario_index::Text(index));
+	REQUIRE(scenario_index::Read(path, read).empty());
+	CHECK(read == index);
+	// a newer layout is refused
+	world_source_binary::FieldWriter newer;
+	newer.U32(scenario_index::layoutVersion + 1);
+	CHECK_FALSE(scenario_index::Decode(world_source_binary::Pack(world_source_binary::index_type, {newer.Bytes()}), read).empty());
+}

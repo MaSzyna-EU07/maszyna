@@ -420,6 +420,21 @@ std::string Document::openBinary(std::string const &bytes) {
 		}
 		return {};
 	}
+	if (type == world_source_binary::index_type) {
+		// shown and edited in its text form, written back in the binary one
+		m_kind = FileKind::scenarioIndex;
+		m_fileBytes = bytes;
+		m_nodes.emplace_back(NodeType::file, 0, PathText(m_path.filename()), 0);
+		scenario_index::Index index;
+		if (auto const failure{scenario_index::Decode(bytes, index)}; false == failure.empty()) {
+			m_readOnly = std::format("the index can't be read: {}", failure);
+			return {};
+		}
+		m_bytes = scenario_index::Text(index);
+		if (scenario_index::Bytes(index) != bytes)
+			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
+		return {};
+	}
 	if (type == world_source_binary::file_type) {
 		m_kind = FileKind::stored;
 		m_fileBytes = bytes;

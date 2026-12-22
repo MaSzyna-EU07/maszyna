@@ -1464,8 +1464,6 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
         Loading.cachefiles.emplace_back( folder );
     }
-    log_prefab_census();
-    log_record_census();
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
     if( true == Global.world_binary_standalone ) {
@@ -1477,6 +1475,9 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         writeStoredFiles( stored );
         writeStoredScenario( Loading, result.packages );
     }
+    // the census of the packages and the stored scenario together
+    log_prefab_census();
+    log_record_census();
 }
 
 // places the statements of each trainset (world_logic_cache::PlaceTrainset()): those of a consist standing with no driver go into the

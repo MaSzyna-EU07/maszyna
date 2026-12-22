@@ -69,6 +69,9 @@ struct Field {
 	bool optional{false};
 	// a value may be a parameter of a prefab, or a text put together of parameters and words (in a definition of a prefab)
 	bool slots{false};
+	// of a text: what is ahead of a word as written (its line end, the white space, the comments), given back as it is rather than as
+	// a word, so it may hold a quote
+	bool verbatim{false};
 	std::string_view unit{};
 	// of a name: what it names (event, memory cell, track, model, sound, ...), for the references the editors list
 	std::string_view refers{};
@@ -141,6 +144,13 @@ struct Type {
 	std::string (*Read)(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped){nullptr};
 	std::vector<std::string> (*Words)(Record const &record){nullptr};
 	std::string (*Canonical)(Record const &record, std::size_t place, std::string_view word){nullptr};
+	// where given, the type reads a statement whole, the comments and the line ends between its words included, and keeps them in its
+	// fields where they belong (ahead of each vehicle of a trainset, so that the marks //$o stay among its lines): ReadLaidOut in place of
+	// Read, with the statement from its first word to past its last, its words dropped by their places as Read has them; LaidOut gives
+	// the statement of a record (without its lead) as the type lays it out, in place of its words with one space between them. Make()
+	// then moves no comment into the lead
+	std::string (*ReadLaidOut)(std::string_view statement, Record &record, std::vector<std::size_t> &dropped){nullptr};
+	std::string (*LaidOut)(Record const &record){nullptr};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
@@ -227,13 +237,31 @@ std::int64_t ReadInteger(std::string_view word);
 std::string Lowered(std::string_view word);
 // the statement of the record, its lead ahead of it: the words of its type, quoted where they need it, one space between them
 std::string Statement(Record const &record);
+// the same with the line ends of the statement as it was written (Make()): each the place of the word it follows, from 0, once for
+// each line end; where the lines matter (a stored scenario, whose trainsets and marks the starters find by their lines)
+std::string Statement(Record const &record, std::span<std::uint32_t const> lineEnds);
+// the word as a statement has it: quoted where the parser would split it or take a part of it for a comment
+std::string Quoted(std::string_view word);
+
+// the words of a statement as the parser gives them, the case kept, each with the text ahead of it (white space and comments), and the
+// text after the last one: false where the parser puts its words elsewhere than the scan finds them
+struct Spelling {
+	std::vector<std::string> words;
+	std::vector<std::string> gaps;
+	std::string tail;
+};
+bool Spell(std::string_view statement, Spelling &result);
 
 // the record of a statement (its text from its first word to past its last, the lead given apart): the empty string on success, the
 // reason why it stays text otherwise. the statement made again of the fields is read by the game's own parser (the checker of its
 // type) to the same words: the same text, or a number of the same value in every type the game reads one into, or a word Canonical
 // makes the same; the words Read dropped aside. Moved: the comments between the words of the statement, which a record doesn't hold;
 // they go into its lead, ahead of the statement, each on a line of its own
-std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr);
+// LineEnds: given, the line ends inside the statement, which Statement() puts back, so that the lead and the statement have the lines
+// they had (a comment moved into the lead brings its own); a comment on a line of the words, whose line end isn't there to take, then
+// keeps the statement text
+std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr,
+                 std::vector<std::uint32_t> *lineEnds = nullptr);
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
@@ -251,6 +279,8 @@ struct Piece {
 	std::string text;
 	std::optional<world_source_prefab::Instance> instance;
 	std::optional<Record> record;
+	// of a record: the line ends inside its statement as written (Make()), which Text() puts back; the region files don't keep them
+	std::vector<std::uint32_t> lineEnds{};
 	friend bool operator==(Piece const &, Piece const &) = default;
 };
 // the pieces of the text of a run: the include directives of the templates as instance records (where the definitions are made,

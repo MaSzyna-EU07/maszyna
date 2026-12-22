@@ -228,7 +228,7 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, fields).find("newer than this build reads (7)") != std::string::npos);
 }
 
-TEST_CASE("a package without events and memory cells is written as before though the writes make records") {
+TEST_CASE("a package without events and memory cells has its regions written as before though the writes make records") {
 	test::scratch_folder const folder{"world_source_record_none"};
 	world_source::package package;
 	package.file = "map/a.scm";
@@ -241,11 +241,20 @@ TEST_CASE("a package without events and memory cells is written as before though
 	world_source_record::MakeRecords(false);
 	REQUIRE(world_source::write(folder.path("without"), package).empty());
 	static_cast<void>(world_source_record::TakeCensus());
-	for (auto const *name : {"package.eu07", "logic/package.eu07"}) {
-		std::string with;
-		std::string without;
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"with/"} + name), with));
-		REQUIRE(world_source::ReadBytes(folder.path(std::string{"without/"} + name), without));
-		CHECK(with == without);
-	}
+	std::string with;
+	std::string without;
+	REQUIRE(world_source::ReadBytes(folder.path("with/logic/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/logic/package.eu07"), without));
+	CHECK(with == without);
+	// the package file holds the text it stands for as the record of its include directive (world/worldsourcescenario.h), and gives
+	// back the same text
+	REQUIRE(world_source::ReadBytes(folder.path("with/package.eu07"), with));
+	REQUIRE(world_source::ReadBytes(folder.path("without/package.eu07"), without));
+	world_source::PackageFile withFile;
+	world_source::PackageFile withoutFile;
+	REQUIRE(world_source::ReadPackageFile(with, withFile).empty());
+	REQUIRE(world_source::ReadPackageFile(without, withoutFile).empty());
+	CHECK(withFile.header.stands_for == withoutFile.header.stands_for);
+	CHECK(withFile.version == static_cast<int>(world_source_binary::record_version));
+	CHECK(withoutFile.version == static_cast<int>(world_source_binary::first_version));
 }
