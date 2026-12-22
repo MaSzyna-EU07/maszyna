@@ -1444,6 +1444,37 @@ construct_tied( catenary::cantilever_result &Result ) {
         std::sin( strutangle ) * 0.06, -std::cos( strutangle ) * 0.06 );
 }
 
+// sama lina nośna: wysięgnik jak w budowie; bez odciągu pomocniczego ("dismantled_steady off") - z liną, bez odciągu, ramion i linki
+void
+dismantle_to_messenger( catenary::cantilever_result &Result, bool const Nosteady ) {
+    if( false == Nosteady ) { construct( Result ); return; }
+    std::erase_if( Result.parts, []( catenary::cantilever_placement const &Placement ) {
+        auto const &role { Placement.role };
+        return role_starts( role, "steady" ) || role_starts( role, "arms" ) || role_starts( role, "cord" ) || role_starts( role, "contact_clamp" ) || role == "second_clamp"
+            || role == "link" || role == "link_clamp" || role == "link_cord_clamp"; } );
+}
+
+// co z wysięgnika znika przy rozbiórce
+struct dismantled_parts {
+    bool bare { false };            // cały wysięgnik
+    bool nosteady { false };        // odciąg pomocniczy
+    bool strut { false };           // izolatory zwisające z mocowań przy zdjętym wysięgniku
+    bool stay { false };
+    bool robbed { false };          // rozkradziony
+};
+
+bool
+dismantled_role( dismantled_parts const &Gone, std::string const &Role ) {
+    if( Gone.bare ) {
+        if( Gone.strut && Role == "strut_insulator" ) { return false; }
+        if( Gone.stay && ( Role == "stay_insulator" || Role == "stay_shackle" ) ) { return false; }
+        return false == pole_fitting( Role );
+    }
+    if( Gone.robbed && Role == "arrester" ) { return true; }
+    if( Gone.nosteady && ( Role == "steady" || Role == "steady_clamp" || Role == "steady_head" ) ) { return true; }
+    return wire_fitting( Role );
+}
+
 // wysięgnik po rozbiórce: bez uchwytów drutów, odciąg pomocniczy zwisa; rozkradziony - losowo bez odciągu pomocniczego (60%) albo bez
 // całego wysięgnika (30%) i bez odgromnika; sam słup - tylko słup z mocowaniami. Ustawienia słupa (użytkownik 2026-11-24): odciąg
 // pomocniczy zwisa / zdjęty, izolatory zwisające z mocowań przy zdjętym wysięgniku, obrót ręczny. Key: nazwa słupa z położeniem (losowanie
@@ -1454,41 +1485,22 @@ dismantle( catenary::cantilever_result &Result, catenary::suspension const &Data
     auto const none { std::numeric_limits<double>::quiet_NaN() };
     if( State <= 0 ) { return none; }
     if( State == 4 ) { construct( Result ); return none; }
-    // sama lina nośna: wysięgnik jak w budowie; bez odciągu pomocniczego ("dismantled_steady off") - z liną, bez odciągu, ramion i linki
-    if( State == 5 ) {
-        if( Data.dismantled_steady == 1 ) {
-            std::erase_if( Result.parts, []( catenary::cantilever_placement const &Placement ) {
-                auto const &role { Placement.role };
-                return role_starts( role, "steady" ) || role_starts( role, "arms" ) || role_starts( role, "cord" ) || role_starts( role, "contact_clamp" ) || role == "second_clamp"
-                    || role == "link" || role == "link_clamp" || role == "link_cord_clamp"; } );
-            return none;
-        }
-        construct( Result );
-        return none;
+    if( State == 5 ) { dismantle_to_messenger( Result, Data.dismantled_steady == 1 ); return none; }
+    dismantled_parts gone;
+    gone.bare = State == 3;
+    gone.robbed = State == 2;
+    if( gone.robbed ) {
+        gone.bare = dismantle_random( Key, 1 ) < 0.30;
+        gone.nosteady = dismantle_random( Key, 2 ) < 0.60;
     }
-    auto bare { State == 3 };
-    auto nosteady { false };
-    if( State == 2 ) {
-        bare = dismantle_random( Key, 1 ) < 0.30;
-        nosteady = dismantle_random( Key, 2 ) < 0.60;
-    }
-    if( Data.dismantled_steady >= 0 ) { nosteady = Data.dismantled_steady == 1; }
-    auto const strut { bare && ( Data.dismantled_insulators & 1 ) != 0 };
-    auto const stay { bare && ( Data.dismantled_insulators & 2 ) != 0 };
-    if( false == bare && false == nosteady ) { hang_part( Result, "steady", "arms", "steady_head" ); }
-    if( strut ) { hang_part( Result, "strut_insulator", "strut", nullptr, Data.dismantled_tilt ); }
-    if( stay ) { hang_part( Result, "stay_insulator", "stay" ); }
-    std::erase_if( Result.parts, [ bare, strut, stay, State, nosteady ]( catenary::cantilever_placement const &Placement ) {
-        auto const &role { Placement.role };
-        if( bare ) {
-            if( strut && role == "strut_insulator" ) { return false; }
-            if( stay && ( role == "stay_insulator" || role == "stay_shackle" ) ) { return false; }
-            return false == pole_fitting( role );
-        }
-        if( State == 2 && role == "arrester" ) { return true; }
-        if( nosteady && ( role == "steady" || role == "steady_clamp" || role == "steady_head" ) ) { return true; }
-        return wire_fitting( role ); } );
-    if( bare || Data.card / 100 == 12 ) { return none; }
+    if( Data.dismantled_steady >= 0 ) { gone.nosteady = Data.dismantled_steady == 1; }
+    gone.strut = gone.bare && ( Data.dismantled_insulators & 1 ) != 0;
+    gone.stay = gone.bare && ( Data.dismantled_insulators & 2 ) != 0;
+    if( false == gone.bare && false == gone.nosteady ) { hang_part( Result, "steady", "arms", "steady_head" ); }
+    if( gone.strut ) { hang_part( Result, "strut_insulator", "strut", nullptr, Data.dismantled_tilt ); }
+    if( gone.stay ) { hang_part( Result, "stay_insulator", "stay" ); }
+    std::erase_if( Result.parts, [ &gone ]( catenary::cantilever_placement const &Placement ) { return dismantled_role( gone, Placement.role ); } );
+    if( gone.bare || Data.card / 100 == 12 ) { return none; }
     return Data.has_dismantled_turn ? Data.dismantled_turn : ( dismantle_random( Key, 3 ) * 2.0 - 1.0 ) * 75.0;
 }
 
@@ -3079,6 +3091,102 @@ assemble_alone( std::size_t const Index, catenary::cantilever_catalog const &Cat
     return assemble( suspension, Catalog, wire, ropepoint, attach, ( own.pole ? nullptr : &own ) );
 }
 
+// wysięgniki jednego słupa składane razem (assemble_group): punkty i to, co który niesie
+struct group_members {
+    explicit group_members( std::vector<std::size_t> const &List ) :
+        list( List ), wires( List.size() ), ropes( List.size() ), attach( List.size() ), held( List.size(), false ), sides( List.size(), 0 ), probes( List.size() ), own( List.size() ) {}
+    std::vector<std::size_t> const &list;                   // numery podwieszeń
+    std::vector<glm::dvec3> wires;
+    std::vector<glm::dvec3> ropes;
+    std::vector<glm::dvec3> attach;
+    std::vector<bool> held;                                 // lina w swoim miejscu
+    std::vector<int> sides;                                 // strona słupa względem pierwszego wpisu
+    std::vector<catenary::cantilever_result> probes;        // każdy złożony osobno
+    std::vector<catenary::cantilever_umbrella> own;
+    glm::dvec3 axis {};                                     // oś słupa
+    glm::dvec2 reference { 0.0 };                           // od niej do przewodu pierwszego wpisu
+};
+
+// odległość przewodu od osi słupa w planie
+double
+group_reach( group_members const &Group, std::size_t const K ) {
+    return glm::length( glm::dvec2 { Group.wires[ K ].x - Group.axis.x, Group.wires[ K ].z - Group.axis.z } );
+}
+
+std::size_t
+assemble_member( group_members const &Group, catenary::cantilever_catalog const &Catalog, std::size_t const K, catenary::cantilever_result *Probe ) {
+    return assemble( Suspensions[ Group.list[ K ] ], Catalog, Group.wires[ K ], ( Group.held[ K ] ? &Group.ropes[ K ] : nullptr ), Group.attach[ K ], &Group.own[ K ], Probe );
+}
+
+// punkty wysięgnika K i złożenie go osobno, żeby poznać wysokości mocowań
+void
+probe_member( group_members &Group, catenary::cantilever_catalog const &Catalog, std::size_t const K ) {
+    auto const &data { Suspensions[ Group.list[ K ] ].data };
+    auto const &wire { Group.wires[ K ] };
+    auto &axis { Group.axis };
+    auto &own { Group.own[ K ] };
+    glm::dvec3 polepoint;
+    entry_points( data, Group.wires[ K ], Group.ropes[ K ], polepoint );
+    if( K == 0 ) { axis = polepoint; }
+    Group.held[ K ] = held_rope_at( Group.list[ K ], Group.ropes[ K ] ) || data.has_rope || data.rope_shift != 0.0;
+    glm::dvec2 const out { wire.x - axis.x, wire.z - axis.z };
+    if( K == 0 ) { Group.reference = out; }
+    Group.sides[ K ] = ( out.x * Group.reference.x + out.y * Group.reference.y >= 0.0 ? 0 : 1 );
+    Group.attach[ K ] = axis;
+    own.pole = false;
+    own.console_parts = false;
+    if( data.has_spread ) {
+        // płaszczyzna wysięgnika przez punkt mocowania na konsoli; oś słupa przesunięta od niej wzdłuż osi X wysięgnika
+        auto const &point { data.spread };
+        glm::dvec3 const plane { point[ 0 ], axis.y, point[ 2 ] };
+        Group.attach[ K ] = plane;
+        auto const heading { std::atan2( plane.x - wire.x, plane.z - wire.z ) };
+        glm::dvec3 const xaxis { -std::cos( heading ), 0.0, std::sin( heading ) };
+        own.spread = true;
+        own.console_x = glm::dot( axis - plane, xaxis );
+    }
+    if( assemble_member( Group, Catalog, K, &Group.probes[ K ] ) == 0 ) {
+        Group.probes[ K ].values.clear();     // nie złożył się: niczego nie dzieli
+    }
+}
+
+// rozstawieni po jednej stronie: po dwóch na konsoli, kolejno
+void
+share_consoles( group_members &Group, catenary::cantilever_pole const &Pole ) {
+    auto &own { Group.own };
+    for( int side = 0; side < 2; ++side ) {
+        std::vector<std::size_t> spread;
+        for( std::size_t k = 0; k < own.size(); ++k ) { if( Group.sides[ k ] == side && own[ k ].spread ) { spread.push_back( k ); } }
+        for( std::size_t n = 0; n + 1 < spread.size(); n += 2 ) {
+            catenary::spread_mounts( Pole, Group.probes[ spread[ n ] ], Group.probes[ spread[ n + 1 ] ], own[ spread[ n ] ], own[ spread[ n + 1 ] ] );
+        }
+        if( false == spread.empty() ) { own[ spread.front() ].console_parts = true; }
+    }
+}
+
+// w osi słupa po obu stronach: pary od najdłuższego wysięgu z każdej strony
+void
+share_umbrellas( group_members &Group, catenary::cantilever_catalog const &Catalog, catenary::cantilever_pole const &Pole ) {
+    auto &own { Group.own };
+    std::array<std::vector<std::size_t>, 2> axial;
+    for( std::size_t k = 0; k < own.size(); ++k ) { if( false == own[ k ].spread ) { axial[ Group.sides[ k ] ].push_back( k ); } }
+    for( auto &list : axial ) {
+        std::ranges::stable_sort( list, [ &Group ]( std::size_t const L, std::size_t const R ) { return group_reach( Group, L ) > group_reach( Group, R ); } );
+    }
+    for( std::size_t n = 0; n < std::min( axial[ 0 ].size(), axial[ 1 ].size() ); ++n ) {
+        auto const a { axial[ 0 ][ n ] };
+        auto const b { axial[ 1 ][ n ] };
+        if( Group.probes[ a ].values.empty() || Group.probes[ b ].values.empty() ) { continue; }
+        catenary::umbrella_mounts( Catalog, Pole, Group.probes[ a ], Group.probes[ b ], own[ a ], own[ b ] );
+    }
+}
+
+// Count - złożone wysięgniki i ich części
+void
+count_assembled( std::size_t const Count, std::size_t &Assembled, std::size_t &Parts ) {
+    if( Count > 0 ) { ++Assembled; Parts += Count; }
+}
+
 // wszystkie wysięgniki jednego słupa (pole_group) razem (użytkownik 2026-11-18): każdy liczony najpierw osobno, żeby poznać
 // wysokości mocowań, potem razem. Wspólne są tylko słup / zwis (stawia go pierwszy wpis) i konsola rozstawionych na każdej
 // stronie (stawia ją pierwszy rozstawiony z tej strony). Strona - od słupa do przewodów, względem pierwszego wpisu. Mocowania
@@ -3087,77 +3195,17 @@ assemble_alone( std::size_t const Index, catenary::cantilever_catalog const &Cat
 // jednej stronie) niczego nie dzielą - ich mocowania wpasowuje edytor
 void
 assemble_group( std::vector<std::size_t> const &List, catenary::cantilever_catalog const &Catalog, std::size_t &Assembled, std::size_t &Parts ) {
-    auto const alone = [ & ]( std::size_t const Index ) {
-        auto const count { assemble_alone( Index, Catalog ) };
-        if( count > 0 ) { ++Assembled; Parts += count; }
-    };
-    if( List.size() < 2 ) { for( auto const index : List ) { alone( index ); } return; }
-    auto const *pole { Catalog.pole( Suspensions[ List.front() ].data.pole_type ) };
-    if( pole == nullptr ) { for( auto const index : List ) { alone( index ); } return; }
-    auto const count { List.size() };
-    std::vector<glm::dvec3> wires( count );
-    std::vector<glm::dvec3> ropes( count );
-    std::vector<glm::dvec3> attach( count );
-    std::vector<bool> held( count, false );
-    std::vector sides( count, 0 );
-    std::vector<catenary::cantilever_result> probes( count );
-    std::vector<catenary::cantilever_umbrella> own( count );
-    glm::dvec3 axis;
-    glm::dvec2 reference { 0.0 };
-    for( std::size_t k = 0; k < count; ++k ) {
-        auto &suspension { Suspensions[ List[ k ] ] };
-        glm::dvec3 polepoint;
-        entry_points( suspension.data, wires[ k ], ropes[ k ], polepoint );
-        if( k == 0 ) { axis = polepoint; }
-        held[ k ] = held_rope_at( List[ k ], ropes[ k ] ) || suspension.data.has_rope || suspension.data.rope_shift != 0.0;
-        glm::dvec2 const out { wires[ k ].x - axis.x, wires[ k ].z - axis.z };
-        if( k == 0 ) { reference = out; }
-        sides[ k ] = ( out.x * reference.x + out.y * reference.y >= 0.0 ? 0 : 1 );
-        attach[ k ] = axis;
-        own[ k ].pole = false;
-        own[ k ].console_parts = false;
-        if( suspension.data.has_spread ) {
-            // płaszczyzna wysięgnika przez punkt mocowania na konsoli; oś słupa przesunięta od niej wzdłuż osi X wysięgnika
-            auto const &point { suspension.data.spread };
-            attach[ k ] = { point[ 0 ], axis.y, point[ 2 ] };
-            auto const heading { std::atan2( attach[ k ].x - wires[ k ].x, attach[ k ].z - wires[ k ].z ) };
-            glm::dvec3 const xaxis { -std::cos( heading ), 0.0, std::sin( heading ) };
-            own[ k ].spread = true;
-            own[ k ].console_x = glm::dot( axis - attach[ k ], xaxis );
-        }
-        auto const &probe { own[ k ] };
-        if( assemble( suspension, Catalog, wires[ k ], ( held[ k ] ? &ropes[ k ] : nullptr ), attach[ k ], &probe, &probes[ k ] ) == 0 ) {
-            probes[ k ].values.clear();     // nie złożył się: niczego nie dzieli
-        }
+    auto const *pole { List.size() < 2 ? nullptr : Catalog.pole( Suspensions[ List.front() ].data.pole_type ) };
+    if( pole == nullptr ) {
+        for( auto const index : List ) { count_assembled( assemble_alone( index, Catalog ), Assembled, Parts ); }
+        return;
     }
-    // rozstawieni po jednej stronie: po dwóch na konsoli, kolejno
-    for( int side = 0; side < 2; ++side ) {
-        std::vector<std::size_t> spread;
-        for( std::size_t k = 0; k < count; ++k ) { if( sides[ k ] == side && own[ k ].spread ) { spread.push_back( k ); } }
-        for( std::size_t n = 0; n + 1 < spread.size(); n += 2 ) {
-            catenary::spread_mounts( *pole, probes[ spread[ n ] ], probes[ spread[ n + 1 ] ], own[ spread[ n ] ], own[ spread[ n + 1 ] ] );
-        }
-        if( false == spread.empty() ) { own[ spread.front() ].console_parts = true; }
-    }
-    // w osi słupa po obu stronach: pary od najdłuższego wysięgu z każdej strony
-    std::array<std::vector<std::size_t>, 2> axial;
-    for( std::size_t k = 0; k < count; ++k ) { if( false == own[ k ].spread ) { axial[ sides[ k ] ].push_back( k ); } }
-    for( auto &list : axial ) {
-        std::ranges::stable_sort( list, [ & ]( std::size_t const L, std::size_t const R ) {
-            return glm::length( glm::dvec2 { wires[ L ].x - axis.x, wires[ L ].z - axis.z } ) > glm::length( glm::dvec2 { wires[ R ].x - axis.x, wires[ R ].z - axis.z } ); } );
-    }
-    for( std::size_t n = 0; n < std::min( axial[ 0 ].size(), axial[ 1 ].size() ); ++n ) {
-        auto const a { axial[ 0 ][ n ] };
-        auto const b { axial[ 1 ][ n ] };
-        if( probes[ a ].values.empty() || probes[ b ].values.empty() ) { continue; }
-        catenary::umbrella_mounts( Catalog, *pole, probes[ a ], probes[ b ], own[ a ], own[ b ] );
-    }
-    own[ 0 ].pole = true;
-    for( std::size_t k = 0; k < count; ++k ) {
-        auto &suspension { Suspensions[ List[ k ] ] };
-        auto const parts { assemble( suspension, Catalog, wires[ k ], ( held[ k ] ? &ropes[ k ] : nullptr ), attach[ k ], &own[ k ] ) };
-        if( parts > 0 ) { ++Assembled; Parts += parts; }
-    }
+    group_members group { List };
+    for( std::size_t k = 0; k < List.size(); ++k ) { probe_member( group, Catalog, k ); }
+    share_consoles( group, *pole );
+    share_umbrellas( group, Catalog, *pole );
+    group.own[ 0 ].pole = true;
+    for( std::size_t k = 0; k < List.size(); ++k ) { count_assembled( assemble_member( group, Catalog, k, nullptr ), Assembled, Parts ); }
 }
 
 // usuwa ze scenerii części wysięgnika podwieszenia
@@ -8762,6 +8810,32 @@ earthing_to_scene( glm::dvec3 const &Point, glm::dvec3 const &Origin, double con
 void feeder_lug_place( std::vector<glm::dvec3> const &Tail, catenary::earthing_line const &Line, glm::dvec3 const &Origin, double Heading,
     std::vector<catenary::cantilever_placement> &Parts );
 
+// osie części Placement w układzie słupa: X przeciwnie do kierunku łańcucha Along (sceneria), Z możliwie w górę
+void
+turn_along_chain( catenary::cantilever_placement &Placement, glm::dvec3 const &Along, glm::dvec3 const &Origin, double const Heading ) {
+    auto const xaxis { -glm::normalize( earthing_to_pole( Along, Origin, Heading, true ) ) };
+    auto zaxis { glm::dvec3 { 0.0, 0.0, 1.0 } - xaxis * xaxis.z };
+    zaxis = glm::length( zaxis ) < 1e-6 ? glm::dvec3 { 0.0, 1.0, 0.0 } : glm::normalize( zaxis );
+    auto const yaxis { glm::cross( zaxis, xaxis ) };
+    std::array<std::array<double, 3>, 3> const axes { { { xaxis.x, xaxis.y, xaxis.z }, { yaxis.x, yaxis.y, yaxis.z }, { zaxis.x, zaxis.y, zaxis.z } } };
+    for( int row = 0; row < 3; ++row ) {
+        for( int column = 0; column < 3; ++column ) { Placement.rotation[ row * 3 + column ] = axes[ column ][ row ]; }
+    }
+}
+
+// prowadzenie liny przez część (zawinięcie końca liny w zacisku): punkty modelu w scenerii. Model: X przeciwnie do "along",
+// Z w górę (prostopadle do "along"); punkty prawie w płaszczyźnie XZ modelu, Y pomijany. Puste - część bez prowadzenia
+std::vector<glm::dvec3>
+link_tail( catenary::earthing_line const &Line, std::string const &Part, glm::dvec3 const &Zero, glm::dvec3 const &Along ) {
+    std::vector<glm::dvec3> tail;
+    auto const guide { Line.guides.find( Part ) };
+    if( guide == Line.guides.end() ) { return tail; }
+    auto up { glm::dvec3 { 0.0, 1.0, 0.0 } - Along * Along.y };
+    up = glm::length( up ) < 1e-6 ? glm::dvec3 { 1.0, 0.0, 0.0 } : glm::normalize( up );
+    for( auto const &point : guide->second ) { tail.push_back( Zero - Along * point[ 0 ] + up * point[ 2 ] ); }
+    return tail;
+}
+
 // łańcuch części końca sekcji od punktu Start w kierunku Way (scenerii); części biegną w -X modelu. Zwraca koniec łańcucha
 glm::dvec3
 earthing_chain( std::vector<catenary::earthing_link> const &Links, glm::dvec3 const &Origin, double const Heading, glm::dvec3 const &Start,
@@ -8769,39 +8843,23 @@ earthing_chain( std::vector<catenary::earthing_link> const &Links, glm::dvec3 co
                 catenary::earthing_line const *Line = nullptr ) {
     auto at { Start };
     auto const way { glm::normalize( Way ) };
-    auto const *catalog { cantilevers() };
-    auto const *line { Line != nullptr ? Line : catalog != nullptr ? catalog->earthing_line() : nullptr };
+    auto const *line { Line };
+    if( auto const *catalog { cantilevers() }; line == nullptr && catalog != nullptr ) { line = catalog->earthing_line(); }
     for( auto const &link : Links ) {
         auto const along { link.reversed ? -way : way };
         auto const zero { link.reversed ? at + way * link.length : at };
-        // prowadzenie liny przez część (zawinięcie końca liny w zacisku): punkty modelu w scenerii. Model: X przeciwnie do "along",
-        // Z w górę (prostopadle do "along"); punkty prawie w płaszczyźnie XZ modelu, Y pomijany
         if( Tails != nullptr && line != nullptr ) {
-            auto const guide { line->guides.find( link.part ) };
-            if( guide != line->guides.end() && false == guide->second.empty() ) {
-                auto up { glm::dvec3 { 0.0, 1.0, 0.0 } - along * along.y };
-                up = glm::length( up ) < 1e-6 ? glm::dvec3 { 1.0, 0.0, 0.0 } : glm::normalize( up );
-                std::vector<glm::dvec3> tail;
-                for( auto const &point : guide->second ) { tail.push_back( zero - along * point[ 0 ] + up * point[ 2 ] ); }
-                Tails->push_back( tail );
-                // kotwienie przewodu wzmacniającego: końcówka 5630 na końcu łuku z zacisku 5180
-                if( line->feeder && link.part.rfind( "5180", 0 ) == 0 ) { feeder_lug_place( tail, *line, Origin, Heading, Parts ); }
-            }
+            auto const tail { link_tail( *line, link.part, zero, along ) };
+            if( false == tail.empty() ) { Tails->push_back( tail ); }
+            // kotwienie przewodu wzmacniającego: końcówka 5630 na końcu łuku z zacisku 5180
+            if( false == tail.empty() && line->feeder && link.part.starts_with( "5180" ) ) { feeder_lug_place( tail, *line, Origin, Heading, Parts ); }
         }
         catenary::cantilever_placement placement;
         placement.role = "earthing_end";
         placement.part = link.part;
         auto const position { earthing_to_pole( zero, Origin, Heading ) };
         placement.position[ 0 ] = position.x; placement.position[ 1 ] = position.y; placement.position[ 2 ] = position.z;
-        // osie części w układzie słupa: X przeciwnie do kierunku łańcucha, Z możliwie w górę
-        auto const xaxis { -glm::normalize( earthing_to_pole( along, Origin, Heading, true ) ) };
-        auto zaxis { glm::dvec3 { 0.0, 0.0, 1.0 } - xaxis * xaxis.z };
-        zaxis = glm::length( zaxis ) < 1e-6 ? glm::dvec3 { 0.0, 1.0, 0.0 } : glm::normalize( zaxis );
-        auto const yaxis { glm::cross( zaxis, xaxis ) };
-        std::array<std::array<double, 3>, 3> const axes { { { xaxis.x, xaxis.y, xaxis.z }, { yaxis.x, yaxis.y, yaxis.z }, { zaxis.x, zaxis.y, zaxis.z } } };
-        for( int row = 0; row < 3; ++row ) {
-            for( int column = 0; column < 3; ++column ) { placement.rotation[ row * 3 + column ] = axes[ column ][ row ]; }
-        }
+        turn_along_chain( placement, along, Origin, Heading );
         Parts.push_back( placement );
         at = at + way * link.length;
     }
