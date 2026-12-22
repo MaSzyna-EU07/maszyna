@@ -598,6 +598,68 @@ void reset()
 	g_loaded = false;
 }
 
+namespace
+{
+
+// what goes on after the keyword of a line, in the space of the file
+std::optional<via> readVia(std::istringstream &Line, scene::layer_context const &Context)
+{
+	via entry;
+	glm::dvec3 point{0.0};
+	Line >> entry.line >> point.x >> point.y >> point.z;
+	if (Line.fail() || entry.line.empty())
+		return std::nullopt;
+	entry.point = Context.to_world(point);
+	return entry;
+}
+
+std::optional<mark> readMark(std::istringstream &Line, scene::layer_context const &Context)
+{
+	std::string keyword;
+	mark entry;
+	glm::dvec3 point{0.0};
+	glm::dvec2 way{0.0, 1.0};
+	Line >> entry.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> entry.km;
+	if (Line.fail() || entry.line.empty() || false == std::isfinite(entry.km))
+		return std::nullopt;
+	while (Line >> keyword)
+		if (keyword == "beyond")
+		{
+			double beyond{0.0};
+			if (Line >> beyond)
+				entry.beyond = beyond;
+		}
+	entry.point = Context.to_world(point);
+	entry.way = plan_of(Context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - entry.point);
+	entry.way = glm::length(entry.way) > 1e-12 ? glm::normalize(entry.way) : glm::dvec2{0.0, 1.0};
+	return entry;
+}
+
+void readLine(std::string const &Text, scene::layer_handle const Layer, scene::layer_context const &Context)
+{
+	std::istringstream line{Text};
+	std::string keyword;
+	line >> keyword;
+	if (keyword == "via")
+	{
+		if (auto entry{readVia(line, Context)})
+		{
+			entry->layer = Layer;
+			g_vias.push_back(std::move(*entry));
+		}
+	}
+	else if (keyword == "mark")
+	{
+		if (auto entry{readMark(line, Context)})
+		{
+			entry->layer = Layer;
+			g_marks.push_back(std::move(*entry));
+		}
+	}
+}
+
+} // namespace
+
 void load()
 {
 	if (g_loaded || scene::Layers.empty())
@@ -610,43 +672,7 @@ void load()
 	{
 		auto const &context{scene::Layers.layer(layer).context_insert()};
 		for (auto const &text : scene::Layers.marked(layer, kMark))
-		{
-			std::istringstream line{text};
-			std::string keyword;
-			mark entry;
-			entry.layer = layer;
-			glm::dvec3 point{0.0};
-			glm::dvec2 way{0.0, 1.0};
-			line >> keyword;
-			if (keyword == "via")
-			{
-				via entry;
-				entry.layer = layer;
-				glm::dvec3 point{0.0};
-				line >> entry.line >> point.x >> point.y >> point.z;
-				if (line.fail() || entry.line.empty())
-					continue;
-				entry.point = context.to_world(point);
-				g_vias.push_back(std::move(entry));
-				continue;
-			}
-			if (keyword != "mark")
-				continue;
-			line >> entry.line >> point.x >> point.y >> point.z >> keyword >> way.x >> way.y >> keyword >> entry.km;
-			if (line.fail() || entry.line.empty() || false == std::isfinite(entry.km))
-				continue;
-			while (line >> keyword)
-				if (keyword == "beyond")
-				{
-					double beyond{0.0};
-					if (line >> beyond)
-						entry.beyond = beyond;
-				}
-			entry.point = context.to_world(point);
-			entry.way = plan_of(context.to_world(point + glm::dvec3{way.x, 0.0, way.y}) - entry.point);
-			entry.way = glm::length(entry.way) > 1e-12 ? glm::normalize(entry.way) : glm::dvec2{0.0, 1.0};
-			g_marks.push_back(std::move(entry));
-		}
+			readLine(text, layer, context);
 	}
 	g_base = current();
 	g_changed = false;
