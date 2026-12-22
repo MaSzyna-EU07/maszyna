@@ -367,6 +367,7 @@ set(SOURCES
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
+"simulation/signals.cpp"
 "simulation/regionrelease.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"

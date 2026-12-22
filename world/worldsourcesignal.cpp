@@ -77,6 +77,11 @@ constexpr auto trait_words{[]() {
 	return words;
 }()};
 
+// in the order of SignalPart
+constexpr std::array<std::string_view, 3> part_words{"lamps", "stripes", "lefttrack"};
+constexpr std::array model_fields{Choosing("part", part_words, "what of the signal the model shows"),
+                                 Naming("model", "model", "the model instance the signal lights")};
+
 // the name of the dark signal among the aspects, whose own name is empty
 constexpr std::string_view dark_word{"dark"};
 
@@ -106,6 +111,7 @@ enum place : std::size_t {
 	speedPlateAt,
 	distanceAt,
 	refersToAt,
+	modelsAt,
 	overridesAt,
 	fieldCount
 };
@@ -129,6 +135,7 @@ constexpr std::array signal_fields{
     Optional(Measured(MakeField("speed plate", FieldKind::integer, "the speed of the indicator which is a plate"), "km/h")),
     Optional(Measured(MakeField("distance", FieldKind::real, "from a warning disc to what it warns of; none for 500"), "m")),
     Optional(Naming("refers to", "signal", "the signal the template of this one names: the next one, or the one a disc tells of")),
+    Listed(Grouping("models", model_fields, "the model instances the signal lights")),
     Listed(Grouping("overrides", override_fields, "what the signal writes and lights in its own way for an aspect"))};
 static_assert(signal_fields.size() == fieldCount);
 constexpr std::array signal_forms{Form{"signal", signal_fields}};
@@ -217,6 +224,15 @@ private:
 	std::size_t m_at;
 };
 
+// a model the signal lights: model <part> <model instance>
+bool readModel(Properties &words, Value &list) {
+	Group group(model_fields.size(), AbsentValue());
+	if (false == (words.Choice(group[0], part_words) && words.Text(group[1])))
+		return false;
+	list.groups.push_back(std::move(group));
+	return true;
+}
+
 // what a signal writes and lights in its own way for an aspect: aspect <name> [cell <command> <value> <value>] [lights <value>...]
 bool readOverride(Properties &words, Value &list) {
 	Group group(override_fields.size(), AbsentValue());
@@ -244,7 +260,7 @@ struct Property {
 };
 constexpr std::array properties{Property{"kind", kindAt},           Property{"system", systemAt},         Property{"lamps", lampsAt},       Property{"stripes", stripesAt},
                                 Property{"arms", armsAt},           Property{"traits", traitListAt},      Property{"speeds", speedsAt},     Property{"speedplate", speedPlateAt},
-                                Property{"distance", distanceAt},   Property{"refersto", refersToAt},     Property{"aspect", overridesAt}};
+                                Property{"distance", distanceAt},   Property{"refersto", refersToAt},     Property{"model", modelsAt},       Property{"aspect", overridesAt}};
 
 bool readProperty(Properties &words, place const field, Value &into) {
 	switch (field) {
@@ -259,6 +275,8 @@ bool readProperty(Properties &words, place const field, Value &into) {
 		return words.Whole(into);
 	case distanceAt:
 		return words.Real(into);
+	case modelsAt:
+		return readModel(words, into);
 	case overridesAt:
 		return readOverride(words, into);
 	default:
@@ -272,7 +290,7 @@ std::string readSignal(std::vector<std::string> const &words, Record &record, st
 		return "not a signal with its place and heading";
 	record.form = 0;
 	record.values.assign(fieldCount, AbsentValue());
-	for (auto const list : {traitListAt, speedsAt, overridesAt})
+	for (auto const list : {traitListAt, speedsAt, modelsAt, overridesAt})
 		record.values[list] = emptyList();
 	record.values[nameAt] = TextValue(words[3]);
 	constexpr std::array numbers{std::pair{1, maxRangeAt}, std::pair{2, minRangeAt}, std::pair{5, xAt}, std::pair{6, yAt}, std::pair{7, zAt}, std::pair{8, headingAt}};
@@ -287,7 +305,7 @@ std::string readSignal(std::vector<std::string> const &words, Record &record, st
 		auto const property{std::ranges::find(properties, std::string_view{word}, &Property::word)};
 		if (property == properties.end())
 			return std::format("an unknown property \"{}\"", word);
-		if (given[property->field] && property->field != overridesAt)
+		if (given[property->field] && property->field != modelsAt && property->field != overridesAt)
 			return std::format("the property {} twice", word);
 		given[property->field] = true;
 		rest.Skip();
@@ -305,6 +323,12 @@ void push(std::vector<std::string> &words, Value const &value) {
 void pushChoices(std::vector<std::string> &words, Value const &value, std::span<std::string_view const> const choices) {
 	for (auto const &item : value.items)
 		words.emplace_back(choices[static_cast<std::size_t>(std::get<std::int64_t>(item))]);
+}
+
+void pushModel(std::vector<std::string> &words, Group const &group) {
+	words.emplace_back("model");
+	pushChoices(words, group[0], part_words);
+	push(words, group[1]);
 }
 
 void pushOverride(std::vector<std::string> &words, Group const &group) {
@@ -331,10 +355,11 @@ std::vector<std::string> signalWords(Record const &record) {
 		push(words, values[field]);
 	for (auto const &property : properties) {
 		auto const &value{values[property.field]};
-		if (property.field == overridesAt) {
-			for (auto const &group : value.groups)
+		for (auto const &group : value.groups) {
+			if (property.field == modelsAt)
+				pushModel(words, group);
+			else
 				pushOverride(words, group);
-			continue;
 		}
 		if (false == value.present || value.items.empty())
 			continue;
@@ -427,7 +452,10 @@ PlacedSignal signalOf(Record const &record) {
 		definition.distance = realOf(values[distanceAt]);
 	if (values[refersToAt].present)
 		definition.refersTo = Lowered(textOf(values[refersToAt]));
+	for (auto const &group : values[modelsAt].groups)
+		signal.models.push_back({static_cast<SignalPart>(wholeOf(group[0])), Lowered(textOf(group[1]))});
 	definition.overrides = overridesOf(values[overridesAt]);
+	signal.record = record;
 	return signal;
 }
 
@@ -461,6 +489,15 @@ std::string ReadSignal(cParser &parser, std::string_view const name, PlacedSigna
 		return std::format("an unknown signalling system \"{}\"", read.system);
 	signal = std::move(read);
 	return {};
+}
+
+std::string SignalStatement(PlacedSignal const &signal) {
+	auto record{signal.record};
+	record.values[xAt] = RealValue(signal.position.x);
+	record.values[yAt] = RealValue(signal.position.y);
+	record.values[zAt] = RealValue(signal.position.z);
+	record.values[headingAt] = RealValue(signal.heading);
+	return world_source_record::Statement(record);
 }
 
 } // namespace world_source_signal

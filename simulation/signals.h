@@ -1,0 +1,113 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <iosfwd>
+#include <map>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "signalling/signalnetwork.h"
+#include "world/Event.h"
+#include "world/worldsourcesignal.h"
+
+// the signals of the scenery written as node ... signal ... endsignal (docs/signalling.md, step 2). each has what the scenery knows
+// a signal of a template by: its memory cell (<name>_sem_mem, of a warning disc <name>_sem_distmem), the event which reads it
+// (<name>_sem_info, <name>_sem_distinfo), and an event for each aspect it can show (<name>_s10,
+// <name>_sz1). it lights the model instances its statement names. what to ask of which signal stays with the
+// events and the scripts of the scenery
+namespace simulation {
+
+// where the signals write what they show: the memory cell and the model instance, by their names
+class SignalOutput
+{
+  public:
+	virtual ~SignalOutput() = default;
+
+	virtual void WriteCell(std::string const &Cell, signalling::SignalCell const &Values) = 0;
+	// the lights of the model as the event lights gives them: -1 leaves one as it is. false where there is no such model
+	virtual bool Light(std::string const &Model, std::span<int const> Values) = 0;
+};
+
+class SignalTable
+{
+  public:
+	// Output has to live as long as the table
+	explicit SignalTable(SignalOutput &Output) : m_output{Output} {}
+
+	// adds a signal, at stop, a block signal at proceed; false where there is one of the name already
+	bool Add(world_source_signal::PlacedSignal Placed);
+	// the events of the aspects the signal can show, by the part after its name: s1, s10, sz1
+	std::vector<std::string_view> EventsOf(std::string_view Name) const;
+	// the part of the names of its cell and of the event reading it after the name of the signal; empty for a signal without a cell
+	std::string_view CellSuffix(std::string_view Name) const;
+	std::string_view ReadingSuffix(std::string_view Name) const;
+
+	// asks the signal by the event of an aspect; false where it can't show it, and it stays at what it showed
+	bool AskByAlias(std::string_view Name, std::string_view Event);
+	// puts out the substitute signals whose time has passed
+	void Update();
+	// writes the cells and the lamps of all of them anew: once the scenery is loaded, and after a region of its logic is. returns
+	// the models the signals name which aren't there, each after its signal
+	std::vector<std::pair<std::string, std::string>> ShowAll();
+
+	bool Empty() const { return m_signals.empty(); }
+	void ExportAsText(std::ostream &Output) const;
+
+	// for a snapshot
+	std::vector<std::string_view> Names() const;
+	signalling::SignalState const *Find(std::string_view Name) const;
+	bool Restore(std::string_view Name, signalling::SignalRequest const &Request, std::optional<double> SubstituteUntil);
+
+  private:
+	struct Entry
+	{
+		world_source_signal::PlacedSignal placed;
+		signalling::SignallingSystem const *system{nullptr};
+		signalling::SignalNetwork *network{nullptr};
+	};
+
+	Entry const *find(std::string_view Name) const;
+	void showChanged();
+	// returns the models it names which aren't there
+	std::vector<std::string> show(std::string_view Name, Entry const &Signal) const;
+
+	SignalOutput &m_output;
+	std::map<std::string, Entry, std::less<>> m_signals;
+	// the signals of each system, by its name: one refers to another of its own system
+	std::map<std::string, std::unique_ptr<signalling::SignalNetwork>, std::less<>> m_networks;
+};
+
+extern SignalTable Signals;
+
+// the event of an aspect of a signal, as the events of the templates: asks the signal for it
+class SignalEvent : public basic_event
+{
+  public:
+	SignalEvent(std::string Signal, std::string Alias);
+
+	void init() override {}
+
+  private:
+	std::string type() const override { return "signal"; }
+	void deserialize_(cParser &Input, scene::scratch_data &Scratchpad) override {}
+	void run_() override;
+	void export_as_text_(std::ostream &Output) const override {}
+
+	std::string m_signal;
+	std::string m_alias;
+};
+
+} // namespace simulation

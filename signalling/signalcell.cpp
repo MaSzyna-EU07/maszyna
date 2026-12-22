@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <utility>
@@ -271,6 +272,21 @@ std::optional<SignalAlias> ReadAlias(std::string_view const Event, SignallingSys
 	result.request.aspect = Aspect{name};
 	result.request.intent = IntentOf(System.Interpret(*result.request.aspect, Signal));
 	result.condition = conditionOf(Event, Signal);
+	return result;
+}
+
+std::vector<std::string_view> AliasesOf(SignallingSystem const &System, Head const &Signal)
+{
+	// those which stand for no aspect of their own, and those of the warning discs and the repeaters, which discAspect() reads
+	static std::vector<std::string_view> const known{[]()
+	{
+		std::vector<std::string_view> names{"uszk", "ciemny", "off", "w24", "w24off", "os1", "os2", "os3", "os4", "os4old", "sp1", "sp2", "sp3", "sp4", "sp4old"};
+		std::ranges::transform(mainAliases, std::back_inserter(names), &AliasSpec::event);
+		std::ranges::transform(shapedDistantAliases, std::back_inserter(names), &AliasSpec::event);
+		return names;
+	}()};
+	std::vector<std::string_view> result;
+	std::ranges::copy_if(known, std::back_inserter(result), [&System, &Signal](std::string_view const Event) { return ReadAlias(Event, System, Signal).has_value(); });
 	return result;
 }
 

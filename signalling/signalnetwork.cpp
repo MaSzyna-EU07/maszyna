@@ -124,6 +124,18 @@ bool SignalNetwork::AskByAlias(std::string_view const Name, std::string_view con
 	return true;
 }
 
+void SignalNetwork::Restore(std::string_view const Name, SignalRequest const &Request, std::optional<double> const SubstituteUntil)
+{
+	auto *signal{find(Name)};
+	if (signal == nullptr)
+		return;
+	signal->state.asked = Request;
+	signal->state.substituteUntil = SubstituteUntil;
+	if (false == std::exchange(signal->changed, true))
+		m_changed.emplace_back(Name);
+	refresh(Name);
+}
+
 void SignalNetwork::Update(double const Now)
 {
 	for (auto const &[name, signal] : m_signals)

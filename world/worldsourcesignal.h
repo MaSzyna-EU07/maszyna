@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -26,15 +27,27 @@ class cParser;
 //
 //   node <max range> <min range> <name> signal <x> <y> <z> <heading> kind <kind> [system <name>] [lamps <letters>]
 //     [stripes <letters>] [arms <count>] [traits <trait>...] [speeds <km/h>...] [speedplate <km/h>] [distance <m>]
-//     [refersto <signal>] [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
+//     [refersto <signal>] [model <part> <model instance>]... [aspect <name|dark> [cell <command> <value> <value>] [lights <value>...]]... endsignal
 //
-// refersto is the signal the template of this one names, only where it names one. the properties may come in any order, each but
-// aspect once; the records write them in the order above. the loader and the check of the records read a signal by the same function
+// refersto is the signal the template of this one names, only where it names one. model names an instance the signal lights, and what
+// of the signal it shows: its lamps, its light stripes (stripes) or the indicator of the track of the other direction (lefttrack); a
+// signal lights no model it doesn't name. the properties may come in any order, each but model and aspect once; the records write them in the order above. the loader and the check of the records read a signal by the same function
 namespace world_source_signal {
 
 inline constexpr std::uint32_t signal_tag{world_cache::four_cc('S', 'G', 'N', 'L')};
 
 world_source_record::Type const &SignalType();
+
+// what of a signal a model instance shows
+enum class SignalPart {
+	lamps,
+	stripes,
+	leftTrack // Ie-1 W24
+};
+struct SignalModel {
+	SignalPart part{SignalPart::lamps};
+	std::string instance;
+};
 
 // a signal as its statement gives it
 struct PlacedSignal {
@@ -43,10 +56,16 @@ struct PlacedSignal {
 	double heading{0.0};
 	std::string system{"pl.ie1"};
 	signalling::SignalDefinition definition;
+	std::vector<SignalModel> models;
+	// the fields it was read from
+	world_source_record::Record record;
 };
 
 // reads a signal from the parser, which stands past the word signal of its header, up to endsignal. the empty string on success, the
 // fault otherwise: the signal isn't made then, and the parser stands past endsignal, or at the end of the text where there is none
 std::string ReadSignal(cParser &parser, std::string_view name, PlacedSignal &signal);
+
+// the statement of the signal, at the place and heading it has now
+std::string SignalStatement(PlacedSignal const &signal);
 
 } // namespace world_source_signal

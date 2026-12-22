@@ -51,7 +51,7 @@ std::string load(std::string const &Words, PlacedSignal &Signal) {
 TEST_CASE("a signal becomes a record, which gives back its statement") {
 	std::vector<std::string> const statements{
 	    "node -1 0 A signal 10.5 0 -3 90 kind main endsignal",
-	    "node -1 0 A signal 10.5 0 -3 90 kind main lamps zpcpb stripes z traits entry shunting speeds 40 60 100 refersto B endsignal",
+	    "node -1 0 A signal 10.5 0 -3 90 kind main lamps zpcpb stripes z traits entry shunting speeds 40 60 100 refersto B model lamps A model stripes As model lefttrack Aw24 endsignal",
 	    "node -1 0 ToA signal 0 0 0 0 kind distant lamps zp distance 700 refersto A endsignal",
 	    "node -1 0 A signal 0 0 0 0 kind main system pl.ie1 arms 2 speedplate 60 endsignal",
 	    "node -1 0 1 signal 0 0 0 0 kind block lamps zcp aspect Sz cell SetVelocity 20 0 lights 0 0 0 0 2 aspect dark cell SetVelocity 0 19 aspect S1 lights 1 -1 endsignal"};
@@ -112,6 +112,8 @@ TEST_CASE("a signal the loader can't read is refused, with its reason, and stays
 	    "0 0 0 0 kind main next B endsignal", // no such property
 	    "0 0 0 0 kind main system xx endsignal",
 	    "0 0 0 0 kind main aspect Sz endsignal",
+	    "0 0 0 0 kind main model A endsignal", // which part of the signal it shows
+	    "0 0 0 0 kind main model lamps endsignal",
 	    "0 0 0 0 kind main aspect Sz cell SetVelocity 20 endsignal",
 	    "0 0 0 0 kind main aspect Sz lights 1 aspect Sz lights 2 endsignal",
 	    "0 0 0 0 kind main"};

@@ -3228,7 +3228,7 @@ event_manager::export_as_text( std::ostream &Output ) const {
 
     Output << "// events\n";
     for( auto const *event : m_events ) {
-        if( event->group() == null_handle ) {
+        if( event->group() == null_handle && event->m_exportable ) {
             event->export_as_text( Output );
         }
     }
