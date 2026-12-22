@@ -773,19 +773,23 @@ class maker
 		}
 	}
 
-	// the face over the opening and over the walls beside it, the cornice on it reaching back over the edge of the hole
-	void headwall(int const Sign)
+	// m the corners of the opening are haunched by
+	double haunchSize() const
 	{
-		auto const fronts{mesh.build("czola", true)};
-		auto const d{Sign * reach_of(Sign)};
-		auto const outward{f.trackside * static_cast<double>(Sign)};
-		auto const ends{half + dim.wall + 0.2};
-		std::vector<double> xs{-ends, -half};
+		if (k == kind::frame)
+			return 0.6;
+		return k == kind::box ? 0.25 : 0.0;
+	}
+
+	// where the face over the opening changes, across the road
+	std::vector<double> frontCorners(double const Ends) const
+	{
+		std::vector<double> xs{-Ends, -half};
 		for (int i = 0; i < spans; ++i)
 		{
 			int const parts{k == kind::arch ? 16 : 1};
 			auto const a{span_start(i)};
-			auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0};
+			auto const haunch{haunchSize()};
 			if (i > 0)
 				xs.push_back(a);
 			if (haunch > 0.0)
@@ -796,27 +800,57 @@ class maker
 			if (i + 1 < spans)
 				xs.push_back(a + clear);
 		}
-		xs.insert(xs.end(), {half, ends});
-		auto const opening = [this, &d](double const X) {
+		xs.insert(xs.end(), {half, Ends});
+		return xs;
+	}
+
+	void frontFace(structure::builder const &Fronts, int const Sign, double const D, std::vector<double> const &Xs) const
+	{
+		auto const outward{f.trackside * static_cast<double>(Sign)};
+		auto const opening = [this, D](double const X) {
 			for (int i = 0; i < spans; ++i)
 				if (X >= span_start(i) - 1e-6 && X <= span_start(i) + clear + 1e-6)
 					return opening_at(X);
-			return f.floor(f.s_at(X, d)) - kFooting;
+			return f.floor(f.s_at(X, D)) - kFooting;
 		};
-		for (std::size_t j = 0; j + 1 < xs.size(); ++j)
+		for (std::size_t j = 0; j + 1 < Xs.size(); ++j)
 		{
-			auto const x0{xs[j]};
-			auto const x1{xs[j + 1]};
+			auto const x0{Xs[j]};
+			auto const x1{Xs[j + 1]};
 			auto const mid{0.5 * (x0 + x1)};
 			auto const inside{std::abs(mid) < half};
 			if (k == kind::slab && inside)
 				continue; // the edge of the slab and the headwall over it stand there
-			auto const b0{inside ? opening(x0 + 1e-4) : f.floor(f.s_at(x0, d)) - kFooting};
-			auto const b1{inside ? opening(x1 - 1e-4) : f.floor(f.s_at(x1, d)) - kFooting};
+			auto const b0{inside ? opening(x0 + 1e-4) : f.floor(f.s_at(x0, D)) - kFooting};
+			auto const b1{inside ? opening(x1 - 1e-4) : f.floor(f.s_at(x1, D)) - kFooting};
 			// a slab: under it the abutments end at their caps, the slab's own edge stands out in front
 			auto const head{k == kind::slab && false == inside ? soffit - 0.05 - 0.3 : top};
-			fronts.quad(f.node(x0, d, b0), f.node(x1, d, b1), f.node(x1, d, head), f.node(x0, d, head), outward);
+			Fronts.quad(f.node(x0, D, b0), f.node(x1, D, b1), f.node(x1, D, head), f.node(x0, D, head), outward);
 		}
+	}
+
+	// the earth over the structure meets the back of the cornice: heaped from it towards the track
+	void corniceSkirt(int const Sign, double const Ends, double const Back, double const Height)
+	{
+		skirt_line line;
+		auto const toward{glm::normalize(f.place(0.0, f.s_at(0.0, Back - Sign)) - f.place(0.0, f.s_at(0.0, Back)))};
+		int const pieces{std::max(2, static_cast<int>(std::ceil(2.0 * Ends / 0.5)))};
+		for (int i = 0; i <= pieces; ++i)
+		{
+			auto const x{-Ends + 2.0 * Ends * i / pieces};
+			line.points.push_back(f.lift(f.place(x, f.s_at(x, Back)), Height));
+			line.outward.push_back(toward);
+		}
+		out.skirts.push_back(std::move(line));
+	}
+
+	// the face over the opening and over the walls beside it, the cornice on it reaching back over the edge of the hole
+	void headwall(int const Sign)
+	{
+		auto const fronts{mesh.build("czola", true)};
+		auto const d{Sign * reach_of(Sign)};
+		auto const ends{half + dim.wall + 0.2};
+		frontFace(fronts, Sign, d, frontCorners(ends));
 		if (k == kind::slab)
 			slab_edge(Sign);
 		// the cornice: out of the face a little, back over the edge of the hole, the full width over the wings' starts
@@ -825,19 +859,7 @@ class maker
 		auto const cornice_top{top + kCoping};
 		std::array<glm::dvec2, 4> const plan{f.place(-ends, f.s_at(-ends, back)), f.place(ends, f.s_at(ends, back)), f.place(ends, f.s_at(ends, front)), f.place(-ends, f.s_at(-ends, front))};
 		block(mesh.build("gzymsy", true), plan, top, cornice_top);
-		// the earth over the structure meets the back of the cornice: heaped from it towards the track
-		{
-			skirt_line line;
-			auto const toward{glm::normalize(f.place(0.0, f.s_at(0.0, back - Sign)) - f.place(0.0, f.s_at(0.0, back)))};
-			int const pieces{std::max(2, static_cast<int>(std::ceil(2.0 * ends / 0.5)))};
-			for (int i = 0; i <= pieces; ++i)
-			{
-				auto const x{-ends + 2.0 * ends * i / pieces};
-				line.points.push_back(f.lift(f.place(x, f.s_at(x, back)), cornice_top));
-				line.outward.push_back(toward);
-			}
-			out.skirts.push_back(std::move(line));
-		}
+		corniceSkirt(Sign, ends, back, cornice_top);
 		// the ring of an arch standing out of the face, the stones of it seen
 		if (k == kind::arch)
 			archivolt(Sign);
