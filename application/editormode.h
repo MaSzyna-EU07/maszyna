@@ -3744,6 +3744,28 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// a step of the tracks, the roads and the nodes, its includes restored already
 	bool restore_whole_step(EditorSnapshot &snap, bool const Undone);
 	void redo_delete(EditorSnapshot const &snap);
+	// the parts of update(), in the order they are done
+	// the drives of the switches go to the tips of their blades, the ones without their switches are told; once
+	void check_drives_once();
+	void tell_orphan_note();
+	// the buttons of the mouse let go where the editor didn't see it
+	void release_missed_buttons();
+	// the routines of the fixed step, 50 Hz
+	void fixed_step();
+	// the selection is dropped with its layer, a changed include applied, the models let go destroyed
+	void settle_selection();
+	void retire_models();
+	void draw_terrain_aids(double const Deltatime);
+	// chunks of the terrain which came since put the imagery onto them
+	void ground_arrivals();
+	void draw_track_aids();
+	void update_track_tab_tools();
+	void update_track_followers();
+	void update_cab_view();
+	void switch_cab_view(bool const Shown);
+	void tell_workspace();
+	// what follows the start of the frame: the catenary, the bindings and the templates looked for in the background
+	void prepare_scene();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

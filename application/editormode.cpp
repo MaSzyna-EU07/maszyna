@@ -1478,80 +1478,42 @@ void editor_mode::redo_one()
     ui()->set_node(m_node);
 }
 
-bool editor_mode::update()
+void editor_mode::check_drives_once()
 {
-    frame_steps steps;
-    // the catenary doesn't need the far tracks drawn (50 km of them cost a lot in a big scenery)
-    Global.editor_tracks = (current_work_area() == work_area::tracks);
-    selftest_step();
-    steps.step("selftest");
-    thumbnails_trim();
-    if (auto const compiled{sourceCompile.Poll()}; compiled.has_value())
+    if (m_drives_checked)
+        return;
+    EditorIncludes.start();
+    if (false == EditorIncludes.scanned())
+        return;
+    m_drives_checked = true;
+    if (auto const moved{drives_to_blade_tips()}; moved > 0)
     {
-        ui()->set_status(compiled->text, compiled->failed);
-        WriteLog("Editor: " + compiled->text, logtype::generic);
+        auto const text{format(STR_P("The drive of %zu switch is moved to the tips of its blades", "The drives of %zu switches are moved to the tips of their blades", static_cast<long long>(moved)), moved)};
+        ui()->set_status(text, false);
+        WriteLog("Editor: " + text, logtype::generic);
     }
-    // the drives of the switches go to the tips of their blades once, as the templates of the scenery are known
-    if (false == m_drives_checked)
+    // the drives left without their switches are told once, as the scenery is opened
+    if (auto const stray{stray_drives().size()}; stray > 0)
     {
-        EditorIncludes.start();
-        if (EditorIncludes.scanned())
-        {
-            m_drives_checked = true;
-            if (auto const moved{drives_to_blade_tips()}; moved > 0)
-            {
-                auto const text{format(STR_P("The drive of %zu switch is moved to the tips of its blades", "The drives of %zu switches are moved to the tips of their blades", static_cast<long long>(moved)), moved)};
-                ui()->set_status(text, false);
-                WriteLog("Editor: " + text, logtype::generic);
-            }
-            // the drives left without their switches are told once, as the scenery is opened
-            if (auto const stray{stray_drives().size()}; stray > 0)
-            {
-                auto const text{format(STR_P("%zu switch drive has no switch of its name: it's listed in the switch tool and marked red in the view",
-                                             "%zu switch drives have no switch of their names: they're listed in the switch tool and marked red in the view", static_cast<long long>(stray)),
-                                       stray)};
-                ui()->set_notice(text);
-                WriteLog("Editor: " + text, logtype::generic);
-            }
-        }
+        auto const text{format(STR_P("%zu switch drive has no switch of its name: it's listed in the switch tool and marked red in the view",
+                                     "%zu switch drives have no switch of their names: they're listed in the switch tool and marked red in the view", static_cast<long long>(stray)),
+                               stray)};
+        ui()->set_notice(text);
+        WriteLog("Editor: " + text, logtype::generic);
     }
-    // after the tool has told its own status
-    if (false == m_orphan_note.empty())
-    {
-        ui()->set_notice(m_orphan_note);
-        WriteLog("Editor: " + m_orphan_note);
-        m_orphan_note.clear();
-    }
-    if (m_vehicle.take_leave())
-    {
-        Application.pop_mode();
-        return true;
-    }
+}
 
-    steps.step("start");
-    Timer::UpdateTimers(true);
-    move_thrown_switches();
+void editor_mode::tell_orphan_note()
+{
+    if (m_orphan_note.empty())
+        return;
+    ui()->set_notice(m_orphan_note);
+    WriteLog("Editor: " + m_orphan_note);
+    m_orphan_note.clear();
+}
 
-    simulation::State.update_clocks();
-    simulation::Environment.update();
-    // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
-    if (simulation::is_ready)
-        catenary_scene_frame(Global.pCamera.Pos);
-    // bindings are matched with the objects by their locations, before anything gets moved
-    if (false == m_bindings_loaded && simulation::is_ready)
-        infra_load();
-    // the templates are looked for in the background from the start, for the tools to have them at hand
-    if (simulation::is_ready)
-    {
-        EditorIncludes.start();
-        EditorIncludes.poll();
-    }
-
-    auto const deltarealtime = Timer::GetDeltaRenderTime();
-    // the whole frame before, drawing included: one slow where its update wasn't took the time drawing
-    if (deltarealtime > 0.15 && simulation::is_ready)
-        WriteLog(std::format("Editor: slow frame before, {} ms in all", static_cast<int>(deltarealtime * 1000.0)), logtype::generic);
-
+void editor_mode::release_missed_buttons()
+{
     // reconcile camera fly-mode with the real right-button state. ImGui is always fed the button
     // events (even when it captures the mouse), so io.MouseDown[1] is authoritative; if a release
     // was swallowed by an ImGui window while flying, force the editor out of fly-mode here so the
@@ -1576,48 +1538,41 @@ bool editor_mode::update()
         m_dragging = false;
         m_input.mouse.button(GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE);
     }
-    terrain_history_step();
-    steps.step("simulation");
+}
 
-    // fixed step render time routines (50 Hz)
-    fTime50Hz += deltarealtime; // accumulate even when paused to keep frame reads stable
-    while (fTime50Hz >= 1.0 / 50.0)
-    {
+void editor_mode::fixed_step()
+{
 #ifdef _WIN32
-        Console::Update();
+    Console::Update();
 #endif
-        m_userinterface->update();
+    m_userinterface->update();
 
-        if (mouseHold)
-        {
-            // process continuous brush placement
-            if(ui()->mode() == nodebank_panel::BRUSH)
-                handle_brush_mouse_hold(GLFW_REPEAT, GLFW_MOUSE_BUTTON_LEFT);
-        }
-        else
-        {
-            // the button let go: the stroke's models make one step of the history
-            end_brush_stroke();
-        }
-
-        // decelerate camera velocity with thresholding
-        Camera.Velocity *= 0.65f;
-        if (std::abs(Camera.Velocity.x) < 0.01)
-            Camera.Velocity.x = 0.0;
-        if (std::abs(Camera.Velocity.y) < 0.01)
-            Camera.Velocity.y = 0.0;
-        if (std::abs(Camera.Velocity.z) < 0.01)
-            Camera.Velocity.z = 0.0;
-
-        fTime50Hz -= 1.0 / 50.0;
- 
+    if (mouseHold)
+    {
+        // process continuous brush placement
+        if(ui()->mode() == nodebank_panel::BRUSH)
+            handle_brush_mouse_hold(GLFW_REPEAT, GLFW_MOUSE_BUTTON_LEFT);
+    }
+    else
+    {
+        // the button let go: the stroke's models make one step of the history
+        end_brush_stroke();
     }
 
-    steps.step("ui");
-    // variable step routines
-    update_camera(deltarealtime);
-    steps.step("camera");
+    // decelerate camera velocity with thresholding
+    Camera.Velocity *= 0.65f;
+    if (std::abs(Camera.Velocity.x) < 0.01)
+        Camera.Velocity.x = 0.0;
+    if (std::abs(Camera.Velocity.y) < 0.01)
+        Camera.Velocity.y = 0.0;
+    if (std::abs(Camera.Velocity.z) < 0.01)
+        Camera.Velocity.z = 0.0;
 
+    fTime50Hz -= 1.0 / 50.0;
+}
+
+void editor_mode::settle_selection()
+{
     // drop the selection if its layer was hidden or locked in the meantime
     if (m_node != nullptr && false == scene::Layers.editable(m_node))
     {
@@ -1642,6 +1597,10 @@ bool editor_mode::update()
     // the gizmo let go of a signal while it wasn't drawn
     if (false == m_gizmo_using)
         signal_gizmo_end();
+}
+
+void editor_mode::retire_models()
+{
     // models replaced after changes of includes are destroyed once the renderer can't have them among its pick candidates
     for (auto &retired : m_retired)
     {
@@ -1651,21 +1610,13 @@ bool editor_mode::update()
         }
     }
     std::erase_if(m_retired, [](std::pair<TAnimModel *, int> const &Retired) { return Retired.second <= 0; });
+}
 
-    simulation::Region->update_sounds();
-    audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
-
-    GfxRenderer->Update(deltarealtime);
-    steps.step("renderer");
-
-    simulation::is_ready = true;
-
-    // note: the streamer is advanced centrally in the application main loop (so it runs in every
-    // mode), using the published Global.pCamera; nothing to do here
-
+void editor_mode::draw_terrain_aids(double const Deltatime)
+{
     // the brush of the terrain works while the left mouse button is held
     if (terrain_brush() && mouseHold)
-        handle_terrain_brush(deltarealtime);
+        handle_terrain_brush(Deltatime);
     else
         m_terrain_stroke = false;
     if (m_terrain_open)
@@ -1675,8 +1626,10 @@ bool editor_mode::update()
     // the area, the lines of the railway map and the tracks designed from them, while its window is open
     if (m_rails_open)
         draw_rails_preview(ImGui::GetBackgroundDrawList());
+}
 
-    // --- geoportal orthophoto: streamed around the camera, drawn beneath the other overlays ---
+void editor_mode::ground_arrivals()
+{
     // chunks of the terrain come from the files and from the model: the imagery lying at guessed heights goes onto them
     // and so do the squares of the model it lies on meanwhile
     auto const resident{m_streamer.resident()};
@@ -1689,6 +1642,207 @@ bool editor_mode::update()
     }
     m_ortho_resident = resident;
     m_ortho_waiting = waiting;
+}
+
+void editor_mode::draw_track_aids()
+{
+    if (ui()->mode() == nodebank_panel::TRACK)
+    {
+        draw_track_lines();
+        draw_track_labels();
+        draw_track_legend();
+    }
+    else if (Global.EditorOrtho && Global.EditorOrthoTracks > 1)
+        draw_track_lines();
+    if (selected_track())
+        draw_track_overlay();
+    if (route_active())
+        draw_route_overlay();
+    if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::straights)
+        draw_straights_overlay();
+}
+
+void editor_mode::update_track_tab_tools()
+{
+    if (m_track_tab == track_tab::turntable)
+        draw_turntable_overlay();
+    if (m_track_tab == track_tab::signals)
+    {
+        signal_refresh();
+        signal_move_update();
+        draw_signal_overlay();
+    }
+    if (m_track_tab == track_tab::catenary)
+    {
+        catenary_drag_update();
+        draw_catenary_overlay();
+    }
+    m_parallel.draw_overlay();
+    if (m_track_tab == track_tab::lineside)
+    {
+        m_hekto.draw_overlay();
+        m_fouling.draw_overlay();
+        m_vehicle.draw_overlay();
+    }
+}
+
+void editor_mode::update_track_followers()
+{
+    if (m_nmt_state.grade_lines_dirty)
+    {
+        m_nmt_state.grade_lines_dirty = false;
+        grade_lines_store();
+    }
+    m_nmt_state.grade_line_replaced.clear();
+    m_srk.update();
+    kilometrage::follow(m_track_edits);
+    m_km.update();
+    m_atp.update();
+    if (m_atp.Grabbing())
+    {
+        auto const under{track_under_cursor()};
+        m_atp.Drag(under.track, under.point);
+    }
+}
+
+void editor_mode::switch_cab_view(bool const Shown)
+{
+    auto const &panel{ui()->model_panel()};
+    // the view from the cab has the vehicle as the owner of the camera (the sounds and the drops on the glass go by it), the
+    // free view none
+    m_cabview = Shown;
+    FreeFlyModeFlag = false == Shown;
+    display_cab(Shown ? panel.vehicle() : nullptr);
+    if (false == Shown)
+    {
+        // the free camera has its angles in the world: the line it looked along in the cab is turned into them
+        if (Camera.m_owner != nullptr)
+        {
+            auto const ahead{Camera.LookAt - Camera.Pos};
+            Camera.Angle.y += static_cast<float>(std::atan2(-ahead.x, -ahead.z));
+        }
+        Camera.m_owner = nullptr;
+    }
+    else if (Camera.m_owner != panel.vehicle())
+    {
+        Camera.m_owner = panel.vehicle();
+        Camera.m_owneroffset = simulation::Train->pMechSittingPosition;
+    }
+    Global.pCamera = Camera;
+}
+
+void editor_mode::update_cab_view()
+{
+    auto const &panel{ui()->model_panel()};
+    auto const cabview{m_models_open && panel.shows_cab() && simulation::Train != nullptr && simulation::Train->Dynamic() == panel.vehicle()};
+    if (cabview != m_cabview)
+        switch_cab_view(cabview);
+    if (m_cabview)
+    {
+        // the train isn't updated here: the lamps and the light of the cab follow their switches all the same
+        simulation::Train->UpdateCabLightsForEditor();
+        ui()->model_panel().ShowLampTests();
+    }
+}
+
+void editor_mode::tell_workspace()
+{
+    using enum editor_ui::workspace;
+    if (m_models_open)
+        ui()->set_workspace(models);
+    else if (m_terrain_open)
+        ui()->set_workspace(terrain);
+    else if (m_power_open)
+        ui()->set_workspace(power);
+    else
+        ui()->set_workspace(m_roadtool.window ? roads : none);
+}
+
+void editor_mode::prepare_scene()
+{
+    // the catenary follows a change of the air temperature a piece at a time, the nearest to the camera first
+    if (simulation::is_ready)
+        catenary_scene_frame(Global.pCamera.Pos);
+    // bindings are matched with the objects by their locations, before anything gets moved
+    if (false == m_bindings_loaded && simulation::is_ready)
+        infra_load();
+    // the templates are looked for in the background from the start, for the tools to have them at hand
+    if (simulation::is_ready)
+    {
+        EditorIncludes.start();
+        EditorIncludes.poll();
+    }
+}
+
+bool editor_mode::update()
+{
+    frame_steps steps;
+    // the catenary doesn't need the far tracks drawn (50 km of them cost a lot in a big scenery)
+    Global.editor_tracks = (current_work_area() == work_area::tracks);
+    selftest_step();
+    steps.step("selftest");
+    thumbnails_trim();
+    if (auto const compiled{sourceCompile.Poll()}; compiled.has_value())
+    {
+        ui()->set_status(compiled->text, compiled->failed);
+        WriteLog("Editor: " + compiled->text, logtype::generic);
+    }
+    check_drives_once();
+    // after the tool has told its own status
+    tell_orphan_note();
+    if (m_vehicle.take_leave())
+    {
+        Application.pop_mode();
+        return true;
+    }
+
+    steps.step("start");
+    Timer::UpdateTimers(true);
+    move_thrown_switches();
+
+    simulation::State.update_clocks();
+    simulation::Environment.update();
+    prepare_scene();
+
+    auto const deltarealtime = Timer::GetDeltaRenderTime();
+    // the whole frame before, drawing included: one slow where its update wasn't took the time drawing
+    if (deltarealtime > 0.15 && simulation::is_ready)
+        WriteLog(std::format("Editor: slow frame before, {} ms in all", static_cast<int>(deltarealtime * 1000.0)), logtype::generic);
+
+    release_missed_buttons();
+    terrain_history_step();
+    steps.step("simulation");
+
+    // fixed step render time routines (50 Hz)
+    fTime50Hz += deltarealtime; // accumulate even when paused to keep frame reads stable
+    while (fTime50Hz >= 1.0 / 50.0)
+    {
+        fixed_step();
+    }
+
+    steps.step("ui");
+    // variable step routines
+    update_camera(deltarealtime);
+    steps.step("camera");
+
+    settle_selection();
+    retire_models();
+
+    simulation::Region->update_sounds();
+    audio::renderer.update(Global.iPause ? 0.0 : deltarealtime);
+
+    GfxRenderer->Update(deltarealtime);
+    steps.step("renderer");
+
+    simulation::is_ready = true;
+
+    // note: the streamer is advanced centrally in the application main loop (so it runs in every
+    // mode), using the published Global.pCamera; nothing to do here
+
+    draw_terrain_aids(deltarealtime);
+
+    // --- geoportal orthophoto: streamed around the camera, drawn beneath the other overlays ---
+    ground_arrivals();
     steps.step("terrain");
     m_orthophoto.update(Camera.Pos);
     steps.step("orthophoto");
@@ -1717,20 +1871,7 @@ bool editor_mode::update()
 
     render_track_inspector();
     steps.step("inspector");
-    if (ui()->mode() == nodebank_panel::TRACK)
-    {
-        draw_track_lines();
-        draw_track_labels();
-        draw_track_legend();
-    }
-    else if (Global.EditorOrtho && Global.EditorOrthoTracks > 1)
-        draw_track_lines();
-    if (selected_track())
-        draw_track_overlay();
-    if (route_active())
-        draw_route_overlay();
-    if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::straights)
-        draw_straights_overlay();
+    draw_track_aids();
     steps.step("track lines");
     if (ui()->mode() == nodebank_panel::TRACK)
     {
@@ -1741,26 +1882,7 @@ bool editor_mode::update()
         point_drag_update();
         switch_slide_update();
         draw_switch_slide();
-        if (m_track_tab == track_tab::turntable)
-            draw_turntable_overlay();
-        if (m_track_tab == track_tab::signals)
-        {
-            signal_refresh();
-            signal_move_update();
-            draw_signal_overlay();
-        }
-        if (m_track_tab == track_tab::catenary)
-        {
-            catenary_drag_update();
-            draw_catenary_overlay();
-        }
-        m_parallel.draw_overlay();
-        if (m_track_tab == track_tab::lineside)
-        {
-            m_hekto.draw_overlay();
-            m_fouling.draw_overlay();
-            m_vehicle.draw_overlay();
-        }
+        update_track_tab_tools();
         render_track_context();
         steps.step("context");
         update_build_tools();
@@ -1782,21 +1904,7 @@ bool editor_mode::update()
         steps.step("speed");
         m_joints.update();
         steps.step("joints");
-        if (m_nmt_state.grade_lines_dirty)
-        {
-            m_nmt_state.grade_lines_dirty = false;
-            grade_lines_store();
-        }
-        m_nmt_state.grade_line_replaced.clear();
-        m_srk.update();
-        kilometrage::follow(m_track_edits);
-        m_km.update();
-        m_atp.update();
-        if (m_atp.Grabbing())
-        {
-            auto const under{track_under_cursor()};
-            m_atp.Drag(under.track, under.point);
-        }
+        update_track_followers();
         steps.step("srk km");
         draw_track_hints();
         draw_empty_scenery_hint();
@@ -1828,49 +1936,8 @@ bool editor_mode::update()
     draw_road_overlay();
     // the roads and the terrain are fields of work, their tools are drawn in the tool options window in place of the edit mode ones
     // the cab of the vehicle driven is drawn while it's edited in the field of work of the models, as from the seat of the driver
-    {
-        auto const &panel{ui()->model_panel()};
-        auto const cabview{m_models_open && panel.shows_cab() && simulation::Train != nullptr && simulation::Train->Dynamic() == panel.vehicle()};
-        if (cabview != m_cabview)
-        {
-            // the view from the cab has the vehicle as the owner of the camera (the sounds and the drops on the glass go by it), the
-            // free view none
-            m_cabview = cabview;
-            FreeFlyModeFlag = false == cabview;
-            display_cab(cabview ? panel.vehicle() : nullptr);
-            if (false == cabview)
-            {
-                // the free camera has its angles in the world: the line it looked along in the cab is turned into them
-                if (Camera.m_owner != nullptr)
-                {
-                    auto const ahead{Camera.LookAt - Camera.Pos};
-                    Camera.Angle.y += static_cast<float>(std::atan2(-ahead.x, -ahead.z));
-                }
-                Camera.m_owner = nullptr;
-            }
-            else if (Camera.m_owner != panel.vehicle())
-            {
-                Camera.m_owner = panel.vehicle();
-                Camera.m_owneroffset = simulation::Train->pMechSittingPosition;
-            }
-            Global.pCamera = Camera;
-        }
-        if (m_cabview)
-        {
-            // the train isn't updated here: the lamps and the light of the cab follow their switches all the same
-            simulation::Train->UpdateCabLightsForEditor();
-            ui()->model_panel().ShowLampTests();
-        }
-    }
-    ui()->set_workspace([this]() {
-        if (m_models_open)
-            return editor_ui::workspace::models;
-        if (m_terrain_open)
-            return editor_ui::workspace::terrain;
-        if (m_power_open)
-            return editor_ui::workspace::power;
-        return m_roadtool.window ? editor_ui::workspace::roads : editor_ui::workspace::none;
-    }());
+    update_cab_view();
+    tell_workspace();
     // the power lines: the poles and the lines over the view, what's under the cursor
     if (m_power_open)
         power_update();
