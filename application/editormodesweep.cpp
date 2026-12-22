@@ -2273,7 +2273,7 @@ bool editor_mode::render_bend_anchors()
 }
 
 // draws the track the model is bent along, and the others by it to lay it along instead. returns: true if another one was picked
-bool editor_mode::render_bend_track(sweep_node const &Sweep, sweep_node::state &State)
+bool editor_mode::render_bend_track(sweep_node const &Sweep, sweep_node::state &State) const
 {
 	auto const &tool{m_bend};
 	bool changed{false};
@@ -2328,7 +2328,7 @@ bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &
 }
 
 // a platform: its edge kept at the distance chosen from the track, set back in the curves
-bool editor_mode::render_bend_platform(sweep_node::state &State)
+bool editor_mode::render_bend_platform(sweep_node::state &State) const
 {
 	bool changed{false};
 	auto platform{State.platform};

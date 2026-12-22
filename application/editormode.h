@@ -4353,9 +4353,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the line a model is laid on where it stands
 	struct bend_line;
 	bool render_bend_anchors();
-	bool render_bend_track(sweep_node const &Sweep, sweep_node::state &State);
+	bool render_bend_track(sweep_node const &Sweep, sweep_node::state &State) const;
 	bool render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
-	bool render_bend_platform(sweep_node::state &State);
+	bool render_bend_platform(sweep_node::state &State) const;
 	bool render_bend_settings(sweep_node const &Sweep, sweep_node::state &State, double const Stretch);
 	void render_bend_end(sweep_node &Sweep, float const Half);
 	void render_bend_edited(sweep_node &Sweep);
