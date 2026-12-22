@@ -207,32 +207,12 @@ TSubModel *cabRoot(TDynamicObject const &vehicle)
 
 } // namespace
 
-std::vector<MaterialLook> LookAt(TSubModel *root, MaterialAccess const &access)
+ShaderAccess Masks::shaders() const
 {
-	std::vector<MaterialLook> looks;
-	if (false == bool(access))
-		return looks;
-	VisitSubmodels(root, [&looks, &access](TSubModel const *submodel) {
-		if ((submodel->m_material == null_handle) || (submodel->m_material <= 0) || (submodel->eType != GL_TRIANGLES))
-			return;
-		auto const material{static_cast<std::size_t>(submodel->m_material)};
-		if (std::ranges::any_of(looks, [material](MaterialLook const &known) { return known.material == material; }))
-			return;
-		auto const *opengl{access(material)};
-		looks.emplace_back(submodel, material, (opengl != nullptr) ? opengl->shader.get() : nullptr);
-	});
-	return looks;
-}
-
-bool LooksChanged(std::vector<MaterialLook> const &looks, MaterialAccess const &access)
-{
-	return bool(access) && std::ranges::any_of(looks, [&access](MaterialLook const &look) {
-		auto const material{static_cast<std::size_t>(look.submodel->m_material)};
-		if (material != look.material)
-			return true;
-		auto const *opengl{access(material)};
-		return ((opengl != nullptr) ? opengl->shader.get() : nullptr) != look.shader;
-	});
+	return [this](std::size_t const material) -> gfx::shader_program const * {
+		auto const *opengl{materialAccess(material)};
+		return (opengl != nullptr) ? opengl->shader.get() : nullptr;
+	};
 }
 
 Masks::~Masks()
@@ -403,7 +383,7 @@ bool Masks::rebuild(CabMasks &cab, TDynamicObject const &vehicle) const
 {
 	auto const shown{cab.shown};
 	forget(cab);
-	cab.looks = LookAt(cabRoot(vehicle), materialAccess);
+	cab.looks = LookAt(cabRoot(vehicle), shaders());
 	return prepare(cab, vehicle, channelsOf(vehicle)) || shown;
 }
 
@@ -422,7 +402,7 @@ Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
 	added.vehicle = &vehicle;
 	added.model = model;
 	added.slot = slot;
-	added.looks = LookAt(cabRoot(vehicle), materialAccess);
+	added.looks = LookAt(cabRoot(vehicle), shaders());
 	prepare(added, vehicle, channelsOf(vehicle));
 	return added;
 }
@@ -472,7 +452,7 @@ bool Masks::Update(TDynamicObject const *vehicle)
 	auto &seen{*seenCab};
 	// the weather changed the materials of the cab or their shaders (a glass with a mask of the wipers only in the rain, one in
 	// another unit): the glasses found again, of a cab with the rubbers of its blades
-	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, materialAccess))
+	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, shaders()))
 		changed = rebuild(seen, *vehicle) || changed;
 	// the channels follow other wipers (another cab taken, or one activated): the rubbers of those, or the textures of the masks
 	if (auto const channels{channelsOf(*vehicle)}; channels != seen.channels)

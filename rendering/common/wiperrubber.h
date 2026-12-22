@@ -322,21 +322,54 @@ Shape Of(TDynamicObject const &vehicle, int wiper);
 // the materials of the manager of the renderer, by their handles
 using MaterialAccess = std::function<opengl_material *(std::size_t)>;
 
+// the shader of a material by its handle, null without one
+using ShaderAccess = std::function<gfx::shader_program const *(std::size_t)>;
+
 // a material the triangles of a model are drawn with, and the shader it had when looked at. A change of the weather fills a
 // material anew in place (opengl_material::update()) with the shader of the new weather, or gives a submodel another material,
-// so a glass may gain a mask of the wipers, lose it, or have it in another unit
+// so a glass may gain a mask of the wipers, lose it, or have it in another unit. One submodel is kept for each material: a
+// change given only to another submodel of the same material isn't seen (nothing in the game does that to a cab)
 struct MaterialLook
 {
-	TSubModel const *submodel{nullptr}; // a submodel drawn with it
+	int const *slot{nullptr}; // the material of a submodel drawn with it (TSubModel::m_material)
 	std::size_t material{0};
 	gfx::shader_program const *shader{nullptr};
 };
 
-// the materials of the triangles under root, one entry a material, with their shaders now
-std::vector<MaterialLook> LookAt(TSubModel *root, MaterialAccess const &access);
+namespace detail
+{
+template <typename Submodel> void lookAt(Submodel *submodel, ShaderAccess const &shaderOf, std::vector<MaterialLook> &looks)
+{
+	for (; submodel != nullptr; submodel = submodel->NextGet())
+	{
+		lookAt(submodel->ChildGet(), shaderOf, looks);
+		if ((submodel->m_material <= 0) || (submodel->eType != GL_TRIANGLES))
+			continue;
+		auto const material{static_cast<std::size_t>(submodel->m_material)};
+		if (std::ranges::none_of(looks, [material](MaterialLook const &known) { return known.material == material; }))
+			looks.emplace_back(&submodel->m_material, material, shaderOf(material));
+	}
+}
+} // namespace detail
+
+// the materials of the triangles under root, one entry a material, with their shaders now (TSubModel, a template so that this
+// header needs no model)
+template <typename Submodel> std::vector<MaterialLook> LookAt(Submodel *root, ShaderAccess const &shaderOf)
+{
+	std::vector<MaterialLook> looks;
+	if (shaderOf)
+		detail::lookAt(root, shaderOf, looks);
+	return looks;
+}
 
 // whether a submodel of looks is now drawn with another material, or its material has another shader
-bool LooksChanged(std::vector<MaterialLook> const &looks, MaterialAccess const &access);
+inline bool LooksChanged(std::vector<MaterialLook> const &looks, ShaderAccess const &shaderOf)
+{
+	return shaderOf && std::ranges::any_of(looks, [&shaderOf](MaterialLook const &look) {
+		auto const material{static_cast<std::size_t>(*look.slot)};
+		return (material != look.material) || (shaderOf(material) != look.shader);
+	});
+}
 
 // the eye the masks of the rubbers of vehicle are seen from: the place of the driver in its cab (TTrain::pMechOffset, model space;
 // it moves only when the driver moves in the cab), false when the camera isn't in its cab
@@ -426,6 +459,8 @@ class Masks
 	// the rubbers of the wipers the channels follow, and the glasses when every channel which follows a wiper has the rubber of
 	// its blade, its masks started then; otherwise the glasses forgotten. true when a material got its texture back
 	bool prepare(CabMasks &cab, TDynamicObject const &vehicle, std::array<int, 4> const &channels) const;
+	// the shaders of the materials of the renderer
+	ShaderAccess shaders() const;
 	// the glasses of the cab: the materials of cab.looks with a mask of the wipers
 	void build(CabMasks &cab, TDynamicObject const &vehicle) const;
 	// the materials of the cab looked at again and its glasses found again, prepared; true when the materials had the masks
