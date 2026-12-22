@@ -141,15 +141,18 @@ struct Type {
 	std::string (*Read)(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped){nullptr};
 	std::vector<std::string> (*Words)(Record const &record){nullptr};
 	std::string (*Canonical)(Record const &record, std::size_t place, std::string_view word){nullptr};
+	// where given, the check of the fields which depend on each other (a value an option needs), after those of each field: the empty
+	// string, or the fault. Words is called only on a record which passes it
+	std::string (*Consistent)(Record const &record){nullptr};
 };
 
 // the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
-// unless it is a group or a list of vertices, and its variants
+// unless it is a group, a list of vertices, a choice or a flag (whose words Words can't write as a slot yet), and its variants
 constexpr Field MakeField(std::string_view const name, FieldKind const kind, std::string_view const help) {
 	Field made{};
 	made.name = name;
 	made.kind = kind;
-	made.slots = kind != FieldKind::group && kind != FieldKind::vertices;
+	made.slots = kind != FieldKind::group && kind != FieldKind::vertices && kind != FieldKind::choice && kind != FieldKind::flag;
 	made.help = help;
 	return made;
 }
@@ -233,8 +236,11 @@ std::string Statement(Record const &record);
 // reason why it stays text otherwise. the statement made again of the fields is read by the game's own parser (the checker of its
 // type) to the same words: the same text, or a number of the same value in every type the game reads one into, or a word Canonical
 // makes the same; the words Read dropped aside. Moved: the comments between the words of the statement, which a record doesn't hold;
-// they go into its lead, ahead of the statement, each on a line of its own
-std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr);
+// they go into its lead, ahead of the statement, each on a line of its own. The words the game reads to no effect (an unknown word it
+// passes over, a pair of else) are left out of the fields
+// and written into the lead as a comment, so that the author still sees them; Dropped, where given, gets them
+std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr,
+                 std::vector<std::string> *dropped = nullptr);
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
@@ -256,10 +262,11 @@ struct Piece {
 };
 // the pieces of the text of a run: the include directives of the templates as instance records (where the definitions are made,
 // world_source_prefab::Maker()), the statements of the types of records as records (Making()), the rest as text. counted into the census
-std::vector<Piece> Pieces(std::string_view text);
+// File: the file of the map the text is from, for the notes of the census
+std::vector<Piece> Pieces(std::string_view text, std::string_view file = {});
 // the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
 // a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. counted into the census
-std::vector<Piece> RecordPieces(std::string_view text);
+std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {});
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 
@@ -270,6 +277,11 @@ struct Census {
 	std::map<std::string, std::size_t, std::less<>> kept;
 	std::map<std::string, std::size_t, std::less<>> untyped;
 	std::size_t moved{0};
+	// a line for each statement kept as text with its reason, and for each word the game passes over which a record leaves out (so
+	// that the author learns of it: the game's own message about the word goes away with the text), naming the statement and its file
+	std::vector<std::string> notes;
+	// the words the game reads to no effect, left out of their records and written in a comment ahead of them
+	std::size_t dropped{0};
 };
 Census TakeCensus();
 
