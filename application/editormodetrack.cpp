@@ -2350,33 +2350,34 @@ void editor_mode::turntable_key_hints(std::vector<key_hint> &hints) const
 // the modes told of only while the window of the tracks is open; false: the mode has no hints of its own
 bool editor_mode::window_key_hints(std::vector<key_hint> &hints) const
 {
+	using enum editor_track_tab;
 	if (false == m_track_window_open)
 		return false;
-	if (m_track_tab == track_tab::speed)
+	if (m_track_tab == speed)
 		hints = {{"LMB on a row", "show the path"}};
-	else if (m_track_tab == track_tab::lineside)
+	else if (m_track_tab == lineside)
 		hints = {{"LMB on a track", "the line the posts go along"}};
-	else if (m_track_tab == track_tab::parallel)
+	else if (m_track_tab == parallel)
 		hints = {{"LMB on a track", "the new track goes beside it"}, {"Click on a side in the panel", "the side of the new track"}};
-	else if (m_track_tab == track_tab::signals)
+	else if (m_track_tab == signals)
 		signal_key_hints(hints);
-	else if (m_track_tab == track_tab::turntable)
+	else if (m_track_tab == turntable)
 		turntable_key_hints(hints);
-	else if (m_track_tab == track_tab::catenary)
+	else if (m_track_tab == catenary)
 		catenary_key_hints(hints);
-	else if (m_track_tab == track_tab::station && m_srk.editing_joints())
+	else if (m_track_tab == station && m_srk.editing_joints())
 		hints = {{"LMB on a track", "a joint of the track circuits there"}, {"LMB on a joint", "takes it: then on a track moves it, on it again away"}};
 	else if (srk_tab() && false == m_srk.drawing())
 		hints = {{"LMB on a switch", "opens its station"}};
-	else if (m_track_tab == track_tab::line_block)
+	else if (m_track_tab == line_block)
 		hints = {{"LMB on a track of a line", "a block boundary there, or on one: away"}};
-	else if (m_track_tab == track_tab::kilometrage)
+	else if (m_track_tab == kilometrage)
 		hints = {{"LMB on a track", "a point of the km there"}, {"Mouse over a track", "its km by the cursor"}};
-	else if (m_track_tab == track_tab::atp)
+	else if (m_track_tab == atp)
 		hints = {{"LMB on a track", "an SHP point there"}, {"LMB on a point", "selects it"}, {"Drag a point", "to another place on the tracks"}};
-	else if (m_track_tab == track_tab::joints)
+	else if (m_track_tab == joints)
 		hints = {{"LMB on a row", "show the place"}, {"Fix", "joins the ends, aligns them"}};
-	else if (m_track_tab == track_tab::infra)
+	else if (m_track_tab == infra)
 		hints = {{"LMB", "select a path"}};
 	else
 		return false;
@@ -2410,11 +2411,12 @@ void editor_mode::straight_key_hints(std::vector<key_hint> &hints) const
 // the plan of the line, its straights or its curve; false in another mode
 bool editor_mode::plan_key_hints(std::vector<key_hint> &hints) const
 {
-	if (m_track_tab == track_tab::straights)
+	using enum editor_track_tab;
+	if (m_track_tab == straights)
 		straight_key_hints(hints);
-	else if (m_track_tab == track_tab::route && m_route.chain.tracks.empty())
+	else if (m_track_tab == route && m_route.chain.tracks.empty())
 		hints = {{"LMB on a straight", "its ends and the middle to drag"}, {"LMB on a curve", "its vertex and radius to drag"}};
-	else if (m_track_tab == track_tab::route)
+	else if (m_track_tab == route)
 		hints = {{"Drag a vertex", "the curve follows"}, {"Drag the radius grip", "changes the radius"}, {"Drag in the curvature band", "R up and down, transitions sideways"}, {"Apply", "writes the design into the tracks"}, {"Esc", "release the vertex"}};
 	else
 		return false;
@@ -2912,9 +2914,10 @@ float picture_width(std::vector<gesture_word> const &words, float const picture)
 // the button of the tools whose mode is on
 editor_mode::track_tab editor_mode::shown_track_tab() const
 {
+	using enum editor_track_tab;
 	if (false == m_track_window_open)
-		return track_tab::path;
-	return m_track_tab == track_tab::route ? track_tab::straights : m_track_tab;
+		return path;
+	return m_track_tab == route ? straights : m_track_tab;
 }
 
 // the values of the change in progress and the number typed, by the cursor
