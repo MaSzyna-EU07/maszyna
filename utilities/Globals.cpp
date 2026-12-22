@@ -836,6 +836,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.roadsimple")
+    {
+        ParseOne(Parser, physics_roadsimple);
+        return true;
+    }
+
     if (token == "physics.parallelupdate")
     {
         ParseOne(Parser, physics_parallelupdate);
@@ -3274,6 +3280,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "physics.fixedstep", physics_fixedstep );
     export_as_text( Output, "physics.roadlod", physics_roadlod );
+    export_as_text( Output, "physics.roadsimple", physics_roadsimple );
     export_as_text( Output, "physics.parallelupdate", physics_parallelupdate );
     export_as_text( Output, "physics.lod", physics_lod );
     export_as_text( Output, "physics.pipewake", physics_pipewake );

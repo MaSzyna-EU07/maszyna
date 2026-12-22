@@ -966,6 +966,9 @@ private:
     void updateCouplingState();
     void updateTractionVoltage( double dt1 );
     void updateDriver( double dt1 );
+    // physics.roadsimple: whether the vehicle may go by the light model of physics/roadmotion.h: a road vehicle going alone, the AI
+    // driving it with nobody in it, on the road and whole. checked in every update, after its driver
+    bool roadSimpleEligible() const;
     void distributeInductionBraking( double dt1 );
     void switchOffMainsWithoutBattery();
     void moveByPhysics( double moveLength, double dt1 );
