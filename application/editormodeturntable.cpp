@@ -374,6 +374,167 @@ bool editor_mode::turntable_exit_at(glm::dvec3 const &Ground, double &Heading, d
 	return std::ranges::all_of(rim_ends(tool.table, centre, rim), [&](auto const &End) { return false == (std::abs(circular(End.heading - Heading)) < 0.05); });
 }
 
+namespace
+{
+
+// a way from the rim of a turntable to a free end of a track: straight out, a turn and straight again
+struct rim_way
+{
+	glm::dvec2 radial{0.0};
+	double radius{0.0};
+	double first{0.0};
+	double turn{0.0};
+	double second{0.0};
+};
+
+// looks for a way from the rim of a turntable to a free end
+struct rim_search
+{
+	glm::dvec2 c{0.0}; // the centre of the turntable
+	double rim{0.0}; // its radius
+	glm::dvec2 e{0.0}; // the end led to
+	glm::dvec2 t{0.0}; // the direction it goes on in, away from the turntable
+	float radius{0.f}; // the largest one a curve is tried with
+	double limit{0.0}; // how far from the end a curve is looked for
+	std::vector<double> lines; // the positions of a turntable which has them fixed
+	bool fixed{false};
+	std::optional<rim_way> best;
+	std::string issue;
+
+	std::optional<rim_way> connect(glm::dvec2 const &Radial, double const Radius) const;
+	// true if the way is a better one than the best so far
+	bool better(rim_way const &Candidate) const;
+	// the largest curve which leads to the end from the direction out of the turntable
+	void try_heading(double const Heading);
+	// how much of the line of the end is left past the curve which begins S metres from the end; below 0 if the curve doesn't fit
+	double gap(double const S, double const Radius) const;
+	// the way with a curve of the radius
+	void try_radius(double const Radius);
+	void solve();
+};
+
+std::optional<rim_way> rim_search::connect(glm::dvec2 const &Radial, double const Radius) const
+{
+	auto const rimpoint{c + Radial * rim};
+	auto const delta{signed_angle(Radial, t)};
+	auto const offset{e - rimpoint};
+	if (std::abs(delta) < 1e-5)
+	{
+		auto const along{glm::dot(offset, Radial)};
+		if (along < 0.5 || std::abs(geometry::cross(Radial, offset)) > 0.02)
+			return std::nullopt;
+		return rim_way{Radial, 0.0, along, 0.0, 0.0};
+	}
+	if (std::abs(delta) > glm::radians(90.0))
+		return std::nullopt;
+	auto const a{geometry::cross(t, offset) / geometry::cross(t, Radial)};
+	auto const s{geometry::cross(Radial, offset) / geometry::cross(Radial, t)};
+	auto const tangent{Radius * std::tan(std::abs(delta) * 0.5)};
+	if (a - tangent < -1e-3 || s - tangent < -1e-3)
+		return std::nullopt;
+	return rim_way{Radial, Radius, std::max(0.0, a - tangent), delta, std::max(0.0, s - tangent)};
+}
+
+bool rim_search::better(rim_way const &Candidate) const
+{
+	if (false == best.has_value())
+		return true;
+	auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; };
+	if (straight(Candidate) != straight(*best))
+		return straight(Candidate);
+	return Candidate.radius > best->radius + 1e-6;
+}
+
+void rim_search::try_heading(double const Heading)
+{
+	auto const radial{heading_vector(Heading)};
+	for (int i = 0; radius * std::pow(0.9, i) >= kMinimumRadius; ++i)
+		if (auto const candidate{connect(radial, radius * std::pow(0.9, i))})
+		{
+			if (better(*candidate))
+				best = candidate;
+			break;
+		}
+}
+
+double rim_search::gap(double const S, double const Radius) const
+{
+	auto const vertex{e - t * S};
+	auto const radial{vertex - c};
+	if (glm::length(radial) < 1e-6)
+		return -1.0;
+	auto const delta{signed_angle(glm::normalize(radial), t)};
+	return S - Radius * std::tan(std::abs(delta) * 0.5);
+}
+
+void rim_search::try_radius(double const Radius)
+{
+	double low{0.0};
+	std::optional<double> high;
+	for (int i = 1; i * 0.25 <= limit; ++i)
+	{
+		auto const s{i * 0.25};
+		if (gap(s, Radius) >= 0.0)
+		{
+			high = s;
+			break;
+		}
+		low = s;
+	}
+	if (false == high.has_value())
+		return;
+	auto upper{*high};
+	for (int i = 0; i < 50; ++i)
+	{
+		auto const middle{(low + upper) * 0.5};
+		(gap(middle, Radius) >= 0.0 ? upper : low) = middle;
+	}
+	auto const vertex{e - t * upper};
+	if (glm::length(vertex - c) <= rim)
+		return;
+	best = connect(glm::normalize(vertex - c), Radius);
+}
+
+void rim_search::solve()
+{
+	if (fixed)
+	{
+		for (auto const line : lines)
+			for (auto const heading : {line, line + 180.0})
+				try_heading(heading);
+		if (false == best.has_value())
+			issue = STR("It doesn't line up with any position of the turntable");
+	}
+	else if (std::abs(geometry::cross(t, c - e)) < 0.02 && glm::dot(t, e - c) > rim + 0.5)
+	{
+		best = connect(t, 0.0);
+	}
+	else
+	{
+		for (int r = 0; radius * std::pow(0.9, r) >= kMinimumRadius && false == best.has_value(); ++r)
+			try_radius(radius * std::pow(0.9, r));
+		if (false == best.has_value())
+			issue = format(STR_C("Too close to the turntable for a curve of %.0f m or more"), kMinimumRadius);
+	}
+}
+
+// where the track of the free end begins, if it's a straight piece the way can take the place of; none otherwise
+std::optional<glm::dvec3> replaced_from(editor_track::snap_target const &End, glm::dvec2 const &Direction)
+{
+	auto const *own{End.track};
+	if (own == nullptr || own->eType != tt_Normal || own->m_paths.size() != 1 || false == own->Dynamics.empty())
+		return std::nullopt;
+	auto const &path{own->m_paths.front()};
+	auto const opposite{End.point.kind == editor_track::point_kind::start ? path.points[segment_data::point::end] : path.points[segment_data::point::start]};
+	auto const straight{std::abs(geometry::cross(Direction, plan_of(opposite - End.position))) < 0.01 && glm::dot(Direction, plan_of(opposite - End.position)) > 1.0};
+	std::string reason;
+	if (false == straight || false == editor_track::can_edit_geometry(*own, reason))
+		return std::nullopt;
+	return opposite;
+}
+
+}
+
 bool editor_mode::turntable_fit_end(editor_track::snap_target const &End, turntable_fit &Fit) const
 {
 	auto const &tool{m_turntable};
@@ -387,141 +548,36 @@ bool editor_mode::turntable_fit_end(editor_track::snap_target const &End, turnta
 		return false;
 	glm::dvec2 const t{glm::normalize(into)};
 	auto target{End.position};
-	glm::dvec2 e{plan_of(target)};
-	struct shape
+	rim_search search;
+	search.c = c;
+	search.rim = rim;
+	search.e = plan_of(target);
+	search.t = t;
+	search.radius = tool.radius;
+	search.limit = plan_distance(End.position, centre) + 400.0;
+	search.fixed = tool.kind >= 0 && tool.templates[tool.kind].angles == 0;
+	if (search.fixed)
+		search.lines = turntable_lines();
+	search.solve();
+	if (auto const opposite{search.best.has_value() ? std::nullopt : replaced_from(End, t)}; opposite.has_value())
 	{
-		glm::dvec2 radial{0.0};
-		double radius{0.0};
-		double first{0.0};
-		double turn{0.0};
-		double second{0.0};
-	};
-	auto const connect = [&](glm::dvec2 const &Radial, double const Radius) -> std::optional<shape> {
-		auto const rimpoint{c + Radial * rim};
-		auto const delta{signed_angle(Radial, t)};
-		auto const offset{e - rimpoint};
-		if (std::abs(delta) < 1e-5)
+		auto const first{search.issue};
+		search.e = plan_of(*opposite);
+		search.solve();
+		if (search.best.has_value())
 		{
-			auto const along{glm::dot(offset, Radial)};
-			if (along < 0.5 || std::abs(geometry::cross(Radial, offset)) > 0.02)
-				return std::nullopt;
-			return shape{Radial, 0.0, along, 0.0, 0.0};
-		}
-		if (std::abs(delta) > glm::radians(90.0))
-			return std::nullopt;
-		auto const a{geometry::cross(t, offset) / geometry::cross(t, Radial)};
-		auto const s{geometry::cross(Radial, offset) / geometry::cross(Radial, t)};
-		auto const tangent{Radius * std::tan(std::abs(delta) * 0.5)};
-		if (a - tangent < -1e-3 || s - tangent < -1e-3)
-			return std::nullopt;
-		return shape{Radial, Radius, std::max(0.0, a - tangent), delta, std::max(0.0, s - tangent)};
-	};
-	std::optional<shape> best;
-	std::string issue;
-	auto const better = [&](shape const &Candidate) {
-		if (false == best.has_value())
-			return true;
-		auto const straight = [](shape const &Shape) { return Shape.radius == 0.0; };
-		if (straight(Candidate) != straight(*best))
-			return straight(Candidate);
-		return Candidate.radius > best->radius + 1e-6;
-	};
-	auto const solve = [&]() {
-		auto const fixed{tool.kind >= 0 && tool.templates[tool.kind].angles == 0};
-		if (fixed)
-		{
-			for (auto const line : turntable_lines())
-				for (auto const heading : {line, line + 180.0})
-				{
-					auto const radial{heading_vector(heading)};
-					for (int i = 0; tool.radius * std::pow(0.9, i) >= kMinimumRadius; ++i)
-						if (auto const candidate{connect(radial, tool.radius * std::pow(0.9, i))})
-						{
-							if (better(*candidate))
-								best = candidate;
-							break;
-						}
-				}
-			if (false == best.has_value())
-				issue = STR("It doesn't line up with any position of the turntable");
-		}
-		else if (std::abs(geometry::cross(t, c - e)) < 0.02 && glm::dot(t, e - c) > rim + 0.5)
-		{
-			best = connect(t, 0.0);
+			target = *opposite;
+			Fit.replaces = End.track;
 		}
 		else
-		{
-			for (int r = 0; tool.radius * std::pow(0.9, r) >= kMinimumRadius && false == best.has_value(); ++r)
-			{
-				auto const radius{tool.radius * std::pow(0.9, r)};
-				auto const gap = [&](double const S) {
-					auto const vertex{e - t * S};
-					auto const radial{vertex - c};
-					if (glm::length(radial) < 1e-6)
-						return -1.0;
-					auto const delta{signed_angle(glm::normalize(radial), t)};
-					return S - radius * std::tan(std::abs(delta) * 0.5);
-				};
-				auto const limit{plan_distance(End.position, centre) + 400.0};
-				double low{0.0};
-				std::optional<double> high;
-				for (int i = 1; i * 0.25 <= limit; ++i)
-				{
-					auto const s{i * 0.25};
-					if (gap(s) >= 0.0)
-					{
-						high = s;
-						break;
-					}
-					low = s;
-				}
-				if (false == high.has_value())
-					continue;
-				auto upper{*high};
-				for (int i = 0; i < 50; ++i)
-				{
-					auto const middle{(low + upper) * 0.5};
-					(gap(middle) >= 0.0 ? upper : low) = middle;
-				}
-				auto const vertex{e - t * upper};
-				if (glm::length(vertex - c) <= rim)
-					continue;
-				best = connect(glm::normalize(vertex - c), radius);
-			}
-			if (false == best.has_value())
-				issue = format(STR_C("Too close to the turntable for a curve of %.0f m or more"), kMinimumRadius);
-		}
-	};
-	solve();
-	auto *own{End.track};
-	if (false == best.has_value() && own != nullptr && own->eType == tt_Normal && own->m_paths.size() == 1 && own->Dynamics.empty())
-	{
-		auto const &path{own->m_paths.front()};
-		auto const opposite{End.point.kind == editor_track::point_kind::start ? path.points[segment_data::point::end] : path.points[segment_data::point::start]};
-		auto const straight{std::abs(geometry::cross(t, plan_of(opposite - End.position))) < 0.01 && glm::dot(t, plan_of(opposite - End.position)) > 1.0};
-		std::string reason;
-		if (straight && editor_track::can_edit_geometry(*own, reason))
-		{
-			auto const first{issue};
-			target = opposite;
-			e = plan_of(target);
-			solve();
-			if (best.has_value())
-				Fit.replaces = own;
-			else
-			{
-				target = End.position;
-				e = plan_of(target);
-				issue = first;
-			}
-		}
+			search.issue = first;
 	}
-	if (false == best.has_value())
+	if (false == search.best.has_value())
 	{
-		Fit.issue = issue.empty() ? STR("It points away from the turntable") : issue;
+		Fit.issue = search.issue.empty() ? STR("It points away from the turntable") : search.issue;
 		return false;
 	}
-	auto const &shape{*best};
+	auto const &shape{*search.best};
 	Fit.heading = heading_of(shape.radial);
 	Fit.radius = shape.radius;
 	Fit.length = shape.first + shape.radius * std::abs(shape.turn) + shape.second;
