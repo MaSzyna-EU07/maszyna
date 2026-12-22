@@ -3761,6 +3761,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void extend_clicked();
 	void finish_crossover(crossover_plan const &plan);
 	bool extend_along_branch(std::vector<segment_data> &result) const;
+	bool point_drag_begin(TTrack *track);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

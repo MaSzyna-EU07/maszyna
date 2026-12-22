@@ -504,6 +504,44 @@ void editor_mode::point_drag_start(editor_track::point_ref const &Point)
 	m_point_drag.height = editor_track::point_position(*track, Point).y;
 }
 
+// the drag has gone far enough to move the point: what it takes with it and the step of the history; false where the geometry can't be
+// edited, the drag given up
+bool editor_mode::point_drag_begin(TTrack *track)
+{
+	auto &drag{m_point_drag};
+	std::string reason;
+	if (false == editor_track::can_edit_geometry(*track, reason))
+	{
+		ui()->set_status(reason, true);
+		drag = {};
+		return false;
+	}
+	drag.moved = true;
+	m_track_drag = {track};
+	m_track_drag_points.clear();
+	m_track_joints.clear();
+	m_track_snap = {};
+	if (editor_track::is_end(m_track_point.kind) && m_track_drag_connected)
+	{
+		for (auto const &connection : editor_track::connected_points(*track, editor_track::point_position(*track, m_track_point)))
+		{
+			std::string neighbourreason;
+			if (false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
+				continue;
+			m_track_drag_points.emplace_back(connection);
+			if (std::find(m_track_drag.begin(), m_track_drag.end(), connection.first) == m_track_drag.end())
+				m_track_drag.emplace_back(connection.first);
+		}
+	}
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	for (auto *dragged : m_track_drag)
+		states.emplace_back(dragged, editor_track::capture(*dragged));
+	push_track_snapshot(std::move(states));
+	drag.step = m_history.size();
+	records_watch_begin();
+	return true;
+}
+
 void editor_mode::point_drag_update()
 {
 	auto &drag{m_point_drag};
@@ -522,41 +560,8 @@ void editor_mode::point_drag_update()
 		return;
 	}
 	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
-	if (false == drag.moved)
-	{
-		if (glm::length(mouse - drag.from) < kDragPixels)
-			return;
-		std::string reason;
-		if (false == editor_track::can_edit_geometry(*track, reason))
-		{
-			ui()->set_status(reason, true);
-			drag = {};
-			return;
-		}
-		drag.moved = true;
-		m_track_drag = {track};
-		m_track_drag_points.clear();
-		m_track_joints.clear();
-		m_track_snap = {};
-		if (editor_track::is_end(m_track_point.kind) && m_track_drag_connected)
-		{
-			for (auto const &connection : editor_track::connected_points(*track, editor_track::point_position(*track, m_track_point)))
-			{
-				std::string neighbourreason;
-				if (false == editor_track::can_edit_geometry(*connection.first, neighbourreason))
-					continue;
-				m_track_drag_points.emplace_back(connection);
-				if (std::find(m_track_drag.begin(), m_track_drag.end(), connection.first) == m_track_drag.end())
-					m_track_drag.emplace_back(connection.first);
-			}
-		}
-		std::vector<std::pair<TTrack *, editor_track::state>> states;
-		for (auto *dragged : m_track_drag)
-			states.emplace_back(dragged, editor_track::capture(*dragged));
-		push_track_snapshot(std::move(states));
-		drag.step = m_history.size();
-		records_watch_begin();
-	}
+	if (false == drag.moved && (glm::length(mouse - drag.from) < kDragPixels || false == point_drag_begin(track)))
+		return;
 	screen_projection const projection;
 	glm::dvec3 position;
 	if (false == projection.on_level(io.MousePos, drag.height, position) || (false == Global.editor_tracks && glm::distance(position, glm::dvec3{Global.pCamera.Pos}) > static_cast<double>(kMaxPlacementDistance)))
