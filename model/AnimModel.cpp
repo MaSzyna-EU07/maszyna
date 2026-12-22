@@ -110,8 +110,8 @@ void TAnimContainer::shiftStep() {
     if (double const l2 = glm::length2(dif); l2 >= sq(0.01))
     { // jeśli do przemieszczenia jest ponad 1cm
         // jednostkowy wektor kierunku; długość wektora nie jest równa 0, sprawdzane wcześniej, więc wektor normalny będzie zawsze prawidłowy.
-        auto const s = glm::normalize(dif) * (fTranslateSpeed * Timer::GetDeltaTime()); // przemieszczenie w podanym czasie z daną prędkością
-        if (glm::length2(s) < l2) //żeby nie jechało na drugą stronę
+        // przemieszczenie w podanym czasie z daną prędkością
+        if (auto const s = glm::normalize(dif) * (fTranslateSpeed * Timer::GetDeltaTime()); glm::length2(s) < l2) //żeby nie jechało na drugą stronę
             vTranslation += s;
         else
             vTranslation = vTranslateTo; // koniec animacji, "koniec animowania" uruchomi się w następnej klatce
@@ -810,8 +810,7 @@ void TAnimModel::prepareLight( int const Light ) const {
 
     auto *const lit { LightsOn[ Light ] };
     auto *const dark { LightsOff[ Light ] };
-    auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) };
-    if( lightmode < ls_Dark ) {
+    if( auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) }; lightmode < ls_Dark ) {
         showFaded( lit, dark, m_lightopacities[ Light ] );
     }
     else {
