@@ -391,9 +391,8 @@ private:
 	std::vector<double> dWiperPos;
 	std::vector<bool> wiperDirection;
 	// the cab the masks of the glasses are read in (1 the front one, -1 the rear one, 0 none): the one the vehicle is driven from,
-	// or with CabWipers (WiperMaskByCab()) the one the crew is in, the cab drawn
+	// or with CabWipers the one the crew is in, the cab drawn
 	int WiperMaskCab() const;
-	bool WiperMaskByCab() const;
 	// the wiper each channel of the masks follows (R, G, B, A), -1 none, read in Cab (Wipers::MaskChannelWiper())
 	std::array<int, 4> WiperMaskChannels( int const Cab ) const;
     double NoVoltTime { 0 }; // czas od utraty zasilania
@@ -897,6 +896,8 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // whether the masks of the glasses follow the wipers of the cab the crew is in (CabWipers), not those of the activated one
+    bool wiperMaskByCab() const;
     // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
     // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
     // of the group of the vehicle
