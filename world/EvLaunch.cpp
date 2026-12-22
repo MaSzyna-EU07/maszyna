@@ -71,6 +71,41 @@ int activation_key( std::string const &Token ) {
                                       vk_to_glfw_key( stol_def( Token, 0 ) );
 }
 
+// the key as activation_key() reads it back. the scenery is read in lower case, so a letter stands for the key without shift and all
+// but letters and digits go as numbers, of two digits at least: a lone one is the key of the digit
+std::string activation_key_token( int const Key ) {
+
+    if( Key == 0 ) { return "none"; }
+    if( Key == radio_message::call1 ) { return "radio_call1"; }
+    if( Key == radio_message::call3 ) { return "radio_call3"; }
+    if( Key < 0 ) { return std::to_string( Key ); }
+
+    auto const key { Key & 0xff };
+    if( key >= '0' && key <= '9' ) {
+        return std::string( 1, static_cast<char>( key ) );
+    }
+    if( key >= 'A' && key <= 'Z' && ( ( Key >> 8 ) & GLFW_MOD_SHIFT ) == 0 ) {
+        return std::string( 1, static_cast<char>( key + 32 ) );
+    }
+    return std::format( "{:02}", key );
+}
+
+// the hour of the launcher as set_activation_time() reads it back
+std::string activation_time_token( int Hour, int Minute ) {
+
+    // NOTE: activation hour might be affected by user-requested time offset
+    if( auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) }; timeoffset != 0 ) {
+        auto const adjustedtime{ clamp_circular( Hour * 60 + Minute - timeoffset, 24 * 60 ) };
+        Hour = adjustedtime / 60 % 24;
+        Minute = adjustedtime % 60;
+    }
+    if( Hour == 0 && Minute == 0 ) {
+        // 0 means no hour at all; the fraction makes it one and is dropped
+        return "0.5";
+    }
+    return std::format( "{:02}{:02}", Hour, Minute );
+}
+
 } // namespace
 
 bool TEventLauncher::Load(cParser *parser)
@@ -255,17 +290,7 @@ TEventLauncher::export_as_text_( std::ostream &Output ) const {
     Output
         << ( dRadius > 0 ? std::sqrt( dRadius ) : dRadius ) << ' ';
     // activation key
-    if( iKey != 0 ) {
-		auto key { iKey & 0xff };
-
-		if (auto const modifier { iKey >> 8 }; key >= 'A' && key <= 'Z' && !(modifier & GLFW_MOD_SHIFT))
-			key += 32;
-
-		Output << (char)key;
-    }
-    else {
-        Output << "none ";
-    }
+    Output << activation_key_token( iKey ) << ' ';
     // activation interval or hour
 	if( DeltaTime != 0.0 ) {
         // cyclical launcher
@@ -278,13 +303,7 @@ TEventLauncher::export_as_text_( std::ostream &Output ) const {
             Output << DeltaTime << ' ';
         }
         else {
-        // NOTE: activation hour might be affected by user-requested time offset
-            auto const timeoffset{ static_cast<int>( Global.ScenarioTimeOffset * 60 ) };
-            auto const adjustedtime{ clamp_circular( iHour * 60 + iMinute - timeoffset, 24 * 60 ) };
-            Output
-                << adjustedtime / 60 % 24
-                << ( adjustedtime % 60 )
-                << ' ';
+            Output << activation_time_token( iHour, iMinute ) << ' ';
         }
     }
     // associated event(s)
@@ -298,6 +317,9 @@ TEventLauncher::export_as_text_( std::ostream &Output ) const {
             << szText << ' '
             << ( ( iCheckMask & basic_event::flags::value1 ) != 0 ? std::to_string( fVal1 ) : "*" ) << ' '
             << ( ( iCheckMask & basic_event::flags::value2 ) != 0 ? std::to_string( fVal2 ) : "*" ) << ' ';
+    }
+    if( train_triggered ) {
+        Output << "traintriggered ";
     }
     // footer
     Output

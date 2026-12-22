@@ -3,6 +3,7 @@
 #include "model/Model3d.h"
 #include "scene/scene.h"
 #include "world/Track.h"
+#include "world/powerline_entry.h"
 
 #include <map>
 #include <memory>
@@ -24,6 +25,9 @@ std::vector<memcell_question> &memcellQuestions();
 
 // the models TModelsManager::GetModel() gives by their names; a test puts its own in. a model of another name there isn't
 std::map<std::string, TModel3d *, std::less<>> &models();
+
+// the lines and the poles of the power lines PowerlineEntries() gives the save of the scenery; a test puts its own in
+std::vector<std::unique_ptr<powerline_entry>> &powerlineEntries();
 
 // the time Timer::GetDeltaTime() says went by, none unless a test sets it
 double &delta_time();

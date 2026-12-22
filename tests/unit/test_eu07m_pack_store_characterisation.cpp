@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include "model/eu07m/eu07m_build.h"
 #include "model/eu07m/eu07m_io.h"
@@ -87,9 +88,8 @@ void save(std::filesystem::path const &Path, std::span<std::byte const> Data) {
 
 
 template <typename Prepare_> std::string scratch_pack(std::string const &Name, Prepare_ const &Prepare) {
-	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / Name};
-	std::filesystem::remove_all(folder);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{Name};
+	auto const &folder{scratch.root()};
 	save(folder / "a.ng3d", eu07m::write(variant(40, 0.f, 1.f)));
 	save(folder / "b.ng3d", eu07m::write(variant(40, 0.f, 2.f)));
 	save(folder / "c.ng3d", eu07m::write(variant(40, 5.f, 3.f)));
@@ -97,7 +97,6 @@ template <typename Prepare_> std::string scratch_pack(std::string const &Name, P
 	std::ostringstream log;
 	auto const result{eu07m::pack_folder(folder, 4096, log)};
 	auto text{std::format("ok {} models {} blocks {} references {} before {} after {} log [{}]", result.ok, result.models, result.blocks, result.references, result.bytes_before, result.bytes_after, log.str())};
-	std::filesystem::remove_all(folder);
 	auto const named{folder.string()};
 	auto at{text.find(named)};
 	while (at != std::string::npos)

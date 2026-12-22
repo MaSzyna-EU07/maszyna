@@ -1,0 +1,35 @@
+// a random catenary
+// file
+node 500 5 a0 suspension scheme 1142 1 at -27.027 81.997 -1668.857 rope -27.040 83.653 -1668.857 pole 1666 -24.804 76.714 -1668.742 skin siec_trakcyjna/siec_used dismantled_insulators both endsuspension
+node 1200 0 a1 suspension scheme 1206 3 at -28.615 81.997 -1632.702 rope -28.658 83.702 -1632.704 pole 1617-15 -25.283 76.714 -1632.531 pole_lift 0.627 turn_by_hand -1.4 endsuspension
+node 1000 0 a2 suspension scheme 156 1 at -31.196 81.997 -1591.439 pole 1666 -29.836 76.714 -1591.369 dismantled_insulators both cord_shift 0.178 insulators 25 endsuspension
+node -1 0 a3 suspension scheme 1253 4 at -32.964 81.997 -1551.655 pole 1701-02 -30.395 76.714 -1551.522 cord_shift 0.174 endsuspension
+node -1 0 c0 suspension scheme 1135 5 at -21.780 81.997 -1668.587 rope -21.780 83.697 -1668.587 pole 1665 -24.804 76.714 -1668.742 stay_shift 0.399 endsuspension
+node 1000 0 c1 suspension scheme 1141 1 at -23.381 81.997 -1632.433 rope -23.381 83.697 -1632.433 pole 1665 -25.283 76.714 -1632.531 turn_by_hand -5.3 above_pole endsuspension
+node 1200 0 c2 suspension scheme 1211 1 at -27.851 81.997 -1591.266 rope -27.851 83.697 -1591.266 pole 1665 -29.836 76.714 -1591.369 skin siec_trakcyjna/siec_used dismantled intact dismantled_insulators both cord_shift 0.156 endsuspension
+node -1 5 c3 suspension scheme 1221 5 at -28.462 81.997 -1551.423 rope -28.462 83.697 -1551.423 pole 1665 -30.395 76.714 -1551.522 dismantled intact rope_shift 0.079 endsuspension
+node 1000 0 g0_0 gantry beam E124 level high side 1 mast 3033-2 -22.822 76.714 -1690.838 mast 3033-2 -10.139 76.714 -1690.185 endgantry
+node -1 5 d0 suspension scheme 1122 1 at -15.851 81.997 -1690.479 rope -15.851 83.697 -1690.479 pole 4850-3 -13.785 83.967 -1690.372 dismantled looted dismantled_turn 45.9 sign we4a 1 no_y endsuspension
+node 1000 0 g1_0 gantry beam E124 level low side 1 mast 3033-2 -20.764 76.714 -1730.785 mast 3033-2 -8.081 76.714 -1730.132 endgantry
+node 500 0 d1 suspension scheme 1241 3 at -17.174 81.997 -1730.600 rope -17.174 83.697 -1730.600 pole 4840-5 -15.175 84.249 -1730.497 no_y endsuspension
+node 1000 0 g2_0 gantry beam E124 level high side 1 mast 3033-2 -18.706 76.714 -1770.732 mast 3033-2 -6.023 76.714 -1770.079 endgantry
+node 1200 0 d2 suspension scheme 1125 1 at -19.269 81.997 -1770.761 rope -19.269 83.697 -1770.761 pole 4850-2 -16.112 83.966 -1770.598 turn_by_hand 0.7 endsuspension
+node 1000 0 k0 anchor device 0403 network 2C120-2C pole 1665 -22.822 76.714 -1690.838 gantry g0_0 2 toward -26.847 81.997 -1671.019 distance 700 height 6.590 rope_height 7.146 dismantled_weights scattered skin siec_trakcyjna/siec_used endanchor
+node 1000 0 k0c anchor device 0404 network 2C120-2C pole 1611-13 -22.047 76.714 -1706.740 toward -26.847 81.997 -1671.019 distance 1500 missing 12 foundation 2 2 endanchor
+node 1000 0 k1 anchor device 0403 network 2C120-2C pole 1613-14 -31.656 76.714 -1523.612 toward -32.996 81.997 -1551.656 distance 700 height 6.844 endanchor
+node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type 2C120-2C anchor_start k0 anchor_start_contact k0c anchor_end k1 messenger_from a1 a1 insulator a1 resin - at 9.40 insulator a2 ceramic - name izo1 isolated end shared a1 on connection a1 0642 l3 at 13.0
+ suspensions a0 a1 a2 a3 endchain
+node 1000 0 k2 anchor device 0486 network 2C120-2C pole 1701-01 -23.573 76.714 -1692.658 toward -26.847 81.997 -1671.019 distance 400 ground 1.09 dismantled_weights scattered endanchor
+node 1000 0 k3 anchor device 0486 network 2C120-2C pole 1665 -29.230 76.714 -1575.398 toward -29.921 81.997 -1611.338 distance 400 dismantled construction pole_lift -0.690 endanchor
+node -1 0 l2 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type 2C120-2C-3 anchor_start k2 anchor_end k3 second_net a1 second_net a2 isolated start at 9.5 dismantled looted
+ suspensions a1 a2 endchain
+node -1 0 l3 chain power zas5 type 2C120-2C state 2 suspensions c0 c1 c2 c3 endchain
+node -1 0 l4 chain power zas1 type 2C120-2C suspensions d0 d1 d2 endchain
+node 1000 0 e1 earthing wires tarnished from a0 to a2 end anchor holder a0 long shift -1.523 holder_skin siec_trakcyjna/siec_new holder a1 long nojumper jumper_shift -0.062 limiter far holder_skin siec_trakcyjna/siec_new endearthing
+node 1000 0 e2 earthing from a3 to a3 start split end anchor holder a3 raise -0.852 nojumper limiter far endearthing
+node 1000 0 feed earthing line AFL120-wz wires worn from a0 to a3 start split holder a1 new arm away raise -0.848 shift -0.853 nojumper holder a2 arm shift 1.217 bare holder a3 feeder_arm 4910 endearthing
+node 1000 0 lpn earthing line AFL6-35 wires new from a0 to a3 start split end plain holder a0 lpn_model lpn-vp-p-wo-01 bare jumper_shift -0.535 holder_skin siec_trakcyjna/siec_new endearthing
+node 1000 0 ed earthing wires worn from d0 to d2 end anchor holder d0 arm away nojumper bare jumper_shift -0.250 holder d2 arm away shift -1.049 jumper_shift 0.615 endearthing
+node -1 0 sw0 disconnector number 153 state earthed from l1 a1 to l4 d2 card 0675 on a2 enddisconnector
+node -1 0 zas1 substation at 7.956 76.714 -1569.093 voltage 3300 internal 0.2 outlet o1 disconnector sw0 trip 2500 outlet o2 partner kab.x1 endsubstation
+node -1 0 kab substation cabin at 2.811 76.714 -1469.226 outlet x1 partner zas1.o2 endsubstation

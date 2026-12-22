@@ -145,6 +145,8 @@ class editor_ui : public ui_layer
 	}
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
+	// told of each change of a model made in the inspector, see itemproperties_panel::onChange
+	void OnModelChange(std::function<void(TAnimModel &, std::string const &)> Change) { m_itempropertiespanel.onChange = std::move(Change); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
 	void set_model_focus(std::function<void(glm::dvec3 const &, double)> Focus) { m_modelpanel.focus = std::move(Focus); }
 	// the window of an EU07M model shows its own gizmo, of the node picked in it, in place of the one of the editor

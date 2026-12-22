@@ -1363,9 +1363,11 @@ tie_steady( catenary::cantilever_result &Result ) {
     loop( path, glm::dvec3 { start.x, lift.foot.x, lift.foot.y } - axis * kTiedWrapAside, axis, beside, wrap, -0.02 );
     // koniec zwisa pionowo (Jan 2026-12-06: kutasika nie było widać)
     path.push_back( path.back() + glm::dvec3 { 0.0, 0.0, -std::max( kTiedTail, length - glm::length( tied - start ) - 3.0 * std::numbers::pi * wrap ) } );
+    // kopia: kawałki dokładane do Result.parts przenoszą ich tablicę w pamięci, razem z linką, na którą wskazuje line
+    auto const tiedcord { *line }; // NOSONAR(cpp:S6032) kopia potrzebna, jak wyżej
     for( std::size_t k = 1; k < path.size(); ++k ) {
         if( glm::length( path[ k ] - path[ k - 1 ] ) < 1e-4 ) { continue; }
-        auto loose { *line };
+        auto loose { tiedcord };
         loose.role = "cord_slack";
         stretch_between( loose, path[ k - 1 ], path[ k ], cordpart->length );
         Result.parts.push_back( loose );
@@ -2259,12 +2261,13 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         catenary::cantilever_pole liftedpole;
         auto const *arresterpole { entry_pole( Catalog, data.pole_type, pole_owner( Suspension ).pole_lift, liftedpole ) };
         auto const *arm { arresterpole != nullptr && false == arresterpole->arrester.empty() ? Catalog.arrester( arresterpole->arrester ) : nullptr };
-        catenary::cantilever_placement const *standing { nullptr };
-        for( auto const &placement : result.parts ) { if( placement.role == "pole" ) { standing = &placement; break; } }
+        // kopia: części odgromnika dokładane do result.parts przenoszą ich tablicę w pamięci
+        std::optional<catenary::cantilever_placement> standing;
+        for( auto const &placement : result.parts ) { if( placement.role == "pole" ) { standing = placement; break; } }
         std::string problem;
         if( arresterpole == nullptr || arm == nullptr ) { problem = "pole " + data.pole_type + " takes no lightning arrester (\"arrester\" in traction_supports.txt)"; }
         else if( false == arresterpole->drop.empty() || arresterpole->gantry ) { problem = "lightning arresters on gantries (7310-04) aren't done yet"; }
-        else if( standing == nullptr ) { problem = "the pole of suspension \"" + data.name + "\" is put by another entry - the arrester goes on that one"; }
+        else if( false == standing.has_value() ) { problem = "the pole of suspension \"" + data.name + "\" is put by another entry - the arrester goes on that one"; }
         if( false == problem.empty() ) {
             if( Notes.insert( problem ).second ) { WriteLog( ( "Catenary: " + problem ).c_str() ); }
         }
@@ -12202,6 +12205,7 @@ rename_own_suspensions( std::string_view const File, std::map<std::string, std::
         Rename( data.pull_from );
         suspensions.push_back( k );
     }
+    if( false == suspensions.empty() ) { forget_suspension_names(); }
     return suspensions;
 }
 
