@@ -270,7 +270,7 @@ TEST_CASE("cab sounds: those which need the power")
 	security.set_cabsignal();
 	security.update(3.0, 60.0, true, 1);
 	text += sounded.frame("alarm again");
-	auto &warning{sounded.cab.train().etcsWarningSound.emplace()};
+	auto const &warning{sounded.cab.train().etcsWarningSound.emplace()};
 	test::sound(warning) = {.name = "etcs", .playing = true};
 	sounded.power(false);
 	text += sounded.frame("power lost");
