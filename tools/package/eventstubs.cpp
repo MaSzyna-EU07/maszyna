@@ -9,7 +9,8 @@ http://mozilla.org/MPL/2.0/.
 
 // what the game's events (world/Event.cpp) reach of the simulation when they run, which eu07-package never does: it only reads event
 // statements with them (tools/package/packageevents.h). none of these is called by make_event() and basic_event::deserialize(); they
-// are here for the link. when a change of world/Event.cpp makes the program or the unit tests fail to link, add the stand-in here
+// are here for the link. when a change of world/Event.cpp makes the program or the unit tests fail to link, add the stand-in here, or in
+// scenestubs.cpp when the unit tests have the real thing
 
 #include "stdafx.h"
 
@@ -34,7 +35,6 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Track.h"
 #include "world/TrkFoll.h"
-#include "world/catenary_scene.h"
 #include "world/mtable.h"
 
 // NOSONAR on the globals: the engine's extern globals, of the headers they are declared in
@@ -42,7 +42,6 @@ namespace simulation {
 event_manager Events;                // NOSONAR simulation/simulation.h
 memory_table Memory;                 // NOSONAR simulation/simulation.h
 path_table Paths;                    // NOSONAR simulation/simulation.h
-instance_table Instances;            // NOSONAR simulation/simulation.h
 vehicle_table Vehicles;              // NOSONAR simulation/simulation.h
 sound_table Sounds;                  // NOSONAR simulation/simulation.h
 #ifdef WITH_LUA
@@ -71,10 +70,6 @@ double GetTime() {
 	return 0.0;
 }
 } // namespace Timer
-
-bool catenary_disconnector_switch(std::string const &, int) {
-	return false;
-}
 
 namespace multiplayer {
 void WyslijEvent(const std::string &, const std::string &) {
