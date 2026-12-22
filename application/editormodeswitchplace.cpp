@@ -233,6 +233,58 @@ void editor_mode::flash_switch_problem(std::string const &Text, std::vector<segm
 	flash_switch_problem({Text, std::move(Paths), std::move(Marks)});
 }
 
+// Track: the one selected, on no straight; false where the press starts no switch in its curve
+bool editor_mode::start_curved_placement(TTrack *track, glm::dvec3 const &ground)
+{
+	auto &tool{m_switch};
+	// the track that takes no switch blinks
+	auto const refuse = [this, &tool, track, &ground](std::string const &Text) {
+		tool.status = refused(Text);
+		flash_switch_problem(Text, track->m_paths, {{ground, ""}});
+		return false;
+	};
+	// a slip is bent into the curve, in a side track only, a crossing goes only where two straights cross
+	if (tool.templates[tool.armed].double_slip && tool.templates[tool.armed].type == "Skrz")
+		return refuse(STR_C("A crossing goes only where two straights cross"));
+	editor_track::curve curve;
+	editor_track::chain chain;
+	std::string error;
+	if (false == editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
+		return refuse(STR_C("The selected track is neither a recognized straight nor a curve"));
+	if (false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
+		return refuse(error.empty() ? std::string{STR_C("The curve can't be followed")} : error);
+	for (auto const &part : editor_track::chain_parts(chain))
+		if (std::find(part.tracks.begin(), part.tracks.end(), track) != part.tracks.end())
+		{
+			chain = part;
+			break;
+		}
+	tool.frame = sample_chain(chain);
+	tool.frame_tracks = chain.tracks;
+	// a crossover along the curve goes on onto the straights past its ends, its first switch drawn so as it's dragged
+	if (tool.connection >= 0)
+	{
+		std::vector<curve_sample> frame;
+		std::vector<TTrack *> tracks;
+		if (curve_of(*track, m_straights.tolerance, m_route.design.norms.gauge, frame, tracks, kCrossoverStraights))
+		{
+			tool.frame = std::move(frame);
+			tool.frame_tracks = std::move(tracks);
+		}
+	}
+	if (tool.frame.size() < 2)
+		return false;
+	tool.curved = true;
+	tool.along = nearest_station(tool.frame, ground);
+	tool.pressed = tool.along;
+	tool.point = sample_at(tool.frame, tool.along).position;
+	if (plan_distance(tool.point, ground) > kSwitchReach)
+		return false;
+	tool.mouse = ground;
+	tool.placing = true;
+	return true;
+}
+
 bool editor_mode::start_switch_placement()
 {
 	auto &tool{m_switch};
@@ -254,55 +306,7 @@ bool editor_mode::start_switch_placement()
 	tool.free = false;
 	tool.status.clear();
 	if (current_straight().tracks.empty())
-	{
-		auto *track{selected};
-		// the track that takes no switch blinks
-		auto const refuse = [&](std::string const &Text) {
-			tool.status = refused(Text);
-			flash_switch_problem(Text, track->m_paths, {{ground, ""}});
-			return false;
-		};
-		// a slip is bent into the curve, in a side track only, a crossing goes only where two straights cross
-		if (tool.templates[tool.armed].double_slip && tool.templates[tool.armed].type == "Skrz")
-			return refuse(STR_C("A crossing goes only where two straights cross"));
-		editor_track::curve curve;
-		editor_track::chain chain;
-		std::string error;
-		if (false == editor_track::find_curve(*track, m_straights.tolerance, m_route.design.norms.gauge, curve))
-			return refuse(STR_C("The selected track is neither a recognized straight nor a curve"));
-		if (false == editor_track::find_chain(curve.from, curve.to, chain, error, true))
-			return refuse(error.empty() ? std::string{STR_C("The curve can't be followed")} : error);
-		for (auto const &part : editor_track::chain_parts(chain))
-			if (std::find(part.tracks.begin(), part.tracks.end(), track) != part.tracks.end())
-			{
-				chain = part;
-				break;
-			}
-		tool.frame = sample_chain(chain);
-		tool.frame_tracks = chain.tracks;
-		// a crossover along the curve goes on onto the straights past its ends, its first switch drawn so as it's dragged
-		if (tool.connection >= 0)
-		{
-			std::vector<curve_sample> frame;
-			std::vector<TTrack *> tracks;
-			if (curve_of(*track, m_straights.tolerance, m_route.design.norms.gauge, frame, tracks, kCrossoverStraights))
-			{
-				tool.frame = std::move(frame);
-				tool.frame_tracks = std::move(tracks);
-			}
-		}
-		if (tool.frame.size() < 2)
-			return false;
-		tool.curved = true;
-		tool.along = nearest_station(tool.frame, ground);
-		tool.pressed = tool.along;
-		tool.point = sample_at(tool.frame, tool.along).position;
-		if (plan_distance(tool.point, ground) > kSwitchReach)
-			return false;
-		tool.mouse = ground;
-		tool.placing = true;
-		return true;
-	}
+		return start_curved_placement(selected, ground);
 	auto const &line{current_straight()};
 	auto const cursor{cursor_on_straight(line)};
 	auto const along{std::clamp(line.along(cursor), 0.0, line.length)};
