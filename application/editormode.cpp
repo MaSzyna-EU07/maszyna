@@ -6718,20 +6718,9 @@ void editor_mode::restore_array_snapshot(EditorSnapshot Snapshot, std::vector<Ed
     Opposite.push_back(std::move(Snapshot));
 }
 
-void editor_mode::render_array()
+void editor_mode::render_array_count()
 {
     auto &settings = m_array.settings;
-    auto const *selected = dynamic_cast<TAnimModel *>(m_node);
-    if (selected != nullptr && false == scene::Layers.editable(selected))
-        selected = nullptr;
-
-    ImGui::PushID("array");
-    ImGui::TextDisabled("%s", STR_C("Copies of the selected model, set out in a row"));
-    ImGui::RadioButton(STR_C("Fixed count"), &settings.fit, 0);
-    item_tooltip("The array holds as many models as given in Count");
-    ImGui::SameLine();
-    ImGui::RadioButton(STR_C("Fit length"), &settings.fit, 1);
-    item_tooltip("The array holds as many models as fit in the length given, in metres");
     ImGui::SetNextItemWidth(120.0f);
     if (settings.fit == 0)
     {
@@ -6747,6 +6736,52 @@ void editor_mode::render_array()
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", STR_C("As many copies are made as fit in this length, measured along the row"));
     }
+}
+
+void editor_mode::render_array_offsets()
+{
+    auto &settings = m_array.settings;
+    ImGui::Checkbox(STR_C("Relative offset"), &settings.relative);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Distance between the copies as a part of the size of the model, along its axes: x, y (up), z.\n"
+                                "1 along an axis puts the copies end to end"));
+    if (settings.relative)
+    {
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::DragFloat3(STR_C("x size"), &settings.relative_offset.x, 0.01f, 0.0f, 0.0f, "%.3f");
+        item_tooltip("The step from copy to copy along x, y (up) and z, as a fraction of the size of the model along that axis");
+    }
+    ImGui::Checkbox(STR_C("Constant offset"), &settings.constant);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Distance between the copies in metres, along the axes of the model: x, y (up), z.\n"
+                                "With both offsets on the copies are set apart by their sum"));
+    if (settings.constant)
+    {
+        ImGui::SetNextItemWidth(200.0f);
+        ImGui::DragFloat3("m", &settings.constant_offset.x, 0.05f, 0.0f, 0.0f, "%.3f");
+        item_tooltip("The step from copy to copy along x, y (up) and z of the model, in metres");
+    }
+    ImGui::Checkbox(STR_C("Follow the ground"), &settings.ground);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("The copies are put as high over the ground as the model is, instead of level with it.\n"
+                                "Not for the models large enough to count as ground themselves"));
+}
+
+void editor_mode::render_array()
+{
+    auto &settings = m_array.settings;
+    auto const *selected = dynamic_cast<TAnimModel *>(m_node);
+    if (selected != nullptr && false == scene::Layers.editable(selected))
+        selected = nullptr;
+
+    ImGui::PushID("array");
+    ImGui::TextDisabled("%s", STR_C("Copies of the selected model, set out in a row"));
+    ImGui::RadioButton(STR_C("Fixed count"), &settings.fit, 0);
+    item_tooltip("The array holds as many models as given in Count");
+    ImGui::SameLine();
+    ImGui::RadioButton(STR_C("Fit length"), &settings.fit, 1);
+    item_tooltip("The array holds as many models as fit in the length given, in metres");
+    render_array_count();
 
     ImGui::SetNextItemWidth(120.0f);
     ImGui::DragFloat(STR_C("Turn per copy (deg)"), &settings.turn, 0.1f, -180.0f, 180.0f, "%.2f");
@@ -6757,30 +6792,7 @@ void editor_mode::render_array()
     item_tooltip("The distance between the copies and whether they follow the ground");
     if (more)
     {
-        ImGui::Checkbox(STR_C("Relative offset"), &settings.relative);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Distance between the copies as a part of the size of the model, along its axes: x, y (up), z.\n"
-                                    "1 along an axis puts the copies end to end"));
-        if (settings.relative)
-        {
-            ImGui::SetNextItemWidth(200.0f);
-            ImGui::DragFloat3(STR_C("x size"), &settings.relative_offset.x, 0.01f, 0.0f, 0.0f, "%.3f");
-            item_tooltip("The step from copy to copy along x, y (up) and z, as a fraction of the size of the model along that axis");
-        }
-        ImGui::Checkbox(STR_C("Constant offset"), &settings.constant);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Distance between the copies in metres, along the axes of the model: x, y (up), z.\n"
-                                    "With both offsets on the copies are set apart by their sum"));
-        if (settings.constant)
-        {
-            ImGui::SetNextItemWidth(200.0f);
-            ImGui::DragFloat3("m", &settings.constant_offset.x, 0.05f, 0.0f, 0.0f, "%.3f");
-            item_tooltip("The step from copy to copy along x, y (up) and z of the model, in metres");
-        }
-        ImGui::Checkbox(STR_C("Follow the ground"), &settings.ground);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("The copies are put as high over the ground as the model is, instead of level with it.\n"
-                                    "Not for the models large enough to count as ground themselves"));
+        render_array_offsets();
         ImGui::TreePop();
     }
 

@@ -3845,6 +3845,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_fill_area_row(fill_store::area const &area, fill_list_choice &Choice);
 	// returns: true with the cursor over one of the buttons
 	static bool render_fill_area_buttons(fill_store::area const &area, fill_list_choice &Choice);
+	void render_array_count();
+	void render_array_offsets();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
