@@ -1414,45 +1414,41 @@ void editor_mode::profile_restore_ground()
 	state.status = restored > 0 ? STR_C("The terrain is back as it was before the shaping") : STR_C("The shaping of the terrain is gone already");
 }
 
-void editor_mode::render_terrain_conversion()
+void editor_mode::render_conversion_offer()
 {
 	auto &conversion{m_ground_conversion};
-	ImGui::PushID("ground_conversion");
-	if (false == conversion.open)
+	if (ImGui::Button(STR_C("Convert the terrain files to heightmap terrain...")))
 	{
-		if (ImGui::Button(STR_C("Convert the terrain files to heightmap terrain...")))
-		{
-			conversion.open = true;
-			load_ground_files();
-		}
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Replaces the triangles of the terrain files of the scenery (terrain directive, .txtf/.btf) with heightmap terrain\n"
-			                              "of the same shape, painted with their materials; the files lose these triangles on save"));
-		if (false == conversion.status.empty())
-			ImGui::TextWrapped("%s", conversion.status.c_str());
-		ImGui::PopID();
-		return;
+		conversion.open = true;
+		load_ground_files();
 	}
-	if (conversion.files.empty())
-		ImGui::TextWrapped("%s", STR_C("The scenery has no terrain files: no terrain directive names a .txtf or .btf file"));
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Replaces the triangles of the terrain files of the scenery (terrain directive, .txtf/.btf) with heightmap terrain\n"
+		                              "of the same shape, painted with their materials; the files lose these triangles on save"));
+	if (false == conversion.status.empty())
+		ImGui::TextWrapped("%s", conversion.status.c_str());
+}
+
+void editor_mode::render_ground_file(std::size_t const index)
+{
+	auto &source{m_ground_conversion.files[index]};
+	ImGui::PushID(static_cast<int>(index));
+	ImGui::BeginDisabled(false == source.good);
+	ImGui::Checkbox(source.file.c_str(), &source.chosen);
+	ImGui::EndDisabled();
+	item_tooltip("Converts the triangles of this file; a file which couldn't be read can't be chosen");
+	ImGui::SameLine();
+	if (source.good)
+		ImGui::TextDisabled(source.text ? STR_C("(text, %zu triangles)") : STR_C("(binary, %zu triangles)"), source.count);
 	else
-		ImGui::TextUnformatted(STR_C("Terrain files of the scenery:"));
-	for (std::size_t index = 0; index < conversion.files.size(); ++index)
-	{
-		auto &source{conversion.files[index]};
-		ImGui::PushID(static_cast<int>(index));
-		ImGui::BeginDisabled(false == source.good);
-		ImGui::Checkbox(source.file.c_str(), &source.chosen);
-		ImGui::EndDisabled();
-		item_tooltip("Converts the triangles of this file; a file which couldn't be read can't be chosen");
-		ImGui::SameLine();
-		if (source.good)
-			ImGui::TextDisabled(source.text ? STR_C("(text, %zu triangles)") : STR_C("(binary, %zu triangles)"), source.count);
-		else
-			ImGui::TextDisabled("(%s)", source.message.c_str());
-		ImGui::PopID();
-	}
-	// the materials of the chosen files
+		ImGui::TextDisabled("(%s)", source.message.c_str());
+	ImGui::PopID();
+}
+
+// the materials of the chosen files
+void editor_mode::render_ground_materials()
+{
+	auto &conversion{m_ground_conversion};
 	std::vector<std::size_t> counts(conversion.names.size(), 0);
 	for (auto const &source : conversion.files)
 		if (source.good && source.chosen)
@@ -1476,6 +1472,27 @@ void editor_mode::render_terrain_conversion()
 		item_tooltip("The triangles of this material are the ground and become heightmap terrain; the others stay in the files as they are");
 		ImGui::PopID();
 	}
+}
+
+void editor_mode::render_terrain_conversion()
+{
+	auto &conversion{m_ground_conversion};
+	ImGui::PushID("ground_conversion");
+	if (false == conversion.open)
+	{
+		render_conversion_offer();
+		ImGui::PopID();
+		return;
+	}
+	if (conversion.files.empty())
+		ImGui::TextWrapped("%s", STR_C("The scenery has no terrain files: no terrain directive names a .txtf or .btf file"));
+	else
+		ImGui::TextUnformatted(STR_C("Terrain files of the scenery:"));
+	for (std::size_t index = 0; index < conversion.files.size(); ++index)
+	{
+		render_ground_file(index);
+	}
+	render_ground_materials();
 	ImGui::TextWrapped("%s", STR_C("The chunks are painted with the materials of the triangles, up to 8 of them per chunk, added to the palette of the terrain. "
 	                               "Until saved, loading the scenery again takes it all back."));
 	auto const ready{std::any_of(conversion.files.begin(), conversion.files.end(), [](auto const &Source) { return Source.good && Source.chosen; }) && false == conversion.chosen.empty()};

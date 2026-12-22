@@ -875,6 +875,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void profile_tell_applied(std::vector<editor_track::height_gap> const &gaps, std::size_t const changed, std::size_t const added, std::size_t const bridged);
 	void profile_follow_beside(std::vector<editor_track::route_sample> const &before);
 	void render_profile_shaping();
+	void render_conversion_offer();
+	void render_ground_file(std::size_t const index);
+	void render_ground_materials();
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
