@@ -162,8 +162,9 @@ TEST_CASE("cab sounds: the independent brake")
 
 TEST_CASE("cab sounds: the driver's brake valve")
 {
+	using enum TBrakeHandle;
 	std::string text;
-	for (auto const kind : {TBrakeHandle::FV4a, TBrakeHandle::FVel6, TBrakeHandle::M394})
+	for (auto const kind : {FV4a, FVel6, M394})
 	{
 		SoundedCab sounded;
 		sounded.vehicle().brakes.config.driverValveType = kind;
