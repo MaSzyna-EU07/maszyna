@@ -1745,6 +1745,8 @@ namespace {
 struct scenario_parts {
 	world_source_binary::FieldWriter fields;
 	std::uint64_t count{0};
+	// the statements of the types of records made records, and whether any was
+	bool making{false};
 	bool records{false};
 
 	void Add(stored_part const kind, std::string_view const value) {
@@ -1753,7 +1755,7 @@ struct scenario_parts {
 		++count;
 	}
 	void AddText(std::string_view const text) {
-		if (false == world_source_record::Making()) {
+		if (false == making) {
 			Add(stored_part::text, text);
 			return;
 		}
@@ -1775,12 +1777,14 @@ struct scenario_parts {
 
 } // namespace
 
-std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts) {
+std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts,
+                          StoredRecords const records) {
 	auto const text{LfLineEnds(bytes)};
 	std::vector<std::string> texts;
 	for (auto const &run : runs)
 		texts.push_back(LfLineEnds(run.standsFor));
 	scenario_parts parts;
+	parts.making = records == StoredRecords::always || world_source_record::Making();
 	std::size_t from{0};
 	for (auto const &run : place_runs(text, texts)) {
 		parts.AddText(std::string_view{text}.substr(from, run.at - from));
