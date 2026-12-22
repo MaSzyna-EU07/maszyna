@@ -2922,16 +2922,40 @@ bool editor_mode::profile_canvas_edit(profile_view const &View, bool const Hover
 	return changed;
 }
 
-void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw) const
+// what draw_profile_canvas() draws with
+struct editor_mode::profile_plot
 {
-	auto const &state{m_profile};
-	auto const &line{state.line};
-	auto const &points{line.points};
-	auto const &samples{state.samples};
-	auto const bottomright{View.bottom_right()};
-	auto const plottop{View.plot_top()};
-	auto const plotbottom{View.plot_bottom()};
+	profile_state const &state;
+	profile_view const &View;
+	ImDrawList &Draw;
+	profile::line const &line{state.line};
+	std::vector<profile::pvi> const &points{state.line.points};
+	std::vector<editor_track::route_sample> const &samples{state.samples};
+	ImVec2 const bottomright{View.bottom_right()};
+	float const plottop{View.plot_top()};
+	float const plotbottom{View.plot_bottom()};
+	double const heightstep{nice_step(View.vertical * 45.0)};
+	double const firsth{std::floor(View.height_of(plotbottom) / heightstep) * heightstep};
 
+	void draw_grid() const;
+	void draw_shared(profile::context::zone const &zone, float const left, float const right) const;
+	void draw_zones() const;
+	void draw_inherited() const;
+	template <typename Height_>
+	void polyline(Height_ const &Height, ImU32 const Colour, float const Thickness) const;
+	void fill_terrain() const;
+	void draw_measured() const;
+	void draw_line() const;
+	void draw_grades() const;
+	void draw_curves() const;
+	void draw_point(int const i) const;
+	void draw_heights() const;
+	void draw_issues() const;
+	void draw_plan() const;
+};
+
+void editor_mode::profile_plot::draw_grid() const
+{
 	auto const step{nice_step(View.across * 110.0)};
 	auto const firsts{std::ceil((state.view_from + state.origin) / step) * step - state.origin};
 	for (int i = 0; firsts + i * step <= state.view_to; ++i)
@@ -2941,40 +2965,51 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 		Draw.AddLine(ImVec2(x, plottop), ImVec2(x, plotbottom), kGrid);
 		Draw.AddText(ImVec2(x + 3.0f, View.corner.y + 2.0f), kLabel, profile::format_chainage(s + state.origin).c_str());
 	}
-	auto const heightstep{nice_step(View.vertical * 45.0)};
-	auto const firsth{std::floor(View.height_of(plotbottom) / heightstep) * heightstep};
 	for (int i = 0; firsth + i * heightstep <= View.height_of(plottop); ++i)
 	{
 		auto const y{View.y_of(firsth + i * heightstep)};
 		Draw.AddLine(ImVec2(View.corner.x, y), ImVec2(bottomright.x, y), kGrid);
 	}
+}
+
+void editor_mode::profile_plot::draw_shared(profile::context::zone const &zone, float const left, float const right) const
+{
+	// the timbers shared with another track, past a switch or at a crossing: drawn with their bounds, nothing
+	// breaks the grade over them
+	Draw.PushClipRect(ImVec2(left, plottop), ImVec2(right, plotbottom), true);
+	auto const height{plotbottom - plottop};
+	for (int k = 0; left - height + 8.0f * static_cast<float>(k) < right; ++k)
+	{
+		auto const x{left - height + 8.0f * static_cast<float>(k)};
+		Draw.AddLine(ImVec2(x, plotbottom), ImVec2(x + height, plottop), kShared, 1.5f);
+	}
+	Draw.PopClipRect();
+	Draw.AddLine(ImVec2(left, plottop), ImVec2(left, plotbottom), kSharedEdge, 1.0f);
+	Draw.AddLine(ImVec2(right, plottop), ImVec2(right, plotbottom), kSharedEdge, 1.0f);
+	if (right - left > 4.0f)
+		Draw.AddText(ImVec2(left + 2.0f, plotbottom - 32.0f), kSharedEdge, zone.name.c_str());
+}
+
+void editor_mode::profile_plot::draw_zones() const
+{
 	for (auto const &zone : state.context.switches)
 	{
 		auto const left{View.x_of(zone.from)};
 		auto const right{std::max(View.x_of(zone.to), left + 2.0f)};
 		if (zone.name == STR("shared timbers"))
 		{
-			// the timbers shared with another track, past a switch or at a crossing: drawn with their bounds, nothing
-			// breaks the grade over them
-			Draw.PushClipRect(ImVec2(left, plottop), ImVec2(right, plotbottom), true);
-			auto const height{plotbottom - plottop};
-			for (int k = 0; left - height + 8.0f * static_cast<float>(k) < right; ++k)
-			{
-				auto const x{left - height + 8.0f * static_cast<float>(k)};
-				Draw.AddLine(ImVec2(x, plotbottom), ImVec2(x + height, plottop), kShared, 1.5f);
-			}
-			Draw.PopClipRect();
-			Draw.AddLine(ImVec2(left, plottop), ImVec2(left, plotbottom), kSharedEdge, 1.0f);
-			Draw.AddLine(ImVec2(right, plottop), ImVec2(right, plotbottom), kSharedEdge, 1.0f);
-			if (right - left > 4.0f)
-				Draw.AddText(ImVec2(left + 2.0f, plotbottom - 32.0f), kSharedEdge, zone.name.c_str());
+			draw_shared(zone, left, right);
 			continue;
 		}
 		Draw.AddRectFilled(ImVec2(left, plottop), ImVec2(right, plotbottom), kSwitch);
 		if (right - left > 20.0f || View.across < 0.5)
 			Draw.AddText(ImVec2(left + 2.0f, plotbottom - 16.0f), kSwitchLabel, zone.name.c_str());
 	}
-	// the ends which inherit the grade line from a switch, said where they are
+}
+
+// the ends which inherit the grade line from a switch, said where they are
+void editor_mode::profile_plot::draw_inherited() const
+{
 	if (false == state.start_inherits.empty())
 	{
 		auto const x{View.x_of(0.0)};
@@ -2988,79 +3023,97 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 		Draw.AddLine(ImVec2(x, plottop), ImVec2(x, plotbottom), kSwitchLabel, 2.0f);
 		Draw.AddText(ImVec2(x - 4.0f - ImGui::CalcTextSize(text.c_str()).x, plottop + 34.0f), kSwitchLabel, text.c_str());
 	}
+}
 
-	auto const polyline = [&](auto const &Height, ImU32 const Colour, float const Thickness) {
-		ImVec2 previous{};
-		bool open{false};
-		float lastx{-1e9f};
-		for (std::size_t i = 0; i < samples.size(); ++i)
+// a line over the samples, broken where there's no height
+template <typename Height_>
+void editor_mode::profile_plot::polyline(Height_ const &Height, ImU32 const Colour, float const Thickness) const
+{
+	ImVec2 previous{};
+	bool open{false};
+	float lastx{-1e9f};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+	{
+		auto const x{View.x_of(samples[i].chainage)};
+		auto const h{Height(i)};
+		if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
 		{
-			auto const x{View.x_of(samples[i].chainage)};
-			auto const h{Height(i)};
-			if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
-			{
-				open = false;
-				continue;
-			}
-			if (open && x - lastx < 1.0f && i + 1 < samples.size())
-				continue;
-			ImVec2 const next{x, View.y_of(h)};
-			if (open)
-				Draw.AddLine(previous, next, Colour, Thickness);
-			previous = next;
-			lastx = x;
-			open = true;
+			open = false;
+			continue;
 		}
-	};
+		if (open && x - lastx < 1.0f && i + 1 < samples.size())
+			continue;
+		ImVec2 const next{x, View.y_of(h)};
+		if (open)
+			Draw.AddLine(previous, next, Colour, Thickness);
+		previous = next;
+		lastx = x;
+		open = true;
+	}
+}
+
+void editor_mode::profile_plot::fill_terrain() const
+{
+	auto const fill{(kTerrain & 0x00FFFFFFu) | 0x30000000u};
+	float lastx{-1e9f};
+	ImVec2 previous{};
+	bool open{false};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+	{
+		auto const x{View.x_of(samples[i].chainage)};
+		auto const h{state.terrain[i]};
+		if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
+		{
+			open = false;
+			continue;
+		}
+		if (open && x - lastx < 2.0f && i + 1 < samples.size())
+			continue;
+		ImVec2 const next{x, std::min(View.y_of(h), plotbottom)};
+		if (open)
+			Draw.AddQuadFilled(previous, next, ImVec2(next.x, plotbottom), ImVec2(previous.x, plotbottom), fill);
+		previous = next;
+		lastx = x;
+		open = true;
+	}
+}
+
+// the ground and the track, as they are
+void editor_mode::profile_plot::draw_measured() const
+{
 	if (state.show_terrain)
 	{
-		auto const fill{(kTerrain & 0x00FFFFFFu) | 0x30000000u};
-		float lastx{-1e9f};
-		ImVec2 previous{};
-		bool open{false};
-		for (std::size_t i = 0; i < samples.size(); ++i)
-		{
-			auto const x{View.x_of(samples[i].chainage)};
-			auto const h{state.terrain[i]};
-			if (std::isnan(h) || x < View.corner.x - 50.0f || x > bottomright.x + 50.0f)
-			{
-				open = false;
-				continue;
-			}
-			if (open && x - lastx < 2.0f && i + 1 < samples.size())
-				continue;
-			ImVec2 const next{x, std::min(View.y_of(h), plotbottom)};
-			if (open)
-				Draw.AddQuadFilled(previous, next, ImVec2(next.x, plotbottom), ImVec2(previous.x, plotbottom), fill);
-			previous = next;
-			lastx = x;
-			open = true;
-		}
-		polyline([&state](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
+		fill_terrain();
+		polyline([this](std::size_t const I) { return state.terrain[I]; }, kTerrain, 1.5f);
 		// the formation under the grade line, which is what meets the ground
-		polyline([&](std::size_t const I) { return profile::elevation(state.line, samples[I].chainage) - (I < state.beds.size() ? state.beds[I] : 0.0); }, kFormation, 1.0f);
+		polyline([this](std::size_t const I) { return profile::elevation(state.line, samples[I].chainage) - (I < state.beds.size() ? state.beds[I] : 0.0); }, kFormation, 1.0f);
 	}
 	if (state.show_model && state.model.size() == samples.size())
-		polyline([&state](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
+		polyline([this](std::size_t const I) { return state.model[I]; }, kModel, 1.5f);
 	if (state.show_track)
-		polyline([&samples](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
+		polyline([this](std::size_t const I) { return samples[I].position.y; }, kTrack, 1.5f);
+}
 
+void editor_mode::profile_plot::draw_line() const
+{
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 		Draw.AddLine(ImVec2(View.x_of(points[i].chainage), View.y_of(points[i].elevation)), ImVec2(View.x_of(points[i + 1].chainage), View.y_of(points[i + 1].elevation)), kTangents, 1.0f);
+	auto const from{std::max(points.front().chainage, View.chainage_of(View.corner.x))};
+	auto const to{std::min(points.back().chainage, View.chainage_of(bottomright.x))};
+	ImVec2 previous{View.x_of(from), View.y_of(profile::elevation(line, from))};
+	auto const firstx{previous.x};
+	for (int i = 1; firstx + 2.0f * i <= View.x_of(to) + 2.0f; ++i)
 	{
-		auto const from{std::max(points.front().chainage, View.chainage_of(View.corner.x))};
-		auto const to{std::min(points.back().chainage, View.chainage_of(bottomright.x))};
-		ImVec2 previous{View.x_of(from), View.y_of(profile::elevation(line, from))};
-		auto const firstx{previous.x};
-		for (int i = 1; firstx + 2.0f * i <= View.x_of(to) + 2.0f; ++i)
-		{
-			auto const x{firstx + 2.0f * i};
-			auto const chainage{std::min(to, View.chainage_of(x))};
-			ImVec2 const next{View.x_of(chainage), View.y_of(profile::elevation(line, chainage))};
-			Draw.AddLine(previous, next, kGradeLine, 2.5f);
-			previous = next;
-		}
+		auto const x{firstx + 2.0f * i};
+		auto const chainage{std::min(to, View.chainage_of(x))};
+		ImVec2 const next{View.x_of(chainage), View.y_of(profile::elevation(line, chainage))};
+		Draw.AddLine(previous, next, kGradeLine, 2.5f);
+		previous = next;
 	}
+}
+
+void editor_mode::profile_plot::draw_grades() const
+{
 	for (std::size_t i = 0; i + 1 < points.size(); ++i)
 	{
 		auto const middle{(points[i].chainage + points[i + 1].chainage) * 0.5};
@@ -3073,6 +3126,10 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 			continue;
 		plot_label(Draw, ImVec2(x - size.x * 0.5f, View.y_of(profile::elevation(line, middle)) - size.y - 10.0f), kGradeLine, text);
 	}
+}
+
+void editor_mode::profile_plot::draw_curves() const
+{
 	for (auto const &c : profile::curves(line))
 	{
 		for (auto const at : {c.start, c.end})
@@ -3088,33 +3145,45 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 			Draw.AddCircle(grip, 10.0f, overlay_color::highlight, 12, 2.0f);
 		plot_label(Draw, ImVec2(grip.x + 8.0f, grip.y + 6.0f), overlay_color::grip, format("R %.0f", points[c.point].radius));
 	}
-	for (int i = 0; i < static_cast<int>(points.size()); ++i)
-	{
-		ImVec2 const at{View.x_of(points[i].chainage), View.y_of(points[i].elevation)};
-		bool const lit{i == state.hover_point || i == state.dragging};
-		auto const radius{lit ? 7.0f : 5.5f};
-		if (i == 0 || i + 1 == static_cast<int>(points.size()))
-			Draw.AddRectFilled(ImVec2(at.x - radius, at.y - radius), ImVec2(at.x + radius, at.y + radius), IM_COL32(70, 140, 255, 255));
-		else if (points[i].joint)
-			Draw.AddQuadFilled(ImVec2(at.x, at.y - radius), ImVec2(at.x + radius, at.y), ImVec2(at.x, at.y + radius), ImVec2(at.x - radius, at.y), IM_COL32(90, 210, 230, 255));
-		else
-			Draw.AddCircleFilled(at, radius, overlay_color::marked);
-		if (i == state.selected)
-			Draw.AddCircle(at, 11.0f, overlay_color::highlight, 16, 2.5f);
-		else if (lit)
-			Draw.AddCircle(at, 11.0f, IM_COL32(255, 255, 255, 160), 16, 1.5f);
-		// the heights only where they're asked for, the numbers of the points always
-		auto const text{i == state.selected || lit ? format("%d   H %.3f", i + 1, points[i].elevation) : std::to_string(i + 1)};
-		plot_label(Draw, ImVec2(at.x + 8.0f, at.y - 22.0f), overlay_color::marked, text);
-	}
-	// heights along the left edge, over everything else
+}
+
+void editor_mode::profile_plot::draw_point(int const i) const
+{
+	ImVec2 const at{View.x_of(points[i].chainage), View.y_of(points[i].elevation)};
+	bool const lit{i == state.hover_point || i == state.dragging};
+	auto const radius{lit ? 7.0f : 5.5f};
+	if (i == 0 || i + 1 == static_cast<int>(points.size()))
+		Draw.AddRectFilled(ImVec2(at.x - radius, at.y - radius), ImVec2(at.x + radius, at.y + radius), IM_COL32(70, 140, 255, 255));
+	else if (points[i].joint)
+		Draw.AddQuadFilled(ImVec2(at.x, at.y - radius), ImVec2(at.x + radius, at.y), ImVec2(at.x, at.y + radius), ImVec2(at.x - radius, at.y), IM_COL32(90, 210, 230, 255));
+	else
+		Draw.AddCircleFilled(at, radius, overlay_color::marked);
+	if (i == state.selected)
+		Draw.AddCircle(at, 11.0f, overlay_color::highlight, 16, 2.5f);
+	else if (lit)
+		Draw.AddCircle(at, 11.0f, IM_COL32(255, 255, 255, 160), 16, 1.5f);
+	// the heights only where they're asked for, the numbers of the points always
+	auto const text{i == state.selected || lit ? format("%d   H %.3f", i + 1, points[i].elevation) : std::to_string(i + 1)};
+	plot_label(Draw, ImVec2(at.x + 8.0f, at.y - 22.0f), overlay_color::marked, text);
+}
+
+void editor_mode::profile_plot::draw_heights() const
+{
 	for (int i = 0; firsth + i * heightstep <= View.height_of(plottop); ++i)
 		plot_label(Draw, ImVec2(View.corner.x + 4.0f, View.y_of(firsth + i * heightstep) - 8.0f), kLabel, format("%.1f", firsth + i * heightstep));
+}
+
+void editor_mode::profile_plot::draw_issues() const
+{
 	for (auto const &issue : state.issues)
 	{
 		auto const x{View.x_of(issue.chainage)};
 		Draw.AddTriangleFilled(ImVec2(x - 5.0f, plottop), ImVec2(x + 5.0f, plottop), ImVec2(x, plottop + 8.0f), issue.error ? kError : kWarning);
 	}
+}
+
+void editor_mode::profile_plot::draw_plan() const
+{
 	if (state.show_plan && false == samples.empty())
 	{
 		auto const middle{plotbottom + View.strip * 0.5f};
@@ -3137,6 +3206,24 @@ void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw
 		}
 		Draw.AddText(ImVec2(View.corner.x + 4.0f, plotbottom + 1.0f), kLabel, STR_C("plan: curvature (up: left)"));
 	}
+}
+
+void editor_mode::draw_profile_canvas(profile_view const &View, ImDrawList &Draw) const
+{
+	profile_plot const plot{m_profile, View, Draw};
+	plot.draw_grid();
+	plot.draw_zones();
+	plot.draw_inherited();
+	plot.draw_measured();
+	plot.draw_line();
+	plot.draw_grades();
+	plot.draw_curves();
+	for (int i = 0; i < static_cast<int>(plot.points.size()); ++i)
+		plot.draw_point(i);
+	// heights along the left edge, over everything else
+	plot.draw_heights();
+	plot.draw_issues();
+	plot.draw_plan();
 }
 
 void editor_mode::profile_canvas_tooltip() const
