@@ -8178,6 +8178,343 @@ earthing_beam_spot( catenary::suspension const &Data, catenary::cantilever_pole 
     return true;
 }
 
+// what the holder of an earthing line (or of a feeder) on a pole is put together from
+struct earthing_mount {
+    catenary::cantilever_catalog const &catalog;
+    std::size_t standing;                               // podwieszenie, które stawia słup
+    catenary::suspension const &data;
+    catenary::earthing_holder const &holder;
+    catenary::cantilever_pole const &pole;
+    catenary::earthing_line const &line;
+    bool usearm;                                        // na wysięgniku; przewód wzmacniający zawsze (49xx na słupie, gantry_arm na dźwigarze bramki)
+    bool onmast;                                        // przewód wzmacniający przez nogę bramki
+    bool ongantry;
+    catenary::earthing_arm const *arm { nullptr };
+    double height { 0.0 };
+    double depth { 0.0 };
+};
+
+// the points the holder is worked out by: the wire and the lug of the jumper, in the axes of the cantilever of the pole
+struct earthing_points {
+    catenary::cantilever_placement front {};
+    catenary::cantilever_placement wire {};
+    catenary::cantilever_placement lug {};
+    std::size_t hanger { 0 };       // izolator 0301 w częściach (brak - ich liczba)
+    double hangerwire { 0.0 };      // Z punktu "wire" izolatora względem jego zera (ujemne - w dół)
+};
+
+// wysięgnik przewodu wzmacniającego na słupie; zwraca, czemu się nie da (pusto - jest)
+std::string
+find_feeder_arm( earthing_mount &Mount ) {
+    if( false == Mount.pole.feeder ) { return "pole " + Mount.data.pole_type + " takes no feeder arm"; }
+    std::string name { Mount.holder.feeder_arm };
+    if( name.empty() && false == Mount.line.arms.empty() ) { name = Mount.line.arms.front(); }
+    Mount.arm = Mount.catalog.earthing_arm( name );
+    return Mount.arm != nullptr ? std::string() : "no feeder arm \"" + name + "\" in the data";
+}
+
+// wysięgnik uszynienia (6130, dłuższy 6131) na słupie, gdy wpis go chce; zwraca, czemu się nie da
+std::string
+find_earthing_arm( earthing_mount &Mount ) {
+    auto const &pole { Mount.pole };
+    if( false == Mount.holder.arm ) { return pole.earthing.empty() ? "pole " + Mount.data.pole_type + " carries no earthing holder (6120)" : std::string(); }
+    if( false == pole.earthing_arm.empty() ) { Mount.arm = Mount.catalog.earthing_arm( pole.earthing_arm ); }
+    if( Mount.arm == nullptr ) { return "pole " + Mount.data.pole_type + " takes no earthing arm (6130)"; }
+    // dłuższy (6131 zamiast 6130): wpis wskazany słowem "long" wysięgnika
+    if( Mount.holder.longer ) {
+        auto const *longer { Mount.arm->longer.empty() ? nullptr : Mount.catalog.earthing_arm( Mount.arm->longer ) };
+        if( longer == nullptr ) { return "earthing arm " + Mount.arm->name + " has no longer version"; }
+        Mount.arm = longer;
+    }
+    return {};
+}
+
+std::string
+find_holder_arm( earthing_mount &Mount ) {
+    auto const &line { Mount.line };
+    if( Mount.ongantry ) {
+        if( false == line.feeder && line.gantry_part.empty() ) { return "no gantry holder (6840) in the data"; }
+        return Mount.usearm && line.gantry_arm.empty() ? "no gantry arm (6132 / 4950) in the data for " + line.name : std::string();
+    }
+    return line.feeder ? find_feeder_arm( Mount ) : find_earthing_arm( Mount );
+}
+
+// wysokość domyślna: w połowie marginesu 0,15 m nad najwyższym mocowaniem (ZAŁOŻENIE: 0,075 m nad mount_max), plus regulacja
+// z edytora; nie wyżej niż wierzch słupa (wysięgnik: płyta mocowania cała na słupie)
+// przewód wzmacniający: płyta wysięgnika tuż pod wierzchem słupa (użytkownik 2026-11-16: "szczyt, od toru")
+double
+earthing_height( earthing_mount const &Mount ) {
+    auto const &pole { Mount.pole };
+    auto const *arm { Mount.arm };
+    if( Mount.ongantry ) {
+        auto const height { Mount.line.gantry_top + std::max( 0.0, Mount.holder.raise ) };   // zero zwisu to zero dźwigara
+        if( false == Mount.onmast ) { return height; }
+        auto const *gantry { gantry_at_mast( Mount.data.pole_type, Mount.data.pole ) };
+        return height + ( gantry != nullptr && gantry->high ? pole.mast_high : pole.mast_low );
+    }
+    auto height { pole.mount_max > 0.0 ? pole.mount_max + kEarthingMargin : pole.top - 0.10 };
+    if( Mount.line.feeder && arm != nullptr && pole.top > 0.0 ) { height = pole.top - arm->plate; }
+    height += Mount.holder.raise;
+    return pole.top > 0.0 ? std::min( height, pole.top - ( arm != nullptr ? arm->plate : 0.02 ) ) : height;
+}
+
+// tekstura uszynienia (jak 6130)
+void
+take_arm_skin( earthing_mount const &Mount, earthing_place &Place ) {
+    if( auto const *any { Mount.catalog.earthing_arm( "6130" ) }; any != nullptr ) { Place.arm_skin = any->skin; Place.arm_skin_default = any->skin_default; }
+}
+
+template <typename Offset_>
+void
+move_placement( catenary::cantilever_placement &Placement, Offset_ const &Offset ) {
+    for( int axis = 0; axis < 3; ++axis ) { Placement.position[ axis ] += Offset[ axis ]; }
+}
+
+// część na tylnej ścianie słupa, jeśli jest
+void
+put_back_part( earthing_mount const &Mount, earthing_points const &Points, std::string const &Part, earthing_place &Place ) {
+    if( Part.empty() ) { return; }
+    auto back { Points.front };
+    back.part = Part;
+    back.position[ 1 ] = -0.5 * Mount.depth + Mount.depth;
+    Place.parts.push_back( back );
+}
+
+// na dźwigarze bramki; miejsce wzdłuż niego - put_on_beam
+void
+put_gantry_holder( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    auto const &line { Mount.line };
+    auto &front { Points.front };
+    front.position[ 1 ] = 0.0;
+    if( false == Mount.usearm ) {
+        front.part = line.gantry_part;
+        Place.parts.push_back( front );
+        Points.wire = front;
+        move_placement( Points.wire, line.gantry_wire );
+        return;
+    }
+    // wysięgnik 6132 na dźwigarze, przewód wzmacniający - 4950 (oba na teksturze uszynienia jak 6130)
+    front.role = "earthing_arm";
+    front.part = line.gantry_arm;
+    front.position[ 2 ] -= line.gantry_arm_drop;
+    Place.arm_skin = "uszynienia";
+    Place.arm_skin_default = "uszynienia_used";
+    take_arm_skin( Mount, Place );
+    // ułożony jak 6840, bez obrotu: wysięgnik (-Y modelu) wzdłuż dźwigara (użytkownik 2026-11-16: obrót o 90 stopni był zły);
+    // "away" przekłada go na drugą stronę
+    Place.parts.push_back( front );
+    Points.wire = front;
+    move_placement( Points.wire, line.gantry_arm_wire );
+}
+
+// wysięgnik na słupie: mocowanie wg głębokości słupa na wysokości śrub (długość śrub), osobny wysięgnik (jeśli jest) w tym samym
+// zerze, tył na tylnej ścianie; false - żadne mocowanie nie pasuje
+bool
+put_arm_holder( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    auto const &arm { *Mount.arm };
+    auto const &pole { Mount.pole };
+    auto &front { Points.front };
+    auto const mount { arm.mount_for( Mount.depth, pole.width ) };
+    if( mount.empty() ) {
+        Place.problem = false == arm.profiles.empty()
+            ? arm.name + " has no version for the channel of pole " + Mount.data.pole_type + " (" + std::to_string( static_cast<int>( pole.width * 1000.0 + 0.5 ) ) + " mm)"
+            : std::format( "the bolts of {} are too short for pole {} ({} mm deep there)", arm.name, Mount.data.pole_type, static_cast<int>( Mount.depth * 1000.0 + 0.5 ) );
+        return false;
+    }
+    // wszystkie części wysięgnika (mocowanie, osobny wysięgnik, tył) na teksturze z wpisu (Jan 2026-11-16: klocki 6130/6131/6132
+    // na teksturze uszynienia w 4 wariantach zużycia)
+    // przewód wzmacniający: wysięgniki 49xx na teksturze uszynienia (użytkownik 2026-11-16) - "skin" wpisu
+    front.role = "earthing_arm";
+    front.part = mount;
+    Place.parts.push_back( front );
+    Place.arm_skin = arm.skin;
+    Place.arm_skin_default = arm.skin_default;
+    if( false == arm.body.empty() ) {
+        auto body { front };
+        body.part = arm.body;
+        Place.parts.push_back( body );
+    }
+    // tył w modelu już ułożony tak, jak siedzi na tylnej ścianie (płyta w +Y, Jan 2026-11-16) - bez obrotu
+    put_back_part( Mount, Points, arm.back, Place );
+    move_placement( Points.wire, arm.wire );
+    return true;
+}
+
+// przewód wzmacniający: uchwyt na izolatorze obrotowym 0301 zawieszony w punkcie eye wysięgnika (zero izolatora u góry, w zaczepie),
+// przewód w jego punkcie "wire"; nowe izolatory (-051/-071/-091) ustawieniem "new"
+void
+hang_feeder_insulator( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    auto const &line { Mount.line };
+    if( false == line.feeder ) { return; }
+    auto const fresh { Mount.holder.fresh && false == line.insulator_new.empty() };
+    auto const &insulator { fresh ? line.insulator_new : line.insulator };
+    if( insulator.empty() ) { return; }
+    Points.hangerwire = ( fresh ? line.insulator_new_wire : line.insulator_wire );
+    auto hanger { Points.wire };
+    hanger.role = "earthing_arm";   // 0301 na teksturze uszynienia (użytkownik 2026-11-16)
+    hanger.part = insulator;
+    if( Place.arm_skin.empty() ) { take_arm_skin( Mount, Place ); }
+    Place.parts.push_back( hanger );
+    Points.wire.position[ 2 ] += Points.hangerwire;
+}
+
+// parts of the holder with its front (on the side of the track); false - Place.problem says why not
+bool
+put_holder( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    Place.parts.clear();
+    Points.front.role = "earthing";
+    Points.front.position[ 1 ] = -0.5 * Mount.depth;
+    Points.front.position[ 2 ] = Mount.height;
+    Points.wire = Points.front;
+    if( Mount.ongantry ) { put_gantry_holder( Mount, Points, Place ); }
+    else if( Mount.arm != nullptr ) {
+        if( false == put_arm_holder( Mount, Points, Place ) ) { return false; }
+    }
+    else {
+        Points.front.part = Mount.pole.earthing;
+        Place.parts.push_back( Points.front );
+        put_back_part( Mount, Points, Mount.pole.earthing_back, Place );
+        move_placement( Points.wire, kEarthingWire );
+    }
+    Points.hanger = Place.parts.size();
+    hang_feeder_insulator( Mount, Points, Place );
+    return true;
+}
+
+// przyłącze 13-0885: końcówka na wierzchu słupa, przy jego czole (zdjęcie użytkownika 2026-11-09: linka łukiem od zacisku na linie
+// przy uchwycie, nad wysięgnikiem, w dół w wierzch słupa); zwis bramki - bez
+void
+place_jumper_lug( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    auto &lug { Points.lug };
+    lug = Points.front;
+    lug.position[ 0 ] = 0.0;
+    // słupy 161x (Jan 2026-12-05): punkt przyłączenia na wierzchu w osi słupa, końcówka ze śrubą 6161-8
+    auto const topcentre { Mount.data.pole_type.starts_with( "161" ) };
+    lug.position[ 1 ] = topcentre ? 0.0 : 0.5 * ( -0.5 * Mount.depth );
+    if( topcentre ) { Place.lug_part = "6161-08"; }
+    lug.position[ 2 ] = Mount.pole.top > 0.0 ? Mount.pole.top : Points.wire.position[ 2 ] - Mount.line.jumper_drop;
+    Place.has_lug = false == Mount.ongantry && false == Mount.line.feeder;
+}
+
+// przechylony słup: uchwyt na jego szczycie idzie z nim
+void
+lean_holder( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    if( Mount.data.lean == 0.0 || pole_group( Mount.standing ).size() > 1 ) { return; }
+    auto const angle { Mount.data.lean * std::numbers::pi / 180.0 };
+    auto const c { std::cos( angle ) };
+    auto const s { std::sin( angle ) };
+    std::vector all { &Points.wire, &Points.lug };
+    for( auto &placement : Place.parts ) { all.push_back( &placement ); }
+    for( auto *placement : all ) {
+        auto const y { placement->position[ 1 ] };
+        auto const z { placement->position[ 2 ] };
+        placement->position[ 1 ] = c * y - s * z;
+        placement->position[ 2 ] = s * y + c * z;
+        auto &r { placement->rotation };
+        for( int column = 0; column < 3; ++column ) {
+            auto const ry { r[ 3 + column ] };
+            auto const rz { r[ 6 + column ] };
+            r[ 3 + column ] = c * ry - s * rz;
+            r[ 6 + column ] = s * ry + c * rz;
+        }
+    }
+}
+
+// zwis bramki: wszystko na dźwigarze ułożone i przesuwane wzdłuż dźwigara, także przy jego skosie do toru poniżej 2° (zwis wisi wtedy
+// w płaszczyźnie wysięgnika, ale dźwigar biegnie skośnie - użytkownik 2026-11-16: po przesunięciu o 5 m wysięgnik wystawał za dźwigar)
+void
+turn_to_beam( earthing_mount const &Mount, earthing_points &Points, earthing_place &Place ) {
+    if( Mount.onmast ) { return; }
+    auto const turn { drop_beam_turn( Mount.data, Mount.pole, Place.heading ) * std::numbers::pi / 180.0 };
+    if( false == ( std::abs( turn ) > 1e-9 ) ) { return; }
+    auto const c { std::cos( turn ) };
+    auto const s { std::sin( turn ) };
+    std::vector all { &Points.wire };
+    for( auto &placement : Place.parts ) { all.push_back( &placement ); }
+    for( auto *placement : all ) {
+        auto const x { placement->position[ 0 ] };
+        auto const y { placement->position[ 1 ] };
+        placement->position[ 0 ] = c * x - s * y;
+        placement->position[ 1 ] = s * x + c * y;
+        rotate_placement( *placement, s, c );
+    }
+}
+
+// miejsce na dźwigarze bramki (użytkownik 2026-11-16: przypinane do bramki, nie do zwisu / nogi): odległość wzdłuż dźwigara od jego
+// końca przy słupie 0; domyślnie 1 m od skraju bliższego poprzedniemu słupowi sekcji (pierwszy w sekcji - od strony słupu 0)
+void
+put_on_beam( earthing_mount const &Mount, glm::dvec3 const *Previous, earthing_points &Points, earthing_place &Place ) {
+    double length { 0.0 };
+    double at { 0.0 };
+    glm::dvec3 spot;
+    if( false == earthing_beam_spot( Mount.data, Mount.pole, Mount.holder.shift, Previous, length, at, spot ) ) { return; }
+    auto const c { std::cos( Place.heading ) };
+    auto const s { std::sin( Place.heading ) };
+    auto const dx { spot.x - Place.origin.x };
+    auto const dz { spot.z - Place.origin.z };
+    auto const x { -( dx * c - dz * s ) };
+    auto const y { dx * s + dz * c };
+    std::vector all { &Points.wire };
+    for( auto &placement : Place.parts ) { all.push_back( &placement ); }
+    for( auto *placement : all ) { placement->position[ 0 ] += x; placement->position[ 1 ] += y; }
+}
+
+// macierz obrotu (Rodrigues, wierszami) najkrótszą drogą z From na To (jednostkowe); false - już ten sam kierunek (albo przeciwny)
+bool
+shortest_turn( glm::dvec3 const &From, glm::dvec3 const &To, std::array<double, 9> &Q ) {
+    auto axis { glm::cross( From, To ) };
+    auto const s { glm::length( axis ) };
+    auto const c { glm::dot( From, To ) };
+    if( false == ( s > 1e-9 ) ) { return false; }
+    axis = axis * ( 1.0 / s );
+    auto const t { 1.0 - c };
+    Q = { c + axis.x * axis.x * t,          axis.x * axis.y * t - axis.z * s, axis.x * axis.z * t + axis.y * s,
+          axis.y * axis.x * t + axis.z * s, c + axis.y * axis.y * t,          axis.y * axis.z * t - axis.x * s,
+          axis.z * axis.x * t - axis.y * s, axis.z * axis.y * t + axis.x * s, c + axis.z * axis.z * t };
+    return true;
+}
+
+// izolator obrotowy odciągnięty przez przewód (zdjęcie użytkownika 2026-11-16): oś izolatora (-Z modelu) obrócona najkrótszą drogą
+// na kierunek wypadkowej Pull, przewód w jego punkcie "wire" na tej osi
+void
+pull_hanger( glm::dvec3 const *Pull, earthing_points &Points, earthing_place &Place ) {
+    if( Pull == nullptr || Points.hanger >= Place.parts.size() ) { return; }
+    auto &hanger { Place.parts[ Points.hanger ] };
+    // kierunek scenerii -> układ wysięgnika słupa (jak earthing_to_pole z Direction)
+    auto const hc { std::cos( Place.heading ) };
+    auto const hs { std::sin( Place.heading ) };
+    glm::dvec3 target { -( Pull->x * hc - Pull->z * hs ), Pull->x * hs + Pull->z * hc, Pull->y };
+    auto &r { hanger.rotation };
+    glm::dvec3 const down { -r[ 2 ], -r[ 5 ], -r[ 8 ] };
+    auto const length { glm::length( target ) };
+    if( false == ( length > 1e-6 ) ) { return; }
+    target = target * ( 1.0 / length );
+    if( std::array<double, 9> q; shortest_turn( down, target, q ) ) {
+        // złożenie z obrotem izolatora: kolumny = osie modelu w układzie wysięgnika słupa
+        std::array<double, 9> rotated;
+        for( int row = 0; row < 3; ++row ) {
+            for( int column = 0; column < 3; ++column ) {
+                rotated[ row * 3 + column ] = q[ row * 3 + 0 ] * r[ 0 * 3 + column ] + q[ row * 3 + 1 ] * r[ 1 * 3 + column ] + q[ row * 3 + 2 ] * r[ 2 * 3 + column ];
+            }
+        }
+        std::ranges::copy( rotated, r.begin() );
+    }
+    for( int axis = 0; axis < 3; ++axis ) { Points.wire.position[ axis ] = hanger.position[ axis ] + Points.hangerwire * r[ axis * 3 + 2 ]; }
+}
+
+// obrót słupa: płaszczyzna wysięgnika, który go stawia; przy rozstawionych przez punkt na konsoli (słup stoi równolegle do niej,
+// przesunięty wzdłuż toru), nie od przewodu do osi słupa. false - nie wiadomo jaki
+bool
+face_earthing( catenary::suspension const &Data, earthing_place &Place ) {
+    auto const *toward { Data.has_spread ? Data.spread.data() : Data.pole };
+    auto const towardx { toward[ 0 ] - Data.at[ 0 ] };
+    auto const towardz { toward[ 2 ] - Data.at[ 2 ] };
+    if( towardx * towardx + towardz * towardz < 0.01 ) { Place.problem = "no direction"; return false; }
+    Place.heading = std::atan2( towardx, towardz );
+    Place.origin = { Data.pole[ 0 ], Data.pole[ 1 ], Data.pole[ 2 ] };
+    return true;
+}
+
 // Pull - przewód wzmacniający: kierunek (scenerii, jednostkowy), w którym wypadkowa sił z przęseł odciąga izolator obrotowy 0301
 // od pionu (izolator wisi w eye wysięgnika wzdłuż tego kierunku); brak - izolator pionowo
 // Previous - słup przed tym w sekcji (punkt w scenerii; nullptr - pierwszy): na bramce wybiera domyślny skraj dźwigara
@@ -8190,265 +8527,36 @@ earthing_place_of( std::size_t const Suspension, catenary::earthing_holder const
     catenary::cantilever_pole liftedpole;
     auto const *pole { data.has_pole && data.has_at ? entry_pole( *catalog, data.pole_type, data.pole_lift, liftedpole ) : nullptr };
     if( pole == nullptr ) { Place.problem = "no pole"; return false; }
-    // zwis bramki: uchwyt 13-0807 na górze dźwigara nad zwisem (przesuwany wzdłuż dźwigara)
     auto const *line { Line != nullptr ? Line : catalog->earthing_line() };
     if( line == nullptr ) { Place.problem = "no earthing line in the data"; return false; }
-    // przewód wzmacniający: zawsze na wysięgniku (49xx na słupie, gantry_arm na dźwigarze bramki)
-    auto const feeder { line->feeder };
-    auto const usearm { feeder || Holder.arm };
+    // zwis bramki: uchwyt 13-0807 na górze dźwigara nad zwisem (przesuwany wzdłuż dźwigara)
     // przewód wzmacniający przez nogę bramki (wysięgnik na słupie bramki): na nodze nie ma mocowania, więc 4950 na dźwigarze nad nią
     // (użytkownik 2026-11-16); zero jak zero zwisu - spód dźwigara na poziomie tej bramki
-    auto const onmast { feeder && pole->gantry };
-    auto const ongantry { false == pole->drop.empty() || onmast };
-    if( ongantry && false == feeder && line->gantry_part.empty() ) { Place.problem = "no gantry holder (6840) in the data"; return false; }
-    catenary::earthing_arm const *arm { nullptr };
-    if( feeder && false == ongantry ) {
-        if( false == pole->feeder ) { Place.problem = "pole " + data.pole_type + " takes no feeder arm"; return false; }
-        auto const name { false == Holder.feeder_arm.empty() ? Holder.feeder_arm : line->arms.empty() ? std::string() : line->arms.front() };
-        arm = catalog->earthing_arm( name );
-        if( arm == nullptr ) { Place.problem = "no feeder arm \"" + name + "\" in the data"; return false; }
-    }
-    else if( false == ongantry && Holder.arm && false == pole->earthing_arm.empty() ) { arm = catalog->earthing_arm( pole->earthing_arm ); }
-    // dłuższy (6131 zamiast 6130): wpis wskazany słowem "long" wysięgnika
-    if( arm != nullptr && false == feeder && Holder.longer ) {
-        auto const *longer { arm->longer.empty() ? nullptr : catalog->earthing_arm( arm->longer ) };
-        if( longer == nullptr ) { Place.problem = "earthing arm " + arm->name + " has no longer version"; return false; }
-        arm = longer;
-    }
-    if( ongantry && usearm && line->gantry_arm.empty() ) { Place.problem = "no gantry arm (6132 / 4950) in the data for " + line->name; return false; }
-    if( false == ongantry && Holder.arm && arm == nullptr ) { Place.problem = "pole " + data.pole_type + " takes no earthing arm (6130)"; return false; }
-    if( false == ongantry && false == usearm && pole->earthing.empty() ) { Place.problem = "pole " + data.pole_type + " carries no earthing holder (6120)"; return false; }
-    // obrót słupa: płaszczyzna wysięgnika, który go stawia; przy rozstawionych przez punkt na konsoli (słup stoi równolegle do niej,
-    // przesunięty wzdłuż toru), nie od przewodu do osi słupa
-    auto const *toward { data.has_spread ? data.spread.data() : data.pole };
-    auto const towardx { toward[ 0 ] - data.at[ 0 ] };
-    auto const towardz { toward[ 2 ] - data.at[ 2 ] };
-    if( towardx * towardx + towardz * towardz < 0.01 ) { Place.problem = "no direction"; return false; }
-    Place.heading = std::atan2( towardx, towardz );
-    Place.origin = { data.pole[ 0 ], data.pole[ 1 ], data.pole[ 2 ] };
-    // wysokość domyślna: w połowie marginesu 0,15 m nad najwyższym mocowaniem (ZAŁOŻENIE: 0,075 m nad mount_max), plus regulacja
-    // z edytora; nie wyżej niż wierzch słupa (wysięgnik: płyta mocowania cała na słupie)
-    // przewód wzmacniający: płyta wysięgnika tuż pod wierzchem słupa (użytkownik 2026-11-16: "szczyt, od toru")
-    auto height { ( feeder && arm != nullptr && pole->top > 0.0 ? pole->top - arm->plate
-                  : pole->mount_max > 0.0 ? pole->mount_max + kEarthingMargin : pole->top - 0.10 ) + Holder.raise };
-    if( pole->top > 0.0 ) { height = std::min( height, pole->top - ( arm != nullptr ? arm->plate : 0.02 ) ); }
-    if( ongantry ) { height = line->gantry_top + std::max( 0.0, Holder.raise ); }   // zero zwisu to zero dźwigara
-    if( onmast ) {
-        auto const *gantry { gantry_at_mast( data.pole_type, data.pole ) };
-        height += ( gantry != nullptr && gantry->high ? pole->mast_high : pole->mast_low );
-    }
-    auto const depth { pole->depth( height ) };
-    auto const face { -0.5 * depth };
-    Place.parts.clear();
-    catenary::cantilever_placement front;
-    front.role = "earthing";
-    front.position[ 1 ] = face;
-    front.position[ 2 ] = height;
-    catenary::cantilever_placement wire { front };
-    if( ongantry && usearm ) {
-        // wysięgnik 6132 na dźwigarze, przewód wzmacniający - 4950 (oba na teksturze uszynienia jak 6130)
-        front.role = "earthing_arm";
-        front.part = line->gantry_arm;
-        front.position[ 1 ] = 0.0;   // miejsce na dźwigarze - niżej (earthing_beam_spot)
-        front.position[ 2 ] -= line->gantry_arm_drop;
-        Place.arm_skin = "uszynienia";
-        Place.arm_skin_default = "uszynienia_used";
-        if( auto const *any { catalog->earthing_arm( "6130" ) }; any != nullptr ) { Place.arm_skin = any->skin; Place.arm_skin_default = any->skin_default; }
-        // ułożony jak 6840, bez obrotu: wysięgnik (-Y modelu) wzdłuż dźwigara (użytkownik 2026-11-16: obrót o 90 stopni był zły);
-        // "away" przekłada go na drugą stronę
-        Place.parts.push_back( front );
-        wire = front;
-        for( int axis = 0; axis < 3; ++axis ) { wire.position[ axis ] += line->gantry_arm_wire[ axis ]; }
-    }
-    else if( ongantry ) {
-        front.part = line->gantry_part;
-        front.position[ 1 ] = 0.0;
-        Place.parts.push_back( front );
-        wire = front;
-        for( int axis = 0; axis < 3; ++axis ) { wire.position[ axis ] += line->gantry_wire[ axis ]; }
-    }
-    else if( arm != nullptr ) {
-        // mocowanie wg głębokości słupa na wysokości śrub (długość śrub), osobny wysięgnik (jeśli jest) w tym samym zerze, tył na tylnej ścianie
-        auto const mount { arm->mount_for( depth, pole->width ) };
-        if( mount.empty() ) {
-            Place.problem = false == arm->profiles.empty()
-                ? arm->name + " has no version for the channel of pole " + data.pole_type + " (" + std::to_string( static_cast<int>( pole->width * 1000.0 + 0.5 ) ) + " mm)"
-                : std::format( "the bolts of {} are too short for pole {} ({} mm deep there)", arm->name, data.pole_type, static_cast<int>( depth * 1000.0 + 0.5 ) );
-            return false;
-        }
-        // wszystkie części wysięgnika (mocowanie, osobny wysięgnik, tył) na teksturze z wpisu (Jan 2026-11-16: klocki 6130/6131/6132
-        // na teksturze uszynienia w 4 wariantach zużycia)
-        // przewód wzmacniający: wysięgniki 49xx na teksturze uszynienia (użytkownik 2026-11-16) - "skin" wpisu
-        front.role = "earthing_arm";
-        front.part = mount;
-        Place.parts.push_back( front );
-        Place.arm_skin = arm->skin;
-        Place.arm_skin_default = arm->skin_default;
-        if( false == arm->body.empty() ) {
-            auto body { front };
-            body.part = arm->body;
-            Place.parts.push_back( body );
-        }
-        if( false == arm->back.empty() ) {
-            // tył w modelu już ułożony tak, jak siedzi na tylnej ścianie (płyta w +Y, Jan 2026-11-16) - bez obrotu
-            auto back { front };
-            back.part = arm->back;
-            back.position[ 1 ] = face + depth;
-            Place.parts.push_back( back );
-        }
-        for( int axis = 0; axis < 3; ++axis ) { wire.position[ axis ] += arm->wire[ axis ]; }
-    }
-    else {
-        front.part = pole->earthing;
-        Place.parts.push_back( front );
-        if( false == pole->earthing_back.empty() ) {
-            auto back { front };
-            back.part = pole->earthing_back;
-            back.position[ 1 ] = face + depth;
-            Place.parts.push_back( back );
-        }
-        for( int axis = 0; axis < 3; ++axis ) { wire.position[ axis ] += kEarthingWire[ axis ]; }
-    }
-    // przewód wzmacniający: uchwyt na izolatorze obrotowym 0301 zawieszony w punkcie eye wysięgnika (zero izolatora u góry, w zaczepie),
-    // przewód w jego punkcie "wire"; nowe izolatory (-051/-071/-091) ustawieniem "new"
-    auto hangerindex { Place.parts.size() };   // izolator 0301 w Place.parts (brak - size)
-    auto hangerwire { 0.0 };                   // Z punktu "wire" izolatora względem jego zera (ujemne - w dół)
-    if( feeder ) {
-        auto const fresh { Holder.fresh && false == line->insulator_new.empty() };
-        auto const &insulator { fresh ? line->insulator_new : line->insulator };
-        if( false == insulator.empty() ) {
-            hangerindex = Place.parts.size();
-            hangerwire = ( fresh ? line->insulator_new_wire : line->insulator_wire );
-            auto hanger { wire };
-            hanger.role = "earthing_arm";   // 0301 na teksturze uszynienia (użytkownik 2026-11-16)
-            hanger.part = insulator;
-            if( Place.arm_skin.empty() ) {
-                if( auto const *any { catalog->earthing_arm( "6130" ) }; any != nullptr ) { Place.arm_skin = any->skin; Place.arm_skin_default = any->skin_default; }
-            }
-            Place.parts.push_back( hanger );
-            wire.position[ 2 ] += ( fresh ? line->insulator_new_wire : line->insulator_wire );
-        }
-    }
-    // przyłącze 13-0885: końcówka na wierzchu słupa, przy jego czole (zdjęcie użytkownika 2026-11-09: linka łukiem od zacisku na linie
-    // przy uchwycie, nad wysięgnikiem, w dół w wierzch słupa); zwis bramki - bez
-    catenary::cantilever_placement lug { front };
-    lug.position[ 0 ] = 0.0;
-    // słupy 161x (Jan 2026-12-05): punkt przyłączenia na wierzchu w osi słupa, końcówka ze śrubą 6161-8
-    auto const topcentre { data.pole_type.compare( 0, 3, "161" ) == 0 };
-    lug.position[ 1 ] = topcentre ? 0.0 : 0.5 * face;
-    if( topcentre ) { Place.lug_part = "6161-08"; }
-    lug.position[ 2 ] = pole->top > 0.0 ? pole->top : wire.position[ 2 ] - ( line != nullptr ? line->jumper_drop : 0.8 );
-    Place.has_lug = false == ongantry && false == feeder;
+    auto const onmast { line->feeder && pole->gantry };
+    earthing_mount mount { *catalog, standing, data, Holder, *pole, *line, line->feeder || Holder.arm, onmast, false == pole->drop.empty() || onmast };
+    if( auto const problem { find_holder_arm( mount ) }; false == problem.empty() ) { Place.problem = problem; return false; }
+    if( false == face_earthing( data, Place ) ) { return false; }
+    mount.height = earthing_height( mount );
+    mount.depth = pole->depth( mount.height );
+    earthing_points points;
+    if( false == put_holder( mount, points, Place ) ) { return false; }
+    place_jumper_lug( mount, points, Place );
     // od toru: wszystko obrócone wokół osi słupa (uchwyt / wysięgnik na tylnej ścianie, patrzy od toru); przewód wzmacniający domyślnie
     // od toru, "away" przekłada go do toru
-    if( Holder.away != ( feeder && false == ongantry ) ) {
+    if( Holder.away != ( line->feeder && false == mount.ongantry ) ) {
         for( auto &placement : Place.parts ) { earthing_turn_around( placement ); }
-        earthing_turn_around( wire );
-        earthing_turn_around( lug );
+        earthing_turn_around( points.wire );
+        earthing_turn_around( points.lug );
     }
-    // przechylony słup: uchwyt na jego szczycie idzie z nim
-    if( data.lean != 0.0 && pole_group( standing ).size() <= 1 ) {
-        auto const angle { data.lean * std::numbers::pi / 180.0 };
-        auto const c { std::cos( angle ) };
-        auto const s { std::sin( angle ) };
-        std::vector all { &wire, &lug };
-        for( auto &placement : Place.parts ) { all.push_back( &placement ); }
-        for( auto *placement : all ) {
-            auto const y { placement->position[ 1 ] };
-            auto const z { placement->position[ 2 ] };
-            placement->position[ 1 ] = c * y - s * z;
-            placement->position[ 2 ] = s * y + c * z;
-            std::array<double, 9> rotated;
-            auto const &r { placement->rotation };
-            for( int column = 0; column < 3; ++column ) {
-                rotated[ 0 + column ] = r[ 0 + column ];
-                rotated[ 3 + column ] = c * r[ 3 + column ] - s * r[ 6 + column ];
-                rotated[ 6 + column ] = s * r[ 3 + column ] + c * r[ 6 + column ];
-            }
-            std::ranges::copy( rotated, placement->rotation.begin() );
-        }
+    lean_holder( mount, points, Place );
+    if( mount.ongantry ) {
+        turn_to_beam( mount, points, Place );
+        put_on_beam( mount, Previous, points, Place );
     }
-    // zwis bramki: wszystko na dźwigarze ułożone i przesuwane wzdłuż dźwigara, także przy jego skosie do toru poniżej 2° (zwis wisi wtedy
-    // w płaszczyźnie wysięgnika, ale dźwigar biegnie skośnie - użytkownik 2026-11-16: po przesunięciu o 5 m wysięgnik wystawał za dźwigar)
-    if( ongantry && false == onmast ) {
-        auto const turn { drop_beam_turn( data, *pole, Place.heading ) * std::numbers::pi / 180.0 };
-        if( std::abs( turn ) > 1e-9 ) {
-            auto const c { std::cos( turn ) };
-            auto const s { std::sin( turn ) };
-            std::vector all { &wire };
-            for( auto &placement : Place.parts ) { all.push_back( &placement ); }
-            for( auto *placement : all ) {
-                auto const x { placement->position[ 0 ] };
-                auto const y { placement->position[ 1 ] };
-                placement->position[ 0 ] = c * x - s * y;
-                placement->position[ 1 ] = s * x + c * y;
-                std::array<double, 9> rotated;
-                auto const &r { placement->rotation };
-                for( int column = 0; column < 3; ++column ) {
-                    rotated[ 0 + column ] = c * r[ 0 + column ] - s * r[ 3 + column ];
-                    rotated[ 3 + column ] = s * r[ 0 + column ] + c * r[ 3 + column ];
-                    rotated[ 6 + column ] = r[ 6 + column ];
-                }
-                std::ranges::copy( rotated, placement->rotation.begin() );
-            }
-        }
-    }
-    // miejsce na dźwigarze bramki (użytkownik 2026-11-16: przypinane do bramki, nie do zwisu / nogi): odległość wzdłuż dźwigara od jego
-    // końca przy słupie 0; domyślnie 1 m od skraju bliższego poprzedniemu słupowi sekcji (pierwszy w sekcji - od strony słupu 0)
-    if( ongantry ) {
-        double length { 0.0 };
-        double at { 0.0 };
-        glm::dvec3 spot;
-        if( earthing_beam_spot( data, *pole, Holder.shift, Previous, length, at, spot ) ) {
-            auto const c { std::cos( Place.heading ) };
-            auto const s { std::sin( Place.heading ) };
-            auto const dx { spot.x - Place.origin.x };
-            auto const dz { spot.z - Place.origin.z };
-            auto const x { -( dx * c - dz * s ) };
-            auto const y { dx * s + dz * c };
-            std::vector all { &wire };
-            for( auto &placement : Place.parts ) { all.push_back( &placement ); }
-            for( auto *placement : all ) { placement->position[ 0 ] += x; placement->position[ 1 ] += y; }
-        }
-    }
-    // izolator obrotowy odciągnięty przez przewód (zdjęcie użytkownika 2026-11-16): oś izolatora (-Z modelu) obrócona najkrótszą drogą
-    // na kierunek wypadkowej Pull, przewód w jego punkcie "wire" na tej osi
-    if( Pull != nullptr && hangerindex < Place.parts.size() ) {
-        auto &hanger { Place.parts[ hangerindex ] };
-        // kierunek scenerii -> układ wysięgnika słupa (jak earthing_to_pole z Direction)
-        auto const hc { std::cos( Place.heading ) };
-        auto const hs { std::sin( Place.heading ) };
-        glm::dvec3 target { -( Pull->x * hc - Pull->z * hs ), Pull->x * hs + Pull->z * hc, Pull->y };
-        auto &r { hanger.rotation };
-        glm::dvec3 const down { -r[ 2 ], -r[ 5 ], -r[ 8 ] };
-        auto const length { glm::length( target ) };
-        if( length > 1e-6 ) {
-            target = target * ( 1.0 / length );
-            auto axis { glm::cross( down, target ) };
-            auto const s { glm::length( axis ) };
-            auto const c { glm::dot( down, target ) };
-            if( s > 1e-9 ) {
-                axis = axis * ( 1.0 / s );
-                // macierz obrotu (Rodrigues) i złożenie z obrotem izolatora: kolumny = osie modelu w układzie wysięgnika słupa
-                std::array<double, 9> q;
-                auto const t { 1.0 - c };
-                q[ 0 ] = c + axis.x * axis.x * t;          q[ 1 ] = axis.x * axis.y * t - axis.z * s; q[ 2 ] = axis.x * axis.z * t + axis.y * s;
-                q[ 3 ] = axis.y * axis.x * t + axis.z * s; q[ 4 ] = c + axis.y * axis.y * t;          q[ 5 ] = axis.y * axis.z * t - axis.x * s;
-                q[ 6 ] = axis.z * axis.x * t - axis.y * s; q[ 7 ] = axis.z * axis.y * t + axis.x * s; q[ 8 ] = c + axis.z * axis.z * t;
-                std::array<double, 9> rotated;
-                for( int row = 0; row < 3; ++row ) {
-                    for( int column = 0; column < 3; ++column ) {
-                        rotated[ row * 3 + column ] = q[ row * 3 + 0 ] * r[ 0 * 3 + column ] + q[ row * 3 + 1 ] * r[ 1 * 3 + column ] + q[ row * 3 + 2 ] * r[ 2 * 3 + column ];
-                    }
-                }
-                std::ranges::copy( rotated, r.begin() );
-            }
-            for( int axis3 = 0; axis3 < 3; ++axis3 ) { wire.position[ axis3 ] = hanger.position[ axis3 ] + hangerwire * r[ axis3 * 3 + 2 ]; }
-        }
-    }
-    auto const part { catenary::cantilever_to_scene( wire, Place.heading ) };
+    pull_hanger( Pull, points, Place );
+    auto const part { catenary::cantilever_to_scene( points.wire, Place.heading ) };
     Place.wire = Place.origin + glm::dvec3 { part.offset[ 0 ], part.offset[ 1 ], part.offset[ 2 ] };
-    auto const lugpart { catenary::cantilever_to_scene( lug, Place.heading ) };
+    auto const lugpart { catenary::cantilever_to_scene( points.lug, Place.heading ) };
     Place.lug = Place.origin + glm::dvec3 { lugpart.offset[ 0 ], lugpart.offset[ 1 ], lugpart.offset[ 2 ] };
     return true;
 }
