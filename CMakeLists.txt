@@ -1024,6 +1024,8 @@ set(CORE_SOURCES
 "physics/vehiclecommand.cpp"
 "simulation/fixedstep.cpp"
 "physics/components/body.cpp"
+"physics/components/roadsimple.cpp"
+"physics/roadmotion.cpp"
 "physics/components/drive.cpp"
 "physics/components/cab.cpp"
 "physics/components/collisions.cpp"

@@ -278,6 +278,9 @@ struct global_settings {
     weather_physics::settings physics_weather; // physics.weather.*: the weather in the physics of the vehicles (physics/weatherphysics.h)
     bool physics_fixedstep{ true }; // the physics in steps of 10 ms whatever the frame rate, the vehicles drawn between steps, see simulation/fixedstep.h
     bool physics_roadlod{ false }; // road vehicles far from the camera go by one step of the physics in a frame, see vehicle_table::update()
+    // road vehicles the AI drives with nobody in them go by a light model instead of the forces of the train model, see
+    // physics/roadmotion.h and TDynamicObject::roadSimpleEligible(). off by default
+    bool physics_roadsimple{ false };
     bool physics_parallelupdate{ false }; // the update of the vehicles in stages, the movement of their physics on the threads, see vehicle_table::update_staged()
     // physics.lod: AI consists running a train order farther than this from the player's train and the camera [m] go
     // kinematically, at the speed their driver wants, without the forces and the brakes; 0 = off (the default, as it changes
