@@ -1,0 +1,561 @@
+==== marks
+-- save: the marks on the letters they had before are moved
+  saved: Saved: root.scn, sub.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  file root.scn, before the save 303 bytes
+  file sub.scm, before the save 293 bytes
+  edit root.scn [29, 44) mark - 0 ""
+  edit root.scn [222, 246) include - 0 ""
+  edit root.scn [293, 293) mark - 0 "//$z point 1 2$"
+  edit sub.scm [9, 24) mark - 0 ""
+  edit sub.scm [293, 293) mark - 0 "//$z point 3 4$"
+  dropped.scm as it was
+  other.scm as it was
+  params.scm as it was
+  root.scn
+    //$p one$
+    //$c two$
+    //$p three$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 1 2$
+    FirstInit$
+    <end>
+  root.scn.bak
+    //$p one$
+    //$c two$
+    //$p three$
+    //$a point 1 2$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    FirstInit$
+    <end>
+  sub.scm
+    //$p sub$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    //$z point 3 4$
+    <end>
+  sub.scm.bak
+    //$p sub$
+    //$a point 3 4$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  dropped.scm as it was
+  other.scm as it was
+  params.scm as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+-- save: marked
+  saved: Saved: root.scn, sub.scm, other.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "other.scm" updated
+  file root.scn, before the save 279 bytes
+  file sub.scm, before the save 293 bytes
+  file other.scm, before the save 46 bytes
+  edit root.scn [0, 9) mark - 0 ""
+  edit root.scn [18, 29) mark - 0 ""
+  edit root.scn [269, 269) mark - 0 "//$p new one$"
+  edit root.scn [269, 269) mark - 0 "//$p new two$"
+  edit sub.scm [0, 9) mark - 0 ""
+  edit other.scm [46, 46) mark - 0 "$//$c first$"
+  dropped.scm as it was
+  other.scm
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    //$c first$
+    <end>
+  other.scm.bak
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel<end>
+  params.scm as it was
+  root.scn
+    //$c two$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 1 2$
+    //$p new one$
+    //$p new two$
+    FirstInit$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    //$z point 3 4$
+    <end>
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "new one"
+    marked //$p "new two"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+    marked //$c "first"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+-- save: another mark
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 285 bytes
+  edit root.scn [234, 249) mark - 0 ""
+  edit root.scn [275, 275) mark - 0 "//$z point 9 9$"
+  dropped.scm as it was
+  other.scm as it was
+  other.scm.bak as it was
+  params.scm as it was
+  root.scn
+    //$c two$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$p new one$
+    //$p new two$
+    //$z point 9 9$
+    FirstInit$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "new one"
+    marked //$p "new two"
+    marked //$c "two"
+    marked //$z "point 9 9"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+    marked //$c "first"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+==== a mark moved and set at once
+-- save: marked
+  saved: Saved: root.scn, sub.scm, dropped.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "dropped.scm" updated
+  file root.scn, before the save 303 bytes
+  file sub.scm, before the save 293 bytes
+  file dropped.scm, before the save 62 bytes
+  edit root.scn [29, 44) mark - 0 ""
+  edit root.scn [293, 293) mark - 0 "//$z point 9 9$"
+  edit sub.scm [9, 24) mark - 0 ""
+  edit sub.scm [293, 293) mark - 0 "//$z point 3 4$"
+  edit dropped.scm [0, 15) mark - 0 ""
+  edit dropped.scm [62, 62) mark - 0 "//$z point 7 8$"
+  dropped.scm
+    node -1 0 d1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 7 8$
+    <end>
+  dropped.scm.bak
+    //$a point 7 8$
+    node -1 0 d1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  other.scm as it was
+  params.scm as it was
+  root.scn
+    //$p one$
+    //$c two$
+    //$p three$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 9 9$
+    FirstInit$
+    <end>
+  root.scn.bak
+    //$p one$
+    //$c two$
+    //$p three$
+    //$a point 1 2$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    FirstInit$
+    <end>
+  sub.scm
+    //$p sub$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    //$z point 3 4$
+    <end>
+  sub.scm.bak
+    //$p sub$
+    //$a point 3 4$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 9 9"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+==== statements
+-- save: everywhere
+  saved: Saved: root.scn, sub.scm, other.scm, dropped.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "other.scm" updated
+  log: Scenery save: file "dropped.scm" updated
+  file root.scn, before the save 303 bytes
+  file sub.scm, before the save 293 bytes
+  file other.scm, before the save 46 bytes
+  file dropped.scm, before the save 62 bytes
+  edit root.scn [29, 44) mark - 0 ""
+  edit root.scn [293, 293) mark - 0 "//$z point 1 2$"
+  edit root.scn [293, 293) addition - 0 "root one$"
+  edit root.scn [293, 293) addition - 0 "root two$"
+  edit root.scn [303, 303) addition - 0 "trailing one$"
+  edit root.scn [303, 303) addition - 0 "trailing two$"
+  edit sub.scm [9, 24) mark - 0 ""
+  edit sub.scm [293, 293) mark - 0 "//$z point 3 4$"
+  edit other.scm [46, 46) addition - 0 "$other one$"
+  edit other.scm [46, 46) addition - 0 "other two$"
+  edit dropped.scm [0, 15) mark - 0 ""
+  edit dropped.scm [62, 62) mark - 0 "//$z point 7 8$"
+  dropped.scm
+    node -1 0 d1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 7 8$
+    <end>
+  dropped.scm.bak
+    //$a point 7 8$
+    node -1 0 d1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  other.scm
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    other one$
+    other two$
+    <end>
+  other.scm.bak
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel<end>
+  params.scm as it was
+  root.scn
+    //$p one$
+    //$c two$
+    //$p three$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 1 2$
+    root one$
+    root two$
+    FirstInit$
+    trailing one$
+    trailing two$
+    <end>
+  root.scn.bak
+    //$p one$
+    //$c two$
+    //$p three$
+    //$a point 1 2$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    FirstInit$
+    <end>
+  sub.scm
+    //$p sub$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    //$z point 3 4$
+    <end>
+  sub.scm.bak
+    //$p sub$
+    //$a point 3 4$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+-- save: only at the end of the scenario
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 347 bytes
+  edit root.scn [347, 347) addition - 0 "trailing three$"
+  dropped.scm as it was
+  dropped.scm.bak as it was
+  other.scm as it was
+  other.scm.bak as it was
+  params.scm as it was
+  root.scn
+    //$p one$
+    //$c two$
+    //$p three$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 1 2$
+    root one$
+    root two$
+    FirstInit$
+    trailing one$
+    trailing two$
+    trailing three$
+    <end>
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+    marked //$z "point 7 8"
+  sources: 8 good, 0 bad
+  still changed:
+==== definitions written as a whole
+-- save: the traction
+  saved: Saved: root.scn, sub.scm, other.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "other.scm" updated
+  file root.scn, before the save 303 bytes
+  file sub.scm, before the save 293 bytes
+  file other.scm, before the save 46 bytes
+  edit root.scn [29, 44) mark - 0 ""
+  edit root.scn [44, 155) node - 0 ""
+  edit root.scn [222, 246) include - 0 ""
+  edit root.scn [293, 293) mark - 0 "//$z point 1 2$"
+  edit root.scn [293, 293) node - 0 "// traction one$"
+  edit root.scn [293, 293) node - 0 "// traction two$"
+  edit sub.scm [9, 24) mark - 0 ""
+  edit sub.scm [24, 135) node - 0 ""
+  edit sub.scm [182, 293) node - 0 ""
+  edit sub.scm [293, 293) mark - 0 "//$z point 3 4$"
+  edit other.scm [46, 46) node - 0 "$// traction three$"
+  dropped.scm as it was
+  other.scm
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel$
+    // traction three$
+    <end>
+  other.scm.bak
+    node -1 0 m3 model 1 2 3 0 a.t3d none endmodel<end>
+  params.scm as it was
+  root.scn
+    //$p one$
+    //$c two$
+    //$p three$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 1 2$
+    // traction one$
+    // traction two$
+    FirstInit$
+    <end>
+  root.scn.bak
+    //$p one$
+    //$c two$
+    //$p three$
+    //$a point 1 2$
+    node -1 0 t1 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    include sub.scm end$
+    include other.scm end$
+    include params.scm 1 end$
+    include dropped.scm end$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    FirstInit$
+    <end>
+  sub.scm
+    //$p sub$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    //$z point 3 4$
+    <end>
+  sub.scm.bak
+    //$p sub$
+    //$a point 3 4$
+    node -1 0 t2 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    node -1 0 m2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 t3 traction pwr 3000 100 0.1 cu 10 0 0 5 0 0 5 60 0 6 0 0 6 60 1 6 2 0 vis parallel none endtraction$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, removed, dead, merged with 0, anchor 0, size of the file
+    marked //$z "point 7 8"
+  sources: 5 good, 3 bad [t1 29-139: include sub.scm end
+include other.scm end
+include params.scm ... model 1 2 3 0 a.t3d none endmo] [t2 9-119:  ... ] [t3 71-181:  ... ]
+  still changed:
+==== definitions written as a whole in a file which is gone
+-- save: the traction
+  failed: Scenery not saved: can't read file "sub.scm"
+  log: Scenery not saved: can't read file "sub.scm"
+  dropped.scm as it was
+  other.scm as it was
+  params.scm as it was
+  root.scn as it was
+  sub.scm is gone
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+    marked //$p "one"
+    marked //$p "three"
+    marked //$c "two"
+    marked //$z "point 1 2"
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include sub.scm end"
+    marked //$p "sub"
+    marked //$z "point 3 4"
+  layer 3 other.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include other.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 1 end"
+    marked //$z "point 5 6"
+  layer 5 dropped.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include dropped.scm end"
+    marked //$z "point 7 8"
+  sources: 5 good, 3 bad [t2 24-134:  ... ] [m2 135-181:  ... ] [t3 182-292:  ... ]
+  still changed:

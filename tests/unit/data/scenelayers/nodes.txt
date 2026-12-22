@@ -1,0 +1,228 @@
+==== nodes
+-- save: nothing changed
+  saved: No changes to save
+  lamp.inc as it was
+  params.scm as it was
+  placed.scm as it was
+  root.scn as it was
+  sub.scm as it was
+  twice.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 placed.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include placed.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 5 6 end"
+  layer 5 twice.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include twice.scm end"
+    included in 1 by "include twice.scm end"
+  include 1 of lamp.inc: in 1 at "include lamp.inc 1 2 3 end", directive "" read as "include lamp.inc 1 2 3 end"
+  sources: 18 good, 0 bad
+  still changed:
+-- save: changed
+  saved: Saved: root.scn, sub.scm, placed.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "placed.scm" updated
+  file root.scn, before the save 860 bytes
+  file sub.scm, before the save 94 bytes
+  file placed.scm, before the save 106 bytes
+  edit root.scn [17, 63) node of "m1" 0 "node -1 0 m1 model 1.500 2.250 -3.062 0 a.t3d none endmodel"
+  edit root.scn [78, 151) node of "m2" 0 "node -1 0 m2 model 10 0 0 90 a.t3d none angles 4.000 5.000 6.000 endmodel"
+  edit root.scn [154, 202) node of "m3b" 0 "node 100 5 m3b model 20 0 0 0 a.t3d none endmodel"
+  edit root.scn [204, 251) node of "" 0 "node -1 0 none model 30 0 0 0 a.t3d none endmodel"
+  edit root.scn [356, 407) node - 0 ""
+  edit root.scn [407, 462) node of "c1" 0 "node -1 0 c1 memcell 5 0 5 "text a" 1 2 t9 endmemcell"
+  edit root.scn [464, 515) node of "c2" 0 "node -1 0 c2 memcell 6.500 0.000 6.000 none 1 2 none endmemcell"
+  edit root.scn [517, 570) node - 0 ""
+  edit root.scn [798, 798) node of "n1" 0 "node -1 0 n1 model 11.000 12.000 13.000 0 new.t3d none endmodel^M$"
+  edit sub.scm [0, 47) node of "s1" 0 "node -1 0 s1 model 7.000 0.000 8.000 60.000 b.t3d none endmodel"
+  edit sub.scm [94, 94) node of "n2" 0 "$node -1 0 n2 model 21.000 22.000 23.000 0 new.t3d none angles 0.000 30.000 0.000 endmodel$"
+  edit placed.scm [0, 46) node of "p1" 0 "node -1 0 p1 model -15.000 0.500 10.000 0 b.t3d none endmodel"
+  edit placed.scm [47, 105) node of "p2" 0 "node -1 0 p2 model 2 0 2 0 b.t3d none scale 4.000 4.000 4.000 endmodel"
+  edit placed.scm [106, 106) node of "n3" 0 "node -1 0 n3 model -10.000 1.000 5.000 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$"
+  lamp.inc as it was
+  params.scm as it was
+  placed.scm
+    node -1 0 p1 model -15.000 0.500 10.000 0 b.t3d none endmodel$
+    node -1 0 p2 model 2 0 2 0 b.t3d none scale 4.000 4.000 4.000 endmodel$
+    node -1 0 n3 model -10.000 1.000 5.000 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$
+    <end>
+  placed.scm.bak
+    node -1 0 p1 model 1 0 1 0 b.t3d none endmodel$
+    node -1 0 p2 model 2 0 2 0 b.t3d none scale 3 3 3 endmodel$
+    <end>
+  root.scn
+    // the scenario^M$
+    node -1 0 m1 model 1.500 2.250 -3.062 0 a.t3d none endmodel // the first^M$
+    node -1 0 m2 model 10 0 0 90 a.t3d none angles 4.000 5.000 6.000 endmodel^M$
+    ^Inode 100 5 m3b model 20 0 0 0 a.t3d none endmodel^M$
+    node -1 0 none model 30 0 0 0 a.t3d none endmodel^M$
+    node -1 0 same model 40 0 0 0 a.t3d none endmodel^M$
+    node -1 0 still model 50 0 0 0 a.t3d none endmodel^M$
+    node -1 0 c1 memcell 5 0 5 "text a" 1 2 t9 endmemcell^M$
+    node -1 0 c2 memcell 6.500 0.000 6.000 none 1 2 none endmemcell^M$
+    include sub.scm end^M$
+    origin 100 0 100^M$
+    rotate 0 90 0^M$
+    scale 2 2 2^M$
+    include placed.scm end^M$
+    endscale^M$
+    rotate 0 0 0^M$
+    endorigin^M$
+    include params.scm 5 6 end^M$
+    include twice.scm end^M$
+    include twice.scm end^M$
+    include lamp.inc 1 2 3 end^M$
+    node -1 0 n1 model 11.000 12.000 13.000 0 new.t3d none endmodel^M$
+    FirstInit^M$
+    node -1 0 last model 70 0 0 0 a.t3d none endmodel^M$
+    <end>
+  root.scn.bak
+    // the scenario^M$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel // the first^M$
+    node -1 0 m2 model 10 0 0 90 a.t3d none angles 1 2 3 scale 2 2 2 endmodel^M$
+    ^Inode 100 5 m3 model 20 0 0 0 a.t3d none endmodel^M$
+    node -1 0 m4 model 30 0 0 0 a.t3d none endmodel^M$
+    node -1 0 same model 40 0 0 0 a.t3d none endmodel^M$
+    node -1 0 still model 50 0 0 0 a.t3d none endmodel^M$
+    node -1 0 gone model 60 0 0 0 a.t3d none endmodel^M$
+    node -1 0 c1 memcell 5 0 5 "text a" 1 2 none endmemcell^M$
+    node -1 0 c2 memcell 6 0 6 none 1 2 none endmemcell^M$
+    node -1 0 c3 memcell 7 0 7 none 1 2 none endmemcell^M$
+    include sub.scm end^M$
+    origin 100 0 100^M$
+    rotate 0 90 0^M$
+    scale 2 2 2^M$
+    include placed.scm end^M$
+    endscale^M$
+    rotate 0 0 0^M$
+    endorigin^M$
+    include params.scm 5 6 end^M$
+    include twice.scm end^M$
+    include twice.scm end^M$
+    include lamp.inc 1 2 3 end^M$
+    FirstInit^M$
+    node -1 0 last model 70 0 0 0 a.t3d none endmodel^M$
+    <end>
+  sub.scm
+    node -1 0 s1 model 7.000 0.000 8.000 60.000 b.t3d none endmodel$
+    node -1 0 s2 model 2 0 2 0 b.t3d none endmodel$
+    node -1 0 n2 model 21.000 22.000 23.000 0 new.t3d none angles 0.000 30.000 0.000 endmodel$
+    <end>
+  sub.scm.bak
+    node -1 0 s1 model 1 0 1 45 b.t3d none endmodel$
+    node -1 0 s2 model 2 0 2 0 b.t3d none endmodel<end>
+  twice.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 placed.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include placed.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 5 6 end"
+  layer 5 twice.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by " -1 0 n1 model 11.000"
+    included in 1 by "2.000 13.000 0 new.t3"
+  include 1 of lamp.inc: in 1 at "include lamp.inc 1 2 3 end", directive "" read as "include lamp.inc 1 2 3 end"
+  sources: 19 good, 0 bad
+  still changed: "c1"
+-- save: nothing more
+  saved: No changes to save
+  lamp.inc as it was
+  params.scm as it was
+  placed.scm as it was
+  placed.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  sub.scm as it was
+  sub.scm.bak as it was
+  twice.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 placed.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include placed.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 5 6 end"
+  layer 5 twice.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by " -1 0 n1 model 11.000"
+    included in 1 by "2.000 13.000 0 new.t3"
+  include 1 of lamp.inc: in 1 at "include lamp.inc 1 2 3 end", directive "" read as "include lamp.inc 1 2 3 end"
+  sources: 19 good, 0 bad
+  still changed: "c1"
+-- save: moved again
+  saved: Saved: root.scn, sub.scm, placed.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "sub.scm" updated
+  log: Scenery save: file "placed.scm" updated
+  file root.scn, before the save 847 bytes
+  file sub.scm, before the save 201 bytes
+  file placed.scm, before the save 226 bytes
+  edit root.scn [17, 76) node of "m1" 0 "node -1 0 m1 model 2.500 2.250 -3.062 0 a.t3d none endmodel"
+  edit root.scn [91, 164) node of "m2" 0 "node -1 0 m2 model 11.000 0.000 0.000 90 a.t3d none angles 4.000 5.000 6.000 endmodel"
+  edit root.scn [720, 783) node of "n1" 0 "node -1 0 n1 model 12.000 12.000 13.000 0 new.t3d none endmodel"
+  edit sub.scm [0, 63) node of "s1" 0 "node -1 0 s1 model 8.000 0.000 8.000 60.000 b.t3d none endmodel"
+  edit sub.scm [111, 200) node of "n2" 0 "node -1 0 n2 model 22.000 22.000 23.000 0 new.t3d none angles 0.000 30.000 0.000 endmodel"
+  edit placed.scm [0, 61) node of "p1" 0 "node -1 0 p1 model -15.000 0.500 10.500 0 b.t3d none endmodel"
+  edit placed.scm [133, 225) node of "n3" 0 "node -1 0 n3 model -10.000 1.000 5.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel"
+  lamp.inc as it was
+  params.scm as it was
+  placed.scm
+    node -1 0 p1 model -15.000 0.500 10.500 0 b.t3d none endmodel$
+    node -1 0 p2 model 2 0 2 0 b.t3d none scale 4.000 4.000 4.000 endmodel$
+    node -1 0 n3 model -10.000 1.000 5.500 -90.000 new.t3d none scale 0.500 0.500 0.500 endmodel$
+    <end>
+  placed.scm.bak as it was
+  root.scn
+    // the scenario^M$
+    node -1 0 m1 model 2.500 2.250 -3.062 0 a.t3d none endmodel // the first^M$
+    node -1 0 m2 model 11.000 0.000 0.000 90 a.t3d none angles 4.000 5.000 6.000 endmodel^M$
+    ^Inode 100 5 m3b model 20 0 0 0 a.t3d none endmodel^M$
+    node -1 0 none model 30 0 0 0 a.t3d none endmodel^M$
+    node -1 0 same model 40 0 0 0 a.t3d none endmodel^M$
+    node -1 0 still model 50 0 0 0 a.t3d none endmodel^M$
+    node -1 0 c1 memcell 5 0 5 "text a" 1 2 t9 endmemcell^M$
+    node -1 0 c2 memcell 6.500 0.000 6.000 none 1 2 none endmemcell^M$
+    include sub.scm end^M$
+    origin 100 0 100^M$
+    rotate 0 90 0^M$
+    scale 2 2 2^M$
+    include placed.scm end^M$
+    endscale^M$
+    rotate 0 0 0^M$
+    endorigin^M$
+    include params.scm 5 6 end^M$
+    include twice.scm end^M$
+    include twice.scm end^M$
+    include lamp.inc 1 2 3 end^M$
+    node -1 0 n1 model 12.000 12.000 13.000 0 new.t3d none endmodel^M$
+    FirstInit^M$
+    node -1 0 last model 70 0 0 0 a.t3d none endmodel^M$
+    <end>
+  root.scn.bak as it was
+  sub.scm
+    node -1 0 s1 model 8.000 0.000 8.000 60.000 b.t3d none endmodel$
+    node -1 0 s2 model 2 0 2 0 b.t3d none endmodel$
+    node -1 0 n2 model 22.000 22.000 23.000 0 new.t3d none angles 0.000 30.000 0.000 endmodel$
+    <end>
+  sub.scm.bak as it was
+  twice.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  layer 2 sub.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include sub.scm end"
+  layer 3 placed.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include placed.scm end"
+  layer 4 params.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include params.scm 5 6 end"
+  layer 5 twice.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by " 3 end^M$node -1 0 n1 "
+    included in 1 by "del 12.000 12.000 13."
+  include 1 of lamp.inc: in 1 at "include lamp.inc 1 2 3 end", directive "" read as "include lamp.inc 1 2 3 end"
+  sources: 19 good, 0 bad
+  still changed: "c1"

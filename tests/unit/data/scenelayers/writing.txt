@@ -1,0 +1,597 @@
+==== a map in a package
+-- save: changed
+  saved: Saved: root.scn, one.scm, two.scm, map.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "one.scm" updated
+  log: Scenery save: file "two.scm" updated
+  log: Scenery save: file "map.scm" updated
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  file root.scn, before the save 147 bytes
+  file one.scm, before the save 47 bytes
+  file two.scm, before the save 87 bytes
+  file map.scm, before the save 47 bytes
+  written package
+  edit root.scn [40, 86) node of "m1" 0 "node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit one.scm [0, 46) node of "a1" 0 "node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit two.scm [40, 86) node of "b1" 0 "node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  map.scm as it was
+  one.scm
+    node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  two.scm.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  sources: 4 good, 0 bad
+  still changed:
+-- save: nothing more
+  saved: No changes to save
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  two.scm as it was
+  two.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  sources: 4 good, 0 bad
+  still changed:
+-- save: only the map
+  saved: Saved: map.scm
+  log: Scenery save: file "map.scm" updated
+  package takes map.scm
+    node -1 0 p1 model 5.000 5.000 5.000 0 a.t3d none endmodel$
+    <end>
+  file map.scm, before the save 59 bytes
+  written package
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  two.scm as it was
+  two.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  sources: 4 good, 0 bad
+  still changed:
+==== a scenario the packages don't take
+-- save: refused
+  failed: Scenery not saved: the scenario doesn't hold together
+  log: Scenery not saved: the scenario doesn't hold together
+  map.scm as it was
+  one.scm as it was
+  root.scn as it was
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  shape 7 in 1
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+==== a package which can't be written
+-- save: failed
+  failed: Scenery not saved: the package is read only
+  log: Scenery not saved: the package is read only
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn as it was
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm as it was
+  two.scm.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  shape 7 in 1
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+-- save: tried again
+  saved: Saved: root.scn, one.scm, two.scm, map.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "one.scm" updated
+  log: Scenery save: file "two.scm" updated
+  log: Scenery save: file "map.scm" updated
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  file root.scn, before the save 147 bytes
+  file one.scm, before the save 47 bytes
+  file two.scm, before the save 87 bytes
+  file map.scm, before the save 47 bytes
+  written package
+  edit root.scn [40, 86) node of "m1" 0 "node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit one.scm [0, 46) node of "a1" 0 "node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit two.scm [40, 86) node of "b1" 0 "node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  map.scm as it was
+  one.scm
+    node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  one.scm.bak as it was
+  root.scn
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  root.scn.bak as it was
+  two.scm
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  two.scm.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  sources: 4 good, 0 bad
+  still changed:
+==== a file which can't be written
+-- save: failed
+  failed: Scenery not saved: can't write file "one.scm"
+  log: Scenery not saved: can't write file "one.scm"
+  map.scm as it was
+  one.scm as it was
+  root.scn as it was
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  shape 7 in 1
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+-- save: failed at another file
+  failed: Scenery not saved: can't write file "two.scm"
+  log: Scenery not saved: can't write file "two.scm"
+  map.scm as it was
+  one.scm as it was
+  root.scn as it was
+  two.scm as it was
+  two.scm.tmp
+    <folder><end>
+  two.scm.tmp/inside.txt
+    in the way<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  shape 7 in 1
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+==== a file without its ground which can't be copied
+-- save: failed
+  failed: Scenery not saved: can't make a backup of file "two.scm": <cause>
+  log: Scenery save: the triangles of the ground go from "root.scn", its previous content is kept in "scenery/root.scn.bak-<time>-przed-terenem-edytora"
+  log: Scenery not saved: can't make a backup of file "two.scm": <cause>
+  backup scenery/root.scn.bak-<time>-przed-terenem-edytora
+  map.scm as it was
+  one.scm as it was
+  root.scn as it was
+  root.scn.bak-<time>-przed-terenem-edytora
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    <folder><end>
+  two.scm/inside.txt
+    in the way<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include two.scm end"
+  shape 7 in 1, erased
+  shape 7 in 4, erased
+  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  still changed:
+==== a file which can't be copied
+-- save: failed
+  failed: Scenery not saved: can't make a backup of file "two.scm": <cause>
+  log: Scenery not saved: can't make a backup of file "two.scm": <cause>
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn as it was
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    <folder><end>
+  two.scm/inside.txt
+    in the way<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include two.scm end"
+  shape 7 in 1
+  shape 7 in 4
+  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  still changed:
+==== files taken away as they are written
+-- save: saved nevertheless
+  saved: Saved: root.scn, one.scm, two.scm, map.scm. Backup before the ground was taken out: root.scn.bak-<time>-przed-terenem-edytora
+  log: Scenery save: the triangles of the ground go from "root.scn", its previous content is kept in "scenery/root.scn.bak-<time>-przed-terenem-edytora"
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "one.scm" updated
+  log: Scenery save: file "two.scm" updated
+  log: Scenery save: file "map.scm" updated
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  file root.scn, before the save 147 bytes
+  file one.scm, before the save 47 bytes
+  file two.scm, before the save 87 bytes
+  file map.scm, before the save 47 bytes
+  backup scenery/root.scn.bak-<time>-przed-terenem-edytora
+  written package
+  edit root.scn [0, 40) shape - 0 ""
+  edit root.scn [40, 86) node of "m1" 0 "node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit one.scm [0, 46) node of "a1" 0 "node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit two.scm [0, 40) shape - 0 ""
+  edit two.scm [40, 86) node of "b1" 0 "node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  map.scm as it was
+  one.scm
+    node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn
+    node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  root.scn.bak-<time>-przed-terenem-edytora
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  sources: 4 good, 0 bad
+  still changed:
+==== a file which can't be replaced
+-- save: failed
+  failed: Scenery not saved: can't replace file "two.scm": <cause>
+  log: Scenery not saved: can't replace file "two.scm": <cause>
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  package taken back
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn as it was
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    <folder><end>
+  two.scm.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  two.scm/inside.txt
+    in the way<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include two.scm end"
+  layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
+  shape 7 in 1
+  shape 7 in 4
+  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  still changed:
+-- save: tried again
+  saved: Saved: root.scn, one.scm, two.scm, new.scm, map.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "one.scm" updated
+  log: Scenery save: file "two.scm" updated
+  log: Scenery save: file "new.scm" updated
+  log: Scenery save: file "map.scm" updated
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  file root.scn, before the save 147 bytes
+  file one.scm, before the save 47 bytes
+  file two.scm, before the save 87 bytes
+  file new.scm, before the save none
+  file map.scm, before the save 47 bytes
+  written package
+  edit root.scn [40, 86) node of "m1" 0 "node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit one.scm [0, 46) node of "a1" 0 "node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit one.scm [47, 47) include - 0 "include new.scm end$"
+  edit two.scm [40, 86) node of "b1" 0 "node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel"
+  edit new.scm [0, 0) addition - 0 "// scenery layer created in the editor$"
+  edit new.scm [0, 0) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  map.scm as it was
+  new.scm
+    // scenery layer created in the editor$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    <end>
+  one.scm
+    node -1 0 a1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    include new.scm end$
+    <end>
+  one.scm.bak as it was
+  root.scn
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  root.scn.bak as it was
+  two.scm
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  two.scm.bak as it was
+  two.scm/inside.txt is gone
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  layer 5 new.scm: in 3, merged with 0, anchor 0, size of the file
+    included in 3 by "include new.scm end"
+  sources: 5 good, 0 bad
+  still changed:
+==== a file which can't be replaced
+-- save: failed
+  failed: Scenery not saved: can't replace file "two.scm": <cause>
+  log: Scenery save: the packages couldn't be taken back: the package is gone
+  log: Scenery not saved: can't replace file "two.scm": <cause>
+  package takes map.scm
+    node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d none endmodel$
+    <end>
+  package taken back
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn as it was
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    <folder><end>
+  two.scm.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  two.scm/inside.txt
+    in the way<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include two.scm end"
+  layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
+  shape 7 in 1
+  shape 7 in 4
+  sources: 2 good, 2 bad [p1 0-46: node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d n ... el 2.000 2.000 3.000 0 a.t3d n] [b1 40-86:  ... ]
+  still changed:
+-- save: tried again
+  failed: Scenery not saved: unexpected layout of model definition of "p1" in file "map.scm"
+  log: Scenery not saved: unexpected layout of model definition of "p1" in file "map.scm"
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  two.scm
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 b1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  two.scm.bak as it was
+  two.scm/inside.txt is gone
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
+  shape 7 in 1
+  shape 7 in 4
+  sources: 3 good, 1 bad [p1 0-46: node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d n ... el 2.000 2.000 3.000 0 a.t3d n]
+  still changed:
+==== a new file which can't be put in place
+-- save: failed
+  failed: Scenery not saved: can't replace file "newer.scm": <cause>
+  log: Scenery not saved: can't replace file "newer.scm": <cause>
+  map.scm as it was
+  newer.scm
+    <folder><end>
+  newer.scm/inside.txt
+    in the way<end>
+  one.scm as it was
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn as it was
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include two.scm end"
+  layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
+  layer 6 newer.scm: in 1, created, merged with 0, anchor 4, size none
+  shape 7 in 1
+  shape 7 in 4
+  sources: 4 good, 0 bad
+  still changed:
+==== a file which can't be replaced, the packages not written
+-- save: failed
+  failed: Scenery not saved: can't replace file "two.scm": <cause>
+  log: Scenery not saved: can't replace file "two.scm": <cause>
+  map.scm as it was
+  one.scm as it was
+  one.scm.bak
+    node -1 0 a1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn as it was
+  root.scn.bak
+    node -1 0 none triangles 7 0 0 0 endtri$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include map.scm end$
+    include one.scm end$
+    include two.scm end$
+    <end>
+  two.scm
+    <folder><end>
+  two.scm.bak as it was
+  two.scm/inside.txt
+    in the way<end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 map.scm: in 1, merged with 0, anchor 0, size none
+    included in 1 by "include map.scm end"
+  layer 3 one.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include one.scm end"
+  layer 4 two.scm: in 1, merged with 0, anchor 0, size another
+    included in 1 by "include two.scm end"
+  layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
+  shape 7 in 1
+  shape 7 in 4
+  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  still changed:

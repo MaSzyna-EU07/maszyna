@@ -119,6 +119,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
 	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenemodelentries.cpp"
+	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on stand-ins of the nodes
+	scenery_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/scene/scenelayers.cpp"
+	"${CMAKE_SOURCE_DIR}/scene/scenelayerssave.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary
