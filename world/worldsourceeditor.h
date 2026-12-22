@@ -63,7 +63,7 @@ public:
 	// saved only where the package holds the file once, as the editor saves a file included at one place only. a package is written
 	// through world_source::write() of the regions changed, its package file kept until the new one is renamed over it; a write that
 	// fails puts back the bytes of the files it replaced, in all the packages of the call. the first save into a package in a session
-	// copies its package file beside it (package.eu07.bak) first
+	// copies its package file beside the folder of the package (<folder>.bak, outside of the folder) first
 	std::string Write(std::vector<std::pair<std::string, std::string>> const &texts, std::vector<std::string> &written) override;
 	std::string TakeBack() override;
 	std::string CheckScenario(std::string_view text) const override;
@@ -74,7 +74,7 @@ public:
 	// "Export to .scn": the scenario file (Scenario, relative to the folder of the sceneries), the files of the maps (ExportLayers()) and
 	// the stored files the load read, written as text into the folder (target), each at its place relative to the folder of the
 	// sceneries. Files: how many were written. returns the empty string on success, the reason of the failure otherwise
-	std::string Export(std::string const &scenario, std::filesystem::path const &target, std::size_t &files) const;
+	std::string Export(std::filesystem::path const &scenario, std::filesystem::path const &target, std::size_t &files) const;
 
 private:
 	struct Held {

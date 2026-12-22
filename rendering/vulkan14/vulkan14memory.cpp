@@ -178,8 +178,10 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	}
 	// what was let go there not long ago, the last ones first
 	std::size_t freed{0};
-	for (auto it = g_freed.rbegin(); (it != g_freed.rend()) && (freed < 4); ++it)
+	for (auto it = g_freed.rbegin(); it != g_freed.rend(); ++it)
 	{
+		if (freed >= 4)
+			break;
 		auto const address{placed(*it)};
 		if ((address != 0) && (address <= Upper) && (address + it->size > Lower))
 		{

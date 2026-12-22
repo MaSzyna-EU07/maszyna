@@ -136,6 +136,16 @@ option(WITH_TESTS "Build and run the unit tests with the game, a failing test fa
 option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
+# MSVC: the debug information in each object file (/Z7) instead of a PDB file the compilations share (/Zi). A compiler
+# cache (ccache) keeps only the former: the CI builds so, with Ninja. The linker writes the same PDB of the executable.
+option(MSVC_EMBEDDED_DEBUG_INFO "MSVC: debug information in the object files (/Z7) instead of a shared PDB (/Zi), for a compiler cache" OFF)
+if (MSVC AND MSVC_EMBEDDED_DEBUG_INFO)
+	# for the targets of the libraries in ref/ as well, whose flags CMake makes (policy CMP0141)
+	set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+	set(EU07_MSVC_DEBUG_INFO /Z7)
+else()
+	set(EU07_MSVC_DEBUG_INFO /Zi)
+endif()
 option(ENABLE_MCC "Enable multicore compilation" ON)
 option(WITHDUMPGEN "Enable generating DMP files on crash" ON)
 option(ENABLE_AVX2 "Enable AVX2 instruction set (requires AVX2-capable CPU, Haswell/2013 or newer)" ON)
@@ -1292,7 +1302,7 @@ target_include_directories(eu07_settings INTERFACE
 
 if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# override cmake defaults
-	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD /Zi /O2 /DNDEBUG")
+	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD ${EU07_MSVC_DEBUG_INFO} /O2 /DNDEBUG")
 	set(CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO " /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF")
 
 	# the debug record of the executable names its PDB by the file name alone, not the folder it was built in (a user's
@@ -1666,11 +1676,11 @@ target_link_libraries(eu07_settings INTERFACE yaml-cpp)
 if(GENERATE_PDB)
     if (MSVC)
         # Ensure Debug and Release configurations use appropriate runtime libraries
-        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /Zi /MDd")
-        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi /MD")
+        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${EU07_MSVC_DEBUG_INFO} /MDd")
+        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} ${EU07_MSVC_DEBUG_INFO} /MD")
 
         # Add compile options for debugging
-        add_compile_options(/Zi)   # Always enable debug symbols
+        add_compile_options(${EU07_MSVC_DEBUG_INFO})   # Always enable debug symbols
         add_link_options(/DEBUG /MAP)
 
         # Ensure that the PCH is built with the correct runtime library for each configuration

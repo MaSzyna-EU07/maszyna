@@ -57,7 +57,7 @@ class sky_occlusion_maps : public gfx::sky_occlusion
 	// texels across the maps, 0 without them
 	int side() const
 	{
-		return m_side;
+		return m_mapside;
 	}
 
   protected:
@@ -80,7 +80,7 @@ class sky_occlusion_maps : public gfx::sky_occlusion
 	std::shared_ptr<image> m_heights;
 	std::shared_ptr<image> m_occlusion;
 	std::shared_ptr<image> m_surface; // the surface for the snow, with the snow surface only (gfx::sky_occlusion::snow_surface())
-	int m_side{0};
+	int m_mapside{0};
 	bool m_ready{false};
 	// the squares waiting for the copy: where, and their data one after another (the heights, then the occlusion of each; the
 	// surface for the snow on its own)

@@ -886,7 +886,9 @@ void write_made(test::scratch_folder const &Folder, world_source::split_result &
 			continue;
 		package.stamps = world_logic_cache::stamp_files(package.files);
 		package.source = world_logic_cache::source_hash(package.files, package.stamps, {});
-		REQUIRE(world_source::write(world_source::PackageFolder(Folder.path(), package) + Suffix, package).empty());
+		auto const packagefolder{world_source::PackageFolder(Folder.path(), package) + Suffix};
+		REQUIRE(world_source::write(packagefolder, package).empty());
+		REQUIRE(world_source::WriteKey(world_source::KeyFile(Folder.path(), packagefolder), package));
 	}
 }
 
@@ -1684,7 +1686,7 @@ TEST_CASE("a package of the text form written in the binary one in its folder le
 	REQUIRE(world_source::read(packagefolder, text).empty());
 
 	package.binary = true;
-	// another scenario of the same includes with lines of "\n": the text it stands for keeps the line ends of the one which wrote it
+	// another scenario of the same includes with lines of "\n"
 	auto other{package};
 	other.stands_for = world_source::LfLineEnds(package.stands_for);
 	REQUIRE(world_source::write(packagefolder, other).empty());
@@ -1696,8 +1698,8 @@ TEST_CASE("a package of the text form written in the binary one in its folder le
 	world_source::package header;
 	REQUIRE(world_source::read_header(packagefolder, header));
 	CHECK(header.binary);
-	CHECK(header.stands_for == package.stands_for);
-	CHECK(header.key == 0x42);
+	CHECK(header.stands_for == other.stands_for);
+	CHECK(header.key == 0);
 	std::string frombinary;
 	REQUIRE(world_source::read(packagefolder, frombinary).empty());
 	CHECK(frombinary == text);
@@ -1721,6 +1723,46 @@ TEST_CASE("a package of the text form written in the binary one in its folder le
 	CHECK_FALSE(files.contains("logic/0000000000000007.eu07"));
 	REQUIRE(world_source::read_header(packagefolder, header));
 	CHECK_FALSE(header.binary);
+}
+
+TEST_CASE("a package has the same bytes whichever scenario of the same includes and whichever build wrote it") {
+	// the second full migration (21.12.2026): two workers wrote the packages of calkowo_v2 from its scenarios in other orders, and
+	// equal tags got the line ends of the text they stand for, and the key of the run, of the scenario which wrote them last
+	test::scratch_folder const folder{"world_source_write_order"};
+	world_source::package crlf;
+	crlf.file = folder.path() + "map/a.scm";
+	crlf.stands_for = "include map/a.scm end\r\ninclude map/b.scm end";
+	crlf.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n");
+	crlf.source = 7;
+	crlf.key = 0x42;
+	// another scenario, or another build (whose hash goes into the key)
+	auto lf{crlf};
+	lf.stands_for = world_source::LfLineEnds(crlf.stands_for);
+	lf.key = 0x17;
+	for (auto const binary : {false, true}) {
+		CAPTURE(binary);
+		crlf.binary = binary;
+		lf.binary = binary;
+		auto const first{folder.path(binary ? "first.eu07" : "first")};
+		auto const second{folder.path(binary ? "second.eu07" : "second")};
+		REQUIRE(world_source::write(first, crlf).empty());
+		REQUIRE(world_source::write(first, lf).empty());
+		REQUIRE(world_source::write(second, lf).empty());
+		REQUIRE(world_source::write(second, crlf).empty());
+		CHECK(files_of(first) == files_of(second));
+		world_source::package header;
+		REQUIRE(world_source::read_header(first, header));
+		CHECK(header.stands_for == lf.stands_for);
+		CHECK(header.key == 0);
+	}
+
+	// the key is kept apart, for the sources of the package only
+	auto const keyfile{world_source::KeyFile(folder.path(), folder.path("first"))};
+	CHECK(keyfile.starts_with(folder.path() + "logic/"));
+	REQUIRE(world_source::WriteKey(keyfile, crlf));
+	std::string kept;
+	REQUIRE(read_file(keyfile, kept));
+	CHECK(kept == "source 0000000000000007 key 0000000000000042\n");
 }
 
 TEST_CASE("a package of the binary form of a newer version, or broken, isn't read") {
@@ -2133,9 +2175,10 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		REQUIRE(changed.size() == 3);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07"); }) == 1);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.find("/logic/") != std::string::npos; }) == 1);
-		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07.bak"); })};
+		// beside the folder of the package, out of it
+		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with(".eu07.bak"); })};
 		REQUIRE(copy != changed.end());
-		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4)));
+		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4) + "/package.eu07"));
 		CHECK(*maps.Text("map/a.scm") == edited);
 
 		auto expected{recorded.transcript};
@@ -2311,9 +2354,9 @@ TEST_CASE("the stored files no index of a scenario lists are those no scenario r
 
 TEST_CASE("what the editor adds at the end of a file of a map goes into the last run of its logic, not into the surroundings") {
 	world_source::package package;
-	package.runs.push_back(world_source::run{1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm"});
-	package.runs.push_back(world_source::run{2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm"});
-	package.runs.push_back(world_source::run{3, "rotate 0 45 0\n", false, ""});
+	package.runs.emplace_back(1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm");
+	package.runs.emplace_back(2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm");
+	package.runs.emplace_back(3, "rotate 0 45 0\n", false, "");
 	package.layers = {"map/c.scm"};
 	auto const text{world_source_editor::LayerText(package, "map/c.scm")};
 	REQUIRE(text.ends_with("node 1 0 none model\nrotate 0 45 0\n"));
