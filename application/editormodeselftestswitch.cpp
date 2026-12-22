@@ -628,7 +628,7 @@ void editor_mode::selftest_connection_options(std::istringstream &words, switch_
 // the connection made of a switch let go where the mouse is, as the drag tells it
 editor_mode::selftest_result editor_mode::selftest_connection_drag()
 {
-	auto &tool{m_switch};
+	auto const &tool{m_switch};
 	recognise_connection();
 	WriteLog(std::string{"SELFTEST connection drag: "} + (tool.connection < 0 ? "a switch" : connection::word(static_cast<connection::kind>(tool.connection))) + (tool.partner != nullptr ? " with " + tool.partner->name() : std::string{}) +
 	         (tool.connection == static_cast<int>(connection::kind::double_crossover) ? format(", gap %.2f, together %d", tool.connection_gap, tool.connection_together ? 1 : 0) : std::string{}));
