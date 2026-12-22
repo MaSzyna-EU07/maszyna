@@ -730,7 +730,7 @@ std::string whole_group(editor_track::switch_template const &Template)
 }
 
 // the parts of the list of all the templates which fit, and how many of those there are
-std::vector<std::string> whole_groups(std::vector<editor_track::switch_template> const &templates, std::function<bool(editor_track::switch_template const &)> const &Fits, int &rows)
+template <typename Fitting> std::vector<std::string> whole_groups(std::vector<editor_track::switch_template> const &templates, Fitting const &Fits, int &rows)
 {
 	std::vector<std::string> wholes;
 	for (auto const &entry : templates)
@@ -743,7 +743,7 @@ std::vector<std::string> whole_groups(std::vector<editor_track::switch_template>
 	return wholes;
 }
 
-void render_whole_groups(std::vector<std::string> const &wholes, std::vector<editor_track::switch_template> const &templates, std::function<bool(editor_track::switch_template const &)> const &Fits, int const Chosen, int &picked)
+template <typename Fitting> void render_whole_groups(std::vector<std::string> const &wholes, std::vector<editor_track::switch_template> const &templates, Fitting const &Fits, int const Chosen, int &picked)
 {
 	auto const count{static_cast<int>(templates.size())};
 	for (auto const &group : wholes)
@@ -773,33 +773,31 @@ void render_all_templates(std::vector<editor_track::switch_template> const &temp
 	}
 }
 
-} // namespace
-
 // the rail picked among the rails the catalogue has templates of the kind for
-std::string editor_mode::pick_template_rail(std::function<bool(editor_track::switch_template const &)> const &Fits)
+template <typename Fitting> std::string pick_template_rail(std::vector<editor_track::switch_template> const &templates, Fitting const &Fits, std::string &rail_pick)
 {
-	auto &tool{m_switch};
-	auto const &templates{tool.templates};
 	std::vector<std::string> rails;
 	for (auto const &entry : templates)
 		if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::find(rails.begin(), rails.end(), entry.rail) == rails.end())
 			rails.push_back(entry.rail);
-	if (std::find(rails.begin(), rails.end(), tool.rail_pick) == rails.end() && false == rails.empty())
-		tool.rail_pick = rails.front();
+	if (std::find(rails.begin(), rails.end(), rail_pick) == rails.end() && false == rails.empty())
+		rail_pick = rails.front();
 	if (rails.size() > 1)
 	{
 		ImGui::TextDisabled("%s", STR_C("Rails"));
 		item_tooltip("The track doesn't tell its rail: the templates of the rail picked are listed, all of them under All templates");
-		int pick{static_cast<int>(std::ranges::find(rails, tool.rail_pick) - rails.begin())};
+		int pick{static_cast<int>(std::ranges::find(rails, rail_pick) - rails.begin())};
 		std::vector<segment_option> options;
 		for (std::size_t i = 0; i < rails.size(); ++i)
 			options.emplace_back(static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail");
 		ImGui::SameLine();
 		if (choice_chips("##rails", pick, options))
-			tool.rail_pick = rails[pick];
+			rail_pick = rails[pick];
 	}
-	return tool.rail_pick;
+	return rail_pick;
 }
+
+} // namespace
 
 int editor_mode::render_template_picker(char const *Id, std::function<bool(editor_track::switch_template const &)> const &Fits, std::string const &Rail, int const Chosen, bool const Popup)
 {
@@ -811,7 +809,7 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	// the rail: of the track, else the one picked, among the rails the catalogue has templates of the kind for
 	auto rail{Rail};
 	if (rail.empty())
-		rail = pick_template_rail(Fits);
+		rail = pick_template_rail(templates, Fits, tool.rail_pick);
 	// the short list: the catalogue of the rail and the own templates, the one chosen also when it's of neither
 	std::vector<int> listed;
 	for (int i = 0; i < count; ++i)
