@@ -15,108 +15,258 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <limits>
+#include <numbers>
+#include <ranges>
 
 namespace continuous_load {
 
 namespace {
 
-// the line the load follows, sampled densely, with the distance along it
-struct line_point {
+// a point of the line the load follows, sampled densely, with the distance along it
+struct LinePoint {
 	glm::dvec3 position;
 	glm::dvec3 up;
 	double distance;
 };
 
-double constexpr sample_step{0.25}; // m between the samples of the line
+double constexpr sampleStep{0.25}; // m between the samples of the line
+// the sharpest bend a joint is closed over: wagons still coupled but jackknifed would stretch a piece without end
+double constexpr sharpestJoint{std::numbers::pi / 6.0};
 
-glm::dvec3 unit_or(glm::dvec3 const &Vector, glm::dvec3 const &Fallback) {
-	auto const length{glm::length(Vector)};
-	return length > 1e-9 ? Vector / length : Fallback;
+glm::dvec3 unitOr(glm::dvec3 const &vector, glm::dvec3 const &fallback) {
+	auto const length{glm::length(vector)};
+	return length > 1e-9 ? vector / length : fallback;
 }
 
 // the tangent at a support from it and its neighbours (Bessel's, for a line measured along its chords): the supports
 // are spaced unevenly, far apart on a wagon and close together across a coupling, and a Catmull-Rom spline through
 // them would wave by centimetres where a circle through them doesn't
-glm::dvec3 bessel_tangent(glm::dvec3 const &Before, glm::dvec3 const &At, glm::dvec3 const &After) {
-	auto const d0{std::max(glm::length(At - Before), 1e-6)};
-	auto const d1{std::max(glm::length(After - At), 1e-6)};
-	return (At - Before) * (d1 / ((d0 + d1) * d0)) + (After - At) * (d0 / ((d0 + d1) * d1));
+glm::dvec3 besselTangent(glm::dvec3 const &before, glm::dvec3 const &at, glm::dvec3 const &after) {
+	auto const d0{std::max(glm::length(at - before), 1e-6)};
+	auto const d1{std::max(glm::length(after - at), 1e-6)};
+	return (at - before) * (d1 / ((d0 + d1) * d0)) + (after - at) * (d0 / ((d0 + d1) * d1));
 }
 
-// the cubic Hermite curve from P1 to P2 with the unit tangents given, at T from 0 (P1) to 1 (P2)
-glm::dvec3 hermite(glm::dvec3 const &P1, glm::dvec3 const &M1, glm::dvec3 const &P2, glm::dvec3 const &M2, double const T) {
-	auto const h{glm::length(P2 - P1)};
-	auto const t2{T * T};
-	auto const t3{t2 * T};
-	return P1 * (2.0 * t3 - 3.0 * t2 + 1.0) + M1 * (h * (t3 - 2.0 * t2 + T)) + P2 * (-2.0 * t3 + 3.0 * t2) + M2 * (h * (t3 - t2));
+// the cubic Hermite curve from p1 to p2 with the unit tangents given, at t from 0 (p1) to 1 (p2)
+glm::dvec3 hermite(glm::dvec3 const &p1, glm::dvec3 const &m1, glm::dvec3 const &p2, glm::dvec3 const &m2, double const t) {
+	auto const h{glm::length(p2 - p1)};
+	auto const t2{t * t};
+	auto const t3{t2 * t};
+	return p1 * (2.0 * t3 - 3.0 * t2 + 1.0) + m1 * (h * (t3 - 2.0 * t2 + t)) + p2 * (-2.0 * t3 + 3.0 * t2) + m2 * (h * (t3 - t2));
 }
 
-void append(std::vector<line_point> &Line, glm::dvec3 const &Position, glm::dvec3 const &Up) {
-	auto const distance{Line.empty() ? 0.0 : Line.back().distance + glm::length(Position - Line.back().position)};
-	Line.push_back({Position, Up, distance});
+int stepsOver(double const length) {
+	return static_cast<int>(std::ceil(length / sampleStep));
 }
 
-// the point of the line at the distance given, the line going on straight past its ends
-line_point point_at(std::vector<line_point> const &Line, double const Distance) {
-	if (Line.size() == 1) {
-		return Line.front();
+// each wagon turned to face along the row, front to back
+std::vector<glm::dvec3> directionsOf(std::vector<Wagon> const &row) {
+	std::vector<glm::dvec3> along;
+	along.reserve(row.size());
+	for (std::size_t i = 0; i < row.size(); ++i) {
+		auto toward{row[i].front};
+		if (i + 1 < row.size()) {
+			toward = row[i + 1].centre - row[i].centre;
+		}
+		else if (i > 0) {
+			toward = row[i].centre - row[i - 1].centre;
+		}
+		along.push_back(glm::dot(row[i].front, toward) < 0.0 ? -row[i].front : row[i].front);
 	}
-	auto const after{std::ranges::upper_bound(Line, Distance, {}, &line_point::distance)};
-	auto const second{after == Line.begin() ? Line.begin() + 1 : (after == Line.end() ? Line.end() - 1 : after)};
+	return along;
+}
+
+// the line along the row: straight from a wagon length ahead of it to its first support, smooth through the supports, then
+// straight on a wagon length behind it
+class Line {
+public:
+	Line(std::vector<Wagon> const &row, std::vector<glm::dvec3> const &along);
+
+	// the point at the distance given, the line going on straight past its ends
+	LinePoint At(double distance) const;
+	// the distance of the middle between the two supports of a wagon
+	double Middle(std::size_t const wagon) const {
+		return 0.5 * (supportDistance[2 * wagon] + supportDistance[2 * wagon + 1]);
+	}
+	// the wagon the point at the distance given lies on: each has the line up to the middle of the gap to the next one
+	std::size_t Owner(double distance) const;
+
+private:
+	void append(glm::dvec3 const &position, glm::dvec3 const &up);
+	void appendSpan(std::size_t support, std::vector<glm::dvec3> const &tangents);
+
+	std::vector<glm::dvec3> supports; // two a wagon
+	std::vector<glm::dvec3> ups;
+	std::vector<LinePoint> points;
+	std::vector<double> supportDistance;
+	std::vector<double> boundaries; // between the wagons
+};
+
+Line::Line(std::vector<Wagon> const &row, std::vector<glm::dvec3> const &along) {
+	auto const count{row.size()};
+	supports.reserve(2 * count);
+	ups.reserve(2 * count);
+	for (std::size_t i = 0; i < count; ++i) {
+		auto const support{std::clamp(row[i].support, 0.05, 0.5 * row[i].length)};
+		supports.push_back(row[i].centre - along[i] * support);
+		supports.push_back(row[i].centre + along[i] * support);
+		ups.push_back(row[i].up);
+		ups.push_back(row[i].up);
+	}
+	// at the outer supports the line runs along the end wagons
+	std::vector<glm::dvec3> tangents(supports.size());
+	tangents.front() = along.front();
+	tangents.back() = along.back();
+	for (std::size_t j = 1; j + 1 < supports.size(); ++j) {
+		tangents[j] = besselTangent(supports[j - 1], supports[j], supports[j + 1]);
+	}
+
+	auto const lead{row.front().length};
+	auto const leadSteps{stepsOver(lead)};
+	for (int step = 0; step < leadSteps; ++step) {
+		append(supports.front() - along.front() * (lead * (leadSteps - step) / leadSteps), ups.front());
+	}
+	supportDistance.resize(supports.size());
+	for (std::size_t j = 0; j + 1 < supports.size(); ++j) {
+		append(supports[j], ups[j]);
+		supportDistance[j] = points.back().distance;
+		appendSpan(j, tangents);
+	}
+	append(supports.back(), ups.back());
+	supportDistance.back() = points.back().distance;
+	auto const trail{row.back().length};
+	auto const trailSteps{stepsOver(trail)};
+	for (int step = 1; step <= trailSteps; ++step) {
+		append(supports.back() + along.back() * (trail * step / trailSteps), ups.back());
+	}
+
+	boundaries.reserve(count - 1);
+	for (std::size_t i = 1; i < count; ++i) {
+		boundaries.push_back(0.5 * (supportDistance[2 * i - 1] + supportDistance[2 * i]));
+	}
+}
+
+void Line::append(glm::dvec3 const &position, glm::dvec3 const &up) {
+	auto const distance{points.empty() ? 0.0 : points.back().distance + glm::length(position - points.back().position)};
+	points.emplace_back(LinePoint{position, up, distance});
+}
+
+// the samples between a support and the next one
+void Line::appendSpan(std::size_t const support, std::vector<glm::dvec3> const &tangents) {
+	auto const &p1{supports[support]};
+	auto const &p2{supports[support + 1]};
+	auto const &up1{ups[support]};
+	auto const &up2{ups[support + 1]};
+	auto const steps{std::max(1, stepsOver(glm::length(p2 - p1)))};
+	for (int step = 1; step < steps; ++step) {
+		auto const t{static_cast<double>(step) / steps};
+		append(hermite(p1, tangents[support], p2, tangents[support + 1], t), unitOr(up1 * (1.0 - t) + up2 * t, up1));
+	}
+}
+
+LinePoint Line::At(double const distance) const {
+	// the first and the last stretch go on past the ends of the line
+	auto const second{std::clamp(std::ranges::upper_bound(points, distance, {}, &LinePoint::distance), points.begin() + 1, points.end() - 1)};
 	auto const &b{*second};
 	auto const &a{*(second - 1)};
 	auto const span{b.distance - a.distance};
-	auto const t{span > 1e-9 ? (Distance - a.distance) / span : 0.0};
-	return {a.position + (b.position - a.position) * t, unit_or(a.up + (b.up - a.up) * std::clamp(t, 0.0, 1.0), a.up), Distance};
+	auto const t{span > 1e-9 ? (distance - a.distance) / span : 0.0};
+	return {a.position + (b.position - a.position) * t, unitOr(a.up + (b.up - a.up) * std::clamp(t, 0.0, 1.0), a.up), distance};
 }
 
-struct bundle {
+std::size_t Line::Owner(double const distance) const {
+	return static_cast<std::size_t>(std::ranges::upper_bound(boundaries, distance) - boundaries.begin());
+}
+
+struct Bundle {
 	std::size_t first;
 	std::size_t last;
 	double length;
 };
 
+double lengthOf(std::vector<Wagon> const &row, std::size_t const first, std::size_t const end) {
+	double length{0.0};
+	for (auto i = first; i < end; ++i) {
+		length += row[i].length;
+	}
+	return length;
+}
+
 // the wagons each bundle lies on, cut from the row front to back
-std::vector<bundle> bundles_of(std::vector<wagon> const &Row, settings const &Settings) {
-	std::vector<bundle> bundles;
+std::vector<Bundle> bundlesOf(std::vector<Wagon> const &row, Settings const &settings) {
+	auto const wanted{settings.bundleLength > 0.0 ? settings.bundleLength : std::numeric_limits<double>::infinity()};
+	std::vector<Bundle> bundles;
 	std::size_t first{0};
-	while (first < Row.size()) {
+	while (first < row.size()) {
 		auto last{first};
-		auto span{Row[first].length};
-		if (Settings.bundle_length > 0.0) {
-			while (span < Settings.bundle_length + 2.0 * Settings.margin && last + 1 < Row.size()) {
-				span += Row[++last].length;
-			}
+		auto span{row[first].length};
+		while (span < wanted + 2.0 * settings.margin && last + 1 < row.size()) {
+			++last;
+			span += row[last].length;
 		}
-		else {
-			for (last = first + 1; last < Row.size(); ++last) {
-				span += Row[last].length;
-			}
-			--last;
-		}
-		auto const room{std::max(span - 2.0 * Settings.margin, 0.0)};
-		bundles.push_back({first, last, Settings.bundle_length > 0.0 ? std::min(Settings.bundle_length, room) : room});
+		bundles.emplace_back(Bundle{first, last, std::min(wanted, std::max(span - 2.0 * settings.margin, 0.0))});
 		first = last + 1;
 	}
 	return bundles;
 }
 
+// the pieces of a bundle, which is tied to its middle wagon: where it ends follows from where that wagon is
+std::vector<Piece> piecesOf(Bundle const &bundle, std::vector<Wagon> const &row, std::vector<glm::dvec3> const &along, Line const &line, Settings const &settings) {
+	auto const span{lengthOf(row, bundle.first, bundle.last + 1)};
+	auto const anchor{(bundle.first + bundle.last) / 2};
+	// the anchor's centre from the front of the bundle's wagons, laid straight
+	auto const anchorStraight{lengthOf(row, bundle.first, anchor) + 0.5 * row[anchor].length};
+	auto const startStraight{0.5 * (span - bundle.length)};
+	auto const start{line.Middle(anchor) - (anchorStraight - startStraight)};
+	auto const count{static_cast<std::size_t>(std::ceil(bundle.length / settings.pieceLength - 1e-9))};
+	auto const step{bundle.length / static_cast<double>(count)};
+	std::vector<Piece> pieces;
+	pieces.reserve(count);
+	for (std::size_t k = 0; k < count; ++k) {
+		auto const from{start + static_cast<double>(k) * step};
+		auto const a{line.At(from)};
+		auto const b{line.At(from + step)};
+		auto const middle{line.At(from + 0.5 * step)};
+		Piece piece;
+		piece.wagon = line.Owner(middle.distance);
+		auto const direction{unitOr(b.position - a.position, along[piece.wagon])};
+		piece.start = a.position;
+		piece.end = b.position;
+		piece.up = unitOr(middle.up - direction * glm::dot(middle.up, direction), middle.up);
+		piece.first = (k == 0);
+		piece.last = (k + 1 == count);
+		pieces.push_back(piece);
+	}
+	return pieces;
+}
+
+// the joints: two pieces bent by an angle meet on the line, a gap opens between them on the outside of the bend. The piece
+// before reaches across it: at the distance d from the line the end of the next one is d tan(angle) on
+void closeJoints(std::vector<Piece> &pieces, double const reach) {
+	for (std::size_t k = 0; k + 1 < pieces.size(); ++k) {
+		auto const here{unitOr(pieces[k].end - pieces[k].start, glm::dvec3{0.0, 0.0, 1.0})};
+		auto const next{unitOr(pieces[k + 1].end - pieces[k + 1].start, here)};
+		auto const angle{std::acos(std::clamp(glm::dot(here, next), -1.0, 1.0))};
+		pieces[k].end += here * (reach * std::tan(std::min(angle, sharpestJoint)));
+	}
+}
+
 } // namespace
 
-std::string piece_name(std::size_t const Index) {
-	return std::format("ciagly_{:02}", Index);
+std::string PieceName(std::size_t const index) {
+	return std::format("ciagly_{:02}", index);
 }
 
-std::string far_piece_name(std::size_t const Index) {
-	return piece_name(Index) + "_daleko";
+std::string FarPieceName(std::size_t const index) {
+	return PieceName(index) + "_daleko";
 }
 
-double bundle_length_of(std::string_view const Loadname) {
-	auto const underscore{Loadname.rfind('_')};
-	if (underscore == std::string_view::npos || underscore + 1 >= Loadname.size()) {
+double BundleLengthOf(std::string_view const loadName) {
+	auto const underscore{loadName.rfind('_')};
+	if (underscore == std::string_view::npos || underscore + 1 >= loadName.size()) {
 		return 0.0;
 	}
-	auto const digits{Loadname.substr(underscore + 1)};
+	auto const digits{loadName.substr(underscore + 1)};
 	double length{0.0};
 	auto const [end, error]{std::from_chars(digits.data(), digits.data() + digits.size(), length)};
 	if (error != std::errc{} || end != digits.data() + digits.size() || false == std::isfinite(length) || length <= 0.0) {
@@ -125,120 +275,26 @@ double bundle_length_of(std::string_view const Loadname) {
 	return length;
 }
 
-std::vector<piece> lay_out(std::vector<wagon> const &Row, settings const &Settings) {
-	std::vector<piece> pieces;
-	if (Row.empty() || Settings.piece_length <= 0.0) {
+bool TakenFromRear(std::span<std::string const> const names) {
+	return std::ranges::lexicographical_compare(std::views::reverse(names), names);
+}
+
+std::vector<Piece> LayOut(std::vector<Wagon> const &row, Settings const &settings) {
+	std::vector<Piece> pieces;
+	if (row.empty() || settings.pieceLength <= 0.0) {
 		return pieces;
 	}
-	auto const count{Row.size()};
-	// each wagon turned to face along the row, front to back
-	std::vector<glm::dvec3> along(count);
-	for (std::size_t i = 0; i < count; ++i) {
-		auto const toward{count == 1 ? Row[i].front : (i + 1 < count ? Row[i + 1].centre - Row[i].centre : Row[i].centre - Row[i - 1].centre)};
-		along[i] = glm::dot(Row[i].front, toward) < 0.0 ? -Row[i].front : Row[i].front;
-	}
-	// the supports, two a wagon
-	std::vector<glm::dvec3> supports;
-	std::vector<glm::dvec3> ups;
-	supports.reserve(2 * count);
-	ups.reserve(2 * count);
-	for (std::size_t i = 0; i < count; ++i) {
-		auto const support{std::clamp(Row[i].support, 0.05, 0.5 * Row[i].length)};
-		supports.push_back(Row[i].centre - along[i] * support);
-		supports.push_back(Row[i].centre + along[i] * support);
-		ups.push_back(Row[i].up);
-		ups.push_back(Row[i].up);
-	}
-	// the line: straight from a wagon length ahead of the row to its first support, smooth through the supports, then
-	// straight on a wagon length behind the row
-	std::vector<line_point> line;
-	std::vector<double> supportdistance(supports.size());
-	auto const lead{Row.front().length};
-	auto const leadsteps{static_cast<int>(std::ceil(lead / sample_step))};
-	for (int step = 0; step < leadsteps; ++step) {
-		append(line, supports.front() - along.front() * (lead * (leadsteps - step) / leadsteps), ups.front());
-	}
-	// at the outer supports the line runs along the end wagons
-	std::vector<glm::dvec3> tangents(supports.size());
-	tangents.front() = along.front();
-	tangents.back() = along.back();
-	for (std::size_t j = 1; j + 1 < supports.size(); ++j) {
-		tangents[j] = bessel_tangent(supports[j - 1], supports[j], supports[j + 1]);
-	}
-	for (std::size_t j = 0; j + 1 < supports.size(); ++j) {
-		auto const &p1{supports[j]};
-		auto const &p2{supports[j + 1]};
-		append(line, p1, ups[j]);
-		supportdistance[j] = line.back().distance;
-		auto const steps{std::max(1, static_cast<int>(std::ceil(glm::length(p2 - p1) / sample_step)))};
-		for (int step = 1; step < steps; ++step) {
-			auto const t{static_cast<double>(step) / steps};
-			append(line, hermite(p1, tangents[j], p2, tangents[j + 1], t), unit_or(ups[j] * (1.0 - t) + ups[j + 1] * t, ups[j]));
-		}
-	}
-	append(line, supports.back(), ups.back());
-	supportdistance.back() = line.back().distance;
-	auto const trail{Row.back().length};
-	auto const trailsteps{static_cast<int>(std::ceil(trail / sample_step))};
-	for (int step = 1; step <= trailsteps; ++step) {
-		append(line, supports.back() + along.back() * (trail * step / trailsteps), ups.back());
-	}
-	// the stretch of the line each wagon owns: to the middle of the gap to the next one
-	std::vector<double> boundary(count + 1);
-	boundary.front() = -std::numeric_limits<double>::infinity();
-	boundary.back() = std::numeric_limits<double>::infinity();
-	for (std::size_t i = 1; i < count; ++i) {
-		boundary[i] = 0.5 * (supportdistance[2 * i - 1] + supportdistance[2 * i]);
-	}
-	auto const owner = [&](double const Distance) {
-		auto const found{std::ranges::upper_bound(boundary, Distance)};
-		return static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(found - boundary.begin() - 1, 0, static_cast<std::ptrdiff_t>(count) - 1));
-	};
-	// the bundles, each tied to its middle wagon: where it ends follows from where that wagon is
-	for (auto const &bundle : bundles_of(Row, Settings)) {
+	auto const along{directionsOf(row)};
+	Line const line{row, along};
+	for (auto const &bundle : bundlesOf(row, settings)) {
 		if (bundle.length <= 0.0) {
 			continue;
 		}
-		auto span{0.0};
-		for (auto i = bundle.first; i <= bundle.last; ++i) {
-			span += Row[i].length;
+		auto laid{piecesOf(bundle, row, along, line, settings)};
+		if (settings.reach > 0.0) {
+			closeJoints(laid, settings.reach);
 		}
-		auto const anchor{(bundle.first + bundle.last) / 2};
-		auto anchorstraight{0.5 * Row[anchor].length}; // the anchor's centre from the front of the bundle's wagons, laid straight
-		for (auto i = bundle.first; i < anchor; ++i) {
-			anchorstraight += Row[i].length;
-		}
-		auto const startstraight{0.5 * (span - bundle.length)};
-		auto const anchordistance{0.5 * (supportdistance[2 * anchor] + supportdistance[2 * anchor + 1])};
-		auto const start{anchordistance - (anchorstraight - startstraight)};
-		auto const end{start + bundle.length};
-		auto const piececount{static_cast<std::size_t>(std::ceil(bundle.length / Settings.piece_length - 1e-9))};
-		auto const firstpiece{pieces.size()};
-		for (std::size_t k = 0; k < piececount; ++k) {
-			auto const from{start + static_cast<double>(k) * Settings.piece_length};
-			auto const to{std::min(from + Settings.piece_length, end)};
-			auto const a{point_at(line, from)};
-			auto const b{point_at(line, to)};
-			auto const middle{point_at(line, 0.5 * (from + to))};
-			auto const direction{unit_or(b.position - a.position, along[owner(middle.distance)])};
-			piece item;
-			item.wagon = owner(middle.distance);
-			item.start = a.position;
-			item.end = b.position;
-			item.up = unit_or(middle.up - direction * glm::dot(middle.up, direction), middle.up);
-			item.fraction = (to - from) / Settings.piece_length;
-			item.first = (k == 0);
-			item.last = (k + 1 == piececount);
-			pieces.push_back(item);
-		}
-		// the joints: two pieces bent by an angle meet on the line, a gap opens between them on the outside of the bend.
-		// The piece before reaches across it: at the distance d from the line the end of the next one is d tan(angle) on
-		for (auto k = firstpiece; Settings.reach > 0.0 && k + 1 < pieces.size(); ++k) {
-			auto const here{unit_or(pieces[k].end - pieces[k].start, glm::dvec3{0.0, 0.0, 1.0})};
-			auto const next{unit_or(pieces[k + 1].end - pieces[k + 1].start, here)};
-			auto const angle{std::acos(std::clamp(glm::dot(here, next), -1.0, 1.0))};
-			pieces[k].end += here * (Settings.reach * std::tan(angle));
-		}
+		pieces.insert(pieces.end(), laid.begin(), laid.end());
 	}
 	return pieces;
 }

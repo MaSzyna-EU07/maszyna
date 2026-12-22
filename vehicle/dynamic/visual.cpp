@@ -626,7 +626,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
     }
     // a load lying on more than one wagon, bent along the row
-    update_continuous_load();
+    updateContinuousLoad();
     // the parts the editor shows moving, over what the vehicle has set
     editorPoses.Apply();
 }

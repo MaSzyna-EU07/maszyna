@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <random>
+#include <ranges>
 #include <iterator>
 #include <numbers>
 #include <optional>
@@ -259,75 +260,155 @@ TDynamicObject::update_load_sections() {
         }
     }
     shuffle_load_order();
-    // the pieces of a load lying on more than one wagon
-    ContinuousLoadPieces.clear();
-    ContinuousLoadFarPieces.clear();
-    if( mdLoad != nullptr ) {
-        for( TSubModel *piece { nullptr }; ( piece = mdLoad->GetFromName( continuous_load::piece_name( ContinuousLoadPieces.size() ) ) ) != nullptr; ) {
-            ContinuousLoadFarPieces.push_back( mdLoad->GetFromName( continuous_load::far_piece_name( ContinuousLoadPieces.size() ) ) );
-            ContinuousLoadPieces.push_back( piece );
-        }
+    findContinuousLoadPieces();
+}
+
+namespace {
+
+// the transforms of the submodels above the part, looked for from the submodel given and its siblings down, after the ones
+// above these; none when it isn't there
+std::optional<glm::mat4> parentsOf( TSubModel const *const part, TSubModel *submodel, glm::mat4 const &above ) {
+
+    for( ; submodel != nullptr; submodel = submodel->NextGet() ) {
+        if( submodel == part ) { return above; }
+        if( submodel->ChildGet() == nullptr ) { continue; }
+        // as the renderer goes down the model
+        auto const transformed { ( submodel->iFlags & 0xC000 ) != 0 && submodel->GetMatrix() != nullptr };
+        auto const below { transformed ? above * glm::make_mat4( submodel->GetMatrix()->readArray() ) : above };
+        if( auto const found { parentsOf( part, submodel->ChildGet(), below ) }; found ) { return found; }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+// the pieces of a load lying on more than one wagon
+void
+TDynamicObject::findContinuousLoadPieces() {
+
+    continuousLoadPieces.clear();
+    continuousLoadFarPieces.clear();
+    continuousLoadShort = false;
+    if( mdLoad == nullptr ) { return; }
+
+    auto const part = [ this ]( std::string const &name ) {
+        auto *submodel { mdLoad->GetFromName( name ) };
+        return ContinuousLoadPart { submodel, parentsOf( submodel, mdLoad->GetSMRoot(), glm::mat4 { 1.f } ).value_or( glm::mat4 { 1.f } ) };
+    };
+    for( auto piece { part( continuous_load::PieceName( 0 ) ) }; piece.submodel != nullptr; piece = part( continuous_load::PieceName( continuousLoadPieces.size() ) ) ) {
+        continuousLoadFarPieces.push_back( part( continuous_load::FarPieceName( continuousLoadPieces.size() ) ) );
+        continuousLoadPieces.push_back( piece );
     }
 }
 
 namespace {
 
 // the neighbour at the end given, when coupled and carrying the same load lying on more than one wagon
-TDynamicObject *continuous_load_neighbour( TDynamicObject const &Vehicle, VehicleEnd const End ) {
-    auto *neighbour { End == VehicleEnd::front ? Vehicle.PrevConnected() : Vehicle.NextConnected() };
+TDynamicObject *continuousLoadNeighbour( TDynamicObject const &vehicle, VehicleEnd const end ) {
+    auto *neighbour { end == VehicleEnd::front ? vehicle.PrevConnected() : vehicle.NextConnected() };
     if( neighbour == nullptr
-     || neighbour->ContinuousLoadPieces.empty()
-     || false == Vehicle.physics->Couplers[ End ].CouplingFlag.HasAll( Coupling::coupler )
-     || neighbour->physics->LoadType.name != Vehicle.physics->LoadType.name ) {
+     || neighbour->continuousLoadPieces.empty()
+     || false == vehicle.physics->Couplers[ end ].CouplingFlag.HasAll( Coupling::coupler )
+     || neighbour->physics->LoadType.name != vehicle.physics->LoadType.name ) {
         return nullptr;
     }
     return neighbour;
 }
 
 // the pieces laid out on a row, kept till the row moves: each wagon of the row asks for them, in each pass drawn
-struct laid_out_row {
-    std::vector<continuous_load::wagon> wagons;
-    continuous_load::settings settings;
-    std::shared_ptr<std::vector<continuous_load::piece> const> pieces;
+struct LaidOutRow {
+    std::vector<continuous_load::Wagon> wagons;
+    continuous_load::Settings settings;
+    std::shared_ptr<std::vector<continuous_load::Piece> const> pieces;
 };
-std::mutex continuous_load_mutex;
-std::unordered_map<TDynamicObject const *, laid_out_row> continuous_load_rows;
 
 // shared, not copied: every wagon of the row asks in every pass
-std::shared_ptr<std::vector<continuous_load::piece> const>
-laid_out( TDynamicObject const *Head, std::vector<continuous_load::wagon> const &Wagons, continuous_load::settings const &Settings ) {
+std::shared_ptr<std::vector<continuous_load::Piece> const>
+laidOut( TDynamicObject const *head, std::vector<continuous_load::Wagon> const &wagons, continuous_load::Settings const &settings ) {
 
-    std::scoped_lock lock { continuous_load_mutex };
-    if( continuous_load_rows.size() > 1024 && false == continuous_load_rows.contains( Head ) ) {
+    static std::mutex access;
+    static std::unordered_map<TDynamicObject const *, LaidOutRow> rows;
+
+    std::scoped_lock const lock { access };
+    if( rows.size() > 1024 && false == rows.contains( head ) ) {
         // rows of vehicles long gone
-        continuous_load_rows.clear();
+        rows.clear();
     }
-    auto &row { continuous_load_rows[ Head ] };
-    if( row.pieces == nullptr || row.wagons != Wagons || row.settings != Settings ) {
-        row.wagons = Wagons;
-        row.settings = Settings;
-        row.pieces = std::make_shared<std::vector<continuous_load::piece> const>( continuous_load::lay_out( Wagons, Settings ) );
+    auto &row { rows[ head ] };
+    if( row.pieces == nullptr || row.wagons != wagons || row.settings != settings ) {
+        row.wagons = wagons;
+        row.settings = settings;
+        row.pieces = std::make_shared<std::vector<continuous_load::Piece> const>( continuous_load::LayOut( wagons, settings ) );
     }
     return row.pieces;
+}
+
+// where the vehicle stands, for the line of the load
+continuous_load::Wagon standingWagon( TDynamicObject const &vehicle ) {
+    continuous_load::Wagon wagon;
+    wagon.centre = vehicle.vPosition;
+    wagon.front = vehicle.vFront;
+    wagon.up = vehicle.vUp;
+    wagon.length = vehicle.physics->Dim.L;
+    wagon.support = (
+        vehicle.physics->BDist() > 0.0 ?
+            0.5 * vehicle.physics->BDist() :
+            0.35 * wagon.length );
+    return wagon;
+}
+
+// the transform which lays a piece of the model, running along +z from its origin, from the start to the end of the piece
+// given, stretched to reach; toModel leads from the world to the space of the load model. none for a piece without a length
+std::optional<glm::dmat4> placementOf( continuous_load::Piece const &piece, glm::dmat4 const &toModel, double const pieceLength ) {
+    // a piece shows the ends of its rails at its start only: the next piece covers its end. The last piece of a
+    // bundle is laid the other way round, its start at the end of the bundle
+    auto const reversed { piece.last && false == piece.first };
+    auto const start { glm::dvec3 { toModel * glm::dvec4 { reversed ? piece.end : piece.start, 1.0 } } };
+    auto const end { glm::dvec3 { toModel * glm::dvec4 { reversed ? piece.start : piece.end, 1.0 } } };
+    auto const along { end - start };
+    if( glm::length2( along ) < 1e-8 ) { return std::nullopt; }
+    auto const forward { glm::normalize( along ) };
+    auto const up { glm::dvec3 { toModel * glm::dvec4 { piece.up, 0.0 } } };
+    auto const upright { glm::normalize( up - forward * glm::dot( up, forward ) ) };
+    return glm::dmat4 {
+        glm::dvec4 { glm::cross( upright, forward ), 0.0 },
+        glm::dvec4 { upright, 0.0 },
+        glm::dvec4 { along / pieceLength, 0.0 },
+        glm::dvec4 { start, 1.0 } };
+}
+
+void place( TDynamicObject::ContinuousLoadPart const &part, glm::dmat4 const &placement ) {
+    if( part.submodel == nullptr ) { return; }
+    glm::dmat4 const own { part.submodel->GetMatrix() != nullptr ? glm::make_mat4( part.submodel->GetMatrix()->readArray() ) : glm::mat4 { 1.f } };
+    glm::dmat4 const parents { part.parents };
+    // the placement is in the space of the model, the submodel is posed in the one of its parent
+    part.submodel->SetClipTransform( glm::mat4 { glm::inverse( parents ) * placement * parents * own } );
+    part.submodel->iVisible = 1;
+}
+
+void hide( TDynamicObject::ContinuousLoadPart const &part ) {
+    if( part.submodel != nullptr ) {
+        part.submodel->iVisible = 0;
+    }
 }
 
 } // namespace
 
 std::vector<TDynamicObject *>
-TDynamicObject::continuous_load_row() {
+TDynamicObject::continuousLoadRow() {
 
     std::vector<TDynamicObject *> row;
-    if( ContinuousLoadPieces.empty() ) { return row; }
+    if( continuousLoadPieces.empty() ) { return row; }
 
-    auto const walk = [ this ]( VehicleEnd const End ) {
+    auto const walk = [ this ]( VehicleEnd const end ) {
         std::vector<TDynamicObject *> side;
         TDynamicObject const *previous { this };
-        auto *current { continuous_load_neighbour( *this, End ) };
+        auto *current { continuousLoadNeighbour( *this, end ) };
         while( current != nullptr && current != this && side.size() < 1000 ) {
             side.push_back( current );
             // the way on is the end of the neighbour not facing back, whichever way it is turned
-            auto *front { continuous_load_neighbour( *current, VehicleEnd::front ) };
-            auto *next { front != previous ? front : continuous_load_neighbour( *current, VehicleEnd::rear ) };
+            auto *front { continuousLoadNeighbour( *current, VehicleEnd::front ) };
+            auto *next { front != previous ? front : continuousLoadNeighbour( *current, VehicleEnd::rear ) };
             previous = current;
             current = next;
         }
@@ -339,82 +420,68 @@ TDynamicObject::continuous_load_row() {
     row.push_back( this );
     row.insert( row.end(), behind.begin(), behind.end() );
     // the same order whichever wagon of the row asks
-    if( std::less<TDynamicObject const *>{}( row.back(), row.front() ) ) {
+    std::vector<std::string> names;
+    names.reserve( row.size() );
+    for( auto const *vehicle : row ) {
+        names.push_back( vehicle->name() );
+    }
+    auto const sameBothWays { std::ranges::equal( names, std::views::reverse( names ) ) };
+    if( sameBothWays ?
+            std::less<TDynamicObject const *>{}( row.back(), row.front() ) :
+            continuous_load::TakenFromRear( names ) ) {
         std::ranges::reverse( row );
     }
     return row;
 }
 
 void
-TDynamicObject::update_continuous_load() {
+TDynamicObject::updateContinuousLoad() {
 
-    if( ContinuousLoadPieces.empty() ) { return; }
+    if( continuousLoadPieces.empty() ) { return; }
 
-    auto const row { continuous_load_row() };
-    std::vector<continuous_load::wagon> wagons;
+    auto const row { continuousLoadRow() };
+    std::vector<continuous_load::Wagon> wagons;
     wagons.reserve( row.size() );
     for( auto const *vehicle : row ) {
-        continuous_load::wagon wagon;
-        wagon.centre = vehicle->vPosition;
-        wagon.front = vehicle->vFront;
-        wagon.up = vehicle->vUp;
-        wagon.length = vehicle->physics->Dim.L;
-        wagon.support = (
-            vehicle->physics->BDist() > 0.0 ?
-                0.5 * vehicle->physics->BDist() :
-                0.35 * wagon.length );
-        wagons.push_back( wagon );
+        wagons.push_back( standingWagon( *vehicle ) );
     }
-    continuous_load::settings settings;
-    settings.bundle_length = continuous_load::bundle_length_of( physics->LoadType.name );
+    continuous_load::Settings settings;
+    settings.bundleLength = continuous_load::BundleLengthOf( physics->LoadType.name );
     // the bundles of rails reach up to 1.8 m above the line the load is laid along (the wagon floor and three layers),
     // a metre to either side
     settings.reach = 2.0;
-    auto const pieces { laid_out( row.front(), wagons, settings ) };
+    auto const pieces { laidOut( row.front(), wagons, settings ) };
     auto const self { static_cast<std::size_t>( std::ranges::find( row, this ) - row.begin() ) };
     // the space of the load model: the vehicle's, raised by the load offset
-    glm::dmat4 const tomodel {
+    glm::dmat4 const toModel {
         glm::translate( glm::dmat4 { 1.0 }, glm::dvec3 { 0.0, -LoadOffset, 0.0 } )
       * glm::inverse( mMatrix )
       * glm::translate( glm::dmat4 { 1.0 }, -vPosition ) };
 
     std::size_t used { 0 };
+    std::size_t needed { 0 };
     for( auto const &piece : *pieces ) {
         if( piece.wagon != self ) { continue; }
-        if( used >= ContinuousLoadPieces.size() ) {
-            // the load model has too few pieces for the wagon
-            break;
+        auto const placement { placementOf( piece, toModel, settings.pieceLength ) };
+        if( false == placement.has_value() ) { continue; }
+        ++needed;
+        if( used < continuousLoadPieces.size() ) {
+            place( continuousLoadPieces[ used ], *placement );
+            place( continuousLoadFarPieces[ used ], *placement );
+            ++used;
         }
-        // a piece shows the ends of its rails at its start only: the next piece covers its end. The last piece of a
-        // bundle is laid the other way round, its start at the end of the bundle
-        auto const reversed { piece.last && false == piece.first };
-        auto const start { glm::dvec3 { tomodel * glm::dvec4 { reversed ? piece.end : piece.start, 1.0 } } };
-        auto const end { glm::dvec3 { tomodel * glm::dvec4 { reversed ? piece.start : piece.end, 1.0 } } };
-        auto const along { end - start };
-        if( glm::length2( along ) < 1e-8 ) { continue; }
-        auto const forward { glm::normalize( along ) };
-        auto const up { glm::dvec3 { tomodel * glm::dvec4 { piece.up, 0.0 } } };
-        auto const upright { glm::normalize( up - forward * glm::dot( up, forward ) ) };
-        auto const side { glm::cross( upright, forward ) };
-        // the piece runs along +z from its origin: stretched to reach from start to end
-        glm::dmat4 const placement {
-            glm::dvec4 { side, 0.0 },
-            glm::dvec4 { upright, 0.0 },
-            glm::dvec4 { along / settings.piece_length, 0.0 },
-            glm::dvec4 { start, 1.0 } };
-        for( auto *submodel : { ContinuousLoadPieces[ used ], ContinuousLoadFarPieces[ used ] } ) {
-            if( submodel == nullptr ) { continue; }
-            glm::mat4 const own { submodel->GetMatrix() != nullptr ? glm::make_mat4( submodel->GetMatrix()->readArray() ) : glm::mat4 { 1.f } };
-            submodel->SetClipTransform( glm::mat4 { placement } * own );
-            submodel->iVisible = 1;
-        }
-        ++used;
     }
-    for( ; used < ContinuousLoadPieces.size(); ++used ) {
-        ContinuousLoadPieces[ used ]->iVisible = 0;
-        if( ContinuousLoadFarPieces[ used ] != nullptr ) {
-            ContinuousLoadFarPieces[ used ]->iVisible = 0;
-        }
+    for( ; used < continuousLoadPieces.size(); ++used ) {
+        hide( continuousLoadPieces[ used ] );
+        hide( continuousLoadFarPieces[ used ] );
+    }
+    if( needed > continuousLoadPieces.size() && false == continuousLoadShort ) {
+        continuousLoadShort = true;
+        ErrorLog(
+            std::format(
+                R"(Bad model: the load "{}" of vehicle "{}" needs {} pieces ({} and on), its model has {}: a part of the load isn't drawn)",
+                physics->LoadType.name, name(), needed, continuous_load::PieceName( 0 ), continuousLoadPieces.size() ),
+            logtype::model );
     }
 }
 
