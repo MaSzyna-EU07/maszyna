@@ -789,7 +789,7 @@ existing data.
   with the train brake, not with its independent brake, except in loose shunting; without the key it brakes it as before
   (test `br285: the independent brake applied while running`). Notices: its full service application fills the cylinders in 5.8 s, not
   7.15 s; a player who drives with its independent brake applied gets an emergency application, and has to move the
-  controller to 0 and back to pull against it.  Tests `br285: the first stage of
+  controller to 0 and back to pull against it. Tests `br285: the first stage of
   the train brake`, `independent brake watch: the brake computer of the TRAXX over its independent brake`, `br285: the
   independent brake applied while running`.
 - **The sand of the BR 285 before the leading wheelset of the locomotive, and at the emergency braking** (#1004). `TraxxSlipControl: SandMu0GainTrailing=<gain>`, the BR 285's own: with it the sand goes before the leading
@@ -996,7 +996,7 @@ existing data.
   the continuous one`, `br285: inverter trips and resets` and those beside them in `tests/unit/test_br285_heat.cpp`.
   Notices: nobody until `dynamic` in the SVN takes `docs/br285_v1/br285.fiz`.
 - **The BR 285's whole state goes through a snapshot; the current of a phase of its motors, the screens of its cab, its
-  smoke and the AI's started engine** (#1004). The record `dieselcircuit` of the BR 285's circuit keeps, besides the control, the DC link, the braking resistor and the control of the slip it keeps
+  smoke and the AI's started engine** (#1004). The record `dieselcircuit` of the BR 285's circuit keeps, besides the control, the DC link, the braking resistor and the control of the slip,
   the temperature of the traction motors, those of the two converters and whether each has switched its bogie off,
   the engine held cold and the share of the power it may give, the train protection braking over its speed, and the
   slips of the two bogies the control of the slip went by. A vehicle restored from it runs on the same as the one

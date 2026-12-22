@@ -192,6 +192,21 @@ TEST_CASE("br285: a limit of the charge air or a derating without the keys that 
 		CHECK(circuit_of(loco).IsDefined());
 		CHECK(circuit_of(loco).Controller().config.derating.Share(50.0, 3000.0) == 1.0);
 	}
+	SUBCASE("DerateTemp of 0 deg C or under is a value given, not a key missing") {
+		for (auto const *const given : {"0", "-10"}) {
+			INFO(given);
+			test::log_capture const log;
+			vehicle loco{definition::source(br285_changed(folder, {{" DerateTemp=30", std::format(" DerateTemp={}", given)}})), 0.0, "br285", 1};
+			REQUIRE(circuit_of(loco).IsDefined());
+			CHECK_FALSE(test::Logged(log, "DerateTemp of TraxxDrive"));
+			auto const &derating{circuit_of(loco).Controller().config.derating};
+			auto const from{std::stod(given)};
+			CHECK(derating.config.fullTemperature == from);
+			// the whole power up to 1200 m in air no warmer; 80 m less for each degree over it, 1 % for each 100 m
+			CHECK(derating.Share(from, 1200.0) == 1.0);
+			CHECK(derating.Share(from + 10.0, 1200.0) == doctest::Approx(0.92));
+		}
+	}
 }
 
 TEST_CASE("br285: cooling at +40 deg C full power") {

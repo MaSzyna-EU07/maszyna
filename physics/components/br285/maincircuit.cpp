@@ -708,7 +708,11 @@ double physics::br285::MainCircuit::GreatestMotorCurrent() const
 
 double physics::br285::MainCircuit::AmmeterCurrent(int const ammeter) const
 {
-	auto const bogie{static_cast<std::size_t>(std::max(ammeter, 1) - 1)};
+	if (ammeter <= 0)
+	{
+		return link.TractionCurrent();
+	}
+	auto const bogie{static_cast<std::size_t>(ammeter) - 1};
 	if (bogie >= InverterHeat::bogies || inverterHeat.IsOff(bogie))
 	{
 		return 0.0;

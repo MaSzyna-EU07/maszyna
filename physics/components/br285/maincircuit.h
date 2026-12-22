@@ -98,7 +98,8 @@ class MainCircuit final : public DieselElectricMainCircuit
 	// of a phase of the motor with the greatest moment, by RatedMoment and PhaseCurrent, under 0 while the motors give
 	// the power back; without the keys, of the DC link, the share of a motor in what the traction converters take
 	double GreatestMotorCurrent() const override;
-	// what the traction converter of a bogie takes from the DC link: 1, of the first one, 2, of the second
+	// what the traction converter of a bogie takes from the DC link: 1, of the first one, 2, of the second; 0, both
+	// of them; any other, nothing
 	double AmmeterCurrent(int ammeter) const override;
 	std::size_t Motors() const override { return motorCount; }
 	double MotorMoment(std::size_t index) const override;

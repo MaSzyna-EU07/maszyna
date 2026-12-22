@@ -333,6 +333,9 @@ TEST_CASE("br285: power and DC link at full load") {
 	// what the traction converters take of it: 1269.7 A in the reference model
 	CHECK(circuit.Link().TractionCurrent() == doctest::Approx(1269.7).epsilon(0.01));
 	CHECK(circuit.AmmeterCurrent(1) + circuit.AmmeterCurrent(2) == doctest::Approx(circuit.Link().TractionCurrent()));
+	// the ammeter without a number, the two of them; one of no converter, nothing
+	CHECK(circuit.AmmeterCurrent(0) == circuit.Link().TractionCurrent());
+	CHECK(circuit.AmmeterCurrent(3) == 0.0);
 	CHECK(std::isfinite(loco->Im));
 	// the four motors alike, their moments giving the force at the rims through the gear and its losses
 	auto const moment{circuit.MotorMoment(0)};

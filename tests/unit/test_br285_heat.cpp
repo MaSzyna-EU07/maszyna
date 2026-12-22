@@ -303,6 +303,19 @@ TEST_CASE("br285: inverter trips and resets") {
 		// and its converter takes nothing from the DC link, the other all there is
 		CHECK(main.AmmeterCurrent(1) == 0.0);
 		CHECK(main.AmmeterCurrent(2) == doctest::Approx(main.Link().TractionCurrent()));
+		CHECK(main.AmmeterCurrent(0) == main.Link().TractionCurrent());
+		// the two motors left give the whole force: set to the temperature all four come to at twice it, they stay at
+		// it; warming by the force shared by four they would cool towards that one's, by a quarter of the way in 5 min
+		auto const force{run.loco->Ft()};
+		auto const fansFast{force > main.config.motorFanForce};
+		auto const asFour{20.0 + main.MotorsHeat().SteadyRise(force, 60.0 * kmh, fansFast)};
+		auto const asTwo{20.0 + main.MotorsHeat().SteadyRise(2.0 * force, 60.0 * kmh, fansFast)};
+		circuit.SetMotorTemperatureForTest(asTwo);
+		test::HoldSpeed(run.driven, 60.0, 300.0, [&circuit](double) { circuit.SetInverterTemperatureForTest(0, 156.0); });
+		MESSAGE(std::format("one bogie off for 5 min: the motors {:.2f} deg C, {:.2f} as all four at twice the force, {:.2f} at the force", main.MotorsHeat().Temperature(), asTwo, asFour));
+		REQUIRE(main.InvertersHeat().IsOff(0));
+		CHECK(asTwo > asFour + 40.0);
+		CHECK(main.MotorsHeat().Temperature() == doctest::Approx(asTwo).epsilon(0.002));
 		// cooled under 100 deg C the bogie drives again
 		circuit.SetInverterTemperatureForTest(0, 99.0);
 		test::HoldSpeed(run.driven, 60.0, 5.0);

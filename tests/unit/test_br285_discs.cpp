@@ -107,6 +107,18 @@ TEST_CASE("br285: the brake discs keep the heat of the braking they take") {
 	CHECK(std::isfinite(once.SurfaceTemperature()));
 	CHECK(once.SurfaceTemperature() == doctest::Approx(discs.SurfaceTemperature()).epsilon(0.02));
 	CHECK(once.CoreTemperature() == doctest::Approx(discs.CoreTemperature()).epsilon(0.02));
+	// a step that would take five times the most steps there are is taken in those: longer than is exact, all its heat
+	// kept still
+	auto lengthy{discs_of_file()};
+	lengthy.config = discs.config;
+	auto const longest{0.1 * lengthy.config.LayerMass() * lengthy.config.specificHeat / lengthy.config.Conductance()};
+	auto const whole{5000.0 * longest};
+	lengthy.Update({.power = 1.0e3, .speed = 20.0, .ambient = 20.0, .dt = whole});
+	REQUIRE(std::isfinite(lengthy.SurfaceTemperature()));
+	REQUIRE(std::isfinite(lengthy.CoreTemperature()));
+	auto const keptLengthy{lengthy.config.specificHeat * (lengthy.config.LayerMass() * (lengthy.SurfaceTemperature() - 20.0) + lengthy.config.CoreMass() * (lengthy.CoreTemperature() - 20.0))};
+	CHECK(keptLengthy == doctest::Approx(0.93 * 1.0e3 * whole).epsilon(1.0e-9));
+	CHECK(lengthy.SurfaceTemperature() > lengthy.CoreTemperature());
 }
 
 TEST_CASE("br285: the brake discs give the air their heat faster with the speed") {
