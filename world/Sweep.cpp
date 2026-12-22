@@ -133,6 +133,13 @@ glm::dvec3 plan_heading(segment_data const &Piece, double const T)
 	return glm::length(plan) > 1e-9 ? glm::normalize(plan) : glm::dvec3{0.0, 0.0, 1.0};
 }
 
+// the direction of the vector in the plan
+glm::dvec3 plan_direction(glm::dvec3 const &Vector)
+{
+	glm::dvec3 const flat{Vector.x, 0.0, Vector.z};
+	return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
+}
+
 // paths going on from the end of the last of the pieces, each turned to lead away from it, up to the lead reach
 std::vector<segment_data> paths_beyond(segment_data Last, std::vector<segment_data> const &Own)
 {
@@ -586,18 +593,100 @@ void sweep_node::gauge_along(std::vector<sample> &Samples)
 	}
 }
 
+std::optional<sweep_node::switch_place> sweep_node::place_switch(glm::dvec3 const &Point, std::vector<sample> const &Samples)
+{
+	std::size_t at{0};
+	auto best{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0; i < Samples.size(); ++i)
+		if (auto const distance{plan_distance(Samples[i].position, Point)}; distance < best)
+		{
+			best = distance;
+			at = i;
+		}
+	if (best > sample_spacing)
+		return std::nullopt;
+	auto const &closest_sample{Samples[at]};
+	auto const along{plan_direction(closest_sample.tangent)};
+	glm::dvec3 const toward{Point.x - closest_sample.position.x, 0.0, Point.z - closest_sample.position.z};
+	if (std::abs(glm::dot(toward, glm::dvec3{-along.z, 0.0, along.x})) > 0.05)
+		return std::nullopt;
+	return switch_place{Point, closest_sample.station + glm::dot(toward, along), along};
+}
+
+std::vector<sweep_node::sample> sweep_node::through_switch(switch_place const &Switch, segment_data const &Path, bool const Ahead, std::vector<segment_data> const &Beyond, std::vector<sample> const &Samples)
+{
+	std::vector<sample> chain;
+	auto const s0{Switch.station};
+	double station{0.0};
+	if (Ahead)
+	{
+		for (auto const &sample : Samples)
+			if (sample.station >= s0 - outer_reach && sample.station <= s0 + 1e-3)
+			{
+				station = sample.station;
+				chain.push_back(sample);
+			}
+		sample_piece(Path, chain, station);
+		for (auto const &piece : Beyond)
+			sample_piece(piece, chain, station);
+		return chain;
+	}
+	for (auto piece = Beyond.rbegin(); piece != Beyond.rend(); ++piece)
+		sample_piece(turned_piece(*piece), chain, station);
+	sample_piece(turned_piece(Path), chain, station);
+	auto const shift{station - s0};
+	for (auto const &sample : Samples)
+		if (sample.station > s0 + 1e-3 && sample.station <= s0 + outer_reach)
+		{
+			chain.push_back(sample);
+			chain.back().station += shift;
+		}
+	return chain;
+}
+
+sweep_node::sample const *sweep_node::across(sample const &Here, glm::dvec3 const &Forward, std::vector<sample> const &Chain)
+{
+	sample const *nearest{nullptr};
+	auto closest{std::numeric_limits<double>::max()};
+	for (auto const &point : Chain)
+	{
+		auto const gap{std::abs(glm::dot(glm::dvec3{point.position.x - Here.position.x, 0.0, point.position.z - Here.position.z}, Forward))};
+		if (gap < closest)
+		{
+			closest = gap;
+			nearest = &point;
+		}
+	}
+	return closest > 1.5 * sample_spacing ? nullptr : nearest;
+}
+
+void sweep_node::clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const
+{
+	auto const side{m_state.lateral >= 0.0 ? 1 : 0};
+	auto const sign{m_state.lateral >= 0.0 ? 1.0 : -1.0};
+	auto const edgeheight{std::max(0.0, m_state.height - gauge::rail_height)};
+	auto const total = [side, edgeheight](sample const &Sample) { return Sample.widening[side] + std::max(0.0, Sample.cant[side]) * edgeheight / 1.5; };
+	for (auto &here : Samples)
+	{
+		if (plan_distance(here.position, Switch.point) > outer_reach + 2.0 * lead_reach + 100.0)
+			continue;
+		auto const forward{plan_direction(here.tangent)};
+		auto const *nearest{across(here, forward, Chain)};
+		if (nearest == nullptr)
+			continue;
+		auto const offset{sign * glm::dot(glm::dvec3{nearest->position.x - here.position.x, 0.0, nearest->position.z - here.position.z}, glm::dvec3{-forward.z, 0.0, forward.x})};
+		if (offset > 0.05)
+			continue;
+		auto const needed{offset + total(*nearest)};
+		if (needed > total(here))
+			here.widening[side] = needed - std::max(0.0, here.cant[side]) * edgeheight / 1.5;
+	}
+}
+
 void sweep_node::beside_switches(std::vector<sample> &Samples)
 {
 	if (Samples.size() < 3)
 		return;
-	auto const side{m_state.lateral >= 0.0 ? 1 : 0};
-	auto const sign{m_state.lateral >= 0.0 ? 1.0 : -1.0};
-	auto const edgeheight{std::max(0.0, m_state.height - gauge::rail_height)};
-	auto const total = [&](sample const &Sample) { return Sample.widening[side] + std::max(0.0, Sample.cant[side]) * edgeheight / 1.5; };
-	auto const plan = [](glm::dvec3 const &Vector) {
-		glm::dvec3 const flat{Vector.x, 0.0, Vector.z};
-		return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
-	};
 	glm::dvec3 low{std::numeric_limits<double>::max()};
 	glm::dvec3 high{-std::numeric_limits<double>::max()};
 	for (auto const &sample : Samples)
@@ -605,90 +694,27 @@ void sweep_node::beside_switches(std::vector<sample> &Samples)
 		low = glm::min(low, sample.position);
 		high = glm::max(high, sample.position);
 	}
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->m_paths.size() < 2)
 			continue;
 		auto const points{world_geometry::view_point(track->m_paths.front().points[segment_data::point::start])};
 		if (points.x < low.x - 1.0 || points.x > high.x + 1.0 || points.z < low.z - 1.0 || points.z > high.z + 1.0)
 			continue;
-		std::size_t at{0};
-		auto best{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0; i < Samples.size(); ++i)
-			if (auto const distance{plan_distance(Samples[i].position, points)}; distance < best)
-			{
-				best = distance;
-				at = i;
-			}
-		if (best > sample_spacing)
+		auto const place{place_switch(points, Samples)};
+		if (false == place.has_value())
 			continue;
-		auto const &closest_sample{Samples[at]};
-		auto const along{plan(closest_sample.tangent)};
-		glm::dvec3 const toward{points.x - closest_sample.position.x, 0.0, points.z - closest_sample.position.z};
-		if (std::abs(glm::dot(toward, glm::dvec3{-along.z, 0.0, along.x})) > 0.05)
-			continue;
-		auto const s0{closest_sample.station + glm::dot(toward, along)};
 		for (auto const &worldpath : track->m_paths)
 		{
 			auto const path{viewed(worldpath)};
-			auto const heading{glm::dot(plan_heading(path, 0.0), along)};
+			auto const heading{glm::dot(plan_heading(path, 0.0), place->along)};
 			if (std::abs(heading) < 0.9)
 				continue;
 			auto beyond{paths_beyond(worldpath, {worldpath})};
 			std::ranges::transform(beyond, beyond.begin(), viewed);
-			std::vector<sample> chain;
-			double station{0.0};
-			if (heading > 0.0)
-			{
-				for (auto const &sample : Samples)
-					if (sample.station >= s0 - outer_reach && sample.station <= s0 + 1e-3)
-					{
-						station = sample.station;
-						chain.push_back(sample);
-					}
-				sample_piece(path, chain, station);
-				for (auto const &piece : beyond)
-					sample_piece(piece, chain, station);
-			}
-			else
-			{
-				for (auto piece = beyond.rbegin(); piece != beyond.rend(); ++piece)
-					sample_piece(turned_piece(*piece), chain, station);
-				sample_piece(turned_piece(path), chain, station);
-				auto const shift{station - s0};
-				for (auto const &sample : Samples)
-					if (sample.station > s0 + 1e-3 && sample.station <= s0 + outer_reach)
-					{
-						chain.push_back(sample);
-						chain.back().station += shift;
-					}
-			}
+			auto chain{through_switch(*place, path, heading > 0.0, beyond, Samples)};
 			gauge_along(chain);
-			for (auto &here : Samples)
-			{
-				if (plan_distance(here.position, points) > outer_reach + 2.0 * lead_reach + 100.0)
-					continue;
-				auto const forward{plan(here.tangent)};
-				sample const *nearest{nullptr};
-				auto closest{std::numeric_limits<double>::max()};
-				for (auto const &point : chain)
-				{
-					auto const gap{std::abs(glm::dot(glm::dvec3{point.position.x - here.position.x, 0.0, point.position.z - here.position.z}, forward))};
-					if (gap < closest)
-					{
-						closest = gap;
-						nearest = &point;
-					}
-				}
-				if (nearest == nullptr || closest > 1.5 * sample_spacing)
-					continue;
-				auto const offset{sign * glm::dot(glm::dvec3{nearest->position.x - here.position.x, 0.0, nearest->position.z - here.position.z}, glm::dvec3{-forward.z, 0.0, forward.x})};
-				if (offset > 0.05)
-					continue;
-				auto const needed{offset + total(*nearest)};
-				if (needed > total(here))
-					here.widening[side] = needed - std::max(0.0, here.cant[side]) * edgeheight / 1.5;
-			}
+			clear_chain(chain, *place, Samples);
 		}
 	}
 }

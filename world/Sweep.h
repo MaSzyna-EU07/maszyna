@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -162,6 +163,21 @@ class sweep_node : public scene::basic_node
 	static void sample_piece(segment_data const &Piece, std::vector<sample> &Samples, double &Station);
 	static void gauge_along(std::vector<sample> &Samples);
 	void beside_switches(std::vector<sample> &Samples);
+	// a switch whose point lies on the curve: the point, how far along the curve it is and the way the curve goes there
+	struct switch_place
+	{
+		glm::dvec3 point;
+		double station;
+		glm::dvec3 along;
+	};
+	static std::optional<switch_place> place_switch(glm::dvec3 const &Point, std::vector<sample> const &Samples);
+	// the curve up to the switch and on along its path, or with the path leading against the curve, the path and the curve after it.
+	// Beyond: the paths going on from the end of the path
+	static std::vector<sample> through_switch(switch_place const &Switch, segment_data const &Path, bool const Ahead, std::vector<segment_data> const &Beyond, std::vector<sample> const &Samples);
+	// the point of the chain straight across from the sample, nullptr for none
+	static sample const *across(sample const &Here, glm::dvec3 const &Forward, std::vector<sample> const &Chain);
+	// widens the gauge of the samples near the switch to clear what runs along the chain
+	void clear_chain(std::vector<sample> const &Chain, switch_place const &Switch, std::vector<sample> &Samples) const;
 	state m_state;
 	// the points of the samples: in the local axes at the first point of the curve on a curved body (world.planet, the view of
 	// rebuild_samples()), of the world on the plane
