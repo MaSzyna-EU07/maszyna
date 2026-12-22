@@ -3566,6 +3566,58 @@ std::string catenary_editor::catenary_intent_label(catenary_spot const &Spot) co
 	return label;
 }
 
+namespace
+{
+// a cantilever of the contact wires only: a pull-off or a spread steady arm, without a strut and a stay
+bool wires_only(catenary::suspension const &Data)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *scheme{catalog != nullptr ? catalog->scheme(Data.card, Data.execution) : nullptr};
+	return scheme != nullptr && false == scheme->roles.contains("strut") && false == scheme->roles.contains("stay");
+}
+
+// what a cantilever holds: a whole one both, a pull-off or a steady arm the contact wires, 1002-1015 and 129x the messenger
+enum class held_wires
+{
+	all,
+	contact,
+	messenger
+};
+
+held_wires held_by(catenary::suspension const &Data)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *scheme{catalog != nullptr ? catalog->scheme(Data.card, Data.execution) : nullptr};
+	if (scheme != nullptr && (scheme->assembly == "messenger_only" || (Data.card >= 1002 && Data.card <= 1015)))
+		return held_wires::messenger;
+	return wires_only(Data) ? held_wires::contact : held_wires::all;
+}
+
+// where a cantilever is, for the mouse and its mark: from its place on the pole (or on the console) to the contact wires, to the messenger
+// one holding only it, both for a whole one
+struct cantilever_arms
+{
+	std::array<std::pair<glm::dvec3, glm::dvec3>, 2> lines;
+	std::size_t count{0};
+};
+
+cantilever_arms arms_of(catenary::suspension const &Data)
+{
+	cantilever_arms arms;
+	auto const foot{pole_of(Data)};
+	auto const held{held_by(Data)};
+	auto const add = [&](glm::dvec3 const &Point) {
+		glm::dvec3 const root{Data.has_spread ? Data.spread[0] : foot.x, Point.y, Data.has_spread ? Data.spread[2] : foot.z};
+		arms.lines[arms.count++] = {root, Point};
+	};
+	if (held != held_wires::messenger || false == Data.has_rope)
+		add(wire_of(Data));
+	if (held != held_wires::contact && Data.has_rope)
+		add(glm::dvec3{Data.rope[0], Data.rope[1], Data.rope[2]});
+	return arms;
+}
+} // namespace
+
 int catenary_editor::catenary_hit() const
 {
 	screen_projection const projection;
@@ -3580,13 +3632,16 @@ int catenary_editor::catenary_hit() const
 		auto const foot{pole_of(*data)};
 		if (glm::distance(foot, camera) > kCatenaryRange)
 			continue;
-		// the pole, or the cantilever from it to the wires (two cantilevers of an umbrella or spread ones share one pole: the
-		// cantilever tells them apart, and wins a tie with the pole)
-		auto const wire{wire_of(*data)};
-		auto const plane{data->has_spread ? glm::dvec3{data->spread[0], foot.y, data->spread[2]} : foot};
-		glm::dvec3 const root{plane.x, wire.y, plane.z};
-		auto const arm{mouse_to_segment(projection, root, root + (wire - root) * 0.85)}; // not up to the wires: the span is picked there
-		auto const distance{std::min(mouse_to_segment(projection, foot, foot + glm::dvec3{0.0, pole_top(*data), 0.0}), arm * 0.999f)};
+		// the pole, or the cantilever from it to what it holds (the cantilevers of an umbrella or spread ones share one pole: only the
+		// cantilever tells them apart). On the pole the selected one of them stays; its ends are left to the pole and to the
+		// span there
+		auto distance{mouse_to_segment(projection, foot, foot + glm::dvec3{0.0, pole_top(*data), 0.0}) + (static_cast<int>(index) == m_catenary.selected ? 0.5f : 1.0f)};
+		auto const arms{arms_of(*data)};
+		for (std::size_t k = 0; k < arms.count; ++k)
+		{
+			auto const &[root, end]{arms.lines[k]};
+			distance = std::min(distance, mouse_to_segment(projection, glm::mix(root, end, 0.1), glm::mix(root, end, 0.95)));
+		}
 		if (distance < best)
 		{
 			best = distance;
@@ -5311,13 +5366,6 @@ std::string free_spread_name(std::string const &Pole)
 	return name;
 }
 
-// a cantilever of the contact wires only: a pull-off or a spread steady arm, without a strut and a stay
-bool wires_only(catenary::suspension const &Data)
-{
-	auto const *catalog{catenary_scene_catalog()};
-	auto const *scheme{catalog != nullptr ? catalog->scheme(Data.card, Data.execution) : nullptr};
-	return scheme != nullptr && false == scheme->roles.contains("strut") && false == scheme->roles.contains("stay");
-}
 } // namespace
 
 std::vector<std::size_t> catenary_editor::catenary_pole_loose(std::size_t const Index, std::size_t &Chain) const
@@ -5465,26 +5513,6 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	if (catenary_scene_parts(added) == 0 || catenary_scene_parts(Index) == 0)
 		tool.status += STR(" - the cantilever didn't assemble, see the log");
 }
-
-namespace
-{
-// what a cantilever holds: a whole one both, a pull-off or a steady arm the contact wires, 1002-1015 and 129x the messenger
-enum class held_wires
-{
-	all,
-	contact,
-	messenger
-};
-
-held_wires held_by(catenary::suspension const &Data)
-{
-	auto const *catalog{catenary_scene_catalog()};
-	auto const *scheme{catalog != nullptr ? catalog->scheme(Data.card, Data.execution) : nullptr};
-	if (scheme != nullptr && (scheme->assembly == "messenger_only" || (Data.card >= 1002 && Data.card <= 1015)))
-		return held_wires::messenger;
-	return wires_only(Data) ? held_wires::contact : held_wires::all;
-}
-} // namespace
 
 void catenary_editor::catenary_pole_join_by_card(std::size_t const Index, catenary::suspension const &Before)
 {
@@ -15959,7 +15987,9 @@ void catenary_editor::draw_catenary_overlay() const
 		auto const foot{pole_of(Data)};
 		auto const wire{wire_of(Data)};
 		projection.line(drawlist, foot, foot + glm::dvec3{0.0, pole_top(Data), 0.0}, Colour, Width);
-		projection.line(drawlist, glm::dvec3{foot.x, wire.y, foot.z}, wire, Colour, Width * 0.6f);
+		auto const arms{arms_of(Data)};
+		for (std::size_t k = 0; k < arms.count; ++k)
+			projection.line(drawlist, arms.lines[k].first, arms.lines[k].second, Colour, Width * 0.6f);
 		ImVec2 point;
 		if (projection.project(wire, point))
 			drawlist->AddCircleFilled(point, Width + 1.5f, Colour);
