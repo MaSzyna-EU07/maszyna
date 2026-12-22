@@ -297,7 +297,7 @@ float secondsBetween(std::chrono::high_resolution_clock::time_point const Since,
 // the 16 bits of a lever, in the range set for it
 double leverPosition(int const Raw, float const Min, float const Max)
 {
-	return (Raw - Min) / (Max - Min);
+	return (static_cast<float>(Raw) - Min) / (Max - Min);
 }
 
 int joined(std::uint8_t const Low, std::uint8_t const High)

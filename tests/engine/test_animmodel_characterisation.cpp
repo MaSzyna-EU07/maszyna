@@ -298,7 +298,7 @@ TEST_CASE("model instance: the submodels prepared for the drawing")
 	simulation::Time.data() = {};
 	auto const luminance{Global.fLuminance};
 	auto const overcast{Global.Overcast};
-	for (WORD const hour : {0, 1, 4, 5, 22})
+	for (auto const hour : std::array<WORD, 5>{0, 1, 4, 5, 22})
 	{
 		simulation::Time.data().wHour = hour;
 		for (auto const &[light, clouds] : {std::pair{0.1f, 0.f}, std::pair{0.6f, 0.5f}, std::pair{0.9f, 1.65f}})

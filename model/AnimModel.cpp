@@ -138,7 +138,7 @@ bool approachAngle( float &Angle, float const Desired, double const Step ) {
         Angle = Desired;
         return false;
     }
-    Angle += Step * sign( dif );
+    Angle = static_cast<float>( Angle + Step * sign( dif ) );
     return true;
 }
 
@@ -725,8 +725,8 @@ void TAnimModel::animateLight( int const Light, double const Timedelta, bool con
     bool on { mode == ls_On };
     if( ( mode != ls_Off && mode != ls_On ) || modefractional >= 0.01f ) {
         float &timer { m_lighttimers[ Light ] };
-        timer = fmod( timer + Timedelta, ontime + offtime ); // 0..(ontime+offtime)
-        float const time = fmod( timer + ( lsLights[ Light ] > 0.f ? 0.f : 0.5f ), ontime + offtime ); // time with correction for phase shift for negative light values
+        timer = static_cast<float>( fmod( timer + Timedelta, ontime + offtime ) ); // 0..(ontime+offtime)
+        auto const time = static_cast<float>( fmod( timer + ( lsLights[ Light ] > 0.f ? 0.f : 0.5f ), ontime + offtime ) ); // time with correction for phase shift for negative light values
         on = time < ontime;
     }
     // Update the light brightness

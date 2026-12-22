@@ -164,7 +164,7 @@ TEST_CASE("uart: the levers with ranges of their own, the master controller by i
 	configuration.dynamicenable = true;
 	Uart uart{configuration};
 	auto text{uart.poll("opened")};
-	for (std::uint8_t const position : {0, 1, 2, 50, 100, 101})
+	for (auto const position : std::array<std::uint8_t, 6>{0, 1, 2, 50, 100, 101})
 	{
 		text += uart.receive(std::format("master at {}", position), {0, 0, 0, 0, 0, 0, position, 3, 0x20, 0x03, 0x90, 0x00, 0, 21});
 	}
