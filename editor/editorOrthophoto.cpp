@@ -796,6 +796,27 @@ std::string xml_element(std::string const &Xml, std::string const &Tag, std::siz
 		return {};
 	return xml_text(Xml.substr(start + open.size(), end - start - open.size()));
 }
+// what the service asks for the use of it: its fees and access constraints, a line each
+std::string serviceTerms(std::string const &Xml, std::size_t const Service, std::size_t const Capability)
+{
+	std::string terms;
+	auto const fees{xml_element(Xml, "Fees", Service, Capability)};
+	auto const constraints{xml_element(Xml, "AccessConstraints", Service, Capability)};
+	for (auto const &part : {fees, constraints})
+		if (false == part.empty() && part != "none" && part != "None" && part != "NONE")
+			terms += (terms.empty() ? "" : "\n") + part;
+	return terms;
+}
+
+// the next layer of the capabilities
+std::size_t layerAt(std::string const &Xml, std::size_t const From)
+{
+	for (auto at{Xml.find("<Layer", From)}; at != std::string::npos; at = Xml.find("<Layer", at + 6))
+		if (at + 6 < Xml.size() && (Xml[at + 6] == '>' || std::isspace(static_cast<unsigned char>(Xml[at + 6]))))
+			return at;
+	return std::string::npos;
+}
+
 
 } // namespace
 
@@ -827,22 +848,12 @@ editor_orthophoto::service_info editor_orthophoto::describe(std::string const &S
 		return info;
 	}
 	info.title = xml_element(xml, "Title", service, capability);
-	auto const fees{xml_element(xml, "Fees", service, capability)};
-	auto const constraints{xml_element(xml, "AccessConstraints", service, capability)};
-	for (auto const &part : {fees, constraints})
-		if (false == part.empty() && part != "none" && part != "None" && part != "NONE")
-			info.terms += (info.terms.empty() ? "" : "\n") + part;
+	info.terms = serviceTerms(xml, service, capability);
 	info.puwg = xml.find("EPSG:2180", capability) != std::string::npos;
 	// each layer up to the next one or to its end: a name of its own makes it one to ask for
-	auto const layer_at = [&](std::size_t From) {
-		for (auto at{xml.find("<Layer", From)}; at != std::string::npos; at = xml.find("<Layer", at + 6))
-			if (at + 6 < xml.size() && (xml[at + 6] == '>' || std::isspace(static_cast<unsigned char>(xml[at + 6]))))
-				return at;
-		return std::string::npos;
-	};
-	for (auto at{layer_at(capability)}; at != std::string::npos; at = layer_at(at + 6))
+	for (auto at{layerAt(xml, capability)}; at != std::string::npos; at = layerAt(xml, at + 6))
 	{
-		auto const next{layer_at(at + 6)};
+		auto const next{layerAt(xml, at + 6)};
 		auto const close{xml.find("</Layer>", at)};
 		auto const end{std::min(next, close)};
 		auto const name{xml_element(xml, "Name", at, end)};
