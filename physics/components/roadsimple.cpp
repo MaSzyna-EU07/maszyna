@@ -48,14 +48,32 @@ int physics::Vehicle::road_simple_way() const
 	return travelSpeed < 0.0 ? -1 : 1;
 }
 
-// in place of ComputeTotalForce(): the acceleration of the step, from what the driver asks for. the forces are what it gives,
-// for whatever reads them; none between this vehicle and others, as it goes alone (TDynamicObject::roadSimpleEligible())
+// [m/s²] what the slope, the resistance of the rolling and the air, and the wind give the vehicle along its way: the forces
+// ComputeTotalForce() adds to those of the engine and the brakes, from the constants of ComputeConstans()
+double physics::Vehicle::road_simple_outside(int const Way) const
+{
+	if (totalMass <= 0.0)
+	{
+		return 0.0;
+	}
+	auto force{TotalMassxg * RunningShape.dHtrack + WeatherDragForce()};
+	if (travelSpeed * Way > 0.01)
+	{
+		force -= Way * FrictionForce();
+	}
+	return force * Way / totalMass;
+}
+
+// in place of ComputeTotalForce(): the acceleration of the step, from what the driver asks for, the slope and the resistance. the
+// forces are what it gives, for whatever reads them; none between this vehicle and others, as it goes alone
+// (TDynamicObject::roadSimpleEligible())
 void physics::Vehicle::road_simple_forces(double const dt)
 {
 	Vel = std::abs(travelSpeed) * 3.6;
 	LastSwitchingTime += dt;
 	auto const way{road_simple_way()};
-	roadSimple.acceleration = road_motion::Acceleration(travelSpeed * way, roadSimple.demand, roadSimple.limits, dt) * way;
+	auto const outside{road_simple_outside(way)};
+	roadSimple.acceleration = road_motion::Acceleration(travelSpeed * way, roadSimple.demand, roadSimple.limits, dt, outside) * way;
 	FStand = 0.0;
 	FTrain = roadSimple.acceleration * totalMass;
 	FTotal = FTrain;

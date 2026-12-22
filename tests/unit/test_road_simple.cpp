@@ -103,3 +103,49 @@ TEST_CASE("road simple: back to its forces it goes on from the speed it had") {
 	bus.run(1.0);
 	CHECK(bus.speed() < 40.0);
 }
+
+TEST_CASE("road simple: the slope of the road, by the grade the track gives the mover") {
+	SUBCASE("up a gentle hill a bus holds the speed its driver allows") {
+		vehicle bus{definition::fiz("road/man/nl293"), 40.0, "bus", 1};
+		bus->SetRoadSimple(true);
+		bus->SetRoadDemand(speed_up(40.0), 1);
+		track uphill;
+		uphill.gradient = -0.04;
+		bus.run(20.0, uphill);
+		CHECK(bus.speed() == doctest::Approx(40.0));
+	}
+	SUBCASE("up a steep one it slows down to what its engine holds") {
+		vehicle bus{definition::fiz("road/man/nl293"), 40.0, "bus", 1};
+		bus->SetRoadSimple(true);
+		bus->SetRoadDemand(speed_up(40.0), 1);
+		track uphill;
+		uphill.gradient = -0.12;
+		bus.run(60.0, uphill);
+		// 12 W/kg hold 1.18 m/s² of the slope and the resistance at about 36 km/h
+		CHECK(bus.speed() < 38.0);
+		CHECK(bus.speed() > 33.0);
+	}
+	SUBCASE("the other way along its axis the same grade is down the hill: rolling, it speeds up") {
+		vehicle bus{definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+		bus->SetRoadSimple(true);
+		track slope;
+		slope.gradient = -0.06;
+		bus->SetRoadDemand(speed_up(30.0), -1);
+		bus.run(30.0, slope);
+		REQUIRE(bus->V() < 0.0);
+		auto const before{bus->Vel};
+		bus->SetRoadDemand({60.0 / 3.6, 0.0, false}, -1);
+		bus.run(2.0, slope);
+		CHECK(bus->V() < 0.0);
+		CHECK(bus->Vel > before);
+	}
+	SUBCASE("standing on it, its brakes hold it") {
+		vehicle bus{definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+		bus->SetRoadSimple(true);
+		bus->SetRoadDemand({0.0, 0.0, false}, 1);
+		track slope;
+		slope.gradient = 0.08;
+		bus.run(10.0, slope);
+		CHECK(bus.speed() == 0.0);
+	}
+}

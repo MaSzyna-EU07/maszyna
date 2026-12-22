@@ -17,12 +17,13 @@ struct run {
 	double quickest{0.0}; // [m/s²] the quickest speeding up on the way
 };
 
-// a vehicle going at Speed [m/s] for Time [s] in steps of Dt [s], by one demand all the time
-run go(double Speed, road_motion::Demand const &Demand, road_motion::Limits const &Limits, double const Time, double const Dt = 0.01) {
+// a vehicle going at Speed [m/s] for Time [s] in steps of Dt [s], by one demand all the time, Outside [m/s²] what the slope and
+// the resistance give it along its way
+run go(double Speed, road_motion::Demand const &Demand, road_motion::Limits const &Limits, double const Time, double const Dt = 0.01, double const Outside = 0.0) {
 	run result;
 	auto const steps{static_cast<int>(std::lround(Time / Dt))};
 	for (auto count{0}; count < steps; ++count) {
-		auto const acceleration{road_motion::Acceleration(Speed, Demand, Limits, Dt)};
+		auto const acceleration{road_motion::Acceleration(Speed, Demand, Limits, Dt, Outside)};
 		auto const before{Speed};
 		Speed += acceleration * Dt;
 		result.distance += (before + Speed) * 0.5 * Dt;
@@ -43,16 +44,32 @@ road_motion::Demand speed_up(double const Speedkmh, double const Acceleration = 
 TEST_CASE("road motion: the limits come from the mass and the top speed, not from the tractive force of the .fiz") {
 	auto const car{road_motion::LimitsOf(580.0, 120.0)}; // 73a.fiz, Ftmax 82.4 kN
 	CHECK(car.acceleration == doctest::Approx(road_motion::lightAcceleration));
+	CHECK(car.power == doctest::Approx(road_motion::lightPower));
 	CHECK(car.braking == doctest::Approx(road_motion::lightBraking));
 	CHECK(car.speed == doctest::Approx(120.0 / 3.6));
 	auto const bus{road_motion::LimitsOf(12000.0, 90.0)}; // nl293.fiz
 	CHECK(bus.acceleration == doctest::Approx(road_motion::heavyAcceleration));
+	CHECK(bus.power == doctest::Approx(road_motion::heavyPower));
 	CHECK(bus.braking == doctest::Approx(road_motion::heavyBraking));
 	auto const van{road_motion::LimitsOf(6000.0, 90.0)};
 	CHECK(van.acceleration < car.acceleration);
 	CHECK(van.acceleration > bus.acceleration);
+	CHECK(van.power < car.power);
+	CHECK(van.power > bus.power);
 	CHECK(van.braking < car.braking);
 	CHECK(van.braking > bus.braking);
+}
+
+TEST_CASE("road motion: the engine pushes by its power at speed, by the lowest gear below") {
+	auto const car{road_motion::LimitsOf(1000.0, 170.0)};
+	CHECK(road_motion::Traction(0.0, car) == doctest::Approx(road_motion::lightDrive));
+	CHECK(road_motion::Traction(5.0, car) == doctest::Approx(road_motion::lightDrive));
+	// 45 W/kg at 72 km/h
+	CHECK(road_motion::Traction(20.0, car) == doctest::Approx(2.25));
+	auto const bus{road_motion::LimitsOf(12000.0, 90.0)};
+	CHECK(road_motion::Traction(5.0, bus) == doctest::Approx(road_motion::heavyDrive));
+	// 12 W/kg at 60 km/h: what the train model of nl293.fiz gives the AI there, with its resistance on top
+	CHECK(road_motion::Traction(60.0 / 3.6, bus) == doctest::Approx(0.72));
 }
 
 TEST_CASE("road motion: a car told 2 m/s² up to 30 km/h gets there in about 4 s and goes no faster") {
@@ -61,7 +78,7 @@ TEST_CASE("road motion: a car told 2 m/s² up to 30 km/h gets there in about 4 s
 	CHECK(result.fastest <= doctest::Approx(30.0 / 3.6));
 	CHECK(result.speed == doctest::Approx(30.0 / 3.6));
 	CHECK(result.quickest <= doctest::Approx(2.0));
-	// 4.2 s at 2 m/s² (a little more as the engine gives less with the speed), then 30 km/h
+	// 4.2 s at 2 m/s², then 30 km/h
 	CHECK(result.distance == doctest::Approx(8.33 * 10.0 - 8.33 * 8.33 / 4.0).epsilon(0.03));
 }
 
@@ -82,11 +99,17 @@ TEST_CASE("road motion: no faster than the vehicle can") {
 		auto const result{go(0.0, speed_up(50.0, 2.0), limits, 1.0)};
 		CHECK(result.quickest <= doctest::Approx(road_motion::heavyAcceleration));
 	}
-	SUBCASE("near its top speed it speeds up hardly at all, and never past it") {
+	SUBCASE("at speed it speeds up by its power") {
+		auto const limits{road_motion::LimitsOf(12000.0, 90.0)};
+		auto const result{go(60.0 / 3.6, speed_up(80.0, 2.0), limits, 0.5)};
+		CHECK(result.quickest <= doctest::Approx(0.72));
+		CHECK(result.quickest > 0.68);
+	}
+	SUBCASE("never past its top speed, whatever the driver allows") {
 		auto const limits{road_motion::LimitsOf(1000.0, 60.0)};
 		auto const result{go(0.0, speed_up(200.0, 2.0), limits, 30.0)};
-		CHECK(result.fastest < 60.0 / 3.6);
-		CHECK(result.speed > 58.0 / 3.6);
+		CHECK(result.fastest <= doctest::Approx(60.0 / 3.6));
+		CHECK(result.speed == doctest::Approx(60.0 / 3.6));
 	}
 }
 
@@ -135,4 +158,61 @@ TEST_CASE("road motion: without power it rolls and slows down a little") {
 TEST_CASE("road motion: no step at all, no change") {
 	auto const limits{road_motion::LimitsOf(990.0, 167.0)};
 	CHECK(road_motion::Acceleration(10.0, speed_up(50.0), limits, 0.0) == 0.0);
+}
+
+TEST_CASE("road motion: the slope and the resistance") {
+	auto const bus{road_motion::LimitsOf(12000.0, 90.0)};
+	auto const car{road_motion::LimitsOf(1000.0, 170.0)};
+	// 5 % up, and the resistance of a bus at 40 km/h
+	auto const uphill{-9.81 * 0.05 - 0.06};
+	SUBCASE("the engine makes up for them: up a hill a bus holds the speed its driver allows") {
+		auto const result{go(40.0 / 3.6, speed_up(40.0), bus, 30.0, 0.01, uphill)};
+		CHECK(result.speed == doctest::Approx(40.0 / 3.6));
+	}
+	SUBCASE("as far as it can: up a steep one it slows down to what its power holds") {
+		// 12 % up: 1.18 m/s², which 12 W/kg hold at 10 m/s
+		auto const result{go(50.0 / 3.6, speed_up(50.0), bus, 120.0, 0.01, -9.81 * 0.12)};
+		CHECK(result.speed == doctest::Approx(12.0 / (9.81 * 0.12)).epsilon(0.02));
+	}
+	SUBCASE("up a hill it speeds up as its driver asks while its engine has the power for it, slower when it hasn't") {
+		// from standing the lowest gear takes the slope too
+		auto const start{go(0.0, speed_up(50.0, 1.0), bus, 3.0, 0.01, -9.81 * 0.05)};
+		CHECK(start.speed == doctest::Approx(3.0));
+		// at 50 km/h 12 W/kg give 0.86 m/s², of which the slope takes 0.49
+		auto const flat{go(50.0 / 3.6, speed_up(80.0, 1.0), bus, 0.1)};
+		auto const hill{go(50.0 / 3.6, speed_up(80.0, 1.0), bus, 0.1, 0.01, -9.81 * 0.05)};
+		CHECK(flat.quickest == doctest::Approx(12.0 * 3.6 / 50.0).epsilon(0.01));
+		CHECK(hill.quickest == doctest::Approx(12.0 * 3.6 / 50.0 - 9.81 * 0.05).epsilon(0.01));
+	}
+	SUBCASE("down a hill, with the power on, the driver holds the speed it allows with the brakes") {
+		auto const result{go(40.0 / 3.6, speed_up(40.0), car, 30.0, 0.01, 9.81 * 0.06)};
+		CHECK(result.fastest <= doctest::Approx(40.0 / 3.6));
+		CHECK(result.speed == doctest::Approx(40.0 / 3.6));
+	}
+	SUBCASE("down a hill, with neither power nor the brakes, it speeds up") {
+		auto const result{go(40.0 / 3.6, {40.0 / 3.6, 0.0, false}, car, 10.0, 0.01, 9.81 * 0.06)};
+		CHECK(result.speed == doctest::Approx(40.0 / 3.6 + (9.81 * 0.06 - road_motion::coasting) * 10.0));
+	}
+	SUBCASE("the brakes give what the driver asks for, the slope in") {
+		auto const down{go(50.0 / 3.6, {50.0 / 3.6, -3.0, false}, car, 1.0, 0.01, 9.81 * 0.06)};
+		CHECK(down.hardest == doctest::Approx(3.0));
+		// up a hill the slope alone slows it down more than the driver asks for: no brakes, the slope
+		auto const up{go(50.0 / 3.6, {50.0 / 3.6, -0.5, false}, car, 1.0, 0.01, -9.81 * 0.1)};
+		CHECK(up.hardest == doctest::Approx(0.981));
+		// no harder than the brakes and the slope together
+		auto const hard{go(50.0 / 3.6, {50.0 / 3.6, -20.0, false}, car, 0.5, 0.01, 9.81 * 0.06)};
+		CHECK(hard.hardest == doctest::Approx(road_motion::lightBraking - 9.81 * 0.06));
+	}
+	SUBCASE("rolling without power it slows down by the resistance too") {
+		auto const result{go(50.0 / 3.6, {50.0 / 3.6, 0.0, false}, car, 10.0, 0.01, -0.2)};
+		CHECK(result.speed == doctest::Approx(50.0 / 3.6 - (0.2 + road_motion::coasting) * 10.0));
+	}
+	SUBCASE("standing on a slope, its brakes hold it") {
+		auto const down{go(0.0, {0.0, 0.0, false}, car, 10.0, 0.01, 9.81 * 0.08)};
+		CHECK(down.fastest == 0.0);
+		// and up a slope too steep for its engine it doesn't roll back
+		auto const up{go(0.0, speed_up(30.0), bus, 10.0, 0.01, -9.81 * 0.25)};
+		CHECK(up.fastest == 0.0);
+		CHECK(up.speed == 0.0);
+	}
 }

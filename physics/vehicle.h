@@ -1416,8 +1416,9 @@ class Vehicle
 	// as the valve asks, not released as the kinematic steps, which step no air, left them
 	void SettleConsistBrakes();
 	// physics.roadsimple: the vehicle goes by the light model of physics/roadmotion.h instead of its forces: ComputeTotalForce(),
-	// ComputeMovement() and FastComputeMovement() change its speed by what its driver asks for (SetRoadDemand()), and step none of
-	// its engine, brakes, couplers or circuits. TDynamicObject::roadSimpleEligible() says when it may
+	// ComputeMovement() and FastComputeMovement() change its speed by what its driver asks for (SetRoadDemand()), the slope and
+	// the resistance, and step none of its engine, brakes, couplers or circuits. TDynamicObject::roadSimpleEligible() says when it
+	// may
 	void SetRoadSimple(bool Active);
 	bool RoadSimple() const { return roadSimple.active; }
 	// what the AI driver asks for, kept between its decisions: Way is the sign of the way it goes along the axis of the vehicle
@@ -2234,6 +2235,7 @@ class Vehicle
 		double acceleration{0.0}; // [m/s²] along the axis of the vehicle, of the step under way
 	} roadSimple;
 	int road_simple_way() const;
+	double road_simple_outside(int Way) const;
 	void road_simple_forces(double dt);
 	double road_simple_movement(double dt, TLocation const &NewLoc);
 	double wheelFlat = 0.0;

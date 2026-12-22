@@ -25,7 +25,8 @@ in `docs/vehicle-architecture.md`):
   which the rule above forbids, so it is on the list to fix before streaming (below).
 - **`physics.roadsimple`** (off by default): a road vehicle the AI drives with nobody in it, going alone (nothing coupled, nothing
   within touching distance), goes by a light model (`physics/roadmotion.h`): its speed changes by what its driver asks for, within
-  limits from its mass and top speed, in every step, and its engine, brakes, couplers and circuits aren't stepped. A person in it,
+  limits from its mass and top speed (the power for a kilogram and the speeding up from standing of a car and of a bus), and by the
+  slope, the resistance of the full model and the wind, in every step; its engine, brakes, couplers and circuits aren't stepped. A person in it,
   a coupling, a vehicle close by, a derailment or a road wreck gives it back to its forces. It doesn't depend on the camera. A first
   step towards the light kinematic car below: the car is still a `TDynamicObject` with a mover and the train AI.
 - **Threads.** `staging` has `worker_pool` (`utilities/workerpool.h`), behind `performance.multithreading` (on by default). The force
