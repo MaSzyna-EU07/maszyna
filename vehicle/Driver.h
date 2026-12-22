@@ -485,6 +485,8 @@ private:
     void adjust_desired_speed_for_current_speed();
     void adjust_desired_speed_for_braking_test();
     void control_tractive_and_braking_force();
+    // physics.roadsimple: what the driver of a road vehicle asks for, handed to the vehicle for the steps till its next decision
+    void handRoadDemand();
     void control_releaser();
     void control_main_pipe();
     void update_brake_charging();
@@ -519,6 +521,8 @@ private:
 public:
     // the AI drives, or a human does
     bool AIControllFlag() const { return aiControlled; }
+    // physics.roadsimple: the driver of a road vehicle drives it, its engine running, and handed it what it asks for
+    bool DrivesRoadVehicle() const { return roadDemandHanded && iEngineActive && aiControlled && drivingFlags.primary; }
     // what the overhead line of the track under a vehicle of the consist asks for (TDynamicObject::OverheadTrack()), by the
     // bit of that vehicle: below zero the usual running, above it running without current with the pantographs down, zero
     // running without current with them up
@@ -912,6 +916,7 @@ private:
     int iVehicles = 0; // ilość pojazdów w składzie
     int ControlledEnginesCount{ 0 }; // number of powered vehicles under driver's control
     bool iEngineActive{ false }; // ABu: Czy silnik byl juz zalaczony
+    bool roadDemandHanded{ false }; // physics.roadsimple: handRoadDemand() made at least once with the engine running
     bool IsPassengerTrain{ false };
     bool IsCargoTrain{ false };
     bool IsHeavyCargoTrain{ false };
