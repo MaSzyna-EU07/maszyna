@@ -38,6 +38,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/stringhash.h"
 #include "utilities/utilities.h"
 #include "world/worldimport.h"
 #include "world/worldsource.h"
@@ -8979,11 +8980,14 @@ first_on_pole( pole_cells const &Grid, catenary::suspension const &Data ) {
     return best;
 }
 
+// numer wpisu (albo jego słupa) po nazwie
+using poles_by_name = std::unordered_map<std::string, std::size_t, string_hash, std::equal_to<>>;
+
 // słup (wpis stawiający słup) każdego wpisu pliku naraz, jak earthing_pole, ale bez przeglądania wszystkich wpisów dla każdego:
 // wpisy z słupem w kratkach 10 cm, sąsiedzi szukani w kratkach dookoła
-std::unordered_map<std::string, std::size_t>
+poles_by_name
 earthing_standing_poles( std::string const &File ) {
-    std::unordered_map<std::string, std::size_t> standing;
+    poles_by_name standing;
     pole_cells grid;
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         auto const &other { Suspensions[ index ] };
@@ -9035,15 +9039,15 @@ struct overlap_pair {
 
 // numer z mapy nazw; rozmiar Suspensions - nie ma
 std::size_t
-named_index( std::unordered_map<std::string, std::size_t> const &Map, std::string const &Name ) {
+named_index( poles_by_name const &Map, std::string const &Name ) {
     auto const found { Map.find( Name ) };
     return found != Map.end() ? found->second : Suspensions.size();
 }
 
 // pary kolejnych podwieszeń przy końcach łańcucha, ze słupami i punktami drutu
 void
-overlap_pairs( catenary::chain const &Data, std::size_t const Chain, std::unordered_map<std::string, std::size_t> const &Standing,
-               std::unordered_map<std::string, std::size_t> const &Entries, std::vector<overlap_pair> &Pairs ) {
+overlap_pairs( catenary::chain const &Data, std::size_t const Chain, poles_by_name const &Standing,
+               poles_by_name const &Entries, std::vector<overlap_pair> &Pairs ) {
     auto const &names { Data.suspensions };
     if( names.size() < 2 ) { return; }
     auto const count { names.size() - 1 };
@@ -9075,8 +9079,8 @@ link_overlap( overlap_pair const &Mine, overlap_pair const &Theirs, std::map<std
 }
 
 void
-earthing_graph_overlaps( std::vector<catenary::chain const *> const &Chains, std::unordered_map<std::string, std::size_t> const &Standing,
-                         std::unordered_map<std::string, std::size_t> const &Entries, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
+earthing_graph_overlaps( std::vector<catenary::chain const *> const &Chains, poles_by_name const &Standing,
+                         poles_by_name const &Entries, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
     std::vector<overlap_pair> pairs;
     for( std::size_t chain = 0; chain < Chains.size(); ++chain ) {
         if( Chains[ chain ]->dismantled == 0 ) { overlap_pairs( *Chains[ chain ], chain, Standing, Entries, pairs ); }
@@ -9099,7 +9103,7 @@ earthing_graph_link( std::map<std::size_t, std::vector<std::size_t>> &Graph, std
 
 // słupy kolejnych podwieszeń łańcucha połączone w grafie; podwieszenie bez słupa przerywa ciąg
 void
-earthing_graph_chain( catenary::chain const &Data, std::unordered_map<std::string, std::size_t> const &StandingOf, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
+earthing_graph_chain( catenary::chain const &Data, poles_by_name const &StandingOf, std::map<std::size_t, std::vector<std::size_t>> &Graph ) {
     auto previous { Suspensions.size() };
     for( auto const &name : Data.suspensions ) {
         auto const found { StandingOf.find( name ) };
@@ -9119,7 +9123,7 @@ earthing_graph_build( std::string const &File ) {
     auto const standing_of { earthing_standing_poles( File ) };
     for( auto const *data : chains ) { earthing_graph_chain( *data, standing_of, graph ); }
     // wpis o nazwie (pierwszy, jak suspension_named): punkty drutu dla przęseł naprężenia
-    std::unordered_map<std::string, std::size_t> entries;
+    poles_by_name entries;
     for( std::size_t index = 0; index < Suspensions.size(); ++index ) {
         if( false == Suspensions[ index ].removed && Suspensions[ index ].file == File ) { entries.try_emplace( Suspensions[ index ].data.name, index ); }
     }
