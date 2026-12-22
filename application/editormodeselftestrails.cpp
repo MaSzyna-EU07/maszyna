@@ -39,6 +39,17 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 
+bool is_rail_track(TTrack const *track)
+{
+	return track != nullptr && false == track->m_editorremoved && (track->iCategoryFlag & 15) == 1;
+}
+
+// a rail track of the scenery, the one named or any without a name
+bool rail_track_named(TTrack const *track, std::string const &name)
+{
+	return is_rail_track(track) && (name.empty() || track->name() == name);
+}
+
 // a switch of the scenery, the one named or any without a name
 bool switch_named(TTrack const *track, std::string const &name)
 {
@@ -340,6 +351,107 @@ void raildump_command(std::istringstream &words)
 	WriteLog(format("SELFTEST raildump: %d chunks into %s", chunks, file.c_str()));
 }
 
+void hash_rounded(std::uint64_t &Hash, float const Value)
+{
+	Hash = (Hash ^ static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(Value * 1e4)))) * 1099511628211ULL;
+}
+
+void hash_exact(std::uint64_t &Hash, float const Value)
+{
+	auto const bits{std::bit_cast<std::uint32_t>(Value)};
+	Hash = (Hash ^ bits) * 1099511628211ULL;
+}
+
+void hash_material(std::uint64_t &Hash, material_handle const Material)
+{
+	for (auto const letter : (Material != null_handle ? GfxRenderer->Material(Material)->GetName() : std::string{}) + '|')
+		Hash = (Hash ^ static_cast<unsigned char>(letter)) * 1099511628211ULL;
+}
+
+// the hashes of the geometry of a track, of the values rounded and of their bits, with the numbers of its chunks and vertices
+struct geometry_hash
+{
+	std::uint64_t hash{1469598103934665603ULL};
+	std::uint64_t exact{1469598103934665603ULL};
+	std::size_t count{0};
+	int chunks{0};
+};
+
+void hash_vertex(geometry_hash &sum, gfx::basic_vertex const &vertex)
+{
+	for (int i = 0; i < 3; ++i)
+	{
+		hash_rounded(sum.hash, vertex.position[i]);
+		hash_rounded(sum.hash, vertex.normal[i]);
+		hash_exact(sum.exact, vertex.position[i]);
+		hash_exact(sum.exact, vertex.normal[i]);
+	}
+	hash_rounded(sum.hash, vertex.texture.x);
+	hash_rounded(sum.hash, vertex.texture.y);
+	hash_exact(sum.exact, vertex.texture.x);
+	hash_exact(sum.exact, vertex.texture.y);
+	++sum.count;
+}
+
+void hash_chunk(geometry_hash &sum, gfx::geometry_handle const &geometry)
+{
+	// an empty piece of a rail gets no chunk, as the renderer skips it
+	if (geometry == null_handle)
+		return;
+	++sum.chunks;
+	for (auto const &vertex : GfxRenderer->Vertices(geometry))
+		hash_vertex(sum, vertex);
+	for (auto const &userdata : GfxRenderer->UserData(geometry))
+	{
+		for (int i = 0; i < 4; ++i)
+			hash_exact(sum.exact, userdata.data[i]);
+	}
+	hash_exact(sum.exact, -2.f);
+}
+
+geometry_hash hash_track(TTrack const *track)
+{
+	geometry_hash sum;
+	std::vector<TTrack::geometryhandle_sequence const *> sequences{&track->Geometry1, &track->Geometry2, &track->GeometryCut1, &track->GeometryCut2};
+	for (auto const &tread : track->GeometryTreads)
+	{
+		sequences.push_back(&tread.geometry);
+		sequences.push_back(&tread.cuts);
+		hash_material(sum.exact, tread.material);
+		hash_material(sum.exact, tread.matte);
+	}
+	for (auto const *sequence : sequences)
+	{
+		for (auto const &geometry : *sequence)
+			hash_chunk(sum, geometry);
+		hash_rounded(sum.hash, -1.f);
+		hash_exact(sum.exact, -1.f);
+	}
+	return sum;
+}
+
+void geomhash_command(std::istringstream &words)
+{
+	std::string name;
+	words >> name;
+	std::uint64_t total{1469598103934665603ULL};
+	std::uint64_t exacttotal{1469598103934665603ULL};
+	std::size_t vertices{0};
+	int tracks{0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (false == rail_track_named(track, name))
+			continue;
+		auto const sum{hash_track(track)};
+		WriteLog(format("SELFTEST geom %s: chunks %d, vertices %zu, hash %016llx, exact %016llx", track->name().c_str(), sum.chunks, sum.count, static_cast<unsigned long long>(sum.hash), static_cast<unsigned long long>(sum.exact)));
+		total = (total ^ sum.hash) * 1099511628211ULL;
+		exacttotal = (exacttotal ^ sum.exact) * 1099511628211ULL;
+		vertices += sum.count;
+		++tracks;
+	}
+	WriteLog(format("SELFTEST geom total: tracks %d, vertices %zu, hash %016llx, exact %016llx", tracks, vertices, static_cast<unsigned long long>(total), static_cast<unsigned long long>(exacttotal)));
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -390,81 +502,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "geomhash")
 	{
-		std::string name;
-		words >> name;
-		auto const mix = [](std::uint64_t &Hash, float const Value) {
-			Hash = (Hash ^ static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(Value * 1e4)))) * 1099511628211ULL;
-		};
-		auto const exact = [](std::uint64_t &Hash, float const Value) {
-			auto const bits{std::bit_cast<std::uint32_t>(Value)};
-			Hash = (Hash ^ bits) * 1099511628211ULL;
-		};
-		auto const named = [](std::uint64_t &Hash, material_handle const Material) {
-			for (auto const letter : (Material != null_handle ? GfxRenderer->Material(Material)->GetName() : std::string{}) + '|')
-				Hash = (Hash ^ static_cast<unsigned char>(letter)) * 1099511628211ULL;
-		};
-		std::uint64_t total{1469598103934665603ULL};
-		std::uint64_t exacttotal{1469598103934665603ULL};
-		std::size_t vertices{0};
-		int tracks{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
-				continue;
-			if (false == name.empty() && track->name() != name)
-				continue;
-			std::uint64_t hash{1469598103934665603ULL};
-			std::uint64_t exacthash{1469598103934665603ULL};
-			std::size_t count{0};
-			int chunks{0};
-			std::vector<TTrack::geometryhandle_sequence const *> sequences{&track->Geometry1, &track->Geometry2, &track->GeometryCut1, &track->GeometryCut2};
-			for (auto const &tread : track->GeometryTreads)
-			{
-				sequences.push_back(&tread.geometry);
-				sequences.push_back(&tread.cuts);
-				named(exacthash, tread.material);
-				named(exacthash, tread.matte);
-			}
-			for (auto const *sequence : sequences)
-			{
-				for (auto const &geometry : *sequence)
-				{
-					// an empty piece of a rail gets no chunk, as the renderer skips it
-					if (geometry == null_handle)
-						continue;
-					++chunks;
-					for (auto const &vertex : GfxRenderer->Vertices(geometry))
-					{
-						for (int i = 0; i < 3; ++i)
-						{
-							mix(hash, vertex.position[i]);
-							mix(hash, vertex.normal[i]);
-							exact(exacthash, vertex.position[i]);
-							exact(exacthash, vertex.normal[i]);
-						}
-						mix(hash, vertex.texture.x);
-						mix(hash, vertex.texture.y);
-						exact(exacthash, vertex.texture.x);
-						exact(exacthash, vertex.texture.y);
-						++count;
-					}
-					for (auto const &userdata : GfxRenderer->UserData(geometry))
-					{
-						for (int i = 0; i < 4; ++i)
-							exact(exacthash, userdata.data[i]);
-					}
-					exact(exacthash, -2.f);
-				}
-				mix(hash, -1.f);
-				exact(exacthash, -1.f);
-			}
-			WriteLog(format("SELFTEST geom %s: chunks %d, vertices %zu, hash %016llx, exact %016llx", track->name().c_str(), chunks, count, static_cast<unsigned long long>(hash), static_cast<unsigned long long>(exacthash)));
-			total = (total ^ hash) * 1099511628211ULL;
-			exacttotal = (exacttotal ^ exacthash) * 1099511628211ULL;
-			vertices += count;
-			++tracks;
-		}
-		WriteLog(format("SELFTEST geom total: tracks %d, vertices %zu, hash %016llx, exact %016llx", tracks, vertices, static_cast<unsigned long long>(total), static_cast<unsigned long long>(exacttotal)));
+		geomhash_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "switchtimbers")
