@@ -104,18 +104,22 @@ bool madePoint(std::string const &model, std::string const &name, glm::dvec3 &po
 	return true;
 }
 
+void joinEnd(TTraction *const span, int const end, TTraction *const other) {
+	auto const &point{end == 0 ? span->pPoint1 : span->pPoint2};
+	for (int tip = 0; tip < 2; ++tip) {
+		if (span->hvNext[end] == nullptr && other->hvNext[tip] == nullptr && glm::length(point - (tip == 0 ? other->pPoint1 : other->pPoint2)) < 0.025) {
+			span->Connect(end, other, tip);
+		}
+	}
+}
+
 void join(TTraction *const span) {
 	for (auto const &other : kept().spans) {
 		if (other.span == span) {
 			continue;
 		}
 		for (int end = 0; end < 2; ++end) {
-			auto const &point{end == 0 ? span->pPoint1 : span->pPoint2};
-			for (int tip = 0; tip < 2; ++tip) {
-				if (span->hvNext[end] == nullptr && other.span->hvNext[tip] == nullptr && glm::length(point - (tip == 0 ? other.span->pPoint1 : other.span->pPoint2)) < 0.025) {
-					span->Connect(end, other.span, tip);
-				}
-			}
+			joinEnd(span, end, other.span);
 		}
 	}
 }
