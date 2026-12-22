@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <map>
+#include <span>
 #include <sstream>
 #include <string>
 
@@ -334,7 +335,7 @@ std::vector<TTrack *> parts_there(switch_store::record const &record)
 	return parts;
 }
 
-bool vehicles_on(std::vector<TTrack *> const &parts)
+bool vehicles_on(std::span<TTrack *const> parts)
 {
 	for (auto const *part : parts)
 		if (false == part->Dynamics.empty())
@@ -343,7 +344,7 @@ bool vehicles_on(std::vector<TTrack *> const &parts)
 }
 
 // where the two tracks cross, the point drawn a little towards the pair of the tracks a single slip joined; Status: why it can't be told
-bool slip_again_at(std::vector<TTrack *> const &throughs, editor_track::switch_template const &shape, glm::dvec3 const &pair, glm::dvec3 &point, std::string &Status)
+bool slip_again_at(std::span<TTrack *const> throughs, editor_track::switch_template const &shape, glm::dvec3 const &pair, glm::dvec3 &point, std::string &Status)
 {
 	if (throughs.size() != 2)
 	{

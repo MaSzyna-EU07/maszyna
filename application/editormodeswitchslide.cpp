@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <span>
 #include <tuple>
 
 namespace
@@ -1288,7 +1289,7 @@ void editor_mode::collect_slide_joints(std::vector<TTrack *> const &members, edi
 	}
 }
 
-void editor_mode::collect_slide_branches(std::vector<TTrack *> const &members, std::optional<double_switch> const &set)
+void editor_mode::collect_slide_branches(std::span<TTrack *const> members, std::optional<double_switch> const &set)
 {
 	auto &slide{m_switch.slide};
 	std::vector<TTrack const *> const skip(members.begin(), members.end());
