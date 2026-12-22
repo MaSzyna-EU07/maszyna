@@ -127,6 +127,9 @@ public:
 	// the ballast of the railway drawn in the top view
 	int top_tracks() const { return m_top_tracks; }
 	void top_tracks(int const Tracks) { m_top_tracks = Tracks; }
+	// a click of the right mouse button opens the card of the selected element (View > Context card on right click)
+	bool context_card() const { return m_context_card; }
+	void context_card(bool const Open) { m_context_card = Open; }
 	std::uint32_t top_rails() const { return m_top_rails; }
 	void top_rails(std::uint32_t const Colour) { m_top_rails = Colour; }
 	// the heights of the tracks laid on the ground: fitted to it as the tracks go onto the terrain, the points clicked on it with
@@ -177,6 +180,7 @@ private:
 	std::map<std::string, std::pair<double, bool>> m_terrain_model_offsets;
 	int m_top_tracks{0}; // the railway in the top view: whole, without the ballast, the rails alone
 	std::uint32_t m_top_rails{0xffff6e28}; // colour of the rails alone, as ImGui keeps it: ABGR
+	bool m_context_card{false}; // off: the right mouse button does what it did before the card
 	lay_heights m_heights{lay_heights::points};
 	std::string m_catenary_view;
 };

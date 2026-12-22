@@ -477,6 +477,7 @@ set(SOURCES
 "application/editormodelineside.cpp"
 "application/editormodevehicle.cpp"
 "application/editormodeselection.cpp"
+"application/editormodecontext.cpp"
 "application/editormodebrush.cpp"
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"

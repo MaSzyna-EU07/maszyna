@@ -466,7 +466,9 @@ void itemproperties_panel::render_name_editor()
 	// the name of an instance defined by a template, or by a file which can't be rewritten, wouldn't make it to the scenery files
 	if (false == scene::Layers.editable(picked)) { return; }
 
-	if (m_namednode != m_node || false == m_nameactive)
+	// the field is drawn twice with the card open; the one typed in keeps the buffer
+	auto const field{ImGui::GetID(STR_C("name"))};
+	if (m_namednode != m_node || nameField != field)
 	{
 		// the field shows the name of the node unless it's being typed in
 		if (m_namednode != m_node)
@@ -477,7 +479,14 @@ void itemproperties_panel::render_name_editor()
 		std::snprintf(m_namebuffer, sizeof(m_namebuffer), "%s", picked->name().c_str());
 	}
 	auto const entered{ImGui::InputTextWithHint(STR_C("name"), STR_C("(none)"), m_namebuffer, IM_ARRAYSIZE(m_namebuffer), ImGuiInputTextFlags_EnterReturnsTrue)};
-	m_nameactive = ImGui::IsItemActive();
+	if (ImGui::IsItemActive())
+	{
+		nameField = field;
+	}
+	else if (nameField == field)
+	{
+		nameField = 0;
+	}
 	if (ImGui::IsItemHovered())
 	{
 		ImGui::SetTooltip("%s", STR_C("Name the events can refer to the node by.\nNodes without a name load quicker, leave it empty unless something needs it"));
@@ -514,7 +523,10 @@ void itemproperties_panel::render_name_editor()
 		{
 			m_nameissue.clear();
 		}
-		m_nameactive = false;
+		if (nameField == field)
+		{
+			nameField = 0;
+		}
 	}
 	if (false == m_nameissue.empty())
 	{
@@ -556,6 +568,12 @@ void itemproperties_panel::render_transform_editor()
 	{
 		return;
 	}
+	renderTransformFields(*picked);
+}
+
+void itemproperties_panel::renderTransformFields(TAnimModel &Model)
+{
+	auto *const picked{&Model};
 
 	// Position — full double precision via DragScalarN. World coordinates can grow
 	// large; %.6f gives sub-millimetre resolution at typical scenario distances.
@@ -598,6 +616,20 @@ void itemproperties_panel::render_transform_editor()
 	ImGui::SameLine();
 	if (edited(*picked, ImGui::Button(STR_C("reset scale")) && picked->Scale() != glm::vec3(1.0f))) { scene::basic_editor::scale(picked, glm::vec3(1.0f)); }
 	item_tooltip("Sets the scale of the model back to 1× on every axis");
+}
+
+void itemproperties_panel::RenderCardFields()
+{
+	if (m_include != nullptr)
+	{
+		render_include();
+		return;
+	}
+	if (m_node != nullptr && typeid(*m_node) == typeid(TAnimModel))
+	{
+		render_name_editor();
+		renderTransformFields(*static_cast<TAnimModel *>(m_node));
+	}
 }
 
 bool itemproperties_panel::render_group()

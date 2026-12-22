@@ -208,6 +208,8 @@ bool editorSettings::load()
 		}
 		else if (key == "top_tracks")
 			m_top_tracks = std::clamp(std::atoi(value.c_str()), 0, 2);
+		else if (key == "context_card")
+			m_context_card = value == "1";
 		else if (key == "top_rails")
 			m_top_rails = static_cast<std::uint32_t>(std::strtoul(value.c_str(), nullptr, 16)) | 0xff000000u;
 		// under a key of its own since the laying goes from point to point unless told otherwise: the fitted heights chosen
@@ -324,6 +326,7 @@ bool editorSettings::save()
 	stream << "nmt_follow " << (m_terrain_model.follow ? 1 : 0) << "\n";
 	stream << "nmt_area " << (m_terrain_model.area ? 1 : 0) << "\n";
 	stream << "top_tracks " << m_top_tracks << "\n";
+	stream << "context_card " << (m_context_card ? 1 : 0) << "\n";
 	stream << "top_rails " << std::hex << (m_top_rails & 0xffffffu) << std::dec << "\n";
 	stream << "laying_heights " << (m_heights == lay_heights::points ? "points" : m_heights == lay_heights::level ? "level" : "fitted") << "\n";
 	for (auto const &layer : m_wms_layers)

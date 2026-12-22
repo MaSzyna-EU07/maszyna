@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editorprojection.h"
 #include "application/editormodeshared.h"
 #include "application/editormodetrackshared.h"
+#include "editor/editorContextClick.hpp"
 #include "editor/editorFormat.hpp"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorSettings.hpp"
@@ -53,8 +54,6 @@ double const kLinesFrom{0.5};
 double const kCatenaryHoverRange{1500.0}; // m from the camera: the paths the catenary looks at under the cursor
 double const kHoverLabelDelay{0.35}; // s the cursor rests on a path before its data shows up
 double const kFocusDistance{25.0};
-auto const kContextClick{std::chrono::milliseconds(350)};
-float const kContextTurn{0.02f}; // rad the camera may turn during a click of the right button
 std::size_t const kSearchLimit{200};
 int const kRailCategory{1};
 
@@ -1356,7 +1355,8 @@ void editor_mode::track_context_release()
 	if (false == context.armed)
 		return;
 	context.armed = false;
-	if (std::chrono::steady_clock::now() - context.pressed < kContextClick && glm::length(Camera.Angle - context.angle) < kContextTurn)
+	// the menu of the tracks goes by the time and the turn of the camera alone, as it did before the card
+	if (editor_context::IsClick({std::chrono::steady_clock::now() - context.pressed, glm::length(Camera.Angle - context.angle), 0.0}))
 		context.pending = true;
 }
 

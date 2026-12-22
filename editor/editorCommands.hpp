@@ -163,6 +163,7 @@ enum class command : std::uint16_t
 	structure_gauge,
 	weather_time,
 	wireframe,
+	context_card,
 	// map
 	orthophoto_first,
 	orthophoto_settings,
