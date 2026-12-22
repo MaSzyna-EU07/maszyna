@@ -19,6 +19,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <span>
+#include <string_view>
 #include <utility>
 
 #include "rendering/renderer.h"
@@ -1193,6 +1195,69 @@ TAnimModel::surroundings() const {
     return result;
 }
 
+// the file of the 3d shape the way the definition of the node names it
+std::string
+TAnimModel::exportedModel() const {
+
+    if( pModel == nullptr ) { return "none"; }
+    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
+    if( auto const variant { treegenx::variant_of( ToLower( pModel->NameGet() ) ) }; false == variant.empty() ) {
+        return variant + ".t3d";
+    }
+    auto modelfile { pModel->NameGet() + ".t3d" }; // rainsted requires model file names to include an extension
+    if( modelfile.starts_with( paths::models ) ) {
+        // don't include 'models/' in the path
+        modelfile.erase( 0, std::string_view{ paths::models }.size() );
+    }
+    return modelfile;
+}
+
+// the skin goes out the way it came in. the materials it was turned into can't give it back: they don't tell
+// a set of skins from a single one, a text for a display from no skin at all, or what a texture was to be generated from
+std::string
+TAnimModel::exportedSkin() const {
+
+    if( false == m_skintoken.empty() ) { return m_skintoken; }
+    if( m_materialdata.replacable_skins[ 1 ] == null_handle ) { return "none"; }
+
+    auto texturefile { GfxRenderer->Material( m_materialdata.replacable_skins[ 1 ] )->GetName() };
+    if( texturefile.starts_with( paths::textures ) ) {
+        // don't include 'textures/' in the path
+        texturefile.erase( 0, std::string_view{ paths::textures }.size() );
+    }
+    return texturefile;
+}
+
+// the states of the lights and the colors given to them, the way they're read
+void
+TAnimModel::exportLights( std::ostream &Output ) const {
+
+    // light submodels activation configuration
+    if( iNumLights > 0 ) {
+        Output << "lights ";
+        for( int lightidx = 0; lightidx < iNumLights; ++lightidx ) {
+            Output << lsLights[ lightidx ] << ' ';
+        }
+    }
+    // colors given to the lights; goes right after the lights, the way it's read
+    std::span const colors { m_lightcolors.data(), static_cast<std::size_t>( iNumLights ) };
+    if( std::ranges::none_of( colors, []( glm::vec3 const &Color ) { return Color.r >= 0.f; } ) ) { return; }
+
+    Output << "lightcolors ";
+    for( auto const &color : colors ) {
+        if( color.r < 0.f ) {
+            // the light was left with the color the model gives it
+            Output << "-1 ";
+            continue;
+        }
+        auto const component = []( float const Value ) { return std::clamp( static_cast<int>( std::lround( Value * 255.f ) ), 0, 255 ); };
+        Output
+            << std::hex << std::setfill( '0' ) << std::setw( 6 )
+            << ( component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) )
+            << std::dec << std::setfill( ' ' ) << ' ';
+    }
+}
+
 void
 TAnimModel::export_as_text_( std::ostream &Output ) const {
 
@@ -1210,63 +1275,15 @@ TAnimModel::export_as_text_( std::ostream &Output ) const {
         << ( xz_rotation_zero ? vAngle.y : 0.0f ) << ' ';
 
     // 3d shape
-    auto modelfile { (
-        pModel ?
-            pModel->NameGet() + ".t3d" : // rainsted requires model file names to include an extension
-            "none" ) };
-    if( modelfile.find( paths::models ) == 0 ) {
-        // don't include 'models/' in the path
-        modelfile.erase( 0, std::string{ paths::models }.size() );
-    }
-    // a tree of TreeGenX goes out as its variant, not as the model made for the time of the year it was loaded at
-    if( auto const variant { treegenx::variant_of( ToLower( pModel ? pModel->NameGet() : std::string{} ) ) }; false == variant.empty() ) {
-        modelfile = variant + ".t3d";
-    }
-    Output << modelfile << ' ';
+    Output << exportedModel() << ' ';
     // texture
-    // the skin goes out the way it came in. the materials it was turned into can't give it back: they don't tell
-    // a set of skins from a single one, a text for a display from no skin at all, or what a texture was to be generated from
-    auto texturefile { m_skintoken };
-    if( texturefile.empty() ) {
-        texturefile = (
-            m_materialdata.replacable_skins[ 1 ] != null_handle ?
-                GfxRenderer->Material( m_materialdata.replacable_skins[ 1 ] )->GetName() :
-                "none" );
-        if( texturefile.find( paths::textures ) == 0 ) {
-            // don't include 'textures/' in the path
-            texturefile.erase( 0, std::string{ paths::textures }.size() );
-        }
-    }
-    if( contains( texturefile, ' ' ) ) {
+    if( auto const texturefile { exportedSkin() }; contains( texturefile, ' ' ) ) {
         Output << "\"" << texturefile << "\"" << ' ';
     }
     else {
         Output << texturefile << ' ';
     }
-    // light submodels activation configuration
-    if( iNumLights > 0 ) {
-        Output << "lights ";
-        for( int lightidx = 0; lightidx < iNumLights; ++lightidx ) {
-            Output << lsLights[ lightidx ] << ' ';
-        }
-    }
-    // colors given to the lights; goes right after the lights, the way it's read
-    if( std::any_of( std::begin( m_lightcolors ), std::begin( m_lightcolors ) + iNumLights, []( glm::vec3 const &Color ) { return Color.r >= 0.f; } ) ) {
-        Output << "lightcolors ";
-        for( int lightidx = 0; lightidx < iNumLights; ++lightidx ) {
-            auto const &color { m_lightcolors[ lightidx ] };
-            if( color.r < 0.f ) {
-                // the light was left with the color the model gives it
-                Output << "-1 ";
-                continue;
-            }
-            auto const component = []( float const Value ) { return std::clamp( static_cast<int>( std::lround( Value * 255.f ) ), 0, 255 ); };
-            Output
-                << std::hex << std::setfill( '0' ) << std::setw( 6 )
-                << ( component( color.r ) << 16 | component( color.g ) << 8 | component( color.b ) )
-                << std::dec << std::setfill( ' ' ) << ' ';
-        }
-    }
+    exportLights( Output );
     // potential light transition switch
     if( false == m_transition ) {
         Output << "notransition" << ' ';
