@@ -46,6 +46,10 @@ class scripted_input
 
   private:
 	void queue(std::function<void()> Event);
+	// the longer of the commands of dispatch()
+	void sendButton(std::istringstream &Words);
+	void sendKey(std::string const &Command, std::istringstream &Words);
+	void typeText(std::istringstream &Words);
 	void holdMouse() const;
 	bool takesOver;
 	std::optional<glm::dvec2> m_mouse;

@@ -80,6 +80,20 @@ void modifiers(int const Mods)
 	io.AddKeyEvent(ImGuiMod_Alt, (Mods & GLFW_MOD_ALT) != 0);
 }
 
+// how many bytes of a character of UTF-8 follow its first one
+std::size_t bytesAfter(unsigned char const Lead)
+{
+	if (Lead >= 0xF0)
+	{
+		return 3;
+	}
+	if (Lead >= 0xE0)
+	{
+		return 2;
+	}
+	return Lead >= 0xC0 ? 1 : 0;
+}
+
 } // namespace
 
 char const *selftest_script(char const *Variable)
@@ -148,16 +162,7 @@ bool scripted_input::dispatch(std::string const &Command, std::istringstream &Wo
 	}
 	if (Command == "button")
 	{
-		std::string which;
-		std::string action;
-		Words >> which >> action;
-		auto const button{which == "right" ? GLFW_MOUSE_BUTTON_RIGHT : which == "middle" ? GLFW_MOUSE_BUTTON_MIDDLE : GLFW_MOUSE_BUTTON_LEFT};
-		auto const state{action == "release" ? GLFW_RELEASE : GLFW_PRESS};
-		holdMouse();
-		queue([button, state, mods = m_mods]() {
-			Application.on_mouse_button(button, state, mods);
-			modifiers(mods);
-		});
+		sendButton(Words);
 		return true;
 	}
 	if (Command == "wheel")
@@ -173,46 +178,12 @@ bool scripted_input::dispatch(std::string const &Command, std::istringstream &Wo
 	}
 	if (Command == "press" || Command == "release" || Command == "tap")
 	{
-		std::string name;
-		Words >> name;
-		auto const key{key_named(name)};
-		if (key == GLFW_KEY_UNKNOWN)
-		{
-			WriteLog("SELFTEST " + Command + ": unknown key " + name);
-			return true;
-		}
-		if (Command != "release")
-		{
-			m_mods |= modifier_of(key);
-			queue([key, mods = m_mods]() {
-				Application.on_key(key, 0, GLFW_PRESS, mods);
-				modifiers(mods);
-			});
-		}
-		if (Command != "press")
-		{
-			m_mods &= ~modifier_of(key);
-			queue([key, mods = m_mods]() {
-				Application.on_key(key, 0, GLFW_RELEASE, mods);
-				modifiers(mods);
-			});
-		}
+		sendKey(Command, Words);
 		return true;
 	}
 	if (Command == "type")
 	{
-		std::string text;
-		std::getline(Words >> std::ws, text);
-		for (std::size_t index = 0; index < text.size();)
-		{
-			auto const lead{static_cast<unsigned char>(text[index])};
-			auto const extra{lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0};
-			unsigned int code{extra == 0 ? lead : lead & (0x3Fu >> extra)};
-			for (int k = 1; k <= extra && index + k < text.size(); ++k)
-				code = (code << 6) | (static_cast<unsigned char>(text[index + k]) & 0x3Fu);
-			queue([code]() { Application.on_char(code); });
-			index += extra + 1;
-		}
+		typeText(Words);
 		return true;
 	}
 	if (Command == "softcursor")
@@ -223,6 +194,75 @@ bool scripted_input::dispatch(std::string const &Command, std::istringstream &Wo
 		return true;
 	}
 	return false;
+}
+
+// a button of the mouse, the left one unless named, pressed unless it's told to be released
+void scripted_input::sendButton(std::istringstream &Words)
+{
+	std::string which;
+	std::string action;
+	Words >> which >> action;
+	auto button{GLFW_MOUSE_BUTTON_LEFT};
+	if (which == "right")
+	{
+		button = GLFW_MOUSE_BUTTON_RIGHT;
+	}
+	else if (which == "middle")
+	{
+		button = GLFW_MOUSE_BUTTON_MIDDLE;
+	}
+	auto const state{action == "release" ? GLFW_RELEASE : GLFW_PRESS};
+	holdMouse();
+	queue([button, state, mods = m_mods]() {
+		Application.on_mouse_button(button, state, mods);
+		modifiers(mods);
+	});
+}
+
+// a key pressed, released or both (tap)
+void scripted_input::sendKey(std::string const &Command, std::istringstream &Words)
+{
+	std::string name;
+	Words >> name;
+	auto const key{key_named(name)};
+	if (key == GLFW_KEY_UNKNOWN)
+	{
+		WriteLog("SELFTEST " + Command + ": unknown key " + name);
+		return;
+	}
+	if (Command != "release")
+	{
+		m_mods |= modifier_of(key);
+		queue([key, mods = m_mods]() {
+			Application.on_key(key, 0, GLFW_PRESS, mods);
+			modifiers(mods);
+		});
+	}
+	if (Command != "press")
+	{
+		m_mods &= ~modifier_of(key);
+		queue([key, mods = m_mods]() {
+			Application.on_key(key, 0, GLFW_RELEASE, mods);
+			modifiers(mods);
+		});
+	}
+}
+
+// the rest of the line, a character (of UTF-8) at a time
+void scripted_input::typeText(std::istringstream &Words)
+{
+	std::string text;
+	std::getline(Words >> std::ws, text);
+	for (std::size_t index = 0; index < text.size();)
+	{
+		auto const lead{static_cast<unsigned char>(text[index])};
+		auto const extra{bytesAfter(lead)};
+		unsigned int code{extra == 0 ? lead : lead & (0x3Fu >> extra)};
+		for (std::size_t k = 1; k <= extra && index + k < text.size(); ++k)
+			code = (code << 6) | (static_cast<unsigned char>(text[index + k]) & 0x3Fu);
+		queue([code]() { Application.on_char(code); });
+		index += extra + 1;
+	}
 }
 
 void input_script::step()
