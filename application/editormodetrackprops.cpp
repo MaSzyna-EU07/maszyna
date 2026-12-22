@@ -1263,6 +1263,150 @@ bool editor_mode::track_texture_picker(int const Kind, std::string const &Curren
 	                      Current, Mixed, Chosen);
 }
 
+// the textures whose names hold all the words: those in use first, then every other one of the folder
+struct editor_mode::texture_finds
+{
+	std::vector<texture_use const *> used;
+	std::vector<texture_index_entry const *> files;
+
+	texture_finds(editor_mode const &editor, std::vector<std::string> const &words)
+	{
+		auto const matches = [&words](std::string const &Lowered) {
+			return std::ranges::all_of(words, [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
+		};
+		std::set<std::string, std::less<>> usednames;
+		for (auto const &use : editor.m_texture_used)
+		{
+			auto const name{lowered(use.name)};
+			usednames.insert(name);
+			if (matches(name))
+				used.push_back(&use);
+		}
+		for (auto const &entry : editor.m_texture_index)
+			if (usednames.count(entry.lowered) == 0 && matches(entry.lowered))
+				files.push_back(&entry);
+	}
+	// the name of the first one, Enter chooses it; none: empty
+	std::string first() const
+	{
+		if (false == used.empty())
+			return used.front()->name;
+		return false == files.empty() ? files.front()->name : std::string{};
+	}
+	bool empty() const { return used.empty() && files.empty(); }
+};
+
+// the tiles of the picker, a click chooses
+struct editor_mode::texture_tiles
+{
+	editor_mode &editor;
+	std::string const &current; // the texture set now, in lower case
+	bool Mixed;
+	float tile;
+	float label;
+	int columns;
+	std::string &Chosen;
+	int column{0};
+	bool picked{false};
+
+	void draw(std::string const &Name, int const Count)
+	{
+		if (column++ % columns != 0)
+			ImGui::SameLine();
+		ImGui::PushID(Name.c_str());
+		auto const low{ImGui::GetCursorScreenPos()};
+		if (ImGui::Selectable("##tile", false == Mixed && lowered(Name) == current, ImGuiSelectableFlags_None, ImVec2(tile, tile + label)))
+		{
+			Chosen = Name;
+			picked = true;
+		}
+		item_tooltip("A click chooses this texture; the number in its corner: on how many tracks of the scenery it is");
+		if (ImGui::IsItemHovered())
+			editor.m_texture_hovered = Name;
+		if (ImGui::IsItemVisible())
+			draw_face(Name, Count, low);
+		ImGui::PopID();
+	}
+	void draw_face(std::string const &Name, int const Count, ImVec2 const &low) const
+	{
+		auto *drawlist{ImGui::GetWindowDrawList()};
+		if (auto const image{editor.texture_image(editor.m_texture_used, Name)}; image != 0)
+			drawlist->AddImage(static_cast<ImTextureID>(image), low, ImVec2(low.x + tile, low.y + tile), ImVec2(0, 1), ImVec2(1, 0));
+		else
+			drawlist->AddRect(low, ImVec2(low.x + tile, low.y + tile), ImGui::GetColorU32(ImGuiCol_Border));
+		auto const slash{Name.find_last_of('/')};
+		auto const [line1, line2]{two_lines(slash == std::string::npos ? Name : Name.substr(slash + 1), tile)};
+		drawlist->AddText(ImVec2(low.x, low.y + tile), ImGui::GetColorU32(ImGuiCol_Text), line1.c_str());
+		drawlist->AddText(ImVec2(low.x, low.y + tile + ImGui::GetTextLineHeight()), ImGui::GetColorU32(ImGuiCol_Text), line2.c_str());
+		if (Count > 0)
+		{
+			// how many tracks of the scenery have it
+			auto const badge{format("%d", Count)};
+			auto const size{ImGui::CalcTextSize(badge.c_str())};
+			drawlist->AddRectFilled(low, ImVec2(low.x + size.x + 6.0f, low.y + size.y + 2.0f), IM_COL32(0, 0, 0, 190), 3.0f);
+			drawlist->AddText(ImVec2(low.x + 3.0f, low.y + 1.0f), IM_COL32(255, 220, 120, 255), badge.c_str());
+		}
+	}
+	// thousands of them: only the rows in sight are drawn
+	void draw_files(std::vector<texture_index_entry const *> const &files, float const spacing)
+	{
+		ImGuiListClipper clipper;
+		clipper.Begin((static_cast<int>(files.size()) + columns - 1) / columns, tile + label + spacing);
+		while (clipper.Step())
+			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+			{
+				column = 0;
+				for (int i = row * columns; i < (row + 1) * columns && i < static_cast<int>(files.size()); ++i)
+					draw(files[i]->name, 0);
+			}
+	}
+};
+
+// what is told of the texture shown large
+void editor_mode::texture_shown_note(std::string const &shown, std::string const &current, bool const Mixed) const
+{
+	auto const use{std::ranges::find_if(m_texture_used, [&shown](texture_use const &Use) { return Use.name == shown; })};
+	auto const isset{false == Mixed && lowered(shown) == current};
+	if (use != m_texture_used.end())
+		ImGui::TextDisabled("%s", use->note.c_str());
+	else if (false == isset)
+		ImGui::TextDisabled("%s", STR_C("From the textures folder, not used here yet"));
+	if (isset)
+		ImGui::TextDisabled("%s", STR_C("Set now"));
+}
+
+// large: the tile under the mouse, or what Enter would choose, or the current texture
+void editor_mode::render_texture_shown(texture_offer const &Offer, std::string const &shown, std::string const &first, std::string const &current, bool const typed, bool const Mixed)
+{
+	auto const big{std::round(ImGui::GetFontSize() * 10.0f)};
+	auto const corner{ImGui::GetCursorScreenPos()};
+	if (auto const image{shown.empty() || shown == "none" ? 0 : texture_image(m_texture_used, shown)}; image != 0)
+		ImGui::Image(static_cast<ImTextureID>(image), ImVec2(big, big), ImVec2(0, 1), ImVec2(1, 0));
+	else
+	{
+		ImGui::Dummy(ImVec2(big, big));
+		ImGui::GetWindowDrawList()->AddRect(corner, ImVec2(corner.x + big, corner.y + big), ImGui::GetColorU32(ImGuiCol_Border));
+	}
+	ImGui::SameLine();
+	ImGui::BeginGroup();
+	ImGui::PushTextWrapPos(0.0f);
+	if (shown.empty() && typed)
+		ImGui::TextDisabled("%s", STR_C("No texture of this name"));
+	else if (shown.empty() && Mixed)
+		ImGui::TextDisabled("%s", STR_C("The selected tracks have different ones"));
+	else if (shown.empty() || shown == "none")
+		ImGui::TextUnformatted(Offer.none != nullptr ? Offer.none : STR_C("No texture"));
+	else
+	{
+		ImGui::TextUnformatted(shown.c_str());
+		texture_shown_note(shown, current, Mixed);
+		if (typed && shown == first)
+			ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.0f, 1.0f), "%s", STR_C("Enter chooses this one"));
+	}
+	ImGui::PopTextWrapPos();
+	ImGui::EndGroup();
+}
+
 bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &Current, bool const Mixed, std::string &Chosen)
 {
 	auto &filter{m_texture_filter};
@@ -1278,143 +1422,53 @@ bool editor_mode::texture_picker(texture_offer const &Offer, std::string const &
 	auto const entered{ImGui::InputTextWithHint("##filter", STR_C("find a texture"), filter.data(), filter.size(), ImGuiInputTextFlags_EnterReturnsTrue)};
 	item_tooltip("Shows only the textures whose names hold all the words typed; Enter chooses the first one found");
 	auto const words{words_of(lowered(filter.data()))};
-	auto const matches = [&](std::string const &Lowered) {
-		return std::ranges::all_of(words, [&](std::string const &Word) { return Lowered.find(Word) != std::string::npos; });
-	};
-	// those in use first, then every other one of the folder
-	std::vector<texture_use const *> used;
-	std::set<std::string, std::less<>> usednames;
-	for (auto const &use : m_texture_used)
-	{
-		auto const name{lowered(use.name)};
-		usednames.insert(name);
-		if (matches(name))
-			used.push_back(&use);
-	}
-	std::vector<texture_index_entry const *> files;
-	for (auto const &entry : m_texture_index)
-		if (usednames.count(entry.lowered) == 0 && matches(entry.lowered))
-			files.push_back(&entry);
-	std::string const first{false == used.empty() ? used.front()->name : false == files.empty() ? files.front()->name : std::string{}};
+	texture_finds const found{*this, words};
+	auto const first{found.first()};
 	if (entered && false == words.empty() && false == first.empty())
 	{
 		Chosen = first;
 		return true;
 	}
 
-	// large: the tile under the mouse, or what Enter would choose, or the current texture
 	auto const current{lowered(Current)};
-	auto const shown{false == m_texture_hovered.empty() ? m_texture_hovered : false == words.empty() ? first : Mixed ? std::string{} : Current};
+	std::string shown;
+	if (false == m_texture_hovered.empty())
+		shown = m_texture_hovered;
+	else if (false == words.empty())
+		shown = first;
+	else if (false == Mixed)
+		shown = Current;
 	m_texture_hovered.clear();
-	auto const big{std::round(ImGui::GetFontSize() * 10.0f)};
-	auto const corner{ImGui::GetCursorScreenPos()};
-	if (auto const image{shown.empty() || shown == "none" ? 0 : texture_image(m_texture_used, shown)}; image != 0)
-		ImGui::Image(static_cast<ImTextureID>(image), ImVec2(big, big), ImVec2(0, 1), ImVec2(1, 0));
-	else
-	{
-		ImGui::Dummy(ImVec2(big, big));
-		ImGui::GetWindowDrawList()->AddRect(corner, ImVec2(corner.x + big, corner.y + big), ImGui::GetColorU32(ImGuiCol_Border));
-	}
-	ImGui::SameLine();
-	ImGui::BeginGroup();
-	ImGui::PushTextWrapPos(0.0f);
-	if (shown.empty() && false == words.empty())
-		ImGui::TextDisabled("%s", STR_C("No texture of this name"));
-	else if (shown.empty() && Mixed)
-		ImGui::TextDisabled("%s", STR_C("The selected tracks have different ones"));
-	else if (shown.empty() || shown == "none")
-		ImGui::TextUnformatted(Offer.none != nullptr ? Offer.none : STR_C("No texture"));
-	else
-	{
-		ImGui::TextUnformatted(shown.c_str());
-		auto const use{std::ranges::find_if(m_texture_used, [&](texture_use const &Use) { return Use.name == shown; })};
-		auto const isset{false == Mixed && lowered(shown) == current};
-		if (use != m_texture_used.end())
-			ImGui::TextDisabled("%s", use->note.c_str());
-		else if (false == isset)
-			ImGui::TextDisabled("%s", STR_C("From the textures folder, not used here yet"));
-		if (isset)
-			ImGui::TextDisabled("%s", STR_C("Set now"));
-		if (false == words.empty() && shown == first)
-			ImGui::TextColored(ImVec4(0.55f, 0.8f, 1.0f, 1.0f), "%s", STR_C("Enter chooses this one"));
-	}
-	ImGui::PopTextWrapPos();
-	ImGui::EndGroup();
+	render_texture_shown(Offer, shown, first, current, false == words.empty(), Mixed);
 
-	// the tiles, a click chooses
 	auto const tile{std::round(ImGui::GetFontSize() * 6.0f)};
 	auto const label{ImGui::GetTextLineHeight() * 2.0f};
 	auto const spacing{ImGui::GetStyle().ItemSpacing};
-	bool picked{false};
 	ImGui::BeginChild("##tiles", ImVec2(0.0f, std::round((tile + label + spacing.y) * 4.5f)), ImGuiChildFlags_Borders);
 	auto const columns{std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + spacing.x) / (tile + spacing.x)))};
-	int column{0};
-	auto const draw_tile = [&](std::string const &Name, int const Count) {
-		if (column++ % columns != 0)
-			ImGui::SameLine();
-		ImGui::PushID(Name.c_str());
-		auto const low{ImGui::GetCursorScreenPos()};
-		if (ImGui::Selectable("##tile", false == Mixed && lowered(Name) == current, ImGuiSelectableFlags_None, ImVec2(tile, tile + label)))
-		{
-			Chosen = Name;
-			picked = true;
-		}
-		item_tooltip("A click chooses this texture; the number in its corner: on how many tracks of the scenery it is");
-		if (ImGui::IsItemHovered())
-			m_texture_hovered = Name;
-		if (ImGui::IsItemVisible())
-		{
-			auto *drawlist{ImGui::GetWindowDrawList()};
-			if (auto const image{texture_image(m_texture_used, Name)}; image != 0)
-				drawlist->AddImage(static_cast<ImTextureID>(image), low, ImVec2(low.x + tile, low.y + tile), ImVec2(0, 1), ImVec2(1, 0));
-			else
-				drawlist->AddRect(low, ImVec2(low.x + tile, low.y + tile), ImGui::GetColorU32(ImGuiCol_Border));
-			auto const slash{Name.find_last_of('/')};
-			auto const [line1, line2]{two_lines(slash == std::string::npos ? Name : Name.substr(slash + 1), tile)};
-			drawlist->AddText(ImVec2(low.x, low.y + tile), ImGui::GetColorU32(ImGuiCol_Text), line1.c_str());
-			drawlist->AddText(ImVec2(low.x, low.y + tile + ImGui::GetTextLineHeight()), ImGui::GetColorU32(ImGuiCol_Text), line2.c_str());
-			if (Count > 0)
-			{
-				// how many tracks of the scenery have it
-				auto const badge{format("%d", Count)};
-				auto const size{ImGui::CalcTextSize(badge.c_str())};
-				drawlist->AddRectFilled(low, ImVec2(low.x + size.x + 6.0f, low.y + size.y + 2.0f), IM_COL32(0, 0, 0, 190), 3.0f);
-				drawlist->AddText(ImVec2(low.x + 3.0f, low.y + 1.0f), IM_COL32(255, 220, 120, 255), badge.c_str());
-			}
-		}
-		ImGui::PopID();
-	};
-	if (false == used.empty())
+	texture_tiles tiles{*this, current, Mixed, tile, label, columns, Chosen};
+	if (false == found.used.empty())
 	{
 		ImGui::TextDisabled("%s", Offer.title);
-		for (auto const *use : used)
-			draw_tile(use->name, use->count);
+		for (auto const *use : found.used)
+			tiles.draw(use->name, use->count);
 	}
-	if (false == files.empty())
+	if (false == found.files.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("In the textures folder:"));
-		// thousands of them: only the rows in sight are drawn
-		ImGuiListClipper clipper;
-		clipper.Begin((static_cast<int>(files.size()) + columns - 1) / columns, tile + label + spacing.y);
-		while (clipper.Step())
-			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-			{
-				column = 0;
-				for (int i = row * columns; i < (row + 1) * columns && i < static_cast<int>(files.size()); ++i)
-					draw_tile(files[i]->name, 0);
-			}
+		tiles.draw_files(found.files, spacing.y);
 	}
-	if (used.empty() && files.empty())
+	if (found.empty())
 		ImGui::TextDisabled("%s", STR_C("No texture of this name"));
 	ImGui::EndChild();
 	if (Offer.none != nullptr && ImGui::Selectable(Offer.none, false == Mixed && (Current == Offer.none_name || Current == "none")))
 	{
 		Chosen = Offer.none_name;
-		picked = true;
+		tiles.picked = true;
 	}
 	if (Offer.none != nullptr)
 		item_tooltip(std::strcmp(Offer.none_name, "none") == 0 ? "Takes the texture off, nothing is drawn with it" : "Gives back the material named here in place of the one chosen");
-	return picked;
+	return tiles.picked;
 }
 
 bool editor_mode::texture_field(char const *Label, float const Width, std::string &Value, texture_offer const &Offer)
