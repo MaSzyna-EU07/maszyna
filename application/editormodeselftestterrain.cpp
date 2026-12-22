@@ -1021,7 +1021,7 @@ void editor_mode::selftest_count_held(std::span<TAnimModel *const> const sequenc
 		++held;
 		if (false == alive.contains(instance))
 			++gone;
-		else if (std::any_of(m_retired.begin(), m_retired.end(), [instance](std::pair<TAnimModel *, int> const &Retired) { return Retired.first == instance; }))
+		else if (std::ranges::any_of(m_retired, [instance](std::pair<TAnimModel *, int> const &Retired) { return Retired.first == instance; }))
 			++retired;
 	}
 }
