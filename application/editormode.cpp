@@ -188,6 +188,29 @@ namespace
 
     using world_triangle = std::array<glm::dvec3, 3>;
 
+    // appends the triangles of the mesh of a submodel, in world space, to Out
+    void gather_mesh_triangles(TSubModel const &Submodel, glm::dmat4 const &Matrix, std::vector<world_triangle> &Out)
+    {
+        auto const handle = Submodel.m_geometry.handle;
+        if (handle.bank == 0 && handle.chunk == 0)
+            return;
+        auto const &verts = GfxRenderer->Vertices(handle);
+        auto const &indices = GfxRenderer->Indices(handle);
+        auto const to_world = [&Matrix](gfx::basic_vertex const &v) {
+            return glm::dvec3(Matrix * glm::dvec4(glm::dvec3(v.position), 1.0));
+        };
+        if (false == indices.empty())
+        {
+            for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+                Out.emplace_back(world_triangle{to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
+        }
+        else
+        {
+            for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
+                Out.emplace_back(world_triangle{to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
+        }
+    }
+
     // walks a model's submodel tree (mirroring the renderer's transform chain) and appends every
     // mesh triangle, in world space, to Out. siblings are iterated to avoid deep recursion.
     void gather_submodel_triangles(TSubModel *Submodel, glm::dmat4 const &M, std::vector<world_triangle> &Out)
@@ -199,27 +222,7 @@ namespace
                 mlocal = M * glm::dmat4(glm::make_mat4(sub->GetMatrix()->readArray()));
 
             if (sub->eType < TP_ROTATOR) // a drawable mesh, not a rotator/light/etc.
-            {
-                auto const handle = sub->m_geometry.handle;
-                if (handle.bank != 0 || handle.chunk != 0)
-                {
-                    auto const &verts = GfxRenderer->Vertices(handle);
-                    auto const &indices = GfxRenderer->Indices(handle);
-                    auto const to_world = [&](gfx::basic_vertex const &v) {
-                        return glm::dvec3(mlocal * glm::dvec4(glm::dvec3(v.position), 1.0));
-                    };
-                    if (false == indices.empty())
-                    {
-                        for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                            Out.emplace_back(world_triangle{to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
-                    }
-                    else
-                    {
-                        for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                            Out.emplace_back(world_triangle{to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
-                    }
-                }
-            }
+                gather_mesh_triangles(*sub, mlocal, Out);
 
             if (sub->Child != nullptr)
                 gather_submodel_triangles(sub->Child, mlocal, Out); // children inherit this matrix
