@@ -553,6 +553,90 @@ void plate_suggestions(char *Plate, std::size_t const Size)
 
 } // namespace
 
+std::optional<editor_mode::indicator_template> editor_mode::indicator_template_read(std::string const &File)
+{
+	include_info info;
+	std::string error;
+	if (editor_includes::load(File, info, error) && false == info.indicator_sign.empty())
+		return indicator_template{File, info.name.empty() ? File : info.name, info.description, info.indicator_sign, info.indicator_place == "head" ? std::string{"head"} : std::string{"foot"}, info.indicator_events};
+	return std::nullopt;
+}
+
+std::optional<editor_mode::signal_template> editor_mode::signal_template_read(std::string const &File)
+{
+	include_info info;
+	std::string error;
+	if (false == editor_includes::load(File, info, error) || kind_index(info.signal_kind) < 0)
+		return std::nullopt;
+	signal_template item;
+	item.file = File;
+	item.name = info.name.empty() ? File : info.name;
+	item.description = info.description;
+	item.kind = info.signal_kind;
+	item.mount = info.signal_mount.empty() ? std::string{"mast"} : info.signal_mount;
+	item.lamps = info.signal_lamps;
+	item.lean = info.signal_lean;
+	item.read = info.signal_read;
+	item.arms = info.signal_arms;
+	item.height = info.signal_height;
+	item.depth = info.signal_depth;
+	item.aspect_events = info.signal_aspects;
+	item.repeats = info.signal_repeats;
+	for (auto const &parameter : info.parameters)
+	{
+		item.parameters = std::max(item.parameters, parameter.id);
+		if (parameter.id == 6 && parameter.role == "texture")
+			item.plate = true;
+		// the signal it's linked to: a link, or a text as the older descriptions give it, not a texture or another value
+		if (parameter.id == 7 && (parameter.role == "link" || parameter.role == "text"))
+			item.linked = true;
+	}
+	editor_includes::signal_speeds(File, item.speeds);
+	if (item.kind == "block")
+		item.aspects = editor_includes::block_aspects(File);
+	return item;
+}
+
+int editor_mode::signal_template_chosen(int const Kind, std::string const &File) const
+{
+	auto const &tool{m_signal};
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sizes;
+	for (auto const &item : tool.templates)
+		if (item.kind == kKinds[Kind])
+			++sizes[group_of(item.mount, item.lamps, item.arms)];
+	auto best{-1};
+	for (int k = 0; k < static_cast<int>(tool.templates.size()); ++k)
+	{
+		auto const &item{tool.templates[k]};
+		if (item.kind != kKinds[Kind])
+			continue;
+		if (item.file == File)
+			return k;
+		if (best < 0 || sizes[group_of(item.mount, item.lamps, item.arms)] > sizes[group_of(tool.templates[best].mount, tool.templates[best].lamps, tool.templates[best].arms)])
+			best = k;
+	}
+	return best;
+}
+
+void editor_mode::signal_templates_read()
+{
+	auto &tool{m_signal};
+	for (auto const &entry : EditorIncludes.entries())
+	{
+		// the indicators, put on a signal named after it: the signal is its first parameter, the description needn't give it
+		if (entry.category == "indicator")
+		{
+			if (auto indicator{indicator_template_read(entry.file)}; indicator.has_value())
+				tool.indicators.push_back(std::move(*indicator));
+			continue;
+		}
+		if (entry.category != "signal" || false == entry.complete)
+			continue;
+		if (auto item{signal_template_read(entry.file)}; item.has_value())
+			tool.templates.push_back(std::move(*item));
+	}
+}
+
 bool editor_mode::signal_scan(bool const Wait)
 {
 	auto &tool{m_signal};
@@ -569,51 +653,7 @@ bool editor_mode::signal_scan(bool const Wait)
 			chosen[i] = tool.templates[tool.chosen[i]].file;
 	tool.templates.clear();
 	tool.indicators.clear();
-	for (auto const &entry : EditorIncludes.entries())
-	{
-		// the indicators, put on a signal named after it: the signal is its first parameter, the description needn't give it
-		if (entry.category == "indicator")
-		{
-			include_info info;
-			std::string error;
-			if (editor_includes::load(entry.file, info, error) && false == info.indicator_sign.empty())
-				tool.indicators.push_back({entry.file, info.name.empty() ? entry.file : info.name, info.description, info.indicator_sign, info.indicator_place == "head" ? std::string{"head"} : std::string{"foot"}, info.indicator_events});
-			continue;
-		}
-		if (entry.category != "signal" || false == entry.complete)
-			continue;
-		include_info info;
-		std::string error;
-		if (false == editor_includes::load(entry.file, info, error) || kind_index(info.signal_kind) < 0)
-			continue;
-		signal_template item;
-		item.file = entry.file;
-		item.name = info.name.empty() ? entry.file : info.name;
-		item.description = info.description;
-		item.kind = info.signal_kind;
-		item.mount = info.signal_mount.empty() ? std::string{"mast"} : info.signal_mount;
-		item.lamps = info.signal_lamps;
-		item.lean = info.signal_lean;
-		item.read = info.signal_read;
-		item.arms = info.signal_arms;
-		item.height = info.signal_height;
-		item.depth = info.signal_depth;
-		item.aspect_events = info.signal_aspects;
-		item.repeats = info.signal_repeats;
-		for (auto const &parameter : info.parameters)
-		{
-			item.parameters = std::max(item.parameters, parameter.id);
-			if (parameter.id == 6 && parameter.role == "texture")
-				item.plate = true;
-			// the signal it's linked to: a link, or a text as the older descriptions give it, not a texture or another value
-			if (parameter.id == 7 && (parameter.role == "link" || parameter.role == "text"))
-				item.linked = true;
-		}
-		editor_includes::signal_speeds(entry.file, item.speeds);
-		if (item.kind == "block")
-			item.aspects = editor_includes::block_aspects(entry.file);
-		tool.templates.push_back(std::move(item));
-	}
+	signal_templates_read();
 	std::ranges::sort(tool.indicators, [](indicator_template const &A, indicator_template const &B) { return std::tie(A.sign, A.name) < std::tie(B.sign, B.name); });
 	std::ranges::sort(tool.templates, [](signal_template const &A, signal_template const &B) {
 		return std::make_tuple(kind_index(A.kind), A.lamps.empty(), A.mount != "mast", A.lamps.size(), A.lamps, A.name.size(), A.name) < std::make_tuple(kind_index(B.kind), B.lamps.empty(), B.mount != "mast", B.lamps.size(), B.lamps, B.name.size(), B.name);
@@ -621,25 +661,7 @@ bool editor_mode::signal_scan(bool const Wait)
 	for (int i = 0; i < kKindCount; ++i)
 	{
 		tool.chosen[i] = -1;
-		std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sizes;
-		for (auto const &item : tool.templates)
-			if (item.kind == kKinds[i])
-				++sizes[group_of(item.mount, item.lamps, item.arms)];
-		auto best{-1};
-		for (int k = 0; k < static_cast<int>(tool.templates.size()); ++k)
-		{
-			auto const &item{tool.templates[k]};
-			if (item.kind != kKinds[i])
-				continue;
-			if (item.file == chosen[i])
-			{
-				best = k;
-				break;
-			}
-			if (best < 0 || sizes[group_of(item.mount, item.lamps, item.arms)] > sizes[group_of(tool.templates[best].mount, tool.templates[best].lamps, tool.templates[best].arms)])
-				best = k;
-		}
-		tool.chosen[i] = best;
+		tool.chosen[i] = signal_template_chosen(i, chosen[i]);
 	}
 	// the first of a file, as the lookups took it going through the lists
 	tool.template_at.clear();

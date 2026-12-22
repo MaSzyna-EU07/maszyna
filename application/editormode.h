@@ -3643,6 +3643,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_signal_overlay() const;
 	std::string signal_intent_label(signal_template const &Template, signal_spot const &Spot) const;
 	std::string signal_variant(signal_template const &Template, signal_spot const &Spot) const;
+	// the indicator or the signal the include of the file is described as, none for one not described as such
+	static std::optional<indicator_template> indicator_template_read(std::string const &File);
+	static std::optional<signal_template> signal_template_read(std::string const &File);
+	// all the templates and the indicators found, read to the lists of the tool
+	void signal_templates_read();
+	// of the templates of the kind: the one of the file, else one of the tile with the most variants; -1 for none
+	int signal_template_chosen(int const Kind, std::string const &File) const;
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
