@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/derailment.h"
 #include "physics/collision.h"
 #include "physics/bufferstop.h"
+#include "physics/roadmotion.h"
 #include "scripting/ladderlogic.h"
 #include "vehicle/derailmotion.h"
 #include "vehicle/odometerreading.h"
@@ -1418,6 +1419,18 @@ class Vehicle
 	// settles. a consist which stood kinematically with its driver's valve braking goes by its forces again with its brakes applied
 	// as the valve asks, not released as the kinematic steps, which step no air, left them
 	void SettleConsistBrakes();
+	// physics.roadsimple: the vehicle goes by the light model of physics/roadmotion.h instead of its forces: ComputeTotalForce(),
+	// ComputeMovement() and FastComputeMovement() change its speed by what its driver asks for (SetRoadDemand()), the slope and
+	// the resistance, and step none of its engine, brakes, couplers or circuits. TDynamicObject::roadSimpleEligible() says when it
+	// may
+	void SetRoadSimple(bool Active);
+	bool RoadSimple() const { return roadSimple.active; }
+	// what the AI driver asks for, kept between its decisions: Way is the sign of the way it goes along the axis of the vehicle
+	// (TController::iDirection), 0 with none
+	void SetRoadDemand(road_motion::Demand const &Demand, int Way);
+	road_motion::Demand const &RoadDemand() const { return roadSimple.demand; }
+	road_motion::Limits const &RoadLimits() const { return roadSimple.limits; }
+	int RoadWay() const { return roadSimple.way; }
 	void compute_movement_(double const Deltatime);
 	double ShowEngineRotation(int VehN) const;
 
@@ -2218,6 +2231,19 @@ class Vehicle
 	double accVert = 0.0;
 	double distCounter = 0.0;
 	double moveLength = 0.0;
+	// physics.roadsimple, see SetRoadSimple()
+	struct RoadSimpleState
+	{
+		bool active{false};
+		road_motion::Demand demand;
+		int way{0}; // [-1, 0, 1] along the axis of the vehicle
+		road_motion::Limits limits;
+		double acceleration{0.0}; // [m/s²] along the axis of the vehicle, of the step under way
+	} roadSimple;
+	int roadSimpleWay() const;
+	double roadSimpleOutside(int Way) const;
+	void roadSimpleForces(double dt);
+	double roadSimpleMovement(double dt, TLocation const &NewLoc);
 	double wheelFlat = 0.0;
 	bool truckHunting{true};
 	double derailmentDistance = 0.0;

@@ -1,0 +1,455 @@
+==== additions to "node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$FirstInit$trainset none t 0 0$endtrainset$"
+-- save: added
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 89 bytes
+  edit root.scn [0, 46) node of "m1" 0 "node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel"
+  edit root.scn [47, 47) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit root.scn [47, 47) addition - 0 "statement$"
+  edit root.scn [89, 89) addition - 0 "trailing$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    FirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    trailing$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    FirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 2 good, 0 bad
+  still changed:
+-- save: added again
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 184 bytes
+  edit root.scn [133, 133) node of "n2" 0 "node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$
+    FirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    trailing$
+    <end>
+  root.scn.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 3 good, 0 bad
+  still changed:
+==== additions to "node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$ ^IFirstInit$trainset none t 0 0$endtrainset$"
+-- save: added
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 91 bytes
+  edit root.scn [0, 46) node of "m1" 0 "node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel"
+  edit root.scn [47, 47) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit root.scn [47, 47) addition - 0 "statement$"
+  edit root.scn [91, 91) addition - 0 "trailing$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+     ^IFirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    trailing$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+     ^IFirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 2 good, 0 bad
+  still changed:
+-- save: added again
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 186 bytes
+  edit root.scn [133, 133) node of "n2" 0 "node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$
+     ^IFirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    trailing$
+    <end>
+  root.scn.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 3 good, 0 bad
+  still changed:
+==== additions to "FirstInit$node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$"
+-- save: added
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 57 bytes
+  edit root.scn [0, 0) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit root.scn [0, 0) addition - 0 "statement$"
+  edit root.scn [10, 56) node of "m1" 0 "node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel"
+  edit root.scn [57, 57) addition - 0 "trailing$"
+  root.scn
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    FirstInit$
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    trailing$
+    <end>
+  root.scn.bak
+    FirstInit$
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 2 good, 0 bad
+  still changed:
+-- save: added again
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 152 bytes
+  edit root.scn [71, 71) node of "n2" 0 "node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$
+    FirstInit$
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    trailing$
+    <end>
+  root.scn.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 3 good, 0 bad
+  still changed:
+==== additions to "node -1 0 m1 model 1 2 3 0 a.t3d none endmodel FirstInit$trainset none t 0 0$endtrainset$"
+-- save: added
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 89 bytes
+  edit root.scn [0, 46) node of "m1" 0 "node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel"
+  edit root.scn [47, 47) node of "n1" 0 "$node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit root.scn [47, 47) addition - 0 "statement$"
+  edit root.scn [89, 89) addition - 0 "trailing$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel $
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    FirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    trailing$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel FirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 2 good, 0 bad
+  still changed:
+-- save: added again
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 185 bytes
+  edit root.scn [134, 134) node of "n2" 0 "node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel $
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$
+    FirstInit$
+    trainset none t 0 0$
+    endtrainset$
+    trailing$
+    <end>
+  root.scn.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 0 0 0
+  sources: 3 good, 0 bad
+  still changed:
+==== additions to "node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$"
+-- save: added
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 47 bytes
+  edit root.scn [0, 46) node of "m1" 0 "node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel"
+  edit root.scn [47, 47) addition - 0 "trailing$"
+  edit root.scn [47, 47) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  edit root.scn [47, 47) addition - 0 "statement$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    trailing$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 2 good, 0 bad
+  still changed:
+-- save: added again
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 142 bytes
+  edit root.scn [142, 142) node of "n2" 0 "node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1000.000 2.000 3.000 0 a.t3d none endmodel$
+    trailing$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    statement$
+    node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$
+    <end>
+  root.scn.bak as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  sources: 3 good, 0 bad
+  still changed:
+==== in an included file
+-- save: added
+  saved: Saved: root.scn, second.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "second.scm" updated
+  file root.scn, before the save 90 bytes
+  file second.scm, before the save 127 bytes
+  edit root.scn [35, 35) node of "n1" 0 "node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$"
+  edit second.scm [70, 70) node of "n2" 0 "node -1 0 n2 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$"
+  first.scm as it was
+  root.scn
+    origin 5 0 0$
+    include first.scm end$
+    node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    include second.scm end$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  root.scn.bak
+    origin 5 0 0$
+    include first.scm end$
+    include second.scm end$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  second.scm
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    origin 1 0 0$
+    endorigin$
+    node -1 0 n2 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    FirstInit$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  second.scm.bak
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    origin 1 0 0$
+    endorigin$
+    FirstInit$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "include second.scm end" at 5 0 0
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  layer 3 second.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include second.scm end"
+    initialized by "FirstInit" at 5 0 0
+  sources: 5 good, 0 bad
+  still changed:
+==== in a file merged into the scenario
+-- save: merged
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 90 bytes
+  edit root.scn [35, 57) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$origin 1 0 0$endorigin$"
+  edit root.scn [57, 57) node of "n1" 0 "node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$"
+  edit root.scn [57, 57) include - 0 "FirstInit$node -1 0 s2 model 1 2 3 0 a.t3d none endmodel"
+  first.scm as it was
+  root.scn
+    origin 5 0 0$
+    include first.scm end$
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    origin 1 0 0$
+    endorigin$
+    node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    FirstInit$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  root.scn.bak
+    origin 5 0 0$
+    include first.scm end$
+    include second.scm end$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  second.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 5 0 0
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  layer 3 second.scm: in 1, dead, merged with 1, anchor 0, size of the file
+    initialized by "FirstInit" at 5 0 0
+  sources: 4 good, 0 bad
+  still changed:
+-- save: added later
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 260 bytes
+  edit root.scn [171, 171) node of "n2" 0 "node -1 0 n2 model -3.000 2.000 2.000 0.000 new.t3d none endmodel$"
+  first.scm as it was
+  root.scn
+    origin 5 0 0$
+    include first.scm end$
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    origin 1 0 0$
+    endorigin$
+    node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    node -1 0 n2 model -3.000 2.000 2.000 0.000 new.t3d none endmodel$
+    FirstInit$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  root.scn.bak as it was
+  second.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "FirstInit" at 5 0 0
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+  layer 3 second.scm: in 1, dead, merged with 1, anchor 0, size of the file
+    initialized by "FirstInit" at 5 0 0
+  sources: 5 good, 0 bad
+  still changed:
+==== in a file merged into another
+-- save: merged
+  saved: Saved: root.scn, first.scm
+  log: Scenery save: file "root.scn" updated
+  log: Scenery save: file "first.scm" updated
+  file root.scn, before the save 90 bytes
+  file first.scm, before the save 47 bytes
+  edit root.scn [35, 58) include - 0 ""
+  edit root.scn [90, 90) node of "n2" 0 "node -1 0 n2 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$"
+  edit first.scm [47, 47) include - 0 "node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$origin 1 0 0$endorigin$FirstInit$node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$"
+  edit first.scm [47, 47) node of "n1" 0 "node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$"
+  first.scm
+    node -1 0 f1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    origin 1 0 0$
+    endorigin$
+    FirstInit$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    <end>
+  first.scm.bak
+    node -1 0 f1 model 1 2 3 0 a.t3d none endmodel$
+    <end>
+  root.scn
+    origin 5 0 0$
+    include first.scm end$
+    trainset none t 0 0$
+    endtrainset$
+    node -1 0 n2 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    <end>
+  root.scn.bak
+    origin 5 0 0$
+    include first.scm end$
+    include second.scm end$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  second.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+    initialized by "FirstInit" at 5 0 0
+  layer 3 second.scm: in 1, dead, merged with 2, anchor 0, size of the file
+    initialized by "FirstInit" at 5 0 0
+  sources: 5 good, 0 bad
+  still changed:
+-- save: added later
+  saved: Saved: first.scm
+  log: Scenery save: file "first.scm" updated
+  file first.scm, before the save 240 bytes
+  edit first.scm [117, 117) node of "n3" 0 "node -1 0 n3 model -3.000 2.000 2.000 0.000 new.t3d none endmodel$"
+  first.scm
+    node -1 0 f1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 s1 model 1 2 3 0 a.t3d none endmodel$
+    origin 1 0 0$
+    endorigin$
+    node -1 0 n3 model -3.000 2.000 2.000 0.000 new.t3d none endmodel$
+    FirstInit$
+    node -1 0 s2 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 n1 model -4.000 1.000 1.000 0.000 new.t3d none endmodel$
+    <end>
+  first.scm.bak as it was
+  root.scn as it was
+  root.scn.bak as it was
+  second.scm as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  layer 2 first.scm: in 1, merged with 0, anchor 0, size of the file
+    included in 1 by "include first.scm end"
+    initialized by "FirstInit" at 5 0 0
+  layer 3 second.scm: in 1, dead, merged with 2, anchor 0, size of the file
+    initialized by "FirstInit" at 5 0 0
+  sources: 6 good, 0 bad
+  still changed:
+==== in a template
+-- save: added
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 101 bytes
+  edit root.scn [47, 47) node of "n1" 0 "node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    include start.inc end$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  root.scn.bak
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    include start.inc end$
+    trainset none t 0 0$
+    endtrainset$
+    <end>
+  start.inc as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+    initialized by "include start.inc end" at 0 0 0
+  include 1 of start.inc: in 1 at "include start.inc end", directive "" read as "include start.inc end"
+  sources: 2 good, 0 bad
+  still changed:
+-- save: the include changed
+  saved: Saved: root.scn
+  log: Scenery save: file "root.scn" updated
+  file root.scn, before the save 162 bytes
+  edit root.scn [108, 129) include - 1 "include start.inc 1 end"
+  edit root.scn [162, 162) node of "n2" 0 "node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$"
+  root.scn
+    node -1 0 m1 model 1 2 3 0 a.t3d none endmodel$
+    node -1 0 n1 model 1.000 1.000 1.000 0 new.t3d none endmodel$
+    include start.inc 1 end$
+    trainset none t 0 0$
+    endtrainset$
+    node -1 0 n2 model 2.000 2.000 2.000 0 new.t3d none endmodel$
+    <end>
+  root.scn.bak as it was
+  start.inc as it was
+  layer 1 root.scn: in 0, merged with 0, anchor 0, size of the file
+  include 1 of start.inc: in 1 at "include start.inc 1 end", directive "" read as "include start.inc 1 end"
+  sources: 3 good, 0 bad
+  still changed:

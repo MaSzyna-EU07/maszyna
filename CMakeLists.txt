@@ -136,6 +136,16 @@ option(WITH_TESTS "Build and run the unit tests with the game, a failing test fa
 option(EU07_WARNINGS_AS_ERRORS "Fail the build on a warning of the project's own code (not of the libraries in ref/); meant for CI, where a new warning should stop the change" OFF)
 option(WITH_EDITOR_SELFTESTS "Run the scripts of the editor and launcher self-tests named by the EU07_EDITOR_SELFTEST and EU07_LAUNCHER_SELFTEST variables" OFF)
 option(GENERATE_PDB "Generate executable with program debugging symbols" ON)
+# MSVC: the debug information in each object file (/Z7) instead of a PDB file the compilations share (/Zi). A compiler
+# cache (ccache) keeps only the former: the CI builds so, with Ninja. The linker writes the same PDB of the executable.
+option(MSVC_EMBEDDED_DEBUG_INFO "MSVC: debug information in the object files (/Z7) instead of a shared PDB (/Zi), for a compiler cache" OFF)
+if (MSVC AND MSVC_EMBEDDED_DEBUG_INFO)
+	# for the targets of the libraries in ref/ as well, whose flags CMake makes (policy CMP0141)
+	set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+	set(EU07_MSVC_DEBUG_INFO /Z7)
+else()
+	set(EU07_MSVC_DEBUG_INFO /Zi)
+endif()
 option(ENABLE_MCC "Enable multicore compilation" ON)
 option(WITHDUMPGEN "Enable generating DMP files on crash" ON)
 option(ENABLE_AVX2 "Enable AVX2 instruction set (requires AVX2-capable CPU, Haswell/2013 or newer)" ON)
@@ -1014,6 +1024,8 @@ set(CORE_SOURCES
 "physics/vehiclecommand.cpp"
 "simulation/fixedstep.cpp"
 "physics/components/body.cpp"
+"physics/components/roadsimple.cpp"
+"physics/roadmotion.cpp"
 "physics/components/drive.cpp"
 "physics/components/cab.cpp"
 "physics/components/collisions.cpp"
@@ -1040,6 +1052,8 @@ set(CORE_SOURCES
 # the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
 "signalling/signallingsystem.cpp"
 "signalling/shunting.cpp"
+"signalling/signalcell.cpp"
+"signalling/signalnetwork.cpp"
 "signalling/systems/plie1.cpp"
 "signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
@@ -1170,6 +1184,8 @@ set(CORE_SOURCES
 "world/worldsource.cpp"
 # and its binary form, deterministic and packed
 "world/worldsourcebinary.cpp"
+# and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
+"world/worldsourceprefab.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
@@ -1290,7 +1306,7 @@ target_include_directories(eu07_settings INTERFACE
 
 if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# override cmake defaults
-	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD /Zi /O2 /DNDEBUG")
+	set(CMAKE_CXX_FLAGS_RELWITHDEBINFO " /MD ${EU07_MSVC_DEBUG_INFO} /O2 /DNDEBUG")
 	set(CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO " /DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF")
 
 	# the debug record of the executable names its PDB by the file name alone, not the folder it was built in (a user's
@@ -1664,11 +1680,11 @@ target_link_libraries(eu07_settings INTERFACE yaml-cpp)
 if(GENERATE_PDB)
     if (MSVC)
         # Ensure Debug and Release configurations use appropriate runtime libraries
-        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} /Zi /MDd")
-        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} /Zi /MD")
+        set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} ${EU07_MSVC_DEBUG_INFO} /MDd")
+        set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} ${EU07_MSVC_DEBUG_INFO} /MD")
 
         # Add compile options for debugging
-        add_compile_options(/Zi)   # Always enable debug symbols
+        add_compile_options(${EU07_MSVC_DEBUG_INFO})   # Always enable debug symbols
         add_link_options(/DEBUG /MAP)
 
         # Ensure that the PCH is built with the correct runtime library for each configuration
@@ -1803,6 +1819,61 @@ if(WITH_TREEGEN)
 	add_executable(eu07_treegen "tools/treegen/treegen.cpp")
 	target_link_libraries(eu07_treegen PRIVATE eu07_trees)
 	set_target_properties(eu07_treegen PROPERTIES FOLDER "tools")
+endif()
+
+# eu07-package: shows and edits the files of the source of the world format, binary since version 5 of the package (tools/package;
+# docs/world-format-eu07.md, section 13). built with the game and shipped beside it. its library holds the document, the command
+# line and the window drawn with Dear ImGui, with the game's own reader and writer of the packages (eu07_core), and the unit tests
+# use it too; the program adds the window of the system (GLFW), drawn with OpenGL 1.1
+add_library(eu07_package_tool STATIC
+	"tools/package/packagedocument.cpp"
+	"tools/package/packagecommands.cpp"
+	"tools/package/packageassociation.cpp"
+	"tools/package/packagegui.cpp"
+	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
+	"tools/package/packageevents.cpp"
+	"tools/package/packagedocumentevents.cpp"
+	"tools/package/packageeventview.cpp"
+	"tools/package/eventstubs.cpp"
+	"world/Event.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
+	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
+target_link_libraries(eu07_package_tool PUBLIC eu07_core)
+if (WIN32)
+	target_link_libraries(eu07_package_tool PUBLIC advapi32 shell32)
+endif()
+set_target_properties(eu07_package_tool PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib" FOLDER "tools")
+
+# the program builds with the game by default; off, the game builds without it (the library above stays, for the unit tests)
+option(EU07_BUILD_PACKAGE_TOOL "Build eu07-package, the viewer and editor of the world source files, with the game" ON)
+if (EU07_BUILD_PACKAGE_TOOL)
+	find_package(OpenGL REQUIRED)
+	set(EU07_PACKAGE_SOURCES "tools/package/main.cpp" "tools/package/enginestubs.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_impl_glfw.cpp")
+	if (MSVC)
+		# the icon of the program and of the files .eu07 it opens; GLFW gives its windows the icon of this name
+		file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/eu07_package.rc" CONTENT "GLFW_ICON ICON \"${CMAKE_CURRENT_SOURCE_DIR}/eu07.ico\"\n" @ONLY)
+		list(APPEND EU07_PACKAGE_SOURCES "${CMAKE_BINARY_DIR}/eu07_package.rc")
+	endif()
+	# a program of the window (no console opens with it from the explorer), whose commands write to the console it was started from
+	add_executable(eu07_package WIN32 ${EU07_PACKAGE_SOURCES})
+	target_link_libraries(eu07_package PRIVATE eu07_package_tool OpenGL::GL)
+	set_target_properties(eu07_package PROPERTIES
+		OUTPUT_NAME "eu07-package"
+		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+		PDB_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pdb"
+		FOLDER "tools")
+	if (MSVC)
+		target_link_options(eu07_package PRIVATE "/ENTRY:mainCRTStartup" "/PDBALTPATH:$<TARGET_PDB_FILE_NAME:eu07_package>")
+	endif()
+	if (USE_LTO)
+		set_property(TARGET eu07_package_tool eu07_package PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
+	endif()
+	if (UNIX AND NOT APPLE AND BUNDLE_RUNTIME_LIBS)
+		# the libraries the build copies beside the game, as the game finds them
+		set_target_properties(eu07_package PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "$ORIGIN")
+		target_link_options(eu07_package PRIVATE "LINKER:--disable-new-dtags")
+	endif()
+	add_dependencies(${PROJECT_NAME} eu07_package)
 endif()
 
 if(WITH_TESTS)

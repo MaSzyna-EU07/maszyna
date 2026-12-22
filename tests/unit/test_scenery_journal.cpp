@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "editor/sceneryJournal.hpp"
 #include "utilities/utilities.h"
 
@@ -18,7 +19,7 @@ namespace fs = std::filesystem;
 // a scenery folder of its own in the build folder, removed when the test ends
 struct ScratchFolder
 {
-	fs::path path{fs::path{EU07_UNIT_TESTS_SCRATCH} / "scenery_journal_test"};
+	fs::path path{test::scratch_path("scenery_journal")};
 	ScratchFolder()
 	{
 		std::error_code error;
@@ -55,7 +56,7 @@ void save(fs::path const &folder, std::vector<std::pair<std::string, std::string
 		if (fs::exists(folder / name))
 			before = read(folder / name);
 		write(folder / name, text);
-		saved.emplace_back(scenery_journal::SavedFile{name, before});
+		saved.emplace_back(name, before);
 	}
 	scenery_journal::NoteSaved(folder / "test.scn", saved);
 }

@@ -141,7 +141,53 @@ double footOnFlat(heightmap::modifier const &Modifier) {
 	return 20.0;
 }
 
+// as keptOnFlat() with the place of each probe, along the ray at X, but the ground read as the cut of the track bed reads it: from
+// a grid of 2 m, each of its quads cut into two triangles as chunk_data::height_in() cuts it, which can't follow the 3 m wave of the
+// bumps
+double keptOnGrid(heightmap::modifier const &Modifier, double const X) {
+	heightmap::modifier_shape const shape{Modifier};
+	auto const &point{Modifier.points.front()};
+	auto const ground = [&shape](double const Gx, double const Gz) {
+		auto const found{shape.evaluate(Gx, Gz, 0.0)};
+		return found.has_value() ? found->height : 0.0;
+	};
+	auto const probe = [&ground, &point, X](double const Offset) -> std::optional<heightmap::SlopeProbe> {
+		glm::dvec2 const at{X, point.half_width + Offset};
+		auto const x0{2.0 * std::floor(at.x / 2.0)};
+		auto const z0{2.0 * std::floor(at.y / 2.0)};
+		auto const tx{(at.x - x0) / 2.0};
+		auto const tz{(at.y - z0) / 2.0};
+		if (tx + tz <= 1.0) {
+			auto const h00{ground(x0, z0)};
+			return heightmap::SlopeProbe{h00 + tx * (ground(x0 + 2.0, z0) - h00) + tz * (ground(x0, z0 + 2.0) - h00), at};
+		}
+		auto const h11{ground(x0 + 2.0, z0 + 2.0)};
+		return heightmap::SlopeProbe{h11 + (1.0 - tx) * (ground(x0, z0 + 2.0) - h11) + (1.0 - tz) * (ground(x0 + 2.0, z0) - h11), at};
+	};
+	return heightmap::SlopeKeptAlong(Modifier, point.formation, true, 0.15, 40, 0.5, probe);
+}
+
 } // namespace
+
+TEST_CASE("modifier shape: the bumps of a slope read from the grid of the ground are allowed for at any place") {
+	// roughness on a 3 m wave: between the points of the 2 m grid the ground is the interpolation of the bumps beside the probe,
+	// not the bump at it, so the tolerance can't be the bump at the probe alone. With it, 0.5 m of roughness ended the slope at the
+	// first probe in places, and 0.3 m a metre before the slope with no place given (eu07/maszyna#967)
+	for (double const roughness : {0.3, 0.5}) {
+		auto designed{straightModifier(3.0)};
+		designed.natural = {.wander = 0.0, .scale = 12.0, .gentler = 0.0, .soften = 0.0, .roughness = roughness};
+		auto const unplaced{keptOnFlat(designed, true)};
+		for (int step = 0; step < 400; ++step) {
+			auto const x{5.0 + 0.225 * step};
+			CAPTURE(roughness);
+			CAPTURE(x);
+			auto const kept{keptOnGrid(designed, x)};
+			CHECK(kept >= unplaced - 0.5);
+			// the slope is designed to meet the ground 5.25 m out of the edge; the bumps may carry it a metre further, not more
+			CHECK(kept <= 5.25 + 1.0);
+		}
+	}
+}
 
 TEST_CASE("modifier shape: the slope is followed out to its foot, its rounding and its natural shape allowed for") {
 	// 3 m at 1:1.5 with the bend of 1.5 m eased in: the slope meets the ground 5.25 m out of the edge, its foot rounded off before

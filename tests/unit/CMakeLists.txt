@@ -23,6 +23,8 @@ add_executable(${UNIT_TESTS_NAME}
 	engine_stubs.cpp
 	editor_stubs.cpp
 	world_stubs.cpp
+	catenary_scene_world.cpp
+	freed_memory.cpp
 	# the messages of the network as they come from another machine (test_network_message.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
@@ -119,6 +121,22 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
 	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenemodelentries.cpp"
+	# the event launchers and the models laid along curves as the sceneries define them, on stand-ins of the other nodes
+	scenery_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/world/EvLaunch.cpp"
+	"${CMAKE_SOURCE_DIR}/world/Sweep.cpp"
+	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
+	# the layers of a scenery opened in the editor and their save (test_scenelayers_save_characterisation.cpp), on the same stand-ins
+	"${CMAKE_SOURCE_DIR}/scene/scenelayers.cpp"
+	"${CMAKE_SOURCE_DIR}/scene/scenelayerssave.cpp"
+	# the controls of the cabs, on stand-ins of the sounds and the submodels (test_gauge_load_characterisation.cpp)
+	gauge_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/vehicle/Gauge.cpp"
+	# the lights gathered around the camera and the maps of the sky held back by the scenery, on stand-ins of what they go through
+	# (test_local_lights_characterisation.cpp, test_sky_occlusion_characterisation.cpp)
+	light_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary
@@ -138,6 +156,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
+	# and the scene of the catenary put together from its files, in the world of catenary_scene_world.cpp (test_catenary_scene_*.cpp)
+	"${CMAKE_SOURCE_DIR}/world/catenary_scene.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
 	"${CMAKE_SOURCE_DIR}/rendering/common/shadersource.cpp"
 	# and the cadastral parcels of ULDK read and joined
@@ -159,6 +179,8 @@ add_executable(${UNIT_TESTS_NAME}
 	# the planes of the view frustum far from the zero of the world (test_frustum.cpp), with the matrix stack they read
 	"${CMAKE_SOURCE_DIR}/rendering/frustum.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/openglmatrixstack.cpp"
+	# the hints for the driver and what the AI does for them (test_driver_hints_characterisation.cpp), with the rest of the driver stood in for
+	"${CMAKE_SOURCE_DIR}/application/driverhints.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"
@@ -167,6 +189,8 @@ add_executable(${UNIT_TESTS_NAME}
 
 # the core library brings the game's build settings along
 target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_core)
+# the document, the command line and the window of eu07-package (test_package_tool.cpp)
+target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_package_tool)
 # eu07_core is compiled for link-time optimization with USE_LTO (CMakeLists.txt): without it here MSVC meets those objects in
 # a link without /LTCG and restarts the link with it, after a warning
 if(USE_LTO)

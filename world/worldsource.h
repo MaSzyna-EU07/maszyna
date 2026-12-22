@@ -165,8 +165,13 @@ std::string PackageFolder(std::string const &sceneryFolder, package const &heade
 // the folders there are of the packages of the maps whose first include opens the file: those named by PackageFolder(), in the order
 // of their names, then the one named by folder_name(), as packages were named before
 std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::string const &file);
+// the file of the key of the run of the package in the folder (package::key), kept beside the shared segments of the logic in the folder
+// logic/ of the sceneries rather than in the package: the key depends on the scenario and the build which made the package, the
+// package's bytes don't. WriteKey() writes it with the source hash of the package, which it holds for that package only
+std::string KeyFile(std::string const &sceneryFolder, std::string const &packageFolder);
+bool WriteKey(std::string const &File, package const &Package);
 // the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
-// (PackageFolder()), which split() can take over (earlier_package())
+// (PackageFolder()), which split() can take over (earlier_package()), with their keys kept (KeyFile())
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);
 // the file of a region in the folder of the package; region 0 is the file of the statements of the whole package. .scm in the text
 // form, .eu07 in the binary one
@@ -220,8 +225,42 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 // writes the bytes of the file (Name: relative to the folder of the sceneries) into its stored file (Path), unless that holds them
 // already; counted into Counts. returns the empty string on success, the reason of the failure otherwise
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
-// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
+// the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read. of a stored scenario
+// (StoreScenario()), its text with the runs put back from the packages, their line ends "\n"
 bool ReadStoredFile(std::string const &path, std::string &bytes);
+// the name and the bytes of the file a stored file holds, from the bytes of the stored file. returns the empty string on success, the
+// reason why it can't be read otherwise
+std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes);
+// writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
+// Counts. returns the empty string on success, the reason of the failure otherwise
+std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
+// the bytes of the file; false if it can't be read
+bool ReadBytes(std::string const &path, std::string &bytes);
+// a package of the scenario for its stored scenario: its folder relative to the folder of the sceneries, and the text it stands for
+struct stored_run {
+	std::string folder;
+	std::string standsFor;
+};
+// the stored scenario (docs/world-format-eu07.md, section 13, "The stored scenario"): the scenario file (Name: relative to the folder
+// of the sceneries) into its stored file (Path), so that the scenario loads with its file gone too, unless that holds the same already.
+// what isn't of a run of the packages (Runs) is held as text, its line ends "\n"; each place the scenario has the text a package
+// stands for, by the name of the package. counted into Counts; returns the empty string on success, the reason of the failure otherwise
+std::string StoreScenario(std::string const &path, std::string_view name, std::string_view bytes, std::vector<stored_run> const &runs, write_counts &counts);
+// the packages of the stored scenario of the file (Path), each with the text it stands for now, in the order the scenario has them and
+// each once: what StoreScenario() takes to store the scenario anew, as the editor saved it. returns the empty string on success, the
+// reason of the failure otherwise
+std::string StoredScenarioRuns(std::string const &path, std::vector<stored_run> &runs);
+// where a file of the folder of the sceneries is on the disk (FileOnDisk())
+using disk_path = std::function<std::string(std::string const &)>;
+// the scenario (relative to the folder of the sceneries) is stored only: its file isn't there, and its stored scenario is. a starter's
+// copy of it ($ ahead of its name) is taken for the scenario it was made of
+bool StoredOnly(std::string const &sceneryFolder, std::string_view scenario, disk_path const &onDisk);
+// the text of the scenario (relative to the folder of the sceneries): of its file, or of its stored scenario where the file isn't there
+// (eu07 -scenario-text). false if neither can be read
+bool ScenarioText(std::string const &sceneryFolder, std::string_view scenario, disk_path const &onDisk, std::string &bytes);
+// the scenarios that are stored only (StoredOnly()) of the folder source/files/ of the folder of the sceneries, relative to that, in the
+// order of their names: those the launcher lists beside the scenario files. not a starter's copy
+std::vector<std::string> StoredOnlyScenarios(std::string const &sceneryFolder, disk_path const &onDisk);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order
@@ -243,5 +282,44 @@ world_logic_cache::load_settings MapSettings();
 // their only source, read in place of them whatever its stamps (substitute()), and the compiler doesn't write it anew from a load
 // without them
 bool Standalone(package const &header);
+
+// the files of a package read from their bytes alone, for the tool which shows them and edits the runs (tools/package)
+
+// whether a line of the text starts with the mark of the runs (//$x), which a run of a package can't hold: read from the text form,
+// the line would be taken for the start of a run
+bool HoldsRunMark(std::string_view text);
+// what a package file of either form says: the header as read_header() gives it (the text it stands for of the binary form only, a
+// file of its own in the text form), its version, the count of its runs and the files of its regions
+struct PackageFile {
+	package header;
+	int version{0};
+	std::uint64_t runs{0};
+	std::vector<std::string> regions;
+};
+// returns the empty string on success, the reason why the bytes can't be read otherwise
+std::string ReadPackageFile(std::string_view bytes, PackageFile &result);
+// a run of a region file: its place in the order of the package, the file of the map it was read from (run::layer) and its text
+struct RegionRun {
+	std::size_t index{0};
+	std::string layer;
+	std::string text;
+};
+// a region file: of the surroundings or the logic, the region (or the tile), and its runs in their order. the binary form holds the
+// region; the text form doesn't, its name does
+struct RegionFile {
+	bool surroundings{false};
+	std::uint64_t region{0};
+	std::vector<RegionRun> runs;
+};
+// the runs of the bytes of a region file of either form. returns the empty string on success, the reason why it can't be read otherwise
+std::string ReadRegionFile(std::string bytes, RegionFile &result);
+// the runs as the region file of the text form holds them, each after its mark line
+std::string RegionFileText(std::vector<RegionRun> const &runs);
+
+// whether one of the include directives of the scenario (its text, not that of the files it includes) opens a file of the folder of
+// the sceneries with a package (PackageFolders()) which can be read there: it stands for a part of the text of the scenario, and it is
+// current or its map files are gone (Standalone()). such a scenario is read from its packages with world.source.read; the memo of the
+// stamps (world_logic_cache::use_stamp_memo()) is to be set first
+bool IncludesPackages(std::string const &sceneryFolder, std::string const &scenarioText);
 
 } // namespace world_source
