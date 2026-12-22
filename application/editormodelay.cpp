@@ -2036,6 +2036,46 @@ void editor_mode::lay_click()
 	tool.modes.push_back(tool.mode);
 }
 
+// the tracks laid between the free ends, with a jump of the curvature between two arcs told of
+std::string editor_mode::laid_arcs_note(std::vector<TTrack *> const &created, editor_track::snap_target const &End) const
+{
+	auto const &tool{m_lay};
+	std::vector<std::pair<TTrack *, bool>> run;
+	if (tool.start.track != nullptr && tool.start.track->eType == tt_Normal)
+		run.emplace_back(tool.start.track, tool.start.point.kind == editor_track::point_kind::end);
+	for (auto *track : created)
+		run.emplace_back(track, true);
+	if (End.track != nullptr && End.track->eType == tt_Normal)
+		run.emplace_back(End.track, End.point.kind == editor_track::point_kind::start);
+	editor_track::curve curve;
+	if (run.size() > created.size() && editor_track::analyse_curve(run, m_route.design.norms.gauge, curve) && curve.compound)
+		for (std::size_t i = 1; i < curve.arcs.size(); ++i)
+			if (curve.arcs[i].transition < 1.0)
+				return "\n" + format(STR_C("Compound curve: R %.0f m meets R %.0f m with no transition curve between them"), curve.arcs[i - 1].radius, curve.arcs[i].radius);
+	return {};
+}
+
+// what the status tells of the tracks laid: their curves, the changes of the curvature, what isn't as it should be
+void editor_mode::lay_status_laid(std::vector<TTrack *> const &created, std::vector<segment_data> const &pieces, lay_line_plan const &plan, editor_track::snap_target const &End, double const length, std::string const &error, std::optional<alignment::lay_result> const &eased)
+{
+	auto &tool{m_lay};
+	tool.status = format(STR_P("Laid %.1f m of track in %zu piece, Ctrl+Z takes it back", "Laid %.1f m of track in %zu pieces, Ctrl+Z takes it back", static_cast<long long>(created.size())), length, created.size());
+	if (false == error.empty())
+		tool.status += "\n" + error;
+	if (eased.has_value() && eased->compound)
+		tool.status += "\n" + format(STR_C("Compound curve: R %.0f m goes on into R %.0f m through a transition curve of %.0f m"), eased->from_radius, eased->radius, eased->entry);
+	// the curves next to the free ends going on from the curves of their tracks
+	if (plan.shape.valid)
+		for (auto const &curve : plan.shape.curves)
+			if (auto const on{curve_goes_on(curve)}; false == on.empty())
+				tool.status += "\n" + format(STR_C("Curve %d %s"), curve.vertex + 1, on.c_str());
+	if (eased.has_value() && false == eased->note.empty())
+		tool.status += "\n" + eased->note;
+	for (auto const &warning : switch_exit_warnings(tool.start.track, tool.points.front(), End.track, End.position, pieces))
+		tool.status += "\n" + warning;
+	tool.status += laid_arcs_note(created, End);
+}
+
 void editor_mode::lay_finish(editor_track::snap_target const &End)
 {
 	auto &tool{m_lay};
@@ -2079,37 +2119,7 @@ void editor_mode::lay_finish(editor_track::snap_target const &End)
 		first_step_done(first_step::bend);
 	if (End.track != nullptr)
 		first_step_done(first_step::join);
-	tool.status = format(STR_P("Laid %.1f m of track in %zu piece, Ctrl+Z takes it back", "Laid %.1f m of track in %zu pieces, Ctrl+Z takes it back", static_cast<long long>(created.size())), length, created.size());
-	if (false == error.empty())
-		tool.status += "\n" + error;
-	if (eased.has_value() && eased->compound)
-		tool.status += "\n" + format(STR_C("Compound curve: R %.0f m goes on into R %.0f m through a transition curve of %.0f m"), eased->from_radius, eased->radius, eased->entry);
-	// the curves next to the free ends going on from the curves of their tracks
-	if (plan.shape.valid)
-		for (auto const &curve : plan.shape.curves)
-			if (auto const on{curve_goes_on(curve)}; false == on.empty())
-				tool.status += "\n" + format(STR_C("Curve %d %s"), curve.vertex + 1, on.c_str());
-	if (eased.has_value() && false == eased->note.empty())
-		tool.status += "\n" + eased->note;
-	for (auto const &warning : switch_exit_warnings(tool.start.track, tool.points.front(), End.track, End.position, pieces))
-		tool.status += "\n" + warning;
-	{
-		std::vector<std::pair<TTrack *, bool>> run;
-		if (tool.start.track != nullptr && tool.start.track->eType == tt_Normal)
-			run.emplace_back(tool.start.track, tool.start.point.kind == editor_track::point_kind::end);
-		for (auto *track : created)
-			run.emplace_back(track, true);
-		if (End.track != nullptr && End.track->eType == tt_Normal)
-			run.emplace_back(End.track, End.point.kind == editor_track::point_kind::start);
-		editor_track::curve curve;
-		if (run.size() > created.size() && editor_track::analyse_curve(run, m_route.design.norms.gauge, curve) && curve.compound)
-			for (std::size_t i = 1; i < curve.arcs.size(); ++i)
-				if (curve.arcs[i].transition < 1.0)
-				{
-					tool.status += "\n" + format(STR_C("Compound curve: R %.0f m meets R %.0f m with no transition curve between them"), curve.arcs[i - 1].radius, curve.arcs[i].radius);
-					break;
-				}
-	}
+	lay_status_laid(created, pieces, plan, End, length, error, eased);
 	if (scene::Layers.active() == null_handle && style == nullptr)
 		tool.status += "\n" + STR("The scenery isn't opened for editing: new track won't be saved");
 	m_node = created.back();
