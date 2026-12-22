@@ -778,6 +778,10 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the blades of grass lit as blades: rounded across, the sun through them seen against it, a darker
     // root and the colour in patches a few metres across (grass_plant.glsl). false: lit as the ground under them, as before
     bool gfx_grass_light = false;
+    // (opengl 4.6, vulkan 1.4) the blades of grass lit as the ground under them (gfx.grass.light off) are shaded by the sward, the
+    // deeper down a blade and the lower the sun the more, their colour is brought down to what a leaf reflects and they have
+    // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
+    bool gfx_grass_shade = true;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -974,6 +978,9 @@ struct global_settings {
     // layers of its normal map, reflecting the scene and the sky with the fresnel of water, seen through as deep as it is and fading
     // out at the shore. off: the water drawn as before
     bool gfx_water_realistic { false };
+    // the fog over the water of the scenery (water_fog): the map of the water around the camera is kept for the renderers
+    // (gfx::water_surroundings), which don't draw the fog yet; no: no map
+    bool gfx_water_fog { false };
     // the occlusion of the sky and of the sun by the scenery around the camera (opengl 4.6 and vulkan, gfx::sky_occlusion, the track T):
     // tunnels, the ground under bridges and roofs, cuttings and the foot of slopes are dark by their geometry, worked out in the
     // background from the scenery seen from above. 0 off (nothing is occluded), 1 low (256 m around the camera, texels of 1 m),

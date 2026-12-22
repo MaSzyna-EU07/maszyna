@@ -625,6 +625,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
             JointCabs ? false : // internal view, all cabs share the model so hide them 'all'
             simulation::Train->iCabn != cabidx; // internal view, hide occupied cab and show others
     }
+    // a load lying on more than one wagon, bent along the row
+    updateContinuousLoad();
     // the parts the editor shows moving, over what the vehicle has set
     editorPoses.Apply();
 }

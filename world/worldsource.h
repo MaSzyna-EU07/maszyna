@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "world/worldlogiccache.h"
+#include "world/worldsourcerecord.h"
 
 // the source of the world format on the plane body (docs/world-format-eu07.md, sections 7 and 13): the map of a scenario in packages,
 // split into files by the regions of its logic, in the syntax of .scn. the scenario file stays as it is: its trainsets, its events and
@@ -45,6 +46,9 @@ struct run {
 	// a template it includes) and for the rotation the map leaves after it. written after the number of the run on its mark line, so
 	// that the editor reads the files of the map from the package and "Export to .scn" writes them anew (world/worldsourceeditor.h)
 	std::string layer;
+	// what its text is made of, for whoever has it so (an editor of the records themselves): written as they are, the text being theirs
+	// (world_source_record::Text()). none: made of the text as it is written
+	std::vector<world_source_record::Piece> pieces{};
 
 	friend bool operator==(run const &, run const &) = default;
 };
@@ -86,6 +90,13 @@ struct package {
 	// the form of its files: binary (version 5, world/worldsourcebinary.h), as written with world.binary.standalone, or the text of
 	// versions 3 and 4. read_header() and ReadPackage() set it, and write() writes the package in it
 	bool binary{false};
+	// a package of the binary form written in the newest version whatever it was before and whatever it holds: each run as its pieces,
+	// its statements of the types of records as records and what is left of it as pieces of text. the files of the regions which aren't
+	// there in that version are written too, whichever regions are asked for, so that no mixture of versions stays behind. a save of an
+	// editor asks for it; a compile writes what its settings say
+	bool newest{false};
+// the version write() gives a package asked for in the newest one
+inline constexpr int newest_version{static_cast<int>(world_source_record::record_version)};
 };
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read

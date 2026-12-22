@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "scene/sn_utils.h"
 #include "model/ktx2.h"
+#include "model/tga.h"
 #include "rendering/flip-s3tc.h"
 #include "rendering/common/texturealpha.h"
 #include "stb/stb_image.h"
@@ -713,13 +714,14 @@ texture_source::load() {
     if( ( data_state == resource_state::good )
      || ( ( data_state == resource_state::loading ) && ( request != nullptr ) ) ) {
 
-        // verify texture size
+        // verify texture size. the textures the engine makes itself are only stubs here, their size is no fault of the data
+        auto const enginemade { type == "internalsrc:" };
         if( clamp_power_of_two(data_width) != data_width || clamp_power_of_two(data_height) != data_height ) {
-            if( name != "logo" ) {
+            if( name != "logo" && false == enginemade ) {
                 WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't powers of 2", logtype::texture );
             }
         }
-        if( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) {
+        if( false == enginemade && ( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) ) {
             WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't multiples of 4", logtype::texture );
         }
 
@@ -1372,18 +1374,13 @@ texture_source::describe_TGA() {
         return;
     }
     std::ifstream file( path, std::ios::binary );
-    std::array<unsigned char, 18> header {};
-    file.read( reinterpret_cast<char *>( header.data() ), header.size() );
-    int const bytesperpixel { header[ 16 ] / 8 };
-    unsigned int width = header[ 13 ] * 256 + header[ 12 ];
-    unsigned int height = header[ 15 ] * 256 + header[ 14 ];
-    if( ( false == file.good() )
-     || ( width == 0 ) || ( height == 0 )
-     || ( bytesperpixel != 1 && bytesperpixel != 3 && bytesperpixel != 4 )
-     || ( header[ 2 ] != 2 && header[ 2 ] != 10 ) ) {
+    auto const header { tga::ReadHeader( file ) };
+    if( false == header.has_value() ) {
         data_state = resource_state::failed;
         return;
     }
+    auto width { header->width };
+    auto height { header->height };
     // the size downsize() leaves, and the textures load_TGA() turns down
     auto const limit { static_cast<unsigned int>( max_size() ) };
     if( false == contains( traits, 'r' ) ) {
@@ -1400,7 +1397,7 @@ texture_source::describe_TGA() {
     data_height = height;
     data_mapcount = 1;
     data_format = GL_BGRA;
-    data_components = ( bytesperpixel == 4 ? GL_RGBA : GL_RGB );
+    data_components = ( header->bytesPerPixel == 4 ? GL_RGBA : GL_RGB );
 
     request = std::make_shared<texture_request>();
     request->tga.decoded = true;
@@ -1416,127 +1413,17 @@ texture_source::describe_TGA() {
 void
 texture_source::load_TGA( std::string const &Path ) {
 
-    std::ifstream file( Path, std::ios::binary ); file.unsetf( std::ios::skipws );
-
-    // Read the header of the TGA, compare it with the known headers for compressed and uncompressed TGAs
-    unsigned char tgaheader[ 18 ] {}; // a file shorter than the header leaves it empty: no size
-    file.read( (char *)tgaheader, sizeof( unsigned char ) * 18 );
-
-    while( tgaheader[ 0 ] > 0 ) {
-        --tgaheader[ 0 ];
-
-        unsigned char temp;
-        file.read( (char *)&temp, sizeof( unsigned char ) );
-    }
-
-    data_width = tgaheader[ 13 ] * 256 + tgaheader[ 12 ];
-    data_height = tgaheader[ 15 ] * 256 + tgaheader[ 14 ];
-    int const bytesperpixel = tgaheader[ 16 ] / 8;
-
-    // check whether width, height an BitsPerPixel are valid
-    if( data_width <= 0
-     || data_height <= 0
-     || ( bytesperpixel != 1 && bytesperpixel != 3 && bytesperpixel != 4 ) ) {
-
+    std::ifstream file( Path, std::ios::binary );
+    auto const header { tga::ReadHeader( file ) };
+    if( false == header.has_value() ) {
         data_state = resource_state::failed;
         return;
     }
+    data_width = header->width;
+    data_height = header->height;
+    tga::ReadTexels( file, *header, data );
 
-    // allocate the data buffer. 65535 by 65535 pixels don't fit an int
-    std::size_t const pixelcount = std::size_t( data_width ) * data_height;
-    std::size_t const datasize = pixelcount * 4;
-	data.resize(datasize);
-
-    // call the appropriate loader-routine
-    if( tgaheader[ 2 ] == 2 ) {
-        // uncompressed TGA
-        if( bytesperpixel == 4 ) {
-            // read the data directly
-            file.read( reinterpret_cast<char*>( &data[0] ), datasize );
-        }
-        else {
-            // rgb or greyscale image, expand to bgra
-            unsigned char buffer[ 4 ] = { 255, 255, 255, 255 }; // alpha channel will be white
-
-            auto *datapointer = (unsigned int*)&data[0];
-            auto *bufferpointer = (unsigned int*)&buffer[ 0 ];
-
-            for( std::size_t i = 0; i < pixelcount; ++i ) {
-
-                file.read( (char *)&buffer[ 0 ], sizeof( unsigned char ) * bytesperpixel );
-                if( bytesperpixel == 1 ) {
-                    // expand greyscale data
-                    buffer[ 1 ] = buffer[ 0 ];
-                    buffer[ 2 ] = buffer[ 0 ];
-                }
-                // copy all four values in one operation
-                *datapointer = *bufferpointer;
-                ++datapointer;
-            }
-        }
-    }
-    else if( tgaheader[ 2 ] == 10 ) {
-        // compressed TGA. a packet is cut at the end of the image, and the reading stops at the end of the file: a run past
-        // either (a file damaged or cut short) would write past the image
-        std::size_t currentpixel = 0;
-
-        unsigned char buffer[ 4 ] = { 255, 255, 255, 255 };
-
-        auto *datapointer = (unsigned int *)&data[0];
-        auto *bufferpointer = (unsigned int *)&buffer[ 0 ];
-
-        do {
-            unsigned char chunkheader = 0;
-
-            file.read( (char *)&chunkheader, sizeof( unsigned char ) );
-
-            if( (chunkheader & 0x80 ) == 0 ) {
-                // if the high bit is not set, it means it is the number of RAW color packets, plus 1
-                for( int i = 0; ( i <= chunkheader ) && ( currentpixel < pixelcount ); ++i ) {
-
-                    file.read( (char *)&buffer[ 0 ], bytesperpixel );
-
-                    if( bytesperpixel == 1 ) {
-                        // expand greyscale data
-                        buffer[ 1 ] = buffer[ 0 ];
-                        buffer[ 2 ] = buffer[ 0 ];
-                    }
-                    // copy all four values in one operation
-                    *datapointer = *bufferpointer;
-
-                    ++datapointer;
-                    ++currentpixel;
-                }
-            }
-            else {
-                // rle chunk, the color supplied afterwards is reapeated header + 1 times (not including the highest bit)
-                chunkheader &= ~0x80;
-                // read the current color
-                file.read( (char *)&buffer[ 0 ], bytesperpixel );
-
-                if( bytesperpixel == 1 ) {
-                    // expand greyscale data
-                    buffer[ 1 ] = buffer[ 0 ];
-                    buffer[ 2 ] = buffer[ 0 ];
-                }
-                // copy the color into the image data as many times as dictated
-                for( int i = 0; ( i <= chunkheader ) && ( currentpixel < pixelcount ); ++i ) {
-
-                    *datapointer = *bufferpointer;
-                    ++datapointer;
-                    ++currentpixel;
-                }
-            }
-
-        } while( ( currentpixel < pixelcount ) && file );
-    }
-    else {
-        // unrecognized TGA sub-type
-        data_state = resource_state::failed;
-        return;
-    }
-
-    if( ( tgaheader[ 17 ] & 0x20 ) != 0 ) {
+    if( header->topFirst ) {
         // normally origin is bottom-left
         // if byte 17 bit 5 is set, it is top-left and needs flip
         flip_vertical();
@@ -1557,7 +1444,7 @@ texture_source::load_TGA( std::string const &Path ) {
     data_mapcount = 1;
     data_format = GL_BGRA;
     data_components =
-        bytesperpixel == 4 ? GL_RGBA : GL_RGB;
+        header->bytesPerPixel == 4 ? GL_RGBA : GL_RGB;
     data_state = resource_state::good;
 
     return;

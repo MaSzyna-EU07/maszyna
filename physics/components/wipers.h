@@ -122,6 +122,10 @@ class Wipers
 	// the handle on the drive of a pneumatic wiper held: it strokes out and back while held, and ends the stroke it is on
 	// when let go. only a pneumatic wiper whose air doesn't drive it now moves by hand
 	void HoldHandle(int wiper, bool state) { handleHeld[wiper] = state; }
+	// the handle dragged with the mouse (drag: of its wiperNdrive: in the .mmd) towards the given position, 0 parked .. 1 at
+	// the far end: the wiper follows it no faster than a stroke in ManualTime, and stays where the handle is let go (nullopt).
+	// as the handle held, it moves only a pneumatic wiper whose air doesn't drive it now
+	void DragHandle(int wiper, std::optional<double> position) { handleDrag[wiper] = position; }
 
 	// the step of the arms, by dt [s]; returns what each did
 	std::vector<WiperMotion> const &Update(WiperSupply const &supply, double dt);
@@ -158,6 +162,7 @@ class Wipers
 	bool isActive(int wiper, WiperSupply const &supply) const;
 	WiperMotion stepDriven(Arm &arm, int wiper, bool active, double dt) const;
 	void stepByHand(Arm &arm, bool held, double dt) const;
+	void stepDragged(Arm &arm, double target, double dt) const;
 
 	std::vector<Arm> arms;
 	std::vector<WiperMotion> motions;
@@ -165,6 +170,7 @@ class Wipers
 	std::array<int, controlCount> selectors{};
 	std::array<bool, controlCount> cutOff{};
 	std::array<bool, controlCount> handleHeld{};
+	std::array<std::optional<double>, controlCount> handleDrag{};
 };
 
 } // namespace physics

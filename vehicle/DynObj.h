@@ -321,6 +321,13 @@ public:
     std::vector<vehicle_section> Sections; // table of recognized vehicle sections
     bool SectionLightsActive { false }; // flag indicating whether section lights were set.
     std::vector<vehicle_section *> SectionLoadOrder; // helper, activation/deactivation load chunk sequence
+    // a piece of a load lying on a row of wagons, such as long rails (continuousload.h)
+    struct ContinuousLoadPart {
+        TSubModel *submodel { nullptr };
+        glm::mat4 parents { 1.f }; // the transforms of the submodels above it, from the root of the load model down
+    };
+    std::vector<ContinuousLoadPart> continuousLoadPieces;
+    std::vector<ContinuousLoadPart> continuousLoadFarPieces; // their versions seen from afar, one for each piece, null where there's none
 
 private:
     // zmienne i metody do animacji submodeli; Ra: sprzatam animacje w pojeździe
@@ -391,9 +398,8 @@ private:
 	std::vector<double> dWiperPos;
 	std::vector<bool> wiperDirection;
 	// the cab the masks of the glasses are read in (1 the front one, -1 the rear one, 0 none): the one the vehicle is driven from,
-	// or with CabWipers (WiperMaskByCab()) the one the crew is in, the cab drawn
+	// or with CabWipers the one the crew is in, the cab drawn
 	int WiperMaskCab() const;
-	bool WiperMaskByCab() const;
 	// the wiper each channel of the masks follows (R, G, B, A), -1 none, read in Cab (Wipers::MaskChannelWiper())
 	std::array<int, 4> WiperMaskChannels( int const Cab ) const;
     double NoVoltTime { 0 }; // czas od utraty zasilania
@@ -858,6 +864,12 @@ private:
     void LoadUpdate();
     void update_load_sections();
     void update_load_visibility();
+    // the coupled wagons carrying the same load lying on more than one of them, this one among them, in the order they are coupled
+    std::vector<TDynamicObject *> continuousLoadRow();
+    // sets the pieces of such a load this wagon draws along the row, before the load is drawn
+    void updateContinuousLoad();
+    void findContinuousLoadPieces();
+    bool continuousLoadShort { false }; // the load model has too few pieces for the wagon, said in the log
     void update_load_offset();
     void shuffle_load_order();
     void update_destinations();
@@ -897,6 +909,8 @@ private:
     void EndKinematic();
     double KinematicTickTime() const { return kinematic.time; }
 private:
+    // whether the masks of the glasses follow the wipers of the cab the crew is in (CabWipers), not those of the activated one
+    bool wiperMaskByCab() const;
     // what the move of the vehicle along the tracks in the stage after the movement (UpdateAfterMovement()) touches, when the
     // stage before it ended with Stage: so that vehicle_table::update_movement() can make it ahead of that stage, on the thread
     // of the group of the vehicle
