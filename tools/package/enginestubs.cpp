@@ -46,9 +46,18 @@ global_settings &global_settings_detail::make() {
 	return settings;
 }
 
+namespace {
+// set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted) {
+	logMuted = Muted;
+}
+
 // the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
 void WriteLog(const char *str, logtype const, bool const isError) {
-	if (str == nullptr)
+	if (str == nullptr || logMuted)
 		return;
 	// the parser of the events says here what it makes of a statement (package_tool::CheckEvent())
 	package_tool::NoteLogLine(str, isError);

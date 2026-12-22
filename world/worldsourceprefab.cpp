@@ -314,6 +314,14 @@ constexpr std::size_t nesting_limit{16};
 
 } // namespace
 
+std::string_view NodeEnd(std::string_view const type) {
+	return node_end(type);
+}
+
+std::string_view StatementEnd(std::string_view const keyword) {
+	return statement_end(keyword);
+}
+
 std::uint64_t Hash(std::string_view const bytes) {
 	return world_logic_cache::fnv1a(bytes);
 }

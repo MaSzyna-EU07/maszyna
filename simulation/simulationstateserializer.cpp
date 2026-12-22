@@ -58,6 +58,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
 #include "world/worldtiles.h"
@@ -1133,6 +1135,32 @@ log_prefab_census() {
     }
 }
 
+// the census of the records the packages written hold, and of the statements which stay text, by their reasons and kinds: what is
+// still to become records (docs/world-format-eu07.md, section 13, "Records")
+void
+log_record_census() {
+
+    auto const census { world_source_record::TakeCensus() };
+    for( auto const &[ type, count ] : census.records ) {
+        WriteLog( std::format( "World source: the records: {} of the type {}", count, type ) );
+    }
+    for( auto const &[ reason, count ] : census.kept ) {
+        WriteLog( std::format( "World source: the records: {} statements stay text, {}", count, reason ) );
+    }
+    for( auto const &[ kind, count ] : census.untyped ) {
+        WriteLog( std::format( "World source: the records: {} statements of no type of records yet stay text: {}", count, kind ) );
+    }
+    if( census.moved > 0 ) {
+        WriteLog( std::format( "World source: the records: {} comments inside their statements moved ahead of them", census.moved ) );
+    }
+    if( census.dropped > 0 ) {
+        WriteLog( std::format( "World source: the records: {} words the game reads to no effect left out of their records, written in a comment ahead of them", census.dropped ) );
+    }
+    for( auto const &note : census.notes ) {
+        WriteLog( std::format( "World source: the records: {}", note ) );
+    }
+}
+
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
 // scenario changed of them on the way (config)
 std::uint64_t
@@ -1386,6 +1414,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     }
     world_source::split_result result;
     static_cast<void>( world_source_prefab::TakeCensus() );
+    static_cast<void>( world_source_record::TakeCensus() );
     if( auto const failure { world_source::split( Tape, Files, Loading.statements, read_scenery_file, result, Loading.surroundings, &earlier ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", Loading.scenariofile, failure ) );
         Loading.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
@@ -1442,6 +1471,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         Loading.cachefiles.emplace_back( folder );
     }
     log_prefab_census();
+    log_record_census();
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
     if( true == Global.world_binary_standalone ) {
@@ -1820,6 +1850,9 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // on, the editor's map store's too, for the parser to read their templates from their definitions
     world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
     world_source_prefab::Forget();
+    // and the statements of the types of records as records (version 7), checked by the game's own reading of them
+    world_source_checks::Register();
+    world_source_record::MakeRecords( Global.world_binary_standalone );
     if( true == Global.editor_session ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );
