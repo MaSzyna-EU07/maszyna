@@ -148,7 +148,7 @@ existing data.
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
-  (fix/ai-de-notching-by-current). On a diesel-electric whose main circuit has overcurrent relays of its own
+  (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
   at every look, whatever the current. With a heavy train under about 10 km/h the current of a high position goes on
   rising for seconds as the engine runs up, a relay of the ST43 tripped at 1250 A, the AI took the controller to 0 and
