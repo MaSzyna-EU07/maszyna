@@ -2206,227 +2206,282 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 	return hints;
 }
 
+namespace
+{
+// the azimuth of the way from one point to the other, in deg from the north
+double azimuth_of(glm::dvec3 const &From, glm::dvec3 const &To)
+{
+	auto const degrees{glm::degrees(std::atan2(To.x - From.x, To.z - From.z))};
+	return degrees < 0.0 ? degrees + 360.0 : degrees;
+}
+
+// of a list of warnings only the first one by the cursor, the panel lists them all
+std::string first_told(std::string const &Lines)
+{
+	auto const end{Lines.find('\n')};
+	if (end == std::string::npos)
+		return Lines;
+	auto const more{static_cast<std::size_t>(std::count(Lines.begin() + end, Lines.end(), '\n'))};
+	return Lines.substr(0, end) + "\n" + format(STR_P("and %zu more, in the panel", "and %zu more, in the panel", static_cast<long long>(more)), more);
+}
+} // namespace
+
+// the track dragged out of a free end: its length and radius, what it joins, the warnings
+std::string editor_mode::extend_readout() const
+{
+	double length{0.0};
+	double radius{0.0};
+	auto const pieces{extend_preview()};
+	for (auto const &piece : pieces)
+	{
+		length += bezier{piece}.plan_length();
+		if (piece.radius != 0.0f && (radius == 0.0 || std::abs(piece.radius) < radius))
+			radius = std::abs(piece.radius);
+	}
+	if (m_eased_last.has_value() && false == m_eased_last->pieces.empty())
+		radius = m_eased_last->radius;
+	editor_track::snap_target target;
+	auto const snapped{extend_snap(target) && target.track != nullptr};
+	editor_track::branch_link link;
+	std::string reason;
+	if (plan_branch_link(link, reason))
+		return link_summary(target, link, editor_track::branch_radius(m_extend.track->m_paths[1]));
+	if (snapped && pieces.empty())
+		return format(STR_C("no track fits to the end of %s"), name_of(*target.track).c_str());
+	auto text{radius > 0.0 ? format("L %.2f m   R %.0f m", length, radius) + speed_of(radius, laying_norms()) : format("L %.2f m   %s", length, STR_C("straight"))};
+	if (auto const eased{eased_of(m_eased_last)}; false == eased.empty())
+		text += "\n" + eased;
+	text += "\n" + design_speed_of(m_extend.track, snapped ? target.track : nullptr);
+	if (auto const vertical{vertical_of(pieces)}; false == vertical.empty())
+		text += "\n" + vertical;
+	if (snapped)
+		text += "\n" + format(STR_C("joins %s"), name_of(*target.track).c_str());
+	for (auto const &warning : switch_exit_warnings(m_extend.track, m_extend.point, snapped ? target.track : nullptr, target.position, pieces))
+		text += "\n" + warning;
+	if (false == reason.empty())
+		text += "\n" + reason;
+	return text + "\n" + track_shaping(snapped);
+}
+
+// the line through the points clicked: the curve the cursor makes now, of the last bend, or the one traced
+std::string editor_mode::lay_curves_readout() const
+{
+	auto const &lay{m_lay};
+	auto const &plan{lay.plan};
+	auto text{format("L %.1f m", lay.preview_length)};
+	if (false == plan.shape.curves.empty())
+	{
+		auto const &curve{plan.shape.curves.back()};
+		text += "   " + curve_label(curve, laying_norms());
+		if (false == alignment::meets_norms(curve, plan.design))
+			text += "\n" + STR("this curve doesn't meet the norms, it's laid all the same");
+		// the curves next to the free ends going on from the curves of their tracks: the first and the last one
+		if (auto const on{curve_goes_on(plan.shape.curves.front())}; false == on.empty())
+			text += "\n" + on;
+		if (auto const on{curve_goes_on(curve)}; plan.shape.curves.size() > 1 && false == on.empty())
+			text += "\n" + on;
+	}
+	if (lay.mode == lay_mode::curve && false == plan.traces.empty() && false == plan.traces.back().offsets.empty())
+	{
+		auto const &trace{plan.traces.back()};
+		text += "\n" + format(STR_C("%zu points, departure %.0f cm, at most %.0f cm"), trace.points.size(), trace.rms * 100.0, trace.worst * 100.0);
+	}
+	auto const [from, to]{laying_ends()};
+	text += "\n" + design_speed_of(from, to);
+	if (auto const vertical{vertical_of(lay.preview)}; false == vertical.empty())
+		text += "\n" + vertical;
+	return text;
+}
+
+// the pieces laid with no line of curves: one layout or a join
+std::string editor_mode::lay_pieces_readout() const
+{
+	auto const &lay{m_lay};
+	std::string text;
+	double radius{0.0};
+	bool straight{false};
+	for (auto const &piece : lay.preview)
+	{
+		auto const r{piece_plan_radius(piece)};
+		if (r < 0.5)
+			straight = true;
+		else if (radius == 0.0 || r < radius)
+			radius = r;
+	}
+	if (m_eased_last.has_value() && false == m_eased_last->pieces.empty())
+		radius = m_eased_last->radius;
+	if (radius > 0.0)
+		text = (straight ? format("L %.1f m   %s + R %.0f m", lay.preview_length, STR_C("straight"), radius) : format("L %.1f m   R %.0f m", lay.preview_length, radius)) + speed_of(radius, laying_norms());
+	else
+		text = format("L %.1f m   %s", lay.preview_length, STR_C("straight"));
+	if (auto const eased{eased_of(m_eased_last)}; false == eased.empty())
+		text += "\n" + eased;
+	{
+		auto const [from, to]{laying_ends()};
+		text += "\n" + design_speed_of(from, to);
+	}
+	if (auto const vertical{vertical_of(lay.preview)}; false == vertical.empty())
+		text += "\n" + vertical;
+	return text;
+}
+
+// what the points clicked and the cursor make now
+std::string editor_mode::lay_shape_readout() const
+{
+	auto const &lay{m_lay};
+	if (lay.points.empty())
+		return lay.mouse_snap.track != nullptr ? std::string{STR_C("goes on from this end of the track")} : std::string{STR_C("start")};
+	if (false == lay.preview.empty() && lay.plan.shape.valid)
+		return lay_curves_readout();
+	return lay.preview.empty() ? std::string{} : lay_pieces_readout();
+}
+
+// the track being laid
+std::string editor_mode::lay_readout() const
+{
+	auto const &lay{m_lay};
+	auto text{lay_shape_readout()};
+	for (auto const &warning : switch_exit_warnings(lay.start.track, lay.points.empty() ? lay.mouse : lay.points.front(), lay.mouse_snap.track, lay.mouse_snap.position, lay.preview))
+		text += "\n" + warning;
+	if (false == lay.points.empty() && lay.mouse_snap.track != nullptr)
+		text += "\n" + format(STR_C("joins %s"), name_of(*lay.mouse_snap.track).c_str());
+	if (false == lay.preview_error.empty())
+		text += "\n" + first_told(lay.preview_error);
+	if (lay.points.size() == 1 && lay.mouse_snap.track != nullptr)
+		text += "\n" + track_shaping(lay.start.track != nullptr);
+	// the bends are laid by default, the bar at the bottom tells of Tab: only the curve traced is named
+	if (lay.mode == lay_mode::curve)
+		text += "\n" + std::string{STR_C("Curve traced, Tab: the bends of straights")};
+	if (ImGui::GetIO().KeyAlt && false == lay.points.empty())
+		text += "\n" + (lay.skew.empty() ? format(STR_C("azimuth %.0f deg"), azimuth_of(lay.points.back(), lay.mouse)) : lay.skew);
+	// the warning of the first Esc leads, where it's read first
+	if (ImGui::GetTime() - lay.escape_time < 3.0)
+		text = lay.status + "\n" + text;
+	else if (false == lay.status.empty() && ImGui::GetTime() - lay.status_time < 4.0)
+		text += "\n" + first_told(lay.status);
+	return text;
+}
+
+// the turn or the shift the tool of the straights makes
+std::string editor_mode::straight_tool_readout() const
+{
+	auto const &state{m_straights};
+	auto const &line{state.tool_line};
+	auto const offset{plan_of(state.tool_handle - state.tool_point)};
+	if (state.tool == 1)
+	{
+		if (glm::length(offset) < 1e-3)
+			return {};
+		auto const turn{glm::degrees(signed_angle(line.direction, glm::normalize(offset)))};
+		return format(STR_C("turn %+.3f deg   R %.0f m"), turn, straight_tool_radius(line));
+	}
+	glm::dvec2 const normal{-line.direction.y, line.direction.x};
+	return format(STR_C("shift %+.3f m   over %.2f m"), glm::dot(offset, normal), glm::dot(offset, line.direction));
+}
+
+// the curve fitted to the straight dragged
+std::string editor_mode::curve_fit_readout() const
+{
+	auto const &result{m_route.result};
+	if (false == result.valid)
+		return result.errors.empty() ? std::string{STR_C("no curve fits")} : result.errors.front();
+	auto text{format(STR_C("curve L %.2f m"), result.length)};
+	for (auto const &curve : result.curves)
+		text += format(STR_C("   deflection %.3f deg"), glm::degrees(curve.deflection));
+	return text;
+}
+
+// the straight dragged by its middle or by an end
+std::string editor_mode::straight_drag_readout() const
+{
+	auto const &state{m_straights};
+	auto const &grabbed{state.drag_line};
+	if (state.handle == 2)
+	{
+		glm::dvec2 const normal{-grabbed.direction.y, grabbed.direction.x};
+		auto const offset{state.preview_start - grabbed.start};
+		auto text{format(STR_C("shift %+.3f m"), glm::dot(plan_of(offset), normal))};
+		auto const offer{straight_parallel_offer(grabbed, offset)};
+		if (offer.snaps)
+			text += "\n" + format(STR_C("parallel  %.2f m"), offer.spacing);
+		else if (offer.nearby)
+			text += "\n" + format(STR_C("close: %.2f m  %.1f°"), offer.spacing, offer.angle);
+		return text;
+	}
+	return format(STR_C("L %.3f m (%+.3f)   azimuth %.4f deg"), plan_distance(state.preview_start, state.preview_end), plan_distance(state.preview_start, state.preview_end) - grabbed.length,
+	              azimuth_of(state.preview_start, state.preview_end));
+}
+
+// the control vector changed with the gizmo
+std::string editor_mode::control_gizmo_readout(TTrack const &Track) const
+{
+	auto const &drag{m_track_gizmo_drag};
+	auto const control{editor_track::point_position(Track, m_track_point) - editor_track::point_position(Track, editor_track::end_of(m_track_point))};
+	auto text{format(STR_C("control %.2f m   azimuth %.2f deg"), glm::length(control), azimuth_of(glm::dvec3{0.0}, control))};
+	if (drag.operation == gizmo_operation::rotate && drag.ring == 1)
+		text += format(STR_C("   turned %+.2f deg"), glm::degrees(drag.angle));
+	if (drag.operation == gizmo_operation::rotate && drag.ring == 0)
+		text += format(STR_C("   grade %+.1f per mille"), 1000.0 * grade_of(control) * (glm::dot(level(control), drag.basis[2]) >= 0.0 ? 1.0 : -1.0));
+	if (drag.operation == gizmo_operation::rotate && drag.ring == 2)
+		text += "   " + format(STR_C("cant %.0f mm (%+.0f mm)"), 1500.0 * std::sin(glm::radians(drag.roll0 + drag.roll)), 1500.0 * (std::sin(glm::radians(drag.roll0 + drag.roll)) - std::sin(glm::radians(drag.roll0))));
+	if (drag.fixed != glm::dvec3{})
+		text += "\n" + STR("along the switch");
+	return text;
+}
+
+// the track changed with the gizmo
+std::string editor_mode::track_gizmo_readout(TTrack const &Track) const
+{
+	auto const &drag{m_track_gizmo_drag};
+	if (drag.control)
+		return control_gizmo_readout(Track);
+	if (drag.operation == gizmo_operation::scale && drag.path >= 0)
+	{
+		auto text{format("L %.3f m (%+.3f)", drag.stretch, drag.stretch - drag.length)};
+		if (drag.path < static_cast<int>(drag.paths.size()) && std::abs(drag.paths[drag.path].radius) > 0.5f)
+			text += format("   R %.1f m", std::abs(drag.paths[drag.path].radius));
+		return text;
+	}
+	if (drag.operation == gizmo_operation::rotate && drag.ring == 0)
+		return format(STR_C("grade changed by %+.1f per mille"), 1000.0 * drag.grade);
+	if (drag.operation == gizmo_operation::rotate && drag.ring == 2)
+		return format(STR_C("cant %.0f mm (%+.0f mm)"), 1500.0 * std::sin(glm::radians(drag.roll0 + drag.roll)), 1500.0 * (std::sin(glm::radians(drag.roll0 + drag.roll)) - std::sin(glm::radians(drag.roll0))));
+	if (drag.operation == gizmo_operation::rotate)
+		return format(STR_C("turned %+.2f deg"), glm::degrees(drag.angle));
+	if (m_track_point.valid() && m_track_point.path < static_cast<int>(Track.m_paths.size()))
+	{
+		auto const &path{Track.m_paths[m_track_point.path]};
+		auto text{format("L %.3f m", bezier{path}.plan_length())};
+		if (path.radius != 0.0f)
+			text += format("   R %.1f m", std::abs(path.radius));
+		if (m_track_snap.track != nullptr)
+			text += "\n" + format(STR_C("joins %s"), name_of(*m_track_snap.track).c_str());
+		return text;
+	}
+	return format(STR_C("moved %.3f m"), glm::distance(editor_track::pivot(Track), m_track_pivot));
+}
+
 // values of the change in progress, shown next to the cursor
 std::string editor_mode::track_readout() const
 {
 	if (m_tape.active)
 		return tape_readout();
-	auto const name = [](TTrack const *Track) { return name_of(*Track); };
-	auto const azimuth = [](glm::dvec3 const &From, glm::dvec3 const &To) {
-		auto const degrees{glm::degrees(std::atan2(To.x - From.x, To.z - From.z))};
-		return degrees < 0.0 ? degrees + 360.0 : degrees;
-	};
 	if (m_extend.active)
-	{
-		double length{0.0};
-		double radius{0.0};
-		auto const pieces{extend_preview()};
-		for (auto const &piece : pieces)
-		{
-			length += bezier{piece}.plan_length();
-			if (piece.radius != 0.0f && (radius == 0.0 || std::abs(piece.radius) < radius))
-				radius = std::abs(piece.radius);
-		}
-		if (m_eased_last.has_value() && false == m_eased_last->pieces.empty())
-			radius = m_eased_last->radius;
-		editor_track::snap_target target;
-		auto const snapped{extend_snap(target) && target.track != nullptr};
-		editor_track::branch_link link;
-		std::string reason;
-		if (plan_branch_link(link, reason))
-			return link_summary(target, link, editor_track::branch_radius(m_extend.track->m_paths[1]));
-		if (snapped && pieces.empty())
-			return format(STR_C("no track fits to the end of %s"), name(target.track).c_str());
-		auto text{radius > 0.0 ? format("L %.2f m   R %.0f m", length, radius) + speed_of(radius, laying_norms()) : format("L %.2f m   %s", length, STR_C("straight"))};
-		if (auto const eased{eased_of(m_eased_last)}; false == eased.empty())
-			text += "\n" + eased;
-		text += "\n" + design_speed_of(m_extend.track, snapped ? target.track : nullptr);
-		if (auto const vertical{vertical_of(pieces)}; false == vertical.empty())
-			text += "\n" + vertical;
-		if (snapped)
-			text += "\n" + format(STR_C("joins %s"), name(target.track).c_str());
-		for (auto const &warning : switch_exit_warnings(m_extend.track, m_extend.point, snapped ? target.track : nullptr, target.position, pieces))
-			text += "\n" + warning;
-		if (false == reason.empty())
-			text += "\n" + reason;
-		return text + "\n" + track_shaping(snapped);
-	}
+		return extend_readout();
 	if (m_lay.active)
-	{
-		auto const &lay{m_lay};
-		// of a list of warnings only the first one by the cursor, the panel lists them all
-		auto const first_of = [](std::string const &Lines) {
-			auto const end{Lines.find('\n')};
-			if (end == std::string::npos)
-				return Lines;
-			auto const more{static_cast<std::size_t>(std::count(Lines.begin() + end, Lines.end(), '\n'))};
-			return Lines.substr(0, end) + "\n" + format(STR_P("and %zu more, in the panel", "and %zu more, in the panel", static_cast<long long>(more)), more);
-		};
-		std::string text;
-		if (lay.points.empty())
-			text = lay.mouse_snap.track != nullptr ? std::string{STR_C("goes on from this end of the track")} : std::string{STR_C("start")};
-		else if (false == lay.preview.empty() && lay.plan.shape.valid)
-		{
-			// the curve the cursor makes now: of the last bend, or the one traced
-			auto const &plan{lay.plan};
-			text = format("L %.1f m", lay.preview_length);
-			if (false == plan.shape.curves.empty())
-			{
-				auto const &curve{plan.shape.curves.back()};
-				text += "   " + curve_label(curve, laying_norms());
-				if (false == alignment::meets_norms(curve, plan.design))
-					text += "\n" + STR("this curve doesn't meet the norms, it's laid all the same");
-				// the curves next to the free ends going on from the curves of their tracks: the first and the last one
-				if (auto const on{curve_goes_on(plan.shape.curves.front())}; false == on.empty())
-					text += "\n" + on;
-				if (auto const on{curve_goes_on(curve)}; plan.shape.curves.size() > 1 && false == on.empty())
-					text += "\n" + on;
-			}
-			if (lay.mode == lay_mode::curve && false == plan.traces.empty() && false == plan.traces.back().offsets.empty())
-			{
-				auto const &trace{plan.traces.back()};
-				text += "\n" + format(STR_C("%zu points, departure %.0f cm, at most %.0f cm"), trace.points.size(), trace.rms * 100.0, trace.worst * 100.0);
-			}
-			auto const [from, to]{laying_ends()};
-			text += "\n" + design_speed_of(from, to);
-			if (auto const vertical{vertical_of(lay.preview)}; false == vertical.empty())
-				text += "\n" + vertical;
-		}
-		else if (false == lay.preview.empty())
-		{
-			double radius{0.0};
-			bool straight{false};
-			for (auto const &piece : lay.preview)
-			{
-				auto const r{piece_plan_radius(piece)};
-				if (r < 0.5)
-					straight = true;
-				else if (radius == 0.0 || r < radius)
-					radius = r;
-			}
-			if (m_eased_last.has_value() && false == m_eased_last->pieces.empty())
-				radius = m_eased_last->radius;
-			if (radius > 0.0)
-				text = (straight ? format("L %.1f m   %s + R %.0f m", lay.preview_length, STR_C("straight"), radius) : format("L %.1f m   R %.0f m", lay.preview_length, radius)) + speed_of(radius, laying_norms());
-			else
-				text = format("L %.1f m   %s", lay.preview_length, STR_C("straight"));
-			if (auto const eased{eased_of(m_eased_last)}; false == eased.empty())
-				text += "\n" + eased;
-			{
-				auto const [from, to]{laying_ends()};
-				text += "\n" + design_speed_of(from, to);
-			}
-			if (auto const vertical{vertical_of(lay.preview)}; false == vertical.empty())
-				text += "\n" + vertical;
-		}
-		for (auto const &warning : switch_exit_warnings(lay.start.track, lay.points.empty() ? lay.mouse : lay.points.front(), lay.mouse_snap.track, lay.mouse_snap.position, lay.preview))
-			text += "\n" + warning;
-		if (false == lay.points.empty() && lay.mouse_snap.track != nullptr)
-			text += "\n" + format(STR_C("joins %s"), name(lay.mouse_snap.track).c_str());
-		if (false == lay.preview_error.empty())
-			text += "\n" + first_of(lay.preview_error);
-		if (lay.points.size() == 1 && lay.mouse_snap.track != nullptr)
-			text += "\n" + track_shaping(lay.start.track != nullptr);
-		// the bends are laid by default, the bar at the bottom tells of Tab: only the curve traced is named
-		if (lay.mode == lay_mode::curve)
-			text += "\n" + std::string{STR_C("Curve traced, Tab: the bends of straights")};
-		if (ImGui::GetIO().KeyAlt && false == lay.points.empty())
-			text += "\n" + (lay.skew.empty() ? format(STR_C("azimuth %.0f deg"), azimuth(lay.points.back(), lay.mouse)) : lay.skew);
-		// the warning of the first Esc leads, where it's read first
-		if (ImGui::GetTime() - lay.escape_time < 3.0)
-			text = lay.status + "\n" + text;
-		else if (false == lay.status.empty() && ImGui::GetTime() - lay.status_time < 4.0)
-			text += "\n" + first_of(lay.status);
-		return text;
-	}
+		return lay_readout();
 	auto const &state{m_straights};
 	if (state.tool_placed && state.tool_mouse)
-	{
-		auto const &line{state.tool_line};
-		auto const offset{plan_of(state.tool_handle - state.tool_point)};
-		if (state.tool == 1)
-		{
-			if (glm::length(offset) < 1e-3)
-				return {};
-			auto const turn{glm::degrees(signed_angle(line.direction, glm::normalize(offset)))};
-			return format(STR_C("turn %+.3f deg   R %.0f m"), turn, straight_tool_radius(line));
-		}
-		glm::dvec2 const normal{-line.direction.y, line.direction.x};
-		return format(STR_C("shift %+.3f m   over %.2f m"), glm::dot(offset, normal), glm::dot(offset, line.direction));
-	}
+		return straight_tool_readout();
 	if (state.dragging && state.fitting)
-	{
-		auto const &result{m_route.result};
-		if (false == result.valid)
-			return result.errors.empty() ? std::string{STR_C("no curve fits")} : result.errors.front();
-		auto text{format(STR_C("curve L %.2f m"), result.length)};
-		for (auto const &curve : result.curves)
-			text += format(STR_C("   deflection %.3f deg"), glm::degrees(curve.deflection));
-		return text;
-	}
+		return curve_fit_readout();
 	if (state.dragging)
-	{
-		auto const &grabbed{state.drag_line};
-		if (state.handle == 2)
-		{
-			glm::dvec2 const normal{-grabbed.direction.y, grabbed.direction.x};
-			auto const offset{state.preview_start - grabbed.start};
-			auto text{format(STR_C("shift %+.3f m"), glm::dot(plan_of(offset), normal))};
-			auto const offer{straight_parallel_offer(grabbed, offset)};
-			if (offer.snaps)
-				text += "\n" + format(STR_C("parallel  %.2f m"), offer.spacing);
-			else if (offer.nearby)
-				text += "\n" + format(STR_C("close: %.2f m  %.1f°"), offer.spacing, offer.angle);
-			return text;
-		}
-		return format(STR_C("L %.3f m (%+.3f)   azimuth %.4f deg"), plan_distance(state.preview_start, state.preview_end), plan_distance(state.preview_start, state.preview_end) - grabbed.length,
-		              azimuth(state.preview_start, state.preview_end));
-	}
+		return straight_drag_readout();
 	if (m_track_set_using && m_track_gizmo_drag.operation == gizmo_operation::rotate)
 		return format(STR_C("turned %+.2f deg"), glm::degrees(m_track_gizmo_drag.angle));
 	auto const *track{selected_track()};
 	if (m_track_gizmo_using && track != nullptr)
-	{
-		auto const &drag{m_track_gizmo_drag};
-		if (drag.control)
-		{
-			auto const control{editor_track::point_position(*track, m_track_point) - editor_track::point_position(*track, editor_track::end_of(m_track_point))};
-			auto text{format(STR_C("control %.2f m   azimuth %.2f deg"), glm::length(control), azimuth(glm::dvec3{0.0}, control))};
-			if (drag.operation == gizmo_operation::rotate && drag.ring == 1)
-				text += format(STR_C("   turned %+.2f deg"), glm::degrees(drag.angle));
-			if (drag.operation == gizmo_operation::rotate && drag.ring == 0)
-				text += format(STR_C("   grade %+.1f per mille"), 1000.0 * grade_of(control) * (glm::dot(level(control), drag.basis[2]) >= 0.0 ? 1.0 : -1.0));
-			if (drag.operation == gizmo_operation::rotate && drag.ring == 2)
-				text += "   " + format(STR_C("cant %.0f mm (%+.0f mm)"), 1500.0 * std::sin(glm::radians(drag.roll0 + drag.roll)), 1500.0 * (std::sin(glm::radians(drag.roll0 + drag.roll)) - std::sin(glm::radians(drag.roll0))));
-			if (drag.fixed != glm::dvec3{})
-				text += "\n" + STR("along the switch");
-			return text;
-		}
-		if (drag.operation == gizmo_operation::scale && drag.path >= 0)
-		{
-			auto text{format("L %.3f m (%+.3f)", drag.stretch, drag.stretch - drag.length)};
-			if (drag.path < static_cast<int>(drag.paths.size()) && std::abs(drag.paths[drag.path].radius) > 0.5f)
-				text += format("   R %.1f m", std::abs(drag.paths[drag.path].radius));
-			return text;
-		}
-		if (drag.operation == gizmo_operation::rotate && drag.ring == 0)
-			return format(STR_C("grade changed by %+.1f per mille"), 1000.0 * drag.grade);
-		if (drag.operation == gizmo_operation::rotate && drag.ring == 2)
-			return format(STR_C("cant %.0f mm (%+.0f mm)"), 1500.0 * std::sin(glm::radians(drag.roll0 + drag.roll)), 1500.0 * (std::sin(glm::radians(drag.roll0 + drag.roll)) - std::sin(glm::radians(drag.roll0))));
-		if (drag.operation == gizmo_operation::rotate)
-			return format(STR_C("turned %+.2f deg"), glm::degrees(drag.angle));
-		if (m_track_point.valid() && m_track_point.path < static_cast<int>(track->m_paths.size()))
-		{
-			auto const &path{track->m_paths[m_track_point.path]};
-			auto text{format("L %.3f m", bezier{path}.plan_length())};
-			if (path.radius != 0.0f)
-				text += format("   R %.1f m", std::abs(path.radius));
-			if (m_track_snap.track != nullptr)
-				text += "\n" + format(STR_C("joins %s"), name(m_track_snap.track).c_str());
-			return text;
-		}
-		return format(STR_C("moved %.3f m"), glm::distance(editor_track::pivot(*track), m_track_pivot));
-	}
+		return track_gizmo_readout(*track);
 	return {};
 }
 

@@ -3683,6 +3683,16 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_detour_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
 	track_tab shown_track_tab() const;
 	void draw_cursor_readout() const;
+	std::string extend_readout() const;
+	std::string lay_curves_readout() const;
+	std::string lay_pieces_readout() const;
+	std::string lay_shape_readout() const;
+	std::string lay_readout() const;
+	std::string straight_tool_readout() const;
+	std::string curve_fit_readout() const;
+	std::string straight_drag_readout() const;
+	std::string control_gizmo_readout(TTrack const &Track) const;
+	std::string track_gizmo_readout(TTrack const &Track) const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
