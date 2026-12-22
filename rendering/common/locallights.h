@@ -154,6 +154,17 @@ class local_lights
 	void gather_scenery(glm::dvec3 const &Camera, scene::basic_region &Region, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_section(scene::basic_section &Section, glm::dvec3 const &Camera, float const Range, float const Brightness, bool const Rebuild, unsigned int const Framestamp);
 	void gather_instance(TAnimModel *Instance, glm::dvec3 const &Camera, float const Brightness, unsigned int const Framestamp);
+	// the lights of the frame, unordered: what gather() collects with the clustered lights on
+	void gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp);
+	void gather_vehicles(glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Range, float const Darkness);
+	// the arcs of the catenary (catenary_arcing) and those at the pantographs (physics.weather.arcs) within the range
+	void gather_catenary_arcs(glm::dvec3 const &Camera, float const Range);
+	void gather_pantograph_arcs(glm::dvec3 const &Camera, float const Range);
+	void add_pantograph_arcs(TDynamicObject const *Vehicle);
+	// the parts of gather_vehicle(): the light points of the models of the vehicle, and its lit compartments
+	void gather_vehicle_points(TDynamicObject *Vehicle, glm::dvec3 const &Camera, float const Brightness);
+	void gather_compartments(TDynamicObject const *Vehicle, gfx::geometrybank_manager const &Geometry, float const Brightness);
+	void add_compartment(TDynamicObject const *Vehicle, TSubModel *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry);
 	void gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Freespotbrightness, float const Compartmentbrightness);
 	void gather_cab_lights(gfx::geometrybank_manager const &Geometry);
 	// the flashlight of the player, when it's on (Global.flashlight), added by gather()

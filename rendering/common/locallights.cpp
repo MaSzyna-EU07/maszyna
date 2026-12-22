@@ -225,94 +225,7 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 
 	if (Global.gfx_lights_clustered)
 	{
-		if (Global.gfx_lights_cab)
-		{
-			gather_cab_lights(Geometry);
-		}
-
-		// the flashlight of the player, by day as well. the lights are put in order below, so it may be added before the others
-		if (Global.flashlight)
-		{
-			add_flashlight();
-		}
-
-		// lamps are lost in the daylight; this also spares the work of gathering them in the middle of the day
-		auto const darkness{1.f - glm::smoothstep(LIGHT_DUSK_LUMINANCE, LIGHT_DAY_LUMINANCE, static_cast<float>(Global.fLuminance))};
-		auto const lampRange{gather_range()};
-
-		if ((darkness > 0.f) && (lampRange > 0.f) && Global.gfx_lights_scenery)
-		{
-			gather_scenery(Camera, Region, lampRange, Global.gfx_lights_freespot_intensity * darkness, rebuild, Framestamp);
-		}
-
-		if ((darkness > 0.f) && (lampRange > 0.f) && Global.gfx_lights_vehicles)
-		{
-			auto const freespotbrightness{Global.gfx_lights_freespot_intensity * darkness};
-			auto const compartmentbrightness{Global.gfx_lights_compartment_intensity * darkness};
-			for (auto *vehicle : simulation::Vehicles.sequence())
-			{
-				if (glm::length(vehicle->GetPosition() - Camera) > lampRange + vehicle->radius())
-				{
-					continue;
-				}
-				gather_vehicle(vehicle, Camera, Geometry, freespotbrightness, compartmentbrightness);
-			}
-		}
-
-		// łuki pantografów (catenary_arcing): niebiesko-biały błysk, jasny także w dzień, bez cieni (zmienia się co klatkę)
-		if (Global.CatenaryArcing && (lampRange > 0.f))
-		{
-			for (auto const &arc : catenary_arcing::arcs())
-			{
-				if (glm::length(arc.position - Camera) > lampRange)
-				{
-					continue;
-				}
-				light flash;
-				flash.position = arc.position;
-				flash.color = arc.color * (Global.gfx_lights_freespot_intensity * catenary_arcing::parameters().arc_light * arc.intensity);
-				if (max_component(flash.color) <= LIGHT_THRESHOLD)
-				{
-					continue;
-				}
-				flash.range = std::min(light_range(flash.color), catenary_arcing::parameters().arc_light_range);
-				flash.radius = 0.05f;
-				flash.soft_falloff = true;
-				flash.cast_shadows = false;
-				m_lights.push_back(flash);
-			}
-		}
-
-		// the arcs at the pantographs (physics.weather.arcs): a blue-white light flickering at the wire, by day as well
-		if ((lampRange > 0.f) && Global.physics_weather.arcs)
-		{
-			for (auto *vehicle : simulation::Vehicles.sequence())
-			{
-				if ((vehicle->pants == nullptr) || (glm::length(vehicle->GetPosition() - Camera) > lampRange + vehicle->radius()))
-				{
-					continue;
-				}
-				for (int index = 0; index < vehicle->iAnimType[ANIM_PANTS]; ++index)
-				{
-					auto const *pantograph{vehicle->pants[index].fParamPants};
-					if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
-					{
-						continue;
-					}
-					light arc;
-					arc.position = pantograph->arc_position;
-					// the arc flickers, as its billboard does (scene_walk::Render_arcs())
-					auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(vehicle), index, Timer::GetTime())};
-					arc.color = glm::vec3{0.70f, 0.82f, 1.00f} * (60.f * Global.physics_weather.arc_brightness * pantograph->arc * flicker);
-					arc.range = std::min(light_range(arc.color), 60.f);
-					arc.radius = 0.05f;
-					arc.soft_falloff = true;
-					arc.cast_shadows = false;
-					m_lights.emplace_back(arc);
-					++m_vehiclecount;
-				}
-			}
-		}
+		gather_lights(Camera, Region, Geometry, rebuild, Framestamp);
 
 		// the most important lights first: when the light buffer or the list of a cluster fills up, the others are left out
 		std::ranges::sort(m_lights, [&Camera](light const &Left, light const &Right) {
@@ -325,6 +238,122 @@ void gfx::local_lights::gather(glm::dvec3 const &Camera, scene::basic_region &Re
 
 	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count()};
 	m_gathertime = (m_gathertime == 0.0 ? elapsed : m_gathertime * 0.95 + elapsed * 0.05);
+}
+
+void gfx::local_lights::gather_lights(glm::dvec3 const &Camera, scene::basic_region &Region, gfx::geometrybank_manager const &Geometry, bool const Rebuild, unsigned int const Framestamp)
+{
+	if (Global.gfx_lights_cab)
+	{
+		gather_cab_lights(Geometry);
+	}
+
+	// the flashlight of the player, by day as well. gather() puts the lights in order, so it may be added before the others
+	if (Global.flashlight)
+	{
+		add_flashlight();
+	}
+
+	auto const lampRange{gather_range()};
+	if (false == (lampRange > 0.f))
+	{
+		return;
+	}
+	// lamps are lost in the daylight; this also spares the work of gathering them in the middle of the day
+	auto const darkness{1.f - glm::smoothstep(LIGHT_DUSK_LUMINANCE, LIGHT_DAY_LUMINANCE, static_cast<float>(Global.fLuminance))};
+
+	if ((darkness > 0.f) && Global.gfx_lights_scenery)
+	{
+		gather_scenery(Camera, Region, lampRange, Global.gfx_lights_freespot_intensity * darkness, Rebuild, Framestamp);
+	}
+
+	if ((darkness > 0.f) && Global.gfx_lights_vehicles)
+	{
+		gather_vehicles(Camera, Geometry, lampRange, darkness);
+	}
+
+	// łuki pantografów (catenary_arcing): niebiesko-biały błysk, jasny także w dzień, bez cieni (zmienia się co klatkę)
+	if (Global.CatenaryArcing)
+	{
+		gather_catenary_arcs(Camera, lampRange);
+	}
+
+	// the arcs at the pantographs (physics.weather.arcs): a blue-white light flickering at the wire, by day as well
+	if (Global.physics_weather.arcs)
+	{
+		gather_pantograph_arcs(Camera, lampRange);
+	}
+}
+
+void gfx::local_lights::gather_vehicles(glm::dvec3 const &Camera, gfx::geometrybank_manager const &Geometry, float const Range, float const Darkness)
+{
+	auto const freespotbrightness{Global.gfx_lights_freespot_intensity * Darkness};
+	auto const compartmentbrightness{Global.gfx_lights_compartment_intensity * Darkness};
+	for (auto *vehicle : simulation::Vehicles.sequence())
+	{
+		if (glm::length(vehicle->GetPosition() - Camera) > Range + vehicle->radius())
+		{
+			continue;
+		}
+		gather_vehicle(vehicle, Camera, Geometry, freespotbrightness, compartmentbrightness);
+	}
+}
+
+void gfx::local_lights::gather_catenary_arcs(glm::dvec3 const &Camera, float const Range)
+{
+	for (auto const &arc : catenary_arcing::arcs())
+	{
+		if (glm::length(arc.position - Camera) > Range)
+		{
+			continue;
+		}
+		light flash;
+		flash.position = arc.position;
+		flash.color = arc.color * (Global.gfx_lights_freespot_intensity * catenary_arcing::parameters().arc_light * arc.intensity);
+		if (max_component(flash.color) <= LIGHT_THRESHOLD)
+		{
+			continue;
+		}
+		flash.range = std::min(light_range(flash.color), catenary_arcing::parameters().arc_light_range);
+		flash.radius = 0.05f;
+		flash.soft_falloff = true;
+		flash.cast_shadows = false;
+		m_lights.push_back(flash);
+	}
+}
+
+void gfx::local_lights::gather_pantograph_arcs(glm::dvec3 const &Camera, float const Range)
+{
+	for (auto const *vehicle : simulation::Vehicles.sequence())
+	{
+		if ((vehicle->pants == nullptr) || (glm::length(vehicle->GetPosition() - Camera) > Range + vehicle->radius()))
+		{
+			continue;
+		}
+		add_pantograph_arcs(vehicle);
+	}
+}
+
+void gfx::local_lights::add_pantograph_arcs(TDynamicObject const *Vehicle)
+{
+	for (int index = 0; index < Vehicle->iAnimType[ANIM_PANTS]; ++index)
+	{
+		auto const *pantograph{Vehicle->pants[index].fParamPants};
+		if ((pantograph == nullptr) || (pantograph->arc <= 0.f))
+		{
+			continue;
+		}
+		light arc;
+		arc.position = pantograph->arc_position;
+		// the arc flickers, as its billboard does (scene_walk::Render_arcs())
+		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Vehicle), index, Timer::GetTime())};
+		arc.color = glm::vec3{0.70f, 0.82f, 1.00f} * (60.f * Global.physics_weather.arc_brightness * pantograph->arc * flicker);
+		arc.range = std::min(light_range(arc.color), 60.f);
+		arc.radius = 0.05f;
+		arc.soft_falloff = true;
+		arc.cast_shadows = false;
+		m_lights.emplace_back(arc);
+		++m_vehiclecount;
+	}
 }
 
 // the lamps of the scenery within the range: the sections of the region there, the same way the render picks them
@@ -466,72 +495,88 @@ void gfx::local_lights::gather_vehicle(TDynamicObject *Vehicle, glm::dvec3 const
 		// the render leaves the vehicle out as well
 		return;
 	}
-	// light points: the models with any are gone through after the setup the render makes before it draws the vehicle
-	std::array<TModel3d *, 2> models{Vehicle->mdModel, Vehicle->mdLowPolyInt};
-	if (auto const haslightpoints = [this](TModel3d *Model) { return (Model != nullptr) && has_light_points(Model); }; std::any_of(std::begin(models), std::end(models), haslightpoints) || std::any_of(std::begin(Vehicle->mdAttachments), std::end(Vehicle->mdAttachments), haslightpoints))
-	{
-		TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(Vehicle);
-		TSubModel::iVariantSeed = Vehicle->variant_seed();
-		auto const squaredistance{glm::length2(glm::vec3{Vehicle->vPosition - Camera} / Global.ZoomFactor)};
-		Vehicle->ABuLittleUpdate(squaredistance);
-
-		auto const placement{glm::translate(glm::dmat4{1.0}, Vehicle->vPosition) * Vehicle->mMatrix};
-		auto const count{m_lights.size()};
-		auto const walkmodel = [&](TModel3d *Model) {
-			if (haslightpoints(Model))
-			{
-				TSubModel::fSquareDist = squaredistance;
-				walk(Model->Root, glm::mat4{1.f}, placement, Freespotbrightness);
-			}
-		};
-		walkmodel(Vehicle->mdModel);
-		for (auto *attachment : Vehicle->mdAttachments)
-		{
-			walkmodel(attachment);
-		}
-		walkmodel(Vehicle->mdLowPolyInt);
-		m_vehiclecount += static_cast<std::uint32_t>(m_lights.size() - count);
-
-		if (Vehicle->btnOn)
-		{
-			Vehicle->TurnOff(); // the state of the shared model goes back to the default, as after the render
-		}
-	}
-
-	// lit compartments, the way TDynamicObject::Update() works out their self-illumination: cab sections come first and are lit at
-	// the level of their lamp, the others at the level of the compartment lights
+	gather_vehicle_points(Vehicle, Camera, Freespotbrightness);
 	if ((Vehicle->mdLowPolyInt != nullptr) && (Compartmentbrightness > 0.f))
 	{
-		auto const owncab{m_cablampon && (simulation::Train != nullptr) && (simulation::Train->Dynamic() == Vehicle)};
-		auto cabsection{true};
-		for (auto const &section : Vehicle->Sections)
-		{
-			auto const &name{section.compartment->pName};
-			cabsection &= (name.size() >= 4) && name.starts_with("cab");
-			auto const level{section.light_level * (cabsection ? 1.f : Vehicle->CompartmentLightIntensity())};
-			if ((level <= 0.f) || (Global.fLuminance > section.compartment->fLight) || (section.compartment->iVisible == 0))
-			{
-				continue;
-			}
-			if (cabsection && owncab)
-			{
-				// the lamp of the occupied cab is a light of its own
-				continue;
-			}
-			auto const &data{this->section(Vehicle->mdLowPolyInt, section.compartment, Geometry)};
-			if (data.has_light_points || (data.extent == glm::vec3{0.f}))
-			{
-				continue;
-			}
-			light compartmentlight;
-			compartmentlight.position = Vehicle->GetWorldPosition(glm::dvec3{data.center});
-			compartmentlight.color = to_linear(Vehicle->InteriorLight) * (level * Compartmentbrightness);
-			// the light goes out of the windows a little; there are no shadows to keep it in, so it doesn't reach far
-			compartmentlight.range = std::clamp(glm::length(data.extent) * 1.5f, 2.f, std::min(light_range(compartmentlight.color), 15.f));
-			m_lights.emplace_back(compartmentlight);
-			++m_compartmentcount;
-		}
+		gather_compartments(Vehicle, Geometry, Compartmentbrightness);
 	}
+}
+
+// light points: the models with any are gone through after the setup the render makes before it draws the vehicle
+void gfx::local_lights::gather_vehicle_points(TDynamicObject *Vehicle, glm::dvec3 const &Camera, float const Brightness)
+{
+	std::array<TModel3d *, 2> models{Vehicle->mdModel, Vehicle->mdLowPolyInt};
+	auto const haslightpoints = [this](TModel3d *Model) { return (Model != nullptr) && has_light_points(Model); };
+	if ((false == std::ranges::any_of(models, haslightpoints)) && (false == std::ranges::any_of(Vehicle->mdAttachments, haslightpoints)))
+	{
+		return;
+	}
+	TSubModel::iInstance = reinterpret_cast<std::uintptr_t>(Vehicle);
+	TSubModel::iVariantSeed = Vehicle->variant_seed();
+	auto const squaredistance{glm::length2(glm::vec3{Vehicle->vPosition - Camera} / Global.ZoomFactor)};
+	Vehicle->ABuLittleUpdate(squaredistance);
+
+	auto const placement{glm::translate(glm::dmat4{1.0}, Vehicle->vPosition) * Vehicle->mMatrix};
+	auto const count{m_lights.size()};
+	auto const walkmodel = [this, &haslightpoints, &placement, squaredistance, Brightness](TModel3d *Model) {
+		if (haslightpoints(Model))
+		{
+			TSubModel::fSquareDist = squaredistance;
+			walk(Model->Root, glm::mat4{1.f}, placement, Brightness);
+		}
+	};
+	walkmodel(Vehicle->mdModel);
+	for (auto *attachment : Vehicle->mdAttachments)
+	{
+		walkmodel(attachment);
+	}
+	walkmodel(Vehicle->mdLowPolyInt);
+	m_vehiclecount += static_cast<std::uint32_t>(m_lights.size() - count);
+
+	if (Vehicle->btnOn)
+	{
+		Vehicle->TurnOff(); // the state of the shared model goes back to the default, as after the render
+	}
+}
+
+// lit compartments, the way TDynamicObject::Update() works out their self-illumination: cab sections come first and are lit at
+// the level of their lamp, the others at the level of the compartment lights
+void gfx::local_lights::gather_compartments(TDynamicObject const *Vehicle, gfx::geometrybank_manager const &Geometry, float const Brightness)
+{
+	auto const owncab{m_cablampon && (simulation::Train != nullptr) && (simulation::Train->Dynamic() == Vehicle)};
+	auto cabsection{true};
+	for (auto const &section : Vehicle->Sections)
+	{
+		auto const &name{section.compartment->pName};
+		cabsection &= (name.size() >= 4) && name.starts_with("cab");
+		auto const level{section.light_level * (cabsection ? 1.f : Vehicle->CompartmentLightIntensity())};
+		if ((level <= 0.f) || (Global.fLuminance > section.compartment->fLight) || (section.compartment->iVisible == 0))
+		{
+			continue;
+		}
+		if (cabsection && owncab)
+		{
+			// the lamp of the occupied cab is a light of its own
+			continue;
+		}
+		add_compartment(Vehicle, section.compartment, level * Brightness, Geometry);
+	}
+}
+
+void gfx::local_lights::add_compartment(TDynamicObject const *Vehicle, TSubModel *Compartment, float const Brightness, gfx::geometrybank_manager const &Geometry)
+{
+	auto const &data{section(Vehicle->mdLowPolyInt, Compartment, Geometry)};
+	if (data.has_light_points || (data.extent == glm::vec3{0.f}))
+	{
+		return;
+	}
+	light compartmentlight;
+	compartmentlight.position = Vehicle->GetWorldPosition(glm::dvec3{data.center});
+	compartmentlight.color = to_linear(Vehicle->InteriorLight) * Brightness;
+	// the light goes out of the windows a little; there are no shadows to keep it in, so it doesn't reach far
+	compartmentlight.range = std::clamp(glm::length(data.extent) * 1.5f, 2.f, std::min(light_range(compartmentlight.color), 15.f));
+	m_lights.emplace_back(compartmentlight);
+	++m_compartmentcount;
 }
 
 void gfx::local_lights::gather_cab_lights(gfx::geometrybank_manager const &Geometry)
