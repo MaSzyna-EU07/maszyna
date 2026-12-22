@@ -306,6 +306,23 @@ bool looped(pairing const &Pairs, std::unordered_set<TTrack const *> const &Own)
 	return std::any_of(first, last, on_line) || (std::any_of(Pairs.partner.begin(), first, on_line) && std::any_of(last, Pairs.partner.end(), on_line));
 }
 
+// the track beside the line at the sample, on either side of it, of those the line doesn't run through and not tried yet
+std::optional<pairing> pairAt(editor_track::route_sample const &At, std::vector<editor_track::route_sample> const &Samples, std::unordered_set<TTrack const *> const &Own, std::unordered_set<TTrack const *> &Tried, std::vector<std::size_t> const &Vias)
+{
+	glm::dvec2 const left{-At.direction.y, At.direction.x};
+	for (auto const side : {1.0, -1.0})
+	{
+		auto const probe{plan_of(At.position) + left * (side * (kBetweenLow + kBetweenHigh) * 0.5)};
+		auto *track{track_near({probe.x, At.position.y, probe.y}, 1.6)};
+		if (track == nullptr || Own.contains(track) || false == Tried.insert(track).second)
+			continue;
+		auto result{pair_with(Samples, *track, Vias)};
+		if (std::ranges::count_if(result.match, [](int const Match) { return Match >= 0; }) * kStep >= 100.0 && false == looped(result, Own))
+			return result;
+	}
+	return std::nullopt;
+}
+
 // the track beside the line, looked for by the first mark and then every 500 m along the line: a track the line doesn't run
 // through, the spacing of a double-track line away, beside it for 100 m at least
 pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_track::route const &Route, std::size_t const Origin, std::vector<std::size_t> const &Vias)
@@ -323,18 +340,8 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 			auto const index{static_cast<long>(Origin) + way * static_cast<long>(k * step)};
 			if (index < 0 || index >= static_cast<long>(Samples.size()))
 				continue;
-			auto const &at{Samples[static_cast<std::size_t>(index)]};
-			glm::dvec2 const left{-at.direction.y, at.direction.x};
-			for (auto const side : {1.0, -1.0})
-			{
-				auto const probe{plan_of(at.position) + left * (side * (kBetweenLow + kBetweenHigh) * 0.5)};
-				auto *track{track_near({probe.x, at.position.y, probe.y}, 1.6)};
-				if (track == nullptr || own.count(track) > 0 || false == tried.insert(track).second)
-					continue;
-				auto result{pair_with(Samples, *track, Vias)};
-				if (std::count_if(result.match.begin(), result.match.end(), [](int const Match) { return Match >= 0; }) * kStep >= 100.0 && false == looped(result, own))
-					return result;
-			}
+			if (auto result{pairAt(Samples[static_cast<std::size_t>(index)], Samples, own, tried, Vias)})
+				return std::move(*result);
 		}
 	pairing none;
 	none.match.assign(Samples.size(), -1);
