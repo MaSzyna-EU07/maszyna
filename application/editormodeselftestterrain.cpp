@@ -50,6 +50,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iomanip>
 #include <map>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include "application/editormodeselftest.h"
@@ -1013,7 +1014,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_seams()
 }
 
 // the models a cell holds, the ones of them not in the scene any more and the ones about to be destroyed
-void editor_mode::selftest_count_held(std::vector<TAnimModel *> const &sequence, std::set<TAnimModel const *> const &alive, std::size_t &held, std::size_t &gone, std::size_t &retired) const
+void editor_mode::selftest_count_held(std::span<TAnimModel *const> const sequence, std::set<TAnimModel const *> const &alive, std::size_t &held, std::size_t &gone, std::size_t &retired) const
 {
 	for (auto const *instance : sequence)
 	{

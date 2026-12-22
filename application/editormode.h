@@ -87,6 +87,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include <limits>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -3976,7 +3977,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_terrain_fit(std::string const &command, std::istringstream &words);
 	void selftest_seam_step(glm::dvec2 const &corner, int const dx, int const dz, double &worst, glm::dvec2 &where) const;
 	selftest_result selftest_terrain_seams();
-	void selftest_count_held(std::vector<TAnimModel *> const &sequence, std::set<TAnimModel const *> const &alive, std::size_t &held, std::size_t &gone, std::size_t &retired) const;
+	void selftest_count_held(std::span<TAnimModel *const> const sequence, std::set<TAnimModel const *> const &alive, std::size_t &held, std::size_t &gone, std::size_t &retired) const;
 	selftest_result selftest_danglers() const;
 	selftest_result selftest_terrain_chunks(std::string const &command, std::istringstream &words);
 	selftest_result selftest_track_bed_cut();

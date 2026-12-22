@@ -45,6 +45,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <random>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <array>
@@ -54,7 +55,7 @@ http://mozilla.org/MPL/2.0/.
 namespace
 {
 // the paths made between the ends and how they meet, told in the log; heading, previous: of the end they go on from, b: the target
-void log_joined_paths(std::string const &command, std::vector<TTrack *> const &created, glm::dvec2 heading, glm::dvec3 previous, glm::dvec3 const &b)
+void log_joined_paths(std::string const &command, std::span<TTrack *const> const created, glm::dvec2 heading, glm::dvec3 previous, glm::dvec3 const &b)
 {
 	for (auto const *track : created)
 	{
