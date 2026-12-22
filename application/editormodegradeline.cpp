@@ -149,10 +149,7 @@ double constexpr kBeside{200.0}; // m from the route, the width of a station; fa
 
 bool lying_by(std::vector<editor_track::route_sample> const &samples, glm::dvec3 const &Point)
 {
-	for (auto const &sample : samples)
-		if (glm::length(glm::dvec2{sample.position.x - Point.x, sample.position.z - Point.z}) < kBeside)
-			return true;
-	return false;
+	return std::ranges::any_of(samples, [&Point](editor_track::route_sample const &Sample) { return glm::length(glm::dvec2{Sample.position.x - Point.x, Sample.position.z - Point.z}) < kBeside; });
 }
 
 } // namespace

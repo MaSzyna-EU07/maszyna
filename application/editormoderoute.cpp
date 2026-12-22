@@ -896,10 +896,7 @@ namespace
 
 bool endsAt(TTrack const &track, glm::dvec3 const &Point)
 {
-	for (auto const which : {segment_data::point::start, segment_data::point::end})
-		if (plan_distance(track.m_paths.front().points[which], Point) < 0.01)
-			return true;
-	return false;
+	return std::ranges::any_of(std::array{segment_data::point::start, segment_data::point::end}, [&track, &Point](segment_data::point const Which) { return plan_distance(track.m_paths.front().points[Which], Point) < 0.01; });
 }
 
 TTrack *trackEndingAt(glm::dvec3 const &Point)
