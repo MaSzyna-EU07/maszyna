@@ -310,10 +310,104 @@ bool joints_tool::joints_model()
 	return true;
 }
 
+namespace
+{
+
+using joint_pairs = std::set<std::pair<std::tuple<TTrack const *, int, int>, std::tuple<TTrack const *, int, int>>>;
+
+// whether the pair of the ends is seen for the first time
+bool once(joint_pairs &Seen, std::tuple<TTrack const *, int, int> const &A, std::tuple<TTrack const *, int, int> const &B)
+{
+	return Seen.insert(A < B ? std::make_pair(A, B) : std::make_pair(B, A)).second;
+}
+
+// the end of the other track closer to the end of the track than the nearest one so far
+void take_nearer(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, TTrack *other, double const gap, joints_tool::joint_issue &nearest)
+{
+	if (other == nullptr || other == &Track || false == rail(*other))
+		return;
+	for (int k = 0; k < static_cast<int>(other->m_paths.size()); ++k)
+		for (auto const theirkind : {editor_track::point_kind::start, editor_track::point_kind::end})
+		{
+			editor_track::point_ref const theirs{k, theirkind};
+			auto const distance{glm::distance(position, editor_track::point_position(*other, theirs))};
+			if (distance > gap || distance >= nearest.value)
+				continue;
+			nearest.track = &Track;
+			nearest.point = point;
+			nearest.other = other;
+			nearest.theirs = theirs;
+			nearest.value = distance;
+		}
+}
+
+void check_free_end(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, double const gap, std::vector<joints_tool::joint_issue> &Issues, joint_pairs &Seen, bool const Open)
+{
+	joints_tool::joint_issue nearest;
+	nearest.value = std::numeric_limits<double>::max();
+	for (auto *section : simulation::Region->sections(position, static_cast<float>(gap)))
+		for (auto const &cell : section->m_cells)
+			for (auto *other : cell.m_directories.paths)
+				take_nearer(Track, point, position, other, gap, nearest);
+	if (nearest.other != nullptr)
+	{
+		if (once(Seen, key_of(&Track, point), key_of(nearest.other, nearest.theirs)))
+		{
+			nearest.type = kind::gap;
+			nearest.position = position;
+			Issues.push_back(nearest);
+		}
+	}
+	else if (Open)
+	{
+		joints_tool::joint_issue open;
+		open.type = kind::open;
+		open.track = &Track;
+		open.point = point;
+		open.position = position;
+		Issues.push_back(open);
+	}
+}
+
+} // namespace
+
+void joints_tool::joint_check(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, std::pair<TTrack *, editor_track::point_ref> const &connection, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen) const
+{
+	auto const &state{m_joints};
+	auto *other{connection.first};
+	auto const &theirs{connection.second};
+	if (false == rail(*other) || false == once(Seen, key_of(&Track, point), key_of(other, theirs)))
+		return;
+	joint_issue issue;
+	issue.track = &Track;
+	issue.point = point;
+	issue.other = other;
+	issue.theirs = theirs;
+	issue.position = position;
+	auto const step{glm::distance(position, editor_track::point_position(*other, theirs))};
+	auto const ours{into(Track, point)};
+	auto const their{into(*other, theirs)};
+	auto const angle{plan_angle(ours, -their)};
+	auto const cant{kGauge * 1000.0 * std::abs(std::sin(glm::radians(roll_into(Track, point) + roll_into(*other, theirs))))};
+	auto const grade{std::abs(grade_of(ours) + grade_of(their)) * 1000.0};
+	auto const add = [&issue, &Issues](kind const Kind, double const Value) {
+		issue.type = Kind;
+		issue.value = Value;
+		Issues.push_back(issue);
+	};
+	if (step > state.step)
+		add(kind::step, step);
+	if (angle > state.angle)
+		add(kind::kink, angle);
+	if (cant > state.cant)
+		add(kind::cant, cant);
+	if (grade > state.grade)
+		add(kind::grade, grade);
+}
+
 void joints_tool::joints_check(TTrack &Track, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen, bool const Open) const
 {
 	auto const &state{m_joints};
-	auto const once = [&](end_key const &A, end_key const &B) { return Seen.insert(A < B ? std::make_pair(A, B) : std::make_pair(B, A)).second; };
 	for (int i = 0; i < static_cast<int>(Track.m_paths.size()); ++i)
 	{
 		for (auto const kind_of_end : {editor_track::point_kind::start, editor_track::point_kind::end})
@@ -323,80 +417,11 @@ void joints_tool::joints_check(TTrack &Track, std::vector<joint_issue> &Issues, 
 			auto const connections{editor_track::connected_points(Track, position)};
 			if (connections.empty())
 			{
-				joint_issue nearest;
-				nearest.value = std::numeric_limits<double>::max();
-				for (auto *section : simulation::Region->sections(position, static_cast<float>(state.gap)))
-					for (auto const &cell : section->m_cells)
-						for (auto *other : cell.m_directories.paths)
-						{
-							if (other == nullptr || other == &Track || false == rail(*other))
-								continue;
-							for (int k = 0; k < static_cast<int>(other->m_paths.size()); ++k)
-								for (auto const theirkind : {editor_track::point_kind::start, editor_track::point_kind::end})
-								{
-									editor_track::point_ref const theirs{k, theirkind};
-									auto const distance{glm::distance(position, editor_track::point_position(*other, theirs))};
-									if (distance > state.gap || distance >= nearest.value)
-										continue;
-									nearest.track = &Track;
-									nearest.point = point;
-									nearest.other = other;
-									nearest.theirs = theirs;
-									nearest.value = distance;
-								}
-						}
-				if (nearest.other != nullptr)
-				{
-					if (once(key_of(&Track, point), key_of(nearest.other, nearest.theirs)))
-					{
-						nearest.type = kind::gap;
-						nearest.position = position;
-						Issues.push_back(nearest);
-					}
-				}
-				else if (Open)
-				{
-					joint_issue open;
-					open.type = kind::open;
-					open.track = &Track;
-					open.point = point;
-					open.position = position;
-					Issues.push_back(open);
-				}
+				check_free_end(Track, point, position, state.gap, Issues, Seen, Open);
 				continue;
 			}
 			for (auto const &connection : connections)
-			{
-				auto *other{connection.first};
-				auto const &theirs{connection.second};
-				if (false == rail(*other) || false == once(key_of(&Track, point), key_of(other, theirs)))
-					continue;
-				joint_issue issue;
-				issue.track = &Track;
-				issue.point = point;
-				issue.other = other;
-				issue.theirs = theirs;
-				issue.position = position;
-				auto const step{glm::distance(position, editor_track::point_position(*other, theirs))};
-				auto const ours{into(Track, point)};
-				auto const their{into(*other, theirs)};
-				auto const angle{plan_angle(ours, -their)};
-				auto const cant{kGauge * 1000.0 * std::abs(std::sin(glm::radians(roll_into(Track, point) + roll_into(*other, theirs))))};
-				auto const grade{std::abs(grade_of(ours) + grade_of(their)) * 1000.0};
-				auto const add = [&](kind const Kind, double const Value) {
-					issue.type = Kind;
-					issue.value = Value;
-					Issues.push_back(issue);
-				};
-				if (step > state.step)
-					add(kind::step, step);
-				if (angle > state.angle)
-					add(kind::kink, angle);
-				if (cant > state.cant)
-					add(kind::cant, cant);
-				if (grade > state.grade)
-					add(kind::grade, grade);
-			}
+				joint_check(Track, point, position, connection, Issues, Seen);
 		}
 	}
 }
