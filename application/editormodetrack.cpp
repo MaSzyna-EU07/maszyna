@@ -259,6 +259,36 @@ editor_track::point_ref editor_mode::track_handle_hit() const
 	return hit;
 }
 
+// a point of the track: an end as a dot told by whether it's connected, a control vector as a square; the one picked ringed
+void editor_mode::draw_track_point(screen_projection const &projection, ImDrawList *drawlist, TTrack const *track, editor_track::point_ref const &point) const
+{
+	ImVec2 screen;
+	if (false == projection.project(editor_track::point_position(*track, point), screen))
+		return;
+	bool const selected = (point == m_track_point);
+	if (editor_track::is_end(point.kind))
+	{
+		ImU32 const color = editor_track::is_connected(*track, point) ? IM_COL32(60, 220, 60, 255) : IM_COL32(240, 60, 60, 255);
+		drawlist->AddCircleFilled(screen, 6.0f, color);
+	}
+	else
+	{
+		drawlist->AddRectFilled(ImVec2(screen.x - 4.0f, screen.y - 4.0f), ImVec2(screen.x + 4.0f, screen.y + 4.0f), IM_COL32(230, 230, 230, 255));
+	}
+	if (selected)
+		drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 220, 40, 255), 16, 2.5f);
+	// in the select tool the points are named as the scenery file has them
+	if (m_track_tab == track_tab::path)
+	{
+		auto const code{pointCode(point)};
+		// those of the second path of a switch above, its start being where the first one starts
+		ImVec2 const at{screen.x + 9.0f, screen.y - 22.0f - 16.0f * static_cast<float>(point.path)};
+		auto const size{ImGui::CalcTextSize(code.c_str())};
+		drawlist->AddRectFilled(ImVec2(at.x - 2.0f, at.y - 1.0f), ImVec2(at.x + size.x + 2.0f, at.y + size.y + 1.0f), IM_COL32(0, 0, 0, 170), 3.0f);
+		drawlist->AddText(at, IM_COL32(255, 255, 255, 255), code.c_str());
+	}
+}
+
 void editor_mode::draw_track_overlay() const
 {
 	auto const *track = selected_track();
@@ -300,32 +330,7 @@ void editor_mode::draw_track_overlay() const
 		{
 			if (false == m_track_gizmo_on && false == editor_track::is_end(kind))
 				continue;
-			editor_track::point_ref const point{i, kind};
-			ImVec2 screen;
-			if (false == projection.project(editor_track::point_position(*track, point), screen))
-				continue;
-			bool const selected = (point == m_track_point);
-			if (editor_track::is_end(kind))
-			{
-				ImU32 const color = editor_track::is_connected(*track, point) ? IM_COL32(60, 220, 60, 255) : IM_COL32(240, 60, 60, 255);
-				drawlist->AddCircleFilled(screen, 6.0f, color);
-			}
-			else
-			{
-				drawlist->AddRectFilled(ImVec2(screen.x - 4.0f, screen.y - 4.0f), ImVec2(screen.x + 4.0f, screen.y + 4.0f), IM_COL32(230, 230, 230, 255));
-			}
-			if (selected)
-				drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 220, 40, 255), 16, 2.5f);
-			// in the select tool the points are named as the scenery file has them
-			if (m_track_tab == track_tab::path)
-			{
-				auto const code{pointCode(point)};
-				// those of the second path of a switch above, its start being where the first one starts
-				ImVec2 const at{screen.x + 9.0f, screen.y - 22.0f - 16.0f * static_cast<float>(point.path)};
-				auto const size{ImGui::CalcTextSize(code.c_str())};
-				drawlist->AddRectFilled(ImVec2(at.x - 2.0f, at.y - 1.0f), ImVec2(at.x + size.x + 2.0f, at.y + size.y + 1.0f), IM_COL32(0, 0, 0, 170), 3.0f);
-				drawlist->AddText(at, IM_COL32(255, 255, 255, 255), code.c_str());
-			}
+			draw_track_point(projection, drawlist, track, {i, kind});
 		}
 	}
 	if (m_track_snap.track != nullptr)
