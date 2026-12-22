@@ -727,6 +727,10 @@ existing data.
   nothing but the time of the frame.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
+- **Greyscale TGA textures load** (issue #960). A `.tga` of image type 3, or 11 with run length encoding, with 8 bits a
+  pixel was turned down with `Bad texture: failed to load texture`, and the material went without it. It's read now, its
+  grey in all three colours, opaque, as a truecolour file of the same picture. Notices: authors of height maps, roughness
+  and masks saved as greyscale; the game data (pctga) has no such file as of December 2026. Needs: nothing.
 
 ## Editor
 
