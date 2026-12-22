@@ -89,6 +89,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include <string>
 #include <string_view>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -3649,7 +3650,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// all the templates and the indicators found, read to the lists of the tool
 	void signal_templates_read();
 	// of the templates of the kind: the one of the file, else one of the tile with the most variants; -1 for none
-	int signal_template_chosen(int const Kind, std::string const &File) const;
+	int signal_template_chosen(int const Kind, std::string_view const File) const;
 	using track_states = std::vector<std::pair<TTrack *, editor_track::state>>;
 	using include_directives = std::vector<std::pair<scene::instance_handle, std::string>>;
 	// the event Read of the signal moved to Spot given to the path it stands by now, and in the paths picked by hand to read it; Before:
@@ -3706,20 +3707,20 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static void signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch);
 	void signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created);
 	// the templates of the chosen kind which pass the filter, by the tile they go to, and the keys of the tiles
-	void signal_palette_groups(std::string const &Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const;
+	void signal_palette_groups(std::string_view const Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const;
 	static void signal_tile_tooltip(signal_template const &First, std::size_t const Count, bool const Armed);
 	// the tile of the templates of the group, Shown: the one drawn on it
 	void render_signal_tile(ImDrawList *Draw, ImVec2 const &Tile, std::vector<int> const &Group, bool const Chosen, signal_template const &Shown);
 	std::string signal_read_told(signal_template const &Current) const;
 	// the templates of the tile Key of the current one
-	void render_signal_variants(signal_template const &Current, std::string const &Key);
+	void render_signal_variants(signal_template const &Current, std::string_view const Key);
 	static bool signal_has_substitute(signal_template const &Item);
 	// of the templates of the tile with the arms and with the substitute signal or without, the one leaning as the current one and most
 	// like it by its name; -1 for none
-	int signal_like(signal_template const &Current, std::string const &Key, int const Arms, bool const Substitute) const;
+	int signal_like(signal_template const &Current, std::string_view const Key, int const Arms, bool const Substitute) const;
 	// a semaphore of Count arms, Found taken for it
 	void render_signal_arm(int const Count, int const Arms, int const Found);
-	void render_signal_arms(signal_template const &Current, std::string const &Key);
+	void render_signal_arms(signal_template const &Current, std::string_view const Key);
 	// where it stands: from the axis of its track, along it to the switch ahead, in the table begun for them. returns: true when it was
 	// moved, the table ended
 	bool render_signal_metre(signal_standing const &Found, signal_metre const &Metre);
@@ -3770,7 +3771,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct terrain_pen;
 	static ImU32 terrain_brush_colour(terrain_tool const Tool);
 	void draw_terrain_brush(terrain_pen const &Pen, glm::dvec3 const &Centre) const;
-	void draw_terrain_level(terrain_pen const &Pen, std::vector<glm::dvec3> const &circle, glm::dvec3 const &circleCentre) const;
+	void draw_terrain_level(terrain_pen const &Pen, std::span<glm::dvec3 const> const circle, glm::dvec3 const &circleCentre) const;
 	void draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const;
 	void draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 const &cursor, heightmap::chunk_key const &key) const;
 	void draw_terrain_water(terrain_pen const &Pen) const;
@@ -3810,7 +3811,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static void add_catenary_directives(save_pass &Pass);
 	void mark_scenery_state();
 	void settle_saved(save_pass const &Pass, scene::save_result const &result);
-	static void insert_starter_vehicle(std::vector<std::string> const &trailing);
+	static void insert_starter_vehicle(std::span<std::string const> const trailing);
 	// a signal whose directive is changed: what it's read by before and after, and the name it had if it's another now
 	struct changed_signal
 	{

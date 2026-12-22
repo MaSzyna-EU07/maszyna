@@ -598,7 +598,7 @@ std::optional<editor_mode::signal_template> editor_mode::signal_template_read(st
 	return item;
 }
 
-int editor_mode::signal_template_chosen(int const Kind, std::string const &File) const
+int editor_mode::signal_template_chosen(int const Kind, std::string_view const File) const
 {
 	auto const &tool{m_signal};
 	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> sizes;
@@ -2600,17 +2600,17 @@ int editor_mode::orphan_read_list(signal_standing const &Standing, TTrack &Best,
 
 bool editor_mode::orphan_event_taken(orphan_takeover &Takeover, TTrack const &Old, std::string const &Name, int const List, signal_standing const *Standing) const
 {
-// the place on the old axis: by the signal reading it, else the middle of the track
-int old_path{0};
-double old_parameter{0.5};
-auto const by_signal{Standing != nullptr && plan_gap(Old, Standing->include.location, old_path, old_parameter) <= kSignalReach};
-if (false == by_signal)
-{
-	old_path = 0;
-	old_parameter = 0.5;
-}
-auto const anchor{bezier{Old.m_paths[old_path]}.point(old_parameter)};
-auto const old_forward{forward_at(Old, old_path, old_parameter)};
+	// the place on the old axis: by the signal reading it, else the middle of the track
+	int old_path{0};
+	double old_parameter{0.5};
+	auto const by_signal{Standing != nullptr && plan_gap(Old, Standing->include.location, old_path, old_parameter) <= kSignalReach};
+	if (false == by_signal)
+	{
+		old_path = 0;
+		old_parameter = 0.5;
+	}
+	auto const anchor{bezier{Old.m_paths[old_path]}.point(old_parameter)};
+	auto const old_forward{forward_at(Old, old_path, old_parameter)};
 	auto const best{place_of_orphan(Takeover.candidates, anchor, old_forward)};
 	if (best.track == nullptr)
 		return false;
@@ -2621,11 +2621,11 @@ auto const old_forward{forward_at(Old, old_path, old_parameter)};
 		target += List % 3 == 1 ? 1 : -1;
 	if (by_signal)
 		target = orphan_read_list(*Standing, *best.track, best.path, List, target);
-editor_track::events(*best.track, target).emplace_back(Name, nullptr);
-std::string missing;
-editor_track::bind_events(*best.track, missing);
-best.track->mark_dirty();
-Takeover.carried.insert(Name);
+	editor_track::events(*best.track, target).emplace_back(Name, nullptr);
+	std::string missing;
+	editor_track::bind_events(*best.track, missing);
+	best.track->mark_dirty();
+	Takeover.carried.insert(Name);
 	return true;
 }
 
@@ -3320,7 +3320,7 @@ std::string lean_arrow(std::string_view const Lean)
 
 } // namespace
 
-void editor_mode::signal_palette_groups(std::string const &Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const
+void editor_mode::signal_palette_groups(std::string_view const Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const
 {
 	auto const &tool{m_signal};
 	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
@@ -3393,7 +3393,7 @@ std::string editor_mode::signal_read_told(signal_template const &Current) const
 	return format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(Current.read, {tool.name[0] != '\0' ? std::string{tool.name} : std::string{"?"}}).c_str());
 }
 
-void editor_mode::render_signal_variants(signal_template const &Current, std::string const &Key)
+void editor_mode::render_signal_variants(signal_template const &Current, std::string_view const Key)
 {
 	auto &tool{m_signal};
 	ImGui::SetNextItemWidth(-1.0f);
@@ -3421,7 +3421,7 @@ bool editor_mode::signal_has_substitute(signal_template const &Item)
 	return std::ranges::any_of(Item.aspect_events, [](auto const &Aspect) { return Aspect.first == "Sz"; });
 }
 
-int editor_mode::signal_like(signal_template const &Current, std::string const &Key, int const Arms, bool const Substitute) const
+int editor_mode::signal_like(signal_template const &Current, std::string_view const Key, int const Arms, bool const Substitute) const
 {
 	auto const &tool{m_signal};
 	auto best{-1};
@@ -3455,7 +3455,7 @@ void editor_mode::render_signal_arm(int const Count, int const Arms, int const F
 	ImGui::SameLine();
 }
 
-void editor_mode::render_signal_arms(signal_template const &Current, std::string const &Key)
+void editor_mode::render_signal_arms(signal_template const &Current, std::string_view const Key)
 {
 	auto &tool{m_signal};
 	// a semaphore: its arms and the substitute signal picked, the template with them taken, of the same tile

@@ -524,7 +524,7 @@ namespace
     }
 
     // those of the shapes of a cell, and of its models at least ModelRadius large if ModelsAsGround
-    void gather_cell_triangles(scene::basic_cell &cell, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const ModelsAsGround, float const ModelRadius, std::vector<world_triangle> &Out)
+    void gather_cell_triangles(scene::basic_cell const &cell, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const ModelsAsGround, float const ModelRadius, std::vector<world_triangle> &Out)
     {
         double const r = cell.m_area.radius;
         if (cell.m_area.center.x + r < Min.x || cell.m_area.center.x - r > Max.x || cell.m_area.center.z + r < Min.y || cell.m_area.center.z - r > Max.y)
@@ -748,7 +748,7 @@ ground_tile &ground_tile_at(std::pair<int, int> const &key, bool const Fresh, do
 // the surface of the terrains at the point put in y when it's higher than what was found, not over the ceiling
 void raise_to_terrains(std::span<editor_terrain *const> const terrains, glm::dvec3 const &p, double const ceiling, bool &found, double &y)
 {
-    for (editor_terrain *terrain : terrains)
+    for (editor_terrain const *terrain : terrains)
     {
         if (!terrain->contains(p.x, p.z))
             continue;
@@ -2698,7 +2698,7 @@ struct editor_mode::terrain_pen
         double height;
         return streamer.height_at(X, Z, height) ? height : Fallback;
     }
-    void polyline(std::vector<glm::dvec3> const &Points, ImU32 const Color, bool const Closed, float const Thickness) const
+    void polyline(std::span<glm::dvec3 const> const Points, ImU32 const Color, bool const Closed, float const Thickness) const
     {
         auto const count = Points.size();
         for (std::size_t i = 0; i + (Closed ? 0 : 1) < count; ++i)
@@ -2709,7 +2709,7 @@ struct editor_mode::terrain_pen
                 drawlist->AddLine(from, to, Color, Thickness);
         }
     }
-    void dots(std::vector<glm::dvec3> const &Points, ImU32 const Color) const
+    void dots(std::span<glm::dvec3 const> const Points, ImU32 const Color) const
     {
         for (auto const &point : Points)
         {
@@ -2758,7 +2758,7 @@ ImU32 editor_mode::terrain_brush_colour(terrain_tool const Tool)
     }
 }
 
-void editor_mode::draw_terrain_level(terrain_pen const &Pen, std::vector<glm::dvec3> const &circle, glm::dvec3 const &circleCentre) const
+void editor_mode::draw_terrain_level(terrain_pen const &Pen, std::span<glm::dvec3 const> const circle, glm::dvec3 const &circleCentre) const
 {
     // the target: the rim of the brush at its height, joined with the ground, and the height by the cursor
     auto const target = static_cast<double>(m_terrain_target);
@@ -4013,7 +4013,7 @@ struct editor_mode::save_pass
 
 namespace
 {
-    bool same_catenary_file(std::string const &A, std::string const &B)
+    bool same_catenary_file(std::string_view const A, std::string_view const B)
     {
         auto a{std::filesystem::path(A).lexically_normal().generic_string()};
         auto b{std::filesystem::path(B).lexically_normal().generic_string()};
@@ -4023,7 +4023,7 @@ namespace
     }
 
     // the layer of the scenery file listed under the name, null_handle for none
-    scene::layer_handle layer_of_file(std::string const &file)
+    scene::layer_handle layer_of_file(std::string_view const file)
     {
         scene::layer_handle target{null_handle};
         for (std::size_t layer = 1; layer <= scene::Layers.size() && target == null_handle; ++layer)
@@ -4156,7 +4156,7 @@ void editor_mode::mark_scenery_state()
     }
 }
 
-void editor_mode::insert_starter_vehicle(std::vector<std::string> const &trailing)
+void editor_mode::insert_starter_vehicle(std::span<std::string const> const trailing)
 {
     std::istringstream header{trailing.front()};
     std::string keyword;
@@ -5307,7 +5307,7 @@ namespace
         ImGui::PopTextWrapPos();
     }
 
-    void render_wms_ticks(editor_orthophoto::service_info const &info, std::string const &filter, std::span<char> const ticks)
+    void render_wms_ticks(editor_orthophoto::service_info const &info, std::string_view const filter, std::span<char> const ticks)
     {
         ImGui::BeginChild("##layers", ImVec2(0.0f, std::min(200.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(info.layers.size()) + 4.0f)), true);
         for (std::size_t i = 0; i < info.layers.size(); ++i)
@@ -5825,7 +5825,7 @@ namespace
     };
 
     // reference height: the outline points, weighted by inverse squared distance
-    double outline_height(std::vector<glm::dvec3> const &outline, glm::dvec2 const &p)
+    double outline_height(std::span<glm::dvec3 const> const outline, glm::dvec2 const &p)
     {
         double weights = 0.0;
         double reference = 0.0;
@@ -6231,7 +6231,7 @@ namespace
         {
             return ImVec2((Clip.x / Clip.w * 0.5f + 0.5f) * io.DisplaySize.x, (0.5f - Clip.y / Clip.w * 0.5f) * io.DisplaySize.y);
         }
-        void draw_edges(std::vector<glm::dvec3> const &Points, bool const Open, ImU32 const Color, ImU32 const Closing, float const Thickness) const
+        void draw_edges(std::span<glm::dvec3 const> const Points, bool const Open, ImU32 const Color, ImU32 const Closing, float const Thickness) const
         {
             std::size_t const count = Points.size();
             for (std::size_t i = 0; i < count; ++i)
