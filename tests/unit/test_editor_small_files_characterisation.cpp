@@ -82,7 +82,7 @@ class config_folder
 
   private:
 	static constexpr std::array names{"APPDATA", "HOME", "XDG_CONFIG_HOME"};
-	fs::path m_root{fs::temp_directory_path() / ("eu07_editor_test_" + std::to_string(std::random_device{}()))};
+	fs::path m_root{fs::temp_directory_path() / ("eu07_editor_test_" + std::to_string(std::random_device{}()))}; // NOSONAR: a folder of a random name, for the settings of the test only and removed after it
 #ifdef __APPLE__
 	fs::path m_folder{m_root / "Library" / "Application Support" / "MaSzyna"};
 #else
