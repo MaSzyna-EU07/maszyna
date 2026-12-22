@@ -42,9 +42,9 @@ const char *scheme_to_string(editorSettings::movement_scheme scheme)
 }
 
 // numbers are stored locale-independent
-template <typename Type_> void parse(std::string const &Text, Type_ &Out)
+template <typename Type_> void parse(std::string_view const Text, Type_ &Out)
 {
-	std::istringstream stream(Text);
+	std::istringstream stream{std::string{Text}};
 	stream.imbue(std::locale::classic());
 	Type_ value;
 	if (stream >> value)
@@ -169,7 +169,7 @@ editorSettings::lay_heights layHeights(std::string_view const Value)
 }
 
 // the radius and the strength of the brush of a tool of the terrain
-void readBrush(std::map<int, std::pair<float, float>> &Brushes, std::string const &Key, std::string const &Value)
+void readBrush(std::map<int, std::pair<float, float>> &Brushes, std::string_view const Key, std::string_view const Value)
 {
 	// radius;strength
 	int tool{-1};
@@ -184,7 +184,7 @@ void readBrush(std::map<int, std::pair<float, float>> &Brushes, std::string cons
 	Brushes[tool] = {radius, strength};
 }
 
-std::optional<editorSettings::nmt_sheets> readSheets(std::string const &Value)
+std::optional<editorSettings::nmt_sheets> readSheets(std::string_view const Value)
 {
 	// on;correction;folder, the spaces of the folder written as |
 	auto const first = Value.find(';');
@@ -200,13 +200,13 @@ std::optional<editorSettings::nmt_sheets> readSheets(std::string const &Value)
 }
 
 // visible;opacity;address;layers;title;terms
-std::optional<editorSettings::wms_layer> readLayer(std::string const &Value)
+std::optional<editorSettings::wms_layer> readLayer(std::string_view const Value)
 {
 	std::vector<std::string> fields;
 	for (std::size_t from{0};;)
 	{
 		auto const separator{Value.find(';', from)};
-		fields.push_back(decoded(Value.substr(from, separator == std::string::npos ? std::string::npos : separator - from)));
+		fields.push_back(decoded(std::string{Value.substr(from, separator == std::string::npos ? std::string::npos : separator - from)}));
 		if (separator == std::string::npos)
 			break;
 		from = separator + 1;
@@ -225,7 +225,7 @@ std::optional<editorSettings::wms_layer> readLayer(std::string const &Value)
 	return layer;
 }
 
-std::optional<std::pair<double, double>> readOrigin(std::string const &Value)
+std::optional<std::pair<double, double>> readOrigin(std::string_view const Value)
 {
 	// northing;easting
 	auto const separator = Value.find(';');
@@ -238,7 +238,7 @@ std::optional<std::pair<double, double>> readOrigin(std::string const &Value)
 	return std::pair{north, east};
 }
 
-std::optional<std::pair<double, bool>> readOffset(std::string const &Value)
+std::optional<std::pair<double, bool>> readOffset(std::string_view const Value)
 {
 	// offset;fitted
 	auto const separator = Value.find(';');
