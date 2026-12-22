@@ -121,6 +121,8 @@ class editor_nmt
 
 	key key_of(double const East, double const North) const;
 	void work();
+	bool next_square(key &Square, bool &Prefetching, std::uint32_t &Generation);
+	void prefetch_square(key const &Square, std::uint32_t const Generation);
 	// Yielded given: a square of the download area, its download broken off as soon as a square is asked for (the terrain under the
 	// track laid), and true then
 	std::shared_ptr<square const> fetch(key const &Key, std::string &Error, bool *Yielded = nullptr);

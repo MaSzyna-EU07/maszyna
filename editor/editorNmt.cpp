@@ -778,52 +778,59 @@ void editor_nmt::clear()
 	m_squares.clear();
 }
 
+// waits for a square to fetch: one asked for, or one of the download area while none is. false: the end of the work
+bool editor_nmt::next_square(key &Square, bool &Prefetching, std::uint32_t &Generation)
+{
+	std::unique_lock lock{m_mutex};
+	auto const prefetchable = [this]() { return false == m_prefetch_paused && (false == m_prefetch_again.empty() || m_prefetch_next < m_prefetch.size()); };
+	m_wake.wait(lock, [this, &prefetchable]() { return m_stop || false == m_queue.empty() || prefetchable(); });
+	if (m_stop)
+		return false;
+	Prefetching = m_queue.empty();
+	if (false == Prefetching)
+	{
+		Square = m_queue.front();
+		m_queue.pop_front();
+		return true;
+	}
+	// a square of the download area, while none is asked for; one broken off before first
+	if (false == m_prefetch_again.empty())
+	{
+		Square = m_prefetch_again.front();
+		m_prefetch_again.pop_front();
+	}
+	else
+		Square = m_prefetch[m_prefetch_next++];
+	Generation = m_prefetch_generation;
+	return true;
+}
+
+// a square of the download area put into the disk cache only, the file there not read
+void editor_nmt::prefetch_square(key const &Square, std::uint32_t const Generation)
+{
+	std::error_code fault;
+	std::string error;
+	bool yielded{false};
+	auto const ok{fs::exists(file_of(Square), fault) || false == fetch(Square, error, &yielded)->failed};
+	std::scoped_lock lock{m_mutex};
+	if (Generation != m_prefetch_generation)
+		return;
+	if (yielded)
+		m_prefetch_again.push_back(Square);
+	else
+		(ok ? m_prefetch_cached : m_prefetch_failed).insert(Square);
+}
+
 void editor_nmt::work()
 {
-	while (true)
+	key square;
+	bool prefetching{false};
+	std::uint32_t generation{0};
+	while (next_square(square, prefetching, generation))
 	{
-		key square;
-		bool prefetching{false};
-		std::uint32_t generation{0};
-		{
-			std::unique_lock lock{m_mutex};
-			auto const prefetchable = [this]() { return false == m_prefetch_paused && (false == m_prefetch_again.empty() || m_prefetch_next < m_prefetch.size()); };
-			m_wake.wait(lock, [&]() { return m_stop || false == m_queue.empty() || prefetchable(); });
-			if (m_stop)
-				return;
-			if (false == m_queue.empty())
-			{
-				square = m_queue.front();
-				m_queue.pop_front();
-			}
-			else
-			{
-				// a square of the download area, while none is asked for; one broken off before first
-				if (false == m_prefetch_again.empty())
-				{
-					square = m_prefetch_again.front();
-					m_prefetch_again.pop_front();
-				}
-				else
-					square = m_prefetch[m_prefetch_next++];
-				prefetching = true;
-				generation = m_prefetch_generation;
-			}
-		}
 		if (prefetching)
 		{
-			// put into the disk cache only, the file there not read
-			std::error_code fault;
-			std::string error;
-			bool yielded{false};
-			auto const ok{fs::exists(file_of(square), fault) || false == fetch(square, error, &yielded)->failed};
-			std::scoped_lock lock{m_mutex};
-			if (generation != m_prefetch_generation)
-				continue;
-			if (yielded)
-				m_prefetch_again.push_back(square);
-			else
-				(ok ? m_prefetch_cached : m_prefetch_failed).insert(square);
+			prefetch_square(square, generation);
 			continue;
 		}
 		std::string error;
