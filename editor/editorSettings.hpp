@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <iosfwd>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -157,6 +158,9 @@ private:
 	bool readTools(std::string_view const Key, std::string const &Value);
 	bool readTopView(std::string_view const Key, std::string const &Value);
 	void readKept(std::string const &Key, std::string const &Value);
+	void writeTools(std::ostream &Stream) const;
+	void writeTopView(std::ostream &Stream) const;
+	void writeSceneries(std::ostream &Stream) const;
 
 	movement_scheme m_movement{movement_scheme::wsad};
 	orthophoto_settings m_orthophoto;

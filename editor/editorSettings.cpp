@@ -248,6 +248,43 @@ std::optional<std::pair<double, bool>> readOffset(std::string const &Value)
 	parse(Value.substr(0, separator), offset);
 	return std::pair{offset, Value.substr(separator + 1) == "1"};
 }
+
+const char *heightsName(editorSettings::lay_heights const Heights)
+{
+	if (Heights == editorSettings::lay_heights::points)
+		return "points";
+	return Heights == editorSettings::lay_heights::level ? "level" : "fitted";
+}
+
+void writeOrthophoto(std::ostream &Stream, editorSettings::orthophoto_settings const &Orthophoto)
+{
+	Stream << "ortho_radius " << Orthophoto.radius << "\n";
+	Stream << "ortho_height " << Orthophoto.height << "\n";
+	Stream << "ortho_opacity " << Orthophoto.opacity << "\n";
+	Stream << "ortho_year " << Orthophoto.year << "\n";
+	Stream << "ortho_4k " << (Orthophoto.hires ? 1 : 0) << "\n";
+	Stream << "ortho_drape " << (Orthophoto.drape ? 1 : 0) << "\n";
+	Stream << "ortho_lift " << Orthophoto.lift << "\n";
+	Stream << "ortho_in_scene " << (Orthophoto.in_scene ? 1 : 0) << "\n";
+	if (Orthophoto.on.has_value())
+		Stream << "ortho_on " << (*Orthophoto.on ? 1 : 0) << "\n";
+}
+
+void writeTerrainModel(std::ostream &Stream, editorSettings::terrain_model_settings const &Model)
+{
+	Stream << "nmt_band " << Model.band << "\n";
+	Stream << "nmt_around " << Model.around << "\n";
+	Stream << "nmt_shape " << (Model.shape ? 1 : 0) << "\n";
+	Stream << "nmt_follow " << (Model.follow ? 1 : 0) << "\n";
+	Stream << "nmt_area " << (Model.area ? 1 : 0) << "\n";
+}
+
+void writeCamera(std::ostream &Stream, editorSettings::camera_settings const &Camera)
+{
+	Stream << "camera_speed " << Camera.speed << "\n";
+	Stream << "camera_fast " << Camera.fast << "\n";
+	Stream << "camera_zoomed " << (Camera.zoomed ? 1 : 0) << "\n";
+}
 }
 
 bool editorSettings::readTools(std::string_view const Key, std::string const &Value)
@@ -357,6 +394,56 @@ bool editorSettings::load()
 	return true;
 }
 
+void editorSettings::writeTools(std::ostream &Stream) const
+{
+	Stream << "platform_edge " << m_platform_edge << "\n";
+	Stream << "signal_offset " << m_signal_offset << "\n";
+	Stream << "signal_plate_look " << m_signal_plate_look << "\n";
+	Stream << "nodebank_previews " << (m_nodebank_previews ? 1 : 0) << "\n";
+	Stream << "nodebank_card " << m_nodebank_card << "\n";
+	Stream << "colours " << m_palette << "\n";
+	Stream << "first_steps " << (m_first_steps ? 1 : 0) << "\n";
+	Stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
+	Stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
+	Stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
+	if (false == m_catenary_view.empty())
+		Stream << "catenary_view " << m_catenary_view << "\n";
+	Stream << "nmt_shallower " << m_nmt_shallower << "\n";
+	for (auto const &brush : m_terrain_brushes)
+		Stream << "terrain_brush_" << brush.first << " " << brush.second.first << ";" << brush.second.second << "\n";
+	Stream << "terrain_while_laying " << (m_terrain_while_laying ? 1 : 0) << "\n";
+}
+
+void editorSettings::writeTopView(std::ostream &Stream) const
+{
+	Stream << "top_tracks " << m_top_tracks << "\n";
+	Stream << "top_rails " << std::hex << (m_top_rails & 0xffffffu) << std::dec << "\n";
+	Stream << "laying_heights " << heightsName(m_heights) << "\n";
+	for (auto const &layer : m_wms_layers)
+		Stream << "wms_layer " << (layer.visible ? 1 : 0) << ";" << layer.opacity << ";" << encoded(layer.url) << ";" << encoded(layer.layers) << ";" << encoded(layer.title) << ";" << encoded(layer.terms) << "\n";
+}
+
+// the entries kept per scenery
+void editorSettings::writeSceneries(std::ostream &Stream) const
+{
+	for (auto const &origin : m_orthophoto_origins)
+		Stream << origin.first << " " << origin.second.first << ";" << origin.second.second << "\n";
+	for (auto const &offset : m_terrain_model_offsets)
+		Stream << offset.first << " " << offset.second.first << ";" << (offset.second.second ? 1 : 0) << "\n";
+	for (auto const &entry : m_sheets)
+	{
+		auto folder = entry.second.folder;
+		std::ranges::replace(folder, ' ', '|');
+		Stream << entry.first << " " << (entry.second.on ? 1 : 0) << ";" << entry.second.correction << ";" << folder << "\n";
+	}
+	for (auto const &entry : m_catenary_files)
+	{
+		auto file = entry.second;
+		std::ranges::replace(file, ' ', '|');
+		Stream << entry.first << " " << file << "\n";
+	}
+}
+
 bool editorSettings::save()
 {
 	const fs::path path = settings_path();
@@ -372,62 +459,13 @@ bool editorSettings::save()
 
 	stream.imbue(std::locale::classic());
 	stream << "movement_scheme " << scheme_to_string(m_movement) << "\n";
-	stream << "ortho_radius " << m_orthophoto.radius << "\n";
-	stream << "ortho_height " << m_orthophoto.height << "\n";
-	stream << "ortho_opacity " << m_orthophoto.opacity << "\n";
-	stream << "ortho_year " << m_orthophoto.year << "\n";
-	stream << "ortho_4k " << (m_orthophoto.hires ? 1 : 0) << "\n";
-	stream << "ortho_drape " << (m_orthophoto.drape ? 1 : 0) << "\n";
-	stream << "ortho_lift " << m_orthophoto.lift << "\n";
-	stream << "ortho_in_scene " << (m_orthophoto.in_scene ? 1 : 0) << "\n";
-	if (m_orthophoto.on.has_value())
-		stream << "ortho_on " << (*m_orthophoto.on ? 1 : 0) << "\n";
-	stream << "platform_edge " << m_platform_edge << "\n";
-	stream << "signal_offset " << m_signal_offset << "\n";
-	stream << "signal_plate_look " << m_signal_plate_look << "\n";
-	stream << "nodebank_previews " << (m_nodebank_previews ? 1 : 0) << "\n";
-	stream << "nodebank_card " << m_nodebank_card << "\n";
-	stream << "colours " << m_palette << "\n";
-	stream << "first_steps " << (m_first_steps ? 1 : 0) << "\n";
-	stream << "terrain_offer " << (m_terrain_offer ? 1 : 0) << "\n";
-	stream << "terrain_buried_ask " << (m_terrain_buried_ask ? 1 : 0) << "\n";
-	stream << "track_tools_all " << (m_track_tools_more ? 1 : 0) << "\n";
-	if (false == m_catenary_view.empty())
-		stream << "catenary_view " << m_catenary_view << "\n";
-	stream << "nmt_shallower " << m_nmt_shallower << "\n";
-	for (auto const &brush : m_terrain_brushes)
-		stream << "terrain_brush_" << brush.first << " " << brush.second.first << ";" << brush.second.second << "\n";
-	stream << "terrain_while_laying " << (m_terrain_while_laying ? 1 : 0) << "\n";
-	stream << "nmt_band " << m_terrain_model.band << "\n";
-	stream << "nmt_around " << m_terrain_model.around << "\n";
-	stream << "nmt_shape " << (m_terrain_model.shape ? 1 : 0) << "\n";
-	stream << "nmt_follow " << (m_terrain_model.follow ? 1 : 0) << "\n";
-	stream << "nmt_area " << (m_terrain_model.area ? 1 : 0) << "\n";
-	stream << "top_tracks " << m_top_tracks << "\n";
-	stream << "top_rails " << std::hex << (m_top_rails & 0xffffffu) << std::dec << "\n";
-	stream << "laying_heights " << (m_heights == lay_heights::points ? "points" : m_heights == lay_heights::level ? "level" : "fitted") << "\n";
-	for (auto const &layer : m_wms_layers)
-		stream << "wms_layer " << (layer.visible ? 1 : 0) << ";" << layer.opacity << ";" << encoded(layer.url) << ";" << encoded(layer.layers) << ";" << encoded(layer.title) << ";" << encoded(layer.terms) << "\n";
-	stream << "camera_speed " << m_camera.speed << "\n";
-	stream << "camera_fast " << m_camera.fast << "\n";
-	stream << "camera_zoomed " << (m_camera.zoomed ? 1 : 0) << "\n";
+	writeOrthophoto(stream, m_orthophoto);
+	writeTools(stream);
+	writeTerrainModel(stream, m_terrain_model);
+	writeTopView(stream);
+	writeCamera(stream, m_camera);
 	stream << std::fixed << std::setprecision(3);
-	for (auto const &origin : m_orthophoto_origins)
-		stream << origin.first << " " << origin.second.first << ";" << origin.second.second << "\n";
-	for (auto const &offset : m_terrain_model_offsets)
-		stream << offset.first << " " << offset.second.first << ";" << (offset.second.second ? 1 : 0) << "\n";
-	for (auto const &entry : m_sheets)
-	{
-		auto folder = entry.second.folder;
-		std::ranges::replace(folder, ' ', '|');
-		stream << entry.first << " " << (entry.second.on ? 1 : 0) << ";" << entry.second.correction << ";" << folder << "\n";
-	}
-	for (auto const &entry : m_catenary_files)
-	{
-		auto file = entry.second;
-		std::ranges::replace(file, ' ', '|');
-		stream << entry.first << " " << file << "\n";
-	}
+	writeSceneries(stream);
 	return true;
 }
 
