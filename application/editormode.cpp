@@ -5788,7 +5788,7 @@ std::size_t editor_mode::erase_fill_area_models(std::string const &Id)
 
 namespace
 {
-    double uniform_number(std::mt19937 &Random, double const Low, double const High)
+    double uniform_number(std::mt19937 &Random, double const Low, double const High) // NOSONAR(cpp:S2245) the placement of models, not security: it must repeat from the seed
     {
         return std::uniform_real_distribution<double>{Low, High}(Random);
     }
