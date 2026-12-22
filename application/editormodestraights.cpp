@@ -849,26 +849,40 @@ void editor_mode::cancel_track_tools()
 	state.detour.clear();
 }
 
-void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius)
+namespace
 {
-	auto &state{m_straights};
-	state.status.clear();
-	m_infra_carried.clear();
-	struct span
+
+// a track of a straight and where it lies along it
+struct reshaped_span
+{
+	TTrack *track;
+	int path;
+	double from;
+	double to;
+	bool forward;
+};
+
+// a straight given a curve between From and To: its tracks in their order and the ones the curve takes the place of, First to Last,
+// with the split of its last track, where none is left past the curve
+struct reshaped_straight
+{
+	editor_track::straight line;
+	double From;
+	double To;
+	std::vector<reshaped_span> spans{};
+	int first{-1};
+	int last{-1};
+	std::vector<std::pair<TTrack *, editor_track::state>> splitstates{};
+	std::vector<TTrack *> splitcreated{};
+
+	glm::dvec3 point(double const Along) const
 	{
-		TTrack *track;
-		int path;
-		double from;
-		double to;
-		bool forward;
-	};
-	auto line{Line};
-	auto const point = [&](double const Along) {
 		auto const planar{plan_of(line.start) + line.direction * Along};
 		return glm::dvec3{planar.x, line.start.y + line.grade * Along, planar.y};
-	};
-	std::vector<span> spans;
-	auto const collect = [&]() {
+	}
+
+	void collect()
+	{
 		spans.clear();
 		for (std::size_t i = 0; i < line.tracks.size(); ++i)
 		{
@@ -877,11 +891,11 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 			auto const b{line.along(path.points[segment_data::point::end])};
 			spans.emplace_back(line.tracks[i], line.paths[i], std::min(a, b), std::max(a, b), a < b);
 		}
-		std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
-	};
-	int first{-1};
-	int last{-1};
-	auto const select = [&](double const End) {
+		std::ranges::sort(spans, [](reshaped_span const &A, reshaped_span const &B) { return A.from < B.from; });
+	}
+
+	void select(double const End)
+	{
 		first = -1;
 		last = -1;
 		for (int i = 0; i < static_cast<int>(spans.size()); ++i)
@@ -893,8 +907,20 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 				last = i;
 			}
 		}
-	};
-	auto const keep_regular = [&]() {
+	}
+
+	// the plain track nearest to the one at Middle, -1 if none
+	int nearest_regular(int const middle) const
+	{
+		int best{-1};
+		for (int i = first; i <= last; ++i)
+			if (spans[i].track->eType == tt_Normal && (best < 0 || std::abs(i - middle) < std::abs(best - middle)))
+				best = i;
+		return best;
+	}
+
+	void keep_regular()
+	{
 		if (first < 0)
 			return;
 		auto const centre{(std::max(From, 0.0) + std::min(To, line.length)) * 0.5};
@@ -904,10 +930,7 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 				middle = i;
 		if (spans[middle].track->eType != tt_Normal)
 		{
-			int best{-1};
-			for (int i = first; i <= last; ++i)
-				if (spans[i].track->eType == tt_Normal && (best < 0 || std::abs(i - middle) < std::abs(best - middle)))
-					best = i;
+			int const best{nearest_regular(middle)};
 			if (best < 0)
 			{
 				first = -1;
@@ -924,21 +947,14 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 			++high;
 		first = low;
 		last = high;
-	};
-	collect();
-	select(To);
-	keep_regular();
-	if (first < 0)
-		return;
+	}
 
-	std::vector<std::pair<TTrack *, editor_track::state>> splitstates;
-	std::vector<TTrack *> splitcreated;
-	auto end{To};
-	if (last + 1 >= static_cast<int>(spans.size()))
+	// false where the straight can't be split past the curve; it's left as it was then
+	bool split_last(editor_track::straight_tolerance const &tolerance)
 	{
 		auto const tail{spans.back()};
 		if (tail.track->eType != tt_Normal)
-			return;
+			return false;
 		auto const length{tail.to - tail.from};
 		auto const cut{To < tail.to - 1.0 ? std::max(To, tail.from + std::min(1.0, length * 0.5)) : tail.from + length * 0.7};
 		splitstates.emplace_back(tail.track, editor_track::capture(*tail.track));
@@ -951,9 +967,9 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 		pieces[1].points[segment_data::point::start] = point(cut);
 		pieces[1].points[segment_data::point::end] = point(tail.to);
 		splitcreated = editor_track::relay(split, pieces);
-		line = editor_track::find_straight(*line.tracks.front(), state.tolerance);
+		line = editor_track::find_straight(*line.tracks.front(), tolerance);
 		collect();
-		end = std::min(To, cut);
+		auto const end{std::min(To, cut)};
 		select(end);
 		keep_regular();
 		if (first < 0 || last + 1 >= static_cast<int>(spans.size()))
@@ -962,10 +978,13 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 				editor_track::retire(*track);
 			editor_track::apply(*splitstates.front().first, splitstates.front().second);
 			editor_track::commit({splitstates.front().first});
-			return;
+			return false;
 		}
+		return true;
 	}
-	auto const undo_split = [&]() {
+
+	void undo_split() const
+	{
 		for (auto *track : splitcreated)
 			editor_track::retire(*track);
 		for (auto const &entry : splitstates)
@@ -973,52 +992,57 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 			editor_track::apply(*entry.first, entry.second);
 			editor_track::commit({entry.first});
 		}
-	};
-
-	editor_track::straight tail;
-	tail.direction = line.direction;
-	for (int i = last + 1; i < static_cast<int>(spans.size()); ++i)
-	{
-		tail.tracks.push_back(spans[i].track);
-		tail.paths.push_back(spans[i].path);
 	}
-	tail.start = point(spans[last + 1].from);
-	tail.end = line.end;
-	tail.length = line.length - spans[last + 1].from;
-	tail.grade = line.grade;
 
-	std::vector<TTrack *> chainpaths;
-	for (int i = first; i <= last; ++i)
-		chainpaths.push_back(spans[i].track);
-	auto tracks{editor_track::straight_affected({tail})};
-	for (auto *track : chainpaths)
-		if (std::find(tracks.begin(), tracks.end(), track) == tracks.end())
-			tracks.push_back(track);
-	if (false == tracks_editable(tracks, m_straights.status))
+	// the straight past the curve
+	editor_track::straight tail_line() const
 	{
-		undo_split();
-		return;
+		editor_track::straight tail;
+		tail.direction = line.direction;
+		for (int i = last + 1; i < static_cast<int>(spans.size()); ++i)
+		{
+			tail.tracks.push_back(spans[i].track);
+			tail.paths.push_back(spans[i].path);
+		}
+		tail.start = point(spans[last + 1].from);
+		tail.end = line.end;
+		tail.length = line.length - spans[last + 1].from;
+		tail.grade = line.grade;
+		return tail;
 	}
-	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	for (auto *track : tracks)
-		states.emplace_back(track, editor_track::capture(*track));
 
-	editor_track::move_straights({tail}, {{Tail(tail.start), Tail(tail.end)}});
-
-	m_route.from = spans[first].track;
-	m_route.to = spans[last].track;
-	route_reset();
-	if (m_route.chain.tracks.empty() || false == m_route.chain.switches.empty())
+	// the tracks the change touches: the ones the straight past the curve takes along and the ones of the curve
+	std::vector<TTrack *> affected(editor_track::straight const &tail) const
 	{
-		if (false == m_route.chain.switches.empty())
-			m_route.error = STR_C("The curve would run through a switch");
-		for (auto const &entry : states)
-			editor_track::apply(*entry.first, entry.second);
-		editor_track::commit(tracks);
-		undo_split();
-		state.status = refused(m_route.error);
-		return;
+		std::vector<TTrack *> chainpaths;
+		for (int i = first; i <= last; ++i)
+			chainpaths.push_back(spans[i].track);
+		auto tracks{editor_track::straight_affected({tail})};
+		for (auto *track : chainpaths)
+			if (std::find(tracks.begin(), tracks.end(), track) == tracks.end())
+				tracks.push_back(track);
+		return tracks;
 	}
+
+	// a track split keeps the state it had before the split
+	void merge_split(std::vector<std::pair<TTrack *, editor_track::state>> &states) const
+	{
+		for (auto const &entry : splitstates)
+		{
+			auto const found{std::ranges::find_if(states, [&entry](auto const &State) { return State.first == entry.first; })};
+			if (found != states.end())
+				found->second = entry.second;
+			else
+				states.push_back(entry);
+		}
+	}
+};
+
+} // namespace
+
+void editor_mode::reshape_design(double const Radius)
+{
+	auto const &state{m_straights};
 	m_route.design.start_reserve = 0.0;
 	m_route.design.end_reserve = 0.0;
 	for (auto &vertex : m_route.design.vertices)
@@ -1031,13 +1055,58 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 			vertex.transition_out = state.transition;
 		}
 	}
+}
+
+void editor_mode::straight_reshape(editor_track::straight const &Line, double const From, double const To, std::function<glm::dvec3(glm::dvec3 const &)> const &Tail, double const Radius)
+{
+	auto &state{m_straights};
+	state.status.clear();
+	m_infra_carried.clear();
+	reshaped_straight reshaped{Line, From, To};
+	reshaped.collect();
+	reshaped.select(To);
+	reshaped.keep_regular();
+	if (reshaped.first < 0)
+		return;
+
+	if (reshaped.last + 1 >= static_cast<int>(reshaped.spans.size()) && false == reshaped.split_last(state.tolerance))
+		return;
+
+	auto const tail{reshaped.tail_line()};
+	auto const tracks{reshaped.affected(tail)};
+	if (false == tracks_editable(tracks, m_straights.status))
+	{
+		reshaped.undo_split();
+		return;
+	}
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	for (auto *track : tracks)
+		states.emplace_back(track, editor_track::capture(*track));
+
+	editor_track::move_straights({tail}, {{Tail(tail.start), Tail(tail.end)}});
+
+	m_route.from = reshaped.spans[reshaped.first].track;
+	m_route.to = reshaped.spans[reshaped.last].track;
+	route_reset();
+	if (m_route.chain.tracks.empty() || false == m_route.chain.switches.empty())
+	{
+		if (false == m_route.chain.switches.empty())
+			m_route.error = STR_C("The curve would run through a switch");
+		for (auto const &entry : states)
+			editor_track::apply(*entry.first, entry.second);
+		editor_track::commit(tracks);
+		reshaped.undo_split();
+		state.status = refused(m_route.error);
+		return;
+	}
+	reshape_design(Radius);
 	route_update();
 	if (false == m_route.result.valid)
 	{
 		for (auto const &entry : states)
 			editor_track::apply(*entry.first, entry.second);
 		editor_track::commit(tracks);
-		undo_split();
+		reshaped.undo_split();
 		state.status = refused(m_route.result.errors.empty() ? STR_C("The curve can't be fitted") : m_route.result.errors.front());
 		return;
 	}
@@ -1046,15 +1115,8 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	editor_track::keep_heights(m_route.chain, pieces);
 	auto created{editor_track::relay(m_route.chain, pieces, &m_route.to, &intervals)};
 	editor_track::commit(tracks);
-	for (auto const &entry : splitstates)
-	{
-		auto const found{std::ranges::find_if(states, [&](auto const &State) { return State.first == entry.first; })};
-		if (found != states.end())
-			found->second = entry.second;
-		else
-			states.push_back(entry);
-	}
-	created.insert(created.begin(), splitcreated.begin(), splitcreated.end());
+	reshaped.merge_split(states);
+	created.insert(created.begin(), reshaped.splitcreated.begin(), reshaped.splitcreated.end());
 	{
 		auto changed{created};
 		for (auto const &entry : states)

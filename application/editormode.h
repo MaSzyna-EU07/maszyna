@@ -2713,6 +2713,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool start_curved_placement(TTrack *track, glm::dvec3 const &ground);
 	void twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First);
 	struct straights_drawing;
+	void reshape_design(double const Radius);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
