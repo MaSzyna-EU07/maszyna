@@ -2426,6 +2426,121 @@ bool editor_mode::free_switch_bend(free_bend &Bend) const
 	return m_bend_memo.result.first;
 }
 
+namespace
+{
+
+// gentler than this it isn't bent, the drag giving the side as along the straight
+double constexpr kStraighter{12000.0};
+
+double typical_curvature(double const curvature, double const own)
+{
+	// to the radii a designer takes, the nearest one within 5 %, else to 10 m
+	constexpr std::array kRadii{10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3500.0, 3000.0, 2500.0, 2000.0, 1800.0, 1500.0, 1400.0, 1200.0, 1100.0, 1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0};
+	auto const radius{1.0 / std::abs(curvature)};
+	auto chosen{std::round(radius / 10.0) * 10.0};
+	auto closest{0.05};
+	for (auto const typical : kRadii)
+		if (auto const off{std::abs(radius / typical - 1.0)}; off < closest)
+		{
+			closest = off;
+			chosen = typical;
+		}
+	return std::copysign(1.0 / std::max(chosen, std::max(100.0, 0.5 * own)), curvature);
+}
+
+} // namespace
+
+// a free end the cursor is at, other than the one the switch goes on from
+void editor_mode::find_bend_target(free_bend &Bend) const
+{
+	auto const &tool{m_switch};
+	std::vector<TTrack const *> const exclude{tool.free_end.track};
+	auto const &io{ImGui::GetIO()};
+	if (false == m_cursor_override.has_value())
+		Bend.target = snap_free_end(tool.mouse, {io.MousePos.x, io.MousePos.y}, nullptr, kRailCategory, exclude);
+	if (Bend.target.track == nullptr)
+		Bend.target = editor_track::find_free_end(nullptr, kRailCategory, tool.mouse, kLaySnapRadius, exclude);
+}
+
+// the curvature which leads into the straight of the free end the cursor is at, the one given where that end tells none
+double editor_mode::curvature_into(glm::dvec3 const &start, glm::dvec2 const &heading, double const radius, double curvature, free_bend &Bend)
+{
+	auto const into{glm::normalize(plan_of(Bend.target.direction))};
+	auto const turn{geometry::signed_angle(heading, into)};
+	auto const determinant{cross(heading, into)};
+	if (std::abs(turn) <= glm::radians(0.3))
+		curvature = 0.0;
+	else if (std::abs(determinant) > 1e-9)
+	{
+		// how far ahead the two straights meet
+		auto const ahead{cross(plan_of(Bend.target.position - start), into) / determinant};
+		if (ahead > 0.0)
+			curvature = std::copysign(std::tan(0.5 * std::abs(turn)) / ahead, turn);
+	}
+	// the diverging track into it: the switch bent so that its diverging track turns as much, the main track the other way where the
+	// curve is gentler than the one of the switch, the same way where it's sharper
+	if (Bend.diverging)
+	{
+		auto const way{curvature >= 0.0 ? 1 : -1};
+		curvature = way * (std::abs(curvature) - 1.0 / radius);
+		Bend.side = way;
+	}
+	return curvature;
+}
+
+// false where the switch isn't bent
+bool editor_mode::bend_curvature(glm::dvec3 const &start, glm::dvec2 const &heading, glm::dvec2 const &toward, double const along, editor_track::switch_template const &shape, free_bend &Bend, double &curvature)
+{
+	// the curvature, positive to the left: of the circle going on along the free end through the cursor, or into the straight of the
+	// free end it is at, one curve from the start of the switch
+	auto const lateral{cross(heading, toward)};
+	curvature = 2.0 * lateral / (along * along + lateral * lateral);
+	if (Bend.target.track != nullptr && glm::length(plan_of(Bend.target.direction)) > 1e-9)
+		curvature = curvature_into(start, heading, shape.radius, curvature, Bend);
+	if (std::abs(curvature) < 1.0 / kStraighter)
+	{
+		if (Bend.target.track == nullptr)
+			return false;
+		curvature = 0.0;
+	}
+	else if (Bend.target.track == nullptr)
+		curvature = typical_curvature(curvature, shape.radius);
+	return true;
+}
+
+// the curve it's bent into, a little past its end
+void editor_mode::bend_frame(glm::dvec3 const &start, glm::dvec2 const &heading, double const grade, double const curvature, double const length, free_bend &Bend)
+{
+	glm::dvec2 const normal{-heading.y, heading.x};
+	auto const reach{length + 2.0};
+	int const steps{std::max(8, static_cast<int>(std::ceil(reach / 0.5)))};
+	for (int i = 0; i <= steps; ++i)
+	{
+		auto const station{reach * i / steps};
+		auto const angle{curvature * station};
+		auto const planar{curvature == 0.0 ? plan_of(start) + heading * station : plan_of(start) + (heading * std::sin(angle) + normal * (1.0 - std::cos(angle))) / curvature};
+		curve_sample sample;
+		sample.station = station;
+		sample.position = {planar.x, start.y + grade * station, planar.y};
+		sample.tangent = glm::normalize(heading * std::cos(angle) + normal * std::sin(angle));
+		sample.radius = static_cast<float>(Bend.radius);
+		Bend.frame.push_back(sample);
+	}
+}
+
+// the track into it goes on with the curve of the one it leaves, then straight, or with reverse curves
+void editor_mode::lead_bend_on(free_bend &Bend) const
+{
+	auto const &tool{m_switch};
+	auto const &branch{Bend.paths[Bend.diverging ? 1 : 0]};
+	auto const radius{editor_track::branch_radius(branch)};
+	auto speed{design_speed(tool.free_end.track, Bend.target.track)};
+	if (Bend.diverging)
+		speed = std::min(editor_track::diverging_speed(radius), speed);
+	Bend.link = editor_track::link_branch(branch_start(branch), radius > 0.5 ? radius : kStraighter, branch_target(Bend.target), glm::radians(m_joints.kink_angle() * 0.5), editor_track::reverse_insert(speed), stretchable(Bend.target));
+	Bend.problem = link_problem(Bend.target, Bend.link);
+}
+
 bool editor_mode::free_switch_bend_now(free_bend &Bend) const
 {
 	auto const &tool{m_switch};
@@ -2440,104 +2555,28 @@ bool editor_mode::free_switch_bend_now(free_bend &Bend) const
 	int side;
 	double grade;
 	free_switch_pose(start, heading, side, grade);
-	// a free end the cursor is at, other than the one the switch goes on from
-	std::vector<TTrack const *> const exclude{tool.free_end.track};
+	find_bend_target(Bend);
 	auto const &io{ImGui::GetIO()};
-	if (false == m_cursor_override.has_value())
-		Bend.target = snap_free_end(tool.mouse, {io.MousePos.x, io.MousePos.y}, nullptr, kRailCategory, exclude);
-	if (Bend.target.track == nullptr)
-		Bend.target = editor_track::find_free_end(nullptr, kRailCategory, tool.mouse, kLaySnapRadius, exclude);
 	auto const toward{plan_of((Bend.target.track != nullptr ? Bend.target.position : tool.mouse) - start)};
 	auto const along{glm::dot(toward, heading)};
 	// near the switch the drag gives the side of its diverging track, as of a switch laid straight; past its end it bends it
 	if (along < shape.length)
 		return false;
 	Bend.diverging = Bend.target.track != nullptr && io.KeyShift;
-	// the curvature, positive to the left: of the circle going on along the free end through the cursor, or into the straight of the
-	// free end it is at, one curve from the start of the switch
-	auto const lateral{cross(heading, toward)};
-	auto curvature{2.0 * lateral / (along * along + lateral * lateral)};
-	if (Bend.target.track != nullptr && glm::length(plan_of(Bend.target.direction)) > 1e-9)
-	{
-		auto const into{glm::normalize(plan_of(Bend.target.direction))};
-		auto const turn{geometry::signed_angle(heading, into)};
-		auto const determinant{cross(heading, into)};
-		if (std::abs(turn) <= glm::radians(0.3))
-			curvature = 0.0;
-		else if (std::abs(determinant) > 1e-9)
-		{
-			// how far ahead the two straights meet
-			auto const ahead{cross(plan_of(Bend.target.position - start), into) / determinant};
-			if (ahead > 0.0)
-				curvature = std::copysign(std::tan(0.5 * std::abs(turn)) / ahead, turn);
-		}
-		// the diverging track into it: the switch bent so that its diverging track turns as much, the main track the other way where the
-		// curve is gentler than the one of the switch, the same way where it's sharper
-		if (Bend.diverging)
-		{
-			auto const way{curvature >= 0.0 ? 1 : -1};
-			curvature = way * (std::abs(curvature) - 1.0 / shape.radius);
-			Bend.side = way;
-		}
-	}
-	// gentler than this it isn't bent, the drag giving the side as along the straight
-	constexpr double kStraighter{12000.0};
-	if (std::abs(curvature) < 1.0 / kStraighter)
-	{
-		if (Bend.target.track == nullptr)
-			return false;
-		curvature = 0.0;
-	}
-	else if (Bend.target.track == nullptr)
-	{
-		// to the radii a designer takes, the nearest one within 5 %, else to 10 m
-		constexpr std::array kRadii{10000.0, 8000.0, 6000.0, 5000.0, 4000.0, 3500.0, 3000.0, 2500.0, 2000.0, 1800.0, 1500.0, 1400.0, 1200.0, 1100.0, 1000.0, 900.0, 800.0, 700.0, 600.0, 500.0, 400.0, 300.0};
-		auto const radius{1.0 / std::abs(curvature)};
-		auto chosen{std::round(radius / 10.0) * 10.0};
-		auto closest{0.05};
-		for (auto const typical : kRadii)
-			if (auto const off{std::abs(radius / typical - 1.0)}; off < closest)
-			{
-				closest = off;
-				chosen = typical;
-			}
-		curvature = std::copysign(1.0 / std::max(chosen, std::max(100.0, 0.5 * shape.radius)), curvature);
-	}
+	auto curvature{0.0};
+	if (false == bend_curvature(start, heading, toward, along, shape, Bend, curvature))
+		return false;
 	Bend.radius = curvature != 0.0 ? 1.0 / std::abs(curvature) : 0.0;
 	Bend.turn = curvature >= 0.0 ? 1 : -1;
 	if (false == Bend.diverging)
 		Bend.side = curvature == 0.0 ? side : tool.one_sided ? Bend.turn : -Bend.turn;
-	// the curve it's bent into, a little past its end
-	glm::dvec2 const normal{-heading.y, heading.x};
-	auto const reach{shape.length + 2.0};
-	int const steps{std::max(8, static_cast<int>(std::ceil(reach / 0.5)))};
-	for (int i = 0; i <= steps; ++i)
-	{
-		auto const station{reach * i / steps};
-		auto const angle{curvature * station};
-		auto const planar{curvature == 0.0 ? plan_of(start) + heading * station : plan_of(start) + (heading * std::sin(angle) + normal * (1.0 - std::cos(angle))) / curvature};
-		curve_sample sample;
-		sample.station = station;
-		sample.position = {planar.x, start.y + grade * station, planar.y};
-		sample.tangent = glm::normalize(heading * std::cos(angle) + normal * std::sin(angle));
-		sample.radius = static_cast<float>(Bend.radius);
-		Bend.frame.push_back(sample);
-	}
+	bend_frame(start, heading, grade, curvature, shape.length, Bend);
 	Bend.paths = curved_switch_paths(shape, Bend.frame, 0.0, 1, Bend.side);
 	if (Bend.paths.size() < 2)
 		return false;
 	Bend.report = curved_switch_report(Bend.paths, Bend.frame, 0.0, 1);
 	if (Bend.target.track != nullptr)
-	{
-		// the track into it goes on with the curve of the one it leaves, then straight, or with reverse curves
-		auto const &branch{Bend.paths[Bend.diverging ? 1 : 0]};
-		auto const radius{editor_track::branch_radius(branch)};
-		auto speed{design_speed(tool.free_end.track, Bend.target.track)};
-		if (Bend.diverging)
-			speed = std::min(editor_track::diverging_speed(radius), speed);
-		Bend.link = editor_track::link_branch(branch_start(branch), radius > 0.5 ? radius : kStraighter, branch_target(Bend.target), glm::radians(m_joints.kink_angle() * 0.5), editor_track::reverse_insert(speed), stretchable(Bend.target));
-		Bend.problem = link_problem(Bend.target, Bend.link);
-	}
+		lead_bend_on(Bend);
 	return true;
 }
 
