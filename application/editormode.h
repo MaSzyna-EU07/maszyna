@@ -3705,6 +3705,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<scene::instance_handle> signal_batch_place(std::vector<template_item> const &Items, signal_read_orders &Reads, std::string &Error);
 	static void signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch);
 	void signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created);
+	// the templates of the chosen kind which pass the filter, by the tile they go to, and the keys of the tiles
+	void signal_palette_groups(std::string const &Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const;
+	static void signal_tile_tooltip(signal_template const &First, std::size_t const Count, bool const Armed);
+	// the tile of the templates of the group, Shown: the one drawn on it
+	void render_signal_tile(ImDrawList *Draw, ImVec2 const &Tile, std::vector<int> const &Group, bool const Chosen, signal_template const &Shown);
+	std::string signal_read_told(signal_template const &Current) const;
+	// the templates of the tile Key of the current one
+	void render_signal_variants(signal_template const &Current, std::string const &Key);
+	static bool signal_has_substitute(signal_template const &Item);
+	// of the templates of the tile with the arms and with the substitute signal or without, the one leaning as the current one and most
+	// like it by its name; -1 for none
+	int signal_like(signal_template const &Current, std::string const &Key, int const Arms, bool const Substitute) const;
+	// a semaphore of Count arms, Found taken for it
+	void render_signal_arm(int const Count, int const Arms, int const Found);
+	void render_signal_arms(signal_template const &Current, std::string const &Key);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

@@ -3297,6 +3297,182 @@ void editor_mode::signal_select(scene::instance_handle const Instance)
 		select_include(Instance);
 }
 
+namespace
+{
+
+ImU32 tile_colour(bool const Armed, bool const Chosen, bool const Hovered)
+{
+	if (Armed)
+		return IM_COL32(45, 110, 60, 255);
+	if (Chosen)
+		return IM_COL32(60, 90, 140, 255);
+	return Hovered ? IM_COL32(60, 60, 60, 255) : IM_COL32(40, 40, 40, 255);
+}
+
+std::string lean_arrow(std::string_view const Lean)
+{
+	if (Lean == "left")
+		return "  \xE2\x86\x96";
+	if (Lean == "right")
+		return "  \xE2\x86\x97";
+	return {};
+}
+
+} // namespace
+
+void editor_mode::signal_palette_groups(std::string const &Filter, std::vector<std::vector<int>> &Groups, std::vector<std::string> &Keys) const
+{
+	auto const &tool{m_signal};
+	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+	{
+		auto const &item{tool.templates[i]};
+		if (item.kind != kKinds[tool.kind])
+			continue;
+		if (false == Filter.empty() && item.name.find(Filter) == std::string::npos && ToLower(item.description).find(Filter) == std::string::npos)
+			continue;
+		auto const key{group_of(item.mount, item.lamps, item.arms)};
+		auto const found{std::ranges::find(Keys, key)};
+		if (found == Keys.end())
+		{
+			Keys.push_back(key);
+			Groups.emplace_back(std::vector<int>{i});
+		}
+		else
+			Groups[found - Keys.begin()].push_back(i);
+	}
+}
+
+void editor_mode::signal_tile_tooltip(signal_template const &First, std::size_t const Count, bool const Armed)
+{
+	ImGui::BeginTooltip();
+	ImGui::TextUnformatted(First.description.empty() ? First.name.c_str() : First.description.c_str());
+	ImGui::TextDisabled(STR_C("%zu variants, e.g. %s"), Count, First.file.c_str());
+	ImGui::TextDisabled("%s", First.read.empty() ? STR_C("The train doesn't read it") : STR_C("The train reads it by an event of the path"));
+	ImGui::TextDisabled("%s", Armed ? STR_C("Click: stop placing") : STR_C("Click: place it by a track, the signalling of the station places its signals of this kind with it too"));
+	ImGui::EndTooltip();
+}
+
+void editor_mode::render_signal_tile(ImDrawList *Draw, ImVec2 const &Tile, std::vector<int> const &Group, bool const Chosen, signal_template const &Shown)
+{
+	auto &tool{m_signal};
+	auto const &first{tool.templates[Group.front()]};
+	auto const origin{ImGui::GetCursorScreenPos()};
+	if (ImGui::InvisibleButton("##tile", Tile))
+	{
+		if (Chosen && tool.armed)
+			tool.armed = false;
+		else
+		{
+			tool.chosen[tool.kind] = Chosen ? tool.chosen[tool.kind] : Group.front();
+			tool.armed = true;
+			tool.picking_read = false;
+		}
+	}
+	auto const hovered{ImGui::IsItemHovered()};
+	auto const armed{Chosen && tool.armed};
+	Draw->AddRectFilled(origin, ImVec2(origin.x + Tile.x, origin.y + Tile.y), tile_colour(armed, Chosen, hovered), 4.0f);
+	// a semaphore with the arms of the one chosen on its tile
+	draw_signal_icon(Draw, origin, ImVec2(Tile.x, Tile.y - 14.0f), first.mount, first.lamps, Chosen ? overlay_color::selected : IM_COL32(120, 120, 120, 255), Shown.arms);
+	// a semaphore says arms, a disc its name, a signal with lights its lights
+	std::string caption{first.lamps.empty() ? first.name : first.lamps};
+	if (first.arms > 0)
+		caption = STR_C("arms");
+	auto const captionsize{ImGui::CalcTextSize(caption.c_str())};
+	Draw->AddText(ImVec2(origin.x + std::max(2.0f, (Tile.x - captionsize.x) * 0.5f), origin.y + Tile.y - 15.0f), IM_COL32(220, 220, 220, 255), caption.c_str());
+	if (Group.size() > 1)
+		Draw->AddText(ImVec2(origin.x + 3.0f, origin.y + 2.0f), IM_COL32(170, 170, 170, 255), std::to_string(Group.size()).c_str());
+	if (hovered)
+		signal_tile_tooltip(first, Group.size(), armed);
+}
+
+std::string editor_mode::signal_read_told(signal_template const &Current) const
+{
+	auto const &tool{m_signal};
+	if (Current.read.empty())
+		return Current.kind == "warning" || Current.kind == "repeater" ? STR_C("The train doesn't read it: it repeats what the signal ahead of it shows") : STR_C("The train doesn't read it");
+	return format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(Current.read, {tool.name[0] != '\0' ? std::string{tool.name} : std::string{"?"}}).c_str());
+}
+
+void editor_mode::render_signal_variants(signal_template const &Current, std::string const &Key)
+{
+	auto &tool{m_signal};
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::BeginCombo("##signalvariant", Current.name.c_str()))
+	{
+		for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+		{
+			auto const &item{tool.templates[i]};
+			if (item.kind != Current.kind || group_of(item.mount, item.lamps, item.arms) != Key)
+				continue;
+			auto const label{item.name + lean_arrow(item.lean) + "##" + item.file};
+			if (ImGui::Selectable(label.c_str(), &item == &Current))
+				tool.chosen[tool.kind] = i;
+			if (ImGui::IsItemHovered() && false == item.description.empty())
+				ImGui::SetTooltip("%s\n%s", item.description.c_str(), item.file.c_str());
+		}
+		ImGui::EndCombo();
+	}
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s\n%s", STR_C("Variant of the chosen type. A head leaning to one side is swapped for its counterpart leaning towards the track on the other side"), signal_read_told(Current).c_str());
+}
+
+bool editor_mode::signal_has_substitute(signal_template const &Item)
+{
+	return std::ranges::any_of(Item.aspect_events, [](auto const &Aspect) { return Aspect.first == "Sz"; });
+}
+
+int editor_mode::signal_like(signal_template const &Current, std::string const &Key, int const Arms, bool const Substitute) const
+{
+	auto const &tool{m_signal};
+	auto best{-1};
+	std::pair<bool, std::size_t> rank;
+	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+	{
+		auto const &item{tool.templates[i]};
+		if (item.kind != Current.kind || group_of(item.mount, item.lamps, item.arms) != Key || item.arms != Arms || signal_has_substitute(item) != Substitute)
+			continue;
+		std::pair<bool, std::size_t> const score{item.lean != Current.lean, edit_distance(item.name, Current.name)};
+		if (best < 0 || score < rank)
+		{
+			best = i;
+			rank = score;
+		}
+	}
+	return best;
+}
+
+void editor_mode::render_signal_arm(int const Count, int const Arms, int const Found)
+{
+	ImGui::BeginDisabled(Found < 0);
+	if (ImGui::RadioButton(Count == 1 ? STR_C("1 arm") : STR_C("2 arms"), Arms == Count) && Found >= 0)
+		m_signal.chosen[m_signal.kind] = Found;
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		auto const *meaning{Count == 1 ? STR_C("Sr1 stop, Sr2 go at the highest speed") : STR_C("Sr3 too, with the second arm: go at no more than 40 km/h")};
+		ImGui::SetTooltip("%s", Found < 0 ? STR_C("No template of this tile has it") : meaning);
+	}
+	ImGui::SameLine();
+}
+
+void editor_mode::render_signal_arms(signal_template const &Current, std::string const &Key)
+{
+	auto &tool{m_signal};
+	// a semaphore: its arms and the substitute signal picked, the template with them taken, of the same tile
+	auto const sz{signal_has_substitute(Current)};
+	auto const arms{Current.arms};
+	for (auto const count : {1, 2})
+		render_signal_arm(count, arms, signal_like(Current, Key, count, sz));
+	auto const other{signal_like(Current, Key, arms, false == sz)};
+	auto shown{sz};
+	ImGui::BeginDisabled(other < 0);
+	if (ImGui::Checkbox(STR_C("Sz"), &shown) && other >= 0)
+		tool.chosen[tool.kind] = other;
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", other < 0 ? STR_C("No template of this tile has it") : STR_C("The substitute signal under the arms: it lets a train past the semaphore at stop"));
+}
+
 void editor_mode::render_signal_palette()
 {
 	auto &tool{m_signal};
@@ -3307,23 +3483,7 @@ void editor_mode::render_signal_palette()
 	auto const *current{signal_current()};
 	std::vector<std::vector<int>> groups;
 	std::vector<std::string> keys;
-	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-	{
-		auto const &item{tool.templates[i]};
-		if (item.kind != kKinds[tool.kind])
-			continue;
-		if (false == filter.empty() && item.name.find(filter) == std::string::npos && ToLower(item.description).find(filter) == std::string::npos)
-			continue;
-		auto const key{group_of(item.mount, item.lamps, item.arms)};
-		auto const found{std::ranges::find(keys, key)};
-		if (found == keys.end())
-		{
-			keys.push_back(key);
-			groups.emplace_back(std::vector<int>{i});
-		}
-		else
-			groups[found - keys.begin()].push_back(i);
-	}
+	signal_palette_groups(filter, groups, keys);
 	if (groups.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("No template of this kind matches the filter"));
@@ -3342,118 +3502,16 @@ void editor_mode::render_signal_palette()
 		if (g % columns != 0)
 			ImGui::SameLine();
 		ImGui::PushID(g);
-		auto const origin{ImGui::GetCursorScreenPos()};
-		if (ImGui::InvisibleButton("##tile", tile))
-		{
-			if (chosen && tool.armed)
-				tool.armed = false;
-			else
-			{
-				tool.chosen[tool.kind] = chosen ? tool.chosen[tool.kind] : group.front();
-				tool.armed = true;
-				tool.picking_read = false;
-			}
-		}
-		auto const hovered{ImGui::IsItemHovered()};
-		auto const armed{chosen && tool.armed};
-		draw->AddRectFilled(origin, ImVec2(origin.x + tile.x, origin.y + tile.y), armed ? IM_COL32(45, 110, 60, 255) : chosen ? IM_COL32(60, 90, 140, 255) : hovered ? IM_COL32(60, 60, 60, 255) : IM_COL32(40, 40, 40, 255), 4.0f);
-		// a semaphore with the arms of the one chosen on its tile
-		auto const &shown{chosen ? *current : first};
-		draw_signal_icon(draw, origin, ImVec2(tile.x, tile.y - 14.0f), first.mount, first.lamps, chosen ? overlay_color::selected : IM_COL32(120, 120, 120, 255), shown.arms);
-		// a semaphore says arms, a disc its name, a signal with lights its lights
-		std::string caption{first.lamps.empty() ? first.name : first.lamps};
-		if (first.arms > 0)
-			caption = STR_C("arms");
-		auto const captionsize{ImGui::CalcTextSize(caption.c_str())};
-		draw->AddText(ImVec2(origin.x + std::max(2.0f, (tile.x - captionsize.x) * 0.5f), origin.y + tile.y - 15.0f), IM_COL32(220, 220, 220, 255), caption.c_str());
-		if (group.size() > 1)
-			draw->AddText(ImVec2(origin.x + 3.0f, origin.y + 2.0f), IM_COL32(170, 170, 170, 255), std::to_string(group.size()).c_str());
-		if (hovered)
-		{
-			ImGui::BeginTooltip();
-			ImGui::TextUnformatted(first.description.empty() ? first.name.c_str() : first.description.c_str());
-			ImGui::TextDisabled(STR_C("%zu variants, e.g. %s"), group.size(), first.file.c_str());
-			ImGui::TextDisabled("%s", first.read.empty() ? STR_C("The train doesn't read it") : STR_C("The train reads it by an event of the path"));
-			ImGui::TextDisabled("%s", armed ? STR_C("Click: stop placing") : STR_C("Click: place it by a track, the signalling of the station places its signals of this kind with it too"));
-			ImGui::EndTooltip();
-		}
+		render_signal_tile(draw, tile, group, chosen, chosen ? *current : first);
 		ImGui::PopID();
 	}
 	ImGui::EndChild();
 	if (current == nullptr)
 		return;
 	auto const key{group_of(current->mount, current->lamps, current->arms)};
-	ImGui::SetNextItemWidth(-1.0f);
-	if (ImGui::BeginCombo("##signalvariant", current->name.c_str()))
-	{
-		for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-		{
-			auto const &item{tool.templates[i]};
-			if (item.kind != current->kind || group_of(item.mount, item.lamps, item.arms) != key)
-				continue;
-			auto const label{item.name + (item.lean == "left" ? std::string{"  \xE2\x86\x96"} : item.lean == "right" ? std::string{"  \xE2\x86\x97"} : std::string{}) + "##" + item.file};
-			if (ImGui::Selectable(label.c_str(), &item == current))
-				tool.chosen[tool.kind] = i;
-			if (ImGui::IsItemHovered() && false == item.description.empty())
-				ImGui::SetTooltip("%s\n%s", item.description.c_str(), item.file.c_str());
-		}
-		ImGui::EndCombo();
-	}
-	if (ImGui::IsItemHovered())
-	{
-		auto const read{current->read.empty() ? std::string{current->kind == "warning" || current->kind == "repeater" ? STR_C("The train doesn't read it: it repeats what the signal ahead of it shows") : STR_C("The train doesn't read it")}
-		                                      : format(STR_C("The train reads it by %s on the path it stands by"), editor_includes::substitute(current->read, {tool.name[0] != '\0' ? std::string{tool.name} : std::string{"?"}}).c_str())};
-		ImGui::SetTooltip("%s\n%s", STR_C("Variant of the chosen type. A head leaning to one side is swapped for its counterpart leaning towards the track on the other side"), read.c_str());
-	}
+	render_signal_variants(*current, key);
 	if (current->arms > 0)
-	{
-		// a semaphore: its arms and the substitute signal picked, the template with them taken, of the same tile
-		auto const substitute = [](signal_template const &Item) {
-			return std::ranges::any_of(Item.aspect_events, [](auto const &Aspect) { return Aspect.first == "Sz"; });
-		};
-		// of those with them, the one leaning as the chosen one and most like it by its name
-		auto const with = [&](int const Arms, bool const Substitute) {
-			auto best{-1};
-			std::pair<bool, std::size_t> rank;
-			for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-			{
-				auto const &item{tool.templates[i]};
-				if (item.kind != current->kind || group_of(item.mount, item.lamps, item.arms) != key || item.arms != Arms || substitute(item) != Substitute)
-					continue;
-				std::pair<bool, std::size_t> const score{item.lean != current->lean, edit_distance(item.name, current->name)};
-				if (best < 0 || score < rank)
-				{
-					best = i;
-					rank = score;
-				}
-			}
-			return best;
-		};
-		auto const sz{substitute(*current)};
-		auto const arms{current->arms};
-		for (auto const count : {1, 2})
-		{
-			auto const found{with(count, sz)};
-			ImGui::BeginDisabled(found < 0);
-			if (ImGui::RadioButton(count == 1 ? STR_C("1 arm") : STR_C("2 arms"), arms == count) && found >= 0)
-				tool.chosen[tool.kind] = found;
-			ImGui::EndDisabled();
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			{
-				auto const *meaning{count == 1 ? STR_C("Sr1 stop, Sr2 go at the highest speed") : STR_C("Sr3 too, with the second arm: go at no more than 40 km/h")};
-				ImGui::SetTooltip("%s", found < 0 ? STR_C("No template of this tile has it") : meaning);
-			}
-			ImGui::SameLine();
-		}
-		auto const other{with(arms, false == sz)};
-		auto shown{sz};
-		ImGui::BeginDisabled(other < 0);
-		if (ImGui::Checkbox(STR_C("Sz"), &shown) && other >= 0)
-			tool.chosen[tool.kind] = other;
-		ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", other < 0 ? STR_C("No template of this tile has it") : STR_C("The substitute signal under the arms: it lets a train past the semaphore at stop"));
-	}
+		render_signal_arms(*current, key);
 	if (false == current->description.empty())
 		ImGui::TextWrapped("%s", current->description.c_str());
 	if (shaped_disc(current->kind, current->lamps, current->arms))
