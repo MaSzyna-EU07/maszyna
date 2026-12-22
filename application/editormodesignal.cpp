@@ -971,31 +971,55 @@ editor_mode::signal_metre const &editor_mode::signal_metre_of(signal_standing co
 	return metre;
 }
 
+namespace
+{
+
+// the paths having an event, each with its list, by the name of the event in small letters
+using event_paths = std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>, transparent_string_hash, std::equal_to<>>;
+
+void add_event_paths(TTrack *Track, event_paths &Paths)
+{
+	if (Track == nullptr || Track->m_editorremoved)
+		return;
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(*Track, list))
+		{
+			if (event.first.empty())
+				continue;
+			auto &reads{Paths[ToLower(event.first)]};
+			if (std::ranges::find(reads, std::make_pair(Track, list)) == reads.end())
+				reads.emplace_back(Track, list);
+		}
+}
+
+// the indicators by the name of their signal
+using indicator_marks = std::unordered_map<std::string, std::vector<standing_template const *>, transparent_string_hash, std::equal_to<>>;
+
+// those named after the signal Name which stand by its foot, at Location, the highest first
+void add_indicators(indicator_marks const &Marks, std::string const &Name, glm::dvec3 const &Location, std::vector<standing_template> &Indicators)
+{
+	if (auto const named{Marks.find(ToLower(Name))}; named != Marks.end())
+		for (auto const *mark : named->second)
+			if (geometry::plan_distance(mark->location, Location) <= kIndicatorReach)
+				Indicators.push_back(*mark);
+	std::ranges::sort(Indicators, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+}
+
+} // namespace
+
 std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() const
 {
 	std::vector<signal_standing> standing;
 	if (scene::Layers.empty() || m_signal.templates.empty())
 		return standing;
 	auto const found{standing_templates([this](std::string const &File) { return signal_template_of(File) != nullptr || indicator_template_of(File) != nullptr; })};
-	// the indicators by the name of their signal
-	std::unordered_map<std::string, std::vector<standing_template const *>, transparent_string_hash, std::equal_to<>> marks;
+	indicator_marks marks;
 	for (auto const &include : found)
 		if (false == include.values.empty() && indicator_template_of(include.file) != nullptr)
 			marks[ToLower(include.values.front())].push_back(&include);
-	std::unordered_map<std::string, std::vector<std::pair<TTrack *, int>>, transparent_string_hash, std::equal_to<>> readers;
+	event_paths readers;
 	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || track->m_editorremoved)
-			continue;
-		for (int list = 0; list < 6; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				if (false == event.first.empty())
-				{
-					auto &reads{readers[ToLower(event.first)]};
-					if (std::find(reads.begin(), reads.end(), std::make_pair(track, list)) == reads.end())
-						reads.emplace_back(track, list);
-				}
-	}
+		add_event_paths(track, readers);
 	for (auto const &include : found)
 	{
 		auto const *item{signal_template_of(include.file)};
@@ -1015,11 +1039,7 @@ std::vector<editor_mode::signal_standing> editor_mode::signal_standing_now() con
 				signal.list = signal.reads.front().second;
 			}
 		}
-		if (auto const named{marks.find(ToLower(signal.name))}; named != marks.end())
-			for (auto const *mark : named->second)
-				if (geometry::plan_distance(mark->location, include.location) <= kIndicatorReach)
-					signal.indicators.push_back(*mark);
-		std::ranges::sort(signal.indicators, [](standing_template const &A, standing_template const &B) { return A.location.y > B.location.y; });
+		add_indicators(marks, signal.name, include.location, signal.indicators);
 		standing.push_back(std::move(signal));
 	}
 	return standing;
