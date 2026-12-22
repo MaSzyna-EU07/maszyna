@@ -1637,6 +1637,36 @@ std::string editor_mode::slip_skew(editor_track::switch_template const &Shape, d
 	return format(STR_C("The straights cross at 1:%.2f, %s is made for 1:%.2f: %s fits that crossing"), ratio, switch_name_translated(Shape.title()).c_str(), Shape.ratio, switch_name_translated(fitting->title()).c_str());
 }
 
+namespace
+{
+
+// the tracks as they were before a cut
+void take_cut_back(std::vector<std::pair<TTrack *, editor_track::state>> const &states, std::vector<TTrack *> const &created, std::vector<TTrack *> const &removed)
+{
+	for (auto *track : created)
+		editor_track::retire(*track);
+	for (auto const &entry : states)
+	{
+		editor_track::apply(*entry.first, entry.second);
+		editor_track::commit({entry.first});
+	}
+	for (auto *track : removed)
+	{
+		editor_track::revive(*track);
+		editor_track::commit({track});
+	}
+}
+
+// the straights of both tracks from the ends of the slip out to the joints of the template
+void lay_slip_reaches(std::array<glm::dvec3, 4> const &ends, std::array<glm::dvec3, 4> const &points, TTrack const &styled, std::vector<TTrack *> &made)
+{
+	for (auto const &[from, to] : {std::pair{ends[0], points[0]}, {points[1], ends[1]}, {ends[2], points[2]}, {points[3], ends[3]}})
+		if (auto *straight{editor_track::create_path(styled, straight_path(from, to))})
+			made.push_back(straight);
+}
+
+} // namespace
+
 bool editor_mode::insert_double_slip(editor_track::straight const &Line, glm::dvec3 const &Point, editor_track::switch_template const &Shape, int const Side)
 {
 	auto &state{m_straights};
@@ -1659,7 +1689,7 @@ bool editor_mode::insert_double_slip(editor_track::straight const &Line, glm::dv
 	auto const alongfirst{plan.alongfirst};
 	auto const half{plan.half};
 	auto const curve{plan.curve};
-	auto const heightfirst = [&](double const Along) { return Line.start.y + Line.grade * Along; };
+	auto const heightfirst = [&Line](double const Along) { return Line.start.y + Line.grade * Along; };
 	auto const &pointA{plan.points[0]};
 	auto const &pointB{plan.points[1]};
 	auto const &pointC{plan.points[2]};
@@ -1677,18 +1707,7 @@ bool editor_mode::insert_double_slip(editor_track::straight const &Line, glm::dv
 	auto const secondalong{other != nullptr ? glm::dot(crossing - plan_of(secondline.start), secondline.direction) : 0.0};
 	if (other != nullptr && (secondline.tracks.empty() || false == cut_straight(secondline, secondalong - half, secondalong + half, states, created, removed, nullptr)))
 	{
-		for (auto *track : created)
-			editor_track::retire(*track);
-		for (auto const &entry : states)
-		{
-			editor_track::apply(*entry.first, entry.second);
-			editor_track::commit({entry.first});
-		}
-		for (auto *track : removed)
-		{
-			editor_track::revive(*track);
-			editor_track::commit({track});
-		}
+		take_cut_back(states, created, removed);
 		return false;
 	}
 	auto &styled{style != nullptr ? *style : *Line.tracks.front()};
@@ -1697,11 +1716,8 @@ bool editor_mode::insert_double_slip(editor_track::straight const &Line, glm::dv
 	auto const parts{Shape.type == "Rkp" && false == nearer ? build_double_slip(pointC, pointD, pointA, pointB, crossing, heightfirst(alongfirst), direction, first, angle, curve, styled, Shape.type)
 	                                                        : build_double_slip(pointA, pointB, pointC, pointD, crossing, heightfirst(alongfirst), first, direction, angle, curve, styled, Shape.type)};
 	std::vector<TTrack *> made{parts};
-	// the straights of both tracks from the ends of the slip out to the joints of the template
 	if (reach > half + 0.01)
-		for (auto const &[from, to] : {std::pair{plan.ends[0], pointA}, {pointB, plan.ends[1]}, {plan.ends[2], pointC}, {pointD, plan.ends[3]}})
-			if (auto *straight{editor_track::create_path(styled, straight_path(from, to))})
-				made.push_back(straight);
+		lay_slip_reaches(plan.ends, plan.points, styled, made);
 	editor_track::commit(made);
 	created.insert(created.end(), made.begin(), made.end());
 	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
