@@ -76,6 +76,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperWorker.h"
 #include "simulation/simulationsnapshotworld.h"
 #include "vehicle/crew.h"
+#include "rendering/common/watersurroundings.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -1709,6 +1710,8 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // its sections, which those chunks referenced) is destroyed below
     EditorTerrain.reset();
     scene::FarTerrain.Close();
+    // and the map of the water around the camera, made of the shapes of that region
+    gfx::water_surroundings::instance().clear();
     scene::terrain_file::references().clear();
 
     // podwieszenia sieci trakcyjnej poprzedniej scenerii

@@ -291,6 +291,13 @@ the vehicles or the drivers reads it; the **Weather** window shows it.
 
 The numbers of the two fogs (how thick, how deep, how fast they come and go) are starting values.
 
+With `gfx.water.fog yes` in `eu07.ini` (`no` by default) the simulation also keeps a map of the water around the camera
+(`environment/watermap.h`, `rendering/common/watersurroundings.h`), which will tell the renderers where that fog lies: a square
+of 2560 m in cells of 8 m, each with the distance to the nearest water (up to 400 m) and the level of that water. The water is
+what the scenery draws with the `water` and `water_specgloss` shaders, where it lies nearly flat, and the bodies of water of the
+heightmap terrain; water which is a part of a model isn't found. The map is made anew as the camera goes 320 m from its middle,
+and when the water around changed. The **Weather** window shows the water found at the camera. Nothing is drawn of it yet.
+
 ## Changing the weather while the simulation runs
 
 The `__simulation.metar` memory cell holds a report of the weather the simulation goes to. Setting its text (with an

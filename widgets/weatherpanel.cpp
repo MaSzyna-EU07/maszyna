@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "environment/climate.h"
 #include "environment/weather.h"
+#include "rendering/common/watersurroundings.h"
 #include "simulation/simulationtime.h"
 #include "utilities/Globals.h"
 
@@ -232,4 +233,5 @@ void ui::water_fog_readout(water_fog const &Fog)
 	            fast.strength * 100.f, slow.thickness, slow.visibility);
 	auto const valley{Fog.radiation()};
 	ImGui::Text("fog of the valleys %.0f%%, %.0f m deep, %.0f m seen", valley.strength * 100.f, valley.thickness, valley.visibility);
+	ImGui::TextWrapped("%s", gfx::water_surroundings::instance().info(Global.pCamera.Pos).c_str());
 }
