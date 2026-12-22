@@ -2014,14 +2014,13 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 	if (m_config.drape && m_ground && simulation::Region != nullptr)
 	{
 		auto const until{now + 0.004};
-		while (true)
+		auto nearest{nearest_ungrounded()};
+		while (nearest != m_tiles.end())
 		{
-			auto const nearest{nearest_ungrounded()};
-			if (nearest == m_tiles.end())
-				break;
 			sample_ground(nearest->first, nearest->second);
 			if (steady_seconds() >= until)
 				break;
+			nearest = nearest_ungrounded();
 		}
 	}
 
