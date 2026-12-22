@@ -466,7 +466,7 @@ void hash_chunk(geometry_hash &sum, gfx::geometry_handle const &geometry)
 geometry_hash hash_track(TTrack const *track)
 {
 	geometry_hash sum;
-	std::vector<TTrack::geometryhandle_sequence const *> sequences{&track->Geometry1, &track->Geometry2, &track->GeometryCut1, &track->GeometryCut2};
+	std::vector sequences{&track->Geometry1, &track->Geometry2, &track->GeometryCut1, &track->GeometryCut2};
 	for (auto const &tread : track->GeometryTreads)
 	{
 		sequences.push_back(&tread.geometry);
