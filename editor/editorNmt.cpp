@@ -329,12 +329,14 @@ std::vector<std::string> ascFiles(fs::path const &Folder)
 {
 	std::error_code fault;
 	std::vector<std::string> files;
-	for (auto it{fs::recursive_directory_iterator(Folder, fs::directory_options::skip_permission_denied, fault)}; it != fs::recursive_directory_iterator(); it.increment(fault))
+	auto it{fs::recursive_directory_iterator(Folder, fs::directory_options::skip_permission_denied, fault)};
+	while (it != fs::recursive_directory_iterator())
 	{
 		if (fault)
 			break;
 		if (it->is_regular_file(fault) && lowercase(to_utf8(it->path().extension())) == ".asc")
 			files.push_back(to_utf8(it->path()));
+		it.increment(fault);
 	}
 	// where sheets overlap the one first by name is taken
 	std::ranges::sort(files);
@@ -594,11 +596,13 @@ template <typename Sheet> std::optional<float> sheetHeight(Sheet const &Item, st
 template <typename Square, typename Sheet> bool fillFrom(Square &Out, std::vector<char> &Filled, Sheet const &Item, std::vector<float> const &Heights, double const Correction)
 {
 	PlaceNet const net{Item.zone, Out.east, Out.north, Out.width};
+	int const rows{Out.height};
+	int const columns{Out.width};
 	bool any{false};
-	for (int row = 0; row < Out.height; ++row)
-		for (int column = 0; column < Out.width; ++column)
+	for (int row = 0; row < rows; ++row)
+		for (int column = 0; column < columns; ++column)
 		{
-			auto const index{static_cast<std::size_t>(row) * Out.width + column};
+			auto const index{static_cast<std::size_t>(row) * columns + column};
 			if (Filled[index])
 				continue;
 			auto const value{sheetHeight(Item, Heights, net.at(column, row))};
