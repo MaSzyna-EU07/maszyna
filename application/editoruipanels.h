@@ -51,8 +51,9 @@ class itemproperties_panel : public ui_panel
 	// panel content without the window, also drawn inside the toolset window
 	void render_body();
 	// the most used fields of what the panel is bound to, for the card of the right mouse button: the name, the place, the angles
-	// and the scale of a model, the parameters of an include of a scenery template. the same fields as render_body() draws
-	void RenderCardFields();
+	// and the scale of a model, the parameters of an include of a scenery template. the same fields as render_body() draws.
+	// false: nothing drawn, the card has no fields for what is selected
+	bool RenderCardFields();
 
 	// told of each change of the model made here, once for a whole drag of a field, to keep it in the history: the model still has
 	// the place, the angles and the scale it had, Name is the name it had

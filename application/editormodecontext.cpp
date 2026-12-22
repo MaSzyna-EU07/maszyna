@@ -62,8 +62,6 @@ std::string cardTitle(scene::basic_node const &Node)
 	return format(STR_C("Model: %s"), file.c_str());
 }
 
-// where the card goes: beside what the node takes of the screen, so that the card doesn't cover it; to its right, or to its left
-// where the right has no room; by the cursor where neither has, or with no node to go by
 // the size of a card that isn't laid out yet: about that of the card of a model
 ImVec2 cardSizeGuess()
 {
@@ -71,6 +69,8 @@ ImVec2 cardSizeGuess()
 	return {font * 45.0f, font * 20.0f};
 }
 
+// where the card goes: beside what the node takes of the screen, so that the card doesn't cover it; to its right, or to its left
+// where the right has no room; by the cursor where neither has, or with no node to go by
 ImVec2 cardPlace(scene::basic_node const *const Node, glm::vec2 const &Mouse, ImVec2 const &size)
 {
 	auto const low{editor_ui::view_min()};
@@ -184,15 +184,19 @@ void editor_mode::renderContextCard()
 		card.pending = false;
 		openContextCard();
 	}
+	// the card is of what was selected as it opened. with another selection, or none, its node may be deleted already (Del, an
+	// undo of its insertion), so nothing below reads the node unless it is still the selected one
+	auto const same{m_node == card.node && (card.node != nullptr || m_instance == card.instance)};
 	// placed by the size it had a frame ago; the first frame of a popup isn't drawn, so the guess of that frame doesn't show
 	if (ImGui::IsPopupOpen(cardPopup))
-		ImGui::SetNextWindowPos(cardPlace(card.node, card.mouse, card.shown ? ImVec2{card.high.x - card.low.x, card.high.y - card.low.y} : cardSizeGuess()));
+		ImGui::SetNextWindowPos(cardPlace(same ? card.node : nullptr, card.mouse, card.shown ? ImVec2{card.high.x - card.low.x, card.high.y - card.low.y} : cardSizeGuess()));
 	card.shown = false;
 	if (false == ImGui::BeginPopup(cardPopup))
 		return;
-	// the card is of what was selected as it opened: with another selection, or none, it goes
-	if (m_node != card.node || (card.node == nullptr && m_instance != card.instance) || (ImGui::IsKeyPressed(ImGuiKey_Escape) && false == ImGui::IsAnyItemActive()))
+	if (false == same || (ImGui::IsKeyPressed(ImGuiKey_Escape) && false == ImGui::IsAnyItemActive()))
 	{
+		card.node = nullptr;
+		card.instance = 0;
 		ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 		return;
@@ -213,7 +217,8 @@ void editor_mode::renderContextCard()
 		ImGui::TableNextColumn();
 		ImGui::TextDisabled("%s", STR_C("Properties"));
 		ImGui::PushItemWidth(font * 15.0f);
-		ui()->RenderCardFields();
+		if (false == ui()->RenderCardFields())
+			ImGui::TextDisabled("%s", STR_C("The properties of this element are in the inspector"));
 		ImGui::PopItemWidth();
 		ImGui::TableNextColumn();
 		renderContextCardCommands();

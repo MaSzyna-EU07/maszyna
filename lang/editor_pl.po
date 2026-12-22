@@ -26400,3 +26400,6 @@ msgstr "Wszystkie właściwości w inspektorze"
 
 msgid "Opens the inspector, which has all the properties of the selected element; the card has the most used ones"
 msgstr "Otwiera inspektor ze wszystkimi właściwościami zaznaczonego elementu; karta ma te najczęściej używane"
+
+msgid "The properties of this element are in the inspector"
+msgstr "Właściwości tego elementu są w inspektorze"

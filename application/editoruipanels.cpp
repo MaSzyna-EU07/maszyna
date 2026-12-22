@@ -618,18 +618,18 @@ void itemproperties_panel::renderTransformFields(TAnimModel &Model)
 	item_tooltip("Sets the scale of the model back to 1× on every axis");
 }
 
-void itemproperties_panel::RenderCardFields()
+bool itemproperties_panel::RenderCardFields()
 {
 	if (m_include != nullptr)
 	{
 		render_include();
-		return;
+		return true;
 	}
-	if (m_node != nullptr && typeid(*m_node) == typeid(TAnimModel))
-	{
-		render_name_editor();
-		renderTransformFields(*static_cast<TAnimModel *>(m_node));
-	}
+	if (m_node == nullptr || typeid(*m_node) != typeid(TAnimModel))
+		return false;
+	render_name_editor();
+	renderTransformFields(*static_cast<TAnimModel *>(m_node));
+	return true;
 }
 
 bool itemproperties_panel::render_group()
