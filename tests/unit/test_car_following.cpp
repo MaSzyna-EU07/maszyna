@@ -2,6 +2,7 @@
 #include "doctest.h"
 
 #include "vehicle/carfollowing.h"
+#include "drive.h"
 
 #include <algorithm>
 #include <cmath>
@@ -144,4 +145,32 @@ TEST_CASE("car_following: right behind one setting off, it may go no faster than
 	CHECK(advice.velocity <= 5.1);
 	CHECK(advice.velocity > 0.0);
 	CHECK(advice.acceleration == doctest::Approx(0.0));
+}
+
+
+TEST_CASE("car following: the AI holds the traction of a road vehicle to a brisk acceleration, whatever force its data gives") {
+	// the bus at full power on a level road for 5 s, the traction held to Cap [m/s²] (0: not held); what it gains [km/h]
+	auto const gain = [](double const Cap) {
+		test::reseed_random();
+		test::vehicle bus{test::definition::fiz("road/man/nl293"), 0.0, "bus", 1};
+		test::track const road{0.6, 0.0, 0.0, 2};
+		auto driven{test::driving(bus)};
+		REQUIRE(test::start_up(driven, road));
+		test::release_brakes(driven.cab);
+		while (driven.controlling.IncMainCtrl(1)) {
+			// up to the last position
+		}
+		driven.controlling.AccelerationCap(Cap);
+		auto const before{std::abs(bus.speed())};
+		driven.run(5.0, road);
+		return std::abs(bus.speed()) - before;
+	};
+	// it speeds up harder than the cap without it (about 26 km/h), and no harder than the cap with it: 0.5 m/s² for 5 s is 9 km/h
+	CHECK(gain(0.0) > 15.0);
+	auto const held{gain(0.5)};
+	CHECK(held > 7.0);
+	CHECK(held <= 9.0);
+	// the AI's own cap leaves a car the speeding up of one in traffic
+	CHECK(car_following::briskAcceleration >= 2.0);
+	CHECK(car_following::briskAcceleration <= 4.0);
 }

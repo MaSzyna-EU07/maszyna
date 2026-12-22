@@ -663,6 +663,10 @@ class Vehicle
 	double Power = 0.0; /*max. predkosc kontrukcyjna, masa wlasna, moc*/
 	double const &Mred() const { return mred; } /*Ra: zredukowane masy wirujące; potrzebne do obliczeń hamowania*/
 	double const &TotalMass() const { return totalMass; } /*wyliczane przez ComputeMass*/
+	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit: what the AI driver of a road vehicle
+	// lets it have (TController::Update(), car_following::briskAcceleration), held in ComputeTotalForce()
+	double AccelerationCap() const { return accelerationCap; }
+	void AccelerationCap(double const Cap) { accelerationCap = Cap; }
 	double LightPower = 0.0; /*moc pobierana na ogrzewanie/oswietlenie*/
 	bool const &EpFuse() const { return epFuse; } /*Czy jest wlaczony hamulec EP*/
 	double EpForce = 0.0; /*Poziom zadanej sily EP*/
@@ -2097,6 +2101,8 @@ class Vehicle
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
 	double dL = 0.0;
 	double FTrain = 0.0;
+	// [m/s²] the most the traction force may speed the vehicle up with, 0 for no limit, see AccelerationCap()
+	double accelerationCap = 0.0;
 	double FTotal = 0.0; /*! calkowita sila dzialajaca na pojazd*/
 	double Ntotal = 0.0; /*!s siła nacisku klockow*/
 	bool TUHEX_ResChange = false; /*czy zmiana rezystancji hamowania ED - odwzbudzanie*/
