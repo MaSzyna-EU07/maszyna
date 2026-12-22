@@ -10057,6 +10057,20 @@ void editor_mode::render_camera_settings()
         EditorSettings.save();
 }
 
+std::optional<double> editor_mode::level_below(glm::dvec3 const &camera) const
+{
+    // only a level below the camera: one above it (in a tunnel, or flown under the terrain) would put the hits behind it
+    if (double ground{0.0}; m_streamer.active() && m_streamer.height_at(camera.x, camera.z, ground) && ground < camera.y)
+        return ground;
+    if (Global.EditorOrtho)
+        return std::nullopt;
+    std::vector<char> found;
+    auto const heights{ground_heights({camera}, true, &found)};
+    if (false == found.empty() && found.front() != 0 && heights.front() < camera.y)
+        return heights.front();
+    return std::nullopt;
+}
+
 void editor_mode::orthophoto_hurry()
 {
     if (false == m_orthophoto.enabled())
@@ -10069,16 +10083,7 @@ void editor_mode::orthophoto_hurry()
     auto const inverse = glm::inverse(editor_mode::projection_matrix(io.DisplaySize.x / io.DisplaySize.y) * GfxRenderer->Camera_View_Matrix());
     auto const camera{GfxRenderer->Camera_Position()};
     // the level of the ground under the camera: the terrain, else the scenery; with neither the rays go as far as the reach
-    std::optional<double> level;
-    // only a level below the camera: one above it (in a tunnel, or flown under the terrain) would put the hits behind it
-    if (double ground{0.0}; m_streamer.active() && m_streamer.height_at(camera.x, camera.z, ground) && ground < camera.y)
-        level = ground;
-    else if (std::vector<char> found; Global.EditorOrtho == false)
-    {
-        auto const heights{ground_heights({camera}, true, &found)};
-        if (false == found.empty() && found.front() != 0 && heights.front() < camera.y)
-            level = heights.front();
-    }
+    auto const level{level_below(camera)};
     double constexpr reach{2500.0};
     glm::dvec2 low{camera.x, camera.z};
     glm::dvec2 high{camera.x, camera.z};
