@@ -189,73 +189,91 @@ std::vector<TTrack *> const &editor_mode::grade_line_beside()
 	return state.beside;
 }
 
-// the tracks beside the route on the grade line it shares go up and down with it, by what it changed by abreast of them, however far
-// across the station: a surface on common timbers stays one. Past the ends of the route the change fades from kFollow to kLeave beyond
-// them; a track joined to them from off the grade line takes the change at that end only
-std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sample> const &Before)
+namespace
+{
+
+using plan_key = std::pair<int, int>; // of a point, by 5 cm
+
+struct joined
+{
+	plan_key to;
+	double length;
+};
+struct ramp
+{
+	double from; // the change where it begins
+	double gone; // m from there
+};
+
+plan_key key_of(glm::dvec3 const &Point)
+{
+	return std::pair{static_cast<int>(std::round(Point.x * 20.0)), static_cast<int>(std::round(Point.z * 20.0))};
+}
+
+double constexpr kRampIn{60.0}; // m, 0.3 m in over it is 5 per mille
+
+double height_of(ramp const &Ramp)
+{
+	return Ramp.from * std::max(0.0, 1.0 - Ramp.gone / kRampIn);
+}
+
+// what the route changed by abreast of the point, fading past its ends
+double change_at(std::vector<editor_track::route_sample> const &Before, std::vector<editor_track::route_sample> const &after, glm::dvec3 const &Point)
 {
 	double constexpr kFollow{0.0}; // m
 	double constexpr kLeave{50.0}; // m
-	auto const &state{m_profile};
-	auto const after{state.samples};
-	if (false == state.whole_grade_line || Before.size() < 2 || after.size() < 2)
-		return 0;
-	auto const beside{grade_line_beside()};
-	if (beside.empty())
-		return 0;
-	auto const change_at = [&](glm::dvec3 const &Point) {
-		auto closest{std::numeric_limits<double>::max()};
-		auto chainage{0.0};
-		auto past{0.0};
-		for (std::size_t i = 0; i + 1 < after.size(); ++i)
+	auto closest{std::numeric_limits<double>::max()};
+	auto chainage{0.0};
+	auto past{0.0};
+	for (std::size_t i = 0; i + 1 < after.size(); ++i)
+	{
+		auto const a{geometry::plan_of(after[i].position)};
+		auto const run{geometry::plan_of(after[i + 1].position) - a};
+		auto const along{glm::dot(geometry::plan_of(Point) - a, run) / std::max(1e-12, glm::dot(run, run))};
+		auto const t{std::clamp(along, 0.0, 1.0)};
+		if (auto const distance{glm::length(geometry::plan_of(Point) - (a + run * t))}; distance < closest)
 		{
-			auto const a{geometry::plan_of(after[i].position)};
-			auto const run{geometry::plan_of(after[i + 1].position) - a};
-			auto const along{glm::dot(geometry::plan_of(Point) - a, run) / std::max(1e-12, glm::dot(run, run))};
-			auto const t{std::clamp(along, 0.0, 1.0)};
-			if (auto const distance{glm::length(geometry::plan_of(Point) - (a + run * t))}; distance < closest)
-			{
-				closest = distance;
-				chainage = after[i].chainage + (after[i + 1].chainage - after[i].chainage) * t;
-				// how far along the way of the route it lies past its first or its last point
-				past = (i == 0 && along < 0.0) || (i + 2 == after.size() && along > 1.0) ? std::abs(along - t) * glm::length(run) : 0.0;
-			}
+			closest = distance;
+			chainage = after[i].chainage + (after[i + 1].chainage - after[i].chainage) * t;
+			// how far along the way of the route it lies past its first or its last point
+			past = (i == 0 && along < 0.0) || (i + 2 == after.size() && along > 1.0) ? std::abs(along - t) * glm::length(run) : 0.0;
 		}
-		return std::clamp((kLeave - past) / (kLeave - kFollow), 0.0, 1.0) * (editor_track::sampled_elevation(after, chainage) - editor_track::sampled_elevation(Before, chainage));
-	};
-	auto const key_of = [](glm::dvec3 const &Point) { return std::pair{static_cast<int>(std::round(Point.x * 20.0)), static_cast<int>(std::round(Point.z * 20.0))}; };
-	// the ends of the route itself lie where they should already, those of the switches on it with them
-	std::set<std::pair<int, int>> route_ends;
-	std::unordered_set<TTrack const *> route;
-	for (auto const &span : state.route.spans)
+	}
+	return std::clamp((kLeave - past) / (kLeave - kFollow), 0.0, 1.0) * (editor_track::sampled_elevation(after, chainage) - editor_track::sampled_elevation(Before, chainage));
+}
+
+// the ends of the paths of the route, its tracks put into the set
+std::set<plan_key> ends_of_route(editor_track::route const &Route, std::unordered_set<TTrack const *> &route)
+{
+	std::set<plan_key> route_ends;
+	for (auto const &span : Route.spans)
 	{
 		route.insert(span.track);
 		for (auto const &path : span.track->m_paths)
 			for (auto const end : {segment_data::point::start, segment_data::point::end})
 				route_ends.insert(key_of(path.points[end]));
 	}
-	std::map<std::pair<int, int>, double> moves;
+	return route_ends;
+}
+
+// the ends of a path beside the route with what they move by. returns: whether any of them moves
+bool move_ends(segment_data const &path, std::vector<editor_track::route_sample> const &Before, std::vector<editor_track::route_sample> const &after, std::set<plan_key> const &route_ends, std::map<plan_key, double> &moves)
+{
 	auto any{false};
-	for (auto const *track : beside)
-		for (auto const &path : track->m_paths)
-			for (auto const end : {segment_data::point::start, segment_data::point::end})
-				if (auto const key{key_of(path.points[end])}; false == route_ends.contains(key) && false == moves.contains(key))
-				{
-					auto const move{change_at(path.points[end])};
-					moves[key] = move;
-					any = any || std::abs(move) >= 0.001;
-				}
-	if (false == any)
-		return 0;
-	// the tracks going on from them off the grade line take the change in over a length, however short each of them is
-	double constexpr kRampIn{60.0}; // m, 0.3 m in over it is 5 per mille
-	std::unordered_set<TTrack const *> const members(beside.begin(), beside.end());
-	struct joined
-	{
-		std::pair<int, int> to;
-		double length;
-	};
-	std::map<std::pair<int, int>, std::vector<joined>> ways;
+	for (auto const end : {segment_data::point::start, segment_data::point::end})
+		if (auto const key{key_of(path.points[end])}; false == route_ends.contains(key) && false == moves.contains(key))
+		{
+			auto const move{change_at(Before, after, path.points[end])};
+			moves[key] = move;
+			any = any || std::abs(move) >= 0.001;
+		}
+	return any;
+}
+
+// from each end of the tracks on neither of them where they go on to, and how long they are
+std::map<plan_key, std::vector<joined>> ways_beyond(std::unordered_set<TTrack const *> const &route, std::unordered_set<TTrack const *> const &members)
+{
+	std::map<plan_key, std::vector<joined>> ways;
 	for (auto const *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved && false == route.contains(track) && false == members.contains(track))
 			for (auto const &path : track->m_paths)
@@ -266,19 +284,19 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 				ways[a].push_back({b, length});
 				ways[b].push_back({a, length});
 			}
-	struct ramp
-	{
-		double from; // the change where it begins
-		double gone; // m from there
-	};
-	std::map<std::pair<int, int>, ramp> ramps;
-	std::vector<std::pair<int, int>> waiting;
+	return ways;
+}
+
+// the tracks going on from them off the grade line take the change in over a length, however short each of them is
+void ramp_in(std::map<plan_key, std::vector<joined>> const &ways, std::set<plan_key> const &route_ends, std::map<plan_key, double> &moves)
+{
+	std::map<plan_key, ramp> ramps;
+	std::vector<plan_key> waiting;
 	for (auto const &[key, move] : moves)
 	{
 		ramps[key] = {move, 0.0};
 		waiting.push_back(key);
 	}
-	auto const height_of = [](ramp const &Ramp) { return Ramp.from * std::max(0.0, 1.0 - Ramp.gone / kRampIn); };
 	while (false == waiting.empty())
 	{
 		auto const here{waiting.back()};
@@ -301,7 +319,35 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 	}
 	for (auto const &[key, ramped] : ramps)
 		moves[key] = height_of(ramped);
-	auto const move_of = [&](glm::dvec3 const &Point) {
+}
+
+} // namespace
+
+// the tracks beside the route on the grade line it shares go up and down with it, by what it changed by abreast of them, however far
+// across the station: a surface on common timbers stays one. Past the ends of the route the change fades from kFollow to kLeave beyond
+// them; a track joined to them from off the grade line takes the change at that end only
+std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sample> const &Before)
+{
+	auto const &state{m_profile};
+	auto const after{state.samples};
+	if (false == state.whole_grade_line || Before.size() < 2 || after.size() < 2)
+		return 0;
+	auto const beside{grade_line_beside()};
+	if (beside.empty())
+		return 0;
+	// the ends of the route itself lie where they should already, those of the switches on it with them
+	std::unordered_set<TTrack const *> route;
+	auto const route_ends{ends_of_route(state.route, route)};
+	std::map<plan_key, double> moves;
+	auto any{false};
+	for (auto const *track : beside)
+		for (auto const &path : track->m_paths)
+			any = move_ends(path, Before, after, route_ends, moves) || any;
+	if (false == any)
+		return 0;
+	std::unordered_set<TTrack const *> const members(beside.begin(), beside.end());
+	ramp_in(ways_beyond(route, members), route_ends, moves);
+	auto const move_of = [&moves](glm::dvec3 const &Point) {
 		auto const found{moves.find(key_of(Point))};
 		return found != moves.end() ? found->second : 0.0;
 	};
@@ -311,7 +357,7 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 	{
 		if (track == nullptr || track->m_editorremoved || route.contains(track))
 			continue;
-		auto const touched{std::any_of(track->m_paths.begin(), track->m_paths.end(), [&](auto const &Path) { return moves.contains(key_of(Path.points[segment_data::point::start])) || moves.contains(key_of(Path.points[segment_data::point::end])); })};
+		auto const touched{std::any_of(track->m_paths.begin(), track->m_paths.end(), [&moves](auto const &Path) { return moves.contains(key_of(Path.points[segment_data::point::start])) || moves.contains(key_of(Path.points[segment_data::point::end])); })};
 		if (false == touched)
 			continue;
 		edit.capture(*track);
