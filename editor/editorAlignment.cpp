@@ -2370,6 +2370,8 @@ class LayoutMaker
 			result.note = format(STR_C("The transition curves are cut to %.0f%% of what the norms ask for, there's no more room"), Share * 100.0);
 		if (Plan.lowered)
 			result.note += (result.note.empty() ? "" : "\n") + format(STR_C("The cant is lowered to %.0f mm, what the transition curves ramp"), std::abs(Plan.cant));
+		if (result.pieces.empty())
+			result.note = format(STR_C("The line of %.0f km is too long to be laid"), result.length * 0.001);
 		return result;
 	}
 
@@ -3586,6 +3588,12 @@ segment_data elementPath(result const &Result, design const &Design, PieceSpan c
 std::vector<segment_data> pieces(result const &Result, design const &Design, std::size_t const Count, std::vector<double> const &Breaks, std::vector<std::size_t> const &Counts,
                                  std::vector<std::size_t> *Intervals)
 {
+	if (Result.length > geometry::longest_path * static_cast<double>(most_pieces) || std::max(Count, minimum_pieces(Result, Design)) > most_pieces)
+	{
+		if (Intervals != nullptr)
+			Intervals->clear();
+		return {};
+	}
 	PieceSpans spans{Result, Breaks};
 	spans.cutElements(Design);
 	spans.dropShortStraights();

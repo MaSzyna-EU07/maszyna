@@ -289,8 +289,10 @@ trace_fit fit_trace(design const &Design, std::size_t const Vertex, std::vector<
 trace_fit refit_radii(design const &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points);
 
 std::size_t minimum_pieces(result const &Result, design const &Design);
+// the most pieces a line is cut into. ends which meet nearly parallel make a line of thousands of kilometres
+std::size_t constexpr most_pieces{20000};
 // Breaks: ascending chainages at which pieces have to end. Counts: least number of the pieces between the consecutive breaks,
-// one more than the breaks; Intervals receives the number of the interval of each piece
+// one more than the breaks; Intervals receives the number of the interval of each piece. Empty where it would take more than most_pieces
 std::vector<segment_data> pieces(result const &Result, design const &Design, std::size_t const Count, std::vector<double> const &Breaks = {}, std::vector<std::size_t> const &Counts = {},
                                  std::vector<std::size_t> *Intervals = nullptr);
 // the points of the plan set square onto the line, the chainages of them in their order between From and To; empty where they
@@ -373,7 +375,7 @@ struct lay_request
 	bool operator==(lay_request const &) const = default;
 };
 
-// no pieces where the norms find no room for the transitions, the note says why
+// no pieces where the norms find no room for the transitions or the line is too long, the note says why
 struct lay_result
 {
 	std::vector<segment_data> pieces;

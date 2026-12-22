@@ -971,6 +971,12 @@ void editor_mode::route_lay()
 	{
 		std::vector<std::size_t> intervals;
 		auto pieces{alignment::pieces_at(route.result, route.design, chain.tracks.size(), editor_track::chain_joints(chain), intervals)};
+		if (pieces.empty())
+		{
+			undo();
+			route.error = format(STR_C("The line of %.0f km is too long to be laid"), route.result.length * 0.001);
+			return;
+		}
 		editor_track::keep_heights(chain, pieces);
 		relaid = editor_track::relay(chain, pieces, &to, &intervals);
 	}

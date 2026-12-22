@@ -1217,3 +1217,45 @@ TEST_CASE("alignment: the old cant ramp left on the straights beyond a line laid
 		CHECK(ramp == rolls{{0.0, -2.0}, {-2.0, 0.0}});
 	}
 }
+
+TEST_CASE("alignment: a line of ends meeting nearly parallel, thousands of kilometres long, isn't cut into pieces") {
+	// the tangents of the ends 3 km apart meet far over 1000 km away
+	alignment::design design;
+	design.start = {0.0, 0.0, 0.0};
+	design.end = {0.0, 0.0, 3000.0};
+	design.start_direction = heading(0.0);
+	design.end_direction = heading(pi - 0.0015);
+	alignment::vertex vertex;
+	vertex.radius = 500.0;
+	design.vertices = {vertex};
+	auto const line{alignment::compute(design)};
+	REQUIRE(line.length > 2.1e6);
+	REQUIRE(line.length < 5e6);
+	auto const count{static_cast<std::size_t>(std::ceil(line.length / 100.0))};
+	std::vector<std::size_t> intervals{1, 2, 3};
+	CHECK(alignment::pieces(line, design, count, {}, {}, &intervals).empty());
+	CHECK(intervals.empty());
+	// as few pieces as a path may be long are still made
+	auto const longest{alignment::pieces(line, design, 0)};
+	CHECK(longest.size() >= static_cast<std::size_t>(line.length / 400.0));
+	CHECK(longest.size() <= 20000);
+}
+
+TEST_CASE("alignment: a track laid on to a point thousands of kilometres away is refused with a note") {
+	alignment::lay_request request;
+	request.start.direction = heading(0.0);
+	request.curvature = 1.0 / 2000.0;
+	request.target = {3e6, 0.0, 0.0};
+	request.kind = alignment::lay_kind::straight;
+	request.piece_length = 100.0;
+	auto const laid{alignment::lay_on(request)};
+	REQUIRE(laid.has_value());
+	CHECK(laid->length > 2e6);
+	CHECK(laid->pieces.empty());
+	CHECK(laid->note.find("too long") != std::string::npos);
+	// and nearer it's laid
+	request.target.x = 3000.0;
+	auto const closer{alignment::lay_on(request)};
+	REQUIRE(closer.has_value());
+	CHECK(closer->pieces.size() >= 29);
+}

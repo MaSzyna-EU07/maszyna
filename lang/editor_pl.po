@@ -10427,6 +10427,9 @@ msgstr "krzywe przejściowe %.0f / %.0f m"
 msgid "No room for the transition curves of the norms, the track is laid without them"
 msgstr "Brak miejsca na krzywe przejściowe wg norm, tor ułożony bez nich"
 
+msgid "The line of %.0f km is too long to be laid"
+msgstr "Linia o długości %.0f km jest za długa, nie da się jej ułożyć"
+
 msgid "No room to ramp the cant of %.0f mm the track ends with, the track is laid without transition curves"
 msgstr "Brak miejsca, żeby zejść z przechyłką %.0f mm z końca toru, tor ułożony bez krzywych przejściowych"
 

@@ -1201,6 +1201,7 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 	auto const count = [&](alignment::result const &Shape, alignment::design const &Design) {
 		return std::max(alignment::minimum_pieces(Shape, Design), static_cast<std::size_t>(std::ceil(Shape.length / std::max(5.0, tool.piece_length))));
 	};
+	auto const too_long = [](double const Line) { return format(STR_C("The line of %.0f km is too long to be laid"), Line * 0.001); };
 	std::vector<segment_data> pieces;
 	// the curvature of the track laid has to go on from the one of the plain track it joins, a jump gets a transition curve between them
 	auto const grade{(Points.back().y - Points.front().y) / std::max(1.0, plan_distance(Points.front(), Points.back()))};
@@ -1257,7 +1258,13 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 		{
 			Length = editor_track::eased_length(in, easedshape.length, out);
 			Error = lines_of(easedshape.warnings);
-			pieces = editor_track::eased_pieces(in, alignment::pieces(easedshape, easeddesign, count(easedshape, easeddesign)), out);
+			auto const middle{alignment::pieces(easedshape, easeddesign, count(easedshape, easeddesign))};
+			if (middle.empty())
+			{
+				Error = too_long(Length);
+				return {};
+			}
+			pieces = editor_track::eased_pieces(in, middle, out);
 			plan.design = easeddesign;
 			plan.shape = easedshape;
 		}
@@ -1268,6 +1275,11 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 	{
 		Length = shape.length;
 		pieces = alignment::pieces(shape, design, count(shape, design));
+		if (pieces.empty())
+		{
+			Error = too_long(Length);
+			return {};
+		}
 		// a line lay_line begins at the end of the transition out of the curve of the free end keeps the transition before it
 		auto const after = [&](editor_track::easing const &Easing, glm::dvec3 const &Joint, glm::dvec3 const &Own) { return false == Easing.pieces.empty() && plan_distance(Joint, Own) > 0.01; };
 		auto const &before{after(in, Points.front(), design.start) ? in : editor_track::easing{}};
