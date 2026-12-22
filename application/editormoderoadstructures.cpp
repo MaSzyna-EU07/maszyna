@@ -464,6 +464,65 @@ double cross2(glm::dvec2 const &A, glm::dvec2 const &B)
 	return A.x * B.y - A.y * B.x;
 }
 
+// the crossings lying side by side with the first one not taken yet, it among them: gathered one after another, each near one
+// gathered already: three tracks side by side are one group too
+std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossings, std::size_t const First, std::vector<bool> &Taken)
+{
+	std::vector members{First};
+	Taken[First] = true;
+	for (std::size_t m = 0; m < members.size(); ++m)
+		for (std::size_t j = 0; j < Crossings.size(); ++j)
+		{
+			if (Taken[j])
+				continue;
+			auto const &a{Crossings[members[m]]};
+			auto const &b{Crossings[j]};
+			auto const parallel{std::abs(glm::dot(a.track, b.track)) > std::cos(glm::radians(12.0))};
+			auto const close{glm::distance(flat2(a.at), flat2(b.at)) < 14.0};
+			auto const level{std::abs(a.formation - b.formation) < 1.5};
+			if (parallel && close && level)
+			{
+				members.push_back(j);
+				Taken[j] = true;
+			}
+		}
+	return members;
+}
+
+// the crossing standing for the whole group, the first of it moved and widened over the others
+track_crossing merged_group(std::vector<track_crossing> const &Crossings, std::vector<std::size_t> const &Members)
+{
+	auto merged{Crossings[Members.front()]};
+	if (Members.size() < 2)
+		return merged;
+	auto const across{glm::dvec2{-merged.track.y, merged.track.x}};
+	auto const origin{flat2(merged.at)};
+	double low{0.0};
+	double high{0.0};
+	std::vector<double> distances;
+	for (auto const member : Members)
+	{
+		auto const d{glm::dot(flat2(Crossings[member].at) - origin, across)};
+		distances.push_back(d);
+		low = std::min(low, d);
+		high = std::max(high, d);
+		merged.formation = std::max(merged.formation, Crossings[member].formation);
+	}
+	// the middle on the road: the road crosses the line half way between the outer axes there
+	auto const middle{0.5 * (low + high)};
+	auto const way{glm::dot(merged.road, across)};
+	if (std::abs(way) > 1e-6)
+	{
+		auto const along{middle / way};
+		merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
+	}
+	merged.axes.clear();
+	for (auto const d : distances)
+		merged.axes.push_back(d - middle);
+	merged.half_width = 0.5 * (high - low) + Crossings[Members.front()].half_width;
+	return merged;
+}
+
 // the crossings of the road with tracks lying side by side on one embankment (a modifier each) made one: the structure
 // carries them all, its middle between the outer ones, the formation as wide as it is over all of them
 std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Crossings)
@@ -474,57 +533,66 @@ std::vector<track_crossing> group_tracks(std::vector<track_crossing> const &Cros
 	{
 		if (taken[i])
 			continue;
-		std::vector members{i};
-		taken[i] = true;
-		// gathered one after another, each near one gathered already: three tracks side by side are one group too
-		for (std::size_t m = 0; m < members.size(); ++m)
-			for (std::size_t j = 0; j < Crossings.size(); ++j)
-			{
-				if (taken[j])
-					continue;
-				auto const &a{Crossings[members[m]]};
-				auto const &b{Crossings[j]};
-				auto const parallel{std::abs(glm::dot(a.track, b.track)) > std::cos(glm::radians(12.0))};
-				auto const close{glm::distance(flat2(a.at), flat2(b.at)) < 14.0};
-				auto const level{std::abs(a.formation - b.formation) < 1.5};
-				if (parallel && close && level)
-				{
-					members.push_back(j);
-					taken[j] = true;
-				}
-			}
-		auto merged{Crossings[i]};
-		if (members.size() > 1)
-		{
-			auto const across{glm::dvec2{-merged.track.y, merged.track.x}};
-			auto const origin{flat2(merged.at)};
-			double low{0.0};
-			double high{0.0};
-			std::vector<double> distances;
-			for (auto const member : members)
-			{
-				auto const d{glm::dot(flat2(Crossings[member].at) - origin, across)};
-				distances.push_back(d);
-				low = std::min(low, d);
-				high = std::max(high, d);
-				merged.formation = std::max(merged.formation, Crossings[member].formation);
-			}
-			// the middle on the road: the road crosses the line half way between the outer axes there
-			auto const middle{0.5 * (low + high)};
-			auto const way{glm::dot(merged.road, across)};
-			if (std::abs(way) > 1e-6)
-			{
-				auto const along{middle / way};
-				merged.at += glm::dvec3{merged.road.x, merged.grade, merged.road.y} * along;
-			}
-			merged.axes.clear();
-			for (auto const d : distances)
-				merged.axes.push_back(d - middle);
-			merged.half_width = 0.5 * (high - low) + Crossings[i].half_width;
-		}
-		result.push_back(merged);
+		result.push_back(merged_group(Crossings, side_by_side(Crossings, i, taken)));
 	}
 	return result;
+}
+
+// how far beside its axis what goes with the road reaches, the kerbs and the sides
+double road_beside(road_node::state const &State)
+{
+	double beside{0.5};
+	for (int side = 0; side < 2; ++side)
+	{
+		auto const &data{State.sides[side]};
+		auto const extra{(State.kerbs[side] ? State.kerbwidth : 0.f) + (data.type != road_node::side_type::none ? data.width : 0.f)};
+		beside = std::max(beside, 0.5 + static_cast<double>(extra));
+	}
+	return beside;
+}
+
+// the crossings of the stretch of the road from T0 to T1 with the tracks, added to Result where not there yet
+void add_stretch_crossings(std::vector<track_crossing> &Result, road_node::state const &State, double const T0, double const T1, double const Beside,
+                           std::vector<heightmap::modifier> const &Modifiers)
+{
+	auto const a{State.point(T0)};
+	auto const b{State.point(T1)};
+	auto const ra{flat2(a)};
+	auto const rb{flat2(b)};
+	auto const rd{rb - ra};
+	if (glm::length(rd) < 1e-6)
+		return;
+	for (auto const &modifier : Modifiers)
+	{
+		if (modifier.name.rfind("road ", 0) == 0 || modifier.points.size() < 2)
+			continue;
+		for (std::size_t k = 0; k + 1 < modifier.points.size(); ++k)
+		{
+			auto const &p{modifier.points[k]};
+			auto const &q{modifier.points[k + 1]};
+			auto const td{q.position - p.position};
+			auto const denominator{cross2(rd, td)};
+			if (std::abs(denominator) < 1e-9)
+				continue;
+			auto const u{cross2(p.position - ra, td) / denominator}; // along the road
+			auto const v{cross2(p.position - ra, rd) / denominator}; // along the track
+			if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0)
+				continue;
+			track_crossing crossing;
+			crossing.at = glm::mix(a, b, u);
+			crossing.road = glm::normalize(rd);
+			crossing.grade = (b.y - a.y) / glm::length(rd);
+			crossing.track = glm::normalize(td);
+			crossing.formation = p.formation + (q.formation - p.formation) * v;
+			crossing.half_width = p.half_width + (q.half_width - p.half_width) * v;
+			crossing.slope = std::max(0.5, modifier.slope);
+			crossing.width = State.span(glm::mix(T0, T1, u)) + 2.0 * Beside;
+			crossing.name = modifier.name;
+			// the same crossing seen from two pieces, or two segments meeting at it
+			if (std::none_of(Result.begin(), Result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
+				Result.push_back(crossing);
+		}
+	}
 }
 
 std::vector<track_crossing> crossings_of(std::vector<road_node *> const &Pieces, std::vector<heightmap::modifier> const &Modifiers)
@@ -533,56 +601,13 @@ std::vector<track_crossing> crossings_of(std::vector<road_node *> const &Pieces,
 	for (auto const *road : Pieces)
 	{
 		auto const &state{road->definition()};
-		double beside{0.5};
-		for (int side = 0; side < 2; ++side)
-		{
-			auto const &data{state.sides[side]};
-			auto const extra{(state.kerbs[side] ? state.kerbwidth : 0.f) + (data.type != road_node::side_type::none ? data.width : 0.f)};
-			beside = std::max(beside, 0.5 + static_cast<double>(extra));
-		}
+		auto const beside{road_beside(state)};
 		int constexpr steps{64};
 		for (int i = 0; i < steps; ++i)
 		{
 			auto const t0{i / static_cast<double>(steps)};
 			auto const t1{(i + 1) / static_cast<double>(steps)};
-			auto const a{state.point(t0)};
-			auto const b{state.point(t1)};
-			auto const ra{flat2(a)};
-			auto const rb{flat2(b)};
-			auto const rd{rb - ra};
-			if (glm::length(rd) < 1e-6)
-				continue;
-			for (auto const &modifier : Modifiers)
-			{
-				if (modifier.name.rfind("road ", 0) == 0 || modifier.points.size() < 2)
-					continue;
-				for (std::size_t k = 0; k + 1 < modifier.points.size(); ++k)
-				{
-					auto const &p{modifier.points[k]};
-					auto const &q{modifier.points[k + 1]};
-					auto const td{q.position - p.position};
-					auto const denominator{cross2(rd, td)};
-					if (std::abs(denominator) < 1e-9)
-						continue;
-					auto const u{cross2(p.position - ra, td) / denominator}; // along the road
-					auto const v{cross2(p.position - ra, rd) / denominator}; // along the track
-					if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0)
-						continue;
-					track_crossing crossing;
-					crossing.at = glm::mix(a, b, u);
-					crossing.road = glm::normalize(rd);
-					crossing.grade = (b.y - a.y) / glm::length(rd);
-					crossing.track = glm::normalize(td);
-					crossing.formation = p.formation + (q.formation - p.formation) * v;
-					crossing.half_width = p.half_width + (q.half_width - p.half_width) * v;
-					crossing.slope = std::max(0.5, modifier.slope);
-					crossing.width = state.span(glm::mix(t0, t1, u)) + 2.0 * beside;
-					crossing.name = modifier.name;
-					// the same crossing seen from two pieces, or two segments meeting at it
-					if (std::none_of(result.begin(), result.end(), [&](track_crossing const &Other) { return glm::distance(flat2(Other.at), flat2(crossing.at)) < 1.0; }))
-						result.push_back(crossing);
-				}
-			}
+			add_stretch_crossings(result, state, t0, t1, beside, Modifiers);
 		}
 	}
 	return group_tracks(result);
@@ -857,6 +882,33 @@ void editor_mode::structure_files_cleanup()
 	tool.status = format(STR_C("Unused files of structures deleted: %zu (%s)"), deleted, folder.c_str());
 }
 
+namespace
+{
+
+// the reasons why crossings weren't built, one under another after what the note says already
+void add_reasons(std::string &Note, std::vector<std::string> const &Reasons)
+{
+	for (auto const &reason : Reasons)
+		Note += (Note.empty() ? "" : "\n") + reason;
+}
+
+// what the tool says once the structures are built: how many of how many, the ones built lower, how many refused
+std::string built_status(std::size_t const Crossings, std::size_t const Built, std::vector<std::string> const &Lowered, std::size_t const Refused)
+{
+	std::string status;
+	if (Crossings == 0)
+		status = STR_C("The road crosses no formation of a track (no modifier of the terrain along a track under it)");
+	else
+		status = format(STR_C("Structures under the tracks: %zu built of %zu crossings. Ctrl+Z takes all of it back"), Built, Crossings);
+	for (auto const &reason : Lowered)
+		status += "\n" + reason;
+	if (Refused > 0)
+		status += "\n" + format(STR_P("%zu crossing not built, the reason is over the button", "%zu crossings not built, the reasons are over the button", Refused), Refused);
+	return status;
+}
+
+} // namespace
+
 void editor_mode::road_structures(bool const Remove)
 {
 	auto &tool{m_roadtool};
@@ -963,17 +1015,99 @@ void editor_mode::road_structures(bool const Remove)
 		g_redo.clear();
 	}
 	history_join_since(before);
-	for (auto const &reason : refused)
-		tool.structure_note += (tool.structure_note.empty() ? "" : "\n") + reason;
-	if (crossings.empty())
-		tool.status = STR_C("The road crosses no formation of a track (no modifier of the terrain along a track under it)");
-	else
-		tool.status = format(STR_C("Structures under the tracks: %zu built of %zu crossings. Ctrl+Z takes all of it back"), built, crossings.size());
-	for (auto const &reason : lowered)
-		tool.status += "\n" + reason;
-	if (false == refused.empty())
-		tool.status += "\n" + format(STR_P("%zu crossing not built, the reason is over the button", "%zu crossings not built, the reasons are over the button", refused.size()), refused.size());
+	add_reasons(tool.structure_note, refused);
+	tool.status = built_status(crossings.size(), built, lowered, refused.size());
 }
+
+namespace
+{
+
+// the material covering most of the chunk; the first of the palette where the chunk isn't there or the material isn't in it
+heightmap::layer_def dominant_layer(std::vector<heightmap::layer_def> const &Palette, editor_terrain const *Chunk)
+{
+	heightmap::layer_def layer{Palette.empty() ? heightmap::layer_def{"grass", 0.f} : Palette.front()};
+	if (Chunk == nullptr)
+		return layer;
+	auto const &data{Chunk->data()};
+	auto const index{data.layers[data.dominant_slot()]};
+	if (index != heightmap::no_layer && index < Palette.size())
+		layer = Palette[index];
+	return layer;
+}
+
+// the largest of the cells cut out and the material covering the most of them
+struct cells_measure
+{
+	double largest_cell{0.0};
+	std::string most_material;
+};
+
+cells_measure measure_cells(std::map<std::string, std::vector<crossing::ground_cell>, std::less<>> const &ByMaterial)
+{
+	cells_measure measure;
+	std::size_t most_cells{0};
+	for (auto const &[material, cells] : ByMaterial)
+	{
+		for (auto const &cell : cells)
+			measure.largest_cell = std::max(measure.largest_cell, cell.size);
+		if (cells.size() > most_cells)
+		{
+			most_cells = cells.size();
+			measure.most_material = material;
+		}
+	}
+	return measure;
+}
+
+// the earth heaped along the structure, a part of the model of its own
+void add_earth(crossing::result &Made, std::vector<glm::dvec3> const &Earth, std::string const &Material, double const Tile)
+{
+	auto &part{Made.mesh.add("obsypka", Material)};
+	structure::builder const heap{&part, Tile};
+	for (std::size_t i = 0; i + 2 < Earth.size(); i += 3)
+		heap.triangle(Earth[i], Earth[i + 1], Earth[i + 2], glm::dvec3{0.0, 1.0, 0.0});
+}
+
+// one word: the model's text splits the names of its parts on spaces
+std::string ground_part_name(std::string const &Material)
+{
+	std::string name{"grunt_" + Material};
+	for (auto &c : name)
+		if (false == std::isalnum(static_cast<unsigned char>(c)) && c != '_')
+			c = '_';
+	return name;
+}
+
+// the ground of the cells of one material round the holes, a part of the model
+void add_ground(crossing::result &Made, std::string const &Material, std::map<std::string, heightmap::layer_def, std::less<>> &LayerOf,
+                std::vector<crossing::ground_cell> const &Cells)
+{
+	auto const triangles{crossing::ground_outside(Cells, Made.holes)};
+	if (triangles.empty())
+		return;
+	auto const &layer{LayerOf[Material]};
+	auto &part{Made.mesh.add(ground_part_name(Material), Material)};
+	structure::builder const ground{&part, 8.0};
+	// textured as the terrain is: metres from the corner of its pack along x and -z, turned and scaled as the palette says
+	auto const size{layer.size > 0.f ? static_cast<double>(layer.size) : 8.0};
+	auto const turn{glm::radians(static_cast<double>(layer.rotation))};
+	auto const c{std::cos(turn)};
+	auto const s{std::sin(turn)};
+	for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
+	{
+		auto const before{part.points.size()};
+		ground.triangle(triangles[i], triangles[i + 1], triangles[i + 2], glm::dvec3{0.0, 1.0, 0.0});
+		for (auto j = before; j < part.points.size(); ++j)
+		{
+			auto const &p{part.points[j]};
+			auto const pack{heightmap::pack_corner(heightmap::pack_of(heightmap::chunk_at(p.x, p.z)))};
+			glm::dvec2 const coord{p.x - pack.x, -(p.z - pack.y)};
+			part.uvs[j] = glm::vec2{static_cast<float>((c * coord.x + s * coord.y) / size), static_cast<float>((-s * coord.x + c * coord.y) / size)};
+		}
+	}
+}
+
+} // namespace
 
 void editor_mode::ground_of_structure(crossing::result &Made)
 {
@@ -988,32 +1122,13 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 			auto const key{std::make_tuple(cell.chunk.first, cell.chunk.second, std::llround(cell.low.x * 100.0), std::llround(cell.low.y * 100.0))};
 			if (false == seen.insert(key).second)
 				continue;
-			heightmap::layer_def layer{palette.empty() ? heightmap::layer_def{"grass", 0.f} : palette.front()};
-			if (auto const *chunk{m_streamer.chunk(cell.chunk)}; chunk != nullptr)
-			{
-				auto const &data{chunk->data()};
-				auto const index{data.layers[data.dominant_slot()]};
-				if (index != heightmap::no_layer && index < palette.size())
-					layer = palette[index];
-			}
+			auto const layer{dominant_layer(palette, m_streamer.chunk(cell.chunk))};
 			by_material[layer.material].emplace_back(cell.low, cell.size, cell.heights);
 			layer_of[layer.material] = layer;
 		}
 	// the earth heaped along the structure (obsypka) over the edges of the cut: as wide as a cell's diagonal and more, so it
 	// covers every cell cut out round the holes; the terrain's own material where no texture is chosen for it
-	double largest_cell{0.0};
-	std::string most_material;
-	std::size_t most_cells{0};
-	for (auto const &[material, cells] : by_material)
-	{
-		for (auto const &cell : cells)
-			largest_cell = std::max(largest_cell, cell.size);
-		if (cells.size() > most_cells)
-		{
-			most_cells = cells.size();
-			most_material = material;
-		}
-	}
+	auto const [largest_cell, most_material]{measure_cells(by_material)};
 	if (false == Made.skirts.empty())
 	{
 		auto const earth_material{m_roadtool.structure_earth.empty() ? most_material : m_roadtool.structure_earth};
@@ -1025,44 +1140,10 @@ void editor_mode::ground_of_structure(crossing::result &Made)
 		};
 		auto const earth{crossing::skirt(Made.skirts, ground, reach)};
 		if (false == earth.empty() && false == earth_material.empty())
-		{
-			auto &part{Made.mesh.add("obsypka", earth_material)};
-			structure::builder const heap{&part, std::clamp(static_cast<double>(m_roadtool.structure_tile), 0.25, 50.0)};
-			for (std::size_t i = 0; i + 2 < earth.size(); i += 3)
-				heap.triangle(earth[i], earth[i + 1], earth[i + 2], glm::dvec3{0.0, 1.0, 0.0});
-		}
+			add_earth(Made, earth, earth_material, std::clamp(static_cast<double>(m_roadtool.structure_tile), 0.25, 50.0));
 	}
 	for (auto const &[material, cells] : by_material)
-	{
-		auto const triangles{crossing::ground_outside(cells, Made.holes)};
-		if (triangles.empty())
-			continue;
-		auto const &layer{layer_of[material]};
-		// one word: the model's text splits the names of its parts on spaces
-		std::string name{"grunt_" + material};
-		for (auto &c : name)
-			if (false == std::isalnum(static_cast<unsigned char>(c)) && c != '_')
-				c = '_';
-		auto &part{Made.mesh.add(name, material)};
-		structure::builder const ground{&part, 8.0};
-		// textured as the terrain is: metres from the corner of its pack along x and -z, turned and scaled as the palette says
-		auto const size{layer.size > 0.f ? static_cast<double>(layer.size) : 8.0};
-		auto const turn{glm::radians(static_cast<double>(layer.rotation))};
-		auto const c{std::cos(turn)};
-		auto const s{std::sin(turn)};
-		for (std::size_t i = 0; i + 2 < triangles.size(); i += 3)
-		{
-			auto const before{part.points.size()};
-			ground.triangle(triangles[i], triangles[i + 1], triangles[i + 2], glm::dvec3{0.0, 1.0, 0.0});
-			for (auto j = before; j < part.points.size(); ++j)
-			{
-				auto const &p{part.points[j]};
-				auto const pack{heightmap::pack_corner(heightmap::pack_of(heightmap::chunk_at(p.x, p.z)))};
-				glm::dvec2 const coord{p.x - pack.x, -(p.z - pack.y)};
-				part.uvs[j] = glm::vec2{static_cast<float>((c * coord.x + s * coord.y) / size), static_cast<float>((-s * coord.x + c * coord.y) / size)};
-			}
-		}
-	}
+		add_ground(Made, material, layer_of, cells);
 }
 
 void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double const Height)
