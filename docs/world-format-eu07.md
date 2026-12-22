@@ -1015,8 +1015,8 @@ What follows from it:
 
 - **Deterministic, in small files.** The same content gives the same bytes, and a package is split into small files by region and
   by layer, so an edit changes few files and an SVN commit stays small.
-- **Binary files in the SVN** are accepted as they are (decided 19.12.2026). A text dump of a package for `svn diff` may come
-  later as an optional tool; it isn't a step of the plan.
+- **Binary files in the SVN** are accepted as they are (decided 19.12.2026). Their text for `svn diff` and a person who opens one
+  is shown by `eu07-package` (section 13, "The tool eu07-package").
 - **Migration once.** A converter migrates every scenery of pctga to packages, and a migrated scenery has to load to the same scene:
   the physics log bit for bit, as the round trip of section 13 is checked. The SVN commit of the migration is the user's
   step.
@@ -1885,6 +1885,84 @@ both kinds of line ends, a loose vehicle and vehicles with a load and parameters
 reads of the scenario file and of the file of consists, read back from its text it is the same, a file gone keeps its text from
 the index before, and a newer version is refused.
 
+**The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
+a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of
+the source with the game's own reader and writer (`world/worldsource.h`, `world/worldsourcebinary.h`, `world/scenarioindex.h`), so
+it reads and writes exactly what the game does. It is built with the game on Windows, Linux and macOS, into the folder of the game
+(`build/bin`), and goes into the downloads of the CI with it; `-DEU07_BUILD_PACKAGE_TOOL=OFF` builds the game without it.
+
+- **The window** (the program with a file, or a file dropped on it): `package.eu07` of a package of either form (its version, the
+  header of the binary form, the body, the source hash, the runs, the transformations ahead, the key, the files with their stamps,
+  the files of the map and the regions; the text it stands for; each region file with its runs, by their numbers and the files of
+  the map they were read from), a region file (it opens its package with it selected, or alone, read only, away from one), a stored
+  file (its name and text), a definition of a prefab in `source/prefabs` (its template, its parameters, statements and nested
+  templates, read only), the index of a scenario, a package of the text form. A region file of version 6 shows its instance records
+  as the include directives the game's reader gives back for them. The tree of the file on the left, the text of
+  what is selected on the right, with a search (Ctrl+F, F3). A text that isn't UTF-8 is shown as Windows-1250 and saved in it.
+- **Editing**: the text of a run, of a stored file and of the index, saved with Ctrl+S through the game's writer: a package by
+  `world_source::write()` with the files of the regions edited only, the package file with no key, as the editor's patch leaves it,
+  so that no split takes it over as the run it was made of (the key kept apart for its folder, `logic/<hash>.key`, goes too); its
+  stamps and source hash stay, as the files of its map didn't change. A stored file by `StoreFile()`, the index by
+  `scenario_index::Write()`. A run of ASCII takes the encoding of its package when Polish letters are typed into it: Windows-1250,
+  unless the texts of the package are of UTF-8. A text is taken for UTF-8 by the game's rule (`data_text_to_utf8()`): valid UTF-8
+  without a letter of U+0180 to U+07FF, which two capitals of Windows-1250 in a row make ("ÓŻ" is `D3 AF`). The files are written through a file beside them renamed over them. The first copy
+  of the session of each file a save replaces is kept: those of a package beside its folder (`<folder>.backup`, outside the folder,
+  so that a repository keeping the folders whole doesn't take them along, each as `<file>.bak`, so that the editor doesn't take the
+  backup for a package), the others beside them (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
+  (a character Windows-1250 hasn't in a text of Windows-1250, a line the index doesn't read), when the file changed on the disk since
+  it was opened (the scenery editor, an SVN update), and for an edit of a run the text form couldn't hold (a line starting with
+  `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
+  tile, as the editor's patch does. Read only, with the reason: a package or an index of a newer version than the build reads, a
+  file that can't be read whole, a file the writer of the build doesn't write to the same content (the key and the line ends of the
+  text a package stands for aside, which the writer no longer keeps), a package of version 6 (its instance records: the tool has no
+  templates to make their definitions of, so a save would leave the directives of the edited regions as text; `pack` writes
+  version 5 for the same reason, as a load without `world.binary.standalone` does), a region file away from its package, a stored scenario (shown as the game puts its text together from the packages), what the package file
+  says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
+  scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
+  on the window) with edits not saved asks first, as closing does.
+- **The events** (the box Events of the window, for a package or a region file): every event statement of the runs, with its
+  name, type and run, read by the game's own parser of the events (`make_event()` and `basic_event::deserialize()` of
+  `world/Event.cpp`, linked into the program with stand-ins of what the events reach when they run, `tools/package/eventstubs.cpp`).
+  A filter by the name, the type or a name an event refers to (its targets, the events a multiple sets off, the cell a copyvalues
+  copies from, the sounds of a sound, the cell of a texture), and for the event selected what names it: the multiples that set it
+  off, the nodes with its name among their words (a track's `event1`, a launcher, a cell) and the include directives with it among
+  their parameters (the templates). An event is edited as its statement (`event ... endevent`), added or deleted; the statement is
+  taken only when the parser takes it: one statement alone, a type the game knows, no error the parser logs, the parser standing on
+  `endevent` after it (with a value missing it takes `endevent` for the value and, in a scenery, reads on into what follows), no
+  comment after it left open. A statement without its `endevent` ends ahead of the next statement starting a line (`event`,
+  `node`); it is listed as refused, and a delete takes it alone. A name it refers to that no event or node of the package has is a
+  warning, not a refusal, as it may be in another package. A new event goes into the run of the first node it names, or into the
+  last run of the logic of the package, as the editor puts a new node at the end of a map file, ahead of the lines that close the
+  origin and the scale of the run (`endscale`, `endorigin`), so that it is read with the run's transformation; a deleted one takes
+  its line with it, and a statement edited to end in a `//` comment gets a line end when something follows it on its line. A
+  statement is shown and saved in the encoding of its run as it was opened. Each is an edit of its run, saved as any (above); a
+  save waits while a statement in the view isn't applied. A scenario of the
+  binary form, once there is one, gives its texts to the same index (`package_tool::EventIndex`). `eu07-package events <file>
+  [<text>]` lists them on the command line.
+- **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
+  package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;
+  no path in it, so that two versions of a file compare), `eu07-package unpack <package folder> <out folder>` (the package in the
+  text form, versions 3 and 4, as `world.source` without `world.binary.standalone` writes it) and `eu07-package pack <text folder>
+  <package folder>` (back in the binary form, to the same bytes: a package unpacked, edited as text and packed is the package the
+  game writes). Their folder out is a new or an empty one, as the writer removes what else it finds in `logic/` and `surroundings/`
+  there; `--force` takes one which isn't, copied first to `<out>.previous` with its package file as `package.eu07.bak` (not
+  `<out>.bak`, the name of the editor's copy of a package file), and removes the key of its run kept apart. For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
+  a `--diff-cmd` script which runs `eu07-package cat` on both files and compares the texts. On Windows the program is one of the
+  window, so in a console its output goes to the console it was started from, which doesn't wait for it: a pipe
+  (`eu07-package info <file> | more`) does.
+- **The association** of `.eu07` with the program, for the user and with no administrator: `eu07-package --register` writes
+  `HKCU\Software\Classes\.eu07` (the type `MaSzyna.Package`) and `HKCU\Software\Classes\MaSzyna.Package` with the icon of the
+  program and the command `"<program>" "%1"`; `eu07-package --unregister` removes the type, and the extension where it is still the
+  type's. A program the user chose for `.eu07` before in "Open with" stays chosen until another is.
+
+Check: unit tests (`test_package_tool.cpp`): a package of each layout (version 3 and 4, a tile of the surroundings, a run of
+Windows-1250) unpacked and packed again gives the same bytes in every file; each kind opens with what it holds; a run edited and
+saved changes its region file only, read back by the game with the run edited, no key and the stamps as they were, the files
+replaced kept beside the folder, the first copy of the session kept at the second save; Polish letters in a run of ASCII saved in
+the encoding of the package; a save refused for a package or a stored file changed on the disk since it was opened; a write which
+fails putting the files back; the edits named above refused with nothing written, an edit not taken counting as not saved; a
+stored file and the index edited and saved; `unpack` refusing a folder which isn't empty; the window drawn over each kind of file without a screen, each node selected, a search and the editor open.
+
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic
 can't simply load region by region in another order than the file's, because several rules of today's loading depend on the global
@@ -1941,7 +2019,7 @@ Settled on 19.12.2026 (section 10, E3):
 | Version of the package | a version of its own: a newer exe reads older packages, and nothing is rebuilt from text; the caches derived from it stay keyed to the engine |
 | The scenario for the starter | in the new format too; StarterNG reads it once it is taught to |
 | The editor | one save, into the package, keeping everything the editor uses (comments, marks per layer, layers, includes, the parameters of templates, the catenary files; unknown tokens are dropped), deterministic, in small files by region and layer; `.scn` only through "Export to .scn" |
-| Binary files in the SVN | accepted; a text dump for `svn diff` may come later as an optional tool |
+| Binary files in the SVN | accepted; their text is shown and edited by `eu07-package` (section 13) |
 | Unknown tokens | not kept (the log says so once per file) |
 | Old `.scn` | still read by the game for good; saved by patching by byte spans until migrated |
 
