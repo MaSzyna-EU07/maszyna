@@ -4311,6 +4311,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_junction_side(junction_node::state &State);
 	bool render_junction_banks(junction_node &Junction, junction_node::state &State, bool &Changed);
 	bool render_junction_median(junction_node::state &State);
+	// a road being led from the point to build from to the cursor
+	struct road_lead;
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)

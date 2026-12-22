@@ -1264,28 +1264,49 @@ void editor_mode::road_cancel()
 	tool.branchjunction = nullptr;
 }
 
-// works out what a click of the build tool would make with the cursor where it is
-editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
+// a road being led from the point to build from to the cursor: where it goes to, and how it has to leave and to arrive
+struct editor_mode::road_lead
 {
-	auto const &tool{m_roadtool};
-	auto const &layout{tool.settings};
+	explicit road_lead(road_tool const &Tool) : tool{Tool} {}
+
+	// works out where the road is led to. returns: false if it can't be led there, with the reason in plan.error
+	bool arrive();
+	// the same for a road led into the side of a road or into a junction, if there's one under the cursor
+	bool arrive_at_side();
+	// works out where the road starts. returns: false if it can't be led from there, with the reason in plan.error
+	bool leave();
+	// true if the junctions at both ends of the road would take the same piece of road
+	bool junctions_shared() const;
+
+	road_tool const &tool;
+	road_node::state const &layout{tool.settings};
 	road_plan plan;
 	// lanes of the road being built which lead to its far end, and the ones leading back from there
-	auto const arriving{tool.reversed ? layout.backward : layout.forward};
-	auto const leaving{tool.reversed ? layout.forward : layout.backward};
+	int arriving{tool.reversed ? layout.backward : layout.forward};
+	int leaving{tool.reversed ? layout.forward : layout.backward};
 	float lanewidth{0.f};
-	auto const evenlanes{editor_road::lane_width(layout, 0.0, lanewidth)};
+	bool evenlanes{editor_road::lane_width(layout, 0.0, lanewidth)};
 	char const *unevenlanes{STR_C("Lanes of the road being built differ in width, and a junction takes roads with lanes of the same width")};
+	// where the road is led to
+	glm::dvec3 target{tool.mouse + glm::dvec3{0.0, tool.offset, 0.0}};
+	glm::dvec2 enddirection{0.0, 1.0};
+	double endgrade{0.0};
+	bool tied{false}; // the road has to arrive at the target in set direction, with set slope
+	// where the road starts
+	glm::dvec3 start{tool.point};
+	glm::dvec2 direction{tool.direction};
+	bool hasdirection{tool.hasdirection};
+	double startgrade{tool.grade};
+	bool hasgrade{tool.hasgrade};
+};
 
+bool editor_mode::road_lead::arrive()
+{
 	// where the road is led to. a loose end of a road or an arm of a junction near the cursor comes first
 	plan.snap = editor_road::find_end(tool.mouse, kSnapRadius);
 	// the end the road is being drawn from isn't somewhere to lead it to
 	if (plan.snap.valid() && glm::distance(plan.snap.position, tool.point) < 0.5)
 		plan.snap = {};
-	auto target{tool.mouse + glm::dvec3{0.0, tool.offset, 0.0}};
-	glm::dvec2 enddirection{0.0, 1.0};
-	double endgrade{0.0};
-	bool tied{false}; // the road has to arrive at the target in set direction, with set slope
 	if (plan.snap.valid())
 	{
 		glm::dvec2 const outwards{plan.snap.outwards.x, plan.snap.outwards.z};
@@ -1309,64 +1330,68 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 			plan.error = format(plan.snap.junction != nullptr ? STR_C("This arm of the junction takes a road with lanes: %d leading to it and %d away from it, %.2f m wide each") :
 			                                                    STR_C("This roadway takes a road with lanes: %d leading to it and %d away from it, %.2f m wide each"),
 			                    plan.snap.backward, plan.snap.forward, static_cast<double>(plan.snap.width));
-			return plan;
+			return false;
 		}
 	}
 	else if (false == plan.snap.valid() && glm::distance(tool.mouse, tool.point) > kJoinClearance)
 	{
-		// then the side of a road, or a junction between its roads: the road is taken in with a junction made there, or with another arm of the one which is there
-		auto *road{editor_road::nearest(tool.mouse, kSideMargin)};
-		auto *junction{road == nullptr ? editor_road::nearest_junction(tool.mouse) : nullptr};
-		if (road != nullptr && road == tool.branchroad)
-			road = nullptr;
-		if (junction != nullptr && junction == tool.branchjunction)
-			junction = nullptr;
-		if (road != nullptr || junction != nullptr)
-		{
-			if (false == evenlanes)
-			{
-				plan.error = unevenlanes;
-				return plan;
-			}
-			auto const t{road != nullptr ? editor_road::nearest_parameter(road->definition(), tool.mouse) : 0.0};
-			auto const centre{road != nullptr ? road->definition().point(t) : junction->definition().centre};
-			// seen from the junction the road comes from where it's being led from
-			if (glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z}; false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
-			                                editor_road::branch_from(*junction, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error)))
-				return plan;
-			plan.hasend = true;
-			auto const &arm{plan.end.layout.arms[plan.end.arm]};
-			target = arm.position;
-			enddirection = -arm.direction;
-			tied = true;
-		}
+		return arrive_at_side();
 	}
+	return true;
+}
 
-	// where the road starts
-	auto start{tool.point};
-	auto direction{tool.direction};
-	auto hasdirection{tool.hasdirection};
-	auto startgrade{tool.grade};
-	auto hasgrade{tool.hasgrade};
+bool editor_mode::road_lead::arrive_at_side()
+{
+	// then the side of a road, or a junction between its roads: the road is taken in with a junction made there, or with another arm of the one which is there
+	auto *road{editor_road::nearest(tool.mouse, kSideMargin)};
+	auto *junction{road == nullptr ? editor_road::nearest_junction(tool.mouse) : nullptr};
+	if (road != nullptr && road == tool.branchroad)
+		road = nullptr;
+	if (junction != nullptr && junction == tool.branchjunction)
+		junction = nullptr;
+	if (road != nullptr || junction != nullptr)
+	{
+		if (false == evenlanes)
+		{
+			plan.error = unevenlanes;
+			return false;
+		}
+		auto const t{road != nullptr ? editor_road::nearest_parameter(road->definition(), tool.mouse) : 0.0};
+		auto const centre{road != nullptr ? road->definition().point(t) : junction->definition().centre};
+		// seen from the junction the road comes from where it's being led from
+		if (glm::dvec2 const from{tool.point.x - centre.x, tool.point.z - centre.z}; false == (road != nullptr ? editor_road::branch_from(*road, t, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error) :
+		                                editor_road::branch_from(*junction, from, arriving, leaving, lanewidth, layout.surfacetype, plan.end, plan.error)))
+			return false;
+		plan.hasend = true;
+		auto const &arm{plan.end.layout.arms[plan.end.arm]};
+		target = arm.position;
+		enddirection = -arm.direction;
+		tied = true;
+	}
+	return true;
+}
+
+bool editor_mode::road_lead::leave()
+{
 	if (tool.branchroad != nullptr || tool.branchjunction != nullptr)
 	{
 		// out of the side of a road, or out of a junction, in the direction of where it's led to
 		if (false == evenlanes)
 		{
 			plan.error = unevenlanes;
-			return plan;
+			return false;
 		}
 		glm::dvec2 const away{target.x - tool.point.x, target.z - tool.point.z};
 		if (glm::length(away) < 1.0)
 		{
 			plan.error = STR_C("Move the cursor to where the road is to go");
-			return plan;
+			return false;
 		}
 		// the axis of the road goes away from the junction, so the lanes going against it are the ones leading into the junction
 		if (false == (tool.branchroad != nullptr ?
 		                  editor_road::branch_from(*tool.branchroad, tool.branchat, away, layout.backward, layout.forward, lanewidth, layout.surfacetype, plan.start, plan.error) :
 		                  editor_road::branch_from(*tool.branchjunction, away, layout.backward, layout.forward, lanewidth, layout.surfacetype, plan.start, plan.error)))
-			return plan;
+			return false;
 		plan.hasstart = true;
 		auto const &arm{plan.start.layout.arms[plan.start.arm]};
 		start = arm.position;
@@ -1375,33 +1400,45 @@ editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
 		startgrade = 0.0;
 		hasgrade = true;
 	}
-	if (plan.hasstart && plan.hasend)
+	return true;
+}
+
+bool editor_mode::road_lead::junctions_shared() const
+{
+	// the two junctions are laid out for the roads as they are now, which stops being true for the second once the first is made
+	bool shared{plan.start.junction != nullptr && plan.start.junction == plan.end.junction};
+	auto const touches = [](editor_road::branch const &Branch, road_node const *Road) {
+		return std::ranges::any_of(Branch.changes, [Road](std::pair<road_node *, road_node::state> const &Change) { return Change.first == Road; }) ||
+		       std::ranges::find(Branch.removed, Road) != Branch.removed.end();
+	};
+	for (auto const &change : plan.start.changes)
+		shared = shared || touches(plan.end, change.first);
+	for (auto const *road : plan.start.removed)
+		shared = shared || touches(plan.end, road);
+	return shared;
+}
+
+// works out what a click of the build tool would make with the cursor where it is
+editor_mode::road_plan editor_mode::road_preview(bool const Fresh)
+{
+	road_lead lead{m_roadtool};
+	auto &plan{lead.plan};
+	if (false == lead.arrive() || false == lead.leave())
+		return std::move(plan);
+	if (plan.hasstart && plan.hasend && lead.junctions_shared())
 	{
-		// the two junctions are laid out for the roads as they are now, which stops being true for the second once the first is made
-		bool shared{plan.start.junction != nullptr && plan.start.junction == plan.end.junction};
-		auto const touches = [](editor_road::branch const &Branch, road_node const *Road) {
-			return std::any_of(Branch.changes.begin(), Branch.changes.end(), [Road](std::pair<road_node *, road_node::state> const &Change) { return Change.first == Road; }) ||
-			       std::ranges::find(Branch.removed, Road) != Branch.removed.end();
-		};
-		for (auto const &change : plan.start.changes)
-			shared = shared || touches(plan.end, change.first);
-		for (auto const *road : plan.start.removed)
-			shared = shared || touches(plan.end, road);
-		if (shared)
-		{
-			plan.error = STR_C("The junctions at both ends would take the same piece of road; lead the road somewhere else first");
-			return plan;
-		}
+		plan.error = STR_C("The junctions at both ends would take the same piece of road; lead the road somewhere else first");
+		return std::move(plan);
 	}
-	if (glm::distance(start, target) > kLongestStretch)
+	if (glm::distance(lead.start, lead.target) > kLongestStretch)
 	{
 		plan.error = STR_C("Too far from the last point");
-		return plan;
+		return std::move(plan);
 	}
-	plan.pieces = editor_road::plan(start, hasdirection ? &direction : nullptr, target, tied ? &enddirection : nullptr, Global.ctrlState, layout.surfacetype,
-	                                0.5 * std::max(layout.span(0.0), layout.span(1.0)), plan.error, Global.altState && false == Global.ctrlState);
-	road_profile(plan.pieces, hasgrade ? &startgrade : nullptr, tied ? &endgrade : nullptr, Fresh);
-	return plan;
+	plan.pieces = editor_road::plan(lead.start, lead.hasdirection ? &lead.direction : nullptr, lead.target, lead.tied ? &lead.enddirection : nullptr, Global.ctrlState, lead.layout.surfacetype,
+	                                0.5 * std::max(lead.layout.span(0.0), lead.layout.span(1.0)), plan.error, Global.altState && false == Global.ctrlState);
+	road_profile(plan.pieces, lead.hasgrade ? &lead.startgrade : nullptr, lead.tied ? &lead.endgrade : nullptr, Fresh);
+	return std::move(plan);
 }
 
 // gives the pieces laid out by the planner their heights: over the ground if the road is to follow it, with the slopes
