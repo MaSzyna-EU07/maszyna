@@ -5631,7 +5631,7 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 	work.order_told();
 	work.order_leading();
 	for (std::size_t index = 0; index < work.heads.size(); ++index)
-		work.by_file.emplace(work.heads[index].file, index);
+		work.by_file.try_emplace(work.heads[index].file, index);
 	auto const triggers{shp_triggers()};
 	work.find_lines();
 	for (auto const index : work.order)
