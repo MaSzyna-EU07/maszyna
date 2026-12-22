@@ -53,6 +53,9 @@ private:
 // methods
     bool recall_bindings();
     void bind( std::vector< std::reference_wrapper<user_command> > const &Targets, cParser &Input, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
+    void recallBinding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator );
+    void bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
+    void bindButton( input_button &Button, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
     void on_button( int const Button, int const Action );
     void process_axes();
 

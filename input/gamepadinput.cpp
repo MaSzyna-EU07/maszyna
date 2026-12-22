@@ -150,11 +150,30 @@ gamepad_input::bind( std::vector< std::reference_wrapper<user_command> > const &
 
 namespace fs = std::filesystem;
 
+namespace {
+
+// the commands by their names
+std::unordered_map<std::string, user_command, string_hash, std::equal_to<>>
+commandsByName() {
+
+    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
+    std::size_t commandid = 0;
+    for( auto const &description : simulation::Commands_descriptions ) {
+        nametocommandmap.try_emplace(
+            description.name,
+            static_cast<user_command>( commandid ) );
+        ++commandid;
+    }
+    return nametocommandmap;
+}
+
+} // namespace
+
 bool
 gamepad_input::recall_bindings() {
 	std::string filePath = "eu07_input-gamepad.ini";
 
-	if (fs::path appPath = user_config_path("eu07_input-gamepad.ini"); !appPath.empty() && fs::exists(appPath))
+	if (fs::path const appPath = user_config_path("eu07_input-gamepad.ini"); !appPath.empty() && fs::exists(appPath))
 		filePath = appPath.string();
 
 	// bindingparser tworzony zawsze, z wybran� �cie�k�
@@ -164,20 +183,8 @@ gamepad_input::recall_bindings() {
         return false;
     }
 
-    // build helper translation tables
-    std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> nametocommandmap;
-    std::size_t commandid = 0;
-    for( auto const &description : simulation::Commands_descriptions ) {
-        nametocommandmap.try_emplace(
-            description.name,
-            static_cast<user_command>( commandid ) );
-        ++commandid;
-    }
-
-    std::unordered_map<std::string, input_type, string_hash, std::equal_to<>> nametotypemap {
-        { "3state", input_type::threestate },
-        { "value", input_type::value },
-        { "value_invert", input_type::value_invert } };
+    // build helper translation table
+    auto const nametocommandmap { commandsByName() };
 
     // NOTE: to simplify things we expect one entry per line, and whole entry in one line
     while( true == bindingparser.getTokens( 1, true, "\n\r" ) ) {
@@ -186,112 +193,93 @@ gamepad_input::recall_bindings() {
         bindingparser >> bindingentry;
         cParser entryparser( bindingentry );
 
-        if( false == entryparser.getTokens( 1, true, "\n\r\t " ) ) { continue; }
-
-        std::string bindingpoint {};
-        entryparser >> bindingpoint;
-        auto const [pointtype, pointindex]{ split_string_and_number( bindingpoint ) };
-
-        if( pointtype == "axis" ) {
-            // one or more sets of: [modeIDX] input type, parameters
-            // [optional] modeIDX associates the set with control mode IDX
-            // input types:
-            // -- range commandname IDX; axis value is passed as paramIDX of commandname
-            // -- 3state commandname commandname; positive axis value issues first commandname, negative value issues second commandname
-
-            auto const axisindex { pointindex };
-            // sanity check, connected gamepad isn't guaranteed to have that many axes
-            if( axisindex >= m_inputaxes.size() ) { continue; }
-
-            int controlmode { -1 }; // unless stated otherwise the set will be associated with the default control mode
-
-            while( true == entryparser.getTokens( 1, true, "\n\r\t " ) ) {
-
-                std::string key {};
-                entryparser >> key;
-                // check for potential mode indicator
-                if( auto const splitkey { split_string_and_number( key ) }; splitkey.first == "mode" ) {
-                    // indicate we'll be processing specified mode
-                    controlmode = splitkey.second;
-                    continue;
-                }
-                // if we're still here handle the original key as binding type
-                std::string const bindingtypename { key };
-                auto const typelookup = nametotypemap.find( bindingtypename );
-                if( typelookup == nametotypemap.end() ) {
-
-                    WriteLog( "Gamepad binding for " + bindingpoint + " specified unknown control type, \"" + bindingtypename + "\"" );
-                }
-                else {
-
-                    std::vector< std::reference_wrapper<user_command> > bindingtargets;
-                    auto const bindingtype { typelookup->second };
-                    std::get<0>( m_inputaxes[ axisindex ].bindings[ controlmode ] ) = bindingtype;
-                    // retrieve regular commands associated with the axis and mode
-                    switch( bindingtype ) {
-                        using enum gamepad_input::input_type;
-                        case value:
-                        case value_invert: {
-                            bindingtargets.emplace_back( std::ref( std::get<1>( m_inputaxes[ axisindex ].bindings[ controlmode ] ) ) );
-                            break;
-                        }
-                        case threestate: {
-                            bindingtargets.emplace_back( std::ref( std::get<1>( m_inputaxes[ axisindex ].bindings[ controlmode ] ) ) );
-                            bindingtargets.emplace_back( std::ref( std::get<2>( m_inputaxes[ axisindex ].bindings[ controlmode ] ) ) );
-                            break;
-                        }
-                        default: {
-                            break;
-                        }
-                    }
-                    bind( bindingtargets, entryparser, nametocommandmap, bindingpoint );
-                    // handle potential remaining input type-specific parameters
-                    switch( bindingtype ) {
-                        case input_type::value:
-                        case input_type::value_invert: {
-                            auto const paramidxname { entryparser.getToken<std::string>() };
-                            auto const paramidx { (
-                                // exceptions
-                                paramidxname == "y" ? 1 :
-                                paramidxname == "2" ? 1 : // human-readable param index starts with 1
-                                // default
-                                0 ) };
-                            std::get<2>( m_inputaxes[ axisindex ].bindings[ controlmode ] ) = static_cast<user_command>( paramidx );
-                            break;
-                        }
-                        default: {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        else if( pointtype == "button" ) {
-
-            auto const buttonindex { pointindex };
-            // sanity check, connected gamepad isn't guaranteed to have that many buttons
-            if( buttonindex >= m_inputbuttons.size() ) { continue; }
-
-            auto const bindingtype { entryparser.getToken<std::string>() };
-            if( bindingtype == "mode" ) {
-                // special case, mode selector
-                if( true == entryparser.getTokens( 1, true, "\n\r\t " ) ) {
-                    entryparser >> m_inputbuttons[ buttonindex ].mode;
-                }
-                else {
-                    WriteLog( "Gamepad binding for " + bindingpoint + " didn't specify mode index" );
-                }
-            }
-            else {
-                // regular button, single bound command
-                std::vector< std::reference_wrapper<user_command> > bindingtargets;
-                bindingtargets.emplace_back( std::ref( m_inputbuttons[ buttonindex ].binding ) );
-                bind( bindingtargets, entryparser, nametocommandmap, bindingpoint );
-            }
-        }
+        recallBinding( entryparser, nametocommandmap );
     }
 
     return true;
+}
+
+// takes the binding of an axis or of a button from its line, if the line holds one of a point the gamepad has
+void
+gamepad_input::recallBinding( cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator ) {
+
+    if( false == Entry.getTokens( 1, true, "\n\r\t " ) ) { return; }
+
+    std::string bindingpoint {};
+    Entry >> bindingpoint;
+    auto const [pointtype, pointindex]{ split_string_and_number( bindingpoint ) };
+
+    // sanity checks, connected gamepad isn't guaranteed to have that many axes or buttons
+    if( pointtype == "axis" ) {
+        if( pointindex < m_inputaxes.size() ) {
+            bindAxis( m_inputaxes[ pointindex ], Entry, Translator, bindingpoint );
+        }
+    }
+    else if( pointtype == "button" && pointindex < m_inputbuttons.size() ) {
+        bindButton( m_inputbuttons[ pointindex ], Entry, Translator, bindingpoint );
+    }
+}
+
+void
+gamepad_input::bindAxis( input_axis &Axis, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const {
+    // one or more sets of: [modeIDX] input type, parameters
+    // [optional] modeIDX associates the set with control mode IDX
+    // input types:
+    // -- range commandname IDX; axis value is passed as paramIDX of commandname
+    // -- 3state commandname commandname; positive axis value issues first commandname, negative value issues second commandname
+
+    int controlmode { -1 }; // unless stated otherwise the set will be associated with the default control mode
+
+    while( true == Entry.getTokens( 1, true, "\n\r\t " ) ) {
+
+        std::string key {};
+        Entry >> key;
+        // check for potential mode indicator
+        if( auto const splitkey { split_string_and_number( key ) }; splitkey.first == "mode" ) {
+            // indicate we'll be processing specified mode
+            controlmode = splitkey.second;
+            continue;
+        }
+        // if we're still here handle the original key as binding type
+        using enum gamepad_input::input_type;
+        if( key == "3state" ) {
+            // retrieve regular commands associated with the axis and mode
+            auto &[ type, command1, command2 ] { Axis.bindings[ controlmode ] };
+            type = threestate;
+            bind( { std::ref( command1 ), std::ref( command2 ) }, Entry, Translator, Point );
+        }
+        else if( key == "value" || key == "value_invert" ) {
+            auto &[ type, command, parameter ] { Axis.bindings[ controlmode ] };
+            type = ( key == "value" ? value : value_invert );
+            bind( { std::ref( command ) }, Entry, Translator, Point );
+            // handle remaining input type-specific parameter
+            auto const paramidxname { Entry.getToken<std::string>() };
+            // human-readable param index starts with 1, anything else than the second one is the first one
+            auto const paramidx { paramidxname == "y" || paramidxname == "2" ? 1 : 0 };
+            parameter = static_cast<user_command>( paramidx );
+        }
+        else {
+            WriteLog( "Gamepad binding for " + Point + " specified unknown control type, \"" + key + "\"" );
+        }
+    }
+}
+
+void
+gamepad_input::bindButton( input_button &Button, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const {
+
+    auto const bindingtype { Entry.getToken<std::string>() };
+    if( bindingtype != "mode" ) {
+        // regular button, single bound command
+        bind( { std::ref( Button.binding ) }, Entry, Translator, Point );
+        return;
+    }
+    // special case, mode selector
+    if( true == Entry.getTokens( 1, true, "\n\r\t " ) ) {
+        Entry >> Button.mode;
+    }
+    else {
+        WriteLog( "Gamepad binding for " + Point + " didn't specify mode index" );
+    }
 }
 
 void
