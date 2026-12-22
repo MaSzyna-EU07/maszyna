@@ -328,13 +328,43 @@ gamepad_input::on_button( int const Button, int const Action ) {
     }
 }
 
+namespace {
+
+// the value of an axis passed with a command, scaled according to the type of the command
+double
+commandValue( float const State, float const Deadzone, bool const Invert, user_command const Command ) {
+
+    double param { State };
+    if( std::abs( param ) < Deadzone ) {
+        param = 0.0;
+    }
+    else {
+        param = param > 0.0 ? (param - Deadzone) / (1.0 - Deadzone) : (param + Deadzone) / (1.0 - Deadzone);
+    }
+    if( param != 0.0 && Invert ) {
+        param *= -1.0;
+    }
+    switch( Command ) {
+        using enum user_command;
+        case viewturn: {
+            return param * ( 10.0 * ( Timer::GetDeltaRenderTime() * 60.0 ) );
+        }
+        case movehorizontal:
+        case movehorizontalfast: {
+            // these expect value in -1:1 range
+            return param;
+        }
+        default: {
+            // commands generally expect their parameter to be in 0:1 range
+            return param * 0.5 + 0.5;
+        }
+    }
+}
+
+} // namespace
+
 void
 gamepad_input::process_axes() {
-
-    input_type inputtype;
-    user_command boundcommand1;
-    user_command boundcommand2;
-    auto binding { std::tie( inputtype, boundcommand1, boundcommand2 ) };
 
     // since some commands can potentially collect values from two different axes we can't post them directly
     // instead, we use a small scratchpad to first put these commands together, then post them in their completed state
@@ -344,131 +374,31 @@ gamepad_input::process_axes() {
 
     for( auto &axis : m_inputaxes ) {
 
-        if( axis.bindings.empty() ) { continue; }
-
         auto const lookup { axis.bindings.find( m_mode ) };
         if( lookup == axis.bindings.end() ) { continue; }
 
-        binding = lookup->second;
+        auto const &[ inputtype, boundcommand1, boundcommand2 ] { lookup->second };
 
         switch( inputtype ) {
-            case input_type::threestate: {
+            using enum gamepad_input::input_type;
+            case threestate: {
                 // TODO: separate multiplier for each mode, to allow different, customizable sensitivity for each control
                 auto const deltatime { Timer::GetDeltaTime() * 15.0 };
                 if( axis.state >= 0.0f ) {
-                    // first bound command selected
-                    // we were issuing the other command, post notification that's no longer the case
-                    if (axis.accumulator < 0.0f && boundcommand2 != user_command::none) {
-                        m_relay.post(
-                            boundcommand2,
-                            0, 0,
-                            GLFW_RELEASE,
-                            0 );
-                        axis.accumulator = 0.0f;
-                    }
-                    if( boundcommand1 != user_command::none ) {
-                        if( axis.state > m_deadzone ) {
-                            axis.accumulator += static_cast<float>(( axis.state - m_deadzone ) / ( 1.0 - m_deadzone ) * deltatime);
-                            // we're making sure there's always a positive charge left in the accumulator,
-                            // to more reliably decect when the stick goes from active to dead zone, below
-                            while( axis.accumulator > 1.0f ) {
-                                // send commands if the accumulator(s) was filled
-                                m_relay.post(
-                                    boundcommand1,
-                                    0, 0,
-                                    GLFW_PRESS,
-                                    0 );
-                                axis.accumulator -= 1.0f;
-                            }
-                        }
-                        else {
-                            // if the accumulator isn't empty it's an indicator the stick moved from active to neutral zone
-                            // indicate it with proper RELEASE command
-                            m_relay.post(
-                                boundcommand1,
-                                0, 0,
-                                GLFW_RELEASE,
-                                0 );
-                            axis.accumulator = 0.0f;
-                        }
-                    }
+                    pushForward( axis, boundcommand1, boundcommand2, deltatime );
                 }
                 else {
-                    // second bound command selected
-                    // we were issuing the other command, post notification that's no longer the case
-                    if (axis.accumulator > 0.0f && boundcommand1 != user_command::none) {
-                        m_relay.post(
-                            boundcommand1,
-                            0, 0,
-                            GLFW_RELEASE,
-                            0 );
-                        axis.accumulator = 0.0f;
-                    }
-                    if( boundcommand1 != user_command::none ) {
-                        if( axis.state < -m_deadzone ) {
-                            axis.accumulator += static_cast<float>(( axis.state + m_deadzone ) / ( 1.0 - m_deadzone ) * deltatime);
-                            // we're making sure there's always a positive charge left in the accumulator,
-                            // to more reliably decect when the stick goes from active to dead zone, below
-                            while( axis.accumulator < -1.0f ) {
-                                // send commands if the accumulator(s) was filled
-                                m_relay.post(
-                                    boundcommand2,
-                                    0, 0,
-                                    GLFW_PRESS,
-                                    0 );
-                                axis.accumulator += 1.0f;
-                            }
-                        }
-                        else {
-                            // if the accumulator isn't empty it's an indicator the stick moved from active to neutral zone
-                            // indicate it with proper RELEASE command
-                            m_relay.post(
-                                boundcommand2,
-                                0, 0,
-                                GLFW_RELEASE,
-                                0 );
-                            axis.accumulator = 0.0f;
-                        }
-                    }
+                    pushBack( axis, boundcommand1, boundcommand2, deltatime );
                 }
                 break;
             }
-            case input_type::value:
-            case input_type::value_invert: {
-                auto &command { commands[ boundcommand1 ] };
-                std::get<int>( command ) = GLFW_PRESS;
-                auto &param { (
-                    static_cast<int>( boundcommand2 ) == 0 ? // for this type boundcommand2 stores param index
-                        std::get<0>( command ) :
-                        std::get<1>( command ) ) };
-                param = axis.state;
-                if( std::abs( param ) < m_deadzone ) {
-                    param = 0.0;
-                }
-                else {
-                    param = param > 0.0 ? (param - m_deadzone) / (1.0 - m_deadzone) : (param + m_deadzone) / (1.0 - m_deadzone);
-                }
-                if (param != 0.0 && inputtype == input_type::value_invert) {
-                    param *= -1.0;
-                }
-                // scale passed value according to command type
-                switch( boundcommand1 ) {
-                    using enum user_command;
-                    case viewturn: {
-                        param *= 10.0 * ( Timer::GetDeltaRenderTime() * 60.0 );
-                        break;
-                    }
-                    case movehorizontal:
-                    case movehorizontalfast: {
-                        // these expect value in -1:1 range
-                        break;
-                    }
-                    default: {
-                        // commands generally expect their parameter to be in 0:1 range
-                        param = param * 0.5 + 0.5;
-                        break;
-                    }
-                }
+            case value:
+            case value_invert: {
+                auto &[ param1, param2, action ] { commands[ boundcommand1 ] };
+                action = GLFW_PRESS;
+                // for this type boundcommand2 stores param index
+                auto &param { static_cast<int>( boundcommand2 ) == 0 ? param1 : param2 };
+                param = commandValue( axis.state, m_deadzone, inputtype == value_invert, boundcommand1 );
                 break;
             }
             default: {
@@ -493,6 +423,68 @@ gamepad_input::process_axes() {
                 0 );
             lastparams = std::tie( param1, param2 );
         }
+    }
+}
+
+void
+gamepad_input::postSimple( user_command const Command, int const Action ) const {
+
+    m_relay.post(
+        Command,
+        0, 0,
+        Action,
+        0 );
+}
+
+// the commands of an axis of three states at rest or past it on the side of its first command
+void
+gamepad_input::pushForward( input_axis &Axis, user_command const Forward, user_command const Back, double const Deltatime ) const {
+    // we were issuing the other command, post notification that's no longer the case
+    if( Axis.accumulator < 0.0f && Back != user_command::none ) {
+        postSimple( Back, GLFW_RELEASE );
+        Axis.accumulator = 0.0f;
+    }
+    if( Forward == user_command::none ) { return; }
+
+    if( Axis.state > m_deadzone ) {
+        Axis.accumulator += static_cast<float>(( Axis.state - m_deadzone ) / ( 1.0 - m_deadzone ) * Deltatime);
+        // we're making sure there's always a positive charge left in the accumulator,
+        // to more reliably decect when the stick goes from active to dead zone, below
+        while( Axis.accumulator > 1.0f ) {
+            // send commands if the accumulator(s) was filled
+            postSimple( Forward, GLFW_PRESS );
+            Axis.accumulator -= 1.0f;
+        }
+    }
+    else {
+        // if the accumulator isn't empty it's an indicator the stick moved from active to neutral zone
+        // indicate it with proper RELEASE command
+        postSimple( Forward, GLFW_RELEASE );
+        Axis.accumulator = 0.0f;
+    }
+}
+
+// the same on the side of the second command
+void
+gamepad_input::pushBack( input_axis &Axis, user_command const Forward, user_command const Back, double const Deltatime ) const {
+
+    if( Forward == user_command::none ) { return; }
+    // we were issuing the other command, post notification that's no longer the case
+    if( Axis.accumulator > 0.0f ) {
+        postSimple( Forward, GLFW_RELEASE );
+        Axis.accumulator = 0.0f;
+    }
+    if( Axis.state < -m_deadzone ) {
+        Axis.accumulator += static_cast<float>(( Axis.state + m_deadzone ) / ( 1.0 - m_deadzone ) * Deltatime);
+        while( Axis.accumulator < -1.0f ) {
+            // send commands if the accumulator(s) was filled
+            postSimple( Back, GLFW_PRESS );
+            Axis.accumulator += 1.0f;
+        }
+    }
+    else {
+        postSimple( Back, GLFW_RELEASE );
+        Axis.accumulator = 0.0f;
     }
 }
 

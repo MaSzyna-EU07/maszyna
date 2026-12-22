@@ -58,6 +58,9 @@ private:
     void bindButton( input_button &Button, cParser &Entry, std::unordered_map<std::string, user_command, string_hash, std::equal_to<>> const &Translator, std::string const &Point ) const;
     void on_button( int const Button, int const Action );
     void process_axes();
+    void pushForward( input_axis &Axis, user_command const Forward, user_command const Back, double const Deltatime ) const;
+    void pushBack( input_axis &Axis, user_command const Forward, user_command const Back, double const Deltatime ) const;
+    void postSimple( user_command const Command, int const Action ) const;
 
 // members
     [[no_unique_address]] command_relay m_relay;
