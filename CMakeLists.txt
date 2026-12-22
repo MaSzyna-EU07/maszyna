@@ -1050,6 +1050,8 @@ set(CORE_SOURCES
 # the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
 "signalling/signallingsystem.cpp"
 "signalling/shunting.cpp"
+"signalling/signalcell.cpp"
+"signalling/signalnetwork.cpp"
 "signalling/systems/plie1.cpp"
 "signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
