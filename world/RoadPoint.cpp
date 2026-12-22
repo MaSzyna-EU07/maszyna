@@ -266,8 +266,8 @@ struct lane_place
 TTrack *lane_before(TTrack const &Lane)
 {
 	auto *previous{Lane.trPrev};
-	auto const *owner{previous != nullptr ? dynamic_cast<road_node const *>(previous->m_road) : nullptr};
-	if (owner == nullptr || previous->m_paths.empty() || previous->trNext != &Lane || std::find(owner->tracks().begin(), owner->tracks().end(), previous) == owner->tracks().end())
+	if (auto const *owner{previous != nullptr ? dynamic_cast<road_node const *>(previous->m_road) : nullptr};
+	    owner == nullptr || previous->m_paths.empty() || previous->trNext != &Lane || std::ranges::find(owner->tracks(), previous) == owner->tracks().end())
 	{
 		return nullptr;
 	}
