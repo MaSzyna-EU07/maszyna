@@ -457,11 +457,8 @@ bool editor_mode::plan_switch_branch(segment_data const &Path, editor_track::joi
 		if (false == curve.tighten(result, factor))
 			return false;
 	}
-	else if (opening(Branch.result) < 0.1 && opening(result) >= 0.1)
-	{
-		if (false == curve.enlarge(result, factor))
-			return false;
-	}
+	else if (opening(Branch.result) < 0.1 && opening(result) >= 0.1 && false == curve.enlarge(result, factor))
+		return false;
 	return lay_up_to_joint(laid, result, factor, start, Branch);
 }
 
