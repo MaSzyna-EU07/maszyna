@@ -1456,6 +1456,7 @@ struct HeightGrid
 	bool none() const { return missing() == heights.size(); }
 	void ask(editor_orthophoto::height_query const &Query);
 	void raise(editor_orthophoto::world_triangle const &Triangle);
+	std::size_t fillBeside();
 	void spread();
 };
 
@@ -1513,25 +1514,32 @@ float neighboursMean(HeightGrid &Grid, int const I, int const J)
 	return found > 0 ? static_cast<float>(sum / found) : no_height;
 }
 
+// the points of the holes with a neighbour which has a height take the average of theirs; returns how many did
+std::size_t HeightGrid::fillBeside()
+{
+	std::size_t filled{0};
+	std::vector<float> next = heights;
+	for (int j = 0; j < samples; ++j)
+		for (int i = 0; i < samples; ++i)
+		{
+			if (at(i, j) != no_height)
+				continue;
+			auto const mean{neighboursMean(*this, i, j)};
+			if (mean == no_height)
+				continue;
+			next[static_cast<std::size_t>(j) * samples + i] = mean;
+			++filled;
+		}
+	heights.swap(next);
+	return filled;
+}
+
 // holes (places without ground) take the average of their neighbours, spreading inwards
 void HeightGrid::spread()
 {
-	for (auto left{missing()}; left > 0;)
-	{
-		std::vector<float> next = heights;
-		for (int j = 0; j < samples; ++j)
-			for (int i = 0; i < samples; ++i)
-			{
-				if (at(i, j) != no_height)
-					continue;
-				if (auto const mean{neighboursMean(*this, i, j)}; mean != no_height)
-				{
-					next[static_cast<std::size_t>(j) * samples + i] = mean;
-					--left;
-				}
-			}
-		heights.swap(next);
-	}
+	auto left{missing()};
+	while (left > 0)
+		left -= fillBeside();
 }
 
 // the triangle facing up, with the winding the editor terrain uses; false for walls and the like, which don't receive the imagery

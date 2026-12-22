@@ -119,6 +119,39 @@ segment_data piece(glm::dvec3 const &From, glm::dvec3 const &To)
 	return result;
 }
 
+// the sizes of the coordinates of the points added to the sum, one by one
+void addSizes(glm::dvec3 &Sum, std::vector<glm::dvec3> const &Points)
+{
+	for (auto const &point : Points)
+		Sum += glm::abs(point);
+}
+
+// the ground around a crossing in cells of 5 m
+std::vector<crossing::ground_cell> cellsAround()
+{
+	std::vector<crossing::ground_cell> cells;
+	for (int i = -4; i < 4; ++i)
+		for (int j = -4; j < 4; ++j)
+		{
+			crossing::ground_cell cell;
+			cell.low = {i * 5.0 + 0.3, j * 5.0 + 0.7};
+			cell.size = 5.0;
+			cell.heights = {0.0, 1.0, 2.0, 3.0};
+			cells.push_back(cell);
+		}
+	return cells;
+}
+
+// the coordinates of the corners of the preview, their sizes added up
+double shownBy(crossing::options const &Options)
+{
+	auto shown{0.0};
+	for (auto const &face : crossing::preview(Options))
+		for (auto const &corner : face.corners)
+			shown += std::abs(corner.x) + std::abs(corner.y) + std::abs(corner.z);
+	return shown;
+}
+
 char const *const every_setting{R"(movement_scheme legacy
 platform_edge 1.725
 signal_offset 2.5
@@ -486,32 +519,17 @@ TEST_CASE("crossing: the parts of every kind of structure")
 			{
 				names += part.name + ' ';
 				points += part.points.size();
-				for (auto const &point : part.points)
-					sum += glm::abs(point);
+				addSizes(sum, part.points);
 			}
 			values.insert(values.end(), {made.built ? 1.0 : 0.0, static_cast<double>(points), static_cast<double>(made.holes.size()), static_cast<double>(made.skirts.size())});
 			put(values, sum);
 			// the ground left around the holes, as triangles
-			std::vector<crossing::ground_cell> cells;
-			for (int i = -4; i < 4; ++i)
-				for (int j = -4; j < 4; ++j)
-				{
-					crossing::ground_cell cell;
-					cell.low = {i * 5.0 + 0.3, j * 5.0 + 0.7};
-					cell.size = 5.0;
-					cell.heights = {0.0, 1.0, 2.0, 3.0};
-					cells.push_back(cell);
-				}
 			auto area{0.0};
-			auto const left{crossing::ground_outside(cells, made.holes)};
+			auto const left{crossing::ground_outside(cellsAround(), made.holes)};
 			for (std::size_t i = 0; i + 2 < left.size(); i += 3)
 				area += 0.5 * std::abs((left[i + 1].x - left[i].x) * (left[i + 2].z - left[i].z) - (left[i + 2].x - left[i].x) * (left[i + 1].z - left[i].z));
 			values.push_back(area);
-			auto shown{0.0};
-			for (auto const &face : crossing::preview(options))
-				for (auto const &corner : face.corners)
-					shown += std::abs(corner.x) + std::abs(corner.y) + std::abs(corner.z);
-			values.push_back(shown);
+			values.push_back(shownBy(options));
 		}
 	CHECK(names == 
 	      "0:rura dno wience "

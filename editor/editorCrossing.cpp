@@ -1632,15 +1632,19 @@ bool in_outline(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &P)
 	return inside;
 }
 
-// a hole reaches into the cell of the ground, by its points 0.25 m apart
+// the hole reaches into the cell of the ground, by its points 0.25 m apart
+bool reachesCell(std::vector<glm::dvec2> const &Hole, glm::dvec2 const &Low, double const Cell)
+{
+	for (int iz = 0; 0.25 * iz <= Cell; ++iz)
+		for (int ix = 0; 0.25 * ix <= Cell; ++ix)
+			if (in_outline(Hole, Low + glm::dvec2{0.25 * ix, 0.25 * iz}))
+				return true;
+	return false;
+}
+
 bool holeWithin(std::vector<std::vector<glm::dvec2>> const &Holes, glm::dvec2 const &Low, double const Cell)
 {
-	for (auto const &hole : Holes)
-		for (int iz = 0; 0.25 * iz <= Cell; ++iz)
-			for (int ix = 0; 0.25 * ix <= Cell; ++ix)
-				if (in_outline(hole, Low + glm::dvec2{0.25 * ix, 0.25 * iz}))
-					return true;
-	return false;
+	return std::ranges::any_of(Holes, [&Low, Cell](std::vector<glm::dvec2> const &Hole) { return reachesCell(Hole, Low, Cell); });
 }
 
 void addTriangles(std::vector<shaded_triangle> &Out, std::vector<glm::dvec3> const &Points, glm::dvec3 const &Colour)

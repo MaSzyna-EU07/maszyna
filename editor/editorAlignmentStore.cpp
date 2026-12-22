@@ -284,6 +284,16 @@ bool takeCurves(record &Stored, record const &Entry, VertexRun const &Run)
 	return true;
 }
 
+// where the vertices lie among the others, forwards or backwards
+std::optional<VertexRun> runAmong(std::vector<glm::dvec2> const &Vertices, std::vector<glm::dvec2> const &Others)
+{
+	for (auto const backwards : {false, true})
+		for (std::size_t first = 0; first + Vertices.size() <= Others.size(); ++first)
+			if (VertexRun const run{first, Vertices.size(), backwards}; sameVertices(Vertices, Others, run))
+				return run;
+	return std::nullopt;
+}
+
 // the curves of a design whose vertices are vertices of a stored alignment are taken into that alignment, in place of its own
 int merge(record const &Entry)
 {
@@ -295,13 +305,8 @@ int merge(record const &Entry)
 		auto const &others{g_records[r].result.vertices};
 		if (others.size() < vertices.size() || false == g_records[r].whole())
 			continue;
-		for (auto const backwards : {false, true})
-			for (std::size_t first = 0; first + vertices.size() <= others.size(); ++first)
-			{
-				VertexRun const run{first, vertices.size(), backwards};
-				if (sameVertices(vertices, others, run))
-					return takeCurves(g_records[r], Entry, run) ? static_cast<int>(r) : -1;
-			}
+		if (auto const run{runAmong(vertices, others)}; run.has_value())
+			return takeCurves(g_records[r], Entry, *run) ? static_cast<int>(r) : -1;
 	}
 	return -1;
 }
@@ -840,10 +845,13 @@ std::set<std::size_t> alongRecords(std::vector<TTrack *> const &Tracks)
 {
 	std::set<std::size_t> touched;
 	for (auto const *track : Tracks)
-		if (track != nullptr)
-			for (std::size_t r = 0; r < g_records.size(); ++r)
-				if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(g_records[r], Path); }))
-					touched.insert(r);
+	{
+		if (track == nullptr)
+			continue;
+		for (std::size_t r = 0; r < g_records.size(); ++r)
+			if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(g_records[r], Path); }))
+				touched.insert(r);
+	}
 	return touched;
 }
 
