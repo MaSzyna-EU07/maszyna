@@ -1136,6 +1136,66 @@ class maker
 		}
 	}
 
+	struct TrussShape
+	{
+		double a;
+		double b;
+		int panels;
+		double size;
+		double height;
+		double low; // the middle of the bottom chord, on the bearings
+		double highEnd;
+		std::vector<double> sides;
+
+		double at(int const I) const { return a + (b - a) * I / panels; }
+	};
+
+	// one side of a truss: its chords, end posts, verticals and diagonals
+	void trussSide(structure::builder const &Steel, TrussShape const &T, double const D) const
+	{
+		Steel.member(f.node(T.a, D, T.low), f.node(T.b, D, T.low), T.size);
+		Steel.member(f.node(T.at(1), D, T.highEnd), f.node(T.at(T.panels - 1), D, T.highEnd), T.size);
+		// the end posts leaning in to the top chord
+		Steel.member(f.node(T.a, D, T.low), f.node(T.at(1), D, T.highEnd), T.size);
+		Steel.member(f.node(T.b, D, T.low), f.node(T.at(T.panels - 1), D, T.highEnd), T.size);
+		for (int i = 1; i < T.panels; ++i)
+			Steel.member(f.node(T.at(i), D, T.low), f.node(T.at(i), D, T.highEnd), 0.6 * T.size);
+		// the diagonals falling to the middle of the span
+		for (int i = 1; i + 1 < T.panels; ++i)
+		{
+			auto const falls{2 * i < T.panels};
+			Steel.member(f.node(T.at(i), D, falls ? T.highEnd : T.low), f.node(T.at(i + 1), D, falls ? T.low : T.highEnd), 0.6 * T.size);
+		}
+	}
+
+	// over the track: a strut at each node of the top chord, a cross between them, a portal at each end
+	void trussTop(structure::builder const &Steel, TrussShape const &T, double const Centre) const
+	{
+		for (int i = 1; i < T.panels; ++i)
+		{
+			Steel.member(f.node(T.at(i), T.sides[0], T.highEnd), f.node(T.at(i), T.sides[1], T.highEnd), 0.5 * T.size);
+			if (i + 1 < T.panels)
+			{
+				Steel.member(f.node(T.at(i), T.sides[0], T.highEnd), f.node(T.at(i + 1), T.sides[1], T.highEnd), 0.3 * T.size);
+				Steel.member(f.node(T.at(i), T.sides[1], T.highEnd), f.node(T.at(i + 1), T.sides[0], T.highEnd), 0.3 * T.size);
+			}
+		}
+		for (int i : {1, T.panels - 1})
+			for (auto const sign : {-1.0, 1.0})
+				Steel.member(f.node(T.at(i), T.sides[sign < 0.0 ? 0 : 1], T.highEnd - 1.2), f.node(T.at(i), Centre + sign * 0.4 * (T.sides[1] - Centre), T.highEnd), 0.3 * T.size);
+	}
+
+	// a low truss: a U-frame at each vertical, the knee from the vertical down to the cross beam inside
+	void trussKnees(structure::builder const &Steel, TrussShape const &T, double const Centre) const
+	{
+		for (int i = 1; i < T.panels; ++i)
+			for (auto const d : T.sides)
+			{
+				auto const inward{d < Centre ? 0.9 : -0.9};
+				Steel.member(f.node(T.at(i), d, T.low + 0.6 * T.height), f.node(T.at(i), d + inward, f.c.formation - 0.1), 0.18);
+			}
+	}
+
 	void truss(structure::builder const &Steel, double const A, double const B, deck const &One) const
 	{
 		auto const length{std::abs(B - A) / std::abs(f.rm)};
@@ -1144,53 +1204,17 @@ class maker
 		auto const size{through ? 0.45 : 0.35};
 		auto const panel{through ? 5.0 : height * 0.95};
 		int const panels{std::max(4, 2 * static_cast<int>(std::lround(length / (2.0 * panel))))};
-		auto const low{soffit + 0.5 * size}; // the middle of the bottom chord, on the bearings
-		auto const highEnd{low + height};
-		auto const at = [&A, &B, &panels](int const I) { return A + (B - A) * I / panels; };
-		auto const sides{girder_lines(One)};
-		for (auto const d : sides)
-		{
-			Steel.member(f.node(A, d, low), f.node(B, d, low), size);
-			Steel.member(f.node(at(1), d, highEnd), f.node(at(panels - 1), d, highEnd), size);
-			// the end posts leaning in to the top chord
-			Steel.member(f.node(A, d, low), f.node(at(1), d, highEnd), size);
-			Steel.member(f.node(B, d, low), f.node(at(panels - 1), d, highEnd), size);
-			for (int i = 1; i < panels; ++i)
-				Steel.member(f.node(at(i), d, low), f.node(at(i), d, highEnd), 0.6 * size);
-			// the diagonals falling to the middle of the span
-			for (int i = 1; i + 1 < panels; ++i)
-			{
-				auto const falls{2 * i < panels};
-				Steel.member(f.node(at(i), d, falls ? highEnd : low), f.node(at(i + 1), d, falls ? low : highEnd), 0.6 * size);
-			}
-		}
+		auto const low{soffit + 0.5 * size};
+		TrussShape const shape{A, B, panels, size, height, low, low + height, girder_lines(One)};
+		for (auto const d : shape.sides)
+			trussSide(Steel, shape, d);
 		// the cross beams at the nodes under the trough
 		for (int i = 0; i <= panels; ++i)
-			Steel.girder(f.node(at(i), sides[0], soffit), f.node(at(i), sides[1], soffit), 0.25, trough_bottom() - soffit);
+			Steel.girder(f.node(shape.at(i), shape.sides[0], soffit), f.node(shape.at(i), shape.sides[1], soffit), 0.25, trough_bottom() - soffit);
 		if (through)
-		{
-			// over the track: a strut at each node of the top chord, a cross between them, a portal at each end
-			for (int i = 1; i < panels; ++i)
-			{
-				Steel.member(f.node(at(i), sides[0], highEnd), f.node(at(i), sides[1], highEnd), 0.5 * size);
-				if (i + 1 < panels)
-				{
-					Steel.member(f.node(at(i), sides[0], highEnd), f.node(at(i + 1), sides[1], highEnd), 0.3 * size);
-					Steel.member(f.node(at(i), sides[1], highEnd), f.node(at(i + 1), sides[0], highEnd), 0.3 * size);
-				}
-			}
-			for (int i : {1, panels - 1})
-				for (auto const sign : {-1.0, 1.0})
-					Steel.member(f.node(at(i), sides[sign < 0.0 ? 0 : 1], highEnd - 1.2), f.node(at(i), One.centre + sign * 0.4 * (sides[1] - One.centre), highEnd), 0.3 * size);
-			return;
-		}
-		// a low truss: a U-frame at each vertical, the knee from the vertical down to the cross beam inside
-		for (int i = 1; i < panels; ++i)
-			for (auto const d : sides)
-			{
-				auto const inward{d < One.centre ? 0.9 : -0.9};
-				Steel.member(f.node(at(i), d, low + 0.6 * height), f.node(at(i), d + inward, f.c.formation - 0.1), 0.18);
-			}
+			trussTop(Steel, shape, One.centre);
+		else
+			trussKnees(Steel, shape, One.centre);
 	}
 
 	// the terrain: holes before the faces between the walls out to the ends of the wings; over the structure the ground
