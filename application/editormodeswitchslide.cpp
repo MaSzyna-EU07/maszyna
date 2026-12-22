@@ -699,6 +699,79 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 	return true;
 }
 
+// what a slip slid along its first track takes along
+struct editor_mode::slip_movers
+{
+	slip_set const &Slip;
+	slip_slide &Slide;
+
+	bool outside(TTrack const *Track) const
+	{
+		return std::ranges::find(Slip.parts, Track) == Slip.parts.end();
+	}
+
+	bool straight_along(TTrack const &Track) const
+	{
+		return Track.eType == tt_Normal && Track.m_paths.size() == 1 && false == has_controls(Track.m_paths.front()) &&
+		       std::abs(geometry::cross(glm::normalize(plan_of(Track.m_paths.front().points[segment_data::point::end] - Track.m_paths.front().points[segment_data::point::start])), plan_of(Slide.shift))) < 1e-3;
+	}
+
+	// the tracks past the end of the crossing track; false where it's joined on beyond them
+	bool take_crossing(TTrack const &part, glm::dvec3 const &end, std::string &Reason) const
+	{
+		for (auto const &[other, point] : editor_track::connected_points(part, end))
+		{
+			if (false == outside(other) || std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end())
+				continue;
+			auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
+			                editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
+			if (false == free)
+			{
+				Reason = STR_C("The crossing track of the slip is joined on beyond it: the slip stays where the two tracks cross");
+				return false;
+			}
+			Slide.movers.push_back(other);
+		}
+		return true;
+	}
+
+	bool take_crossings(std::string &Reason) const
+	{
+		for (std::size_t end = 2; end < 4; ++end)
+		{
+			for (auto const *part : Slip.parts)
+				if (false == take_crossing(*part, Slip.ends[end], Reason))
+					return false;
+		}
+		return true;
+	}
+
+	// the straight past the end of the first track as long as the one of the crossing track going along
+	void take_reach(TTrack const &part, glm::dvec3 const &end, double const extension, glm::dvec3 &joint) const
+	{
+		for (auto const &[other, point] : editor_track::connected_points(part, end))
+			if (outside(other) && straight_along(*other) && std::abs(geometry::chord_length(other->m_paths.front()) - extension) < 0.01 &&
+			    std::ranges::find(Slide.movers, other) == Slide.movers.end())
+			{
+				Slide.movers.push_back(other);
+				joint = editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start});
+			}
+	}
+
+	// the track giving or taking the length at the end, whether it's a straight along the slip and the room on it
+	void find_end(TTrack const &track, std::size_t const end, glm::dvec3 const &joint, bool &straight, double &room) const
+	{
+		for (auto const &[other, point] : editor_track::connected_points(track, joint))
+		{
+			if (std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end() || Slide.ends[end].first != nullptr)
+				continue;
+			Slide.ends[end] = {other, point};
+			straight = straight_along(*other);
+			room = straight ? geometry::chord_length(other->m_paths.front()) - 1.0 : 0.0;
+		}
+	}
+};
+
 bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string &Reason) const
 {
 	Slide = slip_slide{};
@@ -718,56 +791,24 @@ bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string
 		return false;
 	Slide.shift = chord / run;
 	Slide.movers = Slip.parts;
-	auto const outside = [&](TTrack const *Track) { return std::ranges::find(Slip.parts, Track) == Slip.parts.end(); };
+	slip_movers const taking{Slip, Slide};
 	// its crossing track goes along where it goes on into tracks ending free, as when it was laid on one straight
-	for (std::size_t end = 2; end < 4; ++end)
-	{
-		for (auto const *part : Slip.parts)
-			for (auto const &[other, point] : editor_track::connected_points(*part, Slip.ends[end]))
-			{
-				if (false == outside(other) || std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end())
-					continue;
-				auto const free{other->eType == tt_Normal && other->m_paths.size() == 1 &&
-				                editor_track::connected_points(*other, editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start})).empty()};
-				if (false == free)
-				{
-					Reason = STR_C("The crossing track of the slip is joined on beyond it: the slip stays where the two tracks cross");
-					return false;
-				}
-				Slide.movers.push_back(other);
-			}
-	}
+	if (false == taking.take_crossings(Reason))
+		return false;
 	// the straights of its first track out to the joints of its template, as long as the ones of its crossing track going along, go
 	// along too, the joints with them
 	auto const extension{Slide.movers.size() > Slip.parts.size() ? geometry::chord_length(Slide.movers.back()->m_paths.front()) : 0.0};
-	auto const straight_along = [&](TTrack const &Track) {
-		return Track.eType == tt_Normal && Track.m_paths.size() == 1 && false == has_controls(Track.m_paths.front()) &&
-		       std::abs(geometry::cross(glm::normalize(plan_of(Track.m_paths.front().points[segment_data::point::end] - Track.m_paths.front().points[segment_data::point::start])), plan_of(Slide.shift))) < 1e-3;
-	};
 	std::array<glm::dvec3, 2> joints{Slip.ends[0], Slip.ends[1]};
 	for (std::size_t end = 0; end < 2 && extension > 0.0; ++end)
 		for (auto const *part : Slip.parts)
-			for (auto const &[other, point] : editor_track::connected_points(*part, Slip.ends[end]))
-				if (outside(other) && straight_along(*other) && std::abs(geometry::chord_length(other->m_paths.front()) - extension) < 0.01 &&
-				    std::ranges::find(Slide.movers, other) == Slide.movers.end())
-				{
-					Slide.movers.push_back(other);
-					joints[end] = editor_track::point_position(*other, {point.path, point.kind == editor_track::point_kind::start ? editor_track::point_kind::end : editor_track::point_kind::start});
-				}
+			taking.take_reach(*part, Slip.ends[end], extension, joints[end]);
 	Slide.joints = joints;
 	// the straights of its first track before it and past it give and take the length, a metre of them kept at least
 	std::array<double, 2> room{1e4, 1e4};
 	std::array<bool, 2> straight{true, true};
 	for (std::size_t end = 0; end < 2; ++end)
 		for (auto *track : Slide.movers)
-			for (auto const &[other, point] : editor_track::connected_points(*track, joints[end]))
-			{
-				if (std::find(Slide.movers.begin(), Slide.movers.end(), other) != Slide.movers.end() || Slide.ends[end].first != nullptr)
-					continue;
-				Slide.ends[end] = {other, point};
-				straight[end] = straight_along(*other);
-				room[end] = straight[end] ? geometry::chord_length(other->m_paths.front()) - 1.0 : 0.0;
-			}
+			taking.find_end(*track, end, joints[end], straight[end], room[end]);
 	// back, it shortens the track before it and lengthens the one past it; on, the other way
 	Slide.low = straight[1] ? -std::max(0.0, room[0]) : 0.0;
 	Slide.high = straight[0] ? std::max(0.0, room[1]) : 0.0;
