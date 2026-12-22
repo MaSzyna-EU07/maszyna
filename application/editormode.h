@@ -2725,6 +2725,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct slip_movers;
 	struct double_laying;
 	static void follow_switch_branch(switch_branch const &Branch, std::size_t const index, bool const atstart);
+	void start_slip_slide(slip_set const &Slip);
+	void start_bent_slide(TTrack &Track);
+	void collect_slide_joints(std::vector<TTrack *> const &members, editor_track::straight_axis const &axis);
+	void collect_slide_branches(std::vector<TTrack *> const &members, std::optional<double_switch> const &set);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;

@@ -1162,6 +1162,86 @@ bool editor_mode::switch_slides(TTrack const &Track) const
 	return bent_switch_frame(Track, frame, sides, station);
 }
 
+void editor_mode::start_slip_slide(slip_set const &Slip)
+{
+	auto &slide{m_switch.slide};
+	std::string reason;
+	slip_slide room;
+	auto const axis{editor_track::main_axis(*Slip.switches.front())};
+	if (false == slip_room(Slip, room, reason) || false == axis.has_value())
+	{
+		if (false == reason.empty())
+			ui()->set_status(reason, true);
+		return;
+	}
+	auto const &mouse{ImGui::GetIO().MousePos};
+	slide.active = true;
+	slide.track = Slip.switches.front();
+	slide.pressed = {mouse.x, mouse.y};
+	slide.grip = axis->along(cursor_level(axis->origin.y));
+	slide.length = 0.0;
+	slide.low = room.low;
+	slide.high = room.high;
+}
+
+// along the curve the switch is bent into
+void editor_mode::start_bent_slide(TTrack &Track)
+{
+	auto &slide{m_switch.slide};
+	auto const &main{Track.m_paths.front()};
+	auto const &mouse{ImGui::GetIO().MousePos};
+	slide.active = true;
+	slide.track = &Track;
+	slide.pressed = {mouse.x, mouse.y};
+	slide.grip = nearest_station(slide.frame, cursor_level(main.points[segment_data::point::start].y));
+	slide.length = nearest_station(slide.frame, main.points[segment_data::point::end]) - slide.station;
+	slide.low = -slide.station;
+	slide.high = std::max(0.0, slide.frame.back().station - slide.station - slide.length);
+	auto const joints{editor_track::joints(Track)};
+	for (std::size_t i = 0; i < joints.size(); ++i)
+		if (joints[i].own.path == 1)
+			if (auto branch{take_switch_branch(Track, joints[i], i)})
+				slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joints[i], 1, std::move(*branch)});
+}
+
+// the ends of the tracks on the straight of the switches, the slide draws to them
+void editor_mode::collect_slide_joints(std::vector<TTrack *> const &members, editor_track::straight_axis const &axis)
+{
+	auto &slide{m_switch.slide};
+	for (auto *member : members)
+	{
+		if (member->eType != tt_Switch)
+			continue;
+		auto const line{editor_track::find_straight(*member, m_straights.tolerance)};
+		for (std::size_t i = 0; i < line.tracks.size(); ++i)
+		{
+			if (std::find(members.begin(), members.end(), line.tracks[i]) != members.end())
+				continue;
+			auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
+			for (auto const index : {segment_data::point::start, segment_data::point::end})
+				slide.joints.push_back(axis.along(path.points[index]));
+		}
+	}
+}
+
+void editor_mode::collect_slide_branches(std::vector<TTrack *> const &members, std::optional<double_switch> const &set)
+{
+	auto &slide{m_switch.slide};
+	std::vector<TTrack const *> const skip(members.begin(), members.end());
+	for (auto *member : members)
+	{
+		if (member->eType != tt_Switch)
+			continue;
+		std::size_t const offset{set.has_value() && member == set->second ? 2u : 0u};
+		auto const joints{editor_track::joints(*member)};
+		for (auto &branch : switch_branches(*member, joints, skip))
+		{
+			auto const &joint{joints[branch.joint]};
+			slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
+		}
+	}
+}
+
 void editor_mode::switch_slide_start(TTrack &Track)
 {
 	auto &slide{m_switch.slide};
@@ -1170,41 +1250,13 @@ void editor_mode::switch_slide_start(TTrack &Track)
 	// a slip along its first track, from its first switch
 	if (auto const slip{slip_of(Track)})
 	{
-		slip_slide room;
-		auto const axis{editor_track::main_axis(*slip->switches.front())};
-		if (false == slip_room(*slip, room, reason) || false == axis.has_value())
-		{
-			if (false == reason.empty())
-				ui()->set_status(reason, true);
-			return;
-		}
-		auto const &mouse{ImGui::GetIO().MousePos};
-		slide.active = true;
-		slide.track = slip->switches.front();
-		slide.pressed = {mouse.x, mouse.y};
-		slide.grip = axis->along(cursor_level(axis->origin.y));
-		slide.length = 0.0;
-		slide.low = room.low;
-		slide.high = room.high;
+		start_slip_slide(*slip);
 		return;
 	}
 	// bent into a curve: along it, the tracks next to it keeping a metre, the curve past its diverging track drawn as it'll be laid
 	if (std::array<TTrack *, 2> sides; bent_switch_frame(Track, slide.frame, sides, slide.station))
 	{
-		auto const &main{Track.m_paths.front()};
-		auto const &mouse{ImGui::GetIO().MousePos};
-		slide.active = true;
-		slide.track = &Track;
-		slide.pressed = {mouse.x, mouse.y};
-		slide.grip = nearest_station(slide.frame, cursor_level(main.points[segment_data::point::start].y));
-		slide.length = nearest_station(slide.frame, main.points[segment_data::point::end]) - slide.station;
-		slide.low = -slide.station;
-		slide.high = std::max(0.0, slide.frame.back().station - slide.station - slide.length);
-		auto const joints{editor_track::joints(Track)};
-		for (std::size_t i = 0; i < joints.size(); ++i)
-			if (joints[i].own.path == 1)
-				if (auto branch{take_switch_branch(Track, joints[i], i)})
-					slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joints[i], 1, std::move(*branch)});
+		start_bent_slide(Track);
 		return;
 	}
 	auto const set{double_of(Track)};
@@ -1227,33 +1279,8 @@ void editor_mode::switch_slide_start(TTrack &Track)
 	std::vector members{&first};
 	if (set.has_value())
 		members = {set->first, set->link, set->second};
-	for (auto *member : members)
-	{
-		if (member->eType != tt_Switch)
-			continue;
-		auto const line{editor_track::find_straight(*member, m_straights.tolerance)};
-		for (std::size_t i = 0; i < line.tracks.size(); ++i)
-		{
-			if (std::find(members.begin(), members.end(), line.tracks[i]) != members.end())
-				continue;
-			auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				slide.joints.push_back(axis->along(path.points[index]));
-		}
-	}
-	std::vector<TTrack const *> const skip(members.begin(), members.end());
-	for (auto *member : members)
-	{
-		if (member->eType != tt_Switch)
-			continue;
-		std::size_t const offset{set.has_value() && member == set->second ? 2u : 0u};
-		auto const joints{editor_track::joints(*member)};
-		for (auto &branch : switch_branches(*member, joints, skip))
-		{
-			auto const &joint{joints[branch.joint]};
-			slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
-		}
-	}
+	collect_slide_joints(members, *axis);
+	collect_slide_branches(members, set);
 }
 
 void editor_mode::switch_slide_update()
