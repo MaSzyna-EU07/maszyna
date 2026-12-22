@@ -50,6 +50,28 @@ int vk_to_glfw_key( int const Keycode ) {
 	return (int)modifier << 8 | key;
 }
 
+namespace {
+
+// the key the launcher is activated with, or the radio message (below 0), as its definition names it
+int activation_key( std::string const &Token ) {
+
+    if( Token.size() == 1 ) {
+        // single char, assigned activation key
+        return vk_to_glfw_key( Token[ 0 ] );
+    }
+    // this launcher may be activated by radio message
+    std::map<std::string, int, std::less<>> const messages {
+        { "radio_call1", radio_message::call1 },
+        { "radio_call3", radio_message::call3 }
+    };
+    auto const lookup = messages.find( Token );
+    return lookup != messages.end() ? lookup->second :
+                                      // a jak więcej, to jakby numer klawisza jest
+                                      vk_to_glfw_key( stol_def( Token, 0 ) );
+}
+
+} // namespace
+
 bool TEventLauncher::Load(cParser *parser)
 { // wczytanie wyzwalacza zdarzeń
     std::string token;
@@ -60,22 +82,7 @@ bool TEventLauncher::Load(cParser *parser)
     parser->getTokens(); // klawisz sterujący
     *parser >> token;
     if (token != "none") {
-
-        if( token.size() == 1 ) {
-            // single char, assigned activation key
-            iKey = vk_to_glfw_key( token[ 0 ] );
-        }
-        else {
-            // this launcher may be activated by radio message
-            std::map<std::string, int, std::less<>> messages {
-                { "radio_call1", radio_message::call1 },
-                { "radio_call3", radio_message::call3 }
-            };
-            auto lookup = messages.find( token );
-            iKey = lookup != messages.end() ? lookup->second :
-			                                  // a jak więcej, to jakby numer klawisza jest
-			                                  vk_to_glfw_key(stol_def(token, 0));
-        }
+        iKey = activation_key( token );
     }
     parser->getTokens();
     *parser >> DeltaTime;
@@ -97,32 +104,7 @@ bool TEventLauncher::Load(cParser *parser)
     }
     if (token == "condition")
     { // obsługa wyzwalania warunkowego
-        parser->getTokens();
-        *parser >> token;
-		asMemCellName = token;
-        parser->getTokens();
-        *parser >> token;
-        szText = token;
-        if (token != "*") //*=nie brać command pod uwagę
-            iCheckMask |= basic_event::flags::text;
-        parser->getTokens();
-        *parser >> token;
-        if (token != "*") //*=nie brać wartości 1. pod uwagę
-        {
-            iCheckMask |= basic_event::flags::value1;
-            fVal1 = atof(token.c_str());
-        }
-        else
-            fVal1 = 0;
-        parser->getTokens();
-        *parser >> token;
-        if (token.compare("*") != 0) //*=nie brać wartości 2. pod uwagę
-        {
-            iCheckMask |= basic_event::flags::value2;
-            fVal2 = atof(token.c_str());
-        }
-        else
-            fVal2 = 0;
+        load_condition( *parser, token );
         parser->getTokens(); // słowo zamykające
         *parser >> token;
     }
@@ -130,6 +112,40 @@ bool TEventLauncher::Load(cParser *parser)
     {
         train_triggered = true;
     }
+
+    set_activation_time();
+    return true;
+}
+
+// the memory cell, the text and the values the launcher checks before it's set off. Token: the word read last, which stays as it is
+// where the definition is cut short
+void TEventLauncher::load_condition( cParser &Parser, std::string &Token ) {
+
+    Parser.getTokens();
+    Parser >> Token;
+    asMemCellName = Token;
+    Parser.getTokens();
+    Parser >> Token;
+    szText = Token;
+    if (Token != "*") //*=nie brać command pod uwagę
+        iCheckMask |= basic_event::flags::text;
+    fVal1 = load_condition_value( Parser, Token, basic_event::flags::value1 );
+    fVal2 = load_condition_value( Parser, Token, basic_event::flags::value2 );
+}
+
+// a value of the condition, marked by its flag as one to check
+double TEventLauncher::load_condition_value( cParser &Parser, std::string &Token, int const Flag ) {
+
+    Parser.getTokens();
+    Parser >> Token;
+    if (Token == "*") //*=nie brać wartości pod uwagę
+        return 0;
+    iCheckMask |= Flag;
+    return atof(Token.c_str());
+}
+
+// makes the interval or the hour of the time read from the definition
+void TEventLauncher::set_activation_time() {
 
     if( DeltaTime < 0 )
         DeltaTime = -DeltaTime; // dla ujemnego zmieniamy na dodatni
@@ -152,7 +168,6 @@ bool TEventLauncher::Load(cParser *parser)
             + ( asEvent2Name != "none" ? " / " + asEvent2Name : "" )
             + ")" ); // wyświetlenie czasu
     }
-    return true;
 }
 
 bool TEventLauncher::check_activation_key() const {

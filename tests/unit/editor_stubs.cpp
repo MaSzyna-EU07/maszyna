@@ -61,11 +61,3 @@ track_rails::switch_blade const &TTrack::blade(int const) const
 	return none;
 }
 
-// as it stands in world/Segment.cpp, which is the whole of the track geometry
-void segment_data::translate(glm::dvec3 const &Offset)
-{
-	points[segment_data::point::start] += Offset;
-	points[segment_data::point::end] += Offset;
-	for (auto &piece : pieces)
-		piece.translate(Offset);
-}

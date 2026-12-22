@@ -210,6 +210,9 @@ std::string statementWords(Record const &record, std::span<std::uint32_t const> 
 	return text;
 }
 
+void writeNumber(world_source_binary::FieldWriter &fields, double value);
+double readNumber(world_source_binary::FieldReader &fields);
+
 // the fields of a value of the field, as a region file of version 7 holds them
 void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, Scalar const &value) {
 	if (auto const *parameter{std::get_if<Parameter>(&value)}; parameter != nullptr) {
@@ -236,7 +239,7 @@ void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, S
 		fields.Text(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : std::string{});
 		break;
 	case FieldKind::real:
-		fields.F64(std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
+		writeNumber(fields, std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 		break;
 	case FieldKind::flag:
 		fields.U8(std::holds_alternative<std::int64_t>(value) && std::get<std::int64_t>(value) != 0 ? 1 : 0);
@@ -266,7 +269,7 @@ std::uint64_t readVarint(world_source_binary::FieldReader &fields) {
 	return value;
 }
 
-// a number of a list of vertices: the digits of its shortest form (std::to_chars()) as a whole number, twice that and its sign, then its
+// a number of a real field or of a list of vertices: the digits of its shortest form (std::to_chars()) as a whole number, twice that and its sign, then its
 // exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3). that form read back gives the same bits, -0 included; a number has to be finite
 void writeNumber(world_source_binary::FieldWriter &fields, double const value) {
 	std::array<char, 64> buffer{};
@@ -370,7 +373,7 @@ bool readScalar(world_source_binary::FieldReader &fields, Field const &field, Sc
 		value = std::string{fields.Text()};
 		break;
 	case FieldKind::real:
-		value = fields.F64();
+		value = readNumber(fields);
 		break;
 	case FieldKind::flag:
 		value = std::int64_t{fields.U8() != 0 ? 1 : 0};
@@ -441,6 +444,8 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 		if (false == std::holds_alternative<double>(value))
 			return std::format("the field {} holds a number", field.name);
 		auto const number{std::get<double>(value)};
+		if (false == std::isfinite(number))
+			return std::format("the field {} holds a number which isn't finite", field.name);
 		if (number < field.least || number > field.most)
 			return std::format("the field {} is {}, out of {} to {}", field.name, Word(number), Word(field.least), Word(field.most));
 		return {};
@@ -504,6 +509,20 @@ std::string checkValue(Field const &field, Value const &value) {
 	}
 	for (auto const &item : value.items) {
 		if (auto failure{checkScalar(field, item)}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
+// the values of the record as the fields of its form hold them. the empty string if they do, the fault otherwise
+std::string checkFields(Record const &record) {
+	auto const *form{FormOf(record)};
+	if (form == nullptr)
+		return "a type or a form this build doesn't know";
+	if (record.values.size() != form->fields.size())
+		return std::format("{} fields, not {}", record.values.size(), form->fields.size());
+	for (std::size_t index = 0; index < record.values.size(); ++index) {
+		if (auto failure{checkValue(form->fields[index], record.values[index])}; false == failure.empty())
 			return failure;
 	}
 	return {};
@@ -855,6 +874,8 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	std::vector<std::size_t> dropped;
 	if (auto failure{laidOut ? type.ReadLaidOut(statement, record, dropped) : type.Read(written.words, record, dropped)}; false == failure.empty())
 		return failure;
+	if (auto failure{checkFields(record)}; false == failure.empty())
+		return failure;
 	record.lead = lead;
 	if (false == laidOut) {
 		for (auto const &comment : written.comments)
@@ -892,12 +913,8 @@ std::string Check(Record const &record) {
 	auto const *form{FormOf(record)};
 	if (type == nullptr || form == nullptr)
 		return "a type or a form this build doesn't know";
-	if (record.values.size() != form->fields.size())
-		return std::format("{} fields, not {}", record.values.size(), form->fields.size());
-	for (std::size_t index = 0; index < record.values.size(); ++index) {
-		if (auto failure{checkValue(form->fields[index], record.values[index])}; false == failure.empty())
-			return failure;
-	}
+	if (auto failure{checkFields(record)}; false == failure.empty())
+		return failure;
 	auto const checker{checkerOf(record.type)};
 	if (checker == nullptr)
 		return "the game's reading of the type isn't in this build";

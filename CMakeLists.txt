@@ -1838,8 +1838,7 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packageeventview.cpp"
 	"tools/package/eventstubs.cpp"
 	"world/Event.cpp"
-	# the memory cells, and the game's own reading of the statements of the records of the source (world/worldsourcerecord.h)
-	"world/MemCell.cpp"
+	# the game's own reading of the statements of the records of the source (world/worldsourcerecord.h)
 	"world/worldsourcechecks.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
