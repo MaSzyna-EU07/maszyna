@@ -3731,7 +3731,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_bent_turnout_slide(TTrack *track);
 	void render_turnout_slide(turnout_view const &view);
 	void render_drive_items(TTrack &Switch, int const family);
-	void sync_track_name(TTrack &Track, std::string const &current);
+	void sync_track_name(TTrack const &Track, std::string const &current);
 	void apply_track_name(TTrack &Track, std::string const &current);
 	void render_rename_button(TTrack &Track, std::string const &current, std::string const &typed);
 	void render_name_refused(std::string const &reason, TTrack *owner);

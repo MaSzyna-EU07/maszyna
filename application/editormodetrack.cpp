@@ -1151,7 +1151,7 @@ void editor_mode::render_track_guide()
 }
 
 // the name of the track taken into the field, with what uses it
-void editor_mode::sync_track_name(TTrack &Track, std::string const &current)
+void editor_mode::sync_track_name(TTrack const &Track, std::string const &current)
 {
 	auto &edit{m_track_name};
 	edit.track = &Track;
