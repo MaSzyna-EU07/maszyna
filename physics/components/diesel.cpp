@@ -774,6 +774,11 @@ void physics::Vehicle::completeDieselCircuitDefinition()
 		    .fillSteps = dieselGovernor.HasFillSteps() ? dieselGovernor.config.fillSteps.size() : 0,
 		    .wheelsets = nAxles,
 		});
+		if (dieselMainCircuit->HasOwnDynamicBrake() && DEDynamicBrake.source == diesel_electric_dynamic_brake::control::none)
+		{
+			// nothing sets the effort of the brake of the circuit, so it would never come on
+			WriteLog("RheostaticBrake: needs EDBrake of Engine: to set its effort, the vehicle has no dynamic brake without it");
+		}
 	}
 }
 
@@ -890,13 +895,19 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	motorMoment = Mw / Transmision.Ratio;
 	if (circuit.HasOwnDynamicBrake())
 	{
-		// the motors of the circuit brake by themselves: the force of the dynamic brake is theirs, against the turning
-		DEDynamicBrake.force = circuit.IsOwnDynamicBrakeOn() ? std::max(-force, 0.0) : 0.0;
-		brakes.electrodynamic.on = DEDynamicBrake.force > 0.0;
-		if (DEDynamicBrake.blending)
-		{
-			brakes.distributor->SetED(DEDynamicBrake.max_force > 0.0 ? DEDynamicBrake.force / DEDynamicBrake.max_force : 0.0);
-		}
+		dieselCircuitOwnDynamicBrake(circuit, force);
+	}
+}
+
+// the motors of the circuit brake by themselves: the force of the dynamic brake is theirs. braking they work against the
+// turning whichever way the reverser is set, so the force along the reverser has either sign
+void physics::Vehicle::dieselCircuitOwnDynamicBrake(DieselElectricMainCircuit const &circuit, double const force)
+{
+	DEDynamicBrake.force = circuit.IsOwnDynamicBrakeOn() ? std::abs(force) : 0.0;
+	brakes.electrodynamic.on = DEDynamicBrake.force > 0.0;
+	if (DEDynamicBrake.blending)
+	{
+		brakes.distributor->SetED(DEDynamicBrake.max_force > 0.0 ? DEDynamicBrake.force / DEDynamicBrake.max_force : 0.0);
 	}
 }
 

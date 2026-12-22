@@ -150,6 +150,8 @@ group of motors on a resistor of its own, the fields of the four motors in serie
   no longer makes the force of `EDBrakeFmax` and `EDBrakePmax`. Those keys stay in the file for a build without the
   section, and for the SP32 run with shunting or without its main circuit.
 - It needs both groups of motors in (the switch b22 on I + II), the engine running and the excitation not cut.
+  Without `EDBrake=` nothing sets its effort and the vehicle has no dynamic brake, which one line of the log says.
+- The force and the lamp of the brake are reported with the reverser set either way against the travel.
 
 Assumed, as no source gives them: `Resistance=1.159` (2 x 475 V at 820 A; Z-10 of the model), `FieldCurrent=820` (Z-11),
 `SwitchDelay=2` (Z-21, the time relays d18 and d19), `FanVoltage=950`. The article on the modernised 312D (TTS 11/2011)
@@ -157,14 +159,15 @@ has none of them: it says only that a controlled rectifier was fitted there to g
 residual magnetism of the alternator made at the change to braking, which is what the delay is for on the original.
 
 Not modelled: the relays e6 (the current of the fields), e16 (the voltage of the motors) and b49 (the air of the
-resistors), the 0.35 MPa of control air (b19), the heat of the resistors and of the motors while they brake, and the
+resistors), the reverser against the direction of travel and the 0.35 MPa of control air (b19) the manual wants for
+this brake (p. 139; neither is checked, the brake works with the reverser either way), the heat of the resistors and of the motors while they brake, and the
 limit of the alternator at idling (the fields take under a tenth of what it can give there). The speed of the fans
 (`RheostaticBrake::FanSpeed()`) has no sound or animation yet.
 
 ## What stays with the parts MaSzyna already has
 
 - The lever of the rheostatic brake is that of `EDBrake=Lever`: its 8 positions and how fast the effort follows them
-  (`EDBrakeRate`). The force is the circuit's, see "The rheostatic brake" below.
+  (`EDBrakeRate`). The force is the circuit's, see "The rheostatic brake" above.
 - The cooling is the thermal model of MaSzyna; the model's rule "no more than position 6 under 60 °C" is the driver's duty
   in the manual and isn't enforced.
 - The compressor, the auxiliary alternator and the battery are MaSzyna's; their load on the engine is inside

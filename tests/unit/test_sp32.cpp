@@ -467,7 +467,7 @@ void brake_held(test::driven const &Driven, vehicle &Loco, double const Speed, d
 }
 
 TEST_CASE("sp32: the rheostatic brake gives the force and the currents of the model") {
-	// the model (D:/dev/sp32/fizyka, HamulecED): the lever, the speed [km/h], the force [kN], the current of a resistor [A]
+	// the model (HamulecED): the lever, the speed [km/h], the force [kN], the current of a resistor [A]
 	// and that of the fields [A]. the windings at the resistance the model has them at
 	struct point {
 		double lever;
@@ -529,6 +529,24 @@ TEST_CASE("sp32: braking, the alternator feeds the fields, the ammeters show the
 	CHECK(circuit.brake.FanSpeed() == 0.0);
 	CHECK(loco->DEDynamicBrake.force == 0.0);
 	CHECK_FALSE(loco->brakes.electrodynamic.on);
+}
+
+TEST_CASE("sp32: the rheostatic brake with the reverser against the travel, as the manual sets it") {
+	// the manual (p. 139) wants the reverser against the direction of travel for this brake: the motors work against the
+	// turning all the same, and the vehicle reports the force and the brake as on
+	vehicle with{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const drivenWith{test::driving(with)};
+	brake_held(drivenWith, with, 60.0, 1.0);
+	vehicle against{definition::source(sp32_fiz), 0.0, "sp32", 1};
+	auto const drivenAgainst{test::driving(against)};
+	brake_held(drivenAgainst, against, -60.0, 1.0);
+	REQUIRE(circuit_of(against).brake.IsBraking());
+	REQUIRE(with->DEDynamicBrake.force > 50000.0);
+	CHECK(against->DEDynamicBrake.force == doctest::Approx(with->DEDynamicBrake.force).epsilon(0.001));
+	CHECK(against->brakes.electrodynamic.on);
+	// the force brakes: with the reverser forward and the vehicle running back it pushes forward
+	CHECK(against->Ft() == doctest::Approx(-with->Ft()).epsilon(0.001));
+	CHECK(against->Ft() > 0.0);
 }
 
 TEST_CASE("sp32: the time relays hold the change between driving and braking either way") {
