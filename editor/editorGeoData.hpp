@@ -66,9 +66,16 @@ struct Feature
 	std::vector<std::vector<glm::dvec2>> parts;
 };
 
-// the objects of the GML text of a layer added to Out; false with the reason where the text isn't of the layer. An object
-// without a shape of the layer's kind is passed
-bool ReadLayer(std::string_view Text, Layer const &Of, std::vector<Feature> &Out, std::string &Error);
+// what a long reading is watched with
+struct ReadWatch
+{
+	std::function<bool()> stopped; // asked now and then; true ends the reading, which then fails
+	std::size_t *skipped{nullptr}; // counts the objects passed for having no shape of the layer's kind
+};
+
+// the objects of the GML text of a layer added to Out; false with the reason where the text isn't of the layer, or its
+// objects aren't laid out the way the database gives them. An object without a shape of the layer's kind is passed
+bool ReadLayer(std::string_view Text, Layer const &Of, std::vector<Feature> &Out, std::string &Error, ReadWatch const &Watch = {});
 
 // a rectangle of PUWG 1992
 struct Box
@@ -80,7 +87,10 @@ struct Box
 // what's cut of an object by a rectangle, as objects of its kind and details: a point when it's inside (the low edges are
 // inside, the high ones aren't, so a point belongs to one of two rectangles side by side), the pieces of a line inside, an
 // area as its part inside. A line is cut where it crosses an edge, at a point worked out from the two points of the line
-// alone, so the pieces of it in two rectangles sharing the edge meet at the very same point
+// and that edge alone, so the pieces of it in two rectangles sharing the edge meet at the very same point.
+// An area comes with its holes cut too: a hole crossing an edge of the rectangle comes back with a side along that edge,
+// which the outer ring has there as well, so what's left of the area may touch itself or fall into separate parts within
+// one object. An area with nothing left between its rings (the rectangle lies in a hole) isn't there
 std::vector<Feature> Cut(Feature const &Whole, Shape Form, Box const &To);
 
 double constexpr tileSize{1000.0}; // m, the side of a tile of a file of a layer
@@ -98,14 +108,17 @@ struct Contents
 bool ReadContents(std::string const &Path, Contents &Out, std::string &Error);
 
 // the objects of one kind of the file within the rectangle, cut to it, added to Out: the one question the tools ask. An
-// object reaching more than one tile comes once
+// object reaching more than one tile comes once. A county is marked Converted() only when every layer its package had
+// was written, so no file of a layer there means the package had none of the layer; where the county isn't marked, that
+// the package is yet to be fetched
 bool Query(std::string const &Path, std::string_view Kind, Box const &Within, std::vector<Feature> &Out, std::string &Error);
 
 // an entry of a zip which came whole, unpacked
 using EntrySink = std::function<void(std::string const &Name, std::string_view Text)>;
 // the entries of a zip held whole whose names Wanted takes, each unpacked and handed to Sink; false with the reason where
-// the zip can't be read (zip64, a way of packing other than stored and deflated, an entry over the limits)
-bool ReadZip(std::span<std::uint8_t const> Zip, std::function<bool(std::string const &Name)> const &Wanted, EntrySink const &Sink, std::string &Error);
+// the zip can't be read (zip64, a way of packing other than stored and deflated, an entry over the limits). Stopped is
+// asked before each entry; true ends the reading, which then fails
+bool ReadZip(std::span<std::uint8_t const> Zip, std::function<bool(std::string const &Name)> const &Wanted, EntrySink const &Sink, std::string &Error, std::function<bool()> const &Stopped = {});
 
 // the code of the layer a file of a package holds, by its name (PL.PZGiK.337.0219__OT_SKJZ_L.xml gives SKJZ_L); empty when
 // the name isn't of a layer
@@ -122,12 +135,14 @@ struct Summary
 {
 	std::size_t layers{0}; // files written
 	std::size_t features{0}; // objects in them
+	std::size_t skipped{0}; // objects passed for having no shape of their layer's kind
 	std::vector<std::string> failed; // layers of the package which couldn't be read or written, with the reason
 };
 // the layers of the package of a county turned into its files in the folder; false with the reason where the package
-// can't be read at all
-bool ConvertPackage(std::span<std::uint8_t const> Zip, std::string_view Folder, std::string_view Teryt, Summary &Out, std::string &Error);
-// whether the package of the county was turned into its files there already
+// can't be read, any of its layers failed, or Stopped (asked between the layers and within them) said to stop. The county
+// is marked as turned only when all of it was
+bool ConvertPackage(std::span<std::uint8_t const> Zip, std::string_view Folder, std::string_view Teryt, Summary &Out, std::string &Error, std::function<bool()> const &Stopped = {});
+// whether the package of the county was turned whole into files of the version read now
 bool Converted(std::string_view Folder, std::string_view Teryt);
 
 // the package of a county fetched and turned into its files, in a thread of its own. It fetches nothing for a county
@@ -156,6 +171,7 @@ class Fetch
 
   private:
 	void Run(std::string const &Folder, std::string const &Teryt);
+	Stage Work(std::string const &Folder, std::string const &Teryt, Summary &Made, std::string &Error);
 
 	std::jthread m_thread;
 	std::atomic<Stage> m_stage{Stage::idle};

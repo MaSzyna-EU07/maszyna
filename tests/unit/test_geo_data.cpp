@@ -264,6 +264,30 @@ TEST_CASE("geo data: the pieces of a line in two rectangles side by side meet at
 	CHECK(back.front().parts.front().front() == points[1]);
 }
 
+TEST_CASE("geo data: a segment running through two rectangles is cut at the very same point of the edge they share")
+{
+	// one segment longer than both rectangles together: it crosses three edges, and the one in the middle is worked out
+	// for each rectangle apart
+	std::vector<glm::dvec2> const points{{-100.37, 13.713}, {600.91, 233.319}};
+	geo_data::Box const west{{0.0, 0.0}, {250.0, 250.0}};
+	geo_data::Box const east{{250.0, 0.0}, {500.0, 250.0}};
+	auto const left{geo_data::Cut(lineOf(points), geo_data::Shape::line, west)};
+	auto const right{geo_data::Cut(lineOf(points), geo_data::Shape::line, east)};
+	auto const back{geo_data::Cut(lineOf({points[1], points[0]}), geo_data::Shape::line, east)};
+	REQUIRE(left.size() == 1);
+	REQUIRE(right.size() == 1);
+	REQUIRE(back.size() == 1);
+	REQUIRE(left.front().parts.front().size() == 2);
+	REQUIRE(right.front().parts.front().size() == 2);
+	CHECK(left.front().parts.front().front().x == 0.0);
+	CHECK(left.front().parts.front().back().x == 250.0);
+	CHECK(left.front().parts.front().back() == right.front().parts.front().front());
+	CHECK(left.front().parts.front().back() == back.front().parts.front().back());
+	CHECK(right.front().parts.front().back().x == 500.0);
+	// a segment passing the rectangle by gives nothing
+	CHECK(geo_data::Cut(lineOf({{-100.0, 300.0}, {600.0, 260.0}}), geo_data::Shape::line, west).empty());
+}
+
 TEST_CASE("geo data: a line which leaves a rectangle and comes back is two pieces, one wholly inside comes as it is")
 {
 	geo_data::Box const box{{0.0, 0.0}, {100.0, 100.0}};
@@ -296,6 +320,15 @@ TEST_CASE("geo data: an area is cut to the rectangle, its hole with it; one besi
 	CHECK(outer.size() == 5);
 	CHECK(std::ranges::all_of(outer, [](glm::dvec2 const &Point) { return Point.x >= 50.0 && Point.x <= 100.0 && Point.y >= 50.0 && Point.y <= 100.0; }));
 	CHECK(cut.front().parts[1].size() == 4);
+
+	// a rectangle lying in a hole of the area has nothing of it, one the hole only reaches into has what's left
+	geo_data::Feature forest;
+	forest.parts.push_back({{0.0, 0.0}, {1000.0, 0.0}, {1000.0, 1000.0}, {0.0, 1000.0}, {0.0, 0.0}});
+	forest.parts.push_back({{200.0, 200.0}, {800.0, 200.0}, {800.0, 800.0}, {200.0, 800.0}, {200.0, 200.0}}); // a lake
+	CHECK(geo_data::Cut(forest, geo_data::Shape::area, geo_data::Box{{300.0, 300.0}, {550.0, 550.0}}).empty());
+	auto const shore{geo_data::Cut(forest, geo_data::Shape::area, geo_data::Box{{100.0, 300.0}, {350.0, 550.0}})};
+	REQUIRE(shore.size() == 1);
+	CHECK(shore.front().parts.size() == 2);
 
 	geo_data::Box const beside{{0.0, 0.0}, {40.0, 40.0}};
 	CHECK(geo_data::Cut(area, geo_data::Shape::area, beside).empty());
@@ -425,15 +458,95 @@ TEST_CASE("geo data: a package which can't be read is refused, a layer of it whi
 	CHECK_FALSE(geo_data::ConvertPackage(bytesOf(cut), scratch.path(), "0219", made, error));
 	CHECK_FALSE(geo_data::Converted(scratch.path(), "0219"));
 
+	// a layer which can't be read: the others are written, but the county isn't marked, so it's fetched again
 	made = geo_data::Summary{};
-	REQUIRE(geo_data::ConvertPackage(bytesOf(zip), scratch.path(), "0219", made, error));
+	CHECK_FALSE(geo_data::ConvertPackage(bytesOf(zip), scratch.path(), "0219", made, error));
+	CHECK(error.find("BUWT_P") != std::string::npos);
 	CHECK(made.layers == 1);
 	REQUIRE(made.failed.size() == 1);
 	CHECK(made.failed.front().starts_with("BUWT_P"));
+	CHECK_FALSE(geo_data::Converted(scratch.path(), "0219"));
+	CHECK(std::filesystem::exists(geo_data::LayerPath(scratch.path(), "0219", "SULN_L")));
 
 	// a package of layers the editor reads none of
 	made = geo_data::Summary{};
 	auto const other{zipOf({{"x__OT_ADJA_A.xml", "anything", false}})};
 	CHECK_FALSE(geo_data::ConvertPackage(bytesOf(other), scratch.path(), "0221", made, error));
 	CHECK_FALSE(geo_data::Converted(scratch.path(), "0221"));
+}
+
+TEST_CASE("geo data: a county is marked only by a mark of the version read, written whole")
+{
+	test::scratch_folder const scratch{"geo_data_mark"};
+	auto const zip{zipOf({{"x__OT_SULN_L.xml", powerLines(), false}})};
+	geo_data::Summary made;
+	std::string error;
+	REQUIRE(geo_data::ConvertPackage(bytesOf(zip), scratch.path(), "0219", made, error));
+	REQUIRE(geo_data::Converted(scratch.path(), "0219"));
+	auto const mark{scratch.path() + "/0219/package.txt"};
+	// an empty mark, as a full disk leaves it, and one of files of another version
+	std::ofstream{mark, std::ios::trunc}.close();
+	CHECK_FALSE(geo_data::Converted(scratch.path(), "0219"));
+	std::ofstream{mark, std::ios::trunc} << "geo 0\n";
+	CHECK_FALSE(geo_data::Converted(scratch.path(), "0219"));
+}
+
+TEST_CASE("geo data: told to stop, the turning of a package ends without the mark and without a failed layer")
+{
+	test::scratch_folder const scratch{"geo_data_stop"};
+	auto const zip{zipOf({{"x__OT_SULN_L.xml", powerLines(), false}, {"x__OT_BUWT_P.xml", powerLines(), false}})};
+	geo_data::Summary made;
+	std::string error;
+	// stopped from the start: nothing is written
+	CHECK_FALSE(geo_data::ConvertPackage(bytesOf(zip), scratch.path(), "0219", made, error, [] { return true; }));
+	CHECK(made.layers == 0);
+	CHECK(made.failed.empty());
+	CHECK_FALSE(geo_data::Converted(scratch.path(), "0219"));
+	// stopped after the first layer: that one is written, the county not marked
+	int asked{0};
+	made = geo_data::Summary{};
+	CHECK_FALSE(geo_data::ConvertPackage(bytesOf(zip), scratch.path(), "0219", made, error, [&asked] { return ++asked > 1; }));
+	CHECK(made.layers == 1);
+	CHECK(made.failed.empty());
+	CHECK_FALSE(geo_data::Converted(scratch.path(), "0219"));
+	// a long layer is left in the middle
+	std::string members;
+	for (int i = 0; i < 3000; ++i)
+		members += member("SULN_L", "\t\t\t<ot:rodzaj>SN</ot:rodzaj>\n", curve("100 900 200 950"));
+	std::vector<geo_data::Feature> read;
+	geo_data::ReadWatch watch;
+	watch.stopped = [&read] { return read.size() >= 2000; };
+	CHECK_FALSE(geo_data::ReadLayer(collection(members), *geo_data::LayerOf("SULN_L"), read, error, watch));
+	CHECK(read.size() < 3000);
+}
+
+TEST_CASE("geo data: objects without a shape are counted, numbers which aren't coordinates and another layout refused")
+{
+	auto const *layer{geo_data::LayerOf("SULN_L")};
+	REQUIRE(layer != nullptr);
+	std::vector<geo_data::Feature> read;
+	std::string error;
+	std::size_t skipped{0};
+	geo_data::ReadWatch watch;
+	watch.skipped = &skipped;
+	// one good line, one with no geometry, one with a coordinate no map of Poland has
+	auto const text{collection(member("SULN_L", "", curve("100 900 200 950")) + member("SULN_L", "", "") + member("SULN_L", "", curve("100 900 2e9 950")))};
+	REQUIRE(geo_data::ReadLayer(text, *layer, read, error, watch));
+	CHECK(read.size() == 1);
+	CHECK(skipped == 2);
+	// the members written another way: not an empty layer
+	read.clear();
+	auto const other{collection("<gml:featureMembers><ot:OT_SULN_L gml:id=\"a\"></ot:OT_SULN_L></gml:featureMembers>")};
+	CHECK_FALSE(geo_data::ReadLayer(other, *layer, read, error));
+	// a layer the county has nothing of is an empty one
+	CHECK(geo_data::ReadLayer(collection(""), *layer, read, error));
+	CHECK(read.empty());
+}
+
+TEST_CASE("geo data: an object reaching farther than a county isn't written")
+{
+	test::scratch_folder const scratch{"geo_data_far"};
+	std::string error;
+	CHECK_FALSE(geo_data::WriteLayerFile(scratch.path() + "/far.geo", geo_data::Shape::line, {lineOf({{0.0, 0.0}, {900000.0, 900000.0}})}, error));
+	CHECK(geo_data::WriteLayerFile(scratch.path() + "/near.geo", geo_data::Shape::line, {lineOf({{0.0, 0.0}, {60000.0, 60000.0}})}, error));
 }
