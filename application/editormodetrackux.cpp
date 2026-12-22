@@ -301,213 +301,53 @@ void editor_mode::draw_track_lines() const
 	}
 }
 
-void editor_mode::draw_track_labels() const
+namespace
 {
-	auto const metres{ortho_metres_per_pixel()};
-	if (false == m_track_labels || metres <= 0.0 || metres > kLabelsTo)
-		return;
-	auto const &io{ImGui::GetIO()};
-	screen_projection const projection;
-	glm::dvec2 const centre{Global.pCamera.Pos.x, Global.pCamera.Pos.z};
-	auto const reach{0.5 * metres * std::hypot(static_cast<double>(io.DisplaySize.x), static_cast<double>(io.DisplaySize.y))};
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const low{editor_ui::view_min()};
-	auto const high{editor_ui::view_max()};
-	struct track_label
+struct track_label
+{
+	int rank;
+	double order;
+	glm::dvec3 point;
+	std::string text;
+	ImU32 colour;
+};
+
+// the screen in cells, the ones the tracks are drawn over marked: a label keeps off them when it can
+struct label_grid
+{
+	static constexpr float cell{8.0f};
+	glm::vec2 low;
+	glm::vec2 high;
+	int columns;
+	int rows;
+	std::vector<char> covered;
+
+	label_grid(glm::vec2 const &Low, glm::vec2 const &High)
+	    : low{Low}, high{High}, columns{std::max(1, static_cast<int>((High.x - Low.x) / cell) + 1)}, rows{std::max(1, static_cast<int>((High.y - Low.y) / cell) + 1)},
+	      covered(static_cast<std::size_t>(columns) * rows, 0)
 	{
-		int rank;
-		double order;
-		glm::dvec3 point;
-		std::string text;
-		ImU32 colour;
-	};
-	std::vector<track_label> labels;
-	// the screen in cells, the ones the tracks are drawn over marked: a label keeps off them when it can
-	float constexpr cell{8.0f};
-	auto const columns{std::max(1, static_cast<int>((high.x - low.x) / cell) + 1)};
-	auto const rows{std::max(1, static_cast<int>((high.y - low.y) / cell) + 1)};
-	std::vector<char> covered(static_cast<std::size_t>(columns) * rows, 0);
-	auto const cell_of = [&](float const X, float const Y, int &Column, int &Row) {
+	}
+	bool cell_of(float const X, float const Y, int &Column, int &Row) const
+	{
 		Column = static_cast<int>((X - low.x) / cell);
 		Row = static_cast<int>((Y - low.y) / cell);
 		return Column >= 0 && Row >= 0 && Column < columns && Row < rows;
-	};
-	// one label for a curve, from its first transition curve to its last, and one for a row of straights in line, not one for each
-	// of their paths: the paths of a curve are pieces of it, a piece of a transition curve has no radius of its own to name
-	std::unordered_set<TTrack const *> labelled;
-	auto const plain = [&](TTrack const *Other) { return Other != nullptr && Other->eType == tt_Normal && rail(*Other) && false == Other->m_paths.empty(); };
-	auto const heading = [](TTrack const &Other) { return plan_of(Other.m_paths.front().points[segment_data::point::end] - Other.m_paths.front().points[segment_data::point::start]); };
-	auto const own_turn = [](TTrack const &Other, bool const Forward) {
-		bezier const curve{Other.m_paths.front()};
-		auto const begin{plan_of(curve.first(0.0))};
-		auto const finish{plan_of(curve.first(1.0))};
-		if (glm::length(begin) < 1e-9 || glm::length(finish) < 1e-9)
-			return 0.0;
-		auto const turn{geometry::signed_angle(glm::normalize(begin), glm::normalize(finish))};
-		return Forward ? turn : -turn;
-	};
-	// the paths joined in a row with the one given, both ways, as long as each next one belongs with it; each with the flag of being
-	// gone along from its start
-	auto const row = [&](TTrack &Track, std::function<bool(TTrack const &, bool)> const &Belongs) {
-		std::deque<std::pair<TTrack *, bool>> run{{&Track, true}};
-		auto const known = [&](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
-		for (auto const throughend : {true, false})
-		{
-			TTrack const *previous{&Track};
-			TTrack *current{throughend ? Track.trNext : Track.trPrev};
-			while (plain(current) && false == known(current) && false == labelled.contains(current))
-			{
-				auto const entersatstart{current->trPrev == previous};
-				if (false == entersatstart && current->trNext != previous)
-					break;
-				if (false == Belongs(*current, throughend == entersatstart))
-					break;
-				if (throughend)
-					run.emplace_back(current, entersatstart);
-				else
-					run.emplace_front(current, false == entersatstart);
-				previous = current;
-				current = entersatstart ? current->trNext : current->trPrev;
-			}
-		}
-		return std::vector<std::pair<TTrack *, bool>>{run.begin(), run.end()};
-	};
-	// the curve as the plan reads it: the radius of the arc, of each arc of a compound one, the transition curves and the cant
-	auto const curve_text = [](editor_track::curve const &Curve) {
-		if (Curve.designed.has_value() && Curve.designed->spirals)
-			return format("2xL %.0f  R %.0f", Curve.transition_in, Curve.radius);
-		std::string text{"R "};
-		if (Curve.compound && Curve.arcs.size() >= 2)
-			for (std::size_t i = 0; i < Curve.arcs.size(); ++i)
-				text += format(i == 0 ? "%.0f" : "/%.0f", Curve.arcs[i].radius);
-		else
-			text += format("%.0f", Curve.radius);
-		if (Curve.transition_in >= 0.5 || Curve.transition_out >= 0.5)
-			text += std::abs(Curve.transition_in - Curve.transition_out) < 0.5 ? format("  L %.0f", Curve.transition_in) : format("  L %.0f/%.0f", Curve.transition_in, Curve.transition_out);
-		// the arcs of a compound curve kept with its design have each a cant of their own: all shown where they aren't the same
-		auto const cants{Curve.designed.has_value() && Curve.compound ? alignment::compound_cants(*Curve.designed) : std::vector<double>{}};
-		if (std::any_of(cants.begin(), cants.end(), [&](double const Cant) { return std::abs(Cant - cants.front()) >= 0.5; }))
-			for (std::size_t i = 0; i < cants.size(); ++i)
-				text += format(i == 0 ? "  h %.0f" : "/%.0f", cants[i]);
-		else if (Curve.cant >= 0.5)
-			text += format("  h %.0f", Curve.cant);
-		return text;
-	};
-	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || false == rail(*track) || track->m_paths.empty())
-			continue;
-		bezier const first{track->m_paths.front()};
-		if (false == plan_near(first, centre, reach))
-			continue;
-		for (auto const &path : track->m_paths)
-		{
-			bezier const curve{path};
-			auto const count{std::clamp(static_cast<int>(curve.plan_length() / (metres * cell)), 2, 256)};
-			ImVec2 previous;
-			bool known{false};
-			for (int k = 0; k <= count; ++k)
-			{
-				ImVec2 at;
-				if (false == projection.project(curve.point(static_cast<double>(k) / count), at))
-				{
-					known = false;
-					continue;
-				}
-				if (known)
-				{
-					auto const steps{std::max(1, static_cast<int>(std::max(std::abs(at.x - previous.x), std::abs(at.y - previous.y)) / cell * 2.0f))};
-					for (int step = 0; step <= steps; ++step)
-					{
-						auto const t{static_cast<float>(step) / steps};
-						int column;
-						int row;
-						if (cell_of(previous.x + (at.x - previous.x) * t, previous.y + (at.y - previous.y) * t, column, row))
-							covered[static_cast<std::size_t>(row) * columns + column] = 1;
-					}
-				}
-				previous = at;
-				known = true;
-			}
-		}
-		if (track->eType == tt_Switch)
-		{
-			auto text{name_of(*track)};
-			if (auto const record{switch_store::of(*track)})
-				text += "  " + switch_store::label(*record);
-			labels.emplace_back(0, 0.0, first.point(0.0), text, IM_COL32(255, 220, 120, 255));
-			continue;
-		}
-		if (labelled.contains(track) || false == plain(track))
-			continue;
-		auto const straight{editor_track::is_straight(*track, m_straights.tolerance)};
-		std::vector<std::pair<TTrack *, bool>> run;
-		if (straight)
-		{
-			// the straights in line: the next one parallel to this one, a bend between them is the end of the row
-			auto const along{heading(*track)};
-			run = row(*track, [this, &heading, &along](TTrack const &Other, bool) {
-				auto const other{heading(Other)};
-				return editor_track::is_straight(Other, m_straights.tolerance) && glm::length(along) > 1e-6 && glm::length(other) > 1e-6 &&
-				       std::abs(geometry::cross(glm::normalize(along), glm::normalize(other))) < 0.002;
-			});
-		}
-		else
-		{
-			// the pieces of a curve turning the same way: one turning the other way starts a curve of its own
-			auto const side{own_turn(*track, true)};
-			run = row(*track, [&](TTrack const &Other, bool const Forward) { return false == editor_track::is_straight(Other, m_straights.tolerance) && own_turn(Other, Forward) * side >= 0.0; });
-		}
-		double length{0.0};
-		for (auto const &member : run)
-		{
-			labelled.insert(member.first);
-			length += bezier{member.first->m_paths.front()}.plan_length();
-		}
-		if (length < 0.5)
-			continue;
-		// the point of the row so far along it; the label in its middle
-		auto const along_row = [&](double const Distance) {
-			glm::dvec3 point{first.point(0.5)};
-			auto left{Distance};
-			for (auto const &[member, forward] : run)
-			{
-				bezier const piece{member->m_paths.front()};
-				auto const span{piece.plan_length()};
-				if (left <= span || &member == &run.back().first)
-				{
-					auto const share{std::clamp(span > 1e-6 ? left / span : 0.5, 0.0, 1.0)};
-					point = piece.point(forward ? share : 1.0 - share);
-					break;
-				}
-				left -= span;
-			}
-			return point;
-		};
-		auto const middle{along_row(length * 0.5)};
-		if (straight)
-		{
-			labels.emplace_back(2, -length, middle, format(STR_C("straight %.0f m"), length), IM_COL32(200, 215, 230, 225));
-			continue;
-		}
-		// a track bent by hand, as an S between two points dragged, has no radius to read: its length alone
-		editor_track::curve shape;
-		if (editor_track::analyse_curve(run, m_route.design.norms.gauge, shape) && shape.radius >= 0.5 && shape.radius <= 50000.0)
-		{
-			labels.emplace_back(1, shape.radius, middle, curve_text(shape), IM_COL32(235, 235, 235, 240));
-			// the tracks of the transition curves told apart from the arc, each transition by a label of its own in its middle; two
-			// meeting at the radius are both of the curve
-			for (auto const &[transition, at] : {std::pair{shape.transition_in, shape.transition_in * 0.5}, std::pair{shape.transition_out, length - shape.transition_out * 0.5}})
-				if (transition >= 0.5 && transition < length)
-					labels.emplace_back(2, -transition, along_row(at), format(STR_C("transition L %.0f m"), transition), IM_COL32(150, 205, 255, 235));
-		}
-		else
-			labels.emplace_back(2, -length, middle, format("L %.0f m", length), IM_COL32(235, 235, 235, 240));
 	}
-	std::sort(labels.begin(), labels.end(), [](track_label const &A, track_label const &B) { return A.rank != B.rank ? A.rank < B.rank : A.order < B.order; });
-	// each label where it reads best: beside its track if it's free there, else moved out to the nearest room, a line leading back
-	std::vector<std::pair<ImVec2, ImVec2>> taken;
-	auto const tracks_under = [&](ImVec2 const &From, ImVec2 const &To) {
+	// the cells under a line of the screen marked
+	void cover_line(ImVec2 const &previous, ImVec2 const &at)
+	{
+		auto const steps{std::max(1, static_cast<int>(std::max(std::abs(at.x - previous.x), std::abs(at.y - previous.y)) / cell * 2.0f))};
+		for (int step = 0; step <= steps; ++step)
+		{
+			auto const t{static_cast<float>(step) / steps};
+			int column;
+			int row;
+			if (cell_of(previous.x + (at.x - previous.x) * t, previous.y + (at.y - previous.y) * t, column, row))
+				covered[static_cast<std::size_t>(row) * columns + column] = 1;
+		}
+	}
+	int tracks_under(ImVec2 const &From, ImVec2 const &To) const
+	{
 		int count{0};
 		for (int down = 0; From.y + cell * static_cast<float>(down) <= To.y + cell * 0.5f; ++down)
 			for (int across = 0; From.x + cell * static_cast<float>(across) <= To.x + cell * 0.5f; ++across)
@@ -520,21 +360,229 @@ void editor_mode::draw_track_labels() const
 					count += covered[static_cast<std::size_t>(row) * columns + column];
 			}
 		return count;
-	};
-	constexpr std::array kRings{0.0f, 26.0f, 42.0f, 62.0f, 86.0f, 116.0f, 150.0f};
-	int constexpr kDirections{16};
-	for (auto const &label : labels)
+	}
+};
+
+// the cells the paths of the track are drawn over marked
+void cover_track(label_grid &grid, screen_projection const &projection, TTrack const &track, double const metres)
+{
+	for (auto const &path : track.m_paths)
 	{
-		ImVec2 at;
-		if (false == projection.project(label.point, at) || at.x < low.x || at.y < low.y || at.x > high.x || at.y > high.y)
-			continue;
-		auto const size{ImGui::CalcTextSize(label.text.c_str())};
-		auto const width{size.x + 8.0f};
-		auto const height{size.y + 4.0f};
-		ImVec2 const nearest{at.x, at.y - 10.0f - height * 0.5f};
+		bezier const curve{path};
+		auto const count{std::clamp(static_cast<int>(curve.plan_length() / (metres * label_grid::cell)), 2, 256)};
+		ImVec2 previous;
+		bool known{false};
+		for (int k = 0; k <= count; ++k)
+		{
+			ImVec2 at;
+			if (false == projection.project(curve.point(static_cast<double>(k) / count), at))
+			{
+				known = false;
+				continue;
+			}
+			if (known)
+				grid.cover_line(previous, at);
+			previous = at;
+			known = true;
+		}
+	}
+}
+
+using track_run = std::vector<std::pair<TTrack *, bool>>; // the tracks of a row, each with the flag of being gone along from its start
+
+bool plain_track(TTrack const *Other)
+{
+	return Other != nullptr && Other->eType == tt_Normal && rail(*Other) && false == Other->m_paths.empty();
+}
+
+glm::dvec2 chord_of(TTrack const &Other)
+{
+	return plan_of(Other.m_paths.front().points[segment_data::point::end] - Other.m_paths.front().points[segment_data::point::start]);
+}
+
+double own_turn(TTrack const &Other, bool const Forward)
+{
+	bezier const curve{Other.m_paths.front()};
+	auto const begin{plan_of(curve.first(0.0))};
+	auto const finish{plan_of(curve.first(1.0))};
+	if (glm::length(begin) < 1e-9 || glm::length(finish) < 1e-9)
+		return 0.0;
+	auto const turn{geometry::signed_angle(glm::normalize(begin), glm::normalize(finish))};
+	return Forward ? turn : -turn;
+}
+
+// the radius of the arc, of each arc of a compound one
+std::string curve_radii_text(editor_track::curve const &Curve)
+{
+	std::string text;
+	if (Curve.compound && Curve.arcs.size() >= 2)
+		for (std::size_t i = 0; i < Curve.arcs.size(); ++i)
+			text += format(i == 0 ? "%.0f" : "/%.0f", Curve.arcs[i].radius);
+	else
+		text += format("%.0f", Curve.radius);
+	return text;
+}
+
+std::string curve_cants_text(editor_track::curve const &Curve)
+{
+	std::string text;
+	// the arcs of a compound curve kept with its design have each a cant of their own: all shown where they aren't the same
+	auto const cants{Curve.designed.has_value() && Curve.compound ? alignment::compound_cants(*Curve.designed) : std::vector<double>{}};
+	if (std::any_of(cants.begin(), cants.end(), [&cants](double const Cant) { return std::abs(Cant - cants.front()) >= 0.5; }))
+		for (std::size_t i = 0; i < cants.size(); ++i)
+			text += format(i == 0 ? "  h %.0f" : "/%.0f", cants[i]);
+	else if (Curve.cant >= 0.5)
+		text += format("  h %.0f", Curve.cant);
+	return text;
+}
+
+// the curve as the plan reads it: the radius of the arc, of each arc of a compound one, the transition curves and the cant
+std::string curve_text(editor_track::curve const &Curve)
+{
+	if (Curve.designed.has_value() && Curve.designed->spirals)
+		return format("2xL %.0f  R %.0f", Curve.transition_in, Curve.radius);
+	std::string text{"R "};
+	text += curve_radii_text(Curve);
+	if (Curve.transition_in >= 0.5 || Curve.transition_out >= 0.5)
+		text += std::abs(Curve.transition_in - Curve.transition_out) < 0.5 ? format("  L %.0f", Curve.transition_in) : format("  L %.0f/%.0f", Curve.transition_in, Curve.transition_out);
+	text += curve_cants_text(Curve);
+	return text;
+}
+
+// the point of the row so far along it; the one given for a row of no paths
+glm::dvec3 along_row(track_run const &run, glm::dvec3 point, double const Distance)
+{
+	auto left{Distance};
+	for (auto const &[member, forward] : run)
+	{
+		bezier const piece{member->m_paths.front()};
+		auto const span{piece.plan_length()};
+		if (left <= span || &member == &run.back().first)
+		{
+			auto const share{std::clamp(span > 1e-6 ? left / span : 0.5, 0.0, 1.0)};
+			point = piece.point(forward ? share : 1.0 - share);
+			break;
+		}
+		left -= span;
+	}
+	return point;
+}
+
+// the labels of the tracks gathered
+struct track_labeller
+{
+	editor_track::straight_tolerance const &tolerance;
+	double gauge;
+	std::vector<track_label> labels;
+	// one label for a curve, from its first transition curve to its last, and one for a row of straights in line, not one for each
+	// of their paths: the paths of a curve are pieces of it, a piece of a transition curve has no radius of its own to name
+	std::unordered_set<TTrack const *> labelled;
+
+	// the row made longer past one end of the track, as long as each next one belongs with it
+	void extend_row(std::deque<std::pair<TTrack *, bool>> &run, TTrack &Track, bool const throughend, std::function<bool(TTrack const &, bool)> const &Belongs) const
+	{
+		auto const known = [&run](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
+		TTrack const *previous{&Track};
+		TTrack *current{throughend ? Track.trNext : Track.trPrev};
+		while (plain_track(current) && false == known(current) && false == labelled.contains(current))
+		{
+			auto const entersatstart{current->trPrev == previous};
+			if (false == entersatstart && current->trNext != previous)
+				break;
+			if (false == Belongs(*current, throughend == entersatstart))
+				break;
+			if (throughend)
+				run.emplace_back(current, entersatstart);
+			else
+				run.emplace_front(current, false == entersatstart);
+			previous = current;
+			current = entersatstart ? current->trNext : current->trPrev;
+		}
+	}
+	// the paths joined in a row with the one given, both ways, as long as each next one belongs with it; each with the flag of being
+	// gone along from its start
+	track_run row(TTrack &Track, std::function<bool(TTrack const &, bool)> const &Belongs) const
+	{
+		std::deque<std::pair<TTrack *, bool>> run{{&Track, true}};
+		for (auto const throughend : {true, false})
+			extend_row(run, Track, throughend, Belongs);
+		return {run.begin(), run.end()};
+	}
+	track_run row_of(TTrack &track, bool const straight) const
+	{
+		if (straight)
+		{
+			// the straights in line: the next one parallel to this one, a bend between them is the end of the row
+			auto const along{chord_of(track)};
+			return row(track, [this, &along](TTrack const &Other, bool) {
+				auto const other{chord_of(Other)};
+				return editor_track::is_straight(Other, tolerance) && glm::length(along) > 1e-6 && glm::length(other) > 1e-6 &&
+				       std::abs(geometry::cross(glm::normalize(along), glm::normalize(other))) < 0.002;
+			});
+		}
+		// the pieces of a curve turning the same way: one turning the other way starts a curve of its own
+		auto const side{own_turn(track, true)};
+		return row(track, [this, side](TTrack const &Other, bool const Forward) { return false == editor_track::is_straight(Other, tolerance) && own_turn(Other, Forward) * side >= 0.0; });
+	}
+	void label_switch(TTrack const &track)
+	{
+		auto text{name_of(track)};
+		if (auto const record{switch_store::of(track)})
+			text += "  " + switch_store::label(*record);
+		labels.emplace_back(0, 0.0, bezier{track.m_paths.front()}.point(0.0), text, IM_COL32(255, 220, 120, 255));
+	}
+	void label_curve(track_run const &run, glm::dvec3 const &halfway, double const length)
+	{
+		auto const middle{along_row(run, halfway, length * 0.5)};
+		// a track bent by hand, as an S between two points dragged, has no radius to read: its length alone
+		editor_track::curve shape;
+		if (editor_track::analyse_curve(run, gauge, shape) && shape.radius >= 0.5 && shape.radius <= 50000.0)
+		{
+			labels.emplace_back(1, shape.radius, middle, curve_text(shape), IM_COL32(235, 235, 235, 240));
+			// the tracks of the transition curves told apart from the arc, each transition by a label of its own in its middle; two
+			// meeting at the radius are both of the curve
+			for (auto const &[transition, at] : {std::pair{shape.transition_in, shape.transition_in * 0.5}, std::pair{shape.transition_out, length - shape.transition_out * 0.5}})
+				if (transition >= 0.5 && transition < length)
+					labels.emplace_back(2, -transition, along_row(run, halfway, at), format(STR_C("transition L %.0f m"), transition), IM_COL32(150, 205, 255, 235));
+		}
+		else
+			labels.emplace_back(2, -length, middle, format("L %.0f m", length), IM_COL32(235, 235, 235, 240));
+	}
+	// the label of the straight or of the curve the track belongs to
+	void label_row(TTrack &track)
+	{
+		auto const straight{editor_track::is_straight(track, tolerance)};
+		auto const run{row_of(track, straight)};
+		double length{0.0};
+		for (auto const &member : run)
+		{
+			labelled.insert(member.first);
+			length += bezier{member.first->m_paths.front()}.plan_length();
+		}
+		if (length < 0.5)
+			return;
+		auto const halfway{bezier{track.m_paths.front()}.point(0.5)};
+		if (straight)
+			labels.emplace_back(2, -length, along_row(run, halfway, length * 0.5), format(STR_C("straight %.0f m"), length), IM_COL32(200, 215, 230, 225));
+		else
+			label_curve(run, halfway, length);
+	}
+};
+
+// where the labels go, each where it reads best: beside its track if it's free there, else moved out to the nearest room
+struct label_placer
+{
+	label_grid const &grid;
+	std::vector<std::pair<ImVec2, ImVec2>> taken;
+
+	// room for a label of that size in the view, the nearest of it to the point given; false: none
+	bool place(ImVec2 const &nearest, float const width, float const height, ImVec2 &from, ImVec2 &to)
+	{
+		auto const &low{grid.low};
+		auto const &high{grid.high};
+		constexpr std::array kRings{0.0f, 26.0f, 42.0f, 62.0f, 86.0f, 116.0f, 150.0f};
+		int constexpr kDirections{16};
 		auto best{std::numeric_limits<float>::max()};
-		ImVec2 from;
-		ImVec2 to;
 		for (auto const ring : kRings)
 			for (int k = 0; k < (ring > 0.0f ? kDirections : 1); ++k)
 			{
@@ -544,9 +592,9 @@ void editor_mode::draw_track_labels() const
 				ImVec2 const b{middle.x + width * 0.5f, middle.y + height * 0.5f};
 				if (a.x < low.x || a.y < low.y || b.x > high.x || b.y > high.y)
 					continue;
-				if (std::any_of(taken.begin(), taken.end(), [&](auto const &Rect) { return a.x < Rect.second.x + 4.0f && b.x > Rect.first.x - 4.0f && a.y < Rect.second.y + 2.0f && b.y > Rect.first.y - 2.0f; }))
+				if (std::any_of(taken.begin(), taken.end(), [&a, &b](auto const &Rect) { return a.x < Rect.second.x + 4.0f && b.x > Rect.first.x - 4.0f && a.y < Rect.second.y + 2.0f && b.y > Rect.first.y - 2.0f; }))
 					continue;
-				auto const cost{ring + 5.0f * static_cast<float>(tracks_under(a, b))};
+				auto const cost{ring + 5.0f * static_cast<float>(grid.tracks_under(a, b))};
 				if (cost < best)
 				{
 					best = cost;
@@ -555,18 +603,71 @@ void editor_mode::draw_track_labels() const
 				}
 			}
 		if (best == std::numeric_limits<float>::max())
-			continue;
+			return false;
 		taken.emplace_back(from, to);
-		ImVec2 const middle{(from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f};
-		if (std::hypot(middle.x - nearest.x, middle.y - nearest.y) > 1.0f)
-		{
-			ImVec2 const end{std::clamp(at.x, from.x, to.x), std::clamp(at.y, from.y, to.y)};
-			auto const lead{(label.colour & 0x00ffffffu) | (170u << 24)};
-			drawlist->AddLine(at, end, lead, 1.0f);
-			drawlist->AddCircleFilled(at, 2.5f, lead);
-		}
-		drawlist->AddRectFilled(from, to, IM_COL32(0, 0, 0, 165), 3.0f);
-		drawlist->AddText(ImVec2(from.x + 4.0f, from.y + 2.0f), label.colour, label.text.c_str());
+		return true;
+	}
+};
+
+// the label in its place, a line leading back to its track from one moved out
+void draw_placed_label(ImDrawList *drawlist, track_label const &label, ImVec2 const &at, ImVec2 const &nearest, ImVec2 const &from, ImVec2 const &to)
+{
+	ImVec2 const middle{(from.x + to.x) * 0.5f, (from.y + to.y) * 0.5f};
+	if (std::hypot(middle.x - nearest.x, middle.y - nearest.y) > 1.0f)
+	{
+		ImVec2 const end{std::clamp(at.x, from.x, to.x), std::clamp(at.y, from.y, to.y)};
+		auto const lead{(label.colour & 0x00ffffffu) | (170u << 24)};
+		drawlist->AddLine(at, end, lead, 1.0f);
+		drawlist->AddCircleFilled(at, 2.5f, lead);
+	}
+	drawlist->AddRectFilled(from, to, IM_COL32(0, 0, 0, 165), 3.0f);
+	drawlist->AddText(ImVec2(from.x + 4.0f, from.y + 2.0f), label.colour, label.text.c_str());
+}
+} // namespace
+
+void editor_mode::draw_track_labels() const
+{
+	auto const metres{ortho_metres_per_pixel()};
+	if (false == m_track_labels || metres <= 0.0 || metres > kLabelsTo)
+		return;
+	auto const &io{ImGui::GetIO()};
+	screen_projection const projection;
+	glm::dvec2 const centre{Global.pCamera.Pos.x, Global.pCamera.Pos.z};
+	auto const reach{0.5 * metres * std::hypot(static_cast<double>(io.DisplaySize.x), static_cast<double>(io.DisplaySize.y))};
+	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	auto const low{editor_ui::view_min()};
+	auto const high{editor_ui::view_max()};
+	label_grid grid{low, high};
+	track_labeller labeller{m_straights.tolerance, m_route.design.norms.gauge, {}, {}};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == rail(*track) || track->m_paths.empty())
+			continue;
+		bezier const first{track->m_paths.front()};
+		if (false == plan_near(first, centre, reach))
+			continue;
+		cover_track(grid, projection, *track, metres);
+		if (track->eType == tt_Switch)
+			labeller.label_switch(*track);
+		else if (false == labeller.labelled.contains(track) && plain_track(track))
+			labeller.label_row(*track);
+	}
+	auto &labels{labeller.labels};
+	std::sort(labels.begin(), labels.end(), [](track_label const &A, track_label const &B) { return A.rank != B.rank ? A.rank < B.rank : A.order < B.order; });
+	label_placer placer{grid, {}};
+	for (auto const &label : labels)
+	{
+		ImVec2 at;
+		if (false == projection.project(label.point, at) || at.x < low.x || at.y < low.y || at.x > high.x || at.y > high.y)
+			continue;
+		auto const size{ImGui::CalcTextSize(label.text.c_str())};
+		auto const width{size.x + 8.0f};
+		auto const height{size.y + 4.0f};
+		ImVec2 const nearest{at.x, at.y - 10.0f - height * 0.5f};
+		ImVec2 from;
+		ImVec2 to;
+		if (placer.place(nearest, width, height, from, to))
+			draw_placed_label(drawlist, label, at, nearest, from, to);
 	}
 }
 
