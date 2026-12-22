@@ -2681,78 +2681,249 @@ void editor_mode::draw_switch_problem(switch_problem const &Problem) const
 		label({io.MousePos.x + 20.0f, io.MousePos.y + 26.0f}, Problem.text);
 }
 
-void editor_mode::draw_build_overlay() const
+namespace
 {
-	screen_projection const projection;
-	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
-	// over a dark edge: the light colours of the tracks being built stay seen over the light base map of the top view too
-	auto const drawpath = [&](segment_data const &Path, ImU32 const Color) {
-		for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 6.0f}, std::pair{Color, 3.0f}})
-			for (auto const &piece : Path.pieces.empty() ? std::vector<segment_data>{Path} : Path.pieces)
-			{
-				bezier const curve{piece};
-				auto previous{curve.point(0.0)};
-				for (int i = 1; i <= 24; ++i)
-				{
-					auto const next{curve.point(i / 24.0)};
-					projection.line(drawlist, previous, next, colour, width);
-					previous = next;
-				}
-			}
-	};
-	// the track being laid as its two rails: their axes 1.5 m apart, the gauge and the head of a rail, at the height of the path
-	auto const kRailAxes{1.5};
-	auto const drawrails = [&](segment_data const &Path, ImU32 const Color) {
-		for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 4.0f}, std::pair{Color, 2.0f}})
-			for (auto const &piece : Path.pieces.empty() ? std::vector<segment_data>{Path} : Path.pieces)
-			{
-				bezier const curve{piece};
-				auto const rail_at = [&](double const T, double const Side) {
-					auto const tangent{plan_of(curve.first(T))};
-					if (glm::length(tangent) < 1e-9)
-						return curve.point(T);
-					auto const across{glm::normalize(glm::dvec2{-tangent.y, tangent.x}) * (Side * 0.5 * kRailAxes)};
-					return curve.point(T) + glm::dvec3{across.x, 0.0, across.y};
-				};
-				for (auto const side : {-1.0, 1.0})
-				{
-					auto previous{rail_at(0.0, side)};
-					for (int i = 1; i <= 24; ++i)
-					{
-						auto const next{rail_at(i / 24.0, side)};
-						projection.line(drawlist, previous, next, colour, width);
-						previous = next;
-					}
-				}
-			}
-	};
-	// a circle on the ground as wide as the rails are apart, around the point; a few pixels across at least, seen from far
-	auto const drawwidth = [&](glm::dvec3 const &Point, ImU32 const Color) {
-		ImVec2 centre;
-		if (false == projection.project(Point, centre))
-			return;
-		std::array<ImVec2, 24> outline;
-		auto seen{true};
-		for (std::size_t i = 0; i < outline.size() && seen; ++i)
+// m between the axes of the two rails: the gauge and the head of a rail
+double constexpr kRailAxes{1.5};
+
+// over a dark edge: the light colours of the tracks being built stay seen over the light base map of the top view too
+void draw_path_line(screen_projection const &projection, ImDrawList *drawlist, segment_data const &Path, ImU32 const Color)
+{
+	for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 6.0f}, std::pair{Color, 3.0f}})
+		for (auto const &piece : Path.pieces.empty() ? std::vector<segment_data>{Path} : Path.pieces)
 		{
-			auto const angle{2.0 * glm::pi<double>() * static_cast<double>(i) / outline.size()};
-			seen = projection.project(Point + glm::dvec3{std::cos(angle), 0.0, std::sin(angle)} * (0.5 * kRailAxes), outline[i]);
+			bezier const curve{piece};
+			auto previous{curve.point(0.0)};
+			for (int i = 1; i <= 24; ++i)
+			{
+				auto const next{curve.point(i / 24.0)};
+				projection.line(drawlist, previous, next, colour, width);
+				previous = next;
+			}
 		}
-		auto const dot{false == seen || std::hypot(outline[0].x - centre.x, outline[0].y - centre.y) < 4.0f};
-		for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 4.0f}, std::pair{Color, 2.0f}})
+}
+
+// a point of the rail on the Side of the axis of the path
+glm::dvec3 rail_point(bezier const &curve, double const T, double const Side)
+{
+	auto const tangent{plan_of(curve.first(T))};
+	if (glm::length(tangent) < 1e-9)
+		return curve.point(T);
+	auto const across{glm::normalize(glm::dvec2{-tangent.y, tangent.x}) * (Side * 0.5 * kRailAxes)};
+	return curve.point(T) + glm::dvec3{across.x, 0.0, across.y};
+}
+
+// both rails of a piece of the path
+void draw_piece_rails(screen_projection const &projection, ImDrawList *drawlist, bezier const &curve, ImU32 const colour, float const width)
+{
+	for (auto const side : {-1.0, 1.0})
+	{
+		auto previous{rail_point(curve, 0.0, side)};
+		for (int i = 1; i <= 24; ++i)
 		{
-			if (dot)
-				drawlist->AddCircle(centre, 4.0f, colour, 16, width);
-			else
-				drawlist->AddPolyline(outline.data(), static_cast<int>(outline.size()), colour, ImDrawFlags_Closed, width);
+			auto const next{rail_point(curve, i / 24.0, side)};
+			projection.line(drawlist, previous, next, colour, width);
+			previous = next;
 		}
-	};
-	// a slip is selected whole: all its tracks with the one picked
-	if (auto const *selected{selected_track()}; selected != nullptr && false == m_switch.slide.active)
-		if (auto const slip{slip_of(*selected)})
-			for (auto const *part : slip->parts)
-				for (auto const &path : part->m_paths)
-					drawpath(path, overlay_color::highlight);
+	}
+}
+
+// the track being laid as its two rails, at the height of the path
+void draw_path_rails(screen_projection const &projection, ImDrawList *drawlist, segment_data const &Path, ImU32 const Color)
+{
+	for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 4.0f}, std::pair{Color, 2.0f}})
+		for (auto const &piece : Path.pieces.empty() ? std::vector<segment_data>{Path} : Path.pieces)
+			draw_piece_rails(projection, drawlist, bezier{piece}, colour, width);
+}
+
+// a circle on the ground as wide as the rails are apart, around the point; a few pixels across at least, seen from far
+void draw_track_width(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &Point, ImU32 const Color)
+{
+	ImVec2 centre;
+	if (false == projection.project(Point, centre))
+		return;
+	std::array<ImVec2, 24> outline;
+	auto seen{true};
+	for (std::size_t i = 0; i < outline.size() && seen; ++i)
+	{
+		auto const angle{2.0 * glm::pi<double>() * static_cast<double>(i) / outline.size()};
+		seen = projection.project(Point + glm::dvec3{std::cos(angle), 0.0, std::sin(angle)} * (0.5 * kRailAxes), outline[i]);
+	}
+	auto const dot{false == seen || std::hypot(outline[0].x - centre.x, outline[0].y - centre.y) < 4.0f};
+	for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 4.0f}, std::pair{Color, 2.0f}})
+	{
+		if (dot)
+			drawlist->AddCircle(centre, 4.0f, colour, 16, width);
+		else
+			drawlist->AddPolyline(outline.data(), static_cast<int>(outline.size()), colour, ImDrawFlags_Closed, width);
+	}
+}
+
+// whether a dot of the overlay is drawn at the point: in the 3D view only near the camera, where they can be told apart, from above all
+// of them; Screen receives where
+bool dot_seen(screen_projection const &projection, glm::dvec3 const &Point, glm::dvec3 const &eye, ImVec2 &Screen)
+{
+	auto const &display{ImGui::GetIO().DisplaySize};
+	auto const reached{Global.EditorOrtho || glm::distance(Point, eye) <= kDotsRange};
+	return reached && projection.project(Point, Screen) && Screen.x >= 0.0f && Screen.y >= 0.0f && Screen.x <= display.x && Screen.y <= display.y;
+}
+
+// the joints at the ends of the paths of the track
+void draw_joint_dots(screen_projection const &projection, ImDrawList *drawlist, TTrack const &track, glm::dvec3 const &eye)
+{
+	for (auto const &path : track.m_paths)
+		for (auto const point : {segment_data::point::start, segment_data::point::end})
+		{
+			ImVec2 screen;
+			if (dot_seen(projection, path.points[point], eye, screen))
+				drawlist->AddCircleFilled(screen, 3.5f, kJointColor);
+		}
+}
+
+// the switches and the inserts of the connection planned, and the tracks crossing in it
+void draw_connection_plan(screen_projection const &projection, ImDrawList *drawlist, connection::result const &plan)
+{
+	for (auto const &entry : plan.switches)
+		for (auto const &path : entry.paths)
+			draw_path_line(projection, drawlist, path, overlay_color::marked);
+	for (auto const &insert : plan.inserts)
+		draw_path_line(projection, drawlist, insert, overlay_color::grip);
+	if (plan.crossing)
+		for (int i = 0; i < 4; i += 2)
+		{
+			segment_data path;
+			path.points[segment_data::point::start] = plan.ends[i];
+			path.points[segment_data::point::end] = plan.ends[i + 1];
+			draw_path_line(projection, drawlist, path, overlay_color::grip);
+		}
+}
+
+ImU32 connection_colour(bool const valid, connection::result const &plan)
+{
+	if (false == valid)
+		return overlay_color::invalid;
+	return plan.warning.empty() ? overlay_color::highlight : overlay_color::warning;
+}
+
+// the lines told of a switch bent, in a box beside the point
+void draw_readout_box(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &Point, std::vector<std::pair<std::string, ImU32>> const &Lines)
+{
+	ImVec2 screen;
+	if (false == projection.project(Point, screen))
+		return;
+	auto const wrap{460.0f};
+	auto height{0.0f};
+	auto width{0.0f};
+	for (auto const &[text, colour] : Lines)
+	{
+		auto const size{ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap)};
+		height += size.y + 2.0f;
+		width = std::max(width, size.x);
+	}
+	ImVec2 corner{screen.x + 24.0f, screen.y + 24.0f};
+	drawlist->AddRectFilled({corner.x - 6.0f, corner.y - 4.0f}, {corner.x + width + 6.0f, corner.y + height + 4.0f}, IM_COL32(10, 20, 30, 215), 4.0f);
+	for (auto const &[text, colour] : Lines)
+	{
+		drawlist->AddText(ImGui::GetFont(), ImGui::GetFontSize(), corner, colour, text.c_str(), nullptr, wrap);
+		corner.y += ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap).y + 2.0f;
+	}
+}
+
+// a radius counted positive the way the line turns, the other way with a minus
+std::string curvature_text(double const Curvature)
+{
+	return std::abs(Curvature) < 2e-5 ? std::string{STR_C("straight")} : format("%.0f m", 1.0 / Curvature);
+}
+
+// a text beside a point of the line laid
+void draw_line_label(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &Point, std::string const &Text, ImU32 const Colour)
+{
+	ImVec2 screen;
+	if (false == projection.project(Point, screen))
+		return;
+	auto const size{ImGui::CalcTextSize(Text.c_str())};
+	drawlist->AddRectFilled(ImVec2(screen.x + 6.0f, screen.y - 8.0f), ImVec2(screen.x + 14.0f + size.x, screen.y + 8.0f), IM_COL32(0, 0, 0, 180), 3.0f);
+	drawlist->AddText(ImVec2(screen.x + 10.0f, screen.y - 8.0f), Colour, Text.c_str());
+}
+
+// the straights the next bend slides along, dashed
+void draw_lay_guides(screen_projection const &projection, ImDrawList *drawlist, std::vector<std::pair<glm::dvec3, glm::dvec3>> const &guides)
+{
+	for (auto const &[from, to] : guides)
+	{
+		auto const length{plan_distance(from, to)};
+		auto const dashes{std::clamp(static_cast<int>(length / 4.0), 1, 400)};
+		for (int k = 0; k < dashes; k += 2)
+			projection.line(drawlist, glm::mix(from, to, static_cast<double>(k) / dashes), glm::mix(from, to, static_cast<double>(k + 1) / dashes), IM_COL32(255, 255, 255, 150), 1.5f);
+	}
+}
+
+// the straight or the curve of the pieces from i on told in its middle, with the sharpest radius of a curve; gives the piece after it
+std::size_t draw_lay_run(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview, std::size_t const i)
+{
+	auto const radius{piece_plan_radius(preview[i])};
+	bool const curved{radius >= 0.5};
+	std::size_t j{i + 1};
+	double length{bezier{preview[i]}.plan_length()};
+	double sharpest{radius};
+	for (; j < preview.size(); ++j)
+	{
+		auto const next{piece_plan_radius(preview[j])};
+		if ((next >= 0.5) != curved)
+			break;
+		length += bezier{preview[j]}.plan_length();
+		if (curved && next < sharpest)
+			sharpest = next;
+	}
+	double along{0.0};
+	glm::dvec3 middle{bezier{preview[i]}.point(0.5)};
+	for (std::size_t k = i; k < j; ++k)
+	{
+		auto const piece{bezier{preview[k]}.plan_length()};
+		if (along + piece >= length * 0.5)
+		{
+			middle = bezier{preview[k]}.point(piece > 1e-6 ? std::clamp((length * 0.5 - along) / piece, 0.0, 1.0) : 0.5);
+			break;
+		}
+		along += piece;
+	}
+	ImVec2 screen;
+	if (projection.project(middle, screen))
+	{
+		auto const label{curved ? format("R %.0f", sharpest) : std::string{STR_C("straight")}};
+		auto const size{ImGui::CalcTextSize(label.c_str())};
+		drawlist->AddRectFilled(ImVec2(screen.x + 6.0f, screen.y - 8.0f), ImVec2(screen.x + 14.0f + size.x, screen.y + 8.0f), IM_COL32(0, 0, 0, 180), 3.0f);
+		drawlist->AddText(ImVec2(screen.x + 10.0f, screen.y - 8.0f), curved ? overlay_color::marked : overlay_color::highlight, label.c_str());
+	}
+	return j;
+}
+
+// the colour of how far the line laid is from a point clicked along a curve
+ImU32 departure_colour(double const off)
+{
+	if (off < 0.0)
+		return overlay_color::grip;
+	if (off <= 0.1)
+		return IM_COL32(90, 220, 110, 255);
+	return off <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255);
+}
+} // namespace
+
+// a slip is selected whole: all its tracks with the one picked
+void editor_mode::draw_slip_selected(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const *selected{selected_track()};
+	if (selected == nullptr || m_switch.slide.active)
+		return;
+	if (auto const slip{slip_of(*selected)})
+		for (auto const *part : slip->parts)
+			for (auto const &path : part->m_paths)
+				draw_path_line(projection, drawlist, path, overlay_color::highlight);
+}
+
+// where the path under the cursor would be split
+void editor_mode::draw_split_spot(screen_projection const &projection, ImDrawList *drawlist) const
+{
 	// none while a point is dragged: there is nothing to split then
 	if (m_track_tab == track_tab::path && false == m_lay.active && false == m_track_gizmo_using && false == m_point_drag.active && false == m_handle_drag.active)
 		if (auto const spot{split_spot()}; spot.track != nullptr)
@@ -2764,417 +2935,400 @@ void editor_mode::draw_build_overlay() const
 				drawlist->AddText({at.x + 9.0f, at.y - 18.0f}, overlay_color::highlight, std::format("{}: {}", editor_commands::key_text(editor_commands::command::tracks_split), STR_C("split here")).c_str());
 			}
 		}
+}
+
+void editor_mode::draw_track_joints(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &eye) const
+{
 	auto const &display{ImGui::GetIO().DisplaySize};
-	// in the 3D view only near the camera, where they can be told apart; from above all of them
-	glm::dvec3 const eye{Global.pCamera.Pos};
-	auto const in_reach = [&](glm::dvec3 const &Point) { return Global.EditorOrtho || glm::distance(Point, eye) <= kDotsRange; };
 	// far out the joints of the pieces would cover the tracks, only the free ends are told
 	auto const joints{false == Global.EditorOrtho || display.y <= 0.0f || 2.0 * static_cast<double>(Global.EditorOrthoExtent) / display.y <= 1.0};
+	if (m_track_tab == track_tab::catenary || false == joints)
+		return;
 	for (auto const *track : simulation::Paths.sequence())
 	{
-		if (m_track_tab == track_tab::catenary)
-			break;
-		if (false == joints)
-			break;
 		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
 			continue;
-		for (auto const &path : track->m_paths)
-			for (auto const point : {segment_data::point::start, segment_data::point::end})
-			{
-				ImVec2 screen;
-				if (in_reach(path.points[point]) && projection.project(path.points[point], screen) && screen.x >= 0.0f && screen.y >= 0.0f && screen.x <= display.x && screen.y <= display.y)
-					drawlist->AddCircleFilled(screen, 3.5f, kJointColor);
-			}
+		draw_joint_dots(projection, drawlist, *track, eye);
 	}
-	// the ends joined to nothing, where a train would run off
+}
+
+// the ends joined to nothing, where a train would run off
+void editor_mode::draw_loose_ends(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &eye) const
+{
 	for (auto const &point : free_end_points(eye, Global.EditorOrtho ? std::max(kDotsRange, static_cast<double>(Global.EditorOrthoExtent) * 2.0) : kDotsRange))
 	{
 		ImVec2 screen;
-		if (in_reach(point) && projection.project(point, screen) && screen.x >= 0.0f && screen.y >= 0.0f && screen.x <= display.x && screen.y <= display.y)
+		if (dot_seen(projection, point, eye, screen))
 		{
 			drawlist->AddCircleFilled(screen, 5.0f, kFreeEndColor);
 			drawlist->AddCircle(screen, 5.0f, IM_COL32(0, 0, 0, 160), 12, 1.0f);
 		}
 	}
-	if (m_extend.active)
+}
+
+// the track dragged out of a free end: into another one, over to the track beside, or as far as the cursor
+void editor_mode::draw_extend_overlay(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	if (m_extend.track != nullptr)
+		draw_free_ends(m_extend.track, m_extend.track->iCategoryFlag & 15, {m_extend.track});
+	crossover_plan plan;
+	editor_track::snap_target target;
+	if (extend_snap(target))
 	{
-		if (m_extend.track != nullptr)
-			draw_free_ends(m_extend.track, m_extend.track->iCategoryFlag & 15, {m_extend.track});
-		crossover_plan plan;
-		editor_track::snap_target target;
-		if (extend_snap(target))
+		ImVec2 screen;
+		if (projection.project(target.position, screen))
+			drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
+		for (auto const &piece : extend_preview())
+			draw_path_line(projection, drawlist, piece, overlay_color::marked);
+	}
+	else if (plan_crossover(plan))
+	{
+		for (auto const &piece : plan.paths)
+			draw_path_line(projection, drawlist, piece, overlay_color::marked);
+		for (auto const &piece : plan.inserts)
+			draw_path_line(projection, drawlist, piece, overlay_color::grip);
+	}
+	else
+	{
+		for (auto const &piece : extend_preview())
+			draw_path_line(projection, drawlist, piece, overlay_color::marked);
+	}
+}
+
+// what letting go there makes, by the cursor
+void editor_mode::draw_connection_label(screen_projection const &projection, ImDrawList *drawlist, std::string const &Text, ImU32 const Colour) const
+{
+	ImVec2 screen;
+	if (false == projection.project(m_switch.mouse, screen))
+		return;
+	auto const size{ImGui::CalcTextSize(Text.c_str())};
+	drawlist->AddRectFilled(ImVec2(screen.x + 14.0f, screen.y + 10.0f), ImVec2(screen.x + 22.0f + size.x, screen.y + 14.0f + size.y), IM_COL32(0, 0, 0, 180), 3.0f);
+	drawlist->AddText(ImVec2(screen.x + 18.0f, screen.y + 12.0f), Colour, Text.c_str());
+}
+
+// what's told of the connection dragged: what it makes, or why it doesn't fit
+std::string editor_mode::connection_told(bool const valid, connection::result const &plan) const
+{
+	if (valid)
+		return connection_readout(plan);
+	return plan.error.empty() ? std::string{STR_C("Drag onto the other track")} : plan.error;
+}
+
+// the connection of the tracks the switch being placed makes
+void editor_mode::draw_connection_placing(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	connection::request request;
+	connection::result plan;
+	// over a crossover there already, the double or the scissors one made with it
+	auto const valid{m_switch.partner != nullptr ? plan_partner_connection(request, plan) : plan_connection(request, plan)};
+	if (valid)
+		draw_connection_plan(projection, drawlist, plan);
+	else
+		for (auto const &piece : switch_preview())
+			draw_path_line(projection, drawlist, piece, overlay_color::invalid);
+	draw_connection_label(projection, drawlist, connection_told(valid, plan), connection_colour(valid, plan));
+}
+
+// where the slip goes for a click there, before the click
+void editor_mode::draw_slip_offer(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &line{m_straights.current};
+	auto const cursor{cursor_on_straight(line)};
+	auto const along{std::clamp(line.along(cursor), 0.0, line.length)};
+	if (plan_distance(line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * along, cursor) <= kSwitchReach)
+	{
+		slip_plan plan;
+		auto const valid{plan_double_slip(line, cursor, m_switch.templates[m_switch.armed], plan)};
+		std::string text{plan.problem};
+		glm::dvec3 marker{cursor};
+		ImU32 colour{overlay_color::invalid};
+		// with nothing crossing here the slip is dragged out with its crossing track
+		if (false == valid && plan.lone)
 		{
-			ImVec2 screen;
-			if (projection.project(target.position, screen))
-				drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
-			for (auto const &piece : extend_preview())
-				drawpath(piece, overlay_color::marked);
+			colour = overlay_color::highlight;
+			text = STR_C("Press and drag: the slip with its crossing track, through the quarter of the cursor");
 		}
-		else if (plan_crossover(plan))
+		else if (valid && plan.replaces != nullptr)
 		{
-			for (auto const &piece : plan.paths)
-				drawpath(piece, overlay_color::marked);
-			for (auto const &piece : plan.inserts)
-				drawpath(piece, overlay_color::grip);
+			marker = plan.replaces->location();
+			colour = overlay_color::highlight;
+			text = STR_C("Press and drag: this double slip is replaced by the one chosen");
 		}
-		else
+		else if (valid)
 		{
-			for (auto const &piece : extend_preview())
-				drawpath(piece, overlay_color::marked);
+			for (int i = 0; i < 4; i += 2)
+			{
+				segment_data path;
+				path.points[segment_data::point::start] = plan.points[i];
+				path.points[segment_data::point::end] = plan.points[i + 1];
+				draw_path_line(projection, drawlist, path, overlay_color::marked);
+			}
+			marker = {plan.crossing.x, line.start.y + line.grade * plan.alongfirst, plan.crossing.y};
+			colour = overlay_color::highlight;
+			text = plan.note.empty() ? std::string{STR_C("Press and drag: it goes here")} : plan.note;
+		}
+		ImVec2 screen;
+		if (projection.project(marker, screen))
+		{
+			drawlist->AddCircle(screen, 12.0f, colour, 20, 2.5f);
+			drawlist->AddText({screen.x + 16.0f, screen.y - 8.0f}, colour, text.c_str());
 		}
 	}
-	// what letting go there makes, by the cursor
-	auto const connection_label = [&](std::string const &Text, ImU32 const Colour) {
+}
+
+// the track the switch laid on from a free end leads into the free end the cursor is at, or why it can't
+void editor_mode::draw_free_bend_target(screen_projection const &projection, ImDrawList *drawlist, free_bend const &bend, std::vector<std::pair<std::string, ImU32>> &lines)
+{
+	if (bend.problem.empty())
+		lines.emplace_back(link_summary(bend.target, bend.link, editor_track::branch_radius(bend.paths[bend.diverging ? 1 : 0])), IM_COL32(255, 60, 255, 255));
+	else
+		lines.emplace_back(bend.problem, overlay_color::invalid);
+	ImVec2 screen;
+	if (projection.project(bend.target.position, screen))
+		drawlist->AddCircle(screen, 14.0f, bend.problem.empty() ? IM_COL32(255, 60, 255, 255) : overlay_color::invalid, 20, 3.0f);
+}
+
+// laid on from a free end: bent, the radius of the main track and the way of the diverging one, the track into the free end the
+// cursor is at, the norms; from an end of a switch, the change of the curvature from it
+void editor_mode::draw_free_switch_readout(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview) const
+{
+	// few lines: the radii, the track into the free end, the warnings; what the keys do the bar at the bottom tells
+	std::vector<std::pair<std::string, ImU32>> lines;
+	if (free_bend bend; free_switch_bend(bend))
+	{
+		if (bend.radius > 0.0)
+			lines.emplace_back(format(bend.side == bend.turn ? STR_C("one-sided: main R %.0f m, diverging R %.0f m") : STR_C("two-sided: main R %.0f m, diverging R %.0f m"), bend.radius, editor_track::branch_radius(bend.paths[1])),
+			                   IM_COL32(255, 170, 40, 255));
+		if (bend.target.track != nullptr)
+			draw_free_bend_target(projection, drawlist, bend, lines);
+		for (auto const &warning : bend.report.warnings)
+			lines.emplace_back(warning, overlay_color::invalid);
+	}
+	for (auto const &warning : free_switch_exits(preview))
+		lines.emplace_back(warning, overlay_color::invalid);
+	if (false == lines.empty())
+		draw_readout_box(projection, drawlist, m_switch.point, lines);
+}
+
+// into a curve: the ends of the cant ramps, what the start was drawn to, the radii at the ends of the switch and the norms
+void editor_mode::draw_curved_switch_readout(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview) const
+{
+	auto const &tool{m_switch};
+	auto const points{frame_points(tool.frame)};
+	for (auto const end : switch_curve::ramp_ends(points))
+	{
+		auto const sample{sample_at(tool.frame, end)};
+		glm::dvec3 const across{-sample.tangent.y * 2.5, 0.0, sample.tangent.x * 2.5};
+		projection.line(drawlist, sample.position - across, sample.position + across, IM_COL32(255, 170, 40, 255), 3.0f);
 		ImVec2 screen;
-		if (false == projection.project(m_switch.mouse, screen))
-			return;
-		auto const size{ImGui::CalcTextSize(Text.c_str())};
-		drawlist->AddRectFilled(ImVec2(screen.x + 14.0f, screen.y + 10.0f), ImVec2(screen.x + 22.0f + size.x, screen.y + 14.0f + size.y), IM_COL32(0, 0, 0, 180), 3.0f);
-		drawlist->AddText(ImVec2(screen.x + 18.0f, screen.y + 12.0f), Colour, Text.c_str());
+		if (projection.project(sample.position + across, screen))
+			drawlist->AddText({screen.x + 4.0f, screen.y - 7.0f}, IM_COL32(255, 170, 40, 255), STR_C("ramp"));
+	}
+	int forward;
+	int side;
+	curved_switch_pose(forward, side);
+	std::string snapped;
+	std::vector<std::string> notes;
+	std::vector<std::string> warnings;
+	std::vector<std::pair<std::string, ImU32>> lines;
+	double station;
+	if (auto const &shape{tool.templates[tool.armed]}; shape.double_slip)
+	{
+		// a slip bent: the radii of its tracks and its slip curves, its middle where the station is
+		curved_slip plan;
+		plan_curved_slip(shape, forward, side, plan);
+		snapped = plan.snapped;
+		station = plan.middle;
+		auto const report{curved_slip_report(plan, shape.type)};
+		for (auto const &line : slip_report_lines(report))
+			lines.emplace_back(line, IM_COL32(255, 255, 255, 235));
+		notes = report.notes;
+		warnings = report.warnings;
+	}
+	else
+	{
+		station = curved_switch_start(forward, &snapped);
+		auto const report{curved_switch_report(preview, m_switch.frame, station, forward)};
+		if (report.curved)
+		{
+			lines.emplace_back(format(STR_C("main track R %s at the start, %s at the end"), curvature_text(report.main_start).c_str(), curvature_text(report.main_end).c_str()), IM_COL32(255, 255, 255, 235));
+			lines.emplace_back(format(STR_C("diverging track R %s at the start, %s at the end"), curvature_text(report.branch_start).c_str(), curvature_text(report.branch_end).c_str()), IM_COL32(255, 255, 255, 235));
+		}
+		lines.emplace_back(format(STR_C("cant %.0f mm at the start, %.0f mm at the end"), report.cant_start, report.cant_end), IM_COL32(255, 255, 255, 235));
+		notes = report.notes;
+		warnings = report.warnings;
+	}
+	if (false == snapped.empty())
+		lines.emplace(lines.begin(), snapped, IM_COL32(255, 170, 40, 255));
+	for (auto const &note : notes)
+		lines.emplace_back(note, IM_COL32(170, 200, 230, 235));
+	for (auto const &warning : warnings)
+		lines.emplace_back(warning, overlay_color::invalid);
+	draw_readout_box(projection, drawlist, sample_at(tool.frame, station).position, lines);
+}
+
+// the free end the diverging track of the switch being placed leads into, or why it can't
+void editor_mode::draw_switch_link(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	switch_link plan;
+	auto const linked{plan_switch_link(plan)};
+	ImVec2 screen;
+	if (plan.target.track != nullptr && projection.project(plan.target.position, screen))
+	{
+		drawlist->AddCircle(screen, 14.0f, linked ? IM_COL32(255, 60, 255, 255) : overlay_color::invalid, 20, 3.0f);
+		if (false == linked && false == plan.reason.empty())
+			drawlist->AddText({screen.x + 18.0f, screen.y - 8.0f}, overlay_color::invalid, plan.reason.c_str());
+	}
+}
+
+// the switch being placed with what's told of it
+void editor_mode::draw_switch_placing(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const preview{switch_preview()};
+	for (auto const &piece : preview)
+		draw_path_line(projection, drawlist, piece, overlay_color::marked);
+	// moved back onto the straight or into the curve, or too long for it: what's in the way blinks
+	if (auto const problem{switch_drag_problem()})
+		draw_switch_problem(*problem);
+	if (m_switch.free && preview.size() >= 2)
+		draw_free_switch_readout(projection, drawlist, preview);
+	if (m_switch.curved && m_switch.connection < 0 && preview.size() >= 2)
+		draw_curved_switch_readout(projection, drawlist, preview);
+	draw_switch_link(projection, drawlist);
+}
+
+// the curves of the line laid by the points: the bends eased, the curves traced, in the colour of a warning where they don't meet
+// the norms; the length of the straights between them
+void editor_mode::draw_lay_curve_labels(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &plan{m_lay.plan};
+	for (auto const &curve : plan.shape.curves)
+		if (curve.vertex >= 0 && curve.vertex < static_cast<int>(plan.shape.vertex_chainages.size()))
+			draw_line_label(projection, drawlist, alignment::evaluate(plan.shape, plan.shape.vertex_chainages[curve.vertex]).position, curve_label(curve, laying_norms()),
+			                alignment::meets_norms(curve, plan.design) ? overlay_color::marked : overlay_color::warning);
+	for (auto const &e : plan.shape.elements)
+		if (e.kind == alignment::element_kind::straight && e.length >= 20.0)
+			draw_line_label(projection, drawlist, alignment::evaluate(plan.shape, e.chainage + e.length * 0.5).position, format(STR_C("straight %.0f m"), e.length), overlay_color::highlight);
+}
+
+// how far the line laid is from the point clicked along a curve, -1 for any other
+double editor_mode::lay_departure(glm::dvec3 const &Point) const
+{
+	for (auto const &trace : m_lay.plan.traces)
+		for (std::size_t k = 0; k < trace.points.size() && k < trace.offsets.size(); ++k)
+			if (glm::distance(trace.points[k], Point) < 1e-6)
+				return std::abs(trace.offsets[k]);
+	return -1.0;
+}
+
+// the points clicked and the straights from one to the next
+void editor_mode::draw_lay_points(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &lay{m_lay};
+	for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 120), 3.0f}, std::pair{IM_COL32(255, 255, 255, 160), 1.0f}})
+		for (std::size_t i = 0; i + 1 < lay.points.size(); ++i)
+			projection.line(drawlist, lay.points[i], lay.points[i + 1], colour, width);
+	// the bends of straights as squares, the points along a curve as dots in the colour of how far the line laid is from them
+	for (std::size_t i = 0; i < lay.points.size(); ++i)
+	{
+		ImVec2 screen;
+		if (false == projection.project(lay.points[i], screen))
+			continue;
+		// the start of the line as wide as the track
+		if (i == 0)
+		{
+			draw_track_width(projection, drawlist, lay.points[i], overlay_color::grip);
+			continue;
+		}
+		if (i < lay.modes.size() && lay.modes[i] == lay_mode::curve)
+		{
+			auto const off{lay_departure(lay.points[i])};
+			drawlist->AddCircleFilled(screen, 4.5f, departure_colour(off));
+			drawlist->AddCircle(screen, 4.5f, IM_COL32(0, 0, 0, 170), 12, 1.5f);
+			continue;
+		}
+		drawlist->AddRectFilled(ImVec2(screen.x - 4.5f, screen.y - 4.5f), ImVec2(screen.x + 4.5f, screen.y + 4.5f), overlay_color::grip);
+		drawlist->AddRect(ImVec2(screen.x - 4.5f, screen.y - 4.5f), ImVec2(screen.x + 4.5f, screen.y + 4.5f), IM_COL32(0, 0, 0, 170), 0.0f, 0, 1.5f);
+	}
+}
+
+// the track being laid
+void editor_mode::draw_lay_overlay(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const &lay{m_lay};
+	auto const &plan{lay.plan};
+	auto const piece_colour = [&lay, &plan](segment_data const &Path) {
+		if (false == lay.preview_error.empty() && plan.shape.warnings.empty())
+			return overlay_color::warning;
+		return piece_plan_radius(Path) < 0.5 ? IM_COL32(255, 255, 255, 230) : overlay_color::marked;
 	};
+	for (auto const &piece : lay.preview)
+		draw_path_rails(projection, drawlist, piece, piece_colour(piece));
+	draw_lay_guides(projection, drawlist, plan.guides);
+	if (plan.shape.valid)
+		draw_lay_curve_labels(projection, drawlist);
+	std::size_t const n{plan.shape.valid ? 0 : lay.preview.size()};
+	std::size_t i{0};
+	while (i < n)
+		i = draw_lay_run(projection, drawlist, lay.preview, i);
+	draw_lay_points(projection, drawlist);
+	// the point the cursor would add along a curve
+	if (ImVec2 cursor; lay.mode == lay_mode::curve && false == lay.points.empty() && lay.mouse_snap.track == nullptr && projection.project(lay.mouse, cursor))
+		drawlist->AddCircle(cursor, 6.0f, departure_colour(lay_departure(lay.mouse)), 16, 2.0f);
+	ImVec2 screen;
+	if (lay.mouse_snap.track != nullptr && projection.project(lay.mouse_snap.position, screen))
+		drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
+	if (lay.start.track != nullptr && projection.project(lay.start.position, screen))
+		drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 60, 255, 255), 20, 2.0f);
+	if (lay.points.empty() && lay.mouse_snap.track == nullptr)
+		draw_cursor_ring(lay.mouse);
+	if (false == m_extend.active)
+		draw_free_ends(nullptr, kRailCategory, {});
+}
+
+// the piece of the straight shifted around an obstacle
+void editor_mode::draw_detour_overlay(screen_projection const &projection, ImDrawList *drawlist) const
+{
+	auto const outline{detour_outline()};
+	for (std::size_t i = 0; i + 1 < outline.size(); ++i)
+		projection.line(drawlist, outline[i], outline[i + 1], overlay_color::marked, 3.0f);
+	for (std::size_t i = 0; i < outline.size() && i < m_straights.detour.size(); ++i)
+	{
+		ImVec2 screen;
+		if (projection.project(outline[i], screen))
+			drawlist->AddCircleFilled(screen, 6.0f, overlay_color::invalid);
+	}
+}
+
+void editor_mode::draw_build_overlay() const
+{
+	screen_projection const projection;
+	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
+	draw_slip_selected(projection, drawlist);
+	draw_split_spot(projection, drawlist);
+	glm::dvec3 const eye{Global.pCamera.Pos};
+	draw_track_joints(projection, drawlist, eye);
+	draw_loose_ends(projection, drawlist, eye);
+	if (m_extend.active)
+		draw_extend_overlay(projection, drawlist);
 	if (m_switch.placing && m_switch.connection >= 0 && m_switch.curved)
 		// along a curve it's worked out as the switch is let go
-		connection_label(connection_name(m_switch.connection), overlay_color::highlight);
+		draw_connection_label(projection, drawlist, connection_name(m_switch.connection), overlay_color::highlight);
 	if (m_switch.placing && m_switch.connection >= 0 && false == m_switch.curved)
-	{
-		connection::request request;
-		connection::result plan;
-		// over a crossover there already, the double or the scissors one made with it
-		auto const valid{m_switch.partner != nullptr ? plan_partner_connection(request, plan) : plan_connection(request, plan)};
-		if (valid)
-		{
-			for (auto const &entry : plan.switches)
-				for (auto const &path : entry.paths)
-					drawpath(path, overlay_color::marked);
-			for (auto const &insert : plan.inserts)
-				drawpath(insert, overlay_color::grip);
-			if (plan.crossing)
-				for (int i = 0; i < 4; i += 2)
-				{
-					segment_data path;
-					path.points[segment_data::point::start] = plan.ends[i];
-					path.points[segment_data::point::end] = plan.ends[i + 1];
-					drawpath(path, overlay_color::grip);
-				}
-		}
-		else
-			for (auto const &piece : switch_preview())
-				drawpath(piece, overlay_color::invalid);
-		auto const text{valid ? connection_readout(plan) : plan.error.empty() ? std::string{STR_C("Drag onto the other track")} : plan.error};
-		connection_label(text, valid ? (plan.warning.empty() ? overlay_color::highlight : overlay_color::warning) : overlay_color::invalid);
-	}
+		draw_connection_placing(projection, drawlist);
 	else if (auto const *selected{selected_track()}; false == m_switch.placing && m_track_tab == track_tab::turnout && m_switch.connection < 0 && m_switch.armed >= 0 && m_switch.armed < static_cast<int>(m_switch.templates.size()) &&
 	                                                 m_switch.templates[m_switch.armed].double_slip && selected != nullptr && selected == m_straights.current_for && false == m_straights.current.tracks.empty() &&
 	                                                 false == ImGui::GetIO().WantCaptureMouse)
-	{
-		// where the slip goes for a click there, before the click
-		auto const &line{m_straights.current};
-		auto const cursor{cursor_on_straight(line)};
-		auto const along{std::clamp(line.along(cursor), 0.0, line.length)};
-		if (plan_distance(line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * along, cursor) <= kSwitchReach)
-		{
-			slip_plan plan;
-			auto const valid{plan_double_slip(line, cursor, m_switch.templates[m_switch.armed], plan)};
-			std::string text{plan.problem};
-			glm::dvec3 marker{cursor};
-			ImU32 colour{overlay_color::invalid};
-			// with nothing crossing here the slip is dragged out with its crossing track
-			if (false == valid && plan.lone)
-			{
-				colour = overlay_color::highlight;
-				text = STR_C("Press and drag: the slip with its crossing track, through the quarter of the cursor");
-			}
-			else if (valid && plan.replaces != nullptr)
-			{
-				marker = plan.replaces->location();
-				colour = overlay_color::highlight;
-				text = STR_C("Press and drag: this double slip is replaced by the one chosen");
-			}
-			else if (valid)
-			{
-				for (int i = 0; i < 4; i += 2)
-				{
-					segment_data path;
-					path.points[segment_data::point::start] = plan.points[i];
-					path.points[segment_data::point::end] = plan.points[i + 1];
-					drawpath(path, overlay_color::marked);
-				}
-				marker = {plan.crossing.x, line.start.y + line.grade * plan.alongfirst, plan.crossing.y};
-				colour = overlay_color::highlight;
-				text = plan.note.empty() ? std::string{STR_C("Press and drag: it goes here")} : plan.note;
-			}
-			ImVec2 screen;
-			if (projection.project(marker, screen))
-			{
-				drawlist->AddCircle(screen, 12.0f, colour, 20, 2.5f);
-				drawlist->AddText({screen.x + 16.0f, screen.y - 8.0f}, colour, text.c_str());
-			}
-		}
-	}
+		draw_slip_offer(projection, drawlist);
 	else if (m_switch.placing)
-	{
-		auto const preview{switch_preview()};
-		for (auto const &piece : preview)
-			drawpath(piece, overlay_color::marked);
-		// moved back onto the straight or into the curve, or too long for it: what's in the way blinks
-		if (auto const problem{switch_drag_problem()})
-			draw_switch_problem(*problem);
-		// the lines told of a switch bent, in a box beside the point
-		auto const readout_at = [&](glm::dvec3 const &Point, std::vector<std::pair<std::string, ImU32>> const &Lines) {
-			ImVec2 screen;
-			if (false == projection.project(Point, screen))
-				return;
-			auto const wrap{460.0f};
-			auto height{0.0f};
-			auto width{0.0f};
-			for (auto const &[text, colour] : Lines)
-			{
-				auto const size{ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap)};
-				height += size.y + 2.0f;
-				width = std::max(width, size.x);
-			}
-			ImVec2 corner{screen.x + 24.0f, screen.y + 24.0f};
-			drawlist->AddRectFilled({corner.x - 6.0f, corner.y - 4.0f}, {corner.x + width + 6.0f, corner.y + height + 4.0f}, IM_COL32(10, 20, 30, 215), 4.0f);
-			for (auto const &[text, colour] : Lines)
-			{
-				drawlist->AddText(ImGui::GetFont(), ImGui::GetFontSize(), corner, colour, text.c_str(), nullptr, wrap);
-				corner.y += ImGui::CalcTextSize(text.c_str(), nullptr, false, wrap).y + 2.0f;
-			}
-		};
-		// a radius counted positive the way the line turns, the other way with a minus
-		auto const radius = [](double const Curvature) { return std::abs(Curvature) < 2e-5 ? std::string{STR_C("straight")} : format("%.0f m", 1.0 / Curvature); };
-		// laid on from a free end: bent, the radius of the main track and the way of the diverging one, the track into the free end the
-		// cursor is at, the norms; from an end of a switch, the change of the curvature from it
-		if (m_switch.free && preview.size() >= 2)
-		{
-			// few lines: the radii, the track into the free end, the warnings; what the keys do the bar at the bottom tells
-			std::vector<std::pair<std::string, ImU32>> lines;
-			if (free_bend bend; free_switch_bend(bend))
-			{
-				if (bend.radius > 0.0)
-					lines.emplace_back(format(bend.side == bend.turn ? STR_C("one-sided: main R %.0f m, diverging R %.0f m") : STR_C("two-sided: main R %.0f m, diverging R %.0f m"), bend.radius, editor_track::branch_radius(bend.paths[1])),
-					                   IM_COL32(255, 170, 40, 255));
-				if (bend.target.track != nullptr)
-				{
-					lines.emplace_back(bend.problem.empty() ? link_summary(bend.target, bend.link, editor_track::branch_radius(bend.paths[bend.diverging ? 1 : 0])) : bend.problem, bend.problem.empty() ? IM_COL32(255, 60, 255, 255) : overlay_color::invalid);
-					ImVec2 screen;
-					if (projection.project(bend.target.position, screen))
-						drawlist->AddCircle(screen, 14.0f, bend.problem.empty() ? IM_COL32(255, 60, 255, 255) : overlay_color::invalid, 20, 3.0f);
-				}
-				for (auto const &warning : bend.report.warnings)
-					lines.emplace_back(warning, overlay_color::invalid);
-			}
-			for (auto const &warning : free_switch_exits(preview))
-				lines.emplace_back(warning, overlay_color::invalid);
-			if (false == lines.empty())
-				readout_at(m_switch.point, lines);
-		}
-		// into a curve: the ends of the cant ramps, what the start was drawn to, the radii at the ends of the switch and the norms
-		if (auto const &tool{m_switch}; tool.curved && tool.connection < 0 && preview.size() >= 2)
-		{
-			auto const points{frame_points(tool.frame)};
-			for (auto const end : switch_curve::ramp_ends(points))
-			{
-				auto const sample{sample_at(tool.frame, end)};
-				glm::dvec3 const across{-sample.tangent.y * 2.5, 0.0, sample.tangent.x * 2.5};
-				projection.line(drawlist, sample.position - across, sample.position + across, IM_COL32(255, 170, 40, 255), 3.0f);
-				ImVec2 screen;
-				if (projection.project(sample.position + across, screen))
-					drawlist->AddText({screen.x + 4.0f, screen.y - 7.0f}, IM_COL32(255, 170, 40, 255), STR_C("ramp"));
-			}
-			int forward;
-			int side;
-			curved_switch_pose(forward, side);
-			std::string snapped;
-			std::vector<std::string> notes;
-			std::vector<std::string> warnings;
-			std::vector<std::pair<std::string, ImU32>> lines;
-			double station;
-			if (auto const &shape{tool.templates[tool.armed]}; shape.double_slip)
-			{
-				// a slip bent: the radii of its tracks and its slip curves, its middle where the station is
-				curved_slip plan;
-				plan_curved_slip(shape, forward, side, plan);
-				snapped = plan.snapped;
-				station = plan.middle;
-				auto const report{curved_slip_report(plan, shape.type)};
-				for (auto const &line : slip_report_lines(report))
-					lines.emplace_back(line, IM_COL32(255, 255, 255, 235));
-				notes = report.notes;
-				warnings = report.warnings;
-			}
-			else
-			{
-				station = curved_switch_start(forward, &snapped);
-				auto const report{curved_switch_report(preview, m_switch.frame, station, forward)};
-				if (report.curved)
-				{
-					lines.emplace_back(format(STR_C("main track R %s at the start, %s at the end"), radius(report.main_start).c_str(), radius(report.main_end).c_str()), IM_COL32(255, 255, 255, 235));
-					lines.emplace_back(format(STR_C("diverging track R %s at the start, %s at the end"), radius(report.branch_start).c_str(), radius(report.branch_end).c_str()), IM_COL32(255, 255, 255, 235));
-				}
-				lines.emplace_back(format(STR_C("cant %.0f mm at the start, %.0f mm at the end"), report.cant_start, report.cant_end), IM_COL32(255, 255, 255, 235));
-				notes = report.notes;
-				warnings = report.warnings;
-			}
-			if (false == snapped.empty())
-				lines.emplace(lines.begin(), snapped, IM_COL32(255, 170, 40, 255));
-			for (auto const &note : notes)
-				lines.emplace_back(note, IM_COL32(170, 200, 230, 235));
-			for (auto const &warning : warnings)
-				lines.emplace_back(warning, overlay_color::invalid);
-			readout_at(sample_at(tool.frame, station).position, lines);
-		}
-		switch_link plan;
-		auto const linked{plan_switch_link(plan)};
-		ImVec2 screen;
-		if (plan.target.track != nullptr && projection.project(plan.target.position, screen))
-		{
-			drawlist->AddCircle(screen, 14.0f, linked ? IM_COL32(255, 60, 255, 255) : overlay_color::invalid, 20, 3.0f);
-			if (false == linked && false == plan.reason.empty())
-				drawlist->AddText({screen.x + 18.0f, screen.y - 8.0f}, overlay_color::invalid, plan.reason.c_str());
-		}
-	}
+		draw_switch_placing(projection, drawlist);
 	// a switch refused or laid elsewhere than dragged to: where and why, a while after it's let go
 	if (false == m_switch.placing && ImGui::GetTime() < m_switch_flash_until)
 		draw_switch_problem(m_switch_flash);
 	if (m_lay.active)
-	{
-		auto const &lay{m_lay};
-		auto const &plan{lay.plan};
-		auto const piece_colour = [&](segment_data const &Path) {
-			if (false == lay.preview_error.empty() && plan.shape.warnings.empty())
-				return overlay_color::warning;
-			return piece_plan_radius(Path) < 0.5 ? IM_COL32(255, 255, 255, 230) : overlay_color::marked;
-		};
-		for (auto const &piece : lay.preview)
-			drawrails(piece, piece_colour(piece));
-		auto const label_at = [&](glm::dvec3 const &Point, std::string const &Text, ImU32 const Colour) {
-			ImVec2 screen;
-			if (false == projection.project(Point, screen))
-				return;
-			auto const size{ImGui::CalcTextSize(Text.c_str())};
-			drawlist->AddRectFilled(ImVec2(screen.x + 6.0f, screen.y - 8.0f), ImVec2(screen.x + 14.0f + size.x, screen.y + 8.0f), IM_COL32(0, 0, 0, 180), 3.0f);
-			drawlist->AddText(ImVec2(screen.x + 10.0f, screen.y - 8.0f), Colour, Text.c_str());
-		};
-		// the straights the next bend slides along, dashed
-		for (auto const &[from, to] : plan.guides)
-		{
-			auto const length{plan_distance(from, to)};
-			auto const dashes{std::clamp(static_cast<int>(length / 4.0), 1, 400)};
-			for (int k = 0; k < dashes; k += 2)
-				projection.line(drawlist, glm::mix(from, to, static_cast<double>(k) / dashes), glm::mix(from, to, static_cast<double>(k + 1) / dashes), IM_COL32(255, 255, 255, 150), 1.5f);
-		}
-		// the curves of the line laid by the points: the bends eased, the curves traced, in the colour of a warning where they don't meet
-		// the norms; the length of the straights between them
-		if (plan.shape.valid)
-		{
-			for (auto const &curve : plan.shape.curves)
-				if (curve.vertex >= 0 && curve.vertex < static_cast<int>(plan.shape.vertex_chainages.size()))
-					label_at(alignment::evaluate(plan.shape, plan.shape.vertex_chainages[curve.vertex]).position, curve_label(curve, laying_norms()),
-					         alignment::meets_norms(curve, plan.design) ? overlay_color::marked : overlay_color::warning);
-			for (auto const &e : plan.shape.elements)
-				if (e.kind == alignment::element_kind::straight && e.length >= 20.0)
-					label_at(alignment::evaluate(plan.shape, e.chainage + e.length * 0.5).position, format(STR_C("straight %.0f m"), e.length), overlay_color::highlight);
-		}
-		for (std::size_t i = 0, n = plan.shape.valid ? 0 : lay.preview.size(); i < n;)
-		{
-			auto const radius{piece_plan_radius(lay.preview[i])};
-			bool const curved{radius >= 0.5};
-			std::size_t j{i + 1};
-			double length{bezier{lay.preview[i]}.plan_length()};
-			double sharpest{radius};
-			for (; j < n; ++j)
-			{
-				auto const next{piece_plan_radius(lay.preview[j])};
-				if ((next >= 0.5) != curved)
-					break;
-				length += bezier{lay.preview[j]}.plan_length();
-				if (curved && next < sharpest)
-					sharpest = next;
-			}
-			double along{0.0};
-			glm::dvec3 middle{bezier{lay.preview[i]}.point(0.5)};
-			for (std::size_t k = i; k < j; ++k)
-			{
-				auto const piece{bezier{lay.preview[k]}.plan_length()};
-				if (along + piece >= length * 0.5)
-				{
-					middle = bezier{lay.preview[k]}.point(piece > 1e-6 ? std::clamp((length * 0.5 - along) / piece, 0.0, 1.0) : 0.5);
-					break;
-				}
-				along += piece;
-			}
-			ImVec2 screen;
-			if (projection.project(middle, screen))
-			{
-				auto const label{curved ? format("R %.0f", sharpest) : std::string{STR_C("straight")}};
-				auto const size{ImGui::CalcTextSize(label.c_str())};
-				drawlist->AddRectFilled(ImVec2(screen.x + 6.0f, screen.y - 8.0f), ImVec2(screen.x + 14.0f + size.x, screen.y + 8.0f), IM_COL32(0, 0, 0, 180), 3.0f);
-				drawlist->AddText(ImVec2(screen.x + 10.0f, screen.y - 8.0f), curved ? overlay_color::marked : overlay_color::highlight, label.c_str());
-			}
-			i = j;
-		}
-		for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 120), 3.0f}, std::pair{IM_COL32(255, 255, 255, 160), 1.0f}})
-			for (std::size_t i = 0; i + 1 < lay.points.size(); ++i)
-				projection.line(drawlist, lay.points[i], lay.points[i + 1], colour, width);
-		// the bends of straights as squares, the points along a curve as dots in the colour of how far the line laid is from them
-		auto const departure = [&](glm::dvec3 const &Point) {
-			for (auto const &trace : plan.traces)
-				for (std::size_t k = 0; k < trace.points.size() && k < trace.offsets.size(); ++k)
-					if (glm::distance(trace.points[k], Point) < 1e-6)
-						return std::abs(trace.offsets[k]);
-			return -1.0;
-		};
-		for (std::size_t i = 0; i < lay.points.size(); ++i)
-		{
-			ImVec2 screen;
-			if (false == projection.project(lay.points[i], screen))
-				continue;
-			// the start of the line as wide as the track
-			if (i == 0)
-			{
-				drawwidth(lay.points[i], overlay_color::grip);
-				continue;
-			}
-			if (i < lay.modes.size() && lay.modes[i] == lay_mode::curve)
-			{
-				auto const off{departure(lay.points[i])};
-				auto const colour{off < 0.0 ? overlay_color::grip : off <= 0.1 ? IM_COL32(90, 220, 110, 255) : off <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255)};
-				drawlist->AddCircleFilled(screen, 4.5f, colour);
-				drawlist->AddCircle(screen, 4.5f, IM_COL32(0, 0, 0, 170), 12, 1.5f);
-				continue;
-			}
-			drawlist->AddRectFilled(ImVec2(screen.x - 4.5f, screen.y - 4.5f), ImVec2(screen.x + 4.5f, screen.y + 4.5f), overlay_color::grip);
-			drawlist->AddRect(ImVec2(screen.x - 4.5f, screen.y - 4.5f), ImVec2(screen.x + 4.5f, screen.y + 4.5f), IM_COL32(0, 0, 0, 170), 0.0f, 0, 1.5f);
-		}
-		// the point the cursor would add along a curve
-		if (ImVec2 cursor; lay.mode == lay_mode::curve && false == lay.points.empty() && lay.mouse_snap.track == nullptr && projection.project(lay.mouse, cursor))
-		{
-			auto const off{departure(lay.mouse)};
-			drawlist->AddCircle(cursor, 6.0f, off < 0.0 ? overlay_color::grip : off <= 0.1 ? IM_COL32(90, 220, 110, 255) : off <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255), 16, 2.0f);
-		}
-		ImVec2 screen;
-		if (lay.mouse_snap.track != nullptr && projection.project(lay.mouse_snap.position, screen))
-			drawlist->AddCircle(screen, 14.0f, IM_COL32(255, 60, 255, 255), 20, 3.0f);
-		if (lay.start.track != nullptr && projection.project(lay.start.position, screen))
-			drawlist->AddCircle(screen, 10.0f, IM_COL32(255, 60, 255, 255), 20, 2.0f);
-		if (lay.points.empty() && lay.mouse_snap.track == nullptr)
-			draw_cursor_ring(lay.mouse);
-		if (false == m_extend.active)
-			draw_free_ends(nullptr, kRailCategory, {});
-	}
+		draw_lay_overlay(projection, drawlist);
 	if (false == m_straights.detour.empty())
-	{
-		auto const outline{detour_outline()};
-		for (std::size_t i = 0; i + 1 < outline.size(); ++i)
-			projection.line(drawlist, outline[i], outline[i + 1], overlay_color::marked, 3.0f);
-		for (std::size_t i = 0; i < outline.size() && i < m_straights.detour.size(); ++i)
-		{
-			ImVec2 screen;
-			if (projection.project(outline[i], screen))
-				drawlist->AddCircleFilled(screen, 6.0f, overlay_color::invalid);
-		}
-	}
+		draw_detour_overlay(projection, drawlist);
 	if ((m_point_drag.moved || (m_track_gizmo_using && m_track_point.valid())) && editor_track::is_end(m_track_point.kind) && m_track_drag_points.empty())
 		if (auto const *track{selected_track()}; track != nullptr)
 			draw_free_ends(track, track->iCategoryFlag & 15, std::vector<TTrack const *>(m_track_drag.begin(), m_track_drag.end()));

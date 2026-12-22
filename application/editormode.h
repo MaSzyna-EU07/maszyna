@@ -100,6 +100,7 @@ class TDynamicObject;
 
 struct catenary_editor; // application/editormodecatenary.h
 struct power_editor; // application/editormodepower.h
+class screen_projection; // application/editorprojection.h
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
 {
@@ -3659,6 +3660,27 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void orphans_register(std::vector<TTrack *> const &Removed, std::vector<TTrack *> const &Kept);
 	// Created: made by the step, their circuits the ones of the tracks they were made from; Changed: the others it changed
 	void orphans_take_over(std::vector<TTrack *> const &Created, std::vector<TTrack *> const &Changed);
+
+	// track editing helpers (track, lay, trackux, trackprops)
+	void draw_slip_selected(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_split_spot(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_track_joints(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &eye) const;
+	void draw_loose_ends(screen_projection const &projection, ImDrawList *drawlist, glm::dvec3 const &eye) const;
+	void draw_extend_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_connection_label(screen_projection const &projection, ImDrawList *drawlist, std::string const &Text, ImU32 const Colour) const;
+	std::string connection_told(bool const valid, connection::result const &plan) const;
+	void draw_connection_placing(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_slip_offer(screen_projection const &projection, ImDrawList *drawlist) const;
+	static void draw_free_bend_target(screen_projection const &projection, ImDrawList *drawlist, free_bend const &bend, std::vector<std::pair<std::string, ImU32>> &lines);
+	void draw_free_switch_readout(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview) const;
+	void draw_curved_switch_readout(screen_projection const &projection, ImDrawList *drawlist, std::vector<segment_data> const &preview) const;
+	void draw_switch_link(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_switch_placing(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_lay_curve_labels(screen_projection const &projection, ImDrawList *drawlist) const;
+	double lay_departure(glm::dvec3 const &Point) const;
+	void draw_lay_points(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_lay_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
+	void draw_detour_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
