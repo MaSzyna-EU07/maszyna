@@ -2528,6 +2528,51 @@ void editor_mode::render_terrain_water_panel()
     render_terrain_water_list();
 }
 
+bool editor_mode::render_chosen_water()
+{
+    auto const &water{m_streamer.water()};
+    // the level is changed in the water once the dragging ends
+    if (false == m_water_level_dragged)
+        m_water_selected_level = static_cast<float>(water[m_water_selected].level);
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::DragFloat(STR_C("Level of the chosen (m)"), &m_water_selected_level, 0.01f, -1000.0f, 5000.0f, "%.2f");
+    m_water_level_dragged = ImGui::IsItemActive();
+    if (ImGui::IsItemDeactivatedAfterEdit())
+    {
+        auto changed{water};
+        changed[m_water_selected].level = m_water_selected_level;
+        m_streamer.water(std::move(changed));
+    }
+    item_tooltip("Height of the surface of the chosen water in metres, as the heights of the scenery go; changed once the dragging ends");
+    // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
+    if (m_water_material_of != m_water_selected)
+    {
+        std::snprintf(m_water_selected_material, sizeof(m_water_selected_material), "%s", water[m_water_selected].material.c_str());
+        m_water_selected_size = water[m_water_selected].size;
+        m_water_material_of = m_water_selected;
+    }
+    bool retexture = false;
+    retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material, IM_ARRAYSIZE(m_water_selected_material), terrain_texture_offer(STR_C("The default water material")));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(STR_C("Chosen from the textures, or dragged from the texture browser.\nThe default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
+    ImGui::SetNextItemWidth(120.0f);
+    ImGui::DragFloat(STR_C("Texture repeats every (m)##water"), &m_water_selected_size, 0.1f, 0.0f, 500.0f, "%.1f");
+    m_water_selected_size = std::max(0.0f, m_water_selected_size);
+    retexture |= ImGui::IsItemDeactivatedAfterEdit();
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Metres the texture of the water repeats at; 0: as the material gives it, or 8 m"));
+    if (retexture)
+    {
+        auto changed{water};
+        changed[m_water_selected].material = m_water_selected_material;
+        changed[m_water_selected].size = m_water_selected_size;
+        m_streamer.water(std::move(changed));
+    }
+    auto const removed{ImGui::Button(STR_C("Remove the chosen water"))};
+    item_tooltip("Takes the chosen body of water out of the terrain");
+    return removed;
+}
+
 void editor_mode::render_terrain_water_list()
 {
     auto const &water{m_streamer.water()};
@@ -2556,49 +2601,8 @@ void editor_mode::render_terrain_water_list()
         m_water_selected = static_cast<int>(dropped->first);
         m_water_material_of = -1;
     }
-    if (m_water_selected >= 0 && m_water_selected < static_cast<int>(water.size()))
-    {
-        // the level is changed in the water once the dragging ends
-        if (false == m_water_level_dragged)
-            m_water_selected_level = static_cast<float>(water[m_water_selected].level);
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Level of the chosen (m)"), &m_water_selected_level, 0.01f, -1000.0f, 5000.0f, "%.2f");
-        m_water_level_dragged = ImGui::IsItemActive();
-        if (ImGui::IsItemDeactivatedAfterEdit())
-        {
-            auto changed{water};
-            changed[m_water_selected].level = m_water_selected_level;
-            m_streamer.water(std::move(changed));
-        }
-        item_tooltip("Height of the surface of the chosen water in metres, as the heights of the scenery go; changed once the dragging ends");
-        // the material and the repeat of its texture, changed once the field is left (or a texture dropped on it)
-        if (m_water_material_of != m_water_selected)
-        {
-            std::snprintf(m_water_selected_material, sizeof(m_water_selected_material), "%s", water[m_water_selected].material.c_str());
-            m_water_selected_size = water[m_water_selected].size;
-            m_water_material_of = m_water_selected;
-        }
-        bool retexture = false;
-        retexture |= texture_field(STR_C("Material of the chosen"), 160.0f, m_water_selected_material, IM_ARRAYSIZE(m_water_selected_material), terrain_texture_offer(STR_C("The default water material")));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(STR_C("Chosen from the textures, or dragged from the texture browser.\nThe default one: %s, the water material of the terrain"), m_streamer.manifest().water_material.c_str());
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::DragFloat(STR_C("Texture repeats every (m)##water"), &m_water_selected_size, 0.1f, 0.0f, 500.0f, "%.1f");
-        m_water_selected_size = std::max(0.0f, m_water_selected_size);
-        retexture |= ImGui::IsItemDeactivatedAfterEdit();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Metres the texture of the water repeats at; 0: as the material gives it, or 8 m"));
-        if (retexture)
-        {
-            auto changed{water};
-            changed[m_water_selected].material = m_water_selected_material;
-            changed[m_water_selected].size = m_water_selected_size;
-            m_streamer.water(std::move(changed));
-        }
-        if (ImGui::Button(STR_C("Remove the chosen water")))
-            removed = static_cast<std::size_t>(m_water_selected);
-        item_tooltip("Takes the chosen body of water out of the terrain");
-    }
+    if (m_water_selected >= 0 && m_water_selected < static_cast<int>(water.size()) && render_chosen_water())
+        removed = static_cast<std::size_t>(m_water_selected);
     if (removed)
     {
         auto changed{water};

@@ -3874,6 +3874,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void write_include_axes(include_axes const &Axes, glm::mat4 const &matrix, glm::dvec3 const &Camerapos);
 	void render_terrain_material_rows();
 	void render_terrain_material_fields();
+	// the level, the material and the button of the chosen body of water. returns: true when it's to be removed
+	bool render_chosen_water();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
