@@ -147,6 +147,20 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+- **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
+  (fix/ai-de-notching-by-current). On a diesel-electric whose main circuit has overcurrent relays of its own
+  (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
+  at every look, whatever the current. With a heavy train under about 10 km/h the current of a high position goes on
+  rising for seconds as the engine runs up, a relay of the ST43 tripped at 1250 A, the AI took the controller to 0 and
+  began again: 25 coal wagons of 40 t restarted on 10 permille tripped the relays 33 times, the train rolled back up to
+  13 m and reached 10 km/h 158 to 332 s after the signal cleared. Now the AI takes no further position once the greatest
+  current of a group is at 0.88 of the setting of its relay (1100 A on the ST43, as `docs/st43-physics.md` tells a
+  driver) and goes a position back at 0.94 (1175 A). From 0.8 of the setting on it also reads the rise of the current
+  2 s ahead: no further up when that comes to 0.94, a position back when it comes to the setting. Notices: the ST43 with
+  that train restarts with no relay tripped and reaches 10 km/h in 75 s, and starts 40 wagons on the level with none
+  tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
+  heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
+  without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
 
 ## Cab controls
 
