@@ -192,12 +192,7 @@ std::string pointsOf(std::vector<glm::dvec3> const &points) {
 } // namespace
 
 // the models ---------------------------------------------------------------------------------------------------------------------------
-
-TAnimModel::TAnimModel(scene::node_data const &Nodedata) : basic_node(Nodedata) {}
-float TAnimModel::radius_() const { return 0.f; }
-void TAnimModel::serialize_(std::ostream &) const { /* not reached by these tests */ }
-void TAnimModel::deserialize_(std::istream &) { /* not reached by these tests */ }
-void TAnimModel::export_as_text_(std::ostream &) const { /* not reached by these tests */ }
+// (what TAnimModel itself is made of stands in light_stubs.cpp)
 
 namespace simulation {
 

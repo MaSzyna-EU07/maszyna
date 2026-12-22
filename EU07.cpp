@@ -34,7 +34,6 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #include <exception>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <new>
 #include <stdexcept>
 #include <string_view>
@@ -230,17 +229,7 @@ int writeScenarioText(std::string_view const sceneryFolder, std::string_view con
 	auto const folder{std::format("{}/", sceneryFolder)};
 	auto const file{folder + std::string{scenario}};
 	std::string bytes;
-	auto read{false};
-	if (std::ifstream input{file, std::ios_base::binary}; input.is_open())
-	{
-		bytes.assign(std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{});
-		read = false == input.bad();
-	}
-	else if (auto const stored{world_source::StoredFileName(folder, file)}; false == stored.empty())
-	{
-		read = world_source::ReadStoredFile(stored, bytes);
-	}
-	if (false == read)
+	if (false == world_source::ScenarioText(folder, scenario, [](std::string const &path) { return path; }, bytes))
 	{
 		// the target is left as it was: an empty file there would win over the stored scenario
 		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be read", file).c_str());

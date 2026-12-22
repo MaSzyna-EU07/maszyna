@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // what the game's events (world/Event.cpp) reach of the simulation when they run, which eu07-package never does: it only reads event
 // statements with them (tools/package/packageevents.h). none of these is called by make_event() and basic_event::deserialize(); they
 // are here for the link. when a change of world/Event.cpp makes the program or the unit tests fail to link, add the stand-in here, or in
-// scenestubs.cpp when the unit tests have the real thing
+// enginestubs.cpp when the unit tests have the function already
 
 #include "stdafx.h"
 
@@ -20,29 +20,22 @@ http://mozilla.org/MPL/2.0/.
 #include "input/messaging.h"
 #include "model/AnimModel.h"
 #include "rendering/renderer.h"
-#include "scene/scenenode.h"
 #ifdef WITH_LUA
 #include "scripting/lua.h"
 #endif
 #include "simulation/simulation.h"
-#include "utilities/Timer.h"
-#include "vehicle/AirCoupler.h"
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/crewchange.h"
 #include "widgets/map_objects.h"
-#include "world/EvLaunch.h"
 #include "world/MemCell.h"
 #include "world/Track.h"
-#include "world/TrkFoll.h"
 #include "world/mtable.h"
 
 // NOSONAR on the globals: the engine's extern globals, of the headers they are declared in
 namespace simulation {
 event_manager Events;                // NOSONAR simulation/simulation.h
 memory_table Memory;                 // NOSONAR simulation/simulation.h
-path_table Paths;                    // NOSONAR simulation/simulation.h
-vehicle_table Vehicles;              // NOSONAR simulation/simulation.h
 sound_table Sounds;                  // NOSONAR simulation/simulation.h
 #ifdef WITH_LUA
 lua Lua; // NOSONAR simulation/simulation.h
@@ -53,23 +46,9 @@ void radio_message(sound_source *, int const) {
 }
 } // namespace simulation
 
-// the tables of the globals above, empty
-path_table::~path_table() = default;
-TDynamicObject::~TDynamicObject() = default;
-// the parts of a vehicle, which the table of the vehicles never holds here
-AirCoupler::~AirCoupler() = default;
-TAnim::~TAnim() = default;
-TTrackFollower::~TTrackFollower() = default;
-
 namespace map {
 objects Objects; // NOSONAR widgets/map_objects.h
 } // namespace map
-
-namespace Timer {
-double GetTime() {
-	return 0.0;
-}
-} // namespace Timer
 
 namespace multiplayer {
 void WyslijEvent(const std::string &, const std::string &) {
@@ -82,14 +61,6 @@ void change(request const &, TDynamicObject const *) {
 	// no crews without the simulation
 }
 } // namespace crew
-
-void scene::basic_node::export_as_text(std::ostream &) const {
-	// nothing is written back here
-}
-
-void sound_source::play(int const) {
-	// no sound without the simulation
-}
 
 void sound_source::stop(bool const) {
 	// no sound without the simulation
@@ -113,10 +84,6 @@ std::string lua::get_error() const {
 #endif
 
 // the parts of the scenery the events act on, never made here
-bool TMemCell::Compare(std::string const &, double const, double const, int const, comparison_operator const, comparison_operator const, comparison_operator const,
-                       comparison_pass const) const {
-	return false;
-}
 bool TMemCell::IsVelocity() const {
 	return false;
 }
@@ -186,26 +153,7 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3, double) {
 	// no models here
 }
 
-bool TEventLauncher::IsGlobal() const {
-	return false;
-}
-bool TEventLauncher::IsRadioActivated() const {
-	return false;
-}
-bool TEventLauncher::check_activation() {
-	return false;
-}
-bool TEventLauncher::check_activation_key() const {
-	return false;
-}
-bool TEventLauncher::check_conditions() const {
-	return false;
-}
-
-// the vehicles and their drivers, never made here
-bool TDynamicObject::is_connected(TDynamicObject const *, CouplingSet const) const {
-	return false;
-}
+// the drivers, never made here
 bool TController::IsStop() const {
 	return false;
 }

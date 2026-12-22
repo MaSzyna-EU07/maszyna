@@ -1831,7 +1831,6 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packagedocumentevents.cpp"
 	"tools/package/packageeventview.cpp"
 	"tools/package/eventstubs.cpp"
-	"tools/package/scenestubs.cpp"
 	"world/Event.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
