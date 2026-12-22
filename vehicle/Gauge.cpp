@@ -291,7 +291,7 @@ TGauge::Load_type( cParser &Input ) {
 }
 
 void
-TGauge::Load_sound( cParser &Input, std::string const &Key ) {
+TGauge::Load_sound( cParser &Input, std::string_view const Key ) {
 
     if( Key == "soundinc:" ) {
         m_soundfxincrease.deserialize( Input, sound_type::single );
@@ -309,9 +309,9 @@ TGauge::Load_sound( cParser &Input, std::string const &Key ) {
         // sounds assigned to specific gauge values, defined by key soundX: where X = value
         auto const indexstart { Key.find_first_of( "-1234567890" ) };
         auto const indexend { Key.find_first_not_of( "-1234567890", indexstart ) };
-        if( indexstart != std::string::npos ) {
+        if( indexstart != std::string_view::npos ) {
             m_soundfxvalues.try_emplace(
-                std::stoi( Key.substr( indexstart, indexend - indexstart ) ),
+                std::stoi( std::string { Key.substr( indexstart, indexend - indexstart ) } ),
                 sound_source( m_soundtemplate ).deserialize( Input, sound_type::single ) );
         }
     }

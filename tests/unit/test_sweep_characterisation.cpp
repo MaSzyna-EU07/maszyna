@@ -18,6 +18,7 @@
 #include <numbers>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -138,7 +139,7 @@ class model_shop {
 	model_shop(model_shop const &) = delete;
 	model_shop &operator=(model_shop const &) = delete;
 
-	TSubModel &submodel(std::string const &Name, material_handle const Material, gfx::vertex_array const &Vertices = {}, gfx::index_array const &Indices = {}) {
+	TSubModel &submodel(std::string_view const Name, material_handle const Material, gfx::vertex_array const &Vertices = {}, gfx::index_array const &Indices = {}) {
 		auto &made{*m_submodels.emplace_back(std::make_unique<TSubModel>())};
 		made.pName = Name;
 		made.m_material = Material;
@@ -635,7 +636,7 @@ std::string items_of(sweep_node::state const &State) {
 }
 
 struct scenery_path_guard {
-	explicit scenery_path_guard(std::string const &Path) { Global.asCurrentSceneryPath = Path; }
+	explicit scenery_path_guard(std::string_view const Path) { Global.asCurrentSceneryPath = Path; }
 	~scenery_path_guard() { Global.asCurrentSceneryPath = before; }
 	scenery_path_guard(scenery_path_guard const &) = delete;
 	scenery_path_guard &operator=(scenery_path_guard const &) = delete;
@@ -821,7 +822,7 @@ TEST_CASE("sweep: the copies along the curve") {
 	line route{glm::dvec3{10.0, 5.0, -20.0}, 0.3};
 	std::vector const pieces{route.go(5.0, 0.0, {0.f, 1.f}, 0.01), route.go(5.2, 60.0, {1.f, 5.f})};
 	std::string text;
-	auto const described = [&text, &pieces](std::string const &Name, std::string const &Model, auto const &Change) {
+	auto const described = [&text, &pieces](std::string const &Name, std::string_view const Model, auto const &Change) {
 		auto state{platform_by(pieces)};
 		state.model = Model;
 		state.widen = false;

@@ -9,6 +9,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // what the code under test makes, written out as a text of lines of words and compared with the text kept in data/<name>.txt.
@@ -50,8 +51,8 @@ inline std::vector<std::string> words(std::string const &Line) {
 	return result;
 }
 
-inline bool whole_number(std::string const &Word) {
-	return Word.find_first_not_of("-0123456789") == std::string::npos;
+inline bool whole_number(std::string_view const Word) {
+	return Word.find_first_not_of("-0123456789") == std::string_view::npos;
 }
 
 inline bool same_word(std::string const &Kept, std::string const &Now, double const Tolerance) {

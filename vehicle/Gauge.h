@@ -14,6 +14,8 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/gaugescale.h"
 #include "vehicle/universaldrag.h"
 
+#include <string_view>
+
 enum class TGaugeAnimation {
     // typ ruchu
     gt_Unknown, // na razie nie znany
@@ -124,7 +126,7 @@ private:
         Load_type( cParser &Input );
     // imports the sound the key stands for, if it does
     void
-        Load_sound( cParser &Input, std::string const &Key );
+        Load_sound( cParser &Input, std::string_view const Key );
     // imports member data pair from the config file
     bool
         Load_mapping( cParser &Input, TGauge::scratch_data &Scratchpad );

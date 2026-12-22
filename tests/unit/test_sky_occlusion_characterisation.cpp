@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -429,7 +430,7 @@ TEST_CASE("sky occlusion: the instances of the models") {
 		                         vertex({-Half, Height, -Half}, Normal), vertex({Half, Height, Half}, Normal),  vertex({Half, Height, -Half}, Normal)};
 	};
 	// a part with a plate of its own, moved
-	auto const part = [&](std::string const &Name, float const Half, float const Height, glm::vec3 const &Normal, glm::vec3 const &At, TSubModel *Child = nullptr, TSubModel *Next = nullptr) -> TSubModel & {
+	auto const part = [&](std::string_view const Name, float const Half, float const Height, glm::vec3 const &Normal, glm::vec3 const &At, TSubModel *Child = nullptr, TSubModel *Next = nullptr) -> TSubModel & {
 		auto &made{*submodels.emplace_back(std::make_unique<TSubModel>())};
 		auto &matrix{*matrices.emplace_back(std::make_unique<float4x4>())};
 		matrix.Identity();
