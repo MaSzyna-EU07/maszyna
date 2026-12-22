@@ -1737,6 +1737,77 @@ void editor_mode::profile_frame_view()
 	fly_to(centre - right * (shift.x * pixel) + above * (shift.y * pixel), look, distance, 0.35);
 }
 
+namespace
+{
+
+// the bridges with their ends brought to the joints of the paths and the cuts near them
+std::vector<profile::departure> snapped_bridges(std::vector<profile::departure> const &Bridges, std::vector<double> const &cuts, std::vector<double> const &ends)
+{
+	double constexpr kBridgeSnap{1.0}; // m
+	auto joints{cuts};
+	joints.insert(joints.end(), ends.begin(), ends.end());
+	auto bridges{Bridges};
+	for (auto &bridge : bridges)
+		for (auto *end : {&bridge.from, &bridge.to})
+			if (auto const nearest{std::min_element(joints.begin(), joints.end(), [&](double const A, double const B) { return std::abs(A - *end) < std::abs(B - *end); })};
+			    nearest != joints.end() && std::abs(*nearest - *end) <= kBridgeSnap)
+				*end = *nearest;
+	return bridges;
+}
+
+// the paths of the route over the bridges set to their environment; returns how many
+std::size_t mark_bridged(editor_track::route const &route, std::vector<profile::departure> const &bridges)
+{
+	double constexpr kBridgeEnd{0.5}; // m
+	std::size_t bridged{0};
+	for (auto const &span : route.spans)
+		if (span.track->eEnvironment != e_bridge && span.track->eEnvironment != e_tunnel
+		    && std::any_of(bridges.begin(), bridges.end(), [&](profile::departure const &Bridge) { return span.from >= Bridge.from - kBridgeEnd && span.to <= Bridge.to + kBridgeEnd; }))
+		{
+			span.track->eEnvironment = e_bridge;
+			++bridged;
+		}
+	return bridged;
+}
+
+} // namespace
+
+// what the grade line applied did to the paths, for the status
+void editor_mode::profile_tell_applied(std::vector<editor_track::height_gap> const &gaps, std::size_t const changed, std::size_t const added, std::size_t const bridged)
+{
+	auto &state{m_profile};
+	state.status = format(STR_P("Grade line applied: %zu path changed, %zu added, largest departure %.3f m", "Grade line applied: %zu paths changed, %zu added, largest departure %.3f m", changed), changed, added, state.departure);
+	if (false == scene::Layers.empty())
+		state.status += STR_C("\nThe paths and the design (//$p lines) go to the scenery files on save");
+	if (bridged > 0)
+		state.status += format(STR_P("\nOver a bridge or a viaduct: %zu path", "\nOver a bridge or a viaduct: %zu paths", bridged), bridged);
+	auto const name = [](TTrack const *Track) { return name_of(*Track); };
+	auto const closed{std::ranges::count_if(gaps, [](auto const &Gap) { return Gap.closed; })};
+	if (closed > 0)
+		state.status += STR_C("\nPaths off the route brought to its height:");
+	for (auto const &gap : gaps)
+		if (gap.closed)
+			state.status += format(STR_C("\n  %s at %s: %+.3f m"), name(gap.neighbour).c_str(), name(gap.track).c_str(), -gap.gap);
+	if (closed < static_cast<long>(gaps.size()))
+		state.status += STR_C("\nSwitch ends off the adjoining paths, which can't be changed here:");
+	for (auto const &gap : gaps)
+		if (false == gap.closed)
+			state.status += format("\n  %s -> %s: %+.3f m", name(gap.track).c_str(), name(gap.neighbour).c_str(), gap.gap);
+}
+
+// the tracks across the crossovers and those sharing the grade line gone with the route; before: the samples of it before the change
+void editor_mode::profile_follow_beside(std::vector<editor_track::route_sample> const &before)
+{
+	auto &state{m_profile};
+	// the tracks on the other side of the crossovers of the route go up and down with it
+	auto const followed{follow_crossovers(before)};
+	if (followed > 0)
+		state.status += format(STR_C("\nThe tracks across %zu crossover(s) followed the change"), followed);
+	// a line fitted to the terrain model goes by itself: the ones sharing its grade line are worked out after them all
+	if (auto const beside{state.fitting ? std::size_t{0} : grade_line_follow(before)}; beside > 0)
+		state.status += format(STR_P("\nThe common grade line: %zu track beside went with the route", "\nThe common grade line: %zu tracks beside went with the route", beside), beside);
+}
+
 void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departure> const &Bridges, double const Fewest)
 {
 	auto &state{m_profile};
@@ -1786,30 +1857,14 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	double constexpr kFollow{0.002}; // m
 	cuts = profile::fewest_breaks(cuts, ends, Fewest > 0.0 ? Fewest : kFollow, height_at, grade_at);
 	// a bridge ends at a joint or a break of the line by its abutment rather than leave a sliver of a path there
-	double constexpr kBridgeSnap{1.0}; // m
-	auto joints{cuts};
-	joints.insert(joints.end(), ends.begin(), ends.end());
-	auto bridges{Bridges};
-	for (auto &bridge : bridges)
-		for (auto *end : {&bridge.from, &bridge.to})
-			if (auto const nearest{std::min_element(joints.begin(), joints.end(), [&](double const A, double const B) { return std::abs(A - *end) < std::abs(B - *end); })};
-			    nearest != joints.end() && std::abs(*nearest - *end) <= kBridgeSnap)
-				*end = *nearest;
+	auto const bridges{snapped_bridges(Bridges, cuts, ends)};
 	for (auto const &bridge : bridges)
 		cuts.insert(cuts.end(), {bridge.from, bridge.to});
 	std::ranges::sort(cuts);
 	auto const gaps{editor_track::apply_profile(
 	    state.route, height_at, grade_at, cuts, states, created)};
 	// the paths over a bridge sound and light as on one, and get no formation; within what a cut too near an end leaves on
-	double constexpr kBridgeEnd{0.5}; // m
-	std::size_t bridged{0};
-	for (auto const &span : state.route.spans)
-		if (span.track->eEnvironment != e_bridge && span.track->eEnvironment != e_tunnel
-		    && std::any_of(bridges.begin(), bridges.end(), [&](profile::departure const &Bridge) { return span.from >= Bridge.from - kBridgeEnd && span.to <= Bridge.to + kBridgeEnd; }))
-		{
-			span.track->eEnvironment = e_bridge;
-			++bridged;
-		}
+	auto const bridged{mark_bridged(state.route, bridges)};
 	auto const changed{states.size()};
 	auto const added{created.size()};
 	state.created = created;
@@ -1834,30 +1889,8 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	state.to = state.route.spans.back().track;
 	profile_resample();
 	profile_store();
-	state.status = format(STR_P("Grade line applied: %zu path changed, %zu added, largest departure %.3f m", "Grade line applied: %zu paths changed, %zu added, largest departure %.3f m", changed), changed, added, state.departure);
-	if (false == scene::Layers.empty())
-		state.status += STR_C("\nThe paths and the design (//$p lines) go to the scenery files on save");
-	if (bridged > 0)
-		state.status += format(STR_P("\nOver a bridge or a viaduct: %zu path", "\nOver a bridge or a viaduct: %zu paths", bridged), bridged);
-	auto const name = [](TTrack const *Track) { return name_of(*Track); };
-	auto const closed{std::ranges::count_if(gaps, [](auto const &Gap) { return Gap.closed; })};
-	if (closed > 0)
-		state.status += STR_C("\nPaths off the route brought to its height:");
-	for (auto const &gap : gaps)
-		if (gap.closed)
-			state.status += format(STR_C("\n  %s at %s: %+.3f m"), name(gap.neighbour).c_str(), name(gap.track).c_str(), -gap.gap);
-	if (closed < static_cast<long>(gaps.size()))
-		state.status += STR_C("\nSwitch ends off the adjoining paths, which can't be changed here:");
-	for (auto const &gap : gaps)
-		if (false == gap.closed)
-			state.status += format("\n  %s -> %s: %+.3f m", name(gap.track).c_str(), name(gap.neighbour).c_str(), gap.gap);
-	// the tracks on the other side of the crossovers of the route go up and down with it
-	auto const followed{follow_crossovers(before)};
-	if (followed > 0)
-		state.status += format(STR_C("\nThe tracks across %zu crossover(s) followed the change"), followed);
-	// a line fitted to the terrain model goes by itself: the ones sharing its grade line are worked out after them all
-	if (auto const beside{state.fitting ? std::size_t{0} : grade_line_follow(before)}; beside > 0)
-		state.status += format(STR_P("\nThe common grade line: %zu track beside went with the route", "\nThe common grade line: %zu tracks beside went with the route", beside), beside);
+	profile_tell_applied(gaps, changed, added, bridged);
+	profile_follow_beside(before);
 	if (Terrain)
 		profile_follow_terrain(static_cast<std::size_t>(m_track_edits - edits));
 	WriteLog("Editor: vertical profile - " + state.status, logtype::generic);
