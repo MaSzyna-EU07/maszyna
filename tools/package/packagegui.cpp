@@ -61,11 +61,13 @@ std::string_view foldMark(Node const &node, bool const expanded) {
 } // namespace
 
 void Window::Open(std::filesystem::path const &path) {
-	if (auto const failure{m_document.Open(path)}; false == failure.empty()) {
-		m_opened = false;
+	// the file open now stays open when the other can't be opened
+	Document next;
+	if (auto const failure{next.Open(path)}; false == failure.empty()) {
 		setStatus(failure, true);
 		return;
 	}
+	m_document = std::move(next);
 	m_opened = true;
 	m_editing = false;
 	m_expanded.assign(m_document.Nodes().size(), 0);
@@ -187,9 +189,30 @@ void Window::save() {
 	auto const expanded{m_expanded};
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	std::copy_n(expanded.begin(), std::min(expanded.size(), m_expanded.size()), m_expanded.begin());
+	if (m_document.Nodes().empty()) {
+		m_opened = false;
+		setStatus("Saved, but the file can't be shown again.", true);
+		return;
+	}
 	refreshVisible();
 	Select(std::min(selected, m_document.Nodes().size() - 1));
-	setStatus(std::format("Saved. The files replaced are kept as .bak ({}).", m_document.Kind() == FileKind::package ? "in the folder backup of the package" : "beside the file"), false);
+	if (false == m_document.ReadOnly().empty()) {
+		setStatus(std::format("Saved. Read only now: {}", m_document.ReadOnly()), true);
+		return;
+	}
+	auto status{std::format("Saved. The first copies of this session of the files replaced are kept {}.", m_document.Kind() == FileKind::package ? "beside the folder of the package (.backup)" : "beside the file (.bak)")};
+	if (m_document.MapFilesThere())
+		status += " The files of its map are there: a compile of the scenario makes the package anew from them, without this edit.";
+	setStatus(std::move(status), false);
+}
+
+void Window::RequestOpen(std::filesystem::path const &path) {
+	if (false == m_document.Dirty()) {
+		Open(path);
+		return;
+	}
+	m_pendingOpen = path;
+	m_askClose = true;
 }
 
 bool Window::RequestClose() {
@@ -298,6 +321,8 @@ void Window::drawTree() {
 }
 
 void Window::drawTextPane() {
+	if (m_document.Nodes().empty())
+		return;
 	auto const &node{m_document.Nodes()[m_selected]};
 	auto const readOnly{m_document.NodeReadOnly(node)};
 	ImGui::TextUnformatted(node.label.c_str());
@@ -399,21 +424,34 @@ void Window::drawCloseQuestion() {
 	}
 	if (false == ImGui::BeginPopupModal("Edits not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
-	ImGui::TextUnformatted("The file has edits that aren't saved.");
+	ImGui::TextUnformatted(m_pendingOpen.has_value() ? "The file has edits that aren't saved. Save them before another file opens?" : "The file has edits that aren't saved.");
 	if (ImGui::Button("Save")) {
 		save();
-		m_closeConfirmed = false == m_document.Dirty();
+		answerQuestion(false == m_document.Dirty());
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Close without saving")) {
-		m_closeConfirmed = true;
+	if (ImGui::Button("Don't save")) {
+		m_document.Revert();
+		answerQuestion(true);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Cancel"))
+	if (ImGui::Button("Cancel")) {
+		m_pendingOpen.reset();
 		ImGui::CloseCurrentPopup();
+	}
 	ImGui::EndPopup();
+}
+
+void Window::answerQuestion(bool const goOn) {
+	auto const pending{std::exchange(m_pendingOpen, std::nullopt)};
+	if (false == goOn)
+		return;
+	if (pending.has_value())
+		Open(*pending);
+	else
+		m_closeConfirmed = true;
 }
 
 } // namespace package_tool

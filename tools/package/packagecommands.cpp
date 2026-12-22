@@ -50,12 +50,38 @@ std::string checkWritten(fs::path const &folder, world_source::package const &wr
 	world_source::package back;
 	if (auto const failure{world_source::ReadPackage(folder.string(), back)}; false == failure.empty())
 		return std::format("the package written can't be read back: {}", failure);
-	if (back.runs != written.runs || back.stands_for != written.stands_for || back.files != written.files || back.source != written.source || back.key != written.key)
+	// as the writer writes it since 22.12.2026: no key, the text it stands for with "\n"
+	if (back.runs != written.runs || back.stands_for != world_source::LfLineEnds(written.stands_for) || back.files != written.files || back.source != written.source
+	    || back.key != 0)
 		return "the package written doesn't read back the same";
 	return {};
 }
 
-std::string convert(fs::path const &from, fs::path const &out, bool const binary) {
+// the folder written into: a new or an empty one, as the writer removes what else it finds in logic/ and surroundings/ there; one
+// which isn't empty only by force, copied first to <out>.bak
+std::string checkOut(fs::path const &out, bool const force) {
+	std::error_code error;
+	if (false == fs::exists(out, error))
+		return {};
+	if (false == fs::is_directory(out, error))
+		return std::format("\"{}\" is a file, not a folder", PathText(out));
+	if (fs::is_empty(out, error) && !error)
+		return {};
+	if (false == force)
+		return std::format("the folder \"{}\" isn't empty, and the package written there would take the place of what is in it: give a new or an empty folder, "
+		                   "or --force, which copies it to \"{}.bak\" first",
+		                   PathText(out), PathText(out));
+	auto backup{out};
+	backup += ".bak";
+	if (fs::exists(backup, error))
+		return std::format("\"{}\" is there already: move it away first", PathText(backup));
+	fs::copy(out, backup, fs::copy_options::recursive, error);
+	if (error)
+		return std::format("\"{}\" can't be copied to \"{}\": {}", PathText(out), PathText(backup), error.message());
+	return {};
+}
+
+std::string convert(fs::path const &from, fs::path const &out, bool const binary, bool const force) {
 	std::error_code error;
 	if (fs::exists(out, error) && fs::equivalent(from, out, error))
 		return "the folder written can't be the folder read";
@@ -67,6 +93,8 @@ std::string convert(fs::path const &from, fs::path const &out, bool const binary
 	if (package.binary == binary)
 		return std::format("\"{}\" is of the {} form already", PathText(from), binary ? "binary" : "text");
 	if (auto const failure{binary ? std::string{} : textFormRefusal(package)}; false == failure.empty())
+		return failure;
+	if (auto const failure{checkOut(out, force)}; false == failure.empty())
 		return failure;
 	package.binary = binary;
 	if (auto const failure{world_source::write(out.string(), package)}; false == failure.empty())
@@ -94,13 +122,14 @@ int show(std::vector<std::string> const &arguments, bool const cat, std::ostream
 	return 0;
 }
 
-int convertCommand(std::vector<std::string> const &arguments, bool const binary, std::ostream &out, std::ostream &errors) {
+int convertCommand(std::vector<std::string> arguments, bool const binary, std::ostream &out, std::ostream &errors) {
+	auto const force{std::erase(arguments, std::string{"--force"}) > 0};
 	if (arguments.size() != 3)
 		return usage(errors);
 	auto const from{PathOf(arguments[1])};
 	auto const to{PathOf(arguments[2])};
 	try {
-		auto const failure{binary ? PackPackage(from, to) : UnpackPackage(from, to)};
+		auto const failure{binary ? PackPackage(from, to, force) : UnpackPackage(from, to, force)};
 		if (false == failure.empty())
 			return fail(errors, failure);
 	}
@@ -117,12 +146,12 @@ fs::path PathOf(std::string_view const argument) {
 	return fs::path{std::u8string{argument.begin(), argument.end()}};
 }
 
-std::string UnpackPackage(fs::path const &package, fs::path const &out) {
-	return convert(package, out, false);
+std::string UnpackPackage(fs::path const &package, fs::path const &out, bool const force) {
+	return convert(package, out, false, force);
 }
 
-std::string PackPackage(fs::path const &text, fs::path const &out) {
-	return convert(text, out, true);
+std::string PackPackage(fs::path const &text, fs::path const &out, bool const force) {
+	return convert(text, out, true, force);
 }
 
 std::string HelpText() {
@@ -133,15 +162,18 @@ std::string HelpText() {
 	       "  eu07-package info <file>           what the file is and holds: its kind, the header of the binary form, what a package file says\n"
 	       "  eu07-package cat <file>            its text: of a package file what it says and the text it stands for, of a region file its runs\n"
 	       "                                     with their marks, of a stored file its bytes; for diffs (git: diff.eu07.textconv)\n"
-	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out\n"
+	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out, a new or\n"
+	       "                                     an empty one (--force: one which isn't, copied to <out>.bak first)\n"
 	       "  eu07-package pack <text> <out>     a package of the text form in the binary form (version 5): unpacked and packed, the same bytes\n"
 	       "  eu07-package --register            opens the files .eu07 with this program, for this user (HKCU\\Software\\Classes, Windows)\n"
 	       "  eu07-package --unregister          takes that back\n"
 	       "  eu07-package --help                this text\n"
 	       "\n"
 	       "A file is one of: package.eu07 of a package folder (binary or text), a region file (logic/*.eu07, surroundings/*.eu07), a stored\n"
-	       "file (source/files/**/*.eu07), the index of a scenario (source/*.scenario.eu07). A save keeps the files it replaces as .bak: those\n"
-	       "of a package in its folder backup/, the others beside them. Edits that would break the package are refused.\n";
+	       "file (source/files/**/*.eu07), the index of a scenario (source/*.scenario.eu07). A save keeps the first copy of this session of the\n"
+	       "files it replaces: those of a package beside its folder (<folder>.backup), the others beside them (.bak). It refuses an edit of a run\n"
+	       "the text form couldn't hold (a line starting with //$x, the last line end taken away) and a file changed on the disk since it was\n"
+	       "opened; it doesn't check that a node stays in its region.\n";
 }
 
 std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::path const &program, std::ostream &out, std::ostream &errors) {

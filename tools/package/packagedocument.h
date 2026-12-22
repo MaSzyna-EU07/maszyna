@@ -14,8 +14,10 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "world/worldsource.h"
@@ -121,14 +123,19 @@ public:
 	// the node edited: its text as the window has it (UTF-8). returns the empty string on success, the reason why the text can't be
 	// taken otherwise (a character Windows-1250 hasn't)
 	std::string Edit(Node const &node, std::string_view text);
-	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value(); }
+	// edits not saved, an edit not taken (a character Windows-1250 hasn't) among them
+	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdit.empty(); }
 	bool Edited(Node const &node) const;
 	void Revert();
 	// writes the edits: the package through world_source::write() (the files of the regions edited and the package file, its key
 	// cleared as the editor's patch clears it), a stored file through world_source::StoreFile(), the index through scenario_index::
-	// Write(); each file replaced copied to a .bak first. refuses an edit which would break the package. returns the empty string on
-	// success, the reason why nothing was written otherwise
+	// Write(). refuses while an edit isn't taken, when the file changed on the disk since it was opened, and an edit of a run the
+	// text form couldn't hold (a line of the mark of the runs, the last line end taken away). the first copy of each file replaced in
+	// the session is kept (a package's beside its folder, <folder>.backup; another file's as <file>.bak), and the files are put back
+	// when the write fails. returns the empty string on success, the reason why nothing was written otherwise
 	std::string Save();
+	// whether the files of the map of the package are there, from which a compile of the scenario makes the package anew
+	bool MapFilesThere() const;
 
 	// the description of the file: its kind, the header of the binary form, what the package file says
 	std::string Describe() const;
@@ -144,10 +151,15 @@ private:
 	std::string const &originalRun(std::size_t index) const;
 	std::string runReadOnly(std::size_t index) const;
 	std::string checkRunEdits() const;
-	std::string saveFile() const;
-	std::string savePackage() const;
-	std::string saveStored() const;
-	std::string saveIndex() const;
+	bool isCp1250(std::string_view bytes) const;
+	std::string editedBytes(std::string_view original, std::string_view text, std::string &bytes) const;
+	std::string changedOnDisk() const;
+	std::string backUpOnce(std::filesystem::path const &file, std::filesystem::path const &backup, std::optional<std::string> const &bytes);
+	std::string restoredAfter(std::string const &failure, std::vector<std::pair<std::filesystem::path, std::optional<std::string>>> const &replaced) const;
+	std::string saveFile();
+	std::string savePackage();
+	std::string saveStored();
+	std::string saveIndex();
 	std::string describePackage() const;
 	std::string describeOpenedRegion() const;
 	std::string runText(std::size_t index) const;
@@ -175,6 +187,14 @@ private:
 	std::string m_storedName;
 	std::string m_bytes;
 	std::optional<std::string> m_fileEdit;
+	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
+	std::string m_fileBytes;
+	// the encoding a text of ASCII takes edited: that of the package (Windows-1250 unless its texts are of UTF-8)
+	bool m_cp1250Default{true};
+	// why the last edit wasn't taken, empty if it was
+	std::string m_refusedEdit;
+	// the files whose first copy of the session was made
+	std::set<std::filesystem::path> m_backedUp;
 };
 
 } // namespace package_tool

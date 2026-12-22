@@ -1759,7 +1759,7 @@ the index before, and a newer version is refused.
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of
 the source with the game's own reader and writer (`world/worldsource.h`, `world/worldsourcebinary.h`, `world/scenarioindex.h`), so
 it reads and writes exactly what the game does. It is built with the game on Windows, Linux and macOS, into the folder of the game
-(`build/bin`), and goes into the downloads of the CI with it.
+(`build/bin`), and goes into the downloads of the CI with it; `-DEU07_BUILD_PACKAGE_TOOL=OFF` builds the game without it.
 
 - **The window** (the program with a file, or a file dropped on it): `package.eu07` of a package of either form (its version, the
   header of the binary form, the body, the source hash, the runs, the transformations ahead, the key, the files with their stamps,
@@ -1768,22 +1768,30 @@ it reads and writes exactly what the game does. It is built with the game on Win
   file (its name and text), the index of a scenario, a package of the text form. The tree of the file on the left, the text of
   what is selected on the right, with a search (Ctrl+F, F3). A text that isn't UTF-8 is shown as Windows-1250 and saved in it.
 - **Editing**: the text of a run, of a stored file and of the index, saved with Ctrl+S through the game's writer: a package by
-  `world_source::write()` with the files of the regions edited only, the package file with its key cleared (0), as the editor's
-  patch clears it, so that no split takes it over as the run it was made of; its stamps and source hash stay, as the files of its
-  map didn't change. A stored file by `StoreFile()`, the index by `scenario_index::Write()`. The files are written through a file
-  beside them renamed over them; the files a save replaces are kept as `.bak`, those of a package in its folder `backup/` (outside
-  `logic/` and `surroundings/`, whose other files the writer removes), the others beside them. Refused, with the reason: a line of
-  a run starting with `//$x` (read from the text form it would start a run), a run losing its line end at its end (the next run
-  would continue its last line), a character Windows-1250 hasn't in a text of Windows-1250, an index that doesn't read back. Read
-  only, with the reason: a package or an index of a newer version than the build reads, a file that can't be read whole, a file the
-  writer of the build doesn't write to the same content (so a save would change more than the edit), a region file away from its
-  package, what the package file says and the text a package stands for (a package is found by that text).
+  `world_source::write()` with the files of the regions edited only, the package file with no key, as the editor's patch leaves it,
+  so that no split takes it over as the run it was made of (the key kept apart for its folder, `logic/<hash>.key`, goes too); its
+  stamps and source hash stay, as the files of its map didn't change. A stored file by `StoreFile()`, the index by
+  `scenario_index::Write()`. A run of ASCII takes the encoding of its package when Polish letters are typed into it: Windows-1250,
+  unless the texts of the package are of UTF-8. The files are written through a file beside them renamed over them. The first copy
+  of the session of each file a save replaces is kept: those of a package beside its folder (`<folder>.backup`, outside the folder,
+  as the editor's `<folder>.bak`, so that a repository keeping the folders whole doesn't take them along), the others beside them
+  (`.bak`); and when a write fails, the files it replaced are put back. A save is refused, with the reason, while an edit isn't taken
+  (a character Windows-1250 hasn't in a text of Windows-1250, a line the index doesn't read), when the file changed on the disk since
+  it was opened (the scenery editor, an SVN update), and for an edit of a run the text form couldn't hold (a line starting with
+  `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
+  tile, as the editor's patch does. Read only, with the reason: a package or an index of a newer version than the build reads, a
+  file that can't be read whole, a file the writer of the build doesn't write to the same content (the key and the line ends of the
+  text a package stands for aside, which the writer no longer keeps), a region file away from its package, what the package file
+  says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
+  scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
+  on the window) with edits not saved asks first, as closing does.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
   package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;
   no path in it, so that two versions of a file compare), `eu07-package unpack <package folder> <out folder>` (the package in the
   text form, versions 3 and 4, as `world.source` without `world.binary.standalone` writes it) and `eu07-package pack <text folder>
   <package folder>` (back in the binary form, to the same bytes: a package unpacked, edited as text and packed is the package the
-  game writes). For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
+  game writes). Their folder out is a new or an empty one, as the writer removes what else it finds in `logic/` and `surroundings/`
+  there; `--force` takes one which isn't, copied first to `<out>.bak`. For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
   a `--diff-cmd` script which runs `eu07-package cat` on both files and compares the texts. On Windows the program is one of the
   window, so in a console its output goes to the console it was started from, which doesn't wait for it: a pipe
   (`eu07-package info <file> | more`) does.
@@ -1794,9 +1802,11 @@ it reads and writes exactly what the game does. It is built with the game on Win
 
 Check: unit tests (`test_package_tool.cpp`): a package of each layout (version 3 and 4, a tile of the surroundings, a run of
 Windows-1250) unpacked and packed again gives the same bytes in every file; each kind opens with what it holds; a run edited and
-saved changes its region file and the package file only, read back by the game with the run edited, the key cleared and the stamps
-as they were, the files replaced in `backup/`; the edits named above refused with nothing written; a stored file and the index
-edited and saved; the window drawn over each kind of file without a screen, each node selected, a search and the editor open.
+saved changes its region file only, read back by the game with the run edited, no key and the stamps as they were, the files
+replaced kept beside the folder, the first copy of the session kept at the second save; Polish letters in a run of ASCII saved in
+the encoding of the package; a save refused for a package or a stored file changed on the disk since it was opened; a write which
+fails putting the files back; the edits named above refused with nothing written, an edit not taken counting as not saved; a
+stored file and the index edited and saved; `unpack` refusing a folder which isn't empty; the window drawn over each kind of file without a screen, each node selected, a search and the editor open.
 
 **The rest of step 3, and open decision D4.** Two parts are left: streaming the image layers (terrain, surroundings,
 infrastructure) from tile blocks of the cache, which needs the GPU data of section 8, and loading the logic by regions. The logic

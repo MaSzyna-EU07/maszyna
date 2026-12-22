@@ -16,11 +16,13 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <random>
 #include <set>
 #include <system_error>
 #include <utility>
 
+#include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/worldsourcebinary.h"
 
@@ -33,9 +35,9 @@ namespace fs = std::filesystem;
 constexpr std::string_view packageFileName{"package.eu07"};
 constexpr std::string_view standsForFileName{"stands_for.scm"};
 constexpr std::string_view indexExtension{".scenario.eu07"};
-// the backups of the files a save replaces, in the folder of the package (outside logic/ and surroundings/, whose other files the
-// writer removes)
-constexpr std::string_view backupFolder{"backup"};
+// the backups of the files a save replaces: beside the folder of the package (<folder>.backup), outside of it, so that a repository
+// which keeps the folders of the packages whole doesn't take them along, as the editor's copy of the package file (<folder>.bak)
+constexpr std::string_view backupSuffix{".backup"};
 // a text larger than this isn't edited in the window: the text control of the window holds and measures it whole each frame
 constexpr std::size_t editableSize{16u << 20};
 
@@ -187,20 +189,81 @@ bool sameContent(std::string const &left, std::string const &right, std::uint32_
 	return leftReason.empty() && rightReason.empty() && leftFields == rightFields;
 }
 
-// copies the file into the folder of the backups under its name in the folder, with .bak after it
-std::string backUp(fs::path const &file, fs::path const &backupFile) {
+// what of a package file the writer of this build writes the same: all but the key of a run, which it no longer writes, and the line
+// ends of the text the package stands for, which it writes with "\n" (both since 22.12.2026)
+bool samePackageFile(std::string_view const left, std::string_view const right) {
+	world_source::PackageFile one;
+	world_source::PackageFile other;
+	if (false == world_source::ReadPackageFile(left, one).empty() || false == world_source::ReadPackageFile(right, other).empty())
+		return false;
+	auto const &a{one.header};
+	auto const &b{other.header};
+	return one.version == other.version && one.runs == other.runs && one.regions == other.regions && a.binary == b.binary && a.files == b.files && a.stamps == b.stamps
+	       && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin && a.scale == b.scale && a.layers == b.layers
+	       && world_source::LfLineEnds(a.stands_for) == world_source::LfLineEnds(b.stands_for);
+}
+
+// whether the two reads of a package hold the same package, the key aside (a save clears it)
+bool samePackage(world_source::package const &a, world_source::package const &b) {
+	return a.binary == b.binary && a.runs == b.runs && a.files == b.files && a.stamps == b.stamps && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin
+	       && a.scale == b.scale && a.layers == b.layers && a.stands_for == b.stands_for;
+}
+
+// the bytes of the file, none if it isn't there
+std::optional<std::string> bytesIfThere(fs::path const &path) {
 	std::error_code error;
-	fs::create_directories(backupFile.parent_path(), error);
-	if (!error)
-		fs::copy_file(file, backupFile, fs::copy_options::overwrite_existing, error);
-	if (error)
-		return std::format("the backup \"{}\" can't be written: {}", PathText(backupFile), error.message());
+	if (std::string bytes; fs::exists(path, error) && readBytes(path, bytes))
+		return bytes;
+	return std::nullopt;
+}
+
+// the file with the bytes, through a file beside it renamed over it; none: the file removed
+std::string putBack(fs::path const &path, std::optional<std::string> const &bytes) {
+	// a file the write didn't get to is as it was
+	if (bytesIfThere(path) == bytes)
+		return {};
+	std::error_code error;
+	if (false == bytes.has_value()) {
+		fs::remove(path, error);
+		return error ? std::format("\"{}\" can't be removed", PathText(path)) : std::string{};
+	}
+	return WriteFileWhole(path, *bytes) ? std::string{} : std::format("\"{}\" can't be written", PathText(path));
+}
+
+// the file which keeps the key of the run of the package in the folder (world_source::KeyFile()), where the folder is in the folder
+// source/ of a folder of sceneries; empty otherwise
+fs::path keyFileOf(fs::path const &folder) {
+	std::error_code error;
+	auto const absolute{fs::absolute(folder, error).lexically_normal()};
+	for (auto place{absolute}; place.has_relative_path(); place = place.parent_path()) {
+		if (place.filename() == "source") {
+			auto const scenery{place.parent_path().generic_string() + "/"};
+			return fs::path{world_source::KeyFile(scenery, absolute.generic_string())};
+		}
+	}
 	return {};
 }
 
+// the folder of the game of a package in the folder source/ of its folder of sceneries; empty otherwise
+fs::path gameFolderOf(fs::path const &folder) {
+	std::error_code error;
+	auto const absolute{fs::absolute(folder, error).lexically_normal()};
+	for (auto place{absolute}; place.has_relative_path(); place = place.parent_path()) {
+		if (place.filename() == "source")
+			return place.parent_path().parent_path();
+	}
+	return {};
+}
+
+// the file's name with .bak after it, beside it
 fs::path withBak(fs::path path) {
 	path += ".bak";
 	return path;
+}
+
+// whether the text has a byte past ASCII
+bool hasNonAscii(std::string_view const text) {
+	return std::ranges::any_of(text, [](char const byte) { return static_cast<unsigned char>(byte) >= 0x80; });
 }
 
 // the package file of the folder of the package, of a file of a region in it (logic/ or surroundings/), empty if there's none
@@ -310,6 +373,7 @@ std::string Document::open(fs::path const &path) {
 		return openBinary(bytes);
 	if (path.filename() == packageFileName)
 		return openPackage(path.parent_path(), path, {});
+	m_fileBytes = bytes;
 	m_bytes = std::move(bytes);
 	m_nodes.emplace_back(NodeType::file, 0, PathText(path.filename()), 0);
 	if (PathText(path.filename()).ends_with(indexExtension)) {
@@ -348,6 +412,7 @@ std::string Document::openBinary(std::string const &bytes) {
 	}
 	if (type == world_source_binary::file_type) {
 		m_kind = FileKind::stored;
+		m_fileBytes = bytes;
 		if (auto const failure{world_source::UnpackStoredFile(bytes, m_storedName, m_bytes)}; false == failure.empty()) {
 			m_problem = std::format("the stored file can't be read: {}", failure);
 			m_readOnly = m_problem;
@@ -359,6 +424,10 @@ std::string Document::openBinary(std::string const &bytes) {
 		m_firstNode = 1;
 		// the writer of this build stores the same name and bytes in the same fields
 		TemporaryFolder temporary;
+		if (temporary.Path().empty()) {
+			m_readOnly = "no temporary folder can be made, which the check that this build writes the file the same needs";
+			return {};
+		}
 		world_source::write_counts counts;
 		auto const copy{temporary.Path() / "stored.eu07"};
 		std::string written;
@@ -421,15 +490,23 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 		}
 		addRunNodes(region);
 	}
+	// the encoding a run of ASCII takes edited: that of the package, Windows-1250 if any of its texts is of it or none is past ASCII
+	auto const utf8Only{std::ranges::all_of(m_package.runs, [](world_source::run const &part) { return IsUtf8(part.text); }) && IsUtf8(m_package.stands_for)};
+	auto const anyNonAscii{std::ranges::any_of(m_package.runs, [](world_source::run const &part) { return hasNonAscii(part.text); })};
+	m_cp1250Default = false == utf8Only || false == anyNonAscii;
 	// the writer of this build writes the package file of the package as it is, so that a save changes only what was edited
 	TemporaryFolder temporary;
+	if (temporary.Path().empty()) {
+		m_readOnly = "no temporary folder can be made, which the check that this build writes the package the same needs";
+		return {};
+	}
 	std::error_code error;
 	fs::copy_file(folder / packageFileName, temporary.Path() / packageFileName, error);
 	if (false == binary && !error)
 		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
 	std::set<std::pair<bool, std::uint64_t>> const none;
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
-	    || false == sameContent(bytes, written, world_source_binary::package_type))
+	    || false == samePackageFile(bytes, written))
 		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
 	return {};
 }
@@ -483,8 +560,15 @@ std::string Document::NodeBytes(Node const &node) const {
 	return {};
 }
 
+bool Document::isCp1250(std::string_view const bytes) const {
+	if (false == IsUtf8(bytes))
+		return true;
+	// a text of ASCII is either; it takes the encoding of its package, Windows-1250 where nothing tells
+	return false == hasNonAscii(bytes) && m_cp1250Default;
+}
+
 bool Document::NodeIsCp1250(Node const &node) const {
-	return node.type != NodeType::header && false == IsUtf8(NodeBytes(node));
+	return node.type != NodeType::header && isCp1250(NodeBytes(node));
 }
 
 std::string Document::NodeText(Node const &node) const {
@@ -532,9 +616,13 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	if (auto const reason{NodeReadOnly(node)}; false == reason.empty())
 		return reason;
 	auto const &original{node.type == NodeType::run ? originalRun(node.index) : m_bytes};
-	std::string bytes{text};
-	if (false == IsUtf8(original) && false == Utf8ToCp1250(text, bytes))
-		return "the text is of Windows-1250, which has no character of the edit";
+	std::string bytes;
+	if (auto const failure{editedBytes(original, text, bytes)}; false == failure.empty()) {
+		// the edit isn't taken: the text counts as not saved, and isn't saved, until an edit is taken or the edits are dropped
+		m_refusedEdit = failure;
+		return failure;
+	}
+	m_refusedEdit.clear();
 	if (node.type == NodeType::run) {
 		if (bytes == original)
 			m_runEdits.erase(node.index);
@@ -549,9 +637,25 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	return {};
 }
 
+std::string Document::editedBytes(std::string_view const original, std::string_view const text, std::string &bytes) const {
+	bytes.assign(text);
+	if (isCp1250(original) && false == Utf8ToCp1250(text, bytes))
+		return "the text is of Windows-1250, which has no character of the edit";
+	if (m_kind != FileKind::scenarioIndex)
+		return {};
+	// the index is written from what it reads: a line it doesn't read (a comment, a key mistyped) would be gone without a word
+	scenario_index::Index index;
+	if (auto const failure{scenario_index::Parse(bytes, index)}; false == failure.empty())
+		return std::format("the index wouldn't read back: {}", failure);
+	if (scenario_index::Text(index) != bytes)
+		return "the index is written from what it reads, and a line of the edit isn't read (a comment, a key mistyped)";
+	return {};
+}
+
 void Document::Revert() {
 	m_runEdits.clear();
 	m_fileEdit.reset();
+	m_refusedEdit.clear();
 }
 
 std::string Document::checkRunEdits() const {
@@ -565,10 +669,14 @@ std::string Document::checkRunEdits() const {
 }
 
 std::string Document::Save() {
+	if (false == m_refusedEdit.empty())
+		return std::format("an edit isn't taken ({}): change it or drop it first", m_refusedEdit);
 	if (false == Dirty())
 		return {};
 	if (false == m_readOnly.empty())
 		return m_readOnly;
+	if (auto const failure{changedOnDisk()}; false == failure.empty())
+		return failure;
 	std::string failure;
 	try {
 		failure = saveFile();
@@ -578,12 +686,40 @@ std::string Document::Save() {
 	}
 	if (false == failure.empty())
 		return failure;
-	// read anew, as the game reads it now
-	auto const path{m_path};
-	return Open(path);
+	// read anew, as the game reads it now; the backups of this session stay the first ones
+	Document saved;
+	if (auto const reopened{saved.Open(m_path)}; false == reopened.empty()) {
+		Revert();
+		m_readOnly = std::format("saved, but it can't be read again: {}", reopened);
+		return {};
+	}
+	saved.m_backedUp = std::move(m_backedUp);
+	*this = std::move(saved);
+	return {};
 }
 
-std::string Document::saveFile() const {
+std::string Document::changedOnDisk() const {
+	auto constexpr changed{"the file changed on the disk since it was opened (another program wrote it): open it again, the edits aren't saved"};
+	if (m_kind != FileKind::package)
+		return bytesIfThere(m_path) == m_fileBytes ? std::string{} : std::string{changed};
+	world_source::package current;
+	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
+		return std::format("the package can't be read again before the save: {}", failure);
+	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
+}
+
+std::string Document::backUpOnce(fs::path const &file, fs::path const &backup, std::optional<std::string> const &bytes) {
+	if (m_backedUp.contains(file) || false == bytes.has_value())
+		return {};
+	std::error_code error;
+	fs::create_directories(backup.parent_path(), error);
+	if (error || false == WriteFileWhole(backup, *bytes))
+		return std::format("the backup \"{}\" can't be written", PathText(backup));
+	m_backedUp.insert(file);
+	return {};
+}
+
+std::string Document::saveFile() {
 	using enum FileKind;
 	switch (m_kind) {
 	case package:
@@ -597,7 +733,7 @@ std::string Document::saveFile() const {
 	}
 }
 
-std::string Document::savePackage() const {
+std::string Document::savePackage() {
 	if (auto const failure{checkRunEdits()}; false == failure.empty())
 		return failure;
 	auto edited{m_package};
@@ -609,35 +745,66 @@ std::string Document::savePackage() const {
 	// as the editor's patch of a package (world/worldsourcepatch.h): a package with no key isn't taken over by the next split, which
 	// would take its run of statements for the one it was made of
 	edited.key = 0;
-	auto const backups{m_folder / backupFolder};
-	if (auto const failure{backUp(m_folder / packageFileName, withBak(backups / packageFileName))}; false == failure.empty())
-		return failure;
+	// the bytes of the files the write replaces, to put back if it fails; the first of them in this session kept beside the folder
+	std::vector<std::pair<fs::path, std::optional<std::string>>> replaced{{m_folder / packageFileName, bytesIfThere(m_folder / packageFileName)}};
 	for (auto const &entry : m_regions) {
-		if (false == regions.contains({entry.surroundings, entry.region}))
-			continue;
-		if (auto const failure{backUp(m_folder / fs::path{entry.name}, withBak(backups / fs::path{entry.name}))}; false == failure.empty())
+		if (regions.contains({entry.surroundings, entry.region}))
+			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
+	}
+	auto backups{m_folder};
+	backups += backupSuffix;
+	for (auto const &[file, bytes] : replaced) {
+		if (auto const failure{backUpOnce(file, backups / file.lexically_relative(m_folder), bytes)}; false == failure.empty())
 			return failure;
 	}
 	world_source::write_counts counts;
 	if (auto const failure{world_source::write(native(m_folder), edited, &counts, &regions)}; false == failure.empty())
-		return std::format("the package couldn't be written: {}; the files before the save are in \"{}\"", failure, PathText(backups));
+		return restoredAfter(std::format("the package couldn't be written: {}", failure), replaced);
+	// the key of its run kept apart (world_source::KeyFile()) goes too, as the key of the package file
+	if (auto const key{keyFileOf(m_folder)}; false == key.empty()) {
+		std::error_code error;
+		fs::remove(key, error);
+	}
 	return {};
 }
 
-std::string Document::saveStored() const {
-	if (auto const failure{backUp(m_path, withBak(m_path))}; false == failure.empty())
-		return failure;
-	world_source::write_counts counts;
-	return world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts);
+std::string Document::restoredAfter(std::string const &failure, std::vector<std::pair<fs::path, std::optional<std::string>>> const &replaced) const {
+	// the package file last, over the files of its regions as they were
+	std::string unrestored;
+	for (auto file{replaced.rbegin()}; file != replaced.rend(); ++file) {
+		if (auto const problem{putBack(file->first, file->second)}; false == problem.empty())
+			unrestored += std::format("; {}", problem);
+	}
+	if (unrestored.empty())
+		return std::format("{}; the files are as they were before the save", failure);
+	return std::format("{}; the files can't all be put back{} (the first copies of this session are beside the file)", failure, unrestored);
 }
 
-std::string Document::saveIndex() const {
+std::string Document::saveStored() {
+	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
+		return failure;
+	world_source::write_counts counts;
+	if (auto const failure{world_source::StoreFile(native(m_path), m_storedName, *m_fileEdit, counts)}; false == failure.empty())
+		return restoredAfter(failure, {{m_path, m_fileBytes}});
+	return {};
+}
+
+std::string Document::saveIndex() {
 	scenario_index::Index index;
 	if (auto const failure{scenario_index::Parse(*m_fileEdit, index)}; false == failure.empty())
 		return std::format("the index wouldn't read back: {}", failure);
-	if (auto const failure{backUp(m_path, withBak(m_path))}; false == failure.empty())
+	if (auto const failure{backUpOnce(m_path, withBak(m_path), m_fileBytes)}; false == failure.empty())
 		return failure;
-	return scenario_index::Write(m_path, index);
+	if (auto const failure{scenario_index::Write(m_path, index)}; false == failure.empty())
+		return restoredAfter(failure, {{m_path, m_fileBytes}});
+	return {};
+}
+
+bool Document::MapFilesThere() const {
+	auto const game{gameFolderOf(m_folder)};
+	std::error_code error;
+	return m_kind == FileKind::package && false == game.empty()
+	       && std::ranges::any_of(m_package.files, [&game, &error](std::string const &file) { return fs::exists(game / fs::path{file}, error); });
 }
 
 std::string Document::describePackage() const {

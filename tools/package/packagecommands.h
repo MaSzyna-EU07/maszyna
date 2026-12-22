@@ -21,11 +21,12 @@ namespace package_tool {
 
 // writes the package of the folder in the text form (versions 3 and 4: package.eu07 and stands_for.scm as text, the .scm files of
 // logic/ and surroundings/ with a mark line ahead of each run) into the folder Out, with the game's writer. returns the empty string on
-// success, the reason otherwise
-std::string UnpackPackage(std::filesystem::path const &package, std::filesystem::path const &out);
+// success, the reason otherwise. the folder Out is a new or an empty one, as the writer takes away what else it finds in logic/ and
+// surroundings/ there; with Force, one which isn't empty is first copied to <Out>.bak
+std::string UnpackPackage(std::filesystem::path const &package, std::filesystem::path const &out, bool force = false);
 // writes the package of the text form in the folder Text in the binary form (version 5) into the folder Out; a package unpacked
 // comes back to the same bytes. returns the empty string on success, the reason otherwise
-std::string PackPackage(std::filesystem::path const &text, std::filesystem::path const &out);
+std::string PackPackage(std::filesystem::path const &text, std::filesystem::path const &out, bool force = false);
 
 // the association of .eu07 with the program for the user (HKCU\Software\Classes, no administrator): the type MaSzyna.Package,
 // opened with the program, with its icon. returns the empty string on success, the reason otherwise (not on Windows)

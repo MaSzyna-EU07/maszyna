@@ -278,7 +278,7 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 		else
 			glfwWaitEventsTimeout(.5);
 		for (auto const &path : dropped)
-			window.Open(path);
+			window.RequestOpen(path);
 		dropped.clear();
 		ImGui_ImplGlfw_NewFrame();
 		ImGui::NewFrame();

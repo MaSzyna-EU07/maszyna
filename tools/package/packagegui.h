@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,8 @@ public:
 	void Open(std::filesystem::path const &path);
 	// one frame of the window
 	void Draw();
+	// opens the file another file was dropped on the window for: asks first when the file open has edits not saved
+	void RequestOpen(std::filesystem::path const &path);
 	// whether the window may close now: with edits not saved it asks first, and says so later through CloseConfirmed()
 	bool RequestClose();
 	bool CloseConfirmed() const { return m_closeConfirmed; }
@@ -54,6 +57,8 @@ private:
 	void drawEditor();
 	void drawStatus() const;
 	void drawCloseQuestion();
+	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
+	void answerQuestion(bool goOn);
 	void shortcuts();
 	void save();
 	void refreshText();
@@ -89,6 +94,8 @@ private:
 	float m_panesBottom{0.f};
 
 	bool m_askClose{false};
+	// the file to open once the question about the edits not saved is answered
+	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};
 };
 

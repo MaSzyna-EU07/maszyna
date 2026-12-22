@@ -127,14 +127,43 @@ TEST_CASE("a package unpacked to the text form and packed again has the same byt
 		// the text form, readable: the package file as lines, the runs with their marks
 		CHECK(bytesOf(text / "package.eu07").starts_with("// the source of a map"));
 		CHECK(bytesOf(text / "package.eu07").find(moved ? "version 4" : "version 3") != std::string::npos);
-		CHECK(bytesOf(text / "stands_for.scm") == "include sample/map.scm end\r\n");
+		// with "\n" (the writer's since 22.12.2026), whatever the scenario had
+		CHECK(bytesOf(text / "stands_for.scm") == "include sample/map.scm end\n");
 		CHECK(bytesOf(text / world_source::region_file_name(logicRegion)).starts_with("//$x 1 scenery/sample/map.scm\n"));
 		CHECK(fs::exists(text / world_source::surroundings_file_name(tile)));
 		REQUIRE(package_tool::PackPackage(text, back) == "");
 		CHECK(filesOf(back) == filesOf(binary));
 		// the same form twice is refused, not copied
 		CHECK(package_tool::PackPackage(binary, scratch.path / "again").find("binary form already") != std::string::npos);
+		// a folder which isn't empty only by force, copied first
+		CHECK(package_tool::UnpackPackage(binary, back).find("isn't empty") != std::string::npos);
+		CHECK(filesOf(back) == filesOf(binary));
+		REQUIRE(package_tool::UnpackPackage(binary, back, true) == "");
+		auto saved{back};
+		saved += ".bak";
+		CHECK(filesOf(saved) == filesOf(binary));
+		CHECK(filesOf(back) == filesOf(text));
 	}
+}
+
+TEST_CASE("a package written before 22.12.2026, with a key and the line ends of its scenario, is packed and edited") {
+	Scratch scratch{"older"};
+	auto const binary{writePackage(scratch.path, false)};
+	auto const text{scratch.path / "text"};
+	REQUIRE(package_tool::UnpackPackage(binary, text) == "");
+	// as the writer wrote it then: the key of the run in the package file, the text it stands for with the scenario's "\r\n"
+	auto lines{bytesOf(text / "package.eu07")};
+	lines.insert(lines.find("file "), "key 0000000000abcdef\n");
+	std::ofstream{text / "package.eu07", std::ios_base::binary | std::ios_base::trunc} << lines;
+	std::ofstream{text / "stands_for.scm", std::ios_base::binary | std::ios_base::trunc} << "include sample/map.scm end\r\n";
+	package_tool::Document document;
+	REQUIRE(document.Open(text / "package.eu07") == "");
+	CHECK(document.Describe().find("key: 0000000000abcdef") != std::string::npos);
+	CHECK(document.ReadOnly() == "");
+	REQUIRE(package_tool::PackPackage(text, scratch.path / "packed") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
+	REQUIRE(document.Save() == "");
+	CHECK(bytesOf(text / "package.eu07").find("key ") == std::string::npos);
 }
 
 TEST_CASE("a package whose run holds the mark of the runs isn't unpacked into a text form that would read otherwise") {
@@ -156,8 +185,9 @@ TEST_CASE("each kind of file of the source opens with what it holds") {
 	CHECK(document.ReadOnly() == "");
 	CHECK(document.Describe().find("binary header: magic EU07, kind ESPK, version 5") != std::string::npos);
 	CHECK(document.Describe().find("runs: 5") != std::string::npos);
-	CHECK(document.Describe().find("key: 0000000000abcdef") != std::string::npos);
-	CHECK(document.Cat().ends_with("// the text the package stands for:\ninclude sample/map.scm end\r\n"));
+	// the writer keeps no key in the package file, and writes the text it stands for with "\n"
+	CHECK(document.Describe().find("key: none") != std::string::npos);
+	CHECK(document.Cat().ends_with("// the text the package stands for:\ninclude sample/map.scm end\n"));
 	CHECK(document.Regions().size() == 3);
 	// the run of Windows-1250 shown in UTF-8
 	auto const windows{nodeOf(document, package_tool::NodeType::run, 3)};
@@ -239,17 +269,19 @@ TEST_CASE("a run edited and saved changes its region file and the package file o
 	REQUIRE(document.Save() == "");
 	CHECK_FALSE(document.Dirty());
 
+	// the region file of the run only: the package file holds the same (no key, the same stamps and source)
 	auto const after{filesOf(folder)};
+	CHECK(after.size() == before.size());
 	for (auto const &[name, bytes] : before) {
 		CAPTURE(name);
-		if (name == "package.eu07" || name == regionName)
-			CHECK(after.at(name) != bytes);
-		else
-			CHECK(after.at(name) == bytes);
+		CHECK((after.at(name) != bytes) == (name == regionName));
 	}
-	// the files replaced are kept
-	CHECK(after.at("backup/package.eu07.bak") == before.at("package.eu07"));
-	CHECK(after.at(std::format("backup/{}.bak", regionName)) == before.at(regionName));
+	// the files replaced are kept beside the folder, outside of it
+	auto backups{folder};
+	backups += ".backup";
+	auto const kept{filesOf(backups)};
+	CHECK(kept.at("package.eu07") == before.at("package.eu07"));
+	CHECK(kept.at(regionName) == before.at(regionName));
 	// read back by the game: the run edited, the others as they were, the key cleared
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
@@ -260,6 +292,11 @@ TEST_CASE("a run edited and saved changes its region file and the package file o
 	CHECK(back.stamps == expected.stamps);
 	CHECK(back.source == expected.source);
 	CHECK(back.origin == expected.origin);
+
+	// a second save of the session keeps the first copy: the files before the session
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 3000 0 track1 track normal 100 1.435 0.2 20 10 0 1.5 vis\nendtrack\n") == "");
+	REQUIRE(document.Save() == "");
+	CHECK(filesOf(backups).at(regionName) == before.at(regionName));
 }
 
 TEST_CASE("the edits that would break a package are refused, and nothing is written") {
@@ -276,9 +313,15 @@ TEST_CASE("the edits that would break a package are refused, and nothing is writ
 	CHECK(document.Save().find("line end") != std::string::npos);
 	CHECK(filesOf(folder) == before);
 
-	// a character Windows-1250 hasn't, in a run of Windows-1250
+	// a character Windows-1250 hasn't, in a run of Windows-1250: not taken, and nothing saved until it is changed or dropped
+	document.Revert();
 	auto const windows{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 3)]};
 	CHECK(document.Edit(windows, "// \xe2\x86\x92\n") != "");
+	CHECK(document.Dirty());
+	CHECK(document.Save().find("isn't taken") != std::string::npos);
+	CHECK(filesOf(folder) == before);
+	document.Revert();
+	CHECK_FALSE(document.Dirty());
 	// what the package file says and the text it stands for aren't edited
 	CHECK(document.Edit(document.Nodes()[0], "x") != "");
 	CHECK(document.Edit(document.Nodes()[1], "x") != "");
@@ -297,6 +340,80 @@ TEST_CASE("a run of Windows-1250 edited is saved in Windows-1250") {
 	world_source::package back;
 	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
 	CHECK(back.runs[3].text == "// \xb3\xf3\x64\x9f (Windows-1250)\nnode 1000 0 tor\xf1 track normal 100\nendtrack\n");
+}
+
+TEST_CASE("Polish letters typed into a run of ASCII take the encoding of the package") {
+	Scratch scratch{"ascii"};
+	// a package with a run of Windows-1250: the run of ASCII takes it
+	auto const folder{writePackage(scratch.path, false)};
+	package_tool::Document document;
+	REQUIRE(document.Open(folder / "package.eu07") == "");
+	auto const run{document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)]};
+	CHECK(document.NodeIsCp1250(run));
+	REQUIRE(document.Edit(run, "node 1000 0 tor\xc5\x84 track normal 100\nendtrack\n") == "");
+	REQUIRE(document.Save() == "");
+	world_source::package back;
+	REQUIRE(world_source::ReadPackage(folder.string(), back) == "");
+	CHECK(back.runs[1].text == "node 1000 0 tor\xf1 track normal 100\nendtrack\n");
+
+	// a package of ASCII only: Windows-1250 too, the encoding of the sceneries; one of UTF-8: UTF-8
+	for (auto const utf8 : {false, true}) {
+		CAPTURE(utf8);
+		auto package{samplePackage(false)};
+		package.runs[3].text = utf8 ? "// \xc5\x82\xc3\xb3" "d\xc5\xba\nnode 1 0 a\n" : "// lodz\nnode 1 0 a\n";
+		auto const other{scratch.path / std::format("other{}.0a0b0c0d.eu07", utf8)};
+		REQUIRE(world_source::write(other.string(), package).empty());
+		REQUIRE(document.Open(other / "package.eu07") == "");
+		REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 1000 0 \xc5\x84\nendtrack\n") == "");
+		REQUIRE(document.Save() == "");
+		REQUIRE(world_source::ReadPackage(other.string(), back) == "");
+		CHECK(back.runs[1].text == (utf8 ? "node 1000 0 \xc5\x84\nendtrack\n" : "node 1000 0 \xf1\nendtrack\n"));
+	}
+}
+
+TEST_CASE("a save refuses a file that changed on the disk since it was opened") {
+	Scratch scratch{"changed"};
+	auto const folder{writePackage(scratch.path, false)};
+	package_tool::Document document;
+	REQUIRE(document.Open(folder / "package.eu07") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
+	// another program (the scenery editor) writes another run of the region meanwhile
+	auto changed{samplePackage(false)};
+	changed.runs[3].text = "// the editor's\nnode 1000 0 track2 track normal 100\nendtrack\n";
+	REQUIRE(world_source::write(folder.string(), changed).empty());
+	auto const before{filesOf(folder)};
+	CHECK(document.Save().find("changed on the disk") != std::string::npos);
+	CHECK(filesOf(folder) == before);
+
+	auto const stored{storedFile(scratch.path)};
+	REQUIRE(document.Open(stored) == "");
+	REQUIRE(document.Edit(document.Nodes()[1], "// mine\r\n") == "");
+	world_source::write_counts counts;
+	REQUIRE(world_source::StoreFile(stored.string(), "tr/sie\xe6_3kv.inc", "// theirs\r\n", counts).empty());
+	CHECK(document.Save().find("changed on the disk") != std::string::npos);
+	std::string name;
+	std::string bytes;
+	REQUIRE(world_source::UnpackStoredFile(bytesOf(stored), name, bytes) == "");
+	CHECK(bytes == "// theirs\r\n");
+}
+
+TEST_CASE("a save which fails puts the files back as they were") {
+	Scratch scratch{"failed"};
+	auto const folder{writePackage(scratch.path, false)};
+	auto const before{filesOf(folder)};
+	auto const regionName{world_source::region_file_name(logicRegion, true)};
+	package_tool::Document document;
+	REQUIRE(document.Open(folder / "package.eu07") == "");
+	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
+	// the file the writer writes the region file through can't be made: a folder of its name is in the way
+	auto blocker{folder / regionName};
+	blocker += ".tmp";
+	fs::create_directories(blocker / "in the way");
+	auto const failure{document.Save()};
+	CHECK(failure.find("couldn't be written") != std::string::npos);
+	CHECK(failure.find("as they were before the save") != std::string::npos);
+	fs::remove_all(blocker);
+	CHECK(filesOf(folder) == before);
 }
 
 TEST_CASE("a stored file and the index of a scenario are edited and saved through the game's writers") {
@@ -322,10 +439,12 @@ TEST_CASE("a stored file and the index of a scenario are edited and saved throug
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Read(index, read) == "");
 	CHECK(read.held == std::vector<std::string>{"sample/other.scm"});
+	// a line the index doesn't read would be gone: not taken
+	CHECK(document.Edit(document.Nodes()[0], text + "// a note\n") != "");
 	// an index of a newer version doesn't read back, and isn't written
 	text.replace(text.find("version\t1"), 9, "version\t9");
-	REQUIRE(document.Edit(document.Nodes()[0], text) == "");
-	CHECK(document.Save().find("newer") != std::string::npos);
+	CHECK(document.Edit(document.Nodes()[0], text).find("newer") != std::string::npos);
+	CHECK(document.Save().find("isn't taken") != std::string::npos);
 	REQUIRE(scenario_index::Read(index, read) == "");
 	CHECK(read.held == std::vector<std::string>{"sample/other.scm"});
 }
@@ -366,6 +485,12 @@ TEST_CASE("the window is drawn over each kind of file") {
 		window.BeginEdit();
 		CHECK(frame(window) > 0);
 		CHECK(window.RequestClose());
+		// a file that can't be opened leaves the one open
+		auto const open{window.CurrentDocument().Path()};
+		window.RequestOpen(scratch.path / "missing.eu07");
+		CHECK(window.HasDocument());
+		CHECK(window.CurrentDocument().Path() == open);
+		CHECK(window.StatusIsError());
 	}
 	ImGui::DestroyContext();
 }
