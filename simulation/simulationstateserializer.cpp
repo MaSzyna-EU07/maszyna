@@ -978,12 +978,21 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     return true;
 }
 
+// whether a load reads the files of the scenery which aren't on the disk from their stored files (read_stored_file()): with world.source
+// and world.binary.standalone, or with world.source.read where its maps are read from their packages (Worldsource, world_source_load())
+bool
+storedFilesRead( bool const Worldsource ) {
+
+    return ( true == Global.world_source && true == Global.world_binary_standalone )
+        || ( true == Worldsource && ( true == Global.world_binary_standalone || true == Global.world_source_read ) );
+}
+
 // whether the file of the scenery (as the parser names it) has a stored file of the world source the parser reads when it isn't on the
 // disk (read_stored_file())
 bool
-storedFilePresent( std::string const &Name ) {
+storedFilePresent( std::string const &Name, bool const Worldsource ) {
 
-    if( false == Global.world_source || false == Global.world_binary_standalone ) {
+    if( false == storedFilesRead( Worldsource ) ) {
         return false;
     }
     auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
@@ -1467,7 +1476,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     // with the packages the source of their maps (stage E3), a file of the scenery that isn't there is read from its stored file, and
     // a package whose map files aren't there is read in place of them
     auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) };
-    cParser::ReadStoredFiles( ( ( true == Global.world_source && true == Global.world_binary_standalone ) || ( true == Worldsource && true == standalone ) ) ? &read_stored_file : nullptr );
+    cParser::ReadStoredFiles( true == storedFilesRead( Worldsource ) ? &read_stored_file : nullptr );
     if( true == Worldsource ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };
@@ -4241,7 +4250,7 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     Input.recordFile( textfile );
     Input.recordFile( binaryfile );
     // not on the disk, the text is read from its stored file of the world source, if it has one
-    auto const textpresent { FileExists( textfile ) || storedFilePresent( textfile ) };
+    auto const textpresent { FileExists( textfile ) || storedFilePresent( textfile, Scratchpad.worldSource ) };
     // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation,
     // nor on the planet (world.planet)
     auto const relocated {
