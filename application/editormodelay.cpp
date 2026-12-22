@@ -677,6 +677,37 @@ void lead_cant(std::vector<segment_data> &Pieces, double const Roll, double cons
 
 } // namespace
 
+// the curve of the end of the diverging track of a switch carried on with its radius, as far round as the cursor; false where the end
+// isn't such a one
+bool editor_mode::extend_along_branch(std::vector<segment_data> &result) const
+{
+	auto const &tool{m_extend};
+	if (m_track_layout == track_layout::straight || tool.track == nullptr || tool.track->eType != tt_Switch || tool.track->m_paths.size() <= 1 || tool.path != 1 || false == tool.atend)
+		return false;
+	auto const &diverging{tool.track->m_paths[1]};
+	bezier const curve{diverging};
+	auto const begin{plan_of(curve.first(0.0))};
+	auto const finish{plan_of(curve.first(1.0))};
+	auto const turn{glm::length(begin) > 1e-9 && glm::length(finish) > 1e-9 ? geometry::signed_angle(begin, finish) : 0.0};
+	auto const branch{editor_track::branch_radius(diverging)};
+	if (branch > 0.0)
+	{
+		int const side{turn > 0.0 ? 1 : -1};
+		auto const &direction{tool.direction};
+		auto const centre{plan_of(tool.point) + glm::dvec2{-direction.y, direction.x} * (side * branch)};
+		auto const angle{geometry::signed_angle(plan_of(tool.point) - centre, plan_of(tool.mouse) - centre) * side};
+		if (angle * branch < 0.5)
+			return true;
+		auto pieces{arc_pieces(tool.point, direction, tool.grade, branch, std::min(angle, glm::pi<double>()), side)};
+		for (auto &piece : pieces)
+			piece.rolls = {diverging.rolls[1], diverging.rolls[1]};
+		follow_ground(pieces, tool.point.y, tool.grade, tool.mouse.y, std::numeric_limits<double>::quiet_NaN(), tool.track);
+		result = std::move(pieces);
+		return true;
+	}
+	return false;
+}
+
 std::vector<segment_data> editor_mode::extend_pieces() const
 {
 	m_eased_last.reset();
@@ -700,28 +731,8 @@ std::vector<segment_data> editor_mode::extend_pieces() const
 	auto radius{m_lay.radius};
 	if (auto const values{typed_values()}; false == values.empty() && (m_track_layout == track_layout::arc_straight || m_track_layout == track_layout::straight_arc) && std::abs(values[0]) >= 1.0)
 		radius = std::abs(values[0]);
-	if (m_track_layout != track_layout::straight && tool.track != nullptr && tool.track->eType == tt_Switch && tool.track->m_paths.size() > 1 && tool.path == 1 && tool.atend)
-	{
-		auto const &diverging{tool.track->m_paths[1]};
-		bezier const curve{diverging};
-		auto const begin{plan_of(curve.first(0.0))};
-		auto const finish{plan_of(curve.first(1.0))};
-		auto const turn{glm::length(begin) > 1e-9 && glm::length(finish) > 1e-9 ? geometry::signed_angle(begin, finish) : 0.0};
-		if (auto const branch{editor_track::branch_radius(diverging)}; branch > 0.0)
-		{
-			int const side{turn > 0.0 ? 1 : -1};
-			auto const &direction{tool.direction};
-			auto const centre{plan_of(tool.point) + glm::dvec2{-direction.y, direction.x} * (side * branch)};
-			auto const angle{geometry::signed_angle(plan_of(tool.point) - centre, plan_of(tool.mouse) - centre) * side};
-			if (angle * branch < 0.5)
-				return result;
-			auto pieces{arc_pieces(tool.point, direction, tool.grade, branch, std::min(angle, glm::pi<double>()), side)};
-			for (auto &piece : pieces)
-				piece.rolls = {diverging.rolls[1], diverging.rolls[1]};
-			follow_ground(pieces, tool.point.y, tool.grade, tool.mouse.y, std::numeric_limits<double>::quiet_NaN(), tool.track);
-			return pieces;
-		}
-	}
+	if (extend_along_branch(result))
+		return result;
 	auto const eased{eased_layout(tool.track, tool.point, tool.direction, tool.mouse, radius)};
 	auto pieces{eased.has_value() && false == eased->pieces.empty() ? eased->pieces : editor_track::layout_pieces(m_track_layout, tool.point, tool.direction, tool.grade, tool.mouse, radius)};
 	follow_ground(pieces, tool.point.y, tool.grade, tool.mouse.y, std::numeric_limits<double>::quiet_NaN(), tool.track);
