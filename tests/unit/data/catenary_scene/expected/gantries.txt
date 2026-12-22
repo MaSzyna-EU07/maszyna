@@ -173,7 +173,7 @@ span ld_2 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span ld_3 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span ld_4 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span ld_5 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
-steel # at # # # :: 6 22932 -15.993 38.882 526.968
+steel # at # # # :: 6 22932 -16.008 38.897 526.43
 suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 0 23 0 0 0 -1 0
 suspension # a1 parts # swing # owner # dismantled # second false net chain # earthings # guys # # # # # # :: 1 2 23 0 2 0 -1 0 3.45 7.1 48 11.45 0 48
 suspension # a2 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 4 23 0 4 0 -1 0
@@ -261,7 +261,7 @@ node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmode
 node # # none model # # # # zwisy/4840/4840-2.t3d none angles # # # endmodel :: 4 4000 0 0 0 0 0 0 725.906 0
 part of # # # :: 449 919 2005 36
 shape # # # :: 12 -91.625 63.85 605.905
-steel # at # # # :: 6 22932 -15.991 38.899 526.972
+steel # at # # # :: 6 22932 -16.006 38.915 526.434
 suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 0 4 0 0 2 -1 0
 suspension # d1 parts # swing # owner # dismantled # second false net chain # earthings # # guys :: 1 3 0 0 3 0 -1 1 2
 kinds of lines gone 1
@@ -289,7 +289,7 @@ span la_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span la_2 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span la_3 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span la_4 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
-steel # at # # # :: 6 20196 -12.361 36.058 415.154
+steel # at # # # :: 6 20196 -12.367 36.064 414.859
 kinds of lines gone 6
 ==== anchors changed
 kinds of lines gone 0
@@ -339,7 +339,7 @@ node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7150-01.t3d druty_osprzet_new angles # # # endmodel :: 2 2000 0 0 0 0 0 0 -0.181 -11.814
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -532.563 -0.887 0
 shape # # # :: 12 -91.583 60.28 605.899
-steel # at # # # :: 6 20196 -12.338 36.048 415.16
+steel # at # # # :: 6 20196 -12.344 36.055 414.865
 suspension # d0 parts # swing # owner # dismantled # second false net chain # earthings # # guys :: 1 1 26 -0.859 1 0 -1 1 2
 suspension # d3 parts # swing # owner # dismantled # second false net chain # earthings # # guys :: 1 7 26 0.404 7 0 -1 1 2
 suspension # d4 parts # swing # owner # dismantled # second false net chain # earthings # # guys :: 1 9 26 0.808 9 0 -1 1 2
@@ -371,7 +371,7 @@ node # # none model # # # # components/6007-06.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7020-01.t3d siec_new angles # # # endmodel rail # :: 8 8000 0 0 0 0 0 1.913 720 720 0
 node # # none model # # # # components/7420-kolyska.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 0 -19.199 0
 node # # none model # # # # components/7430-izolator.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 0 -1.461 0
-steel # at # # # :: 6 20196 -12.37 36.067 415.093
+steel # at # # # :: 6 20196 -12.377 36.074 414.798
 kinds of lines gone 0
 ==== moved to the other file
 log Bad scenario: suspension "a0" stands on mast "3031-1", but no gantry has that mast there; the mounts go under the lower beam level
@@ -402,7 +402,7 @@ node # # none model # # # # components/7020-01.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel rail # :: 9 9000 0 0 0 0 0 319.97 740.776 0 0
 part of # # # :: 454 923 2201 27
 pole a0_2 '4950-01 + 0301-05' beam true # # :: 1 14 1
-steel # at # # # :: 5 19692 -17.969 32.796 367.093
+steel # at # # # :: 5 19692 -17.976 32.803 366.798
 suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 14 14 -69.224 14 2 -1
 suspension # a0_2 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 0 4 0 0 2 -1 0
 suspension # a1 parts # swing # owner # dismantled # second false net chain # earthings # guys :: 1 2 23 0 2 0 -1 0
