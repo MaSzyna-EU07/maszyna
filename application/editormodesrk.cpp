@@ -4560,9 +4560,9 @@ void srk_tool::line_setting::part_evenly(std::size_t const index, std::unordered
 		auto const paired{line.partner >= 0 && line.partner < static_cast<int>(lines.size()) && automatic[line.partner] == 1};
 		auto const reach{paired ? (end.distance + ends[line.partner].distance) * 0.5 : end.distance};
 		auto const other{paired ? braking(line.partner) * (aspects[line.partner] == 4 ? 0.5 : 1.0) : least};
-		auto const sections{std::max(1.0, std::floor(reach / std::max(least, other)))};
-		for (int k = 1; k < sections; ++k)
-			places.push_back(end.distance * k / sections);
+		auto const parts{std::max(1.0, std::floor(reach / std::max(least, other)))};
+		for (int k = 1; k < parts; ++k)
+			places.push_back(end.distance * k / parts);
 	}
 	else
 		for (int k = 1; least * kBlockShare * k <= end.distance - 100.0; ++k)

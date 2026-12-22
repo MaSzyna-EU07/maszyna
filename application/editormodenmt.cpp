@@ -4022,8 +4022,8 @@ std::vector<editor_mode::nmt_line_fit::crossing> editor_mode::nmt_line_fit::cros
 double editor_mode::nmt_line_fit::terrain_towards(int const Way, double const Chainage, double const Reach) const
 {
 	auto const lastIndex{static_cast<std::ptrdiff_t>(count) - 1};
-	auto const from{std::min(lastIndex, static_cast<std::ptrdiff_t>(std::distance(sampled.begin(), std::ranges::lower_bound(sampled, Chainage + Way * Reach))))};
-	for (auto at{from}; at >= 0 && at <= lastIndex; at += Way)
+	auto const start{std::min(lastIndex, static_cast<std::ptrdiff_t>(std::distance(sampled.begin(), std::ranges::lower_bound(sampled, Chainage + Way * Reach))))};
+	for (auto at{start}; at >= 0 && at <= lastIndex; at += Way)
 		if (std::isfinite(model[at]))
 			return model[at];
 	return std::numeric_limits<double>::quiet_NaN();
