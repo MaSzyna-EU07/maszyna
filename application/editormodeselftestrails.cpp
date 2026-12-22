@@ -737,8 +737,7 @@ class wing_test
 			if (d < 0.0 || d > rail_path_length(*theirs.track, theirs.path) || l < -0.3 || l > 0.3)
 				continue;
 			// a wing rail planed flush against another head from the outside covers its rounded shoulder
-			auto const size{theirs.track->rail_dimensions()};
-			if (false == head_occupied(layout_of(theirs.track).plans[theirs.path][theirs.right()], size.head - size.shoulder, d, l))
+			if (auto const size{theirs.track->rail_dimensions()}; false == head_occupied(layout_of(theirs.track).plans[theirs.path][theirs.right()], size.head - size.shoulder, d, l))
 				continue;
 			auto const hit{format(" %s/%d%+d", theirs.track->name().c_str(), theirs.path, theirs.side)};
 			if (hits.find(hit) == std::string::npos)
