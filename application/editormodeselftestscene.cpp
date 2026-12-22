@@ -216,13 +216,13 @@ TAnimModel *nearest_model(glm::dvec3 const &point)
 }
 
 // the box from low to high grown by the geometry of the submodel, transform: of its model in the scene
-void grow_box(TSubModel *submodel, glm::dmat4 const &transform, glm::dvec3 &boxlow, glm::dvec3 &boxhigh)
+void grow_box(TSubModel const &submodel, glm::dmat4 const &transform, glm::dvec3 &boxlow, glm::dvec3 &boxhigh)
 {
 	glm::dmat4 local{1.0};
-	for (auto *parent = submodel; parent != nullptr; parent = parent->Parent)
+	for (auto const *parent = &submodel; parent != nullptr; parent = parent->Parent)
 		if ((parent->iFlags & 0xC000) != 0 && parent->GetMatrix() != nullptr)
 			local = glm::dmat4(glm::make_mat4(parent->GetMatrix()->readArray())) * local;
-	for (auto const &vertex : GfxRenderer->Vertices(submodel->m_geometry.handle))
+	for (auto const &vertex : GfxRenderer->Vertices(submodel.m_geometry.handle))
 	{
 		auto const world{glm::dvec3(transform * local * glm::dvec4(glm::dvec3(vertex.position), 1.0))};
 		boxlow = glm::min(boxlow, world);
@@ -244,7 +244,7 @@ void grow_box_by_model(TModel3d &model, glm::dmat4 const &transform, glm::dvec3 
 				pending.push_back(submodel->Child);
 			if (submodel->eType != GL_TRIANGLES || submodel->fSquareMinDist > 0.f || (submodel->m_geometry.handle.bank == 0 && submodel->m_geometry.handle.chunk == 0))
 				continue;
-			grow_box(submodel, transform, boxlow, boxhigh);
+			grow_box(*submodel, transform, boxlow, boxhigh);
 		}
 	}
 }
