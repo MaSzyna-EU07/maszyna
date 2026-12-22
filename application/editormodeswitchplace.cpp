@@ -864,6 +864,112 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 }
 
 
+namespace
+{
+
+// the straight track of these paths nearest the point on the ground, nearer than the best one so far
+void straight_in(std::vector<TTrack *> const &paths, TTrack const &own, editor_track::straight_tolerance const &tolerance, glm::dvec3 const &ground, double &best, TTrack *&target)
+{
+	for (auto *track : paths)
+	{
+		if (track == &own || track->eType != tt_Normal || track->m_editorremoved || false == editor_track::is_straight(*track, tolerance))
+			continue;
+		auto const &path{track->m_paths.front()};
+		auto const a{plan_of(path.points[segment_data::point::start])};
+		auto const b{plan_of(path.points[segment_data::point::end])};
+		auto const segment{b - a};
+		auto const t{std::clamp(glm::dot(plan_of(ground) - a, segment) / std::max(1e-9, glm::dot(segment, segment)), 0.0, 1.0)};
+		auto const distance{glm::distance(plan_of(ground), a + segment * t)};
+		if (distance < best)
+		{
+			best = distance;
+			target = track;
+		}
+	}
+}
+
+// the switch as a template of its own shape, its diverging track going to the Side of the axis it lies along
+editor_track::switch_template crossover_shape(TTrack *track, glm::dvec3 const &origin, glm::dvec2 const &axis, glm::dvec2 const &perpendicular, double const side)
+{
+	auto const &own{*track};
+	auto const &main{own.m_paths[0]};
+	editor_track::switch_template shape;
+	shape.source = track;
+	shape.length = glm::dot(plan_of(main.points[segment_data::point::end] - origin), axis);
+	for (int i = 0; i < 2; ++i)
+	{
+		auto const &path{own.m_paths[i]};
+		auto &local{shape.local[i]};
+		local = path;
+		auto const tolocal = [&perpendicular, &axis, side](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), perpendicular) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
+		local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
+		if (side < 0.0)
+		{
+			local.rolls = {-local.rolls[0], -local.rolls[1]};
+			for (auto &piece : local.pieces)
+				piece.rolls = {-piece.rolls[0], -piece.rolls[1]};
+		}
+	}
+	return shape;
+}
+
+} // namespace
+
+bool editor_mode::plan_facing_crossover(editor_track::switch_template const &shape, glm::dvec3 const &frog, glm::dvec2 const &tangent, glm::dvec3 const &origin, crossover_plan &Plan)
+{
+	auto const &line{Plan.target};
+	auto const faced{connection::face(frog, tangent, connection::of(line), 1, shape)};
+	if (false == faced.valid)
+		return false;
+	Plan.along = faced.partner.along;
+	Plan.direction = faced.partner.forward;
+	Plan.side = faced.partner.side;
+	Plan.paths = faced.partner.paths;
+	Plan.inserts.clear();
+	if (faced.length >= 0.01)
+		Plan.inserts.push_back(faced.insert);
+	Plan.connection.valid = true;
+	Plan.connection.spacing = std::abs(connection::of(line).lateral(origin));
+	Plan.connection.straights = {faced.length};
+	return true;
+}
+
+// onto a track at an angle, the switch facing it with an aligning curve between the two: a crossover planned from the
+// switch there, the other switch near where the end is let go
+bool editor_mode::plan_angled_crossover(editor_track::switch_template const &shape, segment_data const &main, glm::dvec2 const &axis, glm::dvec3 const &frog, glm::dvec3 const &ground, crossover_plan &Plan) const
+{
+	auto const &line{Plan.target};
+	auto const origin{main.points[segment_data::point::start]};
+	double constexpr reach{2000.0};
+	connection::request request;
+	request.type = connection::kind::crossover;
+	request.from.direction = axis;
+	request.from.grade = (main.points[segment_data::point::end].y - origin.y) / std::max(1e-9, glm::length(plan_of(main.points[segment_data::point::end] - origin)));
+	request.from.start = origin - glm::dvec3{axis.x, request.from.grade, axis.y} * reach;
+	request.from.length = 2.0 * reach;
+	request.to = {connection::of(line)};
+	request.along = reach;
+	request.forward = 1;
+	request.target = request.to.front().along(ground);
+	request.first = shape;
+	request.second = shape;
+	request.radius = m_switch.connection_radius;
+	auto const planned{connection::plan(request)};
+	if (false == planned.valid || planned.switches.size() < 2 || planned.switches.front().paths.size() < 2)
+		return false;
+	// on the side the switch there diverges to
+	if (plan_distance(planned.switches.front().paths[1].points[segment_data::point::end], frog) > 0.05)
+		return false;
+	auto const &partner{planned.switches[1]};
+	Plan.along = partner.along;
+	Plan.direction = partner.forward;
+	Plan.side = partner.side;
+	Plan.paths = partner.paths;
+	Plan.inserts = planned.inserts;
+	Plan.connection = planned;
+	return true;
+}
+
 bool editor_mode::plan_crossover(crossover_plan &Plan) const
 {
 	auto const &tool{m_extend};
@@ -895,22 +1001,7 @@ bool editor_mode::plan_crossover(crossover_plan &Plan) const
 	{
 		for (auto const &cell : section->m_cells)
 		{
-			for (auto *track : cell.m_paths)
-			{
-				if (track == &own || track->eType != tt_Normal || track->m_editorremoved || false == editor_track::is_straight(*track, m_straights.tolerance))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const a{plan_of(path.points[segment_data::point::start])};
-				auto const b{plan_of(path.points[segment_data::point::end])};
-				auto const segment{b - a};
-				auto const t{std::clamp(glm::dot(plan_of(ground) - a, segment) / std::max(1e-9, glm::dot(segment, segment)), 0.0, 1.0)};
-				auto const distance{glm::distance(plan_of(ground), a + segment * t)};
-				if (distance < best)
-				{
-					best = distance;
-					target = track;
-				}
-			}
+			straight_in(cell.m_paths, own, m_straights.tolerance, ground, best, target);
 		}
 	}
 	if (target == nullptr)
@@ -923,72 +1014,12 @@ bool editor_mode::plan_crossover(crossover_plan &Plan) const
 	// the track the switch is on, going on past it
 	if (parallel && std::abs(connection::of(line).lateral(origin)) < 1.0)
 		return false;
-	editor_track::switch_template shape;
-	shape.source = tool.track;
-	shape.length = glm::dot(plan_of(main.points[segment_data::point::end] - origin), axis);
-	for (int i = 0; i < 2; ++i)
-	{
-		auto const &path{own.m_paths[i]};
-		auto &local{shape.local[i]};
-		local = path;
-		auto const tolocal = [&](glm::dvec3 const &Vector) { return glm::dvec3{glm::dot(plan_of(Vector), perpendicular) * side, Vector.y, glm::dot(plan_of(Vector), axis)}; };
-		local.transform([&tolocal, &origin](glm::dvec3 const &Point) { return tolocal(Point - origin); }, tolocal);
-		if (side < 0.0)
-		{
-			local.rolls = {-local.rolls[0], -local.rolls[1]};
-			for (auto &piece : local.pieces)
-				piece.rolls = {-piece.rolls[0], -piece.rolls[1]};
-		}
-	}
+	auto const shape{crossover_shape(tool.track, origin, axis, perpendicular, side)};
 	Plan.shape = shape;
 	Plan.connection = {};
 	if (parallel)
-	{
-		auto const faced{connection::face(frog, tangent, connection::of(line), 1, shape)};
-		if (false == faced.valid)
-			return false;
-		Plan.along = faced.partner.along;
-		Plan.direction = faced.partner.forward;
-		Plan.side = faced.partner.side;
-		Plan.paths = faced.partner.paths;
-		Plan.inserts.clear();
-		if (faced.length >= 0.01)
-			Plan.inserts.push_back(faced.insert);
-		Plan.connection.valid = true;
-		Plan.connection.spacing = std::abs(connection::of(line).lateral(origin));
-		Plan.connection.straights = {faced.length};
-		return true;
-	}
-	// onto a track at an angle, the switch facing it with an aligning curve between the two: a crossover planned from the
-	// switch there, the other switch near where the end is let go
-	double constexpr reach{2000.0};
-	connection::request request;
-	request.type = connection::kind::crossover;
-	request.from.direction = axis;
-	request.from.grade = (main.points[segment_data::point::end].y - origin.y) / std::max(1e-9, glm::length(plan_of(main.points[segment_data::point::end] - origin)));
-	request.from.start = origin - glm::dvec3{axis.x, request.from.grade, axis.y} * reach;
-	request.from.length = 2.0 * reach;
-	request.to = {connection::of(line)};
-	request.along = reach;
-	request.forward = 1;
-	request.target = request.to.front().along(ground);
-	request.first = shape;
-	request.second = shape;
-	request.radius = m_switch.connection_radius;
-	auto const planned{connection::plan(request)};
-	if (false == planned.valid || planned.switches.size() < 2 || planned.switches.front().paths.size() < 2)
-		return false;
-	// on the side the switch there diverges to
-	if (plan_distance(planned.switches.front().paths[1].points[segment_data::point::end], frog) > 0.05)
-		return false;
-	auto const &partner{planned.switches[1]};
-	Plan.along = partner.along;
-	Plan.direction = partner.forward;
-	Plan.side = partner.side;
-	Plan.paths = partner.paths;
-	Plan.inserts = planned.inserts;
-	Plan.connection = planned;
-	return true;
+		return plan_facing_crossover(shape, frog, tangent, origin, Plan);
+	return plan_angled_crossover(shape, main, axis, frog, ground, Plan);
 }
 
 std::string editor_mode::link_problem(editor_track::snap_target const &Target, editor_track::branch_link const &Link) const
