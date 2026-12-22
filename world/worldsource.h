@@ -250,7 +250,9 @@ world_logic_cache::load_settings MapSettings();
 bool Standalone(package const &header);
 
 // whether one of the include directives of the scenario (its text, not that of the files it includes) opens a file of the folder of
-// the sceneries which has a package (PackageFolders()): such a scenario is read from its packages with world.source.read
+// the sceneries with a package (PackageFolders()) which can be read there: it stands for a part of the text of the scenario, and it is
+// current or its map files are gone (Standalone()). such a scenario is read from its packages with world.source.read; the memo of the
+// stamps (world_logic_cache::use_stamp_memo()) is to be set first
 bool IncludesPackages(std::string const &sceneryFolder, std::string const &scenarioText);
 
 } // namespace world_source

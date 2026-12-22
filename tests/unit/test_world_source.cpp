@@ -2282,23 +2282,62 @@ TEST_CASE("a file of a map with no line end after its last statement has that st
 	}
 }
 
-TEST_CASE("a scenario is read from packages by default only where it includes a file which has one") {
+TEST_CASE("a scenario is read from packages by default only where it includes a file with a package it can read") {
 	test::scratch_folder const folder{"world_source_includes_packages"};
-	std::string const scenario{"// include commented.scm end\ninclude maps\\a.scm end\ninclude b.scm 1 2 end\nFirstInit\n"};
+	write_scenery(folder);
+	std::string scenario;
+	REQUIRE(read_file(folder.path("main.scn"), scenario));
+	// another scenario of the same map, with other directives after its first include
+	std::string const other{"include map/a.scm end\ninclude map/b.scm end\nFirstInit\n"};
 	// no folder of the packages at all
 	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
-	// a package of a file the scenario doesn't include, or only in a comment
-	std::filesystem::create_directories(folder.path("source/maps/c.0123abcd.eu07"));
-	std::filesystem::create_directories(folder.path("source/commented.0123abcd.eu07"));
+	// an empty folder named as a package isn't one
+	std::filesystem::create_directories(folder.path("source/map/a.0123abcd.eu07"));
 	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
-	// a folder of another name beside it isn't a package
-	std::filesystem::create_directories(folder.path("source/maps/a.backup"));
-	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
-	// a package of an included file, named by its tag, also of a file given parameters, and as packages were named before
-	std::filesystem::create_directories(folder.path("source/maps/a.0123abcd.eu07"));
-	CHECK(world_source::IncludesPackages(folder.path(), scenario));
-	std::filesystem::remove_all(folder.path("source/maps"));
-	CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
-	std::filesystem::create_directories(folder.path("source/b.eu07"));
-	CHECK(world_source::IncludesPackages(folder.path(), scenario));
+	std::filesystem::remove_all(folder.path("source"));
+
+	world_source::split_result result;
+	record_and_split(folder, result);
+	world_logic_cache::load_settings const settings{};
+	write_current(folder, result, settings);
+	auto const mapfolder{world_source::folder_name(folder.path(), folder.path() + "map/a.scm")};
+	// named by a tag, as the packages are written
+	REQUIRE(mapfolder.ends_with(".eu07"));
+	std::filesystem::rename(mapfolder, mapfolder.substr(0, mapfolder.size() - 5) + ".0123abcd.eu07");
+
+	SUBCASE("a current package of the scenario") {
+		CHECK(world_source::IncludesPackages(folder.path(), scenario));
+		// the line ends of another checkout
+		std::string crlf;
+		for (auto const character : scenario) {
+			if (character == '\n')
+				crlf += '\r';
+			crlf += character;
+		}
+		CHECK(world_source::IncludesPackages(folder.path(), crlf));
+	}
+	SUBCASE("the packages of another scenario of the map, of another tag") {
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), other));
+	}
+	SUBCASE("a package whose map files changed since") {
+		for (auto const *name : {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"}) {
+			std::string text;
+			REQUIRE(read_file(folder.path(name), text));
+			folder.write(name, text + "// edited\n");
+		}
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	}
+	SUBCASE("a package whose map files are gone") {
+		remove_maps(folder, {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"});
+		CHECK(world_source::IncludesPackages(folder.path(), scenario));
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), other));
+	}
+	SUBCASE("a package whose map files are gone, made with other settings of the load") {
+		auto changed{settings};
+		changed.load_traction = false;
+		std::filesystem::remove_all(folder.path("source"));
+		write_current(folder, result, changed);
+		remove_maps(folder, {"map/a.scm", "map/b.scm", "map/c.scm", "map/d.scm"});
+		CHECK_FALSE(world_source::IncludesPackages(folder.path(), scenario));
+	}
 }
