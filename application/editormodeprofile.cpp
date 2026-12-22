@@ -2352,124 +2352,189 @@ void editor_mode::render_profile_issues()
 	ImGui::EndChild();
 }
 
+namespace
+{
+
+bool drag_point_field(char const *Label, double &Value, float const Speed, char const *Format)
+{
+	field_row(Label);
+	ImGui::PushID(Label);
+	auto const edited{ImGui::DragScalar("##value", ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
+	ImGui::PopID();
+	return edited;
+}
+
+char const *bend_kind(double const Change)
+{
+	return Change > 0.0 ? STR_C("sag") : STR_C("crest");
+}
+
+} // namespace
+
+// the fields of the point selected
+struct editor_mode::profile_point_fields
+{
+	profile_state &state;
+	int const index;
+	std::vector<profile::pvi> &points{state.line.points};
+	profile::pvi &point{points[index]};
+	int const count{static_cast<int>(points.size())};
+	bool const end{index == 0 || index == count - 1};
+	bool const locked{end_locked(state.line, state.context, index)};
+	bool changed{false};
+
+	void render();
+	void place();
+	void grades();
+	void radius();
+	void radius_tooltip() const;
+	void add_after();
+};
+
+void editor_mode::profile_point_fields::render()
+{
+	ImGui::Text(STR_C("Point %d"), index + 1);
+	ImGui::SameLine();
+	ImGui::TextDisabled(STR_C("km %s%s"), profile::format_chainage(point.chainage + state.origin).c_str(), locked ? STR_C(", joined to the adjoining track") : end ? STR_C(", end of the route") : "");
+	if (begin_fields("##profilepoint", 0.45f))
+	{
+		place();
+		grades();
+		if (false == end)
+			radius();
+		ImGui::EndTable();
+	}
+}
+
+// the chainage and the elevation
+void editor_mode::profile_point_fields::place()
+{
+	auto chainage{point.chainage + state.origin};
+	if (false == end && drag_point_field("Chainage (m)", chainage, 0.5f, "%.2f"))
+	{
+		point.chainage = std::clamp(chainage - state.origin, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
+		changed = true;
+	}
+	if (false == end)
+		item_tooltip("Where along the route the point lies, in m; it stays at least 0.5 m from the points beside it");
+	if (locked)
+	{
+		field_row("Elevation (m)");
+		ImGui::Text("%.3f", point.elevation);
+	}
+	else
+	{
+		changed |= drag_point_field("Elevation (m)", point.elevation, 0.01f, "%.3f");
+		item_tooltip("The height of the grade line at this point, in m");
+	}
+}
+
+// the grades before and after
+void editor_mode::profile_point_fields::grades()
+{
+	if (index > 0 && false == locked)
+	{
+		auto grade{profile::grade_after(state.line, index - 1) * 1000.0};
+		if (drag_point_field("Grade before (per mille)", grade, 0.05f, "%+.2f"))
+		{
+			point.elevation = points[index - 1].elevation + grade / 1000.0 * (point.chainage - points[index - 1].chainage);
+			changed = true;
+		}
+		item_tooltip("The grade from the point before up to this one, in per mille; changed, this point goes up or down");
+	}
+	if (index + 1 < count)
+	{
+		auto grade{profile::grade_after(state.line, index) * 1000.0};
+		if (drag_point_field("Grade after (per mille)", grade, 0.05f, "%+.2f"))
+		{
+			points[index + 1].elevation = point.elevation + grade / 1000.0 * (points[index + 1].chainage - point.chainage);
+			changed = true;
+		}
+		item_tooltip("The grade from this point to the next one, in per mille; changed, the next point goes up or down");
+	}
+}
+
+void editor_mode::profile_point_fields::radius_tooltip() const
+{
+	auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
+	auto const tangent{point.radius * std::abs(change) / 2000.0};
+	auto text{std::string{STR_C("The radius of the vertical curve which rounds off the break of the grade here")} + "\n" + format(STR_C("Change of grade %+.2f per mille, %s"), change, bend_kind(change))};
+	if (point.radius > 0.0)
+		text += "\n" + format(STR_C("Tangent T %.2f m, sagitta f %.3f m"), tangent, tangent * tangent / (2.0 * point.radius));
+	ImGui::SetTooltip("%s", text.c_str());
+}
+
+void editor_mode::profile_point_fields::radius()
+{
+	field_row("Vertical curve R (m)");
+	auto const box{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(STR_C("auto")).x};
+	ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - box - ImGui::GetStyle().ItemSpacing.x));
+	if (ImGui::DragScalar("##pointradius", ImGuiDataType_Double, &point.radius, 10.0f, nullptr, nullptr, "%.0f"))
+	{
+		point.automatic = false;
+		changed = true;
+	}
+	if (ImGui::IsItemHovered())
+		radius_tooltip();
+	point.radius = std::max(0.0, point.radius);
+	ImGui::SameLine();
+	changed |= ImGui::Checkbox(STR_C("auto"), &point.automatic);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("R follows the limits: the required radius where the change of grade needs a curve; 0: no curve"));
+}
+
+// a point halfway to the next one
+void editor_mode::profile_point_fields::add_after()
+{
+	if (index + 1 < count && ImGui::Button(STR_C("Add a point after")))
+	{
+		profile::pvi inserted;
+		inserted.chainage = (point.chainage + points[index + 1].chainage) * 0.5;
+		inserted.elevation = (point.elevation + points[index + 1].elevation) * 0.5;
+		points.insert(points.begin() + index + 1, inserted);
+		state.selected = index + 1;
+		changed = true;
+	}
+	if (index + 1 < count)
+		item_tooltip("Adds a point halfway between this one and the next");
+}
+
+// the joint with the adjoining track, which the tool places itself
+void editor_mode::render_profile_joint() const
+{
+	auto const &state{m_profile};
+	auto const &points{state.line.points};
+	auto const index{state.selected};
+	auto const &point{points[index]};
+	auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
+	ImGui::Text(STR_C("Point %d: joint with the adjoining track"), index + 1);
+	ImGui::Text(STR_C("km %s   H %.3f m   R %.0f m"), profile::format_chainage(point.chainage + state.origin).c_str(), point.elevation, point.radius);
+	ImGui::Text(STR_C("Grade %+.2f -> %+.2f per mille (%s)"), profile::grade_after(state.line, index - 1) * 1000.0, profile::grade_after(state.line, index) * 1000.0, bend_kind(change));
+	ImGui::TextWrapped("%s", STR_C("Placed automatically, moves with the neighbouring point; untick the joining in the tool options to edit the end freely"));
+}
+
 void editor_mode::render_profile_point()
 {
 	auto &state{m_profile};
-	auto &points{state.line.points};
-	bool changed{false};
+	auto const &points{state.line.points};
 	auto const count{static_cast<int>(points.size())};
 	if (state.selected >= count)
 		state.selected = -1;
-	auto const drag = [](char const *Label, double &Value, float const Speed, char const *Format) {
-		field_row(Label);
-		ImGui::PushID(Label);
-		auto const edited{ImGui::DragScalar("##value", ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
-		ImGui::PopID();
-		return edited;
-	};
-	auto const kind_of = [](double const Change) { return Change > 0.0 ? STR_C("sag") : STR_C("crest"); };
 	if (state.selected < 0)
 	{
 		ImGui::TextWrapped("%s", STR_C("No point selected. Click a point of the grade line in the plot, or double click the line to add one."));
 	}
 	else if (points[state.selected].joint)
 	{
-		auto const index{state.selected};
-		auto const &point{points[index]};
-		auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
-		ImGui::Text(STR_C("Point %d: joint with the adjoining track"), index + 1);
-		ImGui::Text(STR_C("km %s   H %.3f m   R %.0f m"), profile::format_chainage(point.chainage + state.origin).c_str(), point.elevation, point.radius);
-		ImGui::Text(STR_C("Grade %+.2f -> %+.2f per mille (%s)"), profile::grade_after(state.line, index - 1) * 1000.0, profile::grade_after(state.line, index) * 1000.0, kind_of(change));
-		ImGui::TextWrapped("%s", STR_C("Placed automatically, moves with the neighbouring point; untick the joining in the tool options to edit the end freely"));
+		render_profile_joint();
 	}
 	else
 	{
 		auto const index{state.selected};
-		auto &point{points[index]};
-		bool const end{index == 0 || index == count - 1};
-		bool const locked{end_locked(state.line, state.context, index)};
-		ImGui::Text(STR_C("Point %d"), index + 1);
-		ImGui::SameLine();
-		ImGui::TextDisabled(STR_C("km %s%s"), profile::format_chainage(point.chainage + state.origin).c_str(), locked ? STR_C(", joined to the adjoining track") : end ? STR_C(", end of the route") : "");
-		if (begin_fields("##profilepoint", 0.45f))
-		{
-			auto chainage{point.chainage + state.origin};
-			if (false == end && drag("Chainage (m)", chainage, 0.5f, "%.2f"))
-			{
-				point.chainage = std::clamp(chainage - state.origin, points[index - 1].chainage + 0.5, points[index + 1].chainage - 0.5);
-				changed = true;
-			}
-			if (false == end)
-				item_tooltip("Where along the route the point lies, in m; it stays at least 0.5 m from the points beside it");
-			if (locked)
-			{
-				field_row("Elevation (m)");
-				ImGui::Text("%.3f", point.elevation);
-			}
-			else
-			{
-				changed |= drag("Elevation (m)", point.elevation, 0.01f, "%.3f");
-				item_tooltip("The height of the grade line at this point, in m");
-			}
-			if (index > 0 && false == locked)
-			{
-				auto grade{profile::grade_after(state.line, index - 1) * 1000.0};
-				if (drag("Grade before (per mille)", grade, 0.05f, "%+.2f"))
-				{
-					point.elevation = points[index - 1].elevation + grade / 1000.0 * (point.chainage - points[index - 1].chainage);
-					changed = true;
-				}
-				item_tooltip("The grade from the point before up to this one, in per mille; changed, this point goes up or down");
-			}
-			if (index + 1 < count)
-			{
-				auto grade{profile::grade_after(state.line, index) * 1000.0};
-				if (drag("Grade after (per mille)", grade, 0.05f, "%+.2f"))
-				{
-					points[index + 1].elevation = point.elevation + grade / 1000.0 * (points[index + 1].chainage - point.chainage);
-					changed = true;
-				}
-				item_tooltip("The grade from this point to the next one, in per mille; changed, the next point goes up or down");
-			}
-			if (false == end)
-			{
-				field_row("Vertical curve R (m)");
-				auto const box{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(STR_C("auto")).x};
-				ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - box - ImGui::GetStyle().ItemSpacing.x));
-				if (ImGui::DragScalar("##pointradius", ImGuiDataType_Double, &point.radius, 10.0f, nullptr, nullptr, "%.0f"))
-				{
-					point.automatic = false;
-					changed = true;
-				}
-				if (ImGui::IsItemHovered())
-				{
-					auto const change{(profile::grade_after(state.line, index) - profile::grade_after(state.line, index - 1)) * 1000.0};
-					auto const tangent{point.radius * std::abs(change) / 2000.0};
-					auto text{std::string{STR_C("The radius of the vertical curve which rounds off the break of the grade here")} + "\n" + format(STR_C("Change of grade %+.2f per mille, %s"), change, kind_of(change))};
-					if (point.radius > 0.0)
-						text += "\n" + format(STR_C("Tangent T %.2f m, sagitta f %.3f m"), tangent, tangent * tangent / (2.0 * point.radius));
-					ImGui::SetTooltip("%s", text.c_str());
-				}
-				point.radius = std::max(0.0, point.radius);
-				ImGui::SameLine();
-				changed |= ImGui::Checkbox(STR_C("auto"), &point.automatic);
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s", STR_C("R follows the limits: the required radius where the change of grade needs a curve; 0: no curve"));
-			}
-			ImGui::EndTable();
-		}
-		if (index + 1 < count && ImGui::Button(STR_C("Add a point after")))
-		{
-			profile::pvi inserted;
-			inserted.chainage = (point.chainage + points[index + 1].chainage) * 0.5;
-			inserted.elevation = (point.elevation + points[index + 1].elevation) * 0.5;
-			points.insert(points.begin() + index + 1, inserted);
-			state.selected = index + 1;
-			changed = true;
-		}
-		if (index + 1 < count)
-			item_tooltip("Adds a point halfway between this one and the next");
-		if (false == end)
+		profile_point_fields fields{state, index};
+		fields.render();
+		fields.add_after();
+		if (false == fields.end)
 		{
 			ImGui::SameLine();
 			if (ImGui::Button(STR_C("Remove  Del")))
@@ -2479,9 +2544,9 @@ void editor_mode::render_profile_point()
 			}
 			item_tooltip("Removes this point from the grade line");
 		}
+		if (fields.changed)
+			profile_edited();
 	}
-	if (changed)
-		profile_edited();
 }
 
 void editor_mode::render_profile_points()
