@@ -95,9 +95,9 @@ struct package {
 	// there in that version are written too, whichever regions are asked for, so that no mixture of versions stays behind. a save of an
 	// editor asks for it; a compile writes what its settings say
 	bool newest{false};
+};
 // the version write() gives a package asked for in the newest one
 inline constexpr int newest_version{static_cast<int>(world_source_record::record_version)};
-};
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
 using file_reader = std::function<bool(std::string const &Name, std::string &Bytes)>;

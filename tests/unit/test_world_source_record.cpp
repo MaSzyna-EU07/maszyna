@@ -278,9 +278,12 @@ TEST_CASE("a package asked for in the newest version is of it whole, the regions
 		CHECK(words_of(read.runs[1].text) == words_of(other));
 		CHECK(read.runs[0].text.starts_with("// cells\n"));
 		CHECK(read.runs[1].text.ends_with("// the last\n"));
-		// all of it there in the newest version: only what is asked for is written
+		// all of it there in the newest version: the other region is left as it is, though the package holds another text of it
+		package.runs[1].text = "event e2 updatevalues 0.5 c1 a 1 2 endevent\n";
 		REQUIRE(world_source::write(path, package, &counts, &logicOnly).empty());
-		CHECK(counts.kept == 1);
+		world_source::package again;
+		REQUIRE(world_source::ReadPackage(path, again).empty());
+		CHECK(words_of(again.runs[1].text) == words_of(other));
 	}
 	static_cast<void>(world_source_record::TakeCensus());
 }
