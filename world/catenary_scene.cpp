@@ -7075,7 +7075,7 @@ assemble_middle_side( middle_site &Site, int const Side ) {
     middle_side side;
     side.side = Side;
     side.neighbour = ( Side == 0 ? 0 : 2 );
-    side.key = data.name + "/" + data.middle + "/" + std::to_string( Side );
+    side.key = std::format( "{}/{}/{}", data.name, data.middle, Side );
     auto const &ownwire { Site.wires[ 1 ] };
     auto const &nextwire { Site.wires[ side.neighbour ] };
     // zacisk na linie nośnej 1,00 m od środkowego podwieszenia w stronę sąsiedniego (do dźwigara: ok. 3,00 m; teownik: w obejmie)
@@ -8666,7 +8666,7 @@ put_arm_holder( earthing_mount const &Mount, earthing_points &Points, earthing_p
     auto const mount { arm.mount_for( Mount.depth, pole.width ) };
     if( mount.empty() ) {
         Place.problem = false == arm.profiles.empty()
-            ? arm.name + " has no version for the channel of pole " + Mount.data.pole_type + " (" + std::to_string( static_cast<int>( pole.width * 1000.0 + 0.5 ) ) + " mm)"
+            ? std::format( "{} has no version for the channel of pole {} ({} mm)", arm.name, Mount.data.pole_type, static_cast<int>( pole.width * 1000.0 + 0.5 ) )
             : std::format( "the bolts of {} are too short for pole {} ({} mm deep there)", arm.name, Mount.data.pole_type, static_cast<int>( Mount.depth * 1000.0 + 0.5 ) );
         return false;
     }
