@@ -414,7 +414,7 @@ span l1_5 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l2_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 span l2_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 span l2_3 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
-steel # at # # # :: 3 20124 -85.639 247.004 -4840.668
+steel # at # # # :: 3 20124 -85.624 247.006 -4840.908
 kinds of lines gone 16
 ==== anchors changed
 kinds of lines gone 0
@@ -427,7 +427,7 @@ log Bad scenario: suspension "a3" can't be assembled: cantilever 1253-4 on pole 
 # # # # vis type 2C120-2C-3 gap contact # # gap messenger # # :: 3 1.2 0 9 0.12 -3 115.693 -3 115.693
 miss # # # # # :: 3 2 5 9.248 9.686 2.995
 shape # # # :: 20 -467.281 1653.644 -32754.692
-steel # at # # # :: 3 20124 -85.639 247.004 -4840.668
+steel # at # # # :: 3 20124 -85.624 247.006 -4840.908
 kinds of lines gone 0
 ==== earthings changed
 log Catenary: earthing "e2" goes over "a3": pole 1701-02 takes no earthing arm (6130)
@@ -478,7 +478,7 @@ disconnector # sw0 solid # ends true l1_3 # l4_2 # point true # # # range # # # 
 disconnector sw0 # # # :: 3 1983 3 0
 pole d0 '6132-01' beam true # # :: 1 12.458 1
 pole d2 '13-0491' beam true # # :: 1 12.458 1
-steel # at # # # :: 3 20232 -85.642 246.824 -4839.814
+steel # at # # # :: 3 20232 -85.626 246.825 -4840.045
 kinds of lines gone 2
 ==== moved to the other file
 log Catenary: gantry "g0_0" has its masts 12.700 m apart, beam "E124" with these masts needs 12.442 m
@@ -529,7 +529,7 @@ part of # # # :: 451 1119 1695 25
 pole a0_2 '23-0419' beam false # # :: 1 0 0
 pole a0_2 '6131-01 + 6130-00' beam false # # :: 1 0 0
 pole a0_2 'lpn-vp-p-wo-01 + C200-59' beam false # # :: 1 0 0
-steel # at # # # :: 3 20016 -86.086 247.118 -4842.552
+steel # at # # # :: 3 20016 -86.07 247.119 -4842.802
 suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 11 11 0 11 2 -1
 suspension # a0_2 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 0 18 -19.47 0 2 -1 0 2 3
 kinds of lines gone 15
