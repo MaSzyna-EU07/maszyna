@@ -447,65 +447,17 @@ class event_links
   public:
 	event_links()
 	{
-		std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
-				named.emplace(track->name(), track);
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved)
-				continue;
-			for (auto const *sequence : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
-				for (auto const &entry : *sequence)
-					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
-		}
-		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		read_tracks();
 		std::unordered_set<scene::basic_node const *> models(simulation::Instances.sequence().begin(), simulation::Instances.sequence().end());
 		std::unordered_set<scene::basic_node const *> cells(simulation::Memory.sequence().begin(), simulation::Memory.sequence().end());
 		for (auto *event : simulation::Events.sequence())
 		{
 			if (event == nullptr)
 				continue;
-			auto const &name{event->name()};
-			auto const colon{name.rfind(':')};
-			if (colon != std::string::npos && colon > 0 && kinds.count(name.substr(colon + 1)) > 0)
-			{
-				auto const track{named.find(name.substr(0, colon))};
-				if (track != named.end())
-					read(track->second, event, true);
-			}
-			auto const *multi{dynamic_cast<multi_event const *>(event)};
-			if (multi == nullptr)
-				continue;
-			std::vector<scene::basic_node const *> shown;
-			std::vector<TMemCell *> set;
-			for (auto *child : multi->children())
-			{
-				auto const setter{dynamic_cast<updatevalues_event const *>(child) != nullptr || dynamic_cast<copyvalues_event const *>(child) != nullptr};
-				for (auto *target : child->target_nodes()) // NOSONAR
-				{
-					if (models.count(target) > 0 && false == contains(shown, static_cast<scene::basic_node const *>(target)))
-						shown.push_back(target);
-					else if (setter && cells.count(target) > 0 && false == contains(set, static_cast<TMemCell *>(target)))
-						set.push_back(static_cast<TMemCell *>(target));
-				}
-			}
-			if (shown.size() > 4 || set.size() > 4)
-				continue;
-			for (auto const *model : shown)
-				for (auto *cell : set)
-					if (plan_distance(model->location(), cell->location()) <= kCellReach && false == contains(m_cells[model], cell))
-						m_cells[model].push_back(cell);
+			read_named(event);
+			link_shown(event, models, cells);
 		}
-		for (auto *cell : simulation::Memory.sequence())
-		{
-			if (cell == nullptr)
-				continue;
-			if (cell->m_instance != 0)
-				m_included[cell->m_instance].push_back(cell);
-			if (false == cell->name().empty() && cell->name() != "none")
-				m_named.emplace_back(cell->name(), cell);
-		}
+		add_cells();
 		std::ranges::sort(m_named, [](auto const &A, auto const &B) { return A.first < B.first; });
 	}
 	std::vector<TMemCell *> cells_of(infra::binding const &Binding) const
@@ -553,6 +505,78 @@ class event_links
 
   private:
 	static constexpr double kCellReach{60.0};
+	using node_set = std::unordered_set<scene::basic_node const *>;
+	// the paths by their names, for the events written loose
+	std::unordered_map<std::string, TTrack *, transparent_string_hash, std::equal_to<>> named;
+
+	void read_tracks()
+	{
+		for (auto *track : simulation::Paths.sequence())
+			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
+				named.emplace(track->name(), track);
+		for (auto *track : simulation::Paths.sequence())
+		{
+			if (track == nullptr || track->m_editorremoved)
+				continue;
+			for (auto const *sequence : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
+				for (auto const &entry : *sequence)
+					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
+		}
+	}
+	// the event written loose as <path>:event<n>
+	void read_named(basic_event *event)
+	{
+		static std::set<std::string, std::less<>> const kinds{"event0", "event1", "event2", "eventall0", "eventall1", "eventall2"};
+		auto const &name{event->name()};
+		auto const colon{name.rfind(':')};
+		if (colon != std::string::npos && colon > 0 && kinds.count(name.substr(colon + 1)) > 0)
+		{
+			auto const track{named.find(name.substr(0, colon))};
+			if (track != named.end())
+				read(track->second, event, true);
+		}
+	}
+	// the models and the memory cells an event of a multiple one works on
+	static void targets_of(basic_event const *child, node_set const &models, node_set const &cells, std::vector<scene::basic_node const *> &shown, std::vector<TMemCell *> &set)
+	{
+		auto const setter{dynamic_cast<updatevalues_event const *>(child) != nullptr || dynamic_cast<copyvalues_event const *>(child) != nullptr};
+		for (auto *target : child->target_nodes()) // NOSONAR
+		{
+			if (models.count(target) > 0 && false == contains(shown, static_cast<scene::basic_node const *>(target)))
+				shown.push_back(target);
+			else if (setter && cells.count(target) > 0 && false == contains(set, static_cast<TMemCell *>(target)))
+				set.push_back(static_cast<TMemCell *>(target));
+		}
+	}
+	// the models a multiple event shows with the memory cells it sets
+	void link_shown(basic_event const *event, node_set const &models, node_set const &cells)
+	{
+		auto const *multi{dynamic_cast<multi_event const *>(event)};
+		if (multi == nullptr)
+			return;
+		std::vector<scene::basic_node const *> shown;
+		std::vector<TMemCell *> set;
+		for (auto *child : multi->children())
+			targets_of(child, models, cells, shown, set);
+		if (shown.size() > 4 || set.size() > 4)
+			return;
+		for (auto const *model : shown)
+			for (auto *cell : set)
+				if (plan_distance(model->location(), cell->location()) <= kCellReach && false == contains(m_cells[model], cell))
+					m_cells[model].push_back(cell);
+	}
+	void add_cells()
+	{
+		for (auto *cell : simulation::Memory.sequence())
+		{
+			if (cell == nullptr)
+				continue;
+			if (cell->m_instance != 0)
+				m_included[cell->m_instance].push_back(cell);
+			if (false == cell->name().empty() && cell->name() != "none")
+				m_named.emplace_back(cell->name(), cell);
+		}
+	}
 	void read(TTrack *Track, basic_event *Event, bool const Loose)
 	{
 		std::vector pending{Event};
