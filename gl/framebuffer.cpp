@@ -70,12 +70,12 @@ void gl::framebuffer::clear(GLbitfield mask)
     glClear(mask);
 }
 
-void gl::framebuffer::blit_to(framebuffer *other, int w, int h, GLbitfield mask, GLenum attachment)
+void gl::framebuffer::blit_to(framebuffer const *other, int w, int h, GLbitfield mask, GLenum attachment) const
 {
     blit(this, other, 0, 0, w, h, mask, attachment);
 }
 
-void gl::framebuffer::blit_from(framebuffer *other, int w, int h, GLbitfield mask, GLenum attachment)
+void gl::framebuffer::blit_from(framebuffer const *other, int w, int h, GLbitfield mask, GLenum attachment) const
 {
     blit(other, this, 0, 0, w, h, mask, attachment);
 }
@@ -111,7 +111,7 @@ void gl::framebuffer::blit(framebuffer const *src, framebuffer const *dst, int s
 void gl::framebuffer::setup_drawing(int attachments)
 {
     bind();
-    GLenum a[8] =
+    std::array<GLenum, 8> a =
     {
         GL_COLOR_ATTACHMENT0,
         GL_COLOR_ATTACHMENT1,
@@ -122,5 +122,5 @@ void gl::framebuffer::setup_drawing(int attachments)
         GL_COLOR_ATTACHMENT6,
         GL_COLOR_ATTACHMENT7
     };
-    glDrawBuffers(std::min(attachments, 8), &a[0]);
+    glDrawBuffers(std::min(attachments, 8), a.data());
 }

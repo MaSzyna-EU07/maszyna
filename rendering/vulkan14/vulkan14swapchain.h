@@ -112,7 +112,7 @@ class swapchain
 	// the most images of the generated frames it can acquire with an image (as made, within what the program may hold at once)
 	std::uint32_t generated_room() const
 	{
-		return std::min(m_generatedcapacity, m_acquirable - 1);
+		return std::min(m_generatedcapacity, generatedLimit() - 1);
 	}
 	// the images acquired for the generated frames of the frame, in the order they are shown
 	std::uint32_t generated_count() const
@@ -230,6 +230,18 @@ class swapchain
 	// the generated frames: room for them, the images acquired for them in this frame
 	std::uint32_t m_generatedcapacity{0};
 	std::uint32_t m_acquirable{1};
+	// the images a frame may hold with the generated ones: past m_acquirable (moltenvk has 3 images, 2 of them the least it keeps) an
+	// acquire may wait without end, so those are acquired with a timeout, and one image is always left to the presentation
+	std::uint32_t generatedLimit() const
+	{
+		return std::max(m_acquirable, m_images.size() > 1 ? static_cast<std::uint32_t>(m_images.size()) - 1 : 1u);
+	}
+	// the acquires past m_acquirable which timed out in a row; from extra_patience on they are tried once in extra_retry frames
+	// (acquireGenerated())
+	static constexpr std::uint32_t extra_patience{8};
+	static constexpr std::uint32_t extra_retry{120};
+	std::uint32_t m_extratimeouts{0};
+	std::uint32_t m_extraskipped{0};
 	std::vector<std::uint32_t> m_generated;
 	// reflex: asked for, and on for the swapchain made
 	int m_lowlatency{0};

@@ -9,7 +9,8 @@ layout(location = 0) uniform vec4 grass_tile;
 // x: the share of the densest kind at the densest place of the tile (the blades of the tile are counted for it); y: segments
 // of a blade; z, w: number of the tile in the world
 layout(location = 1) uniform vec4 grass_part;
-// x: side of the chunk, metres; y: cells of its grid along a side; z: grass samples along a side less one
+// x: side of the chunk, metres; y: cells of its grid along a side; z: grass samples along a side less one; w: 1 for the blades
+// lit as blades (gfx.grass.light)
 layout(location = 2) uniform vec4 grass_chunk;
 // the camera relative to the corner of the chunk (y as it is)
 layout(location = 3) uniform vec4 grass_camera;

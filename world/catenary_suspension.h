@@ -302,11 +302,11 @@ struct chain {
     // schodzących do kotwienia na początku / końcu łańcucha, przy słupie krzyżowym. Wpis "isolated start|end [at <m>]", przed
     // "suspensions"; "at" - odległość izolatorów od słupa krzyżowego wzdłuż przęsła (użytkownik 2026-11-22: przesuwane jak izolator
     // sekcyjny), bez niego domyślna
-    bool isolated[ 2 ] { false, false };
-    double isolated_at[ 2 ] { -1.0, -1.0 };   // m od słupa krzyżowego; ujemne - domyślnie
+    std::array<bool, 2> isolated { false, false };
+    std::array<double, 2> isolated_at { -1.0, -1.0 };   // m od słupa krzyżowego; ujemne - domyślnie
     // izolatory izolowanego przęsła naprężenia bez rysowania (użytkownik 2026-12-13: na szlaku na odejściu do kotwy nie ma się już gdzie
     // zewrzeć): przęsło dalej izolowane, bez izolatorów i przerwy w drutach. Wpis "isolated start|end [at <m>] hidden"
-    bool isolated_hidden[ 2 ] { false, false };
+    std::array<bool, 2> isolated_hidden { false, false };
     // bieżnia wspólna ustawiona ręcznie dla jednego przęsła (Jan 2026-11-04, rozjazdy: pantograf szuka wtedy co chwilę najniższego
     // przewodu nad sobą zamiast trzymać się przewodu uciekającego do kotwienia): przęsło za podwieszeniem <nazwa> albo "start"
     // (przęsło od kotwienia początkowego), on = zawsze, off = nigdy; bez wpisu - wykrywane samo. Wpis "shared <nazwa|start> on|off",
@@ -489,7 +489,7 @@ struct earthing {
     // (traction_materials.txt); -1 - bez wpisu, dotychczasowy kolor zmatowiałego AFL
     int wires { -1 };
     // ustawienia uchwytu na słupie (podwieszeniu) o tej nazwie; domyślne, gdy nie ma wpisu
-    earthing_holder holder( std::string const &Pole ) const {
+    earthing_holder holder( std::string_view const Pole ) const {
         for( auto const &item : holders ) { if( item.pole == Pole ) { return item; } }
         earthing_holder plain; plain.pole = Pole; return plain;
     }

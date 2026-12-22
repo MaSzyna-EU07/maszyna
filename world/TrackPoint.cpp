@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/Segment.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
+#include "world/worldimport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +133,8 @@ void TrackPoint::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
 	std::vector<std::string> problems;
 	definition = ReadTrackPoint(Input, problems);
-	definition.position += Offset;
+	// with world.planet the point goes onto the body, as the other points of the scenery do
+	definition.position = world_geometry::scenery_point(definition.position + Offset);
 	for (auto const &problem : problems)
 		ErrorLog(std::format("Bad scenario: track point \"{}\": {}", m_name, problem));
 	location(definition.position);
@@ -168,8 +171,8 @@ bool TrackPoint::Bind()
 	track = found;
 	offset = std::clamp(along, 0.0, length);
 	place = pointAt(segment, offset);
-	auto tangent{pointAt(segment, std::min(length, offset + kWayReach)) - pointAt(segment, std::max(0.0, offset - kWayReach))};
-	tangent.y = 0.0;
+	// level: across the vertical of the body there, the y of the world only on the plane
+	auto const tangent{world_geometry::level_vector(place, pointAt(segment, std::min(length, offset + kWayReach)) - pointAt(segment, std::max(0.0, offset - kWayReach)))};
 	way = glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : glm::dvec3{0.0, 0.0, 1.0};
 	location(place);
 	if (false == definition.memcell.empty())
@@ -243,8 +246,12 @@ void TrackPoint::showModel(TrackPointModel const &Look)
 	if (m_editorremoved || track == nullptr || Look.file.empty() || simulation::Region == nullptr || false == simulation::TrackPoints.ModelsReady())
 		return;
 	auto const &look{Look};
+	// on a curved body (world.planet) the models stand in the local axes at the point: the heading is taken in them, and they are the
+	// basis of the models
+	auto const &body{world_geometry::current_body()};
+	auto const axes{world_geometry::local_frame(body, place)};
 	// the frame of the model is turned as a signal facing the trains is, the way the editor turns rezonator.inc
-	auto frame{headingOf(Facing()) + 180.0};
+	auto frame{headingOf(body.curved() ? axes * Facing() : Facing()) + 180.0};
 	if (frame >= 360.0)
 		frame -= 360.0;
 	auto const entry{std::format("node {} 0 none model 0 0 0 0 {} {} endmodel", kModelRange, look.file, look.skin.empty() ? std::string{"none"} : look.skin)};
@@ -255,7 +262,8 @@ void TrackPoint::showModel(TrackPointModel const &Look)
 	for (int i = 0; i < count; ++i)
 	{
 		auto const along{std::clamp(offset + ahead * kEtcsBaliseSpacing * i, 0.0, segment.GetLength())};
-		auto const at{pointAt(segment, along) + glm::rotateY(look.offset, glm::radians(frame))};
+		auto const shift{glm::rotateY(look.offset, glm::radians(frame))};
+		auto const at{pointAt(segment, along) + (body.curved() ? glm::transpose(axes) * shift : shift)};
 		auto *instance{simulation::State.create_model(entry, "none", at)};
 		if (instance == nullptr)
 			continue;
@@ -267,6 +275,8 @@ void TrackPoint::showModel(TrackPointModel const &Look)
 		simulation::Region->erase(instance);
 		instance->Angles(glm::vec3{static_cast<float>(look.rotation.x), static_cast<float>(frame + look.rotation.y), static_cast<float>(look.rotation.z)});
 		instance->Scale(glm::vec3{look.scale});
+		if (body.curved())
+			instance->basis(glm::transpose(axes));
 		simulation::Region->insert(instance);
 		models.push_back(instance);
 	}
@@ -278,7 +288,7 @@ bool TrackPoint::Shows(scene::basic_node const *Node) const
 	return Node != nullptr && std::ranges::find(models, Node) != models.end();
 }
 
-void TrackPoint::FollowCell()
+void TrackPoint::FollowCell() const
 {
 	if (memcell == nullptr)
 		return;
@@ -345,7 +355,7 @@ void TrackPointTable::CreateModels()
 			point->Show();
 }
 
-void TrackPointTable::FollowCells()
+void TrackPointTable::FollowCells() const
 {
 	for (auto *point : m_items)
 		if (point != nullptr)

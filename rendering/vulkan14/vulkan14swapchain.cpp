@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "rendering/vulkan14/vulkan14swapchain.h"
+#include "application/framebuffersize.h"
 #include "application/scriptedinput.h"
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/vulkan14/vulkan14instance.h"
@@ -170,8 +171,7 @@ bool turn_on_low_latency(VkDevice const Device, VkSwapchainKHR const Swapchain, 
 	mode.lowLatencyMode = VK_TRUE;
 	mode.lowLatencyBoost = (Level > 1 ? VK_TRUE : VK_FALSE);
 	mode.minimumIntervalUs = 0;
-	auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)};
-	if (latencyresult != VK_SUCCESS)
+	if (auto const latencyresult{vkSetLatencySleepModeNV(Device, Swapchain, &mode)}; latencyresult != VK_SUCCESS)
 	{
 		log_warning(std::format("{}: reflex can't be turned on ({})", Name, result_string(latencyresult)));
 		return false;
@@ -200,6 +200,10 @@ bool swapchain::create(instance const &Instance, device const &Device, GLFWwindo
 		return false;
 	}
 	Instance.set_object_name(Device.handle(), VK_OBJECT_TYPE_SURFACE_KHR, reinterpret_cast<std::uint64_t>(m_surface), Name + " surface");
+#ifdef __APPLE__
+	// glfw made the layer anew, at the scale 1
+	macos::ApplyFramebufferScale(Window);
+#endif
 
 	if (VkBool32 present{VK_FALSE}; !VK14_VERIFY(vkGetPhysicalDeviceSurfaceSupportKHR(Device.physical(), Device.families().graphics, m_surface, &present)) || (present == VK_FALSE))
 	{
@@ -231,7 +235,7 @@ bool swapchain::outdated() const
 	}
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	return (width != m_framebuffer.x) || (height != m_framebuffer.y);
 }
 
@@ -242,7 +246,7 @@ bool swapchain::build(std::string &Reason)
 
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	if ((width <= 0) || (height <= 0))
 	{
 		// minimized: no swapchain of 0x0, the window is skipped until it comes back
@@ -367,6 +371,8 @@ bool swapchain::build(std::string &Reason)
 	vkGetSwapchainImagesKHR(device, m_swapchain, &count, m_images.data());
 	// the images the program may hold acquired at once (an acquire which waits without end may be done only within them)
 	m_acquirable = (count > capabilities.minImageCount ? count - capabilities.minImageCount : 1);
+	m_extratimeouts = 0;
+	m_extraskipped = 0;
 	m_states.assign(count, image_state{});
 
 	VkSemaphoreCreateInfo semaphoreinfo{};
@@ -425,11 +431,42 @@ std::optional<swapchain::acquire_result> swapchain::rebuildForAcquire()
 // images of a frame can all be acquired. one which can't be had leaves fewer of them
 void swapchain::acquireGenerated(std::uint32_t const Frame, std::uint32_t const Generated)
 {
-	auto const room{std::min(std::min(Generated, m_generatedcapacity), m_acquirable - 1)};
+	auto room{std::min(std::min(Generated, m_generatedcapacity), generatedLimit() - 1)};
+	if (m_extratimeouts >= extra_patience)
+	{
+		// a surface which keeps the image to itself would cost the wait in every frame: past the images it keeps free it's asked
+		// only once in a while
+		++m_extraskipped;
+		if (m_extraskipped < extra_retry)
+		{
+			room = std::min(room, m_acquirable - 1);
+		}
+		else
+		{
+			m_extraskipped = 0;
+		}
+	}
 	for (std::uint32_t i = 0; i < room; ++i)
 	{
+		// the images held are this frame's: the one drawn and the generated ones so far. past those the swapchain keeps free for
+		// the program, a timeout (the valid usage of vkAcquireNextImageKHR), and none in time leaves the frame with fewer
+		constexpr std::uint64_t wait{50'000'000}; // ns
+		auto const guaranteed{1 + i < m_acquirable};
 		std::uint32_t image{0};
-		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, UINT64_MAX, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		auto const extra{vkAcquireNextImageKHR(m_device->handle(), m_swapchain, guaranteed ? UINT64_MAX : wait, generated_acquire_semaphore(Frame, i), VK_NULL_HANDLE, &image)};
+		if ((extra == VK_TIMEOUT) || (extra == VK_NOT_READY))
+		{
+			++m_extratimeouts;
+			if (m_extratimeouts == extra_patience)
+			{
+				log_info(std::format("{}: the swapchain gave no image for a generated frame {} times in a row, it's asked again once in {} frames", m_name, extra_patience, extra_retry));
+			}
+			break;
+		}
+		if (false == guaranteed)
+		{
+			m_extratimeouts = 0;
+		}
 		if ((extra != VK_SUCCESS) && (extra != VK_SUBOPTIMAL_KHR))
 		{
 			m_rebuild = true;
@@ -513,7 +550,7 @@ bool swapchain::minimized() const
 	}
 	int width{0};
 	int height{0};
-	glfwGetFramebufferSize(m_window, &width, &height);
+	GetFramebufferSize(m_window, &width, &height);
 	return (width <= 0) || (height <= 0);
 }
 
@@ -553,6 +590,9 @@ bool swapchain::restore_surface(std::string &Reason)
 		return false;
 	}
 	m_instance->set_object_name(device, VK_OBJECT_TYPE_SURFACE_KHR, reinterpret_cast<std::uint64_t>(m_surface), m_name + " surface");
+#ifdef __APPLE__
+	macos::ApplyFramebufferScale(m_window);
+#endif
 	VkBool32 present{VK_FALSE};
 	if (auto const result{vkGetPhysicalDeviceSurfaceSupportKHR(m_device->physical(), m_device->families().graphics, m_surface, &present)}; (result != VK_SUCCESS) || (present == VK_FALSE))
 	{

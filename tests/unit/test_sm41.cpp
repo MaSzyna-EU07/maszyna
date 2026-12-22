@@ -48,9 +48,9 @@ std::string sm41_changed(test::scratch_folder const &Folder, std::vector<std::pa
 
 // the main circuit of the vehicle, the SM41's own; an empty one, if it has none
 physics::sm41::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
-	static physics::sm41::DieselElectricCircuit const none;
+	static physics::sm41::DieselElectricCircuit const emptyCircuit;
 	auto const *main{dynamic_cast<physics::sm41::MainCircuit const *>(Loco->DieselCircuit())};
-	return main != nullptr ? main->Circuit() : none;
+	return main != nullptr ? main->Circuit() : emptyCircuit;
 }
 
 // the windings as after a run: those of the motors and of the generator at the temperatures given [deg C]. the books give
@@ -350,7 +350,10 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 	shunting.Restore({.closed = {true, true}});
 	in.generatorCurrent = 1550.0;
 	auto tripped{0.0};
-	for (int i = 1; i <= 2000 && tripped == 0.0; ++i) {
+	for (int i = 1; i <= 2000; ++i) {
+		if (tripped != 0.0) {
+			break;
+		}
 		shunting.Update(in);
 		if (shunting.IsTripped()) {
 			tripped = i * step_time;
@@ -369,7 +372,10 @@ TEST_CASE("sm41 circuit: the thermal relay takes the field shunting out, 1550 A 
 	in.fieldCurrent = 5.0;
 	in.generatorCurrent = 900.0;
 	tripped = 0.0;
-	for (int i = 1; i <= 2000 && tripped == 0.0; ++i) {
+	for (int i = 1; i <= 2000; ++i) {
+		if (tripped != 0.0) {
+			break;
+		}
 		shunting.Update(in);
 		if (shunting.IsTripped()) {
 			tripped = i * step_time;
@@ -414,7 +420,10 @@ TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the
 	in.fieldCurrent = 17.0;
 	in.generatorCurrent = 1600.0;
 	auto tripped{false};
-	for (int i = 0; i < 4000 && false == tripped; ++i) {
+	for (int i = 0; i < 4000; ++i) {
+		if (tripped) {
+			break;
+		}
 		shunting.Update(in);
 		tripped = shunting.IsTripped();
 	}
@@ -424,7 +433,10 @@ TEST_CASE("sm41 circuit: after the thermal relay lets the shunting in again, the
 	in.generatorCurrent = 700.0;
 	auto reset{0.0};
 	auto first{0.0};
-	for (int i = 1; i <= 6000 && first == 0.0; ++i) {
+	for (int i = 1; i <= 6000; ++i) {
+		if (first != 0.0) {
+			break;
+		}
 		shunting.Update(in);
 		if (reset == 0.0 && false == shunting.IsTripped()) {
 			reset = i * step_time;

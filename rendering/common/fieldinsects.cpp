@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -164,8 +165,7 @@ template <std::size_t Count> bool inAWord(std::string_view const name, std::arra
 		{
 			++end;
 		}
-		auto const word{name.substr(start, end - start)};
-		if ((false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
+		if (auto const word{name.substr(start, end - start)}; (false == word.empty()) && std::ranges::any_of(parts, [word](std::string_view const part) { return partOf(word, part); }))
 		{
 			return true;
 		}
@@ -356,12 +356,13 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 	entry.high = glm::vec3{std::numeric_limits<float>::lowest()};
 	auto const &vertices{GfxRenderer->Vertices(data.geometry)};
 	auto const &indices{GfxRenderer->Indices(data.geometry)};
-	auto const primitive{GfxRenderer->Primitive(data.geometry)};
-	if ((primitive != GL_TRIANGLES) && (primitive != -1))
+	if (auto const primitive{GfxRenderer->Primitive(data.geometry)}; (primitive != GL_TRIANGLES) && (primitive != -1))
 	{
 		return &entry;
 	}
 	auto const count{indices.empty() ? vertices.size() : indices.size()};
+	// level along the vertical of the body at the shape: (0, 1, 0) on the plane
+	auto const up{glm::vec3{world_geometry::from_local(data.origin, glm::dvec3{0.0, 1.0, 0.0})}};
 	for (std::size_t i = 0; (i + 2 < count) && (entry.points.size() < mostPointsOfShape); i += 3)
 	{
 		auto const ia{indices.empty() ? i : static_cast<std::size_t>(indices[i])};
@@ -380,12 +381,12 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 		{
 			continue;
 		}
-		auto normal{cross / doubled};
-		if (normal.y < 0.f)
+		auto triangleNormal{cross / doubled};
+		if (glm::dot(triangleNormal, up) < 0.f)
 		{
-			normal = -normal;
+			triangleNormal = -triangleNormal;
 		}
-		if (normal.y < level)
+		if (glm::dot(triangleNormal, up) < level)
 		{
 			continue;
 		}
@@ -400,11 +401,11 @@ InsectPlaces::ShapePoints const *InsectPlaces::pointsOf(scene::shape_node const 
 			auto const r1{std::sqrt(unit(state))};
 			state = mix(state);
 			auto const r2{unit(state)};
-			auto const position{a * (1.f - r1) + b * (r1 * (1.f - r2)) + c * (r1 * r2)};
+			auto const pointPosition{a * (1.f - r1) + b * (r1 * (1.f - r2)) + c * (r1 * r2)};
 			state = mix(state);
-			entry.points.emplace_back(Point{position, state, normal, water, pickButterflies(state), pickFlies(state)});
-			entry.low = glm::min(entry.low, position);
-			entry.high = glm::max(entry.high, position);
+			entry.points.emplace_back(pointPosition, state, triangleNormal, water, pickButterflies(state), pickFlies(state));
+			entry.low = glm::min(entry.low, pointPosition);
+			entry.high = glm::max(entry.high, pointPosition);
 		}
 	}
 	pointRoom -= std::min(pointRoom, entry.points.size());
@@ -436,7 +437,10 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 	// the camera against the bounds of the points
 	glm::dvec3 const camera{with.camera - points->origin};
 	auto const nearby{with.nearby};
-	if ((camera.x < points->low.x - nearby) || (camera.x > points->high.x + nearby) || (camera.z < points->low.z - nearby) || (camera.z > points->high.z + nearby))
+	// the bounds are in the axes of the world: on a curved body a point near in the plan and in height is up to sqrt(2) times as far
+	// along them
+	if (auto const margin{world_geometry::current_body().curved() ? nearby * std::numbers::sqrt2 : nearby};
+	    (camera.x < points->low.x - margin) || (camera.x > points->high.x + margin) || (camera.z < points->low.z - margin) || (camera.z > points->high.z + margin))
 	{
 		return;
 	}
@@ -446,7 +450,7 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 		{
 			return;
 		}
-		glm::dvec3 const offset{glm::dvec3{point.position} - camera};
+		auto const offset{world_geometry::to_local(with.camera, glm::dvec3{point.position} - camera)};
 		auto const distance2{offset.x * offset.x + offset.z * offset.z};
 		if ((distance2 > nearby * nearby) || (std::abs(offset.y) > nearby))
 		{
@@ -459,7 +463,7 @@ void InsectPlaces::searchShape(Search const &with, scene::shape_node const &shap
 		{
 			continue;
 		}
-		found.emplace_back(Found{points->origin + glm::dvec3{point.position}, static_cast<float>(point.number >> 8), glm::vec4{point.normal, point.water ? 1.f : 0.f}, butterflies, flies});
+		found.emplace_back(points->origin + glm::dvec3{point.position}, static_cast<float>(point.number >> 8), glm::vec4{point.normal, point.water ? 1.f : 0.f}, butterflies, flies);
 	}
 }
 
@@ -476,7 +480,7 @@ void InsectPlaces::searchModel(Search const &with, TAnimModel const *instance)
 		return;
 	}
 	auto const &location{instance->location()};
-	glm::dvec3 const offset{location - with.camera};
+	auto const offset{world_geometry::to_local(with.camera, location - with.camera)};
 	auto const distance2{offset.x * offset.x + offset.z * offset.z};
 	if ((distance2 > with.nearby * with.nearby) || (std::abs(offset.y) > with.nearby))
 	{
@@ -488,12 +492,13 @@ void InsectPlaces::searchModel(Search const &with, TAnimModel const *instance)
 	// reeds stand by water: flies over them as over water, butterflies as over grass
 	auto const butterflies{(pickButterflies(number) < with.clusters * share) ? butterfliesPerCluster : 0};
 	auto const flyable{distance2 <= with.flyNearby * with.flyNearby};
-	auto const flies{((flyable && (pickFlies(number) < (isWater ? with.water : with.swarms) * share)) ? 1 : 0) * fliesPerSwarm};
+	auto const swarmChance{isWater ? with.water : with.swarms};
+	auto const flies{((flyable && (pickFlies(number) < swarmChance * share)) ? 1 : 0) * fliesPerSwarm};
 	if (butterflies + flies == 0)
 	{
 		return;
 	}
-	found.emplace_back(Found{location, static_cast<float>(number >> 8), glm::vec4{0.f, 1.f, 0.f, isWater ? 1.f : 0.f}, butterflies, flies});
+	found.emplace_back(location, static_cast<float>(number >> 8), glm::vec4{glm::vec3{world_geometry::from_local(location, glm::dvec3{0.0, 1.0, 0.0})}, isWater ? 1.f : 0.f}, butterflies, flies);
 }
 
 void InsectPlaces::forgetFarShapes()
@@ -521,8 +526,7 @@ void InsectPlaces::search(Search const &with)
 		}
 		for (auto const &cell : section->m_cells)
 		{
-			auto const &area{cell.area()};
-			if (glm::length2(glm::dvec2{area.center.x - with.camera.x, area.center.z - with.camera.z}) > (area.radius + with.nearby) * (area.radius + with.nearby))
+			if (auto const &area{cell.area()}; glm::length2(glm::dvec2{area.center.x - with.camera.x, area.center.z - with.camera.z}) > (area.radius + with.nearby) * (area.radius + with.nearby))
 			{
 				continue;
 			}
@@ -547,10 +551,10 @@ void InsectPlaces::search(Search const &with)
 	if (found.size() > mostPlaces)
 	{
 		// the nearest ones
-		auto const camera{with.camera};
+		auto const &camera{with.camera};
 		std::ranges::nth_element(found, found.begin() + mostPlaces, [camera](Found const &left, Found const &right) {
-			auto const l{left.position - camera};
-			auto const r{right.position - camera};
+			auto const l{world_geometry::to_local(camera, left.position - camera)};
+			auto const r{world_geometry::to_local(camera, right.position - camera)};
 			return l.x * l.x + l.z * l.z < r.x * r.x + r.z * r.z;
 		});
 		found.resize(mostPlaces);
@@ -572,8 +576,7 @@ std::vector<InsectPlace> const &InsectPlaces::Gather(glm::dvec3 const &camera, F
 		return places;
 	}
 	auto const moved{glm::length(camera - searchedFrom) > searchStep};
-	auto const changed{(insects.reach != searchedFor.reach) || (butterflies != searchedButterflies)};
-	if ((false == searchDone) || moved || changed || (tick - searchedAt >= searchFrames))
+	if (auto const changed{(insects.reach != searchedFor.reach) || (butterflies != searchedButterflies)}; (false == searchDone) || moved || changed || (tick - searchedAt >= searchFrames))
 	{
 		auto const reach{static_cast<double>(insects.reach)};
 		// a cluster or a swarm flies a few metres about its place: those a little farther still come in sight
@@ -590,11 +593,12 @@ std::vector<InsectPlace> const &InsectPlaces::Gather(glm::dvec3 const &camera, F
 		searchedFor = insects;
 		searchedButterflies = butterflies;
 	}
-	// relative to the camera now
+	// relative to the camera now, in the local axes of the body there (the renderers draw them so, gfx::LocalAxesView())
 	places.reserve(found.size());
 	for (auto const &place : found)
 	{
-		places.emplace_back(InsectPlace{glm::vec4{glm::vec3{place.position - camera}, place.number}, place.ground, place.butterflies, place.flies});
+		auto const ground{glm::vec3{world_geometry::to_local(camera, glm::dvec3{place.ground})}};
+		places.emplace_back(glm::vec4{glm::vec3{world_geometry::to_local(camera, place.position - camera)}, place.number}, glm::vec4{ground, place.ground.w}, place.butterflies, place.flies);
 	}
 	return places;
 }

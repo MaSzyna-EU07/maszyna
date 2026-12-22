@@ -1524,13 +1524,13 @@ void EnableWerHelper(bool const Enabled)
 
 #else
 
-void crashdump_install() {}
+void crashdump_install() { /* no crash dumps on this platform */ }
 
-void crashdump_set_info(char const *, std::string const &) {}
+void crashdump_set_info(char const *, std::string const &) { /* no crash dumps on this platform */ }
 
-void crashdump_note_log(char const *, std::size_t) {}
+void crashdump_note_log(char const *, std::size_t) { /* no crash dumps on this platform */ }
 
-void crashdump_set_log_file(crashdump_log_file, std::string const &) {}
+void crashdump_set_log_file(crashdump_log_file, std::string const &) { /* no crash dumps on this platform */ }
 
 namespace crashdump
 {

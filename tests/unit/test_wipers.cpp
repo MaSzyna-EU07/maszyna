@@ -63,7 +63,7 @@ struct LegacyWipers {
 	void step(std::array<physics::WiperScheme, 4> const &list, int const switchPos, int const cabActive, bool const battery, double const dt) {
 		for (int i = 0; i < static_cast<int>(position.size()); i++) {
 			bool const wipersActive = active(list, i, switchPos, cabActive, battery);
-			auto const params = list[workingSwitchPos[i]];
+			auto const &params = list[workingSwitchPos[i]];
 			outTimer[i] += dt;
 			parkTimer[i] += dt;
 			if (!wipersActive && position[i] <= 0.0) {
@@ -300,9 +300,9 @@ TEST_CASE("wipers: the common switch stays within the rows") {
 	CHECK(wipers.SelectorPosition() == 0);
 	CHECK(wipers.StepSelector(9));
 	CHECK(wipers.SelectorPosition() == 3);
-	physics::Wipers none;
-	CHECK_FALSE(none.StepSelector(1));
-	CHECK(none.SelectorPosition() == 0);
+	physics::Wipers noWipers;
+	CHECK_FALSE(noWipers.StepSelector(1));
+	CHECK(noWipers.SelectorPosition() == 0);
 }
 
 TEST_CASE("wipers: a wiper cut off its drive stops where it is while the others work") {
@@ -363,15 +363,15 @@ TEST_CASE("wipers: the handle doesn't move an electric wiper, nor a pneumatic on
 	run(electric, cab1, 1.0);
 	CHECK(electric.Position(0) == 0.0);
 
-	auto pneumatic{wipersOf(physics::WiperDrive::pneumatic)};
+	auto pneumaticWipers{wipersOf(physics::WiperDrive::pneumatic)};
 	auto reference{wipersOf(physics::WiperDrive::pneumatic)};
-	pneumatic.StepSelector(1);
+	pneumaticWipers.StepSelector(1);
 	reference.StepSelector(1);
-	pneumatic.HoldHandle(0, true);
+	pneumaticWipers.HoldHandle(0, true);
 	for (auto step{0}; step < 200; ++step) {
-		pneumatic.Update(cab1, 0.02);
+		pneumaticWipers.Update(cab1, 0.02);
 		reference.Update(cab1, 0.02);
-		REQUIRE(pneumatic.Position(0) == reference.Position(0));
+		REQUIRE(pneumaticWipers.Position(0) == reference.Position(0));
 	}
 }
 

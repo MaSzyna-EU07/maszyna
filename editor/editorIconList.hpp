@@ -147,6 +147,17 @@ enum class icon
 	terrain_restore,
 	// the wireframe of the scene, staging's F8 brought into the commands
 	wireframe,
+	// the power lines (energetyka): the field of work, its pages by the voltage, its tools
+	work_power,
+	power_low,
+	power_medium,
+	power_high,
+	power_pole,
+	power_wire,
+	// File / Save version: a save with a time stamp and what changed, in the changelog of the scenery
+	save_version,
+	// File / Repository: the files of the scenery committed to git or svn
+	repository,
 	count
 };
 

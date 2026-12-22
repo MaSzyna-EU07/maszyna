@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <set>
 #include <string_view>
+#include <format>
 
 namespace zielsko
 {
@@ -54,8 +55,8 @@ std::uint16_t read16(std::uint8_t const *P)
 
 // the most an entry of a package may hold packed and unpacked: a sheet of trees is a few megabytes, and what a server declares
 // beyond this is refused, not kept in memory
-std::uint64_t constexpr largest_packed{256ull * 1024 * 1024};
-std::uint64_t constexpr largest_unpacked{1024ull * 1024 * 1024};
+std::uint64_t constexpr largest_packed{256ULL * 1024 * 1024};
+std::uint64_t constexpr largest_unpacked{1024ULL * 1024 * 1024};
 
 // an entry of a zip as it has come whole
 struct zip_entry
@@ -78,6 +79,7 @@ class zip_stream
 	// false once the zip can't be read on
 	bool feed(std::uint8_t const *Data, std::size_t Size)
 	{
+		using enum step;
 		if (m_finished)
 			return true;
 		if (m_offset > 0 && m_offset >= m_pending.size() / 2)
@@ -86,10 +88,10 @@ class zip_stream
 			m_offset = 0;
 		}
 		m_pending.insert(m_pending.end(), Data, Data + Size);
-		auto more{step::entry};
-		while (more == step::entry)
+		auto more{entry};
+		while (more == entry)
 			more = next();
-		return more != step::broken;
+		return more != broken;
 	}
 	std::string const &error() const { return m_error; }
 
@@ -156,8 +158,7 @@ std::string sheet_of_file(std::string const &Name)
 {
 	auto start{Name.find_last_of('/')};
 	start = start == std::string::npos ? 0 : start + 1;
-	auto const underscore{Name.find('_', start)};
-	if (underscore != std::string::npos)
+	if (auto const underscore{Name.find('_', start)}; underscore != std::string::npos)
 		start = underscore + 1;
 	auto const end{Name.rfind('.')};
 	return Name.substr(start, end == std::string::npos || end < start ? std::string::npos : end - start);
@@ -203,14 +204,14 @@ std::string sheet_of(double const East, double const North)
 	auto const row{static_cast<int>(std::floor(latitude / 4.0))};
 	auto const zone{static_cast<int>(std::floor((longitude + 180.0) / 6.0)) + 1};
 	std::string result{static_cast<char>('A' + row)};
-	result += '-' + std::to_string(zone);
+	result += std::format("-{}", zone);
 	double top{(row + 1) * 4.0};
 	double left{(zone - 31) * 6.0};
 	double height{4.0 / 12.0};
 	double width{6.0 / 12.0};
 	auto r{std::clamp(static_cast<int>(std::floor((top - latitude) / height)), 0, 11)};
 	auto c{std::clamp(static_cast<int>(std::floor((longitude - left) / width)), 0, 11)};
-	result += '-' + std::to_string(r * 12 + c + 1);
+	result += std::format("-{}", r * 12 + c + 1);
 	top -= r * height;
 	left += c * width;
 	static std::array<std::string_view, 5> const names{"ABCD", "abcd", "1234", "1234", "1234"};
@@ -394,7 +395,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
-	auto const temporary{Path + ".tmp"};
+	std::filesystem::path const temporary{Path + ".tmp"};
 	{
 		std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
 		if (false == out.good())
@@ -416,7 +417,7 @@ bool write_cache(std::string const &Path, county_cache const &Cache)
 			// decimetres of the plan, centimetres of the height
 			std::int32_t const e{static_cast<std::int32_t>(std::lround(t.east * 10.0))};
 			std::int32_t const n{static_cast<std::int32_t>(std::lround(t.north * 10.0))};
-			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0l, 65535l))};
+			std::uint16_t const h{static_cast<std::uint16_t>(std::clamp(std::lround(t.height * 100.0), 0L, 65535L))};
 			out.write(reinterpret_cast<char const *>(&e), 4);
 			out.write(reinterpret_cast<char const *>(&n), 4);
 			out.write(reinterpret_cast<char const *>(&h), 2);
@@ -457,8 +458,10 @@ bool read_cache(std::string const &Path, county_cache &Cache)
 		Cache.complete = (flags & 1u) != 0;
 		Cache.band = (flags & 2u) != 0;
 		auto const sheets{get32()};
-		for (std::uint32_t i = 0; i < sheets && in.good(); ++i)
+		for (std::uint32_t i = 0; i < sheets; ++i)
 		{
+			if (false == in.good())
+				break;
 			auto const length{static_cast<std::size_t>(static_cast<unsigned char>(in.get()))};
 			std::string sheet(length, '\0');
 			in.read(sheet.data(), static_cast<std::streamsize>(length));
@@ -542,7 +545,14 @@ std::string harvest::status() const
 	case stoppedKept:
 		return STR_C("Stopped; what came is kept");
 	case done:
-		return format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total);
+	{
+		auto text{format(STR_C("Done: %zu counties under the area, %zu read now"), note.counties, note.total)};
+		// what failed is read again by the next run; the log has the reasons
+		if (note.failed > 0 || note.unfinished > 0)
+			text += format(STR_C(". Not all came: %zu points not asked for their county, %zu counties not read to the end; read the trees of the area again for them"),
+			               note.failed, note.unfinished);
+		return text;
+	}
 	default:
 		return {};
 	}
@@ -572,6 +582,7 @@ struct harvest::job
 	std::map<std::string, std::set<std::string, std::less<>>, std::less<>> wanted;
 	std::map<std::string, county_cache, std::less<>> caches;
 	std::size_t failed{0}; // points not asked for their county
+	std::size_t unfinished{0}; // packages not read to the end
 	std::uint64_t total{0}; // bytes of the packages to be read
 	std::size_t todo{0}; // packages to be read
 	std::uint64_t before{0}; // bytes of the packages read so far
@@ -608,6 +619,7 @@ struct package
 	std::size_t passed{0};
 	std::size_t added{0};
 	bool all_come{false};
+	std::size_t damaged{0}; // sheets which couldn't be unpacked: the package is read again for them
 
 	// the trees of a sheet of the package, unless it's been read before
 	void take(zip_entry const &Entry)
@@ -616,8 +628,13 @@ struct package
 			return;
 		++passed;
 		auto const sheet{sheet_of_file(Entry.name)};
-		if (cache.sheets.contains(sheet) || false == read(Entry))
+		if (cache.sheets.contains(sheet))
 			return;
+		if (false == read(Entry))
+		{
+			++damaged;
+			return;
+		}
 		cache.sheets.insert(sheet);
 		sheets.erase(sheet);
 		if (false == whole && sheets.empty())
@@ -649,6 +666,18 @@ struct package
 
 } // namespace
 
+bool zip_trees(std::uint8_t const *Data, std::size_t const Size, county_cache &Cache, std::string &Error)
+{
+	std::set<std::string, std::less<>> wanted;
+	package reading{Cache, wanted, true};
+	zip_stream zip{[&reading](zip_entry const &Entry) { reading.take(Entry); }};
+	auto const read{zip.feed(Data, Size)};
+	Error = zip.error();
+	if (read && reading.damaged > 0)
+		Error = std::format("{} sheets can't be unpacked", reading.damaged);
+	return read && reading.damaged == 0;
+}
+
 void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whole)
 {
 	job work;
@@ -664,7 +693,7 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 	}
 	measure_packages(work);
 	// the packages read until all the sheets wanted have come (or to the end), each sheet passed kept
-	for (auto &[teryt, c] : work.found)
+	for (auto const &[teryt, c] : work.found)
 	{
 		if (work.stopped())
 			break;
@@ -678,16 +707,15 @@ void harvest::run(std::string Folder, std::vector<probe> Probes, bool const Whol
 		return;
 	}
 	m_finished = true;
-	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size()});
+	set_status({.stage = Note::Stage::done, .total = work.todo, .counties = work.found.size(), .failed = work.failed, .unfinished = work.unfinished});
 }
 
 // the county under a point asked of the WMS; false if the service gave no answer, so the point is asked again next time
 bool harvest::ask_county(job &Job, probe const &Probe, county &Out)
 {
-	auto const where{std::to_string(std::llround(Probe.east)) + " " + std::to_string(std::llround(Probe.north))};
+	auto const where{std::format("{} {}", std::llround(Probe.east), std::llround(Probe.north))};
 	std::vector<std::uint8_t> answer;
-	std::string error;
-	if (false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
+	if (std::string error; false == Job.client.get(county_query(Probe.east, Probe.north), answer, error, Job.stopped))
 	{
 		if (++Job.failed == 1)
 			WriteLog("ZIELSKO: the county under " + where + " not asked: " + error);
@@ -733,7 +761,7 @@ void harvest::ask_counties(job &Job)
 		}
 		if (c.teryt == "-")
 			continue;
-		Job.found.emplace(c.teryt, c);
+		Job.found.try_emplace(c.teryt, c);
 		Job.wanted[c.teryt].insert(probe.sheet);
 	}
 	if (asked == 0)
@@ -774,9 +802,8 @@ void harvest::measure_packages(job &Job)
 			m_counties.push_back(c);
 	}
 	if (Job.failed > 0)
-		WriteLog("ZIELSKO: " + std::to_string(Job.failed) + " of " + std::to_string(Job.probes.size()) + " points not asked for their county (the network)");
-	WriteLog("ZIELSKO: " + std::to_string(Job.found.size()) + " counties under the area, " + std::to_string(Job.todo) + " to be read, up to " +
-	         std::to_string(Job.total / 1048576) + " MB");
+		WriteLog(std::format("ZIELSKO: {} of {} points not asked for their county (the network)", Job.failed, Job.probes.size()));
+	WriteLog(std::format("ZIELSKO: {} counties under the area, {} to be read, up to {} MB", Job.found.size(), Job.todo, Job.total / 1048576));
 }
 
 void harvest::read_package(job &Job, county const &County)
@@ -810,17 +837,25 @@ void harvest::read_package(job &Job, county const &County)
 	    },
 	    length, error, Job.stopped)};
 	Job.before += County.size;
-	if (ok)
+	if (ok && reading.damaged == 0)
 		cache.complete = true;
+	else if (ok)
+	{
+		// the county isn't marked complete: the next run asks for the package again
+		++Job.unfinished;
+		WriteLog(std::format("ZIELSKO: county {} read to the end, but {} sheets of it can't be unpacked", teryt, reading.damaged));
+	}
 	else if (false == reading.all_come)
+	{
+		++Job.unfinished;
 		WriteLog("ZIELSKO: county " + teryt + " not read to the end: " + (zip.error().empty() ? error : zip.error()));
+	}
 	if (cache.complete && cache.band)
 		cache.band = false;
 	// what's come is kept, also when stopped
 	if (auto const path{Job.folder + teryt + ".drz"}; false == write_cache(path, cache))
 		WriteLog("ZIELSKO: can't write " + path);
-	WriteLog("ZIELSKO: county " + teryt + ": " + std::to_string(reading.passed) + " sheets passed, " + std::to_string(reading.added) + " trees added, " +
-	         std::to_string(received / 1048576) + " MB read");
+	WriteLog(std::format("ZIELSKO: county {}: {} sheets passed, {} trees added, {} MB read", teryt, reading.passed, reading.added, received / 1048576));
 	std::scoped_lock lock{m_mutex};
 	for (auto &entry : m_counties)
 		if (entry.teryt == teryt)

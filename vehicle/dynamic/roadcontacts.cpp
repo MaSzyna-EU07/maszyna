@@ -16,8 +16,10 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "utilities/Timer.h"
 #include "vehicle/dynamic/internal.h"
 #include "vehicle/dynamic/roadzones.h"
+#include "vehicle/crossingyield.h"
 #include "vehicle/roadcontact.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
@@ -103,6 +105,9 @@ derail_motion::footprint contactPrintOf(TDynamicObject const &vehicle)
 	{
 		return roadPrintOf(vehicle, pose);
 	}
+	// its ends as crushed in an earlier collision
+	pose.crushed_front = physics.Couplers[VehicleEnd::front].crush;
+	pose.crushed_rear = physics.Couplers[VehicleEnd::rear].crush;
 	return derail_motion::footprint_of(pose, physics.Dim.L, physics.Dim.W > 0.5 ? physics.Dim.W : 3.0, physics.Dim.H > 2.0 ? physics.Dim.H : 4.0);
 }
 
@@ -380,4 +385,53 @@ void vehicle_table::roadWreckContact(TDynamicObject &loose, derail_motion::footp
 		motion.nudge(-hit.normal * correction);
 		loose.place_off_track();
 	}
+}
+
+RoadZones const *vehicle_table::CrossingZones() const
+{
+	return roadZones != nullptr && roadZones->TrackCount() > 0 ? roadZones.get() : nullptr;
+}
+
+bool vehicle_table::CrossingClosed(LevelCrossing const &crossing) const
+{
+	// [s] of the simulation between two looks at the same crossing: a train at 160 km/h comes 44 m nearer meanwhile
+	constexpr double recheck{1.0};
+	// no more tracks along the rails to each side than this, for the tracks of a few metres of some sceneries
+	constexpr int mostTracks{200};
+	auto const now{Timer::GetTime()};
+	if (auto const recent{crossing.look.Recent(now, recheck)}; recent.has_value())
+	{
+		return *recent;
+	}
+	// the half width of the room of the road along the rails
+	auto const halfRoad{0.5 * std::abs(crossing.railTo - crossing.railFrom)};
+	std::vector<crossing_yield::Train> trains;
+	auto const gather = [&crossing, halfRoad, &trains](TTrack const &rail) {
+		for (auto const *vehicle : rail.Dynamics)
+		{
+			trains.emplace_back(crossing_yield::TrainAt(crossing.point, halfRoad, vehicle->GetPosition(), vehicle->GetLength(), guideOf(*vehicle) * vehicle->physics->V()));
+		}
+	};
+	gather(*crossing.rail);
+	for (auto const side : {1, -1})
+	{
+		auto direction{side};
+		auto const *rail{crossing.rail};
+		auto covered{side > 0 ? rail->Length() - crossing.railTo : crossing.railFrom};
+		auto count{0};
+		while (covered < crossing_yield::lookRange && count < mostTracks)
+		{
+			rail = vehicle_dynamic::NextTrack(rail, direction);
+			if (rail == nullptr || rail == crossing.rail)
+			{
+				break;
+			}
+			gather(*rail);
+			covered += rail->Length();
+			++count;
+		}
+	}
+	auto const closed{crossing_yield::Closed(trains)};
+	crossing.look.Store(now, closed);
+	return closed;
 }

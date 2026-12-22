@@ -101,10 +101,7 @@ glm::vec3
 TButton::model_offset() const {
 
     auto const
-        submodel { (
-            pModelOn ? pModelOn :
-            pModelOff ? pModelOff :
-            nullptr ) };
+        submodel { pModelOn != nullptr ? pModelOn : pModelOff };
 
     return submodel != nullptr ? submodel->offset(std::numeric_limits<float>::max()) : glm::vec3();
 }

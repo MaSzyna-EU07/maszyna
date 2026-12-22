@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include "scene/layerstore.h"
 #include "scene/scenenode.h"
 #include "scene/scenerytext.h"
 #include "utilities/detachedcache.h"
@@ -16,6 +17,8 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <memory>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -140,7 +143,7 @@ struct shape_source
 // of these kinds are taken out of the files of the given layers and the given lines go into them instead, like the new definitions
 struct node_blocks
 {
-	std::set<std::string> kinds; // node types, lower case
+	std::set<std::string, std::less<>> kinds; // node types, lower case
 	std::map<layer_handle, std::vector<std::string>> lines;
 };
 
@@ -149,10 +152,17 @@ struct save_result
 	bool success{false};
 	std::vector<std::string> files; // names of saved files
 	std::vector<std::string> backups; // copies of the files made before they lost their ground
+	// the folders of the packages of the world source written, which hold files of the layers in place of the disk (LayerStore)
+	std::vector<std::string> packages;
+	// the text each of files had before the save, in the order of files; none for a file the save made. for the journal of the
+	// saves the editor keeps beside the scenery
+	std::vector<std::optional<std::string>> previous;
 	std::string message; // summary, or cause of the failure
 	// what the save changed in the saved files, file by file in the order of files: the edits of a file made to its text as it was
 	// give its text as saved (ApplyEdits). empty if they couldn't be worked out
 	std::vector<SaveEdit> edits;
+	// the text of each of the saved files as it was before, in the order of files, empty for a file the save made; empty with edits
+	std::vector<std::string> before;
 };
 
 // holds scenery layers, established during load of scenery opened for editing (-edit)
@@ -172,8 +182,22 @@ class node_layers
 	{
 		return m_stack.empty() ? null_handle : m_stack.back();
 	}
-	// removes all layers; layer handles stored in the nodes aren't touched
+	// removes all layers, and the store of their files; layer handles stored in the nodes aren't touched
 	void clear();
+	// the files of the layers the store holds are read and saved through it rather than on the disk (the maps of a scenery migrated into
+	// the packages of the world source). set ahead of the load, after clear()
+	void UseStore(std::shared_ptr<LayerStore> store)
+	{
+		m_store = std::move(store);
+	}
+	LayerStore *Store() const
+	{
+		return m_store.get();
+	}
+	// the text of the file of the layer: from the store, if it holds it, or from the disk. false if it can't be read
+	bool Read(layer_handle Layer, std::string &Text) const;
+	// the store holds the file of the layer
+	bool Stored(layer_handle Layer) const;
 	bool empty() const
 	{
 		return m_layers.empty();
@@ -373,6 +397,8 @@ class node_layers
 	// methods
 	std::string path(layer_handle const Layer) const;
 	void stat(layer_handle const Layer);
+	// the bytes of the span of the layer file, from the store or the disk (Read()); false if the file hasn't them all
+	bool readSpan(layer_handle const Layer, source_span const &Span, std::string &Text) const;
 	// finds the marked lines in the layer file
 	void scan(layer_handle const Layer);
 	// finds them in the text the layer file holds, as the save wrote it
@@ -401,6 +427,7 @@ class node_layers
 	bool m_terraindirective{false};
 	std::map<layer_handle, std::vector<marked_line>> m_marked;
 	std::map<std::pair<layer_handle, std::string>, std::vector<std::string>> m_marking; // changes awaiting save
+	std::shared_ptr<LayerStore> m_store; // the files of the layers held elsewhere than on the disk, if any
 };
 
 extern node_layers Layers;

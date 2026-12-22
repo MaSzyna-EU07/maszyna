@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <string>
 #include "utilities/Globals.h"
+#include "world/worldgeometry.h"
 
 namespace
 {
@@ -23,13 +24,13 @@ double place_number(glm::dvec3 const &Position)
 	auto const x{static_cast<std::int64_t>(std::floor(Position.x * 2.0))};
 	auto const y{static_cast<std::int64_t>(std::floor(Position.y * 2.0))};
 	auto const z{static_cast<std::int64_t>(std::floor(Position.z * 2.0))};
-	auto hash{static_cast<std::uint64_t>(x) * 0x9E3779B97F4A7C15ull ^ static_cast<std::uint64_t>(y) * 0xC2B2AE3D27D4EB4Full ^ static_cast<std::uint64_t>(z) * 0x165667B19E3779F9ull};
+	auto hash{static_cast<std::uint64_t>(x) * 0x9E3779B97F4A7C15ULL ^ static_cast<std::uint64_t>(y) * 0xC2B2AE3D27D4EB4FULL ^ static_cast<std::uint64_t>(z) * 0x165667B19E3779F9ULL};
 	hash ^= hash >> 33;
-	hash *= 0xff51afd7ed558ccdull;
+	hash *= 0xff51afd7ed558ccdULL;
 	hash ^= hash >> 33;
-	hash *= 0xc4ceb9fe1a85ec53ull;
+	hash *= 0xc4ceb9fe1a85ec53ULL;
 	hash ^= hash >> 33;
-	return static_cast<double>(hash >> 11) / static_cast<double>(1ull << 53);
+	return static_cast<double>(hash >> 11) / static_cast<double>(1ULL << 53);
 }
 
 // the seed of a swarm at a place (its moths, their flight, moths.vert): of the whole metres of its place (the edges 0.37 away from
@@ -61,8 +62,8 @@ gfx::moths gfx::Moths;
 // a light point of the frame: the lamp met for the first time within the range is decided on, and gets a swarm if it's chosen
 void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Camera, unsigned int const Framestamp, double const Range)
 {
-	// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals)
-	if ((Light.owner == nullptr) || (Light.part == nullptr) || (Light.direction.y > -0.5f))
+	// the lamps of the scenery models, shining downwards (street and platform lamps; not the signals), along the vertical of the body
+	if ((Light.owner == nullptr) || (Light.part == nullptr) || (static_cast<float>(world_geometry::to_local(Light.position, glm::dvec3{Light.direction}).y) > -0.5f))
 	{
 		return;
 	}
@@ -99,7 +100,7 @@ void gfx::moths::meetLamp(local_lights::light const &Light, glm::dvec3 const &Ca
 			m_places.emplace_back(Light.position);
 			++m_count;
 		}
-		lookup = m_lamps.emplace(key, entry).first;
+		lookup = m_lamps.try_emplace(key, entry).first;
 	}
 	lookup->second.seen = Framestamp;
 }
@@ -121,9 +122,8 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 	auto const drawrange{std::ceil(static_cast<double>(Global.moths_range))};
 	m_shown = 0;
 	drawnSwarms.clear();
-	for (auto &lamp : m_lamps)
+	for (auto &[key, entry] : m_lamps)
 	{
-		auto &entry{lamp.second};
 		if (false == entry.chosen)
 		{
 			continue;
@@ -133,7 +133,7 @@ void gfx::moths::update(std::vector<local_lights::light> const &Lights, glm::dve
 		m_shown += (entry.shown ? 1 : 0);
 		if (entry.shown && (distance <= drawrange))
 		{
-			drawnSwarms.emplace_back(DrawnSwarm{entry.position, swarmSeed(entry.position)});
+			drawnSwarms.emplace_back(entry.position, swarmSeed(entry.position));
 		}
 	}
 }
@@ -146,4 +146,14 @@ void gfx::moths::reset()
 	drawnSwarms.clear();
 	m_shown = 0;
 	m_count = m_shown;
+}
+
+glm::mat4 gfx::LocalAxesView(glm::mat4 const &View, glm::dvec3 const &Point)
+{
+	auto const &body{world_geometry::current_body()};
+	if (false == body.curved())
+	{
+		return View;
+	}
+	return View * glm::mat4{glm::mat3{glm::transpose(world_geometry::local_frame(body, Point))}};
 }

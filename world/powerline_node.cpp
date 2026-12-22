@@ -39,21 +39,36 @@ int constexpr farSamples{8};
 // time between two looks at the loaded chunks of the terrain
 auto constexpr terrainLook{std::chrono::seconds{1}};
 
-std::vector<world_vertex> worldVertices(std::vector<powerline::TubeVertex> const &Tube)
+// where the tube of a span made in the axes of the scenery goes in the world: on a line put onto a body (world.planet) through the axes
+// of the scenery at the middle of the span, a fraction of a millimetre off the body over a span; as it is otherwise
+struct TubePlace
+{
+	glm::dvec3 local{0.0};
+	glm::dvec3 world{0.0};
+	glm::dmat3 frame{1.0};
+	bool placed{false};
+};
+
+std::vector<world_vertex> worldVertices(std::vector<powerline::TubeVertex> const &Tube, TubePlace const &Place)
 {
 	std::vector<world_vertex> vertices;
 	vertices.reserve(Tube.size());
 	for (auto const &vertex : Tube)
 	{
-		vertices.push_back({vertex.position, vertex.normal, vertex.uv});
+		if (false == Place.placed)
+		{
+			vertices.emplace_back( vertex.position, vertex.normal, vertex.uv );
+			continue;
+		}
+		vertices.emplace_back( Place.world + Place.frame * (vertex.position - Place.local), glm::vec3{Place.frame * glm::dvec3{vertex.normal}}, vertex.uv );
 	}
 	return vertices;
 }
 
-scene::shape_node tubeShape(std::vector<powerline::TubeVertex> const &Tube, lighting_data const &Paint, double const Min, double const Max)
+scene::shape_node tubeShape(std::vector<powerline::TubeVertex> const &Tube, TubePlace const &Place, lighting_data const &Paint, double const Min, double const Max)
 {
 	scene::shape_node shape;
-	shape.make_terrain(GfxRenderer->Fetch_Material("colored"), worldVertices(Tube), glm::dvec3{0.0});
+	shape.make_terrain(GfxRenderer->Fetch_Material("colored"), worldVertices(Tube, Place), glm::dvec3{0.0});
 	shape.lighting(Paint);
 	shape.range(Min, Max);
 	return shape;
@@ -76,15 +91,18 @@ powerline_node::powerline_node(scene::node_data const &Nodedata) : powerline_ent
 
 bool powerline_node::ImportFrom(cParser &Input, glm::dvec3 const &Offset)
 {
-	std::string error;
-	if (false == powerline::ReadLine(Input, Offset, entry, error))
+	if (std::string error; false == powerline::ReadLine(Input, Offset, entry, error))
 	{
 		ErrorLog(std::format(R"(Bad scenario: power line "{}" in file "{}" (line {}): {})", m_name, Input.Name(), Input.Line(), error));
 		return false;
 	}
+	if (auto const *placed{world_geometry::current_scenery_placement()}; placed != nullptr)
+	{
+		placement = *placed;
+	}
 	if (false == entry.points.empty())
 	{
-		location(entry.points.front().position);
+		location(world_geometry::scenery_point(entry.points.front().position));
 	}
 	hung = entry;
 	spans.clear();
@@ -115,15 +133,24 @@ void powerline_node::showSpan(std::size_t const Index, double const Stress)
 	lighting_data paint;
 	paint.diffuse = glm::vec4{glm::vec3{entry.colour} / 255.f, 1.f};
 	paint.ambient = paint.diffuse;
+	TubePlace place;
+	place.local = middleOf(start, end);
+	place.world = place.local;
+	if (placement.has_value())
+	{
+		place.world = placement->place(place.local);
+		place.frame = placement->frame(place.local);
+		place.placed = true;
+	}
 	if (auto const nearTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, nearSides, nearSamples)}; false == nearTube.empty())
 	{
-		shapes.emplace_back(tubeShape(nearTube, paint, 0.0, nearRange));
+		shapes.emplace_back(tubeShape(nearTube, place, paint, 0.0, nearRange));
 	}
 	if (auto const farTube{powerline::SpanTube(entry.wire, start.position, end.position, Stress, farSides, farSamples)}; false == farTube.empty())
 	{
-		shapes.emplace_back(tubeShape(farTube, paint, nearRange, farRange));
+		shapes.emplace_back(tubeShape(farTube, place, paint, nearRange, farRange));
 	}
-	span.shapes.show(std::move(shapes), middleOf(start, end));
+	span.shapes.show(std::move(shapes), place.world);
 }
 
 void powerline_node::Show(double const Temperature)

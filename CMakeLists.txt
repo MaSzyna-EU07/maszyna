@@ -61,6 +61,8 @@ file(GLOB HEADERS "*.h"
 "physics/components/*/*.h"
 "physics/etcs/*.h"
 "physics/steam/*.h"
+"signalling/*.h"
+"signalling/systems/*.h"
 "gl/*.h"
 "network/*.h"
 "vr/*.h"
@@ -175,6 +177,7 @@ set(SOURCES
 "world/TrackBuckle.cpp"
 "world/Road.cpp"
 "world/RoadBarrier.cpp"
+"world/RoadRough.cpp"
 "world/Sweep.cpp"
 "world/Fouling.cpp"
 "world/WayCrossing.cpp"
@@ -196,6 +199,7 @@ set(SOURCES
 "world/catenary_layout.cpp"
 "world/catenary_numbers.cpp"
 "world/catenary_overlap.cpp"
+"world/catenary_conversion.cpp"
 "world/catenary_catalog.cpp"
 "world/catenary_scene_objects.cpp"
 "world/catenary_fittings.cpp"
@@ -223,6 +227,9 @@ set(SOURCES
 "vehicle/cab/update.cpp"
 "world/TrkFoll.cpp"
 "world/deer.cpp"
+"world/animals.cpp"
+"world/sparrows.cpp"
+"world/ravens.cpp"
 "vehicle/AirCoupler.cpp"
 "model/AnimModel.cpp"
 # the parts of a model the editor shows moving
@@ -278,12 +285,14 @@ set(SOURCES
 "vehicle/Gauge.cpp"
 "utilities/Globals.cpp"
 "utilities/Logs.cpp"
+"utilities/LogRecording.cpp"
 "utilities/crashdump.cpp"
 "utilities/crashdump_writer.cpp"
 "model/MdlMngr.cpp"
 "model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
 "model/Model3d.cpp"
+"model/TextModelsAhead.cpp"
 "world/mtable.cpp"
 "rendering/nullrenderer.cpp"
 "rendering/renderer.cpp"
@@ -312,6 +321,7 @@ set(SOURCES
 "input/command.cpp"
 "input/commanddescriptions.cpp"
 "input/keyboardinput.cpp"
+"input/languageguard.cpp"
 "input/gamepadinput.cpp"
 "input/drivermouseinput.cpp"
 "utilities/translation.cpp"
@@ -352,6 +362,7 @@ set(SOURCES
 "application/consistviews.cpp"
 "application/driveruilayer.cpp"
 "application/driveruipanels.cpp"
+"application/timetablecardview.cpp"
 "input/editorkeyboardinput.cpp"
 "editor/editorSettings.cpp"
 "editor/editorModelSets.cpp"
@@ -359,6 +370,10 @@ set(SOURCES
 "editor/editorIncludeInfo.cpp"
 "editor/editorIslands.cpp"
 "editor/editorCommands.cpp"
+"editor/sceneryJournal.cpp"
+"editor/sceneryFiles.cpp"
+"editor/sceneryVcs.cpp"
+"utilities/childprocess.cpp"
 "editor/editorSwitchDrives.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
@@ -371,6 +386,10 @@ set(SOURCES
 "editor/editorRoadGrade.cpp"
 "editor/editorRoadLayout.cpp"
 "editor/editorAlignment.cpp"
+"editor/editorCrossing.cpp"
+"editor/editorStructure.cpp"
+"editor/editorRailData.cpp"
+"editor/editorRailDesign.cpp"
 "editor/editorTrackShape.cpp"
 "editor/editorGroundFollow.cpp"
 "editor/editorAlignmentStore.cpp"
@@ -383,6 +402,7 @@ set(SOURCES
 "editor/editorSwitchDesign.cpp"
 "editor/editorConnections.cpp"
 "application/editormodeconnection.cpp"
+"application/editormoderails.cpp"
 "application/editormodeconnectioncurve.cpp"
 "application/editormodedigitize.cpp"
 "editor/editorSpeed.cpp"
@@ -390,7 +410,9 @@ set(SOURCES
 "editor/editorGauge.cpp"
 "editor/editorInfra.cpp"
 "editor/editorTerrainStreamer.cpp"
+"editor/editorTerrainStreamerCells.cpp"
 "editor/editorScatter.cpp"
+"editor/editorTrackBed.cpp"
 "editor/editorOrthophoto.cpp"
 "editor/editorHttp.cpp"
 "editor/editorNmt.cpp"
@@ -402,7 +424,9 @@ set(SOURCES
 "editor/editorClips.cpp"
 "application/editormode.cpp"
 "application/editorshortcuts.cpp"
+"application/editordirectcache.cpp"
 "application/editorsourcecompile.cpp"
+"application/selfprocess.cpp"
 "application/editormodecommands.cpp"
 "application/editorcommandmenu.cpp"
 "application/editormodetrack.cpp"
@@ -412,6 +436,7 @@ set(SOURCES
 "application/editormodeswitchplace.cpp"
 "application/editormodetrackgizmo.cpp"
 "application/editormoderecords.cpp"
+"application/editormodeopenscenery.cpp"
 "application/editormodeswitchdrive.cpp"
 "application/editormodeswitchtool.cpp"
 "application/editormodeswitchtemplate.cpp"
@@ -424,6 +449,7 @@ set(SOURCES
 "application/editormodetrackprops.cpp"
 "application/editormoderoad.cpp"
 "application/editormoderoadprofile.cpp"
+"application/editormoderoadstructures.cpp"
 "application/editormodegoto.cpp"
 "application/editormodeprofile.cpp"
 "application/editormodetextures.cpp"
@@ -446,11 +472,15 @@ set(SOURCES
 "application/editormodetracknames.cpp"
 "application/editormodeviewport.cpp"
 "application/editormodefields.cpp"
+"application/editormodetrackbed_cut.cpp"
 "application/editormodeterrainchunks.cpp"
 "application/editormodegrasspath.cpp"
 "application/editormodetreegenx.cpp"
 "application/editormodesignal.cpp"
 "application/editormodecatenary.cpp"
+"application/editormodecatenaryconversion.cpp"
+"application/editormodepower.cpp"
+"application/editorpowerwizard.cpp"
 "application/editormodesweep.cpp"
 "application/editormodeturntable.cpp"
 "application/editormodeselftest.cpp"
@@ -528,20 +558,24 @@ set(SOURCES
 "rendering/common/memoryreport.cpp"
 "rendering/common/instancecull.cpp"
 "rendering/common/shadowfit.cpp"
+"rendering/common/castersides.cpp"
 "rendering/common/localshadows.cpp"
 "rendering/common/cabprobe.cpp"
 "rendering/common/skyocclusion.cpp"
 "rendering/common/skincache.cpp"
 "rendering/common/snowwakefield.cpp"
+"rendering/common/snowdrifts.cpp"
 "rendering/common/snowwakeview.cpp"
 "rendering/common/texturealpha.cpp"
 "rendering/common/terrainmaterials.cpp"
+"rendering/common/fargrass.cpp"
 "rendering/common/grassfield.cpp"
 "rendering/common/gpuparticles.cpp"
 "rendering/common/windscreenwater.cpp"
 "rendering/common/locallights.cpp"
 "rendering/common/moths.cpp"
 "rendering/common/fieldinsects.cpp"
+"scene/grassgroundscene.cpp"
 "rendering/common/skylight.cpp"
 "rendering/common/weatherstate.cpp"
 "rendering/common/exposure.cpp"
@@ -666,6 +700,12 @@ if (WITH_OPENGL_MODERN)
 		set(DEFINITIONS ${DEFINITIONS} "WITH_OPENGL_MODERN")
 endif()
 
+# the main window on macOS (application/macoswindow.h): the system's full screen and the scale of its layers, whichever renderer draws
+if (APPLE)
+	set(SOURCES ${SOURCES} "application/macoswindow.mm")
+	set_source_files_properties("application/macoswindow.mm" PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc" SKIP_PRECOMPILE_HEADERS ON)
+endif()
+
 if (WITH_VULKAN)
 	# the vulkan loader is loaded by volk when the program runs, so the program starts without it (and runs with opengl)
 	set(VULKAN_HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ref/Vulkan-Headers/include")
@@ -705,6 +745,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14skinning.cpp"
 		"rendering/vulkan14/vulkan14skyocclusion.cpp"
 		"rendering/vulkan14/vulkan14snowwake.cpp"
+		"rendering/vulkan14/vulkan14snow.cpp"
 		"rendering/vulkan14/vulkan14terrain.cpp"
 		"rendering/vulkan14/vulkan14grass.cpp"
 		"rendering/vulkan14/vulkan14particles.cpp"
@@ -715,6 +756,7 @@ if (WITH_VULKAN)
 		"rendering/vulkan14/vulkan14dlss.cpp"
 		"rendering/vulkan14/vulkan14fsr.cpp"
 		"rendering/vulkan14/vulkan14tasks.cpp"
+		"rendering/vulkan14/vulkan14scenerecord.cpp"
 		"rendering/vulkan14/vulkan14walkers.cpp"
 		"ref/volk/volk.c")
 	set(DEFINITIONS ${DEFINITIONS} "WITH_VULKAN")
@@ -963,6 +1005,7 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
 "audio/railsingingmodel.cpp"
@@ -995,6 +1038,11 @@ set(CORE_SOURCES
 "physics/etcs/etcscurves.cpp"
 "physics/etcs/etcsonboard.cpp"
 "physics/etcs/etcsconditions.cpp"
+# the signals by what they tell a train: the indication, and the signalling systems of the countries (docs/signalling.md)
+"signalling/signallingsystem.cpp"
+"signalling/shunting.cpp"
+"signalling/systems/plie1.cpp"
+"signalling/systems/plir9.cpp"
 "physics/components/snapshot.cpp"
 "physics/components/setup.cpp"
 "physics/components/traction.cpp"
@@ -1013,6 +1061,7 @@ set(CORE_SOURCES
 "world/TrackCheck.cpp"
 "world/SleeperPack.cpp"
 "world/switchfork.cpp"
+"world/switchside.cpp"
 "physics/oerlikonest.cpp"
 "physics/steam/properties.cpp"
 "physics/steam/valve_gear.cpp"
@@ -1033,6 +1082,10 @@ set(CORE_SOURCES
 "scene/sn_utils.cpp"
 "scene/regionfile.cpp"
 "scene/scenerytext.cpp"
+# the caches of the shapes and of the heights given the source hash of a logic cache patched after an editor save
+"scene/cachestamp.cpp"
+# the caches of the shapes and of the heights shared by the scenarios which make the same ones
+"scene/sharedcache.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
@@ -1050,6 +1103,8 @@ set(CORE_SOURCES
 "simulation/simulationsnapshot.cpp"
 "simulation/simulationsnapshotmover.cpp"
 "vehicle/aipower.cpp"
+"vehicle/carfollowing.cpp"
+"vehicle/crossingyield.cpp"
 "vehicle/aiwire.cpp"
 "vehicle/blackbox.cpp"
 "vehicle/blackboxfile.cpp"
@@ -1070,6 +1125,7 @@ set(CORE_SOURCES
 "vehicle/cameraviews.cpp"
 "vehicle/linebreaker.cpp"
 "vehicle/pantographarms.cpp"
+"vehicle/pantographclip.cpp"
 "vehicle/smoke.cpp"
 "vehicle/snowwake.cpp"
 "vehicle/genset.cpp"
@@ -1079,6 +1135,8 @@ set(CORE_SOURCES
 "vehicle/timetableservice.cpp"
 "world/timetableflags.cpp"
 "world/timetablereader.cpp"
+"world/timetablejson.cpp"
+"world/timetablecard.cpp"
 "world/stationnames.cpp"
 # the catalogue, the poles and the spans of the power lines of the editor, which the unit tests check against the catalogues
 "world/powerline_catalog.cpp"
@@ -1087,6 +1145,7 @@ set(CORE_SOURCES
 "world/powerline_reader.cpp"
 "world/powerline_line.cpp"
 "world/powerline_model.cpp"
+"world/powerline_fit.cpp"
 "world/powerline_poleentry.cpp"
 "world/eventconditions.cpp"
 "world/TrackPointDefinition.cpp"
@@ -1096,6 +1155,7 @@ set(CORE_SOURCES
 # the geometry of the new world format: positions in micrometres, the bodies, the tiles of the cube grid and their frames
 "world/worldgeometry.cpp"
 "scene/grassclumps.cpp"
+"scene/grassground.cpp"
 "world/worldtiles.cpp"
 # and the import of a flat scenery onto a curved body
 "world/worldimport.cpp"
@@ -1105,8 +1165,18 @@ set(CORE_SOURCES
 "world/worldlogiccache.cpp"
 # and its tape patched after an edit which changed only numbers, in place of a recording anew
 "world/worldtapepatch.cpp"
+# and the whole logic cache patched after a save of the editor
+"world/worldlogicpatch.cpp"
 # and the source of the world format: a scenery split by the regions of its logic, in the syntax of .scn
 "world/worldsource.cpp"
+# and its binary form, deterministic and packed
+"world/worldsourcebinary.cpp"
+# and its packages patched after an edit which changed only numbers and comments, in place of a split anew
+"world/worldsourcepatch.cpp"
+# and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
+"world/worldsourceeditor.cpp"
+# and the index of a scenario for the starters, written beside the packages of its maps
+"world/scenarioindex.cpp"
 "utilities/wholefile.cpp"
 # the EU07M model format: the files, their checks and the data they carry, which the unit tests read and write too
 "model/eu07m/eu07m_io.cpp"
@@ -1119,8 +1189,12 @@ set(CORE_SOURCES
 "rendering/compactmesh.cpp"
 # and its blocks in the cache of the shapes of a scenario (world.binary)
 "scene/shapeblocks.cpp"
+# and those blocks put onto a curved body whole, with the sections of the plane of the scenery (world.planet)
+"scene/placedblocks.cpp"
 # and the census of the prefabs the template instances among those shapes would make
 "scene/prefabcensus.cpp"
+# and the prefabs those template instances make in that cache (world.terrain.prefabs)
+"scene/prefabblocks.cpp"
 # and the spill the shapes wait in while the first load writes that cache (world.streaming)
 "scene/shapespill.cpp"
 # the heightmap terrain: its chunks and packs, which the height layer below is made of too
@@ -1136,6 +1210,7 @@ set(CORE_SOURCES
 "model/t3dwriter.cpp"
 # the skin the editor gives a model it puts in by itself, which takes one from the scenery
 "model/defaultskin.cpp"
+"model/e3dtext.cpp"
 "${DEPS_DIR}/zstd/zstd.c"
 # the codecs of the vertex and index streams of EU07M
 "${DEPS_DIR}/meshoptimizer/src/vertexcodec.cpp"
@@ -1229,6 +1304,11 @@ if (${CMAKE_CXX_COMPILER_ID} STREQUAL MSVC)
 	# /wd5033: disable because it is all over Python headers
 	# the sources are UTF-8, and so are the texts the game shows: without it the literals of the files with a BOM came out in the code page of the build machine
 	target_compile_options(eu07_settings INTERFACE /utf-8 /wd4996 /wd4244 /wd5033)
+	# Increase number of sections in the .obj file to avoid:
+	# error C1128: number of sections exceeded object file format limit
+	set_source_files_properties("application/editormode.cpp"
+	  PROPERTIES COMPILE_OPTIONS /bigobj
+	)
 	set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "/LARGEADDRESSAWARE")
 endif()
 

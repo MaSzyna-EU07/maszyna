@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "world/catenary_overlap.h"
 #include <algorithm>
+#include <format>
 #include <fstream>
 #include <locale>
 #include <sstream>
@@ -77,9 +78,10 @@ namespace {
 
 // tekst bez odstępów na końcach
 std::string
-trimmed( std::string const &Text ) {
-    auto const first { Text.find_first_not_of( " \t\r" ) }, last { Text.find_last_not_of( " \t\r" ) };
-    return first == std::string::npos ? std::string() : Text.substr( first, last - first + 1 );
+trimmed( std::string_view const Text ) {
+    auto const first { Text.find_first_not_of( " \t\r" ) };
+    auto const last { Text.find_last_not_of( " \t\r" ) };
+    return first == std::string_view::npos ? std::string() : std::string( Text.substr( first, last - first + 1 ) );
 }
 
 // czyta karty przęseł naprężenia, wiersz po wierszu
@@ -92,7 +94,7 @@ public:
         if( auto const comment { line.find( "//" ) }; comment != std::string::npos ) { line.erase( comment ); }
         std::string title;
         if( auto const colon { line.find( ':' ) }; colon != std::string::npos ) {
-            title = trimmed( line.substr( colon + 1 ) );
+            title = trimmed( std::string_view( line ).substr( colon + 1 ) );
             line.erase( colon );
         }
         std::istringstream stream { line };
@@ -114,11 +116,11 @@ public:
 
 private:
     void fail( std::string const &Reason ) {
-        errors.push_back( "Bad overlap file \"" + source + "\" (line " + std::to_string( number ) + "): " + Reason );
+        errors.push_back( std::format( "Bad overlap file \"{}\" (line {}): {}", source, number, Reason ) );
         good = false;
     }
-    void begin_card( std::string const &title ) {
-        if( open ) { fail( "\"overlap\" without \"endoverlap\" before it" ); }
+    void begin_card( std::string_view const title ) {
+        if( open ) { fail( R"("overlap" without "endoverlap" before it)" ); }
         card = overlap_card();
         open = true;
         good = true;

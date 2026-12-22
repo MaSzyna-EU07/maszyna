@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/parser.h"
 #include "utilities/Logs.h"
+#include <format>
 
 //---------------------------------------------------------------------------
 
@@ -84,10 +85,10 @@ bool TTractionPowerSource::Update(double dt)
         if (FuseCounter > FastFuseRepetition) {
 
             SlowFuse = true;
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( SlowFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, SlowFuseTimeOut ) );
         }
         else {
-            ErrorLog( "Power overload: \"" + m_name + "\" disabled for " + std::to_string( FastFuseTimeOut ) + "s" );
+            ErrorLog( std::format( "Power overload: \"{}\" disabled for {:f}s", m_name, FastFuseTimeOut ) );
         }
 
         FuseTimer = 0;
@@ -214,7 +215,7 @@ TTractionPowerSource::export_as_text_( std::ostream &Output ) const {
 
 // legacy method, calculates changes in simulation state over specified time
 void
-powergridsource_table::update( double const Deltatime ) {
+powergridsource_table::update( double const Deltatime ) const {
 
     for( auto *powersource : m_items ) {
         powersource->Update( Deltatime );

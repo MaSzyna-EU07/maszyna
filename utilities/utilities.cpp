@@ -11,6 +11,8 @@ MaSzyna EU07 - SPKS
 Brakes.
 Copyright (C) 2007-2014 Maciej Cierniak
 */
+#include <array>
+#include <cstddef>
 #include <charconv>
 #include <chrono>
 #include <mutex>
@@ -21,6 +23,7 @@ Copyright (C) 2007-2014 Maciej Cierniak
 #include <unordered_set>
 
 #include "utilities/utilities.h"
+#include "utilities/stringhash.h"
 #include "utilities/lazyrandom.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
@@ -307,20 +310,20 @@ std::string generate_uuid_v4()
 {
 	std::uniform_int_distribution dist(0, 255);
 
-	std::array<uint8_t, 16> bytes;
+	std::array<std::byte, 16> bytes;
 	for (auto &b : bytes)
-		b = static_cast<uint8_t>(dist(Global.random_engine));
+		b = static_cast<std::byte>(dist(Global.random_engine));
 
 	// UUID v4 (RFC 4122)
-	bytes[6] = bytes[6] & 0x0F | 0x40;
-	bytes[8] = bytes[8] & 0x3F | 0x80;
+	bytes[6] = bytes[6] & std::byte{0x0F} | std::byte{0x40};
+	bytes[8] = bytes[8] & std::byte{0x3F} | std::byte{0x80};
 
 	return std::format("{:02x}{:02x}{:02x}{:02x}-"
 	                   "{:02x}{:02x}-"
 	                   "{:02x}{:02x}-"
 	                   "{:02x}{:02x}-"
 	                   "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-	                   bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+	                   std::to_integer<unsigned>(bytes[0]), std::to_integer<unsigned>(bytes[1]), std::to_integer<unsigned>(bytes[2]), std::to_integer<unsigned>(bytes[3]), std::to_integer<unsigned>(bytes[4]), std::to_integer<unsigned>(bytes[5]), std::to_integer<unsigned>(bytes[6]), std::to_integer<unsigned>(bytes[7]), std::to_integer<unsigned>(bytes[8]), std::to_integer<unsigned>(bytes[9]), std::to_integer<unsigned>(bytes[10]), std::to_integer<unsigned>(bytes[11]), std::to_integer<unsigned>(bytes[12]), std::to_integer<unsigned>(bytes[13]), std::to_integer<unsigned>(bytes[14]), std::to_integer<unsigned>(bytes[15]));
 }
 
 double LocalRandom(double a, double b)
@@ -389,7 +392,7 @@ std::string to_hex_str(int const Value, int const Width)
 	return std::format("0x{:0{}X}", static_cast<unsigned int>(Value), Width);
 };
 
-std::string const fractionlabels[] = {U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
+std::array const fractionlabels{U8(" "), U8("¹"), U8("²"), U8("³"), U8("⁴"), U8("⁵"), U8("⁶"), U8("⁷"), U8("⁸"), U8("⁹")};
 
 std::string to_minutes_str(float const Minutes, bool const Leadingzero, int const Width)
 {
@@ -752,8 +755,8 @@ namespace {
 std::mutex lock;
 // read without the lock first: with the cache off (normal play) a file read or an existence check doesn't wait on it
 std::atomic<bool> active{false};
-std::unordered_map<std::string, std::shared_ptr<std::string const>> files;
-std::unordered_map<std::string, bool> existing;
+std::unordered_map<std::string, std::shared_ptr<std::string const>, string_hash, std::equal_to<>> files;
+std::unordered_map<std::string, bool, string_hash, std::equal_to<>> existing;
 } // namespace
 
 void enable(bool const Enable)
@@ -860,11 +863,11 @@ struct cased_folder
 	std::filesystem::file_time_type listed{};
 	// when the time of the change was last looked at
 	std::chrono::steady_clock::time_point checked{};
-	std::unordered_map<std::string, std::string> names;
+	std::unordered_map<std::string, std::string, string_hash, std::equal_to<>> names;
 };
 
 std::mutex cased_mutex;
-std::unordered_map<std::string, cased_folder> cased_folders;
+std::unordered_map<std::string, cased_folder, string_hash, std::equal_to<>> cased_folders;
 // a folder by the name it's given with (parts split by '/', a '/' at the end): as it's named on the disk, or missing in any case
 // since the time given
 struct cased_path
@@ -873,7 +876,7 @@ struct cased_path
 	bool missing{false};
 	std::chrono::steady_clock::time_point checked{};
 };
-std::unordered_map<std::string, cased_path> cased_paths;
+std::unordered_map<std::string, cased_path, string_hash, std::equal_to<>> cased_paths;
 // transparent hasher, so the names can be looked up with any string type without a temporary std::string
 struct cased_hash
 {
@@ -942,7 +945,7 @@ std::string cased_name(std::string const &Folder, std::string const &Name)
 
 // keeps the folder by the name it's given with as Name, or as missing since the time given when Name is empty, and puts Name into
 // Cased; false when it's missing
-bool keep_cased_path(std::string const &Folder, std::string const &Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
+bool keep_cased_path(std::string const &Folder, std::string_view const Name, std::chrono::steady_clock::time_point const Now, std::string &Cased)
 {
 	auto &path{cased_paths[Folder]};
 	path.name = Name;
@@ -973,8 +976,7 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 		if (now - found->second.checked < std::chrono::seconds{1})
 			return false;
 	}
-	std::error_code error;
-	if (std::filesystem::is_directory(Folder, error))
+	if (std::error_code error; std::filesystem::is_directory(Folder, error))
 	{
 		// named as it is on the disk
 		return keep_cased_path(Folder, Folder, now, Cased);
@@ -993,6 +995,21 @@ bool cased_folder_path(std::string const &Folder, std::string &Cased)
 
 } // namespace
 #endif
+
+namespace
+{
+// ReportFilesInAnotherCase()
+bool &cased_reported_here()
+{
+	thread_local bool report{true};
+	return report;
+}
+} // namespace
+
+void ReportFilesInAnotherCase(bool const Report)
+{
+	cased_reported_here() = Report;
+}
 
 namespace
 {
@@ -1022,7 +1039,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 #else
 	// the folder, then the file in it: the folders can be named in another case as well as the file
 	auto text{Filename.string()};
-	std::replace(text.begin(), text.end(), '\\', '/');
+	std::ranges::replace(text, '\\', '/');
 	std::string folder{(false == text.empty()) && (text.front() == '/') ? "/" : ""};
 	std::string file;
 	for (std::size_t start{0}; start < text.size();)
@@ -1053,7 +1070,7 @@ std::string file_cased(std::filesystem::path const &Filename, [[maybe_unused]] b
 	}
 	if (false == std::filesystem::exists(cased, error))
 		return {};
-	if (Report && (cased != asked))
+	if (Report && (cased != asked) && cased_reported_here())
 	{
 		// counted once it's known to be there, and written to the log outside of the lock
 		bool first{false};
@@ -1108,6 +1125,48 @@ std::string FileOnDiskToWrite(std::string const &Filename)
 #else
 	return on_disk_to_write(Filename, true);
 #endif
+}
+
+std::string FileOnDiskQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	auto cased{file_cased(std::filesystem::path{utf8Path(Filename)}, false)};
+#else
+	auto cased{file_cased(Filename, false)};
+#endif
+	return cased.empty() ? Filename : cased;
+}
+
+std::string FileOnDiskToWriteQuiet(std::string const &Filename)
+{
+#ifdef __APPLE__
+	return on_disk_to_write(utf8Path(Filename), false);
+#else
+	return on_disk_to_write(Filename, false);
+#endif
+}
+
+bool WriteFileWhole(std::filesystem::path const &Path, std::string_view const Content, std::ios::openmode const Mode)
+{
+	auto const temporary{std::filesystem::path{Path}.concat(".tmp")};
+	std::error_code error;
+	{
+		std::ofstream file{temporary, Mode | std::ios::out | std::ios::trunc};
+		file.write(Content.data(), static_cast<std::streamsize>(Content.size()));
+		// closed before the check: the buffer is written out there, and a fault of it is seen
+		file.close();
+		if (file.fail())
+		{
+			std::filesystem::remove(temporary, error);
+			return false;
+		}
+	}
+	std::filesystem::rename(temporary, Path, error);
+	if (false == static_cast<bool>(error))
+		return true;
+	std::error_code leftover;
+	std::filesystem::remove(temporary, leftover);
+	return false;
 }
 
 std::size_t FilesInAnotherCase()
@@ -1210,11 +1269,10 @@ bool erase_extension(std::string &Filename)
 
 	auto const extensionpos{Filename.rfind('.')};
 	auto const folderend{Filename.find_last_of("/\\")};
-	auto const namestart{folderend == std::string::npos ? 0 : folderend + 1};
 
 	// no dot, a dot in the name of a folder (ep07.v2/skin), a dot the name starts with (.hidden) and the dots of the
 	// folder above (..) aren't an extension
-	if (extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
+	if (auto const namestart{folderend == std::string::npos ? 0 : folderend + 1}; extensionpos == std::string::npos || extensionpos <= namestart || extensionpos == Filename.rfind("..") + 1)
 	{
 		return false;
 	}
@@ -1296,8 +1354,10 @@ std::string deserialize_random_set(cParser &Input, char const *Break)
 	}
 	if (false == tokens.empty())
 	{
-		// scenery random set: must replay from the shared run seed, not a security concern
-		std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
+		// scenery random set: must replay from the shared run seed, not a security concern. a thread reading ahead of the load
+		// leaves the engine to the load, which draws the same sets
+		if (false == cParser::ReadingAhead())
+			std::shuffle(std::begin(tokens), std::end(tokens), Global.random_engine); // NOSONAR
 		return tokens.front();
 	}
 	else

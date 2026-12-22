@@ -14,14 +14,14 @@ class vehiclepicker_panel : public ui_panel
 	void render_contents() override;
 
 private:
-	bool selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable = nullptr);
+	bool selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable = nullptr) const;
 
 	vehicle_type selected_type = vehicle_type::none;
 	std::shared_ptr<const vehicle_desc> selected_vehicle;
 	const std::string *selected_group = nullptr;
 	const skin_set *selected_skinset = nullptr;
 	bool display_by_groups = true;
-	deferred_image placeholder_mini;
+	deferred_image placeholder_mini{"textures/mini/other"};
 	std::array<char, 128> search_query = { 0 };
 	std::map<vehicle_type, std::string> type_names =
 	{
@@ -59,7 +59,8 @@ private:
 		int number;
 	};
 
-	std::vector<search_info> parse_search_query(const std::string &str);
+	std::vector<search_info> parse_search_query(const std::string &str) const;
 	bool skin_filter(const skin_set *skin, std::vector<search_info> &info_list);
+	static bool term_found(const skin_set *skin, const search_info &term);
 };
 } // namespace ui

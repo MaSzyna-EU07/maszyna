@@ -41,6 +41,7 @@ enum class section_id : std::uint32_t {
 // the fixed part of the header, before the count of sections: magic, type, versions, flags, the body (17), package, layer, tile
 // level, LOD count and the two hashes
 constexpr std::size_t header_size{4 + 4 + 2 + 2 + 4 + 17 + 4 + 1 + 1 + 1 + 8 + 8};
+static_assert(header_size == source_hash_offset + 8, "the source hash ends the fixed part of the header");
 // a section: its id, offset and size
 constexpr std::size_t section_entry_size{4 + 8 + 8};
 constexpr std::uint32_t section_limit{64};
@@ -282,8 +283,8 @@ std::size_t PackThreads() {
 
 std::uint32_t crc32(std::span<std::byte const> const Data) {
 	std::uint32_t crc{0xFFFF'FFFFu};
-	for (std::size_t k = 0; k < Data.size(); ++k)
-		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(Data[k])) & 0xFFu] ^ (crc >> 8);
+	for (auto const octet : Data)
+		crc = crc_lookup[(crc ^ static_cast<std::uint32_t>(octet)) & 0xFFu] ^ (crc >> 8);
 	return crc ^ 0xFFFF'FFFFu;
 }
 
@@ -662,6 +663,18 @@ std::string reader::read_package_block(std::istream &Input, package_entry const 
 		return "a package block couldn't be read";
 	Data.assign(Entry.raw_size, std::byte{0});
 	return unpack(stored, Entry.crc, Data);
+}
+
+std::string reader::check_package_block(std::istream &Input, package_entry const &Entry) const {
+	std::vector<std::byte> stored(Entry.stored_size);
+	Input.clear();
+	Input.seekg(static_cast<std::streamoff>(Entry.offset));
+	Input.read(reinterpret_cast<char *>(stored.data()), static_cast<std::streamsize>(stored.size()));
+	if (!Input)
+		return "a package block couldn't be read";
+	if (crc32(stored) != Entry.crc)
+		return "the CRC of a block doesn't match";
+	return {};
 }
 
 } // namespace world_cache

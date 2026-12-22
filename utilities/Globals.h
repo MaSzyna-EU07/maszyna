@@ -131,11 +131,16 @@ struct global_settings {
         bool skip_road_traffic() const { return skip_assets() && false == road_traffic; }
         // --build-caches: the scenery is loaded only to write the caches of the world format, and the run ends once it's loaded
         bool build_caches{ false };
-        // --keep-binary-terrain: with --build-caches, the binary terrain file the run found stays (the editor's compile after a save)
+        // --keep-binary-terrain: with --build-caches, the binary terrain file the run finds is trusted, not removed before the load (the
+        // run after one which wrote it, the editor's compile after a save)
         bool keep_binary_terrain{ false };
         // --reuse-segments: with --build-caches, the unchanged shared segments of the logic cache written before are taken over (the
         // editor's compile after a save); without it the caches are made whole
         bool reuse_segments{ false };
+        // --world-source-only: with --build-caches, the pass of a run with world.terrain which writes the packages of the source only
+        bool world_source_only{ false };
+        // the command line of a run of --build-caches (after the program), which its pass writing the packages is started with
+        std::vector<std::string> arguments;
     };
     test_settings test;
     // the settings files given with -ini, in their order: the editor passes them on to the compiler it starts after a save
@@ -149,6 +154,11 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
     bool world_binary{ true };
+    // world.binary.standalone: with world.binary, a source file of the logic cache that isn't there counts as stamped, as the cache is
+    // its only source, so a scenery whose map files (.scm, .inc) aren't there loads from its cache (docs/world-format-eu07.md, section
+    // 10, E3 (a)); a file that is there still has to match its stamp. off by default: then a file that isn't there makes the cache out
+    // of date, as before
+    bool world_binary_standalone{ false };
     // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
     // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
@@ -167,6 +177,10 @@ struct global_settings {
     // (<scenario>.heights.eu07, scene/heightlayer.h), made of the terrain files and the heightmap terrain; gfx.terrain.far draws it. off
     // by default: then it isn't made, and the caches stay as they are
     bool world_terrain_heights{ false };
+    // world.terrain.prefabs: with world.terrain, the geometry of a shape of a template placed more than once is kept once in the cache
+    // of the shapes, as a prefab, and each copy as a record of where it went (scene/prefabblocks.h); a section's shapes are put back
+    // together of them when its block is read, so the same is drawn. on by default; off: the cache is written as before
+    bool world_terrain_prefabs{ true };
     // gfx.terrain.far: with world.terrain, the height layer is made (as with world.terrain.heights) and drawn beyond the sections the
     // renderer draws, as far as it reaches (scene/farterrain.h). off by default: then nothing is drawn there, as before
     bool gfx_terrain_far{ false };
@@ -272,6 +286,19 @@ struct global_settings {
     // seasons.wintertextures: the winter variants of the textures and models (winter:) in winter, as always; off, the winter is the
     // autumn till the end of January and the spring from February, the snow lying on it as the weather has it
     bool WinterTextures{ true };
+    // seasons.editorsummer: a scenery opened for editing (-edit) has the summer textures (summer:) whatever the season, and none of
+    // the snowfall (snow:); the season itself goes on as it is. off, the textures follow the season as in the game
+    bool EditorSummerTextures{ true };
+    // the season the textures and the seasonal variants of the models are shown in: the summer in a scenery opened for editing
+    // (seasons.editorsummer), the season itself otherwise. both go by it, so a tree whose winter variant has no crown doesn't
+    // lose it when the near model (a variant) and the far one (a texture) take different seasons
+    bool EditorSummerShown() const {
+        return editor_session && EditorSummerTextures;
+    }
+    std::string const &SeasonShown() const {
+        static std::string const summer{ "summer:" };
+        return EditorSummerShown() ? summer : Season;
+    }
     // weather.mode: the weather of the scenery and the starter as they set it (scenery), with weather.manual over it (manual: the
     // values of a weather section), the weather the climate of the place has in the month (auto, as preset random), a preset of the
     // climate or one drawn as often as each comes (preset, weather.preset), or the weather now at the vehicle driven, from Open-Meteo,
@@ -440,15 +467,11 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
-    double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
-    double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
-    double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
-    double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
     int audio_max_sources = 30;
     std::string AudioRenderer;
-    bool AudioAsyncLoad{ false }; // sound files are decoded by worker threads
+    bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
+    bool modelsAsyncLoad{ true }; // the text models a scenery names are parsed ahead by worker threads; no parses each as the load comes to it
     // broadcast radio receiver
     bool fmradio_enabled{ true }; // allows cab radio receivers to play internet radio streams
     bool fmradio_cleansound{ false }; // disables simulation of the receiver speaker
@@ -577,6 +600,10 @@ struct global_settings {
 	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
 	// they pass through each other there, as before
 	bool collisionsRoadJunctions = false;
+	// physics.collisions.road.yield: with physics.collisions new and physics.collisions.road, the AI of a road vehicle waits short
+	// of a level crossing while a rail vehicle is on it or comes within 30 s (vehicle/crossingyield.h). no: it drives on over the
+	// crossing whatever comes, as before
+	bool collisionsRoadYield = true;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -683,6 +710,19 @@ struct global_settings {
     // no, a tree whose model isn't in models/treegenx/ is left out rather than drawn as its quads. the scenario's own binary terrain
     // file (.sbt) is neither read nor written while it's on
     bool treegenx_classic = false;
+    // treegenx.shadowlod: the shadows of the trees of TreeGenX near by are cast by their second level of detail rather than the
+    // nearest (trees::shadow_square_distance()): softer, of far fewer triangles. off, by the level the colour pass draws
+    bool treegenx_shadowlod = false;
+    // treegenx.lodfade: the trees of TreeGenX drawn instanced change their level of detail by a dithered crossfade before the bound
+    // (trees::lod_fade()) rather than at once. off: they switch at the bound, as before
+    bool treegenx_lodfade = false;
+    // gfx.wind.gusts: the trees of TreeGenX and the grass sway in one field of gusts which the wind carries over the land
+    // (world/windgust.h), a gust running through a field and the crowns beside it at once. off: each tree in gusts of its own and the
+    // grass in waves of its own, as before
+    bool gfxWindGusts = false;
+    // treegenx.detail: the trees of TreeGenX near by in more detail: the leaves of the nearest level in the outline of their
+    // species (trees::build_mesh()). their models are made in a folder of their own (trees::made_folder()); off: as before
+    bool treegenxDetail = false;
     // the buckets of instances of a scene cell lying wholly beyond their range (the largest range of their instances and of
     // the submodels of their model) are left out of a pass before the culling, the gpu one included, which would leave out
     // each of their instances anyway
@@ -713,6 +753,16 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the clumps of grass of the classic sceneries (crossed planes, grass.inc and the like) drawn as the
     // blades of the grass within its reach, the planes beyond it (scene/grassclumps.h). false: the planes all the way, as before
     bool gfx_grass_classic = false;
+    // (opengl 4.6, vulkan 1.4) blades of grass on the ground of the classic sceneries, the nearly level scenery triangles of a
+    // grass material within the reach of the blades, away from the tracks and roads (scene/grassground.h). false: the bare
+    // ground textures, as before
+    bool grassGround = false;
+    // (opengl 4.6, vulkan 1.4) the heightmap terrain takes the colour of the grass painted on it where the blades fade out and
+    // beyond them, so the patch of the blades around the camera doesn't show. false: the ground as it's painted, as before
+    bool gfx_grass_far = false;
+    // (opengl 4.6, vulkan 1.4) the blades of grass lit as blades: rounded across, the sun through them seen against it, a darker
+    // root and the colour in patches a few metres across (grass_plant.glsl). false: lit as the ground under them, as before
+    bool gfx_grass_light = false;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
@@ -759,6 +809,9 @@ struct global_settings {
     bool gfx_skippipeline = false;
     bool gfx_extraeffects = true;
     bool gfx_shadergamma = false;
+    // (macos) yes: the main window drawn at the pixels of a retina screen; no: at its size in points, a quarter of the pixels,
+    // which the system scales up to the screen. read at the start
+    bool gfxRetina{ true };
     bool gfx_gldebug = false;
     // the shaders are loaded from the SPIR-V binaries of shaders/ogl46bin and shaders/vk14bin where there are up to date ones
     bool gfx_shader_binaries = true;
@@ -800,6 +853,11 @@ struct global_settings {
     // with gfx_shadow_sdsm: how the distances between the nearest and the farthest pixel are split between the cascades,
     // 0: in equal lengths, 1: in equal ratios
     float gfx_shadow_sdsm_split { 0.9f };
+    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
+    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    int gfx_shadow_cascade_interval { 2 };
+    // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
+    float gfx_shadow_smallcasters { 0.f };
 
     // sky light and exposure of the opengl 4.6 renderer. the switches can also be changed at run time in the debug window
     // "Sky and exposure"; the scales are multipliers of the calibrated defaults (1 = as calibrated)
@@ -908,11 +966,11 @@ struct global_settings {
     // the volumetric fog
     int gfx_skyvisibility { 2 };
     // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
-    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 renderer.
+    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 and the vulkan renderers.
     // none by default: the existing sceneries look as they did until the player turns it on
     int gfx_snow { 0 };
     // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
-    // (environment/railsurface.h); in the opengl 4.6 renderer. off by default, as gfx_snow
+    // (environment/railsurface.h); in the opengl 4.6 and the vulkan renderers. off by default, as gfx_snow
     bool gfx_wetsurfaces { false };
     // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
     // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser
@@ -954,6 +1012,17 @@ struct global_settings {
     float deer_hornrange { 600.0f }; // the horn sends away the deer within this many metres
     float deer_reactiontime { 3.5f }; // a deer runs away from the train this many seconds of its speed away, seconds
     float deer_reactiondistance { 20.0f }; // and from a slow or a standing train come this close, metres
+    // sparrows at the tracks (world/sparrows.cpp): flocks flushed off the wires of the catenary ahead by the horn, flying across the
+    // track ahead of the train, in the daytime and not in a heavy rain
+    bool sparrows { true };
+    float sparrows_flushchance { 0.35f }; // of a flock off the wires ahead at each sounding of the horn, 0-1
+    float sparrows_crossinterval { 3000.0f }; // metres the train covers between the flocks across the track, 0 none
+    float sparrows_crosschance { 0.3f }; // of a flock across the track at each interval, 0-1
+    // ravens flying across the sky in the daytime (world/ravens.cpp)
+    bool ravens { true };
+    float ravens_maxflocks { 4.0f }; // flocks in the sky at once at most, 1-10
+    float ravens_flocksize { 12.0f }; // ravens in a flock at most, 2-20
+    float ravens_interval { 20.0f }; // seconds between the flocks at most, 5-600
     // shadows of the lamps (cube shadow maps), 0 none, 1 low, 2 medium, 3 high; see opengl46_local_shadows. for now the lamp of the
     // occupied cab, its shadows cast by the cab
     int gfx_lights_shadows { 2 };
@@ -1012,7 +1081,7 @@ struct global_settings {
     float gfx_clouds_shadows_range { 16000.f };
     // the clouds and the cells of the fog volume the scenery hid in the last frame aren't worked out anew (the vulkan renderer)
     bool gfx_weather_occlusion { true };
-    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones (the vulkan renderer)
+    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones
     bool gfx_clouds_interleave { true };
     // stars from the catalogue, and their brightness
     bool gfx_stars { true };
@@ -1026,6 +1095,7 @@ struct global_settings {
 
     float ui_fontsize = 13.0f;
     float ui_scale = 1.0f;
+    bool ui_timetable_dark = true; // the card of a timetable (a json one) is light print on dark paper, not black on white
     bool ui_viewports = true; // panels of the ui can be dragged out of the simulator window, into windows of their own
 
 	float map_highlight_distance = 3000.0f;
@@ -1036,7 +1106,8 @@ struct global_settings {
 	struct extraviewport_config {
 		std::string monitor;
 
-		int width, height;
+		int width;
+		int height;
 		float draw_range;
 
         viewport_proj_config projection;
@@ -1109,6 +1180,8 @@ struct global_settings {
 	// sky light and exposure switches of the opengl 4.6 renderer (gfx.ambient.*, gfx.envmap.ggx, gfx.atmosphere*, gfx.postfx.autoexposure*, gfx.postfx.bloom*, gfx.postfx.whitebalance*, gfx.postfx.ao*)
 	bool ConfigParse_gfx_sky( cParser &parser, std::string_view const Token );
 	bool ConfigParse_gfx_lamps( cParser &parser, std::string_view const Token );
+	bool ConfigParse_ravens( cParser &parser, std::string_view const Token );
+	bool ConfigParse_sparrows( cParser &parser, std::string_view const Token );
     // sends basic content of the class in legacy (text) format to provided stream
     void
         export_as_text( std::ostream &Output ) const;

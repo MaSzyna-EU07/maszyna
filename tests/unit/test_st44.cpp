@@ -33,7 +33,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 constexpr double step_time{0.01};
 char const *const st44_file{"docs/st44_v2/st44.fiz.inc"};
 
@@ -577,9 +577,14 @@ TEST_CASE("st44 snapshot: a count of the motors that isn't one leaves the circui
 		REQUIRE(numbers.size() > physics::st44::MainCircuit::excitationNumbers + 2);
 		std::string text;
 		for (std::size_t i = 0; i < numbers.size(); ++i) {
-			auto const number{i == physics::st44::MainCircuit::excitationNumbers       ? std::string{"80"}
-			                  : i == physics::st44::MainCircuit::excitationNumbers + 2 ? std::string{count}
-			                                                                          : std::format("{}", numbers[i])};
+			std::string number;
+			if (i == physics::st44::MainCircuit::excitationNumbers) {
+				number = "80";
+			} else if (i == physics::st44::MainCircuit::excitationNumbers + 2) {
+				number = count;
+			} else {
+				number = std::format("{}", numbers[i]);
+			}
 			text += (i == 0 ? "" : " ") + number;
 		}
 		entry.set("dieselcircuit", text);
@@ -697,7 +702,7 @@ std::string st44_changed(test::scratch_folder const &Folder, std::vector<std::pa
 // whether a line logged has the text
 bool logged(test::log_capture const &Log, std::string const &Text) {
 	auto const lines{Log.lines()};
-	return std::ranges::any_of(lines, [&Text](std::string const &Line) { return Line.find(Text) != std::string::npos; });
+	return std::ranges::any_of(lines, [&Text](std::string_view const Line) { return Line.find(Text) != std::string::npos; });
 }
 
 // the changes of the stage of field shunting while the speed goes from one to the other half a km/h a second, on the position

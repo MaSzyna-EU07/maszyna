@@ -71,7 +71,7 @@ public:
 	}
 
 	std::string text(test::pair const &Pair) const {
-		return m_text + std::format("peaks {:.0f} {:.0f} kN, impulses {:.1f} {:.1f} kNs, speeds {:.2f} {:.2f} km/h, gap {:.2f} m", m_firstpeak / 1000.0, m_secondpeak / 1000.0,
+		return std::format("{}peaks {:.0f} {:.0f} kN, impulses {:.1f} {:.1f} kNs, speeds {:.2f} {:.2f} km/h, gap {:.2f} m", m_text, m_firstpeak / 1000.0, m_secondpeak / 1000.0,
 		                            m_firstimpulse / 1000.0, m_secondimpulse / 1000.0, m_firstvehicle.speed(), m_secondvehicle.speed(), Pair.gap());
 	}
 

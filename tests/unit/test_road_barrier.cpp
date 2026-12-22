@@ -103,22 +103,23 @@ TEST_CASE("road barrier: values out of their limits are brought within them") {
 }
 
 TEST_CASE("road barrier: the barriers of a piece are kept in one form, and making it again changes nothing") {
-	std::vector<entry> barriers{barrier(road_barrier::side::right, 60.f, 99.9f), barrier(road_barrier::side::right, 0.2f, 60.f), barrier(road_barrier::side::left, 10.f, 10.3f),
-	                            barrier(road_barrier::side::left, 20.f, 150.f)};
+	using enum road_barrier::side;
+	std::vector barriers{barrier(right, 60.f, 99.9f), barrier(right, 0.2f, 60.f), barrier(left, 10.f, 10.3f),
+	                            barrier(left, 20.f, 150.f)};
 	road_barrier::normalize(barriers, 100.0);
 	// the two on the right touch and are one, from the start to the end of the piece; the short one on the left is gone
 	REQUIRE(barriers.size() == 2);
-	CHECK(barriers[0].where == road_barrier::side::left);
+	CHECK(barriers[0].where == left);
 	CHECK(barriers[0].from == 20.f);
 	CHECK(barriers[0].to == -1.f);
-	CHECK(barriers[1].where == road_barrier::side::right);
+	CHECK(barriers[1].where == right);
 	CHECK(barriers[1].from == 0.f);
 	CHECK(barriers[1].to == -1.f);
 	auto again{barriers};
 	road_barrier::normalize(again, 100.0);
 	CHECK(again == barriers);
 	// with no axis to fit them to they're left where they are
-	std::vector<entry> loose{barrier(road_barrier::side::right, 40.f, 80.f)};
+	std::vector loose{barrier(right, 40.f, 80.f)};
 	road_barrier::normalize(loose, 0.0);
 	REQUIRE(loose.size() == 1);
 	CHECK(loose[0].to == 80.f);
@@ -134,7 +135,7 @@ TEST_CASE("road barrier: barriers which differ aren't made one") {
 }
 
 TEST_CASE("road barrier: a piece cut in two and made one again has the barriers it had") {
-	std::vector<entry> const whole{barrier(road_barrier::side::left, 0.f, -1.f), barrier(road_barrier::side::right, 30.f, 70.f)};
+	std::vector const whole{barrier(road_barrier::side::left, 0.f, -1.f), barrier(road_barrier::side::right, 30.f, 70.f)};
 	for (auto const cut : {10.0, 35.0, 50.0, 65.0, 90.0}) {
 		CAPTURE(cut);
 		auto const first{road_barrier::part(whole, 100.0, 0.0, cut)};
@@ -156,7 +157,7 @@ TEST_CASE("road barrier: a piece cut in two and made one again has the barriers 
 }
 
 TEST_CASE("road barrier: a part without a barrier has none") {
-	std::vector<entry> const whole{barrier(road_barrier::side::right, 30.f, 70.f)};
+	std::vector const whole{barrier(road_barrier::side::right, 30.f, 70.f)};
 	CHECK(road_barrier::part(whole, 100.0, 0.0, 29.8).empty());
 	CHECK(road_barrier::part(whole, 100.0, 70.2, 100.0).empty());
 	auto const middle{road_barrier::part(whole, 100.0, 40.0, 60.0)};

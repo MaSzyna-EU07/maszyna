@@ -26,6 +26,8 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uidescription.h"
 
 #include <algorithm>
+#include <array>
+#include <cfloat>
 #include <cstdio>
 #include <format>
 #include <limits>
@@ -61,7 +63,7 @@ editor_ui::editor_ui()
 void editor_ui::render_dockspace()
 {
 	// windows of the editor are docked around the 3d view, which is left free in the middle
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	auto const dockspace{ImGui::GetID("###editordockspace")};
 	m_dockspace = dockspace;
 	if (islands())
@@ -96,9 +98,9 @@ void editor_ui::render_dockspace()
 	autohide_place();
 }
 
-void editor_ui::build_default_layout(unsigned int const Dockspace)
+void editor_ui::build_default_layout(unsigned int const Dockspace) const
 {
-	auto *viewport{ImGui::GetMainViewport()};
+	auto const *viewport{ImGui::GetMainViewport()};
 	ImGui::DockBuilderRemoveNode(Dockspace);
 	ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 	ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
@@ -243,6 +245,173 @@ int editor_ui::island_flags()
 	return ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
 }
 
+namespace
+{
+// whether the strip from Min to Max reaches into the island
+bool reaches_into(ImVec2 const Min, ImVec2 const Max, editor_islands::rect const &Island)
+{
+	return Min.x < Island.max.x && Max.x > Island.min.x && Min.y < Island.max.y && Max.y > Island.min.y;
+}
+
+// the position of something Size long kept between Low and High; at Low when it is longer than the room
+float clamp_into(float const Position, float const Size, float const Low, float const High)
+{
+	return std::clamp(Position, Low, std::max(Low, High - Size));
+}
+} // namespace
+
+void editor_ui::keep_title_reachable(char const *Name)
+{
+	auto const *window{ImGui::FindWindowByName(Name)};
+	if (window == nullptr || window->DockIsActive || GImGui->MovingWindow == window)
+		return;
+	auto const display{glm::vec2{ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y}};
+	auto &seen{m_reachabledisplay[window->ID]};
+	auto const resized{seen.x > 0.0f && seen != display};
+	seen = display;
+	auto const size{window->Size};
+	auto const title{window->TitleBarHeight};
+	// the free part of the 3d view: between the islands, or between the docked windows
+	auto const free_min{islands() ? m_islandlayout.view.min : m_viewmin};
+	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
+	ImVec2 position{window->Pos};
+	if (resized)
+		position = ImVec2((free_min.x + free_max.x - size.x) * 0.5f, (free_min.y + free_max.y - size.y) * 0.5f);
+	// the title bar under the main menu, the window on the screen as far as it fits
+	auto const low{work_min()};
+	auto const high{work_max()};
+	position.x = clamp_into(position.x, size.x, low.x, high.x);
+	position.y = clamp_into(position.y, size.y, low.y, high.y);
+	// a title bar under an island can be neither grabbed nor closed: it goes into the free view
+	if (islands())
+	{
+		ImVec2 const bar_min{position};
+		ImVec2 const bar_max{position.x + size.x, position.y + title};
+		using enum island;
+		if (std::ranges::any_of(std::array{capsule, rail, tool, inspector, drawer, bank, sets}, [&](island const Which) { return reaches_into(bar_min, bar_max, island_rect(Which)); }))
+		{
+			position.x = clamp_into(position.x, size.x, free_min.x, free_max.x);
+			position.y = clamp_into(position.y, title, free_min.y, free_max.y);
+		}
+	}
+	// the window no higher than the room under its title bar: a taller one keep_windows_on_screen() would lift back at the end
+	// of the frame, its title bar under the islands again, and the two would move it to and fro in every frame. the constraints
+	// the window was given before are kept within it
+	auto const &next{GImGui->NextWindowData};
+	ImVec2 smallest{0.0f, 0.0f};
+	ImVec2 largest{FLT_MAX, FLT_MAX};
+	if ((next.HasFlags & ImGuiNextWindowDataFlags_HasSizeConstraint) != 0)
+	{
+		smallest = next.SizeConstraintRect.Min;
+		largest = next.SizeConstraintRect.Max;
+	}
+	largest.y = std::min(largest.y, std::max(title * 2.0f, high.y - position.y));
+	smallest.y = std::min(smallest.y, largest.y);
+	ImGui::SetNextWindowSizeConstraints(smallest, largest);
+	if (position.x == window->Pos.x && position.y == window->Pos.y)
+		return;
+	ImGui::SetNextWindowPos(position, ImGuiCond_Always);
+	// moved, it comes over the islands, so what was under them is seen
+	ImGui::SetNextWindowFocus();
+}
+
+namespace
+{
+// whether the window is to be placed by place_new_windows(): shown now for the first time, with no place from imgui.ini or from a
+// condition its code gave, and one the user moves, not a popup which ImGui puts where it was opened
+bool waits_for_place(ImGuiWindow const &Window)
+{
+	constexpr ImGuiWindowFlags placed_elsewhere{ImGuiWindowFlags_NoMove | ImGuiWindowFlags_Popup | ImGuiWindowFlags_Modal};
+	return floats_free(Window) && (Window.SetWindowPosAllowFlags & ImGuiCond_FirstUseEver) != 0 && (Window.Flags & placed_elsewhere) == 0;
+}
+
+// a floating window the user put somewhere, which a new one would rather not cover
+bool worth_keeping_clear(ImGuiWindow const &Window, ImGuiWindow const &Placed)
+{
+	return &Window != &Placed && floats_free(Window) && (Window.Flags & (ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground)) == 0 && Window.RootWindow == &Window;
+}
+
+// area of the rectangle of the window covered by the rectangle Min to Max
+float covered(ImGuiWindow const &Window, ImVec2 const Min, ImVec2 const Max)
+{
+	auto const width{std::min(Max.x, Window.Pos.x + Window.Size.x) - std::max(Min.x, Window.Pos.x)};
+	auto const height{std::min(Max.y, Window.Pos.y + Window.Size.y) - std::max(Min.y, Window.Pos.y)};
+	return width > 0.0f && height > 0.0f ? width * height : 0.0f;
+}
+
+// area of the other floating windows a window placed from Min to Max would cover
+float cover_of(ImGuiWindow const &Placed, ImVec2 const Min, ImVec2 const Max)
+{
+	auto cover{0.0f};
+	for (auto const *other : ImGui::GetCurrentContext()->Windows)
+	{
+		if (other != nullptr && worth_keeping_clear(*other, Placed))
+			cover += covered(*other, Min, Max);
+	}
+	return cover;
+}
+
+// the place in the free part of the view, from Low to High, where a window of Size covers the least of the other floating windows;
+// of the places which cover as little, the one nearest the middle
+ImVec2 free_place(ImGuiWindow const &Placed, ImVec2 const Size, ImVec2 const Low, ImVec2 const High)
+{
+	ImVec2 const middle{(Low.x + High.x - Size.x) * 0.5f, (Low.y + High.y - Size.y) * 0.5f};
+	ImVec2 const span{std::max(0.0f, High.x - Low.x - Size.x), std::max(0.0f, High.y - Low.y - Size.y)};
+	constexpr int steps{8};
+	auto best{middle};
+	auto bestcover{FLT_MAX};
+	auto bestdistance{FLT_MAX};
+	for (int row = 0; row <= steps; ++row)
+	{
+		for (int column = 0; column <= steps; ++column)
+		{
+			ImVec2 const position{Low.x + span.x * static_cast<float>(column) / steps, Low.y + span.y * static_cast<float>(row) / steps};
+			auto const cover{cover_of(Placed, position, ImVec2(position.x + Size.x, position.y + Size.y))};
+			auto const distance{std::abs(position.x - middle.x) + std::abs(position.y - middle.y)};
+			// covers within one square pixel of each other count as the same, so rounding of the float sizes doesn't choose the place
+			if (cover + 1.0f < bestcover || (cover <= bestcover + 1.0f && distance < bestdistance))
+			{
+				best = position;
+				bestcover = cover;
+				bestdistance = distance;
+			}
+		}
+	}
+	return best;
+}
+} // namespace
+
+void editor_ui::place_new_windows()
+{
+	auto const free_min{islands() ? m_islandlayout.view.min : m_viewmin};
+	auto const free_max{islands() ? m_islandlayout.view.max : m_viewmax};
+	if (free_max.x - free_min.x < 1.0f || free_max.y - free_min.y < 1.0f)
+		return;
+	ImVec2 const freelow{free_min.x, free_min.y};
+	ImVec2 const freehigh{free_max.x, free_max.y};
+	auto const *viewport{ImGui::GetMainViewport()};
+	ImVec2 const worklow{viewport->WorkPos};
+	ImVec2 const workhigh{viewport->WorkPos.x + viewport->WorkSize.x, viewport->WorkPos.y + viewport->WorkSize.y};
+	for (auto *window : ImGui::GetCurrentContext()->Windows)
+	{
+		if (window == nullptr || false == waits_for_place(*window))
+			continue;
+		auto size{window->Size};
+		// a window larger than the free view goes over the docks at its own size, in the work area of the screen, as it did before
+		auto const fits{size.x <= freehigh.x - freelow.x && size.y <= freehigh.y - freelow.y};
+		auto const low{fits ? freelow : worklow};
+		auto const high{fits ? freehigh : workhigh};
+		// made smaller only when it doesn't fit even the screen
+		if ((window->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0 && high.x - low.x >= 1.0f && high.y - low.y >= 1.0f && (size.x > high.x - low.x || size.y > high.y - low.y))
+		{
+			size = ImVec2(std::min(size.x, high.x - low.x), std::min(size.y, high.y - low.y));
+			ImGui::SetWindowSize(window, size, ImGuiCond_Always);
+		}
+		// placed with the condition of the first use, which is then spent: the window stays wherever it's moved later
+		ImGui::SetWindowPos(window, free_place(*window, size, low, high), ImGuiCond_FirstUseEver);
+	}
+}
+
 void editor_ui::island_shadow()
 {
 	// a few rounded rectangles, wider and fainter, behind every window: the islands lift off the 3d view
@@ -272,8 +441,7 @@ void editor_ui::before_frame()
 	{
 		// the islands come: the layout of the docks is kept to be put back when they go. not before imgui.ini is read, which
 		// brings the one kept in an earlier session, nor over one kept already, nor when there are no docks to keep
-		auto const *context{ImGui::GetCurrentContext()};
-		if (context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
+		if (auto const *context{ImGui::GetCurrentContext()}; context != nullptr && context->SettingsLoaded && m_docksnapshot.empty() && (false == docks_empty(m_dockspace) || false == m_autohide.empty()))
 			m_docksnapshot = ImGui::SaveIniSettingsToMemory();
 		m_islandsteardown = true;
 		return;
@@ -308,7 +476,7 @@ std::string editor_ui::docks_report()
 	                   dockspace, m_autohide.size(), dock("###tooloptions"), dock("###inspector"), dock("###scenetree"), dock("###Node bank"), m_viewmin.x, m_viewmin.y, m_viewmax.x, m_viewmax.y);
 }
 
-void editor_ui::lay_islands()
+void editor_ui::lay_islands() const
 {
 	editor_islands::input in;
 	auto const min{work_min()};
@@ -332,7 +500,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 		m_islandsteardown = false;
 		m_autohide.clear();
 		m_autohideshown = 0;
-		auto *viewport{ImGui::GetMainViewport()};
+		auto const *viewport{ImGui::GetMainViewport()};
 		ImGui::DockBuilderRemoveNode(Dockspace);
 		ImGui::DockBuilderAddNode(Dockspace, static_cast<ImGuiDockNodeFlags>(ImGuiDockNodeFlags_DockSpace) | ImGuiDockNodeFlags_PassthruCentralNode);
 		ImGui::DockBuilderSetNodePos(Dockspace, viewport->WorkPos);
@@ -462,7 +630,7 @@ void draw_bank(ImDrawList *List, ImVec2 const C, float const S, ImU32 const Colo
 }
 } // namespace
 
-void editor_ui::render_rail()
+void editor_ui::render_rail() const
 {
 	if (false == place_island(island::rail))
 		return;
@@ -497,7 +665,7 @@ bool editor_ui::drawer_takes_escape()
 	return islands() && m_drawer != drawer::none && false == ImGui::GetIO().WantTextInput;
 }
 
-void editor_ui::render_islands_status()
+void editor_ui::render_islands_status() const
 {
 	// the outcome of the last operation and the selected node, as a caption at the bottom left of the 3d view
 	std::string text{m_layerspanel.status};
@@ -625,7 +793,7 @@ void autohide_vertical_text(ImDrawList *List, ImVec2 const Position, ImU32 const
 std::size_t editor_ui::autohide_group_of(unsigned int const Window)
 {
 	for (std::size_t index = 0; index < m_autohide.size(); ++index)
-		if (std::find(m_autohide[index].windows.begin(), m_autohide[index].windows.end(), Window) != m_autohide[index].windows.end())
+		if (std::ranges::find(m_autohide[index].windows, Window) != m_autohide[index].windows.end())
 			return index;
 	return static_cast<std::size_t>(-1);
 }
@@ -666,8 +834,8 @@ void editor_ui::autohide_pin(std::size_t const Group)
 {
 	if (Group >= m_autohide.size())
 		return;
-	auto &group{m_autohide[Group]};
-	auto *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
+	auto const &group{m_autohide[Group]};
+	auto const *central{ImGui::DockBuilderGetCentralNode(m_dockspace)};
 	ImGuiID target{0};
 	if (central != nullptr)
 	{
@@ -675,7 +843,7 @@ void editor_ui::autohide_pin(std::size_t const Group)
 		// gets split, so that docks taken there one by one come back the way they were, or the room of the view does
 		std::vector<ImGuiDockNode *> leaves;
 		autohide_leaves(ImGui::DockBuilderGetNode(m_dockspace), leaves);
-		ImGuiDockNode *neighbour{nullptr};
+		ImGuiDockNode const *neighbour{nullptr};
 		for (auto *leaf : leaves)
 			if (autohide_edge(leaf, central) == group.edge)
 				neighbour = leaf;
@@ -711,7 +879,7 @@ void editor_ui::autohide_show(unsigned int const Window, bool const Focus)
 
 void editor_ui::autohide_begin()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	// all docks unpinned, or all pinned back when none is left. the unpinned ones are undocked at the start of the next frame
 	auto unpinall{false};
 	if (m_dockstoggle)
@@ -724,7 +892,7 @@ void editor_ui::autohide_begin()
 		{
 			for (std::size_t index = 0; index < m_autohide.size(); ++index)
 				m_autohidepin.push_back(index);
-			std::stable_sort(m_autohidepin.begin(), m_autohidepin.end(), [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
+			std::ranges::stable_sort(m_autohidepin, [](std::size_t const Left, std::size_t const Right) { return m_autohide[Left].depth < m_autohide[Right].depth; });
 		}
 	}
 	for (auto const index : m_autohidepin)
@@ -839,7 +1007,7 @@ void editor_ui::autohide_strips()
 		auto const vertical{autohide_vertical(edge)};
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-		auto const name{std::string{"##autohidestrip"} + std::to_string(static_cast<int>(edge))};
+		auto const name{std::format("##autohidestrip{}", static_cast<int>(edge))};
 		if (ImGui::BeginViewportSideBar(name.c_str(), viewport, edge, thickness, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing))
 		{
 			auto *list{ImGui::GetWindowDrawList()};
@@ -899,7 +1067,7 @@ void editor_ui::autohide_strips()
 
 void editor_ui::autohide_pins()
 {
-	auto &g{*GImGui};
+	auto const &g{*GImGui};
 	auto const &style{g.Style};
 	auto const size{g.FontSize};
 	auto const popup{ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)};
@@ -1060,6 +1228,7 @@ void editor_ui::render_()
 		render_scene();
 		render_islands_status();
 		render_refusal();
+		place_new_windows();
 		return;
 	}
 	auto *viewport{ImGui::GetMainViewport()};
@@ -1122,6 +1291,7 @@ void editor_ui::render_()
 	autohide_strips();
 	autohide_pins();
 	render_refusal();
+	place_new_windows();
 	keep_windows_on_screen();
 }
 
@@ -1194,7 +1364,7 @@ void editor_ui::render_tool_options()
 	if (false == island)
 		ImGui::SetNextWindowSize(ImVec2S(400, 300), ImGuiCond_FirstUseEver);
 	auto const current{mode()};
-	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || (m_workspace == workspace::roads && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
+	auto const active{m_workspace == workspace::terrain || m_workspace == workspace::models || ((m_workspace == workspace::roads || m_workspace == workspace::power) && current != nodebank_panel::TRACK) ? m_workspace : workspace::none};
 	// a field of work without tool options of its own has the window left out
 	if ((active != workspace::none) && (false == static_cast<bool>(m_workspacetools[static_cast<std::size_t>(active)])))
 	{
@@ -1240,6 +1410,8 @@ void editor_ui::render_tool_options()
 			name = STR_C("Terrain");
 		else if (active == workspace::models)
 			name = STR_C("Models");
+		else if (active == workspace::power)
+			name = STR_C("Power lines");
 		if (island)
 			island_heading(STR_C("Tool options"), name);
 		else
@@ -1363,13 +1535,13 @@ void editor_ui::scene_rebuild()
 {
 	m_sceneentries.clear();
 	m_sceneentries.reserve(scene::Hierarchy.size());
-	for (auto const &entry : scene::Hierarchy)
+	for (auto const &[entryFirst, entrySecond] : scene::Hierarchy)
 	{
-		if (entry.second == nullptr)
+		if (entrySecond == nullptr)
 			continue;
-		m_sceneentries.push_back({entry.first, entry.second->layer(), entry.second->group(), entry.second->name()});
+		m_sceneentries.emplace_back(entryFirst, entrySecond->layer(), entrySecond->group(), entrySecond->name());
 	}
-	std::sort(m_sceneentries.begin(), m_sceneentries.end(), [](scene_entry const &Left, scene_entry const &Right) {
+	std::ranges::sort(m_sceneentries, [](scene_entry const &Left, scene_entry const &Right) {
 		if (Left.layer != Right.layer)
 			return Left.layer < Right.layer;
 		if (Left.group != Right.group)
@@ -1391,12 +1563,11 @@ void editor_ui::scene_row(std::size_t const Entry)
 		ImGui::TextDisabled("%s", entry.name.c_str());
 		return;
 	}
-	auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid};
-	if (ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
+	if (auto const label{(node->name().empty() ? std::string{STR_C("(no name)")} : node->name()) + "##" + entry.uuid}; ImGui::Selectable(label.c_str(), node == m_node, ImGuiSelectableFlags_AllowDoubleClick) && m_sceneselect)
 		m_sceneselect(node, ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left));
 	if (ImGui::IsItemHovered())
 	{
-		auto const location{node->location()};
+		auto const &location{node->location()};
 		ImGui::SetTooltip("%s\n%.1f, %.1f, %.1f\n%s", entry.uuid.c_str(), location.x, location.y, location.z, STR_C("Double click: fly to it"));
 	}
 }
@@ -1458,7 +1629,7 @@ void editor_ui::render_scene()
 					while (layerend < m_sceneentries.size() && m_sceneentries[layerend].layer == layer)
 						++layerend;
 					auto const layername{scene::Layers.valid(layer) ? scene::Layers.layer(layer).name : std::string{STR_C("(no layer)")}};
-					auto const layerlabel{layername + " (" + std::to_string(layerend - layerstart) + ")##layer" + std::to_string(layer)};
+					auto const layerlabel{std::format("{} ({})##layer{}", layername, layerend - layerstart, layer)};
 					if (ImGui::TreeNodeEx(layerlabel.c_str(), m_sceneentries.size() == layerend - layerstart ? ImGuiTreeNodeFlags_DefaultOpen : 0))
 					{
 						auto groupstart{layerstart};
@@ -1481,7 +1652,7 @@ void editor_ui::render_scene()
 							}
 							else
 							{
-								auto const grouplabel{std::string{STR_C("Group")} + " " + std::to_string(group) + " (" + std::to_string(groupend - groupstart) + ")##group" + std::to_string(group)};
+								auto const grouplabel{std::format("{} {} ({})##group{}", STR_C("Group"), group, groupend - groupstart, group)};
 								if (ImGui::TreeNode(grouplabel.c_str()))
 								{
 									rows(groupstart, groupend);
@@ -1518,11 +1689,19 @@ void editor_ui::render_menu_contents()
 		command_item(open_scenery);
 		ImGui::Separator();
 		command_item(save);
+		command_item(save_version);
 		if (ImGui::MenuItem(STR_C("Drive the nearest vehicle"), STR_C("Shift+F11")) && m_drive)
 			m_drive();
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Leaves the editor straight into the cab of the vehicle nearest to the camera, within 50 m"));
 		command_item(export_dump);
+		if (m_exportscnavailable && m_exportscnavailable())
+		{
+			if (ImGui::MenuItem(STR_C("Export to .scn")) && m_exportscn)
+				m_exportscn();
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s", STR_C("Writes the scenario, the files of its maps from their packages and the files stored beside them as text into the folder export of the game"));
+		}
 		ImGui::EndMenu();
 	}
 	if (m_editmenu)
@@ -1760,7 +1939,7 @@ void editor_ui::set_notice(std::string const &Notice)
 	m_refusalnotice = true;
 }
 
-void editor_ui::render_refusal()
+void editor_ui::render_refusal() const
 {
 	auto const age{ImGui::GetTime() - m_refusaltime};
 	auto const shown{m_refusalnotice ? 7.0 : 4.0};
@@ -1823,7 +2002,7 @@ std::string const *editor_ui::get_active_node_template(bool bypassRandom)
 	return m_nodebankpanel.get_active_template();
 }
 
-nodebank_panel::edit_mode editor_ui::mode()
+nodebank_panel::edit_mode editor_ui::mode() const
 {
 	return m_track ? nodebank_panel::TRACK : m_nodebankpanel.mode;
 }
@@ -1837,15 +2016,15 @@ brush_object_list const &editor_ui::brush() const
 	return m_brushobjects;
 }
 
-functions_panel::rotation_mode editor_ui::rot_mode()
+functions_panel::rotation_mode editor_ui::rot_mode() const
 {
 	return m_functionspanel.rot_mode;
 }
-float editor_ui::rot_val()
+float editor_ui::rot_val() const
 {
 	return m_functionspanel.rot_value;
 }
-bool editor_ui::rot_from_last()
+bool editor_ui::rot_from_last() const
 {
 	return m_functionspanel.rot_from_last;
 }

@@ -121,14 +121,14 @@ class map_panel : public ui_panel
 	float zoom = 1.0f / 1000.0f;
 	enum { MODE_MANUAL = 0, MODE_CAMERA, MODE_VEHICLE } mode = MODE_MANUAL;
 
-	float get_vehicle_rotation();
+	float get_vehicle_rotation() const;
 	// the paths seen through transform: the tracks of the sections, the route ahead, the switches as set, the tracks occupied
 	// and those of the switch pointed at
 	void collect_paths(glm::mat4 const &transform);
 	void render_map_texture(glm::mat4 transform, glm::vec2 surface_size);
 	// the map drawn with imgui into the window's draw list, the top left corner of the surface at origin
 	void render_map_lines(glm::mat4 const &transform, ImVec2 origin, glm::vec2 surface_size);
-	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size);
+	void render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size) const;
 
 	bool init_done = false;
 	// the renderer can't draw the map into an image (not the opengl renderer): the map is drawn as lines of imgui

@@ -65,7 +65,7 @@ class cParser //: public std::stringstream
         buffer_TEXT
     };
     // constructors:
-    cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
+    explicit cParser(std::string const &Stream, buffertype const Type = buffer_TEXT, std::string Path = "", bool const Loadtraction = true, std::vector<std::string> Parameters = std::vector<std::string>(), bool allowRandom = false );
     // a parser which gives back what the tape recorded (utilities/parsertape.h), token by token, with the state the reader may ask
     // about and the side effects of the includes at the same places; the tape has to outlive the parser
     explicit cParser( parser_tape::reader &Tape );
@@ -80,6 +80,19 @@ class cParser //: public std::stringstream
     void rewriteIncludes( include_rewrite Rewrite ) { mRewrite = std::move( Rewrite ); }
     // the token read last came from a tape the hook of tapeIncludes() gave
     bool tapeIncluded() const { return mIncludeTape != nullptr; }
+    // the parsers of this thread read a scenery ahead of its load, by another thread than the one which loads it
+    // (model/TextModelsAhead.cpp): they change nothing outside themselves (no groups of the .inc files), and read the terrain
+    // files where the load takes the binary terrain file in their place
+    static void ReadAhead( bool Ahead );
+    static bool ReadingAhead();
+    // gives the bytes of a file the parsers can't read from the disk (the stored files of the world source, world/worldsource.h),
+    // false if it has none; the name as the parser names the file, its folder and its name
+    using stored_file_reader = bool ( * )( std::string const &Name, std::string &Bytes );
+    // the reader the parsers of all threads ask for a file that isn't on the disk; none (nullptr): such a file fails to open
+    static void ReadStoredFiles( stored_file_reader Reader );
+    // the bytes of a file that isn't on the disk from that reader, for what reads a file of the scenery past the parsers; false if
+    // there's no reader or it has none. the name as the parser names the file
+    static bool ReadStored( std::string const &Name, std::string &Bytes );
     // destructor:
     virtual ~cParser();
     // methods:
@@ -100,7 +113,7 @@ class cParser //: public std::stringstream
             readToken(out); };
     inline
     bool
-        expectToken( std::string const &Value ) {
+        expectToken( std::string_view const Value ) {
 		std::string out;
 		readToken(out);
             return out == Value; };
@@ -112,7 +125,7 @@ class cParser //: public std::stringstream
             return mEofBit && ( mIncludeParser == nullptr || mIncludeParser->eof() ); };
     inline
     bool
-        ok() {
+        ok() const {
             return !mFailBit; };
     cParser &
         autoclear( bool const Autoclear );
@@ -169,6 +182,12 @@ class cParser //: public std::stringstream
 	// moves past specified amount of the text returned by remainingText(): Lines is the number of line breaks in it,
 	// Tokenlength the length of the token it ends with
 	void skipText(std::size_t Count, std::size_t Lines, std::size_t Tokenlength);
+	// remainingText() for a reader which only passes over the text up to an end mark (skipTextUnrecorded()): while a tape is recorded
+	// too, when it leaves such text out (skipUnrecorded)
+	std::string_view remainingTextToSkip(std::vector<std::string const *> *Parameters) const;
+	// skipText() past the text of remainingTextToSkip() up to the end mark Endmark: a tape being recorded gets only the end mark, as
+	// from SkipUntil()
+	void skipTextUnrecorded(std::size_t Count, std::size_t Lines, std::string_view Endmark);
 	// converts text holding a plain number without involving a stream. returns: true on success, false if the text needs regular treatment
 	template <typename Type_>
 	static bool parseNumber( std::string_view Token, Type_ &Output );
@@ -177,7 +196,7 @@ class cParser //: public std::stringstream
 	void startRecording( parser_tape::writer &Tape );
 	// puts the file into the list of files of the tape being recorded, if one is: a file the scenery depends on without a token from
 	// it, as the terrain files of a terrain directive
-	void recordFile( std::string const &Name );
+	void recordFile( std::string const &Name ) const;
 	// moves past the next token equal to Endmark, reading the tokens up to it as getToken() does. a tape being recorded gets only that
 	// last token: for a span the loader passes over whatever it holds (the geometry the binary terrain file stands in for), so that
 	// its replay passes over it in one read
@@ -206,6 +225,9 @@ class cParser //: public std::stringstream
 	bool expandIncludes = true;
 	bool allowRandomIncludes = false;
     bool skipComments = true;
+	// the tape being recorded gets only the end mark of the text a reader passes over (remainingTextToSkip()): for a test run without
+	// the assets, whose tape no load with the assets replays (world_logic_cache::load_settings::noAssets)
+	bool skipUnrecorded = false;
 	bool sceneryLayers = false; // included scenery files are registered as scenery layers (scenery opened for editing)
 
   private:
@@ -239,6 +261,10 @@ class cParser //: public std::stringstream
             head = 0; }
     };
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
+	bool leaveTerrainOut(cParser &srcParser, std::string const &includefile, std::string const &layername);
+	bool takeIncludeTape(std::string const &includefile, std::vector<std::string> const &includeparameters);
+	void openIncludeFile(std::string const &includefile, std::vector<std::string> includeparameters);
+	void openIncludeLayer(std::string const &includefile, std::string const &layername);
 	scene::include_site include_site() const;
 	// opens the file the include directive the token starts names; true if it was one, and the next token is to be read in its place
 	bool handleIncludeIfPresent(std::string_view token, bool ToLower, const char *Break);
@@ -248,7 +274,7 @@ class cParser //: public std::stringstream
     void readToken(std::string& out, bool ToLower = true, const char *Break = "\n\r\t ;");
 	// what readToken() does without a tape
 	void readTokenSource(std::string &out, bool ToLower, const char *Break);
-	void recordToken(std::string const &Token);
+	void recordToken(std::string const &Token) const;
 	// Name() without a copy: the tape gets it for every token it records
 	std::string const &fullName() const;
 	void replayToken(std::string &out);
@@ -259,7 +285,7 @@ class cParser //: public std::stringstream
 	parser_tape::state const &replayState() const;
 	static std::vector<std::string> readParameters( cParser &Input );
     std::string readQuotes( char const Quote = '\"' );
-    void skipComment( std::string const &Endmark );
+    void skipComment( std::string_view const Endmark );
     bool findQuotes( std::string &String );
     bool trimComments( std::string &String );
     std::size_t count();
@@ -349,8 +375,7 @@ cParser::parseNumber( std::string_view const Token, Type_ &Output ) {
         if( digits == last ) { return false; }
         if( ( *digits < '0' || *digits > '9' ) && *digits != '.' ) { return false; }
         type value {};
-        auto const result { std::from_chars( first, last, value ) };
-        if( result.ec != std::errc() || result.ptr != last ) { return false; }
+        if( auto const result { std::from_chars( first, last, value ) }; result.ec != std::errc() || result.ptr != last ) { return false; }
         Output = value;
         return true;
     }

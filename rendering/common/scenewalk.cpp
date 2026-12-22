@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/SleeperRules.h"
 #include "model/AnimModel.h"
 #include "model/Model3d.h"
+#include "world/trees/treepool.h"
 #include "rendering/common/skyocclusion.h"
 #include "rendering/common/skincache.h"
 #include "rendering/common/arcflicker.h"
@@ -285,13 +286,13 @@ bool scene_walk::Render_interior( bool const Alpha ) {
         dynamic = dynamic->Prev( Coupling::permanent );
     }
     if( Alpha ) {
-        std::sort(
-            std::begin( dynamics ), std::end( dynamics ),
+        std::ranges::sort(
+            dynamics,
             []( std::pair<float, TDynamicObject *> const &Left, std::pair<float, TDynamicObject *> const &Right ) {
                return ( Left.first ) > ( Right.first ); } );
     }
-    for( auto &dynamic : dynamics ) {
-        Render_lowpoly( dynamic.second, dynamic.first, true, Alpha );
+    for( auto &[walkeddistance, walkedvehicle] : dynamics ) {
+        Render_lowpoly( walkedvehicle, walkeddistance, true, Alpha );
     }
 
     return true;
@@ -310,8 +311,6 @@ bool scene_walk::Render_lowpoly( TDynamicObject *Dynamic, float const Squaredist
         glm::dvec3 const originoffset{ Dynamic->vPosition - m_renderpass.pass_camera.position() };
 
         Dynamic->ABuLittleUpdate( Squaredistance ); // ustawianie zmiennych submodeli dla wspólnego modelu
-
-        glm::mat4 mv = OpenGLMatrices.data( GL_MODELVIEW );
 
         ::glPushMatrix();
         ::glTranslated( originoffset.x, originoffset.y, originoffset.z );
@@ -375,7 +374,7 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
     if( Dynamic->m_coupleradapters[ End ] == nullptr ) { return false; }
     gfx::walk_sync::vehicle_hold hold;
 
-    auto const position { glm::dvec3 {
+    auto const placement { glm::dvec3 {
         0.f,
         Dynamic->CouplerAdapterHeight( End ),
         ( Dynamic->CouplerAdapterLength( End ) + Dynamic->Dimensions().L * 0.5 ) * ( End == VehicleEnd::front ? 1 : -1 ) } };
@@ -386,10 +385,10 @@ bool scene_walk::Render_coupler_adapter( TDynamicObject *Dynamic, float const Sq
         0 } };
 
     if( Alpha ) {
-        Render_Alpha( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, position, angle );
+        Render_Alpha( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, placement, angle );
     }
     else {
-        Render( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, position, angle );
+        Render( Dynamic->m_coupleradapters[ End ], Dynamic->Material(), Squaredistance, placement, angle );
     }
 
     return true;
@@ -403,8 +402,8 @@ void scene_walk::Render(scene::basic_region *Region)
 	m_cellqueue.clear();
 	// discard last pass's accumulated instance buckets before this pass starts.
 	// the vectors themselves are kept, so their allocations get reused by the following passes
-	for( auto &bucket : m_frame_instance_buckets ) {
-		bucket.second.clear();
+	for( auto &[bucketkey, bucketinstances] : m_frame_instance_buckets ) {
+		bucketinstances.clear();
 	}
 	// the backend gets ready for the pass (the gpu culling of the opengl renderer)
 	walk_region_begin();
@@ -446,7 +445,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		// lets the GPU reject hidden fragments early, before the (expensive)
 		// lit fragment shader runs on them. Order is irrelevant to the final
 		// image for opaque geometry, so this is purely a fill-rate win.
-		std::sort( std::begin( m_cellqueue ), std::end( m_cellqueue ),
+		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
 		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
@@ -989,10 +988,10 @@ void scene_walk::renderFarTerrain(scene::basic_region const &Region, float const
 {
 	// the square of the sections queue_grid_sections() goes through, worked out as it does
 	glm::dvec3 const camera{m_renderpass.pass_camera.position()};
-	glm::vec3 const position{camera};
+	glm::vec3 const cameraPlace{camera};
 	auto const reach{static_cast<int>(std::ceil(Range / scene::EU07_SECTIONSIZE))};
-	auto const column{static_cast<int>(std::floor(position.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
-	auto const row{static_cast<int>(std::floor(position.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const column{static_cast<int>(std::floor(cameraPlace.x / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
+	auto const row{static_cast<int>(std::floor(cameraPlace.z / scene::EU07_SECTIONSIZE + scene::EU07_REGIONSIDESECTIONCOUNT / 2)) - scene::EU07_REGIONSIDESECTIONCOUNT / 2};
 	// the side planes alone: the far plane of the view ends with the sections
 	auto const &planes{m_renderpass.pass_camera.frustum().planes()};
 	auto const visible = [&planes](glm::dvec3 const &Centre, double const Radius) {
@@ -1067,6 +1066,10 @@ void scene_walk::Render(TAnimModel *Instance)
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
+    // too small for a texel or two of the map of a cascade of the sun shadows
+    if( ( false == Instance->m_catenary ) && ( Instance->radius() < Shadow_Caster_Radius() ) ) {
+        return;
+    }
     if( m_modelcomparekey != nullptr ) {
         // queued in the gpu culling as well, to compare with (Queue_Model())
         m_modelcpudistances.emplace_back( *m_modelcomparekey, static_cast<float>( distancesquared ) );
@@ -1112,12 +1115,12 @@ void scene_walk::Render(TAnimModel *Instance)
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
 			::glScalef( scale.x, scale.y, scale.z );
-			Render( Instance->pModel, Instance->Material(), distancesquared );
+			Render( Instance->pModel, Instance->Material(), static_cast<float>( distancesquared ) );
 			::glPopMatrix();
 		}
 		else {
 			// fast path for unscaled (the common case): existing behaviour
-			Render(Instance->pModel, Instance->Material(), distancesquared, Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
+			Render(Instance->pModel, Instance->Material(), static_cast<float>(distancesquared), Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
 		}
 	    // debug data
 	    ++m_renderpass.draw_stats.models;
@@ -1201,7 +1204,7 @@ bool scene_walk::bucket_has_lights( scene::basic_cell::instance_bucket const &Bu
 	return ( found != Bucket.instances.end() ) && ( *found )->has_lights();
 }
 
-void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket )
+void scene_walk::Refresh_Light_Records( scene::basic_cell::instance_bucket const &Bucket ) const
 {
 	// once a frame, by the first pass which gets to the bucket
 	auto &cache { *Bucket.cache };
@@ -1293,9 +1296,9 @@ void scene_walk::Update_Instance_Records( TModel3d const *Model, scene::basic_ce
 	for( auto const &record : cache.records ) {
 		if( ( record.flags & scene::basic_cell::instance_visible ) == 0 ) { continue; }
 		keepsmall = keepsmall || ( ( record.flags & scene::basic_cell::instance_keep_small ) != 0 );
-		glm::dvec3 const position { record.position };
-		low = glm::min( low, position );
-		high = glm::max( high, position );
+		glm::dvec3 const recordPlace { record.position };
+		low = glm::min( low, recordPlace );
+		high = glm::max( high, recordPlace );
 		radiusmax = std::max( radiusmax, record.radius );
 	}
 	cache.recordlocationradius = 0.f;
@@ -1332,7 +1335,7 @@ scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene:
 	auto &single { *Cell.m_instancessingle };
 	if( auto const stale = [ this, &Cell, &single ]() {
 			return ( single.version != m_instancerecordsversion )
-			    || ( single.source != Cell.m_instancesopaque.size() ); };
+			    || ( single.source != Cell.m_instancechanges ); };
 		stale() ) {
 		// the lists the passes share are made by one walk at a time (walk_sync)
 		gfx::walk_sync::change change;
@@ -1343,11 +1346,21 @@ scene::basic_cell::instance_sequence const &scene_walk::Single_Instances( scene:
 					single.instances.emplace_back( instance );
 				}
 			}
-			single.source = Cell.m_instancesopaque.size();
+			single.source = Cell.m_instancechanges;
 			single.version = m_instancerecordsversion;
 		}
 	}
 	return single.instances;
+}
+
+float scene_walk::Shadow_Caster_Radius() const
+{
+	if( ( m_renderpass.draw_mode != rendermode::shadows ) || ( Global.gfx_shadow_smallcasters <= 0.f ) ) { return 0.f; }
+	// the cascades of the sun have an orthographic projection; the maps of the lamps and the headlights a perspective one
+	auto const &projection { m_renderpass.pass_camera.projection() };
+	if( ( projection[ 2 ][ 3 ] != 0.f ) || ( projection[ 0 ][ 0 ] <= 0.f ) ) { return 0.f; }
+	// the map spans 2 / projection[ 0 ][ 0 ] metres across in shadowtune texels
+	return Global.gfx_shadow_smallcasters * 2.f / ( projection[ 0 ][ 0 ] * static_cast<float>( Global.shadowtune.map_size ) );
 }
 
 bool scene_walk::Keeps_Light_Points( bool const Lightpoints ) const
@@ -1372,8 +1385,11 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	auto const &planes { m_renderpass.pass_camera.frustum().planes() };
 	auto const &center { cache.recordcenter };
 	auto const radius { slack * cache.recordradius + margin };
-	for( auto const *plane : planes ) {
+	for( auto const &plane : planes ) {
 		if( plane[ 0 ] * center.x + plane[ 1 ] * center.y + plane[ 2 ] * center.z + plane[ 3 ] <= -radius ) { return true; }
+	}
+	for( auto const &side : m_renderpass.pass_camera.frustum().sides() ) {
+		if( side.x * center.x + side.y * center.y + side.z * center.z + side.w <= -radius ) { return true; }
 	}
 
 	// the same choices as in Render_Instanced(): shadows measure the distance from the real camera, reflections ignore zoom and
@@ -1389,6 +1405,8 @@ bool scene_walk::Bucket_Culled( scene::basic_cell::instance_bucket const &Bucket
 	if( distancesquared > slack * sq( static_cast<double>( m_renderpass.draw_range ) + 250.0 ) ) { return true; }
 	// the largest instance at the nearest location takes the largest part of the view
 	if( auto const radiusmax { static_cast<double>( cache.recordradiusmax ) }; ( false == cache.recordkeepsmall ) && ( radiusmax * radiusmax * zoom * slack < 0.003 * 0.003 * distancesquared ) && ( false == Keeps_Light_Points( cache.recordlightpoints ) ) ) { return true; }
+	// all of them too small to cast a sun shadow (Shadow_Caster_Radius())
+	if( ( false == cache.recordkeepsmall ) && ( cache.recordradiusmax * static_cast<float>( slack ) < Shadow_Caster_Radius() ) ) { return true; }
 
 	return false;
 }
@@ -1447,10 +1465,15 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		m_instance_lodpending.push_back( submodel->Next );
 	}
 	if( false == castsshadow ) { return; }
-	std::sort( m_instance_lodbounds.begin(), m_instance_lodbounds.end() );
-	m_instance_lodbounds.erase( std::unique( m_instance_lodbounds.begin(), m_instance_lodbounds.end() ), m_instance_lodbounds.end() );
+	std::ranges::sort( m_instance_lodbounds );
+	m_instance_lodbounds.erase(std::ranges::unique(m_instance_lodbounds).begin(), m_instance_lodbounds.end());
 	auto const bandcount { m_instance_lodbounds.size() + 1 };
-	if( Bandcounts != nullptr ) { Bandcounts->assign( bandcount, 0 ); }
+	// a tree of TreeGenX crossfades its levels before their bounds (treegenx.lodfade): the walks of its bands fade them out, and in
+	// the colour pass the instances in a fade are drawn again, in the bands after these, by the levels they fade to (lod_fade.glsl)
+	auto const fades { Global.treegenx_lodfade && Model->sways() };
+	auto const fadesin { fades && ( m_renderpass.draw_mode == rendermode::color ) };
+	auto const walkcount { fadesin ? 2 * bandcount : bandcount };
+	if( Bandcounts != nullptr ) { Bandcounts->assign( walkcount, 0 ); }
 
 	// 1. Visibility / distance cull, by the records of the instances. Collect surviving instances with
 	// their precomputed camera-space root modelview matrices and lod bands. m_instance_survivors and the
@@ -1471,6 +1494,8 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	float farthest_distancesquared { 0.f };
 	// a model with numbered lights (gfx.instancedlights): each instance animates its lights, and their state goes with its matrix
 	auto const lit { ( frontinstance != nullptr ) && frontinstance->has_lights() };
+	// the instances too small to cast a sun shadow (Shadow_Caster_Radius())
+	auto const castersize { Shadow_Caster_Radius() };
 
 	for( auto const &queued : Instances ) {
 		auto const &record { queued.bucket->cache->records[ queued.index ] };
@@ -1502,6 +1527,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 
 		if( auto const radiussquared { record.radius * record.radius }; ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( radiussquared * Global.ZoomFactor / distancesquared < 0.003 * 0.003 )
 		 && ( false == Keeps_Light_Points( ( record.flags & scene::basic_cell::instance_lightpoints ) != 0 ) ) ) { continue; }
+		if( ( ( record.flags & scene::basic_cell::instance_keep_small ) == 0 ) && ( record.radius < castersize ) ) { continue; }
 
 		auto *instance { queued.bucket->instances[ queued.index ] };
 		if( batch_instance == nullptr ) {
@@ -1549,10 +1575,16 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 			modelview[ 1 ][ 3 ] = 1.f;
 			modelview[ 2 ][ 3 ] = offset.y + record.rotationscale[ 2 ].w;
 		}
-		m_instance_survivors.push_back( {
-			modelview,
-			distance,
-			static_cast<std::uint32_t>( std::upper_bound( m_instance_lodbounds.begin(), m_instance_lodbounds.end(), distance ) - m_instance_lodbounds.begin() ) } );
+		auto const band { static_cast<std::uint32_t>( std::ranges::upper_bound( m_instance_lodbounds, distance ) - m_instance_lodbounds.begin() ) };
+		// how far the tree is through the crossfade before the bound of its band, where a tree has no rails (lod_fade.glsl)
+		auto const fade { ( fadesin && ( band < m_instance_lodbounds.size() ) ) ? trees::lod_fade( distance, m_instance_lodbounds[ band ] ) : 0.f };
+		if( fade > 0.f ) {
+			modelview[ 2 ][ 3 ] = fade;
+		}
+		m_instance_survivors.emplace_back(modelview, distance, band);
+		if( fade > 0.f ) {
+			m_instance_survivors.emplace_back(modelview, distance, static_cast<std::uint32_t>( bandcount + band ));
+		}
 	}
 
 	if( m_instance_survivors.empty() ) {
@@ -1567,10 +1599,10 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// the depth buffer first and hide the fragments of those behind them before they get shaded.
 	// both levels are done with a single counting sort, linear in the instance count
 	auto const distanceslots { 16 };
-	auto const keycount { bandcount * distanceslots };
+	auto const keycount { walkcount * distanceslots };
 	auto const slotscale { distanceslots / std::sqrt( std::max( farthest_distancesquared, 1.f ) ) };
 	m_instance_bandstarts.assign( keycount + 1, 0 );
-	m_instance_banddistances.assign( bandcount, std::numeric_limits<float>::max() );
+	m_instance_banddistances.assign( walkcount, std::numeric_limits<float>::max() );
 	for( auto &survivor : m_instance_survivors ) {
 		m_instance_banddistances[ survivor.band ] = std::min( m_instance_banddistances[ survivor.band ], survivor.distancesquared );
 		auto const slot { std::min( distanceslots - 1, static_cast<int>( std::sqrt( survivor.distancesquared ) * slotscale ) ) };
@@ -1580,13 +1612,17 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	for( std::size_t key = 1; key <= keycount; ++key ) {
 		m_instance_bandstarts[ key ] += m_instance_bandstarts[ key - 1 ];
 	}
+	if( fadesin ) {
+		// the instances fading in are drawn by the levels starting at the bound
+		std::ranges::copy( m_instance_lodbounds, m_instance_banddistances.begin() + static_cast<std::ptrdiff_t>( bandcount ) );
+	}
 	m_instance_bandcursors.assign( m_instance_bandstarts.begin(), m_instance_bandstarts.end() - 1 );
 	m_instance_modelviews.resize( m_instance_survivors.size() );
 	for( auto const &survivor : m_instance_survivors ) {
 		m_instance_modelviews[ m_instance_bandcursors[ survivor.band ]++ ] = survivor.modelview;
 	}
 	if( Bandcounts != nullptr ) {
-		for( std::size_t band = 0; band < bandcount; ++band ) {
+		for( std::size_t band = 0; band < walkcount; ++band ) {
 			( *Bandcounts )[ band ] = static_cast<std::uint32_t>( m_instance_bandstarts[ ( band + 1 ) * distanceslots ] - m_instance_bandstarts[ band * distanceslots ] );
 		}
 	}
@@ -1599,7 +1635,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 	// 2. Walk the submodel tree once per lod band. The submodel-local matrix
 	// stack starts at identity; the per-instance camera transform comes from
 	// instance_modelview[gl_BaseInstance + gl_InstanceID] in the shader.
-	for( std::size_t band = 0; band < bandcount; ++band ) {
+	for( std::size_t band = 0; band < walkcount; ++band ) {
 
 		std::size_t const band_start = m_instance_bandstarts[ band * distanceslots ];
 		std::size_t const band_end = m_instance_bandstarts[ ( band + 1 ) * distanceslots ];
@@ -1619,7 +1655,11 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		Model->Root->ReplacableSet( ( batch_material != nullptr ? batch_material->replacable_skins : nullptr ), alpha );
 		Model->Root->pRoot = Model;
 
+		// the crossfade sets the swaying of the draws, which the walk of the next band starts again from
+		sway_scope const bandswaying { model_ubs.swaying, Model };
+		m_lodfade = Band_Lod_Fade( band, m_instance_lodbounds, fades );
 		Render( Model->Root );
+		m_lodfade = {};
 
 		m_current_instance_count = 0;
 		m_current_instance_base = 0;
@@ -1707,7 +1747,7 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	// set of submodels -- i.e. the same LOD. Sorting turns each such LOD band
 	// into a contiguous run, letting the draw loop emit one instanced batch per
 	// band instead of one track-wide batch at a single distance.
-	std::sort( survivors.begin(), survivors.end(),
+	std::ranges::sort( survivors,
 		[]( std::pair<float, glm::mat4> const &Left, std::pair<float, glm::mat4> const &Right ) {
 			return Left.first < Right.first; } );
 
@@ -1739,8 +1779,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 			if( submodel->Next  != nullptr ) { pending.push_back( submodel->Next ); }
 		}
 	}
-	std::sort( lodbounds.begin(), lodbounds.end() );
-	lodbounds.erase( std::unique( lodbounds.begin(), lodbounds.end() ), lodbounds.end() );
+	std::ranges::sort( lodbounds );
+	lodbounds.erase(std::ranges::unique(lodbounds).begin(), lodbounds.end());
 
 	// optional replacable skin: build a transient material_data so we can drive ReplacableSet
 	// the same way Render_Instanced does. when no skin is set we fall back to the model defaults.
@@ -1762,8 +1802,8 @@ void scene_walk::Render_Sleepers( TTrack *Track )
 	while( band_start < total ) {
 		// the band ends at the first sleeper distance that reaches the next LOD
 		// bound above the band's starting distance.
-		auto const upperbound = std::upper_bound(
-			lodbounds.begin(), lodbounds.end(), survivors[ band_start ].first );
+		auto const upperbound = std::ranges::upper_bound(
+			lodbounds, survivors[ band_start ].first );
 		float const band_limit = ( upperbound == lodbounds.end()
 			? std::numeric_limits<float>::max()
 			: *upperbound );
@@ -2326,7 +2366,7 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	Model->Root->fSquareDist = Squaredistance; // zmienna globalna!
 
 	// setup
-	Model->Root->ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
+	TSubModel::ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
 
 	Model->Root->pRoot = Model;
 
@@ -2440,6 +2480,50 @@ void scene_walk::Render_children(TSubModel *Submodel)
 	}
 }
 
+float scene_walk::Level_Square_Distance() const
+{
+	// every way a model is walked (the instances on the cpu and on the gpu, the nodes on their own, the forks of the vulkan
+	// renderer) sets TSubModel::pRoot and fSquareDist before it gets here, so the shadows pick the levels of a tree alike in all
+	if ((m_renderpass.draw_mode != rendermode::shadows) || (false == Global.treegenx_shadowlod) || (TSubModel::pRoot == nullptr) || (false == TSubModel::pRoot->sways()))
+		return TSubModel::fSquareDist;
+	return trees::shadow_square_distance(TSubModel::fSquareDist, TSubModel::pRoot->NearestLevelEnd());
+}
+
+bool scene_walk::Drawn_At_Distance(TSubModel const *Submodel) const
+{
+	auto const squaredistance{Level_Square_Distance()};
+	return (Submodel->iVisible) && (squaredistance >= Submodel->fSquareMinDist) && (squaredistance < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f);
+}
+
+lod_fade_walk Band_Lod_Fade(std::size_t const Band, std::span<float const> const Bounds, bool const Fades)
+{
+	if (false == Fades)
+		return {};
+	if (Band < Bounds.size())
+		return {lod_fade_side::out, Bounds[Band]};
+	if (auto const faded{Band - Bounds.size() - 1}; (Band > Bounds.size()) && (faded < Bounds.size()))
+		return {lod_fade_side::in, Bounds[faded]};
+	return {};
+}
+
+bool scene_walk::Lod_Fade(TSubModel const *Submodel)
+{
+	using enum lod_fade_side;
+	switch (m_lodfade.side)
+	{
+	case out:
+		// drawn at the distance of the band, so its range ends at the bound or beyond it
+		model_ubs.swaying = (Submodel->fSquareMaxDist <= m_lodfade.bound) ? 2.f : 1.f;
+		return true;
+	case in:
+		// drawn at the bound, so its range starts there or before it; those starting before it the walk of the band draws
+		model_ubs.swaying = 3.f;
+		return Submodel->fSquareMinDist >= m_lodfade.bound;
+	default:
+		return true;
+	}
+}
+
 void scene_walk::Render(TSubModel *Submodel)
 {
 	glDebug("Render TSubModel");
@@ -2455,7 +2539,7 @@ void scene_walk::Render(TSubModel *Submodel)
 		model_ubs.light_part = m_lightpart;
 	}
 
-	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (Drawn_At_Distance(Submodel))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
@@ -2478,7 +2562,7 @@ void scene_walk::Render(TSubModel *Submodel)
 		if (Submodel->eType < TP_ROTATOR)
 		{
 			// renderowanie obiektów OpenGL
-			if (Submodel->iAlpha & Submodel->iFlags & 0x1F)
+			if ((Submodel->iAlpha & Submodel->iFlags & 0x1F) && Lod_Fade(Submodel))
 			{
 				// rysuj gdy element nieprzezroczysty
 
@@ -2565,7 +2649,7 @@ void scene_walk::Render(TSubModel *Submodel)
 				    if (Submodel->screen_touch_list) {
                         // touch screen gradient
                         walk_program( walk_shader::pick_surface );
-                        model_ubs.param[0] = glm::vec4(1.0f - m_picksurfaceitems.size() / 255.0f, 0.0f, 0.0f, 1.0f);
+                        model_ubs.param[0] = glm::vec4(1.0f - static_cast<float>( m_picksurfaceitems.size() ) / 255.0f, 0.0f, 0.0f, 1.0f);
                         m_picksurfaceitems.emplace_back(Submodel);
                     }
                     else {
@@ -3009,8 +3093,8 @@ void scene_walk::Render(TMemCell *Memcell)
 {
 
 	::glPushMatrix();
-	auto const position = Memcell->location() - m_renderpass.pass_camera.position();
-	::glTranslated(position.x, position.y + 0.5, position.z);
+	auto const cellOffset = Memcell->location() - m_renderpass.pass_camera.position();
+	::glTranslated(cellOffset.x, cellOffset.y + 0.5, cellOffset.z);
 
 	using enum rendermode;
 	switch (m_renderpass.draw_mode)
@@ -3042,7 +3126,7 @@ void scene_walk::Render_Alpha(scene::basic_region *Region)
 {
 
 	// sort the nodes based on their distance to viewer
-	std::sort(std::begin(m_cellqueue), std::end(m_cellqueue), [](distancecell_pair const &Left, distancecell_pair const &Right) { return (Left.first) < (Right.first); });
+	std::ranges::sort(m_cellqueue, [](distancecell_pair const &Left, distancecell_pair const &Right) { return (Left.first) < (Right.first); });
 
 	Render_Alpha(std::rbegin(m_cellqueue), std::rend(m_cellqueue));
 }
@@ -3178,6 +3262,10 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
      && ( false == Keeps_Light_Points( ( Instance->pModel != nullptr ) && Instance->pModel->HasLightPoints() ) ) ) {
         return;
     }
+    // too small for a texel or two of the map of a cascade of the sun shadows
+    if( ( false == Instance->m_catenary ) && ( Instance->radius() < Shadow_Caster_Radius() ) ) {
+        return;
+    }
 
 	gfx::walk_sync::model_hold hold{Instance->pModel};
 	Instance->RaPrepare();
@@ -3199,11 +3287,11 @@ void scene_walk::Render_Alpha(TAnimModel *Instance)
 			if( Angle.x != 0.0 ) ::glRotated( Angle.x, 1.f, 0.f, 0.f );
 			if( Angle.z != 0.0 ) ::glRotated( Angle.z, 0.f, 0.f, 1.f );
 			::glScalef( scale.x, scale.y, scale.z );
-			Render_Alpha( Instance->pModel, Instance->Material(), distancesquared );
+			Render_Alpha( Instance->pModel, Instance->Material(), static_cast<float>( distancesquared ) );
 			::glPopMatrix();
 		}
 		else {
-			Render_Alpha(Instance->pModel, Instance->Material(), distancesquared, Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
+			Render_Alpha(Instance->pModel, Instance->Material(), static_cast<float>(distancesquared), Instance->location() - m_renderpass.pass_camera.position(), Instance->vAngle);
 		}
 	}
 }
@@ -3246,11 +3334,11 @@ void scene_walk::Render_Alpha(TTraction *Traction)
 	// the spans of a catenary type show no ice: the line shader would thicken their solids and leave them without their material
 	icestate.weather = icestate.weather && false == static_cast<bool>(Traction->m_catenaryspan);
 	icestate.colour_pass = (m_renderpass.draw_mode == rendermode::color);
-	icestate.across = (swayaxis.x != 0.0) || (swayaxis.z != 0.0);
+	icestate.across = (swayaxis != glm::dvec3{0.0});
 	icestate.projection_y = m_renderpass.pass_camera.projection()[1][1];
 	icestate.target_height = Global.gfx_buffer_size().y;
 	auto const wireice{gfx::wire_ice_plan(icestate)};
-	model_ubs.param[1] = glm::vec4(static_cast<float>(swayaxis.x), static_cast<float>(swayaxis.z), static_cast<float>(Traction->sway()), wireice.thickness);
+	model_ubs.param[1] = glm::vec4(gfx::WireSwayParam(swayaxis, Traction->sway()), wireice.thickness);
 	model_ubs.param[2] = wireice.kinds_mm;
 
 	// up close a span drawn by the type of the catenary has solids: the wires and ropes in their real thickness and the fittings.
@@ -3558,8 +3646,7 @@ void scene_walk::Render_arcs(TDynamicObject const *Dynamic)
 		// test, so the roof of the cab and a bridge hide it
 		auto const &view = OpenGLMatrices.data(GL_MODELVIEW);
 		auto center{view * glm::vec4(glm::vec3(pantograph->arc_position - camera), 1.f)};
-		auto const distance{glm::length(glm::vec3(center))};
-		if (distance > 0.5f)
+		if (auto const distance{glm::length(glm::vec3(center))}; distance > 0.5f)
 			center -= glm::vec4(glm::vec3(center) * (0.3f / distance), 0.f);
 		// the flicker of its light as well (gfx::local_lights)
 		auto const flicker{gfx::arc_flicker(reinterpret_cast<std::uintptr_t>(Dynamic), index, Timer::GetTime())};
@@ -3597,7 +3684,7 @@ bool scene_walk::Render_Alpha(TModel3d *Model, material_data const *Material, fl
 	Model->Root->fSquareDist = Squaredistance; // zmienna globalna!
 
 	// setup
-	Model->Root->ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
+	TSubModel::ReplacableSet((Material != nullptr ? Material->replacable_skins : nullptr), alpha);
 
 	Model->Root->pRoot = Model;
 
@@ -3645,7 +3732,7 @@ void scene_walk::Render_Alpha_text(TSubModel *Submodel)
 void scene_walk::Render_Alpha(TSubModel *Submodel)
 {
 	// renderowanie przezroczystych przez DL
-	if ((Submodel->iVisible) && (TSubModel::fSquareDist >= Submodel->fSquareMinDist) && (TSubModel::fSquareDist < Submodel->fSquareMaxDist) && (false == m_previewing || Submodel->fVisible > 0.f))
+	if (Drawn_At_Distance(Submodel))
 	{
 		glm::mat4 future_stack = model_ubs.future;
 
@@ -3753,7 +3840,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 			{
 				// only bother if the viewer is inside the visibility cone
 				// luminosity at night is at level of ~0.1, so the overall resulting transparency in clear conditions is ~0.5 at full 'brightness'
-				auto glarelevel{std::clamp(std::max<float>(0.6f - Global.fLuminance, // reduce the glare in bright daylight
+				auto glarelevel{std::clamp(std::max<float>(static_cast<float>(0.6f - Global.fLuminance), // reduce the glare in bright daylight
 					                                  Global.Overcast - 1.f), // ensure some glare in rainy/foggy conditions
 					                  0.f, 1.f)};
 				// view angle attenuation
@@ -3816,7 +3903,7 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 					// material configuration:
 					// limit impact of dense fog on the lights
 					auto const lightrange { std::max<float>( 500, m_fogrange * 2 ) }; // arbitrary, visibility at least 500m
-					model_ubs.fog_density = 1.0 / lightrange;
+					model_ubs.fog_density = static_cast<float>( 1.0 / lightrange );
 
 					// main draw call
 					model_ubs.emission = 1.0f;

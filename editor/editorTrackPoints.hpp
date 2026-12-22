@@ -52,7 +52,7 @@ struct track_points
 	}
 	void gather(int const Category, double const Step)
 	{
-		for (auto *track : simulation::Paths.sequence())
+		for (auto const *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->m_paths.empty() || (track->iCategoryFlag & Category) == 0)
 				continue;

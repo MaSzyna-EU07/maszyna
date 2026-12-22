@@ -93,8 +93,10 @@ void DiagnosticChannel::Open()
 	if (variable == nullptr)
 		return;
 	int port{0};
-	auto const *end{variable + std::strlen(variable)};
-	if (auto const [last, error]{std::from_chars(variable, end, port)}; error != std::errc{} || last != end || port <= 0 || port > 65535)
+	std::string_view const text{variable};
+	auto const *begin{text.data()};
+	auto const *end{begin + text.size()};
+	if (auto const [last, error]{std::from_chars(begin, end, port)}; error != std::errc{} || last != end || port <= 0 || port > 65535)
 	{
 		ErrorLog(std::format("diagnostics: EU07_DIAGNOSTICS_PORT \"{}\" isn't a port", variable));
 		return;
@@ -187,7 +189,8 @@ std::string DiagnosticChannel::answerTo(std::string_view const line)
 		return command(words);
 	if (name == "camera")
 	{
-		// the free camera moved there, as the map moves it; in the scenery's coordinates, y up
+		// the free camera moved there, as the map moves it; in the coordinates of the world, as `state` gives the camera: the
+		// scenery's on the plane (y up), the body's with world.planet (near 6378137 0 0 at the zero of a scenery)
 		glm::dvec3 location{0.0};
 		words >> location.x >> location.y >> location.z;
 		if (words.fail())

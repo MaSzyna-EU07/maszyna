@@ -150,25 +150,30 @@ TEST_CASE("editor islands: in a narrow window the tray goes under the column, wh
 	check_apart(in);
 }
 
+// the islands of a window of the given size and scale kept apart with the tray and the sets of the tools shown and hidden
+static void check_apart_with_trays(float const scale, float const width, float const height) {
+	for (auto const tray : {false, true})
+		for (auto const sets : {false, true}) {
+			CAPTURE(scale);
+			CAPTURE(width);
+			CAPTURE(height);
+			CAPTURE(tray);
+			CAPTURE(sets);
+			auto in{window(width, height)};
+			in.scale = scale;
+			in.capsule_width = 500.0f * scale;
+			in.tool_content = 260.0f * scale;
+			in.tray = tray;
+			in.sets = tray && sets;
+			check_apart(in);
+		}
+}
+
 TEST_CASE("editor islands: the islands stay apart and in the window at any size and scale") {
 	for (auto const scale : {1.0f, 1.5f, 2.0f})
 		for (auto const width : {320.0f, 640.0f, 1024.0f, 1366.0f, 2560.0f})
 			for (auto const height : {200.0f, 480.0f, 768.0f, 1440.0f})
-				for (auto const tray : {false, true})
-					for (auto const sets : {false, true}) {
-						CAPTURE(scale);
-						CAPTURE(width);
-						CAPTURE(height);
-						CAPTURE(tray);
-						CAPTURE(sets);
-						auto in{window(width, height)};
-						in.scale = scale;
-						in.capsule_width = 500.0f * scale;
-						in.tool_content = 260.0f * scale;
-						in.tray = tray;
-						in.sets = tray && sets;
-						check_apart(in);
-					}
+				check_apart_with_trays(scale, width, height);
 }
 
 TEST_CASE("editor islands: a minimised window leaves every island and the view empty, not turned inside out") {

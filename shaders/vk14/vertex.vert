@@ -1,6 +1,7 @@
 #version 460 core
 #define STAGE_VERTEX 1
 #include "common.glsl"
+#include "lod_fade.glsl"
 layout(location = 0) in vec3 v_vert;
 #ifndef COMPACT_VERTEX
 layout(location = 1) in vec3 v_normal;
@@ -32,6 +33,7 @@ layout(location = 22) flat out vec2 f_dust_rail;
 
 void main()
 {
+	lod_fade_pass();
 	mat4 mv = effective_modelview();
 	mat3 mvn = effective_modelviewnormal();
 
@@ -49,7 +51,7 @@ void main()
 	f_pos = mv * vec4(v_vert, 1.0) + vec4(tree_sway(v_userdata, mv), 0.0);
 	f_clip_pos = projection * f_pos;
 	// the velocity takes the vertex to where it swayed in the frame the future points to (tree_wind_past)
-	f_clip_future_pos = (projection * future) * (mv * vec4(v_vert, 1.0) + vec4(tree_sway_at(v_userdata, mv, tree_wind_past), 0.0));
+	f_clip_future_pos = (projection * future) * (mv * vec4(v_vert, 1.0) + vec4(tree_sway_at(v_userdata, mv, tree_wind_past, wind_gust.zw), 0.0));
 
 	gl_Position = f_clip_pos;
 	gl_PointSize = param[1].x;
@@ -66,6 +68,9 @@ void main()
 //	TangentViewPos = TBN * vec3(0.0, 0.0, 0.0);
 	TangentFragPos = TBN * f_pos.xyz;
 	UserData = v_userdata;
+	// a leaf of a tree in more detail: the shade of its tree for the fragment, w below 0 telling it (mat_default.glsl)
+	if (tree_leaf(v_userdata))
+		UserData = vec4(tree_tint(mv), -1.0);
 	f_dust_rail = instance_dust_rail();
 #ifdef MODEL_DRAWS
 	// which block of the multi draw the fragments read (common.glsl)

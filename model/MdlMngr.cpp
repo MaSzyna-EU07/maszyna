@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "model/TreeGenXModels.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include <format>
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
 
@@ -127,7 +128,7 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
     }
 	std::string postfix;
 	if (uid != 0)
-		postfix = "^^" + std::to_string(uid);
+		postfix = std::format("^^{}", uid);
 
 	// see if we have it in the databank
 	auto [banklookupfound, banklookupmodel]{ find_in_databank( filename + postfix ) };
@@ -185,8 +186,14 @@ TModelsManager::find_in_databank( std::string const &Name ) {
 std::string
 TModelsManager::find_on_disk( std::string const &Name ) {
 
+    return find_on_disk( Name, Global.modelformat_eu07m );
+}
+
+std::string
+TModelsManager::find_on_disk( std::string const &Name, bool const Ng3d ) {
+
     std::vector<std::string> extensions { { ".e3d" }, { ".t3d" } };
-    if( Global.modelformat_eu07m ) {
+    if( Ng3d ) {
         // a model may come as an .ng3d alone
         extensions.emplace_back( ".ng3d" );
     }

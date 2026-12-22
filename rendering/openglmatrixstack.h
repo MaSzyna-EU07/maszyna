@@ -44,8 +44,7 @@ public:
             return m_stack.back(); }
     void
         push_matrix() {
-            glm::mat4 const top { m_stack.back() };
-            m_stack.emplace_back( top ); }
+            m_stack.emplace_back( m_stack.back() ); }
     void
         pop_matrix() {
             if( m_stack.size() > 1 ) {
@@ -198,24 +197,6 @@ private:
 extern thread_local opengl_matrices OpenGLMatrices;
 
 // NOTE: standard opengl calls re-definitions
-
-#undef glMatrixMode
-#undef glPushMatrix
-#undef glPopMatrix
-#undef glLoadIdentity
-#undef glLoadMatrixf
-#undef glLoadMatrixd
-#undef glRotated
-#undef glRotatef
-#undef glTranslated
-#undef glTranslatef
-#undef glScaled
-#undef glScalef
-#undef glMultMatrixd
-#undef glMultMatrixf
-#undef glOrtho
-#undef gluPerspective
-#undef gluLookAt
 
 #define glMatrixMode OpenGLMatrices.mode
 #define glPushMatrix OpenGLMatrices.push_matrix

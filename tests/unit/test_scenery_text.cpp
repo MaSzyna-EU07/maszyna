@@ -458,20 +458,21 @@ TEST_CASE("scenery text: the edits of include changes are the directives and the
 }
 
 TEST_CASE("scenery text: the edits of the shapes taken out and of a new file") {
+	using enum scene::SaveEditKind;
 	std::string const old{"node -1 0 a triangles grass.mat\n0 0 0 0 0 0 0 0\nendtri\nnode -1 0 b model 0 0 0 0 a.t3d none endmodel\n"};
 	auto const shapeend{old.find("endtri") + 7};
 	Composed composed;
-	composed.write("", scene::SaveEditKind::shape, 0, shapeend);
+	composed.write("", shape, 0, shapeend);
 	composed.copy(old, shapeend, old.size());
 	checkEdits(old, composed);
 	auto const edits{composed.edits()};
 	REQUIRE(edits.size() == 1);
-	CHECK(edits[0].kind == scene::SaveEditKind::shape);
+	CHECK(edits[0].kind == shape);
 	CHECK(edits[0].end == static_cast<std::streamoff>(shapeend));
 	// a file made by the save: everything is written in addition to the empty text
 	Composed created;
-	created.add("// scenery layer created in the editor\n", scene::SaveEditKind::addition);
-	created.add("node -1 0 c model 0 0 0 0 a.t3d none endmodel\n", scene::SaveEditKind::node);
+	created.add("// scenery layer created in the editor\n", addition);
+	created.add("node -1 0 c model 0 0 0 0 a.t3d none endmodel\n", node);
 	checkEdits("", created);
 	CHECK(created.edits().size() == 2);
 }

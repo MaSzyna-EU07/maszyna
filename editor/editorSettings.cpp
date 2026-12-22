@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -73,9 +74,7 @@ std::string encoded(std::string const &Text)
 	{
 		if (std::isspace(c) || c == ';' || c == '%')
 		{
-			char hex[4];
-			std::snprintf(hex, sizeof(hex), "%%%02X", c);
-			out += hex;
+			out += std::format("%{:02X}", c);
 		}
 		else
 			out += static_cast<char>(c);
@@ -111,7 +110,8 @@ bool editorSettings::load()
 	if (!stream.is_open())
 		return false;
 
-	std::string key, value;
+	std::string key;
+	std::string value;
 	while (stream >> key >> value)
 	{
 		if (key == "movement_scheme")
@@ -180,7 +180,8 @@ bool editorSettings::load()
 			auto const separator = value.find(';');
 			if (tool < 0 || separator == std::string::npos)
 				continue;
-			float radius{12.f}, strength{4.f};
+			float radius{12.f};
+			float strength{4.f};
 			parse(value.substr(0, separator), radius);
 			parse(value.substr(separator + 1), strength);
 			m_terrain_brushes[tool] = {radius, strength};
@@ -196,13 +197,13 @@ bool editorSettings::load()
 			sheets.on = value.substr(0, first) == "1";
 			parse(value.substr(first + 1, second - first - 1), sheets.correction);
 			sheets.folder = value.substr(second + 1);
-			std::replace(sheets.folder.begin(), sheets.folder.end(), '|', ' ');
+			std::ranges::replace(sheets.folder, '|', ' ');
 			m_sheets[key] = sheets;
 		}
 		else if (key.rfind(catenary_prefix, 0) == 0)
 		{
 			// the spaces of the file written as |
-			std::replace(value.begin(), value.end(), '|', ' ');
+			std::ranges::replace(value, '|', ' ');
 			m_catenary_files[key] = value;
 		}
 		else if (key == "catenary_muted")
@@ -258,7 +259,8 @@ bool editorSettings::load()
 			auto const separator = value.find(';');
 			if (separator == std::string::npos)
 				continue;
-			double north{0.0}, east{0.0};
+			double north{0.0};
+			double east{0.0};
 			parse(value.substr(0, separator), north);
 			parse(value.substr(separator + 1), east);
 			m_orthophoto_origins[key] = {north, east};
@@ -339,13 +341,13 @@ bool editorSettings::save()
 	for (auto const &entry : m_sheets)
 	{
 		auto folder = entry.second.folder;
-		std::replace(folder.begin(), folder.end(), ' ', '|');
+		std::ranges::replace(folder, ' ', '|');
 		stream << entry.first << " " << (entry.second.on ? 1 : 0) << ";" << entry.second.correction << ";" << folder << "\n";
 	}
 	for (auto const &entry : m_catenary_files)
 	{
 		auto file = entry.second;
-		std::replace(file.begin(), file.end(), ' ', '|');
+		std::ranges::replace(file, ' ', '|');
 		stream << entry.first << " " << file << "\n";
 	}
 	for (auto const &rule : m_catenary_muted)

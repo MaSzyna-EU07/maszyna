@@ -1106,15 +1106,15 @@ TEST_CASE("snapshot: what a region let go of keeps reads back the same through t
 {
 	namespace region_release = simulation::region_release;
 	region_release::region_state state;
-	state.tracks.push_back({1, 40.0, 0, true, false, true, true});
-	state.tracks.push_back({-1, 0.1, 2, false, false, false, false});
+	state.tracks.emplace_back( 1, 40.0, 0, true, false, true, true );
+	state.tracks.emplace_back( -1, 0.1, 2, false, false, false, false );
 	state.traction = {true, false, true};
-	state.cells.push_back({"SetVelocity 40", 40.0, -1.0, true, true});
-	state.cells.push_back({"", 1e-300, 0.1, false, false});
+	state.cells.emplace_back( "SetVelocity 40", 40.0, -1.0, true, true );
+	state.cells.emplace_back( "", 1e-300, 0.1, false, false );
 	region_release::region_state::model model;
 	model.lights = {std::optional<float>{0.25f}, std::nullopt, std::optional<float>{1.0f}};
-	model.poses.push_back({"ramie gorne", 1, glm::vec3{0.0f, 45.5f, -0.1f}, glm::dvec3{0.0, 0.0, 0.0}});
-	model.poses.push_back({"szlaban", 3, glm::vec3{0.0f, 0.0f, 90.0f}, glm::dvec3{0.125, 1.0 / 3.0, -2.0}});
+	model.poses.emplace_back( "ramie gorne", 1, glm::vec3{0.0f, 45.5f, -0.1f}, glm::dvec3{0.0, 0.0, 0.0} );
+	model.poses.emplace_back( "szlaban", 3, glm::vec3{0.0f, 0.0f, 90.0f}, glm::dvec3{0.125, 1.0 / 3.0, -2.0} );
 	model.skins = {0, 7, 0, 9};
 	model.visible = false;
 	state.models.push_back(model);

@@ -47,7 +47,7 @@ struct instance_cull_group
 	uint lodfirst;
 	uint lodcount;
 	uint entryfirst;
-	uint pad;
+	uint lodfade; // gl::instance_cull_group::lodfade
 };
 
 layout(std430, binding = INSTANCE_RECORD_SSBO_BINDING) buffer instance_record_ssbo
@@ -167,12 +167,28 @@ bool occluded(vec3 center, float radius)
 	return nearest < farthest;
 }
 
+// the crossfade of the levels of detail of a tree (trees::lod_fade() in world/trees/treepool.h, lod_fade.glsl): the part of the
+// last tenth of the distance to Bound the tree is through, 0 short of it. squared distances
+const float LOD_FADE_WIDTH = 0.1; // trees::lod_fade_width
+float lod_fade(float squaredistance, float bound)
+{
+	float distance = sqrt(squaredistance);
+	float end = sqrt(bound);
+	float start = end * (1.0 - LOD_FADE_WIDTH);
+	if ((distance <= start) || (distance >= end))
+		return 0.0;
+	return (distance - start) / (end * LOD_FADE_WIDTH);
+}
+
 // the tests of the cpu (Render_Instanced(), for sleepers Render_Sleepers()), all but the occlusion one: the entry of the instance, or false when it's left out.
-// Location: relative to the camera of the pass
-bool passes(instance_cull_job job, instance_record record, out vec3 location, out uint entry)
+// Location: relative to the camera of the pass. Fade: for a tree in the crossfade of its levels, how far it is through it (else 0),
+// and Fadeentry the entry of the level it's fading to, which draws it again
+bool passes(instance_cull_job job, instance_record record, out vec3 location, out uint entry, out float fade, out uint fadeentry)
 {
 	location = job.origin + record.position;
 	entry = 0u;
+	fade = 0.0;
+	fadeentry = 0u;
 	// instances hidden, or drawn on their own after getting animations or skins from events
 	if ((record.flags & (INSTANCE_VISIBLE | INSTANCE_INSTANCEABLE)) != (INSTANCE_VISIBLE | INSTANCE_INSTANCEABLE))
 		return false;
@@ -204,6 +220,9 @@ bool passes(instance_cull_job job, instance_record record, out vec3 location, ou
 		bool lightpoints = ((record.flags & INSTANCE_LIGHTPOINTS) != 0u) && (size_params.y != 0.0);
 		if (((record.flags & INSTANCE_KEEP_SMALL) == 0u) && (record.radius * record.radius * size_params.x / distancesquared < MIN_SCREEN_SIZE * MIN_SCREEN_SIZE) && (!lightpoints))
 			return false;
+		// a pass of the sun shadows: too small for a texel or two of its map (z: the least radius, 0 in the other passes)
+		if (((record.flags & INSTANCE_KEEP_SMALL) == 0u) && (record.radius < size_params.z))
+			return false;
 	}
 
 	// band: the number of lod bounds the distance reached, like upper_bound over the sorted bounds
@@ -215,10 +234,15 @@ bool passes(instance_cull_job job, instance_record record, out vec3 location, ou
 			band = bound + 1u;
 	}
 	entry = group.entryfirst + band;
+	if ((group.lodfade != 0u) && (band < group.lodcount))
+	{
+		fade = lod_fade(distancesquared, lodbounds[group.lodfirst + band]);
+		fadeentry = group.entryfirst + group.lodcount + 1u + band;
+	}
 	return true;
 }
 
-void write(uint entry, instance_record record, vec3 location, instance_cull_job job)
+void write_entry(uint entry, instance_record record, vec3 location, instance_cull_job job, float fade)
 {
 	uint slot = atomicAdd(counters[INSTANCE_COUNTER_HEADER + counts.z + entry], 1u);
 	if ((job.flags & INSTANCE_JOB_SLEEPERS) != 0u)
@@ -242,7 +266,18 @@ void write(uint entry, instance_record record, vec3 location, instance_cull_job 
 		modelview[1][3] = 1.0;
 		modelview[2][3] = location.y + record.rotationscale[2].w;
 	}
+	// a tree in the crossfade of its levels: how far it is through it, where a tree has no rails (lod_fade.glsl)
+	if (fade > 0.0)
+		modelview[2][3] = fade;
 	modelviews[slot] = modelview;
+}
+
+// the instance written to its entry, and in the crossfade of the levels of a tree to the entry of the level it's fading to as well
+void write(uint entry, uint fadeentry, instance_record record, vec3 location, instance_cull_job job, float fade)
+{
+	write_entry(entry, record, location, job, fade);
+	if (fade > 0.0)
+		write_entry(fadeentry, record, location, job, fade);
 }
 
 void main()
@@ -257,13 +292,17 @@ void main()
 	instance_record record = records[index];
 	vec3 location;
 	uint entry;
-	bool passed = passes(job, record, location, entry);
+	float fade;
+	uint fadeentry;
+	bool passed = passes(job, record, location, entry, fade, fadeentry);
 
 	if (counts.w == 0u)
 	{
 		// room in the output for every instance which passes, whatever the occlusion test says
 		if (passed)
 			atomicAdd(counters[INSTANCE_COUNTER_HEADER + entry], 1u);
+		if (passed && (fade > 0.0))
+			atomicAdd(counters[INSTANCE_COUNTER_HEADER + fadeentry], 1u);
 		return;
 	}
 
@@ -278,7 +317,7 @@ void main()
 			atomicAdd(counters[COUNTER_OCCLUDED], 1u);
 			return;
 		}
-		write(entry, record, location, job);
+		write(entry, fadeentry, record, location, job, fade);
 		if (phases.x != 0u)
 			atomicAdd(counters[COUNTER_FIRST], 1u);
 		return;
@@ -289,7 +328,7 @@ void main()
 	if (passed && (false == seen))
 	{
 		if (inview)
-			write(entry, record, location, job);
+			write(entry, fadeentry, record, location, job, fade);
 		else
 			atomicAdd(counters[COUNTER_OCCLUDED], 1u);
 	}

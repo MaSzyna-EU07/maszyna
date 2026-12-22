@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "widgets/popup.h"
+#include <format>
 
 ui::popup::popup(ui_panel &panel) : m_parent(panel) {}
 
@@ -9,7 +10,7 @@ bool ui::popup::render()
 {
 	if (!m_id.size())
 	{
-		m_id = "popup:" + std::to_string(id++);
+		m_id = std::format("popup:{}", id++);
 		ImGui::OpenPopup(m_id.c_str());
 	}
 

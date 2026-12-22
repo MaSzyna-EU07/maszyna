@@ -2,7 +2,7 @@
 #include "launcher/vehicle_picker.h"
 
 ui::vehiclepicker_panel::vehiclepicker_panel()
-    : ui_panel(STR("Select vehicle"), false), placeholder_mini("textures/mini/other")
+    : ui_panel(STR("Select vehicle"), false)
 {
 	bank.scan_textures();
 }
@@ -77,7 +77,7 @@ void ui::vehiclepicker_panel::render_contents()
 
 		if (ImGui::BeginChild("box2")) {
 			ImGuiListClipper clipper;
-			clipper.Begin(model_list.size());
+			clipper.Begin(static_cast<int>(model_list.size()));
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 					auto group = model_list[i];
@@ -109,10 +109,10 @@ void ui::vehiclepicker_panel::render_contents()
 
 		if (ImGui::BeginChild("box2")) {
 			ImGuiListClipper clipper;
-			clipper.Begin(model_list.size());
+			clipper.Begin(static_cast<int>(model_list.size()));
 			while (clipper.Step())
 				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
-					auto &desc = model_list[i];
+					auto const &desc = model_list[i];
 
 					deferred_image *image = nullptr;
 					for (auto const &skinset : desc->matching_skinsets) {
@@ -136,13 +136,12 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::InputText("##search", search_query.data(), search_query.size());
 	auto query_info = parse_search_query(search_query.data());
 	if (!query_info.empty())
-		skinset_list.erase(std::remove_if(skinset_list.begin(), skinset_list.end(),
-		                                  std::bind(&vehiclepicker_panel::skin_filter, this, std::placeholders::_1, query_info)),
+		skinset_list.erase(std::ranges::remove_if(skinset_list, [this, &query_info](skin_set const *Skin) { return skin_filter(Skin, query_info); }).begin(),
 		                   skinset_list.end());
 
 	if (ImGui::BeginChild("box3")) {
 		ImGuiListClipper clipper;
-		clipper.Begin(skinset_list.size());
+		clipper.Begin(static_cast<int>(skinset_list.size()));
 		while (clipper.Step())
 			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
 				auto skin = skinset_list[i];
@@ -175,7 +174,7 @@ void ui::vehiclepicker_panel::render_contents()
 	ImGui::PopStyleVar();
 }
 
-std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str)
+std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse_search_query(const std::string &str) const
 {
 	std::vector<search_info> info_list;
 	std::istringstream query_stream(ToLower(str));
@@ -219,6 +218,25 @@ std::vector<ui::vehiclepicker_panel::search_info> ui::vehiclepicker_panel::parse
 	return info_list;
 }
 
+bool ui::vehiclepicker_panel::term_found(const skin_set *skin, const search_info &term)
+{
+	bool found = false;
+
+	if (term.mode == search_info::TEXT) {
+		if (skin->skin.find(term.text) != -1)
+			found = true;
+		else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
+			found = true;
+	} else if (skin->meta && skin->meta->rev_year != -1) {
+		if (term.mode == search_info::YEAR_MIN && skin->meta->rev_year >= term.number)
+			found = true;
+		else if (term.mode == search_info::YEAR_MAX && skin->meta->rev_year <= term.number)
+			found = true;
+	}
+
+	return found;
+}
+
 bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<search_info> &info_list)
 {
 	bool any = false;
@@ -226,22 +244,7 @@ bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<sear
 
 	for (auto const &term : info_list) {
 		alternative_present |= term.alternative;
-		bool found = false;
-
-		if (term.mode == search_info::TEXT) {
-			if (skin->skin.find(term.text) != -1)
-				found = true;
-			else if (skin->meta && skin->meta->search_lowered.find(term.text) != -1)
-				found = true;
-		} else if (skin->meta && skin->meta->rev_year != -1) {
-			if (term.mode == search_info::YEAR_MIN) {
-				if (skin->meta->rev_year >= term.number)
-					found = true;
-			} else if (term.mode == search_info::YEAR_MAX) {
-				if (skin->meta->rev_year <= term.number)
-					found = true;
-			}
-		}
+		bool found = term_found(skin, term);
 
 		if (term.negation)
 			found = !found;
@@ -256,7 +259,7 @@ bool ui::vehiclepicker_panel::skin_filter(const skin_set *skin, std::vector<sear
 	return alternative_present ? !any : false;
 }
 
-bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable)
+bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, deferred_image *image, const skin_set *pickable) const
 {
 	ImGui::PushID(pickable);
 
@@ -269,10 +272,9 @@ bool ui::vehiclepicker_panel::selectable_image(const char *desc, bool selected, 
 		return ret;
 	}
 
-	GLuint tex = image->get();
-	if (tex != deferred_image::invalid_id) {
-		glm::ivec2 size = image->size();
-		float width = 30.0f / size.y * size.x;
+	if (GLuint tex = image->get(); tex != deferred_image::invalid_id) {
+		glm::ivec2 innerSize = image->size();
+		float width = 30.0f / static_cast<float>(innerSize.y) * static_cast<float>(innerSize.x);
 		ImGui::SameLine(ImGui::GetContentRegionAvail().x - width);
 		ImGui::Image((ImTextureID)(intptr_t)tex, ImVec2(width, 30), ImVec2(0, 1), ImVec2(1, 0));
 

@@ -50,7 +50,7 @@ std::vector<scene::basic_node *> editor_mode::selected_nodes() const
 	if (ui()->mode() != nodebank_panel::MODIFY)
 		return nodes;
 	for (auto *node : m_selection)
-		if (node != nullptr && std::find(nodes.begin(), nodes.end(), node) == nodes.end())
+		if (node != nullptr && std::ranges::find(nodes, node) == nodes.end())
 			nodes.push_back(node);
 	return nodes;
 }
@@ -65,7 +65,7 @@ std::vector<scene::basic_node *> editor_mode::selection_with_groups() const
 		if (nodes[index]->group() <= 1)
 			continue;
 		for (auto *member : scene::Groups.group(nodes[index]->group()).nodes)
-			if (std::find(nodes.begin(), nodes.end(), member) == nodes.end())
+			if (std::ranges::find(nodes, member) == nodes.end())
 				nodes.push_back(member);
 	}
 	return nodes;
@@ -99,7 +99,7 @@ void editor_mode::select_node(scene::basic_node *Node, bool const Additive)
 			m_selection.pop_back();
 		}
 	}
-	else if (auto const found{std::find(m_selection.begin(), m_selection.end(), Node)}; found != m_selection.end())
+	else if (auto const found{std::ranges::find(m_selection, Node)}; found != m_selection.end())
 	{
 		m_selection.erase(found);
 	}
@@ -115,7 +115,7 @@ void editor_mode::select_node(scene::basic_node *Node, bool const Additive)
 		ui()->set_status(format(STR_C("%zu models selected; Shift+LMB adds or takes one out"), count));
 }
 
-void editor_mode::draw_selection_overlay()
+void editor_mode::draw_selection_overlay() const
 {
 	if (ui()->mode() != nodebank_panel::MODIFY || m_node == nullptr)
 		return;
@@ -131,8 +131,12 @@ void editor_mode::draw_selection_overlay()
 		ImVec2 point;
 		if (false == projection.project(node->location(), point))
 			continue;
-		auto const chosen{std::find(direct.begin(), direct.end(), node) != direct.end()};
-		auto const color{node == m_node ? overlay_color::highlight : chosen ? overlay_color::selected : overlay_color::marked};
+		auto const chosen{std::ranges::find(direct, node) != direct.end()};
+		auto const color{[&] {
+			if (node == m_node)
+				return overlay_color::highlight;
+			return chosen ? overlay_color::selected : overlay_color::marked;
+		}()};
 		drawlist->AddCircle(point, node == m_node ? 9.0f : 7.0f, color, 16, 2.0f);
 	}
 }
@@ -162,7 +166,7 @@ void editor_mode::selection_follow(glm::dvec3 const &Moved, glm::vec3 const &Tur
 			continue;
 		if (node->group() > 1)
 		{
-			if (std::find(moved.begin(), moved.end(), node->group()) != moved.end())
+			if (std::ranges::find(moved, node->group()) != moved.end())
 				continue;
 			moved.push_back(node->group());
 		}
@@ -246,9 +250,9 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 		return;
 	m_history.push_back(std::move(snap));
 	g_redo.clear();
-	for (auto const &group : groups)
-		if (group.second.size() > 1)
-			scene::Groups.make(group.second);
+	for (auto const &[groupId, members] : groups)
+		if (members.size() > 1)
+			scene::Groups.make(members);
 	// the copies are the selection now
 	m_selection.assign(made.begin() + 1, made.end());
 	m_node = made.front();
@@ -259,13 +263,13 @@ void editor_mode::paste_clipboard(glm::dvec3 const &Location)
 void editor_mode::group_selection()
 {
 	auto nodes{selection_with_groups()};
-	nodes.erase(std::remove_if(nodes.begin(), nodes.end(), [](scene::basic_node *Node) { return as_model(Node) == nullptr; }), nodes.end());
+	std::erase_if(nodes, [](scene::basic_node *Node) { return as_model(Node) == nullptr; });
 	if (nodes.size() < 2)
 	{
 		ui()->set_status(STR("Select two models or more to group them: Shift+LMB adds one to the selection"), true);
 		return;
 	}
-	for (auto *node : nodes)
+	for (auto const *node : nodes)
 	{
 		std::string reason;
 		if (node->from_template() || false == scene::Layers.editable(node, &reason))
@@ -285,16 +289,15 @@ void editor_mode::group_selection()
 	ui()->set_status(format(STR_C("%zu models grouped: a click on one selects them all; %s takes the group apart"), nodes.size(), editor_commands::key_text(editor_commands::command::ungroup_selection)));
 }
 
-void editor_mode::ungroup_selection()
+void editor_mode::ungroup_selection() const
 {
 	std::vector<scene::group_handle> groups;
-	for (auto *node : selected_nodes())
+	for (auto const *node : selected_nodes())
 	{
-		if (node->group() <= 1 || std::find(groups.begin(), groups.end(), node->group()) != groups.end())
+		if (node->group() <= 1 || std::ranges::find(groups, node->group()) != groups.end())
 			continue;
 		// the groups of the scenery templates are their includes, they can't be taken apart here
-		auto const &members{scene::Groups.group(node->group()).nodes};
-		if (std::any_of(members.begin(), members.end(), [](scene::basic_node const *Member) { return Member->from_template(); }))
+		if (auto const &members{scene::Groups.group(node->group()).nodes}; std::ranges::any_of(members, [](scene::basic_node const *Member) { return Member->from_template(); }))
 			continue;
 		groups.push_back(node->group());
 	}
@@ -330,9 +333,7 @@ void editor_mode::render_context_menu()
 	if (false == ImGui::BeginPopup("##editorcontext"))
 		return;
 	auto const selected{m_node != nullptr};
-	auto const model{as_model(m_node) != nullptr};
-	auto const count{selected_nodes().size()};
-	if (count > 1)
+	if (auto const count{selected_nodes().size()}; count > 1)
 		ImGui::TextDisabled(STR_C("%zu models selected"), count);
 	else if (selected)
 		ImGui::TextDisabled("%s", name_of(*m_node).c_str());

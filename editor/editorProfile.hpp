@@ -89,9 +89,12 @@ struct context
 	// elevations which the grade line has to keep (chainage, elevation)
 	std::vector<std::pair<double, double>> fixed;
 	// adjoining track at the ends; grades rise along the route
-	double start_elevation{0.0}, end_elevation{0.0};
-	double start_grade{0.0}, end_grade{0.0};
-	bool start_joined{false}, end_joined{false};
+	double start_elevation{0.0};
+	double end_elevation{0.0};
+	double start_grade{0.0};
+	double end_grade{0.0};
+	bool start_joined{false};
+	bool end_joined{false};
 };
 
 // locks the joined ends, places the joint points and sets the automatic radii

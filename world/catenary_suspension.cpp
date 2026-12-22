@@ -10,6 +10,7 @@
 #include <locale>
 #include <set>
 #include <sstream>
+#include <stdexcept>
 
 namespace catenary {
 
@@ -136,7 +137,7 @@ void chain_shared( chain_reader &Chain ) {
     std::string after;
     std::string value;
     if( false == ( Chain.one( after ) && Chain.one( value ) ) ) { return; }
-    if( value != "on" && value != "off" ) { Chain.fail( "\"shared\" needs a suspension (or \"start\") and \"on\" or \"off\"" ); }
+    if( value != "on" && value != "off" ) { Chain.fail( R"("shared" needs a suspension (or "start") and "on" or "off")" ); }
     else { Chain.line.shared.emplace_back( after, value == "on" ); }
 }
 
@@ -217,7 +218,7 @@ void chain_insulator( chain_reader &Chain ) {
     chain::section_insulator insulator;
     std::string power;
     if( false == ( Chain.one( insulator.after ) && Chain.one( insulator.kind ) && Chain.one( power ) ) ) { return; }
-    if( insulator.kind != "resin" && insulator.kind != "ceramic" ) { Chain.fail( "insulator kind \"" + insulator.kind + "\" isn't \"resin\" or \"ceramic\"" ); }
+    if( insulator.kind != "resin" && insulator.kind != "ceramic" ) { Chain.fail( R"(insulator kind ")" + insulator.kind + R"(" isn't "resin" or "ceramic")" ); }
     insulator.power = ( power == "-" ? std::string() : power );
     if( Chain.optional( "at" ) ) { Chain.number( insulator.at ); }
     if( Chain.optional( "skin" ) ) { Chain.one( insulator.skin ); }
@@ -334,7 +335,9 @@ void gantry_guy( gantry_reader &Gantry ) {
     // odciąg nogi: numer słupa i sześć liczb jak w podwieszeniu
     auto const which { Gantry.one() };
     auto const list { Gantry.reader.take( 6, "endgantry" ) };
-    auto const mast { which == "1" ? 0 : ( which == "2" ? 1 : -1 ) };
+    auto mast { -1 };
+    if( which == "1" ) { mast = 0; }
+    else if( which == "2" ) { mast = 1; }
     auto &guys { Gantry.line.guys[ mast == 1 ? 1 : 0 ] };
     if( pole_guy guy; mast >= 0 && guys.size() < kGuysMax && parse_guy( list, guy ) ) { guys.push_back( guy ); }
     else { Gantry.fail( "\"guy\" of a gantry needs the mast (1 or 2) and then six values: direction in degrees, distance in metres (2 to 15), foundation height in metres (-3 to 3), load 22 or 35, insulated 0 or 1, point on the pole 0 to 4; a mast takes up to 4 guys" ); }
@@ -342,8 +345,7 @@ void gantry_guy( gantry_reader &Gantry ) {
 
 // false: treść bramki dalej nie jest czytana
 bool gantry_key( gantry_reader &Gantry ) {
-    auto const &key { Gantry.key };
-    if( key == "beam" ) { Gantry.line.beam = Gantry.one(); }
+    if( auto const &key { Gantry.key }; key == "beam" ) { Gantry.line.beam = Gantry.one(); }
     else if( key == "level" ) { Gantry.line.high = ( Gantry.one() == "high" ); }
     else if( key == "side" ) { Gantry.line.side = ( Gantry.one() == "-1" ? -1 : 1 ); }
     else if( key == "skin" ) { Gantry.line.skin = Gantry.one(); }
@@ -434,7 +436,7 @@ void parse_disconnector( entry_reader &Reader, suspension const &Entry, bool Goo
     while( Reader.next_key( "enddisconnector", context.key, closed ) ) { disconnector_key( context ); }
     if( false == closed ) { context.fail( "missing \"enddisconnector\"" ); }
     if( line.name.empty() ) { context.fail( "a disconnector needs a name (events switch it by the name)" ); }
-    if( line.from_chain.empty() || line.to_chain.empty() ) { context.fail( "a disconnector needs \"from <chain> <suspension>\" and \"to <chain> <suspension>\"" ); }
+    if( line.from_chain.empty() || line.to_chain.empty() ) { context.fail( R"(a disconnector needs "from <chain> <suspension>" and "to <chain> <suspension>")" ); }
     if( Good ) { Output.disconnectors.push_back( line ); }
 }
 
@@ -562,7 +564,8 @@ void holder_number( earthing_reader &Earthing, earthing_holder const &Holder, st
         if( Clamped ) { Value = std::clamp( std::stod( reader.tokens[ reader.index + 1 ] ), -1.0, 1.0 ); }
         else { Value = std::stod( reader.tokens[ reader.index + 1 ] ); }
     }
-    catch( ... ) { Earthing.fail( "bad \"" + Flag + "\" value \"" + reader.tokens[ reader.index + 1 ] + "\" of holder " + Holder.pole ); }
+    catch( std::invalid_argument const & ) { Earthing.fail( "bad \"" + Flag + "\" value \"" + reader.tokens[ reader.index + 1 ] + "\" of holder " + Holder.pole ); }
+    catch( std::out_of_range const & ) { Earthing.fail( "bad \"" + Flag + "\" value \"" + reader.tokens[ reader.index + 1 ] + "\" of holder " + Holder.pole ); }
     reader.index += 2;
 }
 
@@ -595,7 +598,7 @@ bool holder_item( earthing_reader &Earthing, earthing_holder &Holder ) {
 }
 
 void earthing_holder_entry( earthing_reader &Earthing ) {
-    auto &reader { Earthing.reader };
+    auto const &reader { Earthing.reader };
     auto &line { Earthing.line };
     earthing_holder holder;
     holder.pole = Earthing.next();
@@ -603,7 +606,7 @@ void earthing_holder_entry( earthing_reader &Earthing ) {
         if( false == holder_item( Earthing, holder ) ) { break; }
     }
     // sekcja: słupy znane dopiero po wczytaniu łańcuchów, nie sprawdzane tutaj
-    if( line.poles.empty() || std::find( line.poles.begin(), line.poles.end(), holder.pole ) != line.poles.end() ) { line.set_holder( holder ); }
+    if( line.poles.empty() || std::ranges::find( line.poles, holder.pole ) != line.poles.end() ) { line.set_holder( holder ); }
     else { reader.report( line.name, "holder of pole \"" + holder.pole + "\", which isn't on the earthing" ); }
 }
 
@@ -634,8 +637,8 @@ void parse_earthing( entry_reader &Reader, suspension const &Entry, bool Good, s
     auto closed { false };
     while( Reader.next_key( "endearthing", context.key, closed ) ) { earthing_key( context ); }
     if( false == closed ) { context.fail( "missing \"endearthing\"" ); }
-    if( line.section() ) { if( false == line.poles.empty() ) { context.fail( "an earthing gives either \"from ... to\" or \"poles\", not both" ); } }
-    else if( false == line.from.empty() || false == line.to.empty() ) { context.fail( "an earthing section needs both \"from\" and \"to\"" ); }
+    if( line.section() ) { if( false == line.poles.empty() ) { context.fail( R"(an earthing gives either "from ... to" or "poles", not both)" ); } }
+    else if( false == line.from.empty() || false == line.to.empty() ) { context.fail( R"(an earthing section needs both "from" and "to")" ); }
     else if( line.poles.size() < 2 ) { context.fail( "an earthing needs at least two poles" ); }
     if( Good ) { Output.earthings.push_back( line ); }
 }
@@ -711,7 +714,11 @@ void anchor_dismantled( anchor_reader &Anchor ) {
 
 void anchor_dismantled_weights( anchor_reader &Anchor ) {
     auto const value { Anchor.one() };
-    if( value == "guide" || value == "scattered" || value == "scrapped" ) { Anchor.line.dismantled_weights = ( value == "scrapped" ? 2 : value == "scattered" ? 1 : 0 ); }
+    if( value == "guide" || value == "scattered" || value == "scrapped" ) {
+        if( value == "scrapped" ) { Anchor.line.dismantled_weights = 2; }
+        else if( value == "scattered" ) { Anchor.line.dismantled_weights = 1; }
+        else { Anchor.line.dismantled_weights = 0; }
+    }
     else { Anchor.fail( "\"dismantled_weights\" takes guide, scattered or scrapped" ); }
 }
 
@@ -808,7 +815,8 @@ void suspension_flag( suspension_reader &Suspension, bool &Flag, std::string con
 }
 
 // jedna liczba, którą Valid przyjmuje; inaczej komunikat i Fallback
-bool suspension_number( suspension_reader &Suspension, double &Value, bool ( *Valid )( double ), std::string const &Reason, double const Fallback ) {
+template<typename Validator>
+bool suspension_number( suspension_reader &Suspension, double &Value, Validator const &Valid, std::string const &Reason, double const Fallback ) {
     if( Suspension.list.size() == 1 && to_number( Suspension.list[ 0 ], Value ) && Valid( Value ) ) { return true; }
     Suspension.reader.report( Suspension.entry.name, Reason );
     Value = Fallback;
@@ -836,9 +844,13 @@ void suspension_point( suspension_reader &Suspension ) {
     auto &entry { Suspension.entry };
     auto const &key { Suspension.key };
     auto const &list { Suspension.list };
-    auto *point { key == "at" ? entry.at : key == "attach" ? entry.attach : entry.rope };
+    auto *point { entry.rope };
+    if( key == "at" ) { point = entry.at; }
+    else if( key == "attach" ) { point = entry.attach; }
     if( list.size() == 3 && to_number( list[ 0 ], point[ 0 ] ) && to_number( list[ 1 ], point[ 1 ] ) && to_number( list[ 2 ], point[ 2 ] ) ) {
-        ( key == "at" ? entry.has_at : key == "attach" ? entry.has_attach : entry.has_rope ) = true;
+        if( key == "at" ) { entry.has_at = true; }
+        else if( key == "attach" ) { entry.has_attach = true; }
+        else { entry.has_rope = true; }
     }
     else { Suspension.fail( "\"" + key + "\" needs three numbers: a point in scenery coordinates" ); }
 }
@@ -856,13 +868,17 @@ void suspension_dismantled( suspension_reader &Suspension ) {
 void suspension_dismantled_steady( suspension_reader &Suspension ) {
     auto const &list { Suspension.list };
     if( list.size() == 1 && ( list[ 0 ] == "hang" || list[ 0 ] == "off" ) ) { Suspension.entry.dismantled_steady = list[ 0 ] == "off" ? 1 : 0; }
-    else { Suspension.fail( "\"dismantled_steady\" needs \"hang\" or \"off\"" ); }
+    else { Suspension.fail( R"("dismantled_steady" needs "hang" or "off")" ); }
 }
 
 void suspension_dismantled_insulators( suspension_reader &Suspension ) {
     auto const &list { Suspension.list };
-    if( list.size() == 1 && ( list[ 0 ] == "strut" || list[ 0 ] == "stay" || list[ 0 ] == "both" ) ) { Suspension.entry.dismantled_insulators = list[ 0 ] == "strut" ? 1 : list[ 0 ] == "stay" ? 2 : 3; }
-    else { Suspension.fail( "\"dismantled_insulators\" needs \"strut\", \"stay\" or \"both\"" ); }
+    if( list.size() == 1 && ( list[ 0 ] == "strut" || list[ 0 ] == "stay" || list[ 0 ] == "both" ) ) {
+        if( list[ 0 ] == "strut" ) { Suspension.entry.dismantled_insulators = 1; }
+        else if( list[ 0 ] == "stay" ) { Suspension.entry.dismantled_insulators = 2; }
+        else { Suspension.entry.dismantled_insulators = 3; }
+    }
+    else { Suspension.fail( R"("dismantled_insulators" needs "strut", "stay" or "both")" ); }
 }
 
 void suspension_dismantled_turn( suspension_reader &Suspension ) {
@@ -881,14 +897,15 @@ void suspension_sign( suspension_reader &Suspension ) {
     entry.sign_skin = 1;
     entry.sign_back = false;
     entry.sign_above = false;
-    for( std::size_t k = 1; good_sign && k < list.size(); ++k ) {
+    for( std::size_t k = 1; k < list.size(); ++k ) {
+        if( false == good_sign ) { break; }
         if( list[ k ] == "back" && false == entry.sign_back ) { entry.sign_back = true; }
         else if( list[ k ] == "above" && false == entry.sign_above ) { entry.sign_above = true; }
         else if( k == 1 && list[ k ].size() == 1 && list[ k ][ 0 ] >= '1' && list[ k ][ 0 ] - '0' <= sign_skins( *kind ) ) { entry.sign_skin = list[ k ][ 0 ] - '0'; }
         else { good_sign = false; }
     }
     if( good_sign ) { entry.sign = list[ 0 ]; }
-    else { Suspension.reader.report( entry.name, "\"sign\" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant, \"back\" and \"above\"" ); entry.sign.clear(); Suspension.good = false; }
+    else { Suspension.reader.report( entry.name, R"("sign" needs an indicator (we1, we2a, we3a, we4a-c, we8a-c, we9a-b), then optionally the texture variant, "back" and "above")" ); entry.sign.clear(); Suspension.good = false; }
 }
 
 // drugi wskaźnik: jak "sign", bez "back" (lico zawsze w drugą stronę niż pierwszego)
@@ -1057,7 +1074,7 @@ void parse_node( entry_reader &Reader, std::set<std::string, std::less<>> &Names
     suspension entry;
     auto const good { to_number( tokens[ index ], entry.range_max ) && to_number( tokens[ index + 1 ], entry.range_min ) };
     entry.name = tokens[ index + 2 ];
-    auto const type { tokens[ index + 3 ] };
+    auto const &type { tokens[ index + 3 ] };
     Reader.index += 4;
     if( false == good ) { Reader.report( entry.name, "visibility range isn't a number" ); }
     if( type == "chain" ) { parse_chain( Reader, entry, good, Output ); }
@@ -1190,7 +1207,9 @@ std::string written_suspension_dismantled( suspension const &Entry ) {
     if( Entry.dismantled >= 0 ) { text += std::string( " dismantled " ) + dismantled_name( Entry.dismantled ); }
     if( Entry.dismantled_steady >= 0 ) { text += Entry.dismantled_steady == 1 ? " dismantled_steady off" : " dismantled_steady hang"; }
     if( Entry.dismantled_insulators > 0 ) {
-        text += Entry.dismantled_insulators == 1 ? " dismantled_insulators strut" : Entry.dismantled_insulators == 2 ? " dismantled_insulators stay" : " dismantled_insulators both";
+        if( Entry.dismantled_insulators == 1 ) { text += " dismantled_insulators strut"; }
+        else if( Entry.dismantled_insulators == 2 ) { text += " dismantled_insulators stay"; }
+        else { text += " dismantled_insulators both"; }
     }
     if( Entry.has_dismantled_turn ) { text += " dismantled_turn " + fixed_number( Entry.dismantled_turn, 1 ); }
     if( Entry.has_dismantled_tilt ) { text += " dismantled_tilt " + fixed_number( Entry.dismantled_tilt, 1 ); }
@@ -1204,11 +1223,20 @@ std::string written_suspension_fitting( suspension const &Entry ) {
     if( Entry.arms_spread != 0.0 ) { text += " arms_spread " + fixed_number( Entry.arms_spread, 3 ); }
     if( Entry.rope_shift != 0.0 ) { text += " rope_shift " + fixed_number( Entry.rope_shift, 3 ); }
     if( Entry.cord_shift != 0.0 ) { text += " cord_shift " + fixed_number( Entry.cord_shift, 3 ); }
-    if( Entry.stay_hole != 0 ) { text += " stay_hole " + std::to_string( Entry.stay_hole ); }
+    if( Entry.stay_hole != 0 ) { text += std::format( " stay_hole {}", Entry.stay_hole ); }
     if( false == Entry.cord_band.empty() ) { text += " cord_band " + Entry.cord_band + " " + fixed_number( Entry.cord_band_at, 3 ); }
     if( false == Entry.pull_from.empty() ) { text += " pull_from " + Entry.pull_from; }
-    if( false == Entry.sign.empty() ) { text += " sign " + Entry.sign + ( Entry.sign_skin > 1 ? " " + std::to_string( Entry.sign_skin ) : std::string() ) + ( Entry.sign_back ? " back" : "" ) + ( Entry.sign_above ? " above" : "" ); }
-    if( false == Entry.sign2.empty() ) { text += " sign2 " + Entry.sign2 + ( Entry.sign2_skin > 1 ? " " + std::to_string( Entry.sign2_skin ) : std::string() ) + ( Entry.sign2_above ? " above" : "" ); }
+    if( false == Entry.sign.empty() ) {
+        text += std::format( " sign {}", Entry.sign );
+        if( Entry.sign_skin > 1 ) { text += std::format( " {}", Entry.sign_skin ); }
+        if( Entry.sign_back ) { text += " back"; }
+        if( Entry.sign_above ) { text += " above"; }
+    }
+    if( false == Entry.sign2.empty() ) {
+        text += std::format( " sign2 {}", Entry.sign2 );
+        if( Entry.sign2_skin > 1 ) { text += std::format( " {}", Entry.sign2_skin ); }
+        if( Entry.sign2_above ) { text += " above"; }
+    }
     return text;
 }
 
@@ -1247,7 +1275,7 @@ std::string written_chain_middle( chain const &Entry ) {
     if( Entry.middle_ground[ 0 ].empty() && Entry.middle_ground[ 1 ].empty() ) { return text; }
     text += " middle_ground";
     for( auto const &side : Entry.middle_ground ) {
-        text += " " + std::to_string( side.size() );
+        text += std::format( " {}", side.size() );
         for( auto const height : side ) { text += " " + plain_number( height ); }
     }
     return text;
@@ -1305,7 +1333,7 @@ std::string write_chain( chain const &Entry ) {
     for( auto const &[ wireName, holderName ] : Entry.messenger_from ) { text += " messenger_from " + wireName + " " + holderName; }
     for( auto const &listed : Entry.second_net ) { text += " second_net " + listed; }
     text += written_chain_isolated( Entry );
-    for( auto const &shared : Entry.shared ) { text += " shared " + shared.first + ( shared.second ? " on" : " off" ); }
+    for( auto const &[ name, on ] : Entry.shared ) { text += std::format( " shared {}{}", name, on ? " on" : " off" ); }
     text += written_chain_insulators( Entry );
     text += written_chain_connections( Entry );
     text += " suspensions";
@@ -1566,7 +1594,7 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
     bool inside { false };
     int linenumber { 0 };
     auto const report = [ & ]( std::string const &Reason ) {
-        Errors.push_back( "Bad support registry \"" + Filename + "\" (line " + std::to_string( linenumber ) + "): " + Reason );
+        Errors.push_back( std::format( "Bad support registry \"{}\" (line {}): {}", Filename, linenumber, Reason ) );
     };
     while( std::getline( file, line ) ) {
         ++linenumber;
@@ -1588,8 +1616,8 @@ bool support_registry::load( std::string const &Filename, std::vector<std::strin
         }
         auto const colon { line.find( ':' ) };
         if( colon == std::string::npos ) { report( "expected: <key>: <value>" ); continue; }
-        auto const key { trim( line.substr( 0, colon ) ) };
-        auto const value { trim( line.substr( colon + 1 ) ) };
+        auto const key { trim( std::string_view( line ).substr( 0, colon ) ) };
+        auto const value { trim( std::string_view( line ).substr( colon + 1 ) ) };
         if( auto const problem { support_value( key, value, data ) }; false == problem.empty() ) { report( problem ); }
     }
     if( inside ) { report( "support \"" + model + R"(" isn't closed with "}")" ); }
@@ -1637,7 +1665,9 @@ std::string write_pole_number( pole_number const &Number ) {
 bool parse_guy( std::vector<std::string> const &Values, pole_guy &Guy ) {
     if( Values.size() != 6 ) { return false; }
     pole_guy guy;
-    double load { 0.0 }, insulated { 0.0 }, point { 0.0 };
+    double load { 0.0 };
+    double insulated { 0.0 };
+    double point { 0.0 };
     if( false == to_number( Values[ 0 ], guy.heading ) || false == to_number( Values[ 1 ], guy.distance ) || false == to_number( Values[ 2 ], guy.height )
         || false == to_number( Values[ 3 ], load ) || false == to_number( Values[ 4 ], insulated ) || false == to_number( Values[ 5 ], point ) ) {
         return false;
@@ -1657,8 +1687,8 @@ bool parse_guy( std::vector<std::string> const &Values, pole_guy &Guy ) {
 bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int &Skin ) {
     double variant { 0.0 };
     double skin { 0.0 };
-    auto const whole = []( double const Value ) { return Value >= 0.0 && Value <= kFoundationVariants && std::abs( Value - std::round( Value ) ) < 1e-9; };
-    if( Values.size() != 2 || false == to_number( Values[ 0 ], variant ) || false == to_number( Values[ 1 ], skin ) || false == whole( variant ) || false == whole( skin ) ) {
+    if( auto const whole = []( double const Value ) { return Value >= 0.0 && Value <= kFoundationVariants && std::abs( Value - std::round( Value ) ) < 1e-9; };
+        Values.size() != 2 || false == to_number( Values[ 0 ], variant ) || false == to_number( Values[ 1 ], skin ) || false == whole( variant ) || false == whole( skin ) ) {
         Variant = 0;
         Skin = 0;
         return false;
@@ -1670,7 +1700,7 @@ bool parse_foundation( std::vector<std::string> const &Values, int &Variant, int
 
 std::string write_foundation( int const Variant, int const Skin ) {
     if( Variant == 0 && Skin == 0 ) { return {}; }
-    return " foundation " + std::to_string( Variant ) + " " + std::to_string( Skin );
+    return std::format( " foundation {} {}", Variant, Skin );
 }
 
 std::string write_guys( std::vector<pole_guy> const &Guys ) {
@@ -1684,8 +1714,7 @@ std::string write_guys( std::vector<pole_guy> const &Guys ) {
     };
     std::string text;
     for( auto const &guy : Guys ) {
-        text += " guy " + number( guy.heading, 2 ) + " " + number( guy.distance, 3 ) + " " + number( guy.height, 3 ) + " " + std::to_string( guy.load )
-            + ( guy.insulated ? " 1 " : " 0 " ) + std::to_string( guy.point );
+        text += std::format( " guy {} {} {} {}{}{}", number( guy.heading, 2 ), number( guy.distance, 3 ), number( guy.height, 3 ), guy.load, guy.insulated ? " 1 " : " 0 ", guy.point );
     }
     return text;
 }

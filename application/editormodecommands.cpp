@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "application/editormode.h"
+#include "application/editormodepower.h"
 #include "application/editoruilayer.h"
 #include "application/editorcommandmenu.h"
 #include "application/application.h"
@@ -80,6 +81,9 @@ std::uint8_t editor_mode::command_scopes() const
 	case work_area::models:
 		scopes = editor_commands::model_editor;
 		break;
+	case work_area::power:
+		scopes = editor_commands::power;
+		break;
 	}
 	if (m_ride.active())
 		scopes |= editor_commands::ride;
@@ -94,6 +98,10 @@ bool editor_mode::command_enabled(editor_commands::command const Id) const
 	auto const dragging{m_track_gizmo_using || m_track_set_using || m_straights.dragging || m_extend.active || m_switch.placing || m_point_drag.active || m_handle_drag.active || m_roadtool.lifting};
 	switch (Id)
 	{
+	case save_version:
+	case repository:
+		// a version needs the files the scenery was loaded from, as a save does, and so does a commit
+		return false == scene::Layers.empty();
 	case save:
 		// save() itself tells a scenery not opened with -edit how to open it so
 		return true;
@@ -168,6 +176,7 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 	case area_terrain:
 	case area_catenary:
 	case area_models:
+	case area_power:
 		return current_work_area() == static_cast<work_area>(static_cast<int>(Id) - static_cast<int>(area_surroundings));
 	case top_view:
 		return Global.EditorOrtho;
@@ -223,6 +232,10 @@ bool editor_mode::command_on(editor_commands::command const Id) const
 		return m_tape.active;
 	case ride_start:
 		return m_ride.active();
+	case power_pole:
+		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::pole);
+	case power_wire:
+		return m_power_open && power_page() == 0 && power_tool_index() == static_cast<int>(power_editor::tool::wire);
 	default:
 		break;
 	}
@@ -258,6 +271,7 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case area_terrain:
 	case area_catenary:
 	case area_models:
+	case area_power:
 		choose_work_area(static_cast<work_area>(static_cast<int>(Id) - static_cast<int>(area_surroundings)));
 		return true;
 	case top_view:
@@ -283,11 +297,19 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case save:
 		this->save();
 		return true;
+	case save_version:
+		m_saveversion.asked = true;
+		return true;
+	case repository:
+		repositoryWindow.asked = true;
+		return true;
 	case export_dump:
 		export_scenery();
 		return true;
 	case undo:
-		// in the catenary tool its own changes are taken back first
+		// in the power lines and the catenary tool their own changes are taken back first
+		if (m_power_open && power_undo())
+			return true;
 		if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::catenary && catenary_undo())
 			return true;
 		undo_last();
@@ -459,6 +481,9 @@ bool editor_mode::run_command(editor_commands::command const Id)
 	case catenary_hang:
 	case catenary_next_remark:
 		return catenary_command(Id);
+	case power_pole:
+	case power_wire:
+		return power_command(Id);
 	case ride_start:
 		if (m_ride.active())
 			m_ride.leave();
@@ -492,8 +517,7 @@ bool editor_mode::command_key(int const Key, int const Mods)
 	auto const *found{editor_commands::find({Key, *with}, command_scopes())};
 	if (found == nullptr)
 		return false;
-	auto const letter{Key >= GLFW_KEY_A && Key <= GLFW_KEY_Z};
-	if (flying && letter && *with == editor_commands::held::ctrl_shift)
+	if (auto const letter{Key >= GLFW_KEY_A && Key <= GLFW_KEY_Z}; flying && letter && *with == editor_commands::held::ctrl_shift)
 		return false;
 	if (false == run_command(found->id) && false == command_enabled(found->id))
 		ui()->set_status(std::format("{}: {}", STR(found->label), STR("can't be done now")), true);

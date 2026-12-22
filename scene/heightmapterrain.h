@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/glm.hpp>
 
 #include "rendering/geometrybank.h"
+#include "rendering/grasskind.h"
 
 // heightmap terrain: the ground of a scenery as a grid of square chunks of heights, kept in the folder
 // terrain/<name>/ of the simulator: a description of the terrain (terrain.yaml) and pack files (.tch, terrain chunks)
@@ -254,7 +256,8 @@ class modifier_shape
   private:
 	modifier const &m_modifier;
 	double m_widest{0.0};
-	glm::dvec2 m_min{0.0}, m_max{0.0};
+	glm::dvec2 m_min{0.0};
+	glm::dvec2 m_max{0.0};
 	double m_cell{16.0};
 	std::vector<std::pair<std::uint64_t, std::uint32_t>> m_grid; // (cell key, segment), sorted
 };
@@ -311,6 +314,8 @@ struct grass_def
 
 // a few kinds to start the palette with
 std::vector<grass_def> const &grass_presets();
+// a kind of the grass palette as the renderer takes it
+gfx::grass_kind GrassKind(grass_def const &kind);
 
 // description of the terrain, terrain.yaml
 struct manifest
@@ -333,6 +338,20 @@ struct manifest
 std::size_t constexpr patches_inline{200};
 // smooth noise of -1..1 in waves of about Scale metres, the same at the same place every time; Channel gives another one
 double natural_noise(double X, double Z, double Scale, int Channel);
+// a probe of SlopeKeptAlong(): the height of the ground there and, where it is known, the place in the world
+struct SlopeProbe
+{
+	double ground{0.0};
+	std::optional<glm::dvec2> at; // x, z
+};
+// how far out of the edge of the formation the ground keeps to the slopes of the modifier along a ray: the farthest of Step,
+// 2 Step, ... (Steps of them) at which the ground lies within Tolerance of the slope as modifier_shape::evaluate() shapes it, the
+// bend into the formation and the soft foot included; 0 if not at the first. Fill: an embankment, the slope going down from
+// Formation. Probe gives the ground at an offset out of the edge, nothing where there is none. The natural shape of the modifier
+// is judged by its noise at the place of the probe, where the probe gives it, and anywhere between the gentlest and the steepest
+// slope it lets be where it doesn't
+double SlopeKeptAlong(modifier const &Modifier, double Formation, bool Fill, double Tolerance, int Steps, double Step,
+                      std::function<std::optional<SlopeProbe>(double)> const &Probe);
 bool load_patches(std::string const &Path, std::vector<surface_patch> &Patches);
 bool save_patches(std::string const &Path, std::vector<surface_patch> const &Patches);
 bool load_manifest(std::string const &Path, manifest &Manifest, std::string *Error = nullptr);
@@ -407,7 +426,8 @@ struct mesh
 	gfx::index_array indices;
 	float radius{0.f}; // from the centre of the vertices
 	glm::dvec3 centre{0.0};
-	glm::dvec3 low{0.0}, high{0.0}; // world bounds of the grid, the skirts included
+	glm::dvec3 low{0.0};
+	glm::dvec3 high{0.0}; // world bounds of the grid, the skirts included
 	// the chunk has holes: the cells cut out are left out of the indices (their triangles made empty, so the count of the
 	// indices is the same as without the holes), the indices are its own
 	bool cut{false};

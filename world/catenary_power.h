@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 // Stara sieć (node traction bez łańcucha) liczy się po staremu, w TTraction / TTractionPowerSource.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -137,7 +138,7 @@ public:
 private:
     // rozkład wyspy: numeracja, obwiednia, wartości L i D
     struct island_cache {
-        struct link { std::size_t row, column; double conductance; };
+        struct link { std::size_t row; std::size_t column; double conductance; };
         std::vector<int> node;                  // pozycja w rozkładzie -> węzeł obwodu
         std::vector<std::size_t> position;      // numer lokalny w wyspie -> pozycja w rozkładzie
         std::vector<std::size_t> first;         // pierwsza kolumna obwiedni wiersza
@@ -152,6 +153,14 @@ private:
     void factor_island( std::size_t Island );
     void substitute( std::size_t Island, std::vector<double> &Values ) const;
     void solve_island( std::size_t Island );
+    // stan zasilaczy wyspy, z którym liczony jest rozkład
+    std::vector<char> island_pattern( std::size_t Island ) const;
+    // pobór i rekuperacja w węzłach wyspy (numeracja rozkładu)
+    void island_loads( std::size_t Island, std::vector<double> &Load, std::vector<double> &Regen ) const;
+    // napięcia węzłów wyspy (numeracja rozkładu) przy części Scale rekuperacji
+    void island_linear( std::size_t Island, std::vector<double> const &Load, std::vector<double> const &Regen, double Scale, std::vector<double> &X );
+    // diody prostowników przy napięciach X; true - któryś zmienił stan
+    bool island_diodes( std::size_t Island, std::vector<double> const &X );
 
     std::vector<branch> m_branches;
     std::vector<source> m_sources;
@@ -160,6 +169,11 @@ private:
     bool open( std::size_t Branch ) const;
     // wyłączniki odpływów po kroku: prądy, wyzwolenia, próby linii i ponowne załączenia; true - zmienił się układ
     bool update_breakers( double Dt );
+    // próba linii: sieć za otwartym wyłącznikiem zwarta z szynami
+    bool line_shorted( std::size_t Breaker ) const;
+    // wyłącznik zamknięty po kroku (wyzwolenie od prądu i uzależnienie), otwarty (ponowne załączenie); true - zmienił się układ
+    bool update_closed_breaker( std::size_t Breaker );
+    bool update_open_breaker( std::size_t Breaker );
     std::vector<double> m_voltage;
     // wyspy: węzły i zasilacze każdej, gałęzie przyłączone do węzła
     bool m_islandsvalid { false };
@@ -175,15 +189,15 @@ private:
 // sieć do obwodu: przęsła i zasilacze w postaci niezależnej od symulatora (world/catenary_power_scene.cpp tłumaczy na nią scenerię)
 struct span_input {
     std::string power;                  // nazwa zasilacza przęsła
-    double ends[ 2 ][ 3 ] {};           // końce przęsła (przewód jezdny), m
-    int next[ 2 ] { -1, -1 };           // przęsło połączone z końcem (numer na liście), -1 brak
-    int nextend[ 2 ] { 0, 0 };          // którym swoim końcem
+    std::array<std::array<double, 3>, 2> ends {};           // końce przęsła (przewód jezdny), m
+    std::array<int, 2> next { -1, -1 };           // przęsło połączone z końcem (numer na liście), -1 brak
+    std::array<int, 2> nextend { 0, 0 };          // którym swoim końcem
     std::vector<int> parallel;          // przęsła bieżni wspólnej (przęsło naprężenia)
     double resistivity { 0.075e-3 };    // Ω/m, przewody jezdne i liny nośne razem (bez szyn)
     // izolator sekcyjny w przęśle: przerwa w przewodach jezdnych od - do, jako część długości przęsła od końca 0 (0-1); bez przerwy
     // gap[ 0 ] < 0. Część przed przerwą należy do końca 0, za nią - do końca 1; przęsło łączy się z sąsiadami obu końców bez względu
     // na nazwy zasilaczy (granica elektryczna jest w przerwie, nie na końcu przęsła)
-    double gap[ 2 ] { -1.0, -1.0 };
+    std::array<double, 2> gap { -1.0, -1.0 };
     // łańcuch, do którego należy przęsło (numer w scenerii); -1 - nieznany. Przęsła łańcuchów łączą się końcami tylko w obrębie
     // łańcucha (izolator sekcyjny rozcina przerwą), a z innymi łańcuchami tylko przez łączniki i odłączniki (link_input) i bieżnię
     // wspólną, którą wywołujący podaje tylko dla przęseł naprężenia zwartych (użytkownik 2026-11-30: „niech izolator tylko izoluje,
@@ -201,7 +215,7 @@ struct feed_input {
 };
 struct source_input {
     source parameters;                  // nazwa, napięcie, opór, wyłącznik (node nieistotny)
-    double location[ 3 ] {};
+    std::array<double, 3> location {};
     bool section { false };             // kabina sekcyjna (wpis "section"): szyna zbiorcza bez źródła
     // przyłącza (odłączniki z kablem): zasilacz wchodzi w sieć tylko tam. Bez przyłączy - kablem w jednym miejscu, do końca przęsła
     // z jego nazwą najbliższego zasilaczowi; kabina sekcyjna bez przyłączy - w każdej części sieci z jej nazwą (łączy sieci torów)
@@ -218,8 +232,10 @@ struct source_input {
 // także wtedy, gdy ma ona ten sam zasilacz
 struct link_input {
     std::string name;
-    int a { -1 }, a_end { 0 };
-    int b { -1 }, b_end { 0 };
+    int a { -1 };
+    int a_end { 0 };
+    int b { -1 };
+    int b_end { 0 };
     int state { 0 };
 };
 

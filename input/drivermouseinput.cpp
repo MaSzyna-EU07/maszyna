@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "physics/vehicle.h"
 #include "vehicle/DynObj.h"
+#include "utilities/transparenthash.h"
 
 auto const EU07_CONTROLLER_MOUSESLIDERSIZE{ 0.6 };
 
@@ -35,6 +36,7 @@ mouse_slider::bind( user_command const &Command ) {
     m_command = Command;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
 
     auto const *train { simulation::Train };
     physics::Vehicle const *vehicle { nullptr };
@@ -105,6 +107,9 @@ mouse_slider::bind( user_command const &Command ) {
         case user_command::independentbrakeset: {
             m_valuerange = 1.0;
             m_value = vehicle->brakes.IndependentPosition();
+            if (vehicle->brakes.config.independentValveType == TBrakeHandle::Knorr) {
+                knorrBrakeDetent.emplace(m_value);
+            }
             m_analogue = true;
             m_invertrange = true;
             break;
@@ -153,6 +158,7 @@ mouse_slider::release() {
     m_command = user_command::none;
     m_universal.reset();
     m_universaldrag.reset();
+    knorrBrakeDetent.reset();
     Application.set_cursor_pos( m_cursorposition.x, m_cursorposition.y );
     Application.set_cursor( GLFW_CURSOR_NORMAL );
 }
@@ -179,6 +185,9 @@ mouse_slider::on_move( double const Mousex, double const Mousey ) {
     m_value = m_analogue ? (controledge - mousey) / controlsize : std::floor((controledge - mousey) / stepsize);
     if( m_invertrange ) {
         m_value = ( m_analogue ? 1.0 : m_valuerange ) - m_value; }
+    if (knorrBrakeDetent) {
+        m_value = knorrBrakeDetent->Move(m_value);
+    }
     return true;
 }
 
@@ -218,7 +227,7 @@ drivermouse_input::recall_bindings() {
     }
 
     // build helper translation tables
-    std::unordered_map<std::string, user_command> nametocommandmap;
+    std::unordered_map<std::string, user_command, transparent_string_hash, std::equal_to<>> nametocommandmap;
     std::size_t commandid = 0;
     for( auto const &description : simulation::Commands_descriptions ) {
         nametocommandmap.try_emplace(
@@ -545,7 +554,10 @@ drivermouse_input::poll() {
 user_command
 drivermouse_input::command() const {
 
-    return m_slider.command() != user_command::none ? m_slider.command() : m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
+    if( m_slider.command() != user_command::none ) {
+        return m_slider.command();
+    }
+    return m_mousecommandleft != user_command::none ? m_mousecommandleft : m_mousecommandright;
 }
 
 // returns pair of bindings associated with specified cab control
@@ -1317,10 +1329,11 @@ drivermouse_input::adjust_command( user_command Command ) const {
 
 std::optional<int>
 drivermouse_input::universal_index( user_command const Command ) {
+    using enum user_command;
 
-    auto const index { static_cast<int>( Command ) - static_cast<int>( user_command::generictoggle0 ) };
+    auto const index { static_cast<int>( Command ) - static_cast<int>( generictoggle0 ) };
     if( index < 0
-     || index > static_cast<int>( user_command::generictoggle29 ) - static_cast<int>( user_command::generictoggle0 ) ) {
+     || index > static_cast<int>( generictoggle29 ) - static_cast<int>( generictoggle0 ) ) {
         return std::nullopt;
     }
     return index;

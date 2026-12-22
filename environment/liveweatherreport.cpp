@@ -14,7 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
+#include <format>
 #include <sstream>
 #include <vector>
 
@@ -54,9 +54,7 @@ double within(double const Value, double const Least, double const Most)
 std::string temperature(double const Value)
 {
 	auto const whole{static_cast<int>(std::lround(Value))};
-	std::ostringstream text;
-	text << (whole < 0 ? "M" : "") << std::setw(2) << std::setfill('0') << std::abs(whole);
-	return text.str();
+	return std::format("{}{:02}", whole < 0 ? "M" : "", std::abs(whole));
 }
 
 // the amount of a layer of clouds of a METAR by the share of the sky covered (%)
@@ -78,9 +76,7 @@ std::string layer(double const Cover, double const Base)
 		return {};
 	auto const amount{cover_amount(Cover)};
 	auto const hundreds{std::clamp(static_cast<int>(std::lround(Base / 30.48)), 1, 999)};
-	std::ostringstream text;
-	text << amount << std::setw(3) << std::setfill('0') << hundreds;
-	return text.str();
+	return std::format("{}{:03}", amount, hundreds);
 }
 
 // the wind group of a METAR: the wind at 10 m, m/s, to the nearest ten degrees it blows from; the gusts where they're well over it.
@@ -91,13 +87,17 @@ std::string wind_group(nlohmann::json const &Block)
 	auto const speed{within(number(Block, "wind_speed_10m").value_or(0.0), 0.0, WIND_MAX)};
 	auto const gust{within(number(Block, "wind_gusts_10m").value_or(0.0), 0.0, WIND_MAX)};
 	auto const direction{static_cast<int>(std::lround(within(number(Block, "wind_direction_10m").value_or(0.0), 0.0, 360.0) / 10.0) * 10) % 360};
-	std::ostringstream wind;
 	auto const metres{static_cast<int>(std::lround(speed))};
-	wind << std::setw(3) << std::setfill('0') << (metres > 0 ? (direction == 0 ? 360 : direction) : 0) << std::setw(2) << std::setfill('0') << metres;
+	auto windheading{0};
+	if (metres > 0)
+	{
+		windheading = direction == 0 ? 360 : direction;
+	}
+	auto wind{std::format("{:03}{:02}", windheading, metres)};
 	if (gust >= speed + 5.0)
-		wind << 'G' << std::setw(2) << std::setfill('0') << static_cast<int>(std::lround(gust));
-	wind << "MPS";
-	return wind.str();
+		wind += std::format("G{:02}", static_cast<int>(std::lround(gust)));
+	wind += "MPS";
+	return wind;
 }
 
 // the cloud groups of a METAR: the low layer with its base the one given, the middle and the high ones at the heights of their
@@ -128,10 +128,7 @@ void add_clouds(std::vector<std::string> &Groups, nlohmann::json const &Block, i
 
 std::string live_weather::url(glm::dvec2 const &Place)
 {
-	std::ostringstream text;
-	text << std::fixed << std::setprecision(4) << "https://api.open-meteo.com/v1/forecast?latitude=" << Place.x << "&longitude=" << Place.y << "&current=" << CURRENT
-	     << "&wind_speed_unit=ms";
-	return text.str();
+	return std::format("https://api.open-meteo.com/v1/forecast?latitude={:.4f}&longitude={:.4f}&current={}&wind_speed_unit=ms", Place.x, Place.y, CURRENT);
 }
 
 std::string live_weather::present_weather(int const Code)
@@ -201,11 +198,7 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 	groups.emplace_back(wind_group(block));
 	// the visibility, m
 	auto const visibility{std::clamp(number(block, "visibility").value_or(10000.0), 0.0, 9999.0)};
-	{
-		std::ostringstream text;
-		text << std::setw(4) << std::setfill('0') << static_cast<int>(std::lround(visibility));
-		groups.emplace_back(text.str());
-	}
+	groups.emplace_back(std::format("{:04}", static_cast<int>(std::lround(visibility))));
 	// what falls, and a mist where the air is wet and the view short without anything else
 	auto const code{static_cast<int>(within(number(block, "weather_code").value_or(0.0), 0.0, 99.0))};
 	auto weather{present_weather(code)};
@@ -222,7 +215,7 @@ live_weather::report live_weather::read(std::string const &Answer, glm::dvec2 co
 	for (std::size_t index = 0; index < groups.size(); ++index)
 		metar << (index > 0 ? " " : "") << groups[index];
 	result.metar = metar.str();
-	if (auto const depth{number(block, "snow_depth")})
+	if (auto const depth{number(block, "snow_depth")}; depth.has_value())
 		result.snow_depth = static_cast<float>(within(*depth, 0.0, 10.0));
 	return result;
 }

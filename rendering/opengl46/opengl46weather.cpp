@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 
 #include <format>
+#include <span>
 
 namespace
 {
@@ -161,7 +162,7 @@ void opengl46_weather::make_noise()
 	glGenerateTextureMipmap(m_coverage_noise);
 }
 
-void opengl46_weather::bind()
+void opengl46_weather::bind() const
 {
 	m_weather_ubo->bind_uniform();
 	if (m_shadow_map != 0)
@@ -179,11 +180,11 @@ void opengl46_weather::bind_noise() const
 		glBindTextureUnit(gl::CLOUD_SHADOW_TEX, m_shadow_map);
 }
 
-void opengl46_weather::upload_header()
+void opengl46_weather::upload_header() const
 {
 	// the colours of the horizon are left alone when the gpu writes them
 	auto const size{m_state.horizon_on_gpu() ? offsetof(gl::weather_ubs, fog_horizon) : sizeof(gl::weather_ubs)};
-	m_weather_ubo->update(reinterpret_cast<uint8_t const *>(&m_state.block()), 0, static_cast<GLsizeiptr>(size));
+	m_weather_ubo->update(std::as_bytes(std::span{&m_state.block(), 1}).first(size), 0);
 	m_weather_ubo->bind_uniform();
 }
 
@@ -278,8 +279,7 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 
 void opengl46_weather::prepare_view(glm::ivec2 const &Size, quality_level const &Level)
 {
-	auto const cloudsize{glm::max((Size + Level.divisor - 1) / Level.divisor, glm::ivec2{1})};
-	if (m_state.clouds_drawn() && (cloudsize != m_view_size || m_clouds_color == 0))
+	if (auto const cloudsize{glm::max((Size + Level.divisor - 1) / Level.divisor, glm::ivec2{1})}; m_state.clouds_drawn() && (cloudsize != m_view_size || m_clouds_color == 0))
 	{
 		for (auto *texture : {&m_clouds_color, &m_clouds_depth, &m_clouds_history[0], &m_clouds_history[1]})
 			release(*texture);
@@ -332,7 +332,13 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glProgramUniform1i(*m_march_program, 4, m_state.frame());
 		glProgramUniform4f(*m_march_program, 5, static_cast<float>(level.steps), static_cast<float>(level.light_steps), Global.gfx_clouds_distance, level.detail ? 1.f : 0.f);
 		glProgramUniform2i(*m_march_program, 6, 0, m_view_size.y);
-		m_march_program->dispatch(groups(m_view_size.x), groups(m_view_size.y), 1);
+		// a part of the pixels a frame (gfx.clouds.interleave)
+		auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, place)};
+		auto const marched{m_state.clouds_marched(cloudscontinue, viewtoworld)};
+		auto const stride{marched.stride};
+		glProgramUniform1i(*m_march_program, 7, stride);
+		glProgramUniform2i(*m_march_program, 8, marched.phase.x, marched.phase.y);
+		m_march_program->dispatch(groups((m_view_size.x + stride - 1) / stride), groups((m_view_size.y + stride - 1) / stride), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
 		auto const next{1 - m_clouds_current};
@@ -347,7 +353,9 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glProgramUniformMatrix4fv(*m_temporal_program, 4, 1, GL_FALSE, glm::value_ptr(previousclouds.projection_view));
 		auto const previous{glm::vec3{previousclouds.camera - place}};
 		glProgramUniform3f(*m_temporal_program, 5, previous.x, previous.y, previous.z);
-		glProgramUniform1f(*m_temporal_program, 6, gfx::weather_state::continuity(previousclouds, place) ? 0.15f : 1.f);
+		glProgramUniform1f(*m_temporal_program, 6, marched.blend);
+		glProgramUniform1i(*m_temporal_program, 7, stride);
+		glProgramUniform2i(*m_temporal_program, 8, marched.phase.x, marched.phase.y);
 		m_temporal_program->dispatch(groups(m_view_size.x), groups(m_view_size.y), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
@@ -481,7 +489,7 @@ std::string opengl46_weather::info_times()
 {
 	std::string text;
 	auto const line = [&text](char const *Name, gl::gpu_timer &Timer) {
-		if (auto const time = Timer.result())
+		if (auto const time = Timer.result(); time.has_value())
 			text += std::string{" "} + Name + ": " + to_string(static_cast<double>(*time) / 1000000.0, 3) + " ms\n";
 	};
 	line("clouds", m_clouds_timer);

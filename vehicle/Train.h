@@ -19,18 +19,17 @@ http://mozilla.org/MPL/2.0/.
 #include "audio/sound.h"
 #include "scripting/PyInt.h"
 #include "input/command.h"
+#include "input/knorrbrakedetent.h"
 #include "scripting/pythonscreenviewer.h"
 #include "scripting/scriptscreens.h"
 #include "utilities/dictionary.h"
+#include "utilities/transparenthash.h"
 
 #undef snprintf // pyint.h->python
 
-// typedef enum {st_Off, st_Starting, st_On, st_ShuttingDown} T4State;
 
 const double fCzuwakBlink = 0.15;
 const float fConverterPrzekaznik = 1.5f; // hunter-261211: do przekaznika nadmiarowego przetwornicy
-// 0.33f
-// const double fBuzzerTime= 5.0f;
 const float fHaslerTime = 1.2f;
 
 class TCab {
@@ -63,7 +62,7 @@ private:
 class control_mapper {
     using submodelstring_map = std::unordered_map< TSubModel const *, std::string>;
     submodelstring_map m_controlnames;
-    using stringset = std::unordered_set<std::string>;
+    using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
 public:
     void
@@ -1023,12 +1022,14 @@ public: // reszta może by?publiczna
 private:
     // drops the cab loaded so far: its model, its controls and its screens
     void clearCab();
+    void moveIndependentBrake(float steps, bool increase, bool pressed);
+    knorr_brake::KeyDetent knorrBrakeKeyDetent;
     // loads the cab of the given number, or another cab the .mmd defines where it has no such cab
     bool initializeCabOrFallback(int CabNo, std::string const &FileName);
     int missingCabIndex{-1}; // the occupied cab the .mmd has no definition for, while another cab is loaded in its place
     double fBlinkTimer{0.0};
     float fHaslerTimer{0.0f};
-    float fConverterTimer; // hunter-261211: dla przekaznika
+    float fConverterTimer{0.0f}; // how long the converter of the controlled vehicle runs [s], for its overload relay
     float fMainRelayTimer; // hunter-141211: zalaczanie WSa z opoznieniem
 	float fBatteryTimer = {-1.f}; // Hirek: zalaczanie baterii z opoznieniem (tylko gdy zdefiniowano takie zachowanie w fiz)
 	bool allowBatteryToggle = true; // Hirek: zabezpieczenie przed przelaczaniem bateri on/off
@@ -1041,26 +1042,26 @@ private:
     float fTachoTimer{ 0.0f };
     float fTachoCount{ 0.0f };
     float fHVoltage{ 0.0f }; // napi?cie dla dynamicznych ga?ek
-    float fHCurrent[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f }; // pr?dy: suma i amperomierze 1,2,3
-    float fEngine[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f }; // obroty te? trzeba pobra?
+    std::array<float, 4> fHCurrent = { 0.0f, 0.0f, 0.0f, 0.0f }; // pr?dy: suma i amperomierze 1,2,3
+    std::array<float, 4> fEngine = { 0.0f, 0.0f, 0.0f, 0.0f }; // obroty te? trzeba pobra?
     int iCarNo;
     int iPowerNo;
     int iUnitNo; // liczba pojazdow, czlonow napednych i jednostek spiętych ze sobą
-    bool bDoors[20][5]; // drzwi dla wszystkich czlonow; left+right, left, right, step_left, step_right
-    int iUnits[20]; // numer jednostki
-    int iDoorNo[20]; // liczba drzwi
-    char cCode[20]; // kod pojazdu
-	bool bSlip[20]; // poślizg kół pojazdu
-    std::string asCarName[20]; // nazwa czlonu
-    bool bMains[8]; // WSy
-    float fCntVol[8]; // napiecie NN
+    std::array<std::array<bool, 5>, 20> bDoors; // drzwi dla wszystkich czlonow; left+right, left, right, step_left, step_right
+    std::array<int, 20> iUnits; // numer jednostki
+    std::array<int, 20> iDoorNo; // liczba drzwi
+    std::array<char, 20> cCode; // kod pojazdu
+	std::array<bool, 20> bSlip; // poślizg kół pojazdu
+    std::array<std::string, 20> asCarName; // nazwa czlonu
+    std::array<bool, 8> bMains; // WSy
+    std::array<float, 8> fCntVol; // napiecie NN
     std::array<ByEnd<bool>, 8> bPants; // podniesienie pantografow
-    bool bFuse[8]; // nadmiarowe
-    bool bBatt[8]; // baterie
-    bool bConv[8]; // przetwornice
-    bool bComp[8][2]; // sprezarki
+    std::array<bool, 8> bFuse; // nadmiarowe
+    std::array<bool, 8> bBatt; // baterie
+    std::array<bool, 8> bConv; // przetwornice
+    std::array<std::array<bool, 2>, 8> bComp; // sprezarki
 	std::vector<std::tuple<bool, bool, int>> bCompressors;
-    bool bHeat[8]; // grzanie
+    std::array<bool, 8> bHeat; // grzanie
     // McZapkie: do syczenia
     float fPPress{0.0f};
     float fNPress{0.0f};
@@ -1097,11 +1098,11 @@ private:
     sound_source m_fmradiosound { sound_placement::internal, 2 * EU07_SOUND_CABCONTROLSCUTOFFRANGE }; // provides location and soundproofing of the receiver
 
   public:
-    float fPress[20][7]; // cisnienia dla wszystkich czlonow
-	bool bBrakes[20][2]; // zalaczenie i dzialanie hamulcow
+    std::array<std::array<float, 7>, 20> fPress; // cisnienia dla wszystkich czlonow
+	std::array<std::array<bool, 2>, 20> bBrakes; // zalaczenie i dzialanie hamulcow
     static std::vector<std::string> const fPress_labels;
-    float fEIMParams[9][10]; // parametry dla silnikow asynchronicznych
-	float fDieselParams[9][10]; // parametry dla silnikow asynchronicznych
+    std::array<std::array<float, 10>, 9> fEIMParams; // parametry dla silnikow asynchronicznych
+	std::array<std::array<float, 10>, 9> fDieselParams; // parametry dla silnikow asynchronicznych
     // plays provided sound from position of the radio
 	bool radio_message_played;
     void radio_message( sound_source *Message, int const Channel );

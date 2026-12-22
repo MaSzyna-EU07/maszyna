@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorCommands.hpp"
 
 #include <string>
+#include <unordered_map>
 
 namespace scene
 {
@@ -44,11 +45,11 @@ class editor_ui : public ui_layer
 	// include of a scenery template to show in the node properties in place of a node; nullptr if there's none
 	void set_include(include_selection *Include);
 	void add_node_template(const std::string &desc);
-	float rot_val();
-	bool rot_from_last();
-	functions_panel::rotation_mode rot_mode();
+	float rot_val() const;
+	bool rot_from_last() const;
+	functions_panel::rotation_mode rot_mode() const;
 	const std::string *get_active_node_template(bool bypassRandom = false);
-	nodebank_panel::edit_mode mode();
+	nodebank_panel::edit_mode mode() const;
 	void set_mode(nodebank_panel::edit_mode const Mode);
 	// the settings of the brush of models
 	brush_object_list const &brush() const;
@@ -135,6 +136,13 @@ class editor_ui : public ui_layer
 	void set_file_actions(std::function<void()> Save, std::function<void()> Export);
 	// "Drive the nearest vehicle" of the File menu (Shift+F11)
 	void set_drive_action(std::function<void()> Drive) { m_drive = std::move(Drive); }
+	// "Export to .scn" of the File menu, shown while the maps of the scenery are read from the packages of the world source: whether
+	// they are, and the export
+	void set_export_scn_action(std::function<bool()> Available, std::function<void()> Export)
+	{
+		m_exportscnavailable = std::move(Available);
+		m_exportscn = std::move(Export);
+	}
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
@@ -154,6 +162,14 @@ class editor_ui : public ui_layer
 	{
 		m_layerspanel.is_open = true;
 		m_layerspanel.focus = true;
+	}
+	// the plain question of the simulator about quitting (F10) closed, for the editor to ask its own: true if it was open
+	bool take_quit_question()
+	{
+		if (false == quit_asked())
+			return false;
+		toggle_quit();
+		return true;
 	}
 	// part of the main window between the docked windows, where the 3d view is seen; for the overlays placed in it
 	static glm::vec2 view_min()
@@ -220,6 +236,14 @@ class editor_ui : public ui_layer
 	static int island_flags();
 	// a soft shadow under the window being drawn
 	static void island_shadow();
+	// called before the floating window Name (its stable name, "###...") is begun: its title bar stays where it can be grabbed
+	// and its window closed. under the main menu and clear of the islands, and after the main window changed its size (windowed
+	// and full screen) the window goes back to the middle of the free view. while it is being dragged it is left alone
+	static void keep_title_reachable(char const *Name);
+	// a floating window shown for the first time, with no place of its own kept in imgui.ini nor given by its code, goes into the
+	// middle of the free part of the 3d view (between the islands, or between the docked windows), where it covers the least of
+	// the other floating windows, and no larger than that part. moved afterwards, it is kept where it was put
+	static void place_new_windows();
 	static drawer shown_drawer()
 	{
 		return m_drawer;
@@ -254,6 +278,7 @@ class editor_ui : public ui_layer
 		roads,
 		terrain,
 		models,
+		power,
 		count_
 	};
 	void set_workspace(workspace const Workspace)
@@ -301,7 +326,7 @@ class editor_ui : public ui_layer
 
   private:
 	// methods
-	void render_refusal();
+	void render_refusal() const;
 	void render_mode_options(nodebank_panel::edit_mode const Mode);
 	// windows of the editor drawn by the user interface itself
 	void render_tool_options();
@@ -320,7 +345,7 @@ class editor_ui : public ui_layer
 	void render_dockspace() override;
 	void render_() override;
 	// docks the windows of the editor in their default places
-	void build_default_layout(unsigned int const Dockspace);
+	void build_default_layout(unsigned int const Dockspace) const;
 	// unpinned docks: at the start of the frame the windows are hidden, docked back or placed over the view, at its end the strips and pins are drawn
 	void autohide_begin();
 	void autohide_place();
@@ -341,6 +366,8 @@ class editor_ui : public ui_layer
 	std::function<void()> m_save;
 	std::function<void()> m_export;
 	std::function<void()> m_drive;
+	std::function<bool()> m_exportscnavailable;
+	std::function<void()> m_exportscn;
 	std::function<void()> m_newscenery;
 	std::function<void()> m_openscenery;
 	brush_object_list m_brushobjects;
@@ -394,12 +421,12 @@ class editor_ui : public ui_layer
 	static glm::vec2 m_viewclipmax;
 	// the islands of the light and the dark palettes, laid out once a frame by editor_islands::compute()
 	static editor_islands::rect const &island_rect(island const Which);
-	void lay_islands();
-	void render_islands_status();
+	void lay_islands() const;
+	void render_islands_status() const;
 	// the entry of the model sets of the windows menu, with its description
 	static void island_heading(char const *Kind, char const *Name);
 	void render_islands_dockspace(unsigned int const Dockspace);
-	void render_rail();
+	void render_rail() const;
 	void render_capsule();
 	static inline drawer m_drawer{drawer::none};
 	static inline bool m_trayforced{false}; // brought to the tray from the rail
@@ -409,6 +436,8 @@ class editor_ui : public ui_layer
 	static inline float m_capsulewidth{0.0f}; // of the capsule in the frame before
 	static inline float m_capsuleheight{0.0f};
 	static inline editor_islands::layout m_islandlayout;
+	// the size of the main window each window kept by keep_title_reachable() was last seen at
+	static inline std::unordered_map<unsigned int, glm::vec2> m_reachabledisplay;
 	static inline bool m_islandsbefore{false}; // the frame before had the islands
 	static inline bool m_islandsteardown{false}; // the islands came in this frame: the docks are taken apart
 	// the layout of the docks as it was when the islands came, kept in imgui.ini until they go and it is put back

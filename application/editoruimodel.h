@@ -377,6 +377,8 @@ class eu07m_model_panel
 	void renderChanges(std::optional<std::uint32_t> Picked);
 	void renderHolds(TSubModel const &Target);
 	void render_lights_page();
+	void renderLightPlacing();
+	void renderLightEntry(std::uint32_t const Index, std::vector<std::uint32_t> &Listed, std::optional<std::uint32_t> &Range);
 	void render_parts_page() const;
 	void render_elements_page();
 	void render_tree_node(std::uint32_t Index);
@@ -386,6 +388,7 @@ class eu07m_model_panel
 	void renderPivot(std::uint32_t Index);
 	// the lamps of the scenery model (its numbered lights): the state of each shown, and made the default of its node
 	void renderLamps();
+	void renderLamp(TAnimModel const *Instance, int const Index);
 	// the record of the part in the text of its file; none when no file read has it alone
 	t3d_edit::Submodel const *t3dRecord(std::uint32_t Node) const;
 	// the look of the part as it is now, changed here or as its file has it; none when it isn't written alone in a file
@@ -436,7 +439,7 @@ class eu07m_model_panel
 	// the cab its lamp, else the nearest one; none when the model has no lighting
 	std::optional<std::uint32_t> lightingParent(std::optional<std::uint32_t> Clicked, glm::dvec3 const &Point) const;
 	// the switches of the lights of the cab it has (TTrain::cab_light), under the choice of the cab
-	void renderCabLights();
+	void renderCabLights() const;
 	// the cabs of the vehicle to pick from, those its .mmd defines, when it has more than one
 	void renderCabChoice(TDynamicObject &Vehicle);
 	// over the 3d view: the frame of the part picked, the marks of the light sources and the gizmo
@@ -527,7 +530,7 @@ class eu07m_model_panel
 		int on{0};
 		int off{0};
 	};
-	std::map<std::string, lamp_test> lampTests;
+	std::map<std::string, lamp_test, std::less<>> lampTests;
 	TModel3d *lampTestModel{nullptr}; // the model the lamps lit are of
 	std::string m_path; // of the .t3d file, empty when the model has none
 	std::string m_problem; // why the model shown can't be edited

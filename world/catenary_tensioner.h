@@ -242,7 +242,7 @@ struct tensioner_device {
     std::string old_rod;
     double old_ring_mount { 0.20322 };
     std::vector<double> old_rings;
-    double old_rod_at[ 3 ] { -0.1775, 0.0, 0.03 };
+    std::array<double, 3> old_rod_at { -0.1775, 0.0, 0.03 };
     double old_rod_turn { 45.0 };
     int old_rods { 4 };
     // wsporniki pierścieni (karta 23-0454 poz. 2 i 3): przód na czole jak uchwyty 0455 (-X modelu przed czoło), hole_1 o hole_out
@@ -359,7 +359,7 @@ struct tensioner_placement {
 // "contact" - łańcuch kotwienia stałego od jego przegubu; z przedrostkiem "contact_device." - urządzenie przewodów kotwienia rozdzielonego
 struct tensioner_hinge {
     std::string group;
-    double at[ 3 ] { 0.0, 0.0, 0.0 };
+    std::array<double, 3> at { 0.0, 0.0, 0.0 };
 };
 
 struct tensioner_result {

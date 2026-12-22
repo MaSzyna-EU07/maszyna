@@ -94,8 +94,8 @@ class runtime
 	// loads the script of a screen and runs its setup. nullptr when it fails; the reason is in the log
 	virtual std::unique_ptr<program> load(std::string const &Script, script_screen_kind Kind) = 0;
 	// called on the worker thread when it starts and before it ends
-	virtual void attach_thread() {}
-	virtual void detach_thread() {}
+	virtual void attach_thread() { /* by default a runtime needs no setup of the worker thread */ }
+	virtual void detach_thread() { /* by default a runtime needs no cleanup of the worker thread */ }
 };
 
 std::unique_ptr<runtime> make_lua_runtime();

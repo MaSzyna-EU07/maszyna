@@ -124,29 +124,30 @@ void readMotors(TractionCircuit &motors, std::string const &line)
 
 } // namespace
 
-bool physics::st44::MainCircuit::Decides(std::string const &line)
+bool physics::st44::MainCircuit::Decides(std::string_view const line)
 {
 	return line.starts_with(excitationTitle) || line.starts_with(motorsTitle) || line.starts_with(settingsTitle);
 }
 
 physics::DieselElectricMainCircuit::Section physics::st44::MainCircuit::SectionOf(std::string const &line)
 {
+	using enum SectionKind;
 	if (line.starts_with(excitationTitle))
 	{
-		return {.kind = SectionKind::values, .name = "DEExcitation"};
+		return {.kind = values, .name = "DEExcitation"};
 	}
 	if (line.starts_with(motorsTitle))
 	{
-		return {.kind = SectionKind::values, .name = "DEMotors"};
+		return {.kind = values, .name = "DEMotors"};
 	}
 	if (line.starts_with(settingsTitle))
 	{
-		return {.kind = SectionKind::list};
+		return {.kind = list};
 	}
 	return {};
 }
 
-bool physics::st44::MainCircuit::EndsList(std::string const &line)
+bool physics::st44::MainCircuit::EndsList(std::string_view const line)
 {
 	return line.starts_with(settingsEnd);
 }

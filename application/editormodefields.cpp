@@ -452,6 +452,9 @@ void editor_mode::render_fields_ui()
 void editor_mode::render_natural_slopes_ui()
 {
 	auto &settings{m_field};
+	ImGui::SeparatorText(STR_C("Track bed and slopes"));
+	render_track_bed_options();
+
 	ImGui::SeparatorText(STR_C("Natural slopes"));
 	auto &natural{m_natural};
 	ImGui::TextWrapped("%s", STR_C("The embankments and the cuttings of the formation modifiers not drawn with a ruler: the formation and the edges of the track bed "
@@ -543,7 +546,7 @@ void editor_mode::cut_out_field()
 		if (m_waves.on && apply_waves(patch.outline))
 			forget_ground();
 		m_waves = panel;
-		auto const name{patch.name};
+		auto const &name{patch.name};
 		patches[index] = patch;
 		if (false == patch.paint)
 		{
@@ -1055,7 +1058,7 @@ bool editor_mode::paint_patch(heightmap::surface_patch const &Patch)
 	return painted;
 }
 
-bool editor_mode::grass_choice(char const *Label, int &Choice)
+bool editor_mode::grass_choice(char const *Label, int &Choice) const
 {
 	auto const &kinds{m_streamer.grass_kinds()};
 	auto const name = [&](int const Value) {

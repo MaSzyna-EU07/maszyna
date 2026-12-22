@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "world/RoadBarrier.h"
+#include "world/levelgeometry.h"
 
 #include <algorithm>
 #include <charconv>
@@ -36,8 +37,6 @@ constexpr double spacer_height{0.2};
 constexpr double shortest_rail{0.25}; // a post isn't put where the barrier is lower than this part of its height
 constexpr double texture_length{2.0};
 
-glm::dvec3 const up{0.0, 1.0, 0.0};
-
 constexpr std::array<std::string_view, 3> side_names{"left", "right", "middle"};
 constexpr std::array<std::string_view, 3> kind_names{"wbeam", "wbeam2", "concrete"};
 constexpr std::array<std::string_view, 3> ending_names{"ramp", "flare", "cap"};
@@ -64,8 +63,7 @@ bool read_number(std::string_view const Text, float &Value)
 {
 	float value{0.f};
 	auto const *last{Text.data() + Text.size()};
-	auto const result{std::from_chars(Text.data(), last, value)};
-	if (result.ec != std::errc{} || result.ptr != last || false == std::isfinite(value))
+	if (auto const result{std::from_chars(Text.data(), last, value)}; result.ec != std::errc{} || result.ptr != last || false == std::isfinite(value))
 		return false;
 	Value = value;
 	return true;
@@ -191,12 +189,12 @@ profile end_profile(ending const Style, double const Part, double const Length)
 	return result;
 }
 
-// the direction away from the road, level
+// the direction away from the road, level: across the vertical at the axis, which is the y of the world on the plane only
 glm::dvec3 outwards(layout const &Layout, frame const &Frame)
 {
-	glm::dvec3 across{Frame.left.x, 0.0, Frame.left.z};
+	auto across{world_geometry::level_vector(Frame.position, Frame.left)};
 	if (glm::dot(across, across) < 1e-12)
-		across = glm::dvec3{1.0, 0.0, 0.0};
+		across = world_geometry::level_vector(Frame.position, glm::dvec3{1.0, 0.0, 0.0});
 	return glm::normalize(across) * (Layout.onleft ? 1.0 : -1.0);
 }
 
@@ -257,7 +255,9 @@ ring ring_at(layout const &Layout, double const Station)
 	ring result;
 	auto const frame{Layout.at(Station)};
 	auto const out{outwards(Layout, frame)};
-	auto const base{line_point(Layout, Station) + up * rail_middle(profile_at(Layout, Station).rise)};
+	auto const line{line_point(Layout, Station)};
+	auto const up{world_geometry::up_at(line)};
+	auto const base{line + up * rail_middle(profile_at(Layout, Station).rise)};
 	for (std::size_t idx = 0; idx < rail_shape.size(); ++idx)
 		result.points[idx] = base + out * rail_shape[idx].depth + up * rail_shape[idx].height;
 	result.along = static_cast<float>(Station / texture_length);
@@ -306,7 +306,7 @@ struct box
 void add_box(std::vector<world_vertex> &Output, box const &Box)
 {
 	std::array const base{Box.centre - Box.along - Box.across, Box.centre + Box.along - Box.across, Box.centre + Box.along + Box.across, Box.centre - Box.along + Box.across};
-	auto const rise{up * Box.height};
+	auto const rise{world_geometry::up_at(Box.centre) * Box.height};
 	auto const tall{static_cast<float>(Box.height / texture_length)};
 	for (std::size_t idx = 0; idx < base.size(); ++idx)
 	{
@@ -316,8 +316,7 @@ void add_box(std::vector<world_vertex> &Output, box const &Box)
 		side.texture = {glm::vec2{0.f, 0.f}, glm::vec2{0.1f, 0.f}, glm::vec2{0.1f, tall}, glm::vec2{0.f, tall}};
 		side.twosided = false;
 		// the sides look away from the middle of the box
-		auto const outside{0.5 * (base[idx] + base[next]) - Box.centre};
-		if (glm::dot(glm::cross(side.points[1] - side.points[0], side.points[3] - side.points[0]), outside) < 0.0)
+		if (auto const outside{0.5 * (base[idx] + base[next]) - Box.centre}; glm::dot(glm::cross(side.points[1] - side.points[0], side.points[3] - side.points[0]), outside) < 0.0)
 			std::swap(side.points[1], side.points[3]);
 		add_sheet(Output, side);
 	}
@@ -325,7 +324,7 @@ void add_box(std::vector<world_vertex> &Output, box const &Box)
 	lid.points = {base[0] + rise, base[1] + rise, base[2] + rise, base[3] + rise};
 	lid.texture = {glm::vec2{0.f, 0.f}, glm::vec2{0.1f, 0.f}, glm::vec2{0.1f, 0.1f}, glm::vec2{0.f, 0.1f}};
 	lid.twosided = Box.closed;
-	if (false == Box.closed && glm::cross(lid.points[1] - lid.points[0], lid.points[3] - lid.points[0]).y < 0.0)
+	if (false == Box.closed && world_geometry::rise_at(Box.centre, glm::cross(lid.points[1] - lid.points[0], lid.points[3] - lid.points[0])) < 0.0)
 		std::swap(lid.points[1], lid.points[3]);
 	add_sheet(Output, lid);
 	if (false == Box.closed)
@@ -342,11 +341,12 @@ void add_post(std::vector<world_vertex> &Output, layout const &Layout, double co
 		return;
 	auto const frame{Layout.at(Station)};
 	auto const out{outwards(Layout, frame)};
-	glm::dvec3 along{frame.tangent.x, 0.0, frame.tangent.z};
+	auto along{world_geometry::level_vector(frame.position, frame.tangent)};
 	if (glm::dot(along, along) < 1e-12)
 		return;
 	along = glm::normalize(along);
 	auto const foot{line_point(Layout, Station)};
+	auto const up{world_geometry::up_at(foot)};
 	auto const middle{rail_middle(rise)};
 	box post;
 	post.centre = foot + out * (rail_depth + post_gap + 0.5 * post_width) - up * post_depth;
@@ -453,9 +453,10 @@ std::vector<entry> flipped(std::vector<entry> const &Entries, double const Lengt
 	std::vector<entry> result;
 	for (auto const &item : Entries)
 	{
+		using enum side;
 		auto turned{item};
-		if (item.where != side::middle)
-			turned.where = (item.where == side::left ? side::right : side::left);
+		if (item.where != middle)
+			turned.where = (item.where == left ? right : left);
 		auto const end{end_of(item, Length)};
 		turned.from = (end >= Length - snap ? 0.f : static_cast<float>(Length - end));
 		turned.to = (item.from <= snap ? -1.f : static_cast<float>(Length - item.from));

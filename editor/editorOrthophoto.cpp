@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stb/stb_image.h"
 
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -96,15 +97,12 @@ std::string time_parameter(int Year)
 	year_month_day const today{floor<days>(system_clock::now())};
 	int year = Year;
 	unsigned month = 12;
-	int const thisyear = static_cast<int>(today.year());
-	if (year >= thisyear)
+	if (int const thisyear = static_cast<int>(today.year()); year >= thisyear)
 	{
 		year = thisyear;
 		month = static_cast<unsigned>(today.month());
 	}
-	char buffer[32];
-	std::snprintf(buffer, sizeof(buffer), "%04d-%02u-01", year, month);
-	return buffer;
+	return std::format("{:04}-{:02}-01", year, month);
 }
 
 std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Png)
@@ -135,7 +133,7 @@ fs::path cache_root()
 	if (root.empty())
 		root = fs::path{".cache"} / "geoportal";
 	static std::once_flag moved;
-	std::call_once(moved, [&]() {
+	std::call_once(moved, [&root]() {
 		auto const old{user_config_path(".cache")};
 		std::error_code ec;
 		if (old.empty() || false == fs::exists(old, ec))
@@ -263,7 +261,9 @@ bool fetch(http_client &Client, std::string const &Url, fs::path const &Path, st
 
 bool decode(std::vector<std::uint8_t> const &Data, image &Out, std::string &Error)
 {
-	int width{0}, height{0}, components{0};
+	int width{0};
+	int height{0};
+	int components{0};
 	// WMS GetMap is north-up. the texture loader sets a process-wide stb flip for OpenGL;
 	// pin this thread to no flip immediately before load so the first row stays north
 	stbi_set_flip_vertically_on_load_thread(0);
@@ -441,9 +441,7 @@ std::string url_encoded(std::string const &Text)
 			out += static_cast<char>(c);
 		else
 		{
-			char hex[4];
-			std::snprintf(hex, sizeof(hex), "%%%02X", c);
-			out += hex;
+			out += std::format("%{:02X}", c);
 		}
 	}
 	return out;
@@ -462,12 +460,11 @@ bool load_service(http_client &Client, editor_orthophoto::config const &Source, 
 	else if (url.back() != '?' && url.back() != '&')
 		url += '&';
 	// a style for each layer, the default one
-	auto const count{static_cast<std::size_t>(std::count(Source.layers.begin(), Source.layers.end(), ',')) + 1};
+	auto const count{static_cast<std::size_t>(std::ranges::count(Source.layers, ',')) + 1};
 	url += "SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&SRS=EPSG:2180&FORMAT=image/png&TRANSPARENT=TRUE&LAYERS=" + url_encoded(Source.layers) + "&STYLES=" + std::string(count - 1, ',') +
 	       "&WIDTH=" + std::to_string(Request.level) + "&HEIGHT=" + std::to_string(Request.level) + "&BBOX=" + std::to_string(east) + "," + std::to_string(north) + "," + std::to_string(east + size) + "," +
 	       std::to_string(north + size);
-	std::vector<std::uint8_t> data;
-	if (!fetch(Client, url, {}, data, Error, Stop) || !decode(data, Out, Error))
+	if (std::vector<std::uint8_t> data; !fetch(Client, url, {}, data, Error, Stop) || !decode(data, Out, Error))
 		return false;
 	for (std::size_t i = 3; i < Out.rgba.size(); i += 4)
 		if (Out.rgba[i] != 0)
@@ -495,14 +492,12 @@ editor_foreign::area tile_area(int const Ix, int const Iy, double const Size = e
 bool foreign_area(int const Ix, int const Iy)
 {
 	static std::map<std::pair<int, int>, bool> known;
-	static int generation{-1};
-	if (generation != editor_foreign::generation())
+	if (static int generation{-1}; generation != editor_foreign::generation())
 	{
 		known.clear();
 		generation = editor_foreign::generation();
 	}
-	auto const found{known.find({Ix, Iy})};
-	if (found != known.end())
+	if (auto const found{known.find({Ix, Iy})}; found != known.end())
 		return found->second;
 	auto const reached{editor_foreign::reaches(editor_foreign::kind::ortho, tile_area(Ix, Iy))};
 	known[{Ix, Iy}] = reached;
@@ -534,7 +529,8 @@ bool load_tile(http_client &Client, tile_request const &Request, image &Out, boo
 		// a map layer: its tiles alone, anywhere (its larger tiles at larger textures)
 		Empty = false;
 		auto const pixels{std::min(Request.level, hires_pixels)};
-		Out.width = Out.height = pixels;
+		Out.height = pixels;
+		Out.width = Out.height;
 		if (false == editor_foreign::layer(Client, Request.layer, area, pixels, Out.rgba, cache_root() / "foreign", Error, Stop))
 			return false;
 		if (std::none_of(Out.rgba.begin(), Out.rgba.end(), [](std::uint8_t const Value) { return Value != 0; }))
@@ -668,16 +664,18 @@ int clip_xz(glm::dvec3 const *In, int Count, glm::dvec3 *Out, int Axis, double L
 // height of triangle abc above (X,Z), if the vertical line through it hits the triangle
 bool triangle_height(glm::dvec3 const &A, glm::dvec3 const &B, glm::dvec3 const &C, double X, double Z, double &Out)
 {
-	double const ux = B.x - A.x, uz = B.z - A.z;
-	double const vx = C.x - A.x, vz = C.z - A.z;
+	double const ux = B.x - A.x;
+	double const uz = B.z - A.z;
+	double const vx = C.x - A.x;
+	double const vz = C.z - A.z;
 	double const den = ux * vz - vx * uz;
 	if (std::abs(den) < 1e-9)
 		return false;
-	double const wx = X - A.x, wz = Z - A.z;
+	double const wx = X - A.x;
+	double const wz = Z - A.z;
 	double const s = (wx * vz - vx * wz) / den;
 	double const t = (ux * wz - wx * uz) / den;
-	double constexpr epsilon{1e-9};
-	if (s < -epsilon || t < -epsilon || s + t > 1.0 + epsilon)
+	if (double constexpr epsilon{1e-9}; s < -epsilon || t < -epsilon || s + t > 1.0 + epsilon)
 		return false;
 	Out = A.y + s * (B.y - A.y) + t * (C.y - A.y);
 	return true;
@@ -690,7 +688,8 @@ double sample_heights(std::vector<float> const &Heights, double U, double V)
 	double const fy = std::clamp(V, 0.0, 1.0) * ground_grid;
 	int const ix = std::min(static_cast<int>(fx), ground_grid - 1);
 	int const iy = std::min(static_cast<int>(fy), ground_grid - 1);
-	double const tx = fx - ix, ty = fy - iy;
+	double const tx = fx - ix;
+	double const ty = fy - iy;
 	auto const at = [&](int X, int Y) { return static_cast<double>(Heights[static_cast<std::size_t>(Y) * (ground_grid + 1) + X]); };
 	double const top = at(ix, iy) + (at(ix + 1, iy) - at(ix, iy)) * tx;
 	double const bottom = at(ix, iy + 1) + (at(ix + 1, iy + 1) - at(ix, iy + 1)) * tx;
@@ -713,7 +712,7 @@ editor_orthophoto::~editor_orthophoto()
 {
 	// the scene geometry is left alone: on shutdown the region may already be gone
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_stop = true;
 		m_queue.clear();
 	}
@@ -869,22 +868,19 @@ std::string editor_orthophoto::cache_directory()
 
 bool editor_orthophoto::owns(gfx::geometry_handle const &Geometry)
 {
-	return Geometry.bank != 0 && std::find(scene_banks.begin(), scene_banks.end(), Geometry.bank) != scene_banks.end();
+	return Geometry.bank != 0 && std::ranges::find(scene_banks, Geometry.bank) != scene_banks.end();
 }
 
 std::string editor_orthophoto::mark(config const &Config, bool const Enabled, bool const Origin)
 {
 	// how the imagery is shown is the user's, kept with the editor (EditorSettings); the scenery keeps whether it's on and where the
 	// scenery lies
-	char text[256];
-	std::snprintf(text, sizeof(text), "on %d", Enabled ? 1 : 0);
-	std::string result{text};
+	std::string result{std::format("on {}", Enabled ? 1 : 0)};
 	if (false == Config.layer.empty())
 		result += " layer " + Config.layer;
 	if (Origin)
 	{
-		std::snprintf(text, sizeof(text), " origin %.2f %.2f", Config.north, Config.east);
-		result += text;
+		result += std::format(" origin {:.2f} {:.2f}", Config.north, Config.east);
 	}
 	return result;
 }
@@ -929,7 +925,7 @@ void editor_orthophoto::enabled(bool State)
 		release_tile(entry.second);
 	m_tiles.clear();
 	++m_generation; // results still in flight are now stale
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	m_done.clear();
 }
 
@@ -978,8 +974,8 @@ void editor_orthophoto::area(std::vector<glm::dvec2> Polygon)
 	if (false == m_area.empty() && m_config.layer.empty())
 	{
 		// the jobs for the tiles outside it forgotten, the tiles shown let go by the next update
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(), [&](job const &Job) { return 0 == m_area_tiles.count(Job.key); }), m_queue.end());
+		std::scoped_lock lock(m_mutex);
+		std::erase_if(m_queue, [&](job const &Job) { return false == m_area_tiles.contains(Job.key); });
 	}
 	restart_prefetch();
 }
@@ -987,7 +983,7 @@ void editor_orthophoto::area(std::vector<glm::dvec2> Polygon)
 void editor_orthophoto::area_paused(bool const Paused)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_prefetch_paused = Paused;
 	}
 	m_wakeup.notify_all();
@@ -1005,9 +1001,9 @@ void editor_orthophoto::restart_prefetch()
 		auto const dy{static_cast<long long>(Key.second) - centre.second};
 		return dx * dx + dy * dy;
 	};
-	std::sort(keys.begin(), keys.end(), [&](tile_key const &A, tile_key const &B) { return distance(A) < distance(B); });
+	std::ranges::sort(keys, [&](tile_key const &A, tile_key const &B) { return distance(A) < distance(B); });
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_prefetch = std::move(keys);
 		m_prefetch_next = 0;
 		m_prefetch_failed.clear();
@@ -1026,9 +1022,7 @@ std::vector<std::string> editor_orthophoto::area_lines(std::vector<glm::dvec2> c
 	lines.emplace_back("# the area the editor downloads the orthophoto and the terrain model in, PUWG 1992 easting northing");
 	for (auto const &point : Polygon)
 	{
-		char text[64];
-		std::snprintf(text, sizeof(text), "point %.2f %.2f", point.x, point.y);
-		lines.emplace_back(text);
+		lines.emplace_back(std::format("point {:.2f} {:.2f}", point.x, point.y));
 	}
 	return lines;
 }
@@ -1113,7 +1107,7 @@ void editor_orthophoto::detach_scene()
 void editor_orthophoto::cancel_pending()
 {
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_queue.clear();
 	}
 	// jobs already picked up by a worker still deliver their result, which is accepted if the tile is still wanted
@@ -1129,7 +1123,7 @@ void editor_orthophoto::clear_cache()
 	m_tiles.clear();
 	++m_generation;
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_done.clear();
 	}
 	std::error_code ec;
@@ -1145,7 +1139,7 @@ void editor_orthophoto::retry_failed()
 	}
 	// the tiles of the area which failed taken again
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		for (auto const &key : m_prefetch_failed)
 			m_prefetch.push_back(key);
 		m_prefetch_failed.clear();
@@ -1161,7 +1155,7 @@ editor_orthophoto::statistics editor_orthophoto::stats() const
 	out.uploads = m_uploads;
 	out.stale = m_stale;
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		out.area_cached = static_cast<int>(m_prefetch_cached.size());
 		out.area_failed = static_cast<int>(m_prefetch_failed.size());
 		out.area_paused = m_prefetch_paused;
@@ -1190,7 +1184,7 @@ int editor_orthophoto::first_level(tile const &Tile, int const Level)
 
 bool editor_orthophoto::outside_area(tile_key const &Key) const
 {
-	return false == m_area.empty() && 0 == m_area_tiles.count(Key);
+	return false == m_area.empty() && false == m_area_tiles.contains(Key);
 }
 
 int editor_orthophoto::level_for(int Distance, bool Hires)
@@ -1257,8 +1251,8 @@ void editor_orthophoto::release_tile(tile &Tile)
 void editor_orthophoto::schedule(tile_key const &Key, tile &Tile, int Level, std::uint8_t Alpha)
 {
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(), [&](job const &Job) { return Job.key == Key; }), m_queue.end());
+		std::scoped_lock lock(m_mutex);
+		std::erase_if(m_queue, [&](job const &Job) { return Job.key == Key; });
 		m_queue.push_back(job{Key, Level, Alpha, source{m_config.year, m_config.hires, m_config.layer, m_tile, m_config.service, m_config.layers}, m_generation.load()});
 	}
 	Tile.requested = Level;
@@ -1343,10 +1337,10 @@ std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::waiting() cons
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> result;
 	if (false == m_enabled)
 		return result;
-	for (auto const &entry : m_tiles)
-		if (entry.second.level == 0 && entry.second.requested > 0 && false == entry.second.empty)
+	for (auto const &[entryFirst, entrySecond] : m_tiles)
+		if (entrySecond.level == 0 && entrySecond.requested > 0 && false == entrySecond.empty)
 		{
-			glm::dvec2 const corner = tile_corner(entry.first);
+			glm::dvec2 const corner = tile_corner(entryFirst);
 			result.emplace_back(corner - glm::dvec2{tile_size}, corner);
 		}
 	return result;
@@ -1355,11 +1349,11 @@ std::vector<std::pair<glm::dvec2, glm::dvec2>> editor_orthophoto::waiting() cons
 std::vector<editor_orthophoto::area_square> editor_orthophoto::area_squares() const
 {
 	std::vector<area_square> result;
-	std::lock_guard<std::mutex> lock(m_mutex);
+	std::scoped_lock lock(m_mutex);
 	for (auto const &key : m_area_tiles)
 	{
 		glm::dvec2 const corner = tile_corner(key);
-		result.push_back({corner - glm::dvec2{tile_size}, corner, m_prefetch_cached.count(key) > 0 ? 1 : m_prefetch_failed.count(key) > 0 ? 2 : 0});
+		result.emplace_back(corner - glm::dvec2{tile_size}, corner, m_prefetch_cached.contains(key) ? 1 : m_prefetch_failed.contains(key) ? 2 : 0);
 	}
 	return result;
 }
@@ -1397,13 +1391,13 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 	Tile.unanswered.clear();
 
 	glm::dvec2 const corner = tile_corner(Key);
-	glm::dvec2 const min(corner.x - m_tile, corner.y - m_tile);
-	glm::dvec2 const max(corner.x, corner.y);
+	glm::dvec2 const tileMin(corner.x - m_tile, corner.y - m_tile);
+	glm::dvec2 const tileMax(corner.x, corner.y);
 	// the clipped surface is drawn only by the geometry in the scene. the overlay needs just the heights, and the heightmap
 	// terrain gives these straight away: its triangles (hundreds of thousands in a tile) aren't gathered for it
 	bool const surface = m_config.in_scene || !m_height;
 	std::vector<world_triangle> triangles;
-	m_ground(min, max, surface, triangles);
+	m_ground(tileMin, tileMax, surface, triangles);
 
 	int constexpr samples{ground_grid + 1};
 	double const step{m_tile / ground_grid};
@@ -1419,7 +1413,9 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 
 	for (auto const &triangle : triangles)
 	{
-		glm::dvec3 a = triangle[0], b = triangle[1], c = triangle[2];
+		glm::dvec3 a = triangle[0];
+		glm::dvec3 b = triangle[1];
+		glm::dvec3 c = triangle[2];
 		glm::dvec3 normal = glm::cross(b - a, c - a);
 		if (normal.y < 0.0)
 		{
@@ -1435,10 +1431,10 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 		{
 			glm::dvec3 polygon[8] = {a, b, c};
 			glm::dvec3 scratch[8];
-			int count = clip_xz(polygon, 3, scratch, 0, max.x, true);
-			count = clip_xz(scratch, count, polygon, 0, min.x, false);
-			count = clip_xz(polygon, count, scratch, 2, max.y, true);
-			count = clip_xz(scratch, count, polygon, 2, min.y, false);
+			int count = clip_xz(polygon, 3, scratch, 0, tileMax.x, true);
+			count = clip_xz(scratch, count, polygon, 0, tileMin.x, false);
+			count = clip_xz(polygon, count, scratch, 2, tileMax.y, true);
+			count = clip_xz(scratch, count, polygon, 2, tileMin.y, false);
 			for (int k = 1; k + 1 < count; ++k)
 			{
 				Tile.surface.push_back(polygon[0]);
@@ -1448,8 +1444,10 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 		}
 
 		// heightfield samples under the (whole) triangle, the highest surface wins
-		double const xlo = std::min({a.x, b.x, c.x}), xhi = std::max({a.x, b.x, c.x});
-		double const zlo = std::min({a.z, b.z, c.z}), zhi = std::max({a.z, b.z, c.z});
+		double const xlo = std::min({a.x, b.x, c.x});
+		double const xhi = std::max({a.x, b.x, c.x});
+		double const zlo = std::min({a.z, b.z, c.z});
+		double const zhi = std::max({a.z, b.z, c.z});
 		int const i0 = std::clamp(static_cast<int>(std::ceil((corner.x - xhi) / step)), 0, samples - 1);
 		int const i1 = std::clamp(static_cast<int>(std::floor((corner.x - xlo) / step)), 0, samples - 1);
 		int const j0 = std::clamp(static_cast<int>(std::ceil((corner.y - zhi) / step)), 0, samples - 1);
@@ -1482,7 +1480,7 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 	}
 
 	// holes (places without ground) take the average of their neighbours, spreading inwards
-	std::size_t missing = std::count(heights.begin(), heights.end(), no_height);
+	std::size_t missing = std::ranges::count(heights, no_height);
 	if (missing == heights.size())
 	{
 		// no ground at all yet: the heights of the terrain model it waits for, else those of the tiles beside along its edges
@@ -1506,7 +1504,7 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 		}
 		// nothing to go by yet: the tile stays flat at the layer height, and is sampled again when something comes
 		Tile.guessed = true;
-		missing = std::count(heights.begin(), heights.end(), no_height);
+		missing = std::ranges::count(heights, no_height);
 		if (missing == heights.size())
 			return;
 	}
@@ -1523,7 +1521,8 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 				int const offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 				for (auto const &offset : offsets)
 				{
-					int const x = i + offset[0], y = j + offset[1];
+					int const x = i + offset[0];
+					int const y = j + offset[1];
 					if (x < 0 || y < 0 || x >= samples || y >= samples)
 						continue;
 					float const neighbour = heights[static_cast<std::size_t>(y) * samples + x];
@@ -1541,12 +1540,12 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 		heights.swap(next);
 	}
 	Tile.heights = std::move(heights);
-	auto const range = std::minmax_element(Tile.heights.begin(), Tile.heights.end());
-	Tile.height_min = *range.first;
-	Tile.height_max = *range.second;
+	auto const heightRange = std::minmax_element(Tile.heights.begin(), Tile.heights.end());
+	Tile.height_min = *heightRange.first;
+	Tile.height_max = *heightRange.second;
 }
 
-void editor_orthophoto::remove_shape(tile &Tile)
+void editor_orthophoto::remove_shape(tile &Tile) const
 {
 	if (Tile.section == nullptr)
 		return;
@@ -1598,7 +1597,8 @@ void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 		vertex.normal = (draped && !Tile.heights.empty()) ? heights_normal(Tile.heights, vertex.texture.x, vertex.texture.y, m_tile) : glm::vec3(0.0f, 1.0f, 0.0f);
 		vertices.push_back(vertex);
 	};
-	double ylo, yhi;
+	double ylo;
+	double yhi;
 	if (draped)
 	{
 		vertices.reserve(Tile.surface.size());
@@ -1611,11 +1611,14 @@ void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 	{
 		// flat quad at the layer height, triangles facing up like the draped surface
 		double const y = m_config.height;
-		glm::dvec3 const nw(corner.x, y, corner.y), ne(corner.x - m_tile, y, corner.y);
-		glm::dvec3 const sw(corner.x, y, corner.y - m_tile), se(corner.x - m_tile, y, corner.y - m_tile);
+		glm::dvec3 const nw(corner.x, y, corner.y);
+		glm::dvec3 const ne(corner.x - m_tile, y, corner.y);
+		glm::dvec3 const sw(corner.x, y, corner.y - m_tile);
+		glm::dvec3 const se(corner.x - m_tile, y, corner.y - m_tile);
 		for (auto const &point : {nw, sw, ne, se, ne, sw})
 			add(point, 0.0);
-		ylo = yhi = y;
+		yhi = y;
+		ylo = yhi;
 	}
 
 	glm::dvec3 const centre(corner.x - m_tile * 0.5, (ylo + yhi) * 0.5, corner.y - m_tile * 0.5);
@@ -1720,16 +1723,16 @@ void editor_orthophoto::update_scene()
 	// vertices handed to the renderer per frame; at least one tile goes in every frame however large it is
 	std::size_t constexpr vertex_budget_scene{256u * 1024u};
 	std::size_t built{0};
-	for (auto &entry : m_tiles)
+	for (auto &[entryFirst, entrySecond] : m_tiles)
 	{
-		tile &t = entry.second;
+		tile &t = entrySecond;
 		if (t.section != nullptr && !t.scene_dirty)
 			continue;
 		if (t.level == 0 || t.empty)
 			continue;
 		if (m_config.drape && !t.grounded && m_ground)
 			continue; // wait for the ground fit; a shape already in place stays until then
-		build_shape(entry.first, t);
+		build_shape(entryFirst, t);
 		built += std::max<std::size_t>(t.capacity, 1);
 		if (built >= vertex_budget_scene)
 			break; // the rest next frame
@@ -1746,7 +1749,7 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 	{
 		result done;
 		{
-			std::lock_guard<std::mutex> lock(m_mutex);
+			std::scoped_lock lock(m_mutex);
 			if (m_done.empty())
 				break;
 			// a 4K tile only in a frame of its own: two in one frame would stall it twice as long
@@ -1766,7 +1769,7 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 	if (centre != m_camera_tile)
 	{
 		m_camera_tile = centre;
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_focus = centre;
 	}
 	int const radius = m_config.radius;
@@ -1797,8 +1800,8 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 	}
 	if (evicted)
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
-		m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(), [&](job const &Job) { return distance(Job.key) > radius; }), m_queue.end());
+		std::scoped_lock lock(m_mutex);
+		std::erase_if(m_queue, [&](job const &Job) { return distance(Job.key) > radius; });
 	}
 
 	// tiles which need (different) imagery
@@ -1879,7 +1882,7 @@ void editor_orthophoto::worker()
 		source prefetchsource;
 		std::uint32_t prefetchgeneration{0};
 		{
-			std::unique_lock<std::mutex> lock(m_mutex);
+			std::unique_lock lock(m_mutex);
 			// the nearest tile first, of the ones no other worker is on; none while enough workers are on tiles around the camera
 			auto const nearest = [&]() {
 				auto best = m_queue.end();
@@ -1933,7 +1936,7 @@ void editor_orthophoto::worker()
 				return;
 			if (!ok)
 				ErrorLog("Editor orthophoto: tile " + std::to_string(prefetch->second) + "_" + std::to_string(prefetch->first) + " of the download area failed: " + error);
-			std::lock_guard<std::mutex> lock(m_mutex);
+			std::scoped_lock lock(m_mutex);
 			if (prefetchgeneration == m_prefetch_generation)
 			{
 				if (ok)
@@ -1954,9 +1957,9 @@ void editor_orthophoto::worker()
 		std::string error;
 		tile_request const request{current.key.first, current.key.second, current.level, current.src.year, current.src.hires, current.src.layer, current.src.tile};
 		// a job of the same tile queued since: the tile wants another image now
-		stop_check const superseded = [&]() {
-			std::lock_guard<std::mutex> lock(m_mutex);
-			return std::any_of(m_queue.begin(), m_queue.end(), [&](job const &Job) { return Job.key == current.key; });
+		stop_check const superseded = [this, &current]() {
+			std::scoped_lock lock(m_mutex);
+			return std::ranges::any_of(m_queue, [&](job const &Job) { return Job.key == current.key; });
 		};
 		if (current.src.service.empty())
 			out.ok = load_tile(client, request, picture, out.empty, error, stopping, superseded);
@@ -1979,7 +1982,7 @@ void editor_orthophoto::worker()
 		out.pixels = std::move(picture.rgba);
 
 		{
-			std::lock_guard<std::mutex> lock(m_mutex);
+			std::scoped_lock lock(m_mutex);
 			m_done.push_back(std::move(out));
 			m_running.erase(current.key);
 			if (current.level >= hires_pixels)
@@ -2011,9 +2014,9 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 					return false;
 			return true;
 		};
-		return all([](glm::vec4 const &v) { return v.w < near_w; }) || all([&](glm::vec4 const &v) { return v.x > v.w * guard; }) ||
-		       all([&](glm::vec4 const &v) { return v.x < -v.w * guard; }) || all([&](glm::vec4 const &v) { return v.y > v.w * guard; }) ||
-		       all([&](glm::vec4 const &v) { return v.y < -v.w * guard; });
+		return all([](glm::vec4 const &v) { return v.w < near_w; }) || all([](glm::vec4 const &v) { return v.x > v.w * guard; }) ||
+		       all([](glm::vec4 const &v) { return v.x < -v.w * guard; }) || all([](glm::vec4 const &v) { return v.y > v.w * guard; }) ||
+		       all([](glm::vec4 const &v) { return v.y < -v.w * guard; });
 	};
 	// clip-space change per metre of height
 	glm::vec4 const up = ViewProjection * glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
@@ -2077,7 +2080,8 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 			for (int i = 0; i < side; ++i)
 			{
 				auto const index = static_cast<std::size_t>(j) * side + i;
-				float const u = i * segmentsize, v = j * segmentsize;
+				float const u = i * segmentsize;
+				float const v = j * segmentsize;
 				glm::vec4 const position = clip(u, v, height_at(i, j));
 				points[index] = {position, {u, v}};
 				codes[index] = static_cast<std::uint8_t>((position.w < near_w ? 1 : 0) | (position.x > position.w * guard ? 2 : 0) | (position.x < -position.w * guard ? 4 : 0) |
@@ -2118,10 +2122,10 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 				clip_vertex quad[4] = {points[corners[0]], points[corners[1]], points[corners[2]], points[corners[3]]};
 				clip_vertex buffer0[12], buffer1[12];
 				int count = clip_polygon(quad, 4, buffer0, [](glm::vec4 const &v) { return v.w - near_w; });
-				count = clip_polygon(buffer0, count, buffer1, [&](glm::vec4 const &v) { return v.w * guard - v.x; });
-				count = clip_polygon(buffer1, count, buffer0, [&](glm::vec4 const &v) { return v.w * guard + v.x; });
-				count = clip_polygon(buffer0, count, buffer1, [&](glm::vec4 const &v) { return v.w * guard - v.y; });
-				count = clip_polygon(buffer1, count, buffer0, [&](glm::vec4 const &v) { return v.w * guard + v.y; });
+				count = clip_polygon(buffer0, count, buffer1, [](glm::vec4 const &v) { return v.w * guard - v.x; });
+				count = clip_polygon(buffer1, count, buffer0, [](glm::vec4 const &v) { return v.w * guard + v.x; });
+				count = clip_polygon(buffer0, count, buffer1, [](glm::vec4 const &v) { return v.w * guard - v.y; });
+				count = clip_polygon(buffer1, count, buffer0, [](glm::vec4 const &v) { return v.w * guard + v.y; });
 				if (count < 3)
 					continue;
 
@@ -2170,7 +2174,7 @@ std::size_t editor_orthophoto::hurry(glm::dvec2 const &Min, glm::dvec2 const &Ma
 	// the tile of the camera as it is now: it isn't followed while the layer is off
 	m_camera_tile = camera_tile(Camera);
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_focus = m_camera_tile;
 	}
 	auto const a{camera_tile(glm::dvec3{Min.x, 0.0, Min.y})};
@@ -2190,7 +2194,7 @@ std::size_t editor_orthophoto::hurry(glm::dvec2 const &Min, glm::dvec2 const &Ma
 		}
 	auto const count{keys.size()};
 	{
-		std::lock_guard<std::mutex> lock(m_mutex);
+		std::scoped_lock lock(m_mutex);
 		m_urgent.clear();
 		m_urgent.insert(keys.begin(), keys.end());
 	}

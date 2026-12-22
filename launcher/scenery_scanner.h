@@ -2,8 +2,8 @@
 
 #include <filesystem>
 #include "interfaces/ITexture.h"
-#include "utilities/parser.h"
 #include "textures_scanner.h"
+#include "world/scenarioindex.h"
 
 struct dynamic_desc {
 	std::string name;
@@ -46,7 +46,7 @@ struct scenery_desc {
 	std::vector<std::pair<std::string, std::string>> links;
 	std::vector<trainset_desc> trainsets;
 
-	std::string title() {
+	std::string title() const {
 		if (!name.empty())
 			return name;
 		else
@@ -56,16 +56,16 @@ struct scenery_desc {
 
 class scenery_scanner {
 public:
-	scenery_scanner(ui::vehicles_bank &bank);
+	explicit scenery_scanner(ui::vehicles_bank &bank);
 
 	std::vector<scenery_desc> scenarios;
-	std::map<std::string, std::vector<scenery_desc*>> categories;
+	std::map<std::string, std::vector<scenery_desc*>, std::less<>> categories;
 
 	void scan();
 
 private:
 	void scan_scn(std::filesystem::path path);
-	void parse_trainset(cParser &parser);
+	void addTrainset(scenario_index::Trainset const &read);
 	void build_categories();
 
 	ui::vehicles_bank &bank;

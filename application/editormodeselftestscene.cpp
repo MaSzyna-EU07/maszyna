@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/editormode.h"
 #include "editor/editorSettings.hpp"
 #include "editor/editorGeometry.hpp"
+#include "editor/editorIncludeInfo.hpp"
 #include "application/application.h"
 #include "application/editoruilayer.h"
 #include "application/editorprojection.h"
@@ -39,12 +40,14 @@ http://mozilla.org/MPL/2.0/.
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include "editor/editorFormat.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
+#include "editor/sceneryJournal.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -52,12 +55,75 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+#include "application/editormodecatenary.h"
+#include "world/catenary_conversion.h"
+#include "world/catenary_scene.h"
+
+
+namespace
+{
+// the GLFW code of a key the selftest names: CTRL, ESC, DEL, ENTER, F10 or a letter; 0 for any other
+int selftest_key_code(std::string const &Key)
+{
+	if (Key.size() == 1 && Key[0] >= 'A' && Key[0] <= 'Z')
+		return GLFW_KEY_A + (Key[0] - 'A');
+	static std::map<std::string, int, std::less<>> const named{{"CTRL", GLFW_KEY_LEFT_CONTROL}, {"F10", GLFW_KEY_F10}, {"ESC", GLFW_KEY_ESCAPE}, {"DEL", GLFW_KEY_DELETE}, {"ENTER", GLFW_KEY_ENTER}};
+	auto const found{named.find(Key)};
+	return found == named.end() ? 0 : found->second;
+}
+
+// the layer of the file Name (relative to the scenery folder, as the layers panel lists it); null_handle for none
+scene::layer_handle selftest_layer(std::string_view const Name)
+{
+	for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+		if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
+			return static_cast<scene::layer_handle>(idx);
+	return null_handle;
+}
+
+// the old catenary of the scenery (the scenario file named, else the loaded one) turned into the entries of the new one, written into
+// Output with the problems after them
+void selftest_convert_catenary(std::string const &Output, std::string Scenery, std::string Prefix)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr)
+	{
+		WriteLog("SELFTEST catconvert: no catalogue of the cantilevers");
+		return;
+	}
+	if (Scenery.empty() || Scenery == "-")
+		Scenery = Global.SceneryFile;
+	if (Prefix.empty())
+		Prefix = catenary::conversion::PrefixOf(Scenery);
+	auto const result{catenary::conversion::Convert(Scenery, catenary::conversion::CatalogueOf(*catalog), catenary::conversion::FolderReader(Global.asCurrentSceneryPath), {Prefix, std::nullopt, {}})};
+	std::ofstream file{Output, std::ios::binary | std::ios::trunc};
+	for (auto const &line : result.lines)
+		file << line << "\r\n";
+	file << "\r\n";
+	for (auto const &line : catenary::conversion::ProblemLines(result))
+		file << line << "\r\n";
+	WriteLog(std::format("SELFTEST catconvert: {} files read, {} spans, {} pole includes; {} entries, {} spans taken out, {} definitions to take out, {} kinds of problems",
+	    result.files, result.spans, result.poles, result.lines.size(), result.convertedSpans, result.removed.size(), result.problems.size()));
+}
+} // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
+		return selftest_result::handled;
+	if (command == "catconvert")
+	{
+		std::string output;
+		std::string scenery;
+		std::string prefix;
+		words >> output >> scenery >> prefix;
+		selftest_convert_catenary(output, scenery, prefix);
+		return selftest_result::handled;
+	}
 	if (command == "camera")
 	{
 		glm::dvec3 from;
@@ -200,7 +266,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		{
 			if (track == nullptr || track->m_editorremoved)
 				continue;
-			auto &section{simulation::Region->section(track->location())};
+			auto const &section{simulation::Region->section(track->location())};
 			if (false == section.m_geometrycreated)
 				continue;
 			track->rebuild_geometry(section.m_geometrybank);
@@ -239,7 +305,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double to{0.0};
 		double step{0.1};
 		words >> name >> from >> to >> step;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 			return selftest_result::handled;
 		auto const side{sweep->definition().lateral >= 0.0 ? 1 : 0};
@@ -285,8 +351,8 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const head{vehicle->HeadPosition()};
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [&](int const End) {
-				auto const &coupler{vehicle->physics->Couplers[End]};
-				return coupler.Connected != nullptr ? coupler.Connected->Name + "/" + std::to_string(coupler.CouplingFlag.Bits()) : std::string{"-"};
+				auto const &endCoupler{vehicle->physics->Couplers[End]};
+				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -325,9 +391,9 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			auto const eased{t * t * (3.0 - 2.0 * t)};
 			auto const point{glm::mix(from, to, eased)};
 			expanded.push_back(format("mouse %.1f %.1f", point.x, point.y));
-			expanded.push_back("wait " + std::to_string(std::max(1, every)));
+			expanded.push_back(std::format("wait {}", std::max(1, every)));
 			if (shots == "shot")
-				expanded.push_back("screenshot");
+				expanded.emplace_back("screenshot");
 		}
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), expanded.begin(), expanded.end());
 		return selftest_result::handled;
@@ -345,6 +411,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		save();
 		return selftest_result::handled;
 	}
+	if (command == "exportscn")
+	{
+		// "Export to .scn" of the File menu, of a scenery whose maps the packages of the world source hold
+		WriteLog(std::string{"SELFTEST exportscn: "} + (exportScn() ? "exported" : "not exported"));
+		return selftest_result::handled;
+	}
 	if (command == "sourcecompilewait")
 	{
 		// the compiler the save started with world.source (and the runs after it) ends before the script goes on
@@ -356,19 +428,41 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "layermerge")
 	{
 		// the layer of the first file merged into the layer of the second, as the Merge button of the layers panel does
-		std::string source, target;
+		std::string source;
+		std::string target;
 		words >> source >> target;
-		auto const find = [](std::string const &Name) -> scene::layer_handle {
-			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
-				if (scene::Layers.layer(static_cast<scene::layer_handle>(idx)).name == Name)
-					return static_cast<scene::layer_handle>(idx);
-			return null_handle;
-		};
-		auto const from{find(source)};
-		auto const into{find(target)};
+		auto const from{selftest_layer(source)};
+		auto const into{selftest_layer(target)};
 		std::string reason;
 		auto const merged{from != null_handle && into != null_handle && scene::Layers.can_merge(from, into, reason) && scene::Layers.merge(from, into)};
 		WriteLog("SELFTEST layermerge " + source + " " + target + ": " + (merged ? std::string{"merged"} : "not merged " + reason));
+		return selftest_result::handled;
+	}
+	if (command == "layer")
+	{
+		// layer list | active <file> | lock <file> <0|1>: the layers listed, one made active or (un)locked as the layers panel does
+		std::string what;
+		std::string name;
+		words >> what >> name;
+		if (what == "list")
+		{
+			for (std::size_t idx = 1; idx <= scene::Layers.size(); ++idx)
+			{
+				auto const &each{scene::Layers.layer(static_cast<scene::layer_handle>(idx))};
+				WriteLog(std::format("SELFTEST layer {}: \"{}\"{}{}", idx, each.name, each.locked ? " locked" : "", scene::Layers.active() == static_cast<scene::layer_handle>(idx) ? " active" : ""));
+			}
+			return selftest_result::handled;
+		}
+		auto const handle{selftest_layer(name)};
+		if (handle != null_handle && what == "active")
+			scene::Layers.active(handle);
+		else if (handle != null_handle && what == "lock")
+		{
+			int locked{1};
+			words >> locked;
+			scene::Layers.locked(handle, locked != 0);
+		}
+		WriteLog(std::format("SELFTEST layer {} {}: {}", what, name, handle != null_handle ? "done" : "no such layer"));
 		return selftest_result::handled;
 	}
 	if (command == "ortho")
@@ -633,6 +727,10 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		double seconds{0.0};
 		words >> seconds;
 		Timer::set_time(Timer::GetTime() + seconds);
+		// the wind blows on with it, in the steps of a frame (the trees and the grass sway in it)
+		auto const steps{static_cast<int>(std::ceil(seconds * 30.0))};
+		for (int step = 0; step < steps; ++step)
+			simulation::Environment.StepWind(static_cast<float>(seconds / steps));
 		WriteLog(format("SELFTEST simtime %.3f", Timer::GetTime()));
 		return selftest_result::handled;
 	}
@@ -871,6 +969,25 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		WriteLog("SELFTEST selectinclude: " + (nearest != 0 ? *scene::Layers.instance(nearest).file : std::string{"none"}));
 		return selftest_result::handled;
 	}
+	if (command == "moveinclude" && m_instance != 0)
+	{
+		// the include selected moved on the plane by its parameters of the place (the second and the fourth), as its panel does
+		glm::dvec2 offset{0.0};
+		words >> offset.x >> offset.y;
+		std::string file;
+		std::vector<std::string> values;
+		if (false == editor_includes::parse_directive(scene::Layers.directive(m_instance), file, values) || values.size() < 4)
+		{
+			WriteLog("SELFTEST moveinclude: the directive of the include doesn't read");
+			return selftest_result::handled;
+		}
+		values[1] = format("%.3f", std::strtod(values[1].c_str(), nullptr) + offset.x);
+		values[3] = format("%.3f", std::strtod(values[3].c_str(), nullptr) + offset.y);
+		auto const directive{editor_includes::compose_directive(file, values)};
+		set_include_directive(m_instance, directive);
+		WriteLog("SELFTEST moveinclude: " + directive);
+		return selftest_result::handled;
+	}
 	if (command == "includeparam")
 	{
 		// a parameter of the selected include set, as its field in the panel sets it; logs the directive and its models shown
@@ -892,7 +1009,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	}
 	if (command == "modelbox")
 	{
-		auto *model{dynamic_cast<TAnimModel *>(m_node)};
+		auto const *model{dynamic_cast<TAnimModel *>(m_node)};
 		bend_source source;
 		if (model == nullptr || false == bend_source_of_selection(source))
 		{
@@ -911,7 +1028,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		for (auto const &item : probe.items())
 		{
 			auto const transform{source.transform * glm::scale(glm::dmat4(1.0), source.scale) * item.transform};
-			std::vector<TSubModel *> pending{item.model->GetSMRoot()};
+			std::vector pending{item.model->GetSMRoot()};
 			while (false == pending.empty())
 			{
 				auto *submodel{pending.back()};
@@ -948,8 +1065,13 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 			m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT, action == "press" ? GLFW_PRESS : GLFW_RELEASE);
 		else
 		{
-			auto const code{key == "CTRL" ? GLFW_KEY_LEFT_CONTROL : key == "F10" ? GLFW_KEY_F10 : key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z' ? GLFW_KEY_A + (key[0] - 'A') : 0};
-			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, mods == "ctrl" ? GLFW_MOD_CONTROL : 0);
+			auto const code{selftest_key_code(key)};
+			auto held{0};
+			if (mods == "ctrl")
+				held = GLFW_MOD_CONTROL;
+			else if (mods == "shift")
+				held = GLFW_MOD_SHIFT;
+			on_key(code, 0, action == "press" ? GLFW_PRESS : GLFW_RELEASE, held);
 		}
 		WriteLog(format("SELFTEST key %s %s %s: camera %.2f %.2f %.2f, key S %d, right button %d", key.c_str(), action.c_str(), mods.c_str(), Camera.Pos.x, Camera.Pos.y, Camera.Pos.z, static_cast<int>(input::keys[GLFW_KEY_S]), m_input.mouse.button(GLFW_MOUSE_BUTTON_RIGHT)));
 		return selftest_result::handled;
@@ -958,23 +1080,23 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *event{simulation::Events.FindEvent(name)};
-		if (event != nullptr)
-			simulation::Events.AddToQuery(event, nullptr);
-		WriteLog("SELFTEST event " + name + (event != nullptr ? " queued" : ": no such event"));
+		auto *namedEvent{simulation::Events.FindEvent(name)};
+		if (namedEvent != nullptr)
+			simulation::Events.AddToQuery(namedEvent, nullptr);
+		WriteLog("SELFTEST event " + name + (namedEvent != nullptr ? " queued" : ": no such event"));
 		return selftest_result::handled;
 	}
 	if (command == "eventrun")
 	{
 		std::string name;
 		words >> name;
-		auto *event{simulation::Events.FindEvent(name)};
-		if (event != nullptr)
+		auto *foundEvent{simulation::Events.FindEvent(name)};
+		if (foundEvent != nullptr)
 		{
-			event->init();
-			event->run();
+			foundEvent->init();
+			foundEvent->run();
 		}
-		WriteLog("SELFTEST eventrun " + name + (event != nullptr ? " run" : ": no such event"));
+		WriteLog("SELFTEST eventrun " + name + (foundEvent != nullptr ? " run" : ": no such event"));
 		return selftest_result::handled;
 	}
 	if (command == "channel")
@@ -1050,7 +1172,7 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		std::string name;
 		words >> name;
-		auto *cell{simulation::Memory.find(name)};
+		auto const *cell{simulation::Memory.find(name)};
 		WriteLog("SELFTEST memcell " + name + (cell != nullptr ? format(": %s %.1f %.1f", cell->Text().c_str(), cell->Value1(), cell->Value2()) : std::string{": none"}));
 		return selftest_result::handled;
 	}
@@ -1063,6 +1185,117 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	{
 		m_openscenery_asked = true;
 		std::snprintf(m_openscenery_search, sizeof(m_openscenery_search), "%s", "zz_");
+		return selftest_result::handled;
+	}
+	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it
+	if (command == "unsaved")
+	{
+		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
+		return selftest_result::handled;
+	}
+	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
+	if (command == "sceneryfiles")
+	{
+		auto const tracked{trackedFiles()};
+		WriteLog(std::format("SELFTEST sceneryfiles: {} files, {} folders", tracked.files.size(), tracked.folders.size()));
+		for (auto const &file : tracked.files)
+			WriteLog("SELFTEST sceneryfiles file: " + file);
+		for (auto const &folder : tracked.folders)
+			WriteLog("SELFTEST sceneryfiles folder: " + folder);
+		return selftest_result::handled;
+	}
+	// journalwaiting: the files the saves wrote which wait for the next version of the scenery
+	if (command == "journalwaiting")
+	{
+		auto const scenario{std::filesystem::path{Global.asCurrentSceneryPath} / std::filesystem::path{Global.SceneryFile}.lexically_normal()};
+		std::string list;
+		for (auto const &file : scenery_journal::Waiting(scenario))
+			list += (list.empty() ? "" : ", ") + file;
+		WriteLog("SELFTEST journalwaiting: " + list);
+		return selftest_result::handled;
+	}
+	// repository: File > Repository opened
+	if (command == "repository")
+	{
+		repositoryWindow.asked = true;
+		return selftest_result::handled;
+	}
+	// repositorywait: the window waited for until git or svn is done, then what it shows
+	if (command == "repositorywait")
+	{
+		if (repositoryWindow.asked || repositoryWindow.pending.valid())
+			return selftest_result::again;
+		auto const &state{repositoryWindow};
+		std::string tool{"none"};
+		if (state.repository.has_value())
+			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
+		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
+		for (auto const &entry : state.changes)
+			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
+		return selftest_result::handled;
+	}
+	// repositorypull, repositorypush: the buttons Pull (Update) and Push of the window
+	if (command == "repositorypull")
+	{
+		repositoryPull();
+		return selftest_result::handled;
+	}
+	if (command == "repositorypush")
+	{
+		repositoryPush();
+		return selftest_result::handled;
+	}
+	// repositorycommit <message>: the changes chosen in the window committed with the message
+	if (command == "repositorycommit")
+	{
+		std::getline(words >> std::ws, repositoryWindow.message);
+		repositoryCommit();
+		return selftest_result::handled;
+	}
+	// saveversion: File > Save version opened
+	if (command == "saveversion")
+	{
+		m_saveversion.asked = true;
+		return selftest_result::handled;
+	}
+	// type <text>: the text typed into the field which has the focus of the interface
+	if (command == "type")
+	{
+		std::string text;
+		std::getline(words >> std::ws, text);
+		ImGui::GetIO().AddInputCharactersUTF8(text.c_str());
+		return selftest_result::handled;
+	}
+	// leaveask: the program asked to close with changes not saved, as hold_quit() does it outside of a script
+	if (command == "leaveask")
+	{
+		m_leave_asked = true;
+		return selftest_result::handled;
+	}
+	// escape press|release: the Escape key as the windows of the interface get it (the key command gives it to the editor)
+	if (command == "escape")
+	{
+		std::string action;
+		words >> action;
+		ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, action != "release");
+		return selftest_result::handled;
+	}
+	// popups: which of the windows of the scenery are open
+	if (command == "popups")
+	{
+		WriteLog("SELFTEST popups: " + scenery_windows_text());
+		return selftest_result::handled;
+	}
+	// array <count>: an array of the selected model, made, or its count changed while it follows the settings
+	if (command == "array")
+	{
+		int count{2};
+		words >> count;
+		m_array.settings.count = count;
+		if (false == array_live())
+			make_array();
+		WriteLog(std::format("SELFTEST array: {} live={} {}", count, array_live() ? 1 : 0, m_array.status));
 		return selftest_result::handled;
 	}
 	if (command == "openscenery")
@@ -1082,10 +1315,18 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		if (false == name.empty())
 		{
 			auto const &records{switch_store::records()};
-			auto const known{std::find_if(records.begin(), records.end(), [&](switch_store::record const &Entry) { return Entry.name == name; })};
+			auto const known{std::ranges::find_if(records, [&](switch_store::record const &Entry) { return Entry.name == name; })};
 			what = known != records.end() ? format(": %s %s, %zu parts", known->kind.c_str(), switch_store::label(*known).c_str(), known->parts.size()) : ": no record " + name;
 		}
 		WriteLog("SELFTEST undo" + what);
+		return selftest_result::handled;
+	}
+	if (command == "treegenxclassic")
+	{
+		m_treegenx.scope = 1;
+		auto const start{std::chrono::steady_clock::now()};
+		treegenx_convert_classic();
+		WriteLog(std::format("SELFTEST treegenxclassic: {} in {:.2f} s", m_treegenx_status, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()));
 		return selftest_result::handled;
 	}
 	if (command == "redo")

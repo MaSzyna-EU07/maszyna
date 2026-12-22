@@ -38,8 +38,8 @@ void global_settings::LoadIniFile(std::string asFileName)
 	// initialize season data in case the main config file doesn't
 	std::tm const tm = local_tm(std::time(nullptr));
 
-	fMoveLight = tm.tm_yday + 1; // numer bieżącego dnia w roku
-	simulation::Environment.compute_season(fMoveLight);
+	fMoveLight = static_cast<float>(tm.tm_yday + 1); // numer bieżącego dnia w roku
+	simulation::Environment.compute_season(static_cast<int>(fMoveLight));
 
 	cParser parser(asFileName, cParser::buffer_FILE);
 	ConfigParse(parser);
@@ -234,7 +234,7 @@ bool global_settings::ConfigParseGeneral(cParser& Parser, const std::string& tok
     if (token == "execonexit")
     {
         ParseOne(Parser, exec_on_exit, 1);
-        std::replace(std::begin(exec_on_exit), std::end(exec_on_exit), '_', ' ');
+        std::ranges::replace(exec_on_exit, '_', ' ');
         return true;
     }
 
@@ -327,33 +327,13 @@ bool global_settings::ConfigParseAudio(cParser& Parser, const std::string& token
         return true;
     }
 
-    if (token == "sound.railsinging.volume")
+    // the tuning of the singing is no longer set here, but in the code: the values of these are read past
+    if (constexpr std::array<std::string_view, 5> retiredRailSinging{
+            "sound.railsinging.volume", "sound.railsinging.range", "sound.railsinging.full", "sound.railsinging.decay",
+            "sound.railsinging.nearboost"};
+        std::ranges::find(retiredRailSinging, token) != retiredRailSinging.end())
     {
-        ParseOneClamped(Parser, RailSingingVolume, 0.0, 2.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.range")
-    {
-        ParseOneClamped(Parser, RailSingingRange, 100.0, 5000.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.full")
-    {
-        ParseOneClamped(Parser, RailSingingFull, 0.0, 5000.0);
-        return true;
-    }
-
-    if (token == "sound.railsinging.decay")
-    {
-        ParseOneClamped(Parser, RailSingingDecay, 0.0, 0.2);
-        return true;
-    }
-
-    if (token == "sound.railsinging.nearboost")
-    {
-        ParseOneClamped(Parser, RailSingingNearBoost, 0.0, 20.0);
+        Parser.getTokens();
         return true;
     }
 
@@ -530,7 +510,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
         else if (GfxRenderer == "vulkan14")
             GfxRenderer = "vulkan";
 
-        // "null" draws nothing and loads no textures, for the test runs
+        // "null" draws nothing, for the test runs: it reads the materials and what the texture files say of them, with no texture made
         if ((GfxRenderer != "default") && (GfxRenderer != "vulkan") && (GfxRenderer != "null"))
         {
             // the legacy OpenGL 2.1 renderer ("legacy", "simple" and other values) and the NVRHI renderer ("experimental") were removed
@@ -918,10 +898,10 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         {
             std::tm const tm = local_tm(std::time(nullptr));
 
-            fMoveLight = tm.tm_yday + 1;
+            fMoveLight = static_cast<float>(tm.tm_yday + 1);
         }
 
-        simulation::Environment.compute_season(fMoveLight);
+        simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         return true;
     }
 
@@ -934,7 +914,7 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         {
             ScenarioDate = date;
             fMoveLight = (*yearday > 0 ? static_cast<float>(*yearday) : static_cast<float>(local_tm(std::time(nullptr)).tm_yday + 1));
-            simulation::Environment.compute_season(fMoveLight);
+            simulation::Environment.compute_season(static_cast<int>(fMoveLight));
         }
         else
             ErrorLog("Bad config: scenario.date \"" + date + "\" isn't a date DD.MM, nor today");
@@ -944,7 +924,13 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "seasons.wintertextures")
     {
         ParseOne(Parser, WinterTextures, 1, false);
-        simulation::Environment.compute_season(fMoveLight);
+        simulation::Environment.compute_season(static_cast<int>(fMoveLight));
+        return true;
+    }
+
+    if (token == "seasons.editorsummer")
+    {
+        ParseOne(Parser, EditorSummerTextures, 1, false);
         return true;
     }
 
@@ -1163,6 +1149,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "models.asyncload")
+    {
+        ParseOne(Parser, modelsAsyncLoad);
+        return true;
+    }
+
     if (token == "convertindexrange")
     {
         ParseOne(Parser, iConvertIndexRange, 1, false);
@@ -1180,6 +1172,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         ParseOne(Parser, world_binary, 1, false);
         return true;
     }
+    if (token == "world.binary.standalone")
+    {
+        ParseOne(Parser, world_binary_standalone, 1, false);
+        return true;
+    }
     if (token == "world.terrain")
     {
         ParseOne(Parser, world_terrain, 1, false);
@@ -1193,6 +1190,11 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
     if (token == "world.terrain.heights")
     {
         ParseOne(Parser, world_terrain_heights, 1, false);
+        return true;
+    }
+    if (token == "world.terrain.prefabs")
+    {
+        ParseOne(Parser, world_terrain_prefabs, 1, false);
         return true;
     }
     if (token == "gfx.terrain.far")
@@ -1485,6 +1487,12 @@ bool global_settings::ConfigParseSimulation(cParser& Parser, const std::string& 
         return true;
     }
 
+    if (token == "physics.collisions.road.yield")
+    {
+        ParseOne(Parser, collisionsRoadYield, 1);
+        return true;
+    }
+
     if (token == "physics.collisions")
     {
         // new: the crush of the ends past the buffers (physics/collision.h), old: the legacy rule, monitor: the legacy
@@ -1547,6 +1555,12 @@ bool global_settings::ConfigParseUI(cParser& Parser, const std::string& token)
     if (token == "ui.scale")
     {
         ParseOne(Parser, ui_scale, 1);
+        return true;
+    }
+
+    if (token == "ui.timetable.dark")
+    {
+        ParseOne(Parser, ui_timetable_dark, 1);
         return true;
     }
 
@@ -2144,6 +2158,12 @@ void global_settings::ConfigParse(cParser& Parser, config_source const Source)
         if (ConfigParse_gfx_lamps(Parser, token))
             continue;
 
+        if (ConfigParse_ravens(Parser, token))
+            continue;
+
+        if (ConfigParse_sparrows(Parser, token))
+            continue;
+
         if (ConfigParseGeneral(Parser, token))
             continue;
 
@@ -2393,6 +2413,26 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> treegenx_classic;
     }
+    else if (Token == "treegenx.shadowlod")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_shadowlod;
+    }
+    else if (Token == "treegenx.lodfade")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenx_lodfade;
+    }
+    else if (Token == "gfx.wind.gusts")
+    {
+        Parser.getTokens(1);
+        Parser >> gfxWindGusts;
+    }
+    else if (Token == "treegenx.detail")
+    {
+        Parser.getTokens(1);
+        Parser >> treegenxDetail;
+    }
     else if (Token == "gfx.gpucull.bucketrange")
     {
         Parser.getTokens(1);
@@ -2437,6 +2477,21 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_grass_classic;
+    }
+    else if (Token == "gfx.grass.ground")
+    {
+        Parser.getTokens(1);
+        Parser >> grassGround;
+    }
+    else if (Token == "gfx.grass.far")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_far;
+    }
+    else if (Token == "gfx.grass.light")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_grass_light;
     }
     else if (Token == "gfx.grass.distance")
     {
@@ -2613,6 +2668,11 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
         Parser.getTokens(1);
         Parser >> gfx_shadergamma;
     }
+    else if (Token == "gfx.retina")
+    {
+        Parser.getTokens(1);
+        Parser >> gfxRetina;
+    }
     else if (Token == "gfx.shaders.binaries")
     {
         Parser.getTokens(1);
@@ -2644,6 +2704,18 @@ global_settings::ConfigParse_gfx( cParser &Parser, std::string_view const Token 
     {
         Parser.getTokens(1);
         Parser >> gfx_shadow_sdsm;
+    }
+    else if (Token == "gfx.shadow.cascade.interval")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_shadow_cascade_interval;
+        gfx_shadow_cascade_interval = std::clamp(gfx_shadow_cascade_interval, 1, 8);
+    }
+    else if (Token == "gfx.shadow.smallcasters")
+    {
+        Parser.getTokens(1);
+        Parser >> gfx_shadow_smallcasters;
+        gfx_shadow_smallcasters = std::clamp(gfx_shadow_smallcasters, 0.f, 16.f);
     }
     else if (Token == "gfx.shadow.sdsm.split")
     {
@@ -2922,7 +2994,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_dlss_native = false;
         gfxFsrNative = false;
         if( mode == "taa" ) {
@@ -2957,7 +3029,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string preset;
         Parser >> preset;
-        std::transform( preset.begin(), preset.end(), preset.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( preset, preset.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_dlss_preset = ( preset == "j" ) ? 10 : ( preset == "k" ) ? 11 : ( preset == "l" ) ? 12 : ( preset == "m" ) ? 13 : 0;
         if( ( gfx_dlss_preset == 0 ) && ( preset != "default" ) ) {
             ErrorLog( "Bad config: unknown gfx.dlss.preset \"" + preset + "\", expected default, j, k, l or m" ); } }
@@ -2968,7 +3040,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_framegeneration = ( mode == "x2" || mode == "on" || mode == "yes" || mode == "2" ) ? 2 : ( mode == "x3" || mode == "3" ) ? 3 : ( mode == "x4" || mode == "4" ) ? 4 : 1;
         if( ( gfx_framegeneration == 1 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "1" ) ) {
             ErrorLog( "Bad config: unknown gfx.framegeneration \"" + mode + "\", expected off, x2, x3 or x4" ); } }
@@ -2976,7 +3048,7 @@ global_settings::ConfigParse_gfx_sky( cParser &Parser, std::string_view const To
         Parser.getTokens( 1 );
         std::string mode;
         Parser >> mode;
-        std::transform( mode.begin(), mode.end(), mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
+        std::ranges::transform( mode, mode.begin(), []( unsigned char c ) { return static_cast<char>( std::tolower( c ) ); } );
         gfx_reflex = ( mode == "on" || mode == "yes" || mode == "1" ) ? 1 : ( mode == "boost" || mode == "2" ) ? 2 : 0;
         if( ( gfx_reflex == 0 ) && ( mode != "off" ) && ( mode != "no" ) && ( mode != "0" ) ) {
             ErrorLog( "Bad config: unknown gfx.reflex \"" + mode + "\", expected off, on or boost" ); } }
@@ -3039,6 +3111,46 @@ global_settings::ConfigParse_gfx_lamps( cParser &Parser, std::string_view const 
     else if( Token == "gfx.lights.glare.fade" ) {
         Parser.getTokens( 1 );
         Parser >> gfx_lights_glare_fade; }
+    else { return false; }
+
+    return true;
+}
+
+// the ravens in the sky (world/ravens.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+bool
+global_settings::ConfigParse_ravens( cParser &Parser, std::string_view const Token ) {
+
+    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
+        Parser.getTokens( 1 );
+        Parser >> Value;
+        Value = std::clamp( Value, Min, Max ); };
+
+    if( Token == "ravens" ) {
+        Parser.getTokens( 1 );
+        Parser >> ravens; }
+    else if( Token == "ravens.maxflocks" ) { readvalue( ravens_maxflocks, 1.0f, 10.0f ); }
+    else if( Token == "ravens.flocksize" ) { readvalue( ravens_flocksize, 2.0f, 20.0f ); }
+    else if( Token == "ravens.interval" ) { readvalue( ravens_interval, 5.0f, 600.0f ); }
+    else { return false; }
+
+    return true;
+}
+
+// the sparrows at the tracks (world/sparrows.cpp); apart from ConfigParse_gfx_sky, whose chain of the keys is as long as MSVC takes
+bool
+global_settings::ConfigParse_sparrows( cParser &Parser, std::string_view const Token ) {
+
+    auto const readvalue = [&Parser]( float &Value, float const Min, float const Max ) {
+        Parser.getTokens( 1 );
+        Parser >> Value;
+        Value = std::clamp( Value, Min, Max ); };
+
+    if( Token == "sparrows" ) {
+        Parser.getTokens( 1 );
+        Parser >> sparrows; }
+    else if( Token == "sparrows.flushchance" ) { readvalue( sparrows_flushchance, 0.0f, 1.0f ); }
+    else if( Token == "sparrows.crossinterval" ) { readvalue( sparrows_crossinterval, 0.0f, 100000.0f ); }
+    else if( Token == "sparrows.crosschance" ) { readvalue( sparrows_crosschance, 0.0f, 1.0f ); }
     else { return false; }
 
     return true;
@@ -3127,11 +3239,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "sound.volume.positional", EnvironmentPositionalVolume );
     export_as_text( Output, "sound.volume.ambient", EnvironmentAmbientVolume );
     export_as_text( Output, "sound.railsinging", RailSinging );
-    export_as_text( Output, "sound.railsinging.volume", RailSingingVolume );
-    export_as_text( Output, "sound.railsinging.range", RailSingingRange );
-    export_as_text( Output, "sound.railsinging.full", RailSingingFull );
-    export_as_text( Output, "sound.railsinging.decay", RailSingingDecay );
-    export_as_text( Output, "sound.railsinging.nearboost", RailSingingNearBoost );
     export_as_text( Output, "sound.asyncload", AudioAsyncLoad );
     export_as_text( Output, "fmradio.enabled", fmradio_enabled );
     export_as_text( Output, "fmradio.cleansound", fmradio_cleansound );
@@ -3223,6 +3330,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         export_as_text( Output, "scenario.date", ScenarioDate );
     }
     export_as_text( Output, "seasons.wintertextures", WinterTextures );
+    export_as_text( Output, "seasons.editorsummer", EditorSummerTextures );
     {
         std::array<char const *, 5> const weathermodes { "scenery", "manual", "auto", "preset", "live" };
         export_as_text( Output, "weather.mode", std::string{ weathermodes[ static_cast<std::size_t>( WeatherMode ) ] } );
@@ -3266,6 +3374,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "physics.collisions.flank", collisions_flank );
     export_as_text( Output, "physics.collisions.road", collisionsRoad );
     export_as_text( Output, "physics.collisions.road.junctions", collisionsRoadJunctions );
+    export_as_text( Output, "physics.collisions.road.yield", collisionsRoadYield );
     export_as_text( Output, "physics.bufferstops", std::string{ name_of( buffer_stops ) } );
     export_as_text( Output, "crashdamage", crash_damage );
     export_as_text( Output, "ai.brakesetting.cw1", AIBrakeSettingCw1 );
@@ -3309,12 +3418,15 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.reflex", std::string{ gfx_reflex == 2 ? "boost" : gfx_reflex == 1 ? "on" : "off" } );
     export_as_text( Output, "latitude", fLatitudeDeg );
     export_as_text( Output, "convertmodels", iConvertModels );
+    export_as_text( Output, "models.asyncload", modelsAsyncLoad );
     export_as_text( Output, "convertindexrange", iConvertIndexRange );
     export_as_text( Output, "file.binary.terrain", file_binary_terrain );
     export_as_text( Output, "world.binary", world_binary );
+    export_as_text( Output, "world.binary.standalone", world_binary_standalone );
     export_as_text( Output, "world.terrain", world_terrain );
     export_as_text( Output, "world.streaming", world_streaming );
     export_as_text( Output, "world.terrain.heights", world_terrain_heights );
+    export_as_text( Output, "world.terrain.prefabs", world_terrain_prefabs );
     export_as_text( Output, "gfx.terrain.far", gfx_terrain_far );
     export_as_text( Output, "world.source", world_source );
     export_as_text( Output, "world.chunks", world_chunks );
@@ -3386,6 +3498,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
         << UITextColor.g * 255 << " "
         << UITextColor.b * 255 << "\n";
     export_as_text( Output, "ui.bg.opacity", UIBgOpacity );
+    export_as_text( Output, "ui.timetable.dark", ui_timetable_dark );
     export_as_text( Output, "ui.fontsize", ui_fontsize );
     export_as_text( Output, "ui.scale", ui_scale );
     export_as_text( Output, "ui.viewports", ui_viewports );
@@ -3509,6 +3622,10 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "treegenx.season", treegenx_season );
     export_as_text( Output, "treegenx.generate", treegenx_generate );
     export_as_text( Output, "treegenx.classic", treegenx_classic );
+    export_as_text( Output, "treegenx.shadowlod", treegenx_shadowlod );
+    export_as_text( Output, "treegenx.lodfade", treegenx_lodfade );
+    export_as_text( Output, "gfx.wind.gusts", gfxWindGusts );
+    export_as_text( Output, "treegenx.detail", treegenxDetail );
     export_as_text( Output, "gfx.gpucull.bucketrange", gfx_gpucull_bucketrange );
     export_as_text( Output, "gfx.gpucull.walkcache", gfx_gpucull_walkcache );
     export_as_text( Output, "gfx.geometry.shared", gfx_geometry_shared );
@@ -3518,6 +3635,9 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.depthprepass.replay", gfx_depthprepass_replay );
     export_as_text( Output, "gfx.grass", gfx_grass );
     export_as_text( Output, "gfx.grass.classic", gfx_grass_classic );
+    export_as_text( Output, "gfx.grass.ground", grassGround );
+    export_as_text( Output, "gfx.grass.far", gfx_grass_far );
+    export_as_text( Output, "gfx.grass.light", gfx_grass_light );
     export_as_text( Output, "gfx.grass.distance", gfx_grass_distance );
     export_as_text( Output, "gfx.grass.fadedistance", gfx_grass_fadedistance );
     export_as_text( Output, "gfx.grass.density", gfx_grass_density );
@@ -3544,6 +3664,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.skippipeline", gfx_skippipeline );
     export_as_text( Output, "gfx.extraeffects", gfx_extraeffects );
     export_as_text( Output, "gfx.shadergamma", gfx_shadergamma );
+    export_as_text( Output, "gfx.retina", gfxRetina );
     export_as_text( Output, "gfx.shaders.binaries", gfx_shader_binaries );
     export_as_text( Output, "gfx.gldebug", gfx_gldebug );
     export_as_text( Output, "gfx.vulkan.device", gfx_vulkan_device );
@@ -3560,6 +3681,8 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "gfx.shadow.rank.cutoff", gfx_shadow_rank_cutoff );
     export_as_text( Output, "gfx.shadow.sdsm", gfx_shadow_sdsm );
     export_as_text( Output, "gfx.shadow.sdsm.split", gfx_shadow_sdsm_split );
+    export_as_text( Output, "gfx.shadow.cascade.interval", gfx_shadow_cascade_interval );
+    export_as_text( Output, "gfx.shadow.smallcasters", gfx_shadow_smallcasters );
     export_as_text( Output, "gfx.ambient.sh", gfx_ambient_sh );
     export_as_text( Output, "gfx.ambient.sh.strength", gfx_ambient_sh_strength );
     export_as_text( Output, "gfx.ambient.groundalbedo", gfx_ambient_groundalbedo );
@@ -3645,6 +3768,14 @@ global_settings::export_as_text( std::ostream &Output ) const {
     export_as_text( Output, "deer.hornrange", deer_hornrange );
     export_as_text( Output, "deer.reactiontime", deer_reactiontime );
     export_as_text( Output, "deer.reactiondistance", deer_reactiondistance );
+    export_as_text( Output, "sparrows", sparrows );
+    export_as_text( Output, "sparrows.flushchance", sparrows_flushchance );
+    export_as_text( Output, "sparrows.crossinterval", sparrows_crossinterval );
+    export_as_text( Output, "sparrows.crosschance", sparrows_crosschance );
+    export_as_text( Output, "ravens", ravens );
+    export_as_text( Output, "ravens.maxflocks", ravens_maxflocks );
+    export_as_text( Output, "ravens.flocksize", ravens_flocksize );
+    export_as_text( Output, "ravens.interval", ravens_interval );
     export_as_text( Output, "gfx.lights.shadows", std::string{ gfx_lights_shadows == 3 ? "high" : gfx_lights_shadows == 2 ? "medium" : gfx_lights_shadows == 1 ? "low" : "no" } );
     export_as_text( Output, "gfx.lights.shadows.cab", gfx_lights_shadows_cab );
     export_as_text( Output, "gfx.lights.shadows.lamps", gfx_lights_shadows_lamps );

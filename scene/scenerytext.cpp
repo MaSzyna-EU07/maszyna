@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <locale>
 #include <sstream>
 #include <string_view>
+#include <format>
 
 namespace scene::scenery_text
 {
@@ -140,10 +141,7 @@ std::vector<text_token> tokenize(std::string const &Text)
 
 std::string number(double const Value)
 {
-	std::ostringstream converter;
-	converter.imbue(std::locale::classic());
-	converter << std::fixed << std::setprecision(3) << Value;
-	auto text{converter.str()};
+	auto text{std::format("{:.3f}", Value)};
 	return text == "-0.000" ? "0.000" : text;
 }
 
@@ -304,7 +302,7 @@ void ensure_newline(std::string &Text, std::string_view const Eol)
 	}
 }
 
-std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string> const &Kinds)
+std::vector<source_span> node_definitions(std::string const &Text, std::set<std::string, std::less<>> const &Kinds)
 {
 	std::vector<source_span> result;
 	TokenScanner scanner{Text};

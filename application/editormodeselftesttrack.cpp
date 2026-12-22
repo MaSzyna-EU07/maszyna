@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/Sweep.h"
 #include "input/keyboardinput.h"
 #include "launcher/textures_scanner.h"
+#include <format>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
@@ -105,7 +106,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string name;
 		double station{0.0};
 		words >> name >> station;
-		auto *sweep{simulation::Sweeps.find(name)};
+		auto const *sweep{simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST profile: no such sweep");
@@ -272,7 +273,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		words >> index;
 		if (index < 0 || index >= static_cast<int>(m_route.design.vertices.size()))
 		{
-			WriteLog("SELFTEST " + command + ": no vertex " + std::to_string(index));
+			WriteLog(std::format("SELFTEST {}: no vertex {}", command, index));
 			return selftest_result::handled;
 		}
 		auto &vertex{m_route.design.vertices[index]};
@@ -292,6 +293,24 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		for (auto const &error : m_route.result.errors)
 			errors += " " + error;
 		WriteLog(format("SELFTEST %s: valid %d, %zu elements, extension %.3f / %.3f", command.c_str(), m_route.result.valid ? 1 : 0, m_route.result.elements.size(), m_route.result.start_extension, m_route.result.end_extension) + errors);
+		return selftest_result::handled;
+	}
+	if (command == "routefit")
+	{
+		// as the button fitting every curve to the points clicked, or to the old track where none are kept
+		auto fitted{0};
+		for (int i = 0; i < static_cast<int>(m_route.design.vertices.size()); ++i)
+			fitted += route_hold_clicks(i) ? 1 : 0;
+		route_update();
+		route_measure_clicks();
+		auto worst{0.0};
+		for (auto const &state : m_route.click_states)
+			if (false == state.corner && std::abs(state.offset) <= 3.0)
+				worst = std::max(worst, std::abs(state.offset));
+		WriteLog(format("SELFTEST routefit: %d of %zu curves fitted to %zu points (%s), at most %.3f m off them, valid %d", fitted, m_route.design.vertices.size(), route_kept_points().size(), m_route.clicks.empty() ? "old track" : "clicked", worst,
+		                m_route.result.valid ? 1 : 0));
+		for (auto const &v : m_route.design.vertices)
+			WriteLog(format("SELFTEST routefit vertex: R %.3f L %.1f / %.1f cant %.1f", v.radius, v.transition_in, v.transition_out, v.cant));
 		return selftest_result::handled;
 	}
 	if (command == "routeplain")
@@ -479,7 +498,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 	if (command == "vprofilezoom")
 	{
 		// the plot of the open profile from one chainage to another, the heights exaggerated as given (0: fitted)
-		double from{0.0}, to{100.0}, exaggeration{0.0};
+		double from{0.0};
+		double to{100.0};
+		double exaggeration{0.0};
 		words >> from >> to >> exaggeration;
 		m_profile.view_from = from;
 		m_profile.view_to = to;
@@ -536,7 +557,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			points[i].y = found[i] != 0 ? heights[i] : 0.0;
 		m_tape = {true, points, points.empty() ? glm::dvec3{0.0} : points.back()};
 		auto readout{tape_readout()};
-		std::replace(readout.begin(), readout.end(), '\n', '|');
+		std::ranges::replace(readout, '\n', '|');
 		WriteLog("SELFTEST tape: " + readout);
 		m_tape = {};
 		return selftest_result::handled;
@@ -591,7 +612,10 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string issues;
 		for (auto const &issue : state.issues)
 			issues += std::string{issue.error ? " | error: " : " | "} + issue.text;
-		double low{0.0}, high{0.0}, at_low{0.0}, at_high{0.0};
+		double low{0.0};
+		double high{0.0};
+		double at_low{0.0};
+		double at_high{0.0};
 		for (auto const &sample : state.samples)
 		{
 			auto const off{sample.position.y - profile::elevation(state.line, sample.chainage)};
@@ -722,8 +746,9 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		if (corridor > 0.0)
 			m_infra.corridor = static_cast<float>(corridor);
 		infra_recognize();
-		std::map<std::string, int> kinds, groups;
-		std::map<std::string, std::pair<int, std::string>> unknown;
+		std::map<std::string, int, std::less<>> kinds;
+		std::map<std::string, int, std::less<>> groups;
+		std::map<std::string, std::pair<int, std::string>, std::less<>> unknown;
 		for (auto const &candidate : m_infra.candidates)
 		{
 			auto const &binding{candidate.binding};
@@ -755,7 +780,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::vector<std::pair<int, std::string>> sorted;
 		for (auto const &[name, entry] : unknown)
 			sorted.emplace_back(entry.first, name + " (e.g. " + entry.second + " off the axis)");
-		std::sort(sorted.begin(), sorted.end(), [](auto const &A, auto const &B) { return A.first > B.first; });
+		std::ranges::sort(sorted, [](auto const &A, auto const &B) { return A.first > B.first; });
 		for (std::size_t i = 0; i < sorted.size() && static_cast<int>(i) < top; ++i)
 			WriteLog(format("SELFTEST infrascan unknown %d x %s", sorted[i].first, sorted[i].second.c_str()));
 		WriteLog(format("SELFTEST infrascan: %zu files the rules don't know", sorted.size()));
@@ -767,9 +792,11 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			{
 				std::string kind;
 				std::string group;
-				std::vector<double> offsets, heights, turns;
+				std::vector<double> offsets;
+				std::vector<double> heights;
+				std::vector<double> turns;
 			};
-			std::map<std::string, use> uses;
+			std::map<std::string, use, std::less<>> uses;
 			for (auto const &candidate : m_infra.candidates)
 			{
 				auto const &binding{candidate.binding};
@@ -843,7 +870,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 				}
 			}
 		}
-		std::size_t joints{0}, wrong{0};
+		std::size_t joints{0};
+		std::size_t wrong{0};
 		for (std::size_t a = 0; a < ends.size(); ++a)
 			for (std::size_t b = a + 1; b < ends.size(); ++b)
 			{
@@ -944,7 +972,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		else
 		{
 			std::vector<std::pair<TTrack *, editor_track::state>> states{{chosen, editor_track::capture(*chosen)}};
-			std::vector<TTrack *> moved{chosen};
+			std::vector moved{chosen};
 			auto const &path{chosen->m_paths.front()};
 			for (auto const &end : {path.points[segment_data::point::start], path.points[segment_data::point::end]})
 				for (auto *neighbour : {chosen->trPrev, chosen->trNext})
@@ -964,7 +992,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			editor_track::translate(*chosen, offset);
 			editor_track::commit(moved);
 			push_track_snapshot(std::move(states), {});
-			WriteLog("SELFTEST nudgekind: " + chosen->name() + " moved with " + std::to_string(moved.size() - 1) + " joined ends");
+			WriteLog(std::format("SELFTEST nudgekind: {} moved with {} joined ends", chosen->name(), moved.size() - 1));
 		}
 		return selftest_result::handled;
 	}

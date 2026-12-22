@@ -6,6 +6,7 @@ layout(location = 4) in vec4 f_clip_pos;
 layout(location = 5) in vec4 f_clip_future_pos;
 
 #include "common.glsl"
+#include "lod_fade.glsl"
 
 #pragma param(color, 0, 0, 4, diffuse)
 #pragma param(diffuse, 1, 0, 1, diffuse)
@@ -25,11 +26,15 @@ layout(location = 1) out vec4 out_motion;
 
 void main()
 {
+	lod_fade_test();
 	vec4 tex_color = surface_texture(diffuse, f_coord);
 
 	bool alphatestfail = ( opacity >= 0.0 ? (tex_color.a < opacity) : (tex_color.a >= -opacity) );
 	if(alphatestfail)
 		discard;
+	// a leaf of a tree in more detail in the shade of its tree (tree_tint(), vertex.vert)
+	if ((swaying > 0.5) && (UserData.w < -0.5))
+		tex_color.rgb *= UserData.rgb;
 	snow_foliage_from(diffuse, f_coord);
 //	if (tex_color.a < opacity)
 //		discard;

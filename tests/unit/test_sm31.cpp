@@ -34,7 +34,7 @@ using test::vehicle;
 
 namespace {
 
-constexpr test::track level{0.15, 0.0};
+test::track const level{0.15, 0.0};
 
 // started up the way the driver does it, the brakes released and the direction forward
 void get_going(test::driven const &Driven) {
@@ -361,7 +361,7 @@ void hold_speed(test::driven const &Driven, double const Speed, double const Sec
 
 // standing on a rig: the wheels kept from slipping, as the book measures the current of the short circuit with the
 // locomotive braked
-constexpr test::track rig{0.6, 0.0};
+test::track const rig{0.6, 0.0};
 
 // the controller up to full power with the speed held
 void notch_up_held(test::driven const &Driven, double const Speed, test::track const &Track = level) {
@@ -634,7 +634,7 @@ TEST_CASE("sm31 driven: with a train of 1000 t at full power from rest") {
 	for (int i = 0; i < 20; ++i) {
 		train.add(definition::load("wagon").set("Param", "M", 50000));
 	}
-	auto &loco{train[0]};
+	auto const &loco{train[0]};
 	auto const driven{test::driving(train)};
 	get_going(driven);
 	notch_up(driven);
@@ -845,12 +845,14 @@ TEST_CASE("sm31 excitation: the vigilance braking takes the force with SecurityE
 	auto const pulling{loco->Ft()};
 	// the vigilance left unacknowledged until it brakes, then a few seconds more for the exciter to die out
 	int braking_steps{0};
-	for (int i = 0; i < static_cast<int>(120.0 / step_time) && braking_steps < static_cast<int>(3.0 / step_time); ++i) {
+	int step{0};
+	while (step < static_cast<int>(120.0 / step_time) && braking_steps < static_cast<int>(3.0 / step_time)) {
 		loco->SetSpeedForTest(40.0);
 		driven.run(step_time, level);
 		if (driven.cab.SecuritySystem.is_braking()) {
 			++braking_steps;
 		}
+		++step;
 	}
 	MESSAGE("pulling ", pulling, " N, braking ", loco->Ft(), " N");
 	REQUIRE(driven.cab.SecuritySystem.is_braking());
@@ -906,7 +908,7 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 	double last_away{0.0}; // the last time the revolutions are more than 5 rpm off [s]
 	for (std::size_t i = 0; i < rpm.size(); ++i) {
 		if (std::abs(rpm[i] - 1000.0) > 5.0) {
-			last_away = (i + 1) * step_time;
+			last_away = static_cast<double>(i + 1) * step_time;
 		}
 	}
 	MESSAGE("the dip ", 1000.0 - lowest, " rpm, back within 5 rpm ", last_away - 1.0, " s after the step");
@@ -914,7 +916,7 @@ TEST_CASE("sm31 governor: at 1000 rpm a load of 600 kW at once, the dip and the 
 	CHECK(last_away - 1.0 < 12.0);
 	// settled, within the book's 20 rpm (p. 141)
 	CHECK(std::abs(rpm.back() - 1000.0) < 2.0);
-	for (std::size_t i = static_cast<std::size_t>(10.0 / step_time); i < rpm.size(); ++i) {
+	for (auto i = static_cast<std::size_t>(10.0 / step_time); i < rpm.size(); ++i) {
 		REQUIRE(std::abs(rpm[i] - 1000.0) < 20.0);
 	}
 }

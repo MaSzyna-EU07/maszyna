@@ -20,7 +20,8 @@ layout(location = 1) out vec4 out_motion;
 
 void main()
 {
-	mat3 toworld = mat3(inv_view);
+	// in the local axes of the body at the camera, as apply_snow() takes the snow (the world space on the plane)
+	mat3 toworld = mat3(world_frame) * mat3(inv_view);
 	vec3 world = toworld * f_pos.xyz;
 	vec3 stable = vec3(world.x + sky_occlusion_origin.x, world.y + sky_occlusion_origin.z, world.z + sky_occlusion_origin.y);
 	// the thin edges of the drifts break up into patches

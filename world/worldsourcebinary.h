@@ -1,0 +1,83 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "world/worldcache.h"
+
+// the binary form of the files of a package of the source (docs/world-format-eu07.md, section 13, "The binary form"): a header of 24
+// bytes, then the fields of the file packed with zstd, in frames of a fixed size of the fields. the header and the fields are written
+// byte by byte, little-endian, never as a struct, so the same fields give the same bytes with any compiler, on any system
+namespace world_source_binary {
+
+// as EU07_FILEHEADER of .sbt and .btf, then the kind of the file
+inline constexpr std::uint32_t file_magic{world_cache::four_cc('E', 'U', '0', '7')};
+// the package file, and the file of a region of the logic or a tile of the surroundings
+inline constexpr std::uint32_t package_type{world_cache::four_cc('E', 'S', 'P', 'K')};
+inline constexpr std::uint32_t region_type{world_cache::four_cc('E', 'S', 'R', 'G')};
+// a stored file: a template, a file of the catenary or another file the packages and the scenario read as a file
+inline constexpr std::uint32_t file_type{world_cache::four_cc('E', 'S', 'F', 'L')};
+// the version of the package, after those of the text (3 and 4): a reader reads every version up to its own, and refuses a newer one
+inline constexpr std::uint32_t version{5};
+inline constexpr std::size_t header_size{24};
+
+// whether the bytes start as a file of the binary form does, of either kind
+bool IsBinary(std::string_view bytes);
+// the bytes of a file of the kind holding the fields, which are the parts one after another (the text of a large region isn't copied
+// into one string first); empty if zstd failed
+std::string Pack(std::uint32_t type, std::vector<std::string_view> const &parts);
+// the fields of a file of the kind: returns the empty string on success, the reason why the file can't be read otherwise (another
+// kind, a newer version, broken)
+std::string Unpack(std::string_view bytes, std::uint32_t type, std::string &fields);
+
+// the fields of a file as they are written: integers little-endian, floats by their bits, a text as its length (8 bytes) and its bytes
+class FieldWriter {
+public:
+	void U8(std::uint8_t value);
+	void U32(std::uint32_t value);
+	void U64(std::uint64_t value);
+	void F32(float value);
+	void F64(double value);
+	void Text(std::string_view value);
+	std::string const &Bytes() const { return m_bytes; }
+	std::string &Bytes() { return m_bytes; }
+
+private:
+	std::string m_bytes;
+};
+
+// the fields of a file as they are read; once a field runs past the end, it and all after it read as zero or empty, and Failed() says so
+class FieldReader {
+public:
+	explicit FieldReader(std::string_view bytes) : m_bytes{bytes} {}
+	std::uint8_t U8();
+	std::uint32_t U32();
+	std::uint64_t U64();
+	float F32();
+	double F64();
+	std::string_view Text();
+	bool Failed() const { return m_failed; }
+	// every field read, nothing left after them
+	bool Done() const { return false == m_failed && m_position == m_bytes.size(); }
+
+private:
+	std::uint64_t Unsigned(std::size_t size);
+
+	std::string_view m_bytes;
+	std::size_t m_position{0};
+	bool m_failed{false};
+};
+
+} // namespace world_source_binary

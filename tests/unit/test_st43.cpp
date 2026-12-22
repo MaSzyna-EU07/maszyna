@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -46,9 +48,9 @@ std::string st43_changed(test::scratch_folder const &Folder, std::vector<std::pa
 // the ST43's main circuit of the vehicle (physics/components/st43/maincircuit.h); a vehicle without one, one undefined, as
 // a vehicle without its sections had before the circuits of the models were apart
 physics::st43::DieselElectricCircuit const &circuit_of(vehicle &Loco) {
-	static physics::st43::DieselElectricCircuit const none;
+	static physics::st43::DieselElectricCircuit const emptyCircuit;
 	auto const *main{dynamic_cast<physics::st43::MainCircuit const *>(Loco->DieselCircuit())};
-	return main != nullptr ? main->Circuit() : none;
+	return main != nullptr ? main->Circuit() : emptyCircuit;
 }
 
 // the ST43 of the definition of the game's parts alone, for the circuit by itself
@@ -168,7 +170,10 @@ TEST_CASE("st43 circuit: the generator bends its voltage down to the short circu
 	circuit.generator.Restore({23.6, 3.7, 75.0});
 	CHECK(circuit.generator.TerminalVoltage(1080.0, 0.0) == doctest::Approx(987.0).epsilon(0.03));
 	auto shorted{0.0};
-	for (int step = 0; step < 150 && shorted == 0.0; ++step) {
+	for (int step = 0; step < 150; ++step) {
+		if (shorted != 0.0) {
+			break;
+		}
 		auto const current{3000.0 + 10.0 * step};
 		circuit.generator.Restore({23.6, std::max(circuit.generator.TerminalVoltage(1080.0, current), 0.0) / 266.76, 75.0});
 		if (circuit.generator.TerminalVoltage(1080.0, current) <= 0.0) {
@@ -330,9 +335,10 @@ TEST_CASE("st43: the overcurrent relay of a group takes the engine to idling unt
 	CHECK(std::abs(circuit_of(loco).Current()) < 50.0);
 	CHECK_FALSE(circuit_of(loco).IsExcited());
 	// back at 0 the relays drop out, and the positions give their force again
-	while (loco->MainCtrlPowerPos() > 0) {
+	for (int i = 0; i < 60 && loco->MainCtrlPowerPos() > 0; ++i) {
 		loco->DecMainCtrl(1);
 	}
+	REQUIRE(loco->MainCtrlPowerPos() == 0);
 	test::HoldSpeed(driven, 3.0, 2.0);
 	CHECK_FALSE(circuit_of(loco).IsIdleForced());
 	CHECK_FALSE(loco->FuseFlag);
@@ -666,6 +672,67 @@ TEST_CASE("st43: restored from a snapshot under full power, it runs on as the on
 		CHECK(second->Ft() == doctest::Approx(first->Ft()).epsilon(1e-6));
 		CHECK(second->enrot == doctest::Approx(first->enrot).epsilon(1e-6));
 	}
+}
+
+namespace {
+
+// the controller back at 0 for a few seconds: the overcurrent relays drop out, and take the fuse back if it is theirs
+void controllerToZero(vehicle &Loco) {
+	auto const driven{test::driving(Loco)};
+	for (int i = 0; i < 60 && Loco->MainCtrlPowerPos() > 0; ++i) {
+		Loco->DecMainCtrl(1);
+	}
+	REQUIRE(Loco->MainCtrlPowerPos() == 0);
+	test::HoldSpeed(driven, 3.0, 2.0);
+}
+
+} // namespace
+
+// a snapshot of an earlier build of the ST43 has the state of the circuit only, or what its last step gave too but not
+// whether the fuse is the relays' own; restored, the fuse blown with a relay tripped is taken as theirs (the review of #787)
+TEST_CASE("st43: a snapshot of an earlier build, without the outcome of the last step or without the fuse, still restores") {
+	namespace snapshot = simulation::snapshot;
+	vehicle first{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto const driven{test::driving(first)};
+	test::MakeReady(driven);
+	for (int i = 0; i < 60 && false == circuit_of(first).IsIdleForced(); ++i) {
+		first->IncMainCtrl(1);
+		test::HoldSpeed(driven, 3.0, 0.5);
+	}
+	REQUIRE(first->DieselCircuit() != nullptr);
+	REQUIRE(first->DieselCircuit()->IsOvercurrentTripped());
+	REQUIRE(first->FuseFlag);
+	auto const saved{test::SnapshotOf(first.physics())};
+	auto const numbers{snapshot::text_numbers(saved.text("dieselcircuit"))};
+	auto const stateSize{physics::st43::MainCircuit::stateSize};
+	REQUIRE(numbers.size() > stateSize + 1);
+	for (auto const size : {stateSize, numbers.size() - 1, numbers.size()}) {
+		CAPTURE(size);
+		auto entry{saved};
+		entry.set("dieselcircuit", snapshot::numbers_text(std::span{numbers}.first(size)));
+		vehicle second{definition::source(st43_fiz), 0.0, "st43", 1};
+		snapshot::apply_mover(second.physics(), entry);
+		CHECK(circuit_of(second).IsIdleForced());
+		CHECK(second->FuseFlag);
+		controllerToZero(second);
+		CHECK_FALSE(circuit_of(second).IsIdleForced());
+		CHECK_FALSE(second->FuseFlag);
+	}
+}
+
+TEST_CASE("st43: a snapshot with a count of the circuit's numbers it doesn't have is refused and told of") {
+	namespace snapshot = simulation::snapshot;
+	vehicle first{definition::source(st43_fiz), 0.0, "st43", 1};
+	auto entry{test::SnapshotOf(first.physics())};
+	auto const numbers{snapshot::text_numbers(entry.text("dieselcircuit"))};
+	REQUIRE(numbers.size() > physics::st43::MainCircuit::stateSize + physics::st43::MainCircuit::outcomeSize + 2);
+	// a share of the wheelsets short
+	entry.set("dieselcircuit", snapshot::numbers_text(std::span{numbers}.first(numbers.size() - 2)));
+	vehicle second{definition::source(st43_fiz), 0.0, "st43", 1};
+	snapshot::take_refusals();
+	snapshot::apply_mover(second.physics(), entry);
+	auto const refusals{snapshot::take_refusals()};
+	CHECK(std::ranges::any_of(refusals, [](std::string_view const Line) { return Line.find("dieselcircuit") != std::string_view::npos; }));
 }
 
 TEST_CASE("st43: restored from a snapshot between 50 and 60 km/h on R, the second stage of the brake is still in") {

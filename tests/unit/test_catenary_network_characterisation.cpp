@@ -149,8 +149,10 @@ std::string dumpTypes() {
 		auto const *definition{registry.find(symbol)};
 		text += std::format("== {}\n{}", symbol, definition != nullptr ? dumpType(*definition) : "  none\n");
 		for (auto error : errors) {
-			for (auto at{error.find(folder.directory())}; at != std::string::npos; at = error.find(folder.directory())) {
+			auto at{error.find(folder.directory())};
+			while (at != std::string::npos) {
 				error.replace(at, folder.directory().size(), "<folder>");
+				at = error.find(folder.directory());
 			}
 			text += "  error " + error + "\n";
 		}
@@ -320,7 +322,7 @@ catenary::span_geometry wiresOf(std::vector<std::array<catenary::vec3, 2>> const
 	catenary::span_geometry geometry;
 	geometry.elements.push_back({{0.0, 5.6, -5.0}, {0.0, 5.6, 5.0}, catenary::element_kind::messenger});
 	for (auto const &[from, to] : lines) {
-		geometry.elements.push_back({from, to, catenary::element_kind::contact});
+		geometry.elements.emplace_back( from, to, catenary::element_kind::contact );
 	}
 	return geometry;
 }

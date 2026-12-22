@@ -14,6 +14,8 @@
 #include "world/stationnames.h"
 #include "utilities/utilities.h"
 
+#include <format>
+
 namespace
 {
 
@@ -169,7 +171,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 
 #ifdef WITH_OPENGL_MODERN
     // the map is drawn with the geometry banks and the framebuffers of the opengl renderer
-    if (opengl46_renderer *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
+    if (auto *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
         // the other renderers (vulkan) get the map drawn as lines of imgui
         m_lines = true;
         m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
@@ -228,7 +230,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 	init_done = true;
 }
 
-float ui::map_panel::get_vehicle_rotation()
+float ui::map_panel::get_vehicle_rotation() const
 {
 	const TDynamicObject *vehicle = simulation::Train->Dynamic();
 	glm::vec3 front = world_geometry::plan_vector(glm::dvec3(vehicle->VectorFront())) * (vehicle->DirectionGet() > 0 ? 1.0 : -1.0);
@@ -298,7 +300,7 @@ void ui::map_panel::render_map_texture(glm::mat4 transform, glm::vec2 surface_si
 	scene_ubo->bind_uniform();
 
 #ifdef WITH_OPENGL_MODERN
-    opengl46_renderer *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get());
+    auto *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get());
 
     renderer->Draw_Geometry(m_section_handles.begin(), m_section_handles.end());
 
@@ -447,10 +449,10 @@ void ui::map_panel::go_to(station &Station)
 		translate = glm::vec2(stop.x, stop.z) * -zoom;
 }
 
-void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size)
+void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 surface_size) const
 {
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.7f, 1.0f, 0.7f, 1.0f));
-	for (TDynamicObject *vehicle : simulation::Vehicles.sequence())
+	for (TDynamicObject const *vehicle : simulation::Vehicles.sequence())
 	{
 		if (vehicle->Prev() || !vehicle->Mechanik)
 			continue;
@@ -465,7 +467,7 @@ void ui::map_panel::render_labels(glm::mat4 transform, ImVec2 origin, glm::vec2 
 
 		glm::vec2 gui_pos = (glm::vec2(ndc_pos.x, -ndc_pos.z) / 2.0f + 0.5f) * glm::vec2(surface_size.x, surface_size.y);
 
-		TDynamicObject *veh = vehicle;
+		TDynamicObject const *veh = vehicle;
 
 		ImVec2 textsize = ImGui::CalcTextSize(label.c_str());
 		ImGui::SetCursorPos(ImVec2(origin.x + gui_pos.x - textsize.x / 2.0f, origin.y + gui_pos.y - textsize.y / 2.0f));
@@ -683,9 +685,9 @@ void ui::handle_map_object_click(ui_panel &parent, std::shared_ptr<map::map_obje
 	{
 		parent.register_popup(std::make_unique<obstacle_remove_window>(parent, std::move(obstacle)));
 	}
-	else if (auto obstacle = std::dynamic_pointer_cast<map::vehicle>(obj))
+	else if (auto blocking = std::dynamic_pointer_cast<map::vehicle>(obj))
 	{
-		parent.register_popup(std::make_unique<vehicle_click_window>(parent, std::move(obstacle)));
+		parent.register_popup(std::make_unique<vehicle_click_window>(parent, std::move(blocking)));
 	}
 }
 
@@ -713,7 +715,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 
 				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
 
-				std::string res = "  ##" + std::to_string(i);
+				std::string res = std::format("  ##{}", i);
 				ImGui::Button(res.c_str());
 
 				ImGui::PopStyleColor();
@@ -775,7 +777,7 @@ void ui::semaphore_window::render_content()
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(lamp_color.x, lamp_color.y, lamp_color.z, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(current_color.x, current_color.y, current_color.z, 1.0f));
 
-			std::string res = "  ##" + std::to_string(i);
+			std::string res = std::format("  ##{}", i);
 			if (ImGui::Button(res.c_str()))
 			{
 				level += 1.0f;
@@ -890,7 +892,7 @@ ui::obstacle_insert_window::obstacle_insert_window(ui_panel &panel, glm::dvec3 c
 		std::getline(entry, name, ':');
 		std::getline(entry, data, ':');
 
-		m_obstacles.push_back(std::make_pair(name, data));
+		m_obstacles.emplace_back(name, data);
 	}
 }
 
@@ -902,17 +904,17 @@ void ui::obstacle_insert_window::render_content()
 	}
 
 	ImGui::TextUnformatted(STR_C("Insert obstacle:"));
-	for (auto const &entry : m_obstacles)
+	for (auto const &[entryFirst, entrySecond] : m_obstacles)
 	{
-		if (ImGui::Button(entry.first.c_str()))
+		if (ImGui::Button(entryFirst.c_str()))
 		{
-			std::string name("obstacle_" + std::to_string(LocalRandom(0.0, 100000.0)));
+			std::string name(std::format("obstacle_{:f}", LocalRandom(0.0, 100000.0)));
 
-			std::string payload(name + ':' + entry.second);
+			std::string payload(name + ':' + entrySecond);
 			m_relay.post(user_command::insertmodel, 0.0, 0.0, GLFW_PRESS, 0, m_position, &payload);
 
 			auto obstacle = std::make_shared<map::obstacle>();
-			obstacle->name = entry.first;
+			obstacle->name = entryFirst;
 			obstacle->location = world_geometry::plan_point(m_position);
 			obstacle->model_name = name;
 

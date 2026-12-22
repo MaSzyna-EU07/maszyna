@@ -444,7 +444,7 @@ TEST_CASE("parser: many waiting tokens are taken in their order") {
 	// enough of them for the queue to drop the ones taken on the way
 	std::string text;
 	for (auto number{0}; number < 200; ++number) {
-		text += std::to_string(number) + ' ';
+		text += std::format("{} ", number);
 	}
 	cParser parser(text, cParser::buffer_TEXT);
 	parser.autoclear(false);
@@ -686,7 +686,7 @@ TEST_CASE("parser: the includes kept in a text substituted for a file are rewrit
 		substitute.name = "map.scm";
 		return substitute;
 	});
-	parser.rewriteIncludes([](std::string const &File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
+	parser.rewriteIncludes([](std::string_view const File, std::vector<std::string> const &Parameters) -> std::optional<std::string> {
 		if (File != "tree.inc")
 			return std::nullopt;
 		return "model " + Parameters.front();
@@ -1067,7 +1067,7 @@ TEST_CASE("parser: the same seed picks the same name of a set") {
 
 TEST_CASE("parser: a map is read a line for a key and its value") {
 	cParser parser("alpha One\nbeta Two Words", cParser::buffer_TEXT);
-	std::map<std::string, std::string> map;
+	std::map<std::string, std::string, std::less<>> map;
 	deserialize_map(map, parser);
 	CHECK(map.size() == 2);
 	// with the case kept, the value being the rest of the line
@@ -1076,7 +1076,7 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 
 	SUBCASE("the values are read as their type") {
 		cParser numbers("a 1.5\nb 2", cParser::buffer_TEXT);
-		std::map<std::string, double> values;
+		std::map<std::string, double, std::less<>> values;
 		deserialize_map(values, numbers);
 		CHECK(values.size() == 2);
 		CHECK(values["a"] == doctest::Approx(1.5));
@@ -1084,21 +1084,21 @@ TEST_CASE("parser: a map is read a line for a key and its value") {
 	}
 	SUBCASE("a line end after the last line adds an empty key") {
 		cParser ended("alpha One\nbeta Two\n", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, ended);
 		CHECK(entries.size() == 3);
 		CHECK(entries.count("") == 1);
 	}
 	SUBCASE("and so does an empty text") {
 		cParser empty("", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, empty);
 		CHECK(entries.size() == 1);
 		CHECK(entries.count("") == 1);
 	}
 	SUBCASE("the carriage return of a line ended the Windows way stays in the value") {
 		cParser windows("alpha One\r\nbeta Two", cParser::buffer_TEXT);
-		std::map<std::string, std::string> entries;
+		std::map<std::string, std::string, std::less<>> entries;
 		deserialize_map(entries, windows);
 		CHECK(entries["alpha"] == "One\r");
 		CHECK(entries["beta"] == "Two");

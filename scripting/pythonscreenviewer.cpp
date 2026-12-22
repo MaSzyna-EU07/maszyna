@@ -30,6 +30,8 @@ void texture_window_cursor_pos(GLFWwindow *win, double x, double y)
 python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::shared_ptr<std::vector<glm::vec2>> touchlist, std::string const &surfacename)
     : m_rt(rt), m_touchlist(touchlist), m_initialtexture(rt->shared_tex->get_id())
 {
+	// with a renderer whose windows have no opengl context (vulkan) the renderer draws the windows with its frames
+	auto const glWindows{Application.WindowsHaveGlContext()};
 
 	for (const auto &viewport : Global.python_viewports) {
 		if (viewport.surface == surfacename) {
@@ -43,12 +45,21 @@ python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::s
 				continue;
 
             conf->window = Application.window(-1, true, conf->window_size.x, conf->window_size.y,
-			                                 monitor, false, Global.python_sharectx);
+			                                 monitor, false, glWindows && Global.python_sharectx);
 			if (conf->window == nullptr)
 			{
-				// e.g. the renderer has no opengl context to share
 				ErrorLog("python screen \"" + surfacename + "\": window couldn't be made");
 				continue;
+			}
+			if (false == glWindows)
+			{
+				// set first: a window the renderer can't take is destroyed without an opengl context to clean up
+				conf->drawnByRenderer = true;
+				if (false == GfxRenderer->AddTextureWindow(conf->window, rt->shared_tex, conf->offset, conf->scale))
+				{
+					ErrorLog("python screen \"" + surfacename + "\": the renderer can't draw its window");
+					continue;
+				}
 			}
 
             {
@@ -70,8 +81,8 @@ python_screen_viewer::python_screen_viewer(std::shared_ptr<python_rt> rt, std::s
 		}
 	}
 
-	if (!m_windows.empty())
-		m_renderthread = std::make_unique<std::thread>(&python_screen_viewer::threadfunc, this);
+	if (glWindows && !m_windows.empty())
+		m_renderthread = std::make_unique<std::jthread>(&python_screen_viewer::threadfunc, this);
 }
 
 python_screen_viewer::~python_screen_viewer()
@@ -259,7 +270,12 @@ python_screen_viewer::window_state::~window_state()
 	if (!window)
 		return;
 
-	if (!Global.python_sharectx) {
+	if (drawnByRenderer) {
+		// the renderer is done with its surface before the window goes
+		if (GfxRenderer)
+			GfxRenderer->RemoveTextureWindow(window);
+	}
+	else if (!Global.python_sharectx) {
 		GLFWwindow *current = glfwGetCurrentContext();
 
 		glfwMakeContextCurrent(window);

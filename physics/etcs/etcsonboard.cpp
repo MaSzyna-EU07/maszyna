@@ -336,12 +336,10 @@ void EtcsOnboard::transitions(AtpInputs const &Inputs, double const dt)
 	}
 	// in level 1 the train trips once its antenna is past the end, so it reads the group at the signal before (3.13.10.2.7); in
 	// level 2 once its head is (3.13.10.2.6)
-	auto const passing{level == EtcsLevel::level1 ? odometer - config.antenna : odometer};
-	if (supervisesAuthority() && hasAuthority && false == overrideActive && passing > authority.endOfAuthority + kTripTolerance)
+	if (auto const passing{level == EtcsLevel::level1 ? odometer - config.antenna : odometer}; supervisesAuthority() && hasAuthority && false == overrideActive && passing > authority.endOfAuthority + kTripTolerance)
 		trip("trip_end_of_authority");
 	passCrossings();
-	auto const pastCrossing = [this](Crossing const &Stored) { return false == Stored.passing && odometer > Stored.crossing.start + kTripTolerance; };
-	if (supervisesAuthority() && false == overrideActive && std::ranges::any_of(crossings, pastCrossing))
+	if (auto const pastCrossing = [this](Crossing const &Stored) { return false == Stored.passing && odometer > Stored.crossing.start + kTripTolerance; }; supervisesAuthority() && false == overrideActive && std::ranges::any_of(crossings, pastCrossing))
 		trip("trip_end_of_authority");
 	// the distance of the staff responsible mode overpassed (4.4.11.1.3 b)
 	if (auto const end{staffResponsibleEnd()}; end.has_value() && false == overrideActive && odometer > *end + kTripTolerance)
@@ -1156,9 +1154,9 @@ bool EtcsOnboard::confirmTrainData()
 
 void EtcsOnboard::requestLevel(int const Value)
 {
+	using enum physics::EtcsLevel;
 	auto const chosen{levelOfRequest(Value)};
-	auto const available{(chosen == EtcsLevel::level1 && config.level1) || (chosen == EtcsLevel::level2 && config.level2) || (chosen == EtcsLevel::ntc && config.nationalSystem) || chosen == EtcsLevel::level0};
-	if (false == available)
+	if (auto const available{(chosen == level1 && config.level1) || (chosen == level2 && config.level2) || (chosen == ntc && config.nationalSystem) || chosen == level0}; false == available)
 	{
 		say("level_unavailable");
 		return;
@@ -1171,7 +1169,7 @@ void EtcsOnboard::requestLevel(int const Value)
 	storedLevel = chosen;
 	if (start != EtcsStartStep::level)
 		return;
-	start = chosen == EtcsLevel::level2 ? EtcsStartStep::radioBlockCentre : EtcsStartStep::trainData;
+	start = chosen == level2 ? EtcsStartStep::radioBlockCentre : EtcsStartStep::trainData;
 }
 
 void EtcsOnboard::requestRadioBlockCentre(int const Value)
@@ -1456,7 +1454,11 @@ EtcsDisplay EtcsOnboard::Display() const
 	display.acknowledgedLevel = hasTransition ? transition.level : level;
 	display.supervision = supervision;
 	display.planning = mode == EtcsMode::fullSupervision || mode == EtcsMode::onSight;
-	display.brake = brakes.emergency ? 2 : (brakes.service ? 1 : 0);
+	display.brake = brakes.service ? 1 : 0;
+	if (brakes.emergency)
+	{
+		display.brake = 2;
+	}
 	display.overrideActive = overrideActive;
 	display.radio = radio;
 	display.radioBlockCentre = radioBlockCentre;

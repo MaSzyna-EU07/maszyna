@@ -38,8 +38,9 @@ struct cull_block
 	glm::ivec4 hiz_params;
 	glm::vec4 hiz_screen;
 	glm::uvec4 phases;
+	std::array<glm::vec4, cFrustum::max_sides> sides;
 };
-static_assert(sizeof(cull_block) == 304, "the block of the culling doesn't match the shader");
+static_assert(sizeof(cull_block) == 432, "the block of the culling doesn't match the shader");
 
 // the parameters of hiz_build.comp
 struct hiz_constants
@@ -124,7 +125,7 @@ void instance_cull::destroy(VkDevice Device)
 	sets = {};
 }
 
-void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed)
+void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Value, std::uint64_t const Completed) const
 {
 	if (!m_shared)
 	{
@@ -136,7 +137,7 @@ void instance_cull::begin_frame(std::uint32_t const Slot, std::uint64_t const Va
 	environment.completed = Completed;
 }
 
-bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name)
+bool instance_cull::reserve(std::shared_ptr<buffer> &Buffer, VkDeviceSize const Size, VkBufferUsageFlags const Usage, char const *Name) const
 {
 	if (Buffer && (Size <= Buffer->size()))
 	{
@@ -199,7 +200,7 @@ void instance_cull::send_records(std::uint32_t const First, scene::basic_cell::i
 	shared.parts.emplace_back(First * RECORD_SIZE, Count * RECORD_SIZE);
 }
 
-void instance_cull::flush_records()
+void instance_cull::flush_records() const
 {
 	auto &shared{*m_shared};
 	if (shared.pending.empty())
@@ -267,7 +268,7 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 
 	m_countersize = (gl::INSTANCE_COUNTER_HEADER + 3 * m_entries) * sizeof(std::uint32_t);
 	if ((false == reserve(m_counters, std::max(m_countersize, READBACK_SIZE), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, "instance counters")) ||
-	    (false == reserve(m_output, static_cast<VkDeviceSize>(std::max<std::uint32_t>(m_candidates, 1)) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instance output")))
+	    (false == reserve(m_output, static_cast<VkDeviceSize>(std::max<std::uint32_t>(m_outputs, 1)) * sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instance output")))
 	{
 		return;
 	}
@@ -283,8 +284,9 @@ void instance_cull::dispatch(command_stream *Commands, glm::mat4 const &View, cu
 	cull_block block{};
 	block.view = View;
 	frustum_planes(block.planes);
+	frustum_sides(block.sides);
 	block.distance_params = glm::vec4{m_setup.distancescale, m_setup.distanceoffset, m_setup.distancerange, m_setup.drawrange};
-	block.size_params = glm::vec4{m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), 0.f, 0.f};
+	block.size_params = glm::vec4{m_setup.zoom, (m_setup.lightpoints ? 1.f : 0.f), m_setup.castersize, 0.f};
 	// the occlusion test only when the instances are drawn from the result, the cpu doesn't make it
 	m_occlusion = (m_setup.drawing && (Occlusion != nullptr) && (Occlusion->pyramid != VK_NULL_HANDLE));
 	if (m_occlusion)

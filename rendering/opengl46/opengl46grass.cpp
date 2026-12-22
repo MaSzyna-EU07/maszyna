@@ -50,7 +50,8 @@ bool opengl46_grass::init()
 	try
 	{
 		gl::shader const vertex("grass.vert");
-		gl::shader const fragment("grass.frag");
+		// gfx.grass.light: the blades lit as the pbr materials
+		gl::shader const fragment(Global.gfx_grass_light ? "grass_pbr.frag" : "grass.frag");
 		m_program = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vertex, fragment});
 	}
 	catch (gl::shader_exception const &e)
@@ -181,7 +182,7 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 	::glUniform4fv(m_uniforms.season, 1, glm::value_ptr(frame.season));
 	::glUniform4fv(m_uniforms.wind, 1, glm::value_ptr(frame.wind));
 
-	auto const &tiles{tile_draws()};
+	auto const &tileDraws{tile_draws()};
 	for (auto const &chunk : chunk_draws())
 	{
 		// the chunk is drawn relative to its corner, the heights as they are
@@ -198,11 +199,11 @@ std::size_t opengl46_grass::render(opengl_camera const &Camera, glm::mat4 const 
 		::glUniform4fv(m_uniforms.light, 4, glm::value_ptr(chunk.light[0]));
 		::glUniform4fv(m_uniforms.lods, 4, glm::value_ptr(chunk.lods[0]));
 		auto const &textures{m_textures[chunk.id]};
-		GLuint const units[]{textures.heights, textures.density, textures.holes};
-		::glBindTextures(0, 3, units);
+		std::array<GLuint, 3> const units{textures.heights, textures.density, textures.holes};
+		::glBindTextures(0, 3, units.data());
 		for (auto i = chunk.first; i < chunk.first + chunk.count; ++i)
 		{
-			auto const &tile{tiles[i]};
+			auto const &tile{tileDraws[i]};
 			::glUniform4fv(m_uniforms.tile, 1, glm::value_ptr(tile.tile));
 			::glUniform4fv(m_uniforms.part, 1, glm::value_ptr(tile.part));
 			::glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, tile.vertices, tile.count);
@@ -318,7 +319,8 @@ std::size_t opengl46_grass::RenderMoths(glm::mat4 const &View, glm::dvec3 const 
 	::glUniform1f(clockLocation, gfx::InsectPlaces::Time());
 	for (auto const &swarm : Swarms)
 	{
-		Modelview(glm::translate(View, glm::vec3{swarm.position - Camera}));
+		// the moths fly in the local axes of the body at the lamp
+		Modelview(gfx::LocalAxesView(glm::translate(View, glm::vec3{swarm.position - Camera}), swarm.position));
 		::glUniform1ui(seed, swarm.seed);
 		::glDrawArrays(GL_TRIANGLES, 0, vertices);
 		triangles += vertices / 3;

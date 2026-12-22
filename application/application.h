@@ -92,11 +92,17 @@ public:
         window( int const Windowindex = 0, bool visible = false, int width = 1, int height = 1, GLFWmonitor *monitor = nullptr, bool keep_ownership = true, bool share_ctx = true );
     GLFWmonitor * find_monitor( const std::string &str ) const;
     std::string describe_monitor( GLFWmonitor *monitor ) const;
+	// the windows of the renderer have an opengl context, which the windows made later can share (not with vulkan)
+	bool WindowsHaveGlContext() const;
 	// generate network sync verification number
 	double
 	    generate_sync();
+	// a quit the active mode holds back (hold_quit) doesn't happen: the mode asks the user and quits again once they confirm
 	void
         queue_quit(bool direct);
+	// the active mode keeps the application from closing, see application_mode::hold_quit
+	bool
+        hold_quit();
     bool
         is_client() const;
 

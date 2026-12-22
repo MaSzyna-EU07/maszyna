@@ -23,8 +23,11 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_span.h"
 
 #include <cstdint>
+#include <format>
+#include <functional>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <iterator>
@@ -34,13 +37,20 @@ http://mozilla.org/MPL/2.0/.
 
 namespace {
 
+// transparent hasher, so the names can be looked up with any string type without a temporary std::string
+struct name_hash {
+    using is_transparent = void;
+    std::size_t operator()( std::string_view const Text ) const noexcept { return std::hash<std::string_view>{}( Text ); }
+};
+template <typename Type> using name_map = std::unordered_map<std::string, Type, name_hash, std::equal_to<>>;
+
 struct power_state {
     catenary_power::mapping map;
     std::unordered_map<TTraction const *, std::size_t> spans;  // przęsło w obwodzie -> numer przęsła w map
     // tryb uproszczony (użytkownik 2026-11-30): przęsła łańcuchów bez prawdziwego zasilacza (żadna podstacja / kabina nowej sieci ani
     // zasilacz wpisany w scenerię), niepołączone z takimi; mają napięcie nominalne łańcucha (0 - tor bez prądu), odłączniki nic nie robią
     std::unordered_set<TTraction const *> basic;
-    std::unordered_map<std::string, int> sources;              // nazwa zasilacza -> źródło obwodu
+    name_map<int> sources;              // nazwa zasilacza -> źródło obwodu
     std::vector<double> pending;                               // pobór zgłoszony od ostatniego kroku, wg gałęzi
     std::vector<double> pending_b;                             // jego część przypadająca na koniec b gałęzi
     bool dirty { true };
@@ -67,7 +77,7 @@ double span_resistivity( TTraction const &Span ) {
     return Span.fResistivity > 0.f ? Span.fResistivity : 0.075e-3;
 }
 
-void copy_point( glm::dvec3 const &Point, double *Target ) {
+void copy_point( glm::dvec3 const &Point, std::array<double, 3> &Target ) {
     Target[ 0 ] = Point.x;
     Target[ 1 ] = Point.y;
     Target[ 2 ] = Point.z;
@@ -144,7 +154,7 @@ private:
 // przęsła trybu uproszczonego: łańcuchy połączone ze sobą (odłącznikiem w dowolnym stanie, łącznikiem, zwartym przęsłem naprężenia)
 // są razem; grupa bez prawdziwego zasilacza (także przez odłącznik z kablem odpływu) - uproszczona. Przęsło spoza łańcucha - wg nazwy
 void mark_basic( std::vector<TTraction *> const &Spans, std::vector<catenary_power::span_input> const &Inputs,
-                 std::vector<catenary_power::link_input> const &Links, std::unordered_map<std::string, std::vector<catenary_power::feed_input>> const &Feeds ) {
+                 std::vector<catenary_power::link_input> const &Links, name_map<std::vector<catenary_power::feed_input>> const &Feeds ) {
     State.basic.clear();
     chain_groups groups { static_cast<int>( catenary_chain_size() ) };
     for( auto const &link : Links ) { groups.join( Inputs[ link.a ].chain, Inputs[ link.b ].chain ); }
@@ -167,8 +177,8 @@ void mark_basic( std::vector<TTraction *> const &Spans, std::vector<catenary_pow
 
 // numery przęseł albo ich łańcuchów
 using span_numbers = std::unordered_map<TTraction const *, int>;
-using feed_map = std::unordered_map<std::string, std::vector<catenary_power::feed_input>>;
-using outlet_map = std::unordered_map<std::string, std::pair<std::string, int>>;    // odłącznik -> (podstacja, odpływ)
+using feed_map = name_map<std::vector<catenary_power::feed_input>>;
+using outlet_map = name_map<std::pair<std::string, int>>;    // odłącznik -> (podstacja, odpływ)
 
 // numer przęsła; -1, gdy go nie ma
 int number_of( span_numbers const &Numbers, TTraction const *Span ) {
@@ -193,8 +203,8 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     catenary_power::span_input input;
     input.power = span.asPowerSupplyName;
     input.chain = number_of( owners, &span );
-    copy_point( span.pPoint1, input.ends[ 0 ] );
-    copy_point( span.pPoint2, input.ends[ 1 ] );
+    copy_point( span.SceneryPoint( 0 ), input.ends[ 0 ] );
+    copy_point( span.SceneryPoint( 1 ), input.ends[ 1 ] );
     for( int end = 0; end < 2; ++end ) {
         if( auto const found { index.find( span.hvNext[ end ] ) }; span.hvNext[ end ] != nullptr && found != index.end() ) {
             input.next[ end ] = found->second;
@@ -205,15 +215,14 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
     auto const *other { span.hvParallel };
     for( int step = 0; other != nullptr && other != &span && step < 16; ++step, other = other->hvParallel ) {
         // przęsło naprężenia łańcuchów: tylko zwarte (łącznik 0640), izolowane - bez połączenia
-        auto const otherchain { number_of( owners, other ) };
-        if( input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
+        if( auto const otherchain { number_of( owners, other ) }; input.chain >= 0 && otherchain >= 0 && false == catenary_spans_shorted( input.chain, &span, otherchain, other ) ) { continue; }
         if( auto const found { index.find( other ) }; found != index.end() ) { input.parallel.push_back( found->second ); }
     }
     input.resistivity = span_resistivity( span );
     // izolator sekcyjny w środku przęsła: przerwa w przewodach jezdnych jako część długości (w planie)
-    double from, to;
-    auto const plan { std::hypot( span.pPoint2.x - span.pPoint1.x, span.pPoint2.z - span.pPoint1.z ) };
-    if( plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
+    double from;
+    double to;
+    if( auto const plan { std::hypot( span.SceneryPoint( 1 ).x - span.SceneryPoint( 0 ).x, span.SceneryPoint( 1 ).z - span.SceneryPoint( 0 ).z ) }; plan > 1e-3 && catenary_span_contact_gap( span, from, to ) ) {
         input.gap[ 0 ] = std::clamp( from / plan, 0.0, 1.0 );
         input.gap[ 1 ] = std::clamp( to / plan, 0.0, 1.0 );
     }
@@ -221,15 +230,15 @@ catenary_power::span_input span_branch( TTraction const &span, span_numbers cons
 }
 
 // odpływy podstacji z odłącznikami; zasilacze, których używają, dopisane do Used
-outlet_map collect_outlets( std::unordered_map<std::string, bool> &used ) {
+outlet_map collect_outlets( name_map<bool> &used ) {
     outlet_map outletof;
     for( std::size_t index = 0; index < catenary_substation_size(); ++index ) {
         auto const *station { catenary_substation_get( index ) };
         if( station == nullptr ) { continue; }
         for( std::size_t outlet = 0; outlet < station->outlets.size(); ++outlet ) {
             if( false == station->outlets[ outlet ].disconnector.empty() ) {
-                outletof.emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
-                used.emplace( station->name, true );
+                outletof.try_emplace( station->outlets[ outlet ].disconnector, std::make_pair( station->name, static_cast<int>( outlet ) ) );
+                used.try_emplace( station->name, true );
             }
         }
     }
@@ -256,11 +265,10 @@ bool scenery_input( std::string const &name, catenary_power::source_input &item 
 
 // zasilacze, do których odwołują się przęsła nowej sieci: podstacje i kabiny nowej sieci (wpis "substation"), a bez nich - stare
 // wpisy "tractionpowersource" (stare scenerie)
-std::vector<catenary_power::source_input> collect_sources( std::unordered_map<std::string, bool> const &Used ) {
+std::vector<catenary_power::source_input> collect_sources( name_map<bool> const &Used ) {
     std::vector<catenary_power::source_input> sources;
     for( auto const &[ name, flag ] : Used ) {
-        catenary_power::source_input station;
-        if( substation_input( name, station ) ) {
+        if( catenary_power::source_input station; substation_input( name, station ) ) {
             sources.push_back( station );
             continue;
         }
@@ -288,7 +296,8 @@ void add_feed( std::size_t const item, catenary::disconnector const &data, span_
 // odłącznik między dwoma punktami łańcuchów jako końcami przęseł
 void add_disconnector( std::size_t const item, catenary::disconnector const &data, span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     TTraction *from { nullptr }, *to { nullptr };
-    int fromend { 0 }, toend { 0 };
+    int fromend { 0 };
+    int toend { 0 };
     if( false == catenary_disconnector_ends( item, from, fromend, to, toend ) ) {
         if( data.from_chain == data.to_chain && data.from_point == data.to_point ) {
             ErrorLog( "Bad catenary: disconnector \"" + data.name + "\" goes from \"" + data.from_point + "\" to itself with no section insulator there, it does nothing" );
@@ -313,7 +322,8 @@ void add_disconnector( std::size_t const item, catenary::disconnector const &dat
 // łączniki 0642 / 0648 (z innym łańcuchem) i 0650 / 0652 (przez linię 3 kV): zawsze zamknięte
 void add_connections( span_numbers const &index, std::vector<catenary_power::link_input> &links ) {
     for( auto const &connection : catenary_connection_links() ) {
-        auto const a { index.find( connection.a ) }, b { index.find( connection.b ) };
+        auto const a { index.find( connection.a ) };
+        auto const b { index.find( connection.b ) };
         if( a == index.end() || b == index.end() ) { continue; }
         catenary_power::link_input link;
         link.name = "connection";
@@ -333,7 +343,7 @@ std::size_t keep_numbers( std::vector<TTraction *> const &spans ) {
         State.spans.emplace( spans[ item ], item );
         ++kept;
     }
-    for( std::size_t item = 0; item < State.map.sources.size(); ++item ) { State.sources.emplace( State.map.sources[ item ], static_cast<int>( item ) ); }
+    for( std::size_t item = 0; item < State.map.sources.size(); ++item ) { State.sources.try_emplace( State.map.sources[ item ], static_cast<int>( item ) ); }
     State.pending.assign( State.map.network.branches().size(), 0.0 );
     State.pending_b.assign( State.map.network.branches().size(), 0.0 );
     return kept;
@@ -353,8 +363,8 @@ void rebuild() {
     inputs.reserve( spans.size() );
     for( auto const *span : spans ) { inputs.push_back( span_branch( *span, index, owners ) ); }
     // Odpływ podstacji wchodzi w sieć przez odłącznik z kablem zasilacza, który wskazuje
-    std::unordered_map<std::string, bool> used;
-    for( auto const &input : inputs ) { used.emplace( input.power, true ); }
+    name_map<bool> used;
+    for( auto const &input : inputs ) { used.try_emplace( input.power, true ); }
     auto const outletof { collect_outlets( used ) };
     auto sources { collect_sources( used ) };
     // odłączniki: punkty łańcuchów jako końce przęseł; z kablem zasilacza - przyłącze zasilacza przęsła po stronie "od"
@@ -377,9 +387,8 @@ void rebuild() {
     catenary_power::build( inputs, sources, State.map, previous, links, breakers );
     auto const kept { keep_numbers( spans ) };
     if( false == spans.empty() ) {
-        WriteLog( "Catenary power: " + std::to_string( kept ) + " of " + std::to_string( spans.size() ) + " spans in the circuit, "
-            + std::to_string( State.map.network.nodes() ) + " nodes, " + std::to_string( State.map.network.sources().size() ) + " feeders, "
-            + std::to_string( State.basic.size() ) + " spans without a substation (nominal voltage of the chain)" );
+        WriteLog( std::format( "Catenary power: {} of {} spans in the circuit, {} nodes, {} feeders, {} spans without a substation (nominal voltage of the chain)",
+            kept, spans.size(), State.map.network.nodes(), State.map.network.sources().size(), State.basic.size() ) );
     }
 }
 

@@ -97,7 +97,7 @@ TEST_CASE("dump scrub: a name of the profile with other letters and what is left
 	auto tail{stack_with("\\Users\\Jan\\log.txt", 40)};
 	crashdump::ScrubPaths(tail.data(), tail.size());
 	CHECK_FALSE(holds(tail, "Jan"));
-	auto share{stack_with("\\\\server\\games", 48)};
+	auto share{stack_with(R"(\\server\games)", 48)};
 	crashdump::ScrubPaths(share.data(), share.size());
 	CHECK_FALSE(holds(share, "games"));
 }

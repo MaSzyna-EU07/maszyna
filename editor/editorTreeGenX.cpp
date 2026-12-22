@@ -10,8 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "editor/editorTreeGenX.hpp"
 #include "editor/editorHttp.hpp"
+#include "editor/editorFormat.hpp"
 #include "editor/editorOrthophoto.hpp"
 #include "utilities/Logs.h"
+#include "utilities/translation.h"
+#include "utilities/utilities.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,17 +51,18 @@ std::string question(std::string_view const Service, std::string_view const Laye
 
 char kind_letter(trees::cover const Kind)
 {
+	using enum trees::cover;
 	switch (Kind)
 	{
-	case trees::cover::forest:
+	case forest:
 		return 'f';
-	case trees::cover::young:
+	case young:
 		return 'y';
-	case trees::cover::trees:
+	case trees:
 		return 't';
-	case trees::cover::bushes:
+	case bushes:
 		return 'b';
-	case trees::cover::none:
+	case none:
 	default:
 		return '-';
 	}
@@ -66,32 +70,34 @@ char kind_letter(trees::cover const Kind)
 
 trees::cover kind_of_letter(char const Letter)
 {
+	using enum trees::cover;
 	switch (Letter)
 	{
 	case 'f':
-		return trees::cover::forest;
+		return forest;
 	case 'y':
-		return trees::cover::young;
+		return young;
 	case 't':
-		return trees::cover::trees;
+		return trees;
 	case 'b':
-		return trees::cover::bushes;
+		return bushes;
 	default:
-		return trees::cover::none;
+		return none;
 	}
 }
 
 char leaves_letter(trees::leaf_kind const Leaves)
 {
+	using enum trees::leaf_kind;
 	switch (Leaves)
 	{
-	case trees::leaf_kind::conifer:
+	case conifer:
 		return 'c';
-	case trees::leaf_kind::broadleaf:
+	case broadleaf:
 		return 'b';
-	case trees::leaf_kind::mixed:
+	case mixed:
 		return 'm';
-	case trees::leaf_kind::unknown:
+	case unknown:
 	default:
 		return '-';
 	}
@@ -99,16 +105,17 @@ char leaves_letter(trees::leaf_kind const Leaves)
 
 trees::leaf_kind leaves_of_letter(char const Letter)
 {
+	using enum trees::leaf_kind;
 	switch (Letter)
 	{
 	case 'c':
-		return trees::leaf_kind::conifer;
+		return conifer;
 	case 'b':
-		return trees::leaf_kind::broadleaf;
+		return broadleaf;
 	case 'm':
-		return trees::leaf_kind::mixed;
+		return mixed;
 	default:
-		return trees::leaf_kind::unknown;
+		return unknown;
 	}
 }
 
@@ -142,8 +149,7 @@ struct forest_layers
 bool ask(editor_http::client &Client, std::string const &Url, editor_http::stop_check const &Stop, std::string &Answer)
 {
 	std::vector<std::uint8_t> body;
-	std::string error;
-	if (false == Client.get(Url, body, error, Stop))
+	if (std::string error; false == Client.get(Url, body, error, Stop))
 		return false;
 	Answer.append(body.begin(), body.end());
 	return true;
@@ -156,8 +162,7 @@ trees::forest_record ask_cell(editor_http::client &Client, editor_http::stop_che
 	Answered = Layers.bdot.empty() || ask(Client, question(bdot_service, Layers.bdot, Cell.x, Cell.y), Stop, answer);
 	auto record{trees::read_forest_answer(answer)};
 	// the stand only where there's a forest: the Forest Data Bank has nothing elsewhere
-	auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()};
-	if (false == forested || Layers.bdl.empty())
+	if (auto const forested{record.kind == trees::cover::forest || record.kind == trees::cover::young || Layers.bdot.empty()}; false == forested || Layers.bdl.empty())
 		return record;
 	if (false == ask(Client, question(bdl_service, Layers.bdl, Cell.x, Cell.y), Stop, answer))
 		Answered = false;
@@ -171,8 +176,7 @@ std::string layers_matching(std::vector<std::pair<std::string, std::string>> con
 	std::string result;
 	for (auto const &[name, title] : Layers)
 	{
-		auto const text{lowered(name + " " + title)};
-		if (std::ranges::none_of(Words, [&text](std::string const &Word) { return text.find(Word) != std::string::npos; }))
+		if (auto const text{lowered(name + " " + title)}; std::ranges::none_of(Words, [&text](std::string_view const Word) { return text.find(Word) != std::string::npos; }))
 			continue;
 		if (false == result.empty())
 			result += ',';
@@ -208,14 +212,15 @@ void forest_map::put(double const East, double const North, trees::forest_record
 
 void forest_map::counts(std::size_t &Forest, std::size_t &Trees, std::size_t &None) const
 {
+	using enum trees::cover;
 	Forest = 0;
 	Trees = 0;
 	None = 0;
 	for (auto const &[key, record] : m_cells)
 	{
-		if (record.kind == trees::cover::forest || record.kind == trees::cover::young)
+		if (record.kind == forest || record.kind == young)
 			++Forest;
-		else if (record.kind == trees::cover::none)
+		else if (record.kind == none)
 			++None;
 		else
 			++Trees;
@@ -226,9 +231,7 @@ bool forest_map::save(std::string const &Path) const
 {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{Path}.parent_path(), error);
-	std::ofstream out{Path + ".part", std::ios::binary | std::ios::trunc};
-	if (false == out.good())
-		return false;
+	std::ostringstream out;
 	out << std::format("treegenx_forest {}\n", m_step);
 	// in the order of the cells, so the file doesn't change for nothing
 	std::vector<std::pair<std::uint64_t, trees::forest_record const *>> cells;
@@ -243,9 +246,8 @@ bool forest_map::save(std::string const &Path) const
 		out << std::format("{} {} {} {} {} {}\n", column, row, kind_letter(record->kind), leaves_letter(record->leaves), record->species.empty() ? "-" : record->species,
 		                   record->habitat.empty() ? "-" : record->habitat);
 	}
-	out.close();
-	std::filesystem::rename(Path + ".part", Path, error);
-	return false == static_cast<bool>(error);
+	// a write that failed on the way (the disk full) was taken for a whole one and put in place
+	return WriteFileWhole(Path, out.view());
 }
 
 bool forest_map::load(std::string const &Path)
@@ -287,12 +289,12 @@ void survey::start(std::string Path, std::vector<glm::dvec2> Points, forest_map 
 	{
 		std::scoped_lock lock{m_mutex};
 		m_map = std::move(Known);
-		m_status.clear();
+		m_note = {};
 	}
 	m_thread = std::jthread(
-	    [this, Path = std::move(Path), Points = std::move(Points)]() mutable
+	    [this, Path = std::move(Path), Points = std::move(Points)]()
 	    {
-		    run(std::move(Path), std::move(Points));
+		    run(Path, Points);
 		    m_running = false;
 	    });
 }
@@ -307,8 +309,33 @@ void survey::stop()
 
 std::string survey::status() const
 {
-	std::scoped_lock lock{m_mutex};
-	return m_status;
+	Note note;
+	{
+		std::scoped_lock lock{m_mutex};
+		note = m_note;
+	}
+	using enum Note::Stage;
+	switch (note.stage)
+	{
+	case offline:
+		return STR_C("This build can't fetch anything over the network");
+	case allKnown:
+		return STR_C("Every cell of the area is known already");
+	case reading:
+		return STR_C("Reading what the services have");
+	case noLayers:
+		return format(STR_C("No layer of forests found in the services (%s; %s)"), note.bdotError.empty() ? STR_C("BDOT10k answered") : note.bdotError.c_str(),
+		              note.bdlError.empty() ? STR_C("the Forest Data Bank answered") : note.bdlError.c_str());
+	case asking:
+	{
+		auto text{format(STR_C("Asked %zu of %zu cells"), note.asked, note.total)};
+		if (note.failed > 0)
+			text += format(STR_C(", %zu questions failed"), note.failed);
+		return text;
+	}
+	default:
+		return {};
+	}
 }
 
 forest_map survey::result() const
@@ -317,10 +344,10 @@ forest_map survey::result() const
 	return m_map;
 }
 
-void survey::set_status(std::string Text)
+void survey::set_status(Note Now)
 {
 	std::scoped_lock lock{m_mutex};
-	m_status = std::move(Text);
+	m_note = std::move(Now);
 }
 
 // the cells still to be asked, each once
@@ -331,8 +358,7 @@ std::vector<glm::dvec2> survey::cells_wanted(std::vector<glm::dvec2> const &Poin
 	std::unordered_map<std::uint64_t, bool> taken;
 	for (auto const &point : Points)
 	{
-		auto const key{m_map.key(point.x, point.y)};
-		if (m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
+		if (auto const key{m_map.key(point.x, point.y)}; m_map.known(point.x, point.y) || false == taken.try_emplace(key, true).second)
 			continue;
 		// the middle of the cell
 		auto const step{m_map.step()};
@@ -341,21 +367,21 @@ std::vector<glm::dvec2> survey::cells_wanted(std::vector<glm::dvec2> const &Poin
 	return wanted;
 }
 
-void survey::run(std::string Path, std::vector<glm::dvec2> Points)
+void survey::run(std::string const &Path, std::vector<glm::dvec2> const &Points)
 {
 	if (false == editor_http::available())
 	{
-		set_status("This build can't fetch anything over the network");
+		set_status({.stage = Note::Stage::offline});
 		return;
 	}
 	auto const wanted{cells_wanted(Points)};
 	if (wanted.empty())
 	{
-		set_status("Every cell of the area is known already");
+		set_status({.stage = Note::Stage::allKnown});
 		m_finished = true;
 		return;
 	}
-	set_status("Reading what the services have");
+	set_status({.stage = Note::Stage::reading});
 	editor_http::stop_check const stopping{[this]() { return m_stop.load(); }};
 	auto const bdot{editor_orthophoto::describe(bdot_service, stopping)};
 	auto const bdl{editor_orthophoto::describe(bdl_service, stopping)};
@@ -363,8 +389,7 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 	WriteLog(std::format("TreeGenX: BDOT10k layers asked: {}; Forest Data Bank layers asked: {}", layers.bdot.empty() ? "none" : layers.bdot, layers.bdl.empty() ? "none" : layers.bdl));
 	if (layers.bdot.empty() && layers.bdl.empty())
 	{
-		set_status(
-		    std::format("No layer of forests found in the services ({}; {})", bdot.error.empty() ? "BDOT10k answered" : bdot.error, bdl.error.empty() ? "the Forest Data Bank answered" : bdl.error));
+		set_status({.stage = Note::Stage::noLayers, .bdotError = bdot.error, .bdlError = bdl.error});
 		return;
 	}
 	editor_http::client client;
@@ -388,7 +413,7 @@ void survey::run(std::string Path, std::vector<glm::dvec2> Points)
 				m_map.save(Path);
 		}
 		m_progress = static_cast<double>(asked) / static_cast<double>(wanted.size());
-		set_status(std::format("Asked {} of {} cells{}", asked, wanted.size(), failed > 0 ? std::format(", {} questions failed", failed) : std::string{}));
+		set_status({.stage = Note::Stage::asking, .asked = asked, .total = wanted.size(), .failed = failed});
 	}
 	{
 		std::scoped_lock lock{m_mutex};

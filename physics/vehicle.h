@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <numbers>
 #include <optional>
 #include <unordered_map>
+#include "utilities/transparenthash.h"
 #include "physics/brakes.h"
 #include "physics/couplerphysics.h"
 #include "physics/weatherphysics.h"
@@ -104,7 +105,7 @@ zwiekszenie nacisku przy duzych predkosciach w hamulcach Oerlikona
 22. dodany model mechanicznego napedu recznego (drezyna)
 23. poprawiona szybkosc hamowania pomocniczego i przeciwposlizgowego, odlaczanie silnikow, odlaczanie bocznikow
 24. wprowadzone systemy zabezpieczenia: SHP, Czuwak, sygnalizacja kabinowa (nie dzialaja w DebugMode).
-25. poprawiona predkosc propagacji fali cisnienia (normalizacja przez kwadrat dlugosci) //to jest zdeka liniowe
+25. poprawiona predkosc propagacji fali cisnienia (normalizacja przez kwadrat dlugosci) to jest zdeka liniowe
 26. uwzgledniona masa ladunku, przesuniecie w/m toru ruchu
 27. lampy/sygnaly przednie/tylne
 28. wprowadzona pozycja odciecia hamulca (yB: tja, ale oerlikona....)
@@ -135,13 +136,6 @@ struct TGrateType
 	double IgnitionTemperature;
 	/// <summary>Maximum allowable grate temperature [°C].</summary>
 	double MaxTemperature;
-	// inline TGrateType() {
-	//     FuelType = Undefined;
-	//     GrateSurface = 0.0;
-	//     FuelTransportSpeed = 0.0;
-	//     IgnitionTemperature = 0.0;
-	//     MaxTemperature = 0.0;
-	// }
 };
 /// <summary>Steam-locomotive boiler parameters.</summary>
 struct TBoilerType
@@ -158,14 +152,6 @@ struct TBoilerType
 	double MinWaterVolume;
 	/// <summary>Maximum boiler pressure [bar].</summary>
 	double MaxPressure;
-	// inline TBoilerType() {
-	//     BoilerVolume = 0.0;
-	//     BoilerHeatSurface = 0.0;
-	//     SuperHeaterSurface = 0.0;
-	//     MaxWaterVolume = 0.0;
-	//     MinWaterVolume = 0.0;
-	//     MaxPressure = 0.0;
-	// }
 };
 /// <summary>Pantograph (current collector) model identifier.</summary>
 enum TPantType
@@ -208,11 +194,6 @@ struct TCurrentCollector
 	int PhysicalLayout;
 	/// <summary>Pantograph type (model).</summary>
 	TPantType PantographType;
-	// inline TCurrentCollector() {
-	//     CollectorsNo = 0;
-	//     MinH, MaxH, CSW, MinV, MaxV = 0.0;
-	//     OVP, InsetV, MinPress, MaxPress = 0.0;
-	// }
 };
 /// <summary>Power-source kind (where the vehicle gets electrical or mechanical energy from).</summary>
 enum class TPowerSource
@@ -257,10 +238,6 @@ struct TAccumulator
 	double MaxCapacity;
 	/// <summary>Source used to recharge the battery.</summary>
 	TPowerSource RechargeSource;
-	// inline _vehicle__1() {
-	//     MaxCapacity = 0.0;
-	//     RechargeSource = NotDefined;
-	// }
 };
 
 /// <summary>Permanent power cable (e.g. to a heater) carrying a specific power form.</summary>
@@ -270,10 +247,6 @@ struct TPowerCable
 	TPowerType PowerTrans;
 	/// <summary>Steam pressure (when SteamPower is transmitted) [bar].</summary>
 	double SteamPressure;
-	// inline _vehicle__2() {
-	//     SteamPressure = 0.0;
-	//     PowerTrans = NoPower;
-	// }
 };
 
 /// <summary>Steam locomotive boiler-and-grate combo.</summary>
@@ -773,7 +746,7 @@ class Vehicle
 	/*-sekcja parametrow dla lokomotywy elektrycznej*/
 	TSchemeTable RList; /*lista rezystorow rozruchowych i polaczen silnikow, dla dizla: napelnienia*/
 	int RlistSize = 0;
-	TMotorParameters MotorParam[MotorParametersArraySize + 1];
+	std::array<TMotorParameters, MotorParametersArraySize + 1> MotorParam;
 	/*rozne parametry silnika przy bocznikowaniach*/
 	/*dla lokomotywy spalinowej z przekladnia mechaniczna: przelozenia biegow*/
 	// bounds-safe read access to MotorParam
@@ -786,10 +759,6 @@ class Vehicle
 		return MotorParam[Position];
 	}
 	TTransmision Transmision;
-	// record   {liczba zebow przekladni}
-	//  NToothM, NToothW : byte;
-	//  Ratio: real;  {NToothW/NToothM}
-	// end;
 	double NominalVoltage = 0.0; /*nominalne napiecie silnika*/
 	double const &WindingRes() const { return windingRes; }
 	double CircuitRes = 0.0; /*rezystancje silnika i obwodu*/
@@ -800,8 +769,8 @@ class Vehicle
 	bool const &MotorOverloadRelayHighThreshold() const { return motorOverloadRelayHighThreshold; }
 	double nmax = 0.0; /*maksymalna dop. ilosc obrotow /s*/
 	double const &InitialCtrlDelay() const { return initialCtrlDelay; }
-	double CtrlDelay = 0.0; /* -//-  -//- miedzy kolejnymi poz.*/
-	double CtrlDownDelay = 0.0; /* -//-  -//- przy schodzeniu z poz.*/ /*hunter-101012*/
+	double CtrlDelay = 0.0; /* --  -- miedzy kolejnymi poz.*/
+	double CtrlDownDelay = 0.0; /* --  -- przy schodzeniu z poz.*/ /*hunter-101012*/
 	int BackwardsBranchesAllowed = 1;
 	// the shunt field relays by the speed and the current of a motor, RelayType=3 (physics/components/shuntcurrentrelay.h)
 	ShuntCurrentRelay const &ShuntRelay() const { return shuntRelay; }
@@ -1076,7 +1045,6 @@ class Vehicle
 	void SetRadioStopFlag(bool const Value) { radioStopFlag = Value; }
 	int TUHEX_StageActual = 0; /*aktualny stopien tuhexa*/
 	bool TUHEX_Active = false; /*czy hamowanie ED wywołane z zewnątrz*/
-	//                NapUdWsp: integer;
 	double const &ActFlowSpeed() const { return actFlowSpeed; } /*szybkosc stabilizatora*/
 	void SetActFlowSpeed(double const Value) { actFlowSpeed = Value; }
 
@@ -1237,7 +1205,7 @@ class Vehicle
 
 	// the lights switched on at each end (light::), from which the current they draw is counted
 	ByEnd<int> const &LitLights() const { return litLights; }
-	void SetLitLights(VehicleEnd const End, int const Lights) { litLights[End] = Lights; }
+	void SetLitLights(VehicleEnd const End, int const Value) { litLights[End] = Value; }
 
 	// Status nowszego hebelka od przyciemniania swiatel/swiatel dlugich
 	// 0 - swiatla wylaczone (opcja dziala tylko gdy w fiz zdefiniowano OffState w sekcji Switches; w przeciwnym wypadku pstryk startuje z wartoscia == 1
@@ -1260,7 +1228,6 @@ class Vehicle
 	int const &DimmerPosition() const { return modernDimmerPosition; }
 	void SetDimmerPosition(int const Value) { modernDimmerPosition = Value; }
 	int modernDimmerDefaultPosition{0};
-	// bool modernContainOffPos{true};
 	bool const &enableModernDimmer() const { return enableModernDimmerValue; }
 	// the given dimmer position brought into the DimmerList, to its first or last entry; 0 for an empty list
 	int clampDimmerPosition(int Position) const;
@@ -1905,7 +1872,6 @@ class Vehicle
 	double ShowCurrentP(int AmpN) const; // pokazuje bezwgl. wartosc pradu w wybranym pojezdzie                                                             //Q 20160722
 
 	/*!o pokazuje bezwgl. wartosc obrotow na obrotomierzu jednego z 3 pojazdow*/
-	/*function ShowEngineRotation(VehN:int): integer; //Ra 2014-06: przeniesione do C++*/
 	/*funkcje uzalezniajace sile pociagowa od predkosci: v2n, n2r, current, momentum*/
 	double v2n(void);
 	double Current(double n, double U);
@@ -2014,7 +1980,7 @@ class Vehicle
 	bool ChangeOffsetH(double DeltaOffset);
 
 	/*funkcje ladujace pliki opisujace pojazd*/
-	bool LoadFIZ(std::string const &chkpath); // Q 20160717    bool LoadChkFile(std::string chkpath);
+	bool LoadFIZ(std::string const &chkpath); // Q 20160717
 	bool LoadFIZ_Text(std::string const &Text); // the same, from text in the .fiz format
 	bool CheckLocomotiveParameters(bool ReadyFlag, int Dir);
 	// the parts of CheckLocomotiveParameters()
@@ -2041,6 +2007,13 @@ class Vehicle
 	// the engine held at the revolutions of no power whatever the controller says
 	bool dieselEngineHeldIdle() const;
 	double dieselCompressorLoad() const;
+	// the parts of DieselElectricGovernedRevolutions() and of DieselElectricTractionForce()
+	void dieselEnsureGovernorRating();
+	void dieselTurnStarter(double setRevolutions, double dt);
+	double dieselGeneratorLoad();
+	void dieselDriveGenerator(double tmp, double tempUmax, double tempImax);
+	void dieselCheckOvercurrent();
+	void dieselControlFieldShunting(double tmpV, double PosRatio, double tmp, double dt);
 	// the parts of DieselElectricCircuitStep()
 	void dieselCircuitMotorSpeeds(std::array<double, DieselElectricMainCircuit::maxMotors> &omega) const;
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
@@ -2065,7 +2038,7 @@ class Vehicle
 	// height of the centre of gravity of the empty vehicle above the rail [m] (CoGH in the Dimensions of the .fiz),
 	// negative when the definition gives none: derailment::default_centre_of_gravity() then
 	double CentreOfGravity = -1.0;
-	int UniversalResetButtonFlag[3] = {0, 0, 0}; // customizable reset buttons assignments
+	std::array<int, 3> UniversalResetButtonFlag = {0, 0, 0}; // customizable reset buttons assignments
 	int LightsDefPos = 1;
 	int ScndInMain{0}; /*zaleznosc bocznika od nastawnika*/
 	int UniCtrlListSize = 0; /*wielkosc listy pozycji uniwersalnego nastawnika*/
@@ -2101,7 +2074,7 @@ class Vehicle
 	TShuntSchemeTable SST;
 	double PowerCorRatio = 1.0; // Wspolczynnik korekcyjny
 	double Ftmax = 0.0;
-	double SpeedCtrlButtons[10]{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
+	std::array<double, 10> SpeedCtrlButtons{30, 40, 50, 60, 70, 80, 90, 100, 110, 120}; /*przyciski prędkości*/
 	double SpeedCtrlDelay = 2; /*opoznienie dzialania tempomatu z wybieralna predkoscia*/
 	glm::vec3 Front{};
 	double nrot_eps = 0.0; // przyspieszenie kątowe kół (bez kierunku)
@@ -2200,7 +2173,7 @@ class Vehicle
 	// the shaft power of the engine's own needs at the revolutions [W]
 	double selectiveAuxiliaryPower(double Rpm) const;
 	// the relays of ShuntResistanceOn checked once the definition is read; told in the log, a stage that can't work is left out
-	void completeSelectiveDefinition();
+	void completeSelectiveDefinition() const;
 	ShuntResistanceRelay shuntResistanceRelay; // the relays of ShuntResistanceOn
 	DieselCooling dieselCooling; // the cooling of CoolingModel=HeatBalance
 	EngineGuardConfig engineGuard;
@@ -2272,7 +2245,7 @@ class Vehicle
 	// the parts of LoadFIZ_Parse(), for a line of the definition
 	bool LoadFIZ_TableEnd(std::string const &inputline) const;
 	bool LoadFIZ_Section(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
-	bool loadFizCircuitSection(std::string const &inputline);
+	bool loadFizCircuitSection(std::string const &inputline) const;
 	void loadFizCircuit(std::map<std::string, std::string, std::less<>> &fizlines);
 	void readFizCircuitSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
 	bool LoadFIZ_TableSection(std::string const &inputline, std::map<std::string, std::string, std::less<>> &fizlines);
@@ -2331,7 +2304,7 @@ class Vehicle
 	bool readMPTElectricSeries(std::string const &line);
 	bool readMPTDieselElectric(std::string const &line);
 	bool readMPTDieselEngine(std::string const &line);
-	bool readBPT(/*int const ln,*/ std::string const &line); // Q 20160721
+	bool readBPT(std::string const &line); // Q 20160721
 	bool readRList(std::string const &Input);
 	bool readUCList(std::string const &Input);
 	bool readDList(std::string const &line);
@@ -2369,7 +2342,7 @@ class Vehicle
 namespace simulation
 {
 
-using weights_table = std::unordered_map<std::string, float>;
+using weights_table = std::unordered_map<std::string, float, transparent_string_hash, std::equal_to<>>;
 
 extern weights_table Weights;
 

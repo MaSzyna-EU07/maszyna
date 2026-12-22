@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/renderer.h"
 #include "stb/stb_image.h"
 
+#include <format>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -146,12 +147,12 @@ bool parse_place(std::string const &Text, glm::dvec2 &Point)
 	else if (words.size() == 2)
 		for (auto word : words)
 		{
-			std::replace(word.begin(), word.end(), ',', '.');
+			std::ranges::replace(word, ',', '.');
 			numbers.push_back(word);
 		}
 	if (numbers.size() != 2)
 		return false;
-	double values[2];
+	std::array<double, 2> values;
 	for (int i = 0; i < 2; ++i)
 	{
 		char *end{nullptr};
@@ -341,7 +342,10 @@ void editor_map::request(glm::vec2 const &Size)
 	auto const foreign{foreign_map()};
 	// the layers of the foreign sources come as squares: one covering the whole map
 	if (foreign)
-		width = height = std::max(width, height);
+	{
+		height = std::max(width, height);
+		width = height;
+	}
 	glm::dvec2 const half{width * 0.5 * m_scale, height * 0.5 * m_scale};
 	auto const low{m_centre - half};
 	auto const high{m_centre + half};
@@ -354,8 +358,7 @@ void editor_map::request(glm::vec2 const &Size)
 			result.high = high;
 			editor_http::client client;
 			editor_foreign::area const area{low.x, low.y, high.x, high.y};
-			auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"};
-			if (false == editor_foreign::layer(client, kForeignLayer, area, width, result.pixels, cache, result.error, []() { return false; }, true))
+			if (auto const cache{std::filesystem::path{editor_orthophoto::cache_directory()} / "foreign"}; false == editor_foreign::layer(client, kForeignLayer, area, width, result.pixels, cache, result.error, []() { return false; }, true))
 			{
 				result.pixels.clear();
 				if (result.error.empty())
@@ -369,18 +372,18 @@ void editor_map::request(glm::vec2 const &Size)
 		});
 		return;
 	}
-	char bbox[160];
-	std::snprintf(bbox, sizeof(bbox), "%.1f,%.1f,%.1f,%.1f", low.x, low.y, high.x, high.y);
+	auto const bbox{std::format("{:.1f},{:.1f},{:.1f},{:.1f}", low.x, low.y, high.x, high.y)};
 	auto const url{kMapService + "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX=" + bbox + "&WIDTH=" + std::to_string(width) + "&HEIGHT=" + std::to_string(height) + "&FORMAT=image/png"};
 	m_request = std::async(std::launch::async, [url, low, high, closing = &m_closing]() {
 		image result;
 		result.low = low;
 		result.high = high;
 		std::vector<std::uint8_t> data;
-		thread_local editor_http::client client;
-		if (false == client.get(url, data, result.error, [closing]() { return closing->load(); }))
+		if (thread_local editor_http::client client; false == client.get(url, data, result.error, [closing]() { return closing->load(); }))
 			return result;
-		int w{0}, h{0}, components{0};
+		int w{0};
+		int h{0};
+		int components{0};
 		// the texture loader turns the stb flip on for the whole process only once it loads its first texture: this thread
 		// keeps the north edge in the first row whatever it is by then
 		stbi_set_flip_vertically_on_load_thread(0);

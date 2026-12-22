@@ -35,11 +35,11 @@ class MainCircuit final : public DieselElectricMainCircuit
 {
   public:
 	// the line of the .fiz begins a section of its own, which makes a vehicle's circuit this one
-	static bool Decides(std::string const &line);
+	static bool Decides(std::string_view line);
 	// the section of this circuit the line begins
 	static Section SectionOf(std::string const &line);
 	// the end of a list of this circuit
-	static bool EndsList(std::string const &line);
+	static bool EndsList(std::string_view line);
 
 	std::unique_ptr<DieselElectricMainCircuit> Clone() const override { return std::make_unique<MainCircuit>(*this); }
 	Section FindSection(std::string const &line) const override { return SectionOf(line); }

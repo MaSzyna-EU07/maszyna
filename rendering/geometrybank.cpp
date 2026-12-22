@@ -133,7 +133,9 @@ void calculate_tangents(vertex_array &vertices, index_array const &indices, int 
 
     for (size_t a = 0; a < triangle_count; a++)
     {
-        size_t i1, i2, i3;
+        size_t i1;
+        size_t i2;
+        size_t i3;
         if (type == GL_TRIANGLES)
         {
             i1 = a * 3;
@@ -244,7 +246,7 @@ void calculate_indices( index_array &Indices, vertex_array &Vertices, userdata_a
             continue;
         }
         // due to duplicate removal our vertex will likely have different index in the processed set
-        Indices[ idx ] = indexedvertices.size();
+        Indices[ idx ] = static_cast<gfx::basic_index>( indexedvertices.size() );
         // see if there's any pointers in the remaining index subrange to similar enough vertices
         // if found, remap these to use our current vertex instead
         const auto& vertex { Vertices[ idx ] };
@@ -335,8 +337,8 @@ geometry_bank::create_compact( gfx::index_array &Indices, gfx::position_array &P
 
     if( Positions.empty() || ( Positions.size() != Attributes.size() ) ) { return { 0, 0 }; }
 
-    gfx::vertex_array none;
-    m_chunks.emplace_back( Indices, none, Userdata, Type );
+    gfx::vertex_array noUserdata;
+    m_chunks.emplace_back( Indices, noUserdata, Userdata, Type );
     auto &chunk { m_chunks.back() };
     chunk.positions.swap( Positions );
     chunk.attributes.swap( Attributes );
@@ -378,8 +380,8 @@ geometry_bank::replace( gfx::vertex_array &Vertices, userdata_array &Userdata, g
         // TBD: we could bail out with an error instead if such request occurs
         chunk.vertices.resize( Offset + Vertices.size(), gfx::basic_vertex() );
 		chunk.userdata.resize( Offset + Userdata.size(), gfx::vertex_userdata() );
-        std::copy( std::begin( Vertices ), std::end( Vertices ), std::begin( chunk.vertices ) + Offset );
-		std::copy( std::begin( Userdata ), std::end( Userdata ), std::begin( chunk.userdata ) + Offset );
+        std::ranges::copy( Vertices, std::begin( chunk.vertices ) + Offset );
+		std::ranges::copy( Userdata, std::begin( chunk.userdata ) + Offset );
     }
     // template method implementation
     replace_( Geometry );
@@ -613,21 +615,22 @@ geometry_bank::settled( float const Priority ) {
 // a streamed bank noted as used, and asked of the streamer when its data isn't there
 void
 geometry_bank::touch( float const Priority ) {
+    using enum residency;
 
     if( false == streamed() ) { return; }
     m_lastused.store( geometry_streamer::now() );
     auto current { state() };
     // a bank whose load failed is asked for again once in a while: a read error that passes (an antivirus, a lock of the file)
     // doesn't leave the model undrawn till a restart
-    if( ( current == residency::failed ) && retry_due_() ) {
-        auto expected { residency::failed };
-        if( m_residency.compare_exchange_strong( expected, residency::absent ) ) {
-            current = residency::absent;
+    if( ( current == failed ) && retry_due_() ) {
+        auto expected { failed };
+        if( m_residency.compare_exchange_strong( expected, absent ) ) {
+            current = absent;
         }
     }
     // a bank being loaded is asked for again only when it's wanted sooner, so the queue of the streamer isn't locked by every draw
-    if( ( current == residency::absent )
-     || ( ( current == residency::loading ) && ( Priority < requested_priority() ) ) ) {
+    if( ( current == absent )
+     || ( ( current == loading ) && ( Priority < requested_priority() ) ) ) {
         geometry_streamer::instance().request( *this, Priority );
     }
 }
@@ -793,10 +796,10 @@ auto
 geometrybank_manager::memory() const -> memory_data {
 
     memory_data result;
-    for( auto const &bank : m_geometrybanks ) {
-        if( bank.first == nullptr ) { continue; }
+    for( auto const &[bankptr, bankstamp] : m_geometrybanks ) {
+        if( bankptr == nullptr ) { continue; }
         ++result.banks;
-        bank.first->count_memory( result.vertices, result.indices, result.userdata );
+        bankptr->count_memory( result.vertices, result.indices, result.userdata );
     }
     return result;
 }
@@ -888,12 +891,12 @@ geometrybank_manager::draw( gfx::geometry_handle const &Geometry, unsigned int c
 
     if( Geometry == null_handle ) { return; }
 
-    auto &bankrecord = bank( Geometry );
+    auto &[bankptr, bankstamp] = bank( Geometry );
 
-    bankrecord.second = m_garbagecollector.timestamp();
+    bankstamp = m_garbagecollector.timestamp();
     // a streamed bank without its data draws nothing meanwhile
-    if( false == bankrecord.first->ready() ) { return; }
-    m_primitivecount += bankrecord.first->draw( Geometry, m_units, Streams );
+    if( false == bankptr->ready() ) { return; }
+    m_primitivecount += bankptr->draw( Geometry, m_units, Streams );
 }
 
 // draws geometry stored in specified chunk InstanceCount times via instanced draw call
@@ -903,11 +906,11 @@ geometrybank_manager::draw_instanced( gfx::geometry_handle const &Geometry, std:
     if( Geometry == null_handle ) { return; }
     if( InstanceCount == 0 ) { return; }
 
-    auto &bankrecord = bank( Geometry );
+    auto &[bankptr, bankstamp] = bank( Geometry );
 
-    bankrecord.second = m_garbagecollector.timestamp();
-    if( false == bankrecord.first->ready() ) { return; }
-    m_primitivecount += bankrecord.first->draw_instanced( Geometry, m_units, InstanceCount, BaseInstance, Streams );
+    bankstamp = m_garbagecollector.timestamp();
+    if( false == bankptr->ready() ) { return; }
+    m_primitivecount += bankptr->draw_instanced( Geometry, m_units, InstanceCount, BaseInstance, Streams );
 }
 
 // draws geometry stored in supplied sequence of chunks
@@ -927,11 +930,11 @@ geometrybank_manager::draw_batch( gfx::geometry_handle const *First, gfx::geomet
             ++last;
         }
 
-        auto &bankrecord = bank( *First );
+        auto &[bankptr, bankstamp] = bank( *First );
 
-        bankrecord.second = m_garbagecollector.timestamp();
-        if( true == bankrecord.first->ready() ) {
-            m_primitivecount += bankrecord.first->draw_batch( First, last, m_units, Streams );
+        bankstamp = m_garbagecollector.timestamp();
+        if( true == bankptr->ready() ) {
+            m_primitivecount += bankptr->draw_batch( First, last, m_units, Streams );
         }
 
         First = last;
@@ -944,11 +947,11 @@ geometrybank_manager::indirect_source( gfx::geometry_handle const &Geometry, gfx
 
     if( Geometry == null_handle ) { return false; }
 
-    auto &bankrecord = bank( Geometry );
+    auto &[bankptr, bankstamp] = bank( Geometry );
 
-    bankrecord.second = m_garbagecollector.timestamp();
-    if( false == bankrecord.first->ready() ) { return false; }
-    return bankrecord.first->indirect_source( Geometry, Source );
+    bankstamp = m_garbagecollector.timestamp();
+    if( false == bankptr->ready() ) { return false; }
+    return bankptr->indirect_source( Geometry, Source );
 }
 
 // marks the bank of the chunk as used, as the draws do
@@ -1023,11 +1026,11 @@ geometrybank_manager::draw_indirect( gfx::geometry_handle const &Geometry, std::
 
     if( Geometry == null_handle ) { return; }
 
-    auto &bankrecord = bank( Geometry );
+    auto &[bankptr, bankstamp] = bank( Geometry );
 
-    bankrecord.second = m_garbagecollector.timestamp();
-    if( false == bankrecord.first->ready() ) { return; }
-    bankrecord.first->draw_indirect( Geometry, Offset, Streams );
+    bankstamp = m_garbagecollector.timestamp();
+    if( false == bankptr->ready() ) { return; }
+    bankptr->draw_indirect( Geometry, Offset, Streams );
 }
 
 // draws chunks of the bank of the specified one with Count commands from Offset in the bound draw indirect buffer, in one call
@@ -1036,12 +1039,12 @@ geometrybank_manager::draw_indirect_multi( gfx::geometry_handle const &Geometry,
 
     if( Geometry == null_handle ) { return false; }
 
-    auto &bankrecord = bank( Geometry );
+    auto &[bankptr, bankstamp] = bank( Geometry );
 
-    bankrecord.second = m_garbagecollector.timestamp();
+    bankstamp = m_garbagecollector.timestamp();
     // nothing drawn, though the commands were taken: they're of chunks which aren't there
-    if( false == bankrecord.first->ready() ) { return true; }
-    return bankrecord.first->draw_indirect_multi( Geometry, Offset, Count, Stride );
+    if( false == bankptr->ready() ) { return true; }
+    return bankptr->draw_indirect_multi( Geometry, Offset, Count, Stride );
 }
 
 // what the chunks of a multi draw have to share: the shared buffers of the bank of the chunk, or the bank itself. the groups of

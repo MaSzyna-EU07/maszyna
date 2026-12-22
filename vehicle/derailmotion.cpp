@@ -80,7 +80,7 @@ double angle_between(glm::dvec3 const &From, glm::dvec3 const &To) {
 
 // the beams of two ends further apart across than this have gone past each other [m]
 constexpr double beam_reach{2.0};
-// nor do they meet pressed into each other deeper than this: the buffers and the ends behind them crushed [m]
+// nor do they meet pressed into each other deeper than this and the crush of both ends [m]
 constexpr double beam_depth{1.5};
 // the buffers of two ends this far apart along the line between them are apart, the coupling straight between [m]
 constexpr double buffer_reach{0.1};
@@ -173,7 +173,8 @@ meeting meet(end_point const &First, end_point const &Second) {
 	result.pull = hooksalong > 0.05 ? hooks / glm::length(hooks) : result.push;
 	// the ends face each other (bent by less than a right angle) and meet within the depth of the buffers and the ends
 	// crushed behind them
-	if (auto const facing{glm::dot(outward, otherward) < 0.0}; along <= 0.0 && facing && along > -beam_depth && std::abs(across) < beam_reach) {
+	auto const depth{beam_depth + std::max(First.crush, 0.0) + std::max(Second.crush, 0.0)};
+	if (auto const facing{glm::dot(outward, otherward) < 0.0}; along <= 0.0 && facing && along > -depth && std::abs(across) < beam_reach) {
 		// the buffers press into each other
 		result.gap = along;
 	}
@@ -1028,7 +1029,7 @@ template <typename Body_, typename Visit_> void body::members(Body_ &Body, Visit
 
 std::vector<double> body::state() const {
 	std::vector<double> numbers;
-	members(*this, [&numbers](auto const &Value) {
+	members(*this, [&numbers]<typename Value_>(Value_ const &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		if constexpr (std::is_same_v<value_type, glm::dvec3>) {
 			numbers.insert(numbers.end(), {Value.x, Value.y, Value.z});
@@ -1089,7 +1090,7 @@ bool body::state(std::span<double const> const State) {
 	auto restored{*this};
 	std::size_t index{0};
 	auto valid{true};
-	members(restored, [&](auto &Value) {
+	members(restored, [&index, &State, &restored, &valid]<typename Value_>(Value_ &Value) {
 		using value_type = std::remove_cvref_t<decltype(Value)>;
 		constexpr std::size_t count{std::is_same_v<value_type, glm::dvec3> ? 3 : 1};
 		if (index == State.size() && static_cast<void const *>(&Value) == &restored.firm) {

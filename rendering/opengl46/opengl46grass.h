@@ -87,5 +87,6 @@ class opengl46_grass : public gfx::grass_field
 		GLint headshape{-1};
 		GLint light{-1};
 		GLint lods{-1};
-	} m_uniforms;
+	};
+	locations m_uniforms;
 };

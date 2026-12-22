@@ -8,18 +8,22 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "utilities/stringhash.h"
 #include "editor/editorTerrainStreamer.hpp"
 
 #include "model/vertex.h"
 #include "rendering/renderer.h"
+#include "rendering/common/fargrass.h"
 #include "scene/scene.h"
 #include "scene/grassclumps.h"
+#include "scene/grassground.h"
 #include "simulation/simulation.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/worldgeometry.h"
 
+#include <array>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -37,6 +41,8 @@ int constexpr worker_count{2};
 std::size_t constexpr max_loading{12}; // chunks asked from the workers at a time
 std::size_t constexpr max_meshing{12}; // meshes asked from the workers at a time
 double constexpr upload_budget{0.004}; // seconds of a frame for taking over finished work
+// of a frame for the tracks, the traction and the lines of the sections the chunks came to (at least a cell of 250 m a frame)
+std::chrono::milliseconds constexpr cells_budget{1};
 int constexpr materials_per_frame{6};
 double constexpr look_ahead{8.0}; // seconds; chunks are loaded around where the camera will be by then
 double constexpr look_ahead_limit{2000.0}; // metres
@@ -273,6 +279,7 @@ bool holeKept(bool const Marked, bool const Cut, std::uint8_t const Sample, std:
 	return Cut ? Sample != 0 : Sample != Mark;
 }
 
+
 } // namespace
 
 terrain_streamer::~terrain_streamer()
@@ -349,11 +356,9 @@ bool terrain_streamer::open(std::string const &Name)
 	m_manifest = heightmap::manifest();
 	m_manifestchanged = false;
 	auto const manifestpath{FileOnDisk(m_directory + "terrain.yaml")};
-	std::error_code ec;
-	if (std::filesystem::exists(manifestpath, ec))
+	if (std::error_code ec; std::filesystem::exists(manifestpath, ec))
 	{
-		std::string error;
-		if (false == heightmap::load_manifest(manifestpath, m_manifest, &error))
+		if (std::string error; false == heightmap::load_manifest(manifestpath, m_manifest, &error))
 			ErrorLog("Bad file: heightmap terrain description \"" + manifestpath + "\": " + error, logtype::file);
 	}
 	else if (false == std::filesystem::exists(m_directory, ec))
@@ -472,7 +477,7 @@ void terrain_streamer::worker()
 			if (m_stop)
 				return;
 			// the nearest work first
-			auto const next{std::min_element(m_jobs.begin(), m_jobs.end(), [](job const &A, job const &B) { return A.priority < B.priority; })};
+			auto const next{std::ranges::min_element(m_jobs, [](job const &A, job const &B) { return A.priority < B.priority; })};
 			task = std::move(*next);
 			m_jobs.erase(next);
 			++m_busy;
@@ -559,8 +564,7 @@ void terrain_streamer::process(result &Result)
 	case job::kind::chunk:
 	{
 		m_loading.erase(Result.chunk);
-		auto const pack{m_packs.find(heightmap::pack_of(Result.chunk))};
-		if (pack == m_packs.end() || pack->second.generation != Result.generation)
+		if (auto const pack{m_packs.find(heightmap::pack_of(Result.chunk))}; pack == m_packs.end() || pack->second.generation != Result.generation)
 			break; // read from a file which was written anew since
 		if (Result.data == nullptr)
 		{
@@ -570,7 +574,7 @@ void terrain_streamer::process(result &Result)
 		if (m_chunks.count(Result.chunk) > 0 || m_removed.count(Result.chunk) > 0)
 			break;
 		auto chunk{std::make_unique<editor_terrain>(std::move(Result.data))};
-		auto const [low, high]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+		auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
 		auto const corner{chunk->data().corner()};
 		chunk->m_low = {corner.x, *low, corner.y};
 		chunk->m_high = {corner.x + heightmap::chunk_size, *high, corner.y + heightmap::chunk_size};
@@ -599,8 +603,7 @@ void terrain_streamer::process(result &Result)
 material_handle terrain_streamer::palette_material(std::uint16_t const Layer)
 {
 	auto const index{Layer < m_manifest.layers.size() ? Layer : std::uint16_t{0}};
-	auto const lookup{m_palette.find(index)};
-	if (lookup != m_palette.end())
+	if (auto const lookup{m_palette.find(index)}; lookup != m_palette.end())
 		return lookup->second;
 	auto const material{m_manifest.layers.empty() ? null_handle : GfxRenderer->Fetch_Material(m_manifest.layers[index].material)};
 	m_palette.emplace(index, material);
@@ -630,6 +633,30 @@ void terrain_streamer::update_material(editor_terrain &Chunk)
 		GfxRenderer->Terrain_Release(Chunk.m_material);
 	Chunk.m_material = material;
 	Chunk.m_paintedversion = Chunk.m_paintversion;
+	updateFarGrass(Chunk);
+}
+
+void terrain_streamer::updateFarGrass(editor_terrain &Chunk) const
+{
+	Chunk.m_grassedversion = Chunk.far_grass_version();
+	auto const &data{Chunk.data()};
+	auto const count{data.grass_count()};
+	if (Chunk.m_material == null_handle)
+		return;
+	// without the far grass the material keeps no copy of the paint (forgetFarGrass() when it's turned on)
+	if (false == m_fargrass || count == 0 || m_manifest.grass.empty() || data.grass_density.size() != static_cast<std::size_t>(data.grass + 1) * (data.grass + 1) * count)
+	{
+		// the grass taken away
+		GfxRenderer->Terrain_Material_Grass(Chunk.m_material, gfx::far_grass_paint{});
+		return;
+	}
+	std::vector<gfx::grass_kind> palette;
+	for (auto const &kind : m_manifest.grass)
+		palette.push_back(heightmap::GrassKind(kind));
+	std::array<int, 4> kinds{-1, -1, -1, -1};
+	for (std::size_t slot = 0; slot < std::min<std::size_t>(count, kinds.size()); ++slot)
+		kinds[slot] = data.grass_kinds[slot];
+	GfxRenderer->Terrain_Material_Grass(Chunk.m_material, gfx::FarGrassPaint(data.grass, data.grass_density.data(), kinds, palette));
 }
 
 void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int const Stride)
@@ -716,16 +743,22 @@ void terrain_streamer::upload(editor_terrain &Chunk, heightmap::mesh &Mesh, int 
 
 	if (Chunk.m_material == null_handle || Chunk.m_paintedversion != Chunk.m_paintversion)
 		update_material(Chunk);
+	else if (Chunk.m_grassedversion != Chunk.far_grass_version())
+		updateFarGrass(Chunk);
 
 	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for code which
 	// reads the source vertices of the section shapes; the terrain answers questions about the ground itself
 	auto const centre{chunk_centre(Chunk.key())};
 	auto const piece{piece_at(centre)};
 	auto &section{simulation::Region->section(piece.point(centre))};
-	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone
-	section.create_geometry();
-	auto const low{Mesh.low};
-	auto const high{Mesh.high};
+	// the section makes the geometry of its own shapes once, before it's drawn; done first, it leaves ours alone. out of the editor
+	// its cells, a station's switches among them, are made a slice a frame (update()), or by the walk which reaches it first
+	if (EditorModeFlag)
+		section.create_geometry();
+	else
+		section.MakeShapeGeometry();
+	auto const &low{Mesh.low};
+	auto const &high{Mesh.high};
 	auto const [lowest, highest]{piece.box(low, high)};
 	std::vector<world_vertex> bounds(2);
 	bounds[0].position = lowest;
@@ -786,9 +819,9 @@ heightmap::chunk_ptr terrain_streamer::neighbour(chunk_key const &Key) const
 
 void terrain_streamer::touch_neighbours(chunk_key const &Key)
 {
-	for (auto const &offset : {chunk_key{-1, 0}, chunk_key{1, 0}, chunk_key{0, -1}, chunk_key{0, 1}})
+	for (auto const &[offsetFirst, offsetSecond] : {chunk_key{-1, 0}, chunk_key{1, 0}, chunk_key{0, -1}, chunk_key{0, 1}})
 	{
-		auto const lookup{m_chunks.find({Key.first + offset.first, Key.second + offset.second})};
+		auto const lookup{m_chunks.find({Key.first + offsetFirst, Key.second + offsetSecond})};
 		if (lookup != m_chunks.end())
 			lookup->second->m_neighbours = true;
 	}
@@ -894,6 +927,8 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 		m_patchloaded = true;
 		m_settled = false;
 	}
+	if (false == EditorModeFlag)
+		simulation::Region->MakeCellsAhead(Eye, cells_budget);
 
 	// the top view of the tracks wants the terrain as far as the corners of the screen, as fine as its pixels need, though no
 	// farther than the scenery reaches in the game: zoomed out, the tracks alone are drawn farther
@@ -914,7 +949,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 			for (int dx = -radius; dx <= radius; ++dx)
 				if (dx * dx + dz * dz <= (radius + 1) * (radius + 1))
 					m_ring.emplace_back(dx, dz);
-		std::sort(m_ring.begin(), m_ring.end(), [](chunk_key const &A, chunk_key const &B) { return A.first * A.first + A.second * A.second < B.first * B.first + B.second * B.second; });
+		std::ranges::sort(m_ring, [](chunk_key const &A, chunk_key const &B) { return A.first * A.first + A.second * A.second < B.first * B.first + B.second * B.second; });
 		m_ringradius = radius;
 	}
 	auto const here{heightmap::chunk_at(Camera.x, Camera.z)};
@@ -985,7 +1020,8 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	// chunks gone out of range are dropped, except edited ones, which wait in memory to be saved
 	auto const outside = [&](chunk_key const &Key, int const Margin) {
 		auto const within = [&](chunk_key const &Centre) {
-			auto const dx{Key.first - Centre.first}, dz{Key.second - Centre.second};
+			auto const dx{Key.first - Centre.first};
+			auto const dz{Key.second - Centre.second};
 			return dx * dx + dz * dz <= (radius + Margin) * (radius + Margin);
 		};
 		return false == within(here) && false == within(there);
@@ -1017,6 +1053,11 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 	}
 	std::vector<std::pair<double, editor_terrain *>> wanted;
 	int materials{0};
+	if (auto const fargrass{Global.gfx_grass && Global.gfx_grass_far}; fargrass != m_fargrass)
+	{
+		m_fargrass = fargrass;
+		forgetFarGrass();
+	}
 	for (auto &entry : m_chunks)
 	{
 		auto &chunk{*entry.second};
@@ -1031,6 +1072,12 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 			upload_shape_material(chunk);
 			++materials;
 		}
+		else if (chunk.m_section != nullptr && chunk.m_grassedversion != chunk.far_grass_version() && materials < materials_per_frame)
+		{
+			// within the same limit: a new palette, or the far grass turned on, gives the far grass of every chunk anew
+			updateFarGrass(chunk);
+			++materials;
+		}
 		if (chunk.m_building)
 			continue;
 		auto const stride{wanted_stride(chunk, Camera)};
@@ -1040,7 +1087,7 @@ void terrain_streamer::update(glm::dvec3 const &Eye)
 			wanted.emplace_back(glm::length(glm::dvec2{centre.x - Camera.x, centre.z - Camera.z}), &chunk);
 		}
 	}
-	std::sort(wanted.begin(), wanted.end(), [](auto const &A, auto const &B) { return A.first < B.first; });
+	std::ranges::sort(wanted, [](auto const &A, auto const &B) { return A.first < B.first; });
 	for (auto const &entry : wanted)
 	{
 		if (meshing >= max_meshing)
@@ -1062,27 +1109,7 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	{
 		for (auto const &kind : m_manifest.grass)
 		{
-			gfx::grass_kind entry;
-			// the palette holds the colours as they're seen, the renderer lights them in linear rgb
-			entry.base = glm::pow(glm::clamp(kind.base, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.tip = glm::pow(glm::clamp(kind.tip, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.height = kind.height;
-			entry.variation = kind.variation;
-			entry.width = kind.width;
-			entry.density = kind.density;
-			entry.bend = kind.bend;
-			entry.dry = glm::pow(glm::clamp(kind.dry, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.seasonal = kind.seasonal;
-			entry.archetype = static_cast<int>(kind.archetype);
-			entry.head = glm::pow(glm::clamp(kind.head, glm::vec3{0.f}, glm::vec3{1.f}), glm::vec3{2.2f});
-			entry.head_length = kind.head_length;
-			entry.head_width = kind.head_width;
-			entry.head_droop = kind.head_droop;
-			entry.awns = kind.awns;
-			entry.translucency = kind.translucency;
-			entry.sheen = kind.sheen;
-			entry.reach = kind.reach;
-			kinds.push_back(entry);
+			kinds.push_back(heightmap::GrassKind(kind));
 		}
 		// the crops can reach further than the grass
 		auto farthest{std::max(Global.gfx_grass_distance, Global.gfx_grass_fadedistance)};
@@ -1132,10 +1159,13 @@ void terrain_streamer::publish_grass(glm::dvec3 const &Camera) const
 	// and the clumps of grass of the classic scenery around (gfx.grass.classic)
 	if (scene::ClassicGrassClumps::Wanted())
 		scene::GrassClumps.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
+	// and the grass of its ground (gfx.grass.ground)
+	if (scene::ClassicGrassGround::Wanted())
+		scene::GrassGround.Publish(Camera, scene::ClassicGrassClumps::Reach(), kinds, chunks);
 	GfxRenderer->Terrain_Grass(kinds, chunks);
 }
 
-void terrain_streamer::upload_shape_material(editor_terrain &Chunk)
+void terrain_streamer::upload_shape_material(editor_terrain &Chunk) const
 {
 	if (Chunk.m_section == nullptr)
 		return;
@@ -1161,7 +1191,8 @@ void terrain_streamer::upload_shape_material(editor_terrain &Chunk)
 
 std::string terrain_streamer::stats() const
 {
-	std::size_t drawn{0}, triangles{0};
+	std::size_t drawn{0};
+	std::size_t triangles{0};
 	std::map<int, std::size_t> strides;
 	for (auto const &entry : m_chunks)
 	{
@@ -1172,9 +1203,9 @@ std::string terrain_streamer::stats() const
 		triangles += chunk.m_triangles;
 		++strides[chunk.m_stride];
 	}
-	auto text{"terrain: " + std::to_string(m_chunks.size()) + " chunks, " + std::to_string(drawn) + " in the scene, " + std::to_string(triangles) + " triangles; strides"};
+	auto text{std::format("terrain: {} chunks, {} in the scene, {} triangles; strides", m_chunks.size(), drawn, triangles)};
 	for (auto const &[stride, count] : strides)
-		text += " " + std::to_string(stride) + ":" + std::to_string(count);
+		text += std::format(" {}:{}", stride, count);
 	return text;
 }
 
@@ -1211,8 +1242,7 @@ bool terrain_streamer::waits_for_ground(heightmap::surface_patch const &Patch) c
 
 editor_terrain *terrain_streamer::terrain_at(double X, double Z) const
 {
-	auto const lookup{m_chunks.find(heightmap::chunk_at(X, Z))};
-	if (lookup != m_chunks.end() && lookup->second->contains(X, Z))
+	if (auto const lookup{m_chunks.find(heightmap::chunk_at(X, Z))}; lookup != m_chunks.end() && lookup->second->contains(X, Z))
 		return lookup->second.get();
 	return nullptr;
 }
@@ -1240,8 +1270,7 @@ bool terrain_streamer::raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direc
 	{
 		// finer near the camera, where the brush is aimed most
 		t = std::min(Reach, t + std::max(0.25, t * 0.004));
-		auto const now{side(t)};
-		if (now >= 0)
+		if (auto const now{side(t)}; now >= 0)
 		{
 			previous = t;
 			last = now;
@@ -1251,7 +1280,8 @@ bool terrain_streamer::raycast(glm::dvec3 const &Origin, glm::dvec3 const &Direc
 		// seen on the screen; the depth read back says where that is
 		if (last == 0)
 			return false;
-		auto low{previous}, high{t};
+		auto low{previous};
+		auto high{t};
 		for (int i = 0; i < 24; ++i)
 		{
 			auto const middle{(low + high) * 0.5};
@@ -1358,7 +1388,10 @@ void terrain_streamer::gather_cells(glm::dvec2 const &Min, glm::dvec2 const &Max
 					// the cells cut out entirely aren't ground
 					if (data.cut_cells(ix, iz, ix + 1, iz + 1))
 						continue;
-					auto const v00{point(ix, iz)}, v10{point(ix + 1, iz)}, v01{point(ix, iz + 1)}, v11{point(ix + 1, iz + 1)};
+					auto const v00{point(ix, iz)};
+					auto const v10{point(ix + 1, iz)};
+					auto const v01{point(ix, iz + 1)};
+					auto const v11{point(ix + 1, iz + 1)};
 					Out.push_back({v00, v01, v10});
 					Out.push_back({v11, v10, v01});
 				}
@@ -1469,8 +1502,7 @@ editor_terrain *terrain_streamer::chunk(chunk_key const &Key, bool const Load)
 
 editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 {
-	auto const lookup{m_chunks.find(Key)};
-	if (lookup != m_chunks.end())
+	if (auto const lookup{m_chunks.find(Key)}; lookup != m_chunks.end())
 		return lookup->second.get();
 	if (m_removed.count(Key) > 0)
 		return nullptr;
@@ -1511,7 +1543,7 @@ editor_terrain *terrain_streamer::load_now(chunk_key const &Key)
 		return nullptr;
 	}
 	auto chunk{std::make_unique<editor_terrain>(std::move(data))};
-	auto const [low, high]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+	auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
 	auto const corner{chunk->data().corner()};
 	chunk->m_low = {corner.x, *low, corner.y};
 	chunk->m_high = {corner.x + heightmap::chunk_size, *high, corner.y + heightmap::chunk_size};
@@ -1581,7 +1613,7 @@ bool terrain_streamer::add_chunk(std::shared_ptr<heightmap::chunk_data> Data)
 	remember(key, nullptr);
 	auto chunk{std::make_unique<editor_terrain>(std::move(data))};
 	chunk->m_modified = true;
-	auto const [lowest, highest]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+	auto const [lowest, highest]{std::ranges::minmax_element(chunk->heights())};
 	chunk->m_low = {low.x, *lowest, low.y};
 	chunk->m_high = {low.x + heightmap::chunk_size, *highest, low.y + heightmap::chunk_size};
 	auto &added{*chunk};
@@ -1602,8 +1634,7 @@ void terrain_streamer::remove_chunk(int Cx, int Cz)
 		if (auto const *chunk{load_now(key)})
 			remember(*chunk);
 	}
-	auto const lookup{m_chunks.find(key)};
-	if (lookup != m_chunks.end())
+	if (auto const lookup{m_chunks.find(key)}; lookup != m_chunks.end())
 	{
 		undraw(*lookup->second);
 		m_chunks.erase(lookup);
@@ -1665,7 +1696,8 @@ bool terrain_streamer::reshape(glm::dvec2 const &Min, glm::dvec2 const &Max, std
 		auto heights{current.heights};
 		auto base{current.base};
 		auto adjust{current.adjust.empty() ? std::vector<float>(heights.size(), 0.f) : current.adjust};
-		bool shaped{false}, touched{false};
+		bool shaped{false};
+		bool touched{false};
 		for (int iz = zs.first; iz <= zs.second; ++iz)
 			for (int ix = xs.first; ix <= xs.second; ++ix)
 			{
@@ -1703,7 +1735,8 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 {
 	if (Radius <= 0.0 || Amount <= 0.0)
 		return false;
-	glm::dvec2 const low{X - Radius, Z - Radius}, high{X + Radius, Z + Radius};
+	glm::dvec2 const low{X - Radius, Z - Radius};
+	glm::dvec2 const high{X + Radius, Z + Radius};
 	bool changed{false};
 	for (auto *chunk : chunks_in(low, high, false))
 	{
@@ -1719,7 +1752,8 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 		for (int iz = zs.first; iz <= zs.second; ++iz)
 			for (int ix = xs.first; ix <= xs.second; ++ix)
 			{
-				auto const vx{corner.x + ix * step}, vz{corner.y + iz * step};
+				auto const vx{corner.x + ix * step};
+				auto const vz{corner.y + iz * step};
 				auto const distance{std::sqrt((vx - X) * (vx - X) + (vz - Z) * (vz - Z))};
 				auto &value{adjust[static_cast<std::size_t>(iz) * current.side() + ix]};
 				if (distance > Radius || value == 0.f)
@@ -1734,7 +1768,7 @@ bool terrain_streamer::restore_stitching(double X, double Z, double Radius, doub
 			continue;
 		remember(*chunk);
 		auto &data{chunk->edit(true, false)};
-		if (std::all_of(adjust.begin(), adjust.end(), [](float const Value) { return Value == 0.f; }))
+		if (std::ranges::all_of(adjust, [](float const Value) { return Value == 0.f; }))
 			data.adjust.clear();
 		else
 			data.adjust = std::move(adjust);
@@ -1750,7 +1784,7 @@ std::size_t terrain_streamer::touched_up() const
 	for (auto const &entry : m_chunks)
 	{
 		auto const &adjust{entry.second->data().adjust};
-		count += static_cast<std::size_t>(std::count_if(adjust.begin(), adjust.end(), [](float const Value) { return Value != 0.f; }));
+		count += static_cast<std::size_t>(std::ranges::count_if(adjust, [](float const Value) { return Value != 0.f; }));
 	}
 	return count;
 }
@@ -1772,15 +1806,16 @@ bool terrain_streamer::smooth(double X, double Z, double Radius, double Amount)
 {
 	if (Radius <= 0.0 || Amount <= 0.0)
 		return false;
-	glm::dvec2 const low{X - Radius, Z - Radius}, high{X + Radius, Z + Radius};
+	glm::dvec2 const low{X - Radius, Z - Radius};
+	glm::dvec2 const high{X + Radius, Z + Radius};
 	// every chunk the brush touches is smoothed from the same ground, so the edges they share stay together
 	std::vector<std::pair<editor_terrain const *, std::vector<float>>> before;
 	for (auto *chunk : chunks_in(low - glm::dvec2{6.0}, high + glm::dvec2{6.0}, false))
 		before.emplace_back(chunk, (chunk->data().base.empty() || m_touchup) ? chunk->heights() : chunk->data().base);
 	auto const ground = [&](double const Gx, double const Gz, double const Fallback) {
-		for (auto const &entry : before)
-			if (entry.first->contains(Gx, Gz))
-				return entry.first->height_in(entry.second, Gx, Gz);
+		for (auto const &[entryFirst, entrySecond] : before)
+			if (entryFirst->contains(Gx, Gz))
+				return entryFirst->height_in(entrySecond, Gx, Gz);
 		return Fallback;
 	};
 	auto const finest{std::accumulate(before.begin(), before.end(), heightmap::chunk_size, [](double Value, auto const &Entry) { return std::min(Value, Entry.first->data().spacing()); })};
@@ -1843,7 +1878,8 @@ bool terrain_streamer::fill(std::vector<glm::dvec2> const &Outline, double Feath
 		return false;
 	Feather = std::max(0.0, Feather);
 	Noise = std::max(0.0, Noise);
-	glm::dvec2 low{std::numeric_limits<double>::max()}, high{-std::numeric_limits<double>::max()};
+	glm::dvec2 low{std::numeric_limits<double>::max()};
+	glm::dvec2 high{-std::numeric_limits<double>::max()};
 	for (auto const &point : Outline)
 	{
 		low = glm::min(low, point);
@@ -1882,7 +1918,7 @@ bool terrain_streamer::paint_area(glm::dvec2 const &Min, glm::dvec2 const &Max, 
 			auto const count{data->layer_count()};
 			if (count >= heightmap::max_chunk_layers)
 			{
-				WriteLog("Editor: chunk " + std::to_string(current.key.first) + "," + std::to_string(current.key.second) + " has " + std::to_string(count) + " materials already, no room for another",
+				WriteLog(std::format("Editor: chunk {},{} has {} materials already, no room for another", current.key.first, current.key.second, count),
 				         logtype::generic);
 				continue;
 			}
@@ -2107,6 +2143,13 @@ void terrain_streamer::grass_kind(std::uint16_t const Index, heightmap::grass_de
 	remember_manifest();
 	m_manifest.grass[Index] = std::move(Kind);
 	m_manifestchanged = true;
+	forgetFarGrass();
+}
+
+void terrain_streamer::forgetFarGrass()
+{
+	for (auto &entry : m_chunks)
+		entry.second->m_grassedversion = 0;
 }
 
 std::uint16_t terrain_streamer::layer(std::string const &Material, float const Size, float const Rotation)
@@ -2115,7 +2158,7 @@ std::uint16_t terrain_streamer::layer(std::string const &Material, float const S
 		if (m_manifest.layers[i].material == Material && (Size <= 0.f || m_manifest.layers[i].size == Size) && m_manifest.layers[i].rotation == Rotation)
 			return static_cast<std::uint16_t>(i);
 	remember_manifest();
-	m_manifest.layers.push_back({Material, std::max(0.f, Size), Rotation});
+	m_manifest.layers.emplace_back(Material, std::max(0.f, Size), Rotation);
 	m_manifestchanged = true;
 	return static_cast<std::uint16_t>(m_manifest.layers.size() - 1);
 }
@@ -2260,10 +2303,13 @@ void terrain_streamer::apply_modifiers(editor_terrain &Chunk, glm::dvec2 const &
 		{
 			auto const index{static_cast<std::size_t>(iz) * data.side() + ix};
 			auto const ground{static_cast<double>(data.base[index])};
-			auto const x{low.x + ix * step}, z{low.y + iz * step};
+			auto const x{low.x + ix * step};
+			auto const z{low.y + iz * step};
 			// the same for any order of the modifiers: within the formation of a track its formation, of the nearest one where two
 			// overlap; elsewhere the slopes, the highest fill and the lowest cut, the nearer of the two where both reach
-			std::optional<heightmap::modifier_shape::effect> bed, fill, cut;
+			std::optional<heightmap::modifier_shape::effect> bed;
+			std::optional<heightmap::modifier_shape::effect> fill;
+			std::optional<heightmap::modifier_shape::effect> cut;
 			for (auto const &shape : shapes)
 			{
 				auto const effect{shape.evaluate(x, z, ground)};
@@ -2311,8 +2357,7 @@ void terrain_streamer::modifiers(std::vector<heightmap::modifier> Modifiers)
 	for (auto &modifier : Modifiers)
 	{
 		auto bounds{modifier.bounds()};
-		auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == modifier.name; })};
-		if (existing != m_manifest.modifiers.end())
+		if (auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == modifier.name; })}; existing != m_manifest.modifiers.end())
 		{
 			auto const old{existing->bounds()};
 			bounds.first = glm::min(bounds.first, old.first);
@@ -2329,8 +2374,8 @@ void terrain_streamer::modifiers(std::vector<heightmap::modifier> Modifiers)
 	for (auto const &[from, to] : areas)
 		for (auto *chunk : chunks_in(from, to, true))
 			chunks.push_back(chunk);
-	std::sort(chunks.begin(), chunks.end());
-	chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
+	std::ranges::sort(chunks);
+	chunks.erase(std::ranges::unique(chunks).begin(), chunks.end());
 	auto const bounds{modifier_bounds()};
 	for (auto *chunk : chunks)
 	{
@@ -2343,8 +2388,7 @@ void terrain_streamer::modifier(heightmap::modifier Modifier)
 {
 	remember_manifest();
 	auto bounds{Modifier.bounds()};
-	auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Modifier.name; })};
-	if (existing != m_manifest.modifiers.end())
+	if (auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Modifier.name; })}; existing != m_manifest.modifiers.end())
 	{
 		// the ground it changed before is led anew as well
 		auto const old{existing->bounds()};
@@ -2362,18 +2406,18 @@ std::size_t terrain_streamer::drop_modifiers(std::string const &Prefix)
 {
 	auto &list{m_manifest.modifiers};
 	auto const matches = [&](heightmap::modifier const &Item) { return Item.name.rfind(Prefix, 0) == 0; };
-	auto const count{static_cast<std::size_t>(std::count_if(list.begin(), list.end(), matches))};
+	auto const count{static_cast<std::size_t>(std::ranges::count_if(list, matches))};
 	if (count == 0)
 		return 0;
 	remember_manifest();
-	list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
+	std::erase_if(list, matches);
 	m_manifestchanged = true;
 	return count;
 }
 
 bool terrain_streamer::remove_modifier(std::string const &Name)
 {
-	auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Name; })};
+	auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; })};
 	if (existing == m_manifest.modifiers.end())
 		return false;
 	remember_manifest();
@@ -2386,7 +2430,7 @@ bool terrain_streamer::remove_modifier(std::string const &Name)
 
 std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &Names)
 {
-	std::unordered_set<std::string> const names(Names.begin(), Names.end());
+	std::unordered_set<std::string, string_hash, std::equal_to<>> const names(Names.begin(), Names.end());
 	auto &list{m_manifest.modifiers};
 	auto const matches = [&](heightmap::modifier const &Item) { return names.contains(Item.name); };
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> areas;
@@ -2396,7 +2440,7 @@ std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &N
 	if (areas.empty())
 		return 0;
 	remember_manifest();
-	list.erase(std::remove_if(list.begin(), list.end(), matches), list.end());
+	std::erase_if(list, matches);
 	m_manifestchanged = true;
 	// one by one, the thousands of a terrain made for another version of the scenery took minutes of the terrain led anew each time
 	std::unordered_map<editor_terrain *, std::pair<glm::dvec2, glm::dvec2>> reached;
@@ -2418,7 +2462,7 @@ std::size_t terrain_streamer::remove_modifiers(std::vector<std::string> const &N
 
 bool terrain_streamer::bake_modifier(std::string const &Name)
 {
-	auto const existing{std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Name; })};
+	auto const existing{std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; })};
 	if (existing == m_manifest.modifiers.end())
 		return false;
 	remember_manifest();
@@ -2445,7 +2489,7 @@ bool terrain_streamer::bake_modifier(std::string const &Name)
 		remember(*chunk);
 		chunk->edit(true, false).base = std::move(base);
 	}
-	m_manifest.modifiers.erase(std::find_if(m_manifest.modifiers.begin(), m_manifest.modifiers.end(), [&](heightmap::modifier const &Item) { return Item.name == Name; }));
+	m_manifest.modifiers.erase(std::ranges::find_if(m_manifest.modifiers, [&](heightmap::modifier const &Item) { return Item.name == Name; }));
 	m_manifestchanged = true;
 	apply_modifiers(bounds.first, bounds.second);
 	return true;
@@ -2455,7 +2499,7 @@ bool terrain_streamer::modified() const
 {
 	if (m_manifestchanged || false == m_removed.empty())
 		return true;
-	return std::any_of(m_chunks.begin(), m_chunks.end(), [](auto const &Entry) { return Entry.second->modified(); });
+	return std::ranges::any_of(m_chunks, [](auto const &Entry) { return Entry.second->modified(); });
 }
 
 // undo
@@ -2480,7 +2524,7 @@ terrain_streamer::change terrain_streamer::end_change()
 void terrain_streamer::remember(chunk_key const &Key, heightmap::chunk_ptr const &Data)
 {
 	if (m_recording > 0)
-		m_change.chunks.emplace(Key, Data); // only the first state counts
+		m_change.chunks.try_emplace(Key, Data); // only the first state counts
 }
 
 void terrain_streamer::remember_manifest()
@@ -2504,7 +2548,7 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 	for (auto const &[key, data] : Change.chunks)
 	{
 		auto *current{load_now(key)};
-		opposite.chunks.emplace(key, current != nullptr ? current->shared() : nullptr);
+		opposite.chunks.try_emplace(key, current != nullptr ? current->shared() : nullptr);
 		if (data == nullptr)
 		{
 			if (current != nullptr)
@@ -2524,7 +2568,7 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 		{
 			auto chunk{std::make_unique<editor_terrain>(data)};
 			chunk->m_modified = true;
-			auto const [low, high]{std::minmax_element(chunk->heights().begin(), chunk->heights().end())};
+			auto const [low, high]{std::ranges::minmax_element(chunk->heights())};
 			auto const corner{data->corner()};
 			chunk->m_low = {corner.x, *low, corner.y};
 			chunk->m_high = {corner.x + heightmap::chunk_size, *high, corner.y + heightmap::chunk_size};
@@ -2543,13 +2587,14 @@ terrain_streamer::change terrain_streamer::restore(change const &Change)
 		opposite.water_material = m_manifest.water_material;
 		opposite.modifiers = m_manifest.modifiers;
 		opposite.grass = m_manifest.grass;
-		auto const samelayers{std::equal(Change.layers.begin(), Change.layers.end(), m_manifest.layers.begin(), m_manifest.layers.end(),
+		auto const samelayers{std::ranges::equal(Change.layers, m_manifest.layers,
 		                                 [](heightmap::layer_def const &A, heightmap::layer_def const &B) { return A.material == B.material && A.size == B.size && A.rotation == B.rotation; })};
 		m_manifest.layers = Change.layers;
 		m_manifest.modifiers = Change.modifiers;
 		m_manifest.water = Change.water;
 		m_manifest.patches = Change.patches;
 		m_manifest.grass = Change.grass;
+		forgetFarGrass();
 		if (false == Change.water_material.empty())
 			m_manifest.water_material = Change.water_material;
 		m_manifestchanged = true;
@@ -2655,7 +2700,7 @@ bool terrain_streamer::save(std::string *Error)
 			if (heightmap::pack_of(entry.first) == packkey)
 				entry.second->clear_modified();
 	}
-	WriteLog("Heightmap terrain saved: " + m_directory + " (" + std::to_string(packs.size()) + " pack files written)", logtype::generic);
+	WriteLog(std::format("Heightmap terrain saved: {} ({} pack files written)", m_directory, packs.size()), logtype::generic);
 	return true;
 }
 
@@ -2744,7 +2789,7 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 		// the polygon is turned counterclockwise in the plan, the triangles go the other way round to face up
 		for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
 		{
-			glm::dvec3 corners[3];
+			std::array<glm::dvec3, 3> corners;
 			bool grounded{true};
 			int k{0};
 			for (auto const index : {indices[i + 2], indices[i + 1], indices[i]})
@@ -2765,7 +2810,7 @@ std::vector<glm::dvec3> patch_triangles(heightmap::surface_patch const &Patch, H
 	// Sutherland-Hodgman: the outline clipped to a triangle of a cell (A, B, C counterclockwise)
 	auto const clip = [&](glm::dvec2 const &A, glm::dvec2 const &B, glm::dvec2 const &C) {
 		std::vector<glm::dvec2> polygon{outline};
-		glm::dvec2 const corners[]{A, B, C};
+		std::array const corners{A, B, C};
 		for (int side = 0; side < 3 && polygon.size() >= 3; ++side)
 		{
 			auto const &p{corners[side]};

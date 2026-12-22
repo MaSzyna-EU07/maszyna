@@ -204,7 +204,7 @@ std::optional<std::string_view> classic_species(std::string_view const Texture)
 	return std::nullopt;
 }
 
-std::optional<std::string> classic_tree_text(std::string_view const File, std::vector<std::string> const &Parameters, pool_settings const &Settings)
+std::optional<std::string> classic_tree_node(std::string_view const File, std::vector<std::string> const &Parameters, pool_settings const &Settings)
 {
 	auto const file{file_key(File)};
 	if (file != "tree.inc" && file != "treesmall.inc" && file != "treebig.inc")
@@ -222,9 +222,17 @@ std::optional<std::string> classic_tree_text(std::string_view const File, std::v
 	auto const placed{place(*species, *height, form::open, seed, Settings)};
 	// treesmall.inc is seen up to 300 m, the others as far as the scenery goes, as their quads were
 	auto const range{file == "treesmall.inc" ? "300" : "-1"};
+	return std::format("node {} 0 none model 0 0 0 {:.1f} {} none scale {:.3f} {:.3f} {:.3f} endmodel", range, std::fmod(*turn + placed.yaw, 360.f), placed.model.model(), placed.scale.x, placed.scale.y,
+	                   placed.scale.z);
+}
+
+std::optional<std::string> classic_tree_text(std::string_view const File, std::vector<std::string> const &Parameters, pool_settings const &Settings)
+{
+	auto const node{classic_tree_node(File, Parameters, Settings)};
+	if (false == node.has_value())
+		return std::nullopt;
 	// as the template: its own place, and the turn of the nodes after it put back to none
-	return std::format("origin {} {} {}\nrotate 0 0 0\nnode {} 0 none model 0 0 0 {:.1f} {} none scale {:.3f} {:.3f} {:.3f} endmodel\nrotate 0 0 0\nendorigin\n", Parameters[1], Parameters[2], Parameters[3], range,
-	                   std::fmod(*turn + placed.yaw, 360.f), placed.model.model(), placed.scale.x, placed.scale.y, placed.scale.z);
+	return std::format("origin {} {} {}\nrotate 0 0 0\n{}\nrotate 0 0 0\nendorigin\n", Parameters[1], Parameters[2], Parameters[3], *node);
 }
 
 } // namespace trees

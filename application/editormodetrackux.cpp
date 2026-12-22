@@ -350,10 +350,10 @@ void editor_mode::draw_track_labels() const
 	// gone along from its start
 	auto const row = [&](TTrack &Track, std::function<bool(TTrack const &, bool)> const &Belongs) {
 		std::deque<std::pair<TTrack *, bool>> run{{&Track, true}};
-		auto const known = [&](TTrack const *Other) { return std::any_of(run.begin(), run.end(), [&](auto const &Member) { return Member.first == Other; }); };
+		auto const known = [&](TTrack const *Other) { return std::ranges::any_of(run, [&](auto const &Member) { return Member.first == Other; }); };
 		for (auto const throughend : {true, false})
 		{
-			TTrack *previous{&Track};
+			TTrack const *previous{&Track};
 			TTrack *current{throughend ? Track.trNext : Track.trPrev};
 			while (plain(current) && false == known(current) && false == labelled.contains(current))
 			{
@@ -420,7 +420,8 @@ void editor_mode::draw_track_labels() const
 					for (int step = 0; step <= steps; ++step)
 					{
 						auto const t{static_cast<float>(step) / steps};
-						int column, row;
+						int column;
+						int row;
 						if (cell_of(previous.x + (at.x - previous.x) * t, previous.y + (at.y - previous.y) * t, column, row))
 							covered[static_cast<std::size_t>(row) * columns + column] = 1;
 					}
@@ -434,7 +435,7 @@ void editor_mode::draw_track_labels() const
 			auto text{name_of(*track)};
 			if (auto const record{switch_store::of(*track)})
 				text += "  " + switch_store::label(*record);
-			labels.push_back({0, 0.0, first.point(0.0), text, IM_COL32(255, 220, 120, 255)});
+			labels.emplace_back(0, 0.0, first.point(0.0), text, IM_COL32(255, 220, 120, 255));
 			continue;
 		}
 		if (labelled.contains(track) || false == plain(track))
@@ -445,7 +446,7 @@ void editor_mode::draw_track_labels() const
 		{
 			// the straights in line: the next one parallel to this one, a bend between them is the end of the row
 			auto const along{heading(*track)};
-			run = row(*track, [&](TTrack const &Other, bool) {
+			run = row(*track, [this, &heading, &along](TTrack const &Other, bool) {
 				auto const other{heading(Other)};
 				return editor_track::is_straight(Other, m_straights.tolerance) && glm::length(along) > 1e-6 && glm::length(other) > 1e-6 &&
 				       std::abs(geometry::cross(glm::normalize(along), glm::normalize(other))) < 0.002;
@@ -486,22 +487,22 @@ void editor_mode::draw_track_labels() const
 		auto const middle{along_row(length * 0.5)};
 		if (straight)
 		{
-			labels.push_back({2, -length, middle, format(STR_C("straight %.0f m"), length), IM_COL32(200, 215, 230, 225)});
+			labels.emplace_back(2, -length, middle, format(STR_C("straight %.0f m"), length), IM_COL32(200, 215, 230, 225));
 			continue;
 		}
 		// a track bent by hand, as an S between two points dragged, has no radius to read: its length alone
 		editor_track::curve shape;
 		if (editor_track::analyse_curve(run, m_route.design.norms.gauge, shape) && shape.radius >= 0.5 && shape.radius <= 50000.0)
 		{
-			labels.push_back({1, shape.radius, middle, curve_text(shape), IM_COL32(235, 235, 235, 240)});
+			labels.emplace_back(1, shape.radius, middle, curve_text(shape), IM_COL32(235, 235, 235, 240));
 			// the tracks of the transition curves told apart from the arc, each transition by a label of its own in its middle; two
 			// meeting at the radius are both of the curve
 			for (auto const &[transition, at] : {std::pair{shape.transition_in, shape.transition_in * 0.5}, std::pair{shape.transition_out, length - shape.transition_out * 0.5}})
 				if (transition >= 0.5 && transition < length)
-					labels.push_back({2, -transition, along_row(at), format(STR_C("transition L %.0f m"), transition), IM_COL32(150, 205, 255, 235)});
+					labels.emplace_back(2, -transition, along_row(at), format(STR_C("transition L %.0f m"), transition), IM_COL32(150, 205, 255, 235));
 		}
 		else
-			labels.push_back({2, -length, middle, format("L %.0f m", length), IM_COL32(235, 235, 235, 240)});
+			labels.emplace_back(2, -length, middle, format("L %.0f m", length), IM_COL32(235, 235, 235, 240));
 	}
 	std::sort(labels.begin(), labels.end(), [](track_label const &A, track_label const &B) { return A.rank != B.rank ? A.rank < B.rank : A.order < B.order; });
 	// each label where it reads best: beside its track if it's free there, else moved out to the nearest room, a line leading back
@@ -513,13 +514,14 @@ void editor_mode::draw_track_labels() const
 			{
 				auto const y{From.y + cell * static_cast<float>(down)};
 				auto const x{From.x + cell * static_cast<float>(across)};
-				int column, row;
+				int column;
+				int row;
 				if (cell_of(std::min(x, To.x), std::min(y, To.y), column, row))
 					count += covered[static_cast<std::size_t>(row) * columns + column];
 			}
 		return count;
 	};
-	float constexpr kRings[]{0.0f, 26.0f, 42.0f, 62.0f, 86.0f, 116.0f, 150.0f};
+	constexpr std::array kRings{0.0f, 26.0f, 42.0f, 62.0f, 86.0f, 116.0f, 150.0f};
 	int constexpr kDirections{16};
 	for (auto const &label : labels)
 	{
@@ -531,7 +533,8 @@ void editor_mode::draw_track_labels() const
 		auto const height{size.y + 4.0f};
 		ImVec2 const nearest{at.x, at.y - 10.0f - height * 0.5f};
 		auto best{std::numeric_limits<float>::max()};
-		ImVec2 from, to;
+		ImVec2 from;
+		ImVec2 to;
 		for (auto const ring : kRings)
 			for (int k = 0; k < (ring > 0.0f ? kDirections : 1); ++k)
 			{
@@ -579,7 +582,7 @@ void editor_mode::draw_track_legend() const
 		rows.emplace_back(kUncoloured, STR("straight"));
 	else if (m_track_colouring == track_colouring::speed)
 		rows.emplace_back(kUncoloured, STR("no limit"));
-	char const *const titles[]{"", "By the radius", "By the speed", "By the grade"};
+	std::array const titles{"", "By the radius", "By the speed", "By the grade"};
 	std::string const title{STR_C(titles[static_cast<int>(m_track_colouring)])};
 	auto const line{ImGui::GetTextLineHeightWithSpacing()};
 	auto const swatch{ImGui::GetTextLineHeight()};
@@ -595,11 +598,11 @@ void editor_mode::draw_track_legend() const
 	drawlist->AddRectFilled(from, to, IM_COL32(0, 0, 0, 170), 4.0f);
 	ImVec2 at{from.x + pad, from.y + pad};
 	drawlist->AddText(at, IM_COL32(255, 255, 255, 235), title.c_str());
-	for (auto const &row : rows)
+	for (auto const &[rowFirst, rowSecond] : rows)
 	{
 		at.y += line;
-		drawlist->AddRectFilled(ImVec2(at.x, at.y + 2.0f), ImVec2(at.x + swatch, at.y + swatch - 2.0f), row.first, 2.0f);
-		drawlist->AddText(ImVec2(at.x + swatch + 6.0f, at.y), IM_COL32(235, 235, 235, 235), row.second.c_str());
+		drawlist->AddRectFilled(ImVec2(at.x, at.y + 2.0f), ImVec2(at.x + swatch, at.y + swatch - 2.0f), rowFirst, 2.0f);
+		drawlist->AddText(ImVec2(at.x + swatch + 6.0f, at.y), IM_COL32(235, 235, 235, 235), rowSecond.c_str());
 	}
 }
 
@@ -889,7 +892,7 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 		if (auto const hit{straight_handle_hit()}; hit >= 0)
 		{
 			auto const &line{current_straight()};
-			glm::dvec3 const handles[] = {line.start, line.end, (line.start + line.end) * 0.5};
+			std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
 			intent.index = hit;
 			intent.position = handles[hit];
 			if (hit == 2)
@@ -1304,14 +1307,14 @@ void editor_mode::draw_track_intent() const
 		auto const velocity{editor_track::velocity(*track)};
 		details += velocity > 0.0 ? format("   V %.0f km/h", velocity) : std::string{};
 		double nearest{std::numeric_limits<double>::max()};
-		double at{0.0};
+		double bestAt{0.0};
 		for (int k = 0; k <= 64; ++k)
 			if (auto const distance{geometry::plan_distance(curve.point(k / 64.0), m_hover.point)}; distance < nearest)
 			{
 				nearest = distance;
-				at = k / 64.0;
+				bestAt = k / 64.0;
 			}
-		auto const tangent{curve.first(at)};
+		auto const tangent{curve.first(bestAt)};
 		if (auto const run{glm::length(plan_of(tangent))}; run > 1e-9)
 			details += "\n" + format(STR_C("grade %+.1f per mille"), tangent.y / run * 1000.0);
 		auto const roll{std::max(std::abs(path.rolls[0]), std::abs(path.rolls[1]))};
@@ -1438,8 +1441,8 @@ void editor_mode::render_track_context()
 	item_tooltip("Selects all the tracks of the scenery which have one property the same as the track clicked");
 	if (alike)
 	{
-		char const *const keys[] = {"rails", "trackbed", "speed", "environment", "circuits"};
-		char const *const labels[] = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits"};
+		std::array const keys = {"rails", "trackbed", "speed", "environment", "circuits"};
+		std::array const labels = {"The same rails", "The same trackbed", "The same speed", "The same environment", "The same track circuits"};
 		for (std::size_t i = 0; i < std::size(keys); ++i)
 		{
 			if (ImGui::MenuItem(STR_C(labels[i])))
@@ -1587,8 +1590,7 @@ void editor_mode::render_track_search()
 		auto *track{search.found[i]};
 		if (track->m_editorremoved)
 			continue;
-		auto const label{format("%s##found%zu", name_of(*track).c_str(), i)};
-		if (ImGui::Selectable(label.c_str(), track == selected_track()))
+		if (auto const label{format("%s##found%zu", name_of(*track).c_str(), i)}; ImGui::Selectable(label.c_str(), track == selected_track()))
 		{
 			m_node = track;
 			m_track_point = {};
@@ -1622,13 +1624,12 @@ std::vector<double> editor_mode::typed_values() const
 {
 	std::vector<double> values;
 	std::string text{m_typed};
-	std::replace(text.begin(), text.end(), ',', '.');
+	std::ranges::replace(text, ',', '.');
 	std::size_t at{0};
 	while (at < text.size())
 	{
 		auto const end{text.find(' ', at)};
-		auto const word{text.substr(at, end == std::string::npos ? std::string::npos : end - at)};
-		if (false == word.empty() && word != "-" && word != ".")
+		if (auto const word{text.substr(at, end == std::string::npos ? std::string::npos : end - at)}; false == word.empty() && word != "-" && word != ".")
 			values.push_back(std::strtod(word.c_str(), nullptr));
 		if (end == std::string::npos)
 			break;
@@ -1662,8 +1663,7 @@ bool editor_mode::typed_key(int const Key)
 	}
 	else
 		return false;
-	auto const start{m_typed.empty() || m_typed.back() == ' '};
-	if ((character == '-' && false == start) || (character == ' ' && start) || (character == '.' && m_typed.substr(m_typed.rfind(' ') == std::string::npos ? 0 : m_typed.rfind(' ')).find('.') != std::string::npos))
+	if (auto const start{m_typed.empty() || m_typed.back() == ' '}; (character == '-' && false == start) || (character == ' ' && start) || (character == '.' && m_typed.substr(m_typed.rfind(' ') == std::string::npos ? 0 : m_typed.rfind(' ')).find('.') != std::string::npos))
 		return true;
 	if (m_typed.size() < 24)
 		m_typed += character;
@@ -1696,7 +1696,7 @@ void editor_mode::typed_turn()
 
 bool editor_mode::in_track_set(TTrack const *Track) const
 {
-	return std::find(m_track_set.begin(), m_track_set.end(), Track) != m_track_set.end();
+	return std::ranges::find(m_track_set, Track) != m_track_set.end();
 }
 
 bool editor_mode::track_selected(TTrack const *Track) const
@@ -1706,7 +1706,7 @@ bool editor_mode::track_selected(TTrack const *Track) const
 
 void editor_mode::track_set_prune()
 {
-	m_track_set.erase(std::remove_if(m_track_set.begin(), m_track_set.end(), [](TTrack const *Track) { return Track == nullptr || Track->m_editorremoved; }), m_track_set.end());
+	std::erase_if(m_track_set, [](TTrack const *Track) { return Track == nullptr || Track->m_editorremoved; });
 	// the set is the selection only together with the selected track, another one chosen elsewhere ends it
 	if (false == m_track_set.empty() && false == in_track_set(selected_track()))
 		m_track_set.clear();
@@ -1726,7 +1726,7 @@ void editor_mode::track_set_toggle(TTrack &Track)
 	if (m_track_set.empty())
 		if (auto *selected{selected_track()}; selected != nullptr && selected != &Track)
 			m_track_set.push_back(selected);
-	if (auto const found{std::find(m_track_set.begin(), m_track_set.end(), &Track)}; found != m_track_set.end())
+	if (auto const found{std::ranges::find(m_track_set, &Track)}; found != m_track_set.end())
 		m_track_set.erase(found);
 	else
 		m_track_set.push_back(&Track);
@@ -1859,8 +1859,7 @@ std::vector<TTrack *> editor_mode::track_spread_from(TTrack &Start) const
 std::vector<TTrack *> const &editor_mode::track_spread_preview(TTrack &Start) const
 {
 	auto &spread{m_spread};
-	auto const signature{spread.stop | (spread.same_rails ? 4 : 0) | (spread.same_bed ? 8 : 0) | (spread.same_speed ? 16 : 0) | (static_cast<int>(spread.reach) << 5)};
-	if (spread.from != &Start || spread.signature != signature)
+	if (auto const signature{spread.stop | (spread.same_rails ? 4 : 0) | (spread.same_bed ? 8 : 0) | (spread.same_speed ? 16 : 0) | (static_cast<int>(spread.reach) << 5)}; spread.from != &Start || spread.signature != signature)
 	{
 		spread.from = &Start;
 		spread.signature = signature;
@@ -1884,7 +1883,7 @@ void editor_mode::track_spread_apply(TTrack &Start)
 	if (in_track_set(&Start))
 	{
 		std::unordered_set<TTrack const *> const out(taken.begin(), taken.end());
-		m_track_set.erase(std::remove_if(m_track_set.begin(), m_track_set.end(), [&](TTrack const *Track) { return out.count(Track) > 0; }), m_track_set.end());
+		std::erase_if(m_track_set, [&](TTrack const *Track) { return out.count(Track) > 0; });
 	}
 	else
 		for (auto *track : taken)
@@ -1904,7 +1903,7 @@ void editor_mode::track_set_grow()
 	{
 		m_spread.reach = std::max(0.01f, static_cast<float>(track->Length()) - 0.01f);
 		for (auto *other : track_spread_from(*track))
-			if (false == in_track_set(other) && std::find(added.begin(), added.end(), other) == added.end())
+			if (false == in_track_set(other) && std::ranges::find(added, other) == added.end())
 				added.push_back(other);
 	}
 	m_spread.reach = reach;
@@ -1922,14 +1921,14 @@ void editor_mode::render_track_spread_ui()
 	auto const gap{std::round(ImGui::GetFontSize() * 0.3f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f)};
 	auto const at = [](ImVec2 const Low, ImVec2 const High, float const X, float const Y) { return ImVec2(Low.x + (High.x - Low.x) * X, Low.y + (High.y - Low.y) * Y); };
-	char const *const labels[]{STR_C("Up to a switch"), STR_C("Main track on"), STR_C("Everything joined")};
-	char const *const tooltips[]{"Stop before the switches", "Through the switches, along their main track", "Through everything joined"};
+	std::array const labels{STR_C("Up to a switch"), STR_C("Main track on"), STR_C("Everything joined")};
+	std::array const tooltips{"Stop before the switches", "Through the switches, along their main track", "Through everything joined"};
 	for (int i = 0; i < 3; ++i)
 	{
 		if (i > 0)
 			ImGui::SameLine(0.0f, gap);
 		ImGui::PushID(i);
-		if (sketch_tile("##spreadstop", labels[i], spread.stop == i, width, [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+		if (sketch_tile("##spreadstop", labels[i], spread.stop == i, width, [&at, &i](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 			    auto const dim{(Line & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 70)};
 			    List.AddLine(at(Low, High, 0.0f, 0.75f), at(Low, High, 1.0f, 0.75f), dim, 2.0f);
 			    List.AddBezierQuadratic(at(Low, High, 0.45f, 0.75f), at(Low, High, 0.7f, 0.75f), at(Low, High, 1.0f, 0.15f), dim, 2.0f);
@@ -2002,8 +2001,7 @@ void editor_mode::draw_track_set() const
 		drawlist->AddRectFilled(from, io.MousePos, IM_COL32(255, 160, 40, 40));
 		drawlist->AddRect(from, io.MousePos, IM_COL32(255, 160, 40, 220), 0.0f, 0, 1.5f);
 	}
-	auto const *listed{m_track_list_hover_frame >= ImGui::GetFrameCount() - 1 ? m_track_list_hover : nullptr};
-	if (listed != nullptr && false == listed->m_editorremoved)
+	if (auto const *listed{m_track_list_hover_frame >= ImGui::GetFrameCount() - 1 ? m_track_list_hover : nullptr}; listed != nullptr && false == listed->m_editorremoved)
 		for (auto const &path : listed->m_paths)
 		{
 			bezier const curve{path};
@@ -2051,7 +2049,7 @@ void editor_mode::track_set_delete()
 		}
 		editor_track::retire(*track);
 		removed.push_back(track);
-		if (std::find(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), track) != m_route.chain.tracks.end())
+		if (std::ranges::find(m_route.chain.tracks, track) != m_route.chain.tracks.end())
 			m_route = {};
 	}
 	auto const designs{designs_trimmed(removed)};
@@ -2085,8 +2083,7 @@ void editor_mode::render_track_set_ui()
 
 bool editor_mode::track_set_begin(bool const Rotate)
 {
-	std::string reason;
-	if (false == tracks_editable(m_track_set, reason))
+	if (std::string reason; false == tracks_editable(m_track_set, reason))
 	{
 		ui()->set_status(reason, true);
 		return false;
@@ -2099,9 +2096,9 @@ bool editor_mode::track_set_begin(bool const Rotate)
 	for (auto *track : m_track_set)
 	{
 		auto joints{editor_track::joints(*track)};
-		joints.erase(std::remove_if(joints.begin(), joints.end(), [&](editor_track::joint const &Joint) { return in_track_set(Joint.other); }), joints.end());
+		std::erase_if(joints, [&](editor_track::joint const &Joint) { return in_track_set(Joint.other); });
 		for (auto const &joint : joints)
-			if (std::find(m_track_drag.begin(), m_track_drag.end(), joint.other) == m_track_drag.end())
+			if (std::ranges::find(m_track_drag, joint.other) == m_track_drag.end())
 				m_track_drag.push_back(joint.other);
 		m_track_set_joints.emplace_back(track, std::move(joints));
 	}
@@ -2123,17 +2120,17 @@ void editor_mode::track_set_turn(double const Angle)
 	drag.angle += step;
 	for (auto &entry : m_track_set_joints)
 		editor_track::rotate_y(*entry.first, m_track_set_pivot, step);
-	for (auto &entry : m_track_set_joints)
-		editor_track::follow(*entry.first, entry.second);
+	for (auto const &[entryFirst, entrySecond] : m_track_set_joints)
+		editor_track::follow(*entryFirst, entrySecond);
 	m_track_dirty = true;
 }
 
 void editor_mode::track_set_move(glm::dvec3 const &Offset)
 {
-	for (auto &entry : m_track_set_joints)
+	for (auto &[entryFirst, entrySecond] : m_track_set_joints)
 	{
-		editor_track::translate(*entry.first, Offset);
-		editor_track::follow(*entry.first, entry.second);
+		editor_track::translate(*entryFirst, Offset);
+		editor_track::follow(*entryFirst, entrySecond);
 	}
 	m_track_dirty = true;
 }

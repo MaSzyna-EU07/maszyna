@@ -263,6 +263,26 @@ void editor_mode::render_viewport_overlays()
 	render_view_axes();
 }
 
+void editor_mode::power_tools(std::vector<tool_button> &Buttons)
+{
+	// the pages by the voltage, then the tools of the page
+	auto const page{power_page()};
+	Buttons.emplace_back(icon::power_low, STR_C("nN"), nullptr, STR_C("Low voltage (0.4 kV): the lines of the insulated bundles and the street lighting, their poles and conductors"), page == 0,
+	                     [this]() { power_choose_page(0); });
+	Buttons.emplace_back(icon::power_medium, STR_C("SN"), nullptr, STR_C("Medium voltage (15 to 30 kV): no tools yet"), page == 1, [this]() { power_choose_page(1); });
+	Buttons.emplace_back(icon::power_high, STR_C("WN"), nullptr, STR_C("High voltage (110 kV and over): no tools yet"), page == 2, [this]() { power_choose_page(2); });
+	if (page != 0)
+		return;
+	auto const tool{power_tool_index()};
+	Buttons.emplace_back(tool_button{icon::select, STR_C("Select"), nullptr, STR_C("LMB picks a pole or a line: its settings in the inspector, Del deletes it"), tool == 0, [this]() { power_choose_tool(0); }, true});
+	Buttons.emplace_back(tool_button{icon::power_pole, STR_C("Pole"), editor_commands::key_text(editor_commands::command::power_pole), STR_C("LMB on the ground puts a pole down; with the conductor carried on, the line runs on to it"), tool == 1,
+	                   [this]() { power_choose_tool(1); }});
+	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_pole).description);
+	Buttons.emplace_back(tool_button{icon::power_wire, STR_C("Conductor"), editor_commands::key_text(editor_commands::command::power_wire), STR_C("LMB on the poles one after another hangs the conductor between them"), tool == 2,
+	                   [this]() { power_choose_tool(2); }});
+	Buttons.back().description = STR_C(editor_commands::of(editor_commands::command::power_wire).description);
+}
+
 void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 {
 	switch (current_work_area())
@@ -290,11 +310,11 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		     STR_C("LMB on a model in the scene copies it into the node bank, to be put down again elsewhere.")}};
 		for (auto const &entry : modes)
 		{
-			Buttons.push_back({entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); }});
+			Buttons.emplace_back(tool_button{entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); }});
 			Buttons.back().description = entry.description;
 		}
 		// the vegetation: the trees of TreeGenX, from the data of the trees of GUGiK (ZIELSKO) and the forest data, or by a brush
-		Buttons.push_back({icon::grass, STR_C("Vegetation"), nullptr, nullptr, m_treegenx_open, [this]() { m_treegenx_open = !m_treegenx_open; }, true});
+		Buttons.emplace_back(tool_button{icon::grass, STR_C("Vegetation"), nullptr, nullptr, m_treegenx_open, [this]() { m_treegenx_open = !m_treegenx_open; }, true});
 		Buttons.back().description = STR_C("The window of TreeGenX: the trees of the generator planted on the scenery where the trees of the data of GUGiK (ZIELSKO) stand, "
 		                                   "with the species of the forest data and the kinds of place, or by a brush where the data don't reach");
 		break;
@@ -304,12 +324,12 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		auto const vehicle{m_track_tab == track_tab::lineside && m_vehicle.tab().open};
 		auto const add = [&](track_tab const Tab, bool const Group) {
 			auto const &modes{track_modes()};
-			auto const found{std::find_if(modes.begin(), modes.end(), [&](track_mode const &Mode) { return Mode.tab == Tab; })};
+			auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == Tab; })};
 			if (found == modes.end())
 				return;
 			// a tool chosen again gives way to the select one
 			auto const chosen{(m_track_tab == Tab || (Tab == track_tab::straights && track_plan_tab())) && false == (Tab == track_tab::lineside && vehicle)};
-			Buttons.push_back({found->picture, STR_C(found->label), found->key, STR_C(found->tooltip), chosen, [this, Tab, chosen]() {
+			Buttons.emplace_back(tool_button{found->picture, STR_C(found->label), found->key, STR_C(found->tooltip), chosen, [this, Tab, chosen]() {
 				                   show_track_tab(chosen ? track_tab::path : Tab);
 				                   // Posts opens on the posts, whichever part of the tab was left open
 				                   if (Tab == track_tab::lineside && false == chosen)
@@ -326,9 +346,13 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		add(track_tab::signals, true);
 		add(track_tab::kilometrage, false);
 		add(track_tab::lineside, false);
+		// From data: the lines of a railway map designed by the norms and laid as tracks
+		Buttons.emplace_back(tool_button{icon::profile, STR_C("Railway map"), nullptr,
+		                   STR_C("The lines of a railway map within the chunks round the camera designed by the norms and laid as tracks on the ground"), m_rails_open,
+		                   [this]() { m_rails_open = !m_rails_open; }, true});
 		auto const advanced{m_track_tab == track_tab::turntable || srk_tab() || m_track_tab == track_tab::atp || vehicle || m_track_tab == track_tab::profile || m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_gauge.is_open()};
 		auto const more{EditorSettings.track_tools_more()};
-		Buttons.push_back({icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
+		Buttons.emplace_back(tool_button{icon::more, more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Turntable, stations and their signals, line block, trainset, profile, speed, joints, gauge"), more, [more]() {
 			                   EditorSettings.track_tools_more(false == more);
 			                   EditorSettings.save();
 		                   }, true});
@@ -339,7 +363,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		add(track_tab::station_signals, false);
 		add(track_tab::line_block, false);
 		add(track_tab::atp, false);
-		Buttons.push_back({icon::vehicle, STR_C("Trainset"), nullptr, STR_C("A trainset on the selected track: written to the scenery on save, and to drive at once"), vehicle, [this, vehicle]() {
+		Buttons.emplace_back(tool_button{icon::vehicle, STR_C("Trainset"), nullptr, STR_C("A trainset on the selected track: written to the scenery on save, and to drive at once"), vehicle, [this, vehicle]() {
 			                   show_track_tab(vehicle ? track_tab::path : track_tab::lineside);
 			                   m_vehicle.tab().expand = false == vehicle;
 		                   }});
@@ -347,7 +371,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		add(track_tab::profile, true);
 		add(track_tab::speed, false);
 		add(track_tab::joints, false);
-		Buttons.push_back({icon::gauge, STR_C("Structure gauge"), nullptr, STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"), m_gauge.is_open(),
+		Buttons.emplace_back(tool_button{icon::gauge, STR_C("Structure gauge"), nullptr, STR_C("Checks which models enter the structure gauge of the tracks and the clearance over the roads (skrajnia budowli)"), m_gauge.is_open(),
 		                   [this]() { m_gauge.toggle(); }});
 		Buttons.back().accent = family_colour(2);
 		break;
@@ -356,38 +380,42 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 	{
 		// the pages of the catenary: poles with cantilevers, gantries, the wires of the chains
 		auto const page{catenary_page()};
-		Buttons.push_back({icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
+		Buttons.emplace_back(tool_button{icon::catenary, STR_C("Poles"), nullptr, STR_C("Poles with cantilevers: LMB by a track places one (Ins: editing only), LMB on a pole selects it"), page == 0, [this]() { catenary_choose_page(0); }});
 		// the gantries and the semi-gantries on one page, switched in its panel (the user 2026-12-18)
-		Buttons.push_back({icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"), page == 1 || page == 4, [this]() { catenary_choose_page(catenary_gantry_page()); }});
-		Buttons.push_back({icon::anchor, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
-		Buttons.push_back({icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
-		Buttons.push_back({icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
-		Buttons.push_back({icon::power, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
+		Buttons.emplace_back(tool_button{icon::gantry, STR_C("Gantries"), nullptr, STR_C("Gantries and semi-gantries: masts and beams, the cantilevers on their drops and masts"), page == 1 || page == 4, [this]() { catenary_choose_page(catenary_gantry_page()); }});
+		Buttons.emplace_back(tool_button{icon::anchor, STR_C("Anchors"), nullptr, STR_C("The anchors of the chain selected: at its ends (tensioning devices, fixed) and the middle anchor"), page == 5, [this]() { catenary_choose_page(5); }});
+		Buttons.emplace_back(tool_button{icon::earthing, STR_C("Earthing"), nullptr, STR_C("Group earthing: the rope over the tops of the poles in sections of about 3 km (cards 0805-0807)"), page == 3, [this]() { catenary_choose_page(3); }});
+		Buttons.emplace_back(tool_button{icon::wires, STR_C("Wires"), nullptr, STR_C("The chains: the type of the network, the wires, the spans between the poles"), page == 2, [this]() { catenary_choose_page(2); }});
+		Buttons.emplace_back(tool_button{icon::power, STR_C("Power"), nullptr, STR_C("Power sources (substations, section cabins) placed on the map, the section insulators with the power sources before and after them"), page == 6, [this]() { catenary_choose_page(6); }});
+		Buttons.emplace_back(tool_button{icon::copy_to_bank, STR_C("Conversion"), nullptr, STR_C("The old catenary of the scenery (traction spans, tr/ pole includes) turned into the new one: the doubtful places listed, shown and chosen for"), page == 7, [this]() { catenary_choose_page(7); }});
 		break;
 	}
+	case work_area::power:
+		power_tools(Buttons);
+		break;
 	case work_area::roads:
 	{
 		auto &tool{m_roadtool};
-		Buttons.push_back({icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.tool == 0, [this]() { road_choose_tool(0); }});
-		Buttons.push_back({icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.tool == 1, [this]() { road_choose_tool(1); }});
-		Buttons.push_back({icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.tool == 2, [this]() { road_choose_tool(2); }});
+		Buttons.emplace_back(tool_button{icon::select, STR_C("Select"), nullptr, STR_C("LMB: a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"), tool.tool == 0, [this]() { road_choose_tool(0); }});
+		Buttons.emplace_back(tool_button{icon::road, STR_C("Build"), nullptr, STR_C("LMB: start a road, then each next point; on a loose end, the side of a road or a junction it's joined to them"), tool.tool == 1, [this]() { road_choose_tool(1); }});
+		Buttons.emplace_back(tool_button{icon::place, STR_C("Place"), nullptr, STR_C("Level crossings, and the points where vehicles appear on the roads or are taken off them"), tool.tool == 2, [this]() { road_choose_tool(2); }});
 		if (tool.tool == 2)
 		{
 			// what the place tool puts
-			char const *const kinds[] = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
-			char const *const descriptions[] = {STR_C("LMB where a road crosses a track puts a level crossing there."),
+			std::array const kinds = {STR_C("Level crossing"), STR_C("Spawn point"), STR_C("Removal point"), STR_C("Pedestrian crossing")};
+			std::array const descriptions = {STR_C("LMB where a road crosses a track puts a level crossing there."),
 			                                    STR_C("LMB on a road puts a point where the road vehicles appear and drive into the scenery."),
 			                                    STR_C("LMB on a road puts a point where the road vehicles leave the scenery and are taken off it."),
 			                                    STR_C("LMB on a road puts a pedestrian crossing across it.")};
 			for (int index = 0; index < static_cast<int>(std::size(kinds)); ++index)
 			{
-				Buttons.push_back({icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0});
+				Buttons.emplace_back(tool_button{icon::count, kinds[index], nullptr, nullptr, tool.placekind == index, [&tool, index]() { tool.placekind = index; }, index == 0});
 				Buttons.back().description = descriptions[index];
 			}
 		}
-		Buttons.push_back({icon::road_profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
+		Buttons.emplace_back(tool_button{icon::road_profile, STR_C("Profile"), editor_commands::key_text(editor_commands::command::roads_profile), STR_C("The vertical profile of the selected road in a window of its own: its nodes dragged, levelled, given a grade or a vertical curve"),
 		                   m_road_profile.open, [this]() { road_profile_window_toggle(); }, true});
-		Buttons.push_back({icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true});
+		Buttons.emplace_back(tool_button{icon::lanes, STR_C("Show lanes"), nullptr, STR_C("The lanes of the roads drawn as the paths the vehicles take"), tool.lanes, [&tool]() { tool.lanes = !tool.lanes; }, true});
 		break;
 	}
 	case work_area::models:
@@ -405,18 +433,18 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 			};
 		};
 		auto const chosen = [this](terrain_tool const Tool) { return m_terrain_tool == Tool; };
-		Buttons.push_back({icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none)});
-		Buttons.push_back({icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt)});
-		Buttons.push_back({icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth)});
-		Buttons.push_back({icon::terrain_level, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
+		Buttons.emplace_back(tool_button{icon::select, STR_C("Select"), nullptr, STR_C("LMB picks the models, as in the surroundings"), chosen(terrain_tool::none), choose(terrain_tool::none)});
+		Buttons.emplace_back(tool_button{icon::sculpt, STR_C("Sculpt"), nullptr, STR_C("LMB raises the terrain under the brush, Shift+LMB lowers it"), chosen(terrain_tool::sculpt), choose(terrain_tool::sculpt)});
+		Buttons.emplace_back(tool_button{icon::smooth, STR_C("Smooth"), nullptr, STR_C("LMB evens the terrain out under the brush"), chosen(terrain_tool::smooth), choose(terrain_tool::smooth)});
+		Buttons.emplace_back(tool_button{icon::terrain_level, STR_C("Level"), nullptr, STR_C("LMB leads the terrain under the brush to the target height, Ctrl+LMB takes the target height from what's under the cursor"),
 		                   chosen(terrain_tool::level), choose(terrain_tool::level)});
 		Buttons.emplace_back(icon::terrain_paint, STR_C("Paint"), nullptr, STR_C("LMB paints the material chosen in the palette, Shift+LMB the first material of the palette, Alt+LMB picks the material under the cursor"), chosen(terrain_tool::paint), choose(terrain_tool::paint));
 		Buttons.emplace_back(icon::grass, STR_C("Grass"), nullptr, STR_C("LMB grows the kind of grass chosen in the grass palette, Shift+LMB takes the grass away, Alt+LMB picks the kind under the cursor. "
 		                                                                 "In the tool options the grass can be grown along a path instead"), chosen(terrain_tool::grass),
 		                     choose(terrain_tool::grass));
-		Buttons.push_back({icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks)});
-		Buttons.push_back({icon::terrain_water, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});
-		Buttons.push_back({icon::terrain_fill, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
+		Buttons.emplace_back(tool_button{icon::chunks, STR_C("Chunks"), nullptr, STR_C("LMB adds a chunk next to the clicked one, Shift+LMB removes it"), chosen(terrain_tool::chunks), choose(terrain_tool::chunks)});
+		Buttons.emplace_back(tool_button{icon::terrain_water, STR_C("Water"), nullptr, STR_C("LMB adds a point of the outline of a body of water, Shift+LMB takes the last one back"), chosen(terrain_tool::water), choose(terrain_tool::water)});
+		Buttons.emplace_back(tool_button{icon::terrain_fill, STR_C("Fill"), nullptr, STR_C("LMB adds a point of the outline of an area to fill with a material, Shift+LMB takes the last one back"), chosen(terrain_tool::fill),
 		                   choose(terrain_tool::fill)});
 		Buttons.emplace_back(icon::terrain_fields, STR_C("Fields"), nullptr,
 		                     STR_C("LMB adds a point of the outline of a field: a surface cut out of the terrain with a material of its own, the ground under it made wavy if wanted; "
@@ -425,18 +453,18 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		Buttons.emplace_back(icon::hole, STR_C("Holes"), nullptr, STR_C("LMB cuts a hole in the terrain under the brush (portals of tunnels), Shift+LMB closes it"), chosen(terrain_tool::holes),
 		                     choose(terrain_tool::holes));
 		auto const orthophoto{m_orthophoto.enabled()};
-		Buttons.push_back({icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
+		Buttons.emplace_back(tool_button{icon::orthophoto, STR_C("Orthophoto"), nullptr, STR_C("Aerial imagery of geoportal.gov.pl under the scenery, laid out by the origin of the scenery"), orthophoto,
 		                   [this, orthophoto]() { choose_orthophoto(false == orthophoto); }, true});
 		auto const advanced{m_terrain_tool == terrain_tool::spacing || m_terrain_tool == terrain_tool::restore || orthophoto_settings_open()};
-		Buttons.push_back({icon::more, terrain_tools_more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more,
+		Buttons.emplace_back(tool_button{icon::more, terrain_tools_more ? STR_C("Less") : STR_C("More"), nullptr, STR_C("Point spacing, restoring the terrain, orthophoto settings"), terrain_tools_more,
 		                   []() { terrain_tools_more = false == terrain_tools_more; }, true});
 		if (false == terrain_tools_more && false == advanced)
 			break;
-		Buttons.push_back({icon::count, STR_C("Point spacing"), nullptr, STR_C("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
+		Buttons.emplace_back(tool_button{icon::count, STR_C("Point spacing"), nullptr, STR_C("LMB selects the clicked chunk, Ctrl+LMB adds one or takes it away; the tool options convert the point spacing of the selected"),
 		                   chosen(terrain_tool::spacing), choose(terrain_tool::spacing), true});
-		Buttons.push_back({icon::terrain_restore, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
+		Buttons.emplace_back(tool_button{icon::terrain_restore, STR_C("Restore terrain"), nullptr, STR_C("LMB takes back the touch-ups made over the tracks: the terrain returns to the shape the tracks give it"), chosen(terrain_tool::restore),
 		                   choose(terrain_tool::restore)});
-		Buttons.push_back({icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
+		Buttons.emplace_back(tool_button{icon::count, STR_C("Orthophoto settings..."), nullptr, nullptr, orthophoto_settings_open(), [this]() {
 			                   m_orthophoto_window = false == m_orthophoto_window;
 		                   }});
 		Buttons.back().description = STR_C("Opens the base layers of the map in the Layers window: the settings of the orthophoto and further WMS layers of your own, laid over it.");
@@ -450,7 +478,7 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	using model_tool = eu07m_model_panel::tool;
 	auto &panel{ui()->model_panel()};
 	auto const add = [&Buttons, &panel](icon const Picture, char const *Label, char const *Tooltip, model_tool const Tool) {
-		Buttons.push_back({Picture, Label, nullptr, Tooltip, panel.current_tool() == Tool, [&panel, Tool]() { panel.choose_tool(Tool); }});
+		Buttons.emplace_back(tool_button{Picture, Label, nullptr, Tooltip, panel.current_tool() == Tool, [&panel, Tool]() { panel.choose_tool(Tool); }});
 	};
 	add(icon::light, STR_C("Lights"), STR_C("The light sources of the model: change them, add them by a click on the model"), model_tool::lights);
 	if (panel.has_vehicle())
@@ -460,27 +488,27 @@ void editor_mode::model_tools(std::vector<tool_button> &Buttons)
 	auto const animating{panel.Animating()};
 	auto const pivoting{panel.Pivoting()};
 	// the gizmo of the editor follows them while it moves the whole model
-	Buttons.push_back({icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating) && (false == pivoting), [this, &panel]() {
+	Buttons.emplace_back(tool_button{icon::translate, STR_C("Move"), nullptr, STR_C("The arrows in the view move the part picked"), (false == turning) && (false == animating) && (false == pivoting), [this, &panel]() {
 		                   panel.set_turning(false);
 		                   m_gizmo_op = gizmo_operation::translate;
 	                   }, true});
-	Buttons.push_back({icon::rotate, STR_C("Turn"), nullptr, STR_C("The rings in the view turn the part picked"), turning, [this, &panel]() {
+	Buttons.emplace_back(tool_button{icon::rotate, STR_C("Turn"), nullptr, STR_C("The rings in the view turn the part picked"), turning, [this, &panel]() {
 		                   panel.set_turning(true);
 		                   m_gizmo_op = gizmo_operation::rotate;
 	                   }});
-	Buttons.push_back({icon::local_space, STR_C("Pivot"), nullptr, STR_C("The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"), pivoting,
+	Buttons.emplace_back(tool_button{icon::local_space, STR_C("Pivot"), nullptr, STR_C("The arrows in the view move the pivot of the part picked, the point it turns about in the game; the part stays where it is"), pivoting,
 	                   [&panel]() { panel.SetPivoting(); }});
-	Buttons.push_back({icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
+	Buttons.emplace_back(tool_button{icon::animation, STR_C("Animate"), nullptr, STR_C("Grab a part which moves in the game and drag it up or down to see how it moves; nothing of it goes into the file"), animating,
 	                   [&panel]() { panel.SetAnimating(); }});
 	auto const whole{panel.moves_whole()};
-	Buttons.push_back({icon::objects, STR_C("Whole model"), nullptr, STR_C("The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"), whole,
+	Buttons.emplace_back(tool_button{icon::objects, STR_C("Whole model"), nullptr, STR_C("The gizmo moves or turns the whole model in the scenery, not its part; the change is one of the scenery, saved with it"), whole,
 	                   [this, &panel, whole]() {
 		                   panel.set_whole(false == whole);
 		                   m_gizmo_op = panel.turning() ? gizmo_operation::rotate : gizmo_operation::translate;
 	                   }});
 	Buttons.back().enabled = (dynamic_cast<TAnimModel *>(m_node) != nullptr);
 	auto const marks{panel.marks_shown()};
-	Buttons.push_back({icon::select, STR_C("Light marks"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
+	Buttons.emplace_back(tool_button{icon::select, STR_C("Light marks"), nullptr, STR_C("The round marks of the light sources in the view; a click on one picks the light"), marks,
 	                   [&panel, marks]() { panel.show_marks(false == marks); }, true});
 }
 
@@ -663,12 +691,14 @@ void editor_mode::render_mode_plate()
 		char const *description;
 	};
 	// the descriptions as those of the row of the work modes of the flat palettes, see render_workspaces()
-	std::array<area, 5> const areas{{
+	std::array<area, 7> const areas{{
 	    {STR_C("Surroundings"), work_area::surroundings, icon::work_surroundings, editor_commands::key_text(editor_commands::command::area_surroundings), STR_C("Models around the line: select, insert, brush, area fill, copy to the node bank")},
 	    {STR_C("Tracks"), work_area::tracks, icon::work_tracks, editor_commands::key_text(editor_commands::command::area_tracks), STR_C("Tracks and switches, signals, kilometrage and posts along the track, checks of the line")},
 	    {STR_C("Roads"), work_area::roads, icon::work_roads, editor_commands::key_text(editor_commands::command::area_roads), STR_C("Roads and junctions, level crossings, the points where the traffic comes and goes")},
 	    {STR_C("Terrain"), work_area::terrain, icon::work_terrain, editor_commands::key_text(editor_commands::command::area_terrain), STR_C("Heightmap terrain: chunks, sculpting, painting, water, orthophoto")},
 	    {STR_C("Catenary"), work_area::catenary, icon::work_catenary, editor_commands::key_text(editor_commands::command::area_catenary), STR_C("The overhead catenary: poles with cantilevers, gantries, the wires of the chains")},
+	    {STR_C("Models"), work_area::models, icon::work_models, editor_commands::key_text(editor_commands::command::area_models), STR_C("The models of the vehicles and of the scenery: their lights, the parts of a vehicle, moving and turning their parts")},
+	    {STR_C("Power lines"), work_area::power, icon::work_power, editor_commands::key_text(editor_commands::command::area_power), STR_C("The power lines by their voltage: nN with the street lighting, SN, WN; their poles and conductors")},
 	}};
 	auto const s{scale()};
 	auto const dark{EditorSettings.palette() == 3};
@@ -752,8 +782,7 @@ void editor_mode::render_capsule_tools()
 	for (std::size_t index = 0; index < buttons.size(); ++index)
 	{
 		auto const &button{buttons[index]};
-		auto const gap{button.group ? 12.0f * s : 2.0f * s};
-		if (index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
+		if (auto const gap{button.group ? 12.0f * s : 2.0f * s}; index > 0 && ImGui::GetItemRectMax().x + gap + capsule_button_width(button, height) <= rowend)
 			ImGui::SameLine(0.0f, gap);
 		// a tool of a family of its own (the kinds of track, the roads) keeps the colour it has in the flat toolbar
 		if (capsule_button(button, static_cast<int>(index), button.accent != 0 ? button.accent : accent) && button.enabled && button.action)
@@ -807,12 +836,12 @@ void editor_mode::render_viewport_gizmo()
 	};
 	std::vector<tool_button> buttons;
 	if (tracks)
-		buttons.push_back({icon::no_gizmo, STR_C("No gizmo"), nullptr, STR_C("The gizmo hidden: a track is changed by dragging its ends, and won't move nor bend by chance; its control vectors come out with the gizmo"), false == on, [this]() { m_track_gizmo_on = false; }});
-	buttons.push_back({icon::translate, STR_C("Translate"), editor_commands::key_text(editor_commands::command::gizmo_translate), tooltip, on && m_gizmo_op == gizmo_operation::translate, [choose]() { choose(gizmo_operation::translate); }, tracks});
-	buttons.push_back({icon::rotate, STR_C("Rotate"), editor_commands::key_text(editor_commands::command::gizmo_rotate), tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); }});
-	buttons.push_back({icon::scale, STR_C("Scale"), editor_commands::key_text(editor_commands::command::gizmo_scale), tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); }});
+		buttons.emplace_back(icon::no_gizmo, STR_C("No gizmo"), nullptr, STR_C("The gizmo hidden: a track is changed by dragging its ends, and won't move nor bend by chance; its control vectors come out with the gizmo"), false == on, [this]() { m_track_gizmo_on = false; });
+	buttons.emplace_back(icon::translate, STR_C("Translate"), editor_commands::key_text(editor_commands::command::gizmo_translate), tooltip, on && m_gizmo_op == gizmo_operation::translate, [choose]() { choose(gizmo_operation::translate); }, tracks);
+	buttons.emplace_back(icon::rotate, STR_C("Rotate"), editor_commands::key_text(editor_commands::command::gizmo_rotate), tooltip, on && m_gizmo_op == gizmo_operation::rotate, [choose]() { choose(gizmo_operation::rotate); });
+	buttons.emplace_back(icon::scale, STR_C("Scale"), editor_commands::key_text(editor_commands::command::gizmo_scale), tooltip, on && m_gizmo_op == gizmo_operation::scale, [choose]() { choose(gizmo_operation::scale); });
 	// the gizmo always scales along the axes of the model
-	buttons.push_back({icon::local_space, STR_C("Local space"), editor_commands::key_text(editor_commands::command::gizmo_local), STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
+	buttons.emplace_back(tool_button{icon::local_space, STR_C("Local space"), editor_commands::key_text(editor_commands::command::gizmo_local), STR_C("The handles along the axes of the selected model instead of the axes of the world"), on && (m_gizmo_local || m_gizmo_op == gizmo_operation::scale),
 	                   [this]() { m_gizmo_local = !m_gizmo_local; }, true, on && m_gizmo_op != gizmo_operation::scale});
 	// in a row at the top, in the middle
 	auto const side{button_side()};
@@ -823,8 +852,7 @@ void editor_mode::render_viewport_gizmo()
 	float width{0.0f};
 	for (auto const &button : buttons)
 		width += side + (&button == &buttons.front() ? 0.0f : button.group ? groupgap : gap);
-	ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin};
-	if (begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
+	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());
 		auto x{origin.x};
@@ -876,9 +904,9 @@ void editor_mode::render_view_axes()
 			ends[axis * 2 + 1] = {axis, false, -seen};
 		}
 		// the farther ones first, the nearer ones over them
-		std::sort(ends.begin(), ends.end(), [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
-		ImU32 const colors[]{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
-		char const *const names[]{"X", "Y", "Z"};
+		std::ranges::sort(ends, [](end const &Left, end const &Right) { return Left.seen.z < Right.seen.z; });
+		std::array const colors{IM_COL32(230, 70, 80, 255), IM_COL32(130, 200, 40, 255), IM_COL32(60, 135, 235, 255)};
+		std::array const names{"X", "Y", "Z"};
 		auto const reach{radius - 10.0f * s};
 		auto const mouse{ImGui::GetIO().MousePos};
 		end const *pointed{nullptr};
@@ -950,7 +978,7 @@ void editor_mode::look_along_axis(int const Axis, bool const Positive)
 	// from the side of the axis the camera's on, towards the other one; the yaw as the camera works it out of where it looks
 	glm::dvec3 where{0.0};
 	where[Axis] = Positive ? -1.0 : 1.0;
-	Camera.Angle.y = std::atan2(-where.x, -where.z);
+	Camera.Angle.y = static_cast<float>(std::atan2(-where.x, -where.z));
 	Camera.Angle.x = 0.0;
 	Camera.Angle.z = 0.0;
 }

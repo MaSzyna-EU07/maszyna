@@ -88,6 +88,11 @@ class track_ride final : public editor_tool
 	int look_direction(glm::dvec3 const &Look) const;
 	void cycle_choice();
 	glm::dvec3 rail_point() const;
+	// the steps of advance()
+	void advance_place(double const dt);
+	void update_kilometrage();
+	void orient_camera(TCamera &Camera);
+	void glide_camera(TCamera &Camera, double const dt);
 
 	track_ride_walk::place m_place;
 	int m_direction{1}; // the growing distance (1) or the other way (-1), which is ahead

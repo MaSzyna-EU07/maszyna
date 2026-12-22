@@ -1908,7 +1908,7 @@ std::vector<Case> fittingCases() {
 	std::string const braced{roles + " link tbarshort link_clamp bnone link_cord_clamp bnone"};
 	std::string const link{" endassembly assembly brace line link steady@0.9 toward strut@1.9 place link steady@0.9 link +y "};
 	std::string const stay{"line strut strut_mount toward messenger line stay stay_mount toward messenger place strut strut_mount strut -y place stay stay_mount stay -y"};
-	auto const sign{[](std::map<std::string, std::string> const &Values) {
+	auto const sign{[](std::map<std::string, std::string, std::less<>> const &Values) {
 		return [Values](catenary::cantilever_input &Input) {
 			Input.overrides["#sign"] = "1";
 			Input.overrides["#sign_height"] = "0.9";

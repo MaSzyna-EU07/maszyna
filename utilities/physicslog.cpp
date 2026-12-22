@@ -52,8 +52,7 @@ std::string file_name(std::string const &Name) {
 	while (false == stem.empty() && stem.back() == ' ')
 		stem.pop_back();
 	std::ranges::transform(stem, stem.begin(), [](unsigned char const Character) { return static_cast<char>(std::toupper(Character)); });
-	auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'};
-	if (numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
+	if (auto const numbered{stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem[3] >= '1' && stem[3] <= '9'}; numbered || stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL")
 		name.insert(0, 1, '_');
 	return name + ".dat";
 }
@@ -194,7 +193,7 @@ void physicslog_writer::flush_safely() noexcept {
 }
 
 void physicslog_writer::write() {
-	std::map<std::string, pending> taken;
+	std::map<std::string, pending, std::less<>> taken;
 	{
 		std::scoped_lock lock{m_mutex};
 		taken.swap(m_pending);
@@ -203,7 +202,7 @@ void physicslog_writer::write() {
 		return;
 	std::error_code error;
 	std::filesystem::create_directories(m_folder, error);
-	std::map<std::string, pending> failed;
+	std::map<std::string, pending, std::less<>> failed;
 	for (auto &[name, lines] : taken) {
 		if (lines.text.empty() && false == lines.fresh)
 			continue;
@@ -223,7 +222,7 @@ void physicslog_writer::write() {
 		}
 		if (m_failed.insert(name).second)
 			ErrorLog("Bad physics log: " + problem + " " + shown(name) + ", its last lines are kept for the next try");
-		failed.emplace(name, std::move(lines));
+		failed.try_emplace(name, std::move(lines));
 	}
 	if (failed.empty())
 		return;

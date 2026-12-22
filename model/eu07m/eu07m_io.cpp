@@ -364,6 +364,8 @@ class file_reader {
 	bool read_header(file_header &Header);
 	bool read_entries(file_header const &Header, std::vector<section_entry> &Entries);
 	read_result read_sections(file_header const &Header, std::vector<section_entry> const &Sections, model &Model);
+	// the sections the reader holds, one by one into the model; nothing when they all went in, else the refusal, with the model emptied
+	std::optional<read_result> read_each_section(std::vector<section_entry> const &Sections, model &Model);
 	// whether the reader holds the bytes of the section, and the bytes
 	bool holds(section_entry const &Entry) const {
 		return Entry.offset >= m_base && Entry.offset - m_base <= m_file.size() && Entry.stored_size <= m_file.size() - (Entry.offset - m_base);
@@ -736,31 +738,12 @@ read_result file_reader::read_sections(file_header const &Header, std::vector<se
 		if (is_vertex_stream(entry.id))
 			result.stream_bytes += entry.size;
 	}
-	std::vector<std::byte> storage;
 	if (m_options.streams && false == read_streams(Sections, Model)) {
 		Model = model{};
 		return {false, m_error};
 	}
-	for (auto const &entry : Sections) {
-		// a section the reader hasn't the bytes of wasn't asked for (read_file())
-		if (is_vertex_stream(entry.id) || false == holds(entry))
-			continue;
-		if (false == known_section(entry.id)) {
-			// a section this reader doesn't know: one the model needs is refused before its codec is looked at; one it can
-			// do without is passed over before it is unpacked, unless the tools keep it to write it back, and always when it
-			// is in the codec of the streams, which this reader unpacks only for the streams it knows
-			if ((entry.flags & section_flags::required) != 0) {
-				Model = model{};
-				return {false, std::format("the model needs section {}, which this program doesn't know", fourcc_name(entry.id))};
-			}
-			if (false == m_options.keep_unknown || (entry.flags & section_flags::meshopt) != 0)
-				continue;
-		}
-		std::span<std::byte const> bytes;
-		if (false == unpack(entry, storage, bytes) || false == dispatch(entry, section_bytes{entry.id, bytes}, Model)) {
-			Model = model{};
-			return {false, m_error};
-		}
+	if (auto failed{read_each_section(Sections, Model)}; failed.has_value()) {
+		return std::move(*failed);
 	}
 	for (auto const required : {section::strings, section::nodes, section::meshes, section::primitives, section::positions, section::attributes, section::materials}) {
 		if (std::ranges::none_of(Sections, [required](section_entry const &Entry) { return Entry.id == required; })) {
@@ -785,6 +768,32 @@ read_result file_reader::read_sections(file_header const &Header, std::vector<se
 		return {false, std::move(fault)};
 	}
 	return result;
+}
+
+std::optional<read_result> file_reader::read_each_section(std::vector<section_entry> const &Sections, model &Model) {
+	std::vector<std::byte> storage;
+	for (auto const &entry : Sections) {
+		// a section the reader hasn't the bytes of wasn't asked for (read_file())
+		if (is_vertex_stream(entry.id) || false == holds(entry))
+			continue;
+		if (false == known_section(entry.id)) {
+			// a section this reader doesn't know: one the model needs is refused before its codec is looked at; one it can
+			// do without is passed over before it is unpacked, unless the tools keep it to write it back, and always when it
+			// is in the codec of the streams, which this reader unpacks only for the streams it knows
+			if ((entry.flags & section_flags::required) != 0) {
+				Model = model{};
+				return read_result{false, std::format("the model needs section {}, which this program doesn't know", fourcc_name(entry.id))};
+			}
+			if (false == m_options.keep_unknown || (entry.flags & section_flags::meshopt) != 0)
+				continue;
+		}
+		std::span<std::byte const> bytes;
+		if (false == unpack(entry, storage, bytes) || false == dispatch(entry, section_bytes{entry.id, bytes}, Model)) {
+			Model = model{};
+			return read_result{false, m_error};
+		}
+	}
+	return std::nullopt;
 }
 
 // whether read_file() reads the section: the streams when they're asked for, and the sections it knows or keeps or has to refuse
@@ -1412,6 +1421,7 @@ std::vector<std::byte> write(model const &Model, write_options const &Options) {
 }
 
 std::vector<std::byte> write_model(model const &Model, write_options const &Options) {
+	using enum eu07m::stream_codec;
 	file_builder builder;
 	builder.add(section::strings, true, section_alignment, encode_strings(Model.strings));
 	builder.table(section::name_index, Model.name_index, false);
@@ -1437,15 +1447,15 @@ std::vector<std::byte> write_model(model const &Model, write_options const &Opti
 	builder.stream(section::key_times, Model.key_times, false);
 	builder.stream(section::key_vectors, Model.key_vectors, false);
 	builder.stream(section::key_rotations, Model.key_rotations, false);
-	builder.stream(section::positions, Model.positions, true, stream_codec::vertices);
-	builder.stream(section::attributes, Model.vertex_attributes, true, stream_codec::vertices);
-	builder.stream(section::skin_weights, Model.weights, false, stream_codec::vertices);
-	builder.stream(section::skin_weights_wide, Model.weights_wide, false, stream_codec::vertices);
-	builder.stream(section::userdata, Model.vertex_userdata, false, stream_codec::vertices);
+	builder.stream(section::positions, Model.positions, true, vertices);
+	builder.stream(section::attributes, Model.vertex_attributes, true, vertices);
+	builder.stream(section::skin_weights, Model.weights, false, vertices);
+	builder.stream(section::skin_weights_wide, Model.weights_wide, false, vertices);
+	builder.stream(section::userdata, Model.vertex_userdata, false, vertices);
 	// required once present: the primitives which follow it draw wrong without it
-	builder.stream(section::bindings, Model.bindings, false == Model.bindings.empty(), stream_codec::vertices);
-	builder.stream(section::indices16, Model.indices16, false, stream_codec::indices);
-	builder.stream(section::indices32, Model.indices32, false, stream_codec::indices);
+	builder.stream(section::bindings, Model.bindings, false == Model.bindings.empty(), vertices);
+	builder.stream(section::indices16, Model.indices16, false, indices);
+	builder.stream(section::indices32, Model.indices32, false, indices);
 	for (auto const &section : Model.unknown)
 		builder.raw(section.id, section.flags, section.data);
 	return builder.finish(Model, Options);

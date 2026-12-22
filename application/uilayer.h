@@ -22,8 +22,8 @@ public:
     ui_panel( std::string Identifier, bool Isopen );
 	virtual ~ui_panel() = default;
 // methods
-    virtual void update() {}
-	virtual void on_window_resize(int w, int h) {}
+    virtual void update() { /* nothing by default: a layer overrides it */ }
+	virtual void on_window_resize(int w, int h) { /* nothing by default: a layer overrides it */ }
 	virtual void render();
 	virtual void render_contents();
     // temporary  access
@@ -88,7 +88,7 @@ public:
     // assign texturing hardware unit
     static void set_unit( GLint const Textureunit ) { m_textureunit = GL_TEXTURE0 + Textureunit; }
     static void shutdown();
-	virtual void showDebugUI() {};
+	virtual void showDebugUI() { /* nothing by default: a layer overrides it */ };
     // potentially processes provided input key. returns: true if the input was processed, false otherwise
     virtual bool on_key( int Key, int Action );
     // potentially processes provided mouse movement. returns: true if the input was processed, false otherwise
@@ -137,6 +137,9 @@ public:
 	static ImFont *font_default;
 	static ImFont *font_mono;
 	static ImFont *font_loading;
+	// the serif fonts of the timetable card, none without their files
+	static ImFont *font_card;
+	static ImFont *font_card_bold;
 	// bigger and bold, for headings like the fields of work of the editor; nullptr if the font isn't there
 	static ImFont *font_bold;
 
@@ -150,9 +153,9 @@ protected:
 
    virtual void render_menu_contents();
 	// items of the windows menu which belong to the ui of a mode, after the common ones
-	virtual void render_windows_menu() {}
+	virtual void render_windows_menu() { /* nothing by default: a layer overrides it */ }
 	// items of the tools menu which belong to the ui of a mode, after the common ones
-	virtual void render_tools_menu() {}
+	virtual void render_tools_menu() { /* nothing by default: a layer overrides it */ }
 	// colours this ui is drawn in, see imgui_colors()
 	virtual int palette() const
 	{
@@ -184,14 +187,14 @@ protected:
  private:
 // methods
 	// render() subclass details
-   virtual void render_() {}
+   virtual void render_() { /* nothing by default: a layer overrides it */ }
 	// called before the frame of imgui starts, once its colours are set: the settings of imgui can be loaded there
-	virtual void before_frame() {}
+	virtual void before_frame() { /* nothing by default: a layer overrides it */ }
 	// submitted right after the start of the frame, before any window that may be docked in it
-	virtual void render_dockspace() {}
+	virtual void render_dockspace() { /* nothing by default: a layer overrides it */ }
     // draws background quad with specified earlier texture
-    void render_background();
-    void render_tooltip();
+    void render_background() const;
+    void render_tooltip() const;
 	void render_panels();
 	void render_menu();
 	void render_quit_widget();

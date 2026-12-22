@@ -11,13 +11,17 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/shapeblocks.h"
 
 #include "model/vertex.h"
+#include "scene/prefabblocks.h"
+#include "scene/sharedcache.h"
 #include "world/worldlogiccache.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <numeric>
 #include <ostream>
 #include <type_traits>
@@ -57,10 +61,10 @@ std::uint32_t readWord( std::vector<std::byte> const &Data, std::size_t const Of
 // a word into the hash of the source of a shape, the round of MurmurHash3 x64: the hash runs over every vertex of a section when
 // it's first drawn, so it takes them a word at a time rather than byte by byte
 std::uint64_t hashWord( std::uint64_t const Hash, std::uint64_t Word ) {
-    Word *= 0x87C3'7B91'1142'53D5ull;
+    Word *= 0x87C3'7B91'1142'53D5ULL;
     Word = std::rotl( Word, 31 );
-    Word *= 0x4CF5'AD43'2745'937Full;
-    return std::rotl( Hash ^ Word, 27 ) * 5 + 0x52DC'E729ull;
+    Word *= 0x4CF5'AD43'2745'937FULL;
+    return std::rotl( Hash ^ Word, 27 ) * 5 + 0x52DC'E729ULL;
 }
 
 std::uint64_t hashWord( std::uint64_t const Hash, double const Value ) {
@@ -256,6 +260,125 @@ bool shapeFits( ShapeRecord const &Shape, SectionBlock const &Block ) {
     return std::ranges::all_of( first, first + Shape.indexCount, [ count = Shape.vertexCount ]( gfx::basic_index const Index ) { return Index < count; } );
 }
 
+// the bytes of a segment in the chunk of the segments
+constexpr std::size_t segmentBytes { 32 };
+
+world_cache::chunk segmentsChunk( SectionBlock const &Block ) {
+    world_cache::chunk chunk { segmentsTag, 0, {} };
+    auto &data { chunk.data };
+    appendValue( data, static_cast<std::uint32_t>( Block.segments.size() ) );
+    for( auto const &list : Block.segments ) {
+        appendValue( data, static_cast<std::uint32_t>( list.size() ) );
+        for( auto const &segment : list ) {
+            appendValue( data, segment.prefab );
+            if( segment.prefab == Segment::own ) {
+                appendValue( data, segment.firstVertex );
+                appendValue( data, segment.vertexCount );
+                appendValue( data, segment.firstIndex );
+                appendValue( data, segment.indexCount );
+                appendValue( data, std::array<std::uint32_t, 3> {} );
+            }
+            else {
+                appendValue( data, segment.rotation );
+                appendValue( data, segment.offset );
+                appendValue( data, std::uint32_t { 0 } );
+            }
+        }
+    }
+    return chunk;
+}
+
+bool readSegment( ChunkReader &Input, Segment &Item ) {
+    if( false == Input.Read( Item.prefab ) ) { return false; }
+    if( Item.prefab == Segment::own ) {
+        std::array<std::uint32_t, 3> reserved {};
+        return Input.Read( Item.firstVertex ) && Input.Read( Item.vertexCount ) && Input.Read( Item.firstIndex ) && Input.Read( Item.indexCount )
+            && Input.Read( reserved );
+    }
+    std::uint32_t reserved { 0 };
+    return Input.Read( Item.rotation ) && Input.Read( Item.offset ) && Input.Read( reserved )
+        && isFinite( Item.rotation ) && isFinite( Item.offset );
+}
+
+bool readSegments( world_cache::chunk const &Chunk, SectionBlock &Block ) {
+    ChunkReader input { Chunk.data };
+    std::uint32_t count { 0 };
+    if( ( false == input.Read( count ) ) || ( count > input.Left() / 4 ) ) { return false; }
+    Block.segments.resize( count );
+    for( auto &list : Block.segments ) {
+        std::uint32_t segments { 0 };
+        if( ( false == input.Read( segments ) ) || ( segments > input.Left() / segmentBytes ) ) { return false; }
+        list.resize( segments );
+        if( false == std::ranges::all_of( list, [ &input ]( Segment &Item ) { return readSegment( input, Item ); } ) ) { return false; }
+    }
+    return input.Whole();
+}
+
+// appends the run of the shape's own triangles of the streams of the block to the mesh. returns: false when it doesn't lie in the
+// streams, isn't whole triangles, or has an index outside its vertices
+bool appendRun( Segment const &Run, SectionBlock const &Block, gfx::CompactMesh &Mesh ) {
+    if( ( std::uint64_t { Run.firstVertex } + Run.vertexCount > Block.positions.size() )
+     || ( std::uint64_t { Run.firstIndex } + Run.indexCount > Block.indices.size() )
+     || ( Run.indexCount == 0 ) || ( Run.indexCount % 3 != 0 ) ) {
+        return false;
+    }
+    auto const first { Block.indices.begin() + Run.firstIndex };
+    auto const last { first + Run.indexCount };
+    if( false == std::ranges::all_of( first, last, [ count = Run.vertexCount ]( gfx::basic_index const Index ) { return Index < count; } ) ) { return false; }
+    auto const base { static_cast<gfx::basic_index>( Mesh.positions.size() ) };
+    auto const vertices { Block.positions.begin() + Run.firstVertex };
+    Mesh.positions.insert( Mesh.positions.end(), vertices, vertices + Run.vertexCount );
+    auto const frames { Block.attributes.begin() + Run.firstVertex };
+    Mesh.attributes.insert( Mesh.attributes.end(), frames, frames + Run.vertexCount );
+    std::transform( first, last, std::back_inserter( Mesh.indices ), [ base ]( gfx::basic_index const Index ) { return base + Index; } );
+    return true;
+}
+
+// the mesh of a shape of the record put together of its segments. returns: false when a segment doesn't fit (appendRun()), places
+// a prefab that isn't there, or the mesh doesn't come to the counts of the record
+bool assembleShape( ShapeRecord const &Record, std::vector<Segment> const &Segments, SectionBlock const &Block, std::vector<gfx::CompactMesh> const &Prefabs, gfx::CompactMesh &Mesh ) {
+    for( auto const &segment : Segments ) {
+        if( segment.prefab == Segment::own ) {
+            if( false == appendRun( segment, Block, Mesh ) ) { return false; }
+            continue;
+        }
+        if( segment.prefab >= Prefabs.size() ) { return false; }
+        auto const &prefab { Prefabs[ segment.prefab ] };
+        // a mesh larger than its record says is never made, whatever the file holds
+        if( Mesh.positions.size() + prefab.positions.size() > Record.vertexCount ) { return false; }
+        prefab_blocks::AppendPlaced( prefab, segment.rotation, segment.offset, Mesh );
+    }
+    return ( Mesh.positions.size() == Record.vertexCount ) && ( Mesh.indices.size() == Record.indexCount );
+}
+
+// the block with the meshes of its shapes held as segments put together, as it was before they were held so
+bool assemble( SectionBlock &Block, std::vector<gfx::CompactMesh> const &Prefabs ) {
+    if( ( Block.segments.size() != Block.shapes.size() )
+     || ( Block.attributes.size() != Block.positions.size() )
+     || ( ( false == Block.userdata.empty() ) && ( Block.userdata.size() != Block.positions.size() ) ) ) {
+        return false;
+    }
+    SectionBlock assembled;
+    for( std::size_t index = 0; index < Block.shapes.size(); ++index ) {
+        auto const &record { Block.shapes[ index ] };
+        gfx::CompactMesh mesh;
+        if( Block.segments[ index ].empty() ) {
+            if( false == shapeFits( record, Block ) ) { return false; }
+            if( record.vertexCount > 0 ) {
+                mesh = Block.Mesh( index );
+            }
+        }
+        else if( false == assembleShape( record, Block.segments[ index ], Block, Prefabs, mesh ) ) {
+            return false;
+        }
+        assembled.Add( record, mesh );
+    }
+    assembled.nodes = std::move( Block.nodes );
+    assembled.cells = std::move( Block.cells );
+    Block = std::move( assembled );
+    return true;
+}
+
 } // namespace
 
 bool WaterMaterial( std::string_view const Name ) {
@@ -286,6 +409,46 @@ void SectionBlock::Add( ShapeRecord Record, gfx::CompactMesh const &Mesh ) {
         userdata.resize( positions.size() );
     }
     shapes.push_back( Record );
+    if( false == segments.empty() ) {
+        segments.emplace_back();
+    }
+}
+
+void SectionBlock::Add( ShapeRecord Record, std::vector<MeshPart> const &Parts, std::vector<gfx::CompactMesh> const &Prefabs ) {
+
+    // the shapes before it have no segments
+    segments.resize( shapes.size() );
+    Record.firstVertex = static_cast<std::uint32_t>( positions.size() );
+    Record.firstIndex = static_cast<std::uint32_t>( indices.size() );
+    Record.vertexCount = 0;
+    Record.indexCount = 0;
+    Record.userdata = false;
+    std::vector<Segment> list;
+    for( auto const &part : Parts ) {
+        auto &segment { list.emplace_back() };
+        segment.prefab = part.prefab;
+        if( part.prefab != Segment::own ) {
+            segment.rotation = part.rotation;
+            segment.offset = part.offset;
+            Record.vertexCount += static_cast<std::uint32_t>( Prefabs[ part.prefab ].positions.size() );
+            Record.indexCount += static_cast<std::uint32_t>( Prefabs[ part.prefab ].indices.size() );
+            continue;
+        }
+        segment.firstVertex = static_cast<std::uint32_t>( positions.size() );
+        segment.vertexCount = static_cast<std::uint32_t>( part.own.positions.size() );
+        segment.firstIndex = static_cast<std::uint32_t>( indices.size() );
+        segment.indexCount = static_cast<std::uint32_t>( part.own.indices.size() );
+        Record.vertexCount += segment.vertexCount;
+        Record.indexCount += segment.indexCount;
+        positions.insert( positions.end(), part.own.positions.begin(), part.own.positions.end() );
+        attributes.insert( attributes.end(), part.own.attributes.begin(), part.own.attributes.end() );
+        indices.insert( indices.end(), part.own.indices.begin(), part.own.indices.end() );
+        if( false == userdata.empty() ) {
+            userdata.resize( positions.size() );
+        }
+    }
+    shapes.push_back( Record );
+    segments.push_back( std::move( list ) );
 }
 
 gfx::CompactMesh SectionBlock::Mesh( std::size_t const Shape ) const {
@@ -335,9 +498,9 @@ std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userda
     }
     // the final mix of MurmurHash3, so that every bit of the last words reaches the whole hash
     hash ^= hash >> 33;
-    hash *= 0xFF51'AFD7'ED55'8CCDull;
+    hash *= 0xFF51'AFD7'ED55'8CCDULL;
     hash ^= hash >> 33;
-    hash *= 0xC4CE'B9FE'1A85'EC53ull;
+    hash *= 0xC4CE'B9FE'1A85'EC53ULL;
     return hash ^ ( hash >> 33 );
 }
 
@@ -368,10 +531,13 @@ std::vector<world_cache::chunk> Encode( SectionBlock const &Block ) {
     if( false == Block.nodes.empty() ) {
         chunks.push_back( nodesChunk( Block ) );
     }
+    if( false == Block.segments.empty() ) {
+        chunks.push_back( segmentsChunk( Block ) );
+    }
     return chunks;
 }
 
-bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block ) {
+bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block, std::vector<gfx::CompactMesh> const &Prefabs ) {
 
     SectionBlock block;
     auto read { true };
@@ -384,8 +550,12 @@ bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block 
             case userdataTag:   { read = read && readStream( chunk, block.userdata ); break; }
             case indicesTag:    { read = read && readStream( chunk, block.indices ); break; }
             case nodesTag:      { read = read && readNodes( chunk, block ); break; }
+            case segmentsTag:   { read = read && readSegments( chunk, block ); break; }
             default:            { break; } // a tag of a later layout
         }
+    }
+    if( read && table && ( false == block.segments.empty() ) ) {
+        read = assemble( block, Prefabs );
     }
     auto const whole {
         read && table
@@ -511,19 +681,28 @@ std::vector<std::size_t> FileOrder( std::vector<std::pair<world_geometry::tile_i
 
 std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::size_t> const &Order, std::vector<std::string> const &Names, std::uint64_t const Engine, std::uint64_t const Source, BlockPacker const &Pack ) {
 
+    std::vector<gfx::CompactMesh> const none;
+    return Write( Output, Sections, Order, FileHead { Names, Engine, Source, none }, Pack );
+}
+
+std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::size_t> const &Order, FileHead const &Head, BlockPacker const &Pack ) {
+
     world_cache::file_contents contents;
     contents.header.body = world_geometry::body::plane();
     contents.header.layer = world_cache::layer_kind::terrain_surface;
     contents.header.tile_level = static_cast<std::uint8_t>( sectionTileLevel );
-    contents.header.engine_hash = Engine;
-    contents.header.source_hash = Source;
-    contents.names = Names;
+    contents.header.engine_hash = Head.engine;
+    contents.header.source_hash = Head.source;
+    contents.names = Head.names;
     world_cache::package_block sections { sectionsTag, {} };
     for( auto const &[ tile, radius ] : Sections ) {
         appendValue( sections.data, tile.raw() );
         appendValue( sections.data, radius );
     }
     contents.package.push_back( std::move( sections ) );
+    if( false == Head.prefabs.empty() ) {
+        contents.package.emplace_back( prefabsTag, prefab_blocks::EncodeTable( Head.prefabs ) );
+    }
     return world_cache::write( Output, contents, Order.size(), [ &Order, &Pack ]( std::size_t const Index, world_cache::PackedTile &Packed ) {
         return Pack( Order[ Index ], Packed ); } );
 }
@@ -550,28 +729,36 @@ std::string Reader::Open( std::string const &Filename, std::uint64_t const Engin
 
     std::scoped_lock lock { m_mutex };
     m_sections.clear();
-    m_filename = Filename;
-    m_input.open( Filename, std::ios::binary );
+    // the file of the scenario may stand for a shared one (scene/sharedcache.h)
+    auto const content { shared_cache::Resolve( Filename, Engine, Source ) };
+    m_filename = content.file;
+    m_input.open( m_filename, std::ios::binary );
     if( false == m_input.is_open() ) { return "there's no file"; }
     if( auto const failure { m_reader.open( m_input ) }; false == failure.empty() ) {
         m_input.close();
         return failure;
     }
-    if( false == m_reader.current( Engine, Source ) ) {
+    if( false == m_reader.current( Engine, content.source ) ) {
         m_input.close();
         return "it was made by another build or from other sources";
     }
+    m_prefabs.clear();
     for( auto const &entry : m_reader.package() ) {
-        if( entry.tag != sectionsTag ) { continue; }
+        if( ( entry.tag != sectionsTag ) && ( entry.tag != prefabsTag ) ) { continue; }
         std::vector<std::byte> data;
         if( auto const failure { m_reader.read_package_block( m_input, entry, data ) }; false == failure.empty() ) {
             m_input.close();
             return failure;
         }
-        if( false == readSections( data, m_sections ) ) {
+        if( ( entry.tag == sectionsTag ) && ( false == readSections( data, m_sections ) ) ) {
             m_input.close();
             m_sections.clear();
             return "its table of the sections isn't whole";
+        }
+        if( ( entry.tag == prefabsTag ) && ( false == prefab_blocks::DecodeTable( data, m_prefabs ) ) ) {
+            m_input.close();
+            m_sections.clear();
+            return "its table of the prefabs isn't whole";
         }
     }
     return {};
@@ -597,7 +784,7 @@ bool Reader::Read( world_geometry::tile_id const Tile, SectionBlock &Block, std:
         Reason = failure;
         return false;
     }
-    if( false == Decode( chunks, Block ) ) {
+    if( false == Decode( chunks, Block, m_prefabs ) ) {
         Reason = "a block isn't whole";
         return false;
     }
@@ -621,7 +808,7 @@ bool Reader::ReadApart( world_geometry::tile_id const Tile, SectionBlock &Block,
         Reason = failure;
         return false;
     }
-    if( false == Decode( chunks, Block ) ) {
+    if( false == Decode( chunks, Block, m_prefabs ) ) {
         Reason = "a block isn't whole";
         return false;
     }

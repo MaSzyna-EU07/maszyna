@@ -53,23 +53,23 @@ struct region {
 	void register_node(table const *Node, point const &Point) {
 		auto &paths{directories[key_of(Point)]};
 		paths.emplace_back(Node);
-		paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+		paths.erase(std::ranges::unique(paths).begin(), paths.end());
 	}
 	void unregister_node(table const *Node, point const &Point) {
 		auto &paths{directories[key_of(Point)]};
-		paths.erase(std::remove(paths.begin(), paths.end(), Node), paths.end());
+		std::erase(paths, Node);
 	}
 
 	// how many times the directory of the cell holds the node
 	std::ptrdiff_t count(cell_key const &Cell, table const *Node) const {
 		auto const lookup{directories.find(Cell)};
-		return lookup == directories.end() ? 0 : std::count(lookup->second.begin(), lookup->second.end(), Node);
+		return lookup == directories.end() ? 0 : std::ranges::count(lookup->second, Node);
 	}
 	// how many entries of the node there are in all the directories
 	std::ptrdiff_t total(table const *Node) const {
 		std::ptrdiff_t result{0};
 		for (auto const &[cell, paths] : directories)
-			result += std::count(paths.begin(), paths.end(), Node);
+			result += std::ranges::count(paths, Node);
 		return result;
 	}
 };

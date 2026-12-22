@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include <thread>
 #include <type_traits>
 
 // the helpers of utilities/utilities.cpp and utilities.h as they behave now: the numbers and texts they give, their
@@ -360,8 +361,8 @@ TEST_CASE("utilities: the uuid of a scene node takes none of the random numbers 
 	CHECK(Global.random_engine == before);
 	CHECK(first != second);
 	// the version and the variant of a version 4 uuid
-	CHECK((first.bytes[6] >> 4) == 4);
-	CHECK((first.bytes[8] >> 6) == 2);
+	CHECK((std::to_integer<unsigned>(first.bytes[6]) >> 4) == 4);
+	CHECK((std::to_integer<unsigned>(first.bytes[8]) >> 6) == 2);
 	CHECK(first.to_string().size() == 36);
 }
 
@@ -727,15 +728,15 @@ TEST_CASE("utilities: a file is told to be there, and looked for among names and
 	CHECK(FileExists(base));
 
 	// the first name which has a file with one of the extensions, the extensions tried in their order
-	auto const found{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(found.first == base + "tex");
-	CHECK(found.second == ".png");
-	auto const other{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
-	CHECK(other.first == base + "other");
-	CHECK(other.second == ".dds");
-	auto const none{FileExists(std::vector<std::string>{base + "missing"}, std::vector<std::string>{".dds", ".png"})};
-	CHECK(none.first.empty());
-	CHECK(none.second.empty());
+	auto const [foundfile, foundextension]{FileExists(std::vector<std::string>{base + "missing", base + "tex", base + "other"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(foundfile == base + "tex");
+	CHECK(foundextension == ".png");
+	auto const [otherFile, otherExtension]{FileExists(std::vector<std::string>{base + "other", base + "tex"}, std::vector<std::string>{".png", ".dds"})};
+	CHECK(otherFile == base + "other");
+	CHECK(otherExtension == ".dds");
+	auto const [noFile, noExtension]{FileExists(std::vector<std::string>{base + "missing"}, std::vector<std::string>{".dds", ".png"})};
+	CHECK(noFile.empty());
+	CHECK(noExtension.empty());
 }
 
 TEST_CASE("utilities: a file is found by its name in another case") {
@@ -772,11 +773,11 @@ TEST_CASE("utilities: a file is found in folders named in another case, the way 
 	CHECK(FileOnDisk(folder.path("scenery/nowhere/rozklady/os91121.txt")) == folder.path("scenery/nowhere/rozklady/os91121.txt"));
 
 	// among names and extensions: found in any case, given back as named, the name being the key of the banks
-	auto const texture{FileExists(std::vector<std::string>{folder.path("textures/tabl/l101-2m")}, std::vector<std::string>{".dds", ".bmp"})};
-	REQUIRE_FALSE(texture.first.empty());
-	CHECK(texture.first == folder.path("textures/tabl/l101-2m"));
-	CHECK(texture.second == ".bmp");
-	CHECK(std::filesystem::exists(FileOnDisk(texture.first + texture.second)));
+	auto const [textureFile, textureExtension]{FileExists(std::vector<std::string>{folder.path("textures/tabl/l101-2m")}, std::vector<std::string>{".dds", ".bmp"})};
+	REQUIRE_FALSE(textureFile.empty());
+	CHECK(textureFile == folder.path("textures/tabl/l101-2m"));
+	CHECK(textureExtension == ".bmp");
+	CHECK(std::filesystem::exists(FileOnDisk(textureFile + textureExtension)));
 
 	// a file written after the folder was gone through is found as well
 	CHECK(FileCased(folder.path("textures/tabl/l7-2m.bmp")).empty());
@@ -892,6 +893,31 @@ TEST_CASE("utilities: the files found only in another case are counted, and with
 	CHECK(lines.front().find(": " + std::to_string(count) + " (") != std::string::npos);
 	CHECK(lines.front().find("logs.filecase yes") != std::string::npos);
 	CHECK(lines.front().find("Kozki") == std::string::npos);
+}
+
+TEST_CASE("utilities: a thread with the report of the files in another case off counts none, and leaves them to the others") {
+	test::scratch_folder const folder{"utilities_cased_off"};
+	folder.write("Models/Kozki/Slup.t3d", "x");
+	file_case_log const opted{false};
+	auto const before{FilesInAnotherCase()};
+
+	// the thread reading a scenery ahead of its load (model/TextModelsAhead.cpp), whose log is thrown away
+	std::jthread{[&folder]() {
+		ReportFilesInAnotherCase(false);
+		CHECK_FALSE(FileCased(folder.path("models/kozki/slup.t3d")).empty());
+		ReportFilesInAnotherCase(true);
+	}}.join();
+	CHECK(FilesInAnotherCase() == before);
+
+	// the load asking for the same file afterwards reports it, as if nobody had asked before
+	CHECK_FALSE(FileCased(folder.path("models/kozki/slup.t3d")).empty());
+	if (findsAnyCase(folder, "Models/Kozki/Slup.t3d"))
+	{
+		// the file system finds the names in any case: nothing is counted on either thread
+		CHECK(FilesInAnotherCase() == before);
+		return;
+	}
+	CHECK(FilesInAnotherCase() == before + 1);
 }
 
 #ifdef __APPLE__

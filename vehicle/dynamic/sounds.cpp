@@ -121,12 +121,12 @@ void TDynamicObject::renderAuxiliarySounds() {
                 // NOTE: we do sound modulation here to avoid sudden jump on voltage loss
                 frequency = voltage / (physics->NominalVoltage * physics->RList[physics->RlistSize].Mn);
                 frequency *= sConverter.m_frequencyfactor + sConverter.m_frequencyoffset;
-                sConverter.pitch( std::clamp( frequency, 0.75, 1.25 ) ); // arbitrary limits )
+                sConverter.pitch( static_cast<float>( std::clamp( frequency, 0.75, 1.25 ) ) ); // arbitrary limits )
             }
         }
         else {
             frequency = sConverter.m_frequencyoffset + sConverter.m_frequencyfactor * frequency;
-            sConverter.pitch( std::clamp( frequency, 0.75, 1.25 ) ); // arbitrary limits )
+            sConverter.pitch( static_cast<float>( std::clamp( frequency, 0.75, 1.25 ) ) ); // arbitrary limits )
         }
         sConverter.play( sound_flags::exclusive | sound_flags::looping );
     }
@@ -160,8 +160,8 @@ void TDynamicObject::renderAuxiliarySounds() {
                     std::clamp( // try to keep the sound pitch in semi-reasonable range
                         physics->EngineMaxRPM() / physics->EngineIdleRPM() * physics->EngineRPMRatio(),
                         0.5, 2.5 ) };
-                sCompressor.pitch( enginefactor );
-                sCompressorIdle.pitch( enginefactor );
+                sCompressor.pitch( static_cast<float>( enginefactor ) );
+                sCompressorIdle.pitch( static_cast<float>( enginefactor ) );
             }
             if( sCompressorIdle.empty() ) {
                 // legacy sound path, if there's no dedicated idle sound
@@ -201,7 +201,7 @@ void TDynamicObject::renderAuxiliarySounds() {
            || std::abs(physics->enrot) > 0.01 ) ) {
             sHeater
                 .pitch( true == sHeater.is_combined() ?
-                    std::abs( physics->enrot ) * 60.f * 0.01f :
+                    static_cast<float>( std::abs( physics->enrot ) * 60.f * 0.01f ) :
                     1.f )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
@@ -238,14 +238,14 @@ void TDynamicObject::renderBrakeCylinderSounds( double const brakepressureratio 
             m_brakecylinderpistonadvance
                 .pitch(
                     true == m_brakecylinderpistonadvance.is_combined() ?
-                        quantizedratio * 0.01f :
+                        static_cast<float>( quantizedratio ) * 0.01f :
                         m_brakecylinderpistonadvance.m_frequencyoffset + m_brakecylinderpistonadvance.m_frequencyfactor * 1.f )
                 .play();
         }
         else if( quantizedratiochange < 0 ) {
             m_brakecylinderpistonrecede
                 .pitch( true == m_brakecylinderpistonrecede.is_combined() ?
-                        quantizedratio * 0.01f :
+                        static_cast<float>( quantizedratio ) * 0.01f :
                         m_brakecylinderpistonrecede.m_frequencyoffset + m_brakecylinderpistonrecede.m_frequencyfactor * 1.f )
                 .play();
         }
@@ -269,8 +269,8 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 			if ( false == m_epbrakepressuredecrease.is_playing() ) {
 				m_epbrakepressuredecrease.stop();
 			}
-			m_epbrakepressurechangeinctimer += dt;
-			m_epbrakepressurechangedectimer += dt;
+			m_epbrakepressurechangeinctimer = static_cast<float>( m_epbrakepressurechangeinctimer + dt );
+			m_epbrakepressurechangedectimer = static_cast<float>( m_epbrakepressurechangedectimer + dt );
 			// actual sound playback
 			auto const epquantizedratio{ static_cast<int>( 50 * epbrakepressureratio) };
 			auto const lastepbrakepressureratio { std::max( 0.f, m_lastepbrakepressure ) / std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) };
@@ -279,7 +279,7 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 				m_epbrakepressureincrease
 					.pitch(
 						true == m_epbrakepressureincrease.is_combined() ?
-						epquantizedratio * 0.01f :
+						static_cast<float>( epquantizedratio ) * 0.01f :
 						m_epbrakepressureincrease.m_frequencyoffset + m_epbrakepressureincrease.m_frequencyfactor * 1.f )
 					.play();
 				m_epbrakepressurechangeinctimer = 0;
@@ -287,15 +287,15 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 			else if ( epquantizedratiochange < 0 && m_epbrakepressurechangedectimer > 0.3f) {
 				m_epbrakepressuredecrease
 					.pitch(true == m_epbrakepressuredecrease.is_combined() ?
-						-epquantizedratiochange * 0.01f :
+						-static_cast<float>( epquantizedratiochange ) * 0.01f :
 						m_epbrakepressuredecrease.m_frequencyoffset + m_epbrakepressuredecrease.m_frequencyfactor * 1.f )
 					.play();
 				m_epbrakepressurechangedectimer = 0;
 			}
 		}
 		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 )
-		m_lastepbrakepressure = std::min( physics->brakes.independentValve->GetCP(),
-										  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) );
+		m_lastepbrakepressure = static_cast<float>( std::min( physics->brakes.independentValve->GetCP(),
+										  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) ) );
 	}
 }
 
@@ -309,8 +309,8 @@ void TDynamicObject::renderEmergencyBrakeSound() {
         // scale volume based on the flow rate and on the pressure in the main pipe
         auto const flowpressure { std::clamp( m_emergencybrakeflow, 0.0, 1.0 ) + std::clamp( 0.1 * physics->brakePipe.Pressure(), 0.0, 0.5 ) };
          m_emergencybrake
-            .pitch( m_emergencybrake.m_frequencyoffset + 1.0 * m_emergencybrake.m_frequencyfactor )
-            .gain( m_emergencybrake.m_amplitudeoffset + std::clamp( flowpressure, 0.0, 1.0 ) * m_emergencybrake.m_amplitudefactor )
+            .pitch( static_cast<float>( m_emergencybrake.m_frequencyoffset + 1.0 * m_emergencybrake.m_frequencyfactor ) )
+            .gain( static_cast<float>( m_emergencybrake.m_amplitudeoffset + std::clamp( flowpressure, 0.0, 1.0 ) * m_emergencybrake.m_amplitudefactor ) )
             .play( sound_flags::exclusive | sound_flags::looping );
    }
     else if( physics->brakes.emergencyValve.flow < 0.015 ) {
@@ -328,20 +328,20 @@ void TDynamicObject::renderAirReleaseSounds( double const dt, double const brake
     if( m_lastbrakepressure != -1.f ) {
         // calculate rate of pressure drop in brake cylinder, once it's been initialized
         auto const brakepressuredifference{ m_lastbrakepressure - physics->brakes.cylinderPressure };
-        m_brakepressurechange = std::lerp( m_brakepressurechange, brakepressuredifference / dt, 0.05f );
+        m_brakepressurechange = static_cast<float>( std::lerp( m_brakepressurechange, brakepressuredifference / dt, 0.05f ) );
     }
-    m_lastbrakepressure = physics->brakes.cylinderPressure;
+    m_lastbrakepressure = static_cast<float>( physics->brakes.cylinderPressure );
     // ensure some basic level of volume and scale it up depending on pressure in the cylinder; scale this by the air release rate
     volume = rsUnbrake.m_amplitudefactor * m_brakepressurechange * ( 0.25 + 0.75 * brakepressureratio );
     if( m_brakepressurechange > 0.05 && brakepressureratio > 0.05 ) {
         rsUnbrake
-            .gain( volume )
+            .gain( static_cast<float>( volume ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
         // don't stop the sound too abruptly
         volume = std::max( 0.0, rsUnbrake.gain() - 0.5 * dt );
-        rsUnbrake.gain( volume );
+        rsUnbrake.gain( static_cast<float>( volume ) );
         if( volume < 0.05 ) {
             rsUnbrake.stop();
         }
@@ -350,10 +350,10 @@ void TDynamicObject::renderAirReleaseSounds( double const dt, double const brake
     // Dzwiek odluzniacza
     if( physics->brakes.distributor->Releaser() ) {
         sReleaser
-            .gain(
+            .gain( static_cast<float>(
                 std::clamp(
                     physics->brakes.cylinderPressure * 1.25, // arbitrary multiplier
-                    0., 1. ) )
+                    0., 1. ) ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -372,7 +372,7 @@ void TDynamicObject::renderSlipAndSandSounds() {
 
             auto const velocitydifference{ GetVelocity() / physics->Vmax() };
             rsSlippery
-                .gain( rsSlippery.m_amplitudeoffset + rsSlippery.m_amplitudefactor * velocitydifference )
+                .gain( static_cast<float>( rsSlippery.m_amplitudeoffset + rsSlippery.m_amplitudefactor * velocitydifference ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
     }
@@ -396,7 +396,7 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
 
     // brakes
     auto brakeforceratio{ 0.0 };
-    if( //( false == occupied->SlippingWheels() ) &&
+    if(
         physics->brakes.unitForce > 10.0
      && physics->Vel > 0.05 ) {
 
@@ -405,8 +405,8 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
                 physics->brakes.unitForce / std::max( 1.0, physics->BrakeForceR( 1.0, physics->Vel ) / ( physics->NAxles() * std::max( 1, physics->brakes.config.blocksPerAxle ) ) ),
                 0.0, 1.0 );
         rsBrake
-            .pitch( rsBrake.m_frequencyoffset + physics->Vel * rsBrake.m_frequencyfactor )
-            .gain( rsBrake.m_amplitudeoffset + std::sqrt( brakeforceratio * std::lerp( 0.4, 1.0, physics->Vel / (1 + physics->Vmax()) ) ) * rsBrake.m_amplitudefactor )
+            .pitch( static_cast<float>( rsBrake.m_frequencyoffset + physics->Vel * rsBrake.m_frequencyfactor ) )
+            .gain( static_cast<float>( rsBrake.m_amplitudeoffset + std::sqrt( brakeforceratio * std::lerp( 0.4, 1.0, physics->Vel / (1 + physics->Vmax()) ) ) * rsBrake.m_amplitudefactor ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -428,16 +428,16 @@ double TDynamicObject::renderBrakeFrictionSounds( double const dt ) {
             rsPisk
                 .pitch(
                     true == rsPisk.is_combined() ?
-                        physics->Vel * 0.01f :
+                        static_cast<float>( physics->Vel * 0.01f ) :
                         rsPisk.m_frequencyoffset + rsPisk.m_frequencyfactor * 1.f )
-                .gain( volume )
+                .gain( static_cast<float>( volume ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
     }
     else {
         // don't stop the sound too abruptly
         volume = std::max( 0.0, rsPisk.gain() - rsPisk.gain() * 2.5 * dt );
-        rsPisk.gain( volume );
+        rsPisk.gain( static_cast<float>( volume ) );
     }
     if( volume < 0.05 ) {
         rsPisk.stop();
@@ -491,11 +491,6 @@ void TDynamicObject::renderDepartureSignalSounds() {
             // TBD, TODO: per-location door state triggers?
             if( physics->DepartureSignal()
              && lowvoltagepower
-/*
-             || ( ( physics->DoorCloseCtrl = control::autonomous )
-               && ( ( ( false == physics->DoorLeftOpened )  && ( dDoorMoveL > 0.0 ) )
-                 || ( ( false == physics->DoorRightOpened ) && ( dDoorMoveR > 0.0 ) ) ) )
-*/
                  ) {
                 // for the autonomous doors play the warning automatically whenever a door is closing
                 // MC: pod warunkiem ze jest zdefiniowane w chk
@@ -521,7 +516,7 @@ void TDynamicObject::renderAnnouncementSounds() {
                 // pull first sound from the queue
                 m_pasystem.announcement = m_pasystem.announcement_queue.front();
                 m_pasystem.announcement.owner( this );
-                m_pasystem.announcement.range( 0.5 * physics->Dim.L * -1 );
+                m_pasystem.announcement.range( static_cast<float>( 0.5 * physics->Dim.L * -1 ) );
                 if( m_pasystem.soundproofing ) {
                     if( !m_pasystem.announcement.soundproofing() ) {
                         m_pasystem.announcement.soundproofing() = m_pasystem.soundproofing;
@@ -721,8 +716,8 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
 #ifdef EU07_SOUND_BOGIESOUNDS
             for( auto &bogiesound : m_bogiesounds ) {
                 bogiesound
-                    .pitch( frequency ) // arbitrary limits to prevent the pitch going out of whack
-                    .gain( volume )
+                    .pitch( static_cast<float>( frequency ) ) // arbitrary limits to prevent the pitch going out of whack
+                    .gain( static_cast<float>( volume ) )
                     .play( sound_flags::exclusive | sound_flags::looping );
             }
 #else
@@ -764,8 +759,8 @@ void TDynamicObject::renderWheelFlatSound() {
         if( GetVelocity() > 1.0
          && physics->WheelFlat() > 5.0 ) {
             m_wheelflat
-                .pitch( m_wheelflat.m_frequencyoffset + std::abs( physics->nrot() ) * m_wheelflat.m_frequencyfactor )
-                .gain( m_wheelflat.m_amplitudeoffset + m_wheelflat.m_amplitudefactor * ( ( 1.0 + physics->Vel / physics->Vmax() + std::clamp( physics->WheelFlat() / 60.0, 0.0, 1.0 ) ) / 3.0 ) )
+                .pitch( static_cast<float>( m_wheelflat.m_frequencyoffset + std::abs( physics->nrot() ) * m_wheelflat.m_frequencyfactor ) )
+                .gain( static_cast<float>( m_wheelflat.m_amplitudeoffset + m_wheelflat.m_amplitudefactor * ( ( 1.0 + physics->Vel / physics->Vmax() + std::clamp( physics->WheelFlat() / 60.0, 0.0, 1.0 ) ) / 3.0 ) ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
         else {
@@ -800,9 +795,9 @@ void TDynamicObject::renderCurveSound() {
         rscurve
             .pitch(
                 true == rscurve.is_combined() ?
-                    physics->Vel * 0.01f :
+                    static_cast<float>( physics->Vel * 0.01f ) :
                     rscurve.m_frequencyoffset + rscurve.m_frequencyfactor * 1.f )
-            .gain( 2.5 * volume )
+            .gain( static_cast<float>( 2.5 * volume ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -993,15 +988,16 @@ void TDynamicObject::renderDerailmentSounds() {
 }
 
 void TDynamicObject::play_mirror_sounds( VehicleSide const Side, mirror_moves::event const Event ) {
+    using enum mirror_moves::event;
 
-    if( Event == mirror_moves::event::none ) { return; }
+    if( Event == none ) { return; }
     // as UpdateMirror(), only the mirrors of the occupied cab move
     if( physics->CabOccupied() == 0 ) { return; }
     auto const cabend { physics->CabOccupied() > 0 ? VehicleEnd::front : VehicleEnd::rear };
     for( auto &mirror : m_mirrorsounds ) {
         if( mirror.placement != Side || mirror.end != cabend ) { continue; }
-        auto &sound { Event == mirror_moves::event::unfolding ? mirror.unfold : mirror.fold };
-        auto &other { Event == mirror_moves::event::unfolding ? mirror.fold : mirror.unfold };
+        auto &sound { Event == unfolding ? mirror.unfold : mirror.fold };
+        auto &other { Event == unfolding ? mirror.fold : mirror.unfold };
         other.stop();
         sound.play( sound_flags::exclusive );
     }
@@ -1011,7 +1007,7 @@ void
 TDynamicObject::powertrain_sounds::position( glm::vec3 const Location ) {
 
     auto const nullvector { glm::vec3() };
-    std::vector<sound_source *> enginesounds = {
+    std::vector enginesounds = {
         &inverter,
         &motor_relay, &dsbWejscie_na_bezoporow, &motor_parallel, &motor_shuntfield, &rsWentylator,
         &engine, &engine_ignition, &engine_shutdown, &engine_revving, &engine_turbo, &oil_pump, &fuel_pump, &water_pump, &water_heater, &radiator_fan, &radiator_fan_aux,
@@ -1109,8 +1105,8 @@ TDynamicObject::powertrain_sounds::renderGensetSounds( physics::Vehicle const &V
     }
     if( revvolume > 0.02 ) {
         genset_revving
-            .pitch( true == genset_revving.is_combined() ? frequency : genset_revving.m_frequencyoffset + 1.f * genset_revving.m_frequencyfactor )
-            .gain( revvolume )
+            .pitch( static_cast<float>( true == genset_revving.is_combined() ? frequency : genset_revving.m_frequencyoffset + 1.f * genset_revving.m_frequencyfactor ) )
+            .gain( static_cast<float>( revvolume ) )
             .play( sound_flags::exclusive );
     }
     else {
@@ -1119,8 +1115,8 @@ TDynamicObject::powertrain_sounds::renderGensetSounds( physics::Vehicle const &V
 
     if( genset_volume >= 0.05 ) {
         genset_engine
-            .pitch( frequency )
-            .gain( revvolume > 0.02 && true == genset_revving.is_combined() ? std::max( 0.0, genset_volume - revvolume ) : genset_volume )
+            .pitch( static_cast<float>( frequency ) )
+            .gain( static_cast<float>( revvolume > 0.02 && true == genset_revving.is_combined() ? std::max( 0.0, genset_volume - revvolume ) : genset_volume ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -1280,14 +1276,14 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
                         auto const revolutionsperminute { Vehicle.enrot * 60 };
                         auto const revolutionsdifference { revolutionsperminute - engine_revs_last };
                         auto const idlerevolutionsthreshold { 1.01 * Vehicle.EngineIdleRPM() };
-                        engine_revs_change = std::max( 0.0, engine_revs_change - 2.5 * Deltatime );
+                        engine_revs_change = static_cast<float>( std::max( 0.0, engine_revs_change - 2.5 * Deltatime ) );
                         if( revolutionsperminute > idlerevolutionsthreshold
                          && revolutionsdifference > 1.0 * Deltatime ) {
-                            engine_revs_change = std::clamp( engine_revs_change + 5.0 * Deltatime, 0.0, 1.25 );
+                            engine_revs_change = static_cast<float>( std::clamp( engine_revs_change + 5.0 * Deltatime, 0.0, 1.25 ) );
                         }
-                        enginerevvolume = 0.8 * engine_revs_change;
+                        enginerevvolume = static_cast<float>( 0.8 * engine_revs_change );
                     }
-                    engine_revs_last = Vehicle.enrot * 60;
+                    engine_revs_last = static_cast<float>( Vehicle.enrot * 60 );
 
                     auto const enginerevfrequency { (
                         true == engine_revving.is_combined() ?
@@ -1297,7 +1293,7 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
 
                     if( enginerevvolume > 0.02 ) {
                         engine_revving
-                            .pitch( enginerevfrequency )
+                            .pitch( static_cast<float>( enginerevfrequency ) )
                             .gain( enginerevvolume )
                             .play( sound_flags::exclusive );
                     }
@@ -1312,8 +1308,8 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
                         std::max( 0.0, engine_volume - enginerevvolume ) :
                         engine_volume ) };
                 engine
-                    .pitch( frequency )
-                    .gain( enginevolume )
+                    .pitch( static_cast<float>( frequency ) )
+                    .gain( static_cast<float>( enginevolume ) )
                     .play( sound_flags::exclusive | sound_flags::looping );
             } // enginevolume > 0.05
         }
@@ -1323,7 +1319,7 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
     }
 
 	if (Vehicle.lineBreaker.IsClosed()) {
-		float power = std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0);
+		float power = static_cast<float>( std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0) );
 
 		fake_engine
 		        .pitch(fake_engine.m_frequencyoffset + power * fake_engine.m_frequencyfactor)
@@ -1350,7 +1346,7 @@ TDynamicObject::powertrain_sounds::renderTurboSound( physics::Vehicle const &Veh
     if( Vehicle.TurboTest > 0 ) {
         // udawanie turbo:
 		auto const pitch_diesel{Vehicle.EngineType == TEngineType::DieselEngine || Vehicle.EngineType == TEngineType::DieselElectric ? Vehicle.enrot / Vehicle.diesel.maxRevolutions * Vehicle.diesel.fill : 1};
-        auto const goalpitch { std::max( 0.025, ( /*engine_volume **/ pitch_diesel + engine_turbo.m_frequencyoffset ) * engine_turbo.m_frequencyfactor ) };
+        auto const goalpitch { std::max( 0.025, ( pitch_diesel + engine_turbo.m_frequencyoffset ) * engine_turbo.m_frequencyfactor ) };
         auto const goalvolume { (
             Vehicle.MainCtrlPos() >= Vehicle.TurboTest && Vehicle.enrot > 0.1 ?
                 std::max( 0.0, ( engine_turbo_pitch + engine_turbo.m_amplitudeoffset ) * engine_turbo.m_amplitudefactor ) :
@@ -1363,8 +1359,8 @@ TDynamicObject::powertrain_sounds::renderTurboSound( physics::Vehicle const &Veh
         volume = currentvolume > goalvolume ? std::max(goalvolume, currentvolume - changerate) : std::min(goalvolume, currentvolume + changerate);
 
         engine_turbo
-            .pitch( 0.4 + engine_turbo_pitch * 0.4 )
-            .gain( volume );
+            .pitch( static_cast<float>( 0.4 + engine_turbo_pitch * 0.4 ) )
+            .gain( static_cast<float>( volume ) );
 
         if( volume > 0.05 ) {
             engine_turbo.play( sound_flags::exclusive | sound_flags::looping );
@@ -1388,13 +1384,13 @@ TDynamicObject::powertrain_sounds::renderClutchSound( physics::Vehicle const &Ve
             volume = rsEngageSlippery.m_amplitudeoffset + rsEngageSlippery.m_amplitudefactor * Vehicle.diesel.clutchPressure;
         }
         else {
-            frequency = 1.f; // rsEngageSlippery.FA+0.7*rsEngageSlippery.FM*(fabs(controlled->enrot)+controlled->nmax);
+            frequency = 1.f;
             volume = Vehicle.diesel.clutchPressure > 0.2 ? rsEngageSlippery.m_amplitudeoffset + 0.2 * rsEngageSlippery.m_amplitudefactor * (Vehicle.enrot / Vehicle.nmax) : 0.f;
         }
 
         rsEngageSlippery
-            .pitch( frequency )
-            .gain( volume )
+            .pitch( static_cast<float>( frequency ) )
+            .gain( static_cast<float>( volume ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -1407,11 +1403,11 @@ void
 TDynamicObject::powertrain_sounds::renderRetarderSound( physics::Vehicle const &Vehicle ) {
 
 	if (Vehicle.retarder.present) {
-		float speed = std::abs(Vehicle.retarder.revolutions);
+		float speed = static_cast<float>( std::abs(Vehicle.retarder.revolutions) );
 
 		retarder
 			.pitch(retarder.m_frequencyoffset + speed * retarder.m_frequencyfactor)
-			.gain(retarder.m_amplitudeoffset + Vehicle.retarder.fill * retarder.m_amplitudefactor);
+			.gain( static_cast<float>( retarder.m_amplitudeoffset + Vehicle.retarder.fill * retarder.m_amplitudefactor ) );
 
 		if (retarder.gain() > 0.01 && speed > 1 && Vehicle.retarder.clutchActive) {
 			retarder.play(sound_flags::exclusive | sound_flags::looping);
@@ -1430,7 +1426,6 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
     double volume { 0.0 };
 
     // motor sounds
-    volume = 0.0;
     // generic traction motor sounds
     if( false == motors.empty() ) {
 
@@ -1490,19 +1485,19 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
             }
             // scale motor volume based on whether they're active
             motor_momentum =
-                std::clamp(
+                static_cast<float>( std::clamp(
                     motor_momentum
                     - 1.0 * Deltatime // smooth out decay
                     + std::abs( Vehicle.Mm() ) / 60.0 * Deltatime,
-                    0.0, 1.25 );
+                    0.0, 1.25 ) );
             volume *= std::max( 0.25f, motor_momentum );
             motor_volume = std::lerp( motor_volume, volume, 0.25 );
             if( motor_volume >= 0.05 ) {
                 // apply calculated parameters to all motor instances
                 for( auto &motor : motors ) {
                     motor
-                        .pitch( frequency )
-                        .gain( motor_volume )
+                        .pitch( static_cast<float>( frequency ) )
+                        .gain( static_cast<float>( motor_volume ) )
                         .play( sound_flags::exclusive | sound_flags::looping );
                 }
             }
@@ -1529,8 +1524,8 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
 
                 for( auto &motor : acmotors ) {
                     motor
-                        .pitch( motor.m_frequencyoffset + motor.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency )
-                        .gain( motor.m_amplitudeoffset + motor.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare ) ) )
+                        .pitch( static_cast<float>( motor.m_frequencyoffset + motor.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency ) )
+                        .gain( static_cast<float>( motor.m_amplitudeoffset + motor.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare ) ) ) )
                         .play( sound_flags::exclusive | sound_flags::looping );
                 }
             }
@@ -1584,8 +1579,8 @@ TDynamicObject::powertrain_sounds::renderInverterSound( physics::Vehicle const &
             volume = inverter.m_amplitudeoffset + inverter.m_amplitudefactor * std::sqrt( std::abs( Vehicle.inductionMotor.forceShare) );
 
             inverter
-                .pitch( inverter.m_frequencyoffset + inverter.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency )
-                .gain( volume )
+                .pitch( static_cast<float>( inverter.m_frequencyoffset + inverter.m_frequencyfactor * Vehicle.inductionMotor.inverterFrequency ) )
+                .gain( static_cast<float>( volume ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
         else {
@@ -1602,8 +1597,8 @@ TDynamicObject::powertrain_sounds::renderFanSounds( physics::Vehicle const &Vehi
     if( Vehicle.RventRot > 0.1 ) {
 
         rsWentylator
-            .pitch( rsWentylator.m_frequencyoffset + rsWentylator.m_frequencyfactor * Vehicle.RventRot )
-            .gain( rsWentylator.m_amplitudeoffset + rsWentylator.m_amplitudefactor * Vehicle.RventRot )
+            .pitch( static_cast<float>( rsWentylator.m_frequencyoffset + rsWentylator.m_frequencyfactor * Vehicle.RventRot ) )
+            .gain( static_cast<float>( rsWentylator.m_amplitudeoffset + rsWentylator.m_amplitudefactor * Vehicle.RventRot ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {
@@ -1617,8 +1612,8 @@ TDynamicObject::powertrain_sounds::renderFanSounds( physics::Vehicle const &Vehi
         if( Vehicle.diesel.heat.rpmw > 0.1 ) {
             // NOTE: fan speed tends to max out at ~100 rpm; by default we try to get pitch range of 0.5-1.5 and volume range of 0.5-1.0
             radiator_fan
-                .pitch( 0.5 + radiator_fan.m_frequencyoffset + radiator_fan.m_frequencyfactor * Vehicle.diesel.heat.rpmw * 0.01 )
-                .gain( 0.5 + radiator_fan.m_amplitudeoffset + 0.5 * radiator_fan.m_amplitudefactor * Vehicle.diesel.heat.rpmw * 0.01 )
+                .pitch( static_cast<float>( 0.5 + radiator_fan.m_frequencyoffset + radiator_fan.m_frequencyfactor * Vehicle.diesel.heat.rpmw * 0.01 ) )
+                .gain( static_cast<float>( 0.5 + radiator_fan.m_amplitudeoffset + 0.5 * radiator_fan.m_amplitudefactor * Vehicle.diesel.heat.rpmw * 0.01 ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
         else {
@@ -1629,8 +1624,8 @@ TDynamicObject::powertrain_sounds::renderFanSounds( physics::Vehicle const &Vehi
         if( Vehicle.diesel.heat.rpmw2 > 0.1 ) {
             // NOTE: fan speed tends to max out at ~100 rpm; by default we try to get pitch range of 0.5-1.5 and volume range of 0.5-1.0
             radiator_fan_aux
-                .pitch( 0.5 + radiator_fan_aux.m_frequencyoffset + radiator_fan_aux.m_frequencyfactor * Vehicle.diesel.heat.rpmw2 * 0.01 )
-                .gain( 0.5 + radiator_fan_aux.m_amplitudeoffset + 0.5 * radiator_fan_aux.m_amplitudefactor * Vehicle.diesel.heat.rpmw2 * 0.01 )
+                .pitch( static_cast<float>( 0.5 + radiator_fan_aux.m_frequencyoffset + radiator_fan_aux.m_frequencyfactor * Vehicle.diesel.heat.rpmw2 * 0.01 ) )
+                .gain( static_cast<float>( 0.5 + radiator_fan_aux.m_amplitudeoffset + 0.5 * radiator_fan_aux.m_amplitudefactor * Vehicle.diesel.heat.rpmw2 * 0.01 ) )
                 .play( sound_flags::exclusive | sound_flags::looping );
         }
         else {
@@ -1653,7 +1648,7 @@ TDynamicObject::powertrain_sounds::renderRelaySounds( physics::Vehicle const &Ve
             motor_shuntfield
                 .pitch(
                     true == motor_shuntfield.is_combined() ?
-                        Vehicle.ScndCtrlActualPos * 0.01f :
+                        static_cast<float>( Vehicle.ScndCtrlActualPos ) * 0.01f :
                         motor_shuntfield.m_frequencyoffset + motor_shuntfield.m_frequencyfactor * 1.f )
                 .gain(
                     motor_shuntfield.m_amplitudeoffset + (
@@ -1677,7 +1672,7 @@ TDynamicObject::powertrain_sounds::renderRelaySounds( physics::Vehicle const &Ve
             motor_relay
                 .pitch(
                     true == motor_relay.is_combined() ?
-                        Vehicle.MainCtrlActualPos * 0.01f :
+                        static_cast<float>( Vehicle.MainCtrlActualPos ) * 0.01f :
                         motor_relay.m_frequencyoffset + motor_relay.m_frequencyfactor * 1.f )
                 .gain(
                     motor_relay.m_amplitudeoffset + (
@@ -1696,8 +1691,8 @@ TDynamicObject::powertrain_sounds::renderTransmissionSound( physics::Vehicle con
 
     if( Vehicle.Vel > 0.1 ) {
         transmission
-            .pitch( transmission.m_frequencyoffset + transmission.m_frequencyfactor * Vehicle.Vel )
-            .gain( transmission.m_amplitudeoffset + transmission.m_amplitudefactor * Vehicle.Vel )
+            .pitch( static_cast<float>( transmission.m_frequencyoffset + transmission.m_frequencyfactor * Vehicle.Vel ) )
+            .gain( static_cast<float>( transmission.m_amplitudeoffset + transmission.m_amplitudefactor * Vehicle.Vel ) )
             .play( sound_flags::exclusive | sound_flags::looping );
     }
     else {

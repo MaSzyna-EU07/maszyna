@@ -22,8 +22,17 @@ add_executable(${UNIT_TESTS_NAME}
 	figures.cpp
 	engine_stubs.cpp
 	editor_stubs.cpp
+	world_stubs.cpp
+	# the messages of the network as they come from another machine (test_network_message.cpp)
+	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
 	"${CMAKE_SOURCE_DIR}/editor/editorAlignment.cpp"
+	# the structures under the tracks: one model of parts, and the crossing of a road with a track (test_structure.cpp, test_crossing.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorStructure.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorCrossing.cpp"
+	# and the tracks designed from the lines of a railway map
+	"${CMAKE_SOURCE_DIR}/editor/editorRailData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRailDesign.cpp"
 	# and the grade lines of the roads, evened out and rounded off
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadGrade.cpp"
 	# and the heights of the tracks laid
@@ -31,13 +40,30 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorProfile.cpp"
 	# and the places the brush of the editor puts its models at
 	"${CMAKE_SOURCE_DIR}/editor/editorScatter.cpp"
+	# and the track bed and the slopes cut out along the formation modifiers
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackBed.cpp"
 	# and the switches laid into the curves
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchCurve.cpp"
+	# the connections of the switches of a station (test_connection_plan_characterisation.cpp), with the switches they are made of
+	"${CMAKE_SOURCE_DIR}/editor/editorConnections.cpp"
+	# the sources of terrain and imagery beyond geoportal.gov.pl (test_foreign_geotiff_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/editor/editorForeign.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDesign.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorTrackShape.cpp"
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
+	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
 	# the answer of the live weather read into a report
 	"${CMAKE_SOURCE_DIR}/environment/liveweatherreport.cpp"
+	# the weather of the scenery: the report read into it (parse_metar), the section text; with the live weather client it holds
+	"${CMAKE_SOURCE_DIR}/environment/weather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/liveweather.cpp"
+	"${CMAKE_SOURCE_DIR}/environment/georeference.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorSettings.cpp"
+	# the old catenary spans (ResistanceCalc); the simulation globals it names are stood in for by world_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/world/Traction.cpp"
 	# and the fouling points of the switches (world/), widened in the curves as the gauge is (editor/)
 	"${CMAKE_SOURCE_DIR}/editor/editorGauge.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Fouling.cpp"
@@ -47,8 +73,17 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorIslands.cpp"
 	# and the table of the commands of the editor, its keys and icons
 	"${CMAKE_SOURCE_DIR}/editor/editorCommands.cpp"
+	# and the description and the journal of the saves the editor keeps beside a scenery
+	"${CMAKE_SOURCE_DIR}/editor/sceneryJournal.cpp"
+	# and the files of a scenery its version control keeps
+	"${CMAKE_SOURCE_DIR}/editor/sceneryFiles.cpp"
+	# and the repository of the game folder it commits them to, through git or svn run as programs
+	"${CMAKE_SOURCE_DIR}/editor/sceneryVcs.cpp"
+	"${CMAKE_SOURCE_DIR}/utilities/childprocess.cpp"
 	# which textures the shadow maps draw without the alpha test
 	"${CMAKE_SOURCE_DIR}/rendering/common/texturealpha.cpp"
+	# and the sides the casters of a cascade of the sun shadows are left out by
+	"${CMAKE_SOURCE_DIR}/rendering/common/castersides.cpp"
 	# and the ktx2 texture files, with the zstd their levels are packed with
 	"${CMAKE_SOURCE_DIR}/model/ktx2.cpp"
 	"${DEPS_DIR}/zstd/zstd.c"
@@ -58,6 +93,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program
 	"${CMAKE_SOURCE_DIR}/rendering/common/drivercrashguard.cpp"
+	# and the colour of the grass on the ground beyond the reach of its blades
+	"${CMAKE_SOURCE_DIR}/rendering/common/fargrass.cpp"
 	# and the http client the editor fetches its aids with
 	"${CMAKE_SOURCE_DIR}/editor/editorHttp.cpp"
 	# the trees of ZIELSKO: the sheets, the answers of the WMS, the GML and the files of the counties (test_zielsko.cpp)
@@ -72,12 +109,16 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/climate.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/climatestations.cpp"
 	"${CMAKE_SOURCE_DIR}/utilities/asciiname.cpp"
+	# the lines a thread records rather than logs, for another thread to log in their place (test_log_recording.cpp)
+	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
 	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
+	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
+	"${CMAKE_SOURCE_DIR}/scene/scenemodelentries.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary
@@ -95,6 +136,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/catenary_layout.cpp"
 	# and the number plates of the supports
 	"${CMAKE_SOURCE_DIR}/world/catenary_numbers.cpp"
+	# and the old catenary of a scenery turned into the entries of the new one (test_catenary_conversion.cpp)
+	"${CMAKE_SOURCE_DIR}/world/catenary_conversion.cpp"
 	# and the electric circuit of the catenary: the network, its islands and their feeds (test_catenary_power_*.cpp)
 	"${CMAKE_SOURCE_DIR}/world/catenary_power.cpp"
 	# and the shader files made ready to compile: their includes, the directives of the materials
@@ -105,10 +148,19 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorRoadLayout.cpp"
 	# and the safety barriers along the roads
 	"${CMAKE_SOURCE_DIR}/world/RoadBarrier.cpp"
+	# and how finely an uneven road and the stripes of its median are put down
+	"${CMAKE_SOURCE_DIR}/world/RoadRough.cpp"
 	# the geometry banks whose data is streamed, and the streamer with its threads and the jobs it runs (world.streaming)
 	"${CMAKE_SOURCE_DIR}/rendering/geometrybank.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/geometrystreamer.cpp"
 	"${CMAKE_SOURCE_DIR}/rendering/common/walksync.cpp"
+	# and what tells a shortcut from the switch of the input language
+	"${CMAKE_SOURCE_DIR}/input/languageguard.cpp"
+	# and the comparison of the culling on the gpu with the cpu (test_instance_cull_compare.cpp)
+	"${CMAKE_SOURCE_DIR}/rendering/common/instancecull.cpp"
+	# the planes of the view frustum far from the zero of the world (test_frustum.cpp), with the matrix stack they read
+	"${CMAKE_SOURCE_DIR}/rendering/frustum.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/openglmatrixstack.cpp"
 	# the keyboard bindings of the driver, with the names of the commands, for the presets of the keys
 	"${CMAKE_SOURCE_DIR}/input/keyboardinput.cpp"
 	"${CMAKE_SOURCE_DIR}/input/driverkeyboardinput.cpp"

@@ -48,6 +48,7 @@ import sys
 import threading
 import time
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -57,6 +58,11 @@ from urllib.parse import parse_qs, unquote, urlsplit
 PROTOCOL = "eu07.ingest/1"
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 SHORT_ID = re.compile(r"^MSZ-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
+
+
+def valid_short_id(value: object) -> str | None:
+    """The short id a report names, or None for anything else: it is a file name in the index."""
+    return value if isinstance(value, str) and SHORT_ID.match(value) else None
 REPORT_JSON = "report.json"
 UPLOAD_DUMP = "crash.upload.dmp"
 PACKAGE_NAMES = {REPORT_JSON, UPLOAD_DUMP, "log.txt"}
@@ -73,6 +79,8 @@ class Limits:
     per_address_per_hour: int = 30
     per_install_per_day: int = 20
     max_unpacked: int = 512 * 1024 * 1024
+    # report.json is the one entry read whole: the dump is checked by its first bytes, the log not at all
+    max_report: int = 1024 * 1024
 
 
 @dataclass
@@ -112,6 +120,23 @@ class PackageError(ValueError):
     pass
 
 
+def write_whole(path: Path, content: bytes) -> None:
+    """The file whole or not at all: written beside it, then put in its place."""
+    temporary = path.with_name(path.name + ".part")
+    temporary.write_bytes(content)
+    temporary.replace(path)
+
+
+def read_note(path: Path) -> dict | None:
+    """A note of a report, none for one that can't be read (a disk that failed under it): it is passed over, not the end of
+    the list or of the retention."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) and isinstance(data.get("crash_id"), str) and UUID.match(data["crash_id"]) else None
+
+
 def check_package(body: bytes, crash_id: str, limits: Limits) -> dict:
     """The report.json of a package, once the package passes; PackageError says why it doesn't."""
     try:
@@ -119,27 +144,39 @@ def check_package(body: bytes, crash_id: str, limits: Limits) -> dict:
     except zipfile.BadZipFile as error:
         raise PackageError("not a zip") from error
     with archive:
-        names = set()
+        names = {}
         unpacked = 0
         for info in archive.infolist():
             if info.filename not in PACKAGE_NAMES or info.is_dir():
                 raise PackageError("an unexpected entry in the package")
-            names.add(info.filename)
+            names[info.filename] = info
             unpacked += info.file_size
         if unpacked > limits.max_unpacked:
             raise PackageError("unpacks too large")
         if REPORT_JSON not in names:
             raise PackageError("no report.json")
+        if names[REPORT_JSON].file_size > limits.max_report:
+            raise PackageError("report.json too large")
+        # what a damaged entry raises as it unpacks: a bad deflate stream, a bad checksum, a method zipfile can't read
+        damaged = (zipfile.BadZipFile, zlib.error, NotImplementedError, EOFError, RuntimeError)
         try:
             report = json.loads(archive.read(REPORT_JSON).decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as error:
             raise PackageError("report.json is no JSON") from error
+        except damaged as error:
+            raise PackageError("a damaged entry") from error
         if not isinstance(report, dict) or not str(report.get("schema", "")).startswith("eu07.crash/"):
             raise PackageError("report.json is no eu07.crash report")
         if report.get("crash_id") != crash_id:
             raise PackageError("report.json names another crash")
-        if UPLOAD_DUMP in names and archive.read(UPLOAD_DUMP)[:4] != b"MDMP":
-            raise PackageError("crash.upload.dmp is no minidump")
+        if UPLOAD_DUMP in names:
+            try:
+                with archive.open(UPLOAD_DUMP) as dump:
+                    signature = dump.read(4)
+            except damaged as error:
+                raise PackageError("a damaged entry") from error
+            if signature != b"MDMP":
+                raise PackageError("crash.upload.dmp is no minidump")
         return report
 
 
@@ -180,20 +217,24 @@ class Store:
                 return False
             month = self.root / "reports" / time.strftime("%Y-%m", time.gmtime())
             month.mkdir(parents=True, exist_ok=True)
-            temporary = month / f"{crash_id}.zip.part"
-            temporary.write_bytes(body)
-            temporary.replace(month / f"{crash_id}.zip")
             note = {
                 "crash_id": crash_id,
-                "short_id": report.get("short_id"),
+                "short_id": valid_short_id(report.get("short_id")),
                 "install_id": report.get("install_id"),
                 "received_unix": int(time.time()),
                 "bytes": len(body),
             }
-            (month / f"{crash_id}.json").write_text(json.dumps(note), encoding="utf-8")
-            short_id = report.get("short_id")
-            if isinstance(short_id, str) and SHORT_ID.match(short_id):
-                (self.root / "index" / short_id).write_text(crash_id, encoding="ascii")
+            # the note first: a package is found for the retention by its note, so none is left without one
+            write_whole(month / f"{crash_id}.json", json.dumps(note).encode("utf-8"))
+            write_whole(month / f"{crash_id}.zip", body)
+            if short_id := valid_short_id(report.get("short_id")):
+                # the sender names the short id: the first report to name one keeps it, so a short id quoted in public
+                # can't be taken over by another upload
+                try:
+                    with (self.root / "index" / short_id).open("x", encoding="ascii") as index:
+                        index.write(crash_id)
+                except FileExistsError:
+                    pass
             return True
 
     def report_path(self, crash_id: str) -> Path | None:
@@ -203,8 +244,8 @@ class Store:
         notes = []
         for month in sorted((self.root / "reports").iterdir()):
             for note in month.glob("*.json"):
-                data = json.loads(note.read_text(encoding="utf-8"))
-                if data.get("received_unix", 0) >= since:
+                data = read_note(note)
+                if data is not None and data.get("received_unix", 0) >= since:
                     notes.append(data)
         return sorted(notes, key=lambda data: data.get("received_unix", 0))
 
@@ -215,14 +256,27 @@ class Store:
         for month in (self.root / "reports").iterdir():
             # listed before any of them goes
             for note in sorted(month.glob("*.json")):
-                data = json.loads(note.read_text(encoding="utf-8"))
-                if data.get("received_unix", 0) >= limit:
+                data = read_note(note)
+                if data is None or data.get("received_unix", 0) >= limit:
                     continue
                 (month / f"{data['crash_id']}.zip").unlink(missing_ok=True)
                 note.unlink()
-                if data.get("short_id"):
-                    (self.root / "index" / data["short_id"]).unlink(missing_ok=True)
+                # a note written before the short id was checked may name any path
+                short_id = valid_short_id(data.get("short_id"))
+                index = self.root / "index" / short_id if short_id else None
+                if index and index.is_file() and index.read_text(encoding="ascii").strip() == data["crash_id"]:
+                    # only the entry of this report: a short id another report kept stays with it
+                    index.unlink()
                 removed += 1
+            # what an upload cut off by a crash of the server left
+            for part in month.glob("*.part"):
+                try:
+                    stale = part.stat().st_mtime < time.time() - 3600
+                except FileNotFoundError:
+                    # put in its place by an upload since the listing: nothing left over
+                    continue
+                if stale:
+                    part.unlink(missing_ok=True)
         return removed
 
     def file_path(self, area: str, relative: str) -> Path:
@@ -390,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             self.refuse(HTTPStatus.TOO_MANY_REQUESTS, "too many reports from this installation today")
             return
         stored = service.store.put_report(crash_id, body, report)
-        short_id = report.get("short_id") if isinstance(report.get("short_id"), str) and SHORT_ID.match(report["short_id"]) else None
+        short_id = valid_short_id(report.get("short_id"))
         self.send_json(HTTPStatus.CREATED if stored else HTTPStatus.OK,
                        {"crash_id": crash_id, "short_id": short_id, "received_unix": int(time.time()), "stored": stored})
 

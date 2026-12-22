@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <locale>
 #include <map>
@@ -52,7 +53,7 @@ bool read_profile( std::istringstream &Line, settings &Result ) {
         points.push_back( point );
     }
     if( points.size() < 2 || points.size() > static_cast<std::size_t>( kProfilePoints )
-        || false == std::is_sorted( points.begin(), points.end(), []( glm::vec2 const &Left, glm::vec2 const &Right ) { return Left.x < Right.x; } ) ) { return false; }
+        || false == std::ranges::is_sorted( points, []( glm::vec2 const &Left, glm::vec2 const &Right ) { return Left.x < Right.x; } ) ) { return false; }
     // brakujące punkty jak ostatni: profil w shaderze ma zawsze kProfilePoints punktów
     for( int index = 0; index < kProfilePoints; ++index ) {
         Result.profile[ index ] = points[ std::min<std::size_t>( index, points.size() - 1 ) ];
@@ -61,7 +62,7 @@ bool read_profile( std::istringstream &Line, settings &Result ) {
 }
 
 // wartości jednego klucza; false, gdy klucz jest nieznany albo wartości złe
-bool read_key( std::string const &Key, std::istringstream &Line, std::map<std::string, float *> const &Numbers, settings &Result ) {
+bool read_key( std::string const &Key, std::istringstream &Line, std::map<std::string, float *, std::less<>> const &Numbers, settings &Result ) {
     if( auto const found { Numbers.find( Key ) }; found != Numbers.end() ) {
         float value;
         if( false == static_cast<bool>( Line >> value ) ) { return false; }
@@ -78,7 +79,7 @@ settings load_settings() {
     std::string const filename { "data/traction_dust.txt" };
     std::ifstream file { filename };
     if( false == file.is_open() ) { return result; }
-    std::map<std::string, float *> numbers {
+    std::map<std::string, float *, std::less<>> numbers {
         { "strength", &result.strength }, { "side", &result.side }, { "bottom", &result.bottom }, { "contrast", &result.contrast },
         { "gloss", &result.gloss }, { "metal", &result.metal }, { "reflection", &result.reflection }, { "no_rail", &result.no_rail },
         { "snow_strength", &result.snow_strength }, { "snow_top", &result.snow_top }, { "snow_side", &result.snow_side },
@@ -94,7 +95,7 @@ settings load_settings() {
         std::string key;
         if( false == static_cast<bool>( line >> key ) ) { continue; }
         if( false == read_key( key, line, numbers, result ) ) {
-            ErrorLog( "Bad file \"" + filename + "\" (line " + std::to_string( linenumber ) + "): unknown key or wrong values \"" + text + "\"" );
+            ErrorLog( std::format( R"(Bad file "{}" (line {}): unknown key or wrong values "{}")", filename, linenumber, text ) );
         }
     }
     return result;

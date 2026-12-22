@@ -96,8 +96,11 @@ TController::update_logs( double const dt ) {
 
 void
 TController::control_wheelslip() {
-    using driver_hint::sandingon, driver_hint::sandingoff, driver_hint::tractiveforcedecrease, driver_hint::brakingforcedecrease,
-        driver_hint::antislip;
+    using driver_hint::sandingon;
+    using driver_hint::sandingoff;
+    using driver_hint::tractiveforcedecrease;
+    using driver_hint::brakingforcedecrease;
+    using driver_hint::antislip;
     // a start that has slipped once keeps the sand on until the train is under way. with the sand off as soon as the
     // wheels grip again, the next notch slips again, and a heavy train on poor rails slips, grips and snatches over
     // and over, and may never get going (#187). a vehicle without sand starts as before
@@ -199,8 +202,10 @@ void TController::controlPantographsRaised( int const shuntPantographSetup, bool
         else {
             // use suggested pantograph setup
             if( occupied->Vel > 5 ) {
-                using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
-                    driver_hint::rearpantographvalveoff;
+                using driver_hint::frontpantographvalveon;
+                using driver_hint::frontpantographvalveoff;
+                using driver_hint::rearpantographvalveon;
+                using driver_hint::rearpantographvalveoff;
                 auto const pantographsetup{ occupied->AIHintPantstate() };
                 cue_action(
                     pantographsetup & 1 << 0 ? frontpantographvalveon : frontpantographvalveoff );
@@ -310,8 +315,10 @@ TController::control_pantographs() {
 // a pantograph of the setup collects the voltage, so the vehicle doesn't lose its power on the way
 void
 TController::control_pantographs_setup( int const Setup ) {
-    using driver_hint::frontpantographvalveon, driver_hint::frontpantographvalveoff, driver_hint::rearpantographvalveon,
-        driver_hint::rearpantographvalveoff;
+    using driver_hint::frontpantographvalveon;
+    using driver_hint::frontpantographvalveoff;
+    using driver_hint::rearpantographvalveon;
+    using driver_hint::rearpantographvalveoff;
 
     auto const front { ( Setup & 1 << 0 ) != 0 };
     auto const rear { ( Setup & 1 << 1 ) != 0 };
@@ -407,7 +414,9 @@ void TController::controlRadioRestore( double const timeDelta ) {
 void
 TController::control_security_system( double const Timedelta ) {
     if( occupied->SecuritySystem.is_cabsignal_blinking() && occupied->SecuritySystem.has_separate_acknowledge()) {
-        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::shpsystemreset;
+        using driver_hint::trainbrakerelease;
+        using driver_hint::directionforward;
+        using driver_hint::shpsystemreset;
         // jak zadziałało SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
@@ -422,7 +431,9 @@ TController::control_security_system( double const Timedelta ) {
     }
 
     if( occupied->SecuritySystem.is_blinking() ) {
-        using driver_hint::trainbrakerelease, driver_hint::directionforward, driver_hint::securitysystemreset;
+        using driver_hint::trainbrakerelease;
+        using driver_hint::directionforward;
+        using driver_hint::securitysystemreset;
         // jak zadziałało CA/SHP
         if( false == is_emu()
          && occupied->DirActive == 0 ) {
@@ -552,20 +563,16 @@ TController::control_lights() {
             else if( m_lighthints[ front ] == ( light::redmarker_left | light::headlight_right | light::headlight_upper ) ) {
                 cue_action( driver_hint::headcodepc2 );
             }
-            else {
+            else if( aiControlled ) {
                 // custom light pattern
-                if( aiControlled ) {
-                    pVehicles[ front ]->RaLightsSet( m_lighthints[ front ], -1 );
-                }
+                pVehicles[ front ]->RaLightsSet( m_lighthints[ front ], -1 );
             }
             // tail lights
             if( m_lighthints[ rear ] == -1 ) {
                 cue_action( driver_hint::headcodepc5 );
             }
-            else {
-                if( aiControlled ) {
-                    pVehicles[ rear ]->RaLightsSet( -1, m_lighthints[ rear ] );
-                }
+            else if( aiControlled ) {
+                pVehicles[ rear ]->RaLightsSet( -1, m_lighthints[ rear ] );
             }
         }
         // for shunting mode

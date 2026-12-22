@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <initializer_list>
 #include <string>
 #include <vector>
+#include <array>
 
 #include "imgui/imgui.h"
 #include "utilities/translation.h"
@@ -95,7 +96,8 @@ template <typename Value_> inline void fill_from_nearest(std::vector<Value_> &He
     {
         auto const index = queue.front();
         queue.pop_front();
-        auto const ix = index % Side, iz = index / Side;
+        auto const ix = index % Side;
+        auto const iz = index / Side;
         auto const visit = [&](std::size_t const Next) {
             if (Found[Next] != 0)
                 return;
@@ -125,7 +127,7 @@ inline ImU32 family_colour(int const Family, float const Alpha = 1.0f)
 
 inline char const *family_name(int const Family)
 {
-	static char const *const names[]{"Building", "Equipment", "Checks"};
+	static std::array const names{"Building", "Equipment", "Checks"};
 	return STR_C(names[std::clamp(Family, 0, 2)]);
 }
 
@@ -148,8 +150,7 @@ inline void step_heading(int const Number, char const *Text)
 	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + radius - height * 0.5f);
 	ImGui::TextUnformatted(Text);
 	auto const end{ImGui::GetItemRectMax().x + radius * 0.6f};
-	auto const edge{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x};
-	if (edge > end)
+	if (auto const edge{ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x}; edge > end)
 		draw->AddLine(ImVec2(end, centre.y), ImVec2(edge, centre.y), ImGui::GetColorU32(ImGuiCol_Separator));
 	ImGui::Spacing();
 }

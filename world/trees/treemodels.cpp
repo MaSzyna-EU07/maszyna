@@ -54,10 +54,11 @@ bool is_tree(std::string_view const Name)
 	return false == variant_of(name).empty();
 }
 
-void session_models::begin(season const Time, float const Share)
+void session_models::begin(season const Time, float const Share, bool const detail)
 {
 	m_begun = true;
 	m_time = Time;
+	detailed = detail;
 	// a share which isn't a number (treegenx.share nan) is the full tree
 	m_share = std::isfinite(Share) ? std::clamp(Share, 0.05f, 1.f) : 1.f;
 }
@@ -72,7 +73,7 @@ std::string session_models::resolve(std::string const &Name, maker const &Make, 
 	auto const variant{parse_variant(std::string_view{named}.substr(pool_folder.size()))};
 	if (false == variant.has_value())
 		return Name;
-	auto made{made_folder(m_time, m_share) + variant->name()};
+	auto made{made_folder(m_time, m_share, detailed) + variant->name()};
 	std::string error;
 	if (Make && Make(*variant, made, error))
 	{

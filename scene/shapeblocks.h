@@ -46,6 +46,10 @@ inline constexpr std::uint32_t indicesTag { world_cache::four_cc( 'I', 'D', 'X',
 inline constexpr std::uint32_t nodesTag { world_cache::four_cc( 'S', 'N', 'O', 'D' ) };
 // the package block of the sections of such blocks and the radii of their areas
 inline constexpr std::uint32_t sectionsTag { world_cache::four_cc( 'S', 'E', 'C', 'R' ) };
+// world.terrain.prefabs: the meshes of the shapes held as segments, and the package block of the prefabs they place
+// (scene/prefabblocks.h)
+inline constexpr std::uint32_t segmentsTag { world_cache::four_cc( 'S', 'S', 'E', 'G' ) };
+inline constexpr std::uint32_t prefabsTag { world_cache::four_cc( 'P', 'F', 'A', 'B' ) };
 
 // a shape of a section, in the order the section makes their geometry (basic_section::ShapesInOrder()): what it was made of, to
 // tell the block goes with the shapes loaded, and where its mesh lies in the streams of the block
@@ -112,6 +116,32 @@ struct GroundShape {
         return origin + glm::dvec3 { positions[ Index ] }; }
 };
 
+// a piece of the mesh of a shape held as segments (world.terrain.prefabs): a run of its own triangles, welded and kept in the streams
+// of the block, or a prefab of the file placed in the frame of the shape. a record of 32 B in the file
+struct Segment {
+    // the prefab of a run of the shape's own triangles
+    static constexpr std::uint32_t own { 0xFFFF'FFFFu };
+    std::uint32_t prefab { own };
+    // a run: where it lies in the streams of the block
+    std::uint32_t firstVertex { 0 };
+    std::uint32_t vertexCount { 0 };
+    std::uint32_t firstIndex { 0 };
+    std::uint32_t indexCount { 0 };
+    // a prefab: turned about Z, X and then Y by the rotation [deg], then moved by the offset from the origin of the shape
+    glm::vec3 rotation { 0.f };
+    glm::vec3 offset { 0.f };
+
+    friend bool operator==( Segment const &, Segment const & ) = default;
+};
+
+// a part of the mesh of a shape as it's made for the block: its own triangles welded, or a prefab of the file placed (Segment)
+struct MeshPart {
+    gfx::CompactMesh own; // the part's own triangles, when it places no prefab
+    std::uint32_t prefab { Segment::own };
+    glm::vec3 rotation { 0.f };
+    glm::vec3 offset { 0.f };
+};
+
 // whether a material is of water, by its name (water, woda, wody, in any case), as the deer tell water
 bool WaterMaterial( std::string_view Name );
 
@@ -127,9 +157,14 @@ struct SectionBlock {
     // the shapes are in. empty in a block whose section loads its shapes from the scenery
     std::vector<ShapeNode> nodes;
     std::vector<CellArea> cells;
+    // world.terrain.prefabs, in a block as it's written: the segments of each shape, none for a shape whose mesh lies in the streams
+    // whole; none at all in a block without a shape of segments. a block read is put back together from them (Decode()), and has none
+    std::vector<std::vector<Segment>> segments;
 
     // adds a shape with its mesh (Record: what it was made of), an empty mesh for one which couldn't be made compact
     void Add( ShapeRecord Record, gfx::CompactMesh const &Mesh );
+    // adds a shape whose mesh is made of the parts, in their order; Prefabs: the prefabs of the file, which the parts place
+    void Add( ShapeRecord Record, std::vector<MeshPart> const &Parts, std::vector<gfx::CompactMesh> const &Prefabs );
     // the mesh of the shape, as MakeCompactMesh() made it
     gfx::CompactMesh Mesh( std::size_t Shape ) const;
 };
@@ -145,10 +180,11 @@ std::uint64_t SourceHash( std::vector<world_vertex> const &Vertices, gfx::userda
 
 // the block as the chunks of a tile block
 std::vector<world_cache::chunk> Encode( SectionBlock const &Block );
-// the block of the chunks. returns: false, the block left empty, when they aren't a whole one: a chunk missing or cut short, the
-// ranges of a shape outside the streams, an index outside the vertices of its shape, a number that isn't finite (the gpu is never
-// given what could hang it), nodes that don't go with the shapes
-bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block );
+// the block of the chunks, the meshes of the shapes held as segments put back together of their runs and of the Prefabs of the file
+// they place. returns: false, the block left empty, when they aren't a whole one: a chunk missing or cut short, the ranges of a shape
+// or of a run outside the streams, an index outside the vertices of its shape, a prefab that isn't there, a number that isn't
+// finite (the gpu is never given what could hang it), nodes that don't go with the shapes
+bool Decode( std::vector<world_cache::chunk> const &Chunks, SectionBlock &Block, std::vector<gfx::CompactMesh> const &Prefabs = {} );
 
 // the ground of the logic of a block which holds the shapes of its section whole (GroundShape): of each shape with a mesh, the opaque
 // ones and those of water, the material told by the names of the file. none of a block without nodes
@@ -179,7 +215,8 @@ std::uint64_t EngineHash( std::uint64_t Build );
 
 // the file of the scenario: scenery/<name>.shapes.eu07 next to its cache of the logic, named as that cache is
 // (world_logic_cache::file_name): the $ marks of the starter stay, and with the trainsets chosen in the launcher (Chosentrainsets) it
-// is scenery/<name>.trainsets.shapes.eu07
+// is scenery/<name>.trainsets.shapes.eu07. with world.terrain it's an index of a file shared by the scenarios which make the same one
+// (scene/sharedcache.h), which Reader::Open() follows
 std::string FileName( std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets );
 
 // writes the file: the blocks under their tiles, the names of the materials. returns: the empty string on success, the reason of the
@@ -204,6 +241,16 @@ using BlockPacker = std::function<std::string( std::size_t Index, world_cache::P
 // sections; Order: FileOrder() of Sections, the order Pack is asked for the blocks in; Names: the names of the materials of all the
 // blocks. returns: the empty string on success, the reason of the failure otherwise (the first of Pack)
 std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::size_t> const &Order, std::vector<std::string> const &Names, std::uint64_t Engine, std::uint64_t Source, BlockPacker const &Pack );
+// what that file holds besides its blocks: the names of the materials, the hashes, and the prefabs its blocks place
+// (world.terrain.prefabs), whose table is written only when there are some
+struct FileHead {
+    std::vector<std::string> const &names;
+    std::uint64_t engine { 0 };
+    std::uint64_t source { 0 };
+    std::vector<gfx::CompactMesh> const &prefabs;
+};
+// writes that file as Write() above, with the table of the prefabs of the head
+std::string Write( std::ostream &Output, std::vector<std::pair<world_geometry::tile_id, float>> const &Sections, std::vector<std::size_t> const &Order, FileHead const &Head, BlockPacker const &Pack );
 
 // the blocks of a file, read one by one as the sections ask for them; any thread
 class Reader {
@@ -226,6 +273,9 @@ public:
     // none in another file. read with the file
     std::vector<std::pair<world_geometry::tile_id, float>> const &Sections() const {
         return m_sections; }
+    // the prefabs the blocks place (world.terrain.prefabs), read with the file; none in a file without them
+    std::vector<gfx::CompactMesh> const &Prefabs() const {
+        return m_prefabs; }
     // the file it opened
     std::string const &FileName() const {
         return m_filename; }
@@ -235,6 +285,7 @@ private:
     std::ifstream m_input;
     world_cache::reader m_reader;
     std::vector<std::pair<world_geometry::tile_id, float>> m_sections;
+    std::vector<gfx::CompactMesh> m_prefabs;
     std::string m_filename;
 };
 

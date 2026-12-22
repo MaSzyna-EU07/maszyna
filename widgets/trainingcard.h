@@ -1,6 +1,7 @@
 #pragma once
 
 #include "application/uilayer.h"
+#include <thread>
 
 class trainingcard_panel : public ui_panel
 {
@@ -15,7 +16,7 @@ class trainingcard_panel : public ui_panel
 	std::optional<std::time_t> start_time_wall;
 	float distance = 0.0f;
 
-	std::thread save_thread;
+	std::jthread save_thread;
 	std::atomic<int> state;
 
 	void save_thread_func();
@@ -24,7 +25,7 @@ class trainingcard_panel : public ui_panel
 	virtual int StartRecording( void ) {
 		return 1;
 	}
-	virtual int EndRecording( std::string training_identifier ) {
+	virtual int EndRecording( std::string const &training_identifier ) {
 		return 1;
 	}
 

@@ -314,8 +314,8 @@ void command_stream::clear()
 	m_pieces.clear();
 	m_piecefirst = 0;
 	m_order.clear();
-	m_split = no_call;
-	m_splitchunk = 0;
+	m_split.fill(no_call);
+	m_splitchunk.fill(0);
 }
 
 void command_stream::split()
@@ -325,12 +325,27 @@ void command_stream::split()
 	{
 		clear();
 	}
-	if (m_split != no_call)
+	if (m_split[0] != no_call)
 	{
 		return;
 	}
 	cut();
-	m_split = m_chunks.size() - 1;
+	m_split[0] = m_chunks.size() - 1;
+}
+
+void command_stream::splitAgain()
+{
+	assert((m_rendering == no_call) && (m_queries == 0));
+	if (m_split[0] == no_call)
+	{
+		split();
+	}
+	if (m_split[1] != no_call)
+	{
+		return;
+	}
+	cut();
+	m_split[1] = m_chunks.size() - 1;
 }
 
 void command_stream::splice(command_stream const &Other)
@@ -405,7 +420,7 @@ void command_stream::leave_state(std::size_t const Piece, merged_state &State) c
 	for (auto const push : pushes)
 	{
 		auto const &info{stream->payload<constants_call>(push).info};
-		std::erase_if(State.pushes, [&](state_ref const &Other) {
+		std::erase_if(State.pushes, [&info](state_ref const &Other) {
 			auto const &other{Other.stream->payload<constants_call>(Other.call).info};
 			return (other.offset == info.offset) && (other.size == info.size) && (other.stageFlags == info.stageFlags);
 		});
@@ -490,7 +505,7 @@ void command_stream::inheritState(piece &part, merged_state const &state)
 	}
 	refs.insert(refs.end(), state.pushes.begin(), state.pushes.end());
 	// in the order they were made: by the part, then by the place in its stream
-	std::sort(refs.begin(), refs.end(), [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
+	std::ranges::sort(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.piece != Right.piece) ? (Left.piece < Right.piece) : (Left.call < Right.call); });
 	refs.erase(std::ranges::unique(refs, [](state_ref const &Left, state_ref const &Right) { return (Left.stream == Right.stream) && (Left.call == Right.call); }).begin(), refs.end());
 	for (auto const &ref : refs)
 	{
@@ -498,23 +513,24 @@ void command_stream::inheritState(piece &part, merged_state const &state)
 	}
 }
 
-void command_stream::findSplitChunk()
+void command_stream::findSplitChunk(std::size_t const Which)
 {
-	if (m_split == no_call)
+	auto const split{m_split[Which]};
+	if (split == no_call)
 	{
 		return;
 	}
 	for (std::size_t index = 0; index < m_pieces.size(); ++index)
 	{
-		if (auto const &piece{m_pieces[index]}; (piece.stream != this) || (m_split < piece.first) || (m_split >= piece.end))
+		if (auto const &piece{m_pieces[index]}; (piece.stream != this) || (split < piece.first) || (split >= piece.end))
 		{
 			continue;
 		}
 		for (std::size_t position = 0; position < m_order.size(); ++position)
 		{
-			if ((m_order[position].first > index) || ((m_order[position].first == index) && (m_order[position].second >= m_split)))
+			if ((m_order[position].first > index) || ((m_order[position].first == index) && (m_order[position].second >= split)))
 			{
-				m_splitchunk = position;
+				m_splitchunk[Which] = position;
 				break;
 			}
 		}
@@ -539,7 +555,10 @@ void command_stream::finish()
 	m_finished = true;
 	if (m_pieces.empty())
 	{
-		m_splitchunk = std::min(m_split, m_chunks.size());
+		for (std::size_t which = 0; which < m_split.size(); ++which)
+		{
+			m_splitchunk[which] = std::min(m_split[which], m_chunks.size());
+		}
 		return;
 	}
 	// the last part of the stream itself
@@ -578,9 +597,12 @@ void command_stream::finish()
 		// a frame with nothing in it still has a command buffer
 		m_order.emplace_back(0, m_pieces.front().first);
 	}
-	// the split is in a part of the stream itself: the chunks after it begin the second submit, with the parts after that part
-	m_splitchunk = m_order.size();
-	findSplitChunk();
+	// a split is in a part of the stream itself: the chunks after it begin the next submit, with the parts after that part
+	for (std::size_t which = 0; which < m_split.size(); ++which)
+	{
+		m_splitchunk[which] = m_order.size();
+		findSplitChunk(which);
+	}
 }
 
 // the calls
@@ -703,7 +725,7 @@ void command_stream::push_constants2(VkPushConstantsInfo const *Info)
 	close(call);
 	// a push of a part of the constants leaves the rest as the pushes before it made them: the last push of each range and stages
 	// is kept, the pushes are made again in their order
-	std::erase_if(m_pushes, [&](std::size_t const Push) {
+	std::erase_if(m_pushes, [this, Info](std::size_t const Push) {
 		auto const &info{payload<constants_call>(Push).info};
 		return (info.offset == Info->offset) && (info.size == Info->size) && (info.stageFlags == Info->stageFlags);
 	});
