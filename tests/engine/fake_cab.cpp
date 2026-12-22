@@ -14,6 +14,11 @@ TTrain *simulation::Train{nullptr}; // NOSONAR(cpp:S5421) the engine's extern gl
 
 namespace {
 
+struct BadDefinition : public std::runtime_error
+{
+	using std::runtime_error::runtime_error;
+};
+
 struct Valve : public TDriverHandle
 {
 	double GetSound(int i) override { return loudness.at(i); }
@@ -101,7 +106,7 @@ test::Cab::Cab(std::string const &Definition) : m_physics{0.0, "test", "loco", 1
 {
 	if (false == Definition.empty() && (false == m_physics.LoadFIZ_Text(Definition) || false == m_physics.CheckLocomotiveParameters(false, 1)))
 	{
-		throw std::runtime_error("the definition of the vehicle of the test isn't right");
+		throw BadDefinition("the definition of the vehicle of the test isn't right");
 	}
 	m_physics.brakes.driverValve = std::make_shared<Valve>();
 	m_vehicle.physics = &m_physics;

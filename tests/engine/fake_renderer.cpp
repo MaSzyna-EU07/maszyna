@@ -13,6 +13,11 @@
 
 namespace {
 
+struct NoTextures : public std::logic_error
+{
+	using std::logic_error::logic_error;
+};
+
 struct NamedMaterial : public IMaterial
 {
 	explicit NamedMaterial(std::string Name) : name{std::move(Name)} {}
@@ -60,8 +65,8 @@ class NoRenderer : public gfx_renderer
 	texture_handle Fetch_Texture(std::string const &, bool const, GLint) override { return 0; }
 	void Bind_Texture(texture_handle const) override { /* nothing drawn */ }
 	void Bind_Texture(std::size_t const, texture_handle const) override { /* nothing drawn */ }
-	ITexture &Texture(texture_handle const) override { throw std::logic_error("no textures in the engine tests"); }
-	ITexture const &Texture(texture_handle const) const override { throw std::logic_error("no textures in the engine tests"); }
+	ITexture &Texture(texture_handle const) override { throw NoTextures("no textures in the engine tests"); }
+	ITexture const &Texture(texture_handle const) const override { throw NoTextures("no textures in the engine tests"); }
 	void Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> const &) override { /* no mouse */ }
 	void Pick_Node_Callback(std::function<void(scene::basic_node *)> const &) override { /* no mouse */ }
 	TSubModel const *Pick_Control() const override { return nullptr; }
