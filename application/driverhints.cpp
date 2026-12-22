@@ -306,10 +306,11 @@ unlockReverser( CueContext const &cue, float ) {
 float
 decreasedTractiveForce( CueContext const &cue, float ) {
 
+    // the counterpart of increasedBrakingForce(): lower by 5%, and by 5 N at least
     auto const force { std::abs( cue.controlling->Ft() ) };
-    return static_cast<float>(std::min(
+    return static_cast<float>(std::max(
         0.0,
-        std::max(
+        std::min(
             force * 0.95,
             force - 5.0 ) ));
 }
@@ -404,7 +405,7 @@ releaseBrakes( CueContext const &cue, float ) {
 float
 decreasedBrakingForce( CueContext const &cue, float ) {
 
-    return static_cast<float>(std::min( 0.0, 0.95 * std::abs( cue.controlling->Fb() ) )); // keep hint until 5% decrease
+    return static_cast<float>( 0.95 * std::abs( cue.controlling->Fb() ) ); // keep hint until 5% decrease
 }
 
 float

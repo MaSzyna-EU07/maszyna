@@ -1007,3 +1007,29 @@ TEST_CASE("driver hints: a hint given again is kept once, with the parameter giv
 	panel.update();
 	CHECK(panel.waiting() == 1);
 }
+
+TEST_CASE("driver hints: a lower force is waited for until it is lower by 5%") {
+	using enum driver_hint;
+	settingsKept const settings;
+	bench panel{trainSetups().front()};
+	auto &engine{*panel.object(0)->physics};
+	for (auto const &[hint, force] : {std::pair{tractiveforcedecrease, std::string_view{"ft"}}, std::pair{brakingforcedecrease, std::string_view{"fb"}}}) {
+		CAPTURE(nameOf(hint));
+		panel.base(true);
+		put(engine, force, 60000.0);
+		panel.cue(hint, 0.f);
+		REQUIRE(panel.waiting() == 1);
+		put(engine, force, 58000.0);
+		panel.update();
+		CHECK(panel.waiting() == 1);
+		put(engine, force, 56900.0);
+		panel.update();
+		CHECK(panel.waiting() == 0);
+	}
+	// a few newtons are lowered to none
+	panel.base(true);
+	put(engine, "ft", 4.0);
+	panel.cue(tractiveforcedecrease, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	CHECK(panel.parameterWaiting() == 0.f);
+}
