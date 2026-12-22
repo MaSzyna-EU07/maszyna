@@ -14,7 +14,7 @@
 #include <vector>
 
 // every event of the signal templates of the game data against the signal made of the lamps and the kind of the template:
-// the memory cell and the lamps have to come out as the template writes them, but where data/signalling/*.txt says what
+// the memory cell and the lamps have to come out as the template writes them, but where the files of data/signalling say what
 // differs. docs/signalling.md tells why each of those does, and what the migration does about it
 
 namespace {
@@ -121,10 +121,12 @@ bool sameLights(TemplateEvent const &Of, std::vector<int> const &Lights)
 		return true;
 	std::istringstream values{Of.lights};
 	std::string value;
-	for (std::size_t index{0}; std::getline(values, value, ','); ++index)
+	std::size_t index{0};
+	while (std::getline(values, value, ','))
 	{
 		if (value != "-1" && std::stoi(value) != (index < Lights.size() ? Lights[index] : 0))
 			return false;
+		++index;
 	}
 	return true;
 }

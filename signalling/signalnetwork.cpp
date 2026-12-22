@@ -166,7 +166,7 @@ void SignalNetwork::Update(double const Now)
 // an aspect tells of the next signal, or at most of the one after it, so a change doesn't go further back than that
 void SignalNetwork::refresh(std::string_view const Name)
 {
-	std::vector<std::string> waiting{std::string{Name}};
+	std::vector waiting{std::string{Name}};
 	while (false == waiting.empty())
 	{
 		auto const name{std::move(waiting.back())};
@@ -223,8 +223,7 @@ std::vector<int> SignalNetwork::Lights(std::string_view const Name) const
 	auto const *signal{find(Name)};
 	if (signal == nullptr)
 		return {};
-	auto const &asked{signal->state.asked};
-	if (false == asked.lights.empty() && asked.aspect.has_value() && asked.aspect->name == signal->state.shown.name)
+	if (auto const &asked{signal->state.asked}; false == asked.lights.empty() && asked.aspect.has_value() && asked.aspect->name == signal->state.shown.name)
 		return asked.lights;
 	if (auto const *own{overrideOf(*signal)}; own != nullptr && false == own->lights.empty())
 		return own->lights;

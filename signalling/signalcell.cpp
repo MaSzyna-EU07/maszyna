@@ -30,13 +30,14 @@ double valueOf(std::optional<SpeedLimit> const &Speed)
 
 double valueOf(Expectation const &Ahead)
 {
+	using enum Expect;
 	switch (Ahead.expect)
 	{
-	case Expect::stop:
+	case stop:
 		return 0.0;
-	case Expect::speed:
+	case speed:
 		return Ahead.speed;
-	case Expect::lineSpeed:
+	case lineSpeed:
 		// S3 of the automatic block tells of two blocks free, which the templates write as 100
 		return Ahead.blocksFree > 0 ? 100.0 : noLimit;
 	default:
@@ -199,18 +200,19 @@ std::optional<SignalCell> CellOf(Indication const &Told, SignalKind const Kind, 
 		return SignalCell{"SetProximityVelocity", Context.distance, valueOf(Told.ahead)};
 	if (Kind == SignalKind::crossing)
 		return SignalCell{"PointVelocity", Told.crossingSpeed.has_value() ? *Told.crossingSpeed : noLimit, Context.distance};
+	using enum Authority;
 	switch (Told.train)
 	{
-	case Authority::none:
+	case none:
 		return shuntingCell(Told, Context);
-	case Authority::stop:
+	case stop:
 		if (Told.shunting == Shunting::permitted)
 			return shuntingCell(Told, Context);
 		return SignalCell{"SetVelocity", 0.0, 0.0};
-	case Authority::stopThenOnSight:
+	case stopThenOnSight:
 		// the AI goes on at 20 km/h
 		return SignalCell{"SetVelocity", 0.0, 20.0};
-	case Authority::onSight:
+	case onSight:
 		// the dark last signal of the automatic block gives no speed: that of the stop of the automatic block
 		return SignalCell{"SetVelocity", Told.speed.has_value() ? valueOf(Told.speed) : 20.0, 0.0};
 	default:

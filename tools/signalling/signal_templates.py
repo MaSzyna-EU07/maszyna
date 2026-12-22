@@ -37,8 +37,10 @@ def family(name):
     return next((kind for pattern, kind in signal_headers.FAMILIES if pattern.search(base)), None)
 
 
+# Sonar S8707, here and in write_rows(): false positives, the folder of the game data and the one of the tests, named by the user
+# of a tool they run
 def text_of(path):
-    with open(path, encoding='cp1250', errors='replace') as file:
+    with open(path, encoding='cp1250', errors='replace') as file:  # NOSONAR
         return file.read()
 
 
@@ -70,19 +72,25 @@ def scan(root):
         return dict(pool.map(read, files))
 
 
+def words_with(data, parts):
+    """The words of the text which have one of the parts in them"""
+    if not any(part in data for part in parts):
+        return set()
+    return {word.decode('cp1250', 'replace') for word in set(re.split(rb'[\s;,]+', data)) if any(part in word for part in parts)}
+
+
 def scan_signs(root):
     """Of each file: the files it includes, the signs it places as (template, parameters), and its words which may name an event
     of a sign"""
     sign = re.compile(r'(2?w\d|we\d|rezonator|shp\.)')
-    # the words are looked for in the bytes: the files of the terrain are too long to split
-    event = re.compile(rb'[^\s;,]*(?:info|warning|_shp|radiochannel)[^\s;,]*', re.I)
+    event = (b'info', b'warning', b'_shp', b'radiochannel')
 
     def read(path):
         with open(path, 'rb') as file:
             data = file.read()
         name = os.path.relpath(path, root).replace('\\', '/').lower()
         lower = data.lower()
-        if b'include' not in lower and not any(part in lower for part in (b'info', b'warning', b'_shp', b'radiochannel')):
+        if b'include' not in lower and not any(part in lower for part in event):
             return name, (set(), [], set())
         data = re.sub(rb'//[^\n]*', b'', lower)
         included, signs = set(), []
@@ -92,7 +100,7 @@ def scan_signs(root):
             if sign.match(template.rsplit('/', 1)[-1]):
                 words = [word for word in re.split(SEPARATORS, data[found.end():found.end() + 400].decode('cp1250', 'replace')) if word]
                 signs.append((template, tuple(words[:words.index('end')] if 'end' in words else words)))
-        return name, (included, signs, {word.decode('cp1250', 'replace') for word in event.findall(data)})
+        return name, (included, signs, words_with(data, event))
 
     paths = []
     for folder, folders, names in os.walk(root):
@@ -248,7 +256,7 @@ def lights_text(lights, lamps):
 def write_rows(root, placed, names, path):
     comments, before = [], {}
     if os.path.exists(path):
-        with open(path, encoding='utf-8') as file:
+        with open(path, encoding='utf-8') as file:  # NOSONAR
             for line in file:
                 if line.startswith('#'):
                     comments.append(line)
@@ -267,7 +275,7 @@ def write_rows(root, placed, names, path):
             values = ('-', '*', '*') if cell[0] == '*' else (cell[0], number(cell[1]), number(cell[2]))
             row = head + (event, speed if speed == '-' else number(speed)) + values + (lights_text(lights, lamps),)
             rows.setdefault(row, []).append((placed.get(name, 1), name[:-4]))
-    with open(path, 'w', encoding='utf-8', newline='\n') as file:
+    with open(path, 'w', encoding='utf-8', newline='\n') as file:  # NOSONAR
         file.writelines(comments)
         for row, sources in rows.items():
             most = max(sources, key=lambda source: source[0])[1].replace(EDITOR, '')
@@ -280,7 +288,7 @@ def link_roles(root, name):
     """What the parameters from the seventh on lead to: next, disc, repeater, rear, crossing"""
     roles = {}
     path = os.path.join(root, name)
-    for _, place, suffix in re.findall(r'(\S*?)\(p(\d+)\)([^\s;,]*)', uncommented(text_of(path)).lower()):
+    for place, suffix in re.findall(r'\(p(\d+)\)([^\s;,]*)', uncommented(text_of(path)).lower()):
         if int(place) < 7:
             continue
         if suffix.startswith(('_sem_mem', '_sem_distmem')):
@@ -309,24 +317,31 @@ def closure(files, start):
     return seen
 
 
+def signals_of(files, scenario, known):
+    """The signals of the scenario by name: (the file, the template, the parameters)"""
+    return {words[0]: (file, template, words) for file in closure(files, scenario) for template, words in files[file][1] if words and template in known}
+
+
+def links_of(signal, roles):
+    """The names the signal gives, each with its role"""
+    words = signal[2]
+    return [(role, words[place - 1] if len(words) >= place else None) for place, kinds in roles[signal[1]].items() for role in kinds]
+
+
 def report_links(root, files):
-    roles, links, signals = {}, {}, set()
+    templates = {template for _, signals in files.values() for template, _ in signals}
+    roles = {template: link_roles(root, template) for template in templates if os.path.exists(os.path.join(root, template))}
+    links, signals = {}, set()
     for scenario in (name for name in files if name.endswith('.scn')):
-        here = {}
-        for file in closure(files, scenario):
-            for template, words in files[file][1]:
-                if words and os.path.exists(os.path.join(root, template)):
-                    here[words[0]] = (file, template, words)
-        for name, (file, template, words) in here.items():
-            signals.add((file, name))
-            for place, kinds in roles.setdefault(template, link_roles(root, template)).items():
-                target = words[place - 1] if len(words) >= place else None
-                for role in kinds:
-                    key = (file, name, template, role, target)
-                    if target in here:
-                        links[key] = family(here[target][1])
-                    else:
-                        links.setdefault(key, 'none' if target in NOTHING else 'absent')
+        here = signals_of(files, scenario, roles)
+        signals.update((signal[0], name) for name, signal in here.items())
+        for name, signal in here.items():
+            for role, target in links_of(signal, roles):
+                key = (signal[0], name, signal[1], role, target)
+                if target in here:
+                    links[key] = family(here[target][1])
+                else:
+                    links.setdefault(key, 'none' if target in NOTHING else 'absent')
     print('%d signals in the %d scenarios' % (len(signals), sum(name.endswith('.scn') for name in files)))
     counts = collections.Counter((family(key[2]), key[3], found) for key, found in links.items())
     for (kind, role, found), count in sorted(counts.items(), key=lambda item: (item[0][:2], -item[1])):

@@ -18,7 +18,7 @@ using namespace signalling;
 
 PlIe1 const ie1;
 
-SignalDefinition light(std::string const &Name, SignalKind const Kind, std::string const &Lamps)
+SignalDefinition light(std::string_view const Name, SignalKind const Kind, std::string_view const Lamps)
 {
 	SignalDefinition definition;
 	definition.name = Name;
