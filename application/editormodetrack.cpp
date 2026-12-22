@@ -1862,6 +1862,74 @@ void editor_mode::move_thrown_switches()
 	}
 }
 
+// a double switch goes whole, its main track left in its place unless Shift asks for all of it
+void editor_mode::delete_double_switch(double_switch const &set)
+{
+	for (auto *part : {set.first, set.link, set.second})
+		if (false == part->Dynamics.empty())
+		{
+			ui()->set_status(STR_C("The track can't be deleted while vehicles stand on it"), true);
+			return;
+		}
+	if (auto const known{switch_store::named(*set.first)})
+		switch_store::forget(known->name);
+	auto main{set.first->m_paths.front()};
+	main.points[segment_data::point::end] = set.second->m_paths.front().points[segment_data::point::end];
+	auto const velocity{speed_check::path_velocity(*set.first, 0)};
+	for (auto *part : {set.first, set.link, set.second})
+		editor_track::retire(*part);
+	std::vector<TTrack *> created;
+	if (false == Global.shiftState)
+	{
+		auto *straight{editor_track::create_path(*set.first, main)};
+		editor_track::velocity(*straight, velocity);
+		editor_track::commit({straight});
+		created.push_back(straight);
+		ui()->set_status(STR_C("The double switch is replaced by its main track, Shift+Del removes all of it"), false);
+	}
+	if (auto const note{designs_trimmed({set.first, set.link, set.second})}; false == note.empty())
+		ui()->set_status(note, false);
+	push_track_snapshot({}, created, {set.first, set.link, set.second});
+	drives_deleted({set.first, set.second});
+	if (std::any_of(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), [&](TTrack const *Each) { return Each == set.first || Each == set.link || Each == set.second; }))
+		m_route = {};
+	m_node = nullptr;
+	ui()->set_node(nullptr);
+	m_track_point = {};
+	straight_refresh();
+}
+
+// a slip goes whole, its two tracks left crossing in its place unless Shift asks for all of it
+void editor_mode::delete_slip(slip_set const &slip)
+{
+	for (auto const *part : slip.parts)
+		if (false == part->Dynamics.empty())
+		{
+			ui()->set_status(STR_C("The track can't be deleted while vehicles stand on it"), true);
+			return;
+		}
+	auto const created{slip_taken_out(slip, false == Global.shiftState)};
+	if (false == Global.shiftState)
+	{
+		// kept in the scenery as a crossing
+		std::string base;
+		for (int i = 1; base.empty() || switch_store::has(base); ++i)
+			base = std::format("editor_skrz{}", i);
+		record_slip(created, "crossing", "Skrz", 0.0, slip.record.ratio > 0.0 ? std::atan(1.0 / slip.record.ratio) : 0.0, base);
+		ui()->set_status(STR_C("The slip is replaced by its two tracks crossing, Shift+Del removes all of it"), false);
+	}
+	if (auto const note{designs_trimmed(slip.parts)}; false == note.empty())
+		ui()->set_status(note, false);
+	push_track_snapshot({}, created, slip.parts);
+	drives_deleted(slip.switches);
+	if (std::any_of(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), [&](TTrack const *Each) { return std::find(slip.parts.begin(), slip.parts.end(), Each) != slip.parts.end(); }))
+		m_route = {};
+	m_node = nullptr;
+	ui()->set_node(nullptr);
+	m_track_point = {};
+	straight_refresh();
+}
+
 void editor_mode::delete_selected_track()
 {
 	auto *track{selected_track()};
@@ -1874,69 +1942,12 @@ void editor_mode::delete_selected_track()
 	}
 	if (auto const set{double_of(*track)})
 	{
-		for (auto *part : {set->first, set->link, set->second})
-			if (false == part->Dynamics.empty())
-			{
-				ui()->set_status(STR_C("The track can't be deleted while vehicles stand on it"), true);
-				return;
-			}
-		if (auto const known{switch_store::named(*set->first)})
-			switch_store::forget(known->name);
-		auto main{set->first->m_paths.front()};
-		main.points[segment_data::point::end] = set->second->m_paths.front().points[segment_data::point::end];
-		auto const velocity{speed_check::path_velocity(*set->first, 0)};
-		for (auto *part : {set->first, set->link, set->second})
-			editor_track::retire(*part);
-		std::vector<TTrack *> created;
-		if (false == Global.shiftState)
-		{
-			auto *straight{editor_track::create_path(*set->first, main)};
-			editor_track::velocity(*straight, velocity);
-			editor_track::commit({straight});
-			created.push_back(straight);
-			ui()->set_status(STR_C("The double switch is replaced by its main track, Shift+Del removes all of it"), false);
-		}
-		if (auto const note{designs_trimmed({set->first, set->link, set->second})}; false == note.empty())
-			ui()->set_status(note, false);
-		push_track_snapshot({}, created, {set->first, set->link, set->second});
-		drives_deleted({set->first, set->second});
-		if (std::any_of(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), [&](TTrack const *Each) { return Each == set->first || Each == set->link || Each == set->second; }))
-			m_route = {};
-		m_node = nullptr;
-		ui()->set_node(nullptr);
-		m_track_point = {};
-		straight_refresh();
+		delete_double_switch(*set);
 		return;
 	}
-	// a slip goes whole, its two tracks left crossing in its place unless Shift asks for all of it
 	if (auto const slip{slip_of(*track)})
 	{
-		for (auto const *part : slip->parts)
-			if (false == part->Dynamics.empty())
-			{
-				ui()->set_status(STR_C("The track can't be deleted while vehicles stand on it"), true);
-				return;
-			}
-		auto const created{slip_taken_out(*slip, false == Global.shiftState)};
-		if (false == Global.shiftState)
-		{
-			// kept in the scenery as a crossing
-			std::string base;
-			for (int i = 1; base.empty() || switch_store::has(base); ++i)
-				base = std::format("editor_skrz{}", i);
-			record_slip(created, "crossing", "Skrz", 0.0, slip->record.ratio > 0.0 ? std::atan(1.0 / slip->record.ratio) : 0.0, base);
-			ui()->set_status(STR_C("The slip is replaced by its two tracks crossing, Shift+Del removes all of it"), false);
-		}
-		if (auto const note{designs_trimmed(slip->parts)}; false == note.empty())
-			ui()->set_status(note, false);
-		push_track_snapshot({}, created, slip->parts);
-		drives_deleted(slip->switches);
-		if (std::any_of(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), [&](TTrack const *Each) { return std::find(slip->parts.begin(), slip->parts.end(), Each) != slip->parts.end(); }))
-			m_route = {};
-		m_node = nullptr;
-		ui()->set_node(nullptr);
-		m_track_point = {};
-		straight_refresh();
+		delete_slip(*slip);
 		return;
 	}
 	// retired first, so the infrastructure it carried and moves elsewhere is in the same undo step

@@ -3706,6 +3706,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	char const *point_gizmo_action(TTrack const *selected) const;
 	bool selection_key_hints(std::vector<key_hint> &hints) const;
 	static void hidden_gizmo_key_hints(std::vector<key_hint> &hints);
+	void delete_double_switch(double_switch const &set);
+	void delete_slip(slip_set const &slip);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
