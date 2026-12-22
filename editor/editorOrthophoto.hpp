@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -27,6 +28,11 @@ http://mozilla.org/MPL/2.0/.
 #include "interfaces/ITexture.h"    // texture_handle
 #include "utilities/Classes.h"      // material_handle
 #include "rendering/geometrybank.h" // gfx::geometry_handle
+
+namespace editor_http
+{
+class client;
+}
 
 namespace scene
 {
@@ -210,6 +216,14 @@ class editor_orthophoto
 		std::uint32_t generation{0};
 	};
 
+	// a tile of the area to put into the disk cache
+	struct prefetch_job
+	{
+		tile_key key;
+		source src;
+		std::uint32_t generation{0};
+	};
+
 	struct result
 	{
 		tile_key key;
@@ -285,6 +299,11 @@ class editor_orthophoto
 	void update_scene();
 	void start_workers();
 	void worker();
+	std::deque<job>::iterator nearest_job();
+	bool next_job(job &Current, std::optional<prefetch_job> &Prefetch);
+	// a tile put into the disk cache, or read and handed over to the main thread
+	void prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping);
+	void load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping);
 	// the tiles of the area queued for the download in the background again, nearest to the camera first
 	void restart_prefetch();
 

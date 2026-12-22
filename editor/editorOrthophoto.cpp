@@ -1868,128 +1868,136 @@ void editor_orthophoto::update(glm::dvec3 const &Camera)
 	update_scene();
 }
 
+// the nearest tile first, of the ones no other worker is on; none while enough workers are on tiles around the camera
+// NOTE: called with m_mutex held
+std::deque<editor_orthophoto::job>::iterator editor_orthophoto::nearest_job()
+{
+	auto best = m_queue.end();
+	if (m_running.size() >= static_cast<std::size_t>(worker_count))
+		return best;
+	long long bestdistance = LLONG_MAX;
+	for (auto it = m_queue.begin(); it != m_queue.end(); ++it)
+	{
+		// a 4K image is 64 MB decoded: that many at most at once, the standard tiles by all the workers
+		if (m_running.contains(it->key) || (it->level >= hires_pixels && m_running_hires >= camera_workers))
+			continue;
+		long long const dx = it->key.first - m_focus.first;
+		long long const dy = it->key.second - m_focus.second;
+		// the tiles hurried (Ctrl+~) before all the others, the nearest of them first
+		long long const d = dx * dx + dy * dy - (m_urgent.contains(it->key) ? (1LL << 40) : 0LL);
+		if (d < bestdistance)
+		{
+			bestdistance = d;
+			best = it;
+		}
+	}
+	return best;
+}
+
+// waits for a job: a tile around the camera, or one of the area to put into the disk cache where none of these waits.
+// false: the end of the work
+bool editor_orthophoto::next_job(job &Current, std::optional<prefetch_job> &Prefetch)
+{
+	std::unique_lock lock(m_mutex);
+	auto const prefetching = [this]() { return false == m_prefetch_paused && m_prefetch_next < m_prefetch.size(); };
+	m_wakeup.wait(lock, [this, &prefetching]() { return m_stop.load() || nearest_job() != m_queue.end() || prefetching(); });
+	if (m_stop)
+		return false;
+	if (auto const best{nearest_job()}; best != m_queue.end())
+	{
+		Current = *best;
+		m_queue.erase(best);
+		m_urgent.erase(Current.key);
+		m_running.insert(Current.key);
+		if (Current.level >= hires_pixels)
+			++m_running_hires;
+	}
+	else
+		Prefetch = prefetch_job{m_prefetch[m_prefetch_next++], m_prefetch_source, m_prefetch_generation};
+	return true;
+}
+
+void editor_orthophoto::prefetch(editor_http::client &Client, prefetch_job const &Job, std::function<bool()> const &Stopping)
+{
+	std::string error;
+	tile_request const request{Job.key.first, Job.key.second, standard_pixels, Job.src.year, Job.src.hires};
+	auto const ok{prefetch_tile(Client, request, error, Stopping)};
+	if (m_stop)
+		return;
+	if (!ok)
+		ErrorLog("Editor orthophoto: tile " + std::to_string(Job.key.second) + "_" + std::to_string(Job.key.first) + " of the download area failed: " + error);
+	std::scoped_lock lock(m_mutex);
+	if (Job.generation != m_prefetch_generation)
+		return;
+	if (ok)
+		m_prefetch_cached.insert(Job.key);
+	else
+		m_prefetch_failed.insert(Job.key);
+}
+
+void editor_orthophoto::load(editor_http::client &Client, job const &Current, std::function<bool()> const &Stopping)
+{
+	result out;
+	out.key = Current.key;
+	out.level = Current.level;
+	out.generation = Current.generation;
+	out.alpha = Current.alpha;
+
+	image picture;
+	std::string error;
+	tile_request const request{Current.key.first, Current.key.second, Current.level, Current.src.year, Current.src.hires, Current.src.layer, Current.src.tile};
+	// a job of the same tile queued since: the tile wants another image now
+	stop_check const superseded = [this, &Current]() {
+		std::scoped_lock lock(m_mutex);
+		return std::ranges::any_of(m_queue, [&Current](job const &Job) { return Job.key == Current.key; });
+	};
+	if (Current.src.service.empty())
+		out.ok = load_tile(Client, request, picture, out.empty, error, Stopping, superseded);
+	else
+	{
+		config service;
+		service.service = Current.src.service;
+		service.layers = Current.src.layers;
+		out.ok = load_service(Client, service, request, picture, out.empty, error, Stopping);
+	}
+	if (m_stop)
+		return;
+	if (!out.ok && error != "superseded")
+		ErrorLog(std::string("Editor orthophoto: tile ") + std::to_string(Current.key.second) + "_" + std::to_string(Current.key.first) + " failed: " + error);
+	if (out.ok && Current.alpha < 255)
+		for (std::size_t i = 3; i < picture.rgba.size(); i += 4)
+			picture.rgba[i] = static_cast<std::uint8_t>((picture.rgba[i] * Current.alpha + 127u) / 255u);
+	out.width = picture.width;
+	out.height = picture.height;
+	out.pixels = std::move(picture.rgba);
+
+	{
+		std::scoped_lock lock(m_mutex);
+		m_done.push_back(std::move(out));
+		m_running.erase(Current.key);
+		if (Current.level >= hires_pixels)
+			--m_running_hires;
+	}
+	// a job of the same tile may have waited for this one
+	m_wakeup.notify_all();
+}
+
 void editor_orthophoto::worker()
 {
 	stbi_set_flip_vertically_on_load_thread(0); // the texture loader flips globally; tiles keep the north edge in the first row
 	http_client client;
 	stop_check const stopping = [this]() { return m_stop.load(); };
 
-	for (;;)
+	while (true)
 	{
 		job current;
-		// a tile of the area to put into the disk cache, where no tile around the camera waits
-		std::optional<tile_key> prefetch;
-		source prefetchsource;
-		std::uint32_t prefetchgeneration{0};
-		{
-			std::unique_lock lock(m_mutex);
-			// the nearest tile first, of the ones no other worker is on; none while enough workers are on tiles around the camera
-			auto const nearest = [&]() {
-				auto best = m_queue.end();
-				if (m_running.size() >= static_cast<std::size_t>(worker_count))
-					return best;
-				long long bestdistance = LLONG_MAX;
-				for (auto it = m_queue.begin(); it != m_queue.end(); ++it)
-				{
-					// a 4K image is 64 MB decoded: that many at most at once, the standard tiles by all the workers
-					if (m_running.count(it->key) > 0 || (it->level >= hires_pixels && m_running_hires >= camera_workers))
-						continue;
-					long long const dx = it->key.first - m_focus.first;
-					long long const dy = it->key.second - m_focus.second;
-					// the tiles hurried (Ctrl+~) before all the others, the nearest of them first
-					long long const d = dx * dx + dy * dy - (m_urgent.count(it->key) > 0 ? (1LL << 40) : 0LL);
-					if (d < bestdistance)
-					{
-						bestdistance = d;
-						best = it;
-					}
-				}
-				return best;
-			};
-			auto const prefetching = [&]() { return false == m_prefetch_paused && m_prefetch_next < m_prefetch.size(); };
-			m_wakeup.wait(lock, [&]() { return m_stop.load() || nearest() != m_queue.end() || prefetching(); });
-			if (m_stop)
-				return;
-			if (auto const best{nearest()}; best != m_queue.end())
-			{
-				current = *best;
-				m_queue.erase(best);
-				m_urgent.erase(current.key);
-				m_running.insert(current.key);
-				if (current.level >= hires_pixels)
-					++m_running_hires;
-			}
-			else
-			{
-				prefetch = m_prefetch[m_prefetch_next++];
-				prefetchsource = m_prefetch_source;
-				prefetchgeneration = m_prefetch_generation;
-			}
-		}
-
-		if (prefetch.has_value())
-		{
-			std::string error;
-			tile_request const request{prefetch->first, prefetch->second, standard_pixels, prefetchsource.year, prefetchsource.hires};
-			auto const ok{prefetch_tile(client, request, error, stopping)};
-			if (m_stop)
-				return;
-			if (!ok)
-				ErrorLog("Editor orthophoto: tile " + std::to_string(prefetch->second) + "_" + std::to_string(prefetch->first) + " of the download area failed: " + error);
-			std::scoped_lock lock(m_mutex);
-			if (prefetchgeneration == m_prefetch_generation)
-			{
-				if (ok)
-					m_prefetch_cached.insert(*prefetch);
-				else
-					m_prefetch_failed.insert(*prefetch);
-			}
-			continue;
-		}
-
-		result out;
-		out.key = current.key;
-		out.level = current.level;
-		out.generation = current.generation;
-		out.alpha = current.alpha;
-
-		image picture;
-		std::string error;
-		tile_request const request{current.key.first, current.key.second, current.level, current.src.year, current.src.hires, current.src.layer, current.src.tile};
-		// a job of the same tile queued since: the tile wants another image now
-		stop_check const superseded = [this, &current]() {
-			std::scoped_lock lock(m_mutex);
-			return std::ranges::any_of(m_queue, [&](job const &Job) { return Job.key == current.key; });
-		};
-		if (current.src.service.empty())
-			out.ok = load_tile(client, request, picture, out.empty, error, stopping, superseded);
-		else
-		{
-			config service;
-			service.service = current.src.service;
-			service.layers = current.src.layers;
-			out.ok = load_service(client, service, request, picture, out.empty, error, stopping);
-		}
-		if (m_stop)
+		std::optional<prefetch_job> area;
+		if (false == next_job(current, area))
 			return;
-		if (!out.ok && error != "superseded")
-			ErrorLog(std::string("Editor orthophoto: tile ") + std::to_string(current.key.second) + "_" + std::to_string(current.key.first) + " failed: " + error);
-		if (out.ok && current.alpha < 255)
-			for (std::size_t i = 3; i < picture.rgba.size(); i += 4)
-				picture.rgba[i] = static_cast<std::uint8_t>((picture.rgba[i] * current.alpha + 127u) / 255u);
-		out.width = picture.width;
-		out.height = picture.height;
-		out.pixels = std::move(picture.rgba);
-
-		{
-			std::scoped_lock lock(m_mutex);
-			m_done.push_back(std::move(out));
-			m_running.erase(current.key);
-			if (current.level >= hires_pixels)
-				--m_running_hires;
-		}
-		// a job of the same tile may have waited for this one
-		m_wakeup.notify_all();
+		if (area.has_value())
+			prefetch(client, *area, stopping);
+		else
+			load(client, current, stopping);
 	}
 }
 
