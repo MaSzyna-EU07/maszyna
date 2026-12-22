@@ -1644,27 +1644,9 @@ int editor_mode::lone_slip_side() const
 	return left == ahead ? 1 : -1;
 }
 
-bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_template const &Shape)
+// a double slip taken up to lay another one at its crossing: its switches, the ends its tracks meet it at, what the change makes
+struct editor_mode::slip_relaying
 {
-	auto &state{m_straights};
-	auto const base{Part.name().substr(0, Part.name().size() - 2)};
-	std::array<TTrack *, 4> switches{};
-	for (int i = 0; i < 4; ++i)
-	{
-		switches[i] = simulation::Paths.find(base + "_" + static_cast<char>('a' + i));
-		if (switches[i] == nullptr || switches[i]->m_editorremoved || switches[i]->eType != tt_Switch || switches[i]->m_paths.size() < 2)
-		{
-			state.status = refused(STR_C("The double slip isn't complete, it can't be replaced"));
-			return false;
-		}
-	}
-	// a drive not described for the editor may set the speed or carry the ballast of the slip too: the editor can neither take it
-	// away nor move it to the switches laid anew, which get other names, so the slip is left as it is
-	if (auto const drive{undescribed_drive({switches.begin(), switches.end()})}; false == drive.empty())
-	{
-		state.status = refused(format(STR_C("The slip has the drive %s, not described for the editor, which may also set the speed or carry its ballast: it isn't laid anew"), drive.c_str()));
-		return false;
-	}
 	struct end
 	{
 		TTrack *track;
@@ -1672,29 +1654,164 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 		glm::dvec2 inward;
 		TTrack *outer;
 	};
-	std::vector<end> ends;
-	std::vector<TTrack *> parts(switches.begin(), switches.end());
-	for (auto *track : switches)
+
+	editor_mode &mode;
+	std::array<TTrack *, 4> switches{};
+	std::vector<end> ends{};
+	std::vector<TTrack *> parts{};
+	std::vector<std::pair<TTrack *, editor_track::state>> states{};
+	std::vector<TTrack *> created{};
+	std::vector<TTrack *> removed{};
+	glm::dvec2 crossing{0.0};
+	double oldhalf{0.0};
+
+	// the four switches of the slip by its name, false where one is missing
+	bool find_switches(std::string const &base)
 	{
-		segment_data const *straight{nullptr};
-		for (auto const &path : track->m_paths)
-			if (path.points[segment_data::point::control1] == glm::dvec3{} && path.points[segment_data::point::control2] == glm::dvec3{})
-				straight = &path;
-		if (straight == nullptr)
-			straight = &track->m_paths.front();
-		auto const start{straight->points[segment_data::point::start]};
-		ends.emplace_back(end{track, start, glm::normalize(plan_of(straight->points[segment_data::point::end] - start)), track->SwitchExtension->pPrevs[0]});
-		for (int i = 0; i < 2; ++i)
+		for (int i = 0; i < 4; ++i)
 		{
-			auto *inner{track->SwitchExtension->pNexts[i]};
-			if (inner != nullptr && inner->eType == tt_Normal && std::find(parts.begin(), parts.end(), inner) == parts.end() && inner->Length() < 5.0)
-				parts.push_back(inner);
+			switches[i] = simulation::Paths.find(base + "_" + static_cast<char>('a' + i));
+			if (switches[i] == nullptr || switches[i]->m_editorremoved || switches[i]->eType != tt_Switch || switches[i]->m_paths.size() < 2)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// where the slip meets its tracks, with the short tracks between its switches put to its parts
+	void find_ends()
+	{
+		parts.assign(switches.begin(), switches.end());
+		for (auto *track : switches)
+		{
+			segment_data const *straight{nullptr};
+			for (auto const &path : track->m_paths)
+				if (path.points[segment_data::point::control1] == glm::dvec3{} && path.points[segment_data::point::control2] == glm::dvec3{})
+					straight = &path;
+			if (straight == nullptr)
+				straight = &track->m_paths.front();
+			auto const start{straight->points[segment_data::point::start]};
+			ends.emplace_back(end{track, start, glm::normalize(plan_of(straight->points[segment_data::point::end] - start)), track->SwitchExtension->pPrevs[0]});
+			for (int i = 0; i < 2; ++i)
+			{
+				auto *inner{track->SwitchExtension->pNexts[i]};
+				if (inner != nullptr && inner->eType == tt_Normal && std::find(parts.begin(), parts.end(), inner) == parts.end() && inner->Length() < 5.0)
+					parts.push_back(inner);
+			}
 		}
 	}
-	int partner{-1};
-	for (int i = 1; i < 4; ++i)
-		if (glm::dot(ends[0].inward, ends[i].inward) < -0.999)
-			partner = i;
+
+	// the end across the slip from the first one, -1 if none
+	int facing() const
+	{
+		int partner{-1};
+		for (int i = 1; i < 4; ++i)
+			if (glm::dot(ends[0].inward, ends[i].inward) < -0.999)
+				partner = i;
+		return partner;
+	}
+
+	// the two ends of the other track, first the one heading the way the first end does
+	std::vector<int> crossing_ends(int const partner) const
+	{
+		std::vector<int> others;
+		for (int i = 1; i < 4; ++i)
+			if (i != partner)
+				others.push_back(i);
+		if (glm::dot(ends[0].inward, ends[others[0]].inward) < 0.0)
+			std::swap(others[0], others[1]);
+		return others;
+	}
+
+	// the half of the new slip as far as the straights at its ends have room for it, told in the status where it's less
+	double half_within(std::array<end const *, 4> const &order, editor_track::slip_curve const &curve, double const full) const
+	{
+		auto &state{mode.m_straights};
+		auto half{full};
+		for (auto const *e : order)
+		{
+			if (e->outer == nullptr || false == editor_track::is_straight(*e->outer, state.tolerance))
+			{
+				half = oldhalf;
+				auto const radius{curve.radius * half / full};
+				state.status = format(STR_C("R limited to %d m, a neighbouring track isn't straight"), static_cast<int>(radius));
+				break;
+			}
+			auto const line{editor_track::find_straight(*e->outer, state.tolerance)};
+			auto const reach{std::abs(glm::dot(plan_of(line.end) - crossing, -e->inward))};
+			auto const reachstart{std::abs(glm::dot(plan_of(line.start) - crossing, -e->inward))};
+			if (std::max(reach, reachstart) - 0.5 < half)
+			{
+				half = std::min(half, std::max(reach, reachstart) - 0.5);
+				auto const radius{curve.radius * half / full};
+				state.status = format(STR_C("R reduced to %d m to fit the straights"), static_cast<int>(radius));
+			}
+		}
+		return half;
+	}
+
+	// an end of the new slip, with a track between it and the old one, or the straight there cut back to it
+	void lay_end(end const &e, double const half, TTrack const &style, glm::dvec3 &point)
+	{
+		auto const outward{-e.inward};
+		auto const target{crossing + outward * half};
+		point = {target.x, e.point.y, target.y};
+		if (half < oldhalf - 0.01)
+		{
+			auto *filler{editor_track::create_path(style, [&e, &point] {
+				segment_data path;
+				path.points[segment_data::point::start] = point;
+				path.points[segment_data::point::end] = e.point;
+				return path;
+			}())};
+			created.push_back(filler);
+		}
+		else if (half > oldhalf + 0.01 && e.outer != nullptr)
+		{
+			auto const line{editor_track::find_straight(*e.outer, mode.m_straights.tolerance)};
+			auto const alongold{glm::dot(plan_of(e.point) - plan_of(line.start), line.direction)};
+			auto const alongnew{glm::dot(target - plan_of(line.start), line.direction)};
+			mode.cut_straight(line, std::min(alongold, alongnew), std::max(alongold, alongnew), states, created, removed, nullptr);
+		}
+	}
+
+	// the drives of the switches replaced go with them, the new ones get theirs
+	void move_drives(std::vector<TTrack *> const &parts2) const
+	{
+		std::vector<scene::instance_handle> drives;
+		for (auto const *track : switches)
+			if (auto const drive{mode.find_switch_drive(*track)})
+				drives.push_back(drive->standing.instance);
+		if (false == drives.empty() && mode.remove_templates(drives) > 0)
+			mode.join_last_steps();
+		for (auto *track : parts2)
+			if (track != nullptr && track->eType == tt_Switch && mode.place_switch_drive(*track))
+				mode.join_last_steps();
+	}
+};
+
+bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_template const &Shape)
+{
+	auto &state{m_straights};
+	auto const base{Part.name().substr(0, Part.name().size() - 2)};
+	slip_relaying slip{*this};
+	if (false == slip.find_switches(base))
+	{
+		state.status = refused(STR_C("The double slip isn't complete, it can't be replaced"));
+		return false;
+	}
+	auto const &switches{slip.switches};
+	// a drive not described for the editor may set the speed or carry the ballast of the slip too: the editor can neither take it
+	// away nor move it to the switches laid anew, which get other names, so the slip is left as it is
+	if (auto const drive{undescribed_drive({switches.begin(), switches.end()})}; false == drive.empty())
+	{
+		state.status = refused(format(STR_C("The slip has the drive %s, not described for the editor, which may also set the speed or carry its ballast: it isn't laid anew"), drive.c_str()));
+		return false;
+	}
+	slip.find_ends();
+	auto const &ends{slip.ends};
+	auto const partner{slip.facing()};
 	if (partner < 0)
 	{
 		state.status = refused(STR_C("The double slip geometry isn't recognized"));
@@ -1702,12 +1819,7 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 	}
 	auto const &a{ends[0]};
 	auto const &b{ends[partner]};
-	std::vector<int> others;
-	for (int i = 1; i < 4; ++i)
-		if (i != partner)
-			others.push_back(i);
-	if (glm::dot(ends[0].inward, ends[others[0]].inward) < 0.0)
-		std::swap(others[0], others[1]);
+	auto const others{slip.crossing_ends(partner)};
 	auto const &c{ends[others[0]]};
 	auto const &d{ends[others[1]]};
 	auto const first{a.inward};
@@ -1724,69 +1836,28 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 		return false;
 	}
 	auto const oldhalf{glm::distance(plan_of(a.point), crossing)};
+	slip.crossing = crossing;
+	slip.oldhalf = oldhalf;
 	auto const blade{switch_design::secant_blade(Shape.rail, Shape.radius, Shape.ratio)};
 	auto curve{editor_track::slip_of(Shape.radius, Shape.middle, angle, 0.5 * std::abs(switches[0]->fTrackWidth) + switches[0]->rail_dimensions().head + 0.002, blade.first, blade.second)};
 	curve.tip = switch_design::cut_tip(Shape.rail, curve.radius);
 	auto const full{curve.tangent()};
-	auto radius{curve.radius};
 	auto half{full};
 	auto const height{(a.point.y + b.point.y) * 0.5};
 
-	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	std::vector<TTrack *> created;
-	std::vector<TTrack *> removed;
+	auto const &parts{slip.parts};
+	auto &created{slip.created};
+	auto &removed{slip.removed};
+	std::array<slip_relaying::end const *, 4> const order{&a, &b, &c, &d};
 	if (half > oldhalf)
-	{
-		for (auto const *e : {&a, &b, &c, &d})
-		{
-			if (e->outer == nullptr || false == editor_track::is_straight(*e->outer, m_straights.tolerance))
-			{
-				half = oldhalf;
-				radius = curve.radius * half / full;
-				state.status = format(STR_C("R limited to %d m, a neighbouring track isn't straight"), static_cast<int>(radius));
-				break;
-			}
-			auto const line{editor_track::find_straight(*e->outer, m_straights.tolerance)};
-			auto const reach{std::abs(glm::dot(plan_of(line.end) - crossing, -e->inward))};
-			auto const reachstart{std::abs(glm::dot(plan_of(line.start) - crossing, -e->inward))};
-			if (std::max(reach, reachstart) - 0.5 < half)
-			{
-				half = std::min(half, std::max(reach, reachstart) - 0.5);
-				radius = curve.radius * half / full;
-				state.status = format(STR_C("R reduced to %d m to fit the straights"), static_cast<int>(radius));
-			}
-		}
-	}
+		half = slip.half_within(order, curve, full);
 	for (auto *track : parts)
 		editor_track::retire(*track);
 	removed.insert(removed.end(), parts.begin(), parts.end());
 	TTrack *style{a.outer != nullptr && a.outer->eType == tt_Normal ? a.outer : switches[0]};
 	std::array<glm::dvec3, 4> points;
-	std::array<end const *, 4> order{&a, &b, &c, &d};
 	for (int i = 0; i < 4; ++i)
-	{
-		auto const &e{*order[i]};
-		auto const outward{-e.inward};
-		auto const target{crossing + outward * half};
-		points[i] = {target.x, e.point.y, target.y};
-		if (half < oldhalf - 0.01)
-		{
-			auto *filler{editor_track::create_path(*style, [&] {
-				segment_data path;
-				path.points[segment_data::point::start] = points[i];
-				path.points[segment_data::point::end] = e.point;
-				return path;
-			}())};
-			created.push_back(filler);
-		}
-		else if (half > oldhalf + 0.01 && e.outer != nullptr)
-		{
-			auto const line{editor_track::find_straight(*e.outer, m_straights.tolerance)};
-			auto const alongold{glm::dot(plan_of(e.point) - plan_of(line.start), line.direction)};
-			auto const alongnew{glm::dot(target - plan_of(line.start), line.direction)};
-			cut_straight(line, std::min(alongold, alongnew), std::max(alongold, alongnew), states, created, removed, nullptr);
-		}
-	}
+		slip.lay_end(*order[i], half, *style, points[i]);
 	auto const parts2{build_double_slip(points[0], points[1], points[2], points[3], crossing, height, first, direction, angle, curve.scaled(half / full), *style)};
 	std::vector<TTrack *> commitlist(parts2.begin(), parts2.end());
 	for (auto *track : created)
@@ -1794,18 +1865,9 @@ bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_templat
 			commitlist.push_back(track);
 	editor_track::commit(commitlist);
 	created.insert(created.end(), parts2.begin(), parts2.end());
-	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
+	push_track_snapshot(std::move(slip.states), std::move(created), std::move(removed));
 	straight_refresh();
-	// the drives of the switches replaced go with them, the new ones get theirs
-	std::vector<scene::instance_handle> drives;
-	for (auto const *track : switches)
-		if (auto const drive{find_switch_drive(*track)})
-			drives.push_back(drive->standing.instance);
-	if (false == drives.empty() && remove_templates(drives) > 0)
-		join_last_steps();
-	for (auto *track : parts2)
-		if (track != nullptr && track->eType == tt_Switch && place_switch_drive(*track))
-			join_last_steps();
+	slip.move_drives(parts2);
 	return true;
 }
 
