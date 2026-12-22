@@ -89,7 +89,7 @@ class monkey_script
 		ImVec2 high;
 	};
 	unsigned int seed;
-	std::mt19937 random;
+	std::mt19937 random; // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 	std::vector<area> panels;
 	glm::vec2 view_low{editor_ui::view_min()};
 	glm::vec2 view_high{editor_ui::view_max()};
@@ -273,7 +273,7 @@ std::vector<TTrack *> monkey_tracks()
 }
 
 // a share of the length of a track drawn from a few
-double monkey_share(std::mt19937 &Random)
+double monkey_share(std::mt19937 &Random) // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 {
 	std::array const shares{0.0, 0.5, 1.0, 0.25, 0.75, 0.1, 0.9};
 	return shares[std::uniform_int_distribution<int>(0, 6)(Random)];
@@ -292,9 +292,9 @@ glm::dvec3 monkey_along(TTrack const &Track, double const Share)
 }
 
 // the camera over a track picked at random, looking at it from 30..120 m; the track
-TTrack const &monkey_view(std::vector<TTrack *> const &Tracks, std::mt19937 &Random, TCamera &Camera)
+TTrack const &monkey_view(std::vector<TTrack *> const &Tracks, std::mt19937 &Random, TCamera &Camera) // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 {
-	auto &random{Random};
+	auto &random{Random}; // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 	auto const &track{*Tracks[std::uniform_int_distribution<std::size_t>(0, Tracks.size() - 1)(random)]};
 	auto const target{monkey_along(track, 0.5)};
 	auto const distance{std::uniform_real_distribution<double>(30.0, 120.0)(random)};
@@ -309,10 +309,10 @@ TTrack const &monkey_view(std::vector<TTrack *> const &Tracks, std::mt19937 &Ran
 
 // where the mouse of the monkey test goes: a track seen in the view, at a share drawn of its length; the middle of the
 // view when none is
-glm::dvec2 monkey_point(std::vector<TTrack *> &Tracks, std::mt19937 &Random)
+glm::dvec2 monkey_point(std::vector<TTrack *> &Tracks, std::mt19937 &Random) // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 {
 	auto &tracks{Tracks};
-	auto &random{Random};
+	auto &random{Random}; // NOSONAR: seeded on purpose, so that a run of the test can be repeated; nothing secret is drawn
 	screen_projection const projection;
 	auto const low{editor_ui::view_min()};
 	auto const high{editor_ui::view_max()};
