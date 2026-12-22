@@ -50,10 +50,10 @@ class Cab
 	void updateSounds(double Deltatime);
 
   private:
-	physics::Vehicle m_physics;
-	TTrack m_track;
+	physics::Vehicle m_physics{0.0, "test", "loco", 1};
+	TTrack m_track{scene::node_data{}};
 	TDynamicObject m_vehicle;
-	std::unique_ptr<TTrain> m_train;
+	std::unique_ptr<TTrain> m_train{std::make_unique<TTrain>()};
 	std::unique_ptr<TController> m_driver;
 	CabState m_state;
 };

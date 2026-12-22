@@ -91,7 +91,7 @@ class Surroundings
 class SoundedCab
 {
   public:
-	explicit SoundedCab(bool const Combined = false) : cab{std::string{locomotive}}
+	explicit SoundedCab(bool const Combined = false)
 	{
 		for (auto const &slot : slots())
 		{
@@ -119,7 +119,7 @@ class SoundedCab
 	}
 
 	Surroundings surroundings;
-	test::Cab cab;
+	test::Cab cab{std::string{locomotive}};
 };
 
 } // namespace

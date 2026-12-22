@@ -66,9 +66,8 @@ TDynamicObject::TDynamicObject() = default;
 TDynamicObject::~TDynamicObject() = default;
 double TDynamicObject::GetVelocity() const { return physics->Vel; }
 
-TController::TController(bool const, TDynamicObject *NewControll, bool const, bool const primary)
+TController::TController(bool const, TDynamicObject *NewControll, bool const, bool const primary) : pVehicle{NewControll}
 {
-	pVehicle = NewControll;
 	drivingFlags.primary = primary;
 	fLength = made().trainLength;
 }
@@ -102,7 +101,7 @@ bool TTrain::Update(double const Deltatime)
 	return true;
 }
 
-test::Cab::Cab(std::string const &Definition) : m_physics{0.0, "test", "loco", 1}, m_track{scene::node_data{}}, m_train{std::make_unique<TTrain>()}
+test::Cab::Cab(std::string const &Definition)
 {
 	if (false == Definition.empty() && (false == m_physics.LoadFIZ_Text(Definition) || false == m_physics.CheckLocomotiveParameters(false, 1)))
 	{
