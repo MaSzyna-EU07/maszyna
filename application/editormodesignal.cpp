@@ -2209,17 +2209,58 @@ void editor_mode::signal_detach_events(std::string const &Read, std::vector<std:
 	}
 }
 
+namespace
+{
+
+// an event of the track not bound yet
+bool waits_for_event(TTrack &Track)
+{
+	for (auto const index : {1, 2})
+		for (auto const &event : editor_track::events(Track, index))
+			if (false == event.first.empty() && event.second == nullptr)
+				return true;
+	return false;
+}
+
+double plan_gap_of(TTrack const &Piece, glm::dvec3 const &Point)
+{
+	return geometry::plan_distance(editor_track::point_at(Piece, editor_track::nearest_parameter(Piece, Point)), Point);
+}
+
+// the events of the list of a track split in two not bound yet, reads of the signals standing by name at their places, each left on
+// the piece nearer to its signal
+void share_reads(TTrack &Original, TTrack &Created, int const List, std::unordered_map<std::string, glm::dvec3, transparent_string_hash, std::equal_to<>> const &Standing)
+{
+	auto &own{editor_track::events(Original, List)};
+	auto &theirs{editor_track::events(Created, List)};
+	std::vector<std::pair<std::string, basic_event *>> kept;
+	std::vector<std::pair<std::string, basic_event *>> given;
+	auto const read_at = [&Standing](std::pair<std::string, basic_event *> const &Event) -> glm::dvec3 const * {
+		if (Event.first.empty() || Event.second != nullptr)
+			return nullptr;
+		auto const found{Standing.find(ToLower(Event.first))};
+		return found != Standing.end() ? &found->second : nullptr;
+	};
+	for (auto const &event : own)
+	{
+		auto const *at{read_at(event)};
+		(at != nullptr && plan_gap_of(Created, *at) < plan_gap_of(Original, *at) ? given : kept).push_back(event);
+	}
+	for (auto const &event : theirs)
+	{
+		auto const *at{read_at(event)};
+		(at != nullptr && plan_gap_of(Original, *at) < plan_gap_of(Created, *at) ? kept : given).push_back(event);
+	}
+	own = std::move(kept);
+	theirs = std::move(given);
+}
+
+} // namespace
+
 void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 {
 	// the bound reads went by the cells they read already, as the split took them; one not bound has no event to tell where it is read
-	auto const waiting = [](TTrack &Track) {
-		for (auto const index : {1, 2})
-			for (auto const &event : editor_track::events(Track, index))
-				if (false == event.first.empty() && event.second == nullptr)
-					return true;
-		return false;
-	};
-	if (false == waiting(Original) && false == waiting(Created))
+	if (false == waits_for_event(Original) && false == waits_for_event(Created))
 		return;
 	if (m_signal.templates.empty())
 		signal_scan(false);
@@ -2227,32 +2268,8 @@ void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 	for (auto const &signal : signal_standing_now())
 		if (false == signal.read.empty())
 			standing.emplace(ToLower(signal.read), signal.include.location);
-	auto const gap = [](TTrack const &Piece, glm::dvec3 const &Point) { return geometry::plan_distance(editor_track::point_at(Piece, editor_track::nearest_parameter(Piece, Point)), Point); };
 	for (auto const index : {1, 2})
-	{
-		auto &own{editor_track::events(Original, index)};
-		auto &theirs{editor_track::events(Created, index)};
-		std::vector<std::pair<std::string, basic_event *>> kept;
-		std::vector<std::pair<std::string, basic_event *>> given;
-		auto const read_at = [&](std::pair<std::string, basic_event *> const &Event) -> glm::dvec3 const * {
-			if (Event.first.empty() || Event.second != nullptr)
-				return nullptr;
-			auto const found{standing.find(ToLower(Event.first))};
-			return found != standing.end() ? &found->second : nullptr;
-		};
-		for (auto const &event : own)
-		{
-			auto const *at{read_at(event)};
-			(at != nullptr && gap(Created, *at) < gap(Original, *at) ? given : kept).push_back(event);
-		}
-		for (auto const &event : theirs)
-		{
-			auto const *at{read_at(event)};
-			(at != nullptr && gap(Original, *at) < gap(Created, *at) ? kept : given).push_back(event);
-		}
-		own = std::move(kept);
-		theirs = std::move(given);
-	}
+		share_reads(Original, Created, index, standing);
 }
 
 int editor_mode::signal_read_list(signal_standing const &Standing, TTrack const &Track, int const Path) const
