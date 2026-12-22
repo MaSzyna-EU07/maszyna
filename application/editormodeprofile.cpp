@@ -716,30 +716,40 @@ void editor_mode::profile_forget()
 	state.status = format(STR_C("The design will be removed from %s on save"), scene::Layers.layer(layer).name.c_str());
 }
 
+namespace
+{
+
+// the track into the result, once, when one of its paths ends at the point
+void add_touching(TTrack *track, glm::dvec3 const &Point, std::vector<TTrack *> &result)
+{
+	for (auto const &path : track->m_paths)
+		for (auto const index : {segment_data::point::start, segment_data::point::end})
+			if (plan_distance(path.points[index], Point) <= 0.1 && std::abs(path.points[index].y - Point.y) < 3.0 && std::find(result.begin(), result.end(), track) == result.end())
+				result.push_back(track);
+}
+
+std::vector<TTrack *> tracks_touching(glm::dvec3 const &Point)
+{
+	std::vector<TTrack *> result;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
+			continue;
+		add_touching(track, Point, result);
+	}
+	return result;
+}
+
+} // namespace
+
 std::optional<editor_track::route> editor_mode::profile_stored_route(stored_profile const &Entry, TTrack **From, TTrack **To) const
 {
-	auto const touching = [](glm::dvec3 const &Point) {
-		std::vector<TTrack *> result;
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || false == editor_track::is_supported(*track))
-				continue;
-			for (auto const &path : track->m_paths)
-				for (auto const index : {segment_data::point::start, segment_data::point::end})
-					if (plan_distance(path.points[index], Point) <= 0.1 && std::abs(path.points[index].y - Point.y) < 3.0)
-					{
-						if (std::find(result.begin(), result.end(), track) == result.end())
-							result.push_back(track);
-					}
-		}
-		return result;
-	};
-	for (auto *from : touching(Entry.start))
-		for (auto *to : touching(Entry.end))
+	for (auto *from : tracks_touching(Entry.start))
+		for (auto *to : tracks_touching(Entry.end))
 		{
 			// the route of the fewest paths, or where the design was laid along another, the one as long through its middle; the length of
 			// a route comes with its samples
-			auto const fits = [&](editor_track::route &Route) {
+			auto const fits = [&Entry](editor_track::route &Route) {
 				auto const samples{editor_track::sample_route(Route, 1.0)};
 				return false == samples.empty() && std::abs(Route.length - Entry.length) <= 0.5 && plan_distance(samples.front().position, Entry.start) <= 0.1 && plan_distance(editor_track::sampled_position(samples, Route.length * 0.5), Entry.middle) <= 0.5;
 			};
