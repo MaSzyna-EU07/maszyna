@@ -290,6 +290,35 @@ bool editor_mode::route_from_curve(TTrack &Track)
 	return true;
 }
 
+namespace
+{
+
+// the way the first curve of the design turns, or the last one, by the legs of the polygon
+int turnOfEnd(alignment::design const &design, bool const Atend)
+{
+	auto const count{design.vertices.size()};
+	if (count == 1)
+		return cross(design.start_direction, design.end_direction) > 0.0 ? 1 : -1;
+	glm::dvec2 const in{Atend ? design.vertices[count - 1].position - design.vertices[count - 2].position : design.start_direction};
+	glm::dvec2 const out{Atend ? design.end_direction : design.vertices[1].position - design.vertices[0].position};
+	return cross(in, out) > 0.0 ? 1 : -1;
+}
+
+} // namespace
+
+// whether the curve at the end of the fragment goes on from the track adjoining there
+bool editor_mode::route_goes_on(bool const Atend) const
+{
+	auto const &design{m_route.design};
+	auto const radius{Atend ? design.end_radius : design.start_radius};
+	if (radius <= 0.0 || radius >= 10000.0 || (Atend ? design.end_turn : design.start_turn) != turnOfEnd(design, Atend))
+		return false;
+	// within a tenth: the path of a switch bent into the curve approximates it at its ends, R 860 m at the start of one in R 800 m
+	auto const *track{Atend ? m_route.chain.tracks.back() : m_route.chain.tracks.front()};
+	auto const bend{editor_track::bend_at(*track, Atend ? m_route.chain.end : m_route.chain.start)};
+	return bend.has_value() && std::abs(std::abs(bend->curvature) - 1.0 / radius) <= 0.1 / radius;
+}
+
 void editor_mode::route_curved_ends()
 {
 	auto &design{m_route.design};
@@ -305,30 +334,14 @@ void editor_mode::route_curved_ends()
 	// into the curve too. A track of R 10 km or more is a straight there, as the lay tool takes it. The way the first curve and the last
 	// one turn by the legs of the polygon
 	auto const count{design.vertices.size()};
-	auto const turn_of = [&](bool const Atend) {
-		if (count == 1)
-			return cross(design.start_direction, design.end_direction) > 0.0 ? 1 : -1;
-		glm::dvec2 const in{Atend ? design.vertices[count - 1].position - design.vertices[count - 2].position : design.start_direction};
-		glm::dvec2 const out{Atend ? design.end_direction : design.vertices[1].position - design.vertices[0].position};
-		return cross(in, out) > 0.0 ? 1 : -1;
-	};
-	auto const goes_on = [&](bool const Atend) {
-		auto const radius{Atend ? design.end_radius : design.start_radius};
-		if (radius <= 0.0 || radius >= 10000.0 || (Atend ? design.end_turn : design.start_turn) != turn_of(Atend))
-			return false;
-		// within a tenth: the path of a switch bent into the curve approximates it at its ends, R 860 m at the start of one in R 800 m
-		auto const *track{Atend ? m_route.chain.tracks.back() : m_route.chain.tracks.front()};
-		auto const bend{editor_track::bend_at(*track, Atend ? m_route.chain.end : m_route.chain.start)};
-		return bend.has_value() && std::abs(std::abs(bend->curvature) - 1.0 / radius) <= 0.1 / radius;
-	};
-	design.start_curved = goes_on(false);
-	design.end_curved = (count > 1 || false == design.start_curved) && goes_on(true);
+	design.start_curved = route_goes_on(false);
+	design.end_curved = (count > 1 || false == design.start_curved) && route_goes_on(true);
 	route_update();
 	// a curve read from its paths as going on from the curve adjoining it which the design can't lay along them so, as one whose arc
 	// going on is too short to be read as an arc: read from a straight there, whichever of the two keeps closer to its paths
 	if (design.start_curved || design.end_curved)
 	{
-		auto const departure = [&]() {
+		auto const departure = [this]() {
 			TTrack *worst{nullptr};
 			return m_route.result.valid ? alignment_store::deviation(m_route.result, m_route.chain.tracks, worst) : std::numeric_limits<double>::max();
 		};
