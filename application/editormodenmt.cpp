@@ -3342,7 +3342,7 @@ void editor_mode::nmt_rim_heights(nmt_state::turntable const &table, std::vector
 }
 
 // the includes of the turntable to be moved with it
-std::set<scene::instance_handle> editor_mode::nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves)
+std::set<scene::instance_handle> editor_mode::nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const
 {
 	std::set<scene::instance_handle> included;
 	for (auto const &item : standing)

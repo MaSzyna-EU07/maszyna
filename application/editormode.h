@@ -819,7 +819,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> nmt_sample_around(std::unordered_set<TTrack const *> const &laid);
 	std::unordered_set<TTrack const *> nmt_laid_since(std::size_t const From) const;
 	void nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model);
-	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves);
+	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves) const;
 	void nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models);
 	void render_nmt_placed(bool const busy);
 	void render_nmt_load(bool const busy);
