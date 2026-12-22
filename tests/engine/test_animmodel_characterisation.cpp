@@ -83,7 +83,7 @@ std::string turned(Move const &Move, bool const Event, int const Frames)
 	part->EventAssign(Event ? test::someEvent() : nullptr);
 	part->SetRotateAnim(Move.to, Move.speed);
 	test::takeJournal();
-	auto const text{std::format("turned from {} to {} at {}\n", ::text(Move.from), ::text(Move.to), test::number(Move.speed)) + moved(*part, Frames)};
+	auto const text{std::format("turned from {} to {} at {}\n{}", ::text(Move.from), ::text(Move.to), test::number(Move.speed), moved(*part, Frames))};
 	TAnimModel::acAnimList.clear();
 	return text;
 }
@@ -98,7 +98,7 @@ std::string shifted(Move const &Move, bool const Event, int const Frames)
 	part->EventAssign(Event ? test::someEvent() : nullptr);
 	part->SetTranslateAnim(Move.to, Move.speed);
 	test::takeJournal();
-	auto const text{std::format("moved from {} to {} at {}\n", ::text(Move.from), ::text(Move.to), test::number(Move.speed)) + moved(*part, Frames)};
+	auto const text{std::format("moved from {} to {} at {}\n{}", ::text(Move.from), ::text(Move.to), test::number(Move.speed), moved(*part, Frames))};
 	TAnimModel::acAnimList.clear();
 	return text;
 }
@@ -114,7 +114,7 @@ std::string animated(TAnimModel &Node, int const Frames)
 		Node.RaAnimate(Node.m_framestamp + 1);
 		text += std::format("  lit{}\n", ::text(Node.m_lightopacities));
 	}
-	return text + std::format("  timers{}\n", ::text(Node.m_lighttimers));
+	return std::format("{}  timers{}\n", text, ::text(Node.m_lighttimers));
 }
 
 std::string loaded(std::string const &Definition, bool const Terrain = false)
@@ -123,7 +123,7 @@ std::string loaded(std::string const &Definition, bool const Terrain = false)
 	test::takeJournal();
 	cParser parser{Definition};
 	auto const result{node.Load(&parser, Terrain)};
-	auto text{std::format("{}\n", Definition) + test::takeJournal()};
+	auto text{std::format("{}\n{}", Definition, test::takeJournal())};
 	text += std::format("  = {} lights {}{} angles {} scale {} transition {} skin \"{}\" text \"{}\" instanced {}\n", result, node.iNumLights, ::text(node.lsLights), ::text(node.vAngle), ::text(node.m_scale),
 	                    node.transition(), node.m_skintoken, node.asText, node.m_instanceable);
 	for (int i = 0; i < node.iNumLights; ++i)
@@ -135,7 +135,7 @@ std::string loaded(std::string const &Definition, bool const Terrain = false)
 	{
 		rest += " " + token;
 	}
-	return text + std::format("  left{}\n", rest);
+	return std::format("{}  left{}\n", text, rest);
 }
 
 std::string exported(TAnimModel const &Node)
@@ -236,7 +236,7 @@ TEST_CASE("model instance: the lamps blink and fade")
 				node.iNumLights = iMaxNumLights;
 				node.lsLights = states;
 				node.m_transition = transition;
-				text += std::format("editor {} transition {}{}\n", editor, transition, ::text(states)) + animated(node, 24);
+				text += std::format("editor {} transition {}{}\n{}", editor, transition, ::text(states), animated(node, 24));
 			}
 		}
 	}
@@ -285,7 +285,7 @@ TEST_CASE("model instance: the lamps at random")
 			state = static_cast<float>(random() % 560) / 97.f;
 			state *= random() % 3 == 0 ? -1.f : 1.f;
 		}
-		text += std::format("run{}\n", ::text(node.lsLights)) + animated(node, 20);
+		text += std::format("run{}\n{}", ::text(node.lsLights), animated(node, 20));
 	}
 	test::checkKept("model_random_lamps", text);
 }
@@ -316,7 +316,7 @@ TEST_CASE("model instance: the submodels prepared for the drawing")
 				node.m_lightcolors[1] = {0.5f, 0.25f, 1.f};
 				test::takeJournal();
 				node.RaPrepare();
-				text += std::format("at {} light {} clouds {}{}\n", hour, test::number(light), test::number(clouds), ::text(states)) + test::takeJournal() + model.shown();
+				text += std::format("at {} light {} clouds {}{}\n{}{}", hour, test::number(light), test::number(clouds), ::text(states), test::takeJournal(), model.shown());
 				CHECK(TSubModel::iVariantSeed == 0);
 				CHECK(TSubModel::pasText == &node.asText);
 				CHECK(model.model().state_version() == 1);
@@ -344,7 +344,7 @@ TEST_CASE("model instance: the parts moved are set on the submodels, and the var
 	{
 		Global.UpdateMaterials = seasons;
 		node.RaPrepare();
-		text += std::format("seasons {}\n", seasons) + test::takeJournal();
+		text += std::format("seasons {}\n{}", seasons, test::takeJournal());
 	}
 	Global.UpdateMaterials = update;
 	auto empty{instance()};

@@ -80,9 +80,8 @@ class Uart
 	{
 		m_input->poll();
 		auto const &status{UartStatus};
-		return std::format("{}\n", Title) + test::takeJournal() +
-		       std::format("  = {} connected {} synced {} sent {} received {} baud {} port {} master {}\n", m_input->is_connected() ? "open" : "shut", status.is_connected, status.is_synced, status.packets_sent,
-		                   status.packets_received, status.baud, status.port_name, test::number(m_cab.physics().EimicAnalog()));
+		return std::format("{}\n{}  = {} connected {} synced {} sent {} received {} baud {} port {} master {}\n", Title, test::takeJournal(), m_input->is_connected() ? "open" : "shut", status.is_connected, status.is_synced,
+		                   status.packets_sent, status.packets_received, status.baud, status.port_name, test::number(m_cab.physics().EimicAnalog()));
 	}
 	std::string receive(std::string_view const Title, Packet const &Bytes)
 	{

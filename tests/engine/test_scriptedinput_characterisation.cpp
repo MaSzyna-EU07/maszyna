@@ -28,7 +28,7 @@ std::string given(scripted_input &Input, std::string const &Line)
 	std::string command;
 	words >> command;
 	auto const known{Input.dispatch(command, words)};
-	auto text{std::format("{}\n  = known {}\n", Line, known) + test::takeJournal()};
+	auto text{std::format("{}\n  = known {}\n{}", Line, known, test::takeJournal())};
 	Input.deliver();
 	return text + "  delivered\n" + test::takeJournal();
 }
@@ -62,7 +62,7 @@ std::string stepped(std::string_view const Script, int const Steps)
 		script.deliver();
 		if (auto const sent{test::takeJournal()}; false == sent.empty())
 		{
-			text += std::format("step {}\n", step) + sent;
+			text += std::format("step {}\n{}", step, sent);
 		}
 	}
 	setVariable("EU07_ENGINE_TESTS_SCRIPT", "");

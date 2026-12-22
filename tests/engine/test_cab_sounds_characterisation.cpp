@@ -109,7 +109,7 @@ class SoundedCab
 	std::string frame(std::string_view const Title)
 	{
 		cab.updateSounds(0.05);
-		return std::format("{}\n", Title) + test::takeJournal() + std::format("  = pressure rate {} distance {}\n", test::number(cab.train().m_localbrakepressurechange), test::number(cab.state().distance));
+		return std::format("{}\n{}  = pressure rate {} distance {}\n", Title, test::takeJournal(), test::number(cab.train().m_localbrakepressurechange), test::number(cab.state().distance));
 	}
 	physics::Vehicle &vehicle() { return cab.physics(); }
 	void power(bool const On)
@@ -168,7 +168,7 @@ TEST_CASE("cab sounds: the driver's brake valve")
 	{
 		SoundedCab sounded;
 		sounded.vehicle().brakes.config.driverValveType = kind;
-		text += std::format("kind {}\n", static_cast<int>(kind)) + sounded.frame("silent");
+		text += std::format("kind {}\n{}", static_cast<int>(kind), sounded.frame("silent"));
 		for (auto const &sounds : {std::array<double, 5>{0.4, 0.0, 0.0, 0.3, 0.0}, std::array<double, 5>{0.0, 2.0, 1.0, 0.0, 0.7}, std::array<double, 5>{}, std::array<double, 5>{-9.0, -9.0, -0.3, -0.3, -0.3}})
 		{
 			sounded.cab.valve() = sounds;

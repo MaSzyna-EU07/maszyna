@@ -38,7 +38,7 @@ struct Gamepad
 	std::string poll(std::string_view const Title)
 	{
 		input.poll();
-		return std::format("{}\n", Title) + test::takeSortedJournal();
+		return std::format("{}\n{}", Title, test::takeSortedJournal());
 	}
 
 	test::UserFile file;
