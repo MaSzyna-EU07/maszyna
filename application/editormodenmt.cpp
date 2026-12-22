@@ -1689,45 +1689,41 @@ void editor_mode::render_track_terrain(std::vector<TTrack *> const &Tracks)
 // the tracks of the whole scenery and the terrain model: the way to take first big, what it does told under it, then the other
 // two, each with the case it's for; step 3 of the terrain model in the field of the terrain (Terrain_panel), and in the panel of
 // the tracks
-void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
+namespace
+{
+
+void told_wrapped(char const *Text)
+{
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", Text);
+	ImGui::PopTextWrapPos();
+}
+
+// the names of the tracks used more than once in the scenery told
+void render_names_twice(std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> const &named)
+{
+	std::string twice;
+	std::size_t repeated{0};
+	for (auto const &[name, count] : named)
+		if (count > 1 && false == name.empty() && name != "none")
+		{
+			if (++repeated <= 12)
+				twice += (twice.empty() ? "" : ", ") + name;
+		}
+	if (repeated > 0)
+	{
+		told_wrapped(format(STR_P("%zu track name is used more than once in the scenery", "%zu track names are used more than once in the scenery", repeated), repeated).c_str());
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s%s", twice.c_str(), repeated > 12 ? ", ..." : "");
+	}
+}
+
+} // namespace
+
+// all the tracks put onto the terrain anew, after a question; hand: how many of them have their grade lines edited by hand
+void editor_mode::render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready)
 {
 	auto &state{m_nmt_state};
-	auto const busy{nmt_busy()};
-	auto const placed{m_nmt.placed()};
-	std::size_t unfitted{0};
-	std::size_t all{0};
-	std::size_t hand{0};
-	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> named;
-	for (auto const *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved && rail(*track))
-		{
-			++all;
-			++named[track->name()];
-			if (false == grade_fitted(*track))
-				++unfitted;
-			else if (grade_hand(*track))
-				++hand;
-		}
-	auto const told{[](char const *Text) {
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", Text);
-		ImGui::PopTextWrapPos();
-	}};
-	if (false == placed)
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
-		ImGui::PopTextWrapPos();
-	}
-	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
-	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
-	auto const ready{false == busy && placed};
-	auto const onto_text{unfitted == all ? std::string{STR_C("Recommended: the tracks go down or up onto the real terrain, each line on a grade line within its norms, with the formation and the slopes")}
-	                     : unfitted > 0  ? format(STR_C("The tracks laid or changed since the last time go onto the terrain model (%zu of %zu); the ones fitted stay as they are"), unfitted, all)
-	                                     : std::string{STR_C("All the tracks are fitted to the terrain; a track changed since goes onto it again")}};
-	if (way_card("##nmtonto", STR_C("Tracks onto the terrain"), onto_text.c_str(), way_sketch::onto, true, ready && unfitted > 0))
-		nmt_auto_start(true);
-	item_tooltip("The terrain model is loaded along the tracks and the tracks go onto it, wherever the scenery was built: the top of the ballast at the height of the model, the grade line of every line fitted to it within the limits of the line, switches and the tracks beside them on one grade line, the formation and the slopes made along them. Where the model is off the tracks keep their line and it's reported. A turntable stays level in its pit at the height of the tracks running up to it, which reach it level. The tracks fitted already, by it or with the profile, and not changed since stay as they are, and the new lines meet them");
 	// the fitted ones too, and which are left after it: under the card they belong to
 	ImGui::BeginDisabled(false == ready || all == 0);
 	if (unfitted < all && ImGui::SmallButton(STR_C("All anew, the fitted ones too")))
@@ -1755,24 +1751,69 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 		ImGui::EndPopup();
 	}
 	ImGui::EndDisabled();
+}
+
+// the tracks not fitted selected, the first of them shown
+void editor_mode::select_unfitted()
+{
+	std::vector<TTrack *> those;
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track) && false == grade_fitted(*track))
+			those.push_back(track);
+	if (false == those.empty())
+	{
+		select_tracks(those);
+		focus_track(*those.front(), 0, geometry::bezier{those.front()->m_paths.front()}.point(0.5));
+	}
+}
+
+void editor_mode::render_nmt_unfitted(std::size_t const unfitted, std::size_t const all)
+{
 	if (unfitted > 0 && unfitted < all)
 	{
 		ImGui::SameLine();
 		// which they are, a few after the putting onto the terrain: the ones it couldn't fit
 		if (ImGui::SmallButton(format(STR_P("Show the %zu track not fitted", "Show the %zu tracks not fitted", unfitted), unfitted).c_str()))
-		{
-			std::vector<TTrack *> those;
-			for (auto *track : simulation::Paths.sequence())
-				if (track != nullptr && rail(*track) && false == grade_fitted(*track))
-					those.push_back(track);
-			if (false == those.empty())
-			{
-				select_tracks(those);
-				focus_track(*those.front(), 0, geometry::bezier{those.front()->m_paths.front()}.point(0.5));
-			}
-		}
+			select_unfitted();
 		item_tooltip("They are selected, the first one in the 3d view");
 	}
+}
+
+void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
+{
+	auto const busy{nmt_busy()};
+	auto const placed{m_nmt.placed()};
+	std::size_t unfitted{0};
+	std::size_t all{0};
+	std::size_t hand{0};
+	std::unordered_map<std::string, int, transparent_string_hash, std::equal_to<>> named;
+	for (auto const *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && rail(*track))
+		{
+			++all;
+			++named[track->name()];
+			if (false == grade_fitted(*track))
+				++unfitted;
+			else if (grade_hand(*track))
+				++hand;
+		}
+	if (false == placed)
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", format(STR_C("First the place of the scenery on the map: Terrain (%s), Terrain model (NMT), step 1"), editor_commands::key_text(editor_commands::command::area_terrain)).c_str());
+		ImGui::PopTextWrapPos();
+	}
+	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
+	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
+	auto const ready{false == busy && placed};
+	auto const onto_text{unfitted == all ? std::string{STR_C("Recommended: the tracks go down or up onto the real terrain, each line on a grade line within its norms, with the formation and the slopes")}
+	                     : unfitted > 0  ? format(STR_C("The tracks laid or changed since the last time go onto the terrain model (%zu of %zu); the ones fitted stay as they are"), unfitted, all)
+	                                     : std::string{STR_C("All the tracks are fitted to the terrain; a track changed since goes onto it again")}};
+	if (way_card("##nmtonto", STR_C("Tracks onto the terrain"), onto_text.c_str(), way_sketch::onto, true, ready && unfitted > 0))
+		nmt_auto_start(true);
+	item_tooltip("The terrain model is loaded along the tracks and the tracks go onto it, wherever the scenery was built: the top of the ballast at the height of the model, the grade line of every line fitted to it within the limits of the line, switches and the tracks beside them on one grade line, the formation and the slopes made along them. Where the model is off the tracks keep their line and it's reported. A turntable stays level in its pit at the height of the tracks running up to it, which reach it level. The tracks fitted already, by it or with the profile, and not changed since stay as they are, and the new lines meet them");
+	render_nmt_all_anew(unfitted, all, hand, ready);
+	render_nmt_unfitted(unfitted, all);
 	ImGui::Spacing();
 	if (way_card("##nmtunder", STR_C("Terrain under the tracks"), STR_C("The tracks stay at their heights and the terrain comes up or down to them: for a scenery built level or at heights of its own"), way_sketch::under, false, ready && all > 0))
 		nmt_under_start();
@@ -1783,26 +1824,13 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	item_tooltip("Loads the terrain model as it is along the tracks, with the height offset above; the tracks stay where they are");
 	// under the three ways, which stay seen together: what the last of them did
 	render_nmt_result();
-	std::string twice;
-	std::size_t repeated{0};
-	for (auto const &[name, count] : named)
-		if (count > 1 && false == name.empty() && name != "none")
-		{
-			if (++repeated <= 12)
-				twice += (twice.empty() ? "" : ", ") + name;
-		}
-	if (repeated > 0)
-	{
-		told(format(STR_P("%zu track name is used more than once in the scenery", "%zu track names are used more than once in the scenery", repeated), repeated).c_str());
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s%s", twice.c_str(), repeated > 12 ? ", ..." : "");
-	}
+	render_names_twice(named);
 	if (hand > 0)
-		told(format(STR_P("%zu track with its grade line edited by hand stays as it is", "%zu tracks with their grade lines edited by hand stay as they are", hand), hand).c_str());
+		told_wrapped(format(STR_P("%zu track with its grade line edited by hand stays as it is", "%zu tracks with their grade lines edited by hand stay as they are", hand), hand).c_str());
 	if (Terrain_panel)
 	{
 		ImGui::Spacing();
-		told(format(STR_C("The terrain to some of the tracks only: select them in Tracks (%s), Terrain in the inspector"), editor_commands::key_text(editor_commands::command::area_tracks)).c_str());
+		told_wrapped(format(STR_C("The terrain to some of the tracks only: select them in Tracks (%s), Terrain in the inspector"), editor_commands::key_text(editor_commands::command::area_tracks)).c_str());
 	}
 }
 
