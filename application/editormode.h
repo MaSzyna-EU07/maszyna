@@ -871,6 +871,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_profile_joint() const;
 	void render_profile_findings() const;
 	void render_profile_tabs();
+	std::vector<TTrack *> profile_tracks_changed(std::size_t const Edits) const;
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

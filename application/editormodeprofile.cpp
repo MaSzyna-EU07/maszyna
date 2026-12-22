@@ -1863,12 +1863,9 @@ void editor_mode::profile_apply(bool const Terrain, std::vector<profile::departu
 	WriteLog("Editor: vertical profile - " + state.status, logtype::generic);
 }
 
-void editor_mode::profile_follow_terrain(std::size_t const Edits)
+// the tracks changed by the last Edits steps of the history which changed tracks
+std::vector<TTrack *> editor_mode::profile_tracks_changed(std::size_t const Edits) const
 {
-	auto &state{m_profile};
-	// the heightmap terrain the scenery has; the ground of a scenery without it stays as it is
-	if (false == m_streamer.active() || Edits == 0)
-		return;
 	std::vector<TTrack *> tracks;
 	std::size_t found{0};
 	for (auto step{m_history.rbegin()}; step != m_history.rend() && found < Edits; ++step)
@@ -1884,6 +1881,16 @@ void editor_mode::profile_follow_terrain(std::size_t const Edits)
 	std::erase(tracks, nullptr);
 	std::ranges::sort(tracks);
 	tracks.erase(std::ranges::unique(tracks).begin(), tracks.end());
+	return tracks;
+}
+
+void editor_mode::profile_follow_terrain(std::size_t const Edits)
+{
+	auto &state{m_profile};
+	// the heightmap terrain the scenery has; the ground of a scenery without it stays as it is
+	if (false == m_streamer.active() || Edits == 0)
+		return;
+	auto const tracks{profile_tracks_changed(Edits)};
 	if (tracks.empty())
 		return;
 	// the route shaped by the earthworks of the profile keeps its modifier, shaped again to the new grade line; the tracks
