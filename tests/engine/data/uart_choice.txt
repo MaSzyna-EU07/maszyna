@@ -1,0 +1,43 @@
+no such port
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  error: uart: cannot find specified port 'COM7'
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM7 master 0
+nor now
+  = shut connected false synced false sent 0 received 0 baud 115200 port COM7 master 0
+the first port
+  port COM1 opened
+  port COM1 at 115200
+  error: uart: connected to 'COM1'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM1 master 0
+at work
+  = open connected true synced false sent 1 received 0 baud 115200 port COM1 master 0
+slower
+  port COM1 closed
+  port COM1 opened
+  port COM1 at 9600
+  error: uart: connected to 'COM1'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 9600 port COM1 master 0
+the second port
+  port COM1 closed
+  port COM3 opened
+  port COM3 at 9600
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 9600 port COM3 master 0
+turned off
+  port COM3 closed
+  = shut connected false synced false sent 1 received 0 baud 9600 port COM3 master 0
+still off
+  = shut connected false synced false sent 1 received 0 baud 9600 port COM3 master 0
+turned on
+  port COM3 opened
+  port COM3 at 9600
+  error: uart: connected to 'COM3'
+  = open connected true synced false sent 0 received 0 baud 9600 port COM3 master 0
+no cab
+  = open connected true synced false sent 0 received 0 baud 9600 port COM3 master 0

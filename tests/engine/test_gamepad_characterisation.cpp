@@ -1,0 +1,211 @@
+// what the gamepad does with its settings and its axes and buttons (input/gamepadinput.cpp), kept as it was before the reading of
+// the settings and the walk of the axes were split into functions of their own
+
+#include "stdafx.h"
+#include "doctest.h"
+#include "engine.h"
+#include "fake_joystick.h"
+#include "kept_text.h"
+
+#include "input/gamepadinput.h"
+
+#include <array>
+#include <format>
+#include <random>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+constexpr std::string_view settingsFile{"eu07_input-gamepad.ini"};
+
+// the gamepad with the settings read, as the game makes it
+struct Gamepad
+{
+	explicit Gamepad(std::string_view const Settings, std::size_t const Axes = 4, std::size_t const Buttons = 6) : file{settingsFile, Settings}
+	{
+		test::joystick() = {"pad", std::vector<float>(Axes, 0.f), std::vector<unsigned char>(Buttons, GLFW_RELEASE)};
+		test::clock() = {0.02, 0.016, 0.0};
+		test::takeJournal();
+		CHECK(input.init());
+	}
+	~Gamepad() { test::joystick() = {}; }
+	Gamepad(Gamepad const &) = delete;
+	Gamepad &operator=(Gamepad const &) = delete;
+
+	// a poll with the axes and the buttons as they are; the commands kept in a map come in its order (test::takeSortedJournal())
+	std::string poll(std::string_view const Title)
+	{
+		input.poll();
+		return std::format("{}\n", Title) + test::takeSortedJournal();
+	}
+
+	test::UserFile file;
+	gamepad_input input;
+};
+
+std::string polledAxes(Gamepad &Pad, std::size_t const Axis)
+{
+	std::string text;
+	for (auto const value : {0.f, 0.1f, 0.5f, 1.f, 1.f, -0.1f, -0.6f, -1.f, -1.f, 0.7f, 0.f, 0.f})
+	{
+		test::joystick().axes[Axis] = value;
+		text += Pad.poll(std::format("axis {} at {}", Axis, test::number(value)));
+	}
+	return text;
+}
+
+// every axis and every button moved with each of the modes of the axes chosen in its turn
+std::string tried(Gamepad &Pad, std::vector<std::size_t> const &Modes)
+{
+	auto text{"settings\n" + test::takeJournal()};
+	for (std::size_t axis = 0; axis < test::joystick().axes.size(); ++axis)
+	{
+		text += polledAxes(Pad, axis);
+	}
+	for (auto const mode : Modes)
+	{
+		test::joystick().buttons[mode] = GLFW_PRESS;
+		text += Pad.poll(std::format("mode {}", mode));
+		for (std::size_t axis = 0; axis < test::joystick().axes.size(); ++axis)
+		{
+			text += polledAxes(Pad, axis);
+		}
+		test::joystick().buttons[mode] = GLFW_RELEASE;
+		text += Pad.poll("no mode");
+	}
+	for (auto &button : test::joystick().buttons)
+	{
+		button = GLFW_PRESS;
+		text += Pad.poll("a button pressed");
+		text += Pad.poll("held");
+		button = GLFW_RELEASE;
+		text += Pad.poll("let go");
+	}
+	return text;
+}
+
+std::string_view picked(std::vector<std::string_view> const &Words, std::mt19937 &Random)
+{
+	return Words[Random() % Words.size()];
+}
+
+// a line of the settings put together of words which belong there and of some which don't
+std::string randomLine(std::mt19937 &Random)
+{
+	static std::vector<std::string_view> const points{"axis0", "axis1", "axis2", "axis3", "axis7", "axis", "button0", "button1", "button2", "button5", "button9", "lever1", "// axis1"};
+	static std::vector<std::string_view> const words{"value", "value_invert", "3state", "mode", "mode0", "mode1", "mode2", "x", "y", "1", "2", "viewturn", "movehorizontal", "movevertical", "mastercontrollerset",
+	                                                 "trainbrakeset", "mastercontrollerincrease", "mastercontrollerdecrease", "sandboxactivate", "nosuchcommand"};
+	std::string line{picked(points, Random)};
+	for (auto count{Random() % 9}; count > 0; --count)
+	{
+		line += std::format(" {}", picked(words, Random));
+	}
+	return line + (Random() % 4 == 0 ? "\r\n" : "\n");
+}
+
+} // namespace
+
+TEST_CASE("gamepad: without a joystick, or without the settings, nothing is sent")
+{
+	test::takeJournal();
+	test::joystick() = {};
+	gamepad_input input;
+	CHECK_FALSE(input.init());
+	input.poll();
+	CHECK(test::takeJournal() == "  log: No gamepad detected\n");
+
+	test::joystick() = {"pad", {1.f}, {GLFW_PRESS}};
+	CHECK(input.init());
+	input.poll();
+	CHECK(test::takeJournal() == "  log: Connected gamepad: pad\n  error: Failed to open file \"eu07_input-gamepad.ini\"\n");
+	test::joystick() = {};
+}
+
+TEST_CASE("gamepad: the settings are read as they were")
+{
+	Gamepad pad{"axis0 value viewturn x mode1 value mastercontrollerset 1 mode2 3state mastercontrollerincrease mastercontrollerdecrease\n"
+	            "axis1 value_invert viewturn y mode1 3state trainbrakeincrease trainbrakedecrease mode2 value_invert trainbrakeset 2\r\n"
+	            "\n"
+	            "axis2 3state sandboxactivate none mode1 value movehorizontal x\n"
+	            "axis3 value movehorizontal y mode1 value movehorizontalfast y mode2 lever sandboxactivate value\n"
+	            "axis9 value viewturn x\n"
+	            "lever0 value viewturn x\n"
+	            "button0 sandboxactivate\n"
+	            "button1 mode 1\n"
+	            "button2 mode 2\n"
+	            "button3 mode\n"
+	            "button4 nosuchcommand\n"
+	            "button5\n"
+	            "button6 sandboxactivate\n"};
+	test::checkKept("gamepad_settings", tried(pad, {1, 2}));
+}
+
+TEST_CASE("gamepad: a control mode without its command, and an axis named twice")
+{
+	Gamepad pad{"axis0 3state mastercontrollerincrease\n"
+	            "axis1 value\n"
+	            "axis2 value viewturn\n"
+	            "axis2 value viewturn y\n"
+	            "axis3 3state nosuchcommand mastercontrollerdecrease\n"};
+	test::checkKept("gamepad_mistakes", tried(pad, {}));
+}
+
+TEST_CASE("gamepad: the commands of an axis of three states come in the order of its moves")
+{
+	Gamepad pad{"axis0 3state mastercontrollerincrease mastercontrollerdecrease\n"};
+	test::clock().frame = 0.2; // enough for more than one command a frame
+	auto &axis{test::joystick().axes[0]};
+	pad.input.poll();
+	test::takeJournal();
+	axis = 1.f;
+	pad.input.poll();
+	CHECK(test::takeJournal() == "  mastercontrollerincrease 0 0 action 1 to 0\n  mastercontrollerincrease 0 0 action 1 to 0\n");
+	axis = -1.f;
+	pad.input.poll();
+	CHECK(test::takeJournal() == "  mastercontrollerincrease 0 0 action 0 to 0\n  mastercontrollerdecrease 0 0 action 1 to 0\n  mastercontrollerdecrease 0 0 action 1 to 0\n");
+	axis = 0.f;
+	pad.input.poll();
+	CHECK(test::takeJournal() == "  mastercontrollerdecrease 0 0 action 0 to 0\n  mastercontrollerincrease 0 0 action 0 to 0\n");
+}
+
+TEST_CASE("gamepad: pulled out, it keeps the state it had")
+{
+	Gamepad pad{"axis0 value mastercontrollerset x\nbutton0 sandboxactivate\n"};
+	test::joystick().axes[0] = 0.6f;
+	test::joystick().buttons[0] = GLFW_PRESS;
+	std::string text{pad.poll("plugged in")};
+	test::joystick().axes.clear();
+	test::joystick().buttons.clear();
+	text += pad.poll("pulled out");
+	test::checkKept("gamepad_pulled_out", text);
+}
+
+TEST_CASE("gamepad: settings put together at random")
+{
+	std::mt19937 random{20261222};
+	std::string text;
+	for (auto run{test::runs(12, 4000)}; run > 0; --run)
+	{
+		std::string settings;
+		for (auto lines{2 + random() % 8}; lines > 0; --lines)
+		{
+			settings += randomLine(random);
+		}
+		Gamepad pad{settings};
+		text += "run\n" + test::takeJournal();
+		for (int step = 0; step < 12; ++step)
+		{
+			for (auto &axis : test::joystick().axes)
+			{
+				// in steps of 1/16, away from the edge of the dead zone and from a whole charge of the axes
+				axis = static_cast<float>(static_cast<int>(random() % 33) - 16) / 16.f;
+			}
+			test::joystick().buttons[random() % 6] ^= 1u;
+			test::clock().frame = static_cast<double>(random() % 5) / 32.0;
+			text += pad.poll("poll");
+		}
+	}
+	test::checkKept("gamepad_random", text);
+}
