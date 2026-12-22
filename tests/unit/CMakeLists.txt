@@ -55,6 +55,12 @@ add_executable(${UNIT_TESTS_NAME}
 	# and the radius of a curve read from its plan
 	"${CMAKE_SOURCE_DIR}/editor/editorArcReading.cpp"
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
+	# and the ice on the water, as the frost of the weeks before makes it
+	"${CMAKE_SOURCE_DIR}/environment/waterice.cpp"
+	# and the fog over the water, as the air and the water make it
+	"${CMAKE_SOURCE_DIR}/environment/waterfog.cpp"
+	# and the map of the water around a place, which tells that fog where to lie
+	"${CMAKE_SOURCE_DIR}/environment/watermap.cpp"
 	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
 	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
 	# the answer of the live weather read into a report
