@@ -204,7 +204,7 @@ namespace simulation {
 instance_table Instances; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 state_manager State; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 
-TAnimModel *state_manager::create_model(std::string const &src, std::string const &name, glm::dvec3 const &position, scene::layer_handle) {
+TAnimModel *state_manager::create_model(std::string const &src, std::string const &name, glm::dvec3 const &position, scene::layer_handle) { // NOSONAR(cpp:S6009) signature from simulation/simulation.h
 	scene::node_data data;
 	data.name = name;
 	data.type = "model";
@@ -217,13 +217,13 @@ TAnimModel *state_manager::create_model(std::string const &src, std::string cons
 
 } // namespace simulation
 
-void catenary_part_detach(TAnimModel *Model) {
+void catenary_part_detach(TAnimModel *Model) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	if (auto *placed{placedOf(Model)}; placed != nullptr) {
 		placed->detached = true;
 	}
 }
 
-void catenary_part_delete(TAnimModel *Model) {
+void catenary_part_delete(TAnimModel *Model) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	auto &models{kept().models};
 	auto const found{std::ranges::find_if(models, [Model](placed_model const &item) { return item.model.get() == Model; })};
 	if (found != models.end()) {
@@ -232,13 +232,13 @@ void catenary_part_delete(TAnimModel *Model) {
 	}
 }
 
-void catenary_part_rail(TAnimModel *Model, double const Rail) {
+void catenary_part_rail(TAnimModel *Model, double const Rail) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	if (auto *placed{placedOf(Model)}; placed != nullptr) {
 		placed->rail = text(Rail);
 	}
 }
 
-void catenary_part_place(TAnimModel *Model, glm::dvec3 const &Location, glm::dvec3 const &Angles) {
+void catenary_part_place(TAnimModel *Model, glm::dvec3 const &Location, glm::dvec3 const &Angles) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	if (auto *placed{placedOf(Model)}; placed != nullptr) {
 		placed->moved = std::format("{} angles {}", text(Location), text(Angles));
 	}
@@ -289,7 +289,7 @@ void catenary_span_delete(TTraction *Span) {
 }
 
 // a span is loaded anew in its place while its name stays, as in the game
-bool catenary_span_reload(TTraction *Span, std::string const &Name, std::string const &Body) {
+bool catenary_span_reload(TTraction *Span, std::string const &Name, std::string const &Body) { // NOSONAR(cpp:S6009) signature from world/catenary_scene.cpp
 	auto *placed{placedOf(Span)};
 	if (placed == nullptr || Span->name() != Name) {
 		return false;
@@ -301,7 +301,7 @@ bool catenary_span_reload(TTraction *Span, std::string const &Name, std::string 
 	return true;
 }
 
-void catenary_span_assign(TTraction &Traction, std::string const &Symbol, double, double, catenary_span_extras const &) {
+void catenary_span_assign(TTraction &Traction, std::string const &Symbol, double, double, catenary_span_extras const &) { // NOSONAR: signature from world/catenary_span.h
 	if (kept().active) {
 		kept().networks[&Traction].symbol = Symbol;
 	}
@@ -389,7 +389,7 @@ bool catenary_span_messenger_solid(TTraction const &Traction, double const Lift,
 	return true;
 }
 
-bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper,
+bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_vertex> const &Triangles, std::vector<catenary::solid_vertex> const &Copper, // NOSONAR(cpp:S995) signature from world/catenary_span.h
 	std::array<std::vector<catenary::solid_vertex>, kAluStates> const &Alu, std::vector<catenary::vec3> const &Lines) {
 	auto *placed{placedOf(&Traction)};
 	if (placed == nullptr) {
@@ -402,7 +402,7 @@ bool catenary_span_attach(TTraction &Traction, std::vector<catenary::solid_verte
 	return true;
 }
 
-void catenary_span_refresh(TTraction &Traction) {
+void catenary_span_refresh(TTraction &Traction) { // NOSONAR(cpp:S995) signature from world/catenary_span.h
 	if (auto *placed{placedOf(&Traction)}; placed != nullptr) {
 		++placed->refreshed;
 	}
