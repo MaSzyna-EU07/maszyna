@@ -161,8 +161,15 @@ enum class way_sketch { onto, under, only };
 
 ImU32 card_fill(bool const lit, bool const held, bool const hovered)
 {
-	return lit ? (held ? IM_COL32(45, 110, 55, 255) : hovered ? IM_COL32(40, 95, 50, 255) : IM_COL32(32, 72, 40, 255))
-	           : ImGui::GetColorU32(held ? ImGuiCol_FrameBgActive : hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+	if (lit)
+	{
+		if (held)
+			return IM_COL32(45, 110, 55, 255);
+		return hovered ? IM_COL32(40, 95, 50, 255) : IM_COL32(32, 72, 40, 255);
+	}
+	if (held)
+		return ImGui::GetColorU32(ImGuiCol_FrameBgActive);
+	return ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
 }
 
 // a way of the tracks and the terrain as a card the width of the panel: the sketch on the left, the name and what it's for on
@@ -2207,7 +2214,13 @@ bool editor_mode::pending_sketch::height(double const X, double const Z, double 
 glm::dvec2 editor_mode::pending_sketch::edge_point(glm::dvec2 const &Low, glm::dvec2 const &High, int const side, double const along)
 {
 	auto const size{High - Low};
-	return side == 0 ? Low + glm::dvec2{size.x * along, 0.0} : side == 1 ? Low + glm::dvec2{size.x, size.y * along} : side == 2 ? High - glm::dvec2{size.x * along, 0.0} : High - glm::dvec2{size.x, size.y * along};
+	switch (side)
+	{
+	case 0: return Low + glm::dvec2{size.x * along, 0.0};
+	case 1: return Low + glm::dvec2{size.x, size.y * along};
+	case 2: return High - glm::dvec2{size.x * along, 0.0};
+	default: return High - glm::dvec2{size.x, size.y * along};
+	}
 }
 
 void editor_mode::pending_sketch::square(glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) const
@@ -5729,8 +5742,16 @@ void editor_mode::nmt_grade_share::curve_path(segment_data &path, std::optional<
 		return;
 	auto const chord{(path.points[segment_data::point::end].y - path.points[segment_data::point::start].y) / length};
 	// the grades along the path; an end with no track going on from it makes the curve even
-	auto first{before ? before->grade : after ? 2.0 * chord + after->grade : chord};
-	auto last{after ? -after->grade : before ? 2.0 * chord - before->grade : chord};
+	auto first{chord};
+	if (before)
+		first = before->grade;
+	else if (after)
+		first = 2.0 * chord + after->grade;
+	auto last{chord};
+	if (after)
+		last = -after->grade;
+	else if (before)
+		last = 2.0 * chord - before->grade;
 	auto const least_bare = [&chord](double const Grade) { return Grade + std::clamp(chord - Grade, -kBare, kBare); };
 	if (blades)
 	{

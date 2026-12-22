@@ -714,7 +714,9 @@ signal_head const *block_like(std::vector<signal_head> const &Heads, std::string
 // how far the template is from the one alike: of another mount, not its counterpart, with other lights
 int block_apart(signal_head const &head, signal_head const *like, std::string const &counterpart)
 {
-	return like == nullptr ? 0 : (head.mount != like->mount ? 4 : 0) + (head.name != counterpart ? 2 : 0) + (head.lamps != like->lamps ? 1 : 0);
+	if (like == nullptr)
+		return 0;
+	return (head.mount != like->mount ? 4 : 0) + (head.name != counterpart ? 2 : 0) + (head.lamps != like->lamps ? 1 : 0);
 }
 
 // the template of a block signal of the aspects wanted, Like: the one standing, empty for the one chosen in the Templates of the tool, taken
@@ -2064,7 +2066,13 @@ bool srk_tool::render_line_automatic(line_row const &row)
 bool srk_tool::render_line_kind(line_row const &row)
 {
 	auto changed{false};
-	auto const preview{row.legacy ? std::string{STR_C("of the scenery")} : row.why == block_reason::hand ? std::string{block_text(row.block)} : format(STR_C("%s, auto"), block_text(row.block))};
+	std::string preview;
+	if (row.legacy)
+		preview = STR_C("of the scenery");
+	else if (row.why == block_reason::hand)
+		preview = block_text(row.block);
+	else
+		preview = format(STR_C("%s, auto"), block_text(row.block));
 	ImGui::BeginDisabled(row.legacy);
 	if (ImGui::BeginCombo("##srkblock", preview.c_str()))
 	{
@@ -6228,7 +6236,14 @@ void srk_tool::canvas_plot::draw_paths() const
 			draw_path(index, kApproach, 2.0f);
 	for (std::size_t index = 0; index < layout.paths.size(); ++index)
 		if (auto const &path{layout.paths[index]}; false == path.approach || tool.m_circuit_of[index] >= 0)
-			draw_path(index, tool.m_circuit_of[index] >= 0 ? tool.m_circuits[tool.m_circuit_of[index]].colour : is_switch(*path.track) ? kSwitch : kPlain, 2.5f);
+		{
+			auto colour{kPlain};
+			if (tool.m_circuit_of[index] >= 0)
+				colour = tool.m_circuits[tool.m_circuit_of[index]].colour;
+			else if (is_switch(*path.track))
+				colour = kSwitch;
+			draw_path(index, colour, 2.5f);
+		}
 	for (auto const &tick : tool.m_ticks_drawn)
 	{
 		auto const at{screen_of(tick)};
@@ -6980,8 +6995,12 @@ void srk_tool::selftest_block_kind(std::string const &entry, std::string const &
 {
 	if (kind == "auto")
 		record_of_open().blocks.erase(entry);
+	else if (kind == "sbl4")
+		record_of_open().blocks[entry] = block_kind::four;
+	else if (kind == "sbl")
+		record_of_open().blocks[entry] = block_kind::three;
 	else
-		record_of_open().blocks[entry] = kind == "sbl4" ? block_kind::four : kind == "sbl" ? block_kind::three : block_kind::semi;
+		record_of_open().blocks[entry] = block_kind::semi;
 }
 
 void srk_tool::selftest_block_ways(std::string const &entry, std::string const &ways)
@@ -6999,8 +7018,13 @@ void srk_tool::selftest_block_ways(std::string const &entry, std::string const &
 
 void srk_tool::selftest_line(line_row const &row)
 {
+	char const *block{"semi"};
+	if (row.block == block_kind::four)
+		block = "sbl4";
+	else if (row.block == block_kind::three)
+		block = "sbl";
 	WriteLog(format("SELFTEST srkblock %s track %d %s to %s %.0f m blocks %zu: %s why %d own %d ways %d%s leftovers %zu legacy %d stops%s wrong%s", row.entry.c_str(), row.number, row.inbound ? "in" : "out", row.next.empty() ? "-" : row.next.c_str(), row.length, row.blocks,
-	                row.block == block_kind::four ? "sbl4" : row.block == block_kind::three ? "sbl" : "semi", static_cast<int>(row.why), static_cast<int>(row.own), row.both ? 2 : 1, row.both_hand ? " hand" : "", row.leftovers, row.legacy ? 1 : 0, stops_listed(row.stops).c_str(), stops_listed(row.wrong).c_str()));
+	                block, static_cast<int>(row.why), static_cast<int>(row.own), row.both ? 2 : 1, row.both_hand ? " hand" : "", row.leftovers, row.legacy ? 1 : 0, stops_listed(row.stops).c_str(), stops_listed(row.wrong).c_str()));
 }
 
 void srk_tool::selftest_block(std::istringstream &Words)
