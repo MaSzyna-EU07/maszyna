@@ -891,6 +891,233 @@ int editor_mode::infra_bound_count() const
 	return static_cast<int>(std::ranges::count_if(m_bindings, [](infra::binding const &Binding) { return false == Binding.adopted; }));
 }
 
+namespace
+{
+
+// the paths of the scope: an index of them, their names and the parts of them along the run of a path which reads an object
+struct scope_paths
+{
+	track_index index;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
+	std::unordered_set<TTrack const *> scope;
+	std::unordered_map<TTrack *, std::vector<track_area>> threads;
+
+	std::vector<track_area> const &thread_of(TTrack *Reader)
+	{
+		auto found{threads.find(Reader)};
+		if (found != threads.end())
+			return found->second;
+		std::vector<track_area> areas;
+		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
+			if (scope.count(span.track) > 0 && std::none_of(areas.begin(), areas.end(), [&](track_area const &Area) { return Area.track == span.track; }))
+				areas.push_back(area_of(*span.track));
+		return threads.emplace(Reader, std::move(areas)).first->second;
+	}
+};
+
+} // namespace
+
+// the objects standing by the paths of the scope being looked for
+struct editor_mode::infra_recognition
+{
+	editor_mode &mode;
+	infra_window &state;
+	double const corridor;
+
+	// an object looked at: the points which define it, the place of the scope nearest to it
+	struct finding
+	{
+		infra::binding Binding;
+		double Reach;
+		std::vector<glm::dvec3> points{};
+		infra_candidate candidate{};
+		infra::station geometric{};
+		bool nearby{false};
+	};
+
+	static void take_reader(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found, infra::station &station);
+	bool bind_read(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found);
+	static bool bind_nearest(scope_paths const &paths, finding &found);
+	void add(scope_paths &paths, event_links const &links, infra::binding Binding, std::string_view const Reason, double const Reach);
+	void add_models(scope_paths &paths, event_links const &links);
+	void add_includes(scope_paths &paths, event_links const &links);
+	void add_traction(scope_paths &paths, event_links const &links);
+	void add_logic(scope_paths &paths, event_links const &links);
+};
+
+// of the paths reading the object the one whose run passes the nearest to it, station: the place on it
+void editor_mode::infra_recognition::take_reader(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found, infra::station &station)
+{
+	auto best{-1.0};
+	for (auto const &reader : readers)
+	{
+		infra::station at;
+		auto const &thread{paths.thread_of(reader.track)};
+		if (false == nearest_beside(thread, found.points.front(), std::max(found.Reach, 25.0), at))
+			continue;
+		auto const distance{plan_distance(infra::frame_at(at).point, found.points.front())};
+		if (best < 0.0 || distance < best)
+		{
+			best = distance;
+			station = at;
+			found.candidate.reader = reader.track;
+			found.candidate.event = reader.event;
+			found.candidate.cell = reader.cell;
+			found.candidate.loose = reader.loose;
+		}
+	}
+}
+
+// the object bound to the path which reads it; false when that one is elsewhere
+bool editor_mode::infra_recognition::bind_read(scope_paths &paths, std::vector<cell_reader> const &readers, finding &found)
+{
+	infra::station station;
+	take_reader(paths, readers, found, station);
+	if (found.candidate.reader == nullptr)
+	{
+		state.elsewhere += found.nearby ? 1 : 0;
+		return false;
+	}
+	auto const &thread{paths.thread_of(found.candidate.reader)};
+	if (found.nearby && found.geometric.track != station.track && std::none_of(thread.begin(), thread.end(), [&](track_area const &Area) { return Area.track == found.geometric.track; }))
+	{
+		found.candidate.nearer = found.geometric.track;
+		found.candidate.nearer_foot = infra::frame_at(found.geometric).point;
+	}
+	found.Binding.anchors.push_back(infra::make_anchor(station, found.points.front()));
+	if (found.Binding.group == infra::category::other && found.Binding.type != infra::kind::memcell)
+		found.Binding.group = infra::category::signal;
+	return true;
+}
+
+// the points of the object bound to the paths nearest to them; false when one of them has none
+bool editor_mode::infra_recognition::bind_nearest(scope_paths const &paths, finding &found)
+{
+	for (auto const &point : found.points)
+	{
+		infra::station station;
+		if (false == paths.index.nearest(point, found.Reach, station))
+			return false;
+		found.Binding.anchors.push_back(infra::make_anchor(station, point));
+	}
+	return true;
+}
+
+void editor_mode::infra_recognition::add(scope_paths &paths, event_links const &links, infra::binding Binding, std::string_view const Reason, double const Reach)
+{
+	finding found{std::move(Binding), Reach};
+	std::optional<double> yaw;
+	if (false == object_points(found.Binding, found.points, yaw))
+		return;
+	auto const cells{found.points.size() == 1 ? links.cells_of(found.Binding) : std::vector<TMemCell *>{}};
+	auto const readers{links.readers_of(cells)};
+	found.nearby = paths.index.nearest(found.points.front(), Reach, found.geometric);
+	if (false == readers.empty())
+	{
+		if (false == bind_read(paths, readers, found))
+			return;
+	}
+	else
+	{
+		if (false == bind_nearest(paths, found))
+			return;
+		found.candidate.unread = (false == cells.empty() && found.Binding.type != infra::kind::memcell && found.Binding.group == infra::category::signal);
+	}
+	if (std::abs(found.Binding.anchors.front().height) > 40.0)
+		return;
+	found.Binding.turns = yaw.has_value() && found.Binding.type != infra::kind::traction;
+	if (found.Binding.turns)
+		found.Binding.yaw = turn_of(found.Binding, *yaw);
+	found.Binding.label = object_label(found.Binding);
+	found.candidate.offset = found.Binding.anchors.front().offset;
+	found.candidate.reason = Reason;
+	auto const *existing{mode.infra_find(found.Binding)};
+	found.candidate.bound = (existing != nullptr && false == existing->adopted);
+	found.candidate.chosen = (false == found.candidate.bound && found.Binding.group != infra::category::other && found.Binding.group != infra::category::environment);
+	found.candidate.binding = std::move(found.Binding);
+	state.read += found.candidate.reader != nullptr ? 1 : 0;
+	state.overruled += found.candidate.nearer != nullptr ? 1 : 0;
+	state.unread += found.candidate.unread ? 1 : 0;
+	state.candidates.push_back(std::move(found.candidate));
+}
+
+void editor_mode::infra_recognition::add_models(scope_paths &paths, event_links const &links)
+{
+	for (auto *model : simulation::Instances.sequence())
+	{
+		// models of the includes follow along with their include
+		if (model == nullptr || model->from_template() || model->Model() == nullptr)
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::model;
+		binding.node = model;
+		binding.group = infra::classify(model->Model()->NameGet() + ' ' + model->name(), state.rules);
+		add(paths, links, binding, binding.group == infra::category::other ? STR("nearby, no rule matches the file name") : STR("the file name matches a rule"), corridor);
+	}
+}
+
+void editor_mode::infra_recognition::add_includes(scope_paths &paths, event_links const &links)
+{
+	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
+	{
+		include_place place;
+		if (false == include_place_of(handle, place))
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::include;
+		binding.include = handle;
+		// the kind the description of the template names, else by the rules
+		if (auto const named{infra::category_named(place.category)})
+		{
+			binding.group = *named;
+			add(paths, links, binding, STR("the description of the template says what it is"), corridor);
+			continue;
+		}
+		binding.group = infra::classify(place.file + ' ' + place.description, state.rules);
+		add(paths, links, binding, binding.group == infra::category::other ? STR("nearby, no rule matches the template or its description") : STR("the template or its description matches a rule"), corridor);
+	}
+}
+
+void editor_mode::infra_recognition::add_traction(scope_paths &paths, event_links const &links)
+{
+	for (auto *piece : simulation::Traction.sequence())
+	{
+		if (piece == nullptr || piece->from_template())
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::traction;
+		binding.node = piece;
+		binding.group = infra::category::catenary;
+		add(paths, links, binding, STR("wire over the track"), corridor);
+	}
+}
+
+// the memory cells and the event launchers
+void editor_mode::infra_recognition::add_logic(scope_paths &paths, event_links const &links)
+{
+	for (auto *memcell : simulation::Memory.sequence())
+	{
+		if (memcell == nullptr || memcell->from_template())
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::memcell;
+		binding.node = memcell;
+		binding.group = infra::category::logic;
+		auto const named{false == memcell->asTrackName.empty() && paths.names.count(memcell->asTrackName) > 0};
+		add(paths, links, binding, named ? format(STR_C("names the path %s"), memcell->asTrackName.c_str()) : STR("nearby"), named ? std::max(corridor, 50.0) : corridor);
+	}
+	for (auto *launcher : simulation::Events.launchers())
+	{
+		if (launcher == nullptr || launcher->from_template())
+			continue;
+		infra::binding binding;
+		binding.type = infra::kind::launcher;
+		binding.node = launcher;
+		binding.group = infra::category::logic;
+		add(paths, links, binding, STR("nearby"), corridor);
+	}
+}
+
 void editor_mode::infra_recognize()
 {
 	auto &state{m_infra};
@@ -909,165 +1136,21 @@ void editor_mode::infra_recognize()
 	state.overruled = 0;
 	state.unread = 0;
 	state.elsewhere = 0;
-	track_index index;
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> names;
-	std::unordered_set<TTrack const *> const scope(state.tracks.begin(), state.tracks.end());
+	scope_paths paths;
+	paths.scope.insert(state.tracks.begin(), state.tracks.end());
 	for (auto *track : state.tracks)
 	{
-		index.add(*track);
+		paths.index.add(*track);
 		if (false == track->name().empty() && track->name() != "none")
-			names.insert(track->name());
+			paths.names.insert(track->name());
 	}
 	Live.refresh();
 	event_links const links;
-	std::unordered_map<TTrack *, std::vector<track_area>> threads;
-	auto const thread_of = [&](TTrack *Reader) -> std::vector<track_area> const & {
-		auto found{threads.find(Reader)};
-		if (found != threads.end())
-			return found->second;
-		std::vector<track_area> areas;
-		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
-			if (scope.count(span.track) > 0 && std::none_of(areas.begin(), areas.end(), [&](track_area const &Area) { return Area.track == span.track; }))
-				areas.push_back(area_of(*span.track));
-		return threads.emplace(Reader, std::move(areas)).first->second;
-	};
-
-	auto const corridor{static_cast<double>(state.corridor)};
-	auto const add = [&](infra::binding Binding, std::string_view const Reason, double const Reach) {
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (false == object_points(Binding, points, yaw))
-			return;
-		infra_candidate candidate;
-		auto const cells{points.size() == 1 ? links.cells_of(Binding) : std::vector<TMemCell *>{}};
-		auto const readers{links.readers_of(cells)};
-		infra::station geometric;
-		auto const nearby{index.nearest(points.front(), Reach, geometric)};
-		if (false == readers.empty())
-		{
-			auto best{-1.0};
-			infra::station station;
-			for (auto const &reader : readers)
-			{
-				infra::station at;
-				auto const &thread{thread_of(reader.track)};
-				if (false == nearest_beside(thread, points.front(), std::max(Reach, 25.0), at))
-					continue;
-				auto const distance{plan_distance(infra::frame_at(at).point, points.front())};
-				if (best < 0.0 || distance < best)
-				{
-					best = distance;
-					station = at;
-					candidate.reader = reader.track;
-					candidate.event = reader.event;
-					candidate.cell = reader.cell;
-					candidate.loose = reader.loose;
-				}
-			}
-			if (candidate.reader == nullptr)
-			{
-				state.elsewhere += nearby ? 1 : 0;
-				return;
-			}
-			auto const &thread{thread_of(candidate.reader)};
-			if (nearby && geometric.track != station.track && std::none_of(thread.begin(), thread.end(), [&](track_area const &Area) { return Area.track == geometric.track; }))
-			{
-				candidate.nearer = geometric.track;
-				candidate.nearer_foot = infra::frame_at(geometric).point;
-			}
-			Binding.anchors.push_back(infra::make_anchor(station, points.front()));
-			if (Binding.group == infra::category::other && Binding.type != infra::kind::memcell)
-				Binding.group = infra::category::signal;
-		}
-		else
-		{
-			for (auto const &point : points)
-			{
-				infra::station station;
-				if (false == index.nearest(point, Reach, station))
-					return;
-				Binding.anchors.push_back(infra::make_anchor(station, point));
-			}
-			candidate.unread = (false == cells.empty() && Binding.type != infra::kind::memcell && Binding.group == infra::category::signal);
-		}
-		if (std::abs(Binding.anchors.front().height) > 40.0)
-			return;
-		Binding.turns = yaw.has_value() && Binding.type != infra::kind::traction;
-		if (Binding.turns)
-			Binding.yaw = turn_of(Binding, *yaw);
-		Binding.label = object_label(Binding);
-		candidate.offset = Binding.anchors.front().offset;
-		candidate.reason = Reason;
-		auto const *existing{infra_find(Binding)};
-		candidate.bound = (existing != nullptr && false == existing->adopted);
-		candidate.chosen = (false == candidate.bound && Binding.group != infra::category::other && Binding.group != infra::category::environment);
-		candidate.binding = std::move(Binding);
-		state.read += candidate.reader != nullptr ? 1 : 0;
-		state.overruled += candidate.nearer != nullptr ? 1 : 0;
-		state.unread += candidate.unread ? 1 : 0;
-		state.candidates.push_back(std::move(candidate));
-	};
-
-	for (auto *model : simulation::Instances.sequence())
-	{
-		// models of the includes follow along with their include
-		if (model == nullptr || model->from_template() || model->Model() == nullptr)
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::model;
-		binding.node = model;
-		binding.group = infra::classify(model->Model()->NameGet() + ' ' + model->name(), state.rules);
-		add(binding, binding.group == infra::category::other ? STR("nearby, no rule matches the file name") : STR("the file name matches a rule"), corridor);
-	}
-	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count(); ++handle)
-	{
-		include_place place;
-		if (false == include_place_of(handle, place))
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::include;
-		binding.include = handle;
-		// the kind the description of the template names, else by the rules
-		if (auto const named{infra::category_named(place.category)})
-		{
-			binding.group = *named;
-			add(binding, STR("the description of the template says what it is"), corridor);
-			continue;
-		}
-		binding.group = infra::classify(place.file + ' ' + place.description, state.rules);
-		add(binding, binding.group == infra::category::other ? STR("nearby, no rule matches the template or its description") : STR("the template or its description matches a rule"), corridor);
-	}
-	for (auto *piece : simulation::Traction.sequence())
-	{
-		if (piece == nullptr || piece->from_template())
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::traction;
-		binding.node = piece;
-		binding.group = infra::category::catenary;
-		add(binding, STR("wire over the track"), corridor);
-	}
-	for (auto *memcell : simulation::Memory.sequence())
-	{
-		if (memcell == nullptr || memcell->from_template())
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::memcell;
-		binding.node = memcell;
-		binding.group = infra::category::logic;
-		auto const named{false == memcell->asTrackName.empty() && names.count(memcell->asTrackName) > 0};
-		add(binding, named ? format(STR_C("names the path %s"), memcell->asTrackName.c_str()) : STR("nearby"), named ? std::max(corridor, 50.0) : corridor);
-	}
-	for (auto *launcher : simulation::Events.launchers())
-	{
-		if (launcher == nullptr || launcher->from_template())
-			continue;
-		infra::binding binding;
-		binding.type = infra::kind::launcher;
-		binding.node = launcher;
-		binding.group = infra::category::logic;
-		add(binding, STR("nearby"), corridor);
-	}
+	infra_recognition recognition{*this, state, static_cast<double>(state.corridor)};
+	recognition.add_models(paths, links);
+	recognition.add_includes(paths, links);
+	recognition.add_traction(paths, links);
+	recognition.add_logic(paths, links);
 	std::ranges::stable_sort(state.candidates, [](infra_candidate const &A, infra_candidate const &B) { return A.binding.group < B.binding.group; });
 	state.status = format(STR_C("%d object(s) found along %d path(s)"), static_cast<int>(state.candidates.size()), static_cast<int>(state.tracks.size()));
 	if (state.elsewhere > 0)

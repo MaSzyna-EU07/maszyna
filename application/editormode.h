@@ -810,6 +810,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct infra_sketch; // what draw_infra_overlay() draws with
 	struct point_gathering; // what infra_adopt() gathers the point objects with
 	struct point_object;
+	struct infra_recognition; // what infra_recognize() looks for the objects with
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
 	void nmt_auto_queue();
 	void nmt_auto_begin();
