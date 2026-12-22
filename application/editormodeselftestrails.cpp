@@ -918,15 +918,12 @@ space_head head_at(space_rail const &Rail, space_piece const &Part, double const
 // whether the head of a rail covers a point out from its gauge line, past its rounded shoulder and the tolerance
 bool covers(space_rail const &Rail, double const D, double const L, double const tolerance)
 {
-	for (auto const &part : Rail.pieces)
-	{
+	return std::ranges::any_of(Rail.pieces, [&Rail, D, L, tolerance](space_piece const &part) {
 		if (D < part.from || D > part.to)
-			continue;
+			return false;
 		auto const head{head_at(Rail, part, D)};
-		if (L > head.low + tolerance && L < std::min(head.high, head.offset + Rail.size.head - Rail.size.shoulder) - tolerance)
-			return true;
-	}
-	return false;
+		return L > head.low + tolerance && L < std::min(head.high, head.offset + Rail.size.head - Rail.size.shoulder) - tolerance;
+	});
 }
 
 // the parts near an obtuse crossing of either rail are designed to meet
