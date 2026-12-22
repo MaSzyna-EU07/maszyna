@@ -3899,6 +3899,30 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void selftest_bend_set(sweep_node const &sweep, selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
 	void selftest_bend_probe() const;
 	void selftest_lineside(std::istringstream &words);
+	static std::string selftest_signal_template_text(signal_template const &item);
+	std::string selftest_signal_placed() const;
+	void selftest_signal_templates(std::istringstream &words);
+	void selftest_signal_aspect(std::istringstream &words);
+	signal_standing const *selftest_signal_named(std::string const &Name) const;
+	bool selftest_signal_spot(selftest_value_map &values, signal_template const &Template, int const Facing, int const Side, signal_spot &Spot) const;
+	void selftest_signal_choose(signal_template const &item);
+	void selftest_signal_snap(signal_spot &spot) const;
+	void selftest_signal_place(selftest_value_map &values);
+	void selftest_signal_move(selftest_value_map &values);
+	void selftest_signal_turn(std::string const &command, selftest_value_map &values);
+	void selftest_signal_select(std::string const &command, selftest_value_map &values);
+	void selftest_signal_indicator(std::string const &command, selftest_value_map &values);
+	void selftest_signal_indicators(std::string const &command, std::string const &name) const;
+	void selftest_signal_across(std::string const &command, selftest_value_map &values);
+	bool selftest_signal_read_change(std::string const &command, selftest_value_map &values, signal_standing const &standing);
+	void selftest_signal_read(std::string const &command, selftest_value_map &values);
+	void selftest_signal_delete(selftest_value_map &values);
+	void selftest_signal_gizmo(selftest_value_map &values);
+	void selftest_signal_rename(selftest_value_map &values);
+	std::string selftest_signal_reading(signal_standing const &standing) const;
+	void selftest_signal_probe(signal_standing const &standing);
+	void selftest_signal_probes(selftest_value_map &values);
+	void selftest_signal_run(std::string const &command, selftest_value_map &values);
 	// a value typed during a gesture, taken instead of the one the cursor gives
 	std::string m_typed;
 	// what the typed value sets in the gesture under way, nullptr when the gesture takes none
