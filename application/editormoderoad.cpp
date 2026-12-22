@@ -320,15 +320,8 @@ void renderCrossingCell(TMemCell &Cell, roadpoint_node const &Point)
 
 }
 
-void editor_mode::update_road_tool()
+void editor_mode::road_forget_removed()
 {
-	{
-		// an Alt+drag of the heights is dropped once the window, the tool or the work area isn't its own any more, or its
-		// release went elsewhere
-		auto &lift{m_roadtool};
-		if (lift.lifting && (false == lift.window || lift.tool != 0 || ui()->mode() == nodebank_panel::TRACK || false == ImGui::IsMouseDown(ImGuiMouseButton_Left)))
-			lift.lifting = false;
-	}
 	auto &tool{m_roadtool};
 	if (tool.selected != nullptr && tool.selected->m_editorremoved)
 		tool.selected = nullptr;
@@ -343,6 +336,19 @@ void editor_mode::update_road_tool()
 		tool.branchjunction = nullptr;
 		tool.chain = false;
 	}
+}
+
+void editor_mode::update_road_tool()
+{
+	{
+		// an Alt+drag of the heights is dropped once the window, the tool or the work area isn't its own any more, or its
+		// release went elsewhere
+		auto &lift{m_roadtool};
+		if (lift.lifting && (false == lift.window || lift.tool != 0 || ui()->mode() == nodebank_panel::TRACK || false == ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+			lift.lifting = false;
+	}
+	auto &tool{m_roadtool};
+	road_forget_removed();
 	// so are the points whose pieces were removed or changed behind the back of the selection
 	std::erase_if(tool.points, [](glm::dvec3 const &Point) { return editor_road::ends_at(Point).empty(); });
 	tool.plan = road_plan{};

@@ -4302,6 +4302,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_lift_start();
 	void road_lift_finish();
 	double road_lift_offset() const;
+	// parts of the road, the sweep and the turntable tools: of their windows, their clicks and what they draw over the view
+	// what's selected in the road tool, and what a road was to be led out of, forgotten once it's removed
+	void road_forget_removed();
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
