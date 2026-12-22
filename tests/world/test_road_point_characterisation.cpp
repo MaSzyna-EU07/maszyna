@@ -258,7 +258,7 @@ std::vector<roadpoint_node::vehicle_data> vehicle_kinds(std::vector<std::string>
 std::string spawn_report(std::string const &What, roadpoint_node &Spawn)
 {
 	Spawn.prepare();
-	return std::format("{}: {} vehicles, {} waiting, ", What, Spawn.vehicles(), Spawn.waiting()) + ties_of(Spawn);
+	return std::format("{}: {} vehicles, {} waiting, {}", What, Spawn.vehicles(), Spawn.waiting(), ties_of(Spawn));
 }
 
 std::string traffic_of(roadpoint_node const &Spawn, double const Time)
@@ -324,7 +324,7 @@ std::string traffic_run(int const Seed, int const Steps)
 		State.count = 1 + draw.below(5);
 		State.vehicles = vehicle_kinds({"star", "smoky", "driverless", "broken", "missing"});
 	})};
-	auto text{std::format("run {}: ", Seed) + spawn_report("prepared", spawn)};
+	auto text{std::format("run {}: {}", Seed, spawn_report("prepared", spawn))};
 	for (auto step = 1; step <= Steps; ++step)
 	{
 		stir_traffic(draw, lanes);

@@ -162,7 +162,7 @@ std::string converted(std::string const &Text)
 	std::string message;
 	auto const done{scene::terrain_file::convert(textfile, binaryfile, &message)};
 	std::filesystem::remove(textfile);
-	auto text{std::format("  {}: {}\n", done ? "done" : "failed", placeless(message)) + test::take_journal()};
+	auto text{std::format("  {}: {}\n{}", done ? "done" : "failed", placeless(message), test::take_journal())};
 	if (done)
 	{
 		text += file_written(content_of(binaryfile));
@@ -210,7 +210,7 @@ std::string triangles_read(bool const Whole)
 		    triangles += "\n";
 	    },
 	    &message, &text)};
-	return std::format("{}{}: {}, {} seen\n", done ? "done" : "failed", text ? " of the text" : "", message, count) + (Whole ? triangles : "");
+	return std::format("{}{}: {}, {} seen\n{}", done ? "done" : "failed", text ? " of the text" : "", message, count, Whole ? triangles : "");
 }
 
 std::string shape_loaded(scene::shape_node const &Shape)
@@ -458,7 +458,7 @@ TEST_CASE("terrain file: what is written of a text")
 	std::string text;
 	for (auto const &[name, source] : examples)
 	{
-		text += std::format("{}\n", name) + converted(source);
+		text += std::format("{}\n{}", name, converted(source));
 	}
 	Global.world_binary = true; // the scene has no end
 	text += "beyond the square, where there is a scene\n" + converted("origin 260000 0 0\n" + plain);
@@ -496,7 +496,7 @@ TEST_CASE("terrain file: the triangles read of the file")
 			keep(binaryfile, patched(content, place, value));
 			wrong.add(place, triangles_read(false));
 		}
-		text += std::format("with {:x} in it\n", value) + wrong.text();
+		text += std::format("with {:x} in it\n{}", value, wrong.text());
 	}
 	test::check_golden_text("terrain_triangles", text);
 }
@@ -567,9 +567,9 @@ TEST_CASE("terrain file: a damaged file going into the sections")
 			keep(binaryfile, patched(content, place, value));
 			scene::basic_region region;
 			scene::terrain_file::attach(binaryfile, region, false);
-			wrong.add(place, std::format("{} vertices\n", vertices_of(region)) + placeless(test::take_journal()));
+			wrong.add(place, std::format("{} vertices\n{}", vertices_of(region), placeless(test::take_journal())));
 		}
-		text += std::format("with {:x} in it\n", value) + wrong.text();
+		text += std::format("with {:x} in it\n{}", value, wrong.text());
 	}
 	test::check_golden_text("terrain_damaged", text);
 }
@@ -581,7 +581,10 @@ TEST_CASE("terrain file: files of random texts")
 	test::Draw draw{20261222U};
 	for (auto run{0}; run < test::runs(6, 1500); ++run)
 	{
-		text += std::format("text {}\n", run) + converted(random_text(draw)) + triangles_read(true) + loaded(false);
+		// one after another, as the compilers go through the arguments of a call each in its own order
+		auto const file{converted(random_text(draw))};
+		auto const triangles{triangles_read(true)};
+		text += std::format("text {}\n{}{}{}", run, file, triangles, loaded(false));
 		Global.CreateSwitchTrackbeds = draw.one_in(2);
 		text += loaded(draw.one_in(4));
 		Global.CreateSwitchTrackbeds = false;

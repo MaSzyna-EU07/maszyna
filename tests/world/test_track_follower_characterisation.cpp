@@ -337,7 +337,7 @@ std::string yard_run(std::uint32_t const Seed, int const Steps)
 		auto const distance{draw.between(-40.0, 70.0)};
 		for (std::size_t idx = 0; idx < axles.size(); ++idx)
 		{
-			text += std::format("{} ", idx) + moved(*axles[idx], distance, idx % 2 == 0);
+			text += std::format("{} {}", idx, moved(*axles[idx], distance, idx % 2 == 0));
 		}
 	}
 	test::uncouple_all();
@@ -459,9 +459,11 @@ TEST_CASE("axle: over the crossroads after the other axle of the vehicle and the
 		for (auto *ahead : {&second.object().Axle1, &first.object().Axle0, &third.object().Axle1})
 		{
 			ahead->Place(crossing.crossing, way, 4.0, 1.0, 0, 0);
-			text += std::format("another axle on {}, ", ahead->Path()) + crossed(crossing, second.object().Axle0, second, end, 1);
+			auto path{ahead->Path()}; // before the other axle moves
+			text += std::format("another axle on {}, {}", path, crossed(crossing, second.object().Axle0, second, end, 1));
 			ahead->Place(crossing.crossing, -way, 4.0, -1.0, 0, 0);
-			text += std::format("another axle on {}, ", ahead->Path()) + crossed(crossing, second.object().Axle0, second, end, -2);
+			path = ahead->Path();
+			text += std::format("another axle on {}, {}", path, crossed(crossing, second.object().Axle0, second, end, -2));
 			ahead->Detach();
 		}
 	}

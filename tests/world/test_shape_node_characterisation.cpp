@@ -126,7 +126,7 @@ TEST_CASE("shape node: made of a submodel")
 				some.indices.push_back(static_cast<gfx::basic_index>(draw.below(3 * count)));
 			}
 		}
-		text += std::format("random {}\n", run) + converted(some, draw.one_in(3) ? "glass" : "stone");
+		text += std::format("random {}\n{}", run, converted(some, draw.one_in(3) ? "glass" : "stone"));
 	}
 	test::check_golden_text("shape_converted", text);
 }
