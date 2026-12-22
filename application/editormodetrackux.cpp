@@ -232,6 +232,79 @@ void editor_mode::update_track_hover()
 	m_hover = found;
 }
 
+// the lines of the tracks as they are drawn over the view, all of one kind
+struct editor_mode::track_pen
+{
+	screen_projection const &projection;
+	ImDrawList *drawlist;
+	double metres;
+	track_colouring colouring;
+	bool rails;
+	ImU32 plain;
+	float width;
+	std::vector<glm::dvec3> points;
+
+	ImU32 colour_of(segment_data const &path, double const velocity) const
+	{
+		if (colouring == track_colouring::radius)
+		{
+			auto const radius{::track_mode::piece_plan_radius(path)};
+			return radius >= 0.5 ? band_colour(kRadiusBands, radius) : kUncoloured;
+		}
+		if (colouring == track_colouring::speed)
+			return velocity > 0.0 ? band_colour(kSpeedBands, velocity) : kUncoloured;
+		return plain;
+	}
+	int steps(bezier const &curve) const
+	{
+		auto const length{curve.plan_length(4)};
+		auto const fewest{colouring == track_colouring::grade ? std::clamp(static_cast<int>(length / 10.0), 1, 8) : 1};
+		return std::clamp(static_cast<int>(length / std::max(metres, 0.5) / 8.0), fewest, rails ? 128 : 32);
+	}
+	// both rails of the path
+	void draw_rails(bezier const &curve, int const count, double const gauge, ImU32 const colour)
+	{
+		points.clear();
+		for (int k = 0; k <= count; ++k)
+			points.push_back(curve.point(static_cast<double>(k) / count));
+		auto const half{(gauge + 0.07) * 0.5};
+		auto const across = [this, half](std::size_t const K) {
+			auto const along{points[std::min(K + 1, points.size() - 1)] - points[K > 0 ? K - 1 : 0]};
+			auto const normal{glm::dvec3{-along.z, 0.0, along.x}};
+			auto const size{glm::length(normal)};
+			return size > 1e-9 ? normal * (half / size) : glm::dvec3{0.0};
+		};
+		for (auto const side : {-1.0, 1.0})
+			for (std::size_t k = 1; k < points.size(); ++k)
+				projection.line(drawlist, points[k - 1] + across(k - 1) * side, points[k] + across(k) * side, colour, width);
+	}
+	// the path as one line, its pieces in the colours of their grades where these are shown
+	void draw_line(bezier const &curve, int const count, ImU32 colour) const
+	{
+		auto previous{curve.point(0.0)};
+		for (int k = 1; k <= count; ++k)
+		{
+			auto const next{curve.point(static_cast<double>(k) / count)};
+			if (colouring == track_colouring::grade)
+			{
+				auto const run{geometry::plan_distance(previous, next)};
+				colour = run > 1e-3 ? band_colour(kGradeBands, std::abs(next.y - previous.y) / run * 1000.0) : kUncoloured;
+			}
+			projection.line(drawlist, previous, next, colour, width);
+			previous = next;
+		}
+	}
+	void draw(TTrack const &track, segment_data const &path, bezier const &curve, double const velocity)
+	{
+		auto const colour{colour_of(path, velocity)};
+		auto const count{steps(curve)};
+		if (rails && track.fTrackWidth / metres > 6.0)
+			draw_rails(curve, count, track.fTrackWidth, colour);
+		else
+			draw_line(curve, count, colour);
+	}
+};
+
 void editor_mode::draw_track_lines() const
 {
 	auto const metres{ortho_metres_per_pixel()};
@@ -244,10 +317,10 @@ void editor_mode::draw_track_lines() const
 	screen_projection const projection;
 	glm::dvec2 const centre{Global.pCamera.Pos.x, Global.pCamera.Pos.z};
 	auto const reach{Global.EditorOrtho ? 0.5 * metres * std::hypot(static_cast<double>(io.DisplaySize.x), static_cast<double>(io.DisplaySize.y)) : kColouredReach};
-	auto const width{rails ? std::max(2.0f, static_cast<float>(0.07 / metres)) : colouring == track_colouring::plain ? 1.5f : 3.0f};
-	auto const railcolour{EditorSettings.top_rails()};
-	std::vector<glm::dvec3> points;
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	auto width{rails ? std::max(2.0f, static_cast<float>(0.07 / metres)) : 1.5f};
+	if (colouring != track_colouring::plain)
+		width = 3.0f;
+	track_pen pen{projection, ImGui::GetBackgroundDrawList(ImGui::GetMainViewport()), metres, colouring, rails, rails ? EditorSettings.top_rails() : IM_COL32(235, 235, 235, 150), width, {}};
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track))
@@ -258,45 +331,7 @@ void editor_mode::draw_track_lines() const
 			bezier const curve{path};
 			if (false == plan_near(curve, centre, reach))
 				continue;
-			auto colour{rails ? railcolour : IM_COL32(235, 235, 235, 150)};
-			if (colouring == track_colouring::radius)
-			{
-				auto const radius{::track_mode::piece_plan_radius(path)};
-				colour = radius >= 0.5 ? band_colour(kRadiusBands, radius) : kUncoloured;
-			}
-			else if (colouring == track_colouring::speed)
-				colour = velocity > 0.0 ? band_colour(kSpeedBands, velocity) : kUncoloured;
-			auto const length{curve.plan_length(4)};
-			auto const count{std::clamp(static_cast<int>(length / std::max(metres, 0.5) / 8.0), colouring == track_colouring::grade ? std::clamp(static_cast<int>(length / 10.0), 1, 8) : 1, rails ? 128 : 32)};
-			if (rails && track->fTrackWidth / metres > 6.0)
-			{
-				points.clear();
-				for (int k = 0; k <= count; ++k)
-					points.push_back(curve.point(static_cast<double>(k) / count));
-				auto const half{(track->fTrackWidth + 0.07) * 0.5};
-				auto const across = [&](std::size_t const K) {
-					auto const along{points[std::min(K + 1, points.size() - 1)] - points[K > 0 ? K - 1 : 0]};
-					auto const normal{glm::dvec3{-along.z, 0.0, along.x}};
-					auto const size{glm::length(normal)};
-					return size > 1e-9 ? normal * (half / size) : glm::dvec3{0.0};
-				};
-				for (auto const side : {-1.0, 1.0})
-					for (std::size_t k = 1; k < points.size(); ++k)
-						projection.line(drawlist, points[k - 1] + across(k - 1) * side, points[k] + across(k) * side, colour, width);
-				continue;
-			}
-			auto previous{curve.point(0.0)};
-			for (int k = 1; k <= count; ++k)
-			{
-				auto const next{curve.point(static_cast<double>(k) / count)};
-				if (colouring == track_colouring::grade)
-				{
-					auto const run{geometry::plan_distance(previous, next)};
-					colour = run > 1e-3 ? band_colour(kGradeBands, std::abs(next.y - previous.y) / run * 1000.0) : kUncoloured;
-				}
-				projection.line(drawlist, previous, next, colour, width);
-				previous = next;
-			}
+			pen.draw(*track, path, curve, velocity);
 		}
 	}
 }

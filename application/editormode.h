@@ -3806,6 +3806,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool switch_intent(track_intent &intent, glm::dvec3 const &ground, TTrack *selected);
 	bool fouling_intent(track_intent &intent);
 	bool hover_intent(track_intent &intent) const;
+	struct track_pen;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
