@@ -2576,7 +2576,7 @@ editor_mode::signal_standing const *editor_mode::orphan_reader(orphan_takeover &
 		Takeover.signals = signal_standing_now();
 		for (auto const &standing : Takeover.signals)
 			if (false == standing.read.empty())
-				Takeover.readers.emplace(ToLower(standing.read), &standing);
+				Takeover.readers.try_emplace(ToLower(standing.read), &standing);
 	}
 	auto const found{Takeover.readers.find(Name)};
 	return found != Takeover.readers.end() ? found->second : nullptr;
