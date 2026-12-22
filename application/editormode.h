@@ -2714,6 +2714,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First);
 	struct straights_drawing;
 	void reshape_design(double const Radius);
+	bool start_straight_drag(editor_track::straight const &line);
+	std::function<glm::dvec3(glm::dvec3 const &)> straight_shift(glm::dvec3 const &moved) const;
+	std::function<glm::dvec3(glm::dvec3 const &)> straight_swing(glm::dvec3 moved) const;
+	void drag_straight_to(glm::dvec3 const &handled);
+	void finish_straight_drag();
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;

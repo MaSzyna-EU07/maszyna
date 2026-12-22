@@ -651,6 +651,135 @@ void editor_mode::straights_apply(std::vector<editor_track::straight> const &Lin
 	straight_refresh();
 }
 
+// false where the tracks can't be changed
+bool editor_mode::start_straight_drag(editor_track::straight const &line)
+{
+	auto &state{m_straights};
+	std::vector<editor_track::straight> lines;
+	if (in_straight_set(line))
+	{
+		for (auto const &member : state.set)
+			if (false == member.tracks.empty())
+				lines.push_back(editor_track::find_straight(*member.tracks.front(), state.tolerance));
+	}
+	else
+	{
+		lines.push_back(line);
+	}
+	state.fitting = lines.size() == 1 && start_curve_fit(line, state.handle);
+	auto const tracks{state.fitting ? std::vector<TTrack *>{} : editor_track::straight_affected(lines)};
+	if (false == tracks_editable(tracks, state.status))
+	{
+		refused(state.status);
+		state.fitting = false;
+		return false;
+	}
+	state.dragging = true;
+	state.drag_line = line;
+	state.drag_lines = lines;
+	state.drag_states.clear();
+	for (auto *track : tracks)
+		state.drag_states.emplace_back(track, editor_track::capture(*track));
+	if (false == state.fitting)
+	{
+		push_track_snapshot(state.drag_states);
+		state.drag_step = m_history.size();
+		m_track_drag = tracks;
+	}
+	return true;
+}
+
+// the whole straight moved to the middle dragged, or the distance typed
+std::function<glm::dvec3(glm::dvec3 const &)> editor_mode::straight_shift(glm::dvec3 const &moved) const
+{
+	auto const &grabbed{m_straights.drag_line};
+	auto offset{snap_straight_offset(grabbed, moved - (grabbed.start + grabbed.end) * 0.5)};
+	if (auto const values{typed_values()}; false == values.empty())
+		offset = glm::dvec3{-grabbed.direction.y, 0.0, grabbed.direction.x} * values[0];
+	return [offset](glm::dvec3 const &Point) { return Point + offset; };
+}
+
+// the straight turned and lengthened around its other end to the end dragged, or the length typed
+std::function<glm::dvec3(glm::dvec3 const &)> editor_mode::straight_swing(glm::dvec3 moved) const
+{
+	auto const &state{m_straights};
+	auto const &grabbed{state.drag_line};
+	auto const pivot{state.handle == 0 ? grabbed.end : grabbed.start};
+	auto const original{state.handle == 0 ? grabbed.start : grabbed.end};
+	moved = snap_straight_direction(pivot, moved);
+	if (auto const values{typed_values()}; false == values.empty() && values[0] > 0.1)
+	{
+		glm::dvec2 heading{moved.x - pivot.x, moved.z - pivot.z};
+		if (glm::length(heading) < 1e-6)
+			heading = {original.x - pivot.x, original.z - pivot.z};
+		heading = glm::normalize(heading) * values[0];
+		moved.x = pivot.x + heading.x;
+		moved.z = pivot.z + heading.y;
+	}
+	glm::dvec2 const before{original.x - pivot.x, original.z - pivot.z};
+	glm::dvec2 const after{moved.x - pivot.x, moved.z - pivot.z};
+	auto const lengthbefore{glm::length(before)};
+	auto const lengthafter{std::max(0.1, glm::length(after))};
+	auto const axis{before / std::max(1e-9, lengthbefore)};
+	auto const newaxis{after / lengthafter};
+	auto const scale{lengthafter / std::max(1e-9, lengthbefore)};
+	auto const rise{moved.y - original.y};
+	return [pivot, axis, newaxis, scale, rise, lengthbefore](glm::dvec3 const &Point) {
+		glm::dvec2 const offset{Point.x - pivot.x, Point.z - pivot.z};
+		auto const along{glm::dot(offset, axis)};
+		auto const across{axis.x * offset.y - axis.y * offset.x};
+		auto const planar{plan_of(pivot) + newaxis * (along * scale) + glm::dvec2{-newaxis.y, newaxis.x} * across};
+		return glm::dvec3{planar.x, Point.y + rise * along / std::max(1e-9, lengthbefore), planar.y};
+	};
+}
+
+void editor_mode::drag_straight_to(glm::dvec3 const &handled)
+{
+	auto &state{m_straights};
+	auto const &grabbed{state.drag_line};
+	std::function<glm::dvec3(glm::dvec3 const &)> transform;
+	if (state.handle == 2)
+		transform = straight_shift(handled);
+	else
+		transform = straight_swing(handled);
+	std::vector<std::pair<glm::dvec3, glm::dvec3>> ends;
+	for (auto const &member : state.drag_lines)
+		ends.emplace_back(transform(member.start), transform(member.end));
+	state.preview_start = transform(grabbed.start);
+	state.preview_end = transform(grabbed.end);
+	if (state.fitting)
+	{
+		update_curve_fit(state.preview_start, state.preview_end);
+		return;
+	}
+	for (auto const &entry : state.drag_states)
+		editor_track::apply(*entry.first, entry.second);
+	editor_track::move_straights(state.drag_lines, ends);
+	m_track_dirty = true;
+	commit_track_drag(false);
+}
+
+void editor_mode::finish_straight_drag()
+{
+	auto &state{m_straights};
+	if (state.fitting)
+	{
+		state.fitting = false;
+		state.dragging = false;
+		state.drag_lines.clear();
+		if (m_route.result.valid)
+			route_apply();
+		straight_refresh();
+		return;
+	}
+	commit_track_drag(true);
+	state.dragging = false;
+	m_track_drag.clear();
+	state.drag_states.clear();
+	state.drag_lines.clear();
+	straight_refresh();
+}
+
 void editor_mode::render_straight_gizmo()
 {
 	auto &state{m_straights};
@@ -677,115 +806,12 @@ void editor_mode::render_straight_gizmo()
 
 	if (held)
 	{
-		if (false == state.dragging)
-		{
-			std::vector<editor_track::straight> lines;
-			if (in_straight_set(line))
-			{
-				for (auto const &member : state.set)
-					if (false == member.tracks.empty())
-						lines.push_back(editor_track::find_straight(*member.tracks.front(), state.tolerance));
-			}
-			else
-			{
-				lines.push_back(line);
-			}
-			state.fitting = lines.size() == 1 && start_curve_fit(line, state.handle);
-			auto const tracks{state.fitting ? std::vector<TTrack *>{} : editor_track::straight_affected(lines)};
-			if (false == tracks_editable(tracks, state.status))
-			{
-				refused(state.status);
-				state.fitting = false;
-				return;
-			}
-			state.dragging = true;
-			state.drag_line = line;
-			state.drag_lines = lines;
-			state.drag_states.clear();
-			for (auto *track : tracks)
-				state.drag_states.emplace_back(track, editor_track::capture(*track));
-			if (false == state.fitting)
-			{
-				push_track_snapshot(state.drag_states);
-				state.drag_step = m_history.size();
-				m_track_drag = tracks;
-			}
-		}
-		auto const &grabbed{state.drag_line};
-		glm::dvec3 moved{handled};
-		std::function<glm::dvec3(glm::dvec3 const &)> transform;
-		if (state.handle == 2)
-		{
-			auto offset{snap_straight_offset(grabbed, moved - (grabbed.start + grabbed.end) * 0.5)};
-			if (auto const values{typed_values()}; false == values.empty())
-				offset = glm::dvec3{-grabbed.direction.y, 0.0, grabbed.direction.x} * values[0];
-			transform = [offset](glm::dvec3 const &Point) { return Point + offset; };
-		}
-		else
-		{
-			auto const pivot{state.handle == 0 ? grabbed.end : grabbed.start};
-			auto const original{state.handle == 0 ? grabbed.start : grabbed.end};
-			moved = snap_straight_direction(pivot, moved);
-			if (auto const values{typed_values()}; false == values.empty() && values[0] > 0.1)
-			{
-				glm::dvec2 heading{moved.x - pivot.x, moved.z - pivot.z};
-				if (glm::length(heading) < 1e-6)
-					heading = {original.x - pivot.x, original.z - pivot.z};
-				heading = glm::normalize(heading) * values[0];
-				moved.x = pivot.x + heading.x;
-				moved.z = pivot.z + heading.y;
-			}
-			glm::dvec2 const before{original.x - pivot.x, original.z - pivot.z};
-			glm::dvec2 const after{moved.x - pivot.x, moved.z - pivot.z};
-			auto const lengthbefore{glm::length(before)};
-			auto const lengthafter{std::max(0.1, glm::length(after))};
-			auto const axis{before / std::max(1e-9, lengthbefore)};
-			auto const newaxis{after / lengthafter};
-			auto const scale{lengthafter / std::max(1e-9, lengthbefore)};
-			auto const rise{moved.y - original.y};
-			transform = [pivot, axis, newaxis, scale, rise, lengthbefore](glm::dvec3 const &Point) {
-				glm::dvec2 const offset{Point.x - pivot.x, Point.z - pivot.z};
-				auto const along{glm::dot(offset, axis)};
-				auto const across{axis.x * offset.y - axis.y * offset.x};
-				auto const planar{plan_of(pivot) + newaxis * (along * scale) + glm::dvec2{-newaxis.y, newaxis.x} * across};
-				return glm::dvec3{planar.x, Point.y + rise * along / std::max(1e-9, lengthbefore), planar.y};
-			};
-		}
-		std::vector<std::pair<glm::dvec3, glm::dvec3>> ends;
-		for (auto const &member : state.drag_lines)
-			ends.emplace_back(transform(member.start), transform(member.end));
-		state.preview_start = transform(grabbed.start);
-		state.preview_end = transform(grabbed.end);
-		if (state.fitting)
-		{
-			update_curve_fit(state.preview_start, state.preview_end);
+		if (false == state.dragging && false == start_straight_drag(line))
 			return;
-		}
-		for (auto const &entry : state.drag_states)
-			editor_track::apply(*entry.first, entry.second);
-		editor_track::move_straights(state.drag_lines, ends);
-		m_track_dirty = true;
-		commit_track_drag(false);
+		drag_straight_to(handled);
 	}
 	else if (state.dragging)
-	{
-		if (state.fitting)
-		{
-			state.fitting = false;
-			state.dragging = false;
-			state.drag_lines.clear();
-			if (m_route.result.valid)
-				route_apply();
-			straight_refresh();
-			return;
-		}
-		commit_track_drag(true);
-		state.dragging = false;
-		m_track_drag.clear();
-		state.drag_states.clear();
-		state.drag_lines.clear();
-		straight_refresh();
-	}
+		finish_straight_drag();
 }
 
 void editor_mode::cancel_track_tools()
