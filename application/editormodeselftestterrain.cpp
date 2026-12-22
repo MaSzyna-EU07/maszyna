@@ -409,10 +409,10 @@ struct editor_mode::selftest_fit_places
 	// the place against the ones of its cell and the cells around it
 	void compare_around(track_place const &here)
 	{
-		auto const cell{timber_cell(here.position)};
+		auto const [cell_x, cell_z]{timber_cell(here.position)};
 		for (int dx = -1; dx <= 1; ++dx)
 			for (int dz = -1; dz <= 1; ++dz)
-				if (auto const found{places.find({cell.first + dx, cell.second + dz})}; found != places.end())
+				if (auto const found{places.find({cell_x + dx, cell_z + dz})}; found != places.end())
 					compare_cell(here, found->second);
 	}
 
