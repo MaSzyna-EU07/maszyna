@@ -5274,6 +5274,101 @@ void editor_mode::render_base_layers()
     render_wms_adding();
 }
 
+namespace
+{
+    void render_wms_service(editor_orthophoto::service_info const &info)
+    {
+        ImGui::PushTextWrapPos(0.0f);
+        if (false == info.error.empty())
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), STR_C("The service can't be read: %s"), info.error.c_str());
+        if (false == info.title.empty())
+            ImGui::TextUnformatted(info.title.c_str());
+        if (false == info.terms.empty())
+        {
+            ImGui::TextUnformatted(STR_C("Terms of the service:"));
+            ImGui::TextDisabled("%s", info.terms.c_str());
+        }
+        if (false == info.puwg && false == info.layers.empty())
+            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("The service doesn't draw in PUWG 1992 (EPSG:2180), the editor can't lay it out"));
+        ImGui::PopTextWrapPos();
+    }
+
+    void render_wms_ticks(editor_orthophoto::service_info const &info, std::string const &filter, std::span<char> const ticks)
+    {
+        ImGui::BeginChild("##layers", ImVec2(0.0f, std::min(200.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(info.layers.size()) + 4.0f)), true);
+        for (std::size_t i = 0; i < info.layers.size(); ++i)
+        {
+            auto const &[name, title]{info.layers[i]};
+            auto const label{title.empty() || title == name ? name : title + " (" + name + ")"};
+            if (false == filter.empty() && ToLower(label).find(filter) == std::string::npos)
+                continue;
+            bool ticked{ticks[i] != 0};
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Checkbox(label.c_str(), &ticked))
+                ticks[i] = ticked ? 1 : 0;
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
+
+    // the names of the layers ticked, as the service takes them
+    std::string ticked_wms_layers(editor_orthophoto::service_info const &info, std::span<char const> const ticks)
+    {
+        std::string layers;
+        for (std::size_t i = 0; i < info.layers.size(); ++i)
+            if (ticks[i] != 0)
+                layers += (layers.empty() ? "" : ",") + info.layers[i].first;
+        return layers;
+    }
+} // namespace
+
+void editor_mode::add_wms_layer(editor_orthophoto::service_info const &info, std::string const &layers)
+{
+    auto &adding{m_wms_adding};
+    editorSettings::wms_layer entry;
+    entry.url = adding.service;
+    entry.layers = layers;
+    entry.title = info.title.empty() ? layers : info.title;
+    entry.terms = info.terms;
+    // on top of the others
+    EditorSettings.wms_layers().insert(EditorSettings.wms_layers().begin(), entry);
+    EditorSettings.save();
+    adding.info.reset();
+    adding.ticked.clear();
+    adding.url.fill('\0');
+    adding.filter.fill('\0');
+}
+
+void editor_mode::render_wms_offer()
+{
+    auto &adding{m_wms_adding};
+    if (false == adding.info.has_value())
+        return;
+    auto const &info{*adding.info};
+    render_wms_service(info);
+    if (info.layers.empty())
+        return;
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputTextWithHint("##filter", STR_C("Filter the layers"), adding.filter.data(), adding.filter.size());
+    auto const filter{ToLower(adding.filter.data())};
+    render_wms_ticks(info, filter, adding.ticked);
+    auto const layers{ticked_wms_layers(info, adding.ticked)};
+    auto const ready{info.puwg && false == layers.empty()};
+    if (false == ready)
+    {
+        ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
+        ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
+    }
+    auto const add{ImGui::Button(STR_C("Add")) && ready};
+    if (false == ready)
+    {
+        ImGui::PopStyleVar();
+        ImGui::PopItemFlag();
+    }
+    if (add)
+        add_wms_layer(info, layers);
+}
+
 void editor_mode::render_wms_adding()
 {
     auto &adding{m_wms_adding};
@@ -5307,74 +5402,7 @@ void editor_mode::render_wms_adding()
         else
             ImGui::TextDisabled("%s", STR_C("Reading the capabilities of the service..."));
     }
-    if (adding.info.has_value())
-    {
-        auto const &info{*adding.info};
-        ImGui::PushTextWrapPos(0.0f);
-        if (false == info.error.empty())
-            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), STR_C("The service can't be read: %s"), info.error.c_str());
-        if (false == info.title.empty())
-            ImGui::TextUnformatted(info.title.c_str());
-        if (false == info.terms.empty())
-        {
-            ImGui::TextUnformatted(STR_C("Terms of the service:"));
-            ImGui::TextDisabled("%s", info.terms.c_str());
-        }
-        if (false == info.puwg && false == info.layers.empty())
-            ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.2f, 1.0f), "%s", STR_C("The service doesn't draw in PUWG 1992 (EPSG:2180), the editor can't lay it out"));
-        ImGui::PopTextWrapPos();
-        if (false == info.layers.empty())
-        {
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputTextWithHint("##filter", STR_C("Filter the layers"), adding.filter.data(), adding.filter.size());
-            auto const filter{ToLower(adding.filter.data())};
-            ImGui::BeginChild("##layers", ImVec2(0.0f, std::min(200.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(info.layers.size()) + 4.0f)), true);
-            for (std::size_t i = 0; i < info.layers.size(); ++i)
-            {
-                auto const &[name, title]{info.layers[i]};
-                auto const label{title.empty() || title == name ? name : title + " (" + name + ")"};
-                if (false == filter.empty() && ToLower(label).find(filter) == std::string::npos)
-                    continue;
-                bool ticked{adding.ticked[i] != 0};
-                ImGui::PushID(static_cast<int>(i));
-                if (ImGui::Checkbox(label.c_str(), &ticked))
-                    adding.ticked[i] = ticked ? 1 : 0;
-                ImGui::PopID();
-            }
-            ImGui::EndChild();
-            std::string layers;
-            for (std::size_t i = 0; i < info.layers.size(); ++i)
-                if (adding.ticked[i] != 0)
-                    layers += (layers.empty() ? "" : ",") + info.layers[i].first;
-            auto const ready{info.puwg && false == layers.empty()};
-            if (false == ready)
-            {
-                ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
-                ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.5f);
-            }
-            auto const add{ImGui::Button(STR_C("Add")) && ready};
-            if (false == ready)
-            {
-                ImGui::PopStyleVar();
-                ImGui::PopItemFlag();
-            }
-            if (add)
-            {
-                editorSettings::wms_layer entry;
-                entry.url = adding.service;
-                entry.layers = layers;
-                entry.title = info.title.empty() ? layers : info.title;
-                entry.terms = info.terms;
-                // on top of the others
-                EditorSettings.wms_layers().insert(EditorSettings.wms_layers().begin(), entry);
-                EditorSettings.save();
-                adding.info.reset();
-                adding.ticked.clear();
-                adding.url.fill('\0');
-                adding.filter.fill('\0');
-            }
-        }
-    }
+    render_wms_offer();
     ImGui::TreePop();
     ImGui::PopID();
 }

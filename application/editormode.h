@@ -3829,6 +3829,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// changes of the list of the WMS layers made by its buttons: the place of the layer swapped with the next one, and of the one removed
 	void arrange_wms_layers(int const moved, int const removed);
 	void render_orthophoto_row();
+	// the layers of the service read, ticked to be added
+	void render_wms_offer();
+	void add_wms_layer(editor_orthophoto::service_info const &info, std::string const &layers);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
