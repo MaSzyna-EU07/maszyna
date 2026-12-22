@@ -601,15 +601,9 @@ void joints_tool::joints_fix(std::vector<int> const &Indices)
 	WriteLog("Editor: joints check - " + state.status, logtype::generic);
 }
 
-void joints_tool::render_options()
+void joints_tool::render_check()
 {
 	auto &state{m_joints};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Looks for faults at the joints of the tracks"));
-	ImGui::PopTextWrapPos();
-	segmented("jointscope", state.scope,
-	          {{0, STR_C("Around the camera"), "Checks the tracks within the distance set in the thresholds from the camera"},
-	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
 	bool const running{state.next < state.queue.size() || state.model_waiting};
 	if (running)
 	{
@@ -640,6 +634,11 @@ void joints_tool::render_options()
 		ImGui::PopStyleColor(2);
 		item_tooltip("Finds the gaps between the ends of the tracks, the steps, the kinks and the jumps of the cant and of the grade");
 	}
+}
+
+void joints_tool::render_thresholds()
+{
+	auto &state{m_joints};
 	auto const thresholds{ImGui::TreeNode(STR_C("Thresholds"))};
 	item_tooltip("How large a fault at a joint has to be to be listed, and what else the check looks for");
 	if (thresholds)
@@ -683,12 +682,12 @@ void joints_tool::render_options()
 		ImGui::TextDisabled("%s", STR_C("Change the thresholds, then Check again"));
 		ImGui::TreePop();
 	}
-	if (false == state.status.empty())
-		ImGui::TextWrapped("%s", state.status.c_str());
-	if (state.issues.empty())
-		return;
-	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+}
+
+// the kind listed, the indices of the faults of it, and the ones of them which can be fixed at one go
+std::vector<int> joints_tool::render_filter()
+{
+	auto &state{m_joints};
 	int filter{state.filter + 1};
 	ImGui::SetNextItemWidth(150.0f);
 	auto const filters{std::string{STR_C("All")} + '\0' + STR_C("gap") + '\0' + STR_C("step") + '\0' + STR_C("kink") + '\0' + STR_C("cant jump") + '\0' + STR_C("grade break") + '\0' + STR_C("off the terrain model") + '\0' +
@@ -717,9 +716,13 @@ void joints_tool::render_options()
 			                              "Kinks and grade breaks: the end is turned in line with the other path. Cant: the cant of the other path.\n"
 			                              "The plain path moves, a switch stays as it is. One Ctrl+Z takes it all back"));
 	}
+	return listed;
+}
+
+void joints_tool::render_results(std::vector<int> const &listed, float const details)
+{
+	auto const &state{m_joints};
 	auto const namewidth{std::max(110.0f, ImGui::GetContentRegionAvail().x * 0.32f)};
-	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.issues.size())};
-	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f : 0.0f};
 	ImGui::BeginChild("jointresults", ImVec2(0.0f, -details), true);
 	ImGui::Columns(4, "jointrows", false);
 	ImGui::SetColumnWidth(0, 90.0f);
@@ -748,17 +751,44 @@ void joints_tool::render_options()
 		}
 	ImGui::Columns(1);
 	ImGui::EndChild();
-	if (chosen)
+}
+
+void joints_tool::render_chosen()
+{
+	auto const &state{m_joints};
+	auto const &issue{state.issues[state.selected]};
+	ImGui::Text("%s %s: %s / %s", STR_C(kind_name(issue.type)), value_text(issue).c_str(), label_of(issue.track).c_str(), label_of(issue.other).c_str());
+	if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model)
 	{
-		auto const &issue{state.issues[state.selected]};
-		ImGui::Text("%s %s: %s / %s", STR_C(kind_name(issue.type)), value_text(issue).c_str(), label_of(issue.track).c_str(), label_of(issue.other).c_str());
-		if (false == issue.fixed && issue.type != kind::open && issue.type != kind::model)
-		{
-			if (ImGui::Button(STR_C("Fix this one")))
-				joints_fix({state.selected});
-			item_tooltip("Fixes this fault: the plain path moves or turns to meet the other one; Ctrl+Z takes it back");
-		}
+		if (ImGui::Button(STR_C("Fix this one")))
+			joints_fix({state.selected});
+		item_tooltip("Fixes this fault: the plain path moves or turns to meet the other one; Ctrl+Z takes it back");
 	}
+}
+
+void joints_tool::render_options()
+{
+	auto &state{m_joints};
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("Looks for faults at the joints of the tracks"));
+	ImGui::PopTextWrapPos();
+	segmented("jointscope", state.scope,
+	          {{0, STR_C("Around the camera"), "Checks the tracks within the distance set in the thresholds from the camera"},
+	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	render_check();
+	render_thresholds();
+	if (false == state.status.empty())
+		ImGui::TextWrapped("%s", state.status.c_str());
+	if (state.issues.empty())
+		return;
+	if (state.history != m_history.history_revision())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+	auto const listed{render_filter()};
+	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.issues.size())};
+	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 2.0f : 0.0f};
+	render_results(listed, details);
+	if (chosen)
+		render_chosen();
 }
 
 void joints_tool::draw_overlay() const

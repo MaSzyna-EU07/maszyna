@@ -98,4 +98,9 @@ class joints_tool final : public editor_tool
 	void joints_focus(int const Index);
 	bool joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed) const;
 	void joints_fix(std::vector<int> const &Indices);
+	void render_check();
+	void render_thresholds();
+	std::vector<int> render_filter();
+	void render_results(std::vector<int> const &listed, float const details);
+	void render_chosen();
 };
