@@ -2482,16 +2482,115 @@ void editor_mode::selftest_geometry(std::vector<TTrack *> const &Tracks)
 	WriteLog(format("SELFTEST trackgeometry: %zu plain, %zu switches, R %.1f, turn %.2f deg, %.1f m", lines.size(), switches, reading.sharpest, glm::degrees(reading.turn), reading.length));
 }
 
+void editor_mode::selftest_tracksel(std::istringstream &Words)
+{
+	std::vector<TTrack *> tracks;
+	for (std::string name; Words >> name;)
+		if (auto *track{simulation::Paths.find(name)}; track != nullptr)
+			tracks.push_back(track);
+	select_tracks(tracks);
+	WriteLog(format("SELFTEST tracksel: %zu tracks selected", selected_tracks().size()));
+}
+
+void editor_mode::selftest_trackprop(std::istringstream &Words)
+{
+	std::string key;
+	Words >> key;
+	std::string value;
+	std::getline(Words, value);
+	value = words_of(value).empty() ? std::string{} : value.substr(value.find_first_not_of(' '));
+	auto const index{track_property_index(key)};
+	if (index < 0)
+	{
+		WriteLog("SELFTEST trackprop: no property " + key);
+		return;
+	}
+	auto const changed{track_property_apply(index, selected_tracks(), value)};
+	WriteLog(format("SELFTEST trackprop %s=\"%s\": %zu changed: %s", key.c_str(), value.c_str(), changed, m_track_outcome.text.c_str()));
+}
+
+void editor_mode::selftest_trackprops()
+{
+	auto const tracks{selected_tracks()};
+	for (auto const &property : properties())
+	{
+		auto const values{values_of(property, tracks)};
+		std::string text;
+		for (auto const &[value, count] : values)
+			text += format(" [%s]x%d", value.c_str(), count);
+		WriteLog(format("SELFTEST trackprops %s:%s", property.key, text.c_str()));
+	}
+	for (auto const &note : m_track_notes)
+		WriteLog(format("SELFTEST trackprops note %s: %s", properties()[note.property].key, note.text.c_str()));
+	WriteLog(format("SELFTEST trackprops unsaved: %zu", m_track_values.unsaved));
+}
+
+void editor_mode::selftest_trackstyle_list()
+{
+	auto const lines{track_style_lines(selected_tracks())};
+	WriteLog(format("SELFTEST trackstyle list: %zu lines from %s", lines.size(), m_track_style.from.c_str()));
+	for (auto const &line : lines)
+	{
+		auto const &property{properties()[line.property]};
+		WriteLog(format("SELFTEST trackstyle line %s [%s] %s -> %s (%zu)", property.key, track_style_takes(property.key) ? "x" : " ", line.now.c_str(), line.taken.c_str(), line.differ));
+	}
+}
+
+void editor_mode::selftest_trackstyle(std::istringstream &Words)
+{
+	std::string action;
+	Words >> action;
+	if (action == "copy")
+	{
+		std::string name;
+		Words >> name;
+		if (auto *track{name.empty() ? selected_track() : simulation::Paths.find(name)}; track != nullptr)
+			copy_track_style(*track);
+		WriteLog(format("SELFTEST trackstyle copy: %zu values from %s", m_track_style.values.size(), m_track_style.from.c_str()));
+	}
+	else if (action == "groups")
+	{
+		// the groups ticked, as their numbers: 0 speed ... 9 frogs, 10 sleeper placement, 11 texture blending
+		m_track_style.groups.fill(false);
+		m_track_style.ticks.clear();
+		for (int group; Words >> group;)
+			if (group >= 0 && group < group_count)
+				m_track_style.groups[group] = true;
+	}
+	else if (action == "tick")
+	{
+		std::string key;
+		int tick{1};
+		Words >> key >> tick;
+		m_track_style.ticks[key] = tick != 0;
+	}
+	else if (action == "paste")
+		WriteLog(format("SELFTEST trackstyle paste: %zu changed", paste_track_style(selected_tracks())));
+	else if (action == "panel")
+		m_track_style.reveal = true;
+	else if (action == "list")
+		selftest_trackstyle_list();
+}
+
+void editor_mode::selftest_trackfilter(std::istringstream &Words)
+{
+	// trackfilter <switches> <straights> <curves>: 1 takes them, 0 leaves them out
+	int switches{1};
+	int straights{1};
+	int curves{1};
+	Words >> switches >> straights >> curves;
+	m_track_filter = {switches != 0, straights != 0, curves != 0};
+	m_spread.from = nullptr;
+	auto tracks{selected_tracks()};
+	std::erase_if(tracks, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
+	WriteLog(format("SELFTEST trackfilter: %zu of the selected tracks taken", tracks.size()));
+}
+
 editor_mode::selftest_result editor_mode::selftest_props(std::string const &Command, std::istringstream &Words)
 {
 	if (Command == "tracksel")
 	{
-		std::vector<TTrack *> tracks;
-		for (std::string name; Words >> name;)
-			if (auto *track{simulation::Paths.find(name)}; track != nullptr)
-				tracks.push_back(track);
-		select_tracks(tracks);
-		WriteLog(format("SELFTEST tracksel: %zu tracks selected", selected_tracks().size()));
+		selftest_tracksel(Words);
 		return selftest_result::handled;
 	}
 	if (Command == "trackroute")
@@ -2502,93 +2601,22 @@ editor_mode::selftest_result editor_mode::selftest_props(std::string const &Comm
 	}
 	if (Command == "trackprop")
 	{
-		std::string key;
-		Words >> key;
-		std::string value;
-		std::getline(Words, value);
-		value = words_of(value).empty() ? std::string{} : value.substr(value.find_first_not_of(' '));
-		auto const index{track_property_index(key)};
-		if (index < 0)
-		{
-			WriteLog("SELFTEST trackprop: no property " + key);
-			return selftest_result::handled;
-		}
-		auto const changed{track_property_apply(index, selected_tracks(), value)};
-		WriteLog(format("SELFTEST trackprop %s=\"%s\": %zu changed: %s", key.c_str(), value.c_str(), changed, m_track_outcome.text.c_str()));
+		selftest_trackprop(Words);
 		return selftest_result::handled;
 	}
 	if (Command == "trackprops")
 	{
-		auto const tracks{selected_tracks()};
-		for (auto const &property : properties())
-		{
-			auto const values{values_of(property, tracks)};
-			std::string text;
-			for (auto const &[value, count] : values)
-				text += format(" [%s]x%d", value.c_str(), count);
-			WriteLog(format("SELFTEST trackprops %s:%s", property.key, text.c_str()));
-		}
-		for (auto const &note : m_track_notes)
-			WriteLog(format("SELFTEST trackprops note %s: %s", properties()[note.property].key, note.text.c_str()));
-		WriteLog(format("SELFTEST trackprops unsaved: %zu", m_track_values.unsaved));
+		selftest_trackprops();
 		return selftest_result::handled;
 	}
 	if (Command == "trackstyle")
 	{
-		std::string action;
-		Words >> action;
-		if (action == "copy")
-		{
-			std::string name;
-			Words >> name;
-			if (auto *track{name.empty() ? selected_track() : simulation::Paths.find(name)}; track != nullptr)
-				copy_track_style(*track);
-			WriteLog(format("SELFTEST trackstyle copy: %zu values from %s", m_track_style.values.size(), m_track_style.from.c_str()));
-		}
-		else if (action == "groups")
-		{
-			// the groups ticked, as their numbers: 0 speed ... 9 frogs, 10 sleeper placement, 11 texture blending
-			m_track_style.groups.fill(false);
-			m_track_style.ticks.clear();
-			for (int group; Words >> group;)
-				if (group >= 0 && group < group_count)
-					m_track_style.groups[group] = true;
-		}
-		else if (action == "tick")
-		{
-			std::string key;
-			int tick{1};
-			Words >> key >> tick;
-			m_track_style.ticks[key] = tick != 0;
-		}
-		else if (action == "paste")
-			WriteLog(format("SELFTEST trackstyle paste: %zu changed", paste_track_style(selected_tracks())));
-		else if (action == "panel")
-			m_track_style.reveal = true;
-		else if (action == "list")
-		{
-			auto const lines{track_style_lines(selected_tracks())};
-			WriteLog(format("SELFTEST trackstyle list: %zu lines from %s", lines.size(), m_track_style.from.c_str()));
-			for (auto const &line : lines)
-			{
-				auto const &property{properties()[line.property]};
-				WriteLog(format("SELFTEST trackstyle line %s [%s] %s -> %s (%zu)", property.key, track_style_takes(property.key) ? "x" : " ", line.now.c_str(), line.taken.c_str(), line.differ));
-			}
-		}
+		selftest_trackstyle(Words);
 		return selftest_result::handled;
 	}
 	if (Command == "trackfilter")
 	{
-		// trackfilter <switches> <straights> <curves>: 1 takes them, 0 leaves them out
-		int switches{1};
-		int straights{1};
-		int curves{1};
-		Words >> switches >> straights >> curves;
-		m_track_filter = {switches != 0, straights != 0, curves != 0};
-		m_spread.from = nullptr;
-		auto tracks{selected_tracks()};
-		std::erase_if(tracks, [this](TTrack const *Track) { return false == track_filter_takes(*Track); });
-		WriteLog(format("SELFTEST trackfilter: %zu of the selected tracks taken", tracks.size()));
+		selftest_trackfilter(Words);
 		return selftest_result::handled;
 	}
 	if (Command == "trackbetween")

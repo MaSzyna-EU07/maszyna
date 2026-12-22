@@ -3807,6 +3807,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool fouling_intent(track_intent &intent);
 	bool hover_intent(track_intent &intent) const;
 	struct track_pen;
+	void selftest_tracksel(std::istringstream &Words);
+	void selftest_trackprop(std::istringstream &Words);
+	void selftest_trackprops();
+	void selftest_trackstyle_list();
+	void selftest_trackstyle(std::istringstream &Words);
+	void selftest_trackfilter(std::istringstream &Words);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
