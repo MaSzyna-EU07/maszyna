@@ -176,6 +176,9 @@ public:
 	// what has the name in the package (the window's text of it): the kind of its record, "event", the type of its node; empty for
 	// nothing, where the schema's word for what a field refers to is all there is
 	std::string NamedKind(std::string_view name) const;
+	// what names the record apart from the records which refer to it (RecordIndex::Referrers()): the nodes with its name among their
+	// words, the include directives with it among their parameters, the events which aren't records; each once
+	std::vector<EventCaller> OtherCallers(std::size_t record) const;
 	// the record replaced by the one edited (its words as the window has them), a new one added, the record taken away: an edit of the
 	// run it is in, as the events are (EditEvent()). a record is taken only when its fields are as its form has them and the game's
 	// reading of its type reads its statement to the end (world_source_record::Check()); the statement made of the fields

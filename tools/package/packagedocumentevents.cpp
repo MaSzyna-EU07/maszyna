@@ -254,6 +254,22 @@ std::string Document::NamedKind(std::string_view const name) const {
 	return Utf8ToCp1250(lower, cp1250) ? kindOf(cp1250) : std::string{};
 }
 
+std::vector<EventCaller> Document::OtherCallers(std::size_t const record) const {
+	auto const &name{Records().Records()[record].name};
+	if (name.empty())
+		return {};
+	auto callers{Events().Callers(world_source_record::Lowered(name))};
+	// an event which is a record is among the records referring to it already
+	auto const referrers{Records().Referrers(record)};
+	std::erase_if(callers, [this, &referrers](EventCaller const &caller) {
+		if (false == caller.kind.starts_with("event"))
+			return false;
+		auto const found{Records().Find(caller.name)};
+		return found.has_value() && std::ranges::find(referrers, *found) != referrers.end();
+	});
+	return callers;
+}
+
 std::string Document::checkedRecord(std::size_t const run, world_source_record::Record const &record, std::string &bytes, std::vector<std::string> &warnings) const {
 	if (auto const failure{world_source_record::Check(record)}; false == failure.empty())
 		return std::format("the record isn't as its form has it: {}", failure);
