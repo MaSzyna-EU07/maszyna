@@ -9704,12 +9704,12 @@ void editor_mode::place_picked(node_pick const &Pick)
     ui()->set_node(m_node);
 }
 
-bool editor_mode::pick_in_reach(scene::basic_node const *node) const
+bool editor_mode::pick_in_reach(scene::basic_node const &node) const
 {
     // models stay within placement distance; tracks in the track workspace have no range cap
-    if (Global.editor_tracks && dynamic_cast<TTrack const *>(node) != nullptr)
+    if (Global.editor_tracks && dynamic_cast<TTrack const *>(&node) != nullptr)
         return true;
-    double const dist = glm::distance(node->location(), glm::dvec3{Global.pCamera.Pos});
+    double const dist = glm::distance(node.location(), glm::dvec3{Global.pCamera.Pos});
     return false == (dist > static_cast<double>(kMaxPlacementDistance));
 }
 
@@ -9750,7 +9750,7 @@ void editor_mode::node_picked(scene::basic_node *node, node_pick const &Pick)
         node = editable_pick(node);
     }
 
-    if (node && false == pick_in_reach(node))
+    if (node && false == pick_in_reach(*node))
     {
         if (Pick.additive)
             m_node = previous;

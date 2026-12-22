@@ -3919,7 +3919,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// returns: true for the menu at the cursor, the mouse input doesn't get the button then
 	bool right_button(int const Action, int const Mods);
 	void middle_pressed();
-	bool pick_in_reach(scene::basic_node const *node) const;
+	bool pick_in_reach(scene::basic_node const &node) const;
 	void copy_picked(scene::basic_node const *node);
 	void node_picked(scene::basic_node *node, node_pick const &Pick);
 	// a node a tool of its own edits: a point of the train protection, a power pole, a part of the catenary. returns: true if taken
