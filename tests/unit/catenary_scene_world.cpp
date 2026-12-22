@@ -77,13 +77,13 @@ void retire(placed_model &item) {
 placed_model *placedOf(TAnimModel const *const model) {
 	auto &models{kept().models};
 	auto const found{std::ranges::find_if(models, [model](placed_model const &item) { return item.model.get() == model; })};
-	return found == models.end() ? nullptr : &*found;
+	return found == models.end() ? nullptr : std::to_address(found);
 }
 
 placed_span *placedOf(TTraction const *const span) {
 	auto &spans{kept().spans};
 	auto const found{std::ranges::find_if(spans, [span](placed_span const &item) { return item.span == span; })};
-	return found == spans.end() ? nullptr : &*found;
+	return found == spans.end() ? nullptr : std::to_address(found);
 }
 
 // a number that depends on the text only, the same with every compiler
