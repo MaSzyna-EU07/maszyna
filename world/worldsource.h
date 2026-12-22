@@ -43,7 +43,7 @@ struct run {
 	// the file of the map the run was read from, as the tape names it: the file a plain include of the scenario opens, whose
 	// statements the run holds with those of the files it includes. empty for a run of what the scenario has itself (the directive of
 	// a template it includes) and for the rotation the map leaves after it. written after the number of the run on its mark line, so
-	// that "Export to .scn" can write the files of the map anew (ExportMap())
+	// that the editor reads the files of the map from the package and "Export to .scn" writes them anew (world/worldsourceeditor.h)
 	std::string layer;
 
 	friend bool operator==(run const &, run const &) = default;
@@ -189,8 +189,9 @@ struct write_counts {
 // the text form, in the package file in the binary one) and the file of each region. a file which holds
 // its bytes already is left as it is, the others are written through a file beside them renamed over them, and the files of the
 // regions the package no longer has are removed. onlyRegions: when given, only the files of these regions (of the surroundings or not,
-// and the region) are written, those of the others are taken as they are in the folder, unread. returns the empty string on success,
-// the reason of the failure otherwise
+// and the region) are written, those of the others are taken as they are in the folder, unread; the package file written before then
+// stays until the new one is renamed over it, if the package has the regions it lists, so a write cut short leaves a package that
+// reads. returns the empty string on success, the reason of the failure otherwise
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts = nullptr, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions = nullptr);
 // what the package file says of a package: the text it stands for, its files, their stamps, the hash of its sources and the key of
 // its run; false if there's no package of this version

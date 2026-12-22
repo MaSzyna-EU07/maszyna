@@ -26358,3 +26358,18 @@ msgstr "To, co zmieniono po pobraniu, nie jest zapisane, a ponowne otwarcie scen
 
 msgid "Drop the changes and open the scenery again"
 msgstr "Porzuć zmiany i otwórz scenerię ponownie"
+
+msgid "the file is held by a package of the world source"
+msgstr "plik jest w pakiecie źródła świata"
+
+msgid "Export to .scn"
+msgstr "Eksportuj do .scn"
+
+msgid "Writes the scenario, the files of its maps from their packages and the files stored beside them as text into the folder export of the game"
+msgstr "Zapisuje scenariusz, pliki jego map z ich pakietów i pliki przechowywane obok nich jako tekst do folderu export gry"
+
+msgid "Export to .scn failed: %s"
+msgstr "Eksport do .scn nie powiódł się: %s"
+
+msgid "Exported to .scn: %zu files in the folder %s"
+msgstr "Wyeksportowano do .scn: %zu plików w folderze %s"

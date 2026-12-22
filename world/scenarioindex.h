@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -106,6 +107,10 @@ struct Index {
 	// the files the scenario includes plainly which hold trainsets, whole: a starter that puts such a file in place of its include
 	// (StarterNG) reads it from here when it isn't there
 	std::vector<FileText> texts;
+	// the files the scenario and the packages of its maps read from their stored files when they aren't there (world.binary.standalone,
+	// world/worldsource.h), relative to the folder of the sceneries: the stored files no index lists are read by no scenario
+	// (world_source_editor::UnreadStoredFiles()). none in an index written without the switch, or before the indexes listed them
+	std::optional<std::vector<std::string>> stored;
 
 	bool operator==(Index const &) const = default;
 };

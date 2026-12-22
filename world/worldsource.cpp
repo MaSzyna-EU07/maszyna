@@ -268,7 +268,8 @@ private:
 	void first_token(parser_tape::state const &State, std::size_t Index, statement_read &Read);
 	void note_member(open_include &Instance, std::size_t Index, std::string_view Keyword);
 	void open(parser_tape::include_entry const &Entry, bool Inner);
-	std::string close();
+	// Read: the statement being read, whose own tail waits for it (m_tail) when the file it is read from closes with it
+	std::string close(statement_read const &Read);
 	void copy(statement_read const &Read, std::size_t Index);
 	void start_run(parser_tape::include_entry const &Entry);
 	// Next: the statement whose first token ends the run, none if something else does
@@ -325,6 +326,9 @@ private:
 	std::vector<std::uint32_t> m_closed;
 	// the directive of the kept include open, with the comments ahead of it
 	std::string m_instance;
+	// the file, with its layer, which closed with the last token of the statement being read, at its end with no line end after
+	// it: its tail (add_tail()) follows the statement once it is copied, as it would hold the statement itself before
+	std::optional<std::pair<std::uint32_t, std::string>> m_tail;
 	// the files read as files (split_result::readAsFiles), but those of the runs which hold them
 	std::set<std::string, std::less<>> m_asFiles;
 	std::vector<map_run> m_runs;
@@ -486,7 +490,7 @@ void splitter::open(parser_tape::include_entry const &Entry, bool const Inner) {
 	}
 }
 
-std::string splitter::close() {
+std::string splitter::close(statement_read const &Read) {
 	if (m_open.empty())
 		return "the end of an include which wasn't opened";
 	auto const include{m_open.back()};
@@ -496,6 +500,9 @@ std::string splitter::close() {
 	if (include.kept && false == include.written) {
 		// it gave nothing: the directive goes where it stood, with the statements of the whole package
 		add_item({0, 0, true, std::move(m_instance), 0, layer()});
+	}
+	else if (include.copied && Read.started && false == Read.member && false == Read.scenario && Read.file == include.entry.file) {
+		m_tail.emplace(include.entry.file, closing);
 	}
 	else if (include.copied) {
 		add_tail(include.entry.file, closing);
@@ -573,7 +580,7 @@ std::string splitter::entry(parser_tape::reader &Tape, std::size_t const Index, 
 	}
 	case parser_tape::entry_kind::include_end:
 		Tape.pop();
-		return close();
+		return close(Read);
 	case parser_tape::entry_kind::token: {
 		std::string const text{Tape.next_text()};
 		Tape.pop();
@@ -645,6 +652,10 @@ std::string splitter::statement(parser_tape::reader &Tape, std::size_t const Ind
 	}
 	if (read.started && false == read.member && false == read.scenario)
 		copy(read, Index);
+	if (m_tail.has_value()) {
+		add_tail(m_tail->first, m_tail->second);
+		m_tail.reset();
+	}
 	release_closed();
 	return {};
 }
@@ -1025,7 +1036,7 @@ void splitter::make_package(map_run &Run, std::map<std::string, std::size_t, std
 
 void splitter::finish(split_result &Result) {
 	while (false == m_open.empty())
-		close();
+		close({});
 	end_run(m_table.statements.size());
 	std::map<std::string, std::size_t, std::less<>> folders;
 	for (auto &run : m_runs)
@@ -1786,6 +1797,21 @@ std::string package_head(package const &Package) {
 
 } // namespace
 
+namespace {
+
+// the names of the files of the regions of the package, as its package file lists them
+std::vector<std::string> regionNames(package const &Package, bool const Binary) {
+	std::set<std::pair<bool, std::uint64_t>> regions;
+	for (auto const &part : Package.runs)
+		regions.emplace(part.surroundings, part.region);
+	std::vector<std::string> names;
+	for (auto const &[surroundings, region] : regions)
+		names.push_back(surroundings ? surroundings_file_name(region, Binary) : region_file_name(region, Binary));
+	return names;
+}
+
+} // namespace
+
 std::string write(std::string const &Folder, package const &Package, write_counts *Counts, std::set<std::pair<bool, std::uint64_t>> const *onlyRegions) {
 	std::error_code error;
 	std::filesystem::path const folder{Folder};
@@ -1794,10 +1820,17 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	// its bytes are the same whichever of the scenarios of the same includes (package_tag()) and whichever build wrote it: the text it
 	// stands for with line ends of "\n", and no key of a run (splitter::take_over()), which depends on both and is kept apart (KeyFile())
 	std::string const standsFor{LfLineEnds(Package.stands_for)};
+	package earlier;
+	package_lines earlierLines;
+	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
-	// of the old and the new files
-	if (std::filesystem::remove(folder / package_file, error); error)
-		return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
+	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
+	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
+	// keeps readable
+	if (false == (onlyRegions != nullptr && hasEarlier && earlierLines.regions == regionNames(Package, binary))) {
+		if (std::filesystem::remove(folder / package_file, error); error)
+			return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
+	}
 	std::filesystem::create_directories(folder / "logic", error);
 	if (false == static_cast<bool>(error) && std::ranges::any_of(Package.runs, [](run const &Run) { return Run.surroundings; }))
 		std::filesystem::create_directories(folder / "surroundings", error);
