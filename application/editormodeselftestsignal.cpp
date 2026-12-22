@@ -169,7 +169,7 @@ void editor_mode::selftest_signal_aspect(std::istringstream &words)
 editor_mode::signal_standing const *editor_mode::selftest_signal_named(std::string const &Name) const
 {
 	auto const found{std::ranges::find_if(m_signal.standing, [&Name](signal_standing const &Standing) { return Standing.name == Name; })};
-	return found != m_signal.standing.end() ? &*found : nullptr;
+	return found != m_signal.standing.end() ? std::to_address(found) : nullptr;
 }
 
 // the spot of the signal by the track, at the place of its path the command gives
