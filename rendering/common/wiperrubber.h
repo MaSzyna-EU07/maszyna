@@ -22,6 +22,10 @@
 class TDynamicObject;
 class TSubModel;
 struct opengl_material;
+namespace gfx
+{
+class shader_program;
+}
 
 namespace gfx::wiper_rubber
 {
@@ -315,6 +319,25 @@ inline bool Claims(Claim const &claim, Shape const &rubber, glm::dvec3 const &po
 // the rubber of wiper wiper of the vehicle, as its model has it at rest (not valid without one)
 Shape Of(TDynamicObject const &vehicle, int wiper);
 
+// the materials of the manager of the renderer, by their handles
+using MaterialAccess = std::function<opengl_material *(std::size_t)>;
+
+// a material the triangles of a model are drawn with, and the shader it had when looked at. A change of the weather fills a
+// material anew in place (opengl_material::update()) with the shader of the new weather, or gives a submodel another material,
+// so a glass may gain a mask of the wipers, lose it, or have it in another unit
+struct MaterialLook
+{
+	TSubModel const *submodel{nullptr}; // a submodel drawn with it
+	std::size_t material{0};
+	gfx::shader_program const *shader{nullptr};
+};
+
+// the materials of the triangles under root, one entry a material, with their shaders now
+std::vector<MaterialLook> LookAt(TSubModel *root, MaterialAccess const &access);
+
+// whether a submodel of looks is now drawn with another material, or its material has another shader
+bool LooksChanged(std::vector<MaterialLook> const &looks, MaterialAccess const &access);
+
 // the eye the masks of the rubbers of vehicle are seen from: the place of the driver in its cab (TTrain::pMechOffset, model space;
 // it moves only when the driver moves in the cab), false when the camera isn't in its cab
 bool DriverEye(TDynamicObject const &vehicle, glm::dvec3 &eye);
@@ -328,8 +351,6 @@ bool DriverEye(TDynamicObject const &vehicle, glm::dvec3 &eye);
 class Masks
 {
   public:
-	// the materials of the manager of the renderer
-	using MaterialAccess = std::function<opengl_material *(std::size_t)>;
 	static constexpr int size{1024}; // the texels of a mask across and down
 	static constexpr std::size_t keptCabs{2}; // the cabs whose masks are kept (both cabs of a vehicle)
 	static constexpr double restartAfter{0.25}; // seconds at least from one start of the work on a mask of a cab to the next
@@ -376,10 +397,8 @@ class Masks
   private:
 	struct Glass
 	{
-		std::size_t material{0}; // the material of the glass as the cab has it now
-		TSubModel const *submodel{nullptr}; // a piece of the glass, for the material it has (a fresh copy after the weather changed)
+		std::size_t material{0}; // the material of the glass
 		std::size_t unit{0}; // the unit of the texture of the mask
-		bool masked{true}; // the material has a mask of the wipers (one taken after the weather changed may have none)
 		std::size_t original{0}; // the texture of the mask of the material
 		std::size_t texture{0}; // the mask worked out
 		std::vector<Place> places; // the texels on the glass, laid on the thread of the first mask from triangles
@@ -391,6 +410,7 @@ class Masks
 		TDynamicObject const *vehicle{nullptr};
 		void const *model{nullptr}; // the model of the cab
 		std::size_t slot{0}; // which of the kept cabs it is, for the names of its textures (0 .. keptCabs - 1)
+		std::vector<MaterialLook> looks; // the materials of the model and their shaders the glasses were found with
 		std::vector<Glass> glasses;
 		std::array<Shape, 4> rubbers{};
 		std::array<int, 4> channels{-1, -1, -1, -1};
@@ -406,10 +426,12 @@ class Masks
 	// the rubbers of the wipers the channels follow, and the glasses when every channel which follows a wiper has the rubber of
 	// its blade, its masks started then; otherwise the glasses forgotten. true when a material got its texture back
 	bool prepare(CabMasks &cab, TDynamicObject const &vehicle, std::array<int, 4> const &channels) const;
+	// the glasses of the cab: the materials of cab.looks with a mask of the wipers
 	void build(CabMasks &cab, TDynamicObject const &vehicle) const;
+	// the materials of the cab looked at again and its glasses found again, prepared; true when the materials had the masks
+	bool rebuild(CabMasks &cab, TDynamicObject const &vehicle) const;
 	void start(CabMasks &cab, TDynamicObject const &vehicle) const;
-	// the textures of the masks of the cab given to the materials of its glasses (they follow the materials the cab has now,
-	// and a glass whose material has no mask of the wipers is left alone); true when a material got another texture
+	// the textures of the masks of the cab given to the materials of its glasses; true when a material got another texture
 	bool show(CabMasks &cab) const;
 	// the textures the materials had given back to them; true when a material got another texture
 	bool hide(CabMasks &cab) const;

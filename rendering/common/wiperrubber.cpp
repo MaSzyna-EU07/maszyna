@@ -199,7 +199,41 @@ std::array<int, 4> channelsOf(TDynamicObject const &vehicle)
 	return vehicle.WiperMaskChannels(cab != 0 ? cab : 1);
 }
 
+// the root of the model of the cab of vehicle, null without one
+TSubModel *cabRoot(TDynamicObject const &vehicle)
+{
+	return (vehicle.mdKabina != nullptr) ? vehicle.mdKabina->GetSMRoot() : nullptr;
+}
+
 } // namespace
+
+std::vector<MaterialLook> LookAt(TSubModel *root, MaterialAccess const &access)
+{
+	std::vector<MaterialLook> looks;
+	if (false == bool(access))
+		return looks;
+	VisitSubmodels(root, [&looks, &access](TSubModel const *submodel) {
+		if ((submodel->m_material == null_handle) || (submodel->m_material <= 0) || (submodel->eType != GL_TRIANGLES))
+			return;
+		auto const material{static_cast<std::size_t>(submodel->m_material)};
+		if (std::ranges::any_of(looks, [material](MaterialLook const &known) { return known.material == material; }))
+			return;
+		auto const *opengl{access(material)};
+		looks.emplace_back(submodel, material, (opengl != nullptr) ? opengl->shader.get() : nullptr);
+	});
+	return looks;
+}
+
+bool LooksChanged(std::vector<MaterialLook> const &looks, MaterialAccess const &access)
+{
+	return bool(access) && std::ranges::any_of(looks, [&access](MaterialLook const &look) {
+		auto const material{static_cast<std::size_t>(look.submodel->m_material)};
+		if (material != look.material)
+			return true;
+		auto const *opengl{access(material)};
+		return ((opengl != nullptr) ? opengl->shader.get() : nullptr) != look.shader;
+	});
+}
 
 Masks::~Masks()
 {
@@ -213,20 +247,6 @@ bool Masks::show(CabMasks &cab) const
 	bool changed{false};
 	for (auto &glass : cab.glasses)
 	{
-		// the materials of the glasses as the cab has them now (a fresh copy after the weather changed): the mask goes with them,
-		// into the unit of the mask of the new material, and not at all into a material without one
-		if (auto const now{static_cast<std::size_t>(glass.submodel->m_material)}; now != glass.material)
-		{
-			if (auto *old{materialAccess(glass.material)}; glass.masked && (old != nullptr) && (old->textures[glass.unit] == static_cast<texture_handle>(glass.texture)))
-				old->textures[glass.unit] = static_cast<texture_handle>(glass.original);
-			glass.material = now;
-			auto const *fresh{materialAccess(now)};
-			glass.masked = (fresh != nullptr) && (fresh->shader != nullptr) && fresh->shader->texture_conf.contains("wipermask");
-			if (glass.masked)
-				glass.unit = static_cast<std::size_t>(fresh->shader->texture_conf.at("wipermask").id);
-		}
-		if (false == glass.masked)
-			continue;
 		if (auto *material{materialAccess(glass.material)}; (material != nullptr) && (material->textures[glass.unit] != static_cast<texture_handle>(glass.texture)))
 		{
 			glass.original = static_cast<std::size_t>(material->textures[glass.unit]);
@@ -245,7 +265,7 @@ bool Masks::hide(CabMasks &cab) const
 	{
 		for (auto const &glass : cab.glasses)
 		{
-			if (auto *material{materialAccess(glass.material)}; glass.masked && (material != nullptr) && (material->textures[glass.unit] == static_cast<texture_handle>(glass.texture)))
+			if (auto *material{materialAccess(glass.material)}; (material != nullptr) && (material->textures[glass.unit] == static_cast<texture_handle>(glass.texture)))
 			{
 				material->textures[glass.unit] = static_cast<texture_handle>(glass.original);
 				changed = true;
@@ -296,24 +316,19 @@ void Masks::Release()
 
 void Masks::build(CabMasks &cab, TDynamicObject const &vehicle) const
 {
-	auto *root{(vehicle.mdKabina != nullptr) ? vehicle.mdKabina->GetSMRoot() : nullptr};
+	auto *root{cabRoot(vehicle)};
 	if ((root == nullptr) || (false == bool(materialAccess)))
 		return;
-	std::vector<std::pair<std::size_t, TSubModel const *>> materials;
-	VisitSubmodels(root, [this, &materials](TSubModel const *submodel) {
-		auto const material{static_cast<std::size_t>(submodel->m_material)};
-		if ((submodel->m_material == null_handle) || (submodel->m_material <= 0) || (submodel->eType != GL_TRIANGLES))
-			return;
-		if (std::ranges::any_of(materials, [material](auto const &known) { return known.first == material; }))
-			return;
-		if (auto const *opengl{materialAccess(material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
-			materials.emplace_back(material, submodel);
-	});
-	for (auto const &[material, submodel] : materials)
+	std::vector<std::size_t> materials;
+	for (auto const &look : cab.looks)
+	{
+		if (auto const *opengl{materialAccess(look.material)}; (opengl != nullptr) && (opengl->shader != nullptr) && opengl->shader->texture_conf.contains("wipermask"))
+			materials.push_back(look.material);
+	}
+	for (auto const material : materials)
 	{
 		Glass item;
 		item.material = material;
-		item.submodel = submodel;
 		auto const *opengl{materialAccess(material)};
 		item.unit = static_cast<std::size_t>(opengl->shader->texture_conf.at("wipermask").id);
 		item.original = static_cast<std::size_t>(opengl->textures[item.unit]);
@@ -384,6 +399,14 @@ bool Masks::prepare(CabMasks &cab, TDynamicObject const &vehicle, std::array<int
 	return false;
 }
 
+bool Masks::rebuild(CabMasks &cab, TDynamicObject const &vehicle) const
+{
+	auto const shown{cab.shown};
+	forget(cab);
+	cab.looks = LookAt(cabRoot(vehicle), materialAccess);
+	return prepare(cab, vehicle, channelsOf(vehicle)) || shown;
+}
+
 Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
 {
 	while (cabs.size() >= keptCabs)
@@ -399,6 +422,7 @@ Masks::CabMasks &Masks::add(TDynamicObject const &vehicle, void const *model)
 	added.vehicle = &vehicle;
 	added.model = model;
 	added.slot = slot;
+	added.looks = LookAt(cabRoot(vehicle), materialAccess);
 	prepare(added, vehicle, channelsOf(vehicle));
 	return added;
 }
@@ -446,6 +470,10 @@ bool Masks::Update(TDynamicObject const *vehicle)
 		seenCab = cabs.back().get();
 	}
 	auto &seen{*seenCab};
+	// the weather changed the materials of the cab or their shaders (a glass with a mask of the wipers only in the rain, one in
+	// another unit): the glasses found again, of a cab with the rubbers of its blades
+	if (std::ranges::any_of(seen.rubbers, [](Shape const &rubber) { return rubber.valid; }) && LooksChanged(seen.looks, materialAccess))
+		changed = rebuild(seen, *vehicle) || changed;
 	// the channels follow other wipers (another cab taken, or one activated): the rubbers of those, or the textures of the masks
 	if (auto const channels{channelsOf(*vehicle)}; channels != seen.channels)
 		changed = prepare(seen, *vehicle, channels) || changed;

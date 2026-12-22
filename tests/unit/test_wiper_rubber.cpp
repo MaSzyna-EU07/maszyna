@@ -1,11 +1,16 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <array>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include "model/Model3d.h"
+#include "model/material.h"
+#include "rendering/common/shadersource.h"
 #include "rendering/common/wiperrubber.h"
 
 // the masks of the wipers worked out from the rubbers of the blades (gfx::wiper_rubber): a place the rubber
@@ -191,4 +196,57 @@ TEST_CASE("wiper rubber: a rubber wipes only the glass it falls on, not the side
 	CHECK(gfx::wiper_rubber::Mask(rubber, glassFront, glm::normalize(glassFront - eye), true) > 0.0);
 	auto const behind{eye - (glassFront - eye) * 0.5};
 	CHECK(gfx::wiper_rubber::Mask(rubber, behind, glm::normalize(behind - eye), true) == 0.0);
+}
+
+TEST_CASE("wiper rubber: the materials of a cab are looked at again when the weather changes them or their shaders")
+{
+	// the shaders of the glass in the rain and in the summer, and a material of the cab without a glass
+	auto const rain{std::make_shared<gfx::shader_program>()};
+	auto const bugs{std::make_shared<gfx::shader_program>()};
+	auto const plain{std::make_shared<gfx::shader_program>()};
+	std::array<opengl_material, 4> materials;
+	materials[1].shader = rain;
+	materials[2].shader = plain;
+	materials[3].shader = plain;
+	gfx::wiper_rubber::MaterialAccess const access{[&materials](std::size_t const Material) { return Material < materials.size() ? &materials[Material] : nullptr; }};
+	// the glass in two pieces, a wall, and a submodel not drawn as triangles (the root frees the ones after it)
+	auto const root{std::make_unique<TSubModel>()};
+	auto *glass{root.get()};
+	glass->eType = GL_TRIANGLES;
+	glass->m_material = 1;
+	auto *wall{new TSubModel};
+	wall->eType = GL_TRIANGLES;
+	wall->m_material = 2;
+	glass->Next = wall;
+	auto *piece{new TSubModel};
+	piece->eType = GL_TRIANGLES;
+	piece->m_material = 1;
+	wall->Next = piece;
+	auto *frame{new TSubModel};
+	frame->m_material = 3;
+	piece->Next = frame;
+
+	auto const looks{gfx::wiper_rubber::LookAt(root.get(), access)};
+	REQUIRE(looks.size() == 2);
+	CHECK(looks[0].material == 1);
+	CHECK(looks[0].shader == rain.get());
+	CHECK(looks[1].material == 2);
+	CHECK(looks[1].shader == plain.get());
+	CHECK_FALSE(gfx::wiper_rubber::LooksChanged(looks, access));
+
+	SUBCASE("the material filled anew in place with the shader of another weather")
+	{
+		materials[1].shader = bugs;
+		CHECK(gfx::wiper_rubber::LooksChanged(looks, access));
+	}
+	SUBCASE("a submodel given another material")
+	{
+		glass->m_material = 3;
+		CHECK(gfx::wiper_rubber::LooksChanged(looks, access));
+	}
+	SUBCASE("without the materials of a renderer nothing is looked at")
+	{
+		CHECK(gfx::wiper_rubber::LookAt(root.get(), gfx::wiper_rubber::MaterialAccess{}).empty());
+		CHECK_FALSE(gfx::wiper_rubber::LooksChanged(looks, gfx::wiper_rubber::MaterialAccess{}));
+	}
 }
