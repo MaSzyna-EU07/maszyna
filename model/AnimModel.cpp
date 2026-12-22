@@ -400,12 +400,14 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, cPars
 std::string TAnimModel::readLights( cParser &Parser ) {
 
     auto token { Parser.getToken<std::string>() };
-    for( auto i { 0 }; false == token.empty() && false == is_keyword( token ); ++i ) {
+    auto i { 0 };
+    while( false == token.empty() && false == is_keyword( token ) ) {
         if( i < iNumLights ) {
             // stan światła jest liczbą z ułamkiem
             LightSet( i, data_number::read_from<float>( token, lsLights[ i ], "the state of a light", Parser, logtype::model ) );
         }
         token = Parser.getToken<std::string>();
+        ++i;
     }
     return token;
 }
@@ -414,12 +416,14 @@ std::string TAnimModel::readLights( cParser &Parser ) {
 std::string TAnimModel::readLightColours( cParser &Parser ) {
 
     auto token { Parser.getToken<std::string>() };
-    for( auto i { 0 }; false == token.empty() && false == is_keyword( token ); ++i ) {
+    auto i { 0 };
+    while( false == token.empty() && false == is_keyword( token ) ) {
         if( i < iNumLights
          && token != "-1" ) { // -1 leaves the default color intact
             m_lightcolors[ i ] = light_colour( token, m_lightcolors[ i ], Parser );
         }
         token = Parser.getToken<std::string>();
+        ++i;
     }
     return token;
 }
