@@ -442,19 +442,13 @@ bool passes_over(nmt_place const &place, std::vector<nmt_place> const &result, s
 // the same of any place within the squares around
 char over_another(nmt_place const &place, std::vector<nmt_place> const &result, place_cells const &grid, int const span, double const slope)
 {
-	char over{0};
 	auto const cx{static_cast<std::int64_t>(std::floor(place.position.x / kCrossingCell))};
 	auto const cz{static_cast<std::int64_t>(std::floor(place.position.z / kCrossingCell))};
-	for (auto dz = -span; dz <= span && 0 == over; ++dz)
-		for (auto dx = -span; dx <= span && 0 == over; ++dx)
-		{
-			auto const found{grid.find(((cx + dx) << 32) ^ ((cz + dz) & 0xffffffff))};
-			if (found == grid.end())
-				continue;
-			if (passes_over(place, result, found->second, slope))
-				over = 1;
-		}
-	return over;
+	for (auto dz = -span; dz <= span; ++dz)
+		for (auto dx = -span; dx <= span; ++dx)
+			if (auto const found{grid.find(((cx + dx) << 32) ^ ((cz + dz) & 0xffffffff))}; found != grid.end() && passes_over(place, result, found->second, slope))
+				return 1;
+	return 0;
 }
 
 bool near_bridged(std::vector<glm::dvec3> const &points, nmt_place const &place)
