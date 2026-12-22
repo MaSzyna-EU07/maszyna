@@ -494,7 +494,12 @@ void AxisComposer::layBetween(std::size_t const A, std::size_t const B, double c
 // the axis along the longer track, the other one a side of it
 void AxisComposer::layApart(ApartStretch const &Stretch)
 {
-	auto const &[a, b, beside, along, own_length, beside_length]{Stretch};
+	auto const a{Stretch.a};
+	auto const b{Stretch.b};
+	auto const &beside{Stretch.beside};
+	auto const &along{Stretch.along};
+	auto const own_length{Stretch.ownLength};
+	auto const beside_length{Stretch.besideLength};
 	pending = axis::side{};
 	shares.clear();
 	pending->from = result.chainage.back();
