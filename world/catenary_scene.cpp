@@ -2184,10 +2184,10 @@ role_overridden( catenary::suspension const &Data, std::string_view const Role )
 
 // the parts of the family of Name (NNNN-) of the kind of Original with their lengths; empty when the name has no family
 std::vector<std::pair<double, std::string>>
-tube_family( catenary::cantilever_catalog const &Catalog, std::string const &Name, catenary::cantilever_part const &Original ) {
+tube_family( catenary::cantilever_catalog const &Catalog, std::string_view const Name, catenary::cantilever_part const &Original ) {
     std::vector<std::pair<double, std::string>> found;
     auto const dash { Name.find( '-' ) };
-    if( dash == std::string::npos ) { return found; }
+    if( dash == std::string_view::npos ) { return found; }
     auto const family { Name.substr( 0, dash + 1 ) };
     for( auto const &part : Catalog.parts() ) {
         if( part.first.compare( 0, family.size(), family ) == 0 && part.second.kind == Original.kind ) { found.emplace_back( part.second.length, part.first ); }
@@ -2257,7 +2257,7 @@ choose_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped, tub
     // uwagi niezależne od doboru (np. mocowanie odciągu ścięte do mount_max)
     catenary::cantilever_result plain;
     job_solve( Job, Job.input.overrides, 0.0, plain );
-    auto const baseline { static_cast<std::size_t>( std::ranges::count_if( plain.warnings, []( std::string const &Warning ) { return Warning.find( "was lowered to the highest mount position" ) != std::string::npos; } ) ) };
+    auto const baseline { static_cast<std::size_t>( std::ranges::count_if( plain.warnings, []( std::string_view const Warning ) { return Warning.find( "was lowered to the highest mount position" ) != std::string_view::npos; } ) ) };
     // obniżanie zaczepu ukośnika tylko przy podmienionych izolatorach
     auto const steps { Swapped ? 5 : 0 };
     for( int step = 0; step <= steps && best > baseline; ++step ) {
@@ -2677,7 +2677,7 @@ arrester_point( cantilever_job const &Job, arrester_frame const &Frame, double c
 
 // the parts of the arrester and where its leads begin
 void
-put_arrester( cantilever_job &Job, cantilever_drawing &Drawing, arrester_frame const &Frame, std::string const &Mount, double const Depth, bool const Earthed ) {
+put_arrester( cantilever_job &Job, cantilever_drawing &Drawing, arrester_frame const &Frame, std::string_view const Mount, double const Depth, bool const Earthed ) {
     auto &Suspension { Job.suspension };
     auto const &arm { Frame.arm };
     auto front { arrester_local( Frame, 0.0, Frame.face, Frame.height ) };
@@ -3765,7 +3765,7 @@ measure_gantry( catenary::gantry const &Data, gantry_design &Design ) {
 
 // słup bramki w odległości Y od pierwszego i na wysokości Z
 catenary::cantilever_placement
-gantry_mast_placement( gantry_design const &Design, std::string const &Model, double const Y, double const Z ) {
+gantry_mast_placement( gantry_design const &Design, std::string_view const Model, double const Y, double const Z ) {
     catenary::cantilever_placement placement;
     placement.model = Model;
     placement.position[ 0 ] = 0.0;
@@ -4344,7 +4344,7 @@ anchor_hang_rope( anchor_hinge_turn const &Hang, Rope_ &Rope ) {
 
 // końce drutów za obracaną grupą Group; Separate - urządzenie samych przewodów
 void
-anchor_hang_ends( anchor_hinge_turn const &Hang, catenary::tensioner_result &Result, std::string const &Group, bool const Separate ) {
+anchor_hang_ends( anchor_hinge_turn const &Hang, catenary::tensioner_result &Result, std::string_view const Group, bool const Separate ) {
     auto const set = []( double const *P ) { return std::abs( P[ 0 ] ) + std::abs( P[ 1 ] ) + std::abs( P[ 2 ] ) > 1e-9; };
     if( false == Separate && ( Group == "*" || Group == "messenger" ) ) {
         if( set( Result.messenger_end.data() ) ) { Hang.point( Result.messenger_end.data() ); }
@@ -4815,7 +4815,7 @@ anchor_network( scene_anchor const &Anchor ) {
 // urządzenie bez danych dla tego typu (np. 0461 dla dwóch lin nośnych, 0403 dla sieci 32): najpierw z tej samej karty
 // (nazwa do "-": 0461-2x2, 0403-32), potem dowolne tego samego rodzaju (ciężarowe / stałe); nullptr - nie ma takiego
 catenary::tensioner_device const *
-device_for_network( catenary::tensioner_catalog const &Devices, catenary::tensioner_device const &Device, std::string const &Name, int const Type ) {
+device_for_network( catenary::tensioner_catalog const &Devices, catenary::tensioner_device const &Device, std::string_view const Name, int const Type ) {
     auto const card { Name.substr( 0, Name.find( '-' ) ) };
     catenary::tensioner_device const *kind { nullptr };
     for( auto const &other : Devices.devices() ) {
@@ -8620,7 +8620,7 @@ move_placement( catenary::cantilever_placement &Placement, Offset_ const &Offset
 
 // część na tylnej ścianie słupa, jeśli jest
 void
-put_back_part( earthing_mount const &Mount, earthing_points const &Points, std::string const &Part, earthing_place &Place ) {
+put_back_part( earthing_mount const &Mount, earthing_points const &Points, std::string_view const Part, earthing_place &Place ) {
     if( Part.empty() ) { return; }
     auto back { Points.front };
     back.part = Part;
@@ -10134,7 +10134,7 @@ earthing_skin_at( scene_earthing const &Earthing, std::size_t const Standing ) {
 // części wysięgnika 6130 na swojej teksturze: nazwa pliku tekstury osprzętu z "siec" na początku zamienionym na nazwę z wpisu,
 // dopisek zużycia zostaje (siec_trakcyjna/siec_used -> siec_trakcyjna/uszynienia_used); przy samej "siec" - wariant domyślny
 std::string
-earthing_part_skin( std::string const &Skin, std::string const &Role, earthing_place const &Place ) {
+earthing_part_skin( std::string const &Skin, std::string_view const Role, earthing_place const &Place ) {
     if( ( Role != "earthing_arm" && Role != "lpn" && Role != "lpn_mount" ) || Place.arm_skin.empty() ) { return Skin; }
     auto const slash { Skin.find_last_of( "/\\" ) };
     auto const folder { slash == std::string::npos ? std::string() : Skin.substr( 0, slash + 1 ) };
@@ -10210,7 +10210,7 @@ pole_thickness( catenary::cantilever_pole const *Pole, double const Height ) {
 
 // jeden uchwyt pary mocowania: w At od ściany, osie modelu w układzie ściany
 catenary::cantilever_placement
-earthing_bracket( earthing_wall const &Wall, std::string const &Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes ) {
+earthing_bracket( earthing_wall const &Wall, std::string_view const Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes ) {
     auto const in_pole = [ &Wall ]( glm::dvec3 const &V ) { return Wall.ex * V.x + Wall.ey * V.y + Wall.ez * V.z; };
     catenary::cantilever_placement placement;
     placement.role = "earthing_end";
@@ -13442,7 +13442,7 @@ move_suspensions( linked_entries const &Entries, linked_renames const &Renames, 
 }
 
 void
-move_chain( scene_chain &Chain, linked_renames const &Renames, std::string const &File ) {
+move_chain( scene_chain &Chain, linked_renames const &Renames, std::string_view const File ) {
     auto &data { Chain.data };
     for( auto &name : data.suspensions ) { apply_rename( name, Renames.suspensions ); }
     for( auto &[ held, holder ] : data.messenger_from ) { apply_rename( held, Renames.suspensions ); apply_rename( holder, Renames.suspensions ); }
@@ -13501,7 +13501,7 @@ repoint_anchors( std::vector<moved_anchor_pole> const &Poles, linked_renames con
 }
 
 void
-move_earthing( scene_earthing &Earthing, linked_renames const &Renames, std::string const &File ) {
+move_earthing( scene_earthing &Earthing, linked_renames const &Renames, std::string_view const File ) {
     auto &data { Earthing.data };
     apply_rename( data.name, Renames.earthings );
     for( auto &name : data.poles ) { apply_rename( name, Renames.suspensions ); }
