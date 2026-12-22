@@ -7750,7 +7750,7 @@ middle_shared_span( scene_chain const &Chain, std::size_t const Span, scene_chai
     std::size_t after { 0 };
     while( before < Span && runs_beside( Chain, Span - before - 1, Other ) ) { ++before; }
     while( runs_beside( Chain, Span + after + 1, Other ) ) { ++after; }
-    return before == ( before + after ) / 2;
+    return before == ( before + after ) / 2; // NOSONAR(cpp:S6179) std::midpoint rounds towards its first argument, this rounds down
 }
 
 void
