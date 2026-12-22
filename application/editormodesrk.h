@@ -461,6 +461,9 @@ class srk_tool final : public editor_tool
 	void fit_heads();
 	// the lengths of the station tracks as the list of the tracks gives them, the useful ones each way
 	void render_lengths();
+	void show_length(station::lengths const &track);
+	static void render_length_tooltip(station::lengths const &track, std::array<char const *, 2> const &ways, std::string const &stem);
+	void render_length_row(std::size_t const index, std::array<char const *, 2> const &ways, std::string const &stem);
 	// the lengths as a table to paste into a spreadsheet, a line a track, the columns parted by tabs
 	std::string lengths_table() const;
 	// of the lengths, the one of the station track the track is a part of, -1 for none

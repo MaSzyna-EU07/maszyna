@@ -2356,6 +2356,76 @@ srk_hand_joints srk_tool::restore_joints(srk_hand_joints const &Joints)
 	return Joints;
 }
 
+// the track selected at the middle of its useful length, the camera over it
+void srk_tool::show_length(station::lengths const &track)
+{
+	auto const &way{track.ways[0]};
+	auto const middle{stretch_of(track, way.rear.along, way.head.along)};
+	auto const &at{middle[middle.size() / 2]};
+	station::path const *nearest{nullptr};
+	auto best{std::numeric_limits<double>::max()};
+	for (auto const &path : m_layout->paths)
+		for (auto const &point : path.points)
+			if (auto const distance{glm::distance(glm::dvec2{point.x, point.z}, glm::dvec2{at.x, at.z})}; false == path.approach && distance < best)
+			{
+				best = distance;
+				nearest = &path;
+			}
+	if (nearest != nullptr)
+	{
+		m_selection.set_current_node(nearest->track);
+		m_picked = nearest->track;
+		m_view.focus_track(*nearest->track, nearest->index, at);
+	}
+}
+
+void srk_tool::render_length_tooltip(station::lengths const &track, std::array<char const *, 2> const &ways, std::string const &stem)
+{
+	ImGui::BeginTooltip();
+	ImGui::TextUnformatted(format(STR_C("Track %s"), track.number.c_str()).c_str());
+	for (int way = 0; way < 2; ++way)
+	{
+		auto const &part{track.ways[way]};
+		ImGui::TextUnformatted(format(STR_C("%s: %.0f m, from %s to %s"), ways[way], part.length, limit_text(part.rear, stem).c_str(), limit_text(part.head, stem).c_str()).c_str());
+	}
+	ImGui::TextDisabled(STR_C("Construction length %.0f m: between the switches at its ends, the switches within it left out"), track.construction);
+	if (std::abs(track.ways[0].length - track.ways[1].length) > kUnequal)
+		ImGui::TextColored(kDoubtful, "%s", STR_C("The two ways differ: their trains stop on other stretches of the track, between other switches or signals"));
+	ImGui::TextDisabled("%s", STR_C("LMB: show it"));
+	ImGui::EndTooltip();
+}
+
+// a station track in the list: its useful lengths each way, the longest train
+void srk_tool::render_length_row(std::size_t const index, std::array<char const *, 2> const &ways, std::string const &stem)
+{
+	auto const &track{m_lengths[index]};
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	if (ImGui::Selectable((track.number + "##srklength" + std::to_string(index)).c_str(), static_cast<int>(index) == m_length_shown, ImGuiSelectableFlags_SpanAllColumns))
+	{
+		show_length(track);
+	}
+	if (ImGui::IsItemHovered())
+	{
+		m_length_hover = static_cast<int>(index);
+		render_length_tooltip(track, ways, stem);
+	}
+	auto const unequal{std::abs(track.ways[0].length - track.ways[1].length) > kUnequal};
+	for (int way = 0; way < 2; ++way)
+	{
+		ImGui::TableNextColumn();
+		auto const &part{track.ways[way]};
+		if (unequal)
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, part.head.what == station::limit::kind::signal ? 1.0f : 0.6f), "%.0f m", part.length);
+		else if (part.head.what == station::limit::kind::signal)
+			ImGui::Text("%.0f m", part.length);
+		else
+			ImGui::TextDisabled("%.0f m", part.length);
+	}
+	ImGui::TableNextColumn();
+	ImGui::Text("%.0f m", std::max(0.0, std::min(track.ways[0].length, track.ways[1].length) - kTrainMargin));
+}
+
 void srk_tool::render_lengths()
 {
 	auto const dimmed = [](char const *Text) {
@@ -2389,63 +2459,7 @@ void srk_tool::render_lengths()
 		ImGui::TableSetupColumn(STR_C("Train up to"), ImGuiTableColumnFlags_WidthStretch, 0.28f);
 		ImGui::TableHeadersRow();
 		for (std::size_t index = 0; index < m_lengths.size(); ++index)
-		{
-			auto const &track{m_lengths[index]};
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			if (ImGui::Selectable((track.number + "##srklength" + std::to_string(index)).c_str(), static_cast<int>(index) == m_length_shown, ImGuiSelectableFlags_SpanAllColumns))
-			{
-				// the track at the middle of its useful length selected, the camera over it
-				auto const &way{track.ways[0]};
-				auto const middle{stretch_of(track, way.rear.along, way.head.along)};
-				auto const &at{middle[middle.size() / 2]};
-				station::path const *nearest{nullptr};
-				auto best{std::numeric_limits<double>::max()};
-				for (auto const &path : m_layout->paths)
-					for (auto const &point : path.points)
-						if (auto const distance{glm::distance(glm::dvec2{point.x, point.z}, glm::dvec2{at.x, at.z})}; false == path.approach && distance < best)
-						{
-							best = distance;
-							nearest = &path;
-						}
-				if (nearest != nullptr)
-				{
-					m_selection.set_current_node(nearest->track);
-					m_picked = nearest->track;
-					m_view.focus_track(*nearest->track, nearest->index, at);
-				}
-			}
-			if (ImGui::IsItemHovered())
-			{
-				m_length_hover = static_cast<int>(index);
-				ImGui::BeginTooltip();
-				ImGui::TextUnformatted(format(STR_C("Track %s"), track.number.c_str()).c_str());
-				for (int way = 0; way < 2; ++way)
-				{
-					auto const &part{track.ways[way]};
-					ImGui::TextUnformatted(format(STR_C("%s: %.0f m, from %s to %s"), ways[way], part.length, limit_text(part.rear, stem).c_str(), limit_text(part.head, stem).c_str()).c_str());
-				}
-				ImGui::TextDisabled(STR_C("Construction length %.0f m: between the switches at its ends, the switches within it left out"), track.construction);
-				if (std::abs(track.ways[0].length - track.ways[1].length) > kUnequal)
-					ImGui::TextColored(kDoubtful, "%s", STR_C("The two ways differ: their trains stop on other stretches of the track, between other switches or signals"));
-				ImGui::TextDisabled("%s", STR_C("LMB: show it"));
-				ImGui::EndTooltip();
-			}
-			auto const unequal{std::abs(track.ways[0].length - track.ways[1].length) > kUnequal};
-			for (int way = 0; way < 2; ++way)
-			{
-				ImGui::TableNextColumn();
-				auto const &part{track.ways[way]};
-				if (unequal)
-					ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, part.head.what == station::limit::kind::signal ? 1.0f : 0.6f), "%.0f m", part.length);
-				else if (part.head.what == station::limit::kind::signal)
-					ImGui::Text("%.0f m", part.length);
-				else
-					ImGui::TextDisabled("%.0f m", part.length);
-			}
-			ImGui::TableNextColumn();
-			ImGui::Text("%.0f m", std::max(0.0, std::min(track.ways[0].length, track.ways[1].length) - kTrainMargin));
-		}
+			render_length_row(index, ways, stem);
 		ImGui::EndTable();
 	}
 	if (std::none_of(m_lengths.begin(), m_lengths.end(), [](station::lengths const &Track) { return Track.ways[0].head.what == station::limit::kind::signal || Track.ways[1].head.what == station::limit::kind::signal; }))
