@@ -27,6 +27,13 @@ constexpr ImVec4 warningColour{.95f, .8f, .35f, 1.f};
 constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
 constexpr std::string_view newEvent{"event new_event multiple 0 none\nendevent"};
 
+// a line of the colour, wrapped at the edge of the pane
+void wrapped(ImVec4 const &colour, std::string const &text) {
+	ImGui::PushStyleColor(ImGuiCol_Text, colour);
+	ImGui::TextWrapped("%s", text.c_str());
+	ImGui::PopStyleColor();
+}
+
 // what an action says: the warnings after it, when there are any
 ViewStatus outcome(std::string_view const done, std::vector<std::string> const &warnings) {
 	if (warnings.empty())
@@ -41,6 +48,7 @@ void EventView::Reset() {
 	m_adding = false;
 	m_buffer.clear();
 	m_warnings.clear();
+	m_refusal.clear();
 }
 
 void EventView::selectEvent(Document const &document, std::size_t const event) {
@@ -48,12 +56,15 @@ void EventView::selectEvent(Document const &document, std::size_t const event) {
 	m_adding = false;
 	m_buffer = document.EventText(event);
 	m_warnings.clear();
+	m_refusal.clear();
 }
 
 void EventView::Select(Document const &document, std::string_view const name) {
 	auto const &events{document.Events().Events()};
-	if (auto const found{std::ranges::find_if(events, [name](EventEntry const &entry) { return entry.statement.name == name; })}; found != events.end())
+	if (auto const found{std::ranges::find_if(events, [name](EventEntry const &entry) { return entry.statement.name == name; })}; found != events.end()) {
 		selectEvent(document, static_cast<std::size_t>(found - events.begin()));
+		m_scrollToSelected = true;
+	}
 }
 
 void EventView::BeginNew() {
@@ -61,6 +72,7 @@ void EventView::BeginNew() {
 	m_adding = true;
 	m_buffer = newEvent;
 	m_warnings.clear();
+	m_refusal.clear();
 }
 
 std::optional<ViewStatus> EventView::Apply(Document &document) {
@@ -72,8 +84,10 @@ std::optional<ViewStatus> EventView::Apply(Document &document) {
 		failure = document.EditEvent(*m_selected, m_buffer, warnings);
 	else
 		return std::nullopt;
-	if (false == failure.empty())
+	if (false == failure.empty()) {
+		m_refusal = failure;
 		return ViewStatus{std::format("The event isn't taken: {}", failure), true};
+	}
 	auto const done{m_adding ? "The event is added" : "The event is changed"};
 	// the event again, where it is now
 	auto const check{CheckEvent(m_buffer)};
@@ -117,6 +131,11 @@ void EventView::drawList(Document const &document, float const bottom) {
 	ImGui::TextColored(quietColour, "filter: a name, a type, a name it refers to");
 	m_shown = document.Events().Filter(m_filter);
 	ImGui::BeginChild("eventlist", ImVec2{0.f, bottom - ImGui::GetCursorScreenPos().y}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+	if (m_scrollToSelected && m_selected.has_value()) {
+		auto const row{std::ranges::find(m_shown, *m_selected) - m_shown.begin()};
+		ImGui::SetScrollY(std::max(0.f, static_cast<float>(row) * ImGui::GetTextLineHeightWithSpacing() - ImGui::GetWindowHeight() * .3f));
+		m_scrollToSelected = false;
+	}
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(m_shown.size()));
 	std::optional<std::size_t> clicked;
@@ -160,10 +179,12 @@ std::optional<ViewStatus> EventView::drawStatement(Document &document, float con
 		ImGui::SameLine();
 		ImGui::TextColored(quietColour, "%s", document.RunLabel(entry.source).c_str());
 		if (false == entry.check.refusal.empty())
-			ImGui::TextColored(errorColour, "The game's parser doesn't take it: %s", entry.check.refusal.c_str());
+			wrapped(errorColour, std::format("The game's parser doesn't take it: {}", entry.check.refusal));
 	}
+	if (false == m_refusal.empty())
+		wrapped(errorColour, std::format("Not taken: {}", m_refusal));
 	for (auto const &warning : m_warnings)
-		ImGui::TextColored(warningColour, "%s", warning.c_str());
+		wrapped(warningColour, warning);
 	InputMultiline("##statement", m_buffer, ImVec2{-FLT_MIN, (bottom - ImGui::GetCursorScreenPos().y) * .6f}, ImGuiInputTextFlags_AllowTabInput);
 	if (m_selected.has_value())
 		drawCallers(document);

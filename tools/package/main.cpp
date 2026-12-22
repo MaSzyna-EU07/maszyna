@@ -212,6 +212,22 @@ void drop(GLFWwindow *handle, int const count, char const **paths) {
 		dropped->push_back(package_tool::PathOf(paths[index]));
 }
 
+// what a test asks of the view of the events before its screenshot: the view, its filter, the event to select, a statement to apply to it
+void prepareEventsScreenshot(package_tool::Window &window) {
+	if (false == environment("EU07_PACKAGE_EVENTS").has_value())
+		return;
+	window.ShowEvents(true);
+	auto &view{window.Events()};
+	if (auto const filter{environment("EU07_PACKAGE_EVENT_FILTER")}; filter.has_value())
+		view.SetFilter(*filter);
+	if (auto const event{environment("EU07_PACKAGE_EVENT")}; event.has_value())
+		view.Select(window.CurrentDocument(), *event);
+	if (auto const text{environment("EU07_PACKAGE_EVENT_TEXT")}; text.has_value()) {
+		view.SetText(*text);
+		window.ApplyEvent();
+	}
+}
+
 // what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node
 void prepareScreenshot(package_tool::Window &window) {
 	if (auto const select{environment("EU07_PACKAGE_SELECT")}; select.has_value())
@@ -220,6 +236,7 @@ void prepareScreenshot(package_tool::Window &window) {
 		window.Search(*search);
 	if (environment("EU07_PACKAGE_EDIT").has_value())
 		window.BeginEdit();
+	prepareEventsScreenshot(window);
 }
 
 std::string title(package_tool::Window const &window) {

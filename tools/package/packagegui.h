@@ -51,6 +51,8 @@ public:
 	// the view of the events of a package in place of the tree and the text
 	void ShowEvents(bool show);
 	EventView &Events() { return m_eventView; }
+	// the statement in the view of the events applied to the event selected (or added)
+	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
 	void Report(std::optional<ViewStatus> const &status);
 

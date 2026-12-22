@@ -76,6 +76,10 @@ void Window::ShowEvents(bool const show) {
 	m_editing = false;
 }
 
+void Window::ApplyEvent() {
+	Report(m_eventView.Apply(m_document));
+}
+
 void Window::Report(std::optional<ViewStatus> const &status) {
 	if (status.has_value())
 		setStatus(status->text, status->error);

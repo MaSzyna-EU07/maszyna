@@ -57,6 +57,10 @@ private:
 	bool m_adding{false};
 	std::string m_buffer;
 	std::vector<std::string> m_warnings;
+	// the event selected other than by a click is brought into view
+	bool m_scrollToSelected{false};
+	// why the last statement applied wasn't taken, empty if it was
+	std::string m_refusal;
 };
 
 } // namespace package_tool
