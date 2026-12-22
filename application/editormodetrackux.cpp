@@ -1745,6 +1745,28 @@ void editor_mode::start_track_box(bool const Replace)
 	m_track_box.hovered = m_hover.track;
 }
 
+namespace
+{
+// whether a point of the track is seen within the box on the screen
+bool seen_in_box(screen_projection const &projection, TTrack const &Track, glm::vec2 const &low, glm::vec2 const &high)
+{
+	bool inside{false};
+	for (auto const &path : Track.m_paths)
+	{
+		bezier const curve{path};
+		for (int k = 0; k <= 8 && false == inside; ++k)
+		{
+			ImVec2 screen;
+			if (projection.project(curve.point(k / 8.0), screen))
+				inside = screen.x >= low.x && screen.x <= high.x && screen.y >= low.y && screen.y <= high.y;
+		}
+		if (inside)
+			break;
+	}
+	return inside;
+}
+} // namespace
+
 void editor_mode::finish_track_box()
 {
 	auto &box{m_track_box};
@@ -1775,20 +1797,7 @@ void editor_mode::finish_track_box()
 	{
 		if (track == nullptr || false == rail(*track) || in_track_set(track) || false == track_filter_takes(*track))
 			continue;
-		bool inside{false};
-		for (auto const &path : track->m_paths)
-		{
-			bezier const curve{path};
-			for (int k = 0; k <= 8 && false == inside; ++k)
-			{
-				ImVec2 screen;
-				if (projection.project(curve.point(k / 8.0), screen))
-					inside = screen.x >= low.x && screen.x <= high.x && screen.y >= low.y && screen.y <= high.y;
-			}
-			if (inside)
-				break;
-		}
-		if (inside)
+		if (seen_in_box(projection, *track, low, high))
 			m_track_set.push_back(track);
 	}
 	auto const found{m_track_set};
