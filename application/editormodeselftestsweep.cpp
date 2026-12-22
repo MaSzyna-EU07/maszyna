@@ -193,7 +193,7 @@ void editor_mode::selftest_bend_new(selftest_value_map &values, int const along,
 	tool.side_anchor = side;
 	tool.height_anchor = height;
 	tool.point = point;
-	tool.axis = values.count("axis") ? bend_index_of(values["axis"], {"auto", "z", "x"}) : 0;
+	tool.axis = values.contains("axis") ? bend_index_of(values["axis"], {"auto", "z", "x"}) : 0;
 	tool.turned = values["turned"] == "1";
 	bend_source source;
 	if (false == bend_source_of_selection(source))
@@ -261,10 +261,10 @@ void editor_mode::selftest_bend(std::string_view const command, std::istringstre
 {
 	auto values{selftest_values(words)};
 	auto const &tool{m_bend};
-	auto const along{values.count("along") ? bend_index_of(values["along"], {"start", "origin", "middle", "end", "point"}) : tool.along_anchor};
-	auto const side{values.count("side") ? bend_index_of(values["side"], {"origin", "near", "far", "middle", "point"}) : tool.side_anchor};
-	auto const height{values.count("height") ? bend_index_of(values["height"], {"origin", "bottom", "top", "edge", "point"}) : tool.height_anchor};
-	auto const point{values.count("point") ? bend_point_of(values["point"]) : tool.point};
+	auto const along{values.contains("along") ? bend_index_of(values["along"], {"start", "origin", "middle", "end", "point"}) : tool.along_anchor};
+	auto const side{values.contains("side") ? bend_index_of(values["side"], {"origin", "near", "far", "middle", "point"}) : tool.side_anchor};
+	auto const height{values.contains("height") ? bend_index_of(values["height"], {"origin", "bottom", "top", "edge", "point"}) : tool.height_anchor};
+	auto const point{values.contains("point") ? bend_point_of(values["point"]) : tool.point};
 	if (command == "bend")
 		selftest_bend_new(values, along, side, height, point);
 	else if (auto const *sweep{tool.edited})
