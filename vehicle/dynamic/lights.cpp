@@ -223,12 +223,12 @@ int TDynamicObject::OccupiedCab() const {
     return physics->CabOccupied();
 }
 
-bool TDynamicObject::WiperMaskByCab() const {
+bool TDynamicObject::wiperMaskByCab() const {
     return physics::Wipers::MaskByCab( static_cast<int>( dWiperPos.size() ), physics->wipers.config.cabWipers );
 }
 
 int TDynamicObject::WiperMaskCab() const {
-    if( false == WiperMaskByCab() ) {
+    if( false == wiperMaskByCab() ) {
         return ActiveCab();
     }
     // the masks are those of the cab drawn, the one the crew is in: with CabWipers its wipers, whether it is driven from or not
