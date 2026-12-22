@@ -74,7 +74,7 @@ public:
 	// "Export to .scn": the scenario file (Scenario, relative to the folder of the sceneries), the files of the maps (ExportLayers()) and
 	// the stored files the load read, written as text into the folder (target), each at its place relative to the folder of the
 	// sceneries. Files: how many were written. returns the empty string on success, the reason of the failure otherwise
-	std::string Export(std::string const &scenario, std::filesystem::path const &target, std::size_t &files) const;
+	std::string Export(std::filesystem::path const &scenario, std::filesystem::path const &target, std::size_t &files) const;
 
 private:
 	struct Held {

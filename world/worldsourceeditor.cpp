@@ -266,8 +266,8 @@ std::string SetLayerText(world_source::package &package, std::string_view const 
 			return "the text of the file doesn't hold the runs of the package in their order";
 	}
 	std::vector<std::string> texts;
-	for (auto const &part : parts)
-		texts.emplace_back(part.second);
+	for (auto const &[run, part] : parts)
+		texts.emplace_back(part);
 	placeAdded(package, *group, texts);
 	for (std::size_t index = 0; index < runs; ++index) {
 		auto &run{package.runs[group->first + index]};
@@ -420,7 +420,7 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	Snapshot snapshot{place, m_packages[place].package, {}};
 	snapshot.files.emplace_back(root / packageFile, readBytes(root / packageFile));
 	for (auto const &[surroundings, region] : changed) {
-		auto const name{surroundings ? world_source::surroundings_file_name(region, package.binary) : world_source::region_file_name(region, package.binary)};
+		std::filesystem::path const name{surroundings ? world_source::surroundings_file_name(region, package.binary) : world_source::region_file_name(region, package.binary)};
 		snapshot.files.emplace_back(root / name, readBytes(root / name));
 	}
 	if (false == m_backedUp.contains(place)) {
@@ -470,14 +470,14 @@ void MapStore::NoteStored(std::string const &name) {
 	m_stored.insert(name);
 }
 
-std::string MapStore::Export(std::string const &scenario, std::filesystem::path const &target, std::size_t &files) const {
+std::string MapStore::Export(std::filesystem::path const &scenario, std::filesystem::path const &target, std::size_t &files) const {
 	files = 0;
 	std::string bytes;
 	{
-		std::ifstream input{FileOnDisk(m_sceneryFolder + scenario), std::ios_base::binary};
+		std::ifstream input{FileOnDisk(m_sceneryFolder + scenario.generic_string()), std::ios_base::binary};
 		bytes.assign(std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{});
 		if (false == input.is_open() || input.bad())
-			return std::format(R"(the scenario file "{}" can't be read)", scenario);
+			return std::format(R"(the scenario file "{}" can't be read)", scenario.generic_string());
 	}
 	if (auto const failure{writeText(target / scenario, bytes)}; false == failure.empty())
 		return failure;

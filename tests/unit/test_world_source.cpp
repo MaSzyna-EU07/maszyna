@@ -2155,9 +2155,9 @@ TEST_CASE("the stored files no index of a scenario lists are those no scenario r
 
 TEST_CASE("what the editor adds at the end of a file of a map goes into the last run of its logic, not into the surroundings") {
 	world_source::package package;
-	package.runs.push_back(world_source::run{1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm"});
-	package.runs.push_back(world_source::run{2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm"});
-	package.runs.push_back(world_source::run{3, "rotate 0 45 0\n", false, ""});
+	package.runs.emplace_back(1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm");
+	package.runs.emplace_back(2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm");
+	package.runs.emplace_back(3, "rotate 0 45 0\n", false, "");
 	package.layers = {"map/c.scm"};
 	auto const text{world_source_editor::LayerText(package, "map/c.scm")};
 	REQUIRE(text.ends_with("node 1 0 none model\nrotate 0 45 0\n"));
