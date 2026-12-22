@@ -1292,6 +1292,108 @@ void editor_mode::nmt_area_terrain()
 	}
 }
 
+// a chunk waiting made, when its model is in; false when it waits on
+bool editor_mode::nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed)
+{
+	auto &state{m_nmt_state};
+	// a new chunk at the height nmt_chunk_offset() gives it; one of flat ground refilled keeps to the offset of the scenery
+	auto const offset{refilled ? std::nullopt : nmt_chunk_offset(key)};
+	auto const chunk{add_chunk_from_nmt(key, offset)};
+	if (chunk == nmt_chunk::waiting)
+		return false;
+	// the height the track laid goes on at, over the model: from the terrain grown under it only, not from the buttons' chunks
+	if (state.grown && offset.has_value() && chunk == nmt_chunk::made)
+		state.ahead = offset;
+	if (chunk == nmt_chunk::made)
+		changed.push_back(key);
+	state.refill.erase(key);
+	if (chunk == nmt_chunk::made)
+		++state.made;
+	else
+		++state.empty;
+	return true;
+}
+
+// the chunks waiting whose model is in made, a few a frame; the number of them
+int editor_mode::nmt_make_pending(std::vector<heightmap::chunk_key> &changed)
+{
+	auto &state{m_nmt_state};
+	int made{0};
+	// the region of the scenery reaches 250 km from its point (0,0,0) each way: there's no place for terrain beyond it
+	double constexpr reach{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
+	std::size_t outside{0};
+	double farthest{0.0};
+	for (auto it{state.pending.begin()}; it != state.pending.end() && made < 4;)
+	{
+		auto const refilled{state.refill.contains(*it)};
+		if (false == refilled && m_streamer.exists(*it))
+		{
+			it = state.pending.erase(it);
+			continue;
+		}
+		if (auto const centre{heightmap::chunk_corner(*it) + glm::dvec2{heightmap::chunk_size * 0.5}}; std::abs(centre.x) >= reach || std::abs(centre.y) >= reach)
+		{
+			farthest = std::max(farthest, std::max(std::abs(centre.x), std::abs(centre.y)));
+			++outside;
+			it = state.pending.erase(it);
+			continue;
+		}
+		// the model under it and a little around first: the height along the terrain beside is read from it
+		if (auto const low{heightmap::chunk_corner(*it)}; false == nmt_ready(low - glm::dvec2{2.0}, low + glm::dvec2{heightmap::chunk_size + 2.0}))
+		{
+			++it;
+			continue;
+		}
+		if (false == nmt_make_pending_chunk(*it, refilled, changed))
+		{
+			++it;
+			continue;
+		}
+		it = state.pending.erase(it);
+		++made;
+	}
+	if (outside > 0)
+	{
+		state.error = format(STR_C("The terrain there is %.0f km from the point (0,0,0) of the scenery, it can be at most %.0f km: set the origin of the scenery nearer (orthophoto window, PUWG 1992)"), farthest / 1000.0, reach / 1000.0);
+		WriteLog("Editor: NMT - " + state.error, logtype::generic);
+	}
+	return made;
+}
+
+// what's to be done once chunks were made, or all of them are there
+void editor_mode::nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed)
+{
+	auto &state{m_nmt_state};
+	// the ground gathered again only where the chunks were made: the rest of it is as it was, gathering all of it again frame after
+	// frame as the terrain grows around the cursor was felt
+	for (auto const &key : changed)
+	{
+		auto const low{heightmap::chunk_corner(key)};
+		forget_ground_in(low, low + glm::dvec2{heightmap::chunk_size});
+	}
+	state.status = format(STR_C("Chunks made from the terrain model: %zu, waiting for it: %zu"), state.made, state.pending.size());
+	if (state.empty > 0)
+		state.status += format(STR_P("; %zu chunk not made, the model has no data there", "; %zu chunks not made, the model has no data there", state.empty), state.empty);
+	if (state.foreign > 0)
+		state.status += format(STR_P("; %zu chunk not made ahead, the terrain beside isn't the real one", "; %zu chunks not made ahead, the terrain beside isn't the real one", state.foreign), state.foreign);
+	if (state.pending.empty())
+	{
+		state.run = false;
+		// not after the chunks grown around the cursor: the streamer leads the formations there are into a chunk as it's made, and
+		// shaping all of them again took the whole scenery through the terrain, 12 s of a frame each time the laying went on
+		if (state.shape && state.reshape && false == state.grown)
+		{
+			nmt_shape_tracks();
+			state.status += format(STR_P("; the formation of %zu path shaped", "; the formation of %zu paths shaped", state.shaped), state.shaped);
+		}
+		// the photos laid onto the new ground
+		m_orthophoto.refit();
+		for (auto &layer : m_wms)
+			layer->refit();
+		first_step_done(first_step::nmt);
+	}
+}
+
 void editor_mode::nmt_update()
 {
 	auto &state{m_nmt_state};
@@ -1347,92 +1449,12 @@ void editor_mode::nmt_update()
 		terrain_history_step();
 		m_streamer.end_change();
 	}
-	int made{0};
-	// the region of the scenery reaches 250 km from its point (0,0,0) each way: there's no place for terrain beyond it
-	double constexpr reach{scene::EU07_REGIONSIDESECTIONCOUNT * scene::EU07_SECTIONSIZE * 0.5 - heightmap::chunk_size};
-	std::size_t outside{0};
-	double farthest{0.0};
 	std::vector<heightmap::chunk_key> changed;
-	for (auto it{state.pending.begin()}; it != state.pending.end() && made < 4;)
-	{
-		auto const refilled{state.refill.contains(*it)};
-		if (false == refilled && m_streamer.exists(*it))
-		{
-			it = state.pending.erase(it);
-			continue;
-		}
-		if (auto const centre{heightmap::chunk_corner(*it) + glm::dvec2{heightmap::chunk_size * 0.5}}; std::abs(centre.x) >= reach || std::abs(centre.y) >= reach)
-		{
-			farthest = std::max(farthest, std::max(std::abs(centre.x), std::abs(centre.y)));
-			++outside;
-			it = state.pending.erase(it);
-			continue;
-		}
-		// the model under it and a little around first: the height along the terrain beside is read from it
-		if (auto const low{heightmap::chunk_corner(*it)}; false == nmt_ready(low - glm::dvec2{2.0}, low + glm::dvec2{heightmap::chunk_size + 2.0}))
-		{
-			++it;
-			continue;
-		}
-		// a new chunk at the height nmt_chunk_offset() gives it; one of flat ground refilled keeps to the offset of the scenery
-		auto const offset{refilled ? std::nullopt : nmt_chunk_offset(*it)};
-		auto const chunk{add_chunk_from_nmt(*it, offset)};
-		if (chunk == nmt_chunk::waiting)
-		{
-			++it;
-			continue;
-		}
-		// the height the track laid goes on at, over the model: from the terrain grown under it only, not from the buttons' chunks
-		if (state.grown && offset.has_value() && chunk == nmt_chunk::made)
-			state.ahead = offset;
-		if (chunk == nmt_chunk::made)
-			changed.push_back(*it);
-		state.refill.erase(*it);
-		it = state.pending.erase(it);
-		++made;
-		if (chunk == nmt_chunk::made)
-			++state.made;
-		else
-			++state.empty;
-	}
-	if (outside > 0)
-	{
-		state.error = format(STR_C("The terrain there is %.0f km from the point (0,0,0) of the scenery, it can be at most %.0f km: set the origin of the scenery nearer (orthophoto window, PUWG 1992)"), farthest / 1000.0, reach / 1000.0);
-		WriteLog("Editor: NMT - " + state.error, logtype::generic);
-	}
+	auto const made{nmt_make_pending(changed)};
 	// the last ones may have got here as chunks the streamer has read in meanwhile, nothing made: all waited for is there all the same,
 	// the formations of the tracks led into it
 	if (made > 0 || state.pending.empty())
-	{
-		// the ground gathered again only where the chunks were made: the rest of it is as it was, gathering all of it again frame after
-		// frame as the terrain grows around the cursor was felt
-		for (auto const &key : changed)
-		{
-			auto const low{heightmap::chunk_corner(key)};
-			forget_ground_in(low, low + glm::dvec2{heightmap::chunk_size});
-		}
-		state.status = format(STR_C("Chunks made from the terrain model: %zu, waiting for it: %zu"), state.made, state.pending.size());
-		if (state.empty > 0)
-			state.status += format(STR_P("; %zu chunk not made, the model has no data there", "; %zu chunks not made, the model has no data there", state.empty), state.empty);
-		if (state.foreign > 0)
-			state.status += format(STR_P("; %zu chunk not made ahead, the terrain beside isn't the real one", "; %zu chunks not made ahead, the terrain beside isn't the real one", state.foreign), state.foreign);
-		if (state.pending.empty())
-		{
-			state.run = false;
-			// not after the chunks grown around the cursor: the streamer leads the formations there are into a chunk as it's made, and
-			// shaping all of them again took the whole scenery through the terrain, 12 s of a frame each time the laying went on
-			if (state.shape && state.reshape && false == state.grown)
-			{
-				nmt_shape_tracks();
-				state.status += format(STR_P("; the formation of %zu path shaped", "; the formation of %zu paths shaped", state.shaped), state.shaped);
-			}
-			// the photos laid onto the new ground
-			m_orthophoto.refit();
-			for (auto &layer : m_wms)
-				layer->refit();
-			first_step_done(first_step::nmt);
-		}
-	}
+		nmt_chunks_made(changed);
 	if (unrecorded)
 		m_streamer.begin_change();
 }

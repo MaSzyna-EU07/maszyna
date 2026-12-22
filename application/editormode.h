@@ -833,6 +833,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_nmt_all_anew(std::size_t const unfitted, std::size_t const all, std::size_t const hand, bool const ready);
 	void select_unfitted();
 	void render_nmt_unfitted(std::size_t const unfitted, std::size_t const all);
+	bool nmt_make_pending_chunk(heightmap::chunk_key const key, bool const refilled, std::vector<heightmap::chunk_key> &changed);
+	int nmt_make_pending(std::vector<heightmap::chunk_key> &changed);
+	void nmt_chunks_made(std::vector<heightmap::chunk_key> const &changed);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
