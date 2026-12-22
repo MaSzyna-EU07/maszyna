@@ -3939,7 +3939,6 @@ void editor_mode::nmt_line_fit::mark_no_ground(std::size_t const i)
 // nothing of the other: there it's no ground of the line, the height comes from the terrain on both sides, a line low there going under
 void editor_mode::nmt_line_fit::find_crossed()
 {
-	auto const &profile{mode.m_profile};
 	std::vector<char> crossed(count, 0);
 	for (std::size_t i = 0; i < count; ++i)
 		mark_crossed(i, crossed);
