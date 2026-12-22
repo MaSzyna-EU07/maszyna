@@ -410,7 +410,7 @@ bool load_hires(http_client &Client, tile_request const &Request, hires_cover co
 	// edge of the covered area: transparent png, holes filled from the standard imagery
 	auto const png{Cover == hires_cover::part};
 	std::vector<std::uint8_t> data;
-	if (!fetch(Client, wms_url(Request, true, hires_pixels, png), cache_file(Request, true, std::to_string(hires_pixels) + (png ? ".png" : ".jpg")), data, Error, Stop))
+	if (!fetch(Client, wms_url(Request, true, hires_pixels, png), cache_file(Request, true, std::format("{}{}", hires_pixels, png ? ".png" : ".jpg")), data, Error, Stop))
 		return false;
 	if (Superseded())
 	{
@@ -582,7 +582,7 @@ bool load_national(http_client &Client, tile_request const &Request, image &Out,
 	}
 	// where it has nothing exactly: the png of the standard imagery is transparent there
 	std::vector<std::uint8_t> data;
-	return fetch(Client, wms_url(Request, false, standard_pixels, true), cache_file(Request, false, std::to_string(standard_pixels) + ".png"), data, Error, Stop) && decode(data, Out, Error);
+	return fetch(Client, wms_url(Request, false, standard_pixels, true), cache_file(Request, false, std::format("{}.png", standard_pixels)), data, Error, Stop) && decode(data, Out, Error);
 }
 
 // the imagery of geoportal.gov.pl made ready to be filled from the other sources: at the size asked for, let through where it has nothing
@@ -2084,7 +2084,7 @@ void editor_orthophoto::prefetch(editor_http::client &Client, prefetch_job const
 	if (m_stop)
 		return;
 	if (!ok)
-		ErrorLog("Editor orthophoto: tile " + std::to_string(Job.key.second) + "_" + std::to_string(Job.key.first) + " of the download area failed: " + error);
+		ErrorLog(std::format("Editor orthophoto: tile {}_{} of the download area failed: {}", Job.key.second, Job.key.first, error));
 	std::scoped_lock lock(m_mutex);
 	if (Job.generation != m_prefetch_generation)
 		return;
@@ -2122,7 +2122,7 @@ void editor_orthophoto::load(editor_http::client &Client, job const &Current, st
 	if (m_stop)
 		return;
 	if (!out.ok && error != "superseded")
-		ErrorLog(std::string("Editor orthophoto: tile ") + std::to_string(Current.key.second) + "_" + std::to_string(Current.key.first) + " failed: " + error);
+		ErrorLog(std::format("Editor orthophoto: tile {}_{} failed: {}", Current.key.second, Current.key.first, error));
 	if (out.ok && Current.alpha < 255)
 		for (std::size_t i = 3; i < picture.rgba.size(); i += 4)
 			picture.rgba[i] = static_cast<std::uint8_t>((picture.rgba[i] * Current.alpha + 127u) / 255u);
