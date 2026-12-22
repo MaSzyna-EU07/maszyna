@@ -129,6 +129,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/utilities/LogRecording.cpp"
 	# and what the switch tool tells of the drives of the switches
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
+	# and which hectometre posts are those of a line
+	"${CMAKE_SOURCE_DIR}/editor/editorHectometrePosts.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
 	# the long rails lying on a row of wagons (test_continuous_load.cpp)

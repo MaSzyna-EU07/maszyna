@@ -391,6 +391,7 @@ set(SOURCES
 "editor/sceneryVcs.cpp"
 "utilities/childprocess.cpp"
 "editor/editorSwitchDrives.cpp"
+"editor/editorHectometrePosts.cpp"
 "editor/editorTerrain.cpp"
 "editor/editorTrack.cpp"
 "editor/editorTrackTrace.cpp"
