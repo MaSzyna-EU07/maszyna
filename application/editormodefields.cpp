@@ -503,7 +503,8 @@ void editor_mode::cut_out_field()
 	if (m_paint_outline.size() < 3 || layers.empty())
 		return;
 	auto const &settings{m_field};
-	auto const &chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
+	// a copy: painting the field turned adds a layer to the list, which may move it
+	auto const chosen{layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)]};
 	heightmap::surface_patch patch;
 	patch.material = chosen.material;
 	patch.size = chosen.size;
@@ -1413,7 +1414,8 @@ void editor_mode::render_patches_list()
         ImGui::BeginDisabled(layers.empty() || shown.empty());
         if (ImGui::SmallButton(STR_C("Material of the palette to all shown")))
         {
-            auto const &chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
+            // a copy: painting the fields may add a layer to the list, which may move it
+            auto const chosen = layers[std::clamp(m_terrain_layer, 0, static_cast<int>(layers.size()) - 1)];
             auto all{patches};
             std::vector<std::size_t> changed;
             giveMaterial(all, changed, shown, chosen);
