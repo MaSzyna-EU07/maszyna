@@ -2262,7 +2262,8 @@ choose_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped, tub
     auto const baseline { static_cast<std::size_t>( std::ranges::count_if( plain.warnings, []( std::string_view const Warning ) { return Warning.find( "was lowered to the highest mount position" ) != std::string_view::npos; } ) ) };
     // obniżanie zaczepu ukośnika tylko przy podmienionych izolatorach
     auto const steps { Swapped ? 5 : 0 };
-    for( int step = 0; step <= steps && best > baseline; ++step ) {
+    int step { 0 };
+    while( step <= steps && best > baseline ) {
         auto const drop { 0.1 * step };
         std::vector<std::size_t> choice( Fits.size(), 0 );
         do {
@@ -2278,6 +2279,7 @@ choose_fits( cantilever_job &Job, tube_fits const &Fits, bool const Swapped, tub
             }
             // bez uwag zależnych od doboru: dalsze rury nie wygrają (wygrywa tylko mniej uwag), a przy obu mocowaniach przesuniętych jest ich do 144
         } while( next_choice( choice, Fits ) && best > baseline );
+        ++step;
     }
 }
 
@@ -5610,9 +5612,11 @@ pulloff_messenger( catenary::network_definition const *Definition, pulloff_lengt
     input.y_at_end = Definition->type.y_tension > 0.0;
     input.y_at_start = input.y_at_end;
     std::vector<catenary::point2> messenger;
-    for( int attempt = 0; attempt < 2 && messenger.empty(); ++attempt ) {
+    int attempt { 0 };
+    while( attempt < 2 && messenger.empty() ) {
         try { messenger = catenary::solve_span( Definition->type, input, 1.0 ).messenger; }
         catch( std::exception const & ) { input.y_at_start = input.y_at_end = false; }
+        ++attempt;
     }
     return messenger;
 }
