@@ -163,6 +163,77 @@ bool runs_by(editor_track::route const &Route, std::size_t const Via)
 	return track != nullptr && std::ranges::any_of(Route.spans, [&](span const &Entry) { return Entry.track == track && Entry.path == path; });
 }
 
+std::vector<span> cut(std::vector<span> const &Spans, std::size_t const From, std::size_t const To)
+{
+	return {Spans.begin() + static_cast<std::ptrdiff_t>(From), Spans.begin() + static_cast<std::ptrdiff_t>(To)};
+}
+
+std::vector<span> joined(std::vector<std::vector<span>> const &Parts)
+{
+	std::vector<span> result;
+	for (auto const &entry : Parts)
+		result.insert(result.end(), entry.begin(), entry.end());
+	return result;
+}
+
+// a run along the straight paths from the track of a via, against the route it is to come back onto
+struct ViaRun
+{
+	std::vector<span> const &run;
+	std::vector<span> const &route;
+
+	// where on the route the span of the run is, as many as the route has for nowhere
+	std::size_t on(std::size_t const Index) const { return index_of(route, run[Index].track); }
+	std::optional<std::size_t> backBefore(std::size_t const At) const;
+	std::optional<std::size_t> backAfter(std::size_t const At) const;
+	std::vector<span> led(std::size_t const At) const;
+};
+
+std::optional<std::size_t> ViaRun::backBefore(std::size_t const At) const
+{
+	for (auto i = At; i-- > 0;)
+		if (on(i) != route.size())
+			return i;
+	return std::nullopt;
+}
+
+std::optional<std::size_t> ViaRun::backAfter(std::size_t const At) const
+{
+	for (auto i = At + 1; i < run.size(); ++i)
+		if (on(i) != route.size())
+			return i;
+	return std::nullopt;
+}
+
+// the route led along the run from its track At, empty when it doesn't come back onto it as it should
+std::vector<span> ViaRun::led(std::size_t const At) const
+{
+	auto const low{backBefore(At)};
+	auto const high{backAfter(At)};
+	auto const part = [this](std::size_t const From, std::size_t const To) { return cut(run, From, To); };
+	auto const head = [this](std::size_t const To) { return cut(route, 0, To); };
+	auto const tail = [this](std::size_t const From) { return cut(route, From, route.size()); };
+	if (low && high)
+	{
+		auto const from{on(*low)};
+		auto const to{on(*high)};
+		if (from == to)
+			return {};
+		return from < to ? joined({head(from), part(*low, *high + 1), tail(to + 1)}) : joined({head(to), flipped(part(*low, *high + 1)), tail(from + 1)});
+	}
+	if (low)
+	{
+		auto const from{on(*low)};
+		return run[*low].forward == route[from].forward ? joined({head(from), part(*low, run.size())}) : joined({flipped(part(*low, run.size())), tail(from + 1)});
+	}
+	if (high)
+	{
+		auto const to{on(*high)};
+		return run[*high].forward == route[to].forward ? joined({part(0, *high + 1), tail(to + 1)}) : joined({head(to), flipped(part(0, *high + 1))});
+	}
+	return {};
+}
+
 // the route led along the tracks of the vias: from the track of each the run along the straight paths of the switches both ways
 // back onto the route takes the place of the stretch of the route between where it comes back; where it comes back one way only,
 // as at a junction, the route goes on along it from there
@@ -178,53 +249,8 @@ void through(editor_track::route &Route, std::vector<std::size_t> const &Vias)
 		auto const at{index_of(run.spans, track)};
 		if (at == run.spans.size())
 			continue;
-		auto const none{Route.spans.size()};
-		auto const on = [&](std::size_t const Index) { return index_of(Route.spans, run.spans[Index].track); };
-		std::optional<std::size_t> low;
-		for (auto i = at; i-- > 0;)
-			if (on(i) != none)
-			{
-				low = i;
-				break;
-			}
-		std::optional<std::size_t> high;
-		for (auto i = at + 1; i < run.spans.size(); ++i)
-			if (on(i) != none)
-			{
-				high = i;
-				break;
-			}
-		auto const part = [&](std::size_t const From, std::size_t const To) { return std::vector<span>{run.spans.begin() + From, run.spans.begin() + To}; };
-		auto const head = [&](std::size_t const To) { return std::vector<span>{Route.spans.begin(), Route.spans.begin() + To}; };
-		auto const tail = [&](std::size_t const From) { return std::vector<span>{Route.spans.begin() + From, Route.spans.end()}; };
-		auto const joined = [](std::vector<std::vector<span>> const &Parts) {
-			std::vector<span> result;
-			for (auto const &entry : Parts)
-				result.insert(result.end(), entry.begin(), entry.end());
-			return result;
-		};
-		std::vector<span> spans;
-		if (low && high)
-		{
-			auto const from{on(*low)};
-			auto const to{on(*high)};
-			if (from == to)
-				continue;
-			spans = from < to ? joined({head(from), part(*low, *high + 1), tail(to + 1)}) : joined({head(to), flipped(part(*low, *high + 1)), tail(from + 1)});
-		}
-		else if (low)
-		{
-			auto const from{on(*low)};
-			spans = run.spans[*low].forward == Route.spans[from].forward ? joined({head(from), part(*low, run.spans.size())}) : joined({flipped(part(*low, run.spans.size())), tail(from + 1)});
-		}
-		else if (high)
-		{
-			auto const to{on(*high)};
-			spans = run.spans[*high].forward == Route.spans[to].forward ? joined({part(0, *high + 1), tail(to + 1)}) : joined({head(to), flipped(part(0, *high + 1))});
-		}
-		else
-			continue;
-		Route.spans = once(spans);
+		if (auto const spans{ViaRun{run.spans, Route.spans}.led(at)}; false == spans.empty())
+			Route.spans = once(spans);
 	}
 }
 
