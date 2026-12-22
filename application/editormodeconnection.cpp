@@ -160,7 +160,7 @@ struct editor_mode::connection_fan
 void editor_mode::connection_fan::take(TTrack *track, std::vector<TTrack const *> const &exclude)
 {
 	auto const better = [](double const One, double const Two) { return (One < 0.0) != (Two < 0.0) ? One >= 0.0 : std::abs(One) < std::abs(Two); };
-	if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::find(exclude.begin(), exclude.end(), track) != exclude.end() || false == editor_track::is_straight(*track, tolerance))
+	if (track->eType != tt_Normal || track->m_editorremoved || track->m_paths.empty() || std::ranges::find(exclude, track) != exclude.end() || false == editor_track::is_straight(*track, tolerance))
 		return;
 	auto const &path{track->m_paths.front()};
 	auto const a{path.points[segment_data::point::start]};

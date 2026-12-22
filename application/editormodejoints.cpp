@@ -242,7 +242,7 @@ bool on_bridge(editor_ground &terrain, nmt_place const &Place, double const shif
 			nearest = distance;
 			at = sample.chainage;
 		}
-	return nearest <= 1.0 && std::any_of(spans.begin(), spans.end(), [&at](profile::departure const &Span) { return at >= Span.from - kModelStep && at <= Span.to + kModelStep; });
+	return nearest <= 1.0 && std::ranges::any_of(spans, [&at](profile::departure const &Span) { return at >= Span.from - kModelStep && at <= Span.to + kModelStep; });
 }
 
 } // namespace
@@ -928,7 +928,7 @@ editor_selftest_result joints_tool::selftest_joints(std::istringstream &Words)
 	{
 		if (false == points.empty() && issue.type == joint_issue::kind::open)
 			continue;
-		if (false == points.empty() && std::none_of(points.begin(), points.end(), [&issue](glm::dvec3 const &Point) { return geometry::plan_distance(Point, issue.position) < 5.0; }))
+		if (false == points.empty() && std::ranges::none_of(points, [&issue](glm::dvec3 const &Point) { return geometry::plan_distance(Point, issue.position) < 5.0; }))
 			continue;
 		++around;
 		auto const name = [](TTrack const *Track) { return Track == nullptr ? std::string{"-"} : Track->name() + (Track->eType == tt_Switch ? "(switch)" : ""); };

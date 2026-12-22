@@ -1371,7 +1371,7 @@ bool groupPieces(std::vector<segment_data> const &pieces, std::vector<std::size_
 
 void rememberState(TTrack *Track, std::vector<std::pair<TTrack *, editor_track::state>> &States)
 {
-	if (std::none_of(States.begin(), States.end(), [&Track](auto const &Entry) { return Entry.first == Track; }))
+	if (std::ranges::none_of(States, [&Track](auto const &Entry) { return Entry.first == Track; }))
 		States.emplace_back(Track, editor_track::capture(*Track));
 }
 

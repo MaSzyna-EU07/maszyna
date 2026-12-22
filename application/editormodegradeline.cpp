@@ -371,7 +371,7 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 	{
 		if (track == nullptr || track->m_editorremoved || route.contains(track))
 			continue;
-		if (auto const touched{std::any_of(track->m_paths.begin(), track->m_paths.end(), [&moves](auto const &Path) { return moves.contains(key_of(Path.points[segment_data::point::start])) || moves.contains(key_of(Path.points[segment_data::point::end])); })}; false == touched)
+		if (auto const touched{std::ranges::any_of(track->m_paths, [&moves](auto const &Path) { return moves.contains(key_of(Path.points[segment_data::point::start])) || moves.contains(key_of(Path.points[segment_data::point::end])); })}; false == touched)
 			continue;
 		edit.capture(*track);
 		moved.push_back(track);
