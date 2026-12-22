@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uistyle.h"
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
+#include "tools/package/packageprofileview.h"
 
 namespace package_tool {
 
@@ -613,6 +614,8 @@ void Window::drawTextPane(Area const &area) {
 			ImGui::SetTooltip("%s", readOnly.c_str());
 	});
 	drawSearch();
+	if (m_document.Kind() == FileKind::railProfile && node.type == NodeType::file)
+		DrawRailProfile(m_document.ProfilePoints(), std::min(Scaled(260.f), ImGui::GetContentRegionAvail().y * .5f));
 	if (m_editing)
 		drawEditor();
 	else

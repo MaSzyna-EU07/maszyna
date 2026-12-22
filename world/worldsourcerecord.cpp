@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcetracks.h"
 
 namespace world_source_record {
 
@@ -78,12 +79,13 @@ struct Written {
 	bool odd{false};
 };
 
-Written writtenWords(std::string_view const statement) {
+// the breaks of the words, by default those of the parser; without ';' for a statement whose reader takes a word with ';' in it whole
+Written writtenWords(std::string_view const statement, char const *const breaks = "\n\r\t ;") {
 	Written result;
 	cParser parser{std::string{statement}, cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::size_t previous{0};
-	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false)) {
+	for (auto word{parser.getToken<std::string>(false, breaks)}; false == word.empty(); word = parser.getToken<std::string>(false, breaks)) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
 		auto const end{static_cast<std::size_t>(parser.TokenEnd())};
 		if (begin < previous || end > statement.size()) {
@@ -700,7 +702,9 @@ void recordPieces(std::string_view const text, std::vector<Piece> &pieces) {
 } // namespace
 
 std::span<Type const *const> Types() {
-	static std::array<Type const *, 2> const types{&world_source_events::EventType(), &world_source_events::MemoryCellType()};
+	static std::array<Type const *, 6> const types{&world_source_events::EventType(),       &world_source_events::MemoryCellType(),
+	                                               &world_source_tracks::TrackType(),       &world_source_tracks::TractionType(),
+	                                               &world_source_tracks::PowerSourceType(), &world_source_tracks::RailProfileType()};
 	return types;
 }
 
@@ -801,7 +805,12 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	auto const checker{checkerOf(type.tag)};
 	if (checker == nullptr || type.Read == nullptr || type.Words == nullptr)
 		return "the game's reading of the type isn't in this build";
-	auto const written{writtenWords(statement)};
+	auto written{writtenWords(statement)};
+	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): the words split only where the game splits them
+	if (statement.find(';') != std::string_view::npos) {
+		if (auto whole{writtenWords(statement, "\n\r\t ")}; false == whole.odd && whole.words.size() == readByGame(checker, std::string{statement}).tokens.size())
+			written = std::move(whole);
+	}
 	if (written.odd || written.words.empty())
 		return "its words aren't where the parser puts them";
 	if (std::ranges::any_of(written.words, [](std::string const &word) { return lowered(word) == "include"; }))
