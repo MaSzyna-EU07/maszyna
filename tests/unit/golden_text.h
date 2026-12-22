@@ -18,8 +18,12 @@
 
 namespace test {
 
-// a number of a text with all its digits, so that it reads back as the very same one
+// a number of a text with all its digits, so that it reads back as the very same one; one which isn't a number the same with every
+// compiler
 inline std::string number(double const Value) {
+	if (std::isnan(Value)) {
+		return "nan";
+	}
 	std::ostringstream text;
 	text.precision(17);
 	text << Value;
@@ -27,6 +31,9 @@ inline std::string number(double const Value) {
 }
 
 inline std::string number(float const Value) {
+	if (std::isnan(Value)) {
+		return "nan";
+	}
 	std::ostringstream text;
 	text.precision(9);
 	text << Value;
@@ -50,7 +57,7 @@ inline bool same_word(std::string const &Kept, std::string const &Now) {
 	if (Kept == Now) {
 		return true;
 	}
-	if (std::getenv("EU07_UNIT_TESTS_EXACT_TEXTS") != nullptr || (whole_number(Kept) && whole_number(Now))) {
+	if (std::getenv("EU07_UNIT_TESTS_EXACT_TEXTS") != nullptr) {
 		return false;
 	}
 	char *keptend{nullptr};
@@ -59,6 +66,9 @@ inline bool same_word(std::string const &Kept, std::string const &Now) {
 	auto const now{std::strtod(Now.c_str(), &nowend)};
 	if (keptend == Kept.c_str() || nowend == Now.c_str() || *keptend != '\0' || *nowend != '\0') {
 		return false;
+	}
+	if (whole_number(Kept) && whole_number(Now)) {
+		return kept == now; // -0 is 0
 	}
 	return std::abs(kept - now) <= 2e-6 * std::max({1.0, std::abs(kept), std::abs(now)});
 }
