@@ -650,7 +650,10 @@ struct catenary_editor
 	// empty - none, or the pole has no chain or more than one there
 	std::vector<std::size_t> catenary_pole_loose(std::size_t Index, std::size_t &Chain) const;
 	// they go into that chain beside the ones of the pole, in the order along it; recorded into the current step of the undo
-	bool catenary_pole_into_chain(std::size_t Index);
+	bool catenary_pole_into_chain(std::size_t const Index);
+	// the card of a cantilever changed from Before: once all of them on its side of the pole are for the contact wires or for the messenger
+	// alone, they hold one network, and the ones in no chain go into the chain of the pole
+	void catenary_pole_join_by_card(std::size_t const Index, catenary::suspension const &Before);
 	// a cantilever nested inside this one on the same pole or drop (rare: one known pair, a drop at Wroclaw Brochow), to the same
 	// track, for another chain: its mounts between the mounts of this one (shared_pole)
 	void catenary_nested_create(std::size_t Index);

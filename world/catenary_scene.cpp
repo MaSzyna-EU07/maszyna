@@ -852,6 +852,7 @@ std::optional<world_geometry::scenery_placement> keptPlacement;
 // powiązanie; modele - wstawianie części jako modeli scenerii (to zostaje i z paczką), przęsła - tworzenie przęseł z drutami
 struct load_timing {
     bool running { false };
+    bool scenery { false };     // wczytana sceneria (catenary_scene_loaded), nie same pliki sieci: tylko wtedy wpis w logu
     double files { 0.0 };       // s, pliki sieci (rozbiór i bramki, kotwienia, łańcuchy)
     double parse { 0.0 };       // s, z tego sam rozbiór tekstu
     double models { 0.0 };      // s, wszystkie części wstawione jako modele
@@ -10754,6 +10755,7 @@ void link_overlaps();
 
 void
 catenary_scene_loaded() {
+    loadTiming().scenery = true;
     world_geometry::PlacementResume const placed { keptPlacement };
     auto pending { std::move( Pending ) };
     Pending.clear();
@@ -10907,6 +10909,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
 // po wczytaniu scenerii: wiąże podwieszenia z konstrukcjami wsporczymi i przęsłami po nazwach, zgłasza braki
 void
 catenary_scene_resolve() {
+    auto const scenery { loadTiming().scenery };
 
     world_geometry::PlacementResume const placed { keptPlacement };
     auto const resolvestart { std::chrono::steady_clock::now() };
@@ -11031,9 +11034,10 @@ catenary_scene_resolve() {
     if( assembled > 0 ) {
         WriteLog( std::format( "Catenary: {} cantilever(s) assembled from {} part(s)", assembled, parts ).c_str() );
     }
-    if( firstresolve && loadTiming().running ) {
+    if( firstresolve && loadTiming().running && scenery ) {
         auto &timing { loadTiming() };
         timing.running = false;
+        timing.scenery = false;
         // czas samej sieci: pliki (rozrzucone po wczytywaniu scenerii) i to powiązanie; reszta scenerii wczytywana pomiędzy - nie
         auto const binding { seconds_since( resolvestart ) };
         auto const total { timing.files + binding };
@@ -11186,6 +11190,48 @@ reassemble( std::size_t const Index ) {
     }
 }
 
+// miejsca First..Last listy łańcucha, w których lina albo drut zależą od podwieszenia Position: inne wysięgniki jego słupa (drut idzie prosto
+// między odciągami nad wysięgnikiem samej liny), a na sąsiednim słupie te, przy których linę trzyma inny wysięgnik (lina idzie prosto od niego
+// tutaj). Przęsła przy samym Position robi follow_chains
+void
+rebuild_dependent_spans( scene_chain &Chain, std::size_t const Position, std::size_t const Point ) {
+    auto const &names { Chain.data.suspensions };
+    auto const pole = [ &Chain, &names ]( std::size_t const K ) -> catenary::suspension const * {
+        auto const index { suspension_named( Chain.file, names[ K ] ) };
+        return index < Suspensions.size() && Suspensions[ index ].data.has_pole ? &Suspensions[ index ].data : nullptr;
+    };
+    // ostatnie miejsce listy na tym samym słupie, idąc od K krokiem Step
+    auto const run = [ &names, &pole ]( std::size_t K, int const Step ) {
+        while( Step < 0 ? K > 0 : K + 1 < names.size() ) {
+            auto const next { Step < 0 ? K - 1 : K + 1 };
+            auto const *own { pole( K ) };
+            auto const *other { pole( next ) };
+            if( own == nullptr || other == nullptr || std::hypot( other->pole[ 0 ] - own->pole[ 0 ], other->pole[ 2 ] - own->pole[ 2 ] ) >= 0.05 ) { break; }
+            K = next;
+        }
+        return K;
+    };
+    auto const held = [ &Chain, &names ]( std::size_t const From, std::size_t const To ) {
+        for( auto k { From }; k <= To; ++k ) {
+            if( rope_holder( Chain, k ) != names[ k ] ) { return true; }
+        }
+        return false;
+    };
+    auto first { run( Position, -1 ) };
+    auto last { run( Position, 1 ) };
+    if( first > 0 ) {
+        if( auto const outer { run( first - 1, -1 ) }; held( outer, first - 1 ) ) { first = outer; }
+    }
+    if( last + 1 < names.size() ) {
+        if( auto const outer { run( last + 1, 1 ) }; held( last + 1, outer ) ) { last = outer; }
+    }
+    // przęsło k zaczyna się w punkcie k łańcucha
+    auto const offset { Point - Position };
+    for( auto span { first + offset > 0 ? first + offset - 1 : 0 }; span <= last + offset; ++span ) {
+        if( span != Point && span + 1 != Point ) { rebuild_span( Chain, span ); }
+    }
+}
+
 // przęsła łańcuchów przy podwieszeniu idą za nim, kotwienia na jego słupie też
 void
 follow_chains( std::size_t const Index ) {
@@ -11236,6 +11282,7 @@ follow_chains( std::size_t const Index ) {
             }
             if( point > 0 ) { rebuild_span( chain, point - 1 ); }
             rebuild_span( chain, point );
+            rebuild_dependent_spans( chain, position, point );
             // kotwienie środkowe jeszcze raz na przęsłach już przestawionych (uchwyty na narysowanej linie i przewodach)
             if( chain.middle_span != static_cast<std::size_t>( -1 ) && point + 1 >= chain.middle_span && point <= chain.middle_span + 2 ) {
                 assemble_middle( chain );

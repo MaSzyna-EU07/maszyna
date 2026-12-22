@@ -332,7 +332,6 @@ steel # at # # # :: 5 14820 -13921.442 828.702 -1313.518
 kinds of lines gone 0
 ==== moved to the other file
 log Bad scenario: suspension "a0" can't be assembled: cantilever 162-5 on pole "1701": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
-log Catenary: gantry "g0_0" has its masts 13.601 m apart, beam "E133" with these masts needs 13.342 m
 log Bad scenario: suspension "a0_2" can't be assembled: cantilever 162-5 on pole "1701": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
 log Bad scenario: suspension "a1" can't be assembled: cantilever 1134-1 on pole "1901-01": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
 log Bad scenario: suspension "a3" can't be assembled: cantilever 1204-2 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
@@ -342,7 +341,7 @@ log Catenary: earthing "feed" goes over "a1": pole 1901-01 takes no feeder arm
 chain # l2 members # # middle false # # connectors # connections # solids # :: 1 1 2 3 0 0 0 0 2460
 copper # at # # # :: 3 2376 -8258.959 499.255 -769.811
 disconnector # sw0 solid # ends false - # - # point false # # # range # # # # :: 1 0 0 0 0 0 0 0 0 0 0 0
-moved # # # # # renamed # :: 1 5 2 3 1 1 1
+moved # # # # # renamed # :: 1 5 2 3 0 1 1
 part of # # # :: 279 618 1088 0
 pole a0_2 '4910-02 + 6130-00 + 0301-09' beam false # # :: 1 0 0
 steel # at # # # :: 5 14604 -13901.691 829.709 -1309.743
@@ -401,8 +400,8 @@ node 1000 0 g1_0 gantry beam E133 level high side -1 mast 3122 -2702.606 160.414
 node 1000 0 g2_0 gantry beam E133 level low side -1 mast 3122 -2663.490 160.414 -240.319 mast 3122 -2666.333 160.414 -227.019 guy 2 320.44 8.777 -0.302 22 0 0 endgantry
 node 1000 0 ed earthing from d0 to d2 start anchor end anchor holder d2 arm away raise -0.943 shift 0.4 jumper_shift -0.5 endearthing
 node -1 0 sw0 disconnector number 62 state open from l2 a3 to l1 a3 card 0661 other_side enddisconnector
-node -1 0 zas1 substation at -2866.8 160.414 -245.952 voltage 3300 internal 0.2 outlet o1 disconnector sw0 trip 2500 outlet o2 partner kab.x1 endsubstation
-node -1 0 kab substation cabin at -2964.59 160.414 -266.859 outlet x1 partner zas1.o2 endsubstation
+node -1 0 zas1 substation at -2866.805 160.414 -245.952 voltage 3300 internal 0.2 outlet o1 disconnector sw0 trip 2500 outlet o2 partner kab.x1 endsubstation
+node -1 0 kab substation cabin at -2964.595 160.414 -266.859 outlet x1 partner zas1.o2 endsubstation
 // Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.
 node -1 0 a0_2 suspension scheme 162 5 at -2763.328 165.778 -264.824 rope -2763.352 167.074 -264.712 pole 1701 -2764.207 160.414 -260.713 spread -2764.661 160.414 -260.810 turn_by_hand 17.30 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 dismantled looted endsuspension
 node 1000 0 a1 suspension scheme 1134 1 at -2808.093 165.778 -274.185 rope -2808.110 167.492 -274.106 pole 1901-01 -2808.883 160.414 -271.725 spread -2809.038 160.414 -271.458 stay_gap 0.338 rope_shift 0.005 endsuspension
@@ -411,6 +410,6 @@ node 1000 5 p0 suspension scheme 313 1 at -2831.815 165.778 -279.375 rope -2831.
 node -1 0 a0 suspension scheme 162 5 at -2703.328 165.778 -264.824 rope -2703.352 167.074 -264.712 pole 1701 -2704.207 160.414 -260.713 spread -2764.661 160.414 -260.810 turn_by_hand 17.30 pole_lift -0.837 guy 281.05 6.101 -0.098 35 0 1 dismantled looted endsuspension
 node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k0 anchor_start_contact k0c dismantled wires insulator a0_2 resin zz suspensions a0_2 a1 p0 a3 endchain
 node -1 0 l2 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k2 dismantled looted second_net a3 suspensions a3 endchain
-node 1000 0 k0 anchor device 0461 network SKB70-C pole 1665 -2741.721 160.414 -257.045 gantry g0_0 2 toward -2760.652 165.778 -264.160 distance 400.0 missing 4 dismantled intact endanchor
+node 1000 0 k0 anchor device 0461 network SKB70-C pole 1665 -2741.721 160.414 -257.045 gantry g0_0 2 file net.txt toward -2760.652 165.778 -264.160 distance 400.0 missing 4 dismantled intact endanchor
 node 1000 0 k0c anchor device 0404 network SKB70-C pole 1701-01 -2718.435 160.414 -252.784 toward -2760.652 165.778 -264.160 distance 400.0 color zolty top_color szary ground -0.09 height 6.916 guide old dismantled looted dismantled_weights scattered guy 199.04 6.297 0.745 22 1 0 endanchor
 node 1000 0 feed earthing skin siec_trakcyjna/siec_used line L185 wires tarnished from a0_2 to a3 start split holder a2 away shift 0.4 jumper_shift -0.7 holder a3 arm shift 0.4 jumper_shift -0.7 holder_skin siec_trakcyjna/siec_new endearthing
