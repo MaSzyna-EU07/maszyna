@@ -1976,9 +1976,10 @@ TEST_CASE("the editor saves into the packages only the files of the regions it c
 		REQUIRE(changed.size() == 3);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07"); }) == 1);
 		CHECK(std::ranges::count_if(changed, [](std::string_view const Name) { return Name.find("/logic/") != std::string::npos; }) == 1);
-		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with("/package.eu07.bak"); })};
+		// beside the folder of the package, out of it
+		auto const copy{std::ranges::find_if(changed, [](std::string_view const Name) { return Name.ends_with(".eu07.bak"); })};
 		REQUIRE(copy != changed.end());
-		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4)));
+		CHECK(files_of(folder.path("source")).at(*copy) == before.at(copy->substr(0, copy->size() - 4) + "/package.eu07"));
 		CHECK(*maps.Text("map/a.scm") == edited);
 
 		auto expected{recorded.transcript};
@@ -2154,9 +2155,9 @@ TEST_CASE("the stored files no index of a scenario lists are those no scenario r
 
 TEST_CASE("what the editor adds at the end of a file of a map goes into the last run of its logic, not into the surroundings") {
 	world_source::package package;
-	package.runs.push_back(world_source::run{1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm"});
-	package.runs.push_back(world_source::run{2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm"});
-	package.runs.push_back(world_source::run{3, "rotate 0 45 0\n", false, ""});
+	package.runs.emplace_back(1, "rotate 0 0 0\nnode 1 0 Track track\n", false, "map/c.scm");
+	package.runs.emplace_back(2, "rotate 0 0 0\nnode 1 0 none model\n", true, "map/c.scm");
+	package.runs.emplace_back(3, "rotate 0 45 0\n", false, "");
 	package.layers = {"map/c.scm"};
 	auto const text{world_source_editor::LayerText(package, "map/c.scm")};
 	REQUIRE(text.ends_with("node 1 0 none model\nrotate 0 45 0\n"));
