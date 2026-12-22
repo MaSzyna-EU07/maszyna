@@ -636,11 +636,11 @@ std::string items_of(sweep_node::state const &State) {
 }
 
 struct scenery_path_guard {
-	explicit scenery_path_guard(std::string const &Path) : before{Global.asCurrentSceneryPath} { Global.asCurrentSceneryPath = Path; }
+	explicit scenery_path_guard(std::string const &Path) { Global.asCurrentSceneryPath = Path; }
 	~scenery_path_guard() { Global.asCurrentSceneryPath = before; }
 	scenery_path_guard(scenery_path_guard const &) = delete;
 	scenery_path_guard &operator=(scenery_path_guard const &) = delete;
-	std::string before;
+	std::string before{Global.asCurrentSceneryPath};
 };
 
 } // namespace

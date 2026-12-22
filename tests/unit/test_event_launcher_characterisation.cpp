@@ -21,11 +21,11 @@
 namespace {
 
 struct offset_guard {
-	explicit offset_guard(float const Offset) : before{Global.ScenarioTimeOffset} { Global.ScenarioTimeOffset = Offset; }
+	explicit offset_guard(float const Offset) { Global.ScenarioTimeOffset = Offset; }
 	~offset_guard() { Global.ScenarioTimeOffset = before; }
 	offset_guard(offset_guard const &) = delete;
 	offset_guard &operator=(offset_guard const &) = delete;
-	float before;
+	float before{Global.ScenarioTimeOffset};
 };
 
 // the text with the bytes which aren't letters, as an export has them for the keys of the radio messages, in their codes

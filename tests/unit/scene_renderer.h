@@ -114,7 +114,7 @@ class scene_renderer : public gfx_renderer // NOSONAR(cpp:S1448) one method for 
 class scene_renderer_scope
 {
   public:
-	scene_renderer_scope() : m_before{std::move(GfxRenderer)}
+	scene_renderer_scope()
 	{
 		auto made{std::make_unique<scene_renderer>()};
 		m_renderer = made.get();
@@ -126,7 +126,7 @@ class scene_renderer_scope
 	scene_renderer *operator->() const { return m_renderer; }
 
   private:
-	std::unique_ptr<gfx_renderer> m_before;
+	std::unique_ptr<gfx_renderer> m_before{std::move(GfxRenderer)};
 	scene_renderer *m_renderer{nullptr};
 };
 
