@@ -1107,6 +1107,8 @@ set(CORE_SOURCES
 "utilities/crashdump_format.cpp"
 "utilities/sessionstate.cpp"
 "utilities/gpupolicy.cpp"
+# the texts of the .po files, looked up by the game (utilities/translation.cpp) and by eu07-package
+"utilities/translationcatalogue.cpp"
 # which glyphs the fonts of the interface get with the language
 "application/uifonts.cpp"
 "scripting/ladderlogic.cpp"
