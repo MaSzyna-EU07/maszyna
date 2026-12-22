@@ -398,6 +398,8 @@ class srk_tool final : public editor_tool
 	// the SHP resonators of the signals checked: the button placing the missing ones and how many stand
 	void render_shp();
 	void render_canvas(float const Height);
+	// the schematic as render_canvas() draws it
+	struct canvas_plot;
 	void fit_view(float const Width, float const Height);
 	void find_all();
 	// the switches numbered along the station and named after its code; one step of the history

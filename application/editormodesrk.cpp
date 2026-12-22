@@ -5386,6 +5386,412 @@ void srk_tool::fit_view(float const Width, float const Height)
 	view.exaggeration = static_cast<float>(std::clamp(across / vertical, 1.0, 500.0));
 }
 
+// the schematic drawn in the plot: the view of it, what lies under the mouse, the labels placed
+struct srk_tool::canvas_plot
+{
+	srk_tool &tool;
+	station::layout const &layout;
+	srk_tool::view const &frame;
+	ImVec2 corner;
+	ImVec2 size;
+	double across{1.0}; // m a pixel
+	double vertical{1.0};
+	ImDrawList *draw{nullptr};
+	int line_hover{-1}; // the line out of the station under the mouse
+	double line_at{0.0}; // how far out along it
+	std::vector<ImVec4> placed; // the labels
+
+	// the plot draws the generalized schematic: its x shortens the chainage between the switches, its height puts the tracks on rows
+	float plot_x(double const X) const { return corner.x + static_cast<float>((X - frame.from) / across); }
+	float plot_y(double const Altitude) const { return corner.y + size.y * 0.5f - static_cast<float>((Altitude - frame.centre) / vertical); }
+	float x_of(double const Chainage) const { return plot_x(tool.m_plot.x(Chainage)); }
+	ImVec2 screen_of(glm::dvec2 const &Point) const { return ImVec2(plot_x(Point.x), plot_y(Point.y)); }
+	double chainage_at(float const Mouse) const { return tool.m_plot.chainage(frame.from + (Mouse - corner.x) * across); }
+	float line_x(line_row const &Row, double const Distance) const { return x_of(Row.chainage + Row.outward * Distance); }
+	std::vector<glm::dvec2> const &drawn_of(std::size_t const Index) const;
+	void near_path(int const index, float &nearest);
+	void hover_path(bool const hovered);
+	void hover_line(bool const hovered);
+	void click();
+	void draw_scale() const;
+	void draw_path(std::size_t const Index, ImU32 const Colour, float const Width) const;
+	void draw_paths() const;
+	void draw_run(std::size_t const index, line_row const &row, float const y, line_row::run const &run) const;
+	void draw_lines() const;
+	void draw_marked(TTrack const *selected) const;
+	void draw_way(station::lengths const &track, int const way, std::vector<std::pair<std::string, ImVec2>> &useful) const;
+	std::vector<std::pair<std::string, ImVec2>> draw_lengths() const;
+	void label(std::string const &Text, ImU32 const Colour, std::initializer_list<ImVec2> Places);
+	void label_switches();
+	void label_signals();
+	static float outside(bool const up, float const y, float const Tall, float const Level);
+	void label_posts(line_row const &row, bool const up, float const y);
+	void label_lines();
+	void label_circuits();
+	void path_tooltip() const;
+	void line_tooltip() const;
+};
+
+std::vector<glm::dvec2> const &srk_tool::canvas_plot::drawn_of(std::size_t const Index) const
+{
+	static std::vector<glm::dvec2> const none;
+	return Index < tool.m_plot.paths.size() ? tool.m_plot.paths[Index] : none;
+}
+
+// the path under the mouse, when it's nearer than the ones before
+void srk_tool::canvas_plot::near_path(int const index, float &nearest)
+{
+	auto const &mouse{ImGui::GetIO().MousePos};
+	auto const &points{drawn_of(index)};
+	for (std::size_t i = 1; i < points.size(); ++i)
+	{
+		auto const a{screen_of(points[i - 1])};
+		auto const b{screen_of(points[i])};
+		auto const dx{b.x - a.x};
+		auto const dy{b.y - a.y};
+		auto const length2{dx * dx + dy * dy};
+		auto const t{length2 > 0.0f ? std::clamp(((mouse.x - a.x) * dx + (mouse.y - a.y) * dy) / length2, 0.0f, 1.0f) : 0.0f};
+		auto const ex{a.x + t * dx - mouse.x};
+		auto const ey{a.y + t * dy - mouse.y};
+		if (ex * ex + ey * ey < nearest)
+		{
+			nearest = ex * ex + ey * ey;
+			tool.m_hover = index;
+		}
+	}
+}
+
+// the path under the mouse
+void srk_tool::canvas_plot::hover_path(bool const hovered)
+{
+	if (hovered && false == tool.m_dragging)
+	{
+		tool.m_hover = -1;
+		auto nearest{7.0f * 7.0f};
+		for (int index = 0; index < static_cast<int>(layout.paths.size()); ++index)
+			near_path(index, nearest);
+	}
+	else if (false == hovered && false == ImGui::IsItemActive())
+		tool.m_hover = -1;
+}
+
+// a line out of the station under the mouse, how far out along it
+void srk_tool::canvas_plot::hover_line(bool const hovered)
+{
+	auto const &io{ImGui::GetIO()};
+	if (hovered && false == tool.m_dragging && tool.m_hover < 0)
+		for (std::size_t index = 0; index < tool.m_lines.size() && index < tool.m_line_ways.size() && line_hover < 0; ++index)
+		{
+			auto const &row{tool.m_lines[index]};
+			auto const distance{(chainage_at(io.MousePos.x) - row.chainage) * row.outward};
+			if (std::abs(io.MousePos.y - plot_y(tool.m_plot.at({row.chainage, row.offset}).y)) < 6.0f && distance >= 0.0 && distance <= row.length)
+			{
+				line_hover = static_cast<int>(index);
+				line_at = distance;
+			}
+		}
+}
+
+void srk_tool::canvas_plot::click()
+{
+	if (false == tool.m_dragging && tool.m_hover >= 0)
+	{
+		auto const &path{layout.paths[tool.m_hover]};
+		tool.m_selection.set_current_node(path.track);
+		tool.m_picked = path.track;
+		tool.m_view.focus_track(*path.track, path.index, path.points[path.points.size() / 2]);
+	}
+	else if (false == tool.m_dragging && line_hover >= 0)
+	{
+		auto const on{station::point_on(tool.m_line_ways[line_hover], line_at)};
+		auto const out{tool.m_lines[line_hover].inbound ? -1.0 : 1.0};
+		tool.m_view.fly_to(on.point + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{on.way.x * out, -0.3, on.way.z * out}), 30.0);
+	}
+	tool.m_dragging = false;
+}
+
+// the km, or the chainage, along the top
+void srk_tool::canvas_plot::draw_scale() const
+{
+	ImVec2 const corner_end{corner.x + size.x, corner.y + size.y};
+	auto const first{chainage_at(corner.x)};
+	auto const last{chainage_at(corner_end.x)};
+	auto const metres{(last - first) / size.x * 90.0};
+	double step{10.0};
+	for (auto const candidate : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0})
+	{
+		step = candidate;
+		if (step >= metres)
+			break;
+	}
+	// the km of the station where it has them, else the chainage; the shortened stretches skip the marks too near
+	double km_from{0.0};
+	double km_to{0.0};
+	auto const kilometrage{tool.km_of_open(first, km_from) && tool.km_of_open(last, km_to) && std::abs(km_to - km_from) > 1e-6};
+	auto const low{kilometrage ? std::min(km_from, km_to) * 1000.0 : first};
+	auto const high{kilometrage ? std::max(km_from, km_to) * 1000.0 : last};
+	auto shown{std::numeric_limits<float>::lowest()};
+	auto const lowest_mark{std::ceil(low / step) * step};
+	for (int k = 0; lowest_mark + k * step <= high; ++k)
+	{
+		auto const mark{lowest_mark + k * step};
+		auto const x{x_of(kilometrage ? first + (mark / 1000.0 - km_from) / (km_to - km_from) * (last - first) : mark)};
+		auto const label{kilometrage ? format("km %.3f", mark / 1000.0) : format("%.0f m", mark)};
+		if (std::abs(x - shown) < ImGui::CalcTextSize(label.c_str()).x + 12.0f)
+			continue;
+		shown = x;
+		draw->AddLine(ImVec2(x, corner.y), ImVec2(x, corner_end.y), IM_COL32(255, 255, 255, 16));
+		draw->AddText(ImVec2(x + 3.0f, corner.y + 2.0f), IM_COL32(150, 155, 165, 255), label.c_str());
+	}
+}
+
+void srk_tool::canvas_plot::draw_path(std::size_t const Index, ImU32 const Colour, float const Width) const
+{
+	auto const &points{drawn_of(Index)};
+	for (std::size_t i = 1; i < points.size(); ++i)
+		draw->AddLine(screen_of(points[i - 1]), screen_of(points[i]), Colour, Width);
+}
+
+// the tracks in the colours of their circuits, the joints between them
+void srk_tool::canvas_plot::draw_paths() const
+{
+	for (std::size_t index = 0; index < layout.paths.size(); ++index)
+		if (layout.paths[index].approach)
+			draw_path(index, kApproach, 2.0f);
+	for (std::size_t index = 0; index < layout.paths.size(); ++index)
+		if (auto const &path{layout.paths[index]}; false == path.approach || tool.m_circuit_of[index] >= 0)
+			draw_path(index, tool.m_circuit_of[index] >= 0 ? tool.m_circuits[tool.m_circuit_of[index]].colour : is_switch(*path.track) ? kSwitch : kPlain, 2.5f);
+	for (auto const &tick : tool.m_ticks_drawn)
+	{
+		auto const at{screen_of(tick)};
+		draw->AddLine(ImVec2(at.x, at.y - 5.0f), ImVec2(at.x, at.y + 5.0f), IM_COL32(255, 255, 255, 220), 2.0f);
+	}
+}
+
+// a block section of a line out, the joints at its ends
+void srk_tool::canvas_plot::draw_run(std::size_t const index, line_row const &row, float const y, line_row::run const &run) const
+{
+	auto const lit{static_cast<int>(index) == line_hover && line_at >= run.from && line_at <= run.to};
+	draw->AddLine(ImVec2(line_x(row, std::max(0.0, run.from)), y), ImVec2(line_x(row, run.to), y), lit ? kHovered : circuit_colour(run.name), lit ? 4.0f : 2.5f);
+	for (auto const end : {run.from, run.to})
+		if (end > 1.0 && end < row.length - 1.0)
+			draw->AddLine(ImVec2(line_x(row, end), y - 5.0f), ImVec2(line_x(row, end), y + 5.0f), kJoint, 2.0f);
+}
+
+// the lines out straightened beyond the entry signals: the block sections in the colours of their names, the joints between
+// them, the block signals each a flag pointing the way of its trains
+void srk_tool::canvas_plot::draw_lines() const
+{
+	for (std::size_t index = 0; index < tool.m_lines.size(); ++index)
+	{
+		auto const &row{tool.m_lines[index]};
+		auto const y{plot_y(tool.m_plot.at({row.chainage, row.offset}).y)};
+		draw->AddLine(ImVec2(line_x(row, 0.0), y), ImVec2(line_x(row, row.length), y), kApproach, 2.0f);
+		for (std::size_t k = 0; k < row.sections.size(); ++k)
+			draw_run(index, row, y, row.sections[k]);
+		for (auto const &post : row.posts)
+		{
+			auto const x{line_x(row, post.distance)};
+			auto const way{static_cast<float>(row.outward * (row.inbound ? -1.0 : 1.0) * (post.wrong ? -1.0 : 1.0))};
+			draw->AddTriangleFilled(ImVec2(x - 4.0f * way, y - 4.0f), ImVec2(x - 4.0f * way, y + 4.0f), ImVec2(x + 4.0f * way, y), kSignal);
+		}
+	}
+}
+
+// the tracks selected and under the mouse
+void srk_tool::canvas_plot::draw_marked(TTrack const *selected) const
+{
+	for (std::size_t index = 0; index < layout.paths.size(); ++index)
+		if (layout.paths[index].track == selected)
+			draw_path(index, overlay_color::selected, 4.0f);
+	if (tool.m_hover >= 0)
+		draw_path(static_cast<std::size_t>(tool.m_hover), kHovered, 4.0f);
+}
+
+void srk_tool::canvas_plot::draw_way(station::lengths const &track, int const way, std::vector<std::pair<std::string, ImVec2>> &useful) const
+{
+	auto const &part{track.ways[way]};
+	if (part.length <= 0.0)
+		return;
+	auto const shift{way == 0 ? -7.0f : 7.0f};
+	std::vector<ImVec2> line;
+	for (auto const &point : stretch_of(track, part.rear.along, part.head.along))
+	{
+		auto at{screen_of(tool.m_plot.at(station::project(layout, point)))};
+		at.y += shift;
+		line.push_back(at);
+	}
+	draw->AddPolyline(line.data(), static_cast<int>(line.size()), kUseful, ImDrawFlags_None, 2.0f);
+	auto const &rear{line.front()};
+	auto const &head{line.back()};
+	draw->AddLine(ImVec2(rear.x, rear.y - 4.0f), ImVec2(rear.x, rear.y + 4.0f), kUseful, 2.0f);
+	auto const way_x{head.x >= line[line.size() > 1 ? line.size() - 2 : 0].x ? 1.0f : -1.0f};
+	draw->AddTriangleFilled(ImVec2(head.x - 7.0f * way_x, head.y - 4.5f), ImVec2(head.x - 7.0f * way_x, head.y + 4.5f), ImVec2(head.x + 1.0f * way_x, head.y), kUseful);
+	auto const &middle{line[line.size() / 2]};
+	useful.emplace_back(format("%.0f m", part.length), ImVec2(middle.x, way == 0 ? middle.y - ImGui::GetTextLineHeight() - 3.0f : middle.y + 3.0f));
+}
+
+// the useful lengths of the station track shown: of the trains to the right over it, to the left under it, an arrowhead where
+// they stop
+std::vector<std::pair<std::string, ImVec2>> srk_tool::canvas_plot::draw_lengths() const
+{
+	std::vector<std::pair<std::string, ImVec2>> useful;
+	if (tool.m_length_shown >= 0 && tool.m_length_shown < static_cast<int>(tool.m_lengths.size()))
+	{
+		auto const &track{tool.m_lengths[tool.m_length_shown]};
+		for (int way = 0; way < 2; ++way)
+			draw_way(track, way, useful);
+	}
+	return useful;
+}
+
+// a label at the first of the places where it covers no other
+void srk_tool::canvas_plot::label(std::string const &Text, ImU32 const Colour, std::initializer_list<ImVec2> Places)
+{
+	auto const extent{ImGui::CalcTextSize(Text.c_str())};
+	for (auto const &place : Places)
+	{
+		ImVec4 const box{place.x - extent.x * 0.5f - 2.0f, place.y - 1.0f, place.x + extent.x * 0.5f + 2.0f, place.y + extent.y + 1.0f};
+		if (std::any_of(placed.begin(), placed.end(), [&](ImVec4 const &Other) { return box.x < Other.z && Other.x < box.z && box.y < Other.w && Other.y < box.w; }))
+			continue;
+		placed.push_back(box);
+		draw->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), IM_COL32(22, 24, 28, 200), 2.0f);
+		draw->AddText(ImVec2(place.x - extent.x * 0.5f, place.y), Colour, Text.c_str());
+		return;
+	}
+}
+
+void srk_tool::canvas_plot::label_switches()
+{
+	auto const stem{tool.stem_of_open()};
+	auto const height{ImGui::GetTextLineHeight()};
+	for (std::size_t index = 0; index < layout.switches.size(); ++index)
+	{
+		auto const *track{layout.switches[index]};
+		auto at{screen_of(tool.m_plot.at(station::project(layout, track->m_paths.front().points[segment_data::point::start])))};
+		for (std::size_t path = 0; path < layout.paths.size(); ++path)
+			if (layout.paths[path].track == track && layout.paths[path].index == 0 && false == drawn_of(path).empty())
+				at = screen_of(drawn_of(path).front());
+		draw->AddCircleFilled(at, 3.5f, kSwitch);
+		auto text{track->name()};
+		if (false == stem.empty() && text.size() > stem.size() && text.compare(0, stem.size(), stem) == 0)
+			text.erase(0, stem.size());
+		ImVec2 const over{at.x, at.y - height - 6.0f};
+		ImVec2 const under{at.x, at.y + 6.0f};
+		if (index % 2 == 0)
+			label(text, kSwitch, {over, under});
+		else
+			label(text, kSwitch, {under, over});
+	}
+}
+
+// the signals: a flag pointing the way of the trains they face
+void srk_tool::canvas_plot::label_signals()
+{
+	auto const height{ImGui::GetTextLineHeight()};
+	for (auto const &mark : tool.m_signal_marks)
+	{
+		auto at{screen_of(mark.drawn)};
+		at.y -= mark.side * 6.0f;
+		auto const way{mark.ahead ? 1.0f : -1.0f};
+		auto const colour{mark.unfit ? kUnfit : kSignal};
+		draw->AddTriangleFilled(ImVec2(at.x - 4.0f * way, at.y - 4.0f), ImVec2(at.x - 4.0f * way, at.y + 4.0f), ImVec2(at.x + 4.0f * way, at.y), colour);
+		label(mark.unfit ? mark.text + " !" : mark.text, colour, {ImVec2(at.x, at.y - height - 5.0f), ImVec2(at.x, at.y + 5.0f)});
+	}
+}
+
+float srk_tool::canvas_plot::outside(bool const up, float const y, float const Tall, float const Level)
+{
+	return up ? y - 5.0f - (Tall + 3.0f) * Level + 3.0f : y + 5.0f + (Tall + 3.0f) * (Level - 1.0f);
+}
+
+void srk_tool::canvas_plot::label_posts(line_row const &row, bool const up, float const y)
+{
+	auto const height{ImGui::GetTextLineHeight()};
+	auto const tall{height * (row.km_known ? 2.0f : 1.0f)};
+	for (auto const wrong_track : {false, true})
+		for (auto const &post : row.posts)
+			if (post.wrong == wrong_track)
+			{
+				auto const x{line_x(row, post.distance)};
+				label(row.km_known ? post.name + "\n" + format("%.3f", post.km) : post.name, kSignal, {ImVec2(x, outside(up, y, tall, 1.0f)), ImVec2(x, outside(up, y, tall, 2.0f))});
+			}
+}
+
+// the block signals of the lines with their km, the lengths of the block sections, on the outside of the line: over the upper
+// track of a double-track one, under the lower
+void srk_tool::canvas_plot::label_lines()
+{
+	auto const height{ImGui::GetTextLineHeight()};
+	for (auto const &row : tool.m_lines)
+	{
+		auto const y{plot_y(tool.m_plot.at({row.chainage, row.offset}).y)};
+		auto const up{row.partner < 0 || row.partner >= static_cast<int>(tool.m_lines.size()) || row.offset >= tool.m_lines[row.partner].offset};
+		label_posts(row, up, y);
+		for (auto const &run : row.sections)
+		{
+			auto const x{line_x(row, (std::max(0.0, run.from) + run.to) * 0.5)};
+			label(format("%.2f km", (run.to - std::max(0.0, run.from)) / 1000.0), circuit_colour(run.name), {ImVec2(x, outside(up, y, height, 1.0f)), ImVec2(x, outside(up, y, height, 2.0f))});
+		}
+	}
+}
+
+void srk_tool::canvas_plot::label_circuits()
+{
+	auto const height{ImGui::GetTextLineHeight()};
+	std::vector<std::size_t> order;
+	for (std::size_t index = 0; index < tool.m_circuits.size(); ++index)
+		if (tool.m_circuits[index].labelled)
+			order.push_back(index);
+	std::ranges::sort(order, [&](std::size_t A, std::size_t B) { return tool.m_circuits[A].length > tool.m_circuits[B].length; });
+	for (auto const index : order)
+	{
+		auto const &mark{tool.m_circuits[index]};
+		auto const at{screen_of(mark.drawn)};
+		label(mark.text, mark.colour, {ImVec2(at.x, at.y + 4.0f), ImVec2(at.x, at.y - height - 4.0f)});
+	}
+}
+
+void srk_tool::canvas_plot::path_tooltip() const
+{
+	auto const &path{layout.paths[tool.m_hover]};
+	auto const along{chainage_at(ImGui::GetIO().MousePos.x)};
+	ImGui::BeginTooltip();
+	ImGui::TextUnformatted(path.track->name().empty() ? STR_C("(no name)") : path.track->name().c_str());
+	ImGui::TextDisabled("%s, %.1f m", is_switch(*path.track) ? STR_C("switch") : path.approach ? STR_C("line out of the station") : STR_C("track"), path.length);
+	if (layout.kilometrage)
+		ImGui::TextDisabled("km %.3f", station::km_of(layout, along));
+	if (false == path.track->Isolated.empty())
+		ImGui::TextDisabled(STR_C("track circuit %s"), path.track->Isolated.front()->asName.c_str());
+	if (tool.m_length_canvas >= 0 && tool.m_length_canvas < static_cast<int>(tool.m_lengths.size()))
+	{
+		auto const &track{tool.m_lengths[tool.m_length_canvas]};
+		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kUseful), STR_C("Track %s, useful length %.0f m to the right, %.0f m to the left"), track.number.c_str(), track.ways[0].length, track.ways[1].length);
+	}
+	ImGui::TextDisabled("%s", STR_C("LMB: select it"));
+	ImGui::EndTooltip();
+}
+
+void srk_tool::canvas_plot::line_tooltip() const
+{
+	auto const &row{tool.m_lines[line_hover]};
+	ImGui::BeginTooltip();
+	ImGui::TextUnformatted((format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()) + ", " + (row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number))).c_str());
+	auto const run{std::find_if(row.sections.begin(), row.sections.end(), [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })};
+	if (run != row.sections.end())
+	{
+		ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(circuit_colour(run->name)), STR_C("Block section %s, %.2f km"), run->name.c_str(), (run->to - std::max(0.0, run->from)) / 1000.0);
+		if (row.km_known)
+			ImGui::TextDisabled(STR_C("km %.3f to %.3f"), std::min(run->km_from, run->km_to), std::max(run->km_from, run->km_to));
+	}
+	else
+		ImGui::TextDisabled("%s", STR_C("No track circuit here"));
+	if (row.km_known && line_hover < static_cast<int>(tool.m_line_ways.size()))
+		ImGui::TextDisabled("km %.3f", tool.km_along(tool.m_line_ways[line_hover], row.km_number, line_at));
+	ImGui::TextDisabled("%s", STR_C("LMB: show it in the 3d view"));
+	ImGui::EndTooltip();
+}
+
 void srk_tool::render_canvas(float const Height)
 {
 	auto const &layout{*m_layout};
@@ -5419,309 +5825,37 @@ void srk_tool::render_canvas(float const Height)
 		view.to -= io.MouseDelta.x * across;
 		view.centre += io.MouseDelta.y * vertical;
 	}
-	// the plot draws the generalized schematic: its x shortens the chainage between the switches, its height puts the tracks on rows
-	auto const plot_x = [&](double const X) { return corner.x + static_cast<float>((X - view.from) / across); };
-	auto const plot_y = [&](double const Altitude) { return corner.y + size.y * 0.5f - static_cast<float>((Altitude - view.centre) / vertical); };
-	auto const x_of = [&](double const Chainage) { return plot_x(m_plot.x(Chainage)); };
-	auto const screen_of = [&](glm::dvec2 const &Point) { return ImVec2(plot_x(Point.x), plot_y(Point.y)); };
-	auto const chainage_at = [&](float const Mouse) { return m_plot.chainage(view.from + (Mouse - corner.x) * across); };
-	auto const drawn_of = [&](std::size_t const Index) -> std::vector<glm::dvec2> const & {
-		static std::vector<glm::dvec2> const none;
-		return Index < m_plot.paths.size() ? m_plot.paths[Index] : none;
-	};
-
-	// the path under the mouse
-	if (hovered && false == m_dragging)
-	{
-		m_hover = -1;
-		auto nearest{7.0f * 7.0f};
-		auto const &mouse{io.MousePos};
-		for (int index = 0; index < static_cast<int>(layout.paths.size()); ++index)
-		{
-			auto const &points{drawn_of(index)};
-			for (std::size_t i = 1; i < points.size(); ++i)
-			{
-				auto const a{screen_of(points[i - 1])};
-				auto const b{screen_of(points[i])};
-				auto const dx{b.x - a.x};
-				auto const dy{b.y - a.y};
-				auto const length2{dx * dx + dy * dy};
-				auto const t{length2 > 0.0f ? std::clamp(((mouse.x - a.x) * dx + (mouse.y - a.y) * dy) / length2, 0.0f, 1.0f) : 0.0f};
-				auto const ex{a.x + t * dx - mouse.x};
-				auto const ey{a.y + t * dy - mouse.y};
-				if (ex * ex + ey * ey < nearest)
-				{
-					nearest = ex * ex + ey * ey;
-					m_hover = index;
-				}
-			}
-		}
-	}
-	else if (false == hovered && false == ImGui::IsItemActive())
-		m_hover = -1;
-	// a line out of the station under the mouse, how far out along it
-	auto const line_x = [&](line_row const &Row, double const Distance) { return x_of(Row.chainage + Row.outward * Distance); };
-	int line_hover{-1};
-	double line_at{0.0};
-	if (hovered && false == m_dragging && m_hover < 0)
-		for (std::size_t index = 0; index < m_lines.size() && index < m_line_ways.size() && line_hover < 0; ++index)
-		{
-			auto const &row{m_lines[index]};
-			auto const distance{(chainage_at(io.MousePos.x) - row.chainage) * row.outward};
-			if (std::abs(io.MousePos.y - plot_y(m_plot.at({row.chainage, row.offset}).y)) < 6.0f && distance >= 0.0 && distance <= row.length)
-			{
-				line_hover = static_cast<int>(index);
-				line_at = distance;
-			}
-		}
+	canvas_plot plot{*this, layout, view, corner, size, across, vertical};
+	plot.hover_path(hovered);
+	plot.hover_line(hovered);
 	m_length_canvas = m_hover >= 0 && false == m_dragging ? length_of(layout.paths[m_hover].track) : -1;
 	if (ImGui::IsItemDeactivated())
-	{
-		if (false == m_dragging && m_hover >= 0)
-		{
-			auto const &path{layout.paths[m_hover]};
-			m_selection.set_current_node(path.track);
-			m_picked = path.track;
-			m_view.focus_track(*path.track, path.index, path.points[path.points.size() / 2]);
-		}
-		else if (false == m_dragging && line_hover >= 0)
-		{
-			auto const on{station::point_on(m_line_ways[line_hover], line_at)};
-			auto const out{m_lines[line_hover].inbound ? -1.0 : 1.0};
-			m_view.fly_to(on.point + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{on.way.x * out, -0.3, on.way.z * out}), 30.0);
-		}
-		m_dragging = false;
-	}
+		plot.click();
 
 	auto *draw{ImGui::GetWindowDrawList()};
 	ImVec2 const corner_end{corner.x + size.x, corner.y + size.y};
 	draw->AddRectFilled(corner, corner_end, IM_COL32(22, 24, 28, 255));
 	draw->PushClipRect(corner, corner_end, true);
-	// the km, or the chainage, along the top
-	{
-		auto const first{chainage_at(corner.x)};
-		auto const last{chainage_at(corner_end.x)};
-		auto const metres{(last - first) / size.x * 90.0};
-		double step{10.0};
-		for (auto const candidate : {10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0})
-		{
-			step = candidate;
-			if (step >= metres)
-				break;
-		}
-		// the km of the station where it has them, else the chainage; the shortened stretches skip the marks too near
-		double km_from{0.0};
-		double km_to{0.0};
-		auto const kilometrage{km_of_open(first, km_from) && km_of_open(last, km_to) && std::abs(km_to - km_from) > 1e-6};
-		auto const low{kilometrage ? std::min(km_from, km_to) * 1000.0 : first};
-		auto const high{kilometrage ? std::max(km_from, km_to) * 1000.0 : last};
-		auto shown{std::numeric_limits<float>::lowest()};
-		auto const lowest_mark{std::ceil(low / step) * step};
-		for (int k = 0; lowest_mark + k * step <= high; ++k)
-		{
-			auto const mark{lowest_mark + k * step};
-			auto const x{x_of(kilometrage ? first + (mark / 1000.0 - km_from) / (km_to - km_from) * (last - first) : mark)};
-			auto const label{kilometrage ? format("km %.3f", mark / 1000.0) : format("%.0f m", mark)};
-			if (std::abs(x - shown) < ImGui::CalcTextSize(label.c_str()).x + 12.0f)
-				continue;
-			shown = x;
-			draw->AddLine(ImVec2(x, corner.y), ImVec2(x, corner_end.y), IM_COL32(255, 255, 255, 16));
-			draw->AddText(ImVec2(x + 3.0f, corner.y + 2.0f), IM_COL32(150, 155, 165, 255), label.c_str());
-		}
-	}
+	plot.draw = draw;
+	plot.draw_scale();
 	auto const *selected{m_selection.selected_track()};
-	auto const draw_path = [&](std::size_t const Index, ImU32 const Colour, float const Width) {
-		auto const &points{drawn_of(Index)};
-		for (std::size_t i = 1; i < points.size(); ++i)
-			draw->AddLine(screen_of(points[i - 1]), screen_of(points[i]), Colour, Width);
-	};
-	for (std::size_t index = 0; index < layout.paths.size(); ++index)
-		if (layout.paths[index].approach)
-			draw_path(index, kApproach, 2.0f);
-	for (std::size_t index = 0; index < layout.paths.size(); ++index)
-		if (auto const &path{layout.paths[index]}; false == path.approach || m_circuit_of[index] >= 0)
-			draw_path(index, m_circuit_of[index] >= 0 ? m_circuits[m_circuit_of[index]].colour : is_switch(*path.track) ? kSwitch : kPlain, 2.5f);
-	for (auto const &tick : m_ticks_drawn)
-	{
-		auto const at{screen_of(tick)};
-		draw->AddLine(ImVec2(at.x, at.y - 5.0f), ImVec2(at.x, at.y + 5.0f), IM_COL32(255, 255, 255, 220), 2.0f);
-	}
-	// the lines out straightened beyond the entry signals: the block sections in the colours of their names, the joints between
-	// them, the block signals each a flag pointing the way of its trains
-	for (std::size_t index = 0; index < m_lines.size(); ++index)
-	{
-		auto const &row{m_lines[index]};
-		auto const y{plot_y(m_plot.at({row.chainage, row.offset}).y)};
-		draw->AddLine(ImVec2(line_x(row, 0.0), y), ImVec2(line_x(row, row.length), y), kApproach, 2.0f);
-		for (std::size_t k = 0; k < row.sections.size(); ++k)
-		{
-			auto const &run{row.sections[k]};
-			auto const lit{static_cast<int>(index) == line_hover && line_at >= run.from && line_at <= run.to};
-			draw->AddLine(ImVec2(line_x(row, std::max(0.0, run.from)), y), ImVec2(line_x(row, run.to), y), lit ? kHovered : circuit_colour(run.name), lit ? 4.0f : 2.5f);
-			for (auto const end : {run.from, run.to})
-				if (end > 1.0 && end < row.length - 1.0)
-					draw->AddLine(ImVec2(line_x(row, end), y - 5.0f), ImVec2(line_x(row, end), y + 5.0f), kJoint, 2.0f);
-		}
-		for (auto const &post : row.posts)
-		{
-			auto const x{line_x(row, post.distance)};
-			auto const way{static_cast<float>(row.outward * (row.inbound ? -1.0 : 1.0) * (post.wrong ? -1.0 : 1.0))};
-			draw->AddTriangleFilled(ImVec2(x - 4.0f * way, y - 4.0f), ImVec2(x - 4.0f * way, y + 4.0f), ImVec2(x + 4.0f * way, y), kSignal);
-		}
-	}
-	for (std::size_t index = 0; index < layout.paths.size(); ++index)
-		if (layout.paths[index].track == selected)
-			draw_path(index, overlay_color::selected, 4.0f);
-	if (m_hover >= 0)
-		draw_path(static_cast<std::size_t>(m_hover), kHovered, 4.0f);
-	// the useful lengths of the station track shown: of the trains to the right over it, to the left under it, an arrowhead where
-	// they stop
-	std::vector<std::pair<std::string, ImVec2>> useful;
-	if (m_length_shown >= 0 && m_length_shown < static_cast<int>(m_lengths.size()))
-	{
-		auto const &track{m_lengths[m_length_shown]};
-		for (int way = 0; way < 2; ++way)
-		{
-			auto const &part{track.ways[way]};
-			if (part.length <= 0.0)
-				continue;
-			auto const shift{way == 0 ? -7.0f : 7.0f};
-			std::vector<ImVec2> line;
-			for (auto const &point : stretch_of(track, part.rear.along, part.head.along))
-			{
-				auto at{screen_of(m_plot.at(station::project(layout, point)))};
-				at.y += shift;
-				line.push_back(at);
-			}
-			draw->AddPolyline(line.data(), static_cast<int>(line.size()), kUseful, ImDrawFlags_None, 2.0f);
-			auto const &rear{line.front()};
-			auto const &head{line.back()};
-			draw->AddLine(ImVec2(rear.x, rear.y - 4.0f), ImVec2(rear.x, rear.y + 4.0f), kUseful, 2.0f);
-			auto const way_x{head.x >= line[line.size() > 1 ? line.size() - 2 : 0].x ? 1.0f : -1.0f};
-			draw->AddTriangleFilled(ImVec2(head.x - 7.0f * way_x, head.y - 4.5f), ImVec2(head.x - 7.0f * way_x, head.y + 4.5f), ImVec2(head.x + 1.0f * way_x, head.y), kUseful);
-			auto const &middle{line[line.size() / 2]};
-			useful.emplace_back(format("%.0f m", part.length), ImVec2(middle.x, way == 0 ? middle.y - ImGui::GetTextLineHeight() - 3.0f : middle.y + 3.0f));
-		}
-	}
+	plot.draw_paths();
+	plot.draw_lines();
+	plot.draw_marked(selected);
+	auto const useful{plot.draw_lengths()};
 	// the labels, none over another: the switches first, a dot at the start and the name over or under it in turn, the number
 	// alone once named after the station; then the station tracks under or over them, the longest first
-	std::vector<ImVec4> placed;
-	auto const label = [&](std::string const &Text, ImU32 const Colour, std::initializer_list<ImVec2> Places) {
-		auto const extent{ImGui::CalcTextSize(Text.c_str())};
-		for (auto const &place : Places)
-		{
-			ImVec4 const box{place.x - extent.x * 0.5f - 2.0f, place.y - 1.0f, place.x + extent.x * 0.5f + 2.0f, place.y + extent.y + 1.0f};
-			if (std::any_of(placed.begin(), placed.end(), [&](ImVec4 const &Other) { return box.x < Other.z && Other.x < box.z && box.y < Other.w && Other.y < box.w; }))
-				continue;
-			placed.push_back(box);
-			draw->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), IM_COL32(22, 24, 28, 200), 2.0f);
-			draw->AddText(ImVec2(place.x - extent.x * 0.5f, place.y), Colour, Text.c_str());
-			return;
-		}
-	};
 	for (auto const &[text, at] : useful)
-		label(text, kUseful, {at});
-	auto const stem{stem_of_open()};
-	auto const height{ImGui::GetTextLineHeight()};
-	for (std::size_t index = 0; index < layout.switches.size(); ++index)
-	{
-		auto const *track{layout.switches[index]};
-		auto at{screen_of(m_plot.at(station::project(layout, track->m_paths.front().points[segment_data::point::start])))};
-		for (std::size_t path = 0; path < layout.paths.size(); ++path)
-			if (layout.paths[path].track == track && layout.paths[path].index == 0 && false == drawn_of(path).empty())
-				at = screen_of(drawn_of(path).front());
-		draw->AddCircleFilled(at, 3.5f, kSwitch);
-		auto text{track->name()};
-		if (false == stem.empty() && text.size() > stem.size() && text.compare(0, stem.size(), stem) == 0)
-			text.erase(0, stem.size());
-		ImVec2 const over{at.x, at.y - height - 6.0f};
-		ImVec2 const under{at.x, at.y + 6.0f};
-		if (index % 2 == 0)
-			label(text, kSwitch, {over, under});
-		else
-			label(text, kSwitch, {under, over});
-	}
-	// the signals: a flag pointing the way of the trains they face
-	for (auto const &mark : m_signal_marks)
-	{
-		auto at{screen_of(mark.drawn)};
-		at.y -= mark.side * 6.0f;
-		auto const way{mark.ahead ? 1.0f : -1.0f};
-		auto const colour{mark.unfit ? kUnfit : kSignal};
-		draw->AddTriangleFilled(ImVec2(at.x - 4.0f * way, at.y - 4.0f), ImVec2(at.x - 4.0f * way, at.y + 4.0f), ImVec2(at.x + 4.0f * way, at.y), colour);
-		label(mark.unfit ? mark.text + " !" : mark.text, colour, {ImVec2(at.x, at.y - height - 5.0f), ImVec2(at.x, at.y + 5.0f)});
-	}
-	// the block signals of the lines with their km, the lengths of the block sections, on the outside of the line: over the upper
-	// track of a double-track one, under the lower
-	for (auto const &row : m_lines)
-	{
-		auto const y{plot_y(m_plot.at({row.chainage, row.offset}).y)};
-		auto const up{row.partner < 0 || row.partner >= static_cast<int>(m_lines.size()) || row.offset >= m_lines[row.partner].offset};
-		auto const outside = [&](float const Tall, float const Level) { return up ? y - 5.0f - (Tall + 3.0f) * Level + 3.0f : y + 5.0f + (Tall + 3.0f) * (Level - 1.0f); };
-		auto const tall{height * (row.km_known ? 2.0f : 1.0f)};
-		for (auto const wrong_track : {false, true})
-			for (auto const &post : row.posts)
-				if (post.wrong == wrong_track)
-				{
-					auto const x{line_x(row, post.distance)};
-					label(row.km_known ? post.name + "\n" + format("%.3f", post.km) : post.name, kSignal, {ImVec2(x, outside(tall, 1.0f)), ImVec2(x, outside(tall, 2.0f))});
-				}
-		for (auto const &run : row.sections)
-		{
-			auto const x{line_x(row, (std::max(0.0, run.from) + run.to) * 0.5)};
-			label(format("%.2f km", (run.to - std::max(0.0, run.from)) / 1000.0), circuit_colour(run.name), {ImVec2(x, outside(height, 1.0f)), ImVec2(x, outside(height, 2.0f))});
-		}
-	}
-	std::vector<std::size_t> order;
-	for (std::size_t index = 0; index < m_circuits.size(); ++index)
-		if (m_circuits[index].labelled)
-			order.push_back(index);
-	std::ranges::sort(order, [&](std::size_t A, std::size_t B) { return m_circuits[A].length > m_circuits[B].length; });
-	for (auto const index : order)
-	{
-		auto const &mark{m_circuits[index]};
-		auto const at{screen_of(mark.drawn)};
-		label(mark.text, mark.colour, {ImVec2(at.x, at.y + 4.0f), ImVec2(at.x, at.y - height - 4.0f)});
-	}
+		plot.label(text, kUseful, {at});
+	plot.label_switches();
+	plot.label_signals();
+	plot.label_lines();
+	plot.label_circuits();
 	draw->PopClipRect();
 	if (hovered && m_hover >= 0 && false == m_dragging)
-	{
-		auto const &path{layout.paths[m_hover]};
-		auto const along{chainage_at(io.MousePos.x)};
-		ImGui::BeginTooltip();
-		ImGui::TextUnformatted(path.track->name().empty() ? STR_C("(no name)") : path.track->name().c_str());
-		ImGui::TextDisabled("%s, %.1f m", is_switch(*path.track) ? STR_C("switch") : path.approach ? STR_C("line out of the station") : STR_C("track"), path.length);
-		if (layout.kilometrage)
-			ImGui::TextDisabled("km %.3f", station::km_of(layout, along));
-		if (false == path.track->Isolated.empty())
-			ImGui::TextDisabled(STR_C("track circuit %s"), path.track->Isolated.front()->asName.c_str());
-		if (m_length_canvas >= 0 && m_length_canvas < static_cast<int>(m_lengths.size()))
-		{
-			auto const &track{m_lengths[m_length_canvas]};
-			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kUseful), STR_C("Track %s, useful length %.0f m to the right, %.0f m to the left"), track.number.c_str(), track.ways[0].length, track.ways[1].length);
-		}
-		ImGui::TextDisabled("%s", STR_C("LMB: select it"));
-		ImGui::EndTooltip();
-	}
-	else if (line_hover >= 0)
-	{
-		auto const &row{m_lines[line_hover]};
-		ImGui::BeginTooltip();
-		ImGui::TextUnformatted((format(STR_C("The line out beyond the entry signal %s"), row.entry.c_str()) + ", " + (row.number == 0 ? std::string{STR_C("single track")} : format(STR_C("track %d"), row.number))).c_str());
-		auto const run{std::find_if(row.sections.begin(), row.sections.end(), [&](line_row::run const &Run) { return line_at >= Run.from && line_at <= Run.to; })};
-		if (run != row.sections.end())
-		{
-			ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(circuit_colour(run->name)), STR_C("Block section %s, %.2f km"), run->name.c_str(), (run->to - std::max(0.0, run->from)) / 1000.0);
-			if (row.km_known)
-				ImGui::TextDisabled(STR_C("km %.3f to %.3f"), std::min(run->km_from, run->km_to), std::max(run->km_from, run->km_to));
-		}
-		else
-			ImGui::TextDisabled("%s", STR_C("No track circuit here"));
-		if (row.km_known && line_hover < static_cast<int>(m_line_ways.size()))
-			ImGui::TextDisabled("km %.3f", km_along(m_line_ways[line_hover], row.km_number, line_at));
-		ImGui::TextDisabled("%s", STR_C("LMB: show it in the 3d view"));
-		ImGui::EndTooltip();
-	}
+		plot.path_tooltip();
+	else if (plot.line_hover >= 0)
+		plot.line_tooltip();
 }
 
 void srk_tool::render_windows()
