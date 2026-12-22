@@ -671,6 +671,141 @@ void cuts_command(std::istringstream &words)
 			cut_report(ours, name, cut, head, detail == "knots");
 }
 
+track_rails::rail_cut const &nearest_cut(track_rails::rail_plan const &Plan, double const At)
+{
+	auto const *cut{&Plan.cuts.front()};
+	for (auto const &each : Plan.cuts)
+		if (std::abs(each.at - At) < std::abs(cut->at - At))
+			cut = &each;
+	return *cut;
+}
+
+bool part_covers(track_rails::rail_cut_part const &Part, double const Head, double const At, double const Lateral)
+{
+	auto const offset{knots::sample(Part.offsets, At, 0.0)};
+	return Lateral >= offset + std::max(0.0, knots::sample(Part.inner, At, 0.0)) && Lateral <= offset + std::min(Head, knots::sample(Part.extents, At, Head));
+}
+
+// whether the head of a rail lies at a distance along it and out from its gauge line, the part of the nearest cut there
+bool head_occupied(track_rails::rail_plan const &Plan, double const Head, double const At, double const Lateral)
+{
+	if (Plan.cuts.empty())
+		return Lateral >= 0.0 && Lateral <= Head;
+	auto const &cut{nearest_cut(Plan, At)};
+	return (At <= cut.end && part_covers(cut.ending, Head, At, Lateral)) || (At >= cut.start && part_covers(cut.starting, Head, At, Lateral));
+}
+
+// the heads of the rails bent out at the cuts against the heads of the other rails, the layout of each track worked out once
+class wing_test
+{
+  public:
+	explicit wing_test(bool const All) : all{All} {}
+	void check_track(TTrack *track)
+	{
+		auto const &layout{layout_of(track)};
+		auto const head{track->rail_dimensions().head};
+		auto const others{rail_ids_of(rail_tracks_around(track, [](TTrack const &Other) { return false == Other.m_paths.empty(); }))};
+		for (auto const &ours : rail_ids(*track))
+			for (auto const &cut : layout.plans[ours.path][ours.right()].cuts)
+				for (auto const coming : {true, false})
+					check_part(ours, cut, coming, head, others);
+	}
+	fault_tally const &result() const { return tally; }
+
+  private:
+	bool all;
+	fault_tally tally;
+	std::map<TTrack const *, track_rails::rail_layout> layouts;
+
+	track_rails::rail_layout const &layout_of(TTrack *Track)
+	{
+		auto found{layouts.find(Track)};
+		if (found == layouts.end())
+			found = layouts.try_emplace(Track, Track->plan_rails(true)).first;
+		return found->second;
+	}
+	// the rails with their heads where the point of the bent part is told in the hits, each once
+	void add_hits(rail_id const &ours, glm::dvec3 const &point, double const at, std::vector<rail_id> const &others, std::string &hits)
+	{
+		for (auto const &theirs : others)
+		{
+			if (theirs == ours)
+				continue;
+			double d;
+			double l;
+			track_rails::rail_offset(*theirs.track, theirs.path, theirs.side, point, d, l);
+			if (d < 0.0 || d > rail_path_length(*theirs.track, theirs.path) || l < -0.3 || l > 0.3)
+				continue;
+			// a wing rail planed flush against another head from the outside covers its rounded shoulder
+			auto const size{theirs.track->rail_dimensions()};
+			if (false == head_occupied(layout_of(theirs.track).plans[theirs.path][theirs.right()], size.head - size.shoulder, d, l))
+				continue;
+			auto const hit{format(" %s/%d%+d", theirs.track->name().c_str(), theirs.path, theirs.side)};
+			if (hits.find(hit) == std::string::npos)
+				hits += hit + format(" at %.2f m (theirs %.2f m, %.0f mm in)", at, d, l * 1000.0);
+		}
+	}
+	std::string part_hits(rail_id const &ours, track_rails::rail_cut_part const &part, double const from, double const to, double const head, std::vector<rail_id> const &others)
+	{
+		auto const &offsets{part.offsets};
+		std::string hits;
+		for (int k = 0; from + k * 0.02 <= to; ++k)
+		{
+			auto const at{from + k * 0.02};
+			auto const offset{knots::sample(offsets, at, 0.0)};
+			if (offset <= 0.002)
+				continue;
+			// only what is left of the head where the wing rail is planed
+			auto const lo{offset + std::max(0.0, knots::sample(part.inner, at, 0.0))};
+			auto const hi{offset + std::min(head, knots::sample(part.extents, at, head))};
+			if (hi - lo < 0.012)
+				continue;
+			for (auto const lateral : {lo + 0.005, 0.5 * (lo + hi), hi - 0.005})
+			{
+				auto const point{track_rails::rail_point(*ours.track, ours.path, ours.side, at, lateral)};
+				add_hits(ours, point, at, others, hits);
+			}
+		}
+		return hits;
+	}
+	void check_part(rail_id const &ours, track_rails::rail_cut const &cut, bool const coming, double const head, std::vector<rail_id> const &others)
+	{
+		auto const &part{coming ? cut.ending : cut.starting};
+		auto const &offsets{part.offsets};
+		if (offsets.size() < 2 || offsets.back().x - offsets.front().x < 0.05)
+			return;
+		auto const ownlength{rail_path_length(*ours.track, ours.path)};
+		auto const from{std::max(0.0, coming ? offsets.front().x : std::max(offsets.front().x, cut.start))};
+		auto const to{std::min(ownlength, coming ? std::min(offsets.back().x, cut.end) : offsets.back().x)};
+		if (to - from < 0.05)
+			return;
+		++tally.count;
+		auto const hits{part_hits(ours, part, from, to, head, others)};
+		if (false == hits.empty())
+			++tally.faults;
+		if (false == hits.empty() || false == all)
+			WriteLog(format("SELFTEST wing %s path %d side %+d cut at %.3f, %s part %.3f-%.3f m, out %.0f-%.0f mm%s", ours.track->name().c_str(), ours.path, ours.side, cut.at, coming ? "coming" : "going", from, to, offsets.front().y * 1000.0,
+			                offsets.back().y * 1000.0, hits.empty() ? ", clear" : (", over" + hits + " FAULT").c_str()));
+	}
+};
+
+void wings_command(std::istringstream &words)
+{
+	// the heads of the rails bent out at the cuts, the wing rails mostly, against the heads of the other rails as they're laid out
+	std::string name;
+	words >> name;
+	wing_test test{name == "all"};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
+			continue;
+		if (name != "all" && track->name() != name)
+			continue;
+		test.check_track(track);
+	}
+	WriteLog(format("SELFTEST wings: %d bent parts, %d faults", test.result().count, test.result().faults));
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -755,106 +890,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "wings")
 	{
-		// the heads of the rails bent out at the cuts, the wing rails mostly, against the heads of the other rails as they're laid out
-		std::string name;
-		words >> name;
-		std::map<TTrack const *, track_rails::rail_layout> layouts;
-		auto const layout_of = [&](TTrack *Track) -> track_rails::rail_layout const & {
-			auto found{layouts.find(Track)};
-			if (found == layouts.end())
-				found = layouts.try_emplace(Track, Track->plan_rails(true)).first;
-			return found->second;
-		};
-		auto const length_of = [](TTrack const &Track, int const Path) { return Track.eType == tt_Switch ? Track.SwitchExtension->Segments[Path]->GetLength() : Track.Segment->GetLength(); };
-		// whether the head of a rail lies at a distance along it and out from its gauge line, the part of the nearest cut there
-		auto const occupied = [](track_rails::rail_plan const &Plan, double const Head, double const At, double const Lateral) {
-			if (Plan.cuts.empty())
-				return Lateral >= 0.0 && Lateral <= Head;
-			auto const *cut{&Plan.cuts.front()};
-			for (auto const &each : Plan.cuts)
-				if (std::abs(each.at - At) < std::abs(cut->at - At))
-					cut = &each;
-			auto const part = [&](knots::line const &Offsets, knots::line const &Extents, knots::line const &Inner) {
-				auto const offset{knots::sample(Offsets, At, 0.0)};
-				return Lateral >= offset + std::max(0.0, knots::sample(Inner, At, 0.0)) && Lateral <= offset + std::min(Head, knots::sample(Extents, At, Head));
-			};
-			return (At <= cut->end && part(cut->ending.offsets, cut->ending.extents, cut->ending.inner)) || (At >= cut->start && part(cut->starting.offsets, cut->starting.extents, cut->starting.inner));
-		};
-		int count{0};
-		int faults{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
-				continue;
-			if (name != "all" && track->name() != name)
-				continue;
-			auto const &layout{layout_of(track)};
-			auto const head{track->rail_dimensions().head};
-			std::vector<TTrack *> others;
-			for (auto *other : simulation::Paths.sequence())
-				if (other != nullptr && false == other->m_editorremoved && (other->iCategoryFlag & 15) == 1 && false == other->m_paths.empty() && glm::length(other->location() - track->location()) < other->radius() + track->radius() + 1.0)
-					others.push_back(other);
-			for (int path = 0; path < (track->eType == tt_Switch ? 2 : 1); ++path)
-				for (int right = 0; right < 2; ++right)
-				{
-					auto const side{right ? 1 : -1};
-					auto const ownlength{length_of(*track, path)};
-					for (auto const &cut : layout.plans[path][right].cuts)
-						for (auto const coming : {true, false})
-						{
-							auto const &offsets{coming ? cut.ending.offsets : cut.starting.offsets};
-							if (offsets.size() < 2 || offsets.back().x - offsets.front().x < 0.05)
-								continue;
-							auto const from{std::max(0.0, coming ? offsets.front().x : std::max(offsets.front().x, cut.start))};
-							auto const to{std::min(ownlength, coming ? std::min(offsets.back().x, cut.end) : offsets.back().x)};
-							if (to - from < 0.05)
-								continue;
-							++count;
-							std::string hits;
-							for (int k = 0; from + k * 0.02 <= to; ++k)
-							{
-								auto const at{from + k * 0.02};
-								auto const offset{knots::sample(offsets, at, 0.0)};
-								if (offset <= 0.002)
-									continue;
-								// only what is left of the head where the wing rail is planed
-								auto const lo{offset + std::max(0.0, knots::sample(coming ? cut.ending.inner : cut.starting.inner, at, 0.0))};
-								auto const hi{offset + std::min(head, knots::sample(coming ? cut.ending.extents : cut.starting.extents, at, head))};
-								if (hi - lo < 0.012)
-									continue;
-								for (auto const lateral : {lo + 0.005, 0.5 * (lo + hi), hi - 0.005})
-								{
-									auto const point{track_rails::rail_point(*track, path, side, at, lateral)};
-									for (auto *other : others)
-										for (int otherpath = 0; otherpath < (other->eType == tt_Switch ? 2 : 1); ++otherpath)
-											for (auto const otherside : {-1, 1})
-											{
-												if (other == track && otherpath == path && otherside == side)
-													continue;
-												double d;
-												double l;
-												track_rails::rail_offset(*other, otherpath, otherside, point, d, l);
-												if (d < 0.0 || d > length_of(*other, otherpath) || l < -0.3 || l > 0.3)
-													continue;
-												// a wing rail planed flush against another head from the outside covers its rounded shoulder
-												auto const theirs{other->rail_dimensions()};
-												if (false == occupied(layout_of(other).plans[otherpath][otherside > 0], theirs.head - theirs.shoulder, d, l))
-													continue;
-												auto const hit{format(" %s/%d%+d", other->name().c_str(), otherpath, otherside)};
-												if (hits.find(hit) == std::string::npos)
-													hits += hit + format(" at %.2f m (theirs %.2f m, %.0f mm in)", at, d, l * 1000.0);
-											}
-								}
-							}
-							if (false == hits.empty())
-								++faults;
-							if (false == hits.empty() || name != "all")
-								WriteLog(format("SELFTEST wing %s path %d side %+d cut at %.3f, %s part %.3f-%.3f m, out %.0f-%.0f mm%s", track->name().c_str(), path, side, cut.at, coming ? "coming" : "going", from, to, offsets.front().y * 1000.0,
-								                offsets.back().y * 1000.0, hits.empty() ? ", clear" : (", over" + hits + " FAULT").c_str()));
-						}
-				}
-		}
-		WriteLog(format("SELFTEST wings: %d bent parts, %d faults", count, faults));
+		wings_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "space")
