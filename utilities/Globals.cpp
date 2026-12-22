@@ -129,9 +129,6 @@ void global_settings::FinalizeConfig()
     {
         gfx_skippipeline = false;
         VSync = false;
-        // the headsets of steamvr go through openxr too, which took the place of openvr
-        if (vr_backend.empty() || (vr_backend == "openvr"))
-            vr_backend = "openxr";
     }
 
     if (iPause)
@@ -1802,14 +1799,8 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
 
     if (token == "vr.backend")
     {
-        ParseOne(Parser, vr_backend, 1);
-        return true;
-    }
-
-    if (token == "vr.window.smoothing")
-    {
-        ParseOne(Parser, vr_window_smoothing, 1);
-        vr_window_smoothing = std::clamp(vr_window_smoothing, 0.f, 2.f);
+        // of the time there was openvr: there's only openxr to choose now
+        Parser.getTokens();
         return true;
     }
 
@@ -3230,8 +3221,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << projection.pe.x << " " << projection.pe.y << " " << projection.pe.z << "\n";
     }
     export_as_text( Output, "vr.enabled", vr );
-    export_as_text( Output, "vr.backend", vr_backend );
-    export_as_text( Output, "vr.window.smoothing", vr_window_smoothing );
     // the camera as read: the one in use moves, and is put onto the planet (world.planet) as it's read. the reader takes the three
     // coordinates after the switch, off as well
     Output

@@ -383,8 +383,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
 	default_viewport.draw_range = 1.0f;
 
     if (Global.vr) {
-        vr = vr_interface_factory::get_instance()->create(Global.vr_backend);
-        crashreport_add_info("vr_backend", Global.vr_backend);
+        vr = vr_interface_factory::get_instance()->create("openxr");
+        crashreport_add_info("vr_backend", "openxr");
         if (vr && (false == vr->StartOpenGL()))
             vr.reset();
         if (vr)

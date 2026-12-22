@@ -28,8 +28,8 @@ void vulkan14_renderer::startVr()
 	{
 		return;
 	}
-	vrBackend = vr_interface_factory::get_instance()->create(Global.vr_backend);
-	crashreport_add_info("vr_backend", Global.vr_backend);
+	vrBackend = vr_interface_factory::get_instance()->create("openxr");
+	crashreport_add_info("vr_backend", "openxr");
 	if (!vrBackend)
 	{
 		return;

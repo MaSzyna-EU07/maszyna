@@ -846,10 +846,8 @@ struct global_settings {
     // (vulkan) the passes leave checkpoints where the gpu has them (VK_NV_device_diagnostic_checkpoints): the report of a lost device
     // in the log tells the pass the gpu got to
     bool gfx_vulkan_checkpoints { true };
+    // a vr headset, through openxr: on for one run with the argument -vr
     bool vr = false;
-    std::string vr_backend;
-    // how long the view in the window takes to follow the head, s, so that those who watch it don't see it tremble; 0: it doesn't lag
-    float vr_window_smoothing { 0.2f };
 
     float gfx_distance_factor_max { 3.f };
     float gfx_shadow_angle_min { -0.2f };

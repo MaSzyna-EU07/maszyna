@@ -1611,6 +1611,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	bool sceneryfromcommandline{false};
 	bool editwithoutscenery{false};
 	bool seedfromcommandline{false};
+	bool vrfromcommandline{false};
 	bool vehiclefromcommandline{false};
 	for (int i = 1; i < Argc; ++i)
 	{
@@ -1705,6 +1706,10 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			i += withmoment ? 2 : 1;
 			crashdump::ArmCrashTest(*test);
 		}
+		else if (token == "-vr")
+		{
+			vrfromcommandline = true;
+		}
 		else if (token == "-ini")
 		{
 			// extra settings file read on top of eu07.ini, so a run can override a few keys
@@ -1728,6 +1733,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
+			          << " [-vr]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
@@ -1735,6 +1741,12 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
+	}
+	if (vrfromcommandline)
+	{
+		// whatever the settings files say, those given with -ini too
+		Global.vr = true;
+		Global.FinalizeConfig();
 	}
 	if (editwithoutscenery && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();

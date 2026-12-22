@@ -22,6 +22,8 @@ namespace
 
 constexpr XrPosef identityPose{{0.f, 0.f, 0.f, 1.f}, {0.f, 0.f, 0.f}};
 constexpr XrViewConfigurationType stereo{XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO};
+// how long the view in the window takes to follow the head, s, so that those who watch it don't see it tremble
+constexpr float windowSmoothing{0.2f};
 
 glm::mat4 matrixOf(XrPosef const &Pose)
 {
@@ -439,7 +441,7 @@ glm::mat3 vr_openxr::WindowView(float const Aspect)
     auto const now{std::chrono::steady_clock::now()};
     std::chrono::duration<float> const passed{now - std::exchange(windowShown, now)};
     auto const &turn{view.pose.orientation};
-    return window.View(Aspect, glm::quat{turn.w, turn.x, turn.y, turn.z}, passed.count(), Global.vr_window_smoothing);
+    return window.View(Aspect, glm::quat{turn.w, turn.x, turn.y, turn.z}, passed.count(), windowSmoothing);
 }
 
 viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
