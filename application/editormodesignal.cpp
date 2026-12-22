@@ -981,11 +981,11 @@ void add_event_paths(TTrack *Track, event_paths &Paths)
 	if (Track == nullptr || Track->m_editorremoved)
 		return;
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(*Track, list))
+		for (auto const &[label, event] : editor_track::events(*Track, list))
 		{
-			if (event.first.empty())
+			if (label.empty())
 				continue;
-			auto &reads{Paths[ToLower(event.first)]};
+			auto &reads{Paths[ToLower(label)]};
 			if (std::ranges::find(reads, std::make_pair(Track, list)) == reads.end())
 				reads.emplace_back(Track, list);
 		}
@@ -2410,9 +2410,9 @@ std::vector<std::pair<std::string, int>> events_lost(TTrack &Track, text_set con
 {
 	std::vector<std::pair<std::string, int>> events;
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(Track, list))
+		for (auto const &[label, event] : editor_track::events(Track, list))
 		{
-			auto const name{ToLower(event.first)};
+			auto const name{ToLower(label)};
 			if (false == name.empty() && false == Carried.contains(name) && std::ranges::none_of(events, [&](auto const &Event) { return Event.first == name; }))
 				events.emplace_back(name, list);
 		}
@@ -2791,8 +2791,8 @@ namespace
 bool has_event(TTrack &Track, std::string_view const Name)
 {
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(Track, list))
-			if (ToLower(event.first) == Name)
+		for (auto const &[label, event] : editor_track::events(Track, list))
+			if (ToLower(label) == Name)
 				return true;
 	return false;
 }
