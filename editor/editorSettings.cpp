@@ -192,7 +192,7 @@ std::optional<editorSettings::nmt_sheets> readSheets(std::string_view const Valu
 	if (second == std::string::npos)
 		return std::nullopt;
 	editorSettings::nmt_sheets sheets;
-	sheets.on = Value.substr(0, first) == "1";
+	sheets.on = Value.starts_with("1;");
 	parse(Value.substr(first + 1, second - first - 1), sheets.correction);
 	sheets.folder = Value.substr(second + 1);
 	std::ranges::replace(sheets.folder, '|', ' ');
@@ -246,7 +246,7 @@ std::optional<std::pair<double, bool>> readOffset(std::string_view const Value)
 		return std::nullopt;
 	double offset{0.0};
 	parse(Value.substr(0, separator), offset);
-	return std::pair{offset, Value.substr(separator + 1) == "1"};
+	return std::pair{offset, Value.size() == separator + 2 && Value.ends_with('1')};
 }
 
 const char *heightsName(editorSettings::lay_heights const Heights)
