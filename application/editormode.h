@@ -3748,6 +3748,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_lay_look();
 	std::string laid_arcs_note(std::vector<TTrack *> const &created, editor_track::snap_target const &End) const;
 	void lay_status_laid(std::vector<TTrack *> const &created, std::vector<segment_data> const &pieces, lay_line_plan const &plan, editor_track::snap_target const &End, double const length, std::string const &error, std::optional<alignment::lay_result> const &eased);
+	bool stretch_fit_meanwhile(std::vector<double> const &key, alignment::trace_stretch &fit) const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

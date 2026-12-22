@@ -1918,12 +1918,11 @@ bool editor_mode::lay_line(std::vector<glm::dvec3> const &Points, std::vector<la
 	return true;
 }
 
-std::optional<alignment::trace_stretch> editor_mode::traced_stretch(alignment::design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights, bool const Meanwhile,
-                                                                   bool *Exact, bool const Going) const
+namespace
 {
-	if (Exact != nullptr)
-		*Exact = true;
-	// the stretches traced before the one the cursor moves along are the same from frame to frame: their fits are kept
+// what a stretch traced is told from another one by: its ends, the settings and the points
+std::vector<double> stretch_key(alignment::design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights, bool const Going)
+{
 	// the curves of the adjoining tracks it goes on from or into, signed by their turn, and their cants
 	auto const curvature = [](bool const Curved, double const Radius, int const Turn) { return Curved && Radius > 0.0 ? Turn / Radius : 0.0; };
 	std::vector<double> key{Base.start.x, Base.start.z, Base.start_direction.x, Base.start_direction.y, Base.end.x, Base.end.z, Base.end_direction.x, Base.end_direction.y, Base.speed,
@@ -1935,6 +1934,29 @@ std::optional<alignment::trace_stretch> editor_mode::traced_stretch(alignment::d
 		key.push_back(point.x);
 		key.push_back(point.y);
 	}
+	return key;
+}
+} // namespace
+
+// the fit done last on the thread, where it's of the same stretch but the point at the cursor: true with the fit in fit
+bool editor_mode::stretch_fit_meanwhile(std::vector<double> const &key, alignment::trace_stretch &fit) const
+{
+	std::vector<double> last;
+	auto const header{std::size_t{19}};
+	if (false == m_stretch_fitter.latest(last, fit) || last.size() < header + 2 || key.size() < header + 2 || false == std::equal(key.begin(), key.begin() + 4, last.begin()) ||
+	    false == std::equal(key.begin() + 8, key.begin() + header, last.begin() + 8))
+		return false;
+	auto const common{std::min(last.size(), key.size()) - 2};
+	return std::equal(key.begin() + header, key.begin() + common, last.begin() + header);
+}
+
+std::optional<alignment::trace_stretch> editor_mode::traced_stretch(alignment::design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights, bool const Meanwhile,
+                                                                   bool *Exact, bool const Going) const
+{
+	if (Exact != nullptr)
+		*Exact = true;
+	// the stretches traced before the one the cursor moves along are the same from frame to frame: their fits are kept
+	auto const key{stretch_key(Base, Points, Radii, Straights, Going)};
 	auto &cache{m_stretch_cache};
 	for (auto entry{cache.begin()}; entry != cache.end(); ++entry)
 		if (entry->first == key)
@@ -1963,18 +1985,11 @@ std::optional<alignment::trace_stretch> editor_mode::traced_stretch(alignment::d
 	}
 	m_fits_waiting = true;
 	m_stretch_fitter.ask({key, Base, Points, Radii, Straights, Going});
-	std::vector<double> last;
-	auto const header{std::size_t{19}};
-	if (Meanwhile && m_stretch_fitter.latest(last, fit) && last.size() >= header + 2 && key.size() >= header + 2 && std::equal(key.begin(), key.begin() + 4, last.begin()) &&
-	    std::equal(key.begin() + 8, key.begin() + header, last.begin() + 8))
+	if (Meanwhile && stretch_fit_meanwhile(key, fit))
 	{
-		auto const common{std::min(last.size(), key.size()) - 2};
-		if (std::equal(key.begin() + header, key.begin() + common, last.begin() + header))
-		{
-			if (Exact != nullptr)
-				*Exact = false;
-			return fit;
-		}
+		if (Exact != nullptr)
+			*Exact = false;
+		return fit;
 	}
 	return {};
 }
