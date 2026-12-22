@@ -917,15 +917,13 @@ bool junction_speed_layout(junction_node::state &State)
 {
 	bool changed{false};
 	ImGui::SeparatorText(STR_C("Speed and height"));
-	auto limit{State.velocity > 0.f ? State.velocity : 0.f};
-	if (number_field(STR_C("Speed limit [km/h]"), limit, 5.0f, "%.0f"))
+	if (auto limit{State.velocity > 0.f ? State.velocity : 0.f}; number_field(STR_C("Speed limit [km/h]"), limit, 5.0f, "%.0f"))
 	{
 		State.velocity = (limit > 0.f ? limit : -1.f);
 		changed = true;
 	}
 	item_tooltip("0: no limit");
-	auto centre{static_cast<float>(State.centre.y)};
-	if (number_field(STR_C("Height of the middle [m]"), centre, 0.1f, "%.2f"))
+	if (auto centre{static_cast<float>(State.centre.y)}; number_field(STR_C("Height of the middle [m]"), centre, 0.1f, "%.2f"))
 	{
 		State.centre.y = centre;
 		changed = true;
@@ -1668,9 +1666,8 @@ bool editor_mode::road_carry_on(editor_road::loose_end const &End, glm::dvec2 co
 	if (false == End.valid())
 		return false;
 	auto &tool{m_roadtool};
-	std::string reason;
 	// started from a loose end of a road it carries that road on, started from an arm of a junction it's the road the junction is made for there
-	if (false == editor_road::can_join(End, &reason))
+	if (std::string reason; false == editor_road::can_join(End, &reason))
 	{
 		tool.status = format(STR_C("Can't build from here: %s"), STR(reason).c_str());
 		return false;
@@ -2836,8 +2833,7 @@ bool road_traffic_layout(road_node::state &State)
 		changed = true;
 	}
 	item_tooltip("Width of each lane, in metres (1 to 10 m); it replaces the widths set for single lanes below");
-	float limit{State.velocity > 0.0f ? State.velocity : 0.0f};
-	if (number_field(STR_C("Speed limit [km/h]"), limit, 10.0f, "%.0f"))
+	if (float limit{State.velocity > 0.0f ? State.velocity : 0.0f}; number_field(STR_C("Speed limit [km/h]"), limit, 10.0f, "%.0f"))
 	{
 		State.velocity = (limit > 0.0f ? limit : -1.0f);
 		for (auto &lane : State.lanes)
@@ -2932,8 +2928,7 @@ bool road_lane_layout(road_node::state &State, std::size_t const Lane)
 	}
 	item_tooltip("Width of the lane");
 	ImGui::SameLine();
-	float lanelimit{data.velocity > 0.0f ? data.velocity : 0.0f};
-	if (number_field("km/h##velocity", lanelimit, 10.0f, "%.0f"))
+	if (float lanelimit{data.velocity > 0.0f ? data.velocity : 0.0f}; number_field("km/h##velocity", lanelimit, 10.0f, "%.0f"))
 	{
 		data.velocity = (lanelimit > 0.0f ? lanelimit : -1.0f);
 		changed = true;
@@ -3380,8 +3375,7 @@ void editor_mode::render_road_build_options()
 void editor_mode::render_road_tool_options()
 {
 	auto &tool{m_roadtool};
-	std::string reason;
-	if (false == editor_road::available(&reason))
+	if (std::string reason; false == editor_road::available(&reason))
 		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s", STR(reason).c_str());
 
 	// the tools and what the place tool puts are chosen in the toolbar
@@ -3437,8 +3431,7 @@ void editor_mode::render_roadpoint_selection()
 void editor_mode::render_road_heights()
 {
 	auto &tool{m_roadtool};
-	auto height{static_cast<float>(tool.points.front().y)};
-	if (number_field(STR_C("Height [m]"), height, 0.1f, "%.2f"))
+	if (auto height{static_cast<float>(tool.points.front().y)}; number_field(STR_C("Height [m]"), height, 0.1f, "%.2f"))
 		road_point_heights(std::vector<double>(tool.points.size(), height));
 	item_tooltip("Height of the axis of the road at the point; with several points selected all are put at this height.\nThe slopes of the pieces at the point are kept, so the road stays smooth");
 	std::vector<double> heights;
@@ -3480,16 +3473,14 @@ void editor_mode::render_road_heights()
 void editor_mode::render_road_point_shape(editor_road::piece_end const &End)
 {
 	auto const &layout{End.road->definition()};
-	auto width{static_cast<float>(layout.width(End.atend ? 1 : 0) * layout.taper[End.atend ? 1 : 0])};
-	if (number_field(STR_C("Road width here [m]"), width, 0.25f, "%.2f"))
+	if (auto width{static_cast<float>(layout.width(End.atend ? 1 : 0) * layout.taper[End.atend ? 1 : 0])}; number_field(STR_C("Road width here [m]"), width, 0.25f, "%.2f"))
 		road_point_width(std::clamp(width, 1.0f, 100.0f));
 	item_tooltip("Combined width of the lanes at this point; each lane takes its share of it.\nThe pieces on both sides get wider or narrower along their length to meet it.\nSelect several points to keep the width over the pieces between them");
 	render_road_heights();
 	// the roll: shown as the first piece has it, in % of the width, positive toward the inside of the bend
 	auto const t0{End.atend ? 1.0 : 0.0};
 	auto const side{axis_bend(layout.axis, t0).second};
-	auto roll{static_cast<float>(std::tan(glm::radians(static_cast<double>(layout.axis.rolls[End.atend ? 1 : 0]))) * 100.0 * (side < 0 ? -1.0 : 1.0))};
-	if (number_field(STR_C("Roll [%]"), roll, 0.5f, "%.1f"))
+	if (auto roll{static_cast<float>(std::tan(glm::radians(static_cast<double>(layout.axis.rolls[End.atend ? 1 : 0]))) * 100.0 * (side < 0 ? -1.0 : 1.0))}; number_field(STR_C("Roll [%]"), roll, 0.5f, "%.1f"))
 		road_point_roll(std::clamp(static_cast<double>(roll), -12.0, 12.0), false);
 	item_tooltip("How much the road leans across at the point, in % of its width: positive lowers the inside of the bend,\nnegative the outside; on a straight positive lowers the right side going the way the first piece there goes.\nThe pieces lean over from the roll at one of their ends to the one at the other; a junction stays level");
 	ImGui::SameLine();

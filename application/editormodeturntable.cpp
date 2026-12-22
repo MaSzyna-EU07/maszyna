@@ -527,8 +527,7 @@ std::optional<glm::dvec3> replaced_from(editor_track::snap_target const &End, gl
 	auto const &path{own->m_paths.front()};
 	auto const opposite{End.point.kind == editor_track::point_kind::start ? path.points[segment_data::point::end] : path.points[segment_data::point::start]};
 	auto const straight{std::abs(geometry::cross(Direction, plan_of(opposite - End.position))) < 0.01 && glm::dot(Direction, plan_of(opposite - End.position)) > 1.0};
-	std::string reason;
-	if (false == straight || false == editor_track::can_edit_geometry(*own, reason))
+	if (std::string reason; false == straight || false == editor_track::can_edit_geometry(*own, reason))
 		return std::nullopt;
 	return opposite;
 }
@@ -1473,8 +1472,7 @@ void drop_other_controls(std::string const &File)
 			continue;
 		auto name{scene::Layers.layer(layer).name};
 		std::ranges::replace(name, '\\', '/');
-		auto const lower{ToLower(name)};
-		if (lower == ToLower(File) || lower.ends_with("/" + ToLower(File)) || false == lower.ends_with("_obrotnice.scm"))
+		if (auto const lower{ToLower(name)}; lower == ToLower(File) || lower.ends_with("/" + ToLower(File)) || false == lower.ends_with("_obrotnice.scm"))
 			continue;
 		if (controls_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
 			WriteLog("Editor: " + name + " left out of the scenery, the turntable controls are in " + File + " now");

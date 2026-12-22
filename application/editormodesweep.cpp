@@ -2385,8 +2385,7 @@ bool editor_mode::render_bend_settings(sweep_node const &Sweep, sweep_node::stat
 		                                       "it begins 20 m (inner side) and 26 m (outer side) ahead of the curve, as in the gauge check"}}) >= 0;
 	auto const side{tool.side_anchor};
 	auto const height{tool.height_anchor};
-	auto const point{tool.point};
-	if (render_bend_anchors() && (side != tool.side_anchor || height != tool.height_anchor || point != tool.point))
+	if (auto const point{tool.point}; render_bend_anchors() && (side != tool.side_anchor || height != tool.height_anchor || point != tool.point))
 	{
 		bend_reanchor(State, tool.side_anchor, tool.height_anchor, tool.point);
 		changed = true;
