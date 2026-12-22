@@ -25,6 +25,9 @@ std::vector<memcell_question> &memcellQuestions();
 // the models TModelsManager::GetModel() gives by their names; a test puts its own in. a model of another name there isn't
 std::map<std::string, TModel3d *, std::less<>> &models();
 
+// the time Timer::GetDeltaTime() says went by, none unless a test sets it
+double &delta_time();
+
 // the simulation with a region and tracks of its own in place of the empty one, for the life of the object
 class scenery_scope
 {

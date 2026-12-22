@@ -18,11 +18,16 @@
 #include <cmath>
 #include <limits>
 
-// the window with the keyboard and the clock, which the launchers read as the simulation runs: no key is down, no time goes by
+// the window with the keyboard and the clock, which the launchers read as the simulation runs: no key is down
 
 eu07_application Application; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
 GLFWwindow *eu07_application::window(int const, bool, int, int, GLFWmonitor *, bool, bool) { return nullptr; } // NOSONAR(cpp:S5817,cpp:S107) signature from application/application.h
-double Timer::GetDeltaTime() { return 0.0; }
+double &test::delta_time()
+{
+	static double seconds{0.0};
+	return seconds;
+}
+double Timer::GetDeltaTime() { return test::delta_time(); }
 
 namespace simulation {
 

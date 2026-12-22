@@ -124,6 +124,9 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/world/EvLaunch.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Sweep.cpp"
 	"${CMAKE_SOURCE_DIR}/world/Segment.cpp"
+	# the controls of the cabs, on stand-ins of the sounds and the submodels (test_gauge_load_characterisation.cpp)
+	gauge_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/vehicle/Gauge.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary
