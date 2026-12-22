@@ -392,6 +392,26 @@ bool editor_mode::route_load(TTrack &Track)
 	return true;
 }
 
+// what the reading of the design kept in the scenery did, added to the status; count: the paths of the fragment
+void editor_mode::route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure)
+{
+	auto &route{m_route};
+	if (digitized && route.designed == 0)
+		route.status += STR_C("\nThe line is digitized now, a straight");
+	else if (digitized)
+		route.status += format(STR_C("\nThe line is digitized now, curves kept in the scenery: %d"), route.designed);
+	else if (parts > 0)
+		route.status += format(STR_C("\nThe line is digitized in parts: %d, paths left out: %d"), parts, skipped) + (failure.empty() ? std::string{} : " - " + failure);
+	else if (skipped > 0 && loose && skipped < static_cast<int>(count))
+		route.status += format(STR_C("\nPaths left out of the digitized line: %d"), skipped) + (failure.empty() ? std::string{} : " - " + failure);
+	else if (false == failure.empty())
+		route.status += STR_C("\nThe line can't be digitized: ") + failure;
+	else if (route.designed > 0)
+		route.status += format(STR_C("\nCurves read from the design kept in the scenery: %d"), route.designed);
+	else if (false == route.design.vertices.empty())
+		route.status += STR_C("\nCurves recognized from the paths, the scenery keeps no design for them");
+}
+
 // the design kept in the scenery for the fragment takes the place of the one read from the paths; its chainage is carried on
 void editor_mode::route_read_stored(TTrack &Track)
 {
@@ -437,20 +457,7 @@ void editor_mode::route_read_stored(TTrack &Track)
 		if (further.has_value() && *further > *km)
 			route.origin = *km;
 	}
-	if (digitized && route.designed == 0)
-		route.status += STR_C("\nThe line is digitized now, a straight");
-	else if (digitized)
-		route.status += format(STR_C("\nThe line is digitized now, curves kept in the scenery: %d"), route.designed);
-	else if (parts > 0)
-		route.status += format(STR_C("\nThe line is digitized in parts: %d, paths left out: %d"), parts, skipped) + (failure.empty() ? std::string{} : " - " + failure);
-	else if (skipped > 0 && loose && skipped < static_cast<int>(chain.tracks.size()))
-		route.status += format(STR_C("\nPaths left out of the digitized line: %d"), skipped) + (failure.empty() ? std::string{} : " - " + failure);
-	else if (false == failure.empty())
-		route.status += STR_C("\nThe line can't be digitized: ") + failure;
-	else if (route.designed > 0)
-		route.status += format(STR_C("\nCurves read from the design kept in the scenery: %d"), route.designed);
-	else if (false == route.design.vertices.empty())
-		route.status += STR_C("\nCurves recognized from the paths, the scenery keeps no design for them");
+	route_tell_stored(digitized, loose, parts, skipped, chain.tracks.size(), failure);
 }
 
 void editor_mode::route_take_stored(int const Index)
