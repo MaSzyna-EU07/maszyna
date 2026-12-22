@@ -795,6 +795,14 @@ void log_gizmo_joints(TTrack *track)
 			}
 		}
 }
+
+// the track an end of a line of the monkey test is at, - for none
+std::string line_end_name(TTrack const *track)
+{
+	if (track == nullptr)
+		return "-";
+	return track->name() + (track->eType == tt_Switch ? " (switch)" : "");
+}
 } // namespace
 
 // the state of laydrag from a frame to the next
@@ -920,8 +928,8 @@ struct editor_mode::selftest_monkey_lines
 		{
 			auto const clicked{clicked_points(points, modes)};
 			auto const &start{line.start};
-			WriteLog(format("SELFTEST laymonkey case %d %s:%s from %s to %s, layout %d R %.0f, %zu pieces %.1f m, points%s; %s", index, kind_name.c_str(), faults.c_str(), line.from_end ? (start.track->name() + (start.track->eType == tt_Switch ? " (switch)" : "")).c_str() : "-",
-			                end.track != nullptr ? (end.track->name() + (end.track->eType == tt_Switch ? " (switch)" : "")).c_str() : "-", line.layout, line.radius, pieces.size(), length, clicked.c_str(), error.c_str()));
+			WriteLog(format("SELFTEST laymonkey case %d %s:%s from %s to %s, layout %d R %.0f, %zu pieces %.1f m, points%s; %s", index, kind_name.c_str(), faults.c_str(), line_end_name(line.from_end ? start.track : nullptr).c_str(),
+			                line_end_name(end.track).c_str(), line.layout, line.radius, pieces.size(), length, clicked.c_str(), error.c_str()));
 		}
 	}
 
