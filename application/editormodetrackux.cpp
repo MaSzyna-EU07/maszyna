@@ -1400,43 +1400,9 @@ void editor_mode::focus_track(TTrack &Track, int const Path, glm::dvec3 const &P
 	fly_to(Point, look, kFocusDistance);
 }
 
-void editor_mode::render_track_context()
+// the tracks of the scenery alike in one property selected
+void editor_mode::render_context_alike(TTrack *track)
 {
-	auto &context{m_track_context};
-	auto *track{context.target.track};
-	if (context.pending)
-	{
-		context.pending = false;
-		if (track != nullptr && false == track->m_editorremoved)
-		{
-			// a track of the set keeps the set, the menu acts on all of them
-			if (false == (m_track_set.size() >= 2 && in_track_set(track)))
-				select_track(track);
-			ImGui::OpenPopup("##trackcontext");
-			ImGui::SetNextWindowPos(ImVec2(context.mouse.x, context.mouse.y));
-		}
-	}
-	if (false == ImGui::BeginPopup("##trackcontext"))
-		return;
-	if (track == nullptr || track->m_editorremoved)
-	{
-		ImGui::CloseCurrentPopup();
-		ImGui::EndPopup();
-		return;
-	}
-	auto const point{context.target.point};
-	bool const normal{track->eType == tt_Normal && editor_track::is_supported(*track)};
-	auto const tracks{selected_tracks()};
-	auto const many{tracks.size() >= 2};
-	ImGui::TextDisabled("%s  (%s, %.1f m)", name_of(*track).c_str(), STR_C(track_type_name(*track)), track->Length());
-	if (many)
-		ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
-	ImGui::Separator();
-	// the track clicked, not the selected one
-	if (ui::command_menu_item(editor_commands::command::tracks_take_properties, true))
-		copy_track_style(*track);
-	if (ui::command_menu_item(editor_commands::command::tracks_paste_properties, false == m_track_style.values.empty()))
-		paste_track_style(tracks);
 	auto const alike{ImGui::BeginMenu(STR_C("Select alike"))};
 	item_tooltip("Selects all the tracks of the scenery which have one property the same as the track clicked");
 	if (alike)
@@ -1455,11 +1421,11 @@ void editor_mode::render_track_context()
 		}
 		ImGui::EndMenu();
 	}
-	ImGui::Separator();
-	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
-		split_track_at(*track, point);
-	ui::command_tooltip(editor_commands::command::tracks_split);
-	ImGui::Separator();
+}
+
+// the tools the menu opens at the point clicked
+void editor_mode::render_context_tools(TTrack *track, glm::dvec3 const &point, bool const normal)
+{
 	if (ImGui::MenuItem(STR_C("Switch"), editor_commands::key_text(editor_commands::command::tracks_switch), false, normal || track->eType == tt_Switch))
 	{
 		select_track(track);
@@ -1516,7 +1482,13 @@ void editor_mode::render_track_context()
 		m_speed.check_line();
 	}
 	ui::command_tooltip(editor_commands::command::tracks_speed);
-	ImGui::Separator();
+}
+
+// what the menu does with the track itself; many: the tracks selected together deleted, not the one clicked
+void editor_mode::render_context_track(TTrack *track, glm::dvec3 const &point, std::vector<TTrack *> const &tracks)
+{
+	auto const &context{m_track_context};
+	auto const many{tracks.size() >= 2};
 	if (ImGui::MenuItem(track_selected(track) ? STR_C("Take out of the selection") : STR_C("Add to the selection"), STR_C("Shift+LMB")))
 		track_set_toggle(*track);
 	item_tooltip("Adds this track to the tracks selected together, or takes it out of them");
@@ -1541,6 +1513,54 @@ void editor_mode::render_track_context()
 		delete_selected_track();
 	}
 	item_tooltip("Deletes the track, or all the tracks selected together; Ctrl+Z brings them back");
+}
+
+void editor_mode::render_track_context()
+{
+	auto &context{m_track_context};
+	auto *track{context.target.track};
+	if (context.pending)
+	{
+		context.pending = false;
+		if (track != nullptr && false == track->m_editorremoved)
+		{
+			// a track of the set keeps the set, the menu acts on all of them
+			if (false == (m_track_set.size() >= 2 && in_track_set(track)))
+				select_track(track);
+			ImGui::OpenPopup("##trackcontext");
+			ImGui::SetNextWindowPos(ImVec2(context.mouse.x, context.mouse.y));
+		}
+	}
+	if (false == ImGui::BeginPopup("##trackcontext"))
+		return;
+	if (track == nullptr || track->m_editorremoved)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+	auto const point{context.target.point};
+	bool const normal{track->eType == tt_Normal && editor_track::is_supported(*track)};
+	auto const tracks{selected_tracks()};
+	auto const many{tracks.size() >= 2};
+	ImGui::TextDisabled("%s  (%s, %.1f m)", name_of(*track).c_str(), STR_C(track_type_name(*track)), track->Length());
+	if (many)
+		ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_P("one of %d selected tracks", "one of %d selected tracks", static_cast<long long>(tracks.size())), static_cast<int>(tracks.size()));
+	ImGui::Separator();
+	// the track clicked, not the selected one
+	if (ui::command_menu_item(editor_commands::command::tracks_take_properties, true))
+		copy_track_style(*track);
+	if (ui::command_menu_item(editor_commands::command::tracks_paste_properties, false == m_track_style.values.empty()))
+		paste_track_style(tracks);
+	render_context_alike(track);
+	ImGui::Separator();
+	if (ImGui::MenuItem(STR_C("Split here, a break of the grade"), editor_commands::key_text(editor_commands::command::tracks_split), false, normal))
+		split_track_at(*track, point);
+	ui::command_tooltip(editor_commands::command::tracks_split);
+	ImGui::Separator();
+	render_context_tools(track, point, normal);
+	ImGui::Separator();
+	render_context_track(track, point, tracks);
 	ImGui::EndPopup();
 }
 
