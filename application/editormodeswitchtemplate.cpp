@@ -321,37 +321,72 @@ std::string editor_mode::template_change_blocked(TTrack const &Switch) const
 	return {};
 }
 
-bool editor_mode::change_slip_template(TTrack &Part, int const Index)
+namespace
 {
-	auto &tool{m_switch};
-	auto const &shape{tool.templates[Index]};
-	auto const fail = [&](std::string const &Status) {
-		tool.status = Status;
-		ui()->set_status(Status, true);
-		return false;
-	};
-	auto const slip{slip_of(Part)};
-	auto const crossing{slip.has_value() ? std::nullopt : crossing_record(Part)};
-	if (false == slip.has_value() && false == crossing.has_value())
-		return false;
-	auto const &record{slip.has_value() ? slip->record : *crossing};
+
+// the tracks of the record still there
+std::vector<TTrack *> parts_there(switch_store::record const &record)
+{
 	std::vector<TTrack *> parts;
-	if (slip.has_value())
-		parts = slip->parts;
-	else
-		for (auto const &name : record.parts)
-			if (auto *part{simulation::Paths.find(name)}; part != nullptr && false == part->m_editorremoved)
-				parts.push_back(part);
+	for (auto const &name : record.parts)
+		if (auto *part{simulation::Paths.find(name)}; part != nullptr && false == part->m_editorremoved)
+			parts.push_back(part);
+	return parts;
+}
+
+bool vehicles_on(std::vector<TTrack *> const &parts)
+{
 	for (auto const *part : parts)
 		if (false == part->Dynamics.empty())
-			return fail(STR_C("The slip can't be laid again while vehicles stand on it"));
-	// its drives go with it and the new one gets its own: a drive not described for the editor can't be told apart from them
-	if (auto const drive{slip.has_value() ? undescribed_drive(slip->switches) : std::string{}}; false == drive.empty())
-		return fail(format(STR_C("The slip has the drive %s, not described for the editor, which may also set the speed or carry its ballast: it isn't laid anew"), drive.c_str()));
-	// a single slip laid again joins the pair of the tracks it joined: the point given by them
-	auto const &ends{slip.has_value() ? slip->ends : std::array<glm::dvec3, 4>{}};
-	auto const pair{slip.has_value() && record.type == "Rkp" ? 0.5 * (ends[0] + ends[3]) : glm::dvec3{0.0}};
-	// taken out, the two tracks left crossing in its place; a crossing is those two tracks already
+			return true;
+	return false;
+}
+
+// where the two tracks cross, the point drawn a little towards the pair of the tracks a single slip joined; Status: why it can't be told
+bool slip_again_at(std::vector<TTrack *> const &throughs, editor_track::switch_template const &shape, glm::dvec3 const &pair, glm::dvec3 &point, std::string &Status)
+{
+	if (throughs.size() != 2)
+	{
+		Status = STR_C("The tracks of the slip can't be laid crossing in its place");
+		return false;
+	}
+	std::array<glm::dvec2, 2> directions;
+	std::array<glm::dvec3, 2> starts;
+	for (int i = 0; i < 2; ++i)
+	{
+		auto const &path{throughs[i]->m_paths.front()};
+		starts[i] = path.points[segment_data::point::start];
+		directions[i] = plan_of(path.points[segment_data::point::end] - starts[i]);
+		if (glm::length(directions[i]) < 1e-6)
+		{
+			Status = STR_C("The tracks of the slip can't be laid crossing in its place");
+			return false;
+		}
+		directions[i] = glm::normalize(directions[i]);
+	}
+	double along{0.0};
+	double alongother{0.0};
+	if (false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
+	{
+		Status = STR_C("The tracks of the slip don't cross");
+		return false;
+	}
+	auto const middle{plan_of(starts[0]) + directions[0] * along};
+	point = glm::dvec3{middle.x, starts[0].y, middle.y};
+	if (shape.type == "Rkp" && pair != glm::dvec3{0.0})
+		if (auto const towards{plan_of(pair) - middle}; glm::length(towards) > 1e-3)
+		{
+			auto const shift{glm::normalize(towards)};
+			point += glm::dvec3{shift.x, 0.0, shift.y};
+		}
+	return true;
+}
+
+} // namespace
+
+// the slip taken out, the two tracks left crossing in its place; a crossing is those two tracks already
+std::vector<TTrack *> editor_mode::slip_to_throughs(std::optional<slip_set> const &slip, switch_store::record const &record, std::vector<TTrack *> const &parts)
+{
 	std::vector<TTrack *> throughs;
 	if (slip.has_value())
 	{
@@ -368,36 +403,54 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 		push_track_snapshot(std::move(states), {}, {});
 		throughs = parts;
 	}
+	return throughs;
+}
+
+// the first part of the slip laid of the name selected, the slip whole for the inspector
+void editor_mode::select_slip_laid(std::string const &name)
+{
+	auto const &records{switch_store::records()};
+	if (auto const again{std::find_if(records.begin(), records.end(), [&name](switch_store::record const &Entry) { return Entry.name == name && false == Entry.parts.empty(); })}; again != records.end())
+		if (auto *first{simulation::Paths.find(again->parts.front())}; first != nullptr && false == first->m_editorremoved)
+			select_track(first);
+}
+
+bool editor_mode::change_slip_template(TTrack &Part, int const Index)
+{
+	auto &tool{m_switch};
+	auto const &shape{tool.templates[Index]};
+	auto const fail = [this, &tool](std::string const &Status) {
+		tool.status = Status;
+		ui()->set_status(Status, true);
+		return false;
+	};
+	auto const slip{slip_of(Part)};
+	auto const crossing{slip.has_value() ? std::nullopt : crossing_record(Part)};
+	if (false == slip.has_value() && false == crossing.has_value())
+		return false;
+	auto const &record{slip.has_value() ? slip->record : *crossing};
+	std::vector<TTrack *> parts;
+	if (slip.has_value())
+		parts = slip->parts;
+	else
+		parts = parts_there(record);
+	if (vehicles_on(parts))
+		return fail(STR_C("The slip can't be laid again while vehicles stand on it"));
+	// its drives go with it and the new one gets its own: a drive not described for the editor can't be told apart from them
+	if (auto const drive{slip.has_value() ? undescribed_drive(slip->switches) : std::string{}}; false == drive.empty())
+		return fail(format(STR_C("The slip has the drive %s, not described for the editor, which may also set the speed or carry its ballast: it isn't laid anew"), drive.c_str()));
+	// a single slip laid again joins the pair of the tracks it joined: the point given by them
+	auto const &ends{slip.has_value() ? slip->ends : std::array<glm::dvec3, 4>{}};
+	auto const pair{slip.has_value() && record.type == "Rkp" ? 0.5 * (ends[0] + ends[3]) : glm::dvec3{0.0}};
+	auto const throughs{slip_to_throughs(slip, record, parts)};
 	records_to_history();
-	auto const undo = [&](std::string const &Status) {
+	auto const undo = [this, &fail](std::string const &Status) {
 		undo_last();
 		return fail(Status);
 	};
-	if (throughs.size() != 2)
-		return undo(STR_C("The tracks of the slip can't be laid crossing in its place"));
-	std::array<glm::dvec2, 2> directions;
-	std::array<glm::dvec3, 2> starts;
-	for (int i = 0; i < 2; ++i)
-	{
-		auto const &path{throughs[i]->m_paths.front()};
-		starts[i] = path.points[segment_data::point::start];
-		directions[i] = plan_of(path.points[segment_data::point::end] - starts[i]);
-		if (glm::length(directions[i]) < 1e-6)
-			return undo(STR_C("The tracks of the slip can't be laid crossing in its place"));
-		directions[i] = glm::normalize(directions[i]);
-	}
-	double along{0.0};
-	double alongother{0.0};
-	if (false == geometry::lines_cross(plan_of(starts[0]), directions[0], plan_of(starts[1]), directions[1], along, alongother))
-		return undo(STR_C("The tracks of the slip don't cross"));
-	auto const middle{plan_of(starts[0]) + directions[0] * along};
-	auto point{glm::dvec3{middle.x, starts[0].y, middle.y}};
-	if (shape.type == "Rkp" && pair != glm::dvec3{0.0})
-		if (auto const towards{plan_of(pair) - middle}; glm::length(towards) > 1e-3)
-		{
-			auto const shift{glm::normalize(towards)};
-			point += glm::dvec3{shift.x, 0.0, shift.y};
-		}
+	glm::dvec3 point{0.0};
+	if (std::string status; false == slip_again_at(throughs, shape, pair, point, status))
+		return undo(status);
 	tool.keep_slip = record.name;
 	auto const steps{m_history.size()};
 	auto const laid{insert_double_slip(editor_track::find_straight(*throughs[0], m_straights.tolerance), point, shape, 0)};
@@ -409,11 +462,7 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 	tool.status = format(STR_C("%s laid again of %s"), record.name.c_str(), template_name(shape).c_str()) + (m_straights.status.empty() ? "" : "\n") + m_straights.status;
 	ui()->set_status(tool.status, false);
 	WriteLog("Editor: slip " + record.name + " laid again of the template " + shape.title(), logtype::generic);
-	// the first part of the new one selected, the slip whole for the inspector
-	auto const &records{switch_store::records()};
-	if (auto const again{std::find_if(records.begin(), records.end(), [&](switch_store::record const &Entry) { return Entry.name == record.name && false == Entry.parts.empty(); })}; again != records.end())
-		if (auto *first{simulation::Paths.find(again->parts.front())}; first != nullptr && false == first->m_editorremoved)
-			select_track(first);
+	select_slip_laid(record.name);
 	return true;
 }
 

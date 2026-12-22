@@ -2736,6 +2736,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string pick_template_rail(std::function<bool(editor_track::switch_template const &)> const &Fits);
 	bool apply_template_straight(TTrack &first, std::optional<double_switch> const &set, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes);
 	bool apply_template_bent(TTrack &first, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes);
+	std::vector<TTrack *> slip_to_throughs(std::optional<slip_set> const &slip, switch_store::record const &record, std::vector<TTrack *> const &parts);
+	void select_slip_laid(std::string const &name);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
