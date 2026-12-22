@@ -1,0 +1,371 @@
+==== loaded
+log Catenary: earthing "e1": no way along the chains from "a0" to "a2"
+log Catenary: earthing "feed": no way along the chains from "a0" to "a4"
+log Catenary: earthing "e1": no way along the chains from "a0" to "a2"
+log Catenary: 12 suspension(s) loaded from file "net.txt"
+log Bad scenario: suspension "a0" can't be assembled: cantilever 1134-4 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
+log Catenary: cantilever 1211-1: strut "6001-03" is 0.109 m too short for the head_clamp (first seen in suspension "a1")
+log Catenary: cantilever 1211-1: no hole of "4400-01" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives 0.474 m (first seen in suspension "a1")
+log Catenary: cantilever 115-4: the messenger is 0.512 m short of the saddle slide on the strut "6101-04" (first seen in suspension "a2")
+log Catenary: cantilever 115-4: the steady_clamp falls too close to the start of the leg (first seen in suspension "a2")
+log Catenary: cantilever 781-3: no hole of "4400-01" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives 0.477 m (first seen in suspension "a3")
+log Catenary: cantilever 1221-4: no hole of "4400-01" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives -0.273 m (first seen in suspension "a4")
+log Catenary: suspension "a4": guy 33-1560 is +2.15 m off its length, more than the turnbuckle takes
+log Catenary: suspension "a4": guy 33-1560 is +1.20 m off its length, more than the turnbuckle takes
+log Catenary: cantilever 1111-4: strut "6001-02" is 0.813 m too short for the head_clamp (first seen in suspension "b0")
+log Catenary: cantilever 1111-4: no hole of "4400-02" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives 1.581 m (first seen in suspension "b0")
+log Catenary: cantilever 1223-4: no hole of "4400-01" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives -0.202 m (first seen in suspension "b1")
+log Catenary: cantilever 1143-4: no hole of "4400-02" puts the stay_clamp 0.14-0.14 m from the head_clamp, the nearest gives 0.059 m (first seen in suspension "c1")
+log Catenary: 12 of 12 suspension(s) linked to supports and traction pieces
+log Catenary: 11 cantilever(s) assembled from 218 part(s)
+# # # :: 48 54983.516 1780.347 85183.871
+# # # # vis type KB70-C tension # # endtraction :: 3 1.2 8 9 0.12 1839 1287
+# # # # vis type SKB70-C endtraction :: 1 0.4 4 3 0.04
+# # # # vis type SKB70-C gap contact # # gap messenger # # :: 6 2.4 0 18 0.24 -6 255.049 -6 255.049
+# # # # vis type SKB70-C noy end endtraction :: 1 0.4 4 3 0.04
+# # # # vis type SKB70-C noy start endtraction :: 1 0.4 4 3 0.04
+anchor # k0 parts # chain # true guys :: 1 0 45 0
+anchor # k0c parts # chain # true guys :: 1 1 2 0
+anchor # k1 parts # chain # false guys :: 1 2 10 0
+anchor # k2 parts # chain # true guys :: 1 3 44 1
+chain # l1 members # # # # # middle true # # connectors # connections # solids # :: 1 0 0 1 2 3 4 0 660 0 1380 2940
+chain # l2 members # # # middle false # # connectors # connections # solids # :: 1 1 5 6 7 0 0 0 0 2112
+chain # l3 members # # # # middle false # # connectors # connections # solids # :: 1 2 8 9 10 11 0 0 0 0 0
+copper # at # # # :: 5 4032 5770.818 211.2 8984.08
+earthing # e1 parts # length # next # feeder false path :: 1 0 0 0 -1
+earthing # feed parts # length # next # feeder true path :: 1 1 0 0 -1
+grounded false shortening # warnings :: 4 0.639
+lines # at # # # :: 6 18 6871.683 250.666 10656.837
+miss # # # # # :: 2 1 2 0.709 20.2 2
+node # # none model # # # # components/4050-01.t3d siec_new angles # # # endmodel rail # :: 17 11195 0 0 0 0 0 627.281 2.816 0 609.62
+node # # none model # # # # components/4070-01.t3d siec_new angles # # # endmodel rail # :: 10 6797 0 0 0 0 0 358.214 84.037 0 358.6
+node # # none model # # # # components/4140-01.t3d siec_new angles # # # endmodel rail # :: 6 5600 0 0 0 0 0 197.419 163.694 0 215.16
+node # # none model # # # # components/4160-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 5 0 0 0 0 0 115.072 0 35.86
+node # # none model # # # # components/4210-02.t3d siec_new angles # # # endmodel rail # :: 8 7800 5 0 0 0 0 0.397 213.851 0 286.88
+node # # none model # # # # components/4230-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 5 0 0 0 0 0.415 115.072 0 35.86
+node # # none model # # # # components/4250-03.t3d siec_new angles # # # endmodel rail # :: 5 4200 5 0 0 0 0 0.397 228.593 0 179.3
+node # # none model # # # # components/4260-01.t3d siec_new angles # # # endmodel rail # :: 2 2400 0 0 0 0 0 0 590.173 0 71.72
+node # # none model # # # # components/4310-04.t3d siec_new angles # # # endmodel rail # :: 1 500 5 0 0 0 0 0 -86.236 0 35.86
+node # # none model # # # # components/4330-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 5 0 0 0 0 0 115.072 0 35.86
+node # # none model # # # # components/4350-01.t3d siec_new angles # # # endmodel rail # :: 1 500 5 0 0 0 0 -90 -86.236 0 35.86
+node # # none model # # # # components/4350-02.t3d siec_new angles # # # endmodel rail # :: 1 500 5 0 0 0 0 31.874 -86.236 0 35.86
+node # # none model # # # # components/4400-01.t3d siec_new angles # # # endmodel rail # :: 4 997 0 0 0 0 0 -6.885 -266.162 0 143.44
+node # # none model # # # # components/4400-02.t3d siec_new angles # # # endmodel rail # :: 5 4600 0 0 0 0 0 -47.37 235.117 0 179.3
+node # # none model # # # # components/4420-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 -0.047 -275.502 -181.585 143.44
+node # # none model # # # # components/4440-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 1.84 -135.784 280.462 71.72
+node # # none model # # # # components/4440-02.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 1.84 -135.784 -77.876 71.72
+node # # none model # # # # components/4450-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 221.475 0 71.72
+node # # none model # # # # components/4460-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 -3.68 -271.569 -188.983 143.44
+node # # none model # # # # components/4460-11.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 -3.68 -271.569 71.37 143.44
+node # # none model # # # # components/4490-02.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 68.377 -138.234 168.902 71.72
+node # # none model # # # # components/4520-03.t3d siec_new angles # # # endmodel rail # :: 6 6000 0 0 0 0 0 0 304.424 360 215.16
+node # # none model # # # # components/4520-06.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 0 835.905 360 143.44
+node # # none model # # # # components/4520-08.t3d siec_new angles # # # endmodel rail # :: 10 10000 0 0 0 0 0 0 780.329 720 358.6
+node # # none model # # # # components/4530-03.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -138.525 360 71.72
+node # # none model # # # # components/4530-04.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 221.475 360 71.72
+node # # none model # # # # components/4600-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 3.68 -991.569 -188.129 143.44
+node # # none model # # # # components/4600-02.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 3.68 -271.569 -123.375 143.44
+node # # none model # # # # components/4610-00.t3d siec_new angles # # # endmodel rail # :: 9 7099 10 0 0 0 0 -2.2 127.614 0 322.74
+node # # none model # # # # components/4610-03.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 0 -64.916 0 35.86
+node # # none model # # # # components/4610-07.t3d siec_new angles # # # endmodel rail # :: 5 4200 10 0 0 0 0 -2.2 -144.598 0 179.3
+node # # none model # # # # components/4610-20.t3d siec_new angles # # # endmodel rail # :: 2 -2 0 0 0 0 0 0 -129.833 0 71.72
+node # # none model # # # # components/4610-21.t3d siec_new angles # # # endmodel rail # :: 7 5000 25 0 0 0 0 -4.4 265.546 0 251.02
+node # # none model # # # # components/4620-00.t3d siec_new angles # # # endmodel rail # :: 9 7099 10 0 0 0 0 -2.2 135.736 0 322.74
+node # # none model # # # # components/4620-03.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 0 -64.916 0 35.86
+node # # none model # # # # components/4620-07.t3d siec_new angles # # # endmodel rail # :: 6 4700 10 0 0 0 0 -2.2 -29.52 0 215.16
+node # # none model # # # # components/4630-07.t3d siec_new angles # # # endmodel rail # :: 1 1000 5 0 0 0 0 0 115.072 0 35.86
+node # # none model # # # # components/4640-05.t3d siec_new angles # # # endmodel rail # :: 3 2900 0 0 0 0 0 0 345.25 0 107.58
+node # # none model # # # # components/4650-05.t3d siec_new angles # # # endmodel rail # :: 2 2400 0 0 0 0 0 0 230.173 0 71.72
+node # # none model # # # # components/4700-01.t3d siec_new angles # # # endmodel rail # :: 5 4600 0 0 0 0 0 -47.37 235.117 0 179.3
+node # # none model # # # # components/4720-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 0 -273.026 -360 143.44
+node # # none model # # # # components/4760-01.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 29.31 -64.915 0 35.86
+node # # none model # # # # components/5070-02.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -138.525 0 71.72
+node # # none model # # # # components/5080-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -138.525 0 71.72
+node # # none model # # # # components/5110-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -0.045 -137.724 -91.527 71.72
+node # # none model # # # # components/5120-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -0.002 -137.778 -90.058 71.72
+node # # none model # # # # components/6001-01.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 53.326 -64.916 0 35.86
+node # # none model # # # # components/6001-02.t3d siec_new angles # # # endmodel rail # :: 2 1199 0 0 0 0 0 52.204 -129.82 0 71.72
+node # # none model # # # # components/6001-03.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 44.956 -64.917 0 35.86
+node # # none model # # # # components/6001-04.t3d siec_new angles # # # endmodel rail # :: 3 2700 0 0 0 0 0 108.701 178.446 0 107.58
+node # # none model # # # # components/6001-05.t3d siec_new angles # # # endmodel rail # :: 2 1700 0 0 0 0 0 65.9 50.163 0 71.72
+node # # none model # # # # components/6002-01.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 6.601 -64.916 0 35.86
+node # # none model # # # # components/6002-02.t3d siec_new angles # # # endmodel rail # :: 2 -2 0 0 0 0 0 -16.447 -129.822 0 71.72
+node # # none model # # # # components/6002-04.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 2.961 -71.423 0 35.86
+node # # none model # # # # components/6007-02.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 -29.079 -64.915 0 35.86
+node # # none model # # # # components/6007-04.t3d siec_new angles # # # endmodel rail # :: 3 2900 0 0 0 0 0 -10.192 364.95 0 107.58
+node # # none model # # # # components/6007-05.t3d siec_new angles # # # endmodel rail # :: 1 500 0 0 0 0 0 -8.098 -64.919 0 35.86
+node # # none model # # # # components/6011-02.t3d siec_new angles # # # endmodel rail # :: 2 1199 0 0 0 0 0 -90 -129.832 0 71.72
+node # # none model # # # # components/6011-07.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 -90 -64.916 0 35.86
+node # # none model # # # # components/6011-09.t3d siec_new angles # # # endmodel rail # :: 3 2700 0 0 0 0 0 0 178.446 0 107.58
+node # # none model # # # # components/6011-10.t3d siec_new angles # # # endmodel rail # :: 2 1700 0 0 0 0 0 0 50.163 0 71.72
+node # # none model # # # # components/6101-04.t3d siec_new angles # # # endmodel rail # :: 1 500 5 0 0 0 0 -4.025 -86.236 0 35.86
+node # # none model # # # # components/6102-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 5 0 0 0 0 2.965 115.072 0 35.86
+node # # none model # # # # components/6111-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 5 0 0 0 0 0.397 115.072 90 35.86
+node # # none model # # # # components/6111-06.t3d siec_new angles # # # endmodel rail # :: 2 499 5 0 0 0 0 -180 -61.141 0 71.72
+node # # none model # # # # components/6202-01.t3d siec_new angles # # # endmodel rail # :: 5 4200 5 0 0 0 0 0 228.593 0 179.3
+node # # none model # # # # components/6203-01.t3d siec_new angles # # # endmodel rail # :: 2 2400 0 0 0 0 0 0 590.173 0 71.72
+node # # none model # # # # components/6301-01.t3d druty_osprzet_old angles # # # endmodel :: 6 720 0 0 0 0 0 0 703.694 -697.756
+node # # none model # # # # components/6301-01.t3d druty_osprzet_old angles # # # endmodel rail # :: 8 960 10 0 0 0 0 0 -146.162 -202.244 286.88
+node # # none model # # # # components/6311-01.t3d druty_osprzet_old angles # # # endmodel :: 6 720 0 0 0 0 0 0 703.694 -697.756
+node # # none model # # # # components/6311-01.t3d druty_osprzet_old angles # # # endmodel rail # :: 8 960 10 0 0 0 0 0 -146.162 -202.244 286.88
+node # # none model # # # # components/6323-01.t3d siec_new angles # # # endmodel rail # :: 20 20000 0 0 0 0 0 0 -396.157 0 717.2
+node # # none model # # # # components/6402-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -138.525 0 71.72
+node # # none model # # # # components/6406-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 1.84 -495.784 -79.538 71.72
+node # # none model # # # # components/6411-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 21.623 21.189 101.098 35.86
+node # # none model # # # # components/7010-01.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 -0.013 -64.905 90 35.86
+node # # none model # # # # components/7020-01.t3d siec_new angles # # # endmodel rail # :: 5 4600 0 0 0 0 0 -47.37 235.117 450 179.3
+node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel rail # :: 11 6596 0 0 0 0 0 258.276 -167.373 0 394.46
+node # # none model # # # # components/7100-25.t3d siec_new angles # # # endmodel rail # :: 2 -2 0 0 0 0 0 59.927 -129.833 0 71.72
+node # # none model # # # # components/7110-01.t3d siec_new angles # # # endmodel rail # :: 4 3500 20 0 0 0 0 71.808 258.979 90 143.44
+node # # none model # # # # components/7120-01.t3d siec_new angles # # # endmodel rail # :: 1 500 5 0 0 0 0 0 -86.236 0 35.86
+node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -247.25 -90 35.86
+node # # none model # # # # components/esn_2025.t3d siec_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 -0.047 -28.252 -91.585 107.58
+node # # none model # # # # pkp/wskazniki/we4c.t3d pkp/wskazniki/we4 angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 0 -154.915 0 35.86
+node # # none model # # # # slupy/1311-01.t3d fundamenty_lane_1 angles # # # endmodel rail # :: 3 1999 0 0 0 0 0 0 -203.442 0 107.58
+node # # none model # # # # slupy/1311-04.t3d fundamenty_lane_2 angles # # # endmodel rail # :: 1 500 5 0 0 0 0 -2.2 -64.914 0 35.86
+node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # :: 6 5700 5 0 0 0 0 0 -209.304 0 215.16
+node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 7 6200 10 0 0 0 0 -2.2 -274.218 0 251.02
+node # # none model # # # # slupy/1701-01.t3d stz_zk_1 angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -138.525 0 71.72
+node # # none model # # # # slupy/1711-03.t3d bramki_new1 angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 0 -64.916 0 35.86
+part of # # # :: 319 521 1623 0
+probe true # # :: 12 261 10
+shape # # # :: 16 18585.414 660.164 28983.071
+span l1_1 # # | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_2 # # | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_3 # # | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_4 # # | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_5 # # | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_6 # # | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l2_1 # # | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l2_2 # # | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l2_3 # # | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l3_1 # # | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 1
+span l3_2 # # | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 1
+span l3_3 # # | zas5 # # # cu # # :: 1 -1 0 3000 4500 0.01 3 1
+steel # at # # # :: 6 15804 6922.684 237.922 10744.628
+suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 0 0 0 0 1 -1
+suspension # a1 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 1 9 0 1 1 -1
+suspension # a2 parts # swing # owner # dismantled # second true # # # net chain # earthings guys :: 1 2 15 -21.322 2 1 1136.735 41.599 1752.828 -1
+suspension # a3 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 3 9 0 3 1 -1
+suspension # a4 parts # swing # owner # dismantled # second false net chain # earthings guys # # # # # # # # # # # # :: 1 4 17 0 4 1 -1 1097.624 42.747 1672.441 1105.177 35.647 1668.556 1097.61 43.285 1672.652 1103.05 36.185 1677.378
+suspension # b0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 5 27 0 5 0 -1
+suspension # b1 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 6 23 -6.5 6 0 -1
+suspension # b2 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 7 25 0 7 0 -1
+suspension # c0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 8 23 0 5 0 -1
+suspension # c1 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 9 22 0 6 0 -1
+suspension # c2 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 10 23 19.7 7 0 -1
+suspension # c3 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 11 25 0 11 0 -1
+kinds of lines gone 0
+==== suspensions moved
+log Catenary: cantilever 1211-1: strut "6001-03" is 0.249 m too short for the head_clamp (first seen in suspension "a1")
+log Catenary: cantilever 1211-1: no hole of "4400-01" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives 0.793 m (first seen in suspension "a1")
+log Catenary: cantilever 781-3: strut "6001-02" is 2042.086 m too short for the head_clamp (first seen in suspension "a3")
+log Catenary: cantilever 781-3: no hole of "4400-01" puts the stay_clamp 0.10-0.30 m from the head_clamp, the nearest gives 2043.107 m (first seen in suspension "a3")
+log Catenary: cantilever 781-3: arm holder "4260-01" falls 2041.996 m off the steady tube (first seen in suspension "a3")
+log Bad scenario: suspension "a0" can't be assembled: cantilever 1134-4 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
+# # # :: 48 54984.316 1780.547 85183.871
+# # # # vis type SKB70-C gap contact # # gap messenger # # :: 6 2.4 0 18 0.24 -6 255.047 -6 255.047
+miss # # # # # :: 2 1 2 0.709 20.2 2
+node # # none model # # # # components/4050-01.t3d siec_new angles # # # endmodel rail # :: 17 11195 0 0 0 0 0 599.102 -83.73 0 609.62
+node # # none model # # # # components/4070-01.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 0.023 -146.867 0
+node # # none model # # # # components/4070-01.t3d siec_new angles # # # endmodel rail # :: 9 6798 0 0 0 0 0 332.666 146.65 0 322.74
+node # # none model # # # # components/4400-01.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 -29.731 -146.867 0
+node # # none model # # # # components/4400-01.t3d siec_new angles # # # endmodel rail # :: 3 998 0 0 0 0 0 -10.065 -203.549 0 107.58
+node # # none model # # # # components/6001-02.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 0.023 -146.867 0
+node # # none model # # # # components/6001-02.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 29.31 -64.915 0 35.86
+node # # none model # # # # components/6001-03.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 42.303 -67.21 0 35.86
+node # # none model # # # # components/6002-02.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 -29.731 -146.867 0
+node # # none model # # # # components/6002-02.t3d siec_new angles # # # endmodel rail # :: 1 -1 0 0 0 0 0 -19.627 -67.21 0 35.86
+node # # none model # # # # components/6011-02.t3d siec_new angles # # # endmodel rail # :: 2 1199 0 0 0 0 0 -90 -132.124 0 71.72
+node # # none model # # # # components/6111-06.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 -90 -56.867 0
+node # # none model # # # # components/6111-06.t3d siec_new angles # # # endmodel rail # :: 1 500 5 0 0 0 0 -90 -86.236 0 35.86
+node # # none model # # # # components/7010-01.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 0 -146.867 90
+node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel :: 2 -2 0 0 0 0 0 -29.708 -293.734 0
+node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel rail # :: 9 6598 0 0 0 0 0 229.547 -42.148 0 322.74
+steel # at # # # :: 6 15804 6922.837 238.013 10744.656
+suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 0 0 0 0 2 -1
+kinds of lines gone 2
+==== chains changed
+log Bad scenario: suspension "a0" can't be assembled: cantilever 1134-4 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
+# # # :: 48 54984.66 1780.547 85184.731
+chain # l1 members # # # # # middle false # # connectors # connections # solids # :: 1 0 0 1 2 3 4 0 0 0 1380 2280
+grounded false shortening # warnings :: 4 0.99
+miss # # # # # :: 2 1 2 0.709 20.2 2
+shape # # # :: 16 18585.414 661.567 28983.071
+span l1_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_3 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_4 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_5 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l1_6 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l2_1 # # linked | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l2_2 # # linked | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+span l2_3 # # linked | zas3 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 1
+steel # at # # # :: 4 13824 4648.761 165.715 7237.86
+kinds of lines gone 10
+==== anchors changed
+anchor # k0 parts # chain # true guys :: 1 0 50 0
+anchor # k0c parts # chain # true guys :: 1 1 6 0
+grounded false shortening # warnings :: 4 0.739
+node # # none model # # # # components/4520-06.t3d siec_new angles # # # endmodel rail # :: 6 6000 0 0 0 0 0 0 518.713 540 215.16
+node # # none model # # # # components/4520-08.t3d siec_new angles # # # endmodel rail # :: 12 12000 0 0 0 0 0 0 463.137 900 430.32
+node # # none model # # # # components/6323-01.t3d siec_new angles # # # endmodel rail # :: 25 25000 0 0 0 0 0 0 -654.728 0 896.5
+part of # # # :: 328 548 1627 0
+shape # # # :: 16 18585.414 663.419 28983.071
+steel # at # # # :: 4 13824 4648.761 165.735 7237.86
+kinds of lines gone 0
+==== warmer
+log Catenary: the weights rest on the bottom of the guide: the network has no tension from the device (first seen in anchor "k1")
+# # # :: 48 54984.353 1780.549 85184.346
+# # # # vis type SKB70-C gap contact # # gap messenger # # :: 6 2.4 0 18 0.24 -6 255.585 -6 255.585
+grounded false shortening # warnings :: 3 0.739
+grounded true shortening # warnings the weights rest on the bottom of the guide: the network has no tension from the device :: 1 0
+node # # none model # # # # components/4420-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 -0.046 -275.462 -181.566 143.44
+node # # none model # # # # components/4440-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 1.84 -135.784 280.471 71.72
+node # # none model # # # # components/4460-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 -3.68 -271.569 80.078 143.44
+node # # none model # # # # components/4460-11.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 -3.68 -271.569 99.179 143.44
+node # # none model # # # # components/4490-02.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 88.278 -138.346 179.084 71.72
+node # # none model # # # # components/4600-01.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 3.68 -991.569 -228.11 143.44
+node # # none model # # # # components/4600-02.t3d siec_new angles # # # endmodel rail # :: 4 4000 0 0 0 0 0 3.68 -271.569 -83.395 143.44
+node # # none model # # # # components/5110-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -0.044 -137.704 -91.509 71.72
+node # # none model # # # # components/5120-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -0.002 -137.758 -90.058 71.72
+node # # none model # # # # components/6406-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 1.84 -495.784 -79.529 71.72
+node # # none model # # # # components/6411-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 1.722 21.189 90.916 35.86
+node # # none model # # # # components/esn_2025.t3d siec_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 -0.046 -28.211 -91.567 107.58
+shape # # # :: 16 18585.261 656.509 28982.878
+steel # at # # # :: 4 13824 4648.821 165.718 7238.016
+kinds of lines gone 0
+==== earthings changed
+log Catenary: earthing "e1": no way along the chains from "a0" to "a2"
+log Catenary: earthing "feed": no way along the chains from "a0" to "a4"
+log Catenary: earthing "e1": no way along the chains from "a0" to "a2"
+kinds of lines gone 0
+==== devices changed
+kinds of lines gone 0
+==== moved to the other file
+log Bad scenario: suspension "a0" can't be assembled: cantilever 1134-4 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
+log Bad scenario: suspension "a0_2" can't be assembled: cantilever 1134-4 on pole "1701-02": the pole has no console for spread cantilevers ("console" / "steady_console" in its entry)
+log Catenary: earthing "e1": no way along the chains from "a0_2" to "a2"
+log Catenary: earthing "feed": no way along the chains from "a0_2" to "a4"
+chain # l1 members # # # # # middle false # # connectors # connections # solids # :: 1 0 0 1 2 3 4 0 0 0 0 2280
+moved # # # # # renamed # :: 1 5 1 3 0 2 1
+node # # none model # # # # components/4050-01.t3d siec_new angles # # # endmodel :: 3 -3 0 0 0 0 0 84.628 -281.286 0
+node # # none model # # # # components/4050-01.t3d siec_new angles # # # endmodel rail # :: 14 11198 0 0 0 0 0 514.473 197.556 0 502.04
+node # # none model # # # # components/4070-01.t3d siec_new angles # # # endmodel :: 2 -2 0 0 0 0 0 42.326 -214.077 0
+node # # none model # # # # components/4070-01.t3d siec_new angles # # # endmodel rail # :: 8 6799 0 0 0 0 0 290.363 213.86 0 286.88
+node # # none model # # # # components/4400-01.t3d siec_new angles # # # endmodel :: 2 -2 0 0 0 0 0 -49.357 -214.077 0
+node # # none model # # # # components/4400-01.t3d siec_new angles # # # endmodel rail # :: 2 999 0 0 0 0 0 9.562 -136.339 0 71.72
+node # # none model # # # # components/6001-03.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 42.303 -67.21 0
+node # # none model # # # # components/6002-02.t3d siec_new angles # # # endmodel :: 2 -2 0 0 0 0 0 -49.357 -214.077 0
+node # # none model # # # # components/6011-02.t3d siec_new angles # # # endmodel :: 1 -1 0 0 0 0 0 -90 -67.21 0
+node # # none model # # # # components/6011-02.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 0 -64.915 0 35.86
+node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel :: 4 -4 0 0 0 0 0 -7.032 -428.153 0
+node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel rail # :: 7 6600 0 0 0 0 0 206.871 92.272 0 251.02
+suspension # a0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 12 0 0 12 2 -1
+suspension # a0_2 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 0 0 0 0 2 -1
+kinds of lines gone 2
+==== chains dismantled
+# # # :: 48 54983.029 1660.549 85182.029
+# # # # vis type KB70-C gap contact # # gap messenger # # :: 3 1.2 0 9 0.12 -3 121.36 -3 121.36
+anchor # k2 parts # chain # true guys :: 1 3 10 1
+chain # l2 members # # # middle false # # connectors # connections # solids # :: 1 1 5 6 7 0 0 0 0 0
+copper # at # # # :: 4 2880 4604.16 168.848 7168.389
+lines # at # # # :: 5 14 5705.025 208.314 8841.146
+miss # # # # # :: 2 1 2 0.627 0.2 2
+node # # none model # # # # components/4050-01.t3d siec_new angles # # # endmodel rail # :: 13 9998 0 0 0 0 0 485.164 286.06 0 466.18
+node # # none model # # # # components/4070-01.t3d siec_new angles # # # endmodel rail # :: 8 6799 0 0 0 0 0 290.363 230.712 0 286.88
+node # # none model # # # # components/4140-01.t3d siec_new angles # # # endmodel rail # :: 4 3900 0 0 0 0 0 168.454 293.528 0 143.44
+node # # none model # # # # components/4210-02.t3d siec_new angles # # # endmodel rail # :: 6 6100 5 0 0 0 0 0.397 353.799 0 215.16
+node # # none model # # # # components/4250-03.t3d siec_new angles # # # endmodel rail # :: 3 2500 5 0 0 0 0 0.397 178.427 0 107.58
+node # # none model # # # # components/4400-02.t3d siec_new angles # # # endmodel rail # :: 5 4600 0 0 0 0 0 -47.37 251.969 0 179.3
+node # # none model # # # # components/4420-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 0 -494.474 -180 71.72
+node # # none model # # # # components/4440-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 1.84 -246.973 101.183 35.86
+node # # none model # # # # components/4440-02.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 1.84 -246.973 -77.876 35.86
+node # # none model # # # # components/4450-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 110.286 0 35.86
+node # # none model # # # # components/4460-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -3.68 -133.947 37.503 71.72
+node # # none model # # # # components/4460-11.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 -3.68 -133.947 -120.163 71.72
+node # # none model # # # # components/4600-01.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 3.68 -493.947 -157.373 71.72
+node # # none model # # # # components/4600-02.t3d siec_new angles # # # endmodel rail # :: 2 2000 0 0 0 0 0 3.68 -493.947 205.868 71.72
+node # # none model # # # # components/4610-00.t3d siec_new angles # # # endmodel rail # :: 9 7099 10 0 0 0 0 -2.2 144.466 0 322.74
+node # # none model # # # # components/4700-01.t3d siec_new angles # # # endmodel rail # :: 5 4600 0 0 0 0 0 -47.37 251.969 0 179.3
+node # # none model # # # # components/4720-01.t3d siec_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 0 -384.215 -270 107.58
+node # # none model # # # # components/4760-01.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 29.31 -54.8 0 35.86
+node # # none model # # # # components/5070-02.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -69.714 0 35.86
+node # # none model # # # # components/5080-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -69.714 0 35.86
+node # # none model # # # # components/5110-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -247.223 -90 35.86
+node # # none model # # # # components/5120-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -247.25 -90 35.86
+node # # none model # # # # components/6001-02.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 29.31 -54.8 0 35.86
+node # # none model # # # # components/6001-05.t3d siec_new angles # # # endmodel rail # :: 2 1700 0 0 0 0 0 65.9 56.901 0 71.72
+node # # none model # # # # components/6007-02.t3d siec_new angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 -29.079 -54.8 0 35.86
+node # # none model # # # # components/6007-05.t3d siec_new angles # # # endmodel rail # :: 1 500 0 0 0 0 0 -8.098 -58.181 0 35.86
+node # # none model # # # # components/6011-10.t3d siec_new angles # # # endmodel rail # :: 2 1700 0 0 0 0 0 -90 56.901 0 71.72
+node # # none model # # # # components/6202-01.t3d siec_new angles # # # endmodel rail # :: 3 2500 5 0 0 0 0 0 178.427 0 107.58
+node # # none model # # # # components/6301-01.t3d druty_osprzet_old angles # # # endmodel :: 4 480 0 0 0 0 0 0 653.528 -534.711
+node # # none model # # # # components/6301-01.t3d druty_osprzet_old angles # # # endmodel rail # :: 6 720 10 0 0 0 0 0 163.671 -5.289 215.16
+node # # none model # # # # components/6311-01.t3d druty_osprzet_old angles # # # endmodel :: 4 480 0 0 0 0 0 0 653.528 -534.711
+node # # none model # # # # components/6311-01.t3d druty_osprzet_old angles # # # endmodel rail # :: 6 720 10 0 0 0 0 0 163.671 -5.289 215.16
+node # # none model # # # # components/6323-01.t3d siec_new angles # # # endmodel rail # :: 16 16000 0 0 0 0 0 0 -395.427 0 573.76
+node # # none model # # # # components/6402-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -69.714 0 35.86
+node # # none model # # # # components/6406-01.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 1.84 -246.973 -78.817 35.86
+node # # none model # # # # components/7020-01.t3d siec_new angles # # # endmodel rail # :: 5 4600 0 0 0 0 0 -47.37 251.969 450 179.3
+node # # none model # # # # components/7100-01.t3d siec_new angles # # # endmodel rail # :: 7 6600 0 0 0 0 0 206.871 109.123 0 251.02
+node # # none model # # # # components/esn_2025.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -247.223 -90 35.86
+node # # none model # # # # pkp/wskazniki/we4c.t3d pkp/wskazniki/we4 angles # # # endmodel rail # :: 1 1200 0 0 0 0 0 0 -144.8 0 35.86
+part of # # # :: 276 428 1419 0
+shape # # # :: 16 18585.485 657.797 28983.456
+span l2_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l2_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+span l2_3 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 1
+steel # at # # # :: 3 7488 3462.863 123.157 5375.542
+suspension # b0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 5 17 10.114 5 2 -1
+suspension # b2 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 7 17 6.737 7 2 -1
+kinds of lines gone 8
+==== some removed
+# # # :: 40 45712.258 1402.015 70777.09
+# # # # vis type KB70-C gap contact # # gap messenger # # :: 2 0.8 0 6 0.08 -2 96.392 -2 96.392
+# # # # vis type SKB70-C gap contact # # gap messenger # # :: 5 2 0 15 0.2 -5 254.583 -5 254.583
+chain # l1 members # # # # middle false # # connectors # connections # solids # :: 1 0 0 1 3 4 0 0 0 0 2280
+grounded false shortening # warnings :: 2 0.189
+miss # # # # # :: 3 1 4 5.479 10.148 3
+node # # none model # # # # components/4520-03.t3d siec_new angles # # # endmodel rail # :: 3 3000 0 0 0 0 0 0 150.857 180 107.58
+node # # none model # # # # components/4520-08.t3d siec_new angles # # # endmodel rail # :: 9 9000 0 0 0 0 0 0 489.57 720 322.74
+node # # none model # # # # components/4530-03.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -69.714 180 35.86
+node # # none model # # # # components/4530-04.t3d siec_new angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 110.286 180 35.86
+node # # none model # # # # components/4610-00.t3d siec_new angles # # # endmodel rail # :: 8 6599 5 0 0 0 0 0 230.702 0 286.88
+node # # none model # # # # components/4610-07.t3d siec_new angles # # # endmodel rail # :: 4 3700 5 0 0 0 0 0 -79.684 0 143.44
+node # # none model # # # # components/4610-21.t3d siec_new angles # # # endmodel rail # :: 5 4000 15 0 0 0 0 0 395.374 0 179.3
+node # # none model # # # # components/4620-00.t3d siec_new angles # # # endmodel rail # :: 8 6599 5 0 0 0 0 0 200.65 0 286.88
+node # # none model # # # # components/4620-07.t3d siec_new angles # # # endmodel rail # :: 5 4200 5 0 0 0 0 0 35.394 0 179.3
+node # # none model # # # # components/7110-01.t3d siec_new angles # # # endmodel rail # :: 3 3000 15 0 0 0 0 39.934 345.215 90 107.58
+node # # none model # # # # slupy/1311-01.t3d fundamenty_lane_1 angles # # # endmodel rail # :: 2 999 0 0 0 0 0 0 -134.631 0 71.72
+node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 6 5700 5 0 0 0 0 0 -209.304 0 215.16
+node # # none model # # # # slupy/1701-01.t3d stz_zk_1 angles # # # endmodel rail # :: 1 1000 0 0 0 0 0 0 -69.714 0 35.86
+part of # # # :: 251 383 1359 0
+shape # # # :: 12 13841.238 491.351 21531.883
+steel # at # # # :: 3 7488 3462.863 123.157 5375.542
+kinds of lines gone 12
+==== saved true net.txt (7), other.txt (5)
+skin siec_trakcyjna/siec_used
+node 1200 0 b0 suspension scheme 1111 4 at 1177.032 41.531 1837.578 rope 1177.032 42.831 1837.578 pole 1665 1174.193 35.860 1838.907 rope_shift -0.011 sign we4c back endsuspension
+node 1000 0 b1 suspension scheme 1223 4 at 1156.958 41.431 1795.714 pole 1665 1154.883 35.860 1796.685 turn_by_hand -6.50 dismantled intact endsuspension
+node 500 0 b2 suspension scheme 1124 4 at 1137.030 41.531 1751.884 rope 1137.030 42.831 1751.884 pole 1665 1134.308 35.860 1753.158 stay_shift 0.254 dismantled_tilt -65.9 rope_shift 0.146 endsuspension
+node 1200 0 c0 suspension scheme 1144 4 at 1171.783 41.431 1840.035 rope 1171.783 42.731 1840.035 pole 1665 1174.193 35.860 1838.907 umbrella w0 stay_shift 0.177 dismantled_steady off dismantled_turn -43.1 dismantled_tilt -39.0 cord_band 4070-01 -0.144 endsuspension
+node 1200 0 c1 suspension scheme 1143 4 at 1152.585 41.431 1797.761 rope 1152.585 42.731 1797.761 pole 1665 1154.883 35.860 1796.685 no_y dismantled_steady off dismantled_turn 14.8 stay_gap 0.141 endsuspension
+node 500 0 c2 suspension scheme 1123 4 at 1131.936 41.431 1754.268 rope 1131.936 42.731 1754.268 pole 1665 1134.308 35.860 1753.158 turn_by_hand 19.70 dismantled_steady hang dismantled_insulators strut endsuspension
+node 1000 5 c3 suspension scheme 161 1 at 1114.195 41.431 1713.517 rope 1114.195 42.731 1713.517 pole 1665 1115.625 35.860 1712.848 umbrella w3 dismantled_steady off dismantled_insulators strut dismantled_tilt 46.9 endsuspension
+node -1 0 l2 chain power zas3 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 1 type KB70-C hangers 0.4 4 3 0.04 anchor_start k2 dismantled looted suspensions b0 b1 b2 endchain
+node -1 0 l3 chain power zas5 voltage 3000 current 4500 resistivity 0.01 material cu thickness 3 state 1 type SKB70-C hangers 0.4 4 3 0.04 suspensions c0 c1 c2 c3 endchain
+node -1 0 zas1 substation at 1096.88 35.86 1762.05 voltage 3300 internal 0.2 outlet o1 trip 2500 outlet o2 partner kab.x1 endsubstation
+node -1 0 kab substation cabin at 1054.48 35.86 1671.48 outlet x1 partner zas1.o2 endsubstation
+// Plik sieci trakcyjnej (podwieszenia), zalozony w edytorze scenerii.
+node 1000 0 a0_2 suspension scheme 1134 4 insulators 25 at 1176.711 41.431 1837.728 rope 1176.699 42.682 1837.734 pole 1701-02 1174.193 35.860 1838.907 spread 1174.160 35.860 1838.836 dismantled looted dismantled_tilt -10.6 endsuspension
+node -1 0 a1 suspension scheme 1211 1 at 1156.837 41.431 1795.864 rope 1156.903 43.164 1795.833 attach 1154.883 35.860 1796.685 endsuspension
+node -1 0 a3 suspension scheme 781 3 at 1117.440 41.531 1711.998 rope 1117.573 43.374 1711.936 attach 1115.625 35.860 1712.848 spread 0.000 0.000 0.000 endsuspension
+node -1 0 a4 suspension scheme 1221 4 insulators 25 pole_skin siec_trakcyjna/bramki_new1 at 1099.107 41.431 1671.754 rope 1099.038 42.700 1671.786 pole 1711-03 1097.462 35.860 1672.524 no_y guy 332.78 8.493 -0.213 22 0 0 guy 40.98 7.206 0.325 22 1 0 endsuspension
+node 1000 0 a0 suspension scheme 1134 4 insulators 25 at 1236.711 41.431 1837.728 rope 1236.699 42.682 1837.734 pole 1701-02 1234.193 35.860 1838.907 spread 1174.160 35.860 1838.836 dismantled looted dismantled_tilt -10.6 endsuspension
+node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 1 type SKB70-C hangers 0.4 4 3 0.04 anchor_start k0 anchor_end k1 anchor_start_contact k0c dismantled wires isolated start insulator a0_2 resin zz connection a1 0642 l3 at 3.3 connection a0 0648 l3 at 11 suspensions a0_2 a1 a3 a4 endchain
+node 1000 0 k0 anchor device 0482 network SKB70-C pole 1701-01 1186.610 35.860 1865.704 toward 1175.503 41.431 1835.655 distance 700.0 color zolty missing 4 height 6.704 insulators contact dismantled intact dismantled_lift -0.105 endanchor
+node 1000 0 k0c anchor device 0404-20 network SKB70-C pole 1665 1190.513 35.860 1873.948 toward 1175.503 41.431 1835.655 distance 1500.0 dismantled looted dismantled_weights scattered pole_lift 0.660 endanchor
+node 1000 0 k1 anchor device 0461 network SKB70-C pole 1665 1083.335 35.860 1643.889 toward 1098.836 41.431 1671.881 distance 1500.0 insulators contact dismantled looted endanchor
+node 1000 0 e1 earthing skin siec_trakcyjna/siec_used wires worn from a0_2 to a2 start split end split holder a2 long away shift 0.4 bare jumper_shift -0.7 endearthing
+node 1000 0 feed earthing line AFL120-wz from a0_2 to a4 start split end plain holder a1 arm away shift 0.4 nojumper bare jumper_shift -0.5 limiter far feeder_arm 4920 new holder a3 shift -1.413 jumper_shift -0.5 limiter near holder a4 arm away shift 0.4 bare jumper_shift -0.5 limiter far feeder_arm 4930 endearthing

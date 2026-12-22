@@ -1,0 +1,56 @@
+// entries with mistakes: what is said about them, what is put anyway
+node 1000 0 m0 suspension scheme 1115 1 at 0 5.5 0 rope 0 7.200 0 pole 1665 3.100 0 0 endsuspension
+node 1000 0 m1 suspension scheme 1115 1 at 0 5.5 50 rope 0 7.200 50 pole 1665 3.100 0 50 lean 2.5 endsuspension
+node 1000 0 m2 suspension scheme 1115 1 at 0 5.5 100 rope 0 7.200 100 pole 1665 3.100 0 100 override strut_insulator 7100-25 override stay_insulator 7100-cro endsuspension
+node 1000 0 m3 suspension scheme 1115 1 at 0 5.5 150 rope 0 7.200 150 pole 1665 3.100 0 150 override stay 6007-06 override strut 6001-07 override steady 6011-06 insulators cro stay_shift 0.1 strut_shift 0.1 endsuspension
+node 1000 0 m4 suspension scheme 1115 1 at 0 5.5 200 rope 0 7.200 200 pole 1665 3.100 0 200 insulators cro endsuspension
+node 1000 0 m5 suspension scheme 1115 1 at 0 5.5 250 rope 0 7.200 250 pole 1665 3.100 0 250 endsuspension
+node 1000 0 m1 suspension scheme 1115 1 at 0 5.5 55 rope 0 7.200 55 pole 1665 3.100 0 55 endsuspension
+node 1000 0 u0 suspension scheme 9999 1 at 30 5.5 10 rope 30 7.200 10 pole 1665 32.900 0 10 endsuspension
+node 1000 0 u1 suspension scheme 1115 1 at 30 5.5 60 rope 30 7.200 60 pole nopole 32.900 0 60 endsuspension
+node 1000 0 u2 suspension scheme 1115 1 at 30 5.5 110 rope 30 7.200 110 pole 1665 30.300 0 110 endsuspension
+node 1000 0 u3 suspension scheme 1115 1 at 30 5.5 160 rope 30 7.200 160 pole 3031-1 33.100 0 160 arrester 0 endsuspension
+node 1000 0 u4 suspension scheme 1115 1 at 30 5.5 210 rope 30 7.200 210 attach 33.1 0 210 arrester 0 endsuspension
+node 1000 0 u5 suspension scheme 1115 1 at 30 5.5 260 rope 30 7.200 260 pole 1665 33.100 0 260 guy 90 8 0 22 0 1 endsuspension
+node 1000 0 u6 suspension scheme 1115 1 at 30 5.5 260.6 rope 30 7.200 260.6 pole 1665 33.100 0 260 shared_pole guy 90 8 0 22 0 1 arrester 0 endsuspension
+node 1000 0 old suspension support nomodel messenger n1 n2 contact n3 endsuspension
+node 1000 0 k1 anchor device 0471 network YC120-2C on m1 toward 0 5.5 0 distance 700 pole 1665 3.1 0 50 endanchor
+node 1000 0 k2 anchor device nodevice network YC120-2C pole 1665 3 0 -40 toward 0 5.5 0 distance 700 endanchor
+node 1000 0 k3 anchor device 0471 network YC120-2C pole nopole 3 0 -40 toward 0 5.5 0 distance 700 endanchor
+node 1000 0 k4 anchor device 0471 network YC120-2C on nobody toward 0 5.5 0 distance 700 pole 1665 3 0 -40 endanchor
+node 1000 0 k5 anchor device 0471 network YC120-2C gantry nogantry 1 toward 0 5.5 0 distance 700 pole 1665 3 0 -40 endanchor
+node 1000 0 k6 anchor device 0471 network nonetwork pole 1665 3 0 -40 toward 0 5.5 0 distance 700 endanchor
+node 1000 0 k7 anchor device 0471 network YC120-2C pole 1665 3 0 -40 toward 3 5.5 -39.5 distance 700 endanchor
+node 1000 0 k8 anchor device 0471 network YC120-2C pole 1665 3 0 300 toward 0 5.5 250 distance 700 endanchor
+node 1000 0 k8 anchor device 0471 network YC120-2C pole 1665 3 0 300 toward 0 5.5 250 distance 700 endanchor
+node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C anchor_start k1 anchor_end k8 middle m0 suspensions m0 m1 m2 m3 m4 m5 endchain
+node -1 0 l1 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions m0 m1 m2 m3 m4 m5 endchain
+node -1 0 l2 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C middle m5 suspensions m2 nosuspension m4 endchain
+node -1 0 l3 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions u2 u3 u4 endchain
+node -1 0 l4 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type nonetwork suspensions m3 m4 endchain
+node -1 0 l5 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0  suspensions m4 m5 endchain
+node 1000 0 g1 gantry beam E142 level low side 1 mast nomast 40 0 0 mast 3031-1 54.6 0 0 endgantry
+node 1000 0 g2 gantry beam 3024 level low side 1 mast 3031-1 40 0 50 mast 3031-1 54.6 0 50 endgantry
+node 1000 0 g3 gantry beam 3024 level low side 1 mast 3032-1 40 0 100 tip 45 0 100 endgantry
+node 1000 0 g4 gantry beam E142 level low side 1 mast 3031-1 40 0 150 mast 3031-1 40.5 0 150 endgantry
+node 1000 0 g4 gantry beam E142 level low side 1 mast 3031-1 40 0 150 mast 3031-1 40.5 0 150 endgantry
+node 1000 0 e1 earthing line AFL70 from m0 to m5 holder m2 feeder_arm noarm endearthing
+node 1000 0 e1 earthing line AFL70 from m0 to m5 endearthing
+node 1000 0 e2 earthing line AFL6-70 from m0 to m5 holder m2 lpn_model nomodel endearthing
+node 1000 0 e3 earthing from m0 to m5 holder m1 arm long holder m3 long arm raise 0.2 endearthing
+node 1000 0 e4 earthing from m0 to nobody endearthing
+node 1000 0 e5 earthing poles m0 m3 m5 endearthing
+node -1 0 l6 chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C middle m2 middle_device 0416 suspensions m1 m2 m3 endchain
+node 1000 0 n0 suspension scheme 1115 1 at -40 5.5 0 rope -40 7.200 0 pole 1665 -36.900 0 0 endsuspension
+node 1000 0 n1 suspension scheme 1115 1 at -40 5.5 50 rope -40 7.200 50 pole 1665 -36.900 0 50 endsuspension
+node 1000 0 n2 suspension scheme 1115 1 at -40 5.5 100 rope -40 7.200 100 pole 1665 -36.900 0 100 endsuspension
+node 1000 0 n3 suspension scheme 1115 1 at -40 5.5 150 rope -40 7.200 150 pole 1665 -36.900 0 150 endsuspension
+node 1000 0 n4 suspension scheme 1115 1 at -40 5.5 200 rope -40 7.200 200 pole 1665 -36.900 0 200 endsuspension
+node 1000 0 n5 suspension scheme 1115 1 at -40 5.5 250 rope -40 7.200 250 pole 1665 -36.900 0 250 endsuspension
+node -1 0 ln chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions n0 n1 n2 n3 n4 n5 endchain
+node 1000 0 s1 earthing from n0 to n2 start anchor end split endearthing
+node 1000 0 s2 earthing from n3 to n5 start split end anchor holder n4 arm long endearthing
+node -1 0 sw disconnector number 1 state open from l1 m2 to cable - card 0661 enddisconnector
+node -1 0 zas1 substation at 30 0 0 voltage 3300 internal 0.2 outlet o1 disconnector sw trip 2500 endsubstation
+node -1 0 sw disconnector number 1 state open from l1 m2 to cable - card 0661 enddisconnector
+node -1 0 zas1 substation at 30 0 0 voltage 3300 internal 0.2 outlet o1 disconnector sw trip 2500 endsubstation
