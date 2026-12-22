@@ -50,6 +50,31 @@ TEST_CASE("lever grip: a knob held on its axis turns with the hand")
 	CHECK(drag.Move(glm::vec3{0.003f, 0.f, -0.002f}, turned(0.2f)) == doctest::Approx(0.2f));
 }
 
+TEST_CASE("lever grip: a short arm goes with the hand which pushes it from the side, or with the wrist")
+{
+	lever_grip::drag pushed{true, around(0.f, 0.03f), glm::mat3{1.f}, 1.f};
+	CHECK(pushed.Move(around(0.15f, 0.03f), glm::mat3{1.f}) == doctest::Approx(0.15f));
+	lever_grip::drag turnedByWrist{true, around(0.f, 0.03f), turned(0.f), 1.f};
+	CHECK(turnedByWrist.Move(around(0.02f, 0.03f), turned(-0.2f)) == doctest::Approx(-0.2f));
+	turnedByWrist.Restart();
+	CHECK(turnedByWrist.Move(around(0.02f, 0.03f), turned(-0.1f)) == doctest::Approx(0.1f));
+}
+
+TEST_CASE("lever grip: a pull takes a control to its next position")
+{
+	// a blind which goes half a metre down, and a programmer with positions a fifth of a turn apart
+	auto const blind = [](int const Position) { return -0.5f * static_cast<float>(Position); };
+	CHECK(lever_grip::Pulled(blind, 0, 0, 1, -0.05f, 0.06f) == 0);
+	CHECK(lever_grip::Pulled(blind, 0, 0, 1, -0.07f, 0.06f) == 1);
+	CHECK(lever_grip::Pulled(blind, 0, 0, 1, 0.2f, 0.06f) == 0);
+	CHECK(lever_grip::Pulled(blind, 1, 0, 1, 0.07f, 0.06f) == 0);
+	auto const programmer = [](int const Position) { return 0.2f * static_cast<float>(Position); };
+	CHECK(lever_grip::Pulled(programmer, 2, 1, 3, 0.06f, 0.05f) == 3);
+	CHECK(lever_grip::Pulled(programmer, 2, 1, 3, -0.06f, 0.05f) == 1);
+	// one which doesn't move isn't pulled anywhere
+	CHECK(lever_grip::Pulled([](int const) { return 0.f; }, 0, 0, 1, 1.f, 0.05f) == 0);
+}
+
 TEST_CASE("lever grip: a slide follows the hand along its axis only, and comes back at once from its end")
 {
 	lever_grip::drag drag{false, glm::vec3{0.f}, glm::mat3{1.f}, 1.f};

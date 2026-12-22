@@ -9,6 +9,7 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -29,6 +30,8 @@ public:
         bool tracked{false};
         glm::mat4 pose{1.f}; // the middle of the closed hand
         float closed{0.f}; // from 0 to 1
+        float pinched{0.f}; // the same for the thumb and the index finger alone
+        glm::vec3 fingers{0.f}; // where they meet
         hand_joints joints{};
     };
     struct state
@@ -47,6 +50,8 @@ private:
     struct held
     {
         cab_lever lever;
+        bool tight; // a knob, a switch or a blind (graspable)
+        glm::vec3 at; // where the hand holds it, in the axes of the hand
         lever_grip::drag drag;
         glm::vec3 place; // the place it's held by, in its moving frame
         float start; // what it showed when it was taken
@@ -58,8 +63,9 @@ private:
         std::size_t lever{0};
         float distance{0.f}; // m
         glm::vec3 place{0.f};
+        bool byFingers{false};
     };
-    // a control which can be taken; a knob or a switch only from close by
+    // a control which can be taken. tight: a knob, a switch or a blind, taken from close by and pulled to its next position
     struct graspable
     {
         cab_lever lever;
@@ -81,6 +87,7 @@ private:
         pushable control;
         std::size_t part;
         bool grows; // the axis of the way is the one its value grows along
+        bool overs; // it goes over to its other side, rather than in and out
         hand_push::way way;
         user_command command{user_command::none}; // worked by it now
     };
@@ -91,15 +98,34 @@ private:
         std::vector<glm::vec3> triangles;
         glm::vec3 centre{0.f};
         float radius{0.f};
+        bool aboutAxis{false}; // it lies around its y axis, as a knob does, rather than sticks out from it
+    };
+    // a screen of a script which takes touches, with the places of its corners in its texture
+    struct screen
+    {
+        glm::mat4 frame{1.f};
+        std::vector<glm::vec3> triangles;
+        std::vector<glm::vec2> places;
+        std::shared_ptr<std::vector<glm::vec2>> touches;
+    };
+    struct screen_touch
+    {
+        std::shared_ptr<std::vector<glm::vec2>> touches;
+        std::size_t part;
+        glm::vec2 place;
+        hand_push::way way;
     };
     static constexpr std::size_t partCount{14};
+    static constexpr std::size_t tipCount{5}; // the first of them
     using hand_parts = std::array<glm::vec3, partCount>;
     struct hand_state
     {
         std::optional<held> grip;
         std::optional<touch> pushed;
         std::optional<hand_parts> parts; // where they were
+        std::optional<screen_touch> onScreen;
         bool closed{false};
+        bool pinched{false};
         TSubModel const *reached{nullptr};
     };
 
@@ -107,13 +133,19 @@ private:
     void listControls();
     shape const &shapeOf(TGauge const &Gauge);
     glm::mat4 frameOf(TGauge const &Gauge);
-    std::optional<reach> nearest(glm::vec3 const &Hand);
-    void take(hand_state &Hand, cab_lever const &Lever, reach const &Reach, glm::mat4 const &Pose);
+    void listScreens();
+    bool longSlide(TGauge const &Gauge);
+    std::optional<reach> nearest(glm::vec3 const &Hand, glm::vec3 const &Fingers);
+    void take(hand_state &Hand, reach const &Reach, glm::mat4 const &Pose, glm::vec3 const &Fingers);
     bool move(held &Held, glm::mat4 const &Pose);
-    void updateGrip(std::size_t Hand, hand const &Input, bool WasClosed, state &Output);
+    void updateGrip(std::size_t Hand, hand const &Input, bool Closes, bool Pinches, state &Output);
+    bool updateScreen(hand_state &Hand, hand_parts const &Parts, state &Output);
+    std::optional<screen_touch> screenAt(std::size_t Part, glm::vec3 const &Place) const;
     void updatePush(hand_state &Hand, hand const &Input, state &Output);
     bool touches(hand_state &Hand, std::size_t Part, glm::vec3 const &Place);
-    static touch touched(pushable const &Control, std::size_t Part, glm::vec3 const &Place, glm::vec3 const &Surface);
+    touch touched(pushable const &Control, std::size_t Part, glm::vec3 const &Place, glm::vec3 const &Surface);
+    static bool pull(held &Held, float Travel, float Enough);
+    bool pushedAside(pushable const &Control, shape const &Shape, glm::vec3 const &Surface, glm::vec3 const &Inwards);
     static void push(touch &Touch);
     static void endPush(hand_state &Hand);
     static void set(held &Held, float Value, int Steps);
@@ -125,4 +157,6 @@ private:
     std::unordered_map<TSubModel const *, shape> shapes;
     std::vector<graspable> graspables;
     std::vector<pushable> pushables;
+    std::vector<screen> screens;
+    double screensListed{-1.0};
 };

@@ -23,11 +23,12 @@ namespace lever_grip
 {
 
 // how far the hand took the lever from where it was taken: turns, or units of its frame. a lever is turned by the way the hand goes
-// around its axis; a knob, with the hand on the axis itself, by the turn of the hand
+// around its axis, a knob held on the axis itself by the turn of the hand. what's held by a short arm goes with whichever of the two
+// turned more: the arm is pushed from the side, or the wrist turned
 class drag
 {
   public:
-	// Hand: the place of the hand, Axes: its axes as columns; Scale: metres in a unit of the frame
+	// Hand: the place it's held at, Axes: the axes of the hand as columns; Scale: metres in a unit of the frame
 	drag(bool const Turns, glm::vec3 const &Hand, glm::mat3 const &Axes, float const Scale) : turns{Turns}, scale{Scale}, last{Hand}
 	{
 		// the axis of the hand which shows its turn best: the one most across the axis of the lever
@@ -39,6 +40,9 @@ class drag
 			}
 		}
 		lastTwist = around(Axes[axis]);
+		auto const radius{across(Hand) * Scale};
+		orbits = radius > knobRadius;
+		twists = radius < leverRadius;
 	}
 
 	// the hand went to Hand; returns the travel from the start
@@ -46,28 +50,41 @@ class drag
 	{
 		if (false == turns)
 		{
-			travel += Hand.z - last.z;
+			way += Hand.z - last.z;
 			last = Hand;
-			return travel;
+			return way;
 		}
-		// near the axis the way around it says nothing, the turn of the hand takes over
-		auto const radius{std::min(across(Hand), across(last)) * scale};
-		auto const orbiting{std::clamp((radius - knobRadius) / (leverRadius - knobRadius), 0.f, 1.f)};
+		// on the axis the way around it says nothing
+		if (orbits && (std::min(across(Hand), across(last)) * scale > knobRadius * 0.5f))
+		{
+			way += shortest(around(Hand) - around(last));
+		}
 		auto const twist{around(Axes[axis])};
-		travel += std::lerp(shortest(twist - lastTwist), shortest(around(Hand) - around(last)), orbiting);
+		if (twists)
+		{
+			turn += shortest(twist - lastTwist);
+		}
 		last = Hand;
 		lastTwist = twist;
-		return travel;
+		return std::abs(turn) > std::abs(way) ? turn : way;
 	}
 
 	// the lever went no farther than its ends, at the travels From and To: the hand moving back takes it along at once
 	void Limit(float const From, float const To)
 	{
-		travel = std::clamp(travel, std::min(From, To), std::max(From, To));
+		way = std::clamp(way, std::min(From, To), std::max(From, To));
+		turn = std::clamp(turn, std::min(From, To), std::max(From, To));
+	}
+
+	// the travel is counted from here on
+	void Restart()
+	{
+		way = 0.f;
+		turn = 0.f;
 	}
 
   private:
-	static constexpr float knobRadius{0.02f}; // m
+	static constexpr float knobRadius{0.012f}; // m
 	static constexpr float leverRadius{0.05f};
 
 	static float across(glm::vec3 const &Vector)
@@ -86,10 +103,13 @@ class drag
 
 	bool turns;
 	float scale;
+	bool orbits{false};
+	bool twists{false};
 	int axis{0};
 	glm::vec3 last;
 	float lastTwist{0.f};
-	float travel{0.f};
+	float way{0.f};
+	float turn{0.f};
 };
 
 // the position from Low to High a lever with steps is at when it shows Shown, Scale(position) being what it shows at a position. it
@@ -111,6 +131,22 @@ template <class Function> int Step(Function const &Scale, int const Current, int
 	constexpr float hold{0.6f};
 	auto const neighbour{Current + (best > Current ? 1 : -1)};
 	return std::abs(Shown - Scale(Current)) > hold * std::abs(Scale(neighbour) - Scale(Current)) ? best : Current;
+}
+
+// the position a knob, a switch or a blind at Current goes to when it's pulled by Moved: the next one, once it's pulled most of the way
+// there, or by Enough (it's the pull which counts, it goes the rest by itself)
+template <class Function> int Pulled(Function const &Scale, int const Current, int const Low, int const High, float const Moved, float const Enough)
+{
+	for (auto const next : {Current + 1, Current - 1})
+	{
+		auto const way{Scale(next) - Scale(Current)};
+		constexpr float most{0.6f};
+		if ((next >= Low) && (next <= High) && (way != 0.f) && (Moved * (way > 0.f ? 1.f : -1.f) >= std::min(most * std::abs(way), Enough)))
+		{
+			return next;
+		}
+	}
+	return Current;
 }
 
 // the value from Low to High at which a lever without steps shows Shown; what it shows only grows or only falls between them

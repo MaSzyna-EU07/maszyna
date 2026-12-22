@@ -692,9 +692,27 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
         auto const inside{(&Controller == &controllers.front() ? 1.f : -1.f) * glm::vec3{hand.pose[0]}};
         hand.pose[3] = glm::vec4{palm + hollow * inside, 1.f};
     }
+    // where the thumb and the index finger meet, and how far they did: a bare hand shows it, one on a controller holds as half closed
+    // fingers would, and pinches with the trigger
+    auto const left{&Controller == &controllers.front()};
+    if (seen && (false == holds))
+    {
+        auto const thumb{Joints[hand_joint::thumb + 3]};
+        auto const index{Joints[hand_joint::indexFinger + 4]};
+        constexpr float apart{0.055f}; // m
+        constexpr float together{0.018f};
+        hand.fingers = (thumb + index) * 0.5f;
+        hand.pinched = std::clamp((apart - glm::distance(thumb, index)) / (apart - together), 0.f, 1.f);
+    }
+    else
+    {
+        auto const half{PoseHand(left, 0.4f, 0.4f)};
+        hand.fingers = glm::vec3{hand.pose * glm::vec4{(half[hand_joint::thumb + 3] + half[hand_joint::indexFinger + 4]) * 0.5f, 1.f}};
+        hand.pinched = Controller.trigger;
+    }
     if (false == seen)
     {
-        Joints = PoseHand(&Controller == &controllers.front(), Controller.trigger, squeeze);
+        Joints = PoseHand(left, Controller.trigger, squeeze);
         for (auto &joint : Joints)
             joint = glm::vec3{hand.pose * glm::vec4{joint, 1.f}};
     }
