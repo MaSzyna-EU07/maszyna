@@ -50,6 +50,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <iterator>
 #include <locale>
+#include <memory>
 #include <sstream>
 #include <system_error>
 #include <tuple>
@@ -2611,14 +2612,14 @@ carrying_chain( scene_suspension const &Suspension ) {
     auto const found { std::ranges::find_if( Chains, [ &Suspension, &name ]( scene_chain const &Chain ) {
         return false == Chain.removed && Chain.file == Suspension.file
             && std::ranges::find( Chain.data.suspensions, name ) != Chain.data.suspensions.end(); } ) };
-    return found != Chains.end() ? &*found : nullptr;
+    return found != Chains.end() ? std::to_address( found ) : nullptr;
 }
 
 // słup postawiony przez ten wpis; nullptr - stawia go inny
 catenary::cantilever_placement const *
 standing_pole( catenary::cantilever_result const &Result ) {
     auto const found { std::ranges::find_if( Result.parts, []( catenary::cantilever_placement const &Placement ) { return Placement.role == "pole"; } ) };
-    return found != Result.parts.end() ? &*found : nullptr;
+    return found != Result.parts.end() ? std::to_address( found ) : nullptr;
 }
 
 // odgromnik rożkowy 7310 (karty 0681/0683/0684, użytkownik 2026-11-21): przy szczycie słupa od strony toru, mocowanie wg głębokości
