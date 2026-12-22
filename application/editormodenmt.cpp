@@ -1009,25 +1009,91 @@ bool editor_mode::nmt_flat_chunk(heightmap::chunk_key const &Key) const
 	return *highest - *lowest < 0.01f;
 }
 
-std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
+namespace
 {
-	auto &state{m_nmt_state};
-	if (false == ensure_terrain())
-		return 0;
-	auto const wanted = [&](TTrack const *Track) { return Only == nullptr || std::find(Only->begin(), Only->end(), Track) != Only->end(); };
+
+double constexpr formation_step{5.0}; // m between the points of a formation
+
+using track_formations = std::map<std::tuple<TTrack *, int, int>, heightmap::modifier>;
+
+// the tracks with places far off the model told
+void log_off_model(std::size_t const off, std::set<std::string, std::less<>> const &offnames)
+{
+	if (off > 0)
+	{
+		// the tracks to look at: likely left at height zero or typed wrong
+		std::string names;
+		std::size_t listed{0};
+		for (auto const &name : offnames)
+		{
+			if (++listed > 30)
+			{
+				names += ", ...";
+				break;
+			}
+			names += (names.empty() ? "" : ", ") + name;
+		}
+		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, no formation there; tracks: %s", off, off_model, names.c_str()), logtype::generic);
+	}
+}
+
+// the formations of two points at least, their ends by a bridge or a tunnel walled; over: the places on the bridges
+std::vector<heightmap::modifier> walled_formations(track_formations &modifiers, std::vector<nmt_place> const &over)
+{
+	// a formation which ends by a bridge or a tunnel ends square against its abutment, its portal, whichever path goes on over it
+	auto const walled = [&over](heightmap::corridor_point const &End) {
+		return std::ranges::any_of(over, [&](nmt_place const &Place) {
+			return glm::distance(glm::dvec2{Place.position.x, Place.position.z}, End.position) <= formation_step * 1.5 && std::abs(Place.formation - End.formation) <= 1.0;
+		});
+	};
+	std::vector<heightmap::modifier> laid;
+	for (auto &[path, modifier] : modifiers)
+		if (modifier.points.size() >= 2)
+		{
+			modifier.open_start = walled(modifier.points.front());
+			modifier.open_end = walled(modifier.points.back());
+			laid.push_back(std::move(modifier));
+		}
+	return laid;
+}
+
+bool same_formation(heightmap::modifier const &A, heightmap::modifier const &B)
+{
+	return A.slope == B.slope && A.reach == B.reach && A.rounding == B.rounding && A.open_start == B.open_start && A.open_end == B.open_end && A.points.size() == B.points.size() &&
+	       std::equal(A.points.begin(), A.points.end(), B.points.begin(), [](heightmap::corridor_point const &P, heightmap::corridor_point const &Q) {
+		       return glm::distance(P.position, Q.position) < 1e-6 && std::abs(P.formation - Q.formation) < 1e-6 && std::abs(P.half_width - Q.half_width) < 1e-6;
+	       });
+}
+
+} // namespace
+
+// the name and the slopes of a formation begun
+void editor_mode::nmt_begin_formation(heightmap::modifier &modifier, nmt_place const &place, int const piece) const
+{
+	auto const &state{m_nmt_state};
+	if (modifier.name.empty())
+	{
+		modifier.name = "nmt " + formation_name(*place.track) + (place.track->m_paths.size() > 1 ? " " + std::to_string(place.path) : std::string{}) + (piece > 0 ? " #" + std::to_string(piece) : std::string{});
+		modifier.slope = state.slope;
+		modifier.reach = state.reach;
+	}
+}
+
+// the formations of the paths of these tracks, or of all of them; over: the places with none
+std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> editor_mode::nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const
+{
+	auto const wanted = [Only](TTrack const *Track) { return Only == nullptr || std::find(Only->begin(), Only->end(), Track) != Only->end(); };
 	// one modifier per path: the formation under its axis and the slopes from its edges to the ground. laid over each other the
 	// modifiers keep the highest of the slopes going down and the lowest of those going up, so tracks side by side share one
 	// formation instead of a saw of their own ones
 	// a path broken by a bridge, as over another track, gets a modifier for each piece on the ground
 	std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> modifiers;
 	std::map<std::pair<TTrack *, int>, int> pieces;
-	double constexpr step{5.0};
 	std::pair<TTrack *, int> previous{nullptr, -1};
 	bool broken{false};
 	std::size_t off{0};
 	std::set<std::string, std::less<>> offnames;
-	std::vector<nmt_place> over;
-	for (auto const &place : nmt_track_places(step))
+	for (auto const &place : nmt_track_places(formation_step))
 	{
 		if (false == wanted(place.track))
 			continue;
@@ -1056,77 +1122,53 @@ std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
 			broken = false;
 		}
 		auto &modifier{modifiers[{place.track, place.path, piece}]};
-		if (modifier.name.empty())
-		{
-			modifier.name = "nmt " + formation_name(*place.track) + (place.track->m_paths.size() > 1 ? " " + std::to_string(place.path) : std::string{}) + (piece > 0 ? " #" + std::to_string(piece) : std::string{});
-			modifier.slope = state.slope;
-			modifier.reach = state.reach;
-		}
+		nmt_begin_formation(modifier, place, piece);
 		modifier.points.emplace_back(heightmap::corridor_point{{place.position.x, place.position.z}, place.formation, place.half_width});
 	}
-	if (off > 0)
+	log_off_model(off, offnames);
+	return modifiers;
+}
+
+// of the formations of these tracks laid the ones as they are already left out, and the ones they have no more taken away
+void editor_mode::nmt_drop_same(std::vector<TTrack *> const &Only, std::vector<heightmap::modifier> &laid)
+{
+	auto &state{m_nmt_state};
+	// the formations as they are already aren't led into the terrain again
+	auto const &existing{m_streamer.modifiers()};
+	// the formations the tracks have, the ones as they are already too: those only aren't led again, nor taken out as gone
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> kept;
+	for (auto const &modifier : laid)
+		kept.insert(modifier.name);
+	std::erase_if(laid, [&existing](heightmap::modifier const &Modifier) {
+		auto const found{std::ranges::find_if(existing, [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
+		return found != existing.end() && same_formation(*found, Modifier);
+	});
+	for (auto *track : Only)
+		state.changed.erase(track);
+	// the modifiers the tracks don't have any more: of the pieces of a path gone, of the tracks removed
+	std::vector<std::string> gone;
+	for (auto const *track : Only)
 	{
-		// the tracks to look at: likely left at height zero or typed wrong
-		std::string names;
-		std::size_t listed{0};
-		for (auto const &name : offnames)
-		{
-			if (++listed > 30)
-			{
-				names += ", ...";
-				break;
-			}
-			names += (names.empty() ? "" : ", ") + name;
-		}
-		WriteLog(format("Editor: NMT - %zu places of the tracks lie more than %.0f m against the model, no formation there; tracks: %s", off, off_model, names.c_str()), logtype::generic);
+		if (track == nullptr || track->name().empty())
+			continue;
+		auto const own{"nmt " + track->name()};
+		for (auto const &modifier : m_streamer.modifiers())
+			if ((modifier.name == own || modifier.name.starts_with(own + " ")) && false == kept.contains(modifier.name))
+				gone.push_back(modifier.name);
 	}
-	// a formation which ends by a bridge or a tunnel ends square against its abutment, its portal, whichever path goes on over it
-	auto const walled = [&](heightmap::corridor_point const &End) {
-		return std::ranges::any_of(over, [&](nmt_place const &Place) {
-			return glm::distance(glm::dvec2{Place.position.x, Place.position.z}, End.position) <= step * 1.5 && std::abs(Place.formation - End.formation) <= 1.0;
-		});
-	};
-	std::vector<heightmap::modifier> laid;
-	for (auto &[path, modifier] : modifiers)
-		if (modifier.points.size() >= 2)
-		{
-			modifier.open_start = walled(modifier.points.front());
-			modifier.open_end = walled(modifier.points.back());
-			laid.push_back(std::move(modifier));
-		}
+	m_streamer.remove_modifiers(gone);
+}
+
+std::size_t editor_mode::nmt_shape_tracks(std::vector<TTrack *> const *Only)
+{
+	auto &state{m_nmt_state};
+	if (false == ensure_terrain())
+		return 0;
+	std::vector<nmt_place> over;
+	auto modifiers{nmt_formations(Only, over)};
+	auto laid{walled_formations(modifiers, over)};
 	if (Only != nullptr)
-	{
-		// the formations as they are already aren't led into the terrain again
-		auto const same = [](heightmap::modifier const &A, heightmap::modifier const &B) {
-			return A.slope == B.slope && A.reach == B.reach && A.rounding == B.rounding && A.open_start == B.open_start && A.open_end == B.open_end && A.points.size() == B.points.size() &&
-			       std::equal(A.points.begin(), A.points.end(), B.points.begin(), [](heightmap::corridor_point const &P, heightmap::corridor_point const &Q) {
-				       return glm::distance(P.position, Q.position) < 1e-6 && std::abs(P.formation - Q.formation) < 1e-6 && std::abs(P.half_width - Q.half_width) < 1e-6;
-			       });
-		};
-		auto const &existing{m_streamer.modifiers()};
-		// the formations the tracks have, the ones as they are already too: those only aren't led again, nor taken out as gone
-		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> kept;
-		for (auto const &modifier : laid)
-			kept.insert(modifier.name);
-		std::erase_if(laid, [&existing, &same](heightmap::modifier const &Modifier) {
-			auto const found{std::ranges::find_if(existing, [&](heightmap::modifier const &Other) { return Other.name == Modifier.name; })};
-			return found != existing.end() && same(*found, Modifier);
-		});
-		for (auto *track : *Only)
-			state.changed.erase(track);
-		// the modifiers the tracks don't have any more: of the pieces of a path gone, of the tracks removed
-		std::vector<std::string> gone;
-		for (auto const *track : *Only)
-		{
-			if (track == nullptr || track->name().empty())
-				continue;
-			auto const own{"nmt " + track->name()};
-			for (auto const &modifier : m_streamer.modifiers())
-				if ((modifier.name == own || modifier.name.starts_with(own + " ")) && false == kept.contains(modifier.name))
-					gone.push_back(modifier.name);
-		}
-		m_streamer.remove_modifiers(gone);
-	}
+		nmt_drop_same(*Only, laid);
 	if (Only == nullptr)
 	{
 		// the formations of the tracks there are no more, or are on bridges now, and of the tracks with no name laid over each
