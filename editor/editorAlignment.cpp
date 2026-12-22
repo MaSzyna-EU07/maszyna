@@ -1746,6 +1746,61 @@ double speed_limit(double const Radius, limits const &Limits)
 	return std::sqrt(Radius * (Limits.cant_max + allowance) / factor);
 }
 
+namespace
+{
+
+// the design with the transitions and the cant of the norms at the curves the line has, the transitions cut to the share and the cant to
+// what they can ramp, the speed lowered to what the sharpest of the curves allows
+design withNorms(design const &Design, result const &Line, double const Speed, double const Share)
+{
+	auto attempt{Design};
+	auto slowest{Speed};
+	for (auto const &curve : Line.curves)
+	{
+		if (curve.vertex < 0 || curve.vertex >= static_cast<int>(attempt.vertices.size()) || attempt.vertices[curve.vertex].spirals)
+			continue;
+		auto const allowed{std::max(1.0, std::min(Speed, speed_limit(curve.radius, attempt.norms)))};
+		auto const recommended{recommend(allowed, curve.radius, attempt.norms)};
+		auto const length{recommended.transition * Share};
+		auto &vertex{attempt.vertices[curve.vertex]};
+		vertex.transition_out = length;
+		vertex.transition_in = vertex.transition_out;
+		vertex.cant = std::min({recommended.cant, length * 1000.0 / (attempt.norms.ramp_factor * allowed), attempt.norms.cant_rate * 3.6 * length / allowed});
+		vertex.cant = vertex.cant < 5.0 ? 0.0 : std::floor(vertex.cant / 5.0) * 5.0;
+		slowest = std::min(slowest, allowed);
+	}
+	attempt.speed = slowest;
+	return attempt;
+}
+
+// whether the curves of the line have the transitions of the design, or almost
+bool transitionsKept(design const &Design, result const &Line)
+{
+	return std::ranges::all_of(Line.curves, [&Design](curve_report const &Curve) {
+		auto const &vertex{Design.vertices[Curve.vertex]};
+		return Curve.transition_in >= 0.95 * vertex.transition_in && Curve.transition_out >= 0.95 * vertex.transition_out;
+	});
+}
+
+// the longest transitions of the norms which fit taken; false where none does
+bool takeNorms(design &Design, result &Line, double const Speed)
+{
+	for (auto const share : {1.0, 0.75, 0.5, 0.35, 0.25})
+	{
+		auto const attempt{withNorms(Design, Line, Speed, share)};
+		auto const next{compute(attempt)};
+		if (next.valid && (share <= 0.25 || transitionsKept(attempt, next)))
+		{
+			Design = attempt;
+			Line = next;
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
 result compute_recommended(design &Design)
 {
 	for (auto &vertex : Design.vertices)
@@ -1759,44 +1814,8 @@ result compute_recommended(design &Design)
 		return r;
 	auto const speed{Design.speed};
 	for (int i = 0; i < 3; ++i)
-	{
-		bool accepted{false};
-		for (auto const share : {1.0, 0.75, 0.5, 0.35, 0.25})
-		{
-			auto attempt{Design};
-			auto slowest{speed};
-			for (auto const &curve : r.curves)
-			{
-				if (curve.vertex < 0 || curve.vertex >= static_cast<int>(attempt.vertices.size()) || attempt.vertices[curve.vertex].spirals)
-					continue;
-				auto const allowed{std::max(1.0, std::min(speed, speed_limit(curve.radius, attempt.norms)))};
-				auto const recommended{recommend(allowed, curve.radius, attempt.norms)};
-				auto const length{recommended.transition * share};
-				auto &vertex{attempt.vertices[curve.vertex]};
-				vertex.transition_out = length;
-				vertex.transition_in = vertex.transition_out;
-				vertex.cant = std::min({recommended.cant, length * 1000.0 / (attempt.norms.ramp_factor * allowed), attempt.norms.cant_rate * 3.6 * length / allowed});
-				vertex.cant = vertex.cant < 5.0 ? 0.0 : std::floor(vertex.cant / 5.0) * 5.0;
-				slowest = std::min(slowest, allowed);
-			}
-			attempt.speed = slowest;
-			auto next{compute(attempt)};
-			if (false == next.valid)
-				continue;
-			auto const kept{std::ranges::all_of(next.curves, [&](curve_report const &Curve) {
-				auto const &vertex{attempt.vertices[Curve.vertex]};
-				return Curve.transition_in >= 0.95 * vertex.transition_in && Curve.transition_out >= 0.95 * vertex.transition_out;
-			})};
-			if (false == kept && share > 0.25)
-				continue;
-			Design = attempt;
-			r = next;
-			accepted = true;
+		if (false == takeNorms(Design, r, speed))
 			break;
-		}
-		if (false == accepted)
-			break;
-	}
 	return r;
 }
 
