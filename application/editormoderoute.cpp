@@ -1154,6 +1154,11 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 	}
 	std::vector<std::size_t> intervals;
 	auto const pieces{alignment::pieces(result, route.design, 0, breaks, counts, &intervals)};
+	if (pieces.empty())
+	{
+		route.error = format(STR_C("The line of %.0f km is too long to be laid"), result.length * 0.001);
+		return false;
+	}
 	std::vector<std::vector<segment_data>> groups(parts.size());
 	std::vector<std::vector<std::size_t>> paths(parts.size()); // of each piece of a part, its path, where its joints cut the line
 	for (std::size_t i = 0; i < pieces.size() && i < intervals.size(); ++i)

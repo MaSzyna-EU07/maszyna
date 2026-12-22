@@ -1239,6 +1239,22 @@ TEST_CASE("alignment: a line of ends meeting nearly parallel, thousands of kilom
 	auto const longest{alignment::pieces(line, design, 0)};
 	CHECK(longest.size() >= static_cast<std::size_t>(line.length / 400.0));
 	CHECK(longest.size() <= 20000);
+	// with the ends 30 km apart even those would be too many: neither the paths kept between their joints nor the ones between the switches are made
+	design.end = {0.0, 0.0, 30000.0};
+	auto const longer{alignment::compute(design)};
+	REQUIRE(longer.valid);
+	REQUIRE(longer.length > 8e6);
+	std::vector<glm::dvec2> joints;
+	for (auto const chainage : {1000.0, 2000.0}) {
+		auto const at{alignment::evaluate(longer, chainage)};
+		joints.emplace_back(at.position.x, at.position.z);
+	}
+	intervals = {1, 2, 3};
+	CHECK(alignment::pieces_at(longer, design, 3, joints, intervals).empty());
+	CHECK(intervals.empty());
+	intervals = {1, 2, 3};
+	CHECK(alignment::pieces(longer, design, 0, {1000.0, 2000.0}, {1, 1, 1}, &intervals).empty());
+	CHECK(intervals.empty());
 }
 
 TEST_CASE("alignment: a track laid on to a point thousands of kilometres away is refused with a note") {
