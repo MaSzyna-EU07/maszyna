@@ -70,6 +70,9 @@ std::string PatchPackage(world_source::package &package, std::vector<EditedFile>
 // edited inside the text the package stands for. true too when that can't be told, so that PatchPackage() gives the reason
 bool Concerns(world_source::package const &header, std::vector<EditedFile> const &files, std::string_view scenario);
 
+// the folders of the packages of the scenario in the folder of the sceneries (its folder source/): those holding a package file whose
+// text they stand for the scenario holds (scenarioText). Error tells why the folder source/ couldn't be read
+std::vector<std::string> ScenarioPackages(std::string const &sceneryFolder, std::string_view scenarioText, std::string &Error);
 // what PatchPackages() did
 struct PatchCounts {
 	// patched and written anew

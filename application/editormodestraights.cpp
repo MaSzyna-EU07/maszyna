@@ -754,8 +754,8 @@ void editor_mode::cancel_track_tools()
 		// the geometry goes back to what it was before the drag
 		if (false == state.fitting)
 		{
-			for (auto const &entry : state.drag_states)
-				editor_track::apply(*entry.first, entry.second);
+			for (auto const &[entryFirst, entrySecond] : state.drag_states)
+				editor_track::apply(*entryFirst, entrySecond);
 			m_track_dirty = true;
 			commit_track_drag(true);
 			m_track_drag.clear();

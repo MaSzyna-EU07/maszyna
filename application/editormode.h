@@ -46,6 +46,8 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorNmt.hpp"
 #include "editor/editorGeoMap.hpp"
 #include "editor/editorPlaces.hpp"
+#include "editor/sceneryFiles.hpp"
+#include "editor/sceneryVcs.hpp"
 #include "editor/editorTrack.hpp"
 #include "editor/editorTrackTrace.hpp"
 #include "editor/editorConnections.hpp"
@@ -1068,6 +1070,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos);
 	// exports the scenery in legacy (text) format, with layers hidden in the editor left out of the picture
 	void export_scenery();
+	// "Export to .scn": the scenario with the files of its maps the packages of the world source hold, and the files stored beside them,
+	// written as text into the folder export of the game (world_source_editor::MapStore::Export()); false if it failed or there's none
+	bool exportScn();
 	// leaves the editor into the cab of the vehicle nearest to the camera (Shift+F11), as F5 does in the free camera; false: none near
 	bool drive_nearest_vehicle();
 	// works the brush of the terrain under the cursor while the left mouse button is held
@@ -1277,8 +1282,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool save_notes();
 	// what isn't saved: a count of the changes of the history, a step made, taken back or done again, which clearing the history
 	// doesn't touch, against the count at the last save. the serial of the last step at the save tells which steps came after it
-	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange()
-	mutable std::uint64_t m_edits{0};
+	mutable editor_unsaved::HistoryWatch m_history_seen; // the rule: editor_unsaved::IsChange() // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable std::uint64_t m_edits{0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::optional<std::uint64_t> m_saved_edits;
 	std::optional<std::pair<std::uint64_t, std::size_t>> m_saved_state;
 	std::pair<std::uint64_t, std::size_t> history_state() const;
@@ -1295,6 +1300,61 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_leave_popup();
 	// a plain save wrote these files: they wait for the next version
 	void journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous);
+	// the files the save writes by itself beside the layers, relative to the scenery folder: the catenary files kept apart from
+	// the scenery files, and the controls of the turntables and of the noses, named after the scenario file
+	std::vector<std::string> filesBesideLayers() const;
+	// what the version control of the scenery keeps of it: the files of its layers, those beside them which are there, and the
+	// folder of its heightmap terrain
+	scenery_files::Tracked trackedFiles() const;
+	// File / Repository: the files of the scenery committed to the repository the game folder is in, git or svn (scenery_vcs).
+	// git and svn run in the background, the window takes what they give back in the frame they are done
+	struct RepositoryChange
+	{
+		scenery_vcs::Change change;
+		bool chosen{true}; // goes into the commit
+	};
+	enum class RepositoryStep
+	{
+		read,
+		commit,
+		pull,
+		push
+	};
+	struct RepositoryWindow
+	{
+		bool asked{false};
+		bool read{false}; // a reply came since the window opened
+		std::optional<scenery_vcs::Repository> repository;
+		std::vector<RepositoryChange> changes;
+		std::string message;
+		std::string error;
+		std::string progress; // what runs in the background
+		std::string status; // how the last step went
+		std::future<scenery_vcs::Status> pending;
+		RepositoryStep step{RepositoryStep::read}; // of what is pending, or was the last
+		std::optional<int> unpushed;
+		// the files of the scenery a pull changed: until it is opened again the editor holds them as they were, and its save would
+		// undo what came in, so it isn't saved
+		std::vector<std::string> updated;
+		bool reloadNeeded{false};
+	};
+	RepositoryWindow repositoryWindow;
+	void renderRepositoryPopup();
+	void renderRepositoryContent();
+	void renderRepositoryChanges();
+	void repositoryTakeReply();
+	// the changes of the scenery read anew, or the chosen ones committed with the message first
+	void repositoryRead(std::vector<scenery_vcs::Change> Commit = {});
+	void repositoryCommit();
+	void repositoryPull();
+	void repositoryPush();
+	// the paths of the scenery, its files and the folders it has whole, as the repository is asked about them
+	std::vector<std::string> repositoryPaths() const;
+	void renderRepositoryButtons();
+	void renderRepositoryReload();
+	// git: the repository is the game folder, not one above it which holds more (pull and push work on all of it)
+	bool repositoryOwn() const;
+	std::string repositorySuggestion() const;
 	// the settings of the orthophoto: their window open, the frame they were last drawn in
 	bool m_orthophoto_window{false};
 	void render_orthophoto_window();
@@ -1772,6 +1832,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		// the points clicked when the fragment was laid, kept with its design: the curves keep to them as their transitions and cants
 		// change, while hold is on
 		std::vector<glm::dvec3> clicks;
+		// with no points clicked kept, points along the paths of the fragment as they were when it was selected: the curves keep to the
+		// old track the same way, so new transitions and cants bring a curve the least away from where it was
+		std::vector<glm::dvec3> old_line;
 		bool hold{true};
 		struct click_state
 		{
@@ -1802,6 +1865,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_route_trace();
 	// the camera over the stretch of the line between the chainages, a curve seen whole
 	void route_show_curve(double const From, double const To);
+	// the points the curves keep to: the ones clicked when the line was laid, else the old track
+	std::vector<glm::dvec3> const &route_kept_points() const;
 	// the departures of the points clicked from the line and the curves they belong to, measured again when the line changed
 	void route_measure_clicks();
 	// the points clicked along the curve of the vertex, in the plan, the bends of straights left out
@@ -2411,13 +2476,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		return [this](alignment::design const &Base, std::vector<glm::dvec2> const &Points) { return traced_stretch(Base, Points, 0, false, false); };
 	}
-	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache;
+	mutable std::vector<std::pair<std::vector<double>, alignment::trace_stretch>> m_stretch_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// the stretch the cursor moves along is fitted on a thread, the frames drawn meanwhile with the fit done last
-	mutable alignment::stretch_fitter m_stretch_fitter;
+	mutable alignment::stretch_fitter m_stretch_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// a fit the line asked the thread for isn't done yet: the line is one of the fits meanwhile
-	mutable bool m_fits_waiting{false};
+	mutable bool m_fits_waiting{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// how much more the curve at the cursor was turned last to reach it, the first one tried for the next line
-	mutable double m_turned_last{0.0};
+	mutable double m_turned_last{0.0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void render_switch_ui();
 	void render_switch_timbers();
 	void render_rail_profile_hint(TTrack &Track);
@@ -2486,9 +2551,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		}
 	};
 	std::vector<double> switch_memo_key() const;
-	mutable frame_memo<std::vector<segment_data>> m_switch_memo;
-	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo;
-	mutable frame_memo<std::vector<segment_data>> m_extend_memo;
+	mutable frame_memo<std::vector<segment_data>> m_switch_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable frame_memo<std::pair<bool, free_bend>> m_bend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable frame_memo<std::vector<segment_data>> m_extend_memo; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void insert_switch(editor_track::straight const &Line, double const Along, int const Direction, int const Side);
 	void switch_placed(std::vector<TTrack *> const &Created);
 	static std::vector<curve_sample> sample_chain(editor_track::chain const &Chain);
@@ -2656,11 +2721,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int m_join_variant{0};
 	TTrack const *m_join_track{nullptr};
 	editor_track::point_ref m_join_point;
-	mutable alignment::join_result m_join_last;
+	mutable alignment::join_result m_join_last; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	// the layout laid on from the end of From with the transition curves of the norms; none where it doesn't fit
 	std::optional<alignment::lay_result> eased_layout(TTrack const *From, glm::dvec3 const &Point, glm::dvec2 const &Direction, glm::dvec3 const &Target, double const Radius) const;
-	mutable std::optional<alignment::lay_result> m_eased_last;
-	mutable std::optional<std::pair<alignment::lay_request, std::optional<alignment::lay_result>>> m_eased_cache;
+	mutable std::optional<alignment::lay_result> m_eased_last; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable std::optional<std::pair<alignment::lay_request, std::optional<alignment::lay_result>>> m_eased_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	bool track_wheel(double const Offset);
 	// a touchpad sends fractions of a notch: a choice moves a step for each whole notch gathered, and only one in a gesture when
 	// Gesture; a pause, another key or the other way starts over
@@ -2923,7 +2988,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double reach{0.0};
 		std::vector<glm::dvec3> points;
 	};
-	mutable free_end_cache m_free_end_cache;
+	mutable free_end_cache m_free_end_cache; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<glm::dvec3> const &free_end_points(glm::dvec3 const &Centre, double const Reach) const;
 	struct point_drag
 	{
@@ -2963,8 +3028,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void follow_ground(std::vector<segment_data> &Pieces, double const Height0, double const Grade0, double const Height1, double const Grade1, TTrack const *Style) const;
 	ground_follow::grading laying_grading(TTrack const *Style) const;
 	// the grade lines of the tracks shown while they're laid are fitted on a thread of their own, not to hold up the frames
-	mutable ground_follow::fitter m_fitter;
-	mutable bool m_follow_preview{false};
+	mutable ground_follow::fitter m_fitter; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
+	mutable bool m_follow_preview{false}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	glm::dvec3 lay_bed(glm::dvec3 const &Point) const;
 	std::optional<glm::dvec3> m_cursor_override;
 	// menu of the path a click of the right mouse button lands on
@@ -3070,7 +3135,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<TTrack *> preview;
 		double length{0.0};
 	};
-	mutable track_spread m_spread;
+	mutable track_spread m_spread; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	std::vector<TTrack *> track_spread_from(TTrack &Start) const;
 	std::vector<TTrack *> const &track_spread_preview(TTrack &Start) const;
 	void track_spread_apply(TTrack &Start);
@@ -3467,7 +3532,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		signal_spot spot;
 		track_trace::danger danger;
 	};
-	mutable signal_metre m_signal_metre;
+	mutable signal_metre m_signal_metre; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	signal_metre const &signal_metre_of(signal_standing const &Standing) const;
 	bool signal_scan(bool Wait = true);
 	signal_template const *signal_current() const;
@@ -3610,6 +3675,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool catenary_dragging() const;
 	void catenary_drag_update();
 	void draw_catenary_overlay() const;
+	void catenary_saved(); // the scenery saved: what the conversion page knew of the files is out of date
 	void render_catenary_ui();
 	bool catenary_delete_selected();
 	bool catenary_undo(); // false: nothing of its own to take back

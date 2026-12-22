@@ -488,9 +488,8 @@ class ladder_layout
 	// the curve turning a track at Heading back along the starting one, none when it goes that way already
 	std::vector<segment_data> settle(glm::dvec3 const &Point, glm::dvec2 const &Heading, double const Grade) const
 	{
-		auto const turn{signed_angle(Heading, m_travel)};
 		// written so that a turn which is NaN (a switch with no diverging track) gives no curve
-		if (std::abs(turn) > kStraightTolerance)
+		if (auto const turn{signed_angle(Heading, m_travel)}; std::abs(turn) > kStraightTolerance)
 		{
 			auto const side{turn > 0.0 ? 1 : -1};
 			return geometry::arc_pieces(Point, Heading, Grade, m_radius, std::abs(turn), side);
@@ -660,8 +659,7 @@ void plan_scissors(request const &Request, crossing_over const &One, glm::dvec2 
 	}
 	auto const fraction{cross(plan_of(q1) - plan_of(p1), second) / determinant};
 	auto const meeting{plan_of(p1) + first * fraction};
-	auto const half{std::min({glm::distance(meeting, plan_of(p1)), glm::distance(meeting, plan_of(p2)), glm::distance(meeting, plan_of(q1)), glm::distance(meeting, plan_of(q2))})};
-	if (half < kCrossingHalf)
+	if (auto const half{std::min({glm::distance(meeting, plan_of(p1)), glm::distance(meeting, plan_of(p2)), glm::distance(meeting, plan_of(q1)), glm::distance(meeting, plan_of(q2))})}; half < kCrossingHalf)
 	{
 		Out.error = format(STR_C("The tracks are too close for the crossing of a scissors crossover: %.2f m more spacing is needed"), std::max(0.01, shortfall));
 		return;
@@ -713,8 +711,8 @@ result plan_crossing(request const &Request, glm::dvec2 const &Travel, glm::dvec
 result plan(request const &Request)
 {
 	result out;
-	auto const usable = [](editor_track::switch_template const &Shape) { return false == Shape.double_slip && false == Shape.twofold() && Shape.length > 0.5; };
-	if (false == usable(Request.first) || false == usable(Request.second))
+	if (auto const usable = [](editor_track::switch_template const &Shape) { return false == Shape.double_slip && false == Shape.twofold() && Shape.length > 0.5; };
+	    false == usable(Request.first) || false == usable(Request.second))
 	{
 		out.error = STR_C("A connection is made of ordinary switches, not of slips, crossings or double switches");
 		return out;

@@ -1,0 +1,135 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// the index of a scenario for the starters (docs/world-format-eu07.md, section 13, "The index of a scenario"): what the built-in
+// launcher and StarterNG read of a scenario, written beside the packages of its maps, so that a starter lists the trainsets of the
+// scenario when the files of its maps aren't there. a file of its own, with a version: a reader skips the keys it doesn't know and
+// refuses a newer version
+namespace scenario_index {
+
+constexpr int formatVersion{1};
+
+// a vehicle of a trainset, as the launcher reads it (launcher/scenery_scanner.cpp)
+struct Vehicle {
+	std::string name;
+	// the folder, the skin and the .mmd, as written
+	std::string folder;
+	std::string skin;
+	std::string mmd;
+	float offset{0.f};
+	std::string driver{"nobody"};
+	// the couplings, and the parameters written after them ("3.<parameters>")
+	unsigned int coupling{0};
+	std::string parameters;
+	int loadCount{0};
+	std::string loadType{"none"};
+
+	bool operator==(Vehicle const &) const = default;
+};
+
+// a trainset, as the launcher reads it, and where it stands
+struct Trainset {
+	// the file it is written in, relative to the folder of the sceneries, as the scenario names it: the scenario file for its own
+	std::string file;
+	// its lines in that file, from its keyword to its end
+	int firstLine{0};
+	int lastLine{0};
+	// the name and the track in lower case, as the launcher reads them
+	std::string name;
+	std::string track;
+	float offset{0.f};
+	float velocity{0.f};
+	bool reversed{false};
+	std::vector<Vehicle> vehicles;
+	// the line //$o among its lines, after "//$o ", as written (the last one of them)
+	std::string description;
+
+	bool operator==(Trainset const &) const = default;
+};
+
+// a line of a file starting with //$ (//$i image, //$n name, //$d description, //$l category, //$f link, //$o trainset and the
+// others), after the //$, as written
+struct Mark {
+	int line{0};
+	std::string text;
+
+	bool operator==(Mark const &) const = default;
+};
+
+// a statement of the scenario file StarterNG reads (time ... endtime, atmo ... endatmo, config ... endconfig): its tokens as
+// written, separated by spaces
+struct Statement {
+	int line{0};
+	std::string text;
+
+	bool operator==(Statement const &) const = default;
+};
+
+// the bytes of a file the scenario includes, as the include names it
+struct FileText {
+	std::string file;
+	std::string bytes;
+
+	bool operator==(FileText const &) const = default;
+};
+
+// what the launcher reads of a file: its trainsets and its marks
+struct FileContents {
+	std::vector<Trainset> trainsets;
+	std::vector<Mark> marks;
+};
+
+struct Index {
+	// the scenario file, relative to the folder of the sceneries
+	std::string scenario;
+	// those of the scenario file
+	std::vector<Mark> marks;
+	std::vector<Statement> statements;
+	// those of the scenario file, then those of each file it includes plainly (include <file> end), in the order of the includes
+	std::vector<Trainset> trainsets;
+	// the files the packages of the maps of the scenario hold, relative to the folder of the sceneries: a starter takes them as there
+	std::vector<std::string> held;
+	// the files the scenario includes plainly which hold trainsets, whole: a starter that puts such a file in place of its include
+	// (StarterNG) reads it from here when it isn't there
+	std::vector<FileText> texts;
+	// the files the scenario and the packages of its maps read from their stored files when they aren't there (world.binary.standalone,
+	// world/worldsource.h), relative to the folder of the sceneries: the stored files no index lists are read by no scenario
+	// (world_source_editor::UnreadStoredFiles()). none in an index written without the switch, or before the indexes listed them
+	std::optional<std::vector<std::string>> stored;
+
+	bool operator==(Index const &) const = default;
+};
+
+// gives the bytes of the file of the name, relative to the folder of the sceneries; false if it can't be read
+using FileReader = std::function<bool(std::string const &name, std::string &bytes)>;
+
+// what the launcher reads of the bytes of a file (launcher/scenery_scanner.cpp), the trainsets with the file given
+FileContents ReadText(std::string const &bytes, std::string_view file);
+// the index of the scenario, read through the reader. held: the files the packages of its maps hold. earlier: the index written
+// before, which gives the text of a file that can't be read any more. returns the empty string on success, the reason otherwise
+std::string Make(std::string const &scenario, FileReader const &read, std::vector<std::string> held, Index const *earlier, Index &result);
+// the file of the index of the scenario: source/<scenario without .scn>.scenario.eu07 in the folder of the sceneries
+std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
+// the index as its file holds it, and back. Parse() returns the empty string on success, the reason otherwise
+std::string Text(Index const &index);
+std::string Parse(std::string_view text, Index &result);
+// the file of the index written whole, and read. both return the empty string on success, the reason otherwise
+std::string Write(std::filesystem::path const &path, Index const &index);
+std::string Read(std::filesystem::path const &path, Index &result);
+
+} // namespace scenario_index

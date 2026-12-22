@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/MemCell.h"
 #include "world/RoadPoint.h"
 #include "world/Track.h"
+#include "world/worldimport.h"
 #include "world/worldlogiccache.h"
 #include "world/worldtiles.h"
 
@@ -35,7 +36,7 @@ namespace simulation {
 namespace {
 
 std::uint64_t region_of( glm::dvec3 const &Point ) {
-    return world_logic_cache::statement_region( Point.x, Point.z );
+    return LogicRegionOf( Point );
 }
 
 struct region_counts {
@@ -150,6 +151,15 @@ std::string logic_regions_report() {
         "region {}, one {}, more {} (at most {}); around the vehicles {} regions with {} of {} tracks ({:.1f}%)\n",
         regions.size(), largest, crossing.size(), events.none, events.one, events.more, events.most, around.size(), tracksaround, tracks,
         ( tracks > 0 ? 100.0 * static_cast<double>( tracksaround ) / static_cast<double>( tracks ) : 0.0 ) );
+}
+
+std::uint64_t LogicRegionOf( glm::dvec3 const &Point ) {
+
+    if( auto const *placement { world_geometry::session_scenery_placement() }; placement != nullptr ) {
+        auto const local { placement->locate( Point ) };
+        return world_logic_cache::statement_region( local.x, local.z );
+    }
+    return world_logic_cache::statement_region( Point.x, Point.z );
 }
 
 } // simulation

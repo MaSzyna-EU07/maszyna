@@ -208,11 +208,11 @@ TEST_CASE("keyboard bindings: saved and read back, they are the same, entries wi
 	REQUIRE(saved.loaded);
 	// every other entry without a description, the first one among them
 	bool clear{true};
-	for (auto &binding : saved.bindings())
+	for (auto &[command, setup] : saved.bindings())
 	{
 		if (clear)
 		{
-			std::get<std::string>(binding.second).clear();
+			std::get<std::string>(setup).clear();
 		}
 		clear = !clear;
 	}

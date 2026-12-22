@@ -71,7 +71,8 @@
 #define RAIN_CELLS_SSBO 34
 #define SNOW_WAKE_TEX 35
 #define EXPOSURE_SSBO 36
-#define PASS_BINDING_COUNT 37
+#define SNOW_CELLS_TEX 37
+#define PASS_BINDING_COUNT 38
 #define MATERIAL_TEXTURE_FIRST 0
 #define CL_CLUSTER_UBO 0
 #define CL_AABB_SSBO 1
@@ -123,6 +124,7 @@
 #define MAX_CLOUD_LAYERS 4
 #define FOG_HORIZON_SAMPLES 32
 #define WEATHER_GROUP_SIZE 8
+#define SNOW_GROUP_SIZE 8
 #define FOG_VOLUME_BIAS 10.000000
 #define INSTANCE_CULL_GROUP_SIZE 64
 #define INSTANCE_OFFSETS_GROUP_SIZE 1024
@@ -377,6 +379,12 @@ layout(std140, set = PASS_SET, binding = SCENE_UBO) uniform scene_ubo
 	vec4 wind_gust;
 	// the grass and the plants of the scenery in shades by their place, see gl::scene_ubs and plant_shade.glsl
 	vec4 vegetation;
+	// the insects of the glasses ahead of the camera and behind it along the vehicle of the wipers (mat_bugs_windscreen), see
+	// gl::scene_ubs
+	vec4 bugs_axis;
+	vec4 bugs_ends;
+	vec4 wiper_bugs_out_rear;
+	vec4 wiper_bugs_return_rear;
 };
 
 #ifndef LAYOUT_COMPUTE

@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenelayers.h"
 
 #include <algorithm>
+#include <atomic>
 #include <unordered_map>
 
 /*
@@ -55,6 +56,13 @@ bool &reading_ahead()
 {
 	thread_local bool ahead{false};
 	return ahead;
+}
+
+// the reader of the files that aren't on the disk (cParser::ReadStoredFiles()), set by the load and read by the parsers of any thread
+std::atomic<cParser::stored_file_reader> &storedFiles()
+{
+	static std::atomic<cParser::stored_file_reader> reader{nullptr};
+	return reader;
 }
 
 bool readWholeFile(std::filesystem::path const &Name, std::string &Buffer)
@@ -175,6 +183,11 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		else
 		{
 		mFailBit = false == readWholeFile(name, mBuffer);
+		if (auto const stored{storedFiles().load()}; true == mFailBit && stored != nullptr)
+		{
+			// not on the disk: the file the store keeps of it, if it keeps one
+			mFailBit = false == stored(Path + Stream, mBuffer);
+		}
 		if (false == mFailBit && load_cache::enabled())
 		{
 			// the copy for the cache only when there is one (a test run): normal play doesn't copy each file it reads
@@ -232,6 +245,17 @@ void cParser::ReadAhead(bool const Ahead)
 bool cParser::ReadingAhead()
 {
 	return reading_ahead();
+}
+
+void cParser::ReadStoredFiles(stored_file_reader const Reader)
+{
+	storedFiles() = Reader;
+}
+
+bool cParser::ReadStored(std::string const &Name, std::string &Bytes)
+{
+	auto const stored{storedFiles().load()};
+	return stored != nullptr && stored(Name, Bytes);
 }
 
 // destructor
@@ -1313,6 +1337,24 @@ std::string_view cParser::remainingTextSource(std::vector<std::string const *> *
 		return {};
 	}
 	return std::string_view{source->mBuffer}.substr(static_cast<std::size_t>(source->mPosition));
+}
+
+std::string_view cParser::remainingTextToSkip(std::vector<std::string const *> *Parameters) const
+{
+	if (m_replay != nullptr || (m_recorder != nullptr && (false == skipUnrecorded || m_recordDepth != 0)))
+	{
+		return {};
+	}
+	return remainingTextSource(Parameters);
+}
+
+void cParser::skipTextUnrecorded(std::size_t const Count, std::size_t const Lines, std::string_view const Endmark)
+{
+	skipText(Count, Lines, Endmark.size());
+	if (m_recorder != nullptr && m_recordDepth == 0)
+	{
+		recordToken(std::string{Endmark});
+	}
 }
 
 void cParser::skipText(std::size_t const Count, std::size_t const Lines, std::size_t const Tokenlength)

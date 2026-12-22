@@ -118,6 +118,7 @@ jobs:
             push|merge_group)
               case "$REF" in
                 refs/heads/staging|refs/heads/master) build "A push to staging or master, building." ;;
+                *) ;; # another branch: told by the files it changes, below
               esac
               # a new branch (before = zeros) or a merge group against staging, then master; a later push against the commit
               # before it
@@ -162,6 +163,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: windows-2022
+    # actions: read for the compiler cache of staging, which a push of another branch takes from staging's artifacts
+    permissions:
+      contents: read
+      actions: read
+    # the key of a compiler cache saved here, one output per variant, for the job ccache-cleanup
+    outputs:
+      ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
+      ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
     concurrency:
       group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ inputs.openvr && 'openvr' || 'standard' }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
@@ -239,9 +248,47 @@ jobs:
           copy /y lua51.dll "%RUNNER_TEMP%\lua51\" || exit /b 1
           echo %RUNNER_TEMP%\lua51>> "%GITHUB_PATH%"
 
+      # The compiler cache: ccache, which caches cl.exe compilations, those with the precompiled header (/Yc, /Yu)
+      # included, since 4.13. It needs the debug information in the object files (/Z7: MSVC_EMBEDDED_DEBUG_INFO, the
+      # linker still writes the PDB) and a generator which runs the compiler through it: Ninja (Multi-Config, so the
+      # files land in build/bin/<config> as with Visual Studio), in the environment of vcvars64.bat. Pinned, checked by
+      # the SHA-256 of the release.
+      - name: Install ccache
+        shell: pwsh
+        env:
+          CCACHE_VERSION: "4.14.4"
+          CCACHE_SHA256: e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "ccache.zip"
+          Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$env:CCACHE_VERSION/ccache-$env:CCACHE_VERSION-windows-x86_64.zip" -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $env:CCACHE_SHA256) { throw "ccache.zip: SHA-256 $hash, expected $env:CCACHE_SHA256" }
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "ccache-bin")
+          $dir = (Get-ChildItem (Join-Path $env:RUNNER_TEMP "ccache-bin") -Recurse -Filter ccache.exe | Select-Object -First 1).DirectoryName
+          Add-Content $env:GITHUB_PATH $dir
+          & (Join-Path $dir "ccache.exe") --version | Select-Object -First 1
+
+      # the MSVC toolset version is in the key: a new one in the runner image starts a cache of its own
+      - name: Compiler cache key
+        id: ccache-key
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $tools = (Get-Content "$vs\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt" -TotalCount 1).Trim()
+          if ($tools -notmatch '^[0-9.]+$') { throw "unexpected MSVC toolset version: $tools" }
+          "key=ccache-windows-${{ matrix.variant.suffix }}-msvc$tools" >> $env:GITHUB_OUTPUT
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache-restore
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+          github-token: ${{ github.token }}
+
       - name: Configure
         shell: pwsh
         env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
           # the channel the build goes out on, which its crash reports carry (version_info.h, crash.json)
           EU07_BUILD_CHANNEL: ${{ github.ref == 'refs/heads/master' && 'release' || github.ref == 'refs/heads/staging' && 'staging' || startsWith(github.ref, 'refs/tags/') && 'rc' || github.event_name == 'pull_request' && 'pr' || 'branch' }}
         run: |
@@ -255,19 +302,74 @@ jobs:
           if ('${{ inputs.openvr }}' -eq 'true') {
             $vrFlags = @('-DWITH_OPENVR=ON')
           }
-          cmake -S . -B build `
-            -G "Visual Studio 17 2022" `
-            -A x64 `
+
+          # the CMake of the runner, not the one of Visual Studio which vcvars64.bat puts on PATH
+          $cmake = (Get-Command cmake).Source
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "env:$($Matches[1])" -Value $Matches[2] }
+          }
+          Write-Host "Ninja: $((Get-Command ninja).Source)"
+
+          & $cmake -S . -B build `
+            -G "Ninja Multi-Config" `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
+            -DMSVC_EMBEDDED_DEBUG_INFO=ON `
+            -DENABLE_MCC=OFF `
             "-DPython3_ROOT_DIR=$pythonRoot" `
             @vrFlags `
             ${{ matrix.variant.cmake_flags }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # the objects of one build with their debug information (/Z7) and the precompiled headers have to fit
       - name: Build
         shell: pwsh
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 5G
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
         run: |
-          cmake --build build `
+          $cmake = (Get-Command cmake).Source
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { Set-Item -LiteralPath "env:$($Matches[1])" -Value $Matches[2] }
+          }
+          ccache --zero-stats
+          & $cmake --build build `
             --config $env:CONFIG_WIN `
             --parallel
+          $code = $LASTEXITCODE
+          ccache --show-stats
+          exit $code
+
+      - name: Save the compiler cache
+        id: ccache-save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+
+      # for the job ccache-cleanup, which deletes the older caches of this branch and variant
+      - name: Pass on the saved compiler cache key
+        id: ccache-saved
+        if: ${{ !cancelled() && steps.ccache-save.outputs.saved-key != '' }}
+        shell: pwsh
+        env:
+          KEY: ${{ steps.ccache-save.outputs.saved-key }}
+        run: |
+          "${{ matrix.variant.suffix }}=$env:KEY" >> $env:GITHUB_OUTPUT
+
+      # eu07-package ships beside the game (tools/package): a program of the window, whose output goes into the pipe
+      - name: Check eu07-package
+        shell: pwsh
+        run: |
+          & "build/bin/$env:CONFIG_WIN/eu07-package.exe" --help | Out-Host
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Copy shaders and translations
         shell: pwsh
@@ -525,7 +627,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           if (-not $exe) { throw "the simulator's executable isn't in $bin" }
           $work = Join-Path $env:RUNNER_TEMP 'crashtest'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
@@ -597,7 +699,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fatal'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
@@ -624,7 +726,7 @@ jobs:
         shell: pwsh
         run: |
           $bin = Resolve-Path "build/bin/$env:CONFIG_WIN"
-          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen' } | Select-Object -First 1
+          $exe = Get-ChildItem $bin -Filter 'eu07*.exe' | Where-Object { $_.Name -notmatch 'starter|unit_tests|treegen|package' } | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'crashtest-fastfail'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:EU07_LAUNCHER = 'ci-crashtest'
@@ -814,8 +916,12 @@ jobs:
     needs: changes
     if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-24.04
+    # actions: read for the compiler cache of staging, which a push of another branch takes from staging's artifacts
+    permissions:
+      contents: read
+      actions: read
     # the key of a compiler cache saved here, one output per variant (a matrix job's outputs are shared by its legs):
-    # the job linux-ccache-cleanup deletes the older ones, so this job needs no write access
+    # the job ccache-cleanup deletes the older ones, so this job needs no write access
     outputs:
       ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
       ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
@@ -919,29 +1025,28 @@ jobs:
           cmake --version
           python --version
 
-      # The compiler cache (ccache), one per variant. Only the runs on staging and master save it (the step after the
-      # build) and delete their older ones; a pull request takes the newest one of its variant, and so recompiles just
-      # what it changed. A pull request can read the caches of its base branch and of the default branch, not those of
-      # other pull requests. A push of another branch can read only master's, so it hits only as far as the branch
-      # still matches master.
+      # The compiler cache (ccache), one per variant: see .github/actions/ccache-restore and ccache-save.
       # The compiler version is in the key, so a new GCC of the runner image starts a cache of its own, with no
       # fallback to the cache of the old one, which ccache couldn't use (the compiler is part of its hash).
       - name: Compiler cache key
         id: ccache-key
-        run: echo "gcc=$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
+        run: echo "key=ccache-linux-${{ matrix.variant.suffix }}-gcc$(g++ -dumpfullversion)" >> "$GITHUB_OUTPUT"
 
       - name: Restore the compiler cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/ccache-restore
         with:
+          key: ${{ steps.ccache-key.outputs.key }}
           path: ${{ runner.temp }}/ccache
-          key: ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-${{ github.sha }}
-          restore-keys: |
-            ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-
+          github-token: ${{ github.token }}
 
+      # The size has to hold the objects of one whole build, debug information included (-g: the crash handler's
+      # stack is read with addr2line on the shipped file), and the precompiled headers. With 500M the cache was full
+      # half-way through a build and evicted what it had just stored (620 cleanups, 13.7% hits on staging on 2026-12-21:
+      # no more than the files of the libraries built without the precompiled header).
       - name: Configure
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 500M
+          CCACHE_MAXSIZE: 3G
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
@@ -964,7 +1069,7 @@ jobs:
       - name: Build
         env:
           CCACHE_DIR: ${{ runner.temp }}/ccache
-          CCACHE_MAXSIZE: 500M
+          CCACHE_MAXSIZE: 3G
           CCACHE_BASEDIR: ${{ github.workspace }}
           # the game and eu07_core use a precompiled header (stdafx.h): ccache caches such compilations only with
           # this sloppiness, else it compiles every file in full
@@ -977,25 +1082,25 @@ jobs:
 
       - name: Save the compiler cache
         id: ccache-save
-        if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/master') }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
         with:
+          key: ${{ steps.ccache-key.outputs.key }}
           path: ${{ runner.temp }}/ccache
-          key: ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-${{ github.sha }}
 
-      # for the job linux-ccache-cleanup, which deletes the older caches of this branch and variant
+      # for the job ccache-cleanup, which deletes the older caches of this branch and variant
       - name: Pass on the saved compiler cache key
         id: ccache-saved
-        if: ${{ !cancelled() && steps.ccache-save.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ccache-save.outputs.saved-key != '' }}
         env:
-          KEY: ccache-linux-${{ matrix.variant.suffix }}-gcc${{ steps.ccache-key.outputs.gcc }}-${{ github.sha }}
+          KEY: ${{ steps.ccache-save.outputs.saved-key }}
         run: echo "${{ matrix.variant.suffix }}=$KEY" >> "$GITHUB_OUTPUT"
 
       # the build copies the shared libraries next to the game (CMake_modules/bundle_runtime_libs.cmake) and the
       # game looks for them there first ($ORIGIN): each one it loads from outside build/bin has to be one of the system
       - name: Check the bundled libraries
         run: |
-          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' -perm -u+x | head -n 1)"
+          GAME="$(find build/bin -maxdepth 1 -type f -name 'eu07*' ! -name 'eu07-package' -perm -u+x | head -n 1)"
           test -n "$GAME"
           echo "Game: $GAME"
           readelf -d "$GAME" | grep -E 'R(UN)?PATH'
@@ -1014,6 +1119,16 @@ jobs:
               exit 1
             fi
           done < build/bin/bundled_libs.txt
+
+      # eu07-package ships beside the game (tools/package) and runs from its folder as the game does
+      - name: Check eu07-package
+        run: |
+          ldd build/bin/eu07-package
+          if ldd build/bin/eu07-package | grep -q 'not found'; then
+            echo "::error::eu07-package needs a library that is neither bundled nor in the system"
+            exit 1
+          fi
+          build/bin/eu07-package --help
 
       - name: Prepare Linux Python environment
         run: |
@@ -1065,6 +1180,12 @@ jobs:
     if: needs.changes.outputs.build == 'true' && needs.changes.outputs.macos == 'true'
     runs-on: macos-26
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    # the key of a compiler cache saved here, for the job ccache-cleanup
+    outputs:
+      ccache-key: ${{ steps.ccache-save.outputs.saved-key }}
     concurrency:
       group: ${{ github.workflow }}-macos-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
@@ -1079,8 +1200,22 @@ jobs:
       # openal-soft rather than the OpenAL of the system, which has none of the SOFT extensions the game uses; rapidjson
       # for discord-rpc; vulkan-loader and molten-vk are loaded at run time and go into MaSzyna.app
       - name: Install macOS dependencies
-        run: brew install ninja libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
+        run: brew install ninja ccache libpng libsndfile openal-soft molten-vk vulkan-loader python@3.14 luajit libserialport rapidjson
 
+      # the compiler cache (ccache): see .github/actions/ccache-restore. The version of Apple's Clang is in the key
+      - name: Compiler cache key
+        id: ccache-key
+        run: echo "key=ccache-macos-arm64-clang$(clang -dumpversion)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the compiler cache
+        uses: ./.github/actions/ccache-restore
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
+          github-token: ${{ github.token }}
+
+      # Clang writes the time into a precompiled header and checks it when the header is used, unless -fno-pch-timestamp:
+      # a header restored by ccache would be newer than the time it carries
       - name: Configure
         run: |
           PYTHON="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14"
@@ -1094,6 +1229,9 @@ jobs:
             -DWITH_OPENVR=OFF \
             -DWITH_CRASHPAD=OFF \
             -DUSE_LTO=OFF \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_FLAGS="-Xclang -fno-pch-timestamp" \
             -DPython3_EXECUTABLE="$PYTHON/bin/python3.14" \
             -DPython3_INCLUDE_DIR="$PYTHON/include/python3.14" \
             -DPython3_LIBRARY="$PYTHON/lib/libpython3.14.dylib"
@@ -1103,7 +1241,25 @@ jobs:
 
       # the unit tests run at the end of the build
       - name: Build
-        run: cmake --build build --parallel "$(sysctl -n hw.ncpu)"
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_MAXSIZE: 3G
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+        run: |
+          ccache --zero-stats
+          status=0
+          cmake --build build --parallel "$(sysctl -n hw.ncpu)" || status=$?
+          ccache --show-stats
+          exit $status
+
+      - name: Save the compiler cache
+        id: ccache-save
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/ccache-save
+        with:
+          key: ${{ steps.ccache-key.outputs.key }}
+          path: ${{ runner.temp }}/ccache
 
       - name: Make MaSzyna.app
         run: cmake --build build --target macos_package
@@ -1121,14 +1277,15 @@ jobs:
           retention-days: 14
 
 
-  # a cache can't be written over, so every save of the linux job is a new key of up to 0.5 GB. the older ones of the
-  # branch and variant (of any GCC) go right after it, or they'd fill the 10 GB of the repository and push out the
-  # small caches (audio-dlls-*, apt-*). only the caches created before the one saved go: when two runs of a branch end
-  # together, the one which saved later keeps its cache. a failed delete only leaves the old cache to the eviction
-  linux-ccache-cleanup:
-    name: Linux / delete the older compiler caches
-    needs: linux
-    if: ${{ !cancelled() && (needs.linux.outputs.ccache-key-avx2 != '' || needs.linux.outputs.ccache-key-noavx2 != '') }}
+  # a cache can't be written over, so every save of a build job is a new key of up to a few GB. the older ones of the
+  # branch and variant (of any compiler version) go right after it, or they'd fill the 10 GB of the repository and push
+  # out the small caches (audio-dlls-*, apt-*). only the caches created before the one saved go: when two runs of a
+  # branch end together, the one which saved later keeps its cache. a failed delete only leaves the old cache to the
+  # eviction
+  ccache-cleanup:
+    name: Delete the older compiler caches
+    needs: [linux, windows, macos]
+    if: ${{ !cancelled() && (needs.linux.outputs.ccache-key-avx2 != '' || needs.linux.outputs.ccache-key-noavx2 != '' || needs.windows.outputs.ccache-key-avx2 != '' || needs.windows.outputs.ccache-key-noavx2 != '' || needs.macos.outputs.ccache-key != '') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -1137,7 +1294,10 @@ jobs:
       - name: Delete the older compiler caches
         env:
           GH_TOKEN: ${{ github.token }}
-          SAVED: ${{ needs.linux.outputs.ccache-key-avx2 }} ${{ needs.linux.outputs.ccache-key-noavx2 }}
+          SAVED: >-
+            ${{ needs.linux.outputs.ccache-key-avx2 }} ${{ needs.linux.outputs.ccache-key-noavx2 }}
+            ${{ needs.windows.outputs.ccache-key-avx2 }} ${{ needs.windows.outputs.ccache-key-noavx2 }}
+            ${{ needs.macos.outputs.ccache-key }}
         run: |
           # the ids of the caches created before the one saved (env.KEEP); none when it isn't listed. the times are
           # compared as numbers, as their fractions of a second can have any number of digits
@@ -1147,8 +1307,8 @@ jobs:
             | if $saved == null then empty else ($saved | t) as $at | .[] | select((.createdAt | t) < $at) | .id end'
           for KEEP in $SAVED; do
             export KEEP
-            # the key without its GCC version and commit: ccache-linux-<variant>-
-            prefix="${KEEP%%-gcc*}-"
+            # the key without its compiler version and commit: ccache-<system>-<variant>-
+            prefix="$(printf '%s' "$KEEP" | cut -d- -f1-3)-"
             gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$prefix" --limit 100 \
               --json id,key,createdAt --jq "$older" |
             while read -r id; do

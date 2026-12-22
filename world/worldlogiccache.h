@@ -141,6 +141,9 @@ bool insert_noting(Table_ &Table, Item_ *Item, bool const Noting, Repeated_ cons
 std::vector<std::vector<std::uint64_t>> bound_regions(statement_table const &Table);
 // the regions with all those bound to any of them by repeated names, sorted, each once. none (0) is left out
 std::vector<std::uint64_t> with_bound_regions(statement_table const &Table, std::vector<std::uint64_t> Regions);
+// the regions to load for the launches of events kept until their regions load (event_manager::launch_deferred()): the regions of the
+// launches with the regions bound to them, those of them which still wait (Waiting), sorted
+std::vector<std::uint64_t> LaunchRegions(statement_table const &Table, std::vector<std::uint64_t> Launched, std::map<std::uint64_t, std::vector<std::size_t>> const &Waiting);
 // the region of the consist of the vehicle of the name among the parked vehicles of the table; none (0) for a vehicle which isn't
 // one of them
 std::uint64_t parked_vehicle_region(statement_table const &Table, std::string_view Name);
@@ -264,9 +267,15 @@ struct segment {
 	// where on the tape recorded whole the include opened whose statements the shared segment holds, all of them and nothing else:
 	// split_tape() sets it, for the key to be given by the include noted there. npos for a segment which isn't such
 	std::size_t opening{static_cast<std::size_t>(-1)};
+	// a shared segment whose tape is left in its file until a statement of it is replayed (read_split(), ReadSegment()): the file, and
+	// the size of the tape. empty and 0 while the tape is held or mapped
+	std::string stored;
+	std::size_t unread{0};
 
 	// the bytes of the tape held in memory or mapped
 	std::string_view bytes() const;
+	// the size of the tape, read or not
+	std::size_t Size() const;
 };
 // a shared segment of more bytes than this is read from the cache into a temporary file and mapped, rather than held in memory
 inline constexpr std::size_t mapped_segment_minimum{64u * 1024u * 1024u};
@@ -360,6 +369,8 @@ struct load_settings {
 	bool file_binary_terrain{false};
 	// world.planet: the scenery is placed on a planet, which puts its nodes, and so the regions of its statements, elsewhere
 	bool planet{false};
+	// and where on the planet (world_geometry::PlacementKey(), the body, the anchor and the //$g line of the scenery): empty on the plane
+	std::string planetPlacement;
 	// world.terrain: the shapes are left off the tape, as the cache of the shapes of the scenario holds them
 	bool terrain{false};
 	// the setting which leaves out the fixed trackbeds of the switches (CreateSwitchTrackbeds): with world.terrain the shapes it leaves
@@ -374,6 +385,9 @@ struct load_settings {
 	bool includedSbt{false};
 	// treegenx.classic: the classic trees of tree.inc and the like are read as trees of TreeGenX (world/trees/treeclassic.h)
 	bool classicTrees{false};
+	// test.noassets: the geometry a test run without the assets passes over (the shapes, the lines, the 3d terrain, the decoration) is
+	// on the tape only by its end mark, so a load with the assets can't replay the tape: the cache has a name of its own (file_name())
+	bool noAssets{false};
 	std::string prepend;
 	std::string trainset_overrides;
 };
@@ -385,9 +399,10 @@ std::uint64_t settings_hash(load_settings const &Settings);
 // marks Rainsted puts ahead stay, as a scenario written with them holds other trainsets and another time than the one without.
 // Chosentrainsets: the trainsets chosen in the launcher stand in for those of the scenario (load_settings::trainset_overrides); the
 // cache is then .trainsets.logic.eu07, one file for any such choice, so that a choice doesn't write over the cache of the scenario
-// as it comes
-std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false);
-// the cache of the scenario file loaded with the settings: with the trainsets chosen in the launcher if the settings hold any
+// as it comes. Noassets: the cache of a test run without the assets (load_settings::noAssets), .noassets.logic.eu07
+std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, bool Chosentrainsets = false, bool Noassets = false);
+// the cache of the scenario file loaded with the settings: with the trainsets chosen in the launcher if the settings hold any, and of a
+// test run without the assets if the settings say so
 std::string file_name(std::string const &Sceneryfolder, std::string const &Scenariofile, load_settings const &Settings);
 
 // FNV-1a, 64 bits
@@ -404,10 +419,15 @@ std::uint64_t files_hash(std::vector<std::string> const &Files);
 // the hash of the engine's layout of the cache: the version of the build, as the way the loader reads its tokens may change with it
 std::uint64_t engine_hash(std::string_view Version);
 
-// the stamp of a file the parser read: its size, the time of its last change and the hash of its bytes (FNV-1a); all ones in each
+// FNV-1a of the bytes with each "\r\n" as "\n" (as world_source::LfLineEnds() has them): the hash of a file a stamp holds, so that a
+// checkout with the other line ends (the scenery files of the SVN are svn:eol-style native) has the same
+std::uint64_t text_hash(std::string_view Bytes);
+
+// the stamp of a file the parser read: its size, the time of its last change and the hash of its text (text_hash()); all ones in each
 // for a file that isn't there, all zeros for a name left empty, that of a text the program made. a file is as stamped when its size
-// is the same and its time too, or, the time being another, its bytes hash the same: an install by Steam or GOG, or a copy, doesn't
-// keep the times of the files, so a cache shipped in a release package is checked by the bytes of its files
+// is the same and its time too, or, the time being another, its text hashes the same: an install by Steam or GOG, or a copy, doesn't
+// keep the times of the files, so a cache shipped in a release package is checked by the text of its files. a stamp made before
+// 21.12.2026 holds the hash of the bytes (fnv1a()), which is taken too
 struct file_stamp {
 	std::uint64_t size{0};
 	std::uint64_t time{0};
@@ -418,10 +438,13 @@ struct file_stamp {
 inline constexpr std::uint32_t stamps_tag{world_cache::four_cc('S', 'T', 'M', 'P')};
 // the stamps of the files, in their order; each file is read whole
 std::vector<file_stamp> stamp_files(std::vector<std::string> const &Files);
-// whether the file is as stamped: a size of its own makes it changed without reading it, as the time of the stamp makes it the same;
-// with another time it's read and hashed, unless the memo of the stamps has the hash of its bytes at this size and time
+// whether the stamp is that of the bytes: of their size, and of their text or, made before 21.12.2026, of the bytes themselves
+bool stamp_of(file_stamp const &Stamp, std::string_view Bytes);
+// whether the file is as stamped: the size and the time of the stamp make it the same; otherwise it's read and hashed, unless the
+// memo of the stamps has the hashes of its bytes at this size and time. its text the same is enough at any size (the line ends of
+// another checkout), the bytes the same at the size of the stamp
 bool stamp_current(std::string const &Name, file_stamp const &Stamp);
-// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hash of the bytes of each file
+// the memo of the stamps, a file of the player's own (user_cache_path): the size, the time and the hashes of the bytes of each file
 // stamp_current() had to hash, by its full name, so that the next check of a cache installed with other times than its stamps (by
 // Steam, GOG or an update) takes the hash from it rather than reading the file again. read when a check first needs it, written by
 // sources_current() when a check added to it. one that isn't there or doesn't read whole is as empty; an empty name (the default)
@@ -431,8 +454,10 @@ void use_stamp_memo(std::filesystem::path File);
 // which a copy doesn't keep) and the settings. names left empty are skipped
 std::uint64_t source_hash(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings);
 // whether the files and the settings are those of the source hash: the stamps make the hash with the settings, and each file is as
-// its stamp says. returns the empty string if so, the reason why not otherwise
-std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source);
+// its stamp says. returns the empty string if so, the reason why not otherwise. AbsentStamped: a file that isn't there counts as
+// stamped, as the cache is its only source (world.binary.standalone, docs/world-format-eu07.md, section 10, E3 (a)); a file that is
+// there is checked all the same
+std::string sources_current(std::vector<std::string> const &Files, std::vector<file_stamp> const &Stamps, load_settings const &Settings, std::uint64_t Source, bool AbsentStamped = false);
 
 // writes the cache of the tape (its bytes, and the names of the files it was recorded from), through a temporary file. returns the
 // empty string on success, the reason of the failure otherwise
@@ -513,10 +538,19 @@ struct StatementToReplay {
 // the statement of the index: from the statements kept for a load by regions once there are any (KeepStatements()), from the table
 // otherwise; nothing for an index neither holds
 std::optional<StatementToReplay> ToReplay(statement_table const &table, KeptStatements const &kept, std::vector<segment> const &segments, std::size_t index);
-// reads the split cache of a scenario with the files of its shared segments, if all are there and current. a shared segment larger
-// than mapped_segment_minimum is unpacked into a temporary file next to its own and mapped (segment::mapped). returns the empty
-// string when the statements can be replayed, the reason why not otherwise
-std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements);
+// reads the split cache of a scenario, if the files of all its shared segments are there and current. the tapes of the shared segments
+// stay in their files (segment::stored), each checked by its header and the CRC of its blocks, until ReadSegment() reads it; the names
+// of the files of their tapes come from the cache. returns the empty string when the statements can be replayed, the reason why not
+// otherwise. AbsentStamped: as for sources_current()
+std::string read_split(std::string const &Filename, std::string const &Sceneryfolder, std::uint64_t Engine, load_settings const &Settings, std::vector<segment> &Segments, statement_table &Statements,
+                       bool AbsentStamped = false);
+// reads the tape of a shared segment read_split() left in its file (segment::stored), checked against its name and size. a tape larger
+// than mapped_segment_minimum, or any with Mapped, is unpacked into a temporary file next to its own and mapped (segment::mapped).
+// nothing for a segment whose tape is there. returns the empty string when the tape is there, the reason why not otherwise
+std::string ReadSegment(segment &part, std::uint64_t engine, bool mapped);
+// lets go of the tape of a shared segment, which stays in its file for ReadSegment() to read again; nothing for a segment of the
+// scenario, whose tape is in the cache of the scenario
+void LetGoOfSegment(segment &part);
 
 // the includes of a split cache which a load of another version of its scenario file takes over: its segments (the tapes only of the
 // shared ones which hold an include whole, segment::include, mapped), the statements of its table (their places on the tapes of the

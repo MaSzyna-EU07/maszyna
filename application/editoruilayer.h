@@ -136,6 +136,13 @@ class editor_ui : public ui_layer
 	void set_file_actions(std::function<void()> Save, std::function<void()> Export);
 	// "Drive the nearest vehicle" of the File menu (Shift+F11)
 	void set_drive_action(std::function<void()> Drive) { m_drive = std::move(Drive); }
+	// "Export to .scn" of the File menu, shown while the maps of the scenery are read from the packages of the world source: whether
+	// they are, and the export
+	void set_export_scn_action(std::function<bool()> Available, std::function<void()> Export)
+	{
+		m_exportscnavailable = std::move(Available);
+		m_exportscn = std::move(Export);
+	}
 	void set_new_scenery(std::function<void()> New) { m_newscenery = std::move(New); }
 	void set_open_scenery(std::function<void()> Open) { m_openscenery = std::move(Open); }
 	void set_memcell_focus(std::function<void(scene::basic_node *)> Focus) { m_memcellspanel.focus = std::move(Focus); }
@@ -233,6 +240,10 @@ class editor_ui : public ui_layer
 	// and its window closed. under the main menu and clear of the islands, and after the main window changed its size (windowed
 	// and full screen) the window goes back to the middle of the free view. while it is being dragged it is left alone
 	static void keep_title_reachable(char const *Name);
+	// a floating window shown for the first time, with no place of its own kept in imgui.ini nor given by its code, goes into the
+	// middle of the free part of the 3d view (between the islands, or between the docked windows), where it covers the least of
+	// the other floating windows, and no larger than that part. moved afterwards, it is kept where it was put
+	static void place_new_windows();
 	static drawer shown_drawer()
 	{
 		return m_drawer;
@@ -355,6 +366,8 @@ class editor_ui : public ui_layer
 	std::function<void()> m_save;
 	std::function<void()> m_export;
 	std::function<void()> m_drive;
+	std::function<bool()> m_exportscnavailable;
+	std::function<void()> m_exportscn;
 	std::function<void()> m_newscenery;
 	std::function<void()> m_openscenery;
 	brush_object_list m_brushobjects;

@@ -154,6 +154,11 @@ struct global_settings {
     // reaches as far as the nodes do instead of ending at +-250 km from its zero, where the nodes beyond were left out (shapes, lines,
     // events) or put into the sections at the edge. on by default; world.binary no: nothing is written and nothing changes
     bool world_binary{ true };
+    // world.binary.standalone: with world.binary, a source file of the logic cache that isn't there counts as stamped, as the cache is
+    // its only source, so a scenery whose map files (.scm, .inc) aren't there loads from its cache (docs/world-format-eu07.md, section
+    // 10, E3 (a)); a file that is there still has to match its stamp. off by default: then a file that isn't there makes the cache out
+    // of date, as before
+    bool world_binary_standalone{ false };
     // world.terrain: with world.binary, the triangles of the scenery (the terrain files _ter.scm and .txtf, the 3d terrain and every other
     // shape) are kept welded in the cache of the shapes of the scenario (<scenario>.shapes.eu07, scene/shapeblocks.h) with what places
     // them, rather than on the tape of the logic or in the binary terrain files (.sbt, .btf), which are neither read nor written then;
@@ -185,6 +190,12 @@ struct global_settings {
     // as it is, and the logic cache (world.binary) isn't used. off by default, and without a package or with one out of date: then the
     // includes are read from their files, as always
     bool world_source{ false };
+    // world.source.read: without world.source, a scenario one of whose include directives opens a file with a package of the source it can
+    // read (scenery/source/, world_source::IncludesPackages()) is read as with world.source: its maps from the packages which stand for
+    // its text and are current, or whose map files aren't there (stage E3, as with world.binary.standalone), and a file it reads as a file
+    // from its stored file when it isn't there. the scenarios without such a package load as before, and the editor reads the maps whose
+    // files are gone and the stored files with it. on by default; off: the packages are read only with world.source, as before
+    bool world_source_read{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn
@@ -462,12 +473,7 @@ struct global_settings {
     float VehicleVolume{ 1.0f };
     float EnvironmentPositionalVolume{ 1.0f };
     float EnvironmentAmbientVolume{ 1.0f };
-    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it, and rings under the wheels of a near train
-    double RailSingingVolume{ 0.45 }; // sound.railsinging.volume: the overall volume of the singing of the rails
-    double RailSingingRange{ 1500.0 }; // sound.railsinging.range: m, the farthest along the rails a train is heard from
-    double RailSingingFull{ 100.0 }; // sound.railsinging.full: m, from here in a train is heard in full
-    double RailSingingDecay{ 0.02 }; // sound.railsinging.decay: dB/m, what the rail itself takes on the way
-    double RailSingingNearBoost{ 6.0 }; // sound.railsinging.nearboost: dB, the wheels of a train heard from 7.5 m louder by this than the rail by the listener a train in full gives
+    bool RailSinging{ true }; // sound.railsinging: the rail by the listener hisses with the trains coming along it
     int audio_max_sources = 30;
     std::string AudioRenderer;
     bool AudioAsyncLoad{ true }; // sound files are decoded by worker threads; no decodes them on the thread which loads the scenery
@@ -600,6 +606,10 @@ struct global_settings {
 	// roads too. no (the default, as the traffic of the sceneries doesn't give way at the junctions and would wreck there):
 	// they pass through each other there, as before
 	bool collisionsRoadJunctions = false;
+	// physics.collisions.road.yield: with physics.collisions new and physics.collisions.road, the AI of a road vehicle waits short
+	// of a level crossing while a rail vehicle is on it or comes within 30 s (vehicle/crossingyield.h). no: it drives on over the
+	// crossing whatever comes, as before
+	bool collisionsRoadYield = true;
 	// the buffer stops at the free ends of rail tracks (physics.bufferstops in eu07.ini, physics/bufferstop.h), with
 	// physics.collisions new: marked, the ends the scenery marks with the attribute bufferstop1 / bufferstop2 of the
 	// track; auto, those and the ends with a model of a stop placed at them; off, none. any other end keeps the
@@ -849,6 +859,11 @@ struct global_settings {
     // with gfx_shadow_sdsm: how the distances between the nearest and the farthest pixel are split between the cascades,
     // 0: in equal lengths, 1: in equal ratios
     float gfx_shadow_sdsm_split { 0.9f };
+    // the far cascades of the sun shadows (all but the nearest) are drawn every this many frames at least, taking turns, and
+    // in between only when the map drawn last no longer holds the slice of the view of the cascade; 1: every cascade every frame
+    int gfx_shadow_cascade_interval { 2 };
+    // the models smaller than this many texels of the map of a cascade of the sun shadows (radius) cast no shadow in it; 0: all
+    float gfx_shadow_smallcasters { 0.f };
 
     // sky light and exposure of the opengl 4.6 renderer. the switches can also be changed at run time in the debug window
     // "Sky and exposure"; the scales are multipliers of the calibrated defaults (1 = as calibrated)
@@ -957,11 +972,11 @@ struct global_settings {
     // the volumetric fog
     int gfx_skyvisibility { 2 };
     // the snow lying on the scenery (environment/snowcover.h): 0 none, 1 on the surfaces only, 2 with the drifts as a surface of their own
-    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 renderer.
+    // over the ground around the camera, worked out from the maps of gfx_skyvisibility (none without them); in the opengl 4.6 and the vulkan renderers.
     // none by default: the existing sceneries look as they did until the player turns it on
     int gfx_snow { 0 };
     // gfx.wetsurfaces: the surfaces in the open darker and glossier where wet, glassy where iced, as the weather leaves the rails
-    // (environment/railsurface.h); in the opengl 4.6 renderer. off by default, as gfx_snow
+    // (environment/railsurface.h); in the opengl 4.6 and the vulkan renderers. off by default, as gfx_snow
     bool gfx_wetsurfaces { false };
     // gfx.snow.wake: the cloud of snow the vehicles throw up going through the loose snow on the tracks (vehicle/snowwake.h); only
     // with gfx.snow and physics.snow on. 0 (no): none; 1 (medium): the haze of the snow in the fog of the main view on a coarser
@@ -1072,7 +1087,7 @@ struct global_settings {
     float gfx_clouds_shadows_range { 16000.f };
     // the clouds and the cells of the fog volume the scenery hid in the last frame aren't worked out anew (the vulkan renderer)
     bool gfx_weather_occlusion { true };
-    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones (the vulkan renderer)
+    // a quarter of the pixels of the clouds of the main view is marched a frame, the image made of the last ones
     bool gfx_clouds_interleave { true };
     // stars from the catalogue, and their brightness
     bool gfx_stars { true };

@@ -177,7 +177,7 @@ std::vector<PieceOnTrack> piecesOnPaths(std::vector<segment_data> const &Pieces)
 		if (track == nullptr || track->m_editorremoved)
 			continue;
 		for (auto const &lying : piecesOnTrack(Pieces, *track))
-			found.push_back({lying.piece, track, lying.path, lying.reversed});
+			found.emplace_back(lying.piece, track, lying.path, lying.reversed);
 	}
 	return found;
 }
@@ -525,10 +525,12 @@ std::vector<sweep_node *> editor_mode::sweeps_near(TTrack const &Track) const
 		for (auto const &piece : definition.pieces)
 		{
 			bezier const curve{piece};
-			for (int k = 0; k <= 8 && false == close; ++k)
+			for (int k = 0; k <= 8; ++k)
 			{
 				auto const point{curve.point(k / 8.0)};
 				close = std::ranges::any_of(points, [&](glm::dvec3 const &Other) { return plan_distance(point, Other) < kSweepNear; });
+				if (close)
+					break;
 			}
 			if (close)
 				break;
@@ -553,8 +555,7 @@ bool editor_mode::sweep_press_at(glm::dvec3 const &Point, bool const Anywhere)
 	sweep_measure();
 	if (tool.model_length <= 0.0)
 		return false;
-	auto *track{selected_track()};
-	if (track != nullptr && track->eType == tt_Switch && track->m_paths.size() > 1 && tool.curve_pieces.size() == 1)
+	if (auto *track{selected_track()}; track != nullptr && track->eType == tt_Switch && track->m_paths.size() > 1 && tool.curve_pieces.size() == 1)
 	{
 		auto const nearest{nearestPath(track, Point)};
 		tool.curve = {track->m_paths[nearest]};
@@ -643,7 +644,7 @@ void editor_mode::sweeps_captured(TTrack const &Track)
 		if (sweep == nullptr || sweep->m_editorremoved)
 			continue;
 		for (auto const &lying : piecesOnTrack(sweep->definition().pieces, Track))
-			if (std::none_of(m_sweep_links.begin(), m_sweep_links.end(), [&](sweep_link const &Link) { return Link.sweep == sweep && Link.piece == lying.piece; }))
+			if (std::ranges::none_of(m_sweep_links, [&](sweep_link const &Link) { return Link.sweep == sweep && Link.piece == lying.piece; }))
 				m_sweep_links.emplace_back(sweep, lying.piece, const_cast<TTrack *>(&Track), lying.path, lying.reversed);
 	}
 }
@@ -663,7 +664,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 	std::vector<std::pair<sweep_node *, sweep_node::state>> states;
 	for (auto const &link : m_sweep_links)
 	{
-		if (link.track == nullptr || link.track->m_editorremoved || link.sweep->m_editorremoved || std::find(Tracks.begin(), Tracks.end(), link.track) == Tracks.end() ||
+		if (link.track == nullptr || link.track->m_editorremoved || link.sweep->m_editorremoved || std::ranges::find(Tracks, link.track) == Tracks.end() ||
 		    link.path >= static_cast<int>(link.track->m_paths.size()))
 			continue;
 		auto entry{std::ranges::find_if(states, [&](auto const &State) { return State.first == link.sweep; })};
@@ -1113,11 +1114,10 @@ struct PathSearch
 	{
 		if (glm::distance(Candidate.points[segment_data::point::start], end) > 0.05)
 			return std::nullopt;
-		if (std::any_of(taken.begin(), taken.end(), [&](segment_data const &Piece) { return same_piece(Piece, Candidate) || same_piece(Piece, reversed(Candidate)); }))
+		if (std::ranges::any_of(taken, [&](segment_data const &Piece) { return same_piece(Piece, Candidate) || same_piece(Piece, reversed(Candidate)); }))
 			return std::nullopt;
 		bezier const curve{Candidate};
-		auto const turn{glm::dot(heading, flat(curve.first(0.0)))};
-		if (turn < 0.5)
+		if (auto const turn{glm::dot(heading, flat(curve.first(0.0)))}; turn < 0.5)
 			return std::nullopt;
 		auto nearest{std::numeric_limits<double>::max()};
 		for (int k = 0; k <= 32; ++k)
@@ -1144,7 +1144,7 @@ struct PathSearch
 std::optional<segment_data> path_beyond(segment_data const &Edge, std::vector<segment_data> const &Taken, glm::dvec3 const &Target)
 {
 	PathSearch search{Edge.points[segment_data::point::end], flat(bezier{Edge}.first(1.0)), Taken, Target, {}, std::numeric_limits<double>::max()};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || track->eType == tt_Table || false == editor_track::is_supported(*track))
 			continue;
@@ -1208,9 +1208,9 @@ double lengthen(sweep_node::state &State, bool const Atend, glm::dvec3 const &Ta
 bool reach_to(sweep_node &Line, sweep_node::state &State, glm::dvec3 const &Point, bool const Atend)
 {
 	auto grown{false};
-	for (int i = 0; i < 200 && past_end(State, Point, Atend); ++i)
+	for (int i = 0; i < 200; ++i)
 	{
-		if (lengthen(State, Atend, Point) <= 0.0)
+		if (false == past_end(State, Point, Atend) || lengthen(State, Atend, Point) <= 0.0)
 			break;
 		grown = true;
 	}
@@ -1238,8 +1238,10 @@ void span_over(sweep_node::state &State, double const First, double const Last, 
 		auto const [at, out]{edge_of(State, Atend)};
 		auto const target{Target != nullptr ? *Target : at + out * Need};
 		double added{0.0};
-		for (int i = 0; i < 200 && added < Need + 0.01; ++i)
+		for (int i = 0; i < 200; ++i)
 		{
+			if (false == (added < Need + 0.01))
+				break;
 			auto const length{lengthen(State, Atend, target)};
 			if (length <= 0.0)
 				break;
@@ -1353,7 +1355,11 @@ bool editor_mode::bend_source_of_selection(bend_source &Source) const
 		if (role.rfind("pos.", 0) != 0 && role.rfind("rot.", 0) != 0)
 			continue;
 		auto const value{std::atof(Source.parameters[i].c_str())};
-		auto const axis{role.back() == 'x' ? 0 : role.back() == 'y' ? 1 : 2};
+		auto axis{2};
+		if (role.back() == 'x')
+			axis = 0;
+		else if (role.back() == 'y')
+			axis = 1;
 		(role[0] == 'p' ? position : rotation)[axis] = value;
 		Source.parameters[i] = "0";
 	}

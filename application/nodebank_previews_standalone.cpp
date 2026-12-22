@@ -507,7 +507,7 @@ int generate_nodebank_previews(int Argc, char *Argv[])
 		}
 		report(std::format("[{}/{}] {}{}{}", idx + 1, entries.size(), entries[idx], success ? " -> " : ": ", outcome), (false == success));
 	}
-	report(std::to_string(saved.size()) + " previews saved in " + editor_previews::folder + (failures > 0 ? ", " + std::to_string(failures) + " entries failed" : ""));
+	report(std::format("{} previews saved in {}{}", saved.size(), editor_previews::folder, failures > 0 ? std::format(", {} entries failed", failures) : std::string{}));
 
 	return finish(failures > 0 ? 1 : 0);
 }

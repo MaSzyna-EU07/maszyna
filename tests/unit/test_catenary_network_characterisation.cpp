@@ -149,8 +149,10 @@ std::string dumpTypes() {
 		auto const *definition{registry.find(symbol)};
 		text += std::format("== {}\n{}", symbol, definition != nullptr ? dumpType(*definition) : "  none\n");
 		for (auto error : errors) {
-			for (auto at{error.find(folder.directory())}; at != std::string::npos; at = error.find(folder.directory())) {
+			auto at{error.find(folder.directory())};
+			while (at != std::string::npos) {
 				error.replace(at, folder.directory().size(), "<folder>");
+				at = error.find(folder.directory());
 			}
 			text += "  error " + error + "\n";
 		}

@@ -58,6 +58,19 @@ struct wire_ice_draw
 	float opacity{0.f};
 };
 
+// param[1].xyz of the draw of a span: the world x and z of the unit across it (TTraction::sway_axis()) and how far the middle of the
+// span is blown along it (TTraction::sway()). the shader works the y of the unit out of the x and z (wire_sway_axis() of
+// wire_sway.glsl), so the unit is turned to the side of a y not below zero, and the sway with it: the same blow. on the plane the
+// unit is level and nothing changes; a span put onto a body (world.planet) is blown across it and level in the plan there, whatever
+// the world y of that. none of it for a span without a unit across it
+inline glm::vec3 WireSwayParam(glm::dvec3 const &Axis, double const Sway)
+{
+	if (Axis == glm::dvec3{0.0})
+		return glm::vec3{0.f};
+	auto const side{Axis.y < 0.0 ? -1.0 : 1.0};
+	return glm::vec3{glm::dvec3{Axis.x * side, Axis.z * side, Sway * side}};
+}
+
 // the weather and the ice of the wires as they are now (physics.weather, the snow cover of the weather); the pass and the span are
 // for the draw to fill in. the only reader of the ice of the wires in the renderers
 wire_ice_state wire_ice_now();

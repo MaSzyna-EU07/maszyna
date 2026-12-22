@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <fstream>
 #include <format>
+#include <string_view>
 
 editorModelSets EditorModelSets;
 
@@ -35,13 +36,13 @@ fs::path sets_path()
 	return p.empty() ? fs::path("eu07_editor_sets.txt") : p;
 }
 
-std::string trimmed(std::string Text)
+std::string trimmed(std::string_view const Text)
 {
 	auto const first = Text.find_first_not_of(" \t");
-	if (first == std::string::npos)
+	if (first == std::string_view::npos)
 		return {};
 	auto const last = Text.find_last_not_of(" \t");
-	return Text.substr(first, last - first + 1);
+	return std::string{Text.substr(first, last - first + 1)};
 }
 
 // the file stores one template per line, so line breaks inside a template (e.g. from export_as_text) become plain separators
@@ -217,8 +218,12 @@ std::string editorModelSets::unique_name(std::string const &Base, int const Igno
 		return std::ranges::any_of(m_sets, [&](auto const &Set) { return Set.id != IgnoreId && Set.name == Name; });
 	};
 	auto name = base;
-	for (int suffix = 2; taken(name); ++suffix)
+	int suffix{2};
+	while (taken(name))
+	{
 		name = std::format("{} {}", base, suffix);
+		++suffix;
+	}
 	return name;
 }
 

@@ -3,8 +3,7 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
-#include <functional>
+#include <format>
 #include <optional>
 #include <random>
 #include <string>
@@ -14,6 +13,7 @@
 #include "environment/weather.h"
 #include "utilities/Globals.h"
 #include "utilities/parser.h"
+#include "world/worldgeometry.h"
 
 // characterisation of parse_metar and of the text of a weather section (world_weather::apply_text, parse_section in
 // environment/weather.cpp): texts drawn from the groups of a report and the entries of a section, the good ones and the ones which are
@@ -26,9 +26,7 @@
 namespace {
 
 std::string number( float const Value ) {
-    char buffer[ 32 ];
-    std::snprintf( buffer, sizeof buffer, "%.4g", static_cast<double>( Value ) );
-    return buffer;
+    return std::format( "{:.4g}", static_cast<double>( Value ) );
 }
 
 std::string number( std::optional<float> const &Value ) {
@@ -38,15 +36,15 @@ std::string number( std::optional<float> const &Value ) {
 std::string describe( weather_conditions const &Weather ) {
     std::string out;
     for( auto const &layer : Weather.clouds ) {
-        out += "cloud " + std::to_string( static_cast<int>( layer.type ) ) + " " + number( layer.coverage ) + " " + number( layer.base ) + " " + number( layer.top ) + " " + number( layer.density ) + "\n";
+        out += std::format( "cloud {} {} {} {} {}\n", static_cast<int>( layer.type ), number( layer.coverage ), number( layer.base ), number( layer.top ), number( layer.density ) );
     }
-    out += "visibility " + number( Weather.visibility ) + " haze " + number( Weather.haze_height ) + " fog " + number( Weather.groundfog_thickness ) + " " + number( Weather.groundfog_visibility ) + " " + number( Weather.fog_noise ) + "\n";
-    out += "precipitation " + std::to_string( static_cast<int>( Weather.precipitation ) ) + " " + number( Weather.precipitation_intensity ) + "\n";
-    out += "cloudwind " + number( Weather.cloud_wind_direction ) + " " + number( Weather.cloud_wind_speed ) + "\n";
-    out += "wind " + std::to_string( Weather.wind_described ) + " " + number( Weather.wind_direction ) + " " + number( Weather.wind_speed ) + " " + number( Weather.wind_gust ) + "\n";
-    out += "temperature " + number( Weather.temperature ) + " " + number( Weather.temperature_min ) + " " + number( Weather.temperature_max ) + " dew " + number( Weather.dew_point ) + "\n";
-    out += "snow " + number( Weather.snow_depth ) + " " + number( Weather.snow_drift ) + " " + number( Weather.snow_fresh ) + " " + number( Weather.snow_tracks ) + " seed " + std::to_string( Weather.seed ) + "\n";
-    out += "location " + ( Weather.location ? number( Weather.location->x ) + " " + number( Weather.location->y ) : std::string{ "-" } ) + "\n";
+    out += std::format( "visibility {} haze {} fog {} {} {}\n", number( Weather.visibility ), number( Weather.haze_height ), number( Weather.groundfog_thickness ), number( Weather.groundfog_visibility ), number( Weather.fog_noise ) );
+    out += std::format( "precipitation {} {}\n", static_cast<int>( Weather.precipitation ), number( Weather.precipitation_intensity ) );
+    out += std::format( "cloudwind {} {}\n", number( Weather.cloud_wind_direction ), number( Weather.cloud_wind_speed ) );
+    out += std::format( "wind {} {} {} {}\n", static_cast<int>( Weather.wind_described ), number( Weather.wind_direction ), number( Weather.wind_speed ), number( Weather.wind_gust ) );
+    out += std::format( "temperature {} {} {} dew {}\n", number( Weather.temperature ), number( Weather.temperature_min ), number( Weather.temperature_max ), number( Weather.dew_point ) );
+    out += std::format( "snow {} {} {} {} seed {}\n", number( Weather.snow_depth ), number( Weather.snow_drift ), number( Weather.snow_fresh ), number( Weather.snow_tracks ), Weather.seed );
+    out += std::format( "location {}\n", Weather.location ? std::format( "{} {}", number( Weather.location->x ), number( Weather.location->y ) ) : std::string{ "-" } );
     return out;
 }
 
@@ -85,6 +83,36 @@ std::vector<char const *> const kEntries {
     "elevation", "seed", "transition", "snowcover", "wind", "Clouds", "bogusentry",
 };
 
+// the text of a weather section drawn from the entries and the words, the draws in the order the test has always made them
+template <typename Pick_> std::string section_text( Pick_ const &Pick ) {
+    std::string text { "seed 7" };
+    for( auto entries = 1 + Pick( 7 ); entries > 0; --entries ) {
+        auto const entry { std::string { kEntries[ Pick( kEntries.size() ) ] } };
+        text += " " + entry;
+        if( entry == "metar" && Pick( 3 ) > 0 ) {
+            // the quoted report is split up by the reading of the text
+            text += " \"";
+            for( auto groups = 1 + Pick( 5 ); groups > 0; --groups ) { text += std::string { kGroups[ Pick( kGroups.size() ) ] } + ( groups > 1 ? " " : "" ); }
+            text += "\"";
+            continue;
+        }
+        if( entry == "climate" ) {
+            // the weather of a climate has no seed, and the next one without it would draw its own: a draw of the engine, which is not
+            // the same on every compiler
+            for( auto words = Pick( 2 ); words > 0; --words ) { text += std::string { " " } + kWords[ Pick( kWords.size() ) ]; }
+            text += " seed 7";
+            continue;
+        }
+        if( entry == "seed" ) {
+            std::array<char const *, 3> const seeds { "7", "9", "123" };
+            text += std::string { " " } + seeds[ Pick( 3 ) ];
+            continue;
+        }
+        for( auto words = Pick( 5 ); words > 0; --words ) { text += std::string { " " } + kWords[ Pick( kWords.size() ) ]; }
+    }
+    return text;
+}
+
 struct weather_state {
     std::string text;
     bool taken;
@@ -101,11 +129,11 @@ template <typename Apply_> weather_state run_text( weather_conditions const &Sta
     auto const taken { Apply( weather, Text, Transition ) };
     auto text { std::string { taken ? "taken " : "refused " } };
     text += describe( weather.target() ) + "now\n" + describe( weather.conditions() );
-    text += "snow " + number( weather.snow().depth() ) + " air " + number( Global.AirTemperature ) + " overcast " + number( Global.Overcast ) + " fog " + number( Global.fFogEnd ) + "\n";
+    text += std::format( "snow {} air {} overcast {} fog {}\n", number( weather.snow().depth() ), number( Global.AirTemperature ), number( Global.Overcast ), number( Global.fFogEnd ) );
     return { text, taken };
 }
 
-weather_conditions make_start( std::function<std::size_t( std::size_t )> const &Pick ) {
+template <typename Pick_> weather_conditions make_start( Pick_ const &Pick ) {
     weather_conditions start;
     if( Pick( 3 ) == 0 ) {
         start.clouds.push_back( cloud_layer { cloud_type::stratus, 0.5f, 400.f, 800.f, 1.f } );
@@ -124,7 +152,7 @@ weather_conditions make_start( std::function<std::size_t( std::size_t )> const &
 
 TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
     std::mt19937 generator { 20261219u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
-    auto const pick = [ & ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
+    auto const pick = [ &generator ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t taken { 0 };
     std::size_t refused { 0 };
@@ -132,7 +160,7 @@ TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
     for( int round = 0; round < 6000; ++round ) {
         std::string report;
         for( auto groups = 1 + pick( 9 ); groups > 0; --groups ) {
-            report += ( report.empty() ? "" : ( pick( 12 ) == 0 ? "_" : " " ) );
+            if( false == report.empty() ) { report += ( pick( 12 ) == 0 ? "_" : " " ); }
             report += kGroups[ pick( kGroups.size() ) ];
         }
         auto const start { make_start( pick ) };
@@ -152,7 +180,7 @@ TEST_CASE( "weather: parse_metar reads generated reports as it did" ) {
 
 TEST_CASE( "weather: a text of a weather section or a report is applied as it was" ) {
     std::mt19937 generator { 20261220u }; // NOSONAR(cpp:S2245) seeded on purpose, the test draws the same inputs every run; nothing secret is drawn
-    auto const pick = [ & ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
+    auto const pick = [ &generator ]( std::size_t const Bound ) { return static_cast<std::size_t>( generator() % static_cast<unsigned>( Bound ) ); };
     std::uint64_t hash { 14695981039346656037ULL };
     std::size_t taken { 0 };
     std::size_t refused { 0 };
@@ -167,32 +195,8 @@ TEST_CASE( "weather: a text of a weather section or a report is applied as it wa
             }
         }
         else {
-            text = "seed 7";
+            text = section_text( pick );
             ++sections;
-            for( auto entries = 1 + pick( 7 ); entries > 0; --entries ) {
-                auto const entry { std::string { kEntries[ pick( kEntries.size() ) ] } };
-                text += " " + entry;
-                if( entry == "metar" && pick( 3 ) > 0 ) {
-                    // the quoted report is split up by the reading of the text
-                    text += " \"";
-                    for( auto groups = 1 + pick( 5 ); groups > 0; --groups ) { text += std::string { kGroups[ pick( kGroups.size() ) ] } + ( groups > 1 ? " " : "" ); }
-                    text += "\"";
-                    continue;
-                }
-                if( entry == "climate" ) {
-                    // the weather of a climate has no seed, and the next one without it would draw its own: a draw of the engine, which is not
-                    // the same on every compiler
-                    for( auto words = pick( 2 ); words > 0; --words ) { text += std::string { " " } + kWords[ pick( kWords.size() ) ]; }
-                    text += " seed 7";
-                    continue;
-                }
-                if( entry == "seed" ) {
-                    std::array<char const *, 3> const seeds { "7", "9", "123" };
-                    text += std::string { " " } + seeds[ pick( 3 ) ];
-                    continue;
-                }
-                for( auto words = pick( 5 ); words > 0; --words ) { text += std::string { " " } + kWords[ pick( kWords.size() ) ]; }
-            }
         }
         auto const transition { pick( 3 ) == 0 ? 30.f : 0.f };
         auto const start { make_start( pick ) };
@@ -224,4 +228,39 @@ TEST_CASE( "weather: the weather section of a scenery gives the height of the gr
     // a number which isn't one leaves the ground as it was
     CHECK( ground_of( "elevation high endweather" ) == nothing );
     CHECK( ground_of( "elevation endweather" ) == nothing );
+}
+
+// on a curved body the y of the world isn't a height: the ground is the height above the body, of the elevation of the scenery taken
+// at its zero, or of the camera less 3 m; on the plane y, as it was
+TEST_CASE( "weather: the ground on a curved body is a height above it" ) {
+    auto const earth { world_geometry::body::earth() };
+    world_geometry::set_current_body( earth );
+    auto const zero { world_geometry::to_cartesian( earth, { 0.9075712110370514, 0.3316125578789226, 150.0 } ) };
+    world_geometry::set_plan_anchor( zero );
+    {
+        world_weather weather;
+        cParser input { std::string { "elevation 12.5 endweather" }, cParser::buffer_TEXT };
+        weather.deserialize( input );
+        weather.init();
+        CHECK( weather.ground() == doctest::Approx( 162.5f ) );
+    }
+    {
+        world_weather weather;
+        cParser input { std::string { "endweather" }, cParser::buffer_TEXT };
+        weather.deserialize( input );
+        weather.init();
+        // 2 km east of the zero, 40 m above the body: the y of the world is millions of metres
+        auto const camera { zero + 2000.0 * world_geometry::from_local( zero, glm::dvec3 { -1.0, 0.0, 0.0 } ) };
+        auto const above { camera + ( 40.0 - world_geometry::height_above_body( camera ) ) * earth.up( camera ) };
+        weather.update( 0.0, above );
+        CHECK( weather.ground() == doctest::Approx( 37.f ).epsilon( 1e-4 ) );
+    }
+    world_geometry::clear_plan_anchor();
+    world_geometry::set_current_body( world_geometry::body::plane() );
+    world_weather weather;
+    cParser input { std::string { "endweather" }, cParser::buffer_TEXT };
+    weather.deserialize( input );
+    weather.init();
+    weather.update( 0.0, glm::dvec3 { 5.0, 123.25, -7.0 } );
+    CHECK( weather.ground() == 120.25f );
 }

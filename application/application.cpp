@@ -1355,7 +1355,7 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 	glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, macos::HasFramebufferScale() ? GLFW_FALSE : GLFW_TRUE);
 #endif
 
-	if (share_ctx && (m_gfxbackend != nullptr) && (false == m_gfxbackend->gl_context))
+	if (share_ctx && (false == WindowsHaveGlContext()))
 	{
 		// the windows of the renderer have no opengl context to share
 		WriteLog("window with an opengl context shared with the main window isn't available with the " + m_gfxbackend->name + " renderer");
@@ -1373,6 +1373,11 @@ GLFWwindow *eu07_application::window(int const Windowindex, bool visible, int wi
 		glfwFocusWindow(m_windows.front()); // restore focus to main window
 
 	return childwindow;
+}
+
+bool eu07_application::WindowsHaveGlContext() const
+{
+	return (m_gfxbackend == nullptr) || m_gfxbackend->gl_context;
 }
 
 // private:
@@ -2217,10 +2222,10 @@ bool eu07_application::init_network()
 		m_network.emplace();
 	}
 
-	for (auto const &pair : Global.network_servers)
+	for (auto const &[pairFirst, pairSecond] : Global.network_servers)
 	{
 		// create all servers
-		m_network->create_server(pair.first, pair.second);
+		m_network->create_server(pairFirst, pairSecond);
 	}
 
 	if (Global.network_client)

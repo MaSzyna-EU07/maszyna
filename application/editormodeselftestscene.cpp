@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorSwitchStore.hpp"
 #include "scene/sceneterrain.h"
 #include "editor/editorSpeed.hpp"
+#include "editor/sceneryJournal.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -57,6 +58,9 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include "application/editormodeselftest.h"
 #include "physics/vehicle.h"
+#include "application/editormodecatenary.h"
+#include "world/catenary_conversion.h"
+#include "world/catenary_scene.h"
 
 
 namespace
@@ -79,11 +83,47 @@ scene::layer_handle selftest_layer(std::string_view const Name)
 			return static_cast<scene::layer_handle>(idx);
 	return null_handle;
 }
+
+// the old catenary of the scenery (the scenario file named, else the loaded one) turned into the entries of the new one, written into
+// Output with the problems after them
+void selftest_convert_catenary(std::string const &Output, std::string Scenery, std::string Prefix)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	if (catalog == nullptr)
+	{
+		WriteLog("SELFTEST catconvert: no catalogue of the cantilevers");
+		return;
+	}
+	if (Scenery.empty() || Scenery == "-")
+		Scenery = Global.SceneryFile;
+	if (Prefix.empty())
+		Prefix = catenary::conversion::PrefixOf(Scenery);
+	auto const result{catenary::conversion::Convert(Scenery, catenary::conversion::CatalogueOf(*catalog), catenary::conversion::FolderReader(Global.asCurrentSceneryPath), {Prefix, std::nullopt, {}})};
+	std::ofstream file{Output, std::ios::binary | std::ios::trunc};
+	for (auto const &line : result.lines)
+		file << line << "\r\n";
+	file << "\r\n";
+	for (auto const &line : catenary::conversion::ProblemLines(result))
+		file << line << "\r\n";
+	WriteLog(std::format("SELFTEST catconvert: {} files read, {} spans, {} pole includes; {} entries, {} spans taken out, {} definitions to take out, {} kinds of problems",
+	    result.files, result.spans, result.poles, result.lines.size(), result.convertedSpans, result.removed.size(), result.problems.size()));
+}
 } // namespace
 
 editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
 {
 	auto &test{m_selftest};
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
+		return selftest_result::handled;
+	if (command == "catconvert")
+	{
+		std::string output;
+		std::string scenery;
+		std::string prefix;
+		words >> output >> scenery >> prefix;
+		selftest_convert_catenary(output, scenery, prefix);
+		return selftest_result::handled;
+	}
 	if (command == "camera")
 	{
 		glm::dvec3 from;
@@ -369,6 +409,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "save")
 	{
 		save();
+		return selftest_result::handled;
+	}
+	if (command == "exportscn")
+	{
+		// "Export to .scn" of the File menu, of a scenery whose maps the packages of the world source hold
+		WriteLog(std::string{"SELFTEST exportscn: "} + (exportScn() ? "exported" : "not exported"));
 		return selftest_result::handled;
 	}
 	if (command == "sourcecompilewait")
@@ -1145,6 +1191,66 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 	if (command == "unsaved")
 	{
 		WriteLog(std::string{"SELFTEST unsaved: "} + (unsaved() ? "yes" : "no"));
+		return selftest_result::handled;
+	}
+	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
+	if (command == "sceneryfiles")
+	{
+		auto const tracked{trackedFiles()};
+		WriteLog(std::format("SELFTEST sceneryfiles: {} files, {} folders", tracked.files.size(), tracked.folders.size()));
+		for (auto const &file : tracked.files)
+			WriteLog("SELFTEST sceneryfiles file: " + file);
+		for (auto const &folder : tracked.folders)
+			WriteLog("SELFTEST sceneryfiles folder: " + folder);
+		return selftest_result::handled;
+	}
+	// journalwaiting: the files the saves wrote which wait for the next version of the scenery
+	if (command == "journalwaiting")
+	{
+		auto const scenario{std::filesystem::path{Global.asCurrentSceneryPath} / std::filesystem::path{Global.SceneryFile}.lexically_normal()};
+		std::string list;
+		for (auto const &file : scenery_journal::Waiting(scenario))
+			list += (list.empty() ? "" : ", ") + file;
+		WriteLog("SELFTEST journalwaiting: " + list);
+		return selftest_result::handled;
+	}
+	// repository: File > Repository opened
+	if (command == "repository")
+	{
+		repositoryWindow.asked = true;
+		return selftest_result::handled;
+	}
+	// repositorywait: the window waited for until git or svn is done, then what it shows
+	if (command == "repositorywait")
+	{
+		if (repositoryWindow.asked || repositoryWindow.pending.valid())
+			return selftest_result::again;
+		auto const &state{repositoryWindow};
+		std::string tool{"none"};
+		if (state.repository.has_value())
+			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
+		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
+		for (auto const &entry : state.changes)
+			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
+		return selftest_result::handled;
+	}
+	// repositorypull, repositorypush: the buttons Pull (Update) and Push of the window
+	if (command == "repositorypull")
+	{
+		repositoryPull();
+		return selftest_result::handled;
+	}
+	if (command == "repositorypush")
+	{
+		repositoryPush();
+		return selftest_result::handled;
+	}
+	// repositorycommit <message>: the changes chosen in the window committed with the message
+	if (command == "repositorycommit")
+	{
+		std::getline(words >> std::ws, repositoryWindow.message);
+		repositoryCommit();
 		return selftest_result::handled;
 	}
 	// saveversion: File > Save version opened

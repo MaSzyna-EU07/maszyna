@@ -266,15 +266,15 @@ class AtpTool final : public editor_tool
 	bool reachableVia(TTrack const &Track) const;
 	bool renderData(std::vector<std::pair<std::string, std::string>> &Data) const;
 	void focus(TrackPoint const &Point);
-	void selftestPlace(std::map<std::string, std::string> const &Values);
-	void selftestSet(std::map<std::string, std::string> const &Values);
-	void selftestSystem(std::map<std::string, std::string> const &Values);
-	void selftestMove(std::map<std::string, std::string> const &Values);
+	void selftestPlace(std::map<std::string, std::string, std::less<>> const &Values);
+	void selftestSet(std::map<std::string, std::string, std::less<>> const &Values);
+	void selftestSystem(std::map<std::string, std::string, std::less<>> const &Values);
+	void selftestMove(std::map<std::string, std::string, std::less<>> const &Values);
 	void selftestCount() const;
-	void selftestPick(std::map<std::string, std::string> const &Values);
-	void selftestSelect(std::map<std::string, std::string> const &Values);
-	void selftestSignals(std::map<std::string, std::string> const &Values);
-	void selftestSignalNames(std::map<std::string, std::string> const &Values) const;
+	void selftestPick(std::map<std::string, std::string, std::less<>> const &Values);
+	void selftestSelect(std::map<std::string, std::string, std::less<>> const &Values);
+	void selftestSignals(std::map<std::string, std::string, std::less<>> const &Values);
+	void selftestSignalNames(std::map<std::string, std::string, std::less<>> const &Values) const;
 	void selftestAutobind();
 	// atpcheck: the problems of every point told in the log, as Check all the points finds them
 	void selftestCheck();

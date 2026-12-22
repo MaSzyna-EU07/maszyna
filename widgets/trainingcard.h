@@ -25,7 +25,7 @@ class trainingcard_panel : public ui_panel
 	virtual int StartRecording( void ) {
 		return 1;
 	}
-	virtual int EndRecording( std::string training_identifier ) {
+	virtual int EndRecording( std::string const &training_identifier ) {
 		return 1;
 	}
 

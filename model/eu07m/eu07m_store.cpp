@@ -296,7 +296,7 @@ bool insert_blocks(model &Model, block_source const &Source, std::string &Error,
 	}
 	std::ranges::sort(blocks, {}, [](block_view const &Block) { return Block.primitive.base_vertex; });
 	auto ok{true};
-	each_stream(Model, [&blocks, &Error, &ok](std::uint32_t const Bit, auto &Stream) {
+	each_stream(Model, [&blocks, &Error, &ok]<typename Stream_>(std::uint32_t const Bit, Stream_ &Stream) {
 		using element = typename std::remove_cvref_t<decltype(Stream)>::value_type;
 		auto const present{false == Stream.empty() || std::ranges::any_of(blocks, [Bit](block_view const &Block) { return (Block.header.streams & Bit) != 0; })};
 		if (false == ok || false == present)

@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulation.h"
 #include "simulation/simulationstateserializer.h"
 #include "utilities/Globals.h"
+#include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "world/Track.h"
@@ -75,11 +76,10 @@ std::vector<world_source_patch::EditedFile> packageEdits(world_logic_patch::Requ
     return files;
 }
 
-// the packages of the source of the scenario patched after the edits (world/worldsourcepatch.h), with the settings they're made with:
-// those of a load with world.source, which reads them, and of the compiler, which writes them. so without world.terrain, which such a
-// load never has, whatever the logic cache was written with, and without the text put ahead of the scenario and its trainsets, which
-// the compiler leaves out of the packages; with the binary terrain file or without, whichever gives the source hash of the packages
-// (a refusal writes nothing). returns the empty string when every package is current, the reason why not otherwise
+// the packages of the source of the scenario patched after the edits (world/worldsourcepatch.h), with the settings they're made with
+// (world_source::MapSettings()), whatever those of the load. a logic cache of world.terrain only, which keeps the shapes off its tape,
+// has no packages of its load (a refusal writes nothing). returns the empty string when every package is current, the reason why not
+// otherwise
 std::string patchPackages(world_logic_patch::Request const &Request, std::string &Done) {
     auto const start{std::chrono::steady_clock::now()};
     auto const scenario{Request.sceneryFolder + Global.SceneryFile};
@@ -94,35 +94,26 @@ std::string patchPackages(world_logic_patch::Request const &Request, std::string
             return "the scenario file can't be read for the packages of the source";
         }
     }
-    auto const edits{packageEdits(Request)};
-    std::vector<std::string> failures;
-    for (auto settings : Request.settings) {
-        if (settings.terrain) {
-            continue;
-        }
-        settings.prepend.clear();
-        settings.trainset_overrides.clear();
+    std::string failure;
+    if (std::ranges::any_of(Request.settings, [](world_logic_cache::load_settings const &Settings) { return false == Settings.terrain; })) {
         world_source_patch::PatchCounts counts;
-        auto failure{world_source_patch::PatchPackages(Request.sceneryFolder, scenario, scenarioText, edits, settings, &counts)};
+        failure = world_source_patch::PatchPackages(Request.sceneryFolder, scenario, scenarioText, packageEdits(Request), world_source::MapSettings(), &counts);
         if (failure.empty()) {
             Done = std::format("; {} packages of the source patched in {:.3f} s, {} not concerned", counts.patched, secondsSince(start), counts.unchanged);
             return {};
         }
-        if (std::ranges::find(failures, failure) == failures.end()) {
-            failures.push_back(std::move(failure));
-        }
     }
-    std::string reasons;
-    for (auto const &failure : failures) {
-        reasons += reasons.empty() ? failure : "; " + failure;
-    }
-    return std::format("the packages of the source aren't patched ({})", reasons);
+    return std::format("the packages of the source aren't patched ({})", failure);
 }
 
 // the text of a template of the scenery, by its name in an include directive; nothing when it can't be read
 std::optional<std::string> templateText(std::string_view const File) {
     std::ifstream input(FileOnDisk(Global.asCurrentSceneryPath + std::string{File}), std::ios::binary);
     if (false == input.is_open()) {
+        // not on the disk: from its stored file of the world source (cParser::ReadStoredFiles()), if it has one
+        if (std::string stored; cParser::ReadStored(Global.asCurrentSceneryPath + std::string{File}, stored)) {
+            return stored;
+        }
         return std::nullopt;
     }
     return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};

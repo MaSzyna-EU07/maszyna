@@ -185,6 +185,9 @@ class scene_walk
 	// whether the current pass draws an instance whose model has light points (Lightpoints) however small it is in the view,
 	// so that its lamps are seen from afar (Global.gfx_lights_freespot_far)
 	bool Keeps_Light_Points(bool const Lightpoints) const;
+	// the radius a model of a pass of the sun shadows casts no shadow under (gfx.shadow.smallcasters, texels of the map of the
+	// cascade, which the orthographic projection of the pass gives the size of); 0 in the other passes
+	float Shadow_Caster_Radius() const;
 	// the sphere around the locations of the visible instances of a bucket, with a margin for the precision of the records
 	static scene::bounding_area Bucket_Area(scene::basic_cell::instance_bucket const &Bucket);
 	bool Render(TDynamicObject *Dynamic);

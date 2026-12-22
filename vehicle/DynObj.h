@@ -390,6 +390,12 @@ private:
 	// (0 parked .. 1 at the far end) and whether it goes back
 	std::vector<double> dWiperPos;
 	std::vector<bool> wiperDirection;
+	// the cab the masks of the glasses are read in (1 the front one, -1 the rear one, 0 none): the one the vehicle is driven from,
+	// or with CabWipers (WiperMaskByCab()) the one the crew is in, the cab drawn
+	int WiperMaskCab() const;
+	bool WiperMaskByCab() const;
+	// the wiper each channel of the masks follows (R, G, B, A), -1 none, read in Cab (Wipers::MaskChannelWiper())
+	std::array<int, 4> WiperMaskChannels( int const Cab ) const;
     double NoVoltTime { 0 }; // czas od utraty zasilania
     double dMirrorMoveL{ 0.0 };
     double dMirrorMoveR{ 0.0 };
@@ -1305,6 +1311,11 @@ public:
     // locates potential collision source within specified range, scanning its route in specified direction. InLine:
     // physics.derailment new, the scan goes on past a vehicle off the track beside the line (or beside this one off it)
     auto find_vehicle( int const Direction, double const Range, bool const InLine = false ) const -> std::tuple<TDynamicObject *, int, double, bool>;
+    // the AI of a road vehicle at the level crossings of the road collisions (vehicle/crossingyield.h): how far [m] its end at
+    // the coupler Direction is short of the room of the rails at the nearest crossing on its way within Range that a train keeps
+    // closed, less than 0 when it is already in it. none where there is no such crossing, or without the road collisions acting
+    // (physics.collisions new, physics.collisions.road) or with physics.collisions.road.yield no
+    std::optional<double> FindClosedCrossing( int const Direction, double const Range ) const;
     // a test run without the assets: own_draw_key() of the name, the part of the seeds of its engines which is the vehicle's own
     // (vehicle_table::update()), made at the first use
     mutable std::optional<std::uint32_t> m_drawkey;
@@ -1393,6 +1404,7 @@ public:
 
 class flank_zones; // vehicle/dynamic/flankzones.h
 class RoadZones; // vehicle/dynamic/roadzones.h
+struct LevelCrossing; // vehicle/dynamic/roadzones.h
 namespace roadcontact {
 struct Share; // vehicle/roadcontact.h
 }
@@ -1440,6 +1452,13 @@ public:
     // contacts and the crossing zones of the road collisions are made anew at the next update
     void
         tracks_changed();
+    // the level crossings of the road collisions, none before the first update made them or without the road collisions
+    RoadZones const *
+        CrossingZones() const;
+    // whether the rail vehicles near the level crossing keep it closed to the road traffic (crossing_yield::Closed()): looked at
+    // again at most once a second of the simulation, for the drivers of the cars, which are updated one after another
+    bool
+        CrossingClosed( LevelCrossing const &Crossing ) const;
     // a test run without the assets: the frames of the engines of the vehicles' draws count from the start of the test
     void
         restart_draws() { m_drawframe = 0; }

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from agentcommon import setting  # also makes the output UTF-8
 
-STAMP = re.compile(r"^\[\s*([0-9.]+)\s*\]\s*(.*)$")
+STAMP = re.compile(r"^\[\s*([0-9.]+)\s*\](.*)$")  # the message is stripped where it is used
 ERROR = re.compile(r"\b(error|failed|failure|fail|exception|crash|cannot|can't|couldn't|unable|not found|missing|invalid)\b", re.IGNORECASE)
 WARNING = re.compile(r"\bwarning\b", re.IGNORECASE)
 QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
@@ -78,7 +78,7 @@ def main():
         for line in matched[-args.limit:]:
             print("  " + line)
         print(f"{len(matched)} lines match" + (f", the last {args.limit} shown" if len(matched) > args.limit else ""))
-        return 0
+        return
     for kind, entries in groups.items():
         if not entries:
             continue
@@ -92,8 +92,7 @@ def main():
         print("LAST LINES:")
         for line in lines[-args.tail:]:
             print("  " + line)
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

@@ -92,6 +92,10 @@ bool same_way( TTrackFollower const &One, TTrackFollower const &Other );
 // physics.parallelchecks
 std::size_t CheckThreads( std::size_t vehicles );
 
+// the track a search along the tracks goes on to past the end of the given one, none where there is no track; the direction of
+// the search (> 0: towards point 2 of the track) turns over where the next track is joined the other way round
+TTrack const *NextTrack( TTrack const *track, int &direction );
+
 // physics.collisions.road, the contacts of a vehicle off the track with another one (vehicle_table::update_off_track_contacts()):
 // whether the other one meets it by the rules of the road collisions (vehicle/roadcontact.h), a road vehicle on its lane with the
 // road collisions acting (physics.collisions new, physics.collisions.road, crashdamage)

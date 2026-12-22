@@ -709,7 +709,7 @@ public:
     } //jak jedzie do tyłu to trzeba uwzględniać, że distance jest ujemna
 private:
     // Ra: metody obsługujące skanowanie toru
-    std::vector<basic_event *> CheckTrackEvent( TTrack *Track, double const fDirection ) const;
+    std::vector<basic_event *> CheckTrackEvent( TTrack const *Track, double const fDirection ) const;
     void TableAddNew();
     bool TableNotFound( basic_event const *Event, double const Distance ) const;
     void TableTraceRoute( double fDistance, TDynamicObject *pVehicle );
@@ -818,7 +818,7 @@ private:
     void TableClear();
     int TableDirection() const { return iTableDirection; }
     // Ra: stare funkcje skanujące, używane do szukania sygnalizatora z tyłu
-    bool IsOccupiedByAnotherConsist( TTrack *Track, double const Distance = 0 ) const;
+    bool IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance = 0 ) const;
     bool isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack const *track, double const distance ) const;
     basic_event *CheckTrackEventBackward( double fDirection, TTrack *Track, TDynamicObject *Vehicle, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear );
     TTrack *BackwardTraceRoute( double &fDistance, double &fDirection, TDynamicObject *Vehicle, basic_event *&Event, int const Eventdirection = 1, VehicleEnd const End = VehicleEnd::rear, bool const Untiloccupied = true );
@@ -856,6 +856,8 @@ private:
     double m_pointlimitslength { 0.0 }; // and its length
     basic_event *eSignNext = nullptr; // sygnał zmieniający prędkość, do pokazania na [F2]
     neighbour_data Obstacle; // nearest vehicle detected ahead on current route
+    // a road vehicle: how far its front is short of the nearest level crossing ahead a train keeps closed (crossing_yield)
+    std::optional<double> closedCrossing;
 
 // timetable
 // methods

@@ -41,6 +41,7 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationtest.h"
 #include "world/Track.h"
 #include "world/station.h"
+#include "world/worldgeometry.h"
 #include "input/keyboardinput.h"
 #include <algorithm>
 #include <array>
@@ -249,7 +250,7 @@ void TController::putCommandTimetable( std::string &newCommand, double const new
     {
         auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
         if (aiControlled) // jeśli prowadzi komputer
@@ -335,7 +336,7 @@ void TController::putCommandChangeDirection( double const newValue1, glm::dvec3 
     {
         auto v = *newLocation - pVehicle->GetPosition(); // wektor do punktu sterującego
         auto d = pVehicle->VectorFront(); // wektor wskazujący przód
-        iDirectionOrder = (v.x * d.x + v.z * d.z) * newValue1 > 0 ?
+        iDirectionOrder = world_geometry::plan_dot(v, d) * newValue1 > 0 ?
                               1 :
                               -1; // do przodu, gdy iloczyn skalarny i prędkość dodatnie
     }
@@ -906,7 +907,7 @@ bool TController::isOtherConsistInTheWay( TDynamicObject const *dynamic, TTrack 
     return false;
 }
 
-bool TController::IsOccupiedByAnotherConsist( TTrack *Track, double const Distance ) const
+bool TController::IsOccupiedByAnotherConsist( TTrack const *Track, double const Distance ) const
 { // najpierw sprawdzamy, czy na danym torze są pojazdy z innego składu
     if( false == Track->Dynamics.empty() ) {
         for( auto dynamic : Track->Dynamics ) {

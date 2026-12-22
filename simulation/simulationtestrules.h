@@ -171,5 +171,10 @@ void apply_cache_build_settings(global_settings &Settings);
 bool source_pass_wanted(global_settings const &Settings);
 // the arguments of that pass (after the program): those of the run (Arguments, after the program) and --world-source-only
 std::vector<std::string> source_pass_arguments(std::span<std::string const> Arguments);
+// whether the region keeps none of the shapes of the scenery as it loads (scene::basic_region::LeaveShapesOut()): in that pass
+// (--world-source-only) of a scenery going onto the planet (Onplanet), nothing written holds them. the packages are made of the tape,
+// and no binary terrain file is written on the planet, while the terrain of a large scenery read from its text doesn't fit in memory
+// beside the packages being made
+bool SourcePassLeavesShapesOut(global_settings const &Settings, bool Onplanet);
 
 } // namespace simulation

@@ -67,7 +67,7 @@ basic_event::event_conditions::init( std::string_view const Eventname ) {
         if( tracks.back() == nullptr ) {
             // legacy compatibility behaviour, instead of disabling the event we disable the memory cell comparison test
 //            m_ignored = true; // deaktywacja
-            ErrorLog( std::format( "Bad event: \"{}\" can't test \"{}\" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time", Eventname, std::get<std::string>( target ), testname ) );
+            ErrorLog( std::format( R"(Bad event: "{}" can't test "{}" with {}, it isn't a track (an isolated section isn't one either), so this test passes every time)", Eventname, std::get<std::string>( target ), testname ) );
             flags &= ~( flags::track_busy | flags::track_free ); // zerowanie flag
         }
     }
@@ -237,6 +237,14 @@ basic_event::deserialize( cParser &Input, scene::scratch_data &Scratchpad ) {
             Input >> m_delaydeparture;
         }
         Input.getTokens();
+    }
+}
+
+void
+basic_event::collect_names( std::vector<std::string> &Names ) const {
+
+    for( auto const &target : m_targets ) {
+        Names.push_back( std::get<std::string>( target ) );
     }
 }
 
@@ -421,6 +429,11 @@ updatevalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpa
         if( token == "condition" ) {
             m_conditions.deserialize( Input, m_name );
             // NOTE: condition deserialization leaves preloaded next token
+        }
+        else {
+            // a word mistyped or one too many; without moving past it the load would never end
+            ErrorLog( std::format( R"(Bad event: "{}" has an unknown word "{}", it's skipped)", m_name, token ) );
+            Input.getTokens();
         }
     }
 }
@@ -822,6 +835,15 @@ std::string
 copyvalues_event::type() const {
 
     return "copyvalues";
+}
+
+void
+copyvalues_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    if( auto const &source { std::get<std::string>( m_input.data_source ) }; false == source.empty() ) {
+        Names.push_back( source );
+    }
 }
 
 // deserialize() subclass details
@@ -1323,6 +1345,15 @@ texture_event::collect_references( references &References ) const {
     }
 }
 
+void
+multi_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    for( auto const &child : m_children ) {
+        Names.push_back( std::get<std::string>( child ) );
+    }
+}
+
 std::vector<std::string> multi_event::dump_children_names() const {
     std::vector<std::string> result;
     for (auto const &childevent : m_children) {
@@ -1501,6 +1532,15 @@ sound_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     }
 }
 
+void
+sound_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    for( auto const &sound : m_sounds ) {
+        Names.push_back( std::get<std::string>( sound ) );
+    }
+}
+
 // run() subclass details
 void
 sound_event::run_() {
@@ -1629,6 +1669,15 @@ texture_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
     m_skinindex = std::clamp( m_skinindex, 1, 4 ); // TODO: define-based upper bound in case of future extension
 
     Input.getTokens(); // preload next token
+}
+
+void
+texture_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    if( auto const &source { std::get<std::string>( m_input.data_source ) }; false == source.empty() ) {
+        Names.push_back( source );
+    }
 }
 
 // run() subclass details
@@ -1788,7 +1837,7 @@ animation_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad )
         if( is_keyword( Input.peek() ) ) {
             // no value: the channel is set to 0, and the keyword read is the next token of the event, not a number of it
             m_animationparams[ 0 ] = 0.0;
-            ErrorLog( std::format( "Bad event: \"{}\" (type: {}) gives no value for channel \"{}\", it's set to 0", m_name, type(), m_animationsubmodel ) );
+            ErrorLog( std::format( R"(Bad event: "{}" (type: {}) gives no value for channel "{}", it's set to 0)", m_name, type(), m_animationsubmodel ) );
             return;
         }
         Input >> m_animationparams[ 0 ];

@@ -102,6 +102,15 @@ bool read_file(std::string const &Path, std::string &Content)
 	return true;
 }
 
+// the files of the layers the store holds get back the bytes they had before the save
+void restorePackages(LayerStore &Store)
+{
+	if (auto const failure{Store.TakeBack()}; false == failure.empty())
+	{
+		ErrorLog("Scenery save: the packages couldn't be taken back: " + failure);
+	}
+}
+
 } // namespace
 
 // changes to make in the text of a single scenery file
@@ -456,6 +465,18 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	auto const load = [&](layer_handle const Layer) {
 		if (layer(Layer).created || state.content.count(Layer) != 0)
 		{
+			return true;
+		}
+		if (Stored(Layer))
+		{
+			// the packages which hold it are written only by the editor while it holds them
+			std::string content;
+			if (false == Read(Layer, content))
+			{
+				state.error = "can't read file \"" + layer(Layer).name + "\"";
+				return false;
+			}
+			state.content.try_emplace(Layer, std::move(content));
 			return true;
 		}
 		std::error_code error;
@@ -1609,11 +1630,29 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	// so a failure half way through doesn't leave the scenery with only a part of the changes
 	std::error_code error;
 	std::vector<layer_handle> written;
+	// the files the store holds go into it instead, after the temporary files of the others are written
+	std::vector<layer_handle> storewritten;
+	std::vector<std::pair<std::string, std::string>> storetexts;
+	std::vector<std::pair<std::string, std::string>> storebefore;
+	if (auto const scenario{texts.find(root)}; m_store != nullptr && scenario != texts.end())
+	{
+		if (auto const failure{m_store->CheckScenario(scenario->second.text)}; false == failure.empty())
+		{
+			return fail(failure);
+		}
+	}
 	for (auto const output : outputs)
 	{
 		auto const lookup{state.content.find(output)};
 		if (lookup != state.content.end() && lookup->second == texts[output].text)
 		{
+			continue;
+		}
+		if (Stored(output))
+		{
+			storewritten.emplace_back(output);
+			storetexts.emplace_back(layer(output).name, texts[output].text);
+			storebefore.emplace_back(layer(output).name, lookup != state.content.end() ? lookup->second : std::string{});
 			continue;
 		}
 		auto const filepath{std::filesystem::path(path(output))};
@@ -1682,6 +1721,19 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			return fail(format(STR_C("can't make a backup of file \"%s\": %s"), layer(output).name.c_str(), copyerror.message().c_str()));
 		}
 	}
+	// the packages, written before the files are replaced: they can't be held open by another program
+	if (false == storetexts.empty())
+	{
+		if (auto const failure{m_store->Write(storetexts, result.packages)}; false == failure.empty())
+		{
+			for (auto const leftover : written)
+			{
+				std::filesystem::remove(path(leftover) + ".tmp", error);
+			}
+			result.packages.clear();
+			return fail(failure);
+		}
+	}
 	std::vector<layer_handle> replaced;
 	for (auto const output : written)
 	{
@@ -1692,6 +1744,11 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			// e.g. the file is held open by another program. take back what was done so far: the scenery files
 			// have to stay in step with each other, and with what we know about them
 			auto const cause{error.message()};
+			if (false == storebefore.empty())
+			{
+				restorePackages(*m_store);
+				result.packages.clear();
+			}
 			for (auto const restored : replaced)
 			{
 				auto const lookup{state.content.find(restored)};
@@ -1719,6 +1776,11 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 			result.previous.emplace_back(before->second);
 		else
 			result.previous.emplace_back(std::nullopt);
+	}
+	for (auto const &[file, original] : storebefore)
+	{
+		result.files.emplace_back(file);
+		result.previous.emplace_back(original);
 	}
 	for (auto const &file : result.files)
 	{
@@ -1815,6 +1877,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 		saved.created = false;
 		saved.anchor = null_handle;
 	}
+	written.insert(written.end(), storewritten.begin(), storewritten.end());
 	for (auto const output : written)
 	{
 		stat(output);
@@ -1836,7 +1899,7 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	m_erased.clear();
 	m_renamed.clear();
 	// the shapes of the rewritten files are somewhere else in them now
-	std::erase_if(m_shapes, [&](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
+	std::erase_if(m_shapes, [&composed](shape_source const &Shape) { return std::ranges::find(composed, Shape.layer) != std::end(composed); });
 	for (auto *path : savedpaths)
 	{
 		path->m_dirty = false;

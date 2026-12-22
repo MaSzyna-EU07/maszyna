@@ -49,7 +49,9 @@ extern char **environ;
 #include "editor/editorCatenaryFile.hpp"
 #include "editor/editorAlignmentStore.hpp"
 #include "editor/editorSwitchStore.hpp"
+#include "editor/sceneryJournal.hpp"
 #include "world/catenary_scene.h"
+#include "world/worldsourceeditor.h"
 #include "editor/editorGeometry.hpp"
 #include "editor/editorIcons.hpp"
 #include "utilities/translation.h"
@@ -69,6 +71,8 @@ extern char **environ;
 #include "model/defaultskin.h"
 #include "model/t3dedit.h"
 #include "world/Track.h"
+#include "world/worldgeometry.h"
+#include "vehicle/cameraviews.h"
 #include "utilities/Float3d.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
@@ -123,11 +127,18 @@ namespace
             if (total < kSlow || m_start - told < std::chrono::milliseconds{500})
                 return;
             told = m_start;
-            std::string text{"Editor: slow frame, update " + std::to_string(static_cast<int>(total)) + " ms:"};
-            for (auto const &[name, time] : m_steps)
-                if (time >= 3.0)
-                    text += " " + std::string{name} + " " + std::to_string(static_cast<int>(time));
-            WriteLog(text, logtype::generic);
+            // a destructor must not throw: a log line lost to bad_alloc is better than std::terminate
+            try
+            {
+                auto text{std::format("Editor: slow frame, update {} ms:", static_cast<int>(total))};
+                for (auto const &[name, time] : m_steps)
+                    if (time >= 3.0)
+                        text += std::format(" {} {}", name, static_cast<int>(time));
+                WriteLog(text, logtype::generic);
+            }
+            catch (...)
+            {
+            }
         }
 
       private:
@@ -613,8 +624,7 @@ editor_mode::editor_mode() {
 			start_focus(Node);
 		if (power_pick_instance(Node))
 			return;
-		std::string reason;
-		if (Node->from_template() || false == scene::Layers.editable(Node, &reason))
+		if (std::string reason; Node->from_template() || false == scene::Layers.editable(Node, &reason))
 		{
 			ui()->set_status(format(STR_C("\"%s\" can't be edited: %s"), name_of(*Node).c_str(), reason.c_str()), true);
 			return;
@@ -629,6 +639,7 @@ editor_mode::editor_mode() {
 	ui()->set_bend_options([this]() { render_bend(); });
 	ui()->set_file_actions([this]() { save(); }, [this]() { export_scenery(); });
 	ui()->set_drive_action([this]() { drive_nearest_vehicle(); });
+	ui()->set_export_scn_action([]() { return nullptr != dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store()); }, [this]() { exportScn(); });
 	ui()->set_new_scenery([this]() { m_newscenery_asked = true; });
 	ui()->set_open_scenery([this]() { m_openscenery_asked = true; });
 	ui()->set_memcell_focus([this](scene::basic_node *Node) { start_focus(Node); });
@@ -1886,6 +1897,7 @@ bool editor_mode::update()
     render_new_scenery_popup();
     render_open_scenery_popup();
     render_save_version_popup();
+    renderRepositoryPopup();
     render_leave_popup();
     render_shortcuts_window();
     render_first_steps();
@@ -3725,6 +3737,19 @@ bool editor_mode::save()
         ui()->set_status(STR("The scenery wasn't opened for editing. Start the simulator with: -edit <scenery file>"), true);
         return false;
     }
+    // the files a pull changed are read only by opening the scenery again: saved now, it would write over them as it holds them
+    if (repositoryWindow.step == RepositoryStep::pull && repositoryWindow.pending.valid())
+    {
+        ui()->set_status(STR("A pull runs: wait for it to end before saving."), true);
+        WriteLog("Editor: not saved, a pull runs", logtype::generic);
+        return false;
+    }
+    if (repositoryWindow.reloadNeeded)
+    {
+        ui()->set_status(STR("A pull changed the files of the scenery: open it again before saving, or the save would undo what came in."), true);
+        WriteLog("Editor: not saved, a pull changed the files of the scenery and it wasn't opened again", logtype::generic);
+        return false;
+    }
     first_step_done(first_step::save);
     auto const started{std::chrono::steady_clock::now()};
 
@@ -3773,6 +3798,19 @@ bool editor_mode::save()
         catenaryblocks.lines[target] = catenary_scene_entries(file);
         catenaryinline.push_back(file);
     }
+    // the files the save writes by itself beside the layers go to the journal by their content before and after it, also when a
+    // later step of the save fails: they are written then, and the next save wouldn't write them again
+    auto const beside{scenery_journal::Take(Global.asCurrentSceneryPath, filesBesideLayers())};
+    auto const journal_beside = [this, &beside]() {
+        std::vector<std::string> files;
+        std::vector<std::optional<std::string>> previous;
+        for (auto &written : scenery_journal::Written(Global.asCurrentSceneryPath, beside))
+        {
+            files.emplace_back(std::move(written.name));
+            previous.emplace_back(std::move(written.before));
+        }
+        journal_saved(files, previous);
+    };
     if (catenary_scene_changed())
     {
         std::string message;
@@ -3793,6 +3831,7 @@ bool editor_mode::save()
         std::string error;
         if (false == m_streamer.save(&error))
         {
+            journal_beside();
             if (catenarywritten)
                 ui()->set_status(format(STR_C("The terrain couldn't be saved: %s. The catenary files are written already, the scenery files aren't: save again once it's fixed"), error.c_str()), true);
             else
@@ -3846,10 +3885,12 @@ bool editor_mode::save()
     if (placed == 0)
         starter_trainset(trailing);
     auto const result = scene::Layers.save(rootstatements, trailing, statements, &catenaryblocks);
+    journal_beside();
     if (result.success)
     {
         for (auto const &file : catenaryinline)
             catenary_scene_file_saved(file);
+        catenary_saved();
         journal_saved(result.files, result.previous);
         mark_saved();
     }
@@ -3887,7 +3928,12 @@ bool editor_mode::save()
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
-    if (result.success && Global.world_source && false == Global.SceneryFile.empty())
+    if (result.success && false == result.packages.empty() && false == Global.SceneryFile.empty())
+    {
+        // the packages saved into hold the maps alone: the compiler makes the caches from them
+        sourceCompile.Start(Global.SceneryFile);
+    }
+    else if (result.success && Global.world_source && false == Global.SceneryFile.empty())
     {
         // the caches patched from the edits of the save; the compiler makes them anew when the patch doesn't make them all
         auto const direct{editor_direct_cache::Run(result, sourceCompile.Running())};
@@ -3948,16 +3994,16 @@ void editor_mode::restore_includes(EditorSnapshot &Snapshot)
         scene::Layers.removed(instance, false == scene::Layers.instance(instance).removed);
     }
     drives_changed();
-    for (auto &entry : Snapshot.directives)
+    for (auto &[entryFirst, entrySecond] : Snapshot.directives)
     {
-        auto current = scene::Layers.directive(entry.first);
-        if (current.empty() || scene::Layers.instance(entry.first).dead)
+        auto current = scene::Layers.directive(entryFirst);
+        if (current.empty() || scene::Layers.instance(entryFirst).dead)
         {
             ++gone;
             continue;
         }
-        set_include_directive(entry.first, entry.second);
-        entry.second = std::move(current);
+        set_include_directive(entryFirst, entrySecond);
+        entrySecond = std::move(current);
     }
     select_include(0);
     ui()->set_status(gone > 0 ? format(STR_C("Includes gone from the saved scenery, they can't be taken back: %zu"), gone) : format(STR_C("Includes restored: %zu"), Snapshot.instances.size() + Snapshot.directives.size()), gone > 0);
@@ -3994,8 +4040,7 @@ void editor_mode::set_include_directive(scene::instance_handle const Instance, s
 {
     drives_changed();
     std::string file;
-    std::vector<std::string> values;
-    if (scene::Layers.tracked(Instance) && editor_includes::parse_directive(Directive, file, values) && scene::Layers.instance(Instance).file != nullptr &&
+    if (std::vector<std::string> values; scene::Layers.tracked(Instance) && editor_includes::parse_directive(Directive, file, values) && scene::Layers.instance(Instance).file != nullptr &&
         editor_includes::normalized(file) == editor_includes::normalized(*scene::Layers.instance(Instance).file))
         file.clear();
     if (false == scene::Layers.modify(Instance, Directive, file))
@@ -4187,6 +4232,24 @@ void editor_mode::export_scenery()
         scene::Layers.visible(layer, false);
 }
 
+bool editor_mode::exportScn()
+{
+    auto const *maps{dynamic_cast<world_source_editor::MapStore const *>(scene::Layers.Store())};
+    if (maps == nullptr || Global.SceneryFile.empty())
+        return false;
+    std::size_t files{0};
+    std::filesystem::path const target{"export"};
+    if (auto const failure{maps->Export(Global.SceneryFile, target / Global.asCurrentSceneryPath, files)}; false == failure.empty())
+    {
+        WriteLog(std::format("Editor: export to .scn failed: {}", failure), logtype::generic);
+        ui()->set_status(format(STR_C("Export to .scn failed: %s"), failure.c_str()), true);
+        return false;
+    }
+    WriteLog(std::format(R"(Editor: exported to .scn, {} files into "{}")", files, (target / Global.asCurrentSceneryPath).generic_string()), logtype::generic);
+    ui()->set_status(format(STR_C("Exported to .scn: %zu files in the folder %s"), files, (target / Global.asCurrentSceneryPath).generic_string().c_str()));
+    return true;
+}
+
 void editor_mode::terrain_brush_sync(bool const Store)
 {
     auto const index = [](terrain_tool const Tool) { return static_cast<int>(Tool); };
@@ -4196,8 +4259,7 @@ void editor_mode::terrain_brush_sync(bool const Store)
         if (m_terrain_brush_of != terrain_tool::none)
             EditorSettings.terrain_brush(index(m_terrain_brush_of), m_terrain_brush_radius, m_terrain_brush_strength);
         float radius;
-        float strength;
-        if (m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
+        if (float strength; m_terrain_tool != terrain_tool::none && EditorSettings.terrain_brush_stored(index(m_terrain_tool), radius, strength))
         {
             m_terrain_brush_radius = std::clamp(radius, 0.5f, 500.0f);
             m_terrain_brush_strength = std::clamp(strength, 0.05f, 50.0f);
@@ -4467,8 +4529,8 @@ void editor_mode::convert_selected_chunks()
     // with 0.5 m spacing the paint can be as fine, the other spacings keep a sample per metre
     auto const paint = m_terrain_convert_paint ? (m_terrain_convert_spacing < 0.75f ? heightmap::default_paint_samples * 2 : heightmap::default_paint_samples) : 0;
     std::size_t converted = 0;
-    for (auto const &key : m_terrain_selection)
-        if (m_streamer.spacing(key.first, key.second, m_terrain_convert_spacing, paint))
+    for (auto const &[keyFirst, keySecond] : m_terrain_selection)
+        if (m_streamer.spacing(keyFirst, keySecond, m_terrain_convert_spacing, paint))
             ++converted;
     if (converted > 0)
     {
@@ -4762,7 +4824,6 @@ void editor_mode::render_orthophoto_window()
 {
     if (false == m_orthophoto_window)
         return;
-    ImGui::SetNextWindowPos(ImVec2(editor_ui::view_min().x + 60.0f, editor_ui::view_min().y + 50.0f), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowSize(ImVec2(480.0f * Global.ui_scale, 640.0f * Global.ui_scale), ImGuiCond_FirstUseEver);
     if (ImGui::Begin((std::string(STR_C("Orthophoto settings...")) + "###orthophotosettings").c_str(), &m_orthophoto_window, ImGuiWindowFlags_NoDocking))
     {
@@ -7544,7 +7605,6 @@ void editor_mode::render_first_steps()
 	auto const &lessons{tutorial_lessons()};
 	auto const &lesson{lessons[m_tutorial_page]};
 	auto const scale{Global.ui_scale};
-	ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
 	ImGui::SetNextWindowBgAlpha(1.0f);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, ImGui::GetIO().DisplaySize.y - 60.0f));
 	editor_ui::keep_title_reachable("###tutorial");
@@ -8345,7 +8405,8 @@ void editor_mode::enter()
         {
             const int cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
             const glm::dvec3 left = vehicle->VectorLeft() * (double)cab;
-            Camera.Pos = glm::dvec3(Camera.Pos.x, vehicle->GetPosition().y, Camera.Pos.z) + left * vehicle->GetWidth() + glm::dvec3(1.25f * left.x, 1.6f, 1.25f * left.z);
+            // up along the vertical of the body at the vehicle: y on the plane
+            Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), world_geometry::current_body().up(vehicle->GetPosition()));
             Camera.m_owner = nullptr;
             Camera.LookAt = vehicle->GetPosition();
             Camera.RaLook(); // single camera reposition
@@ -9387,17 +9448,13 @@ void editor_mode::starter_trainset(std::vector<std::string> &Trailing)
     static std::regex const trainset{R"((^|\n)[ \t]*trainset[ \t])", std::regex::icase};
     for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
     {
-        auto const &layer{scene::Layers.layer(static_cast<scene::layer_handle>(handle))};
-        if (layer.created)
+        if (scene::Layers.layer(static_cast<scene::layer_handle>(handle)).created)
             continue;
-        // the file as it's named on the disk, as node_layers::path() reads it
-        std::ifstream input{FileOnDisk(Global.asCurrentSceneryPath + layer.name), std::ios_base::binary};
-        std::string const content{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-        if (std::regex_search(content, trainset))
+        // the file as node_layers reads it: from the disk, or from the package of the world source which holds it
+        if (std::string content; scene::Layers.Read(static_cast<scene::layer_handle>(handle), content) && std::regex_search(content, trainset))
             return;
     }
-    std::error_code error;
-    if (false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))
+    if (std::error_code error; false == std::filesystem::exists("dynamic/pkp/wmb10_v1/wmb10.mmd", error))
         return;
     for (auto const *track : simulation::Paths.sequence())
     {

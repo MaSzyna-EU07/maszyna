@@ -350,15 +350,15 @@ void editor_track::bind_events(TTrack &Track, std::string &Missing)
 	Missing.clear();
 	Track.m_events = false;
 	for (int i = 0; i < 6; ++i)
-		for (auto &trackEvent : events(Track, i))
+		for (auto &[trackEventFirst, trackEventSecond] : events(Track, i))
 		{
 			// the ones bound by the name of the path have no name of their own
-			if (false == trackEvent.first.empty())
-				trackEvent.second = simulation::Events.FindEvent(trackEvent.first);
-			if (trackEvent.second != nullptr)
+			if (false == trackEventFirst.empty())
+				trackEventSecond = simulation::Events.FindEvent(trackEventFirst);
+			if (trackEventSecond != nullptr)
 				Track.m_events = true;
 			else
-				Missing += (Missing.empty() ? "" : ", ") + trackEvent.first;
+				Missing += (Missing.empty() ? "" : ", ") + trackEventFirst;
 		}
 }
 
@@ -1085,17 +1085,17 @@ void editor_track::align_controls(TTrack const &Track, point_ref const &Control,
 	if (glm::length(own) < 1e-6)
 		return;
 	auto const direction{glm::normalize(own)};
-	for (auto const &partner : Partners)
+	for (auto const &[partnerFirst, partnerSecond] : Partners)
 	{
-		auto &path{partner.first->m_paths[partner.second.path]};
-		bool const start{partner.second.kind == point_kind::start};
+		auto &path{partnerFirst->m_paths[partnerSecond.path]};
+		bool const start{partnerSecond.kind == point_kind::start};
 		auto &control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
 		auto const length{control != glm::dvec3{} ? glm::length(control) : glm::distance(path.points[segment_data::point::start], path.points[segment_data::point::end]) / 3.0};
-		auto const same{partner.first == &Track && partner.second.kind == end_of(Control).kind};
+		auto const same{partnerFirst == &Track && partnerSecond.kind == end_of(Control).kind};
 		bool const bent{drawn_bent(path)};
 		control = (same ? direction : -direction) * length;
 		if (bent || false == start)
-			keep_bent(*partner.first, path, false);
+			keep_bent(*partnerFirst, path, false);
 	}
 }
 
@@ -4022,7 +4022,7 @@ void editor_track::rebuild_geometry(TTrack &Track)
 {
 	auto const rebuild = [](TTrack &Path) {
 		auto &section{simulation::Region->section(Path.location())};
-		Path.rebuild_geometry(section.m_geometrycreated ? section.m_geometrybank : gfx::geometrybank_handle{});
+		Path.rebuild_geometry(section.GeometryMadeFor(Path) ? section.m_geometrybank : gfx::geometrybank_handle{});
 	};
 	auto crossings{Track.m_crossings};
 	rebuild(Track);

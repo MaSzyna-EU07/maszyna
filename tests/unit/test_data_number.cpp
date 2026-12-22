@@ -18,7 +18,9 @@ namespace {
 std::optional<int> stoi_of(std::string const &Text, int const Base = 10) {
 	try {
 		return std::stoi(Text, nullptr, Base);
-	} catch (std::logic_error const &) {
+	} catch (std::invalid_argument const &) {
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
 		return std::nullopt;
 	}
 }
@@ -26,7 +28,9 @@ std::optional<int> stoi_of(std::string const &Text, int const Base = 10) {
 std::optional<float> stof_of(std::string const &Text) {
 	try {
 		return std::stof(Text);
-	} catch (std::logic_error const &) {
+	} catch (std::invalid_argument const &) {
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
 		return std::nullopt;
 	}
 }
@@ -34,7 +38,9 @@ std::optional<float> stof_of(std::string const &Text) {
 std::optional<double> stod_of(std::string const &Text) {
 	try {
 		return std::stod(Text);
-	} catch (std::logic_error const &) {
+	} catch (std::invalid_argument const &) {
+		return std::nullopt;
+	} catch (std::out_of_range const &) {
 		return std::nullopt;
 	}
 }

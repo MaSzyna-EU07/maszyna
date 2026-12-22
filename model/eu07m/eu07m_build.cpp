@@ -786,8 +786,7 @@ bool move_node(model &Model, std::uint32_t const Node, std::int32_t const Parent
 	auto const count{static_cast<std::uint32_t>(Model.nodes.size())};
 	if ((Node >= count) || (Parent >= static_cast<std::int32_t>(count)) || (Parent < -1))
 		return false;
-	auto const end{Model.nodes[Node].subtree_end};
-	if ((Parent >= static_cast<std::int32_t>(Node)) && (Parent < static_cast<std::int32_t>(end)))
+	if (auto const end{Model.nodes[Node].subtree_end}; (Parent >= static_cast<std::int32_t>(Node)) && (Parent < static_cast<std::int32_t>(end)))
 		return false;
 	auto const order{order_after_move(Model, Node, Parent)};
 	std::vector<std::uint32_t> place(count);

@@ -116,8 +116,6 @@ void TDynamicObject::RaLightsSet(int head, int rear)
     if( head >= 0 ) {
         auto const vehicleend { iDirection > 0 ? VehicleEnd::front : VehicleEnd::rear };
         physics->SetLitLights( vehicleend, head & iInventory[vehicleend] );
-		bool tLeft = physics->LitLights()[vehicleend] & (light::auxiliary_left | light::headlight_left); // roboczo czy jakiekolwiek swiatlo z lewej jest zapalone
-		bool tRight = physics->LitLights()[vehicleend] & (light::auxiliary_right | light::headlight_right); // a tu z prawej
         // the dimming and the high beam switches of the driver, as SetLightDimmings() has them
         SetLightDimmings();
 
@@ -223,6 +221,28 @@ int TDynamicObject::ActiveCab() const {
 
 int TDynamicObject::OccupiedCab() const {
     return physics->CabOccupied();
+}
+
+bool TDynamicObject::WiperMaskByCab() const {
+    return physics::Wipers::MaskByCab( static_cast<int>( dWiperPos.size() ), physics->wipers.config.cabWipers );
+}
+
+int TDynamicObject::WiperMaskCab() const {
+    if( false == WiperMaskByCab() ) {
+        return ActiveCab();
+    }
+    // the masks are those of the cab drawn, the one the crew is in: with CabWipers its wipers, whether it is driven from or not
+    auto const occupied { OccupiedCab() };
+    return ( occupied != 0 ) ? occupied : ActiveCab();
+}
+
+std::array<int, 4> TDynamicObject::WiperMaskChannels( int const Cab ) const {
+    auto const count { static_cast<int>( dWiperPos.size() ) };
+    std::array<int, 4> channels {};
+    for( auto channel { 0 }; channel < 4; ++channel ) {
+        channels[ channel ] = physics::Wipers::MaskChannelWiper( channel, count, Cab, physics->wipers.config.cabWipers );
+    }
+    return channels;
 }
 
 float TDynamicObject::CompartmentLightIntensity() const {

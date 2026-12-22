@@ -138,6 +138,15 @@ existing data.
   same from Lua) was also copied into the vehicle's command slot, where it overwrote a command still waiting there (a
   `Load=`/`UnLoad=` being worked off at a stop) and was run by the driver a second time. Notices: sceneries that send
   `SetSignal` to a train standing at a stop; the map's own `SetSignal` is not affected. Needs: nothing.
+- **Road vehicles of the AI keep their distance to the one ahead** (#963). The rules of the AI made for trains let a car go
+  at 40 km/h within 100 m of a slower one and brake from 50 m short of it whatever the speeds, and the driver of a car
+  standing behind one that set off looked around once in 2 s: cars ran into the ones ahead, which the road collisions of
+  #688 make wrecks of. Now a road vehicle keeps a gap of 2 m plus 1.5 s at the speed of the one ahead, comes down to that
+  speed braking at about 2 m/s², brakes harder, up to 6 m/s², as it reaches the gap it keeps or to miss the one ahead,
+  goes a little slower than the one ahead inside that gap to open it again, and looks around every 0.1 s within 50 m
+  of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
+  queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
+  6000 s run went from 9 to none. Needs: nothing.
 
 ## Cab controls
 
@@ -298,6 +307,13 @@ existing data.
   km/h`) and nothing acts; `crashdamage no` and the debug mode leave only the log lines too. At the start the log says
   how many crossings the zones were made for (`road collisions: the crossing zones of ...`). Needs: nothing;
   `physics.collisions.road no` or `physics.collisions old` bring back the earlier behaviour.
+- **Cars of the AI wait short of a level crossing while a train is on it or comes** (#964, `physics.collisions.road.yield`,
+  default `yes`): with the road collisions acting (`physics.collisions new` and `physics.collisions.road yes`), a road
+  vehicle of the AI stops 2.5 m short of the room of the rails while a rail vehicle is on the crossing or would come to it
+  within 30 s, looked for 1.5 km along the rails to each side, also where the road of an older scenery tells it nothing of
+  the trains. One too near to stop (it would need more than 6 m/s²) goes on over it. Before, the traffic drove on under
+  the trains, which the road collisions make wrecks of. Notices: cars queue at the crossings before the trains; with
+  `monitor` they drive on as before. Needs: nothing; `physics.collisions.road.yield no` brings back the earlier behaviour.
 - **A switch run through from its frog end is told and kept** (#587): `switch <name> run through by <vehicle> at
   <v> km/h` in the log with any `physics.derailment`, the switch keeps it for the rest of the run (and in snapshots),
   and a scenery that declares the memory cell and event `__simulation.runthrough` is told. With `physics.derailment new`
@@ -388,6 +404,38 @@ existing data.
   `modelstreaming.budget`. The log gets `Shape cache: the shapes of the sections are made and let go of by the geometry
   streamer (world.streaming)`. Notices: memory and frame times on large sceneries; a section appearing late after a
   jump of the camera. Needs: nothing; `world.streaming no` behaves as before.
+- **`world.binary.standalone yes`** (off by default; with `world.binary`): a source file of the logic cache of a scenario that
+  isn't there counts as stamped, as the cache is its only source, so a scenery whose map files (`.scm`, `.inc`) are gone loads
+  from its logic cache; a file that is there, even one that can't be read, still has to match its stamp, and the engine and the
+  settings still have to match (#958). The log gets `World format: N of the M source files of the cache aren't there, the cache
+  stands for them (world.binary.standalone)`. Needs: nothing; `world.binary.standalone no` behaves as before, a missing file
+  making the cache out of date. With `world.source` too, a package of the world source none of whose map files is there is read
+  in place of them, as long as it was made with the settings of the load (#965); the log gets `World source: the files of the
+  map of the package "<folder>" aren't there, the package is their source`. With `world.source` too, the compiler writes the
+  packages in their binary form, version 5, which a build before it doesn't read (docs/world-format-eu07.md, section 13, "The
+  binary form of a package"); the packages of the text form are read as before, and with `world.binary.standalone no` they are
+  what it writes.
+- **The packages of the world source are read by default where a scenario has some** (`world.source.read`, on by default,
+  #1033): a scenario one of whose include directives opens a file with a package in `scenery/source/` that it can read (the
+  package stands for a part of its text, and it is current with the files of its map or none of them is there) is read as with
+  `world.source yes`: its maps from the packages which stand for its text and are current (the files of the maps out of date
+  against them are read instead, with the log line `World source: the package "<folder>" is out of date (...)`), and from a
+  package whose map files aren't there (stage E3, as with `world.binary.standalone`), and a template, catenary or other file it
+  reads as a file from its stored file in `scenery/source/files/` when that file isn't there (the log says `World source:
+  "<file>" isn't there, read from its stored file "<stored file>"` unless `world.binary.standalone` is on). The scenarios without
+  such a package (none, only those of other scenarios of the map, or only out of date ones), the editor, `--build-caches` and
+  `EU07_WORLD_SOURCE=write` load as before. Notices:
+  - Such a load uses no logic cache and no binary terrain file of the scenario (`.sbt`) and writes neither, and `world.terrain`,
+    `world.streaming` and `world.regions` have no effect on it; the log says so: `World source: "<scenario>" includes maps with
+    packages, read from them (world.source.read): ...`. It parses the scenario and the packages on every start, which costs
+    time against a start from a current logic cache (see the numbers of #1033).
+  - `world.source yes` alone now reads the packages whose map files are gone and the stored files too, which it did only with
+    `world.binary.standalone yes` before, and `world.source no` set explicitly no longer keeps the packages out: that takes
+    `world.source.read no`.
+  - The editor reads the maps whose files are gone from their packages and the stored files with `world.source.read` too, not
+    only with `world.source yes` and `world.binary.standalone yes`; with the files of the maps there nothing changes in it.
+  - Needs: the packages in `scenery/source/`; without them nothing changes. `world.source.read no` brings the old loading back:
+    packages only with `world.source yes`, and the editor as before.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:
@@ -563,19 +611,33 @@ existing data.
   the vehicle made the load coefficient of the distributor divide by 0: the brake never applied. Such a valve now
   weighs nothing and gives the whole of `MaxBP`. Notices: drivers of vehicles with such a `.fiz`, which brake now.
   Needs: nothing; other values give the same coefficient as before.
+- **`world.planet`: a scenery goes to its place on the planet, the sun of the planet is that of the place** (#981).
+  Before, every scenery went onto the fictional planet with its zero at latitude 0, longitude 0, so the sky over the
+  camera (`sky.cameraplace`) was that of the equator: days of 12 hours all year, a high sun, local time about 1 h 16 min
+  off. Now the `//$g` line of the main `.scn` (only that file, not its includes) decides: `PUWG1992 <E> <N>` puts the
+  zero of the scenery at its real latitude and longitude, turned so that its north lies along the north of the grid,
+  with the lengths of the file kept; `EU07-424` puts the fictional grid around 52° N 19° E (its point of 500/500 km
+  there), so its sceneries still join each other; a scenery with no line, or with a system the game doesn't know,
+  goes to 52° N 19° E, so its sun is the one of the plane (19° E 52° N). The log says which placement was used
+  (`world.planet: the scenery goes onto the fictional planet ... by its //$g ... line` or `with no georeference`).
+  Notices: players with `world.planet` on: the sun, the moon and the length of the day. The logic caches and the
+  world source packages made on the planet before are not read and are made again once, on the first load (the
+  place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
+  `world.planet.ecef` places the scenery as it did.
+  Needs: nothing.
 
 ## Sound
 
-- **The rails sing as a train comes and passes** (#584, #655, #661, #685, #786), on by default. A listener
-  by the track hears the rail next to them ring with the trains coming or going along it, from up to 1500 m, and the wheels
-  of a near train, heard from where they are, with the pitch dropping as they pass (the Doppler effect of `sound.doppler`).
-  A camera moving with a train hears its wheels steadily, as a listener riding along would. In a closed cab it loses 20 dB,
-  as measured cab levels say a cab takes, and the cab's own train is heard through it; before #786 the own train wasn't
-  heard and the others came from a point at the listener. The volume follows CNOSSOS-EU (Directive (EU) 2015/996): it
-  rises with the speed about as 30 lg(v), every axle of the train adds to it, and a heavier axle is a little quieter; no
-  sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from 50 km/h. Needs: nothing; the
-  sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before it; the other
-  `sound.railsinging.*` keys set its volume, range and losses.
+- **The rails sing as a train comes** (#584, #655, #661, #685, #786 and the change that took it away from the train), on
+  by default. A listener by the track hears the rail next to them ring with the trains coming or going along it, a heavy or
+  fast train from about 2 km on a welded rail, much nearer on a jointed one. Near the train the singing is lost in its
+  noise: from 60 m it fades, from 20 m it's silent, and beside or under a train, or in its cab, it isn't heard. A listener
+  moving along the rail hears it higher towards the train it comes from and lower away from it (the Doppler effect of
+  `sound.doppler`). In a closed cab it loses 20 dB, as measured cab levels say a cab takes. The volume follows CNOSSOS-EU
+  (Directive (EU) 2015/996): it rises with the speed about as 30 lg(v), every axle of the train adds to it, and a heavier
+  axle is a little quieter; no sound up to 50 km/h. See `docs/rail-singing.md`. Notices: everyone, on every scenery, from
+  50 km/h. Needs: nothing; the sound is made in code. `sound.railsinging no` turns it off and the simulator sounds as before
+  it; the keys `sound.railsinging.volume`, `.range`, `.full`, `.decay` and `.nearboost` are read and do nothing.
 
 ## Rendering
 
@@ -620,6 +682,37 @@ existing data.
   scenery. Notices: players, without changing anything; the log has the first flock of a scenery (`Ravens put at ...`).
   Needs: the model `models/animals/kruk_lot` with its `.mat` and VAT textures (in the SVN); without it there are no
   ravens, with one line in the log.
+- **The insects on the glasses go by the end of the vehicle and the way the glass faces** (#941, fix of issue #938). The glasses
+  with `bugs_windscreen` of the occupied cab ahead of the camera along the vehicle meet insects only while it goes forward, those
+  behind it only while it goes back; what a glass has stays on it when the direction changes. This holds for a cab at each end as
+  for one cab off the middle with windows both ways (SP32, SM42). A glass takes them as much as it faces along the vehicle (as the
+  cosine of the angle): the windscreens as before, a slanted glass less, a side window nearly parallel to the way none (before they
+  all got as many as the windscreens, and the windscreen of the rear cab got new ones while the train went back). Each cab keeps
+  the memory of its own blades: going to the other cab and back finds the glass as its blades left it, for the insects and the
+  drops of the rain (before the blades of the cab gone to took over the memory of the other one). The cab is the one the crew is in,
+  or the driven one when no one is in a cab. The glasses of the other vehicles take the insects as before. Notices: players, on the
+  side windows, the rear cab and the cabs with windows both ways. Needs: nothing.
+
+- **The far sun shadow cascades take turns while nothing moves** (#914, new, on by default). With
+  `gfx.shadow.cascade.interval 2` (the default) the second and the third cascade of the sun shadows are drawn every other
+  frame, and in between keep the map of the frame before, while it still holds the slice of the view and while neither
+  the view nor the vehicle of the player moved since it was drawn: in the editor and at a standstill. On a moving train
+  every cascade is drawn every frame, as before. `gfx.shadow.cascade.interval 1` draws every cascade every frame always.
+  Notices: a passing train seen from a still view casts its far shadows at half the frame rate. Needs: nothing.
+- **OpenGL: the clouds are marched in a quarter of their pixels a frame** (#914), as the Vulkan renderer already did
+  (`gfx.clouds.interleave`, now read by both renderers; `no` gives the old clouds). Notices: the same grain of the far
+  clouds as in Vulkan, settling over 4 frames after a jump of the camera. Needs: nothing.
+- **Vulkan: the clouds and the fog leave out what the scenery hides without the GPU culling too** (#914):
+  `gfx.weather.occlusion` (on by default) worked only with `gfx.gpucull yes` before. Notices: nothing but the time of the
+  frame. Needs: nothing.
+- **The depth prepass draws without the alpha test what the test keeps whole** (#914): a texture every texel of which
+  passes the alpha test of the shadow maps, on a material whose opacity tests no higher than that, has its depth drawn
+  by the program without the test, in both renderers. The depth is the same. Notices: nothing but the time of the frame.
+- **Vulkan: the colour pass draws the walk of the scene its depth pass recorded** (#914), as the OpenGL renderer does:
+  `gfx.depthprepass.replay` (`yes` by default) now applies to both renderers; `no` walks the scene twice, as before. Notices:
+  nothing but the time of the frame.
+- **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
+  no sun shadow in it.
 
 ## Editor
 
@@ -647,6 +740,18 @@ existing data.
   stopped short, often about a metre out of the edge, depending on how the edge lay on the 2 m grid of the terrain and on
   the natural shape of the slope. Notices: scenery authors, when they cut the track bed along the formation modifiers.
   Needs: nothing; pieces cut before keep their width until the track bed is cut again.
+- **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
+  was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
+  arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
+  the station where that road meets the junction, so the road meets it without a seam. Where the road at that arm has
+  a `texangle`, another surface or another `texlength` than the junction, the image starts at the arm instead. A
+  junction with `texangle` is laid out as before. Notices: everyone, in the junctions already in the sceneries (their
+  ruts and slabs are turned to follow the main road), and editor users, as the junction is drawn anew when that road
+  is edited. Needs: nothing.
+- **A road of another surface led out of a junction takes a short arm** (#994). In the road editor a road led out of
+  a road or junction of another surface (dirt from asphalt or the other way round) gets an arm of 0.5 m past the edge
+  rather than 4 m of the junction's surface. The surface of the junction is that of the road it was made on. Notices:
+  authors laying roads; only junctions made from now on, the ones in the sceneries keep their arms. Needs: nothing.
 
 ## Data keys that need new data
 
@@ -672,6 +777,7 @@ All optional; without the key everything is as before. The data files are in the
 | `.fiz` WiperList `Control=Single` | Each of the first four wipers has its own switch (a valve or a knob) going through the rows of WiperList; a row with a mask other than 0 runs it, from either cab. Commands `wiper1switchincrease` .. `wiper4switchdecrease`, cab `wiper1_sw:` .. `wiper4_sw:`. Wipers 5 and up stay on the common switch (`wiperswitchincrease` / `wiperswitchdecrease`, `wipers_sw:`), counted from the active cab. Without `Control=Single` the `wiperN` commands move the common switch. The `N` of `wiperN` in the cab labels and the commands numbers the wipers of the model, not of the cab: the second cab of a two-cab vehicle binds the numbers of its own wipers. | Same. | feat/pneumatic-wipers |
 | `.mmd` cab `wiper1cutoff_sw:` .. `wiper4cutoff_sw:`, commands `wiper1cutofftoggle` .. | A valve (or an isolating switch) that cuts one wiper off its drive, electric or pneumatic. A wiper cut off stops where it is; switched off or without the battery, an electric wiper still goes back to park. | 401Da and the like. | feat/pneumatic-wipers |
 | `.mmd` cab `wiper1drive:` .. `wiper4drive:`, commands `wiper1handle` .. , `.fiz` WiperList `ManualTime=<s>` (default 1; zero or less is ignored) | The handle on the drive turns with the wiper; held, it moves a pneumatic wiper its air doesn't drive out and back, one stroke in `ManualTime`, and ends the stroke when let go. No keys are bound by default. | SM42 (`mech_wyc_raczka01..04`). | feat/pneumatic-wipers |
+| `.fiz` WiperList `CabWipers=<n>` | For a vehicle with a cab at each end and n wipers at the glass of each, the first n at the front cab and the next n at the rear one: the channels of the wiper masks of the glasses follow the wipers of the cab the crew is in, in their order in both cabs (R the first wiper of the cab, G the second ..), so both cabs of one cab model take one mask; the channels past n follow nothing. The masks are read in the occupied cab whichever cab is activated, so a glass no longer wipes after the wipers of the other end. Without the key, or with n at least the number of the wipers (one cab), the channels follow the wipers counted from the end of the activated cab, as before (R the last wiper in the rear cab). | ST43 (`CabWipers=2`; `dynamic/pkp/st43_v1/szyby_wipermask.tga`: the right glass R, the left G). | feat/wiper-mask-per-cab |
 | `.fiz` WiperList `Angle1` .. `Angle4`, `.mmd` `animwipers: <arm>[\|<arm2>[\|<blade>]] ...` | The sweep of each wiper as given instead of every other one turned the other way; the parts of the wipers by their names in the model instead of `animwiperprefix:`. `animwipers:` needs one entry for each wiper the model animates (their count in `animations:`); with fewer, the next keyword is read as a part name. | SM42 (`wycieraczka01..04`). | feat/pneumatic-wipers |
 | `.mmd` sounds `wiperair:` | Looped while the air moves a pneumatic wiper. | Sound files for the vehicles above. | feat/pneumatic-wipers |
 | eu07.ini `sound.*` | The OpenAL Soft options, each defaulting to what the simulator did before. | Optional. | #404 |

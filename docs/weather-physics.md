@@ -26,7 +26,7 @@ i mgła pogody.
 
 `gl::weather_ubs::surface_state` (oba `weather_common.glsl`): x woda, y lód, z liście, w lód na drutach w mm.
 
-- gl46, `light_common.glsl: apply_wet()`, tylko z `gfx.wetsurfaces yes` (domyślnie `no`; bez niego woda i lód idą do shadera
+- gl46 i vk14, `light_common.glsl: apply_wet()`, tylko z `gfx.wetsurfaces yes` (domyślnie `no`; bez niego woda i lód idą do shadera
   jako zero): nawierzchnie pod gołym niebem są ciemniejsze i błyszczące, gdy mokre, i szkliste, gdy oblodzone. Pod dachem, mostem
   i w tunelu suche (`sky_occlusion_cover()`, ta sama funkcja, co opad), pod śniegiem nie.
 - `traction.frag` (gl46 i vk14), tylko z `physics.weather yes` (bez niego druty wyglądają jak dawniej): kolor drutu od rodzaju
@@ -46,7 +46,7 @@ i mgła pogody.
   „Weather physics" przęsła są budowane od nowa (`TTraction::resway_all()`). Wzór jest w jednym miejscu, `wire_sway.glsl`.
   Cienie drutów kołyszą się razem z nimi (`physics.weather.wireshadows`): własne programy cieni, `wireshadow.vert` dla kaskad
   słońca i `wireshadowcube.vert` dla map lamp (`walk_shader::line_shadow`). Stary renderer (gl33) nie rysuje odchylenia.
-- vk14 nie rysuje (tak jak śniegu) mokrej nawierzchni, ma tylko pole w bloku i lód na drutach.
+- vk14 rysuje mokrą nawierzchnię i leżący śnieg tak samo jak gl46 (te same funkcje `light_common.glsl`).
 
 ## Ustawienia (eu07.ini)
 

@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrackCheck.h"
 #include "world/SleeperWorker.h"
 #include "world/switchjoints.h"
+#include "world/switchside.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationenvironment.h"
 #include "scene/scene.h"
@@ -368,10 +369,10 @@ TTrack * TTrack::NullCreate(int dir)
             cv1 = -20.0 * glm::normalize(Segment->GetDirection1()); // pierwszy wektor kontrolny
             p2 = p1 + cv1 + cv1; // 40m
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(-cv1.z, cv1.y, cv1.x), p2, 2, -glm::degrees(r1), 0.0);
+			trk->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, 1), p2, 2, -glm::degrees(r1), 0.0);
             ConnectPrevPrev(trk, 0);
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk2->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(cv1.z, cv1.y, -cv1.x), p2, 2, -glm::degrees(r1), 0.0);
+			trk2->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, -1), p2, 2, -glm::degrees(r1), 0.0);
             trk2->iPrevDirection = 0; // zwrotnie do tego samego odcinka
             break;
         case 1:
@@ -379,10 +380,10 @@ TTrack * TTrack::NullCreate(int dir)
             cv1 = -20.0 * glm::normalize(Segment->GetDirection2()); // pierwszy wektor kontrolny
             p2 = p1 + cv1 + cv1;
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(-cv1.z, cv1.y, cv1.x), p2, 2, glm::degrees(r2), 0.0);
+			trk->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, 1), p2, 2, glm::degrees(r2), 0.0);
             ConnectNextPrev(trk, 0);
             // bo prosty, kontrolne wyliczane przy zmiennej przechyłce
-			trk2->Segment->Init(p1, p1 + cv1, p2 + glm::dvec3(cv1.z, cv1.y, -cv1.x), p2, 2, glm::degrees(r2), 0.0);
+			trk2->Segment->Init(p1, p1 + cv1, p2 + world_geometry::quarter_turn(world_geometry::current_body(), p1, cv1, -1), p2, 2, glm::degrees(r2), 0.0);
             trk2->iPrevDirection = 1; // zwrotnie do tego samego odcinka
             break;
         default:
@@ -1221,25 +1222,14 @@ void TTrack::init_segments( bool const Initial ) {
             Switch(0);
         } // na stałe w położeniu 0 - nie ma początkowego stanu zwrotnicy we wpisie
 
-        if( eType == tt_Switch )
-        // Ra: zamienić później na iloczyn wektorowy
-        {
-			glm::dvec3 v1;
-			glm::dvec3 v2;
-            double a1;
-            double a2;
-            v1 =  SwitchExtension->Segments[0]->FastGetPoint_1()
-                - SwitchExtension->Segments[0]->FastGetPoint_0();
-            v2 =  SwitchExtension->Segments[1]->FastGetPoint_1()
-                - SwitchExtension->Segments[1]->FastGetPoint_0();
-            a1 = atan2(v1.x, v1.z);
-            a2 = atan2(v2.x, v2.z);
-            a2 = a2 - a1;
-            while (a2 > std::numbers::pi)
-                a2 = a2 - 2 * std::numbers::pi;
-            while (a2 < -std::numbers::pi)
-                a2 = a2 + 2 * std::numbers::pi;
-            SwitchExtension->RightSwitch = a2 < 0; // lustrzany układ OXY...
+        if( eType == tt_Switch ) {
+            // on a curved body in the local axes at the start of the switch, as the plane has them in the world
+            auto const &straight { *SwitchExtension->Segments[ 0 ] };
+            auto const &diverging { *SwitchExtension->Segments[ 1 ] };
+            SwitchExtension->RightSwitch = switch_side::TurnsRight(
+                straight.FastGetPoint_0(),
+                straight.FastGetPoint_1() - straight.FastGetPoint_0(),
+                diverging.FastGetPoint_1() - diverging.FastGetPoint_0() );
         }
         break;
         }
@@ -1523,7 +1513,7 @@ TTrack *TTrack::Next(TTrack *visitor) {
 	return nullptr;
 }
 
-double TTrack::ActiveLength() {
+double TTrack::ActiveLength() const {
 	if (eType == tt_Normal) {
 		return Segment->GetLength();
 	} else if (eType == tt_Switch) {
@@ -1535,7 +1525,7 @@ double TTrack::ActiveLength() {
 	return 1.0f;
 }
 
-void TTrack::get_map_active_paths(map_colored_paths &handles)
+void TTrack::get_map_active_paths(map_colored_paths &handles) const
 {
 	if (iCategoryFlag != 1)
 		return;
@@ -4403,7 +4393,7 @@ path_table::init_track( TTrack *track, std::unordered_set<TTrack const *> const 
 
     track->AssignEvents();
 
-    auto const trackname { track->name() };
+    auto const &trackname { track->name() };
 
     switch (track->eType) {
 
@@ -4490,7 +4480,7 @@ path_table::InitTracks() {
         for( auto const *other : track->join_switches() ) {
             ++switchjoints;
             auto const &location { track->location() };
-            WriteLog( std::format( "Switch \"{}\" at {:.1f} {:.1f} joined directly to switch \"{}\"", track->name(), location.x, location.z, other->name() ) );
+            WriteLog( std::format( R"(Switch "{}" at {:.1f} {:.1f} joined directly to switch "{}")", track->name(), location.x, location.z, other->name() ) );
         }
     }
     if( switchjoints > 0 ) {
@@ -4615,26 +4605,13 @@ double tightest_radius(TSegment const &Segment) {
         return 0.0;
     }
     auto const intervals { std::max( 2, static_cast<int>( std::ceil( length / 5.0 ) ) ) };
-    auto const flat = [&]( int const Index ) {
-        auto const point { Segment.FastGetPoint( static_cast<double>( Index ) / intervals ) };
-        return glm::dvec2 { point.x, point.z }; };
-    auto tightest { 0.0 };
-    for( int index = 1; index < intervals; ++index ) {
-        auto const a { flat( index - 1 ) };
-        auto const b { flat( index ) };
-        auto const c { flat( index + 1 ) };
-        auto const ab { b - a };
-        auto const ac { c - a };
-        auto const area2 { std::abs( ab.x * ac.y - ab.y * ac.x ) };
-        if( area2 < 1e-9 ) {
-            continue;
-        }
-        auto const radius { glm::length( ab ) * glm::length( c - b ) * glm::length( ac ) / ( 2.0 * area2 ) };
-        if( radius < 15000.0 && ( tightest == 0.0 || radius < tightest ) ) {
-            tightest = radius;
-        }
+    std::vector<glm::dvec3> points;
+    points.reserve( static_cast<std::size_t>( intervals ) + 1 );
+    for( int index = 0; index <= intervals; ++index ) {
+        points.emplace_back( Segment.FastGetPoint( static_cast<double>( index ) / intervals ) );
     }
-    return tightest;
+    // the plan seen along the vertical of the body: on a curved one the y of the world isn't up
+    return world_geometry::tightest_plan_radius( world_geometry::current_body(), points );
 }
 
 } // namespace

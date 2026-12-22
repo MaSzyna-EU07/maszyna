@@ -243,12 +243,14 @@ TEST_CASE("test mode: the settings of --build-caches keep world.terrain as the s
 		settings->world_terrain = terrain;
 		settings->world_binary = false;
 		settings->world_source = true;
+		settings->world_source_read = true;
 		settings->test.no_assets = true;
 		simulation::apply_cache_build_settings(*settings);
 		CHECK(settings->world_terrain == terrain);
 		// the caches are those of world.binary, recorded from the files with the assets
 		CHECK(settings->world_binary);
 		CHECK_FALSE(settings->world_source);
+		CHECK_FALSE(settings->world_source_read);
 		CHECK_FALSE(settings->test.no_assets);
 	}
 	// a run which doesn't build the caches keeps all of them
@@ -302,6 +304,31 @@ TEST_CASE("test mode: --build-caches with world.terrain writes the packages of t
 		CHECK(commandline.reuse_segments);
 		CHECK(commandline.player_settings);
 		CHECK(commandline.error.empty());
+	}
+}
+
+TEST_CASE("test mode: the pass writing the packages of the source keeps no shapes on the planet only")
+{
+	// read from its text on the planet, the terrain of Lk2 held in the sections ran the pass out of memory, while the packages are
+	// made of its tape and no binary terrain file is written there
+	auto const settings{std::make_unique<global_settings>()};
+	settings->test.build_caches = true;
+	settings->test.world_source_only = true;
+	CHECK(simulation::SourcePassLeavesShapesOut(*settings, true));
+	SUBCASE("on the plane the pass may write the binary terrain file of the scenery, made of its shapes")
+	{
+		CHECK_FALSE(simulation::SourcePassLeavesShapesOut(*settings, false));
+	}
+	SUBCASE("the run with world.terrain, which makes the cache of the shapes of them")
+	{
+		settings->test.world_source_only = false;
+		CHECK_FALSE(simulation::SourcePassLeavesShapesOut(*settings, true));
+	}
+	SUBCASE("a game start or a --test run")
+	{
+		settings->test.build_caches = false;
+		settings->test.world_source_only = false;
+		CHECK_FALSE(simulation::SourcePassLeavesShapesOut(*settings, true));
 	}
 }
 

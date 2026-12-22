@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "world/RoadPoint.h"
 #include "world/worldimport.h"
+#include "world/levelgeometry.h"
 
 #include "world/Track.h"
 #include "world/Event.h"
@@ -123,10 +124,8 @@ class path_curve
 	// value of the curve parameter for the point nearest to specified one, seen from above; Distance receives how far it is
 	double nearest(glm::dvec3 const &Point, double &Distance) const
 	{
-		auto const distance = [&](double const T) {
-			auto const position{point(T)};
-			return glm::distance(glm::dvec2{position.x, position.z}, glm::dvec2{Point.x, Point.z});
-		};
+		auto const target{world_geometry::plan_xz(Point)};
+		auto const distance = [this, &target](double const T) { return glm::distance(world_geometry::plan_xz(point(T)), target); };
 		double best{0.0};
 		for (int idx = 1; idx <= samples; ++idx)
 		{
@@ -158,6 +157,12 @@ class path_curve
 	std::array<double, samples + 1> m_stations{};
 };
 
+// how much higher the point is than the other one, along the vertical there: the difference of their y on the plane
+double height_over(glm::dvec3 const &Point, glm::dvec3 const &Other)
+{
+	return world_geometry::rise_at(Other, Point - Other);
+}
+
 // true if the path can't have a point within specified distance from specified one; a cheap way to tell most of the scenery apart
 bool out_of_reach(segment_data const &Path, glm::dvec3 const &Point, double const Reach)
 {
@@ -165,7 +170,7 @@ bool out_of_reach(segment_data const &Path, glm::dvec3 const &Point, double cons
 	auto const &end{Path.points[segment_data::point::end]};
 	// the curve lies within its control points, which are no further from the start than this
 	auto const span{glm::length(Path.points[segment_data::point::control1]) + glm::distance(start, end) + glm::length(Path.points[segment_data::point::control2])};
-	return glm::distance(glm::dvec2{start.x, start.z}, glm::dvec2{Point.x, Point.z}) > span + Reach;
+	return glm::distance(world_geometry::plan_xz(start), world_geometry::plan_xz(Point)) > span + Reach;
 }
 
 // an order for the drivers heading for a closed crossing
@@ -186,7 +191,7 @@ road_node const *road_under(glm::dvec3 const &Point, double &T)
 		path_curve const axis{layout.axis};
 		double distance{0.0};
 		auto const t{axis.nearest(Point, distance)};
-		if (distance > 0.5 * layout.span(t) + 1.0 || std::abs(axis.point(t).y - Point.y) > 3.0 || distance >= best)
+		if (distance > 0.5 * layout.span(t) + 1.0 || std::abs(height_over(axis.point(t), Point)) > 3.0 || distance >= best)
 		{
 			continue;
 		}
@@ -217,7 +222,7 @@ TTrack *nearest_lane(glm::dvec3 const &Point, double const Reach, double &Statio
 			path_curve const curve{lane->m_paths.front()};
 			double distance{0.0};
 			auto const t{curve.nearest(Point, distance)};
-			if (distance >= best || std::abs(curve.point(t).y - Point.y) > 3.0)
+			if (distance >= best || std::abs(height_over(curve.point(t), Point)) > 3.0)
 			{
 				continue;
 			}
@@ -231,7 +236,7 @@ TTrack *nearest_lane(glm::dvec3 const &Point, double const Reach, double &Statio
 
 double planar_distance(glm::dvec3 const &Left, glm::dvec3 const &Right)
 {
-	return glm::distance(glm::dvec2{Left.x, Left.z}, glm::dvec2{Right.x, Right.z});
+	return glm::distance(world_geometry::plan_xz(Left), world_geometry::plan_xz(Right));
 }
 
 } // namespace
@@ -305,7 +310,7 @@ std::vector<std::string> splitWords(std::string const &Text)
 	return words;
 }
 
-void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string const &Loadtype)
+void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, std::size_t const First, std::string const &Load, std::string_view const Loadtype)
 {
 	roadpoint_node::vehicle_data vehicle;
 	vehicle.folder = Tokens[First];
@@ -366,8 +371,7 @@ vehicle_list parseVehicleLines(std::string const &Text)
 // reads vehicles out of a text
 std::vector<roadpoint_node::vehicle_data> roadpoint_node::parse_vehicles(std::string const &Text)
 {
-	auto const tokens{splitWords(Text)};
-	if (std::ranges::find(tokens, "dynamic") != tokens.end())
+	if (auto const tokens{splitWords(Text)}; std::ranges::find(tokens, "dynamic") != tokens.end())
 	{
 		return parseDynamicEntries(tokens);
 	}
@@ -617,7 +621,7 @@ void roadpoint_node::bind()
 				path_curve const curve{lane->m_paths.front()};
 				double distance{0.0};
 				auto const t{curve.nearest(m_state.position, distance)};
-				if (distance <= m_state.radius && std::abs(curve.point(t).y - m_state.position.y) <= 3.0)
+				if (distance <= m_state.radius && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
 				{
 					m_lanes.emplace_back(lane);
 				}
@@ -638,7 +642,7 @@ void roadpoint_node::bind()
 					path_curve const curve{way};
 					double distance{0.0};
 					auto const t{curve.nearest(m_state.position, distance)};
-					if (distance <= m_state.radius && std::abs(curve.point(t).y - m_state.position.y) <= 3.0)
+					if (distance <= m_state.radius && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
 					{
 						m_lanes.emplace_back(link);
 						break;
@@ -789,7 +793,7 @@ void roadpoint_node::bind_crossing()
 			path_curve const curve{path};
 			double distance{0.0};
 			auto const t{curve.nearest(m_state.position, distance)};
-			if (distance <= m_state.clearance && std::abs(curve.point(t).y - m_state.position.y) <= 3.0)
+			if (distance <= m_state.clearance && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
 			{
 				// the crossing can be anywhere along the track, which can be much longer than the warning distance
 				auto const station{curve.station(t)};
@@ -834,8 +838,12 @@ void roadpoint_node::bind_crossing()
 	{
 		auto *lane{stop.track};
 		double reach{0.0};
-		for (int guard = 0; lane != nullptr && guard < 64 && reach < queue_reach; ++guard)
+		for (int guard = 0; guard < 64; ++guard)
 		{
+			if (lane == nullptr || false == (reach < queue_reach))
+			{
+				break;
+			}
 			if (std::find(m_queue.begin(), m_queue.end(), lane) == m_queue.end())
 			{
 				m_queue.emplace_back(lane);
@@ -1236,12 +1244,13 @@ std::vector<scene::shape_node> roadpoint_node::create_shapes() const
 {
 	std::vector<scene::shape_node> shapes;
 	std::vector<world_vertex> vertices;
-	glm::dvec3 const lift{0.0, line_lift, 0.0};
-	glm::vec3 const upwards{0.f, 1.f, 0.f};
+	// the lines lie over the surface along the vertical at the point, which is the y of the world on the plane only
+	auto const lift{world_geometry::up_at(m_state.position) * line_lift};
+	glm::vec3 const upwards{world_geometry::up_at(m_state.position)};
 	if (m_state.kind == kind_type::crosswalk && m_onroad)
 	{
 		// stripes laid along the road, side by side from one edge of it to the other
-		glm::dvec3 across{m_along.z, 0.0, -m_along.x};
+		auto across{world_geometry::level_left(m_state.position, m_along)};
 		if (glm::length2(across) > 1e-12)
 		{
 			across = glm::normalize(across);
@@ -1271,13 +1280,13 @@ std::vector<scene::shape_node> roadpoint_node::create_shapes() const
 			break;
 		}
 		// a line across the lane, ending where the vehicles are to stop
-		glm::dvec3 across{stop.direction.z, 0.0, -stop.direction.x};
+		auto across{world_geometry::level_left(stop.position, stop.direction)};
 		if (glm::length2(across) < 1e-12)
 		{
 			continue;
 		}
 		across = glm::normalize(across);
-		glm::dvec3 back{-stop.direction.x, 0.0, -stop.direction.z};
+		auto back{world_geometry::level_vector(stop.position, -stop.direction)};
 		back = glm::normalize(back) * stopline_width;
 		auto const reach{std::max(0.25, 0.5 * stop.width - stopline_inset)};
 		auto const right{stop.position - across * reach + lift};

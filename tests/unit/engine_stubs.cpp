@@ -6,6 +6,7 @@
 #include "stdafx.h"
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
+#include "tools/package/packageevents.h"
 #include "utilities/Timer.h"
 #include "input/command.h"
 #include "model/Model3d.h"
@@ -100,6 +101,8 @@ std::vector<std::string> unit_tests_logged_lines() {
 
 void WriteLog(const char *str, logtype const, bool const isError) {
 	if (str != nullptr) {
+		// what eu07-package's check of an event statement reads of the parser (tools/package/packageevents.h)
+		package_tool::NoteLogLine(str, isError);
 		std::scoped_lock lock{captured_mutex()};
 		if (captured_lines().has_value()) {
 			captured_lines()->emplace_back(str);

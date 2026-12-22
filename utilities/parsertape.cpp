@@ -370,20 +370,21 @@ void reader::decode_include() {
 }
 
 void reader::decode_entry(std::uint8_t const Kind) {
+	using enum entry_kind;
 	decoder input{m_bytes, m_position};
 	m_next = static_cast<entry_kind>(Kind);
-	if (m_next == entry_kind::end) {
+	if (m_next == end) {
 		// the end mark has to be the last byte
 		m_broken = m_position != m_bytes.size();
 		return;
 	}
-	if (m_next == entry_kind::token || m_next == entry_kind::text)
+	if (m_next == token || m_next == text)
 		m_nexttext = input.text();
-	if (m_next == entry_kind::token)
+	if (m_next == token)
 		m_nextstate = get_state(input, m_current, m_nexttext.size(), files().size());
-	if (!input.ok() || (m_next == entry_kind::token && m_nextstate.file >= files().size()) || m_broken) {
+	if (!input.ok() || (m_next == token && m_nextstate.file >= files().size()) || m_broken) {
 		m_broken = true;
-		m_next = entry_kind::end;
+		m_next = end;
 	}
 }
 

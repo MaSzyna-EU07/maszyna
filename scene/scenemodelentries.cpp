@@ -34,14 +34,15 @@ enum class char_kind : unsigned char
 
 constexpr std::array<char_kind, 256> make_char_kinds()
 {
+	using enum scene::char_kind;
 	std::array<char_kind, 256> kinds{};
-	kinds['\n'] = char_kind::separator;
-	kinds['\r'] = char_kind::separator;
-	kinds['\t'] = char_kind::separator;
-	kinds[' '] = char_kind::separator;
-	kinds[';'] = char_kind::separator;
-	kinds['"'] = char_kind::special;
-	kinds['/'] = char_kind::special;
+	kinds['\n'] = separator;
+	kinds['\r'] = separator;
+	kinds['\t'] = separator;
+	kinds[' '] = separator;
+	kinds[';'] = separator;
+	kinds['"'] = special;
+	kinds['/'] = special;
 	return kinds;
 }
 
@@ -114,7 +115,7 @@ class entry_reader
 	// takes a complete definition. returns: false if what's there isn't one, or isn't one the reader covers
 	bool entry(std::size_t &Position, std::size_t &Linebreaks, bool Keywordread, model_entry &Entry);
 	// takes the optional blocks of a definition, up to the keyword which ends it. returns: false if there is one the reader doesn't cover
-	bool options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry);
+	bool options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const;
 	std::uint32_t appearance(std::string_view Model, std::string_view Texture);
 	// members
 	std::string_view m_text;
@@ -191,7 +192,7 @@ bool entry_reader::token(std::size_t &Position, std::string_view &Token) const
 	return true;
 }
 
-bool entry_reader::options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry)
+bool entry_reader::options(std::size_t &Position, std::size_t &Linebreaks, model_entry &Entry) const
 {
 	std::string_view word;
 	while (true)
@@ -353,13 +354,18 @@ std::vector<std::size_t> piece_bounds(std::string_view const Text, std::size_t c
 // the pieces read at the same time, the first one by this thread
 void read_pieces(std::vector<entry_reader> &Readers, std::vector<std::size_t> const &Bounds)
 {
+	// a thread of its own for each piece; the futures of the tasks bring an exception of a piece back here, as std::async did
 	std::vector<std::future<void>> tasks;
+	std::vector<std::jthread> threads;
 	for (std::size_t idx = 1; idx < Readers.size(); ++idx)
 	{
 		auto const work{[&Readers, &Bounds, idx]() { Readers[idx].read(Bounds[idx], Bounds[idx + 1], false); }};
 		try
 		{
-			tasks.emplace_back(std::async(std::launch::async, work));
+			std::packaged_task<void()> task{work};
+			auto done{task.get_future()};
+			threads.emplace_back(std::move(task));
+			tasks.push_back(std::move(done));
 		}
 		catch (std::system_error const &)
 		{

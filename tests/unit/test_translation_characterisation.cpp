@@ -27,7 +27,7 @@
 #undef Translations
 
 // the crash dump of the game is not linked into the tests
-void crashdump_set_info(char const *, std::string const &) {}
+void crashdump_set_info(char const *, std::string const &) { /* nothing to record in the tests */ }
 
 namespace {
 

@@ -292,9 +292,9 @@ void survey::start(std::string Path, std::vector<glm::dvec2> Points, forest_map 
 		m_note = {};
 	}
 	m_thread = std::jthread(
-	    [this, Path = std::move(Path), Points = std::move(Points)]() mutable
+	    [this, Path = std::move(Path), Points = std::move(Points)]()
 	    {
-		    run(std::move(Path), std::move(Points));
+		    run(Path, Points);
 		    m_running = false;
 	    });
 }
@@ -367,7 +367,7 @@ std::vector<glm::dvec2> survey::cells_wanted(std::vector<glm::dvec2> const &Poin
 	return wanted;
 }
 
-void survey::run(std::string Path, std::vector<glm::dvec2> Points)
+void survey::run(std::string const &Path, std::vector<glm::dvec2> const &Points)
 {
 	if (false == editor_http::available())
 	{

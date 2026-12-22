@@ -150,13 +150,29 @@ request spaced(std::string const &Name, std::vector<double> const &Spacings)
 	return result;
 }
 
-std::vector<std::pair<std::string, request>> cases()
+using cases_list = std::vector<std::pair<std::string, request>>;
+
+std::string const kA{"Rz 60E1-300-1:9"};
+std::string const kB{"Rz 49E1-190-1:7,5"};
+std::string const kC{"Rz 49E1-190-1:9"};
+
+// crossovers, double crossovers and scissors over one spacing, with equal and unequal switches, both ways along the track
+void spacing_cases(cases_list &List, int const Spacing10, std::string const &A, std::string const &B)
 {
-	std::string const a{"Rz 60E1-300-1:9"};
-	std::string const b{"Rz 49E1-190-1:7,5"};
-	std::string const c{"Rz 49E1-190-1:9"};
-	std::vector<std::pair<std::string, request>> list;
-	auto const add = [&](std::string const &Name, request const &Request) { list.emplace_back(Name, Request); };
+	using enum kind;
+	for (auto const type : {crossover, double_crossover, scissors})
+		for (int mixed = 0; mixed < 2; ++mixed)
+			for (int forward : {1, -1})
+				List.emplace_back(std::format("{} {} {} {}", connection::word(type), Spacing10, mixed, forward),
+				                  between(type, A, mixed ? B : A, Spacing10 / 10.0, forward > 0 ? 100.0 : 200.0, forward));
+}
+
+// the switches not usable, the crossovers on their own
+void crossover_cases(cases_list &List)
+{
+	std::string const a{kA};
+	std::string const b{kB};
+	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	// the switches not usable, one by one
 	{
 		auto request{between(kind::crossover, a, a, 4.5)};
@@ -183,10 +199,7 @@ std::vector<std::pair<std::string, request>> cases()
 	}
 	// crossovers, double crossovers and scissors over several spacings, with equal and unequal switches, both ways along the track
 	for (int spacing10 : {35, 45, 60, 100, 250})
-		for (auto const type : {kind::crossover, kind::double_crossover, kind::scissors})
-			for (int mixed = 0; mixed < 2; ++mixed)
-				for (int forward : {1, -1})
-					add(std::format("{} {} {} {}", connection::word(type), spacing10, mixed, forward), between(type, a, mixed ? b : a, spacing10 / 10.0, forward > 0 ? 100.0 : 200.0, forward));
+		spacing_cases(List, spacing10, a, b);
 	add("crossover no other track", [&] {
 		auto request{between(kind::crossover, a, a, 4.5)};
 		request.to.clear();
@@ -280,6 +293,15 @@ std::vector<std::pair<std::string, request>> cases()
 	add("crossover long switches", between(kind::crossover, "Rz 60E1-2500-1:26,5 movable nose", "Rz 60E1-2500-1:26,5 movable nose", 4.5));
 	add("crossover long and short", between(kind::crossover, "Rz 60E1-2500-1:26,5 movable nose", a, 4.5));
 	add("crossover meeting at an angle too big", between(kind::crossover, a, "Rls 49E1-215-1:4,8", 6.0));
+}
+
+// the double crossovers and the scissors
+void double_crossover_and_scissors_cases(cases_list &List)
+{
+	std::string const a{kA};
+	std::string const b{kB};
+	std::string const c{kC};
+	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	for (auto const type : {kind::double_crossover, kind::scissors})
 	{
 		add(std::format("{} narrow", connection::word(type)), between(type, a, a, 4.0));
@@ -324,6 +346,14 @@ std::vector<std::pair<std::string, request>> cases()
 	add("scissors steep", between(kind::scissors, "Rz S42-70-1:5 industrial", "Rz S42-70-1:5 industrial", 4.5));
 	add("scissors steep apart", between(kind::scissors, "Rz S42-70-1:5 industrial", "Rz S42-70-1:5 industrial", 9.0));
 	add("scissors the other switch", between(kind::scissors, a, c, 6.0));
+}
+
+// ladders onto a fan
+void fan_ladder_cases(cases_list &List)
+{
+	std::string const a{kA};
+	std::string const b{kB};
+	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	// ladders onto a fan
 	for (auto const offset : {0.5, 1.0, 3.5, 4.5, 5.0, 6.0})
 		for (bool negative : {false, true})
@@ -416,6 +446,14 @@ std::vector<std::pair<std::string, request>> cases()
 			fanned.grade = 0.02;
 		return request;
 	}());
+}
+
+// ladders with no fan
+void spaced_ladder_cases(cases_list &List)
+{
+	std::string const a{kA};
+	std::string const b{kB};
+	auto const add = [&](std::string const &Name, request const &Request) { List.emplace_back(Name, Request); };
 	// ladders with no fan
 	for (auto const &spacings : std::vector<std::vector<double>>{{}, {0.5}, {1.0}, {5.0}, {5.0, 0.5}, {5.0, 5.0}, {4.5, 4.5, 4.5}, {3.0, 3.0}, {5.0, 1.0, 5.0}})
 	{
@@ -461,6 +499,15 @@ std::vector<std::pair<std::string, request>> cases()
 		request.second.local[1] = request.second.local[0];
 		return request;
 	}());
+}
+
+cases_list cases()
+{
+	cases_list list;
+	crossover_cases(list);
+	double_crossover_and_scissors_cases(list);
+	fan_ladder_cases(list);
+	spaced_ladder_cases(list);
 	return list;
 }
 

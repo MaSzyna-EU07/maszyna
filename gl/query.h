@@ -33,7 +33,7 @@ public:
 	~query();
 
 	void begin();
-	void end();
+	void end() const;
 
 	std::optional<int64_t> result();
 };

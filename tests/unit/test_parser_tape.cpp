@@ -11,6 +11,7 @@
 #include <sstream>
 #include <streambuf>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // the tape of a scenery parser (utilities/parsertape.h): what the outermost parser gave its reader, replayed to the same reader with
@@ -231,6 +232,96 @@ TEST_CASE("a span passed over with SkipUntil() leaves only its end mark on the t
 		parser_tape::reader reader{bytes};
 		cParser input{reader};
 		replayed = readSkipping(input);
+	}
+	CHECK(replayed == plain);
+}
+
+namespace {
+
+// a reader that passes over the shapes straight in the text where the parser gives it (cParser::remainingTextToSkip()), as a test run
+// without the assets does, and token by token otherwise; it counts the shapes passed over straight
+std::vector<std::string> readPassingOver(cParser &Input, int &straight) {
+	std::vector<std::string> transcript;
+	while (true) {
+		auto const keyword{Input.getToken<std::string>()};
+		if (keyword.empty())
+			break;
+		Input.getTokens(4);
+		std::string name;
+		std::string type;
+		double rangeMax{0.0};
+		double rangeMin{0.0};
+		Input >> rangeMax >> rangeMin >> name >> type;
+		auto const end{type == "triangles" ? std::string{"endtri"} : std::string{"endmodel"}};
+		auto const text{type == "triangles" ? Input.remainingTextToSkip(nullptr) : std::string_view{}};
+		if (auto const found{text.find(end)}; found != std::string_view::npos) {
+			auto const count{found + end.size()};
+			Input.skipTextUnrecorded(count, static_cast<std::size_t>(std::ranges::count(text.substr(0, count), '\n')), end);
+			++straight;
+		}
+		else {
+			auto token{Input.getToken<std::string>()};
+			while (!token.empty() && token != end)
+				token = Input.getToken<std::string>();
+		}
+		transcript.push_back(std::format("{} {} {} | {} {} {} {} {} {}", keyword, name, type, Input.Name(), Input.Line(), Input.LineMain(), Input.TokenBegin(), Input.TokenEnd(), Input.InLayerFile()));
+	}
+	return transcript;
+}
+
+// the tokens of the tape
+std::vector<std::string> tapeTokens(std::string const &bytes) {
+	std::vector<std::string> tokens;
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop())
+		if (reader.next_kind() == parser_tape::entry_kind::token)
+			tokens.emplace_back(reader.next_text());
+	return tokens;
+}
+
+} // namespace
+
+TEST_CASE("the text passed over straight while a tape is recorded with skipUnrecorded leaves only its end mark on the tape, and replays to the same state") {
+	test::scratch_folder const folder{"parser_tape_skip_text"};
+	folder.write("main.scn",
+		"node 1 0 First triangles Mat 1 2 3\n4 5 6 7 8 9 endtri\n"
+		"node 2 0 After model 0 0 0 none 1 endmodel\n"
+		"node 1 0 Second triangles Mat\n\n1 2 3 endtri node 3 0 Last model 0 0 0 none 2 endmodel\n");
+	std::vector<std::string> plain;
+	int straight{0};
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		plain = readPassingOver(input, straight);
+	}
+	CHECK(straight == 2);
+	// a tape recorded without skipUnrecorded gets every token: the text isn't given
+	parser_tape::writer whole;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(whole);
+		straight = 0;
+		static_cast<void>(readPassingOver(input, straight));
+		CHECK(straight == 0);
+	}
+	CHECK(tapeTokens(whole.finish()).size() == 48);
+	parser_tape::writer tape;
+	{
+		cParser input{"main.scn", cParser::buffer_FILE, folder.path()};
+		input.startRecording(tape);
+		input.skipUnrecorded = true;
+		straight = 0;
+		CHECK(readPassingOver(input, straight) == plain);
+		CHECK(straight == 2);
+	}
+	auto const bytes{tape.finish()};
+	CHECK(tapeTokens(bytes) == std::vector<std::string>{"node", "1", "0", "first", "triangles", "endtri", "node", "2", "0", "after", "model", "0", "0", "0", "none", "1", "endmodel", "node", "1", "0", "second", "triangles", "endtri", "node", "3", "0", "last", "model", "0", "0", "0", "none", "2", "endmodel"});
+	// the replay gives no text: the reader passes over the shapes token by token, which is their end mark alone
+	std::vector<std::string> replayed;
+	{
+		parser_tape::reader reader{bytes};
+		cParser input{reader};
+		straight = 0;
+		replayed = readPassingOver(input, straight);
+		CHECK(straight == 0);
 	}
 	CHECK(replayed == plain);
 }

@@ -243,7 +243,7 @@ void logFoulingWrong(Tool const &tool)
 }
 
 // the side of the line the posts stand on: alternately, left or right
-int sideOfPosts(std::string const &Side)
+int sideOfPosts(std::string_view const Side)
 {
 	if (Side == "alt")
 		return 0;
@@ -344,7 +344,7 @@ struct output_layer_search
 	scene::layer_handle by_name()
 	{
 		for (int attempt = 1; attempt <= 9; ++attempt)
-			if (auto const layer{included([&](std::string const &Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
+			if (auto const layer{included([this, attempt](std::string_view const Name, std::string const &) { return Name == name_of(attempt); })}; layer != null_handle)
 				return layer;
 		return null_handle;
 	}
@@ -354,17 +354,17 @@ struct output_layer_search
 	scene::layer_handle by_copy()
 	{
 		auto const part{"_" + ToLower(Part)};
-		return included([this, &part](std::string const &Name, std::string const &Given) {
+		return included([this, &part](std::string_view const Name, std::string const &Given) {
 			if (false == Name.ends_with(".scm"))
 				return false;
 			auto base{Name.substr(0, Name.size() - 4)};
 			if (false == base.empty() && std::isdigit(static_cast<unsigned char>(base.back())))
-				base.pop_back();
+				base.remove_suffix(1);
 			return base.size() > part.size() && base.ends_with(part) && headed(Given);
 		});
 	}
 
-	static bool known(std::string const &Name)
+	static bool known(std::string_view const Name)
 	{
 		for (std::size_t index = 1; index <= scene::Layers.size(); ++index)
 			if (auto const &existing{scene::Layers.layer(static_cast<scene::layer_handle>(index))}; false == existing.dead && false == existing.removed && ToLower(existing.name) == Name)
@@ -441,7 +441,7 @@ std::size_t editor_mode::place_templates(std::vector<template_item> const &Items
 		else
 		{
 			auto const name{item.values.find("name")};
-			std::vector<std::string> values{name != item.values.end() ? name->second : std::string{"none"}, number(local.x, 3), number(local.y, 3), number(local.z, 3), number(item.yaw, 2)};
+			std::vector values{name != item.values.end() ? name->second : std::string{"none"}, number(local.x, 3), number(local.y, 3), number(local.z, 3), number(item.yaw, 2)};
 			values.insert(values.end(), item.rest.begin(), item.rest.end());
 			directive = editor_includes::compose_directive(item.file, values);
 		}
@@ -573,7 +573,7 @@ void hekto_tool::hekto_collect_found(double const Length)
 {
 	auto &tool{m_hekto};
 	double distance;
-	for (auto const &standing : m_templates.standing_templates([](std::string const &File) { return File.find("hekto") != std::string::npos; }))
+	for (auto const &standing : m_templates.standing_templates([](std::string_view const File) { return File.find("hekto") != std::string_view::npos; }))
 	{
 		hekto_found post;
 		post.post = standing;
@@ -594,7 +594,8 @@ void hekto_tool::hekto_place_post(hekto_post &Post)
 	auto const growing{sampled_direction(tool.samples, Post.chainage) * static_cast<double>(Post.growth)};
 	glm::dvec2 const left{-growing.y, growing.x};
 	// alternately: the even hectometres on the right, the odd ones on the left of the growing kilometrage
-	auto const side{tool.side != 0 ? tool.side : (Post.hectometres % 2 == 0 ? 1 : -1)};
+	auto const evenSide{Post.hectometres % 2 == 0 ? 1 : -1};
+	auto const side{tool.side != 0 ? tool.side : evenSide};
 	auto const planar{plan_of(axis) + left * (side * tool.offset)};
 	Post.position = m_ground.placement_on_ground({planar.x, axis.y, planar.y});
 	Post.yaw = std::fmod(heading_of(growing) + tool.turn, 360.0);
@@ -606,8 +607,7 @@ void hekto_tool::hekto_posts_by_axis(kilometrage::axis const &Axis, double const
 {
 	auto &tool{m_hekto};
 	double distance;
-	double km{0.0};
-	if (kilometrage::km_at(tool.line, tool.point, km))
+	if (double km{0.0}; kilometrage::km_at(tool.line, tool.point, km))
 		tool.km = std::round(km * 1000.0) / 1000.0;
 	tool.growth = kilometrage::growth_at(tool.line, tool.point, sampled_direction(tool.samples, tool.origin)) < 0 ? -1 : 1;
 	for (auto const &hectometre : kilometrage::hectometres(Axis))
@@ -626,7 +626,7 @@ void hekto_tool::hekto_posts_by_axis(kilometrage::axis const &Axis, double const
 // the posts by the kilometrage given here: a post at each hectometre along the line
 void hekto_tool::hekto_posts_by_km(double const Length)
 {
-	auto &tool{m_hekto};
+	auto const &tool{m_hekto};
 	auto const km_at = [&](double const Chainage) { return tool.km + tool.growth * (Chainage - tool.origin) / 1000.0; };
 	auto const low{std::max(0, static_cast<int>(std::ceil(std::min(km_at(0.0), km_at(Length)) * 10.0 - 1e-6)))};
 	auto const high{static_cast<int>(std::floor(std::max(km_at(0.0), km_at(Length)) * 10.0 + 1e-6))};
@@ -796,7 +796,7 @@ void hekto_tool::hekto_fix()
 // the posts standing wrong or twice: the button moving the wrong ones, each one in a list flying the camera there
 void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t const Duplicates)
 {
-	auto &tool{m_hekto};
+	auto const &tool{m_hekto};
 	if (Wrong > 0 || Duplicates > 0)
 	{
 		if (Wrong > 0)
@@ -812,8 +812,7 @@ void hekto_tool::render_hekto_wrong(std::ptrdiff_t const Wrong, std::ptrdiff_t c
 		{
 			if (false == post.wrong && false == post.duplicate)
 				continue;
-			auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)};
-			if (ImGui::Selectable(label.c_str()))
+			if (auto const label{post.duplicate ? format(STR_C("km %s duplicate##%u"), km_text(post.hectometres).c_str(), post.post.instance) : format(STR_C("km %s stands %.1f m from its place##%u"), km_text(post.hectometres).c_str(), post.distance, post.post.instance)}; ImGui::Selectable(label.c_str()))
 			{
 				m_view.fly_to(post.post.location, glm::normalize(glm::dvec3{-1.0, -0.8, -1.0}), 20.0);
 			}
@@ -1066,7 +1065,7 @@ static int nearest_fouling_point(std::vector<glm::dvec3> const &Positions, glm::
 void fouling_tool::fouling_match_markers()
 {
 	auto &tool{m_fouling};
-	auto const markers{m_templates.standing_templates([](std::string const &File) { return File.find("w17") != std::string::npos || File.find("ukres") != std::string::npos; })};
+	auto const markers{m_templates.standing_templates([](std::string_view const File) { return File.find("w17") != std::string_view::npos || File.find("ukres") != std::string_view::npos; })};
 	std::vector<glm::dvec3> positions;
 	for (auto const &fouling : tool.points)
 		positions.push_back(fouling.position);
@@ -1386,12 +1385,12 @@ editor_selftest_result hekto_tool::selftest(std::string const &Command, std::ist
 		}
 		start(*track, track->m_paths.front().points[segment_data::point::start]);
 		auto &tool{m_hekto};
-		if (values.count("reach"))
+		if (values.contains("reach"))
 			tool.reach = std::stod(values["reach"]);
 		tool.own_km = values["own"] == "1";
 		tool.dirty = true;
 		hekto_update();
-		if (values.count("km"))
+		if (values.contains("km"))
 		{
 			tool.km = std::stod(values["km"]);
 			tool.growth = values["growth"] == "-1" ? -1 : 1;
@@ -1442,9 +1441,9 @@ editor_selftest_result fouling_tool::selftest(std::string const &Command, std::i
 			m_view.show_track_tab(editor_track_tab::lineside);
 			m_tab.expand = true;
 		}
-		tool.scope = std::stoi(values.count("scope") ? values["scope"] : "2");
+		tool.scope = std::stoi(values.contains("scope") ? values["scope"] : "2");
 		tool.height_mode = values["mode"] == "ground" ? 0 : 1;
-		tool.height = std::stod(values.count("height") ? values["height"] : "0");
+		tool.height = std::stod(values.contains("height") ? values["height"] : "0");
 		tool.dirty = true;
 		fouling_update();
 		WriteLog("SELFTEST fouling: " + tool.status);

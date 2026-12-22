@@ -4,7 +4,7 @@
 #include "scene/scenemodelentries.h"
 
 #include <cstdint>
-#include <cstdio>
+#include <format>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,19 +33,17 @@ std::uint64_t fnv(std::string const &Text)
 
 std::string entries_text(scene::model_entry_run const &Run)
 {
-	char buffer[1024];
 	std::string out;
 	for (auto const &block : Run.blocks)
 		for (auto const &entry : block.entries)
 		{
 			auto const &appearance{block.appearances[entry.appearance]};
-			std::snprintf(buffer, sizeof buffer, "%.17g %.17g [%.*s] %.17g %.17g %.17g %.9g | %.9g %.9g %.9g | %.9g %.9g %.9g | %d %d %d | %s %s | %zu %zu %zu\n", entry.range_max, entry.range_min,
-			              static_cast<int>(entry.name.size()), entry.name.data(), entry.location.x, entry.location.y, entry.location.z, static_cast<double>(entry.angle), static_cast<double>(entry.angles.x),
-			              static_cast<double>(entry.angles.y), static_cast<double>(entry.angles.z), static_cast<double>(entry.scale.x), static_cast<double>(entry.scale.y), static_cast<double>(entry.scale.z),
-			              entry.has_angles, entry.has_scale, entry.notransition, appearance.model.c_str(), appearance.texture.c_str(), entry.begin, entry.end, entry.line);
-			out += buffer;
+			out += std::format("{:.17g} {:.17g} [{}] {:.17g} {:.17g} {:.17g} {:.9g} | {:.9g} {:.9g} {:.9g} | {:.9g} {:.9g} {:.9g} | {:d} {:d} {:d} | {} {} | {} {} {}\n", entry.range_max, entry.range_min,
+			                   entry.name, entry.location.x, entry.location.y, entry.location.z, static_cast<double>(entry.angle), static_cast<double>(entry.angles.x),
+			                   static_cast<double>(entry.angles.y), static_cast<double>(entry.angles.z), static_cast<double>(entry.scale.x), static_cast<double>(entry.scale.y), static_cast<double>(entry.scale.z),
+			                   entry.has_angles, entry.has_scale, entry.notransition, appearance.model, appearance.texture, entry.begin, entry.end, entry.line);
 		}
-	out += "length " + std::to_string(Run.length) + " breaks " + std::to_string(Run.linebreaks) + "\n";
+	out += std::format("length {} breaks {}\n", Run.length, Run.linebreaks);
 	return out;
 }
 
@@ -55,11 +53,11 @@ std::string generated()
 	for (int i = 0; i < 60; ++i)
 	{
 		auto const eol{i % 5 == 0 ? "\r\n" : "\n"};
-		text += "node " + std::to_string(100 + i) + " 0 inst" + std::to_string(i) + " model " + std::to_string(i * 1.5) + " " + std::to_string(-i) + " 2.25 " + std::to_string(i * 7 % 360);
-		text += (i % 4 == 0 ? " Models\\Dir\\Item" : " models/dir/other") + std::to_string(i % 3) + ".t3d";
-		text += i % 2 == 0 ? " Tex\\Skin" + std::to_string(i % 4) : " none";
+		text += std::format("node {} 0 inst{} model {:f} {} 2.25 {}", 100 + i, i, i * 1.5, -i, i * 7 % 360);
+		text += std::format("{}{}.t3d", i % 4 == 0 ? " Models\\Dir\\Item" : " models/dir/other", i % 3);
+		text += i % 2 == 0 ? std::format(" Tex\\Skin{}", i % 4) : " none";
 		if (i % 3 == 0)
-			text += eol + std::string{"angles 1 2 "} + std::to_string(i);
+			text += std::format("{}angles 1 2 {}", eol, i);
 		if (i % 7 == 0)
 			text += " // trailing comment" + std::string{eol} + "scale 1 2 3";
 		if (i % 6 == 1)

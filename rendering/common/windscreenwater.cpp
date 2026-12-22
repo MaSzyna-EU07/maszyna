@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <format>
 
 #include "model/Model3d.h"
 #include "model/material.h"
@@ -24,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
+#include "world/worldgeometry.h"
 
 namespace gfx
 {
@@ -287,7 +289,7 @@ void windscreen_water::build(TModel3d &Cab)
 	}
 	if (materials.size() > gl::WATER_SLOTS)
 	{
-		WriteLog("windscreen water: the cab has " + std::to_string(materials.size()) + " glasses, the water of the first " + std::to_string(gl::WATER_SLOTS) + " is simulated");
+		WriteLog(std::format("windscreen water: the cab has {} glasses, the water of the first {} is simulated", materials.size(), gl::WATER_SLOTS));
 		materials.resize(gl::WATER_SLOTS);
 	}
 	auto const inside{(lower + upper) * 0.5f};
@@ -335,10 +337,10 @@ void windscreen_water::build(TModel3d &Cab)
 					}
 					for (int k = 0; k < 8; ++k)
 					{
-						static int const dx[]{1, -1, 0, 0, 1, 1, -1, -1};
-						static int const dy[]{0, 0, 1, -1, 1, -1, 1, -1};
-						auto const nx{x + dx[k]};
-						auto const ny{y + dy[k]};
+						static constexpr std::array<int, 8> dx{1, -1, 0, 0, 1, 1, -1, -1};
+						static constexpr std::array<int, 8> dy{0, 0, 1, -1, 1, -1, 1, -1};
+						auto const nx{x + dx[static_cast<std::size_t>(k)]};
+						auto const ny{y + dy[static_cast<std::size_t>(k)]};
 						if ((nx < 0) || (ny < 0) || (nx >= size) || (ny >= size))
 						{
 							continue;
@@ -355,7 +357,7 @@ void windscreen_water::build(TModel3d &Cab)
 			}
 		}
 		gpu_setup(m_glasscount, axes);
-		WriteLog("windscreen water: glass " + std::to_string(m_glasscount + 1) + " of the cab, material " + opengl->GetName() + ", " + std::to_string(glass.area) + " m2");
+		WriteLog(std::format("windscreen water: glass {} of the cab, material {}, {:f} m2", m_glasscount + 1, opengl->GetName(), glass.area));
 		++m_glasscount;
 	}
 }
@@ -415,25 +417,23 @@ void windscreen_water::update(double const Seconds)
 
 	gl::water_ubs block{};
 	// the blades of the wipers of the vehicle, as the glasses read them (the channels of the mask follow the wipers of the cab
-	// the vehicle is driven from)
+	// the vehicle is driven from, or with CabWipers of the cab the crew is in: TDynamicObject::WiperMaskChannels())
 	glm::vec4 blades{-1.f};
-	if (auto const cabactive{vehicle->ActiveCab()}; cabactive != 0)
+	auto const channels{vehicle->WiperMaskChannels(vehicle->WiperMaskCab())};
+	for (int i = 0; i < 4; ++i)
 	{
-		auto const count{static_cast<int>(vehicle->dWiperPos.size())};
-		for (int i = 0; i < 4; ++i)
+		if (channels[i] >= 0)
 		{
-			if (i < count)
-			{
-				auto const index{cabactive > 0 ? i : count - 1 - i};
-				blades[i] = static_cast<float>(std::clamp(vehicle->dWiperPos[index], 0.0, 1.0));
-			}
+			blades[i] = static_cast<float>(std::clamp(vehicle->dWiperPos[channels[i]], 0.0, 1.0));
 		}
 	}
 	// the space of the model of the cab, drawn with the matrix of the vehicle
 	auto const toworld{glm::dmat3{vehicle->mMatrix}};
 	auto const tomodel{glm::inverse(toworld)};
-	auto const up{glm::normalize(glm::vec3{tomodel * glm::dvec3{0.0, 1.0, 0.0}})};
-	auto const air{glm::vec3{tomodel * (glm::dvec3{simulation::Environment.wind()} * WIND_SHARE - vehicle->VectorFront() * vehicle->Speed())}};
+	// the vertical and the wind are in the local axes of the body at the vehicle (the identity on the plane)
+	auto const place{vehicle->GetPosition()};
+	auto const up{glm::normalize(glm::vec3{tomodel * world_geometry::from_local(place, glm::dvec3{0.0, 1.0, 0.0})})};
+	auto const air{glm::vec3{tomodel * (world_geometry::from_local(place, glm::dvec3{simulation::Environment.wind()} * WIND_SHARE) - vehicle->VectorFront() * vehicle->Speed())}};
 	auto const heavy{std::clamp(Global.Overcast - 1.f, 0.f, 1.f)};
 	auto const snow{Global.Weather == "snow:"};
 	auto const fall{snow ? SNOW_FALL : RAIN_FALL};
@@ -619,7 +619,7 @@ void windscreen_water::lay_snow(gl::water_ubs const &Block)
 			if (int const state{laid ? 1 : 0}; state != m_layerlogged)
 			{
 				m_layerlogged = state;
-				WriteLog("windscreen water: the layer of the snow of glass " + std::to_string(slot + 1) + (laid ? " laid" : " not laid (the atlas of the snow not loaded)"));
+				WriteLog(std::format("windscreen water: the layer of the snow of glass {}{}", slot + 1, laid ? " laid" : " not laid (the atlas of the snow not loaded)"));
 			}
 		}
 	}
@@ -631,7 +631,7 @@ std::string windscreen_water::info() const
 	{
 		return {};
 	}
-	return "windscreen water: " + std::to_string(m_glasscount) + " glasses, " + std::to_string(m_tries) + " drops landing tried in the frame\n";
+	return std::format("windscreen water: {} glasses, {} drops landing tried in the frame\n", m_glasscount, m_tries);
 }
 
 } // namespace gfx

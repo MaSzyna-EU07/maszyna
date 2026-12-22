@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -146,6 +147,56 @@ void node_layers::clear()
 	m_terraindirective = false;
 	m_marked.clear();
 	m_marking.clear();
+	m_store.reset();
+}
+
+bool node_layers::Stored(layer_handle const Layer) const
+{
+	return m_store != nullptr && valid(Layer) && m_store->Holds(layer(Layer).name);
+}
+
+bool node_layers::Read(layer_handle const Layer, std::string &Text) const
+{
+	if (false == valid(Layer))
+	{
+		return false;
+	}
+	if (Stored(Layer))
+	{
+		auto const text{m_store->Text(layer(Layer).name)};
+		if (text == nullptr)
+		{
+			return false;
+		}
+		Text = *text;
+		return true;
+	}
+	// in one read: through the stream a character at a time, a big file took about four times as long
+	auto const file{read_whole_file(path(Layer))};
+	if (std::error_code error; file.data == nullptr && false == std::filesystem::is_regular_file(path(Layer), error))
+	{
+		return false;
+	}
+	Text.assign(file.data.get(), file.size);
+	return true;
+}
+
+bool node_layers::readSpan(layer_handle const Layer, source_span const &Span, std::string &Text) const
+{
+	auto const size{static_cast<std::size_t>(Span.end - Span.begin)};
+	if (Stored(Layer))
+	{
+		auto const text{m_store->Text(layer(Layer).name)};
+		if (text == nullptr || Span.begin < 0 || static_cast<std::size_t>(Span.begin) + size > text->size())
+		{
+			return false;
+		}
+		Text = text->substr(static_cast<std::size_t>(Span.begin), size);
+		return true;
+	}
+	Text.assign(size, '\0');
+	std::ifstream input{path(Layer), std::ios_base::binary};
+	return input.is_open() && input.seekg(Span.begin).good() && input.read(Text.data(), static_cast<std::streamsize>(Text.size())).good();
 }
 
 // indicates the scenario initialization (FirstInit) is being performed
@@ -165,9 +216,7 @@ void node_layers::initialization(source_span const &Span, bool const Infile)
 	if (Infile)
 	{
 		// NOTE: scenario without the directive is initialized at its end, with nothing in the file to point at
-		std::string text(Span.valid() ? static_cast<std::size_t>(Span.end - Span.begin) : 0, '\0');
-		if (std::ifstream input{path(m_stack.back()), std::ios_base::binary}; text.empty() || false == input.is_open() || false == input.seekg(Span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good() ||
-		    ToLower(text) != "firstinit")
+		if (std::string text; false == Span.valid() || Span.end == Span.begin || false == readSpan(m_stack.back(), Span, text) || ToLower(text) != "firstinit")
 		{
 			return;
 		}
@@ -567,6 +616,13 @@ std::string node_layers::path(layer_handle const Layer) const
 // stores current state of the layer file, to detect later whether it was changed behind our back
 void node_layers::stat(layer_handle const Layer)
 {
+	if (Stored(Layer))
+	{
+		// only the editor writes the packages while it holds them
+		layer(Layer).filesize = 0;
+		layer(Layer).filetime = {};
+		return;
+	}
 	std::error_code error;
 	auto const filepath{std::filesystem::path(path(Layer))};
 	auto const filesize{std::filesystem::file_size(filepath, error)};
@@ -688,6 +744,12 @@ bool node_layers::can_remove(layer_handle Layer, std::string &Reason) const
 		Reason = STR_C("the file is loaded from binary terrain cache");
 		return false;
 	}
+	if (Stored(Layer))
+	{
+		// its include stands in the text the package stands for
+		Reason = STR_C("the file is held by a package of the world source");
+		return false;
+	}
 	if (target.sites.size() > 1)
 	{
 		Reason = STR_C("the file is included more than once");
@@ -771,6 +833,11 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 	auto const &target{layer(Target)};
 	if (false == writable(Target, &Reason))
 	{
+		return false;
+	}
+	if (Stored(Source))
+	{
+		Reason = STR_C("the file is held by a package of the world source");
 		return false;
 	}
 	if (is_descendant(Target, Source))
@@ -924,6 +991,14 @@ bool editor_line(std::string_view const Mark, std::string const &Text)
 
 void node_layers::scan(layer_handle const Layer)
 {
+	if (Stored(Layer))
+	{
+		if (auto const text{m_store->Text(layer(Layer).name)}; text != nullptr)
+		{
+			scan(Layer, *text);
+		}
+		return;
+	}
 	// in one read: through the stream a character at a time, a big file took about four times as long
 	auto const file{read_whole_file(path(Layer))};
 	scan(Layer, std::string_view{file.data.get(), file.size});
@@ -1155,8 +1230,8 @@ std::string node_layers::directive(instance_handle const Instance) const
 	{
 		return kept->second;
 	}
-	std::string text(static_cast<std::size_t>(included.span.end - included.span.begin), '\0');
-	if (std::ifstream input{path(included.layer), std::ios_base::binary}; false == input.is_open() || false == input.seekg(included.span.begin).good() || false == input.read(text.data(), static_cast<std::streamsize>(text.size())).good())
+	std::string text;
+	if (false == readSpan(included.layer, included.span, text))
 	{
 		return {};
 	}
@@ -1239,8 +1314,7 @@ std::string scene::node_layers::check_sources() const
 		auto &text{files[source.layer]};
 		if (text.empty())
 		{
-			std::ifstream file(path(source.layer), std::ios::binary);
-			text.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+			Read(source.layer, text);
 		}
 		auto const ok{source.span.valid() && static_cast<std::size_t>(source.span.end) <= text.size()};
 		std::string piece{ok ? text.substr(source.span.begin, source.span.end - source.span.begin) : std::string{}};
@@ -1251,5 +1325,5 @@ std::string scene::node_layers::check_sources() const
 		else if (++bad <= 5)
 			report += " [" + node->name() + " " + std::to_string(source.span.begin) + "-" + std::to_string(source.span.end) + ": " + piece.substr(0, 60) + " ... " + (piece.size() > 30 ? piece.substr(piece.size() - 30) : std::string{}) + "]"; // NOSONAR
 	}
-	return std::to_string(good) + " good, " + std::to_string(bad) + " bad" + report;
+	return std::format("{} good, {} bad{}", good, bad, report);
 }

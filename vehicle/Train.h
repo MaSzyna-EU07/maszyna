@@ -1042,12 +1042,12 @@ private:
     float fTachoTimer{ 0.0f };
     float fTachoCount{ 0.0f };
     float fHVoltage{ 0.0f }; // napi?cie dla dynamicznych ga?ek
-    float fHCurrent[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f }; // pr?dy: suma i amperomierze 1,2,3
-    float fEngine[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f }; // obroty te? trzeba pobra?
+    std::array<float, 4> fHCurrent = { 0.0f, 0.0f, 0.0f, 0.0f }; // pr?dy: suma i amperomierze 1,2,3
+    std::array<float, 4> fEngine = { 0.0f, 0.0f, 0.0f, 0.0f }; // obroty te? trzeba pobra?
     int iCarNo;
     int iPowerNo;
     int iUnitNo; // liczba pojazdow, czlonow napednych i jednostek spiętych ze sobą
-    bool bDoors[20][5]; // drzwi dla wszystkich czlonow; left+right, left, right, step_left, step_right
+    std::array<std::array<bool, 5>, 20> bDoors; // drzwi dla wszystkich czlonow; left+right, left, right, step_left, step_right
     std::array<int, 20> iUnits; // numer jednostki
     std::array<int, 20> iDoorNo; // liczba drzwi
     std::array<char, 20> cCode; // kod pojazdu

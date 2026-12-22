@@ -57,9 +57,9 @@ void screen_window_callback(ImGuiSizeCallbackData *data)
 	data->DesiredSize.y = data->DesiredSize.x * (float)config->size.y / (float)config->size.x;
 }
 
-void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const ImVec4 color) const
+void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 position, const ImVec4 color) const
 {
-	if (pos.x != -1.0f)
+	if (position.x != -1.0f)
 	{
 		ImVec2 window_size = ImGui::GetWindowSize();
 
@@ -67,10 +67,10 @@ void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 pos, const
 		ImVec2 text_size = ImGui::CalcTextSize(str);
 		auto button_size = ImVec2(text_size.x + style.FramePadding.x * 2.0f, text_size.y + style.FramePadding.y * 2.0f);
 
-		pos.x = pos.x * window_size.x / 512.0f - button_size.x / 2.0f;
-		pos.y = pos.y * window_size.y / 118.0f - button_size.y / 2.0f;
+		position.x = position.x * window_size.x / 512.0f - button_size.x / 2.0f;
+		position.y = position.y * window_size.y / 118.0f - button_size.y / 2.0f;
 
-		ImGui::SetCursorPos(pos);
+		ImGui::SetCursorPos(position);
 	}
 
 	if ((color.x + color.y + color.z) / 3.0f < 0.5f)
@@ -97,7 +97,7 @@ void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
 
 	ImVec2 innerSize = ImGui::GetContentRegionAvail();
 	float x = innerSize.x;
-	if (float y = x * ((float)tex.get_height() / tex.get_width()); ImGui::BeginChild("mini", ImVec2(x, y)))
+	if (float y = x * ((float)tex.get_height() / static_cast<float>(tex.get_width())); ImGui::BeginChild("mini", ImVec2(x, y)))
 	{
 		using enum VehicleEnd;
 		ImGui::Image((ImTextureID)(intptr_t)(tex.get_id()), ImVec2(x, y), ImVec2(0, 1), ImVec2(1, 0));

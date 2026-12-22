@@ -154,9 +154,9 @@ public:
         Texture( texture_handle const Texture ) const override;
     // utility methods
     void
-        Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2  )> Callback ) override { /* null implementation, nothing to do */ }
+        Pick_Control_Callback( std::function<void( TSubModel const *, const glm::vec2  )> const & Callback ) override { /* null implementation, nothing to do */ }
     void
-        Pick_Node_Callback( std::function<void( scene::basic_node * )> Callback ) override { /* null implementation, nothing to do */ }
+        Pick_Node_Callback( std::function<void( scene::basic_node * )> const & Callback ) override { /* null implementation, nothing to do */ }
     TSubModel const *
         Pick_Control() const override { return nullptr; }
     scene::basic_node const *

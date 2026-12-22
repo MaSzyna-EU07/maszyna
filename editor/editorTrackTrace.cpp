@@ -49,16 +49,15 @@ struct next_track
 next_track next_of(TTrack const &Track, glm::dvec3 const &Exit)
 {
 	next_track next;
-	for (auto const &connection : editor_track::connected_points(Track, Exit))
+	for (auto const &[other, point] : editor_track::connected_points(Track, Exit))
 	{
-		auto *other{connection.first};
 		if (other == &Track || other->m_editorremoved || (other->iCategoryFlag & 15) != kRailCategory)
 			continue;
-		bool const start{connection.second.kind == editor_track::point_kind::start};
-		if (next.track == nullptr || (other == next.track && start && connection.second.path == 0))
+		bool const start{point.kind == editor_track::point_kind::start};
+		if (next.track == nullptr || (other == next.track && start && point.path == 0))
 		{
 			next.track = other;
-			next.path = connection.second.path;
+			next.path = point.path;
 			next.start = start;
 		}
 	}
@@ -115,7 +114,8 @@ void walk(TTrack &Track, int const Path, double const From, bool const Forward, 
 	auto forward{Forward};
 	auto from{From};
 	double length{0.0};
-	for (int guard = 0; guard < 128 && track != nullptr && length < Limit; ++guard)
+	int guard{0};
+	while (guard < 128 && track != nullptr && length < Limit)
 	{
 		walk_path(*track, path, from, forward, out, length);
 		auto const next{next_of(*track, Points.back())};
@@ -125,6 +125,7 @@ void walk(TTrack &Track, int const Path, double const From, bool const Forward, 
 		path = next.path;
 		forward = next.start;
 		from = forward ? 0.0 : 1.0;
+		++guard;
 	}
 }
 

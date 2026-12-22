@@ -96,7 +96,7 @@ template <typename Value>
 float covered(int const Target, float const Scale, Value const &At)
 {
 	float sum{0.0f};
-	for (int pixel = static_cast<int>(Target * Scale); pixel < std::min(cell, static_cast<int>(std::ceil((Target + 1) * Scale))); ++pixel)
+	for (auto pixel = static_cast<int>(static_cast<float>(Target) * Scale); pixel < std::min(cell, static_cast<int>(std::ceil(static_cast<float>(Target + 1) * Scale))); ++pixel)
 		sum += overlap(Target, Scale, pixel) * At(pixel);
 	return sum;
 }
