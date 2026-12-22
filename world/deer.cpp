@@ -769,7 +769,7 @@ glm::dvec3 boar_at(TAnimModel const &Model)
 
 // the place of a boar Along metres ahead of the place of the herd along its path, Aside metres to the left of it; false where the
 // path doesn't reach that far (a switch, a crossing of roads, its end)
-bool boar_place(TTrack *Track, double const Offset, double const Direction, double const Along, double const Aside, path_place &Place)
+bool boar_place(TTrack const *Track, double const Offset, double const Direction, double const Along, double const Aside, path_place &Place)
 {
 	if (false == path_ahead(Track, Offset, Direction, std::max(0.0, Along), Place))
 	{
@@ -841,7 +841,7 @@ constexpr std::array<vat_clip const *, 8> Animals{&Grazing, &Startle, &Flight, &
 
 simulation::deer_herd simulation::Deer;
 
-bool animals::PathAhead(TTrack *Track, double const Offset, double const Direction, double const Distance, Place &Result)
+bool animals::PathAhead(TTrack const *Track, double const Offset, double const Direction, double const Distance, Place &Result)
 {
 	path_place place;
 	if (false == path_ahead(Track, Offset, Direction, Distance, place, true))
@@ -1155,8 +1155,12 @@ bool simulation::deer_herd::spawn_boars(TDynamicObject const &Vehicle)
 		auto offset{axle.GetTranslation()};
 		auto dir{direction};
 		auto left{static_cast<double>(Global.deer_distance)};
-		for (int step = 0; (step < 10000) && (track != nullptr); ++step)
+		for (int step = 0; step < 10000; ++step)
 		{
+			if (track == nullptr)
+			{
+				break;
+			}
 			auto const room{dir > 0.0 ? track->Length() - offset : offset};
 			if (left <= room)
 			{

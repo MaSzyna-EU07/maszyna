@@ -904,13 +904,15 @@ std::string sources_current(std::vector<std::string> const &Files, std::vector<f
 		return "the sources or the settings changed";
 	std::string reason;
 	std::size_t absent{0};
-	for (std::size_t index = 0; index < Files.size() && reason.empty(); ++index) {
+	for (std::size_t index = 0; index < Files.size(); ++index) {
 		if (AbsentStamped && false == Files[index].empty() && not_found(Files[index])) {
 			++absent;
 			continue;
 		}
-		if (!stamp_current(Files[index], Stamps[index]))
+		if (!stamp_current(Files[index], Stamps[index])) {
 			reason = std::format("the file \"{}\" changed", Files[index]);
+			break;
+		}
 	}
 	save_stamp_memo();
 	if (reason.empty() && absent > 0)
