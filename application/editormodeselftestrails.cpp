@@ -202,6 +202,144 @@ void throw_command(std::istringstream &words)
 	WriteLog(format("SELFTEST switches: %d switches set to path %d", count, path));
 }
 
+// the axis of the path in plan, every 25 cm
+void dump_axis(std::ofstream &output, TTrack const *track, int const path)
+{
+	auto const &segment{track->eType == tt_Switch ? track->SwitchExtension->Segments[path] : track->Segment};
+	if (segment == nullptr)
+		return;
+	output << "axis " << track->name() << ' ' << path;
+	for (int k = 0; k * 0.25 <= segment->GetLength() + 1e-6; ++k)
+	{
+		auto const at{k * 0.25};
+		glm::dvec3 spot;
+		glm::dvec3 across;
+		segment->plan_frame(std::min(at, segment->GetLength()), spot, across);
+		output << format(" %.4f %.4f", spot.x, spot.z);
+	}
+	output << "\n";
+}
+
+// the triangles of the strip of the trackbed; how many
+int dump_bed(std::ofstream &output, TTrack const *track, gfx::geometry_handle const &bed)
+{
+	auto triangles{0};
+	if (bed == null_handle)
+		return triangles;
+	auto const &vertices{GfxRenderer->Vertices(bed)};
+	for (std::size_t i = 2; i < vertices.size(); ++i)
+	{
+		glm::dvec3 const a{glm::dvec3{vertices[i - 2].position} + track->m_origin};
+		glm::dvec3 const b{glm::dvec3{vertices[i - 1].position} + track->m_origin};
+		glm::dvec3 const c{glm::dvec3{vertices[i].position} + track->m_origin};
+		output << format("tri %s %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f\n", track->name().c_str(), a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+		++triangles;
+	}
+	return triangles;
+}
+
+// the axes and the trackbed of the track; how many triangles
+int dump_track_beds(std::ofstream &output, TTrack const *track)
+{
+	auto const paths{track->eType == tt_Switch ? 2 : 1};
+	for (int path = 0; path < paths; ++path)
+		dump_axis(output, track, path);
+	std::vector<gfx::geometry_handle> beds;
+	if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
+		beds.push_back(track->SwitchExtension->Geometry3);
+	else
+		beds.insert(beds.end(), track->Geometry2.begin(), track->Geometry2.end());
+	auto triangles{0};
+	for (auto const &bed : beds)
+		triangles += dump_bed(output, track, bed);
+	return triangles;
+}
+
+void beddump_command(std::istringstream &words)
+{
+	// the trackbed triangles and the axes of the paths of the tracks near a point, in plan, for a look at where the trackbed has holes
+	glm::dvec3 point{0.0};
+	double radius{30.0};
+	std::string file;
+	words >> point.x >> point.z >> radius >> file;
+	std::ofstream output{file, std::ios_base::trunc};
+	auto triangles{0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
+			continue;
+		if (geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point) > radius)
+			continue;
+		triangles += dump_track_beds(output, track);
+	}
+	WriteLog(format("SELFTEST beddump: %d triangles into %s", triangles, file.c_str()));
+}
+
+char chunk_kind(int const primitive, char const Kind)
+{
+	if (primitive == GL_TRIANGLES)
+		return 't';
+	return primitive == GL_TRIANGLE_STRIP ? 's' : Kind;
+}
+
+// the vertices of the chunks of the list; how many chunks have any
+int dump_chunks(std::ofstream &output, TTrack const *track, TTrack::geometryhandle_sequence const &Sequence, char const *List, char const Kind)
+{
+	int chunks{0};
+	for (std::size_t index = 0; index < Sequence.size(); ++index)
+	{
+		auto const &vertices{GfxRenderer->Vertices(Sequence[index])};
+		if (vertices.empty())
+			continue;
+		auto const primitive{GfxRenderer->Primitive(Sequence[index])};
+		auto const kind{chunk_kind(primitive, Kind)};
+		output << format("chunk %s %s %zu %c %zu\n", track->name().c_str(), List, index, kind, vertices.size());
+		for (auto const &vertex : vertices)
+		{
+			glm::dvec3 const at{glm::dvec3{vertex.position} + track->m_origin};
+			output << format("%.4f %.4f %.4f\n", at.x, at.y, at.z);
+		}
+		++chunks;
+	}
+	return chunks;
+}
+
+int dump_track_rails(std::ofstream &output, TTrack const *track)
+{
+	int chunks{0};
+	chunks += dump_chunks(output, track, track->Geometry1, "rails1", 's');
+	chunks += dump_chunks(output, track, track->Geometry2, track->eType == tt_Switch ? "rails2" : "bed", 's');
+	chunks += dump_chunks(output, track, track->GeometryCut1, "cut1", 't');
+	chunks += dump_chunks(output, track, track->GeometryCut2, "cut2", 't');
+	for (std::size_t i = 0; i < track->GeometryTreads.size(); ++i)
+	{
+		chunks += dump_chunks(output, track, track->GeometryTreads[i].geometry, "tread", 's');
+		chunks += dump_chunks(output, track, track->GeometryTreads[i].cuts, "treadcut", 't');
+	}
+	return chunks;
+}
+
+void raildump_command(std::istringstream &words)
+{
+	// the rail geometry of the tracks near a point as drawn: s strips of the lofts, t triangles of the cut faces and the rest
+	glm::dvec3 point{0.0};
+	double radius{30.0};
+	std::string file;
+	words >> point.x >> point.z >> radius >> file;
+	std::ofstream output{file, std::ios_base::trunc};
+	auto chunks{0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
+			continue;
+		if (geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point) > radius)
+			continue;
+		output << format("track %s %.4f\n", track->name().c_str(), track->m_paths.front().points[segment_data::point::start].y);
+		chunks += dump_track_rails(output, track);
+	}
+	WriteLog(format("SELFTEST raildump: %d chunks into %s", chunks, file.c_str()));
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -242,103 +380,12 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "beddump")
 	{
-		// the trackbed triangles and the axes of the paths of the tracks near a point, in plan, for a look at where the trackbed has holes
-		glm::dvec3 point{0.0};
-		double radius{30.0};
-		std::string file;
-		words >> point.x >> point.z >> radius >> file;
-		std::ofstream output{file, std::ios_base::trunc};
-		auto triangles{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
-				continue;
-			if (geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point) > radius)
-				continue;
-			auto const paths{track->eType == tt_Switch ? 2 : 1};
-			for (int path = 0; path < paths; ++path)
-			{
-				auto const &segment{track->eType == tt_Switch ? track->SwitchExtension->Segments[path] : track->Segment};
-				if (segment == nullptr)
-					continue;
-				output << "axis " << track->name() << ' ' << path;
-				for (int k = 0; k * 0.25 <= segment->GetLength() + 1e-6; ++k)
-				{
-					auto const at{k * 0.25};
-					glm::dvec3 spot;
-					glm::dvec3 across;
-					segment->plan_frame(std::min(at, segment->GetLength()), spot, across);
-					output << format(" %.4f %.4f", spot.x, spot.z);
-				}
-				output << "\n";
-			}
-			std::vector<gfx::geometry_handle> beds;
-			if (track->eType == tt_Switch && track->SwitchExtension != nullptr)
-				beds.push_back(track->SwitchExtension->Geometry3);
-			else
-				beds.insert(beds.end(), track->Geometry2.begin(), track->Geometry2.end());
-			for (auto const &bed : beds)
-			{
-				if (bed == null_handle)
-					continue;
-				auto const &vertices{GfxRenderer->Vertices(bed)};
-				for (std::size_t i = 2; i < vertices.size(); ++i)
-				{
-					glm::dvec3 const a{glm::dvec3{vertices[i - 2].position} + track->m_origin};
-					glm::dvec3 const b{glm::dvec3{vertices[i - 1].position} + track->m_origin};
-					glm::dvec3 const c{glm::dvec3{vertices[i].position} + track->m_origin};
-					output << format("tri %s %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f %.4f\n", track->name().c_str(), a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
-					++triangles;
-				}
-			}
-		}
-		WriteLog(format("SELFTEST beddump: %d triangles into %s", triangles, file.c_str()));
+		beddump_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "raildump")
 	{
-		// the rail geometry of the tracks near a point as drawn: s strips of the lofts, t triangles of the cut faces and the rest
-		glm::dvec3 point{0.0};
-		double radius{30.0};
-		std::string file;
-		words >> point.x >> point.z >> radius >> file;
-		std::ofstream output{file, std::ios_base::trunc};
-		auto chunks{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
-				continue;
-			if (geometry::plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, point)), point) > radius)
-				continue;
-			output << format("track %s %.4f\n", track->name().c_str(), track->m_paths.front().points[segment_data::point::start].y);
-			auto const dump = [&](TTrack::geometryhandle_sequence const &Sequence, char const *List, char const Kind) {
-				for (std::size_t index = 0; index < Sequence.size(); ++index)
-				{
-					auto const &vertices{GfxRenderer->Vertices(Sequence[index])};
-					if (vertices.empty())
-						continue;
-					auto const primitive{GfxRenderer->Primitive(Sequence[index])};
-					auto const kind{primitive == GL_TRIANGLES ? 't' : primitive == GL_TRIANGLE_STRIP ? 's' : Kind};
-					output << format("chunk %s %s %zu %c %zu\n", track->name().c_str(), List, index, kind, vertices.size());
-					for (auto const &vertex : vertices)
-					{
-						glm::dvec3 const at{glm::dvec3{vertex.position} + track->m_origin};
-						output << format("%.4f %.4f %.4f\n", at.x, at.y, at.z);
-					}
-					++chunks;
-				}
-			};
-			dump(track->Geometry1, "rails1", 's');
-			dump(track->Geometry2, track->eType == tt_Switch ? "rails2" : "bed", 's');
-			dump(track->GeometryCut1, "cut1", 't');
-			dump(track->GeometryCut2, "cut2", 't');
-			for (std::size_t i = 0; i < track->GeometryTreads.size(); ++i)
-			{
-				dump(track->GeometryTreads[i].geometry, "tread", 's');
-				dump(track->GeometryTreads[i].cuts, "treadcut", 't');
-			}
-		}
-		WriteLog(format("SELFTEST raildump: %d chunks into %s", chunks, file.c_str()));
+		raildump_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "geomhash")
