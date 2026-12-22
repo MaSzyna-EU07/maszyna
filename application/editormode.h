@@ -3888,6 +3888,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_monkey(std::string const &command, std::istringstream &words);
 	selftest_result selftest_dispatch(std::string const &command, std::istringstream &words);
 	void selftest_step();
+	// selftest helpers (rails, signal, monkey, sweep)
+	using selftest_value_map = std::map<std::string, std::string, std::less<>>;
+	void selftest_sweep_make(std::istringstream &words);
+	void selftest_sweep_drag(std::istringstream &words);
+	void selftest_spread(std::istringstream &words);
+	void selftest_turntable(std::istringstream &words);
+	void selftest_bend(std::string const &command, std::istringstream &words);
+	void selftest_bend_new(selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
+	void selftest_bend_set(sweep_node const &sweep, selftest_value_map &values, int const along, int const side, int const height, glm::dvec3 const &point);
+	void selftest_bend_probe() const;
+	void selftest_lineside(std::istringstream &words);
 	// a value typed during a gesture, taken instead of the one the cursor gives
 	std::string m_typed;
 	// what the typed value sets in the gesture under way, nullptr when the gesture takes none
