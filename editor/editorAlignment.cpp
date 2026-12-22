@@ -3691,15 +3691,79 @@ struct corner_shape
 	double reach{0.0};
 };
 
-// the bends eased one by one, each with the curve as large as fits between its neighbours
-result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii const &Radii)
+// a bend of the line: the straights before and after it and the turn from the one to the other
+struct BendTurn
 {
-	auto const count{Design.vertices.size()};
-	auto const corner = [&](std::size_t const K) { return K < Corners.size() && Corners[K] != 0; };
-	// the curves of the vertices left as they are reach along the straights as far as they do with the bends kept out of their way
-	std::vector<std::array<double, 2>> kept(count, {0.0, 0.0});
+	glm::dvec2 in{0.0};
+	glm::dvec2 out{0.0};
+	double deflection{0.0};
+	int side{1};
+
+	// how far a curve with two such transitions reaches along the straights
+	double reach(transition_shape const Shape, double const Length, double const Radius) const
 	{
-		auto bare{Design};
+		double tangentin;
+		double tangentout;
+		curve_tangents(Shape, Length, Length, Radius, in, out, side, tangentin, tangentout);
+		return std::max(tangentin, tangentout);
+	}
+};
+
+// what a curve gets of the straight shared with another one: what it wants where they both fit, else the one wanting less than a half gets
+// it, the other the rest, or each a half
+double sharedRoom(double const Room, double const Own, double const Other)
+{
+	auto const half{Room * 0.5};
+	if (Own + Other > Room && Other > half)
+		return Own <= half ? Own : half;
+	return Room - Other;
+}
+
+// the bends of a line eased one by one, each with the curve as large as fits between its neighbours
+class BendEaser
+{
+  public:
+	BendEaser(design &Design, std::vector<char> const &Corners, corner_radii const &Radii, std::vector<glm::dvec2> const &Polygon)
+	    : plan{Design}, corners{Corners}, polygon{Polygon}, norms{Design.norms}, count{Design.vertices.size()}, speed{std::max(1.0, Design.speed)}, low{std::max(10.0, std::min(Radii.low, Radii.high))},
+	      high{std::max(low, Radii.high)}, kept(count, {0.0, 0.0}), fixed(count, 0), ladders(count), picks(count, 0)
+	{
+	}
+	void ease()
+	{
+		measureOthers();
+		for (std::size_t k = 0; k < count; ++k)
+			if (corner(k) && (k == 0 || k + 1 == count))
+				goOn(k);
+		for (std::size_t k = 0; k < count; ++k)
+			if (corner(k) && fixed[k] == 0)
+				makeLadder(k);
+		pickShapes();
+		for (std::size_t k = 0; k < count; ++k)
+			if (false == ladders[k].empty())
+			{
+				auto const &shape{ladders[k][picks[k]]};
+				setCurve(plan.vertices[k], shape.spirals, shape.radius, shape.transition, shape.transition, shape.cant);
+			}
+	}
+
+  private:
+	bool corner(std::size_t const K) const { return K < corners.size() && corners[K] != 0; }
+	static void setCurve(vertex &Vertex, bool const Spirals, double const Radius, double const In, double const Out, double const Cant)
+	{
+		Vertex.spirals = Spirals;
+		Vertex.radius = Radius;
+		Vertex.transition_in = In;
+		Vertex.transition_out = Out;
+		Vertex.cant = Cant;
+		Vertex.reverse_turn = false;
+		Vertex.compound = false;
+		Vertex.share = 1.0;
+		Vertex.arcs.clear();
+	}
+	// the curves of the vertices left as they are reach along the straights as far as they do with the bends kept out of their way
+	void measureOthers()
+	{
+		auto bare{plan};
 		for (std::size_t k = 0; k < count; ++k)
 			if (corner(k))
 				bare.vertices[k] = {bare.vertices[k].position, bare.vertices[k].offset, 1.0};
@@ -3707,52 +3771,62 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 			if (curve.vertex >= 0 && curve.vertex < static_cast<int>(count))
 				kept[curve.vertex] = {curve.tangent_in, curve.tangent_out};
 	}
-	auto const polygon{polygon_of(Design)};
-	if (polygon.size() != count + 2)
-		return compute(Design);
-	auto const &norms{Design.norms};
-	auto const speed{std::max(1.0, Design.speed)};
-	auto const low{std::max(10.0, std::min(Radii.low, Radii.high))};
-	auto const high{std::max(low, Radii.high)};
 
 	// a bend at the start, or at the end, turning the way of the curve of the adjoining track goes on from it: its curve begins right
 	// there, as large as the bend makes it, with the transitions and the cant of the norms between it and the adjoining curve and out of
 	// it to the straight. Its size fixed so, the curves next to it share the straight with it as with a curve left as it is
-	std::vector<char> fixed(count, 0);
-	for (std::size_t k = 0; k < count; ++k)
+	void goOn(std::size_t const K)
 	{
-		if (false == corner(k) || (k > 0 && k + 1 < count))
-			continue;
-		auto const in{polygon[k + 1] - polygon[k]};
-		auto const out{polygon[k + 2] - polygon[k + 1]};
+		auto const in{polygon[K + 1] - polygon[K]};
+		auto const out{polygon[K + 2] - polygon[K + 1]};
 		if (glm::length(in) < 1e-6 || glm::length(out) < 1e-6)
-			continue;
+			return;
 		int const side{cross(in, out) > 0.0 ? 1 : -1};
-		auto const from{k == 0 && Design.start_curved && Design.start_radius > 0.0 && Design.start_turn == side};
-		auto const to{k + 1 == count && Design.end_curved && Design.end_radius > 0.0 && Design.end_turn == side && false == from};
+		auto const from{K == 0 && plan.start_curved && plan.start_radius > 0.0 && plan.start_turn == side};
+		auto const to{K + 1 == count && plan.end_curved && plan.end_radius > 0.0 && plan.end_turn == side && false == from};
 		if (false == from && false == to)
-			continue;
-		// the bend alone between the end and the point after it, or before it, the straight there as long as the curve wants
-		auto single{Design};
+			return;
+		auto single{from ? aloneFrom(K, out) : aloneTo(K, in)};
+		auto const made{laidAlone(single, from)};
+		if (false == made.has_value())
+			return;
+		auto const &shape{single.vertices.front()};
+		setCurve(plan.vertices[K], false, shape.radius, shape.transition_in, shape.transition_out, shape.cant);
+		fixed[K] = 1;
+		kept[K] = {made->tangent_in, made->tangent_out};
+	}
+	// the bend alone between the end and the point after it, or before it, the straight there as long as the curve wants
+	design alone(std::size_t const K) const
+	{
+		auto single{plan};
 		single.vertices.assign(1, vertex{});
-		if (from)
-		{
-			single.end = {polygon[k + 2].x, Design.end.y, polygon[k + 2].y};
-			single.end_direction = glm::normalize(out);
-			single.end_curved = false;
-			single.end_reserve = 1e4;
-		}
-		else
-		{
-			single.start = {polygon[k].x, Design.start.y, polygon[k].y};
-			single.start_direction = glm::normalize(in);
-			single.start_curved = false;
-			single.start_reserve = 1e4;
-		}
-		auto const adjoining{from ? 1.0 / Design.start_radius : 1.0 / Design.end_radius};
-		auto const adjoiningcant{std::max(0.0, from ? Design.start_cant : Design.end_cant)};
-		auto &shape{single.vertices.front()};
-		shape.radius = std::max(1.0, Design.vertices[k].radius);
+		single.vertices.front().radius = std::max(1.0, plan.vertices[K].radius);
+		return single;
+	}
+	design aloneFrom(std::size_t const K, glm::dvec2 const &Out) const
+	{
+		auto single{alone(K)};
+		single.end = {polygon[K + 2].x, plan.end.y, polygon[K + 2].y};
+		single.end_direction = glm::normalize(Out);
+		single.end_curved = false;
+		single.end_reserve = 1e4;
+		return single;
+	}
+	design aloneTo(std::size_t const K, glm::dvec2 const &In) const
+	{
+		auto single{alone(K)};
+		single.start = {polygon[K].x, plan.start.y, polygon[K].y};
+		single.start_direction = glm::normalize(In);
+		single.start_curved = false;
+		single.start_reserve = 1e4;
+		return single;
+	}
+	// the curve of the only bend, From the adjoining one or into it
+	std::optional<curve_report> laidAlone(design &Single, bool const From) const
+	{
+		auto const adjoining{From ? 1.0 / plan.start_radius : 1.0 / plan.end_radius};
+		auto const adjoiningcant{std::max(0.0, From ? plan.start_cant : plan.end_cant)};
+		auto &shape{Single.vertices.front()};
 		std::optional<curve_report> made;
 		// the transitions and the cant follow the radius, which the transitions move a little
 		for (int pass = 0; pass < 6; ++pass)
@@ -3763,189 +3837,174 @@ result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii
 			auto const along{recommended.transition};
 			auto const cant{ramped_cant(recommended.cant, along, allowed, norms)};
 			auto const between{between_curves(slower, adjoining, adjoiningcant, 1.0 / shape.radius, cant, norms)};
-			(from ? shape.transition_in : shape.transition_out) = between;
-			(from ? shape.transition_out : shape.transition_in) = along;
+			(From ? shape.transition_in : shape.transition_out) = between;
+			(From ? shape.transition_out : shape.transition_in) = along;
 			shape.cant = cant;
-			auto const laid{compute(single)};
+			auto const laid{compute(Single)};
 			if (false == laid.valid || laid.curves.size() != 1)
-			{
-				made.reset();
-				break;
-			}
+				return std::nullopt;
 			auto const previous{shape.radius};
 			made = laid.curves.front();
 			shape.radius = made->radius;
 			if (std::abs(shape.radius - previous) < 0.01)
 				break;
 		}
-		if (false == made.has_value())
-			continue;
-		auto &vertex{Design.vertices[k]};
-		vertex.spirals = false;
-		vertex.radius = shape.radius;
-		vertex.transition_in = shape.transition_in;
-		vertex.transition_out = shape.transition_out;
-		vertex.cant = shape.cant;
-		vertex.reverse_turn = false;
-		vertex.compound = false;
-		vertex.share = 1.0;
-		vertex.arcs.clear();
-		fixed[k] = 1;
-		kept[k] = {made->tangent_in, made->tangent_out};
+		return made;
 	}
 
-	// the shapes each bend can take, the best first
-	std::vector<std::vector<corner_shape>> ladders(count);
-	for (std::size_t k = 0; k < count; ++k)
+	// the shapes the bend can take, the best first
+	void makeLadder(std::size_t const K)
 	{
-		if (false == corner(k) || fixed[k] != 0)
-			continue;
-		auto const in{polygon[k + 1] - polygon[k]};
-		auto const out{polygon[k + 2] - polygon[k + 1]};
+		auto const in{polygon[K + 1] - polygon[K]};
+		auto const out{polygon[K + 2] - polygon[K + 1]};
 		if (glm::length(in) < 1e-6 || glm::length(out) < 1e-6)
-			continue;
-		auto const directionin{glm::normalize(in)};
-		auto const directionout{glm::normalize(out)};
-		auto const turn{cross(directionin, directionout)};
-		auto const deflection{std::atan2(std::abs(turn), glm::dot(directionin, directionout))};
-		int const side{turn > 0.0 ? 1 : -1};
-		if (deflection < 1e-7 || deflection > kPi - 1e-3)
-			continue;
-		auto const reach = [&](double const Length, double const Radius) {
-			double tangentin;
-			double tangentout;
-			curve_tangents(Design.shape, Length, Length, Radius, directionin, directionout, side, tangentin, tangentout);
-			return std::max(tangentin, tangentout);
-		};
-		auto &ladder{ladders[k]};
-		// two transitions meeting with no cant, long enough for the acceleration across to change gently at the speed: a bend too
-		// slight for them at the highest radius takes a larger one
-		auto const long_enough = [&](double const Radius) { return spirals_length(Design.shape, deflection, Radius) >= transition_length(speed, Radius, 0.0, norms) - 1e-6; };
-		auto top{high};
-		if (false == long_enough(top))
+			return;
+		BendTurn turn{glm::normalize(in), glm::normalize(out)};
+		auto const sine{cross(turn.in, turn.out)};
+		turn.deflection = std::atan2(std::abs(sine), glm::dot(turn.in, turn.out));
+		turn.side = sine > 0.0 ? 1 : -1;
+		if (turn.deflection < 1e-7 || turn.deflection > kPi - 1e-3)
+			return;
+		addSpirals(turn, ladders[K]);
+		addArcs(turn, ladders[K]);
+	}
+	// two transitions meeting with no cant, long enough for the acceleration across to change gently at the speed
+	bool longEnough(BendTurn const &Turn, double const Radius) const { return spirals_length(plan.shape, Turn.deflection, Radius) >= transition_length(speed, Radius, 0.0, norms) - 1e-6; }
+	// a bend too slight for them at the highest radius takes a larger one
+	double topRadius(BendTurn const &Turn) const
+	{
+		if (longEnough(Turn, high))
+			return high;
+		auto below{high};
+		auto above{high * 2.0};
+		while (false == longEnough(Turn, above) && above < 1e7)
 		{
-			auto below{top};
-			auto above{top * 2.0};
-			while (false == long_enough(above) && above < 1e7)
-			{
-				below = above;
-				above *= 2.0;
-			}
-			for (int i = 0; i < 40; ++i)
-			{
-				auto const middle{(below + above) * 0.5};
-				(long_enough(middle) ? above : below) = middle;
-			}
-			top = std::ceil(above / 10.0) * 10.0;
+			below = above;
+			above *= 2.0;
 		}
+		for (int i = 0; i < 40; ++i)
+		{
+			auto const middle{(below + above) * 0.5};
+			(longEnough(Turn, middle) ? above : below) = middle;
+		}
+		return std::ceil(above / 10.0) * 10.0;
+	}
+	void addSpirals(BendTurn const &Turn, std::vector<corner_shape> &Ladder) const
+	{
+		auto const top{topRadius(Turn)};
 		constexpr int kSpirals{30};
-		for (int i = 0; i <= kSpirals; ++i)
+		auto const last{top <= low ? 0 : kSpirals};
+		for (int i = 0; i <= last; ++i)
 		{
 			auto const radius{std::round(top * std::pow(low / top, static_cast<double>(i) / kSpirals))};
-			if (false == long_enough(radius))
+			if (false == longEnough(Turn, radius))
 				break;
-			auto const length{spirals_length(Design.shape, deflection, radius)};
-			ladder.emplace_back(true, radius, length, 0.0, reach(length, radius));
-			if (top <= low)
-				break;
+			auto const length{spirals_length(plan.shape, Turn.deflection, radius)};
+			Ladder.emplace_back(true, radius, length, 0.0, Turn.reach(plan.shape, length, radius));
 		}
-		// then arcs with the transitions and the cant of the norms, as large as fit, to any radius: the transitions shortened the way
-		// fit_between does it, to leave the arc its least length
-		auto const keep_arc{std::max(norms.arc_min, norms.arc_min_factor * speed)};
+	}
+	// arcs with the transitions and the cant of the norms, as large as fit, to any radius
+	void addArcs(BendTurn const &Turn, std::vector<corner_shape> &Ladder) const
+	{
 		constexpr int kArcs{60};
 		for (int i = 0; i <= kArcs; ++i)
 		{
 			auto const radius{std::round(high * std::pow(10.0 / high, static_cast<double>(i) / kArcs))};
 			auto const allowed{std::max(1.0, std::min(speed, speed_limit(radius, norms)))};
 			auto const recommended{recommend(allowed, radius, norms)};
-			auto const turn_of = [&](double const Length) { return 2.0 * transition_point(Design.shape, Length, radius, 1.0).angle; };
-			auto const least{std::min(radius * deflection, keep_arc)};
-			auto length{recommended.transition};
-			if (length > 0.0 && radius * (deflection - turn_of(length)) < least - 1e-6)
-			{
-				double shorter{0.0};
-				double longer{length};
-				for (int j = 0; j < 50; ++j)
-				{
-					auto const middle{(shorter + longer) * 0.5};
-					(radius * (deflection - turn_of(middle)) < least ? longer : shorter) = middle;
-				}
-				length = shorter < 1.0 ? 0.0 : shorter;
-			}
+			auto const length{shortened(recommended.transition, radius, Turn.deflection)};
 			auto const cant{length > 0.0 ? ramped_cant(recommended.cant, length, allowed, norms) : 0.0};
-			ladder.emplace_back(false, radius, length, cant, reach(length, radius));
+			Ladder.emplace_back(false, radius, length, cant, Turn.reach(plan.shape, length, radius));
 		}
 	}
+	// the transitions shortened the way fit_between does it, to leave the arc its least length
+	double shortened(double const Length, double const Radius, double const Deflection) const
+	{
+		auto const turn_of = [this, &Radius](double const Transition) { return 2.0 * transition_point(plan.shape, Transition, Radius, 1.0).angle; };
+		auto const keep_arc{std::max(norms.arc_min, norms.arc_min_factor * speed)};
+		auto const least{std::min(Radius * Deflection, keep_arc)};
+		if (auto const cramped{Length > 0.0 && Radius * (Deflection - turn_of(Length)) < least - 1e-6}; false == cramped)
+			return Length;
+		double shorter{0.0};
+		double longer{Length};
+		for (int j = 0; j < 50; ++j)
+		{
+			auto const middle{(shorter + longer) * 0.5};
+			(Radius * (Deflection - turn_of(middle)) < least ? longer : shorter) = middle;
+		}
+		return shorter < 1.0 ? 0.0 : shorter;
+	}
 
-	// the straight between two curves is shared: each of them gets what it wants of it where they both fit, else the one wanting less
-	// than a half gets it, the other the rest, or each a half. Then each bend takes the best shape the room its neighbours leave fits
-	auto const between{norms.tangent_min_time * speed / 3.6};
-	auto const leg = [&](std::size_t const Leg) {
-		return glm::distance(polygon[Leg], polygon[Leg + 1]) + (Leg == 0 ? std::max(0.0, Design.start_reserve) : 0.0) + (Leg == count ? std::max(0.0, Design.end_reserve) : 0.0) -
+	// how long the straight is for the curves at its ends, the straight of the norms between them left
+	double leg(std::size_t const Leg) const
+	{
+		auto const between{norms.tangent_min_time * speed / 3.6};
+		return glm::distance(polygon[Leg], polygon[Leg + 1]) + (Leg == 0 ? std::max(0.0, plan.start_reserve) : 0.0) + (Leg == count ? std::max(0.0, plan.end_reserve) : 0.0) -
 		       (Leg > 0 && Leg < count ? between : 0.0);
-	};
-	std::vector<std::size_t> picks(count, 0);
-	auto const reach_of = [&](std::size_t const K, bool const Out) {
+	}
+	double reachOf(std::size_t const K, bool const Out) const
+	{
 		if (false == ladders[K].empty())
 			return ladders[K][picks[K]].reach;
 		return corner(K) && fixed[K] == 0 ? 0.0 : kept[K][Out ? 1 : 0];
-	};
-	auto const best_within = [&](std::size_t const K, double const Room) {
+	}
+	// the best shape reaching no further than the room, or the smallest one
+	std::size_t bestWithin(std::size_t const K, double const Room) const
+	{
 		auto const &ladder{ladders[K]};
 		for (std::size_t i = 0; i < ladder.size(); ++i)
 			if (ladder[i].reach <= Room + 1e-6)
 				return i;
 		return ladder.size() - 1;
-	};
-	std::vector roomin(count, std::numeric_limits<double>::max());
-	std::vector roomout(count, std::numeric_limits<double>::max());
-	for (std::size_t j = 0; j <= count; ++j)
-	{
-		auto const room{std::max(0.0, leg(j))};
-		auto const before{j > 0 ? reach_of(j - 1, true) : 0.0};
-		auto const after{j < count ? reach_of(j, false) : 0.0};
-		auto give_before{room - after};
-		auto give_after{room - before};
-		if (before + after > room)
-		{
-			auto const half{room * 0.5};
-			give_before = after <= half ? room - after : before <= half ? before : half;
-			give_after = before <= half ? room - before : after <= half ? after : half;
-		}
-		if (j > 0)
-			roomout[j - 1] = give_before;
-		if (j < count)
-			roomin[j] = give_after;
 	}
-	for (std::size_t k = 0; k < count; ++k)
-		if (false == ladders[k].empty())
-			picks[k] = best_within(k, std::min(roomin[k], roomout[k]));
-	for (int pass = 0; pass < 3; ++pass)
+	// each straight between two curves shared, then each bend takes the best shape the room its neighbours leave fits
+	void pickShapes()
+	{
+		std::vector roomin(count, std::numeric_limits<double>::max());
+		std::vector roomout(count, std::numeric_limits<double>::max());
+		for (std::size_t j = 0; j <= count; ++j)
+		{
+			auto const room{std::max(0.0, leg(j))};
+			auto const before{j > 0 ? reachOf(j - 1, true) : 0.0};
+			auto const after{j < count ? reachOf(j, false) : 0.0};
+			if (j > 0)
+				roomout[j - 1] = sharedRoom(room, before, after);
+			if (j < count)
+				roomin[j] = sharedRoom(room, after, before);
+		}
 		for (std::size_t k = 0; k < count; ++k)
-		{
-			if (ladders[k].empty())
-				continue;
-			auto const in{leg(k) - (k > 0 ? reach_of(k - 1, true) : 0.0)};
-			auto const out{leg(k + 1) - (k + 1 < count ? reach_of(k + 1, false) : 0.0)};
-			picks[k] = best_within(k, std::min(in, out));
-		}
-
-	for (std::size_t k = 0; k < count; ++k)
-	{
-		if (ladders[k].empty())
-			continue;
-		auto const &shape{ladders[k][picks[k]]};
-		auto &vertex{Design.vertices[k]};
-		vertex.spirals = shape.spirals;
-		vertex.radius = shape.radius;
-		vertex.transition_out = shape.transition;
-		vertex.transition_in = vertex.transition_out;
-		vertex.cant = shape.cant;
-		vertex.reverse_turn = false;
-		vertex.compound = false;
-		vertex.share = 1.0;
-		vertex.arcs.clear();
+			if (false == ladders[k].empty())
+				picks[k] = bestWithin(k, std::min(roomin[k], roomout[k]));
+		for (int pass = 0; pass < 3; ++pass)
+			for (std::size_t k = 0; k < count; ++k)
+				if (false == ladders[k].empty())
+					pickAgain(k);
 	}
+	void pickAgain(std::size_t const K)
+	{
+		auto const in{leg(K) - (K > 0 ? reachOf(K - 1, true) : 0.0)};
+		auto const out{leg(K + 1) - (K + 1 < count ? reachOf(K + 1, false) : 0.0)};
+		picks[K] = bestWithin(K, std::min(in, out));
+	}
+
+	design &plan;
+	std::vector<char> const &corners;
+	std::vector<glm::dvec2> const &polygon;
+	limits const &norms;
+	std::size_t count;
+	double speed;
+	double low;
+	double high;
+	std::vector<std::array<double, 2>> kept;
+	std::vector<char> fixed;
+	std::vector<std::vector<corner_shape>> ladders; // of the bends, the best shape first
+	std::vector<std::size_t> picks;
+};
+
+result ease_bends(design &Design, std::vector<char> const &Corners, corner_radii const &Radii)
+{
+	if (auto const polygon{polygon_of(Design)}; polygon.size() == Design.vertices.size() + 2)
+		BendEaser{Design, Corners, Radii, polygon}.ease();
 	return compute(Design);
 }
 
