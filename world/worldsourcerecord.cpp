@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
+#include "world/worldsourcetracks.h"
 
 namespace world_source_record {
 
@@ -550,11 +551,16 @@ Type const *typeOf(std::string_view const keyword, std::string_view const node) 
 // the tokens of a text as the loader's parser reads them, with their places in it
 class Tokens {
 public:
-	explicit Tokens(std::string_view const text) : m_parser{std::string{text}} { m_parser.expandIncludes = false; }
+	explicit Tokens(std::string_view const text) : m_text{text}, m_parser{std::string{text}} { m_parser.expandIncludes = false; }
 	bool Next() {
 		m_token = m_parser.getToken<std::string>(false);
 		m_begin = static_cast<std::size_t>(m_parser.TokenBegin());
 		m_end = static_cast<std::size_t>(m_parser.TokenEnd());
+		// a comment glued to the end of the token (endtrack//tabor) is counted by the parser as a part of it, up to its line end: it
+		// stays out of the statement, so that it and its line end are kept as text after it
+		if (auto const raw{m_text.substr(m_begin, m_end - m_begin)}; raw.size() > m_token.size() && raw.starts_with(m_token)
+		                                                                && (raw.substr(m_token.size()).starts_with("//") || raw.substr(m_token.size()).starts_with("/*")))
+			m_end = m_begin + m_token.size();
 		return false == m_token.empty();
 	}
 	std::string Lower() const { return lowered(m_token); }
@@ -569,6 +575,7 @@ public:
 	}
 
 private:
+	std::string_view m_text;
 	cParser m_parser;
 	std::string m_token;
 	std::size_t m_begin{0};
@@ -693,7 +700,9 @@ void recordPieces(std::string_view const text, std::vector<Piece> &pieces) {
 } // namespace
 
 std::span<Type const *const> Types() {
-	static std::array<Type const *, 2> const types{&world_source_events::EventType(), &world_source_events::MemoryCellType()};
+	static std::array<Type const *, 6> const types{&world_source_events::EventType(),       &world_source_events::MemoryCellType(),
+	                                               &world_source_tracks::TrackType(),       &world_source_tracks::TractionType(),
+	                                               &world_source_tracks::PowerSourceType(), &world_source_tracks::RailProfileType()};
 	return types;
 }
 
