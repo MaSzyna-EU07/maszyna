@@ -476,6 +476,12 @@ class srk_tool final : public editor_tool
 	double line_braking(station::line const &Line) const;
 	// the lines out of the open station, for the panel
 	void survey_lines(std::vector<standing_signal> const &Standing);
+	// parts of survey_lines(): the signals, the warning discs and the track circuits along a line, the signals of the other block
+	static bool on_line(station::line const &Line, glm::dvec3 const &Point);
+	bool add_line_signals(line_row &row, station::line const &line, std::vector<standing_signal> const &Standing, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> const &guards) const;
+	void add_line_discs(line_row &row, std::vector<station::line> const &lines, station::line const &line, std::vector<standing_signal> const &Standing) const;
+	std::vector<std::pair<double, double>> add_line_sections(line_row &row, station::line const &line) const;
+	void count_leftovers(std::size_t const index, std::vector<standing_signal> const &Standing);
 	void render_lines();
 	static char const *reason_text(block_reason const Why);
 	static char const *block_text(block_kind const Kind);

@@ -3608,6 +3608,104 @@ double srk_tool::line_braking(station::line const &Line) const
 	return braking_distance(speed > 0.0 ? speed : 160.0);
 }
 
+// the point is on the line out of the station, away from its ends
+bool srk_tool::on_line(station::line const &Line, glm::dvec3 const &Point)
+{
+	double gap{0.0};
+	auto const distance{station::distance_on(Line, Point, gap)};
+	return gap < 4.5 && distance > 50.0 && distance < Line.length() - 1.0;
+}
+
+// the block signals along the line; true when block sections of the editor, Guards, switch one of them
+bool srk_tool::add_line_signals(line_row &row, station::line const &line, std::vector<standing_signal> const &Standing, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> const &guards) const
+{
+	auto const stem{stem_of_open()};
+	auto switched{false};
+	for (auto const &signal : Standing)
+	{
+		double distance{0.0};
+		if (block_along(line, signal, distance, true))
+		{
+			row.wrong.emplace_back(distance, signal_shown(signal.name, stem));
+			row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), true, km_along(line, row.km_number, distance)});
+		}
+		if (false == block_along(line, signal, distance))
+			continue;
+		row.stops.emplace_back(distance + station::signal_drop * out_of(line), signal_shown(signal.name, stem));
+		row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), false, km_along(line, row.km_number, distance)});
+		switched = switched || guards.count(ToLower(signal.name)) > 0;
+	}
+	return switched;
+}
+
+// the warning discs: of the semi-automatic block, of the wrong-track trains of the mixed one
+void srk_tool::add_line_discs(line_row &row, std::vector<station::line> const &lines, station::line const &line, std::vector<standing_signal> const &Standing) const
+{
+	auto const stem{stem_of_open()};
+	for (auto const &signal : Standing)
+	{
+		double distance{0.0};
+		auto const mixed{row.block != block_kind::semi && wrong_disc(lines, static_cast<std::size_t>(&line - lines.data()), signal)};
+		if (signal.kind == "warning" && (mixed || (row.block == block_kind::semi && faces_along(line, signal, distance))))
+		{
+			faces_along(line, signal, distance, mixed);
+			row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), mixed, km_along(line, row.km_number, distance)});
+		}
+	}
+}
+
+// the track circuits along the line; the tracks between them in none
+std::vector<std::pair<double, double>> srk_tool::add_line_sections(line_row &row, station::line const &line) const
+{
+	for (std::size_t k = 0; k < line.points.size() && k < line.distances.size() && k < line.owners.size(); ++k)
+	{
+		auto const *track{line.owners[k] < line.tracks.size() ? line.tracks[line.owners[k]] : nullptr};
+		auto const name{track == nullptr || track->Isolated.empty() ? std::string{} : track->Isolated.front()->asName};
+		if (row.sections.empty() || row.sections.back().name != name)
+			row.sections.emplace_back(line_row::run{line.distances[k], line.distances[k], name});
+		row.sections.back().to = line.distances[k];
+		if (k > 0 && row.sections.size() > 1 && row.sections.back().from == line.distances[k])
+			row.sections[row.sections.size() - 2].to = line.distances[k];
+	}
+	std::vector<std::pair<double, double>> bare;
+	for (std::size_t k = 1; k + 1 < row.sections.size(); ++k)
+		if (row.sections[k].name.empty() && row.sections[k].from >= 0.0 && row.sections[k].to - row.sections[k].from >= 1.0)
+			bare.emplace_back(row.sections[k].from, row.sections[k].to);
+	row.sections.erase(std::remove_if(row.sections.begin(), row.sections.end(), [](line_row::run const &Run) { return Run.name.empty() || Run.to - std::max(0.0, Run.from) < 1.0; }), row.sections.end());
+	for (auto &run : row.sections)
+	{
+		run.km_from = km_along(line, row.km_number, run.from);
+		run.km_to = km_along(line, row.km_number, run.to);
+	}
+	return bare;
+}
+
+// the signals of the other block along a line, but where it shares its track with a line of that block
+void srk_tool::count_leftovers(std::size_t const index, std::vector<standing_signal> const &Standing)
+{
+	auto &row{m_lines[index]};
+	if (row.legacy || (row.number == 0 && row.block != block_kind::semi))
+		return;
+	auto const automatic{row.block != block_kind::semi};
+	for (auto const &signal : Standing)
+	{
+		if (signal.kind != (automatic ? "warning" : "block") || false == on_line(m_line_ways[index], signal.position))
+			continue;
+		if (automatic && false == row.both && wrong_disc(m_line_ways, index, signal))
+			continue;
+		auto shared{false};
+		for (std::size_t other = 0; other < m_lines.size() && false == shared; ++other)
+			shared = (m_lines[other].block != block_kind::semi) != automatic && on_line(m_line_ways[other], signal.position);
+		if (shared)
+			continue;
+		++row.leftovers;
+		if (row.leftovers > 1)
+			continue;
+		row.leftover = signal.position;
+		row.leftover_travel = travel_of(signal.yaw);
+	}
+}
+
 void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 {
 	m_lines.clear();
@@ -3622,11 +3720,6 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 	m_signals.signal_heads(heads, false);
 	auto const guards{guarded(m_templates.standing_templates([](std::string_view const File) { return File == kControl; }))};
 	auto const stem{stem_of_open()};
-	auto const on_line = [](station::line const &Line, glm::dvec3 const &Point) {
-		double gap{0.0};
-		auto const distance{station::distance_on(Line, Point, gap)};
-		return gap < 4.5 && distance > 50.0 && distance < Line.length() - 1.0;
-	};
 	for (auto const &line : lines)
 	{
 		line_row row;
@@ -3642,32 +3735,8 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 		row.km_number = km_line(line);
 		row.rising = km_rising(line, row.km_number);
 		row.both = both_ways(lines, static_cast<std::size_t>(&line - lines.data()), row.entry, Standing, row.both_hand, row.own_both);
-		auto switched{false};
-		for (auto const &signal : Standing)
-		{
-			double distance{0.0};
-			if (block_along(line, signal, distance, true))
-			{
-				row.wrong.emplace_back(distance, signal_shown(signal.name, stem));
-				row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), true, km_along(line, row.km_number, distance)});
-			}
-			if (false == block_along(line, signal, distance))
-				continue;
-			row.stops.emplace_back(distance + station::signal_drop * out_of(line), signal_shown(signal.name, stem));
-			row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), false, km_along(line, row.km_number, distance)});
-			switched = switched || guards.count(ToLower(signal.name)) > 0;
-		}
-		// the warning discs: of the semi-automatic block, of the wrong-track trains of the mixed one
-		for (auto const &signal : Standing)
-		{
-			double distance{0.0};
-			auto const mixed{row.block != block_kind::semi && wrong_disc(lines, static_cast<std::size_t>(&line - lines.data()), signal)};
-			if (signal.kind == "warning" && (mixed || (row.block == block_kind::semi && faces_along(line, signal, distance))))
-			{
-				faces_along(line, signal, distance, mixed);
-				row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), mixed, km_along(line, row.km_number, distance)});
-			}
-		}
+		auto const switched{add_line_signals(row, line, Standing, guards)};
+		add_line_discs(row, lines, line, Standing);
 		std::ranges::sort(row.stops);
 		std::ranges::sort(row.wrong);
 		// the schematic: straight out of the entry signal along the chainage, the track circuits along it in the colours of their names
@@ -3677,26 +3746,7 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 		row.outward = station::project(*m_layout, station::point_on(line, std::min(50.0, line.length())).point).x >= entry_at.x ? 1.0 : -1.0;
 		double probe{0.0};
 		row.km_known = kilometrage::km_at(row.km_number, station::point_on(line, 0.0).point, probe) || km_of_open(row.chainage, probe);
-		for (std::size_t k = 0; k < line.points.size() && k < line.distances.size() && k < line.owners.size(); ++k)
-		{
-			auto const *track{line.owners[k] < line.tracks.size() ? line.tracks[line.owners[k]] : nullptr};
-			auto const name{track == nullptr || track->Isolated.empty() ? std::string{} : track->Isolated.front()->asName};
-			if (row.sections.empty() || row.sections.back().name != name)
-				row.sections.emplace_back(line_row::run{line.distances[k], line.distances[k], name});
-			row.sections.back().to = line.distances[k];
-			if (k > 0 && row.sections.size() > 1 && row.sections.back().from == line.distances[k])
-				row.sections[row.sections.size() - 2].to = line.distances[k];
-		}
-		std::vector<std::pair<double, double>> bare;
-		for (std::size_t k = 1; k + 1 < row.sections.size(); ++k)
-			if (row.sections[k].name.empty() && row.sections[k].from >= 0.0 && row.sections[k].to - row.sections[k].from >= 1.0)
-				bare.emplace_back(row.sections[k].from, row.sections[k].to);
-		row.sections.erase(std::remove_if(row.sections.begin(), row.sections.end(), [](line_row::run const &Run) { return Run.name.empty() || Run.to - std::max(0.0, Run.from) < 1.0; }), row.sections.end());
-		for (auto &run : row.sections)
-		{
-			run.km_from = km_along(line, row.km_number, run.from);
-			run.km_to = km_along(line, row.km_number, run.to);
-		}
+		auto bare{add_line_sections(row, line)};
 		row.legacy = false == row.stops.empty() && false == switched;
 		if (false == row.legacy && row.block != block_kind::semi)
 			row.bare = std::move(bare);
@@ -3707,29 +3757,7 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 	}
 	// the signals of the other block along a line, but where it shares its track with a line of that block
 	for (std::size_t index = 0; index < m_lines.size(); ++index)
-	{
-		auto &row{m_lines[index]};
-		if (row.legacy || (row.number == 0 && row.block != block_kind::semi))
-			continue;
-		auto const automatic{row.block != block_kind::semi};
-		for (auto const &signal : Standing)
-		{
-			if (signal.kind != (automatic ? "warning" : "block") || false == on_line(m_line_ways[index], signal.position))
-				continue;
-			if (automatic && false == row.both && wrong_disc(m_line_ways, index, signal))
-				continue;
-			auto shared{false};
-			for (std::size_t other = 0; other < m_lines.size() && false == shared; ++other)
-				shared = (m_lines[other].block != block_kind::semi) != automatic && on_line(m_line_ways[other], signal.position);
-			if (shared)
-				continue;
-			++row.leftovers;
-			if (row.leftovers > 1)
-				continue;
-			row.leftover = signal.position;
-			row.leftover_travel = travel_of(signal.yaw);
-		}
-	}
+		count_leftovers(index, Standing);
 }
 
 // the point is by the open station or by a line out of it
