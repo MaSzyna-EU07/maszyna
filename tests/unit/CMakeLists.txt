@@ -101,6 +101,10 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorZielsko.cpp"
 	# and the objects of the topographic database: the GML of a layer, its file of tiles, the cutting to a rectangle (test_geo_data.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorGeoData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorGeoLines.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRailSource.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorRoadData.cpp"
+	"${CMAKE_SOURCE_DIR}/editor/editorPowerData.cpp"
 	# and the towns and villages of Poland found by name (test_places.cpp)
 	"${CMAKE_SOURCE_DIR}/editor/editorPlaces.cpp"
 	# and the server of the diagnostic channel, the lines of the tools on this machine

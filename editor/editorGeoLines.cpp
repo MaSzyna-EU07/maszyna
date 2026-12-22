@@ -1,0 +1,139 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#include "stdafx.h"
+#include "editor/editorGeoLines.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <utility>
+
+namespace geo_data
+{
+
+namespace
+{
+
+// an end of a line: the line and which of its ends
+struct End
+{
+	std::size_t line{0};
+	bool last{false};
+};
+
+// the centimetre an end lies in
+using Place = std::pair<long long, long long>;
+
+Place placeOf(glm::dvec2 const &Point)
+{
+	return {std::llround(Point.x * 100.0), std::llround(Point.y * 100.0)};
+}
+
+// the lines with what each of their ends goes on with
+struct Joints
+{
+	std::vector<Feature const *> lines;
+	std::vector<std::array<std::optional<End>, 2>> next; // of each line, at its first and at its last point
+	std::vector<char> used;
+
+	explicit Joints(std::vector<Feature> const &Lines)
+	{
+		for (auto const &line : Lines)
+			if (line.parts.size() == 1 && line.parts.front().size() >= 2)
+				lines.push_back(&line);
+		next.resize(lines.size());
+		used.assign(lines.size(), 0);
+		std::map<Place, std::vector<End>> places;
+		for (std::size_t i = 0; i < lines.size(); ++i)
+		{
+			places[placeOf(points(i).front())].emplace_back(i, false);
+			places[placeOf(points(i).back())].emplace_back(i, true);
+		}
+		for (auto const &[place, ends] : places)
+			link(ends);
+	}
+
+	std::vector<glm::dvec2> const &points(std::size_t const Line) const { return lines[Line]->parts.front(); }
+
+	// the two ends of a place made one the next of the other, when they're of two lines alike
+	void link(std::vector<End> const &Ends)
+	{
+		if (Ends.size() != 2 || Ends[0].line == Ends[1].line)
+			return;
+		auto const &left{*lines[Ends[0].line]};
+		auto const &right{*lines[Ends[1].line]};
+		if (left.kind != right.kind || left.details != right.details)
+			return;
+		next[Ends[0].line][Ends[0].last ? 1 : 0] = Ends[1];
+		next[Ends[1].line][Ends[1].last ? 1 : 0] = Ends[0];
+	}
+
+	// the line begun with one of the lines, left by its last point (by its first when Reversed), and gone on with what
+	// follows until an end with nothing after it or a line taken already
+	Feature chainFrom(std::size_t const First, bool const Reversed)
+	{
+		Feature whole;
+		whole.kind = lines[First]->kind;
+		whole.details = lines[First]->details;
+		auto &made{whole.parts.emplace_back()};
+		End at{First, Reversed};
+		// 'at' is the end the line is entered by; it's left by the other one
+		while (used[at.line] == 0)
+		{
+			used[at.line] = 1;
+			auto part{points(at.line)};
+			if (at.last)
+				std::ranges::reverse(part);
+			auto const from{made.empty() ? std::ptrdiff_t{0} : std::ptrdiff_t{1}};
+			made.insert(made.end(), part.begin() + from, part.end());
+			auto const following{next[at.line][at.last ? 0 : 1]};
+			if (false == following.has_value())
+				return whole;
+			at = *following;
+		}
+		// came round to its beginning: closed with the very point it began with
+		made.back() = made.front();
+		return whole;
+	}
+};
+
+} // namespace
+
+std::string_view DetailOf(Feature const &Of, std::string_view const Name)
+{
+	auto const found{std::ranges::find(Of.details, Name, &std::pair<std::string, std::string>::first)};
+	return found == Of.details.end() ? std::string_view{} : std::string_view{found->second};
+}
+
+std::vector<Feature> JoinLines(std::vector<Feature> const &Lines)
+{
+	Joints joints{Lines};
+	std::vector<Feature> joined;
+	// the lines with a free end first, each from that end; what's left then are the rings
+	for (std::size_t i = 0; i < joints.lines.size(); ++i)
+	{
+		if (joints.used[i] != 0)
+			continue;
+		auto const freeStart{false == joints.next[i][0].has_value()};
+		auto const freeEnd{false == joints.next[i][1].has_value()};
+		if (freeStart || freeEnd)
+			joined.push_back(joints.chainFrom(i, false == freeStart));
+	}
+	for (std::size_t i = 0; i < joints.lines.size(); ++i)
+		if (joints.used[i] == 0)
+			joined.push_back(joints.chainFrom(i, false));
+	return joined;
+}
+
+} // namespace geo_data

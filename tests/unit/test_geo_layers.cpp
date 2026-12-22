@@ -1,0 +1,209 @@
+// What the tools lay from the objects of the topographic database: the lines joined (editor/editorGeoLines), the tracks as
+// a map of railway lines (editor/editorRailSource), the roadways as roads (editor/editorRoadData) and the power lines with
+// their poles (editor/editorPowerData).
+
+#include "stdafx.h"
+#include "doctest.h"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "editor/editorGeoLines.hpp"
+#include "editor/editorPowerData.hpp"
+#include "editor/editorRailData.hpp"
+#include "editor/editorRailSource.hpp"
+#include "editor/editorRoadData.hpp"
+
+namespace
+{
+
+using Details = std::vector<std::pair<std::string, std::string>>;
+
+geo_data::Feature lineOf(std::string Kind, std::vector<glm::dvec2> Points, Details About = {})
+{
+	geo_data::Feature feature;
+	feature.kind = std::move(Kind);
+	feature.details = std::move(About);
+	feature.parts.push_back(std::move(Points));
+	return feature;
+}
+
+char const *const kMedium{"linia elektroenergetyczna średniego napięcia"};
+
+} // namespace
+
+TEST_CASE("geo layers: lines alike are joined where two of them meet, whichever way each was drawn")
+{
+	// three pieces of one line, the middle one drawn backwards and given last
+	std::vector const pieces{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{200.0, 50.0}, {300.0, 50.0}}), lineOf("a", {{200.0, 50.0}, {100.0, 0.0}})};
+	auto const joined{geo_data::JoinLines(pieces)};
+	REQUIRE(joined.size() == 1);
+	auto const &points{joined.front().parts.front()};
+	REQUIRE(points.size() == 4);
+	CHECK(points.front() == glm::dvec2{0.0, 0.0});
+	CHECK(points[1] == glm::dvec2{100.0, 0.0});
+	CHECK(points[2] == glm::dvec2{200.0, 50.0});
+	CHECK(points.back() == glm::dvec2{300.0, 50.0});
+	CHECK(joined.front().kind == "a");
+	// the same pieces in the same order give the same line
+	CHECK(geo_data::JoinLines(pieces).front().parts == joined.front().parts);
+}
+
+TEST_CASE("geo layers: lines aren't joined through a junction, nor where they differ")
+{
+	// three lines meeting at one point
+	std::vector const junction{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{100.0, 0.0}, {200.0, 0.0}}), lineOf("a", {{100.0, 0.0}, {100.0, 100.0}})};
+	CHECK(geo_data::JoinLines(junction).size() == 3);
+	// two of different kinds, two of different details
+	std::vector const kinds{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("b", {{100.0, 0.0}, {200.0, 0.0}})};
+	CHECK(geo_data::JoinLines(kinds).size() == 2);
+	std::vector const details{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}, {{"w", "5"}}), lineOf("a", {{100.0, 0.0}, {200.0, 0.0}}, {{"w", "6"}})};
+	CHECK(geo_data::JoinLines(details).size() == 2);
+	// ends a metre apart don't meet
+	std::vector const apart{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{101.0, 0.0}, {200.0, 0.0}})};
+	CHECK(geo_data::JoinLines(apart).size() == 2);
+	// an object which isn't a line is left out
+	geo_data::Feature empty;
+	CHECK(geo_data::JoinLines(std::vector{empty}).empty());
+}
+
+TEST_CASE("geo layers: a ring of lines comes as one closed line")
+{
+	std::vector const ring{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{100.0, 0.0}, {100.0, 100.0}}), lineOf("a", {{100.0, 100.0}, {0.0, 0.0}})};
+	auto const joined{geo_data::JoinLines(ring)};
+	REQUIRE(joined.size() == 1);
+	auto const &points{joined.front().parts.front()};
+	REQUIRE(points.size() == 4);
+	CHECK(points.front() == points.back());
+}
+
+TEST_CASE("geo layers: the detail of an object by its name")
+{
+	auto const line{lineOf("a", {{0.0, 0.0}, {1.0, 0.0}}, {{"numerLinii", "137"}})};
+	CHECK(geo_data::DetailOf(line, "numerLinii") == "137");
+	CHECK(geo_data::DetailOf(line, "numer").empty());
+}
+
+TEST_CASE("geo layers: the tracks become a map the Tracks read")
+{
+	// a line of two tracks in two objects parted by a bridge, and a siding with no number leaving it
+	std::vector const tracks{
+	    lineOf("tor szlakowy", {{0.0, 0.0}, {500.0, 0.0}}, {{"liczbaTorow", "2"}, {"rodzajTrakcji", "zelektryfikowana"}, {"numerLinii", "137"}, {"polozenie", "na powierzchni gruntu"}}),
+	    lineOf("tor szlakowy", {{500.0, 0.0}, {900.0, 0.0}}, {{"liczbaTorow", "2"}, {"rodzajTrakcji", "zelektryfikowana"}, {"numerLinii", "137"}, {"polozenie", "ponad powierzchnią gruntu poziom 1"}}),
+	    lineOf("bocznica", {{2000.0, 0.0}, {2000.0, 300.0}}, {{"liczbaTorow", "1"}, {"rodzajTrakcji", "niezelektryfikowana"}}),
+	};
+	rail_data::dataset data;
+	std::string error;
+	REQUIRE(rail_data::read_geojson(rail_source::GeoJson(tracks), data, error));
+	REQUIRE(data.sections.size() == 2);
+	CHECK(data.stations.empty());
+	auto const &line{data.sections.front()};
+	CHECK(line.about.line == "137");
+	CHECK(line.about.tracks == 2);
+	CHECK(line.about.electrified == 1);
+	CHECK(line.about.speed == 0.0);
+	REQUIRE(line.points.size() == 3);
+	CHECK(line.points.back() == glm::dvec2{900.0, 0.0});
+	auto const &siding{data.sections.back()};
+	CHECK(siding.about.line == "bdot");
+	CHECK(siding.about.tracks == 1);
+	CHECK(siding.about.electrified == 0);
+	// each is a chain of its own
+	CHECK(rail_data::chains_of(data).size() == 2);
+	// no tracks: a map with nothing in it, still one the Tracks read
+	rail_data::dataset none;
+	CHECK(rail_data::read_geojson(rail_source::GeoJson({}), none, error));
+	CHECK(none.sections.empty());
+}
+
+TEST_CASE("geo layers: the file of the tracks is named by the question")
+{
+	geo_data::Box const box{{361250.0, 349000.0}, {361500.0, 349250.0}};
+	CHECK(rail_source::FileName("tor szlakowy", box) == "bdot_torszlakowy_361250_349000_361500_349250.geojson");
+	CHECK(rail_source::FileName("bocznica", box) == rail_source::FileName("bocznica", box));
+	CHECK(rail_source::FileName("bocznica", box) != rail_source::FileName("tor szlakowy", box));
+}
+
+TEST_CASE("geo layers: the roadways become roads with the width of the database or of their class")
+{
+	std::vector const roadways{
+	    lineOf("droga lokalna", {{0.0, 0.0}, {100.0, 0.0}}, {{"materialNawierzchni", "masa bitumiczna"}, {"szerokoscNawierzchni", "6.5"}, {"numerDrogi", "2908D"}}),
+	    lineOf("droga lokalna", {{100.0, 0.0}, {200.0, 0.0}}, {{"materialNawierzchni", "masa bitumiczna"}, {"szerokoscNawierzchni", "6.5"}, {"numerDrogi", "2908D"}}),
+	    lineOf("droga zbiorcza", {{0.0, 500.0}, {100.0, 500.0}}, {{"materialNawierzchni", "masa bitumiczna"}, {"polozenie", "ponad powierzchnią gruntu poziom 1"}}),
+	    lineOf("droga wewnętrzna", {{0.0, 900.0}, {100.0, 900.0}}, {{"materialNawierzchni", "grunt naturalny"}}),
+	    lineOf("droga dojazdowa", {{0.0, 1300.0}, {100.0, 1300.0}}, {{"materialNawierzchni", "kostka kamienna"}, {"szerokoscNawierzchni", "3.0"}}),
+	    lineOf("", {{0.0, 1700.0}, {100.0, 1700.0}}),
+	};
+	auto const roads{road_data::RoadsOf(roadways)};
+	REQUIRE(roads.size() == 4);
+	CHECK(roads[0].roadClass == "droga lokalna");
+	CHECK(roads[0].number == "2908D");
+	CHECK(roads[0].axis.size() == 3);
+	CHECK(roads[0].paved);
+	CHECK(roads[0].widthKnown);
+	CHECK(roads[0].width == 6.5);
+	CHECK(roads[0].lanes == 2);
+	CHECK_FALSE(roads[0].raised);
+	// no width in the database: the one of the class
+	CHECK_FALSE(roads[1].widthKnown);
+	CHECK(roads[1].width == 6.0);
+	CHECK(roads[1].raised);
+	// a dirt road
+	CHECK_FALSE(roads[2].paved);
+	CHECK(roads[2].width == 3.0);
+	CHECK(roads[2].lanes == 1);
+	// a paved one too narrow for two lanes
+	CHECK(roads[3].paved);
+	CHECK(roads[3].lanes == 1);
+}
+
+TEST_CASE("geo layers: the surfaces and the usual widths")
+{
+	CHECK(road_data::Paved("masa bitumiczna"));
+	CHECK(road_data::Paved("bruk"));
+	CHECK_FALSE(road_data::Paved("żwir"));
+	CHECK_FALSE(road_data::Paved("tłuczeń"));
+	CHECK(road_data::UsualWidth("droga ekspresowa", true) == 7.0);
+	CHECK(road_data::UsualWidth("droga dojazdowa", true) == 5.0);
+	CHECK(road_data::UsualWidth("droga wewnętrzna", true) == 3.5);
+	CHECK(road_data::UsualWidth("droga główna", false) == 3.0);
+}
+
+TEST_CASE("geo layers: the power lines by their voltage")
+{
+	using enum power_data::Voltage;
+	CHECK(power_data::VoltageOf(kMedium) == medium);
+	CHECK(power_data::VoltageOf("linia elektroenergetyczna wysokiego napięcia") == high);
+	CHECK(power_data::VoltageOf("linia elektroenergetyczna najwyższego napięcia") == highest);
+	CHECK_FALSE(power_data::VoltageOf("linia telekomunikacyjna").has_value());
+	CHECK(power_data::UsualSpan(medium) < power_data::UsualSpan(high));
+	std::vector const lines{lineOf(kMedium, {{0.0, 0.0}, {300.0, 0.0}}), lineOf(kMedium, {{300.0, 0.0}, {300.0, 400.0}}), lineOf("linia telekomunikacyjna", {{0.0, 900.0}, {100.0, 900.0}})};
+	auto const made{power_data::LinesOf(lines)};
+	REQUIRE(made.size() == 1);
+	CHECK(made.front().voltage == medium);
+	CHECK(made.front().points.size() == 3);
+}
+
+TEST_CASE("geo layers: the poles stand at the ends and the bends of a line and evenly between")
+{
+	// 300 m east, a point on the way where the line goes straight on, then 250 m north
+	power_data::Line const line{power_data::Voltage::medium, {{0.0, 0.0}, {120.0, 0.0}, {300.0, 0.0}, {300.0, 250.0}}};
+	auto const poles{power_data::Poles(line, 100.0)};
+	// 3 spans of 100 m, then 3 of 83.3 m
+	REQUIRE(poles.size() == 7);
+	CHECK(poles[0] == glm::dvec2{0.0, 0.0});
+	CHECK(poles[1].x == doctest::Approx(100.0));
+	CHECK(poles[2].x == doctest::Approx(200.0));
+	CHECK(poles[3] == glm::dvec2{300.0, 0.0});
+	CHECK(poles[4].y == doctest::Approx(250.0 / 3.0));
+	CHECK(poles[6] == glm::dvec2{300.0, 250.0});
+	// no pole stands at the point passed straight on
+	for (auto const &pole : poles)
+		CHECK(pole != glm::dvec2{120.0, 0.0});
+	// a line shorter than the span: its two ends
+	CHECK(power_data::Poles({power_data::Voltage::medium, {{0.0, 0.0}, {60.0, 0.0}}}, 100.0).size() == 2);
+	// nothing of a line of one point, nor for a span which isn't one
+	CHECK(power_data::Poles({power_data::Voltage::medium, {{0.0, 0.0}}}, 100.0).empty());
+	CHECK(power_data::Poles(line, 0.0).empty());
+}
