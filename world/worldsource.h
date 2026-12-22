@@ -230,6 +230,11 @@ bool ReadStoredFile(std::string const &path, std::string &bytes);
 // the name and the bytes of the file a stored file holds, from the bytes of the stored file. returns the empty string on success, the
 // reason why it can't be read otherwise
 std::string UnpackStoredFile(std::string_view packed, std::string &name, std::string &bytes);
+// writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
+// Counts. returns the empty string on success, the reason of the failure otherwise
+std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
+// the bytes of the file; false if it can't be read
+bool ReadBytes(std::string const &path, std::string &bytes);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order

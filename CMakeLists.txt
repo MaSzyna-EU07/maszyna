@@ -1180,6 +1180,8 @@ set(CORE_SOURCES
 "world/worldsource.cpp"
 # and its binary form, deterministic and packed
 "world/worldsourcebinary.cpp"
+# and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
+"world/worldsourceprefab.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
