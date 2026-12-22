@@ -876,7 +876,7 @@ void editor_mode::render_sweep_parameter(std::size_t const Index)
 
 void editor_mode::render_sweep_parameters()
 {
-	auto &tool{m_sweep};
+	auto const &tool{m_sweep};
 	if (tool.parameters.empty() || false == ImGui::TreeNodeEx(STR_C("Parameters of the template"), ImGuiTreeNodeFlags_DefaultOpen))
 		return;
 	auto const table{begin_fields("##sweepparameters", 0.45f)};
