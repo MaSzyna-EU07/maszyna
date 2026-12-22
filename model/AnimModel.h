@@ -80,6 +80,9 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     //+0x100: pierwszy stopień IK - obrócić w stronę pierwszego potomnego (dziecka)
     //+0x200: drugi stopień IK - dostosować do pozycji potomnego potomnego (wnuka)
     basic_event *evDone{nullptr}; // ewent wykonywany po zakończeniu animacji, np. zapór, obrotnicy
+    // the shift and the turn of UpdateModel()
+    void shiftStep();
+    void turnStep();
   public:
     // wyświetlania
 	TAnimContainer();

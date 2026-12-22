@@ -99,104 +99,102 @@ void TAnimContainer::Finish()
     }
 }
 
+// przesunięcie o krok w stronę docelowego
+void TAnimContainer::shiftStep() {
+
+    auto const dif = vTranslateTo - vTranslation; // wektor w kierunku docelowym
+    // długość wektora potrzebnego przemieszczenia
+    if (double const l2 = glm::length2(dif); l2 >= sq(0.01))
+    { // jeśli do przemieszczenia jest ponad 1cm
+        // jednostkowy wektor kierunku; długość wektora nie jest równa 0, sprawdzane wcześniej, więc wektor normalny będzie zawsze prawidłowy.
+        auto const s = glm::normalize(dif) * (fTranslateSpeed * Timer::GetDeltaTime()); // przemieszczenie w podanym czasie z daną prędkością
+        if (glm::length2(s) < l2) //żeby nie jechało na drugą stronę
+            vTranslation += s;
+        else
+            vTranslation = vTranslateTo; // koniec animacji, "koniec animowania" uruchomi się w następnej klatce
+        return;
+    }
+    // koniec animowania
+    vTranslation = vTranslateTo;
+    fTranslateSpeed = 0.0; // wyłączenie przeliczania wektora
+    if (glm::length2(vTranslation) <= sq(0.01)) // jeśli jest w punkcie początkowym
+        iAnim &= ~2; // wyłączyć zmianę pozycji submodelu
+    if( evDone ) {
+        // wykonanie eventu informującego o zakończeniu
+        simulation::Events.AddToQuery( evDone, nullptr );
+    }
+}
+
+namespace {
+
+// brings the angle closer to the desired one by the step. returns: true if there's more to go
+bool approachAngle( float &Angle, float const Desired, double const Step ) {
+
+    auto const dif { Desired - Angle };
+    if( Step >= std::fabs( dif ) ) {
+        Angle = Desired;
+        return false;
+    }
+    Angle += Step * sign( dif );
+    return true;
+}
+
+// the angle without its whole turns
+void dropTurns( float &Angle ) {
+
+    while( Angle >= 360 )
+        Angle -= 360;
+    while( Angle <= -360 )
+        Angle += 360;
+}
+
+} // namespace
+
+// obrót o krok w stronę docelowego
+void TAnimContainer::turnStep() {
+
+    auto const step { std::abs( fRotateSpeed ) * Timer::GetDeltaTime() };
+    bool anim { approachAngle( vRotateAngles.x, vDesiredAngles.x, step ) };
+    anim |= approachAngle( vRotateAngles.y, vDesiredAngles.y, step );
+    anim |= approachAngle( vRotateAngles.z, vDesiredAngles.z, step );
+    // HACK: negative speed allows to work around legacy behaviour, where desired angle > 360 meant permanent rotation
+    if( fRotateSpeed > 0.0 ) {
+        dropTurns( vRotateAngles.x );
+        dropTurns( vRotateAngles.y );
+        dropTurns( vRotateAngles.z );
+    }
+
+    if( vRotateAngles.x == 0.0
+     && vRotateAngles.y == 0.0
+     && vRotateAngles.z == 0.0 ) {
+        iAnim &= ~1; // kąty są zerowe
+    }
+    if (!anim)
+    { // nie potrzeba przeliczać już
+        fRotateSpeed = 0.0;
+        if( evDone ) {
+            // wykonanie eventu informującego o zakończeniu
+            simulation::Events.AddToQuery( evDone, nullptr );
+        }
+    }
+}
+
 // przeliczanie animacji wykonać tylko raz na model
 void TAnimContainer::UpdateModel() {
 
-    if (pSubModel) // pozbyć się tego - sprawdzać wcześniej
-    {
-        if (fTranslateSpeed != 0.0)
-        {
-            auto dif = vTranslateTo - vTranslation; // wektor w kierunku docelowym
-			double l2 = glm::length2(dif); // długość wektora potrzebnego przemieszczenia
-            if (l2 >= sq(0.01))
-            { // jeśli do przemieszczenia jest ponad 1cm
-				auto s = glm::normalize(dif); // jednostkowy wektor kierunku // Długość wektora nie jest równa 0, sprawdzane wcześniej więc wektor normalny będzie zawsze prawidłowy.
-                s = s *
-                    (fTranslateSpeed *
-                     Timer::GetDeltaTime()); // przemieszczenie w podanym czasie z daną prędkością
-                if (glm::length2(s) < l2) //żeby nie jechało na drugą stronę
-                    vTranslation += s;
-                else
-                    vTranslation = vTranslateTo; // koniec animacji, "koniec animowania" uruchomi
-                // się w następnej klatce
-            }
-            else
-            { // koniec animowania
-                vTranslation = vTranslateTo;
-                fTranslateSpeed = 0.0; // wyłączenie przeliczania wektora
-				if (glm::length2(vTranslation) <= sq(0.01)) // jeśli jest w punkcie początkowym
-                    iAnim &= ~2; // wyłączyć zmianę pozycji submodelu
-                if( evDone ) {
-                    // wykonanie eventu informującego o zakończeniu
-                    simulation::Events.AddToQuery( evDone, nullptr );
-                }
-            }
-        }
-        if (fRotateSpeed != 0.0)
-        {
-            bool anim = false;
-            auto dif = vDesiredAngles - vRotateAngles;
-            double s;
-            s = std::abs( fRotateSpeed ) * sign(dif.x) * Timer::GetDeltaTime();
-            if (fabs(s) >= fabs(dif.x))
-                vRotateAngles.x = vDesiredAngles.x;
-            else
-            {
-                vRotateAngles.x += s;
-                anim = true;
-            }
-            s = std::abs( fRotateSpeed ) * sign(dif.y) * Timer::GetDeltaTime();
-            if (fabs(s) >= fabs(dif.y))
-                vRotateAngles.y = vDesiredAngles.y;
-            else
-            {
-                vRotateAngles.y += s;
-                anim = true;
-            }
-            s = std::abs( fRotateSpeed ) * sign(dif.z) * Timer::GetDeltaTime();
-            if (fabs(s) >= fabs(dif.z))
-                vRotateAngles.z = vDesiredAngles.z;
-            else
-            {
-                vRotateAngles.z += s;
-                anim = true;
-            }
-            // HACK: negative speed allows to work around legacy behaviour, where desired angle > 360 meant permanent rotation
-            if( fRotateSpeed > 0.0 ) {
-                while( vRotateAngles.x >= 360 )
-                    vRotateAngles.x -= 360;
-                while( vRotateAngles.x <= -360 )
-                    vRotateAngles.x += 360;
-                while( vRotateAngles.y >= 360 )
-                    vRotateAngles.y -= 360;
-                while( vRotateAngles.y <= -360 )
-                    vRotateAngles.y += 360;
-                while( vRotateAngles.z >= 360 )
-                    vRotateAngles.z -= 360;
-                while( vRotateAngles.z <= -360 )
-                    vRotateAngles.z += 360;
-            }
+    if( pSubModel == nullptr ) { return; } // pozbyć się tego - sprawdzać wcześniej
 
-            if( vRotateAngles.x == 0.0
-             && vRotateAngles.y == 0.0
-             && vRotateAngles.z == 0.0 ) {
-                iAnim &= ~1; // kąty są zerowe
-            }
-            if (!anim)
-            { // nie potrzeba przeliczać już
-                fRotateSpeed = 0.0;
-                if( evDone ) {
-                    // wykonanie eventu informującego o zakończeniu
-                    simulation::Events.AddToQuery( evDone, nullptr );
-                }
-            }
-        }
-        if( fAngleSpeed != 0.f ) {
-            // NOTE: this is angle- not quaternion-based rotation TBD, TODO: switch to quaternion rotations?
-            fAngleCurrent += fAngleSpeed * Timer::GetDeltaTime(); // aktualny parametr interpolacji
-        }
+    if( fTranslateSpeed != 0.0 ) {
+        shiftStep();
     }
-};
+    if( fRotateSpeed != 0.0 ) {
+        turnStep();
+    }
+    if( fAngleSpeed != 0.f ) {
+        // NOTE: this is angle- not quaternion-based rotation TBD, TODO: switch to quaternion rotations?
+        fAngleCurrent += fAngleSpeed * Timer::GetDeltaTime(); // aktualny parametr interpolacji
+    }
+}
 
 void TAnimContainer::PrepareModel()
 { // tutaj zostawić tylko ustawienie submodelu, przeliczanie ma być w UpdateModel()
