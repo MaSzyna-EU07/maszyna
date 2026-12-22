@@ -2698,6 +2698,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the radii of the slip and its cant, as the view and the status tell them
 	static std::vector<std::string> slip_report_lines(switch_curve::slip_report const &Report);
 	void insert_curved_slip(int const Direction, int const Side);
+	// switch placing helpers (switchplace, straights, switchslide, switchtemplate, switchtool)
+	struct curved_switch_laying;
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;

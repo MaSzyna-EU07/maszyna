@@ -2098,30 +2098,47 @@ std::vector<segment_data> editor_mode::curved_switch_paths(editor_track::switch_
 	return result;
 }
 
-void editor_mode::insert_curved_switch(int const Direction, int const Side)
+namespace
 {
-	auto &tool{m_switch};
-	auto const &shape{tool.templates[tool.armed]};
-	auto const total{tool.frame.back().station};
-	if (shape.length > total - 0.02)
-	{
-		tool.status = refused(format(STR_C("The curve is %.1f m long, too short for the %.1f m switch"), total, shape.length));
-		return;
-	}
-	auto const station{std::clamp(tool.along, Direction > 0 ? 0.0 : shape.length, Direction > 0 ? total - shape.length : total)};
-	auto const from{Direction > 0 ? station : station - shape.length};
-	auto const to{from + shape.length};
-	editor_track::edit edit;
+
+// the end of a path going on from a switch, Atend its end, else its start, brought onto the end of the switch, heading as it does
+void fit_path_end(segment_data &Path, bool const atend, glm::dvec3 const &switchend, glm::dvec2 const &outward)
+{
+	auto &point{Path.points[atend ? segment_data::point::end : segment_data::point::start]};
+	auto &control{Path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
+	auto const other{Path.points[atend ? segment_data::point::start : segment_data::point::end]};
+	auto const handle{glm::length(plan_of(control)) > 1e-6 ? glm::length(plan_of(control)) : plan_distance(point, other) / 3.0};
+	// into the track from the end touching the switch
+	auto const into{outward * (atend ? -1.0 : 1.0) * handle};
+	point = {switchend.x, point.y, switchend.z};
+	control = {into.x, control.y, into.y};
+}
+
+} // namespace
+
+// a switch laid into a curve: the tracks of the curve cut and taken up for it, the ones left joined to its ends
+struct editor_mode::curved_switch_laying
+{
+	// a cut this near a joint isn't made: no path of a few centimetres, the end of the track there goes onto the end of the switch instead
+	static constexpr double kJointSnap{0.05};
+
+	switch_tool const &tool;
+	editor_track::switch_template const &shape;
+	double station;
+	int direction;
+	double from;
+	double to;
+	std::vector<TTrack *> candidates;
+	editor_track::edit edit{};
+
 	// a track of the scenery changed: its state before kept once for Ctrl+Z, none for one made here
-	auto const keep = [&](TTrack &Track) {
+	void keep(TTrack &Track)
+	{
 		if (std::find(edit.created.begin(), edit.created.end(), &Track) == edit.created.end())
 			edit.capture(Track);
-	};
-	auto const frogged{frog_zone(shape).has_value()};
-	std::vector<TTrack *> candidates{tool.frame_tracks};
-	// a cut this near a joint isn't made: no path of a few centimetres, the end of the track there goes onto the end of the switch instead
-	constexpr double kJointSnap{0.05};
-	for (auto const cut : {from, to})
+	}
+
+	void cut_at(double const cut)
 	{
 		auto const point{sample_at(tool.frame, cut).position};
 		for (auto *candidate : std::vector<TTrack *>(candidates))
@@ -2146,51 +2163,62 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 			break;
 		}
 	}
-	for (auto *candidate : candidates)
+
+	void take_up()
 	{
-		if (candidate->m_editorremoved)
-			continue;
-		auto const middle{editor_track::point_at(*candidate, 0.5)};
-		auto const where{nearest_station(tool.frame, middle)};
-		if (where > from + 0.01 && where < to - 0.01)
-		{
-			editor_track::retire(*candidate);
-			edit.removed.push_back(candidate);
-		}
-	}
-	auto const paths{curved_switch_paths(shape, tool.frame, station, Direction, Side)};
-	// a joint a few centimetres off an end of the switch, not cut there: the end of the track left beside it goes right onto the end of
-	// the switch, so the two join and no gap is left; the end of one bent up to the frog is fitted to it further on
-	std::vector<TTrack *> snapped;
-	for (auto const index : {segment_data::point::start, segment_data::point::end})
-	{
-		if (index == segment_data::point::end && frogged)
-			continue;
-		auto const target{paths.front().points[index]};
 		for (auto *candidate : candidates)
 		{
-			if (candidate->m_editorremoved || candidate->eType != tt_Normal)
+			if (candidate->m_editorremoved)
 				continue;
-			for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
+			auto const middle{editor_track::point_at(*candidate, 0.5)};
+			auto const where{nearest_station(tool.frame, middle)};
+			if (where > from + 0.01 && where < to - 0.01)
 			{
-				auto const off{plan_distance(candidate->m_paths.front().points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], target)};
-				if (off < 1e-4 || off > kJointSnap)
-					continue;
-				keep(*candidate);
-				editor_track::move_point(*candidate, {0, kind}, target);
-				if (std::find(snapped.begin(), snapped.end(), candidate) == snapped.end())
-					snapped.push_back(candidate);
+				editor_track::retire(*candidate);
+				edit.removed.push_back(candidate);
 			}
 		}
 	}
-	editor_track::commit(snapped);
-	auto const report{curved_switch_report(paths, tool.frame, station, Direction)};
+
+	void snap_end(TTrack *candidate, glm::dvec3 const &target, std::vector<TTrack *> &snapped)
+	{
+		for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
+		{
+			auto const off{plan_distance(candidate->m_paths.front().points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], target)};
+			if (off < 1e-4 || off > kJointSnap)
+				continue;
+			keep(*candidate);
+			editor_track::move_point(*candidate, {0, kind}, target);
+			if (std::find(snapped.begin(), snapped.end(), candidate) == snapped.end())
+				snapped.push_back(candidate);
+		}
+	}
+
+	// a joint a few centimetres off an end of the switch, not cut there: the end of the track left beside it goes right onto the end of
+	// the switch, so the two join and no gap is left; the end of one bent up to the frog is fitted to it further on
+	void snap_ends(std::vector<segment_data> const &paths, bool const frogged)
+	{
+		std::vector<TTrack *> snapped;
+		for (auto const index : {segment_data::point::start, segment_data::point::end})
+		{
+			if (index == segment_data::point::end && frogged)
+				continue;
+			auto const target{paths.front().points[index]};
+			for (auto *candidate : candidates)
+			{
+				if (candidate->m_editorremoved || candidate->eType != tt_Normal)
+					continue;
+				snap_end(candidate, target, snapped);
+			}
+		}
+		editor_track::commit(snapped);
+	}
+
 	// a switch bent up to the frog leaves the curve straight, a little off it at its end: the track going on from there along the line
 	// starts where the switch ends, heading as it does, and meets the line again at its other end
-	std::string fitted;
-	if (frogged)
+	std::string fit_onward(std::vector<segment_data> const &paths)
 	{
-		auto const endsample{sample_at(tool.frame, station + Direction * shape.length)};
+		auto const endsample{sample_at(tool.frame, station + direction * shape.length)};
 		auto const &ending{endsample.position};
 		auto const &main{paths.front()};
 		auto const &last{main.pieces.empty() ? main : main.pieces.back()};
@@ -2206,27 +2234,44 @@ void editor_mode::insert_curved_switch(int const Direction, int const Side)
 			if (false == atend && plan_distance(path.points[segment_data::point::start], ending) >= 0.05)
 				continue;
 			keep(*track);
-			auto const reshape = [&](segment_data &Path) {
-				auto &point{Path.points[atend ? segment_data::point::end : segment_data::point::start]};
-				auto &control{Path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
-				auto const other{Path.points[atend ? segment_data::point::start : segment_data::point::end]};
-				auto const handle{glm::length(plan_of(control)) > 1e-6 ? glm::length(plan_of(control)) : plan_distance(point, other) / 3.0};
-				// into the track from the end touching the switch
-				auto const into{outward * (atend ? -1.0 : 1.0) * handle};
-				point = {switchend.x, point.y, switchend.z};
-				control = {into.x, control.y, into.y};
-			};
 			auto &own{track->m_paths.front()};
-			reshape(own);
+			fit_path_end(own, atend, switchend, outward);
 			if (false == own.pieces.empty())
-				reshape(atend ? own.pieces.back() : own.pieces.front());
+				fit_path_end(atend ? own.pieces.back() : own.pieces.front(), atend, switchend, outward);
 			editor_track::commit({track});
-			auto const turn{glm::degrees(std::acos(std::clamp(glm::dot(outward, glm::normalize(endsample.tangent * static_cast<double>(Direction))), -1.0, 1.0)))};
-			fitted = "\n" + format(STR_C("Track %s going on from the switch fitted to its end, which leaves the curve straight over the frog: %.1f cm off it, turned by %.2f deg"), track->name().c_str(),
+			auto const turn{glm::degrees(std::acos(std::clamp(glm::dot(outward, glm::normalize(endsample.tangent * static_cast<double>(direction))), -1.0, 1.0)))};
+			return "\n" + format(STR_C("Track %s going on from the switch fitted to its end, which leaves the curve straight over the frog: %.1f cm off it, turned by %.2f deg"), track->name().c_str(),
 			                100.0 * plan_distance(switchend, ending), turn);
-			break;
 		}
+		return {};
 	}
+};
+
+void editor_mode::insert_curved_switch(int const Direction, int const Side)
+{
+	auto &tool{m_switch};
+	auto const &shape{tool.templates[tool.armed]};
+	auto const total{tool.frame.back().station};
+	if (shape.length > total - 0.02)
+	{
+		tool.status = refused(format(STR_C("The curve is %.1f m long, too short for the %.1f m switch"), total, shape.length));
+		return;
+	}
+	auto const station{std::clamp(tool.along, Direction > 0 ? 0.0 : shape.length, Direction > 0 ? total - shape.length : total)};
+	auto const from{Direction > 0 ? station : station - shape.length};
+	auto const to{from + shape.length};
+	curved_switch_laying laying{tool, shape, station, Direction, from, to, tool.frame_tracks};
+	auto const frogged{frog_zone(shape).has_value()};
+	for (auto const cut : {from, to})
+		laying.cut_at(cut);
+	laying.take_up();
+	auto const paths{curved_switch_paths(shape, tool.frame, station, Direction, Side)};
+	laying.snap_ends(paths, frogged);
+	auto const report{curved_switch_report(paths, tool.frame, station, Direction)};
+	std::string fitted;
+	if (frogged)
+		fitted = laying.fit_onward(paths);
+	auto &edit{laying.edit};
 	auto const made{create_switch_set(shape, paths, *tool.frame_tracks.front(), switch_name_for_new())};
 	edit.created.insert(edit.created.end(), made.begin(), made.end());
 	if (made.size() == 1)
