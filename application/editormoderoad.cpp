@@ -2817,70 +2817,15 @@ std::vector<editor_mode::texture_use> editor_mode::road_textures_used() const
 	return list;
 }
 
-// draws controls for the layout of a road. returns: true if the layout was changed in a way which calls for the road to be made anew
-bool editor_mode::render_road_layout(road_node::state &State)
+namespace
 {
-	auto &tool{m_roadtool};
-	bool changed{false};
-	// typed values are taken when confirmed, so the road isn't made anew with each digit
-	auto const number = [](char const *Label, float &Value, float const Step, char const *Format) {
-		ImGui::SetNextItemWidth(120.0f);
-		return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, ImGuiInputTextFlags_EnterReturnsTrue);
-	};
 
-	// lanes. a piece of a road which is there already can end with other lanes than it starts with
-	ImGui::SeparatorText(STR_C("Lanes and traffic"));
-	{
-		auto const selecting{tool.tool == 0 && tool.selected != nullptr};
-		std::array<std::array<int, 2>, 2> counts{{{State.lanes_at(0, true), State.lanes_at(0, false)}, {State.lanes_at(1, true), State.lanes_at(1, false)}}};
-		bool relaned{false};
-		ImGui::SetNextItemWidth(120.0f);
-		if (ImGui::InputInt(selecting && tool.varied ? STR_C("Lanes along the axis, at the start") : STR_C("Lanes along the axis"), &counts[0][0]))
-			relaned = true;
-		item_tooltip("Lanes going the way the road was built, from its start to its end; drawn green with Show lanes");
-		ImGui::SetNextItemWidth(120.0f);
-		if (ImGui::InputInt(selecting && tool.varied ? STR_C("Lanes against the axis, at the start") : STR_C("Lanes against the axis"), &counts[0][1]))
-			relaned = true;
-		item_tooltip("Lanes going back, from the end of the road to its start; drawn orange with Show lanes");
-		if (selecting)
-		{
-			// ticked it only shows the lanes of the end to be set; unticked it gives the end the lanes of the start
-			if (ImGui::Checkbox(STR_C("Other lanes at the end of the piece"), &tool.varied) && false == tool.varied && State.changing())
-				relaned = true;
-			key_tooltip("The road gains or loses lanes along this piece: it gets wider or narrower, a lane it gains branches off the outermost lane\n"
-			            "of its direction (two at most), a lane it loses joins the outermost one left.\n"
-			            "What's next to the piece is fitted to the lanes the piece has at that end.\n"
-			            "The axis goes the way the lanes drawn in green do: the start of the piece is where these come from.\n"
-			            "Split the piece (%s) first to have the lanes change over a part of it",
-			            editor_commands::command::roads_split);
-			if (tool.varied)
-			{
-				ImGui::SetNextItemWidth(120.0f);
-				if (ImGui::InputInt(STR_C("Lanes along the axis, at the end"), &counts[1][0]))
-					relaned = true;
-				item_tooltip("Lanes going the way the road was built, at the end of the piece (0 to 8)");
-				ImGui::SetNextItemWidth(120.0f);
-				if (ImGui::InputInt(STR_C("Lanes against the axis, at the end"), &counts[1][1]))
-					relaned = true;
-				item_tooltip("Lanes going back towards the start of the road, at the end of the piece (0 to 8)");
-			}
-		}
-		// the traffic going along the axis gets on the piece at its start, the one going against it at its end
-		if (State.lanes_at(1, true) - State.lanes_at(0, true) > 2 || State.lanes_at(0, false) - State.lanes_at(1, false) > 2)
-			ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("A lane forks into three at most: lanes past the second one gained can't be got on"));
-		if (relaned)
-		{
-			if (false == selecting || false == tool.varied)
-			{
-				counts[1][0] = counts[0][0];
-				counts[1][1] = counts[0][1];
-			}
-			// a different set of lanes starts with the common width and speed limit, and the default rules for changing lanes
-			State.lanes_between(counts[0][0], counts[0][1], counts[1][0], counts[1][1]);
-			changed = true;
-		}
-	}
-	if (number(STR_C("Lane width [m]"), State.lanewidth, 0.25f, "%.2f"))
+// the parts of the controls for the layout of a road. each returns: true if something was changed
+
+bool road_traffic_layout(road_node::state &State)
+{
+	bool changed{false};
+	if (number_field(STR_C("Lane width [m]"), State.lanewidth, 0.25f, "%.2f"))
 	{
 		State.lanewidth = std::clamp(State.lanewidth, 1.0f, 10.0f);
 		for (auto &lane : State.lanes)
@@ -2889,7 +2834,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	}
 	item_tooltip("Width of each lane, in metres (1 to 10 m); it replaces the widths set for single lanes below");
 	float limit{State.velocity > 0.0f ? State.velocity : 0.0f};
-	if (number(STR_C("Speed limit [km/h]"), limit, 10.0f, "%.0f"))
+	if (number_field(STR_C("Speed limit [km/h]"), limit, 10.0f, "%.0f"))
 	{
 		State.velocity = (limit > 0.0f ? limit : -1.0f);
 		for (auto &lane : State.lanes)
@@ -2898,7 +2843,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	}
 	item_tooltip("0: no limit");
 	// traffic, out of the settings it was in
-	if (number(STR_C("Traffic share"), State.weight, 10.0f, "%.0f"))
+	if (number_field(STR_C("Traffic share"), State.weight, 10.0f, "%.0f"))
 	{
 		State.weight = std::clamp(State.weight, 0.0f, 10000.0f);
 		changed = true;
@@ -2909,10 +2854,191 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	if (ImGui::Checkbox(STR_C("Part of a roundabout"), &State.roundabout))
 		changed = true;
 	item_tooltip("A junction made on this road gives the right of way to the traffic going along it,\nand tells the traffic of the road joining it to give way");
+	return changed;
+}
 
-	// appearance
-	ImGui::SeparatorText(STR_C("Surface and markings"));
-	// what the road is made of sets how tight it can be laid out, and a road made dirt gets the look of a field road
+// the bank every shoulder of the road is closed with
+bool road_shoulder_layout(road_node::state &State)
+{
+	bool changed{false};
+	if (State.sides[0].type == road_node::side_type::shoulder || State.sides[1].type == road_node::side_type::shoulder)
+	{
+		if (number_field(STR_C("Bank width [m]"), State.slope.x, 0.25f, "%.2f"))
+		{
+			State.slope.x = std::clamp(State.slope.x, 0.0f, 20.0f);
+			changed = true;
+		}
+		item_tooltip("The bank every shoulder of the road is closed with, unless the side has a bank of its own set below");
+		if (number_field(STR_C("Bank height [m]"), State.slope.y, 0.1f, "%.2f"))
+		{
+			State.slope.y = std::clamp(State.slope.y, 0.0f, 20.0f);
+			changed = true;
+		}
+		item_tooltip("How far below the edge of a shoulder its bank ends, in metres (0 to 20 m)");
+	}
+	return changed;
+}
+
+// a bank of its own for a side of the road. Slope: width and drop of the bank which closes a shoulder, for the bank to start with
+bool road_bank_layout(char const *Label, road_node::bank_data &Bank, glm::vec2 const &Slope)
+{
+	bool changed{false};
+	if (ImGui::Checkbox(Label, &Bank.set))
+	{
+		if (Bank.set && Bank.width[0] <= 0.f && Bank.width[1] <= 0.f)
+		{
+			Bank.width = {Slope.x, Slope.x};
+			Bank.drop = {Slope.y, Slope.y};
+		}
+		changed = true;
+	}
+	item_tooltip("This side gets a bank of its own, set below; off: a shoulder gets the bank set for all the shoulders, anything else none");
+	if (Bank.set)
+	{
+		ImGui::Indent();
+		if (number_field(STR_C("Width at the start [m]"), Bank.width[0], 0.5f, "%.2f"))
+			changed = true;
+		item_tooltip("How far out from the edge the bank reaches at the start of the piece, in metres (0 to 100 m)");
+		if (number_field(STR_C("Drop at the start [m]##Height at the start [m]"), Bank.drop[0], 0.25f, "%.2f"))
+			changed = true;
+		item_tooltip("How far below the edge of the road the bank ends at the start of the piece, in metres (-100 to 100 m); less than 0: it rises");
+		if (number_field(STR_C("Width at the end [m]"), Bank.width[1], 0.5f, "%.2f"))
+			changed = true;
+		item_tooltip("How far out from the edge the bank reaches at the end of the piece, in metres (0 to 100 m)");
+		if (number_field(STR_C("Drop at the end [m]##Height at the end [m]"), Bank.drop[1], 0.25f, "%.2f"))
+			changed = true;
+		item_tooltip("How far below the edge of the road the bank ends at the end of the piece, in metres (-100 to 100 m); less than 0: it rises");
+		ImGui::Unindent();
+	}
+	return changed;
+}
+
+// a single lane, and the rule for changing between it and the next one
+bool road_lane_layout(road_node::state &State, std::size_t const Lane)
+{
+	bool changed{false};
+	ImGui::PushID(static_cast<int>(Lane));
+	auto &data{State.lanes[Lane]};
+	auto const id{State.lane_id(Lane)};
+	ImGui::TextColored(Lane >= static_cast<std::size_t>(State.backward) ? ImVec4(0.3f, 0.9f, 0.45f, 1.0f) : ImVec4(1.0f, 0.67f, 0.2f, 1.0f), "%-3s", id.c_str());
+	ImGui::SameLine();
+	if (number_field("m##width", data.width, 0.25f, "%.2f"))
+	{
+		data.width = std::clamp(data.width, 1.0f, 10.0f);
+		changed = true;
+	}
+	item_tooltip("Width of the lane");
+	ImGui::SameLine();
+	float lanelimit{data.velocity > 0.0f ? data.velocity : 0.0f};
+	if (number_field("km/h##velocity", lanelimit, 10.0f, "%.0f"))
+	{
+		data.velocity = (lanelimit > 0.0f ? lanelimit : -1.0f);
+		changed = true;
+	}
+	item_tooltip("Speed limit of the lane, 0: no limit");
+	if (Lane + 1 < State.lanes.size() && Lane < State.changes.size())
+	{
+		// the entries are in the order of the stored values: none, to the right, to the left, both
+		auto const next{State.lane_id(Lane + 1)};
+		auto const toright{format(STR_C("only %s to %s"), id.c_str(), next.c_str())};
+		auto const toleft{format(STR_C("only %s to %s"), next.c_str(), id.c_str())};
+		char const *modes[]{STR_C("no lane change"), toright.c_str(), toleft.c_str(), STR_C("lane change both ways")};
+		ImGui::Indent();
+		ImGui::SetNextItemWidth(200.0f);
+		if (ImGui::Combo("##change", &State.changes[Lane], modes, 4))
+			changed = true;
+		item_tooltip("Which way a vehicle may change between these two lanes");
+		ImGui::Unindent();
+	}
+	ImGui::PopID();
+	return changed;
+}
+
+bool road_lanes_layout(road_node::state &State)
+{
+	auto const lanesopen{ImGui::CollapsingHeader(STR_C("Lanes and lane changes##lanes"))};
+	item_tooltip("The width and the speed limit of each lane on its own, and which way the vehicles may change between two lanes side by side");
+	if (false == lanesopen)
+		return false;
+	bool changed{false};
+	ImGui::TextDisabled("%s", STR_C("Left to right, facing along the axis"));
+	item_tooltip("f: a lane along the axis, b: against it");
+	for (std::size_t lane = 0; lane < State.lanes.size(); ++lane)
+	{
+		if (road_lane_layout(State, lane))
+			changed = true;
+	}
+	return changed;
+}
+
+}
+
+// lanes of a piece at its end, where it can have other ones than at its start. Counts: of the ones going along the axis, and against it.
+// returns: true if the piece is to get another set of lanes
+bool editor_mode::render_road_end_lanes(road_node::state const &State, std::array<int, 2> &Counts)
+{
+	auto &tool{m_roadtool};
+	bool relaned{false};
+	// ticked it only shows the lanes of the end to be set; unticked it gives the end the lanes of the start
+	if (ImGui::Checkbox(STR_C("Other lanes at the end of the piece"), &tool.varied) && false == tool.varied && State.changing())
+		relaned = true;
+	key_tooltip("The road gains or loses lanes along this piece: it gets wider or narrower, a lane it gains branches off the outermost lane\n"
+	            "of its direction (two at most), a lane it loses joins the outermost one left.\n"
+	            "What's next to the piece is fitted to the lanes the piece has at that end.\n"
+	            "The axis goes the way the lanes drawn in green do: the start of the piece is where these come from.\n"
+	            "Split the piece (%s) first to have the lanes change over a part of it",
+	            editor_commands::command::roads_split);
+	if (tool.varied)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		if (ImGui::InputInt(STR_C("Lanes along the axis, at the end"), &Counts[0]))
+			relaned = true;
+		item_tooltip("Lanes going the way the road was built, at the end of the piece (0 to 8)");
+		ImGui::SetNextItemWidth(120.0f);
+		if (ImGui::InputInt(STR_C("Lanes against the axis, at the end"), &Counts[1]))
+			relaned = true;
+		item_tooltip("Lanes going back towards the start of the road, at the end of the piece (0 to 8)");
+	}
+	return relaned;
+}
+
+// lanes. a piece of a road which is there already can end with other lanes than it starts with
+bool editor_mode::render_road_lane_counts(road_node::state &State)
+{
+	auto const &tool{m_roadtool};
+	auto const selecting{tool.tool == 0 && tool.selected != nullptr};
+	std::array<std::array<int, 2>, 2> counts{{{State.lanes_at(0, true), State.lanes_at(0, false)}, {State.lanes_at(1, true), State.lanes_at(1, false)}}};
+	bool relaned{false};
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputInt(selecting && tool.varied ? STR_C("Lanes along the axis, at the start") : STR_C("Lanes along the axis"), &counts[0][0]))
+		relaned = true;
+	item_tooltip("Lanes going the way the road was built, from its start to its end; drawn green with Show lanes");
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputInt(selecting && tool.varied ? STR_C("Lanes against the axis, at the start") : STR_C("Lanes against the axis"), &counts[0][1]))
+		relaned = true;
+	item_tooltip("Lanes going back, from the end of the road to its start; drawn orange with Show lanes");
+	if (selecting && render_road_end_lanes(State, counts[1]))
+		relaned = true;
+	// the traffic going along the axis gets on the piece at its start, the one going against it at its end
+	if (State.lanes_at(1, true) - State.lanes_at(0, true) > 2 || State.lanes_at(0, false) - State.lanes_at(1, false) > 2)
+		ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.3f, 1.0f), "%s", STR_C("A lane forks into three at most: lanes past the second one gained can't be got on"));
+	if (relaned)
+	{
+		if (false == selecting || false == tool.varied)
+		{
+			counts[1][0] = counts[0][0];
+			counts[1][1] = counts[0][1];
+		}
+		// a different set of lanes starts with the common width and speed limit, and the default rules for changing lanes
+		State.lanes_between(counts[0][0], counts[0][1], counts[1][0], counts[1][1]);
+	}
+	return relaned;
+}
+
+// what the road is made of sets how tight it can be laid out, and a road made dirt gets the look of a field road
+bool editor_mode::render_road_surface_type(road_node::state &State)
+{
+	bool changed{false};
 	char const *surfacetypes[]{STR_C("paved"), STR_C("dirt")};
 	int surfacetype{State.surfacetype == road_surface_type::dirt ? 1 : 0};
 	ImGui::SetNextItemWidth(120.0f);
@@ -2935,21 +3061,29 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	             "Dirt: a track between fields or through a forest. It bends tighter (3 m radius instead of 6 m), can be shorter (1 m instead of 2 m),\n"
 	             "leaves other roads at sharper angles (15 degrees instead of 30) and can turn back in a hairpin.\n"
 	             "Made dirt, a road with the default asphalt gets the field road texture and loses the white lines");
+	return changed;
+}
+
+bool editor_mode::render_road_surface(road_node::state &State)
+{
+	bool changed{false};
+	if (render_road_surface_type(State))
+		changed = true;
 	if (render_road_unevenness(State))
 		changed = true;
 	char const *colours[]{STR_C("no markings"), STR_C("white"), STR_C("orange")};
-	int colour{State.markings == road_node::marking_colour::white ? 1 : State.markings == road_node::marking_colour::orange ? 2 : 0};
+	int colour{marking_choice(State.markings)};
 	ImGui::SetNextItemWidth(120.0f);
 	if (ImGui::Combo(STR_C("Markings"), &colour, colours, 3))
 	{
-		State.markings = (colour == 1 ? road_node::marking_colour::white : colour == 2 ? road_node::marking_colour::orange : road_node::marking_colour::none);
+		State.markings = marking_chosen(colour);
 		changed = true;
 	}
 	item_tooltip("The colour of the lines painted along the road: its edges and between its lanes; no markings: none are painted");
 	if (render_road_material("Surface", State.surface))
 		changed = true;
 	item_tooltip("The texture of the surface of the road");
-	if (number(STR_C("Texture length [m]"), State.texturelength, 0.5f, "%.2f"))
+	if (number_field(STR_C("Texture length [m]"), State.texturelength, 0.5f, "%.2f"))
 	{
 		State.texturelength = std::max(0.1f, State.texturelength);
 		changed = true;
@@ -2957,43 +3091,47 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	item_tooltip("How many metres of the surface one copy of the texture covers");
 	if (render_texture_angle(State.textureangle))
 		changed = true;
-	ImGui::SeparatorText(STR_C("Sides and kerbs"));
-	char const *sidenames[]{STR_C("Left side"), STR_C("Right side")};
+	return changed;
+}
+
+// what runs along a side of the road
+bool editor_mode::render_road_side(char const *Label, road_node::side_data &Data)
+{
+	bool changed{false};
 	char const *sidetypes[]{STR_C("no side"), STR_C("shoulder"), STR_C("sidewalk")};
-	for (int side = 0; side < 2; ++side)
+	int type{side_choice(Data.type)};
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::Combo(Label, &type, sidetypes, 3))
 	{
-		ImGui::PushID(side);
-		auto &data{State.sides[side]};
-		int type{data.type == road_node::side_type::shoulder ? 1 : data.type == road_node::side_type::sidewalk ? 2 : 0};
-		ImGui::SetNextItemWidth(120.0f);
-		if (ImGui::Combo(sidenames[side], &type, sidetypes, 3))
+		Data.type = side_chosen(type);
+		if (Data.type != road_node::side_type::none && Data.width <= 0.0f)
+			Data.width = 1.5f;
+		changed = true;
+	}
+	item_tooltip("What runs along this edge of the road, facing along its axis: a shoulder level with the surface and closed with a bank,\n"
+	             "or a sidewalk raised on a kerb as high as the kerbs");
+	if (Data.type != road_node::side_type::none)
+	{
+		ImGui::Indent();
+		if (number_field(STR_C("Width [m]"), Data.width, 0.25f, "%.2f"))
 		{
-			data.type = (type == 1 ? road_node::side_type::shoulder : type == 2 ? road_node::side_type::sidewalk : road_node::side_type::none);
-			if (data.type != road_node::side_type::none && data.width <= 0.0f)
-				data.width = 1.5f;
+			Data.width = std::clamp(Data.width, 0.1f, 20.0f);
 			changed = true;
 		}
-		item_tooltip("What runs along this edge of the road, facing along its axis: a shoulder level with the surface and closed with a bank,\n"
-		             "or a sidewalk raised on a kerb as high as the kerbs");
-		if (data.type != road_node::side_type::none)
-		{
-			ImGui::Indent();
-			if (number(STR_C("Width [m]"), data.width, 0.25f, "%.2f"))
-			{
-				data.width = std::clamp(data.width, 0.1f, 20.0f);
-				changed = true;
-			}
-			item_tooltip("Width of the shoulder or of the sidewalk on this side, in metres (0.1 to 20 m)");
-			if (render_road_material("Material", data.material))
-				changed = true;
-			item_tooltip("The texture of the shoulder or of the sidewalk; no texture: it isn't drawn");
-			if (data.material.empty() || data.material == "none")
-				ImGui::TextDisabled("%s", STR_C("Pick a material to have the side drawn"));
-			ImGui::Unindent();
-		}
-		ImGui::PopID();
+		item_tooltip("Width of the shoulder or of the sidewalk on this side, in metres (0.1 to 20 m)");
+		if (render_road_material("Material", Data.material))
+			changed = true;
+		item_tooltip("The texture of the shoulder or of the sidewalk; no texture: it isn't drawn");
+		if (Data.material.empty() || Data.material == "none")
+			ImGui::TextDisabled("%s", STR_C("Pick a material to have the side drawn"));
+		ImGui::Unindent();
 	}
-	// kerbs
+	return changed;
+}
+
+bool editor_mode::render_road_kerbs(road_node::state &State)
+{
+	bool changed{false};
 	if (ImGui::Checkbox(STR_C("Kerb on the left"), &State.kerbs[0]))
 		changed = true;
 	item_tooltip("A kerb runs along the left edge of the surface, facing along the axis, as high as the kerb of a sidewalk");
@@ -3010,7 +3148,7 @@ bool editor_mode::render_road_layout(road_node::state &State)
 		item_tooltip("The texture of the kerbs, those of an island too; no texture: the kerbs aren't drawn");
 		if ((State.kerbs[0] || State.kerbs[1]) && (State.kerbmaterial.empty() || State.kerbmaterial == "none"))
 			ImGui::TextDisabled("%s", STR_C("Pick a material to have the kerbs drawn"));
-		if (number(STR_C("Kerb width [m]"), State.kerbwidth, 0.05f, "%.2f"))
+		if (number_field(STR_C("Kerb width [m]"), State.kerbwidth, 0.05f, "%.2f"))
 		{
 			State.kerbwidth = std::clamp(State.kerbwidth, 0.05f, 2.0f);
 			changed = true;
@@ -3020,180 +3158,145 @@ bool editor_mode::render_road_layout(road_node::state &State)
 	}
 	if (State.kerbs[0] || State.kerbs[1] || island || State.sides[0].type == road_node::side_type::sidewalk || State.sides[1].type == road_node::side_type::sidewalk)
 	{
-		if (number(STR_C("Kerb height [m]"), State.kerbheight, 0.01f, "%.2f"))
+		if (number_field(STR_C("Kerb height [m]"), State.kerbheight, 0.01f, "%.2f"))
 		{
 			State.kerbheight = std::clamp(State.kerbheight, 0.0f, 1.0f);
 			changed = true;
 		}
 		item_tooltip("How high the kerbs, the sidewalks and an island stand over the surface, in metres (0 to 1 m)");
 	}
-	if (State.sides[0].type == road_node::side_type::shoulder || State.sides[1].type == road_node::side_type::shoulder)
-	{
-		if (number(STR_C("Bank width [m]"), State.slope.x, 0.25f, "%.2f"))
-		{
-			State.slope.x = std::clamp(State.slope.x, 0.0f, 20.0f);
-			changed = true;
-		}
-		item_tooltip("The bank every shoulder of the road is closed with, unless the side has a bank of its own set below");
-		if (number(STR_C("Bank height [m]"), State.slope.y, 0.1f, "%.2f"))
-		{
-			State.slope.y = std::clamp(State.slope.y, 0.0f, 20.0f);
-			changed = true;
-		}
-		item_tooltip("How far below the edge of a shoulder its bank ends, in metres (0 to 20 m)");
-	}
+	return changed;
+}
 
-	// banks leading to the ground
+// leads the banks of the selected piece, or of the whole road, to the ground. returns: true if it was done
+bool editor_mode::render_road_bank_lead()
+{
+	auto &tool{m_roadtool};
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
+		tool.bankgrade = std::clamp(tool.bankgrade, 0.25f, 10.0f);
+	item_tooltip("n: metres across for a metre of height; 1.5 is a usual embankment");
+	if (ImGui::Button(STR_C("Lead the banks to the ground")))
+	{
+		road_bank_to_ground();
+		// the layout shown was replaced with what the road is like now
+		return true;
+	}
+	item_tooltip("Looks for the ground on both sides of the road, at the start and at the end of each piece,\n"
+	             "and sets the banks to reach it with the slope given above: down where the road is over the ground, up where it's cut into it.\n"
+	             "Done for the selected piece, or for every piece of the road if the changes go to the whole road");
+	return false;
+}
+
+// Changed: set if the layout was changed. returns: true if the banks were led to the ground, which takes the layout with it
+bool editor_mode::render_road_banks(road_node::state &State, bool &Changed)
+{
 	auto const banksopen{ImGui::CollapsingHeader(STR_C("Banks to the ground##banks"))};
 	item_tooltip("Slopes from the edges of the road to the ground, set for each side or led there by the button inside");
-	if (banksopen)
+	if (false == banksopen)
+		return false;
+	ImGui::TextDisabled("%s", STR_C("A slope from the edge of the road to the ground"));
+	item_tooltip("It goes down, or up, to the ground. Set here it goes to every piece the changes go to;\nthe button below works out each piece on its own");
+	std::array banknames{STR_C("Bank on the left"), STR_C("Bank on the right")};
+	for (int side = 0; side < 2; ++side)
 	{
-		ImGui::TextDisabled("%s", STR_C("A slope from the edge of the road to the ground"));
-		item_tooltip("It goes down, or up, to the ground. Set here it goes to every piece the changes go to;\nthe button below works out each piece on its own");
-		std::array banknames{STR_C("Bank on the left"), STR_C("Bank on the right")};
-		for (int side = 0; side < 2; ++side)
-		{
-			ImGui::PushID(100 + side);
-			auto &bank{State.banks[side]};
-			if (ImGui::Checkbox(banknames[side], &bank.set))
-			{
-				if (bank.set && bank.width[0] <= 0.f && bank.width[1] <= 0.f)
-				{
-					bank.width = {State.slope.x, State.slope.x};
-					bank.drop = {State.slope.y, State.slope.y};
-				}
-				changed = true;
-			}
-			item_tooltip("This side gets a bank of its own, set below; off: a shoulder gets the bank set for all the shoulders, anything else none");
-			if (bank.set)
-			{
-				ImGui::Indent();
-				if (number(STR_C("Width at the start [m]"), bank.width[0], 0.5f, "%.2f"))
-					changed = true;
-				item_tooltip("How far out from the edge the bank reaches at the start of the piece, in metres (0 to 100 m)");
-				if (number(STR_C("Drop at the start [m]##Height at the start [m]"), bank.drop[0], 0.25f, "%.2f"))
-					changed = true;
-				item_tooltip("How far below the edge of the road the bank ends at the start of the piece, in metres (-100 to 100 m); less than 0: it rises");
-				if (number(STR_C("Width at the end [m]"), bank.width[1], 0.5f, "%.2f"))
-					changed = true;
-				item_tooltip("How far out from the edge the bank reaches at the end of the piece, in metres (0 to 100 m)");
-				if (number(STR_C("Drop at the end [m]##Height at the end [m]"), bank.drop[1], 0.25f, "%.2f"))
-					changed = true;
-				item_tooltip("How far below the edge of the road the bank ends at the end of the piece, in metres (-100 to 100 m); less than 0: it rises");
-				ImGui::Unindent();
-			}
-			ImGui::PopID();
-		}
-		if (render_road_material("Bank material", State.bankmaterial))
-			changed = true;
-		item_tooltip("What a bank is covered with next to a sidewalk, a kerb or the bare edge of the road.\nA bank of a shoulder is covered with the material of the shoulder");
-		if (tool.selected != nullptr)
-		{
-			ImGui::SetNextItemWidth(120.0f);
-			if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
-				tool.bankgrade = std::clamp(tool.bankgrade, 0.25f, 10.0f);
-			item_tooltip("n: metres across for a metre of height; 1.5 is a usual embankment");
-			if (ImGui::Button(STR_C("Lead the banks to the ground")))
-			{
-				road_bank_to_ground();
-				// the layout shown was replaced with what the road is like now
-				return false;
-			}
-			item_tooltip("Looks for the ground on both sides of the road, at the start and at the end of each piece,\n"
-			             "and sets the banks to reach it with the slope given above: down where the road is over the ground, up where it's cut into it.\n"
-			             "Done for the selected piece, or for every piece of the road if the changes go to the whole road");
-		}
+		ImGui::PushID(100 + side);
+		if (road_bank_layout(banknames[side], State.banks[side], State.slope))
+			Changed = true;
+		ImGui::PopID();
 	}
+	if (render_road_material("Bank material", State.bankmaterial))
+		Changed = true;
+	item_tooltip("What a bank is covered with next to a sidewalk, a kerb or the bare edge of the road.\nA bank of a shoulder is covered with the material of the shoulder");
+	return m_roadtool.selected != nullptr && render_road_bank_lead();
+}
 
-	// the two directions kept apart
+// the two directions kept apart
+bool editor_mode::render_road_median(road_node::state &State)
+{
 	auto medianopen{false};
 	if (State.forward > 0 && State.backward > 0)
 	{
 		medianopen = ImGui::CollapsingHeader(STR_C("Between the directions##median"));
 		item_tooltip("The two directions of the road led apart, and what's between them");
 	}
-	if (medianopen)
+	if (false == medianopen)
+		return false;
+	bool changed{false};
+	char const *mediantypes[]{STR_C("nothing, the ground shows"), STR_C("surface closed to the traffic"), STR_C("island")};
+	int type{median_choice(State.median.type)};
+	ImGui::SetNextItemWidth(220.0f);
+	if (ImGui::Combo("##median", &type, mediantypes, 3))
 	{
-		char const *mediantypes[]{STR_C("nothing, the ground shows"), STR_C("surface closed to the traffic"), STR_C("island")};
-		int type{State.median.type == road_node::median_type::gap ? 0 : State.median.type == road_node::median_type::island ? 2 : 1};
-		ImGui::SetNextItemWidth(220.0f);
-		if (ImGui::Combo("##median", &type, mediantypes, 3))
-		{
-			State.median.type = (type == 0 ? road_node::median_type::gap : type == 2 ? road_node::median_type::island : road_node::median_type::painted);
-			changed = true;
-		}
-		item_tooltip("What's between the two directions where they're led apart: the ground, the surface marked as closed to the traffic, or an island raised on a kerb");
-		char const *apart{"How far apart the two directions are led at each end of the piece; 0 at one end and more at the other makes them part along it.\n"
-		                  "Set for each piece on its own. The pieces next to it follow it where they meet, and so do the junctions.\n"
-		                  "A road with its directions apart can be carried on as two one-way roads: start the Build tool\n"
-		                  "on the middle of one of its roadways, at an end of the road with nothing attached"};
-		if (number(STR_C("Apart at the start [m]"), State.median.width[0], 0.5f, "%.2f"))
-			changed = true;
-		item_tooltip(apart);
-		if (number(STR_C("Apart at the end [m]"), State.median.width[1], 0.5f, "%.2f"))
-			changed = true;
-		item_tooltip(apart);
-		if (State.median.type == road_node::median_type::island)
-		{
-			if (render_road_material("Island material", State.median.material))
-				changed = true;
-			item_tooltip("The island is as high as the kerbs; with a kerb material set it gets kerbs of its own");
-			char const *rounded{"Length of the rounded end of the island at that end of the piece; half of the width of the island makes it a half circle.\n"
-			                    "0: the island is cut straight, with a face. Use it where the next piece has no island"};
-			if (number(STR_C("Rounded at the start [m]"), State.median.round[0], 0.5f, "%.2f"))
-				changed = true;
-			item_tooltip(rounded);
-			if (number(STR_C("Rounded at the end [m]"), State.median.round[1], 0.5f, "%.2f"))
-				changed = true;
-			item_tooltip(rounded);
-		}
+		State.median.type = median_chosen(type);
+		changed = true;
 	}
+	item_tooltip("What's between the two directions where they're led apart: the ground, the surface marked as closed to the traffic, or an island raised on a kerb");
+	char const *apart{"How far apart the two directions are led at each end of the piece; 0 at one end and more at the other makes them part along it.\n"
+	                  "Set for each piece on its own. The pieces next to it follow it where they meet, and so do the junctions.\n"
+	                  "A road with its directions apart can be carried on as two one-way roads: start the Build tool\n"
+	                  "on the middle of one of its roadways, at an end of the road with nothing attached"};
+	if (number_field(STR_C("Apart at the start [m]"), State.median.width[0], 0.5f, "%.2f"))
+		changed = true;
+	item_tooltip(apart);
+	if (number_field(STR_C("Apart at the end [m]"), State.median.width[1], 0.5f, "%.2f"))
+		changed = true;
+	item_tooltip(apart);
+	if (State.median.type == road_node::median_type::island)
+	{
+		if (render_road_material("Island material", State.median.material))
+			changed = true;
+		item_tooltip("The island is as high as the kerbs; with a kerb material set it gets kerbs of its own");
+		char const *rounded{"Length of the rounded end of the island at that end of the piece; half of the width of the island makes it a half circle.\n"
+		                    "0: the island is cut straight, with a face. Use it where the next piece has no island"};
+		if (number_field(STR_C("Rounded at the start [m]"), State.median.round[0], 0.5f, "%.2f"))
+			changed = true;
+		item_tooltip(rounded);
+		if (number_field(STR_C("Rounded at the end [m]"), State.median.round[1], 0.5f, "%.2f"))
+			changed = true;
+		item_tooltip(rounded);
+	}
+	return changed;
+}
+
+// draws controls for the layout of a road. returns: true if the layout was changed in a way which calls for the road to be made anew
+bool editor_mode::render_road_layout(road_node::state &State)
+{
+	bool changed{false};
+	ImGui::SeparatorText(STR_C("Lanes and traffic"));
+	if (render_road_lane_counts(State))
+		changed = true;
+	if (road_traffic_layout(State))
+		changed = true;
+
+	// appearance
+	ImGui::SeparatorText(STR_C("Surface and markings"));
+	if (render_road_surface(State))
+		changed = true;
+	ImGui::SeparatorText(STR_C("Sides and kerbs"));
+	char const *sidenames[]{STR_C("Left side"), STR_C("Right side")};
+	for (int side = 0; side < 2; ++side)
+	{
+		ImGui::PushID(side);
+		if (render_road_side(sidenames[side], State.sides[side]))
+			changed = true;
+		ImGui::PopID();
+	}
+	// kerbs
+	if (render_road_kerbs(State))
+		changed = true;
+	if (road_shoulder_layout(State))
+		changed = true;
+
+	// banks leading to the ground
+	if (render_road_banks(State, changed))
+		return false;
+	if (render_road_median(State))
+		changed = true;
 
 	// single lanes, and the rules for changing between them
-	auto const lanesopen{ImGui::CollapsingHeader(STR_C("Lanes and lane changes##lanes"))};
-	item_tooltip("The width and the speed limit of each lane on its own, and which way the vehicles may change between two lanes side by side");
-	if (lanesopen)
-	{
-		ImGui::TextDisabled("%s", STR_C("Left to right, facing along the axis"));
-		item_tooltip("f: a lane along the axis, b: against it");
-		for (std::size_t lane = 0; lane < State.lanes.size(); ++lane)
-		{
-			ImGui::PushID(static_cast<int>(lane));
-			auto &data{State.lanes[lane]};
-			auto const id{State.lane_id(lane)};
-			ImGui::TextColored(lane >= static_cast<std::size_t>(State.backward) ? ImVec4(0.3f, 0.9f, 0.45f, 1.0f) : ImVec4(1.0f, 0.67f, 0.2f, 1.0f), "%-3s", id.c_str());
-			ImGui::SameLine();
-			if (number("m##width", data.width, 0.25f, "%.2f"))
-			{
-				data.width = std::clamp(data.width, 1.0f, 10.0f);
-				changed = true;
-			}
-			item_tooltip("Width of the lane");
-			ImGui::SameLine();
-			float lanelimit{data.velocity > 0.0f ? data.velocity : 0.0f};
-			if (number("km/h##velocity", lanelimit, 10.0f, "%.0f"))
-			{
-				data.velocity = (lanelimit > 0.0f ? lanelimit : -1.0f);
-				changed = true;
-			}
-			item_tooltip("Speed limit of the lane, 0: no limit");
-			if (lane + 1 < State.lanes.size() && lane < State.changes.size())
-			{
-				// the entries are in the order of the stored values: none, to the right, to the left, both
-				auto const next{State.lane_id(lane + 1)};
-				auto const toright{format(STR_C("only %s to %s"), id.c_str(), next.c_str())};
-				auto const toleft{format(STR_C("only %s to %s"), next.c_str(), id.c_str())};
-				char const *modes[]{STR_C("no lane change"), toright.c_str(), toleft.c_str(), STR_C("lane change both ways")};
-				ImGui::Indent();
-				ImGui::SetNextItemWidth(200.0f);
-				if (ImGui::Combo("##change", &State.changes[lane], modes, 4))
-					changed = true;
-				item_tooltip("Which way a vehicle may change between these two lanes");
-				ImGui::Unindent();
-			}
-			ImGui::PopID();
-		}
-	}
+	if (road_lanes_layout(State))
+		changed = true;
 	return changed;
 }
 
