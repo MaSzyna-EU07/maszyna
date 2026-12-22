@@ -1501,6 +1501,39 @@ void editor_mode::render_terrain_conversion()
 	ImGui::PopID();
 }
 
+// the terrain shaped to the grade line and taken back
+void editor_mode::render_profile_shaping()
+{
+	auto const &state{m_profile};
+	auto const &works{state.earthworks};
+	if (has_errors(state.issues))
+		ImGui::TextDisabled("%s", STR_C("Correct the errors of the grade line first"));
+	else
+	{
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
+		if (ImGui::Button(STR_C("Shape the terrain"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f)))
+			profile_shape_ground();
+		item_tooltip("Makes the formation and the slopes along the route in the heightmap terrain.\nThey're kept as a modifier of the terrain, which follows the grade line when you shape it again; the triangles and models of the scenery stay as they are");
+		ImGui::PopStyleColor(2);
+	}
+	if (false == works.modifier.empty() || false == works.generated.empty())
+	{
+		if (ImGui::Button(STR_C("Restore the terrain"), ImVec2(-FLT_MIN, 0.0f)))
+			profile_restore_ground();
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Removes the modifier of the route, and takes away the terrain the shaping made"));
+	}
+	if (m_streamer.active())
+	{
+		// the terrain tools take the tool options window over, the profile stays open under them
+		if (ImGui::Button(STR_C("Sculpting...")))
+			terrain_workspace(true);
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("Opens the terrain tools: raising, lowering and smoothing with a brush"));
+	}
+}
+
 void editor_mode::render_profile_earthworks()
 {
 	auto &state{m_profile};
@@ -1563,32 +1596,7 @@ void editor_mode::render_profile_earthworks()
 	works.half_width = std::clamp(works.half_width, 0.5, 30.0);
 	works.slope = std::clamp(works.slope, 0.1, 10.0);
 	works.reach = std::clamp(works.reach, 1.0, 200.0);
-	if (has_errors(state.issues))
-		ImGui::TextDisabled("%s", STR_C("Correct the errors of the grade line first"));
-	else
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
-		if (ImGui::Button(STR_C("Shape the terrain"), ImVec2(-FLT_MIN, ImGui::GetFrameHeight() * 1.3f)))
-			profile_shape_ground();
-		item_tooltip("Makes the formation and the slopes along the route in the heightmap terrain.\nThey're kept as a modifier of the terrain, which follows the grade line when you shape it again; the triangles and models of the scenery stay as they are");
-		ImGui::PopStyleColor(2);
-	}
-	if (false == works.modifier.empty() || false == works.generated.empty())
-	{
-		if (ImGui::Button(STR_C("Restore the terrain"), ImVec2(-FLT_MIN, 0.0f)))
-			profile_restore_ground();
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Removes the modifier of the route, and takes away the terrain the shaping made"));
-	}
-	if (m_streamer.active())
-	{
-		// the terrain tools take the tool options window over, the profile stays open under them
-		if (ImGui::Button(STR_C("Sculpting...")))
-			terrain_workspace(true);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("Opens the terrain tools: raising, lowering and smoothing with a brush"));
-	}
+	render_profile_shaping();
 	ImGui::TreePop();
 }
 
