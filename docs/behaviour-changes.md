@@ -769,6 +769,10 @@ existing data.
   `.bak`; a copy that failed (a full disk) was passed over and the file replaced anyway. The save now stops with the
   message the copy before the terrain already gave, and no file is replaced. Notices: authors saving on a full or
   read-only disk. Needs: nothing.
+- **The cut of the track bed follows its slopes to their foot** (#968, #1062). The pieces of the embankments and cuttings
+  stopped short, often about a metre out of the edge, depending on how the edge lay on the 2 m grid of the terrain and on
+  the natural shape of the slope. Notices: scenery authors, when they cut the track bed along the formation modifiers.
+  Needs: nothing; pieces cut before keep their width until the track bed is cut again.
 - **The surface of a junction goes along its main road** (#994). Without `texangle` the image of a junction's surface
   was laid along the axes of the world; now it goes the way it goes on the main road through the junction (of the two
   arms nearest to one straight road, the pair with the right of way first, otherwise the widest arm), carried on from
