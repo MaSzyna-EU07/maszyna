@@ -1541,7 +1541,7 @@ bool measured_away(infra::binding const &binding, infra::anchor &anchor, TTrack 
 		return false;
 	infra::station station;
 	bool interior{false};
-	if (auto const reach{binding.adopted ? kAdoptReach : kBoundReach}; single && (infra::project(const_cast<TTrack &>(Track), point, station, interior) > reach || false == beside(station, point, interior)))
+	if (auto const reach{binding.adopted ? kAdoptReach : kBoundReach}; single && (infra::project(*anchor.at.track, point, station, interior) > reach || false == beside(station, point, interior)))
 		return true;
 	anchor = infra::make_anchor(anchor.at.track, anchor.at.path, point);
 	return false;
