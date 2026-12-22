@@ -19,9 +19,9 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -96,9 +96,7 @@ class kept_maps final : public gfx::sky_occlusion {
 			for (int x = 0; x < m_side; ++x) {
 				auto const &texel{m_texels[static_cast<std::size_t>(z) * m_side + x]};
 				for (auto const value : texel) {
-					std::uint32_t bits;
-					std::memcpy(&bits, &value, sizeof(bits));
-					hash = (hash ^ bits) * 0x100000001b3ull;
+					hash = (hash ^ std::bit_cast<std::uint32_t>(value)) * 0x100000001b3ull;
 				}
 				if (x % 10 == 1 && z % 10 == 1 && texel != nothing) {
 					text += text_of(x, z, texel);
