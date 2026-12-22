@@ -810,6 +810,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_auto_begin();
 	bool nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const;
 	bool nmt_auto_line();
+	static std::map<std::pair<int, int>, std::vector<nmt_state::laid_point>> nmt_sample_around(std::unordered_set<TTrack const *> const &laid);
+	std::unordered_set<TTrack const *> nmt_laid_since(std::size_t const From) const;
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

@@ -4226,29 +4226,23 @@ void editor_mode::nmt_merge_laid(std::unordered_set<TTrack const *> &Laid)
 		push_track_snapshot(std::move(edit.states), {}, std::move(edit.removed));
 }
 
-bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
+namespace
 {
-	auto &state{m_nmt_state};
-	if (EditorSettings.heights() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == m_nmt.placed() || From >= m_history.size())
-		return false;
-	std::unordered_set<TTrack const *> laid;
-	for (auto step{From}; step < m_history.size(); ++step)
-		for (auto const *track : m_history[step].created)
-			if (track != nullptr && false == track->m_editorremoved && rail(*track))
-				laid.insert(track);
-	auto const at_end = [&]() -> TTrack * {
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && laid.contains(track) && track->eType == tt_Normal && geometry::plan_distance(track->m_paths.front().points[segment_data::point::end], End) < 0.01)
-				return track;
-		return nullptr;
-	};
-	auto const steps{m_history.size()};
-	nmt_merge_laid(laid);
-	auto *last{at_end()};
-	if (last == nullptr)
-		return false;
-	// the tracks around stay as they are, as lines fitted already: the line keeps level with the ones beside it, the more closely
-	// the nearer they are, and crosses the ones it crosses at their height
+
+// of the tracks laid, the one ending at the place
+TTrack *track_ending_at(std::unordered_set<TTrack const *> const &laid, glm::dvec3 const &End)
+{
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && laid.contains(track) && track->eType == tt_Normal && geometry::plan_distance(track->m_paths.front().points[segment_data::point::end], End) < 0.01)
+			return track;
+	return nullptr;
+}
+
+} // namespace
+
+// the points of the paths around the tracks laid, of the tracks which stay as they are
+std::map<std::pair<int, int>, std::vector<editor_mode::nmt_state::laid_point>> editor_mode::nmt_sample_around(std::unordered_set<TTrack const *> const &laid)
+{
 	double constexpr kAround{60.0}; // m
 	glm::dvec2 low{std::numeric_limits<double>::max()};
 	glm::dvec2 high{std::numeric_limits<double>::lowest()};
@@ -4273,6 +4267,38 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 			continue;
 		nmt_sample_paths(*track, around);
 	}
+	return around;
+}
+
+// the tracks laid since the history step From, the ones made by the fitting too
+std::unordered_set<TTrack const *> editor_mode::nmt_laid_since(std::size_t const From) const
+{
+	std::unordered_set<TTrack const *> laid;
+	for (auto step{From}; step < m_history.size(); ++step)
+		for (auto const *track : m_history[step].created)
+			if (track != nullptr && false == track->m_editorremoved)
+				laid.insert(track);
+	return laid;
+}
+
+bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
+{
+	auto &state{m_nmt_state};
+	if (EditorSettings.heights() != editorSettings::lay_heights::fitted || state.stage != nmt_state::automatic::idle || false == m_nmt.placed() || From >= m_history.size())
+		return false;
+	std::unordered_set<TTrack const *> laid;
+	for (auto step{From}; step < m_history.size(); ++step)
+		for (auto const *track : m_history[step].created)
+			if (track != nullptr && false == track->m_editorremoved && rail(*track))
+				laid.insert(track);
+	auto const steps{m_history.size()};
+	nmt_merge_laid(laid);
+	auto *last{track_ending_at(laid, End)};
+	if (last == nullptr)
+		return false;
+	// the tracks around stay as they are, as lines fitted already: the line keeps level with the ones beside it, the more closely
+	// the nearer they are, and crosses the ones it crosses at their height
+	auto around{nmt_sample_around(laid)};
 	// the state of the tracks going onto the terrain lent to the one line, the profile tool left as it was
 	auto const profile{m_profile};
 	auto fitted_lines{std::exchange(state.laid, around)};
@@ -4293,12 +4319,8 @@ bool editor_mode::nmt_fit_laid(std::size_t const From, glm::dvec3 const End)
 		m_history[step].joined = true;
 	if (applied)
 	{
-		laid.clear();
-		for (auto step{From}; step < m_history.size(); ++step)
-			for (auto const *track : m_history[step].created)
-				if (track != nullptr && false == track->m_editorremoved)
-					laid.insert(track);
-		if (auto *track{at_end()}; track != nullptr)
+		laid = nmt_laid_since(From);
+		if (auto *track{track_ending_at(laid, End)}; track != nullptr)
 		{
 			m_node = track;
 			ui()->set_node(m_node);
