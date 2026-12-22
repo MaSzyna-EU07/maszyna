@@ -127,6 +127,11 @@ add_executable(${UNIT_TESTS_NAME}
 	# the controls of the cabs, on stand-ins of the sounds and the submodels (test_gauge_load_characterisation.cpp)
 	gauge_stubs.cpp
 	"${CMAKE_SOURCE_DIR}/vehicle/Gauge.cpp"
+	# the lights gathered around the camera and the maps of the sky held back by the scenery, on stand-ins of what they go through
+	# (test_local_lights_characterisation.cpp, test_sky_occlusion_characterisation.cpp)
+	light_stubs.cpp
+	"${CMAKE_SOURCE_DIR}/rendering/common/locallights.cpp"
+	"${CMAKE_SOURCE_DIR}/rendering/common/skyocclusion.cpp"
 	# and the tensioning devices of the catenary: their catalogue and what the solver makes of it
 	"${CMAKE_SOURCE_DIR}/world/catenary_tensioner.cpp"
 	# and the suspensions and the supports of the catenary

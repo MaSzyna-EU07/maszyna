@@ -86,7 +86,7 @@ path_table::~path_table() = default;
 
 // the shapes ---------------------------------------------------------------------------------------------------------------
 
-// as it stands in scene/scenenode.cpp, but for the radius
+// as it stands in scene/scenenode.cpp, but for the sphere around the shape, which is about the mean of its vertices
 scene::shape_node &scene::shape_node::make_terrain(material_handle const Material, std::vector<world_vertex> Vertices, glm::dvec3 const Origin)
 {
 	m_data.material = Material;
@@ -96,6 +96,15 @@ scene::shape_node &scene::shape_node::make_terrain(material_handle const Materia
 	m_data.rangesquared_max = std::numeric_limits<double>::max();
 	m_data.origin = Origin;
 	m_data.vertices = std::move(Vertices);
+	m_data.area.center = glm::dvec3{0.0};
+	for (auto const &vertex : m_data.vertices)
+	{
+		m_data.area.center += vertex.position / static_cast<double>(m_data.vertices.size());
+	}
+	for (auto const &vertex : m_data.vertices)
+	{
+		m_data.area.radius = std::max(m_data.area.radius, static_cast<float>(glm::length(vertex.position - m_data.area.center)));
+	}
 	return *this;
 }
 
@@ -186,7 +195,7 @@ bool basic_region::point_inside(glm::dvec3 const &Location) const
 
 basic_section &basic_region::section(glm::dvec3 const &Location)
 {
-	section_key const key{static_cast<std::int32_t>(std::floor(Location.z / EU07_SECTIONSIZE)), static_cast<std::int32_t>(std::floor(Location.x / EU07_SECTIONSIZE))};
+	section_key const key{static_cast<std::int32_t>(std::floor(Location.z / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2)), static_cast<std::int32_t>(std::floor(Location.x / EU07_SECTIONSIZE + EU07_REGIONSIDESECTIONCOUNT / 2))};
 	auto &section{m_sections[key]};
 	if (section == nullptr)
 	{
