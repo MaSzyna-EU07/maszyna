@@ -833,6 +833,58 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 	return picked == Chosen ? -1 : picked;
 }
 
+namespace
+{
+
+// the name of the shape of a switch of no template
+std::string own_shape(std::optional<switch_store::record> const &known)
+{
+	return known.has_value() ? format(STR_C("Own shape: %s"), switch_store::label(*known).c_str()) : std::string{STR_C("Own shape")};
+}
+
+} // namespace
+
+// the template changed in a combo; the one picked, -1 while none is
+int editor_mode::pick_template_combo(std::function<bool(editor_track::switch_template const &)> const &fits, std::string const &rail, int const current, std::optional<switch_store::record> const &known, std::string const &blocked)
+{
+	auto const &tool{m_switch};
+	int picked{-1};
+	if (begin_fields("##switchtemplate", 0.3f))
+	{
+		field_row("Template##switchtemplate");
+		ImGui::BeginDisabled(false == blocked.empty());
+		ImGui::PushItemWidth(-1.0f);
+		if (ImGui::BeginCombo("##switchtemplate", current >= 0 ? template_name(tool.templates[current]).c_str() : own_shape(known).c_str(), ImGuiComboFlags_HeightLargest))
+		{
+			picked = render_template_picker("##inspector", fits, rail, current, true);
+			if (picked >= 0)
+				ImGui::CloseCurrentPopup();
+			ImGui::EndCombo();
+		}
+		ImGui::PopItemWidth();
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", blocked.empty() ? STR_C("Another template in place of this one: the start and the side of the switch kept, the tracks it joins following it") : blocked.c_str());
+		ImGui::EndTable();
+	}
+	return picked;
+}
+
+// the name of the template the switch is of; false where it can't be changed, with the reason under it
+bool editor_mode::tell_switch_template(int const current, std::optional<switch_store::record> const &known, std::string const &blocked) const
+{
+	auto const &tool{m_switch};
+	ImGui::TextDisabled("%s", STR_C("Template"));
+	ImGui::SameLine();
+	ImGui::TextUnformatted(current >= 0 ? template_name(tool.templates[current]).c_str() : own_shape(known).c_str());
+	if (false == blocked.empty())
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", blocked.c_str());
+		return false;
+	}
+	return true;
+}
+
 void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 {
 	auto &tool{m_switch};
@@ -868,39 +920,13 @@ void editor_mode::render_switch_template(TTrack &Track, bool const Combo)
 	else
 		return;
 	auto const blocked{template_change_blocked(*first)};
-	auto const own = [&]() { return known.has_value() ? format(STR_C("Own shape: %s"), switch_store::label(*known).c_str()) : std::string{STR_C("Own shape")}; };
 	int picked{-1};
 	if (Combo)
-	{
-		if (begin_fields("##switchtemplate", 0.3f))
-		{
-			field_row("Template##switchtemplate");
-			ImGui::BeginDisabled(false == blocked.empty());
-			ImGui::PushItemWidth(-1.0f);
-			if (ImGui::BeginCombo("##switchtemplate", current >= 0 ? template_name(tool.templates[current]).c_str() : own().c_str(), ImGuiComboFlags_HeightLargest))
-			{
-				picked = render_template_picker("##inspector", fits, rail, current, true);
-				if (picked >= 0)
-					ImGui::CloseCurrentPopup();
-				ImGui::EndCombo();
-			}
-			ImGui::PopItemWidth();
-			ImGui::EndDisabled();
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("%s", blocked.empty() ? STR_C("Another template in place of this one: the start and the side of the switch kept, the tracks it joins following it") : blocked.c_str());
-			ImGui::EndTable();
-		}
-	}
+		picked = pick_template_combo(fits, rail, current, known, blocked);
 	else
 	{
-		ImGui::TextDisabled("%s", STR_C("Template"));
-		ImGui::SameLine();
-		ImGui::TextUnformatted(current >= 0 ? template_name(tool.templates[current]).c_str() : own().c_str());
-		if (false == blocked.empty())
-		{
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", blocked.c_str());
+		if (false == tell_switch_template(current, known, blocked))
 			return;
-		}
 		picked = render_template_picker("##turnout", fits, rail, current, false);
 	}
 	if (picked >= 0)
