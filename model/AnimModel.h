@@ -281,6 +281,10 @@ public:
     void export_as_text_( std::ostream &Output ) const override;
     // checks whether provided token is a legacy (text) format keyword
     bool is_keyword( std::string const &Token ) const;
+    // the parts of Load()
+    std::string readLights( cParser &Parser );
+    std::string readLightColours( cParser &Parser );
+    void readScale( cParser &Parser );
 
 // members
 	std::shared_ptr<TAnimContainer> pRoot; // pojemniki sterujące, tylko dla aniomowanych submodeli

@@ -393,6 +393,52 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, cPars
 
 } // namespace
 
+// the states of the lights, up to the keyword which follows them. returns: that keyword
+std::string TAnimModel::readLights( cParser &Parser ) {
+
+    auto token { Parser.getToken<std::string>() };
+    for( auto i { 0 }; false == token.empty() && false == is_keyword( token ); ++i ) {
+        if( i < iNumLights ) {
+            // stan światła jest liczbą z ułamkiem
+            LightSet( i, data_number::read_from<float>( token, lsLights[ i ], "the state of a light", Parser, logtype::model ) );
+        }
+        token = Parser.getToken<std::string>();
+    }
+    return token;
+}
+
+// the colours of the lights, up to the keyword which follows them. returns: that keyword
+std::string TAnimModel::readLightColours( cParser &Parser ) {
+
+    auto token { Parser.getToken<std::string>() };
+    for( auto i { 0 }; false == token.empty() && false == is_keyword( token ); ++i ) {
+        if( i < iNumLights
+         && token != "-1" ) { // -1 leaves the default color intact
+            m_lightcolors[ i ] = light_colour( token, m_lightcolors[ i ], Parser );
+        }
+        token = Parser.getToken<std::string>();
+    }
+    return token;
+}
+
+// Per-node scale: `scale <x> <y> <z>` (always three tokens, mirroring
+// the `angles` syntax). For uniform scaling, write the same value
+// three times (e.g. `scale 2 2 2`). Combines multiplicatively with
+// any active scale block from the scenariostateserializer (which is
+// applied at deserialize_model time before Load() is called, so
+// m_scale already reflects the outer block when we arrive here).
+void TAnimModel::readScale( cParser &Parser ) {
+
+    Parser.getTokens( 3 );
+    glm::vec3 factor;
+    Parser >> factor.x >> factor.y >> factor.z;
+    if( factor.x > 0.0f && factor.y > 0.0f && factor.z > 0.0f ) {
+        m_scale.x *= factor.x;
+        m_scale.y *= factor.y;
+        m_scale.z *= factor.z;
+    }
+}
+
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
 	std::string name = parser->getToken<std::string>();
@@ -405,30 +451,13 @@ bool TAnimModel::Load(cParser *parser, bool ter)
     do {
         token = parser->getToken<std::string>();
 
+        // NOTE: the keyword which ends the lights or their colours is one of those checked below it, or it's passed over
         if( token == "lights" ) {
-            auto i{ 0 };
-            while( false == (token = parser->getToken<std::string>()).empty()
-                && false == is_keyword(token) ) {
-
-                if( i < iNumLights ) {
-                    // stan światła jest liczbą z ułamkiem
-                    LightSet( i, data_number::read_from<float>( token, lsLights[ i ], "the state of a light", *parser, logtype::model ) );
-                }
-                ++i;
-            }
+            token = readLights( *parser );
         }
 
         if( token == "lightcolors" ) {
-            auto i{ 0 };
-            while( false == (token = parser->getToken<std::string>()).empty()
-                && false == is_keyword(token) ) {
-
-                if( i < iNumLights
-                 && token != "-1" ) { // -1 leaves the default color intact
-                    m_lightcolors[i] = light_colour( token, m_lightcolors[ i ], *parser );
-                }
-                ++i;
-            }
+            token = readLightColours( *parser );
         }
 
         if( token == "angles" ) {
@@ -440,20 +469,7 @@ bool TAnimModel::Load(cParser *parser, bool ter)
         }
 
         if( token == "scale" ) {
-            // Per-node scale: `scale <x> <y> <z>` (always three tokens, mirroring
-            // the `angles` syntax). For uniform scaling, write the same value
-            // three times (e.g. `scale 2 2 2`). Combines multiplicatively with
-            // any active scale block from the scenariostateserializer (which is
-            // applied at deserialize_model time before Load() is called, so
-            // m_scale already reflects the outer block when we arrive here).
-            parser->getTokens( 3 );
-            glm::vec3 factor;
-            *parser >> factor.x >> factor.y >> factor.z;
-            if( factor.x > 0.0f && factor.y > 0.0f && factor.z > 0.0f ) {
-                m_scale.x *= factor.x;
-                m_scale.y *= factor.y;
-                m_scale.z *= factor.z;
-            }
+            readScale( *parser );
         }
 
         if( token == "notransition" ) {
