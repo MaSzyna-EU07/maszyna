@@ -174,6 +174,44 @@ TEST_CASE("a power source becomes a record, its mode optional and the words afte
 	CHECK(source.fastFuseRepetition == 3);
 }
 
+TEST_CASE("a parameter of a prefab where a record holds a choice, a flag or a number stays text, not read as the word it stands in for") {
+	std::string const track{"node -1 0 t_(p1) track normal 100 1.435 0.25 20 25 0 "};
+	// the environment, a choice
+	CHECK_FALSE(refused(TrackType(), track + "(p2) unvis " + path + " endtrack").empty());
+	// vis or unvis: the game takes any word but vis for unvis, the include may put vis in its place
+	CHECK_FALSE(refused(TrackType(), track + "flat (p2) " + path + " endtrack").empty());
+	// a number, which the game reads as 0 as it stands
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t1 track normal (p2) 1.435 0.25 20 25 0 flat unvis " + path + " endtrack").empty());
+	CHECK_FALSE(refused(TrackType(), track + "flat unvis " + path + " velocity (p3) endtrack").empty());
+	// an attribute the game passes over as it stands
+	CHECK_FALSE(refused(TrackType(), track + "flat unvis " + path + " (p3) 40 endtrack").empty());
+	std::string const span{"node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 "};
+	// the flag of a visible span
+	CHECK_FALSE(refused(TractionType(), span + "(p1) endtraction").empty());
+	// the end of a rope2, a choice, and an entry the game passes over as it stands
+	CHECK_FALSE(refused(TractionType(), span + "vis rope2 (p1) 1 7.5 50 endtraction").empty());
+	CHECK_FALSE(refused(TractionType(), span + "vis noy (p1) endtraction").empty());
+	// the mode of a power source, a choice the game passes over as it stands
+	CHECK_FALSE(refused(PowerSourceType(), "node -1 0 z2 tractionpowersource 10 0 -5 3000 0 0.2 4000 1 3 60 (p1) end").empty());
+	// in a name the parameter is a part of the word, which a record holds as it is
+	static_cast<void>(made(TrackType(), track + "flat unvis " + path + " endtrack"));
+	static_cast<void>(made(TractionType(), span + "vis parallel Span_(p1) endtraction"));
+}
+
+TEST_CASE("a number of a track written with an exponent becomes the number the game reads, in its fixed form") {
+	// linia053/tory-s3.scm and many more: a control vector of an exponent, which the record writes in its fixed form
+	auto const record{made(TrackType(), "node 1000 0 none track normal 0.0 1.435 0.25 35.0 20 0 flat vis\n rail_screw_used1 4 tpb-old2 0.2 0.5 1.1\n"
+	                                    "-52.9962 0.2 704.854 0.0 //point 1\n-7.62939e-005 0.0 0.666809 //control vector 1\n"
+	                                    "7.62939e-005 0.0 -0.666809 //control vector 2\n-52.9962 0.2 706.854 0.0 //point 2\n0\nendtrack")};
+	CHECK(world_source_record::Statement(record).find(" -0.0000762939 0 0.666809 0.0000762939 ") != std::string::npos);
+	// where the game reads a whole number, the number of an exponent is read otherwise than its value: it stays text
+	CHECK_FALSE(refused(TrackType(), "node -1 0 t1 track normal 100 1.435 0.25 20 2e1 0 flat unvis " + path + " endtrack").empty());
+}
+
+TEST_CASE("an end of a blend the track hasn't is the game's error in the log, as it was, not a reason to keep the statement text") {
+	static_cast<void>(made(TrackType(), "node -1 0 t1 track normal 100 1.435 0.25 20 25 0 flat unvis " + path + " blend 5 2 endtrack"));
+}
+
 TEST_CASE("a profile of the rails is read from its text as before, and its file of the binary form gives back the same points") {
 	std::string const text{"// S49\n{\n    {{ 0.0975, -0.1490}, { 1.000,  0.000}, {0.00}},\n    {{-0.0275, -0.1490}, {-0.707,  0.707}, {1.00}},\n}\n"
 	                       "{\n    {{ 0.0080, -0.1403}, { 1.000,  0.000}, {0.00}},\n    {{-0.0001, -0.0398}, { 1.000,  0.000}, {1.00}},\n}\n"};
