@@ -492,6 +492,51 @@ namespace
         }
     }
 
+    // appends the triangles of a model instance which overlap the XZ rectangle
+    void gather_model_triangles(TAnimModel &Instance, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<world_triangle> &Out)
+    {
+        // going through the triangles of a model which doesn't reach the rectangle is all cost and no gain
+        double const reach = Instance.radius();
+        if (Instance.location().x + reach < Min.x || Instance.location().x - reach > Max.x || Instance.location().z + reach < Min.y || Instance.location().z - reach > Max.y)
+            return;
+        // the model is gone through once, and asked for what's in the rectangle from then on, for as long as it stays put
+        auto const matrix = instance_matrix(Instance);
+        auto &record = ground_models[&Instance];
+        if (record.model != Instance.Model() || record.matrix != matrix)
+        {
+            std::vector<world_triangle> modeltriangles;
+            gather_submodel_triangles(Instance.Model()->Root, matrix, modeltriangles);
+            glm::dvec3 const origin = Instance.location();
+            std::vector<ground_mesh::triangle> triangles;
+            triangles.reserve(modeltriangles.size());
+            for (auto const &t : modeltriangles)
+                triangles.emplace_back(ground_mesh::triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
+            ground_held -= record.mesh.size();
+            record.mesh.assign(std::move(triangles), origin);
+            ground_held += record.mesh.size();
+            // a model which isn't loaded yet has nothing to show for itself, and is looked at again the next time
+            record.model = (record.mesh.size() > 0 ? Instance.Model() : nullptr);
+            record.matrix = matrix;
+        }
+        record.used = ground_question;
+        record.mesh.collect(Min, Max, Out);
+    }
+
+    // those of the shapes of a cell, and of its models at least ModelRadius large if ModelsAsGround
+    void gather_cell_triangles(scene::basic_cell &cell, glm::dvec2 const &Min, glm::dvec2 const &Max, bool const ModelsAsGround, float const ModelRadius, std::vector<world_triangle> &Out)
+    {
+        double const r = cell.m_area.radius;
+        if (cell.m_area.center.x + r < Min.x || cell.m_area.center.x - r > Max.x || cell.m_area.center.z + r < Min.y || cell.m_area.center.z - r > Max.y)
+            return;
+        for (auto const &shape : cell.m_shapesopaque)
+            gather_shape_triangles(shape, Min, Max, Out);
+        if (false == ModelsAsGround)
+            return;
+        for (auto *instance : cell.m_instancesopaque)
+            if (instance != nullptr && instance->Model() != nullptr && false == (instance->radius() < ModelRadius))
+                gather_model_triangles(*instance, Min, Max, Out);
+    }
+
     // ground triangles overlapping an XZ rectangle (Min/Max are x,z). shapes hold the (legacy) terrain,
     // model instances at least ModelRadius large (if ModelsAsGround) the terrain tiles
     // Heightmap: the heightmap terrain is given as triangles too (for the ones which can ask the terrain for heights, it's a waste)
@@ -508,45 +553,7 @@ namespace
             for (auto const &shape : section->m_shapes)
                 gather_shape_triangles(shape, Min, Max, Out, Skiproads);
             for (auto &cell : section->m_cells)
-            {
-                double const r = cell.m_area.radius;
-                if (cell.m_area.center.x + r < Min.x || cell.m_area.center.x - r > Max.x || cell.m_area.center.z + r < Min.y || cell.m_area.center.z - r > Max.y)
-                    continue;
-                for (auto const &shape : cell.m_shapesopaque)
-                    gather_shape_triangles(shape, Min, Max, Out);
-                if (false == ModelsAsGround)
-                    continue;
-                for (auto *instance : cell.m_instancesopaque)
-                {
-                    if (instance == nullptr || instance->Model() == nullptr || instance->radius() < ModelRadius)
-                        continue;
-                    // going through the triangles of a model which doesn't reach the rectangle is all cost and no gain
-                    double const reach = instance->radius();
-                    if (instance->location().x + reach < Min.x || instance->location().x - reach > Max.x || instance->location().z + reach < Min.y || instance->location().z - reach > Max.y)
-                        continue;
-                    // the model is gone through once, and asked for what's in the rectangle from then on, for as long as it stays put
-                    auto const matrix = instance_matrix(*instance);
-                    auto &record = ground_models[instance];
-                    if (record.model != instance->Model() || record.matrix != matrix)
-                    {
-                        std::vector<world_triangle> modeltriangles;
-                        gather_submodel_triangles(instance->Model()->Root, matrix, modeltriangles);
-                        glm::dvec3 const origin = instance->location();
-                        std::vector<ground_mesh::triangle> triangles;
-                        triangles.reserve(modeltriangles.size());
-                        for (auto const &t : modeltriangles)
-                            triangles.emplace_back(ground_mesh::triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
-                        ground_held -= record.mesh.size();
-                        record.mesh.assign(std::move(triangles), origin);
-                        ground_held += record.mesh.size();
-                        // a model which isn't loaded yet has nothing to show for itself, and is looked at again the next time
-                        record.model = (record.mesh.size() > 0 ? instance->Model() : nullptr);
-                        record.matrix = matrix;
-                    }
-                    record.used = ground_question;
-                    record.mesh.collect(Min, Max, Out);
-                }
-            }
+                gather_cell_triangles(cell, Min, Max, ModelsAsGround, ModelRadius, Out);
         }
         // the heightmap terrain answers for itself, with its full grid whatever is drawn of it
         if (Heightmap)
