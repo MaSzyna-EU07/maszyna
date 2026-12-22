@@ -1993,6 +1993,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void route_retry_crossovers();
 	struct route_pen;
 	struct route_vertex_fields;
+	bool digitize_vertices(editor_track::chain const &Chain, alignment::design &design, std::string *Reason, TTrack **Culprit) const;
+	bool digitize_fit(editor_track::chain const &Chain, alignment::design &design, alignment::result &result, double &fit, std::string *Reason, TTrack **Culprit) const;
 
 	struct straights_state
 	{

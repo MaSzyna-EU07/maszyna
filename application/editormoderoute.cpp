@@ -600,23 +600,138 @@ int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *R
 	return parts;
 }
 
+namespace
+{
+
+std::string nameOrNone(TTrack const *Track)
+{
+	return Track == nullptr || Track->name().empty() ? std::string{STR_C("(no name)")} : Track->name();
+}
+
+// the track of the chain with an end nearest to the point
+TTrack *nearestTrack(editor_track::chain const &Chain, glm::dvec2 const &Point)
+{
+	TTrack *found{nullptr};
+	double distance{std::numeric_limits<double>::max()};
+	for (auto *track : Chain.tracks)
+		for (auto const end : {segment_data::point::start, segment_data::point::end})
+			if (auto const d{glm::distance(plan_of(track->m_paths.front().points[end]), Point)}; d < distance)
+			{
+				distance = d;
+				found = track;
+			}
+	return found;
+}
+
+void tellUnfit(double const closest, TTrack *farthest, std::string *Reason, TTrack **Culprit)
+{
+	if (Culprit != nullptr)
+		*Culprit = farthest;
+	if (Reason != nullptr)
+		*Reason = closest < std::numeric_limits<double>::max() ? format(STR_C("the curves read from the paths leave path %s by %.2f m"), nameOrNone(farthest).c_str(), closest) : std::string{STR_C("the paths don't make a line of straights, arcs and transition curves")};
+}
+
+// the chainage of the start of the line, carried on from the first of the designs kept along it. returns: false when one of them goes
+// past the line
+bool chainageCarried(alignment::result const &result, std::set<int> const &covered, double &origin)
+{
+	auto const &records{alignment_store::records()};
+	for (auto const index : covered)
+	{
+		auto const &old{records[index]};
+		auto const start{alignment_store::chainage_on(result, alignment_store::kept_start(old))};
+		auto const end{alignment_store::chainage_on(result, alignment_store::kept_end(old))};
+		if (false == start.has_value() || false == end.has_value())
+			return false;
+		if (index == *covered.begin() && *end > *start)
+			origin = old.origin + old.from - *start;
+	}
+	return true;
+}
+
+} // namespace
+
+// returns: false, with the reason, where the straights meet with no curve
+bool editor_mode::digitize_vertices(editor_track::chain const &Chain, alignment::design &design, std::string *Reason, TTrack **Culprit) const
+{
+	auto const shape{design.shape};
+	design.vertices.clear();
+	for (auto const &entry : editor_track::recognize_line(Chain, m_straights.tolerance, design.norms.gauge, shape))
+	{
+		if (entry.kink)
+		{
+			if (Reason != nullptr)
+				*Reason = format(STR_C("the straights meet with no curve at path %s"), nameOrNone(nearestTrack(Chain, entry.position)).c_str());
+			if (Culprit != nullptr)
+				*Culprit = nearestTrack(Chain, entry.position);
+			return false;
+		}
+		auto vertex{route_vertex_of(entry.shape)};
+		vertex.position = entry.position;
+		design.vertices.push_back(vertex);
+	}
+	if (design.vertices.size() >= 2)
+	{
+		design.vertices.front().offset = std::max(0.0, glm::dot(design.vertices.front().position - plan_of(design.start), design.start_direction));
+		design.vertices.back().offset = std::max(0.0, glm::dot(plan_of(design.end) - design.vertices.back().position, design.end_direction));
+	}
+	return true;
+}
+
+bool editor_mode::digitize_fit(editor_track::chain const &Chain, alignment::design &design, alignment::result &result, double &fit, std::string *Reason, TTrack **Culprit) const
+{
+	auto const preferred{m_route.design.shape};
+	auto const other{preferred == alignment::transition_shape::clothoid ? alignment::transition_shape::cubic_parabola : alignment::transition_shape::clothoid};
+	alignment::design best;
+	alignment::result bestresult;
+	double closest{std::numeric_limits<double>::max()};
+	TTrack *farthest{nullptr};
+	bool fits{false};
+	for (auto const attempt : {0, 1, 2, 3})
+	{
+		auto const shape{attempt % 2 == 0 ? preferred : other};
+		design.shape = shape;
+		if (attempt == 2)
+		{
+			design.norms.arc_min = 0.0;
+			design.norms.arc_min_factor = 0.0;
+		}
+		if (false == digitize_vertices(Chain, design, Reason, Culprit))
+			return false;
+		result = alignment::compute(design);
+		if (alignment_store::follows(result, Chain.tracks))
+		{
+			fits = true;
+			break;
+		}
+		TTrack *worst{nullptr};
+		if (auto const away{alignment_store::deviation(result, Chain.tracks, worst)}; away < closest)
+		{
+			closest = away;
+			farthest = worst;
+			best = design;
+			bestresult = result;
+		}
+	}
+	if (false == fits && closest <= kDigitizeFit)
+	{
+		design = best;
+		result = bestresult;
+		fit = closest;
+		fits = true;
+	}
+	if (false == fits)
+	{
+		tellUnfit(closest, farthest, Reason, Culprit);
+		return false;
+	}
+	return true;
+}
+
 bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *Reason, TTrack **Culprit)
 {
 	if (Chain.tracks.empty() || scene::Layers.empty())
 		return false;
-	auto const name = [](TTrack const *Track) { return Track == nullptr || Track->name().empty() ? std::string{STR_C("(no name)")} : Track->name(); };
-	auto const nearest = [&](glm::dvec2 const &Point) {
-		TTrack *found{nullptr};
-		double distance{std::numeric_limits<double>::max()};
-		for (auto *track : Chain.tracks)
-			for (auto const end : {segment_data::point::start, segment_data::point::end})
-				if (auto const d{glm::distance(plan_of(track->m_paths.front().points[end]), Point)}; d < distance)
-				{
-					distance = d;
-					found = track;
-				}
-		return found;
-	};
 	alignment::design design;
 	design.norms = m_route.design.norms;
 	design.transition_pieces = m_route.design.transition_pieces;
@@ -634,90 +749,18 @@ bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *
 	design.end_radius = Chain.end_radius;
 	design.start_turn = Chain.start_turn;
 	design.end_turn = Chain.end_turn;
-	auto const preferred{m_route.design.shape};
-	auto const other{preferred == alignment::transition_shape::clothoid ? alignment::transition_shape::cubic_parabola : alignment::transition_shape::clothoid};
 	alignment::result result;
-	alignment::design best;
-	alignment::result bestresult;
-	double closest{std::numeric_limits<double>::max()};
-	TTrack *farthest{nullptr};
-	bool fits{false};
-	for (auto const attempt : {0, 1, 2, 3})
-	{
-		auto const shape{attempt % 2 == 0 ? preferred : other};
-		design.shape = shape;
-		if (attempt == 2)
-		{
-			design.norms.arc_min = 0.0;
-			design.norms.arc_min_factor = 0.0;
-		}
-		design.vertices.clear();
-		for (auto const &entry : editor_track::recognize_line(Chain, m_straights.tolerance, design.norms.gauge, shape))
-		{
-			if (entry.kink)
-			{
-				if (Reason != nullptr)
-					*Reason = format(STR_C("the straights meet with no curve at path %s"), name(nearest(entry.position)).c_str());
-				if (Culprit != nullptr)
-					*Culprit = nearest(entry.position);
-				return false;
-			}
-			auto vertex{route_vertex_of(entry.shape)};
-			vertex.position = entry.position;
-			design.vertices.push_back(vertex);
-		}
-		if (design.vertices.size() >= 2)
-		{
-			design.vertices.front().offset = std::max(0.0, glm::dot(design.vertices.front().position - plan_of(design.start), design.start_direction));
-			design.vertices.back().offset = std::max(0.0, glm::dot(plan_of(design.end) - design.vertices.back().position, design.end_direction));
-		}
-		result = alignment::compute(design);
-		if (alignment_store::follows(result, Chain.tracks))
-		{
-			fits = true;
-			break;
-		}
-		TTrack *worst{nullptr};
-		if (auto const away{alignment_store::deviation(result, Chain.tracks, worst)}; away < closest)
-		{
-			closest = away;
-			farthest = worst;
-			best = design;
-			bestresult = result;
-		}
-	}
 	double fit{0.0};
-	if (false == fits && closest <= kDigitizeFit)
-	{
-		design = best;
-		result = bestresult;
-		fit = closest;
-		fits = true;
-	}
-	if (false == fits)
-	{
-		if (Culprit != nullptr)
-			*Culprit = farthest;
-		if (Reason != nullptr)
-			*Reason = closest < std::numeric_limits<double>::max() ? format(STR_C("the curves read from the paths leave path %s by %.2f m"), name(farthest).c_str(), closest) : std::string{STR_C("the paths don't make a line of straights, arcs and transition curves")};
+	if (false == digitize_fit(Chain, design, result, fit, Reason, Culprit))
 		return false;
-	}
 	auto const &records{alignment_store::records()};
 	std::set<int> covered;
 	for (auto *track : Chain.tracks)
 		if (auto const found{alignment_store::on_track(*track)})
 			covered.insert(found->record);
 	double origin{0.0};
-	for (auto const index : covered)
-	{
-		auto const &old{records[index]};
-		auto const start{alignment_store::chainage_on(result, alignment_store::kept_start(old))};
-		auto const end{alignment_store::chainage_on(result, alignment_store::kept_end(old))};
-		if (false == start.has_value() || false == end.has_value())
-			return false;
-		if (index == *covered.begin() && *end > *start)
-			origin = old.origin + old.from - *start;
-	}
+	if (false == chainageCarried(result, covered, origin))
+		return false;
 	auto const layer{covered.empty() ? alignment_store::layer_of(*Chain.tracks.front()) : records[*covered.begin()].layer};
 	for (auto index{covered.rbegin()}; index != covered.rend(); ++index)
 		alignment_store::forget(*index);
