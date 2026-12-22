@@ -863,6 +863,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_infra_group(infra::category const group, std::vector<int> const &rows);
 	void infra_carry(infra::binding &binding, infra::binding &&moved, std::vector<glm::dvec3> const &standing, std::optional<double> const &facing);
 	void infra_adopt_object(TTrack &Track, point_object const &object);
+	struct profile_sketch; // what draw_profile_overlay() draws with
+	struct profile_plot; // what draw_profile_canvas() draws with
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

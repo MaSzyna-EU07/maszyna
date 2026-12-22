@@ -3164,14 +3164,31 @@ void editor_mode::profile_canvas_tooltip() const
 	ImGui::EndTooltip();
 }
 
-void editor_mode::draw_profile_overlay() const
+// what draw_profile_overlay() draws with
+struct editor_mode::profile_sketch
 {
-	auto const &state{m_profile};
-	if (false == state.open || state.samples.size() < 2)
-		return;
-	screen_projection const projection;
+	profile_state const &state;
+	std::vector<editor_track::route_sample> const &samples{state.samples};
+	std::vector<profile::pvi> const &points{state.line.points};
+	std::vector<profile::curve> const curves{profile::curves(state.line)};
+	screen_projection const projection{};
 	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const &samples{state.samples};
+	glm::dvec3 const eye{Global.pCamera.Pos};
+	static double constexpr labels_range{1500.0};
+
+	void draw_route() const;
+	void draw_beside() const;
+	glm::dvec3 on_line(double const Chainage) const;
+	void label(glm::dvec3 const &At, std::string const &Text, ImU32 const Colour) const;
+	void draw_straights() const;
+	void draw_curve(profile::curve const &curve) const;
+	void draw_points() const;
+	void draw_hovered() const;
+};
+
+// the track and the grade line where it parts from it
+void editor_mode::profile_sketch::draw_route() const
+{
 	glm::dvec3 previous{samples.front().position};
 	glm::dvec3 designedprevious{previous.x, profile::elevation(state.line, 0.0), previous.z};
 	for (std::size_t i = 1; i < samples.size(); ++i)
@@ -3186,31 +3203,38 @@ void editor_mode::draw_profile_overlay() const
 		previous = next;
 		designedprevious = designed;
 	}
+}
+
+void editor_mode::profile_sketch::draw_beside() const
+{
 	// the tracks sharing the grade line that go with the route
 	if (state.whole_grade_line)
 		for (auto const *track : state.beside)
 			for (auto const &path : track->m_paths)
 				projection.line(drawlist, path.points[segment_data::point::start], path.points[segment_data::point::end], IM_COL32(70, 170, 255, 200), 2.0f);
-	// the grade line told in the view: the grades of its straight stretches, the ranges of its vertical curves, its points
-	glm::dvec3 const eye{Global.pCamera.Pos};
-	double constexpr labels_range{1500.0};
-	auto const on_line = [&](double const Chainage) {
-		auto position{editor_track::sampled_position(samples, Chainage)};
-		position.y = profile::elevation(state.line, Chainage);
-		return position;
-	};
-	auto const label = [&](glm::dvec3 const &At, std::string const &Text, ImU32 const Colour) {
-		ImVec2 screen;
-		if (glm::distance(At, eye) > labels_range || false == projection.project(At + glm::dvec3{0.0, 1.5, 0.0}, screen))
-			return;
-		auto const size{ImGui::CalcTextSize(Text.c_str())};
-		ImVec2 const corner{screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f};
-		drawlist->AddRectFilled(corner, ImVec2(corner.x + size.x + 8.0f, corner.y + size.y + 4.0f), IM_COL32(20, 20, 24, 190), 3.0f);
-		drawlist->AddText(ImVec2(corner.x + 4.0f, corner.y + 2.0f), Colour, Text.c_str());
-	};
-	auto const &points{state.line.points};
-	auto const curves{profile::curves(state.line)};
-	// the straight stretches between the curves
+}
+
+glm::dvec3 editor_mode::profile_sketch::on_line(double const Chainage) const
+{
+	auto position{editor_track::sampled_position(samples, Chainage)};
+	position.y = profile::elevation(state.line, Chainage);
+	return position;
+}
+
+void editor_mode::profile_sketch::label(glm::dvec3 const &At, std::string const &Text, ImU32 const Colour) const
+{
+	ImVec2 screen;
+	if (glm::distance(At, eye) > labels_range || false == projection.project(At + glm::dvec3{0.0, 1.5, 0.0}, screen))
+		return;
+	auto const size{ImGui::CalcTextSize(Text.c_str())};
+	ImVec2 const corner{screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f};
+	drawlist->AddRectFilled(corner, ImVec2(corner.x + size.x + 8.0f, corner.y + size.y + 4.0f), IM_COL32(20, 20, 24, 190), 3.0f);
+	drawlist->AddText(ImVec2(corner.x + 4.0f, corner.y + 2.0f), Colour, Text.c_str());
+}
+
+// the straight stretches between the curves
+void editor_mode::profile_sketch::draw_straights() const
+{
 	for (std::size_t k = 0; k + 1 < points.size(); ++k)
 	{
 		auto from{points[k].chainage};
@@ -3227,27 +3251,32 @@ void editor_mode::draw_profile_overlay() const
 		auto const grade{(points[k + 1].elevation - points[k].elevation) / std::max(1e-6, points[k + 1].chainage - points[k].chainage) * 1000.0};
 		label(on_line((from + to) * 0.5), format("%+.2f o/oo  L %.0f m", grade, points[k + 1].chainage - points[k].chainage), kGradeLine);
 	}
-	// the vertical curves: their range along the track, the ends marked, the radius at the point
-	for (auto const &curve : curves)
+}
+
+// a vertical curve: its range along the track, the ends marked, the radius at the point
+void editor_mode::profile_sketch::draw_curve(profile::curve const &curve) const
+{
+	glm::dvec3 previouscurve{on_line(curve.start)};
+	auto const steps{std::max(2, static_cast<int>((curve.end - curve.start) / 2.0))};
+	for (int s = 1; s <= steps; ++s)
 	{
-		glm::dvec3 previouscurve{on_line(curve.start)};
-		auto const steps{std::max(2, static_cast<int>((curve.end - curve.start) / 2.0))};
-		for (int s = 1; s <= steps; ++s)
-		{
-			auto const next{on_line(curve.start + (curve.end - curve.start) * s / steps)};
-			projection.line(drawlist, previouscurve, next, kTangents, 5.0f);
-			previouscurve = next;
-		}
-		for (auto const end : {curve.start, curve.end})
-		{
-			auto const at{on_line(end)};
-			auto const sample{editor_track::sampled_position(samples, std::min(state.route.length, end + 0.5)) - editor_track::sampled_position(samples, std::max(0.0, end - 0.5))};
-			glm::dvec2 across{-sample.z, sample.x};
-			across = glm::length(across) > 1e-9 ? glm::normalize(across) * 2.0 : glm::dvec2{2.0, 0.0};
-			projection.line(drawlist, at - glm::dvec3{across.x, 0.0, across.y}, at + glm::dvec3{across.x, 0.0, across.y}, kTangents, 2.0f);
-		}
-		label(on_line(points[curve.point].chainage) + glm::dvec3{0.0, 1.2, 0.0}, format("R %.0f  T %.1f m", points[curve.point].radius, curve.tangent), kTangents);
+		auto const next{on_line(curve.start + (curve.end - curve.start) * s / steps)};
+		projection.line(drawlist, previouscurve, next, kTangents, 5.0f);
+		previouscurve = next;
 	}
+	for (auto const end : {curve.start, curve.end})
+	{
+		auto const at{on_line(end)};
+		auto const sample{editor_track::sampled_position(samples, std::min(state.route.length, end + 0.5)) - editor_track::sampled_position(samples, std::max(0.0, end - 0.5))};
+		glm::dvec2 across{-sample.z, sample.x};
+		across = glm::length(across) > 1e-9 ? glm::normalize(across) * 2.0 : glm::dvec2{2.0, 0.0};
+		projection.line(drawlist, at - glm::dvec3{across.x, 0.0, across.y}, at + glm::dvec3{across.x, 0.0, across.y}, kTangents, 2.0f);
+	}
+	label(on_line(points[curve.point].chainage) + glm::dvec3{0.0, 1.2, 0.0}, format("R %.0f  T %.1f m", points[curve.point].radius, curve.tangent), kTangents);
+}
+
+void editor_mode::profile_sketch::draw_points() const
+{
 	for (int i = 0; i < static_cast<int>(points.size()); ++i)
 	{
 		auto const position{on_line(points[i].chainage)};
@@ -3259,10 +3288,30 @@ void editor_mode::draw_profile_overlay() const
 		if (glm::distance(position, eye) <= labels_range * 0.5)
 			drawlist->AddText(ImVec2(screen.x + 8.0f, screen.y - 2.0f), overlay_color::marked, format("km %s, %.2f m", profile::format_chainage(points[i].chainage + state.origin).c_str(), points[i].elevation).c_str());
 	}
+}
+
+void editor_mode::profile_sketch::draw_hovered() const
+{
 	if (state.hover >= 0.0 && state.hover <= state.route.length)
 	{
 		ImVec2 screen;
 		if (projection.project(editor_track::sampled_position(samples, state.hover), screen))
 			drawlist->AddCircle(screen, 12.0f, IM_COL32(255, 255, 255, 230), 16, 2.5f);
 	}
+}
+
+void editor_mode::draw_profile_overlay() const
+{
+	auto const &state{m_profile};
+	if (false == state.open || state.samples.size() < 2)
+		return;
+	profile_sketch const sketch{state};
+	sketch.draw_route();
+	sketch.draw_beside();
+	// the grade line told in the view: the grades of its straight stretches, the ranges of its vertical curves, its points
+	sketch.draw_straights();
+	for (auto const &curve : sketch.curves)
+		sketch.draw_curve(curve);
+	sketch.draw_points();
+	sketch.draw_hovered();
 }
