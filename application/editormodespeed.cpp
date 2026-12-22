@@ -215,15 +215,9 @@ void speed_tool::speed_apply(std::vector<int> const &Indices, bool const Branche
 	WriteLog("Editor: speed check - " + state.status, logtype::generic);
 }
 
-void speed_tool::render_options()
+void speed_tool::render_check()
 {
 	auto &state{m_speed};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", STR_C("Checks that the speed on the tracks isn't above what their geometry allows"));
-	ImGui::PopTextWrapPos();
-	segmented("speedscope", state.scope,
-	          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
-	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
 	bool const running{state.next < state.queue.size()};
 	if (running)
 	{
@@ -243,6 +237,39 @@ void speed_tool::render_options()
 		ImGui::PopStyleColor(2);
 		item_tooltip("Looks at the radius and the cant, the cant ramps, the curves without the transitions and the switch branches");
 	}
+}
+
+void speed_tool::render_threshold_fields()
+{
+	auto &state{m_speed};
+	auto &options{state.options};
+	auto const limit = [](char const *Label, char const *Id, double &Value, char const *Format) {
+		field_row(Label);
+		return ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
+	};
+	if (limit("Unbalanced acceleration (m/s2)", "##speedunbalanced", options.norms.unbalanced, "%.2f"))
+		state.norms_typed = true;
+	item_tooltip("The sideways acceleration a passenger may feel in a curve, beyond what the cant takes up, in m/s2");
+	limit("Switch branches (m/s2)", "##speedbranch", options.branch_unbalanced, "%.2f");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Unbalanced acceleration allowed on the diverging tracks of the switches, which have no cant.\n0.65 m/s2 gives 40 km/h for R 190 m and 100 km/h for R 1200 m"));
+	if (limit("Cant change rate (mm/s)", "##speedcantrate", options.norms.cant_rate, "%.0f"))
+		state.norms_typed = true;
+	item_tooltip("How fast the cant may change under a running train, in mm/s");
+	if (limit("Cant ramp 1:(k*V), k", "##speedramp", options.norms.ramp_factor, "%.1f"))
+		state.norms_typed = true;
+	item_tooltip("The steepest cant ramp allowed at a speed V in km/h is 1:(k*V); a larger k asks for a gentler ramp");
+	if (limit("Unbalanced acc. change rate (m/s3)", "##speedjerk", options.norms.jerk, "%.2f"))
+		state.norms_typed = true;
+	item_tooltip("How fast the unbalanced acceleration may change, in m/s3; it limits the speed on the curves without the transitions");
+	limit("Reference length (m)", "##speedreference", options.reference_length, "%.0f");
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("Length over which an abrupt change of the curvature or the cant is felt,\nabout the length of a car. Shorter: stricter for the curves without the transitions"));
+}
+
+void speed_tool::render_thresholds()
+{
+	auto &state{m_speed};
 	auto const thresholds{ImGui::TreeNode(STR_C("Thresholds"))};
 	item_tooltip("The limits the speed is checked against: the unbalanced acceleration, the cant ramps and how fast the cant and the curvature may change");
 	if (thresholds)
@@ -252,28 +279,7 @@ void speed_tool::render_options()
 		take_norms(state);
 		if (begin_fields("##speedlimits", 0.6f))
 		{
-			auto const limit = [](char const *Label, char const *Id, double &Value, char const *Format) {
-				field_row(Label);
-				return ImGui::InputDouble(Id, &Value, 0.0, 0.0, Format);
-			};
-			if (limit("Unbalanced acceleration (m/s2)", "##speedunbalanced", options.norms.unbalanced, "%.2f"))
-				state.norms_typed = true;
-			item_tooltip("The sideways acceleration a passenger may feel in a curve, beyond what the cant takes up, in m/s2");
-			limit("Switch branches (m/s2)", "##speedbranch", options.branch_unbalanced, "%.2f");
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Unbalanced acceleration allowed on the diverging tracks of the switches, which have no cant.\n0.65 m/s2 gives 40 km/h for R 190 m and 100 km/h for R 1200 m"));
-			if (limit("Cant change rate (mm/s)", "##speedcantrate", options.norms.cant_rate, "%.0f"))
-				state.norms_typed = true;
-			item_tooltip("How fast the cant may change under a running train, in mm/s");
-			if (limit("Cant ramp 1:(k*V), k", "##speedramp", options.norms.ramp_factor, "%.1f"))
-				state.norms_typed = true;
-			item_tooltip("The steepest cant ramp allowed at a speed V in km/h is 1:(k*V); a larger k asks for a gentler ramp");
-			if (limit("Unbalanced acc. change rate (m/s3)", "##speedjerk", options.norms.jerk, "%.2f"))
-				state.norms_typed = true;
-			item_tooltip("How fast the unbalanced acceleration may change, in m/s3; it limits the speed on the curves without the transitions");
-			limit("Reference length (m)", "##speedreference", options.reference_length, "%.0f");
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s", STR_C("Length over which an abrupt change of the curvature or the cant is felt,\nabout the length of a car. Shorter: stricter for the curves without the transitions"));
+			render_threshold_fields();
 			ImGui::EndTable();
 		}
 		options.norms.unbalanced = std::max(0.05, options.norms.unbalanced);
@@ -291,12 +297,11 @@ void speed_tool::render_options()
 		}
 		ImGui::TreePop();
 	}
-	if (false == state.status.empty())
-		ImGui::TextWrapped("%s", state.status.c_str());
-	if (state.results.empty())
-		return;
-	if (state.history != m_history.history_revision())
-		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+}
+
+std::vector<int> speed_tool::render_filter()
+{
+	auto &state{m_speed};
 	auto const *const within{STR_C("Within their limits too")};
 	auto const checkbox{ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(within).x};
 	ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - checkbox - ImGui::GetStyle().ItemSpacing.x));
@@ -322,7 +327,14 @@ void speed_tool::render_options()
 			                  "A switch has one velocity for both its tracks: negative limits only the diverging one, the main one keeping no limit.\n"
 			                  "When the main track needs a limit of its own, the lower of the two applies to both"));
 	}
-	auto const namewidth{std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f)};
+	return listed;
+}
+
+namespace
+{
+
+void columns_header(float const namewidth)
+{
 	ImGui::Columns(6, "speedcolumns", false);
 	ImGui::SetColumnWidth(0, namewidth + 8.0f);
 	struct column_header
@@ -342,8 +354,52 @@ void speed_tool::render_options()
 		ImGui::NextColumn();
 	}
 	ImGui::Columns(1);
-	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.results.size())};
-	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 5.0f : 0.0f};
+}
+
+} // namespace
+
+void speed_tool::render_result(int const index)
+{
+	auto const &state{m_speed};
+	auto const &verdict{state.results[index]};
+	bool const hasViolation{verdict.violated(state.options)};
+	bool const bad{hasViolation || verdict.warned(state.options)};
+	auto const colour{hasViolation ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f)};
+	auto name{name_of(*verdict.track)};
+	if (verdict.track->eType == tt_Switch)
+		name += verdict.path == 0 ? STR_C(" (main)") : STR_C(" (branch)");
+	if (bad)
+		ImGui::PushStyleColor(ImGuiCol_Text, colour);
+	if (ImGui::Selectable((name + "##speed" + std::to_string(index)).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
+		speed_focus(index);
+	if (ImGui::IsItemHovered())
+	{
+		if (bad)
+			ImGui::PopStyleColor();
+		ImGui::SetTooltip("%s", speed_check::explain(verdict, state.options).c_str());
+		if (bad)
+			ImGui::PushStyleColor(ImGuiCol_Text, colour);
+	}
+	ImGui::NextColumn();
+	ImGui::TextUnformatted(speed_text(verdict.set).c_str());
+	ImGui::NextColumn();
+	ImGui::TextUnformatted(verdict.safe >= state.options.top ? STR_C("any") : format("%.0f", verdict.safe).c_str());
+	ImGui::NextColumn();
+	ImGui::TextUnformatted(verdict.safe >= state.options.top ? "-" : format("%.0f", speed_check::suggested(verdict.safe)).c_str());
+	ImGui::NextColumn();
+	ImGui::TextUnformatted(STR_C(speed_check::describe(verdict.why)));
+	ImGui::NextColumn();
+	if (verdict.radius > 0.0)
+		ImGui::Text(STR_C("%.0f m / %.0f mm"), verdict.radius, verdict.cant);
+	else
+		ImGui::TextUnformatted("-");
+	ImGui::NextColumn();
+	if (bad)
+		ImGui::PopStyleColor();
+}
+
+void speed_tool::render_results(std::vector<int> const &listed, float const namewidth, float const details)
+{
 	ImGui::BeginChild("speedresults", ImVec2(0.0f, -details), true);
 	ImGui::Columns(6, "speedrows", false);
 	ImGui::SetColumnWidth(0, namewidth);
@@ -351,57 +407,49 @@ void speed_tool::render_options()
 	clipper.Begin(static_cast<int>(listed.size()));
 	while (clipper.Step())
 		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-		{
-			auto const index{listed[row]};
-			auto const &verdict{state.results[index]};
-			bool const hasViolation{verdict.violated(state.options)};
-			bool const bad{hasViolation || verdict.warned(state.options)};
-			auto const colour{hasViolation ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.75f, 0.3f, 1.0f)};
-			auto name{name_of(*verdict.track)};
-			if (verdict.track->eType == tt_Switch)
-				name += verdict.path == 0 ? STR_C(" (main)") : STR_C(" (branch)");
-			if (bad)
-				ImGui::PushStyleColor(ImGuiCol_Text, colour);
-			if (ImGui::Selectable((name + "##speed" + std::to_string(index)).c_str(), state.selected == index, ImGuiSelectableFlags_SpanAllColumns))
-				speed_focus(index);
-			if (ImGui::IsItemHovered())
-			{
-				if (bad)
-					ImGui::PopStyleColor();
-				ImGui::SetTooltip("%s", speed_check::explain(verdict, state.options).c_str());
-				if (bad)
-					ImGui::PushStyleColor(ImGuiCol_Text, colour);
-			}
-			ImGui::NextColumn();
-			ImGui::TextUnformatted(speed_text(verdict.set).c_str());
-			ImGui::NextColumn();
-			ImGui::TextUnformatted(verdict.safe >= state.options.top ? STR_C("any") : format("%.0f", verdict.safe).c_str());
-			ImGui::NextColumn();
-			ImGui::TextUnformatted(verdict.safe >= state.options.top ? "-" : format("%.0f", speed_check::suggested(verdict.safe)).c_str());
-			ImGui::NextColumn();
-			ImGui::TextUnformatted(STR_C(speed_check::describe(verdict.why)));
-			ImGui::NextColumn();
-			if (verdict.radius > 0.0)
-				ImGui::Text(STR_C("%.0f m / %.0f mm"), verdict.radius, verdict.cant);
-			else
-				ImGui::TextUnformatted("-");
-			ImGui::NextColumn();
-			if (bad)
-				ImGui::PopStyleColor();
-		}
+			render_result(listed[row]);
 	ImGui::Columns(1);
 	ImGui::EndChild();
-	if (chosen)
+}
+
+void speed_tool::render_chosen()
+{
+	auto const &state{m_speed};
+	auto const &verdict{state.results[state.selected]};
+	ImGui::TextWrapped("%s", speed_check::explain(verdict, state.options).c_str());
+	if (verdict.violated(state.options) || verdict.warned(state.options))
 	{
-		auto const &verdict{state.results[state.selected]};
-		ImGui::TextWrapped("%s", speed_check::explain(verdict, state.options).c_str());
-		if (verdict.violated(state.options) || verdict.warned(state.options))
-		{
-			if (ImGui::Button(STR_C("Set the safe speed on this path")))
-				speed_apply({state.selected}, true);
-			item_tooltip("Lowers the speed limit of this path to its suggested speed; Ctrl+Z brings it back");
-		}
+		if (ImGui::Button(STR_C("Set the safe speed on this path")))
+			speed_apply({state.selected}, true);
+		item_tooltip("Lowers the speed limit of this path to its suggested speed; Ctrl+Z brings it back");
 	}
+}
+
+void speed_tool::render_options()
+{
+	auto &state{m_speed};
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", STR_C("Checks that the speed on the tracks isn't above what their geometry allows"));
+	ImGui::PopTextWrapPos();
+	segmented("speedscope", state.scope,
+	          {{0, STR_C("Line through the selected path"), "Checks the selected track and the line it is on, up to 5 km each way, with the switches at its ends"},
+	           {1, STR_C("Whole scenery"), "Checks every track of the scenery"}});
+	render_check();
+	render_thresholds();
+	if (false == state.status.empty())
+		ImGui::TextWrapped("%s", state.status.c_str());
+	if (state.results.empty())
+		return;
+	if (state.history != m_history.history_revision())
+		ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("The scenery changed since the check"));
+	auto const listed{render_filter()};
+	auto const namewidth{std::max(120.0f, ImGui::GetContentRegionAvail().x * 0.3f)};
+	columns_header(namewidth);
+	bool const chosen{state.selected >= 0 && state.selected < static_cast<int>(state.results.size())};
+	auto const details{chosen ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing() * 5.0f : 0.0f};
+	render_results(listed, namewidth, details);
+	if (chosen)
+		render_chosen();
 }
 
 void speed_tool::draw_overlay() const
