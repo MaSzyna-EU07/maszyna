@@ -567,15 +567,16 @@ void editor_mode::selftest_signal_run(std::string const &command, selftest_value
 
 editor_mode::selftest_result editor_mode::selftest_signal(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "signaltemplates")
 	{
 		selftest_signal_templates(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "signalaspect")
 	{
 		selftest_signal_aspect(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "signal" || command == "signalmove" || command == "signaldelete" || command == "signalrename" || command == "signalprobe" || command == "signalflip" || command == "signalturn" || command == "signalselect" || command == "signalswap" ||
 	    command == "signalread" || command == "signalreadflip" || command == "signalreaddrop" || command == "signalreaddefault" || command == "signalindicator" ||
@@ -586,7 +587,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 		signal_scan();
 		signal_refresh(true);
 		selftest_signal_run(command, values);
-		return selftest_result::handled;
+		return handled;
 	}
-	return selftest_result::unhandled;
+	return unhandled;
 }

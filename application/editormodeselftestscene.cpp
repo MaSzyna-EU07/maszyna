@@ -655,24 +655,25 @@ editor_mode::selftest_result editor_mode::selftest_scene_menus(std::string const
 // the state of a command and the docks
 editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "commandstate")
 	{
 		int index{-1};
 		words >> index;
 		if (index < 0 || index >= static_cast<int>(editor_commands::command::count))
-			return selftest_result::handled;
+			return handled;
 		auto const id{static_cast<editor_commands::command>(index)};
 		auto const toggles{editor_commands::toggles(id)};
 		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
 		                toggles ? (command_on(id) ? "1" : "0") : "-"));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "docks")
 	{
 		WriteLog("SELFTEST docks " + editor_ui::docks_report());
-		return selftest_result::handled;
+		return handled;
 	}
-	return selftest_result::unhandled;
+	return unhandled;
 }
 
 // the state of the map, the work area of the models and a model placed
@@ -1384,11 +1385,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_files(std::string const
 // the window of the repository
 editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	// repositorywait: the window waited for until git or svn is done, then what it shows
 	if (command == "repositorywait")
 	{
 		if (repositoryWindow.asked || repositoryWindow.pending.valid())
-			return selftest_result::again;
+			return again;
 		auto const &state{repositoryWindow};
 		std::string tool{"none"};
 		if (state.repository.has_value())
@@ -1397,27 +1399,27 @@ editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string 
 		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
 		for (auto const &entry : state.changes)
 			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
-		return selftest_result::handled;
+		return handled;
 	}
 	// repositorypull, repositorypush: the buttons Pull (Update) and Push of the window
 	if (command == "repositorypull")
 	{
 		repositoryPull();
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "repositorypush")
 	{
 		repositoryPush();
-		return selftest_result::handled;
+		return handled;
 	}
 	// repositorycommit <message>: the changes chosen in the window committed with the message
 	if (command == "repositorycommit")
 	{
 		std::getline(words >> std::ws, repositoryWindow.message);
 		repositoryCommit();
-		return selftest_result::handled;
+		return handled;
 	}
-	return selftest_result::unhandled;
+	return unhandled;
 }
 
 // the windows of the interface, the array, another scenery opened

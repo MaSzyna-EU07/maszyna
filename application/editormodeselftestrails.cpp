@@ -1446,30 +1446,31 @@ void editor_mode::selftest_frogkey(std::istringstream &words)
 
 editor_mode::selftest_result editor_mode::selftest_rails(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "blade")
 	{
 		blade_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "frog")
 	{
 		frog_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "beddump")
 	{
 		beddump_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "raildump")
 	{
 		raildump_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "geomhash")
 	{
 		geomhash_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "switchtimbers")
 	{
@@ -1478,57 +1479,57 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 		if (model == "none")
 			model.clear();
 		WriteLog(format("SELFTEST switchtimbers %s: %zu tracks", model.c_str(), set_switch_timbers(model)));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "frogkey")
 	{
 		selftest_frogkey(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "headgap")
 	{
 		headgap_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "checks")
 	{
 		checks_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "cuts")
 	{
 		cuts_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "wings")
 	{
 		wings_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "space")
 	{
 		space_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "guards")
 	{
 		guards_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "throw")
 	{
 		throw_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "railtime")
 	{
 		railtime_command();
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "crossings")
 	{
 		crossings_command(words);
-		return selftest_result::handled;
+		return handled;
 	}
-	return selftest_result::unhandled;
+	return unhandled;
 }

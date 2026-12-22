@@ -747,11 +747,12 @@ struct lay_dice
 // the point kind of its name in the script: c1, c2, end, else the start
 editor_track::point_kind gizmo_point_kind(std::string_view const kind)
 {
+	using enum editor_track::point_kind;
 	if (kind == "c1")
-		return editor_track::point_kind::control1;
+		return control1;
 	if (kind == "c2")
-		return editor_track::point_kind::control2;
-	return kind == "end" ? editor_track::point_kind::end : editor_track::point_kind::start;
+		return control2;
+	return kind == "end" ? end : start;
 }
 
 // the paths of the track and of its neighbours, told in the log
@@ -1728,9 +1729,10 @@ editor_mode::selftest_result editor_mode::selftest_lay_clicks(std::istringstream
 
 editor_mode::gizmo_operation editor_mode::selftest_gizmo_operation(std::string_view const operation)
 {
+	using enum gizmo_operation;
 	if (operation == "rotate")
-		return gizmo_operation::rotate;
-	return operation == "scale" ? gizmo_operation::scale : gizmo_operation::translate;
+		return rotate;
+	return operation == "scale" ? scale : translate;
 }
 
 // gizmo set <name>...: the tracks selected together

@@ -317,50 +317,51 @@ void editor_mode::selftest_lineside(std::istringstream &words)
 
 editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &command, std::istringstream &words)
 {
+	using enum editor_selftest_result;
 	if (command == "sweep")
 	{
 		selftest_sweep_make(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "drag")
 	{
 		selftest_sweep_drag(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "spread")
 	{
 		selftest_spread(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "turntable")
 	{
 		selftest_turntable(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "bend" || command == "bendset")
 	{
 		selftest_bend(command, words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "bendretrack" ||command == "bendend" || command == "bendslide")
 	{
 		WriteLog("SELFTEST " + command + ": " + bend_selftest(command, words));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "bendprobe")
 	{
 		selftest_bend_probe();
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "lineside")
 	{
 		selftest_lineside(words);
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "bendpanel")
 	{
 		ui()->expand_bend();
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "ttincludes")
 	{
@@ -369,12 +370,12 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 		auto const *track{simulation::Paths.find(name)};
 		WriteLog(format("SELFTEST ttincludes %s: track %s, includes %d", name.c_str(), track_presence(track),
 		                track != nullptr ? static_cast<int>(turntable_includes(*track).size()) : -1));
-		return selftest_result::handled;
+		return handled;
 	}
 	if (command == "checkspans")
 	{
 		WriteLog("SELFTEST spans: " + scene::Layers.check_sources());
-		return selftest_result::handled;
+		return handled;
 	}
-	return selftest_result::unhandled;
+	return unhandled;
 }
