@@ -109,7 +109,18 @@ public:
 	glm::dvec3 pPosition; // współrzędne XYZ w układzie scenerii
 	glm::vec3 vAngles; // x:przechyłka, y:pochylenie, z:kierunek w planie (w radianach)
   private:
+// types
+    // how the axle got onto a switch
+    struct SwitchEntry {
+        bool facing { false }; // onto a switch from its points
+        int trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
+    };
 // methods
+    // the steps of SetCurrentTrack(): onto a Switch or a crossroads (Cross) by the End of the current path, the way thrown for the
+    // axle where it needs it, and the way of the track it's on now
+    SwitchEntry EnterSwitch( TTrack &Switch, int const End );
+    void EnterCross( TTrack &Cross, int const End );
+    void KeepWay( SwitchEntry const &Entry );
     bool ComputatePosition(); // przeliczenie pozycji na torze
     // the code of the end of the next track joined to the End of the current one: on a switch thrown since the axle ran
     // onto it, of the end of the way the axle is on

@@ -112,59 +112,77 @@ int TTrackFollower::JoinedEnd(int const End) const
     return End ? track.iNextDirection : track.iPrevDirection;
 }
 
+TTrackFollower::SwitchEntry TTrackFollower::EnterSwitch( TTrack &Switch, int const End )
+{
+    if( pCurrentTrack == nullptr ) { return {}; }
+
+    int const i = JoinedEnd( End );
+    if( i > 0 && probe ) { return { false, i >> 1 }; }
+    if( i > 0 ) { // jeżeli wjazd z ostrza
+        Switch.SwitchForced( i >> 1, Owner ); // to przełożenie zwrotnicy - rozprucie!
+        return {};
+    }
+    return { true, -1 }; // from the points: the way the switch is set to
+}
+
+void TTrackFollower::EnterCross( TTrack &Cross, int const End )
+{
+    iSegment = Owner->RouteWish(&Cross); // nr segmentu został ustalony podczas skanowania
+    // Ra 2014-08: aby ustalić dalszą trasę, należy zapytać AI - trasa jest ustalana podczas
+    // skanowania
+    // Ra 15-01: zapytanie AI nie wybiera segmentu - kolejny skanujący może przestawić
+    // pTrack->CrossSegment(end?pCurrentTrack->iNextDirection:pCurrentTrack->iPrevDirection,i);
+    // //ustawienie właściwego wskaźnika
+    // powinno zwracać kierunek do zapamiętania, bo segmenty mogą mieć różny kierunek
+    // if fDirection=(iSegment>0)?1.0:-1.0; //kierunek na tym segmencie jest ustalany
+    // bezpośrednio
+    if (iSegment == 0)
+    { // to jest błędna sytuacja - generuje pętle zawracające za skrzyżowaniem - ustalić,
+        // kiedy powstaje!
+        iSegment = 1; // doraźna poprawka
+    }
+    // the way has to start where the axle gets on. the one the driver picked may not: the driver may have looked
+    // again since the other axle got on, the vehicle may have no driver of its own, or it may be going backwards
+    iSegment = CrossEntry( Cross, iSegment, End );
+    if ((End ? iSegment : -iSegment) < 0)
+        fDirection = -fDirection; // wtórna zmiana
+    if( false == probe )
+        Cross.SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
+}
+
+void TTrackFollower::KeepWay( SwitchEntry const &Entry )
+{
+    if( probe && pCurrentTrack != nullptr && pCurrentTrack->SwitchExtension != nullptr ) {
+        // a probe goes the way an axle would, without the track thrown for it
+        auto const way { pCurrentTrack->eType == tt_Cross ? std::abs( iSegment ) - 1 : Entry.trailed };
+        if( way >= 0 && way < 6 && pCurrentTrack->SwitchExtension->Segments[ way ] != nullptr ) {
+            pCurrentSegment = pCurrentTrack->SwitchExtension->Segments[ way ];
+        }
+    }
+    // on a switch the axle keeps to the way it ran onto: a throw under it doesn't move it to the other one
+    iPath = -1;
+    if( pCurrentTrack != nullptr && pCurrentTrack->eType == tt_Switch && pCurrentTrack->SwitchExtension != nullptr ) {
+        iPath = ( Entry.trailed >= 0 ? ( Entry.trailed & 1 ) : ( pCurrentTrack->SwitchExtension->CurrentIndex & 1 ) );
+        m_paths.record( pCurrentTrack, iPath );
+        if( Entry.facing ) {
+            m_facingentry = pCurrentTrack;
+        }
+    }
+}
+
 TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
 { // przejechanie na inny odcinkek toru, z ewentualnym rozpruciem
-    auto facing { false }; // onto a switch from its points
-    auto trailed { -1 }; // a probe onto a switch from its heel: the way it goes, which it doesn't throw
     if( pTrack == nullptr && probe ) {
         // where its tracks end, a probe stops
         return nullptr;
     }
-    if (pTrack)
-        switch (pTrack->eType)
-        {
-        case tt_Switch: // jeśli zwrotnica, to przekładamy ją, aby uzyskać dobry segment
-        {
-            if( pCurrentTrack == nullptr ) {
-                break;
-            }
-            int i = JoinedEnd( end );
-            if( i > 0 && probe )
-                trailed = ( i >> 1 );
-            else if (i > 0) // jeżeli wjazd z ostrza
-                pTrack->SwitchForced(i >> 1, Owner); // to przełożenie zwrotnicy - rozprucie!
-            else
-                facing = true; // from the points: the way the switch is set to
-        }
-        break;
-        case tt_Cross: // skrzyżowanie trzeba tymczasowo przełączyć, aby wjechać na właściwy tor
-        {
-            iSegment = Owner->RouteWish(pTrack); // nr segmentu został ustalony podczas skanowania
-            // Ra 2014-08: aby ustalić dalszą trasę, należy zapytać AI - trasa jest ustalana podczas
-            // skanowania
-            // Ra 15-01: zapytanie AI nie wybiera segmentu - kolejny skanujący może przestawić
-            // pTrack->CrossSegment(end?pCurrentTrack->iNextDirection:pCurrentTrack->iPrevDirection,i);
-            // //ustawienie właściwego wskaźnika
-            // powinno zwracać kierunek do zapamiętania, bo segmenty mogą mieć różny kierunek
-            // if fDirection=(iSegment>0)?1.0:-1.0; //kierunek na tym segmencie jest ustalany
-            // bezpośrednio
-            if (iSegment == 0)
-            { // to jest błędna sytuacja - generuje pętle zawracające za skrzyżowaniem - ustalić,
-                // kiedy powstaje!
-                iSegment = 1; // doraźna poprawka
-            }
-            // the way has to start where the axle gets on. the one the driver picked may not: the driver may have looked
-            // again since the other axle got on, the vehicle may have no driver of its own, or it may be going backwards
-            iSegment = CrossEntry( *pTrack, iSegment, end );
-            if ((end ? iSegment : -iSegment) < 0)
-                fDirection = -fDirection; // wtórna zmiana
-            if( false == probe )
-                pTrack->SwitchForced(abs(iSegment) - 1, nullptr); // wybór zapamiętanego segmentu
-        }
-        break;
-        default:
-            break;
-        }
+    SwitchEntry entry;
+    if( pTrack != nullptr && pTrack->eType == tt_Switch ) { // jeśli zwrotnica, to przekładamy ją, aby uzyskać dobry segment
+        entry = EnterSwitch( *pTrack, end );
+    }
+    else if( pTrack != nullptr && pTrack->eType == tt_Cross ) { // skrzyżowanie trzeba tymczasowo przełączyć, aby wjechać na właściwy tor
+        EnterCross( *pTrack, end );
+    }
     if (!pTrack) {
         // gdy nie ma toru w kierunku jazdy tworzenie toru wykolejącego na przedłużeniu pCurrentTrack
         pTrack = pCurrentTrack->NullCreate(end);
@@ -179,22 +197,7 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
     }
     pCurrentTrack = pTrack;
     pCurrentSegment = pCurrentTrack != nullptr ? pCurrentTrack->CurrentSegment() : nullptr;
-    if( probe && pCurrentTrack != nullptr && pCurrentTrack->SwitchExtension != nullptr ) {
-        // a probe goes the way an axle would, without the track thrown for it
-        auto const way { pCurrentTrack->eType == tt_Cross ? std::abs( iSegment ) - 1 : trailed };
-        if( way >= 0 && way < 6 && pCurrentTrack->SwitchExtension->Segments[ way ] != nullptr ) {
-            pCurrentSegment = pCurrentTrack->SwitchExtension->Segments[ way ];
-        }
-    }
-    // on a switch the axle keeps to the way it ran onto: a throw under it doesn't move it to the other one
-    iPath = -1;
-    if( pCurrentTrack != nullptr && pCurrentTrack->eType == tt_Switch && pCurrentTrack->SwitchExtension != nullptr ) {
-        iPath = ( trailed >= 0 ? ( trailed & 1 ) : ( pCurrentTrack->SwitchExtension->CurrentIndex & 1 ) );
-        m_paths.record( pCurrentTrack, iPath );
-        if( facing ) {
-            m_facingentry = pCurrentTrack;
-        }
-    }
+    KeepWay( entry );
     if (!pCurrentTrack)
         Error(Owner->physics->Name + " at NULL track");
     return pCurrentTrack;
