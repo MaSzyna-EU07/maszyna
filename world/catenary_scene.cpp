@@ -56,6 +56,8 @@ http://mozilla.org/MPL/2.0/.
 
 // części wysięgników w scenerii (world/catenary_scene_objects.cpp, w testach atrapa): odłączenie od pliku scenerii i usunięcie
 void catenary_part_detach( TAnimModel *Model );
+// model (bez rozszerzenia) ma fazy szczegółowości "_LOD<n>" (tamże)
+bool catenary_model_phases( std::string const &Model );
 void catenary_part_delete( TAnimModel *Model );
 // wysokość główki szyny przy słupie części (zero słupa) - pod pył shaderów (catenary_dust.h)
 void catenary_part_rail( TAnimModel *Model, double Rail );
@@ -530,6 +532,7 @@ struct scene_anchor {
     std::vector<TAnimModel *> parts;
     bool removed { false };
     bool solved { false };
+    bool waiting { false };                     // słup w innym pliku, jeszcze niewczytanym: składa je attach_foreign_anchors
     std::array<double, 3> messenger { 0.0, 0.0, 0.0 };   // koniec liny nośnej (uchwyt krańcowy), współrzędne scenerii
     std::array<double, 3> contact { 0.0, 0.0, 0.0 };     // koniec przewodów jezdnych (środek między przewodami)
     bool has_messenger2 { false };              // druga lina nośna kończy się na swoim uchwycie (przęsło dociąga do niego dolną linę)
@@ -837,6 +840,11 @@ bool file_loaded( std::string_view const File ) {
 std::size_t Resolved { 0 };
 // czy sceneria przeszła już inicjalizację (FirstInit); plik podwieszeń dołączony później jest wiązany od razu
 bool Initialized { false };
+// kotwienie na słupie albo bramce z pliku, który przy wczytywaniu scenerii jeszcze nie przyszedł
+bool awaits_pole_file( scene_anchor const &Anchor ) {
+    return false == Initialized && false == Anchor.data.file.empty() && ( false == Anchor.data.on.empty() || false == Anchor.data.gantry.empty() )
+        && false == file_loaded( anchor_pole_file( Anchor ) );
+}
 // world.planet: the placement the catenary of a scenery put onto a body was read with. the catenary works in the axes of the scenery, as
 // on the plane, and what it makes goes into the world through it (the spans as they're read, the parts by create_model()), also when the
 // temperature, the wind or a disconnector moves them after the load; none on the plane
@@ -877,11 +885,13 @@ std::vector<std::pair<std::string, catenary::suspension_file>> Pending;
 // uwagi solvera już wypisane do logu; ta sama uwaga dla tej samej karty idzie tylko raz, żeby nie zalać logu
 std::set<std::string, std::less<>> Notes;
 
-// zasięg słupa, nogi bramki i dźwigara (Jan 2026-12-21): ich ostatnia faza LOD jest widoczna do 2000 m (Model3d.cpp, assign_lod_ranges),
-// a wpisy mają domyślne 1000 m; mniejszy zasięg wpisany ręcznie i zasięg bez granicy (<= 0) zostają
+// zasięg słupa, nogi bramki i dźwigara (Jan 2026-12-21, "gfx.catenary.far_supports yes" w eu07.ini): ostatnia faza LOD modelu Model jest
+// wtedy widoczna do 2000 m (Model3d.cpp, assign_lod_ranges), a wpisy mają domyślne 1000 m. Model bez faz, mniejszy zasięg wpisany ręcznie
+// i zasięg bez granicy (<= 0) zostają
 double constexpr kSupportRange { 2000.0 };
-double support_range( double const Range ) {
-    return Range >= 1000.0 ? std::max( Range, kSupportRange ) : Range;
+double support_range( double const Range, std::string const &Model ) {
+    if( false == Global.gfx_catenary_far_supports || Range < 1000.0 || Range >= kSupportRange ) { return Range; }
+    return catenary_model_phases( Model ) ? kSupportRange : Range;
 }
 
 // fundament wylewany w wybranym wykonaniu / z wybraną teksturą (Jan 2026-12-02): końcówka "-0K" modelu albo "_K" tekstury z danych
@@ -2680,7 +2690,7 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         auto const castfoundation { placement.role == "foundation" && skin != "none" };
         if( castfoundation ) { modelfile = foundation_variant( modelfile, data.foundation_variant, true ); }
         auto entry {
-            "node " + text_number( placement.role == "pole" ? support_range( data.range_max ) : data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 "
+            "node " + text_number( placement.role == "pole" ? support_range( data.range_max, modelfile ) : data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 "
             + modelfile + ".t3d "
             + skin
             + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) };
@@ -3365,7 +3375,7 @@ assemble_gantry( scene_gantry &Gantry ) {
         auto const &placement { item.first };
         auto const part { catenary::cantilever_to_scene( placement, item.second ) };
         auto const entry {
-            "node " + text_number( support_range( data.range_max ), 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + placement.model + ".t3d " + skin
+            "node " + text_number( support_range( data.range_max, placement.model ), 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + placement.model + ".t3d " + skin
             + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
         auto const &origin { ( false == beam->model.empty() && &placement == &all.back().first ) ? ends[ 0 ] : a };
         glm::dvec3 const position { origin.x + part.offset[ 0 ], origin.y + part.offset[ 1 ], origin.z + part.offset[ 2 ] };
@@ -4176,7 +4186,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     auto polelift { data.on.empty() && data.gantry.empty() ? data.pole_lift : 0.0 };   // słup wyżej / niżej (Jan 2026-12-01)
     // słup albo bramka w innym pliku: przed jego wczytaniem kotwienie czeka bez błędu (składa je od nowa attach_foreign_anchors)
     auto const polefile { anchor_pole_file( Anchor ) };
-    auto const waiting { false == data.file.empty() && false == Initialized && false == file_loaded( polefile ) };
+    auto const waiting { awaits_pole_file( Anchor ) };
     if( false == data.on.empty() ) {
         auto const index { suspension_named( polefile, data.on ) };
         if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_pole ) {
@@ -4563,7 +4573,7 @@ assemble_anchor( scene_anchor &Anchor ) {
     auto const place = [ & ]( std::string const &Model, catenary::cantilever_placement const &Placement, double const Heading, glm::dvec3 const &Origin, std::string const &Skin = std::string() ) {
         auto const part { catenary::cantilever_to_scene( Placement, Heading ) };
         auto entry {
-            "node " + text_number( Model == pole->model ? support_range( data.range_max ) : data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Model + ".t3d " + ( Skin.empty() ? fittingskin : Skin )
+            "node " + text_number( Model == pole->model ? support_range( data.range_max, Model ) : data.range_max, 1 ) + " " + text_number( data.range_min, 1 ) + " none model 0 0 0 0 " + Model + ".t3d " + ( Skin.empty() ? fittingskin : Skin )
             + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) };
         if( part.scale[ 0 ] != 1.0 || part.scale[ 1 ] != 1.0 || part.scale[ 2 ] != 1.0 ) {
             entry += " scale " + text_number( part.scale[ 0 ], 5 ) + " " + text_number( part.scale[ 1 ], 5 ) + " " + text_number( part.scale[ 2 ], 5 );
@@ -10527,6 +10537,15 @@ catenaryFileText( std::string const &Path ) {
 
 namespace {
 
+// łańcuch kończy się na kotwieniu, które czeka na plik swojego słupa
+bool
+chain_waits( scene_chain const &Chain ) {
+    return std::ranges::any_of( std::array { &Chain.data.anchor_start, &Chain.data.anchor_end, &Chain.data.anchor_start_contact, &Chain.data.anchor_end_contact },
+        [ & ]( std::string const *Name ) {
+            auto const *anchor { Name->empty() ? nullptr : anchor_named( Chain.file, *Name ) };
+            return anchor != nullptr && anchor->waiting; } );
+}
+
 // wpisy rozebranego pliku (albo jednego wpisu node ze scenerii) do sceny: podwieszenia czekają na catenary_scene_resolve(),
 // bramki, kotwienia i łańcuchy są od razu
 void
@@ -10575,6 +10594,7 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
         anchor.file = Filename;
         Anchors.emplace_back( anchor );
         current_poles()->add_anchor( Anchors.size() - 1 );
+        Anchors.back().waiting = awaits_pole_file( Anchors.back() );
         assemble_anchor( Anchors.back() );
         follow_anchor( Anchors.back() );
     }
@@ -10622,6 +10642,8 @@ add_content( catenary::suspension_file const &File, std::string const &Filename 
         chain.data = line;
         chain.file = Filename;
         Chains.emplace_back( chain );
+        // łańcuch na kotwieniu, które czeka na plik swojego słupa: przęsła dopiero z attach_foreign_anchors, bez usuwania i robienia od nowa
+        if( chain_waits( Chains.back() ) ) { continue; }
         rebuild_chain( Chains.back() );
     }
 }
@@ -10727,20 +10749,27 @@ catenary_scene_skin( cParser &Input, std::string const &File ) {
 
 namespace {
 
-// po wczytaniu wszystkich plików sieci: kotwienia na słupach i bramkach z innych plików ("file"), które przy wczytaniu swojego pliku
-// mogły jeszcze nie mieć słupa, składane od nowa razem z łańcuchami, które się na nich kończą. Pliku nie ma w scenerii - błąd
+// po wczytaniu wszystkich plików sieci: kotwienia na słupach i bramkach z innych plików ("file"), które przy wczytaniu swojego pliku nie
+// miały jeszcze słupa, a po nich łańcuchy, które na nie czekały (chain_waits). Pliku nie ma w scenerii - błąd. Drugie wywołanie nie ma
+// już czego wiązać: przęseł połączonych przez InitTraction nie rusza
 void
 attach_foreign_anchors() {
+    std::vector<std::size_t> chains;
+    for( std::size_t index = 0; index < Chains.size(); ++index ) {
+        if( false == Chains[ index ].removed && chain_waits( Chains[ index ] ) ) { chains.push_back( index ); }
+    }
     for( auto &anchor : Anchors ) {
-        if( anchor.removed || anchor.data.file.empty() || ( anchor.data.on.empty() && anchor.data.gantry.empty() ) ) { continue; }
+        if( false == anchor.waiting ) { continue; }
+        anchor.waiting = false;
+        if( anchor.removed ) { continue; }
         if( false == file_loaded( anchor_pole_file( anchor ) ) ) {
             ErrorLog( std::format( R"(Bad scenario: anchor "{}" from "{}" is on a pole of catenary file "{}", which the scenery doesn't include)",
                 anchor.data.name.empty() ? std::string( "none" ) : anchor.data.name, anchor.file, anchor.data.file ) );
             continue;
         }
         assemble_anchor( anchor );
-        follow_anchor( anchor );
     }
+    for( auto const index : chains ) { rebuild_chain( Chains[ index ] ); }
 }
 
 } // namespace
@@ -11323,6 +11352,7 @@ catenary_scene_update( std::size_t const Index, catenary::suspension const &Data
         suspension.data = Data;
         mark_changed( suspension.file );
         reassemble( Index );
+        reattach_around( Index );
         return true;
     }
     // słup przesunięty albo zmieniony: wysięgniki, które zostają na starym miejscu, składają się od nowa bez niego

@@ -326,8 +326,23 @@ struct catenary_editor
 			std::string group;
 			std::string family;
 			int card{0};
+			int execution{1};
+			int network{0};
 		};
 		std::optional<next_pole> next;
+		bool next_shown{false}; // the section "Next pole" is being drawn: the panel answers for the next pole, not for the selected one
+		// the panel is of a pole not placed yet
+		bool panel_of_new() const
+		{
+			return selected < 0 || next_shown;
+		}
+		// the network chosen by the user or taken from a chain: of the next pole too
+		void take_network(int const Network)
+		{
+			network = Network;
+			if (next.has_value())
+				next->network = Network;
+		}
 		// what "Copy to:" copies from the selected pole (2026-12-16); the first five as it always was
 		struct copy_scope
 		{
@@ -354,10 +369,12 @@ struct catenary_editor
 			catalog_group = next->group;
 			catalog_family = next->family;
 			catalog_card = next->card;
+			execution = next->execution;
+			network = next->network;
 		}
 		void panel_to_next()
 		{
-			next = next_pole{pole, clearance, catalog_kind, catalog_group, catalog_family, catalog_card};
+			next = next_pole{pole, clearance, catalog_kind, catalog_group, catalog_family, catalog_card, execution, network};
 		}
 		// placing now goes by the next pole, not by the panel (the Poles page, placing poles, a pole selected)
 		bool next_used() const
@@ -766,6 +783,8 @@ struct catenary_editor
 	void catenary_apply_change(catenary_change const &Change);
 	void catenary_after_history();
 	void catenary_forget_redo();
+	// a rename the undo doesn't hold: its steps have the old names, so all of them go, with the ones taken back
+	void catenary_forget_history();
 	void catenary_record(catenary_change Change);
 	// the changes of earthing sections, disconnectors and substations, recorded for the undo
 	void earthing_change(std::size_t Index, catenary::earthing const &Data);

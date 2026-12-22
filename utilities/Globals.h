@@ -787,6 +787,9 @@ struct global_settings {
     // snow on the poles and the fittings of the catenary in winter (world/catenary_dust.h, dust.glsl: patches by the place in
     // the world, on the tops and the windward sides); false: none, as before
     bool gfx_catenary_snow = false;
+    // gfx.catenary.far_supports: the poles, gantries and beams of the catenary whose models have phases of detail change them twice as
+    // far, and the last one is seen to 2000 m rather than 500 m. off by default: the existing sceneries look and run as they did
+    bool gfx_catenary_far_supports = false;
     // gfx.precipitation.flakes: the falling snow of the gpu drawn as flakes (short, a crystal up close) rather than as the streaks
     // the rain is drawn with. off by default: the snowfall of the existing sceneries looks as it did
     bool gfx_precipitation_flakes = false;
