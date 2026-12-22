@@ -415,27 +415,13 @@ void editor_mode::render_straights_ui()
 
 }
 
-void editor_mode::render_straight_ui()
+// what else can be done with the straight, as tiles with a sketch of it
+void editor_mode::render_straight_tools(editor_track::straight const &line)
 {
 	auto &state{m_straights};
-	auto const &line{current_straight()};
-	if (line.tracks.empty())
-	{
-		if (false == state.status.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
-		return;
-	}
-	metric_tiles({{format("%.2f m", line.length), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {format("%.2f\xc2\xb0", line.azimuth), STR_C("azimuth"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {format("%+.2f \xe2\x80\xb0", line.grade * 1000.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
-	              {format("%zu", line.tracks.size()), STR_C("paths"), ImGui::GetColorU32(ImGuiCol_TextDisabled)}});
-	if (false == m_straights.neighbours.empty())
-		ImGui::TextDisabled("%s", STR_C("Nearby straight: the diamond snaps parallel at 4.00 / 4.50 / 4.75 m"));
-
-	// what else can be done with the straight, as tiles with a sketch of it
 	auto const gap{std::round(ImGui::GetFontSize() * 0.3f)};
 	auto const width{std::floor((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f)};
-	auto const toolbutton = [&](char const *Label, int const Tool, char const *Tooltip, std::function<void(ImDrawList &, ImVec2, ImVec2, ImU32, ImU32)> const &Sketch) {
+	auto const toolbutton = [&state, width](char const *Label, int const Tool, char const *Tooltip, std::function<void(ImDrawList &, ImVec2, ImVec2, ImU32, ImU32)> const &Sketch) {
 		bool const active{state.tool == Tool};
 		if (sketch_tile(Label, Label, active, width, Sketch))
 		{
@@ -464,7 +450,7 @@ void editor_mode::render_straight_ui()
 	});
 	ImGui::SameLine(0.0f, gap);
 	bool const member{in_straight_set(line)};
-	auto const grouped{sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
+	auto const grouped{sketch_tile("##group", member ? STR_C("Leave the group") : STR_C("Move with others"), member, width, [&at](ImDrawList &List, ImVec2 Low, ImVec2 High, ImU32 Line, ImU32 Made) {
 		List.AddLine(at(Low, High, 0.0f, 0.2f), at(Low, High, 1.0f, 0.2f), Line, 2.0f);
 		List.AddLine(at(Low, High, 0.0f, 0.8f), at(Low, High, 1.0f, 0.8f), Line, 2.0f);
 		for (auto const x : {0.3f, 0.7f})
@@ -477,36 +463,108 @@ void editor_mode::render_straight_ui()
 	if (grouped)
 	{
 		if (member)
-			std::erase_if(state.set, [&](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&](TTrack const *Track) { return std::ranges::find(Member.tracks, Track) != Member.tracks.end(); }); });
+			std::erase_if(state.set, [&line](editor_track::straight const &Member) { return std::ranges::any_of(line.tracks, [&Member](TTrack const *Track) { return std::ranges::find(Member.tracks, Track) != Member.tracks.end(); }); });
 		else
 			state.set.push_back(line);
 	}
 	item_tooltip("Straights of a group move together and stay parallel; Alt+click in the view adds another one");
-	if (state.tool != 0)
+}
+
+// the curves the break and the S-curve make
+void editor_mode::render_straight_curves()
+{
+	auto &state{m_straights};
+	ImGui::TextDisabled("%s", STR_C("Curve R (m, 0: automatic)"));
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::InputDouble("##straightcurve", &state.curve_radius, 10.0, 100.0, "%.0f");
+	state.curve_radius = std::max(0.0, state.curve_radius);
+	item_tooltip("Radius of the curves made by the break and the S-curve; automatic: 1.5 times the minimum radius for the speed of the line");
+	ImGui::BeginGroup();
+	value_chips("straightcurves", state.curve_radius, {0.0, 300.0, 600.0, 1000.0, 2000.0}, "%.0f");
+	ImGui::EndGroup();
+	item_tooltip("Common radii in m; 0: automatic, from the speed of the line");
+	ImGui::TextDisabled("%s", STR_C("Transition curves"));
+	int transitions{state.auto_transitions ? 0 : 1};
+	if (segmented("straighttransitions", transitions,
+	              {{0, STR_C("From the line speed"), "Lengths of the transition curves from the speed of the paths and the limits of the curve design"},
+	               {1, STR_C("Given length"), "The same length of the transition curves at every curve"}}))
+		state.auto_transitions = transitions == 0;
+	if (false == state.auto_transitions)
 	{
-		ImGui::TextDisabled("%s", STR_C("Curve R (m, 0: automatic)"));
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputDouble("##straightcurve", &state.curve_radius, 10.0, 100.0, "%.0f");
-		state.curve_radius = std::max(0.0, state.curve_radius);
-		item_tooltip("Radius of the curves made by the break and the S-curve; automatic: 1.5 times the minimum radius for the speed of the line");
-		ImGui::BeginGroup();
-		value_chips("straightcurves", state.curve_radius, {0.0, 300.0, 600.0, 1000.0, 2000.0}, "%.0f");
-		ImGui::EndGroup();
-		item_tooltip("Common radii in m; 0: automatic, from the speed of the line");
-		ImGui::TextDisabled("%s", STR_C("Transition curves"));
-		int transitions{state.auto_transitions ? 0 : 1};
-		if (segmented("straighttransitions", transitions,
-		              {{0, STR_C("From the line speed"), "Lengths of the transition curves from the speed of the paths and the limits of the curve design"},
-		               {1, STR_C("Given length"), "The same length of the transition curves at every curve"}}))
-			state.auto_transitions = transitions == 0;
-		if (false == state.auto_transitions)
-		{
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::InputDouble("##straighttransition", &state.transition, 1.0, 10.0, "%.1f m");
-			item_tooltip("Length of the transition curves at both ends of each curve, in m");
-			state.transition = std::max(0.0, state.transition);
-		}
+		ImGui::InputDouble("##straighttransition", &state.transition, 1.0, 10.0, "%.1f m");
+		item_tooltip("Length of the transition curves at both ends of each curve, in m");
+		state.transition = std::max(0.0, state.transition);
 	}
+}
+
+void editor_mode::render_straight_values(editor_track::straight const &line)
+{
+	auto &state{m_straights};
+	if (begin_fields("##straightexact", 0.3f))
+	{
+		field_row("Start (x, y, z)");
+		ImGui::InputScalarN("##straightstart", ImGuiDataType_Double, glm::value_ptr(state.edit_start), 3, nullptr, nullptr, "%.3f");
+		item_tooltip("The start of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there");
+		field_row("End (x, y, z)");
+		ImGui::InputScalarN("##straightend", ImGuiDataType_Double, glm::value_ptr(state.edit_end), 3, nullptr, nullptr, "%.3f");
+		item_tooltip("The end of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there");
+		ImGui::EndTable();
+	}
+	if (ImGui::Button(STR_C("Apply ends"), ImVec2(-FLT_MIN, 0.0f)))
+		straight_apply(line, state.edit_start, state.edit_end);
+	item_tooltip("Moves the ends of the straight to the points typed above; the curves at them follow");
+	if (begin_fields("##straightmeasures", 0.3f))
+	{
+		field_row("Length (m)");
+		ImGui::InputDouble("##straightlength", &state.edit_length, 0.0, 0.0, "%.3f");
+		item_tooltip("Length of the straight in m; Set from the start applies it");
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(1);
+		auto const lengthen{ImGui::Button(STR_C("Set from the start##length"), ImVec2(-FLT_MIN, 0.0f))};
+		item_tooltip("Gives the straight the length typed: its start stays, its end moves along it");
+		if (lengthen)
+		{
+			glm::dvec3 const direction{line.direction.x, line.grade, line.direction.y};
+			straight_apply(line, line.start, line.start + direction * std::max(0.1, state.edit_length));
+		}
+		field_row("Azimuth (deg)");
+		ImGui::InputDouble("##straightazimuth", &state.edit_azimuth, 0.0, 0.0, "%.5f");
+		item_tooltip("Direction of the straight in degrees, 0 along +z, 90 along +x; Turn around the start applies it");
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(1);
+		auto const turn{ImGui::Button(STR_C("Turn around the start"), ImVec2(-FLT_MIN, 0.0f))};
+		item_tooltip("Turns the straight around its start to the azimuth typed, its length kept");
+		if (turn)
+		{
+			auto const azimuth{glm::radians(state.edit_azimuth)};
+			glm::dvec3 const direction{std::sin(azimuth), line.grade, std::cos(azimuth)};
+			straight_apply(line, line.start, line.start + direction * line.length);
+		}
+		ImGui::EndTable();
+	}
+}
+
+void editor_mode::render_straight_ui()
+{
+	auto &state{m_straights};
+	auto const &line{current_straight()};
+	if (line.tracks.empty())
+	{
+		if (false == state.status.empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
+		return;
+	}
+	metric_tiles({{format("%.2f m", line.length), STR_C("length"), ImGui::GetColorU32(ImGuiCol_Text)},
+	              {format("%.2f\xc2\xb0", line.azimuth), STR_C("azimuth"), ImGui::GetColorU32(ImGuiCol_Text)},
+	              {format("%+.2f \xe2\x80\xb0", line.grade * 1000.0), STR_C("grade"), ImGui::GetColorU32(ImGuiCol_Text)},
+	              {format("%zu", line.tracks.size()), STR_C("paths"), ImGui::GetColorU32(ImGuiCol_TextDisabled)}});
+	if (false == m_straights.neighbours.empty())
+		ImGui::TextDisabled("%s", STR_C("Nearby straight: the diamond snaps parallel at 4.00 / 4.50 / 4.75 m"));
+
+	render_straight_tools(line);
+	if (state.tool != 0)
+		render_straight_curves();
 	if (false == state.status.empty())
 		ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", state.status.c_str());
 	if (false == state.set.empty())
@@ -528,50 +586,7 @@ void editor_mode::render_straight_ui()
 	auto const exact{ImGui::CollapsingHeader(STR_C("Exact values"))};
 	item_tooltip("The ends, the length and the azimuth of the straight typed as numbers");
 	if (exact)
-	{
-		if (begin_fields("##straightexact", 0.3f))
-		{
-			field_row("Start (x, y, z)");
-			ImGui::InputScalarN("##straightstart", ImGuiDataType_Double, glm::value_ptr(state.edit_start), 3, nullptr, nullptr, "%.3f");
-			item_tooltip("The start of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there");
-			field_row("End (x, y, z)");
-			ImGui::InputScalarN("##straightend", ImGuiDataType_Double, glm::value_ptr(state.edit_end), 3, nullptr, nullptr, "%.3f");
-			item_tooltip("The end of the straight in the scenery, x, y (height) and z in m; Apply ends moves it there");
-			ImGui::EndTable();
-		}
-		if (ImGui::Button(STR_C("Apply ends"), ImVec2(-FLT_MIN, 0.0f)))
-			straight_apply(line, state.edit_start, state.edit_end);
-		item_tooltip("Moves the ends of the straight to the points typed above; the curves at them follow");
-		if (begin_fields("##straightmeasures", 0.3f))
-		{
-			field_row("Length (m)");
-			ImGui::InputDouble("##straightlength", &state.edit_length, 0.0, 0.0, "%.3f");
-			item_tooltip("Length of the straight in m; Set from the start applies it");
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(1);
-			auto const lengthen{ImGui::Button(STR_C("Set from the start##length"), ImVec2(-FLT_MIN, 0.0f))};
-			item_tooltip("Gives the straight the length typed: its start stays, its end moves along it");
-			if (lengthen)
-			{
-				glm::dvec3 const direction{line.direction.x, line.grade, line.direction.y};
-				straight_apply(line, line.start, line.start + direction * std::max(0.1, state.edit_length));
-			}
-			field_row("Azimuth (deg)");
-			ImGui::InputDouble("##straightazimuth", &state.edit_azimuth, 0.0, 0.0, "%.5f");
-			item_tooltip("Direction of the straight in degrees, 0 along +z, 90 along +x; Turn around the start applies it");
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(1);
-			auto const turn{ImGui::Button(STR_C("Turn around the start"), ImVec2(-FLT_MIN, 0.0f))};
-			item_tooltip("Turns the straight around its start to the azimuth typed, its length kept");
-			if (turn)
-			{
-				auto const azimuth{glm::radians(state.edit_azimuth)};
-				glm::dvec3 const direction{std::sin(azimuth), line.grade, std::cos(azimuth)};
-				straight_apply(line, line.start, line.start + direction * line.length);
-			}
-			ImGui::EndTable();
-		}
-	}
+		render_straight_values(line);
 }
 
 bool editor_mode::straights_active()

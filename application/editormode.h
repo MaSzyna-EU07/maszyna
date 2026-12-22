@@ -2719,6 +2719,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::function<glm::dvec3(glm::dvec3 const &)> straight_swing(glm::dvec3 moved) const;
 	void drag_straight_to(glm::dvec3 const &handled);
 	void finish_straight_drag();
+	void render_straight_tools(editor_track::straight const &line);
+	void render_straight_curves();
+	void render_straight_values(editor_track::straight const &line);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
