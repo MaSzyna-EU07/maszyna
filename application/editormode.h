@@ -2004,6 +2004,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	int grade_line_make(std::unordered_set<TTrack const *> const &route);
 	std::size_t grade_line_put_on(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
 	void grade_line_add_surfaces(std::unordered_set<TTrack const *> const &route);
+	void mark_connection(connection::kind const Kind);
+	bool beside_curve(scene::basic_section const &section, glm::dvec3 const &mouse) const;
+	void recognise_curved_connection();
+	void recognise_crossover(TTrack *track, connection::line const &line, connection::line const &otherline, double const forward, double const press, double &nearest);
+	void recognise_crossovers(connection::line const &line, connection::line const &otherline);
 
 	struct straights_state
 	{

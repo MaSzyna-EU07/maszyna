@@ -213,6 +213,95 @@ bool editor_mode::plan_connection(connection::request &Request, connection::resu
 	return Result.valid;
 }
 
+void editor_mode::mark_connection(connection::kind const Kind)
+{
+	auto &tool{m_switch};
+	tool.connection = static_cast<int>(Kind);
+	tool.recognised = true;
+}
+
+// whether a track of the section, none of the curve, runs under the point
+bool editor_mode::beside_curve(scene::basic_section const &section, glm::dvec3 const &mouse) const
+{
+	auto const &tool{m_switch};
+	for (auto const &cell : section.m_cells)
+		for (auto *track : cell.m_paths)
+			if (track->eType == tt_Normal && false == track->m_editorremoved && false == track->m_paths.empty() && std::find(tool.frame_tracks.begin(), tool.frame_tracks.end(), track) == tool.frame_tracks.end() &&
+			    plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, mouse)), mouse) < kOntoTrack)
+				return true;
+	return false;
+}
+
+// along a curve a crossover only, let go on the track running beside it
+void editor_mode::recognise_curved_connection()
+{
+	auto const &tool{m_switch};
+	if (tool.frame.size() < 2 || plan_distance(sample_at(tool.frame, nearest_station(tool.frame, tool.mouse)).position, tool.mouse) < kOffTrack)
+		return;
+	for (auto *section : simulation::Region->sections(tool.mouse, 40.f))
+		if (beside_curve(*section, tool.mouse))
+		{
+			mark_connection(connection::kind::crossover);
+			return;
+		}
+}
+
+// a crossover the track is a switch of, when it's nearer than the nearest one so far
+void editor_mode::recognise_crossover(TTrack *track, connection::line const &line, connection::line const &otherline, double const forward, double const press, double &nearest)
+{
+	auto &tool{m_switch};
+	if (track->eType != tt_Switch || track->m_editorremoved || track->m_paths.size() < 2 || false == on_line(*track, line))
+		return;
+	auto const crossover{crossover_of(*track)};
+	if (false == crossover.has_value())
+		return;
+	auto const *opposite{crossover->first == track ? crossover->second : crossover->first};
+	if (false == on_line(*opposite, otherline))
+		return;
+	auto const &main{track->m_paths.front()};
+	auto const way{glm::dot(plan_of(main.points[segment_data::point::end] - main.points[segment_data::point::start]), line.direction) >= 0.0 ? 1.0 : -1.0};
+	if (way == forward)
+		return;
+	// along this track in the way the crossover there runs from it to the other one: its switch here starts at 0, the one on
+	// the other track at Span; the one dragged, turned the other way, crosses it from 0 to twice that
+	auto const span{way * (line.along(opposite->m_paths.front().points[segment_data::point::start]) - line.along(main.points[segment_data::point::start]))};
+	auto const at{way * (press - line.along(main.points[segment_data::point::start]))};
+	if (span <= 0.0)
+		return;
+	double gap;
+	bool together{false};
+	if (at < 0.0)
+	{
+		gap = -at;
+		together = true;
+	}
+	else if (at > 2.0 * span)
+		gap = at - 2.0 * span;
+	else
+		gap = 0.0;
+	if (gap >= nearest)
+		return;
+	nearest = gap;
+	tool.partner = track;
+	tool.connection = static_cast<int>(at >= 0.0 && at <= 2.0 * span ? connection::kind::scissors : connection::kind::double_crossover);
+	tool.connection_together = together;
+	tool.connection_gap = gap;
+}
+
+// a crossover between the two tracks turned the other way: behind the press, or past it on the other track, a double crossover
+// with it; over it a scissors one
+void editor_mode::recognise_crossovers(connection::line const &line, connection::line const &otherline)
+{
+	auto const &tool{m_switch};
+	auto const forward{glm::dot(plan_of(tool.mouse - tool.point), line.direction) >= 0.0 ? 1.0 : -1.0};
+	auto const press{line.along(tool.point)};
+	auto nearest{kDoubleGap};
+	for (auto *section : simulation::Region->sections(tool.point, 200.f))
+		for (auto const &cell : section->m_cells)
+			for (auto *track : cell.m_paths)
+				recognise_crossover(track, line, otherline, forward, press, nearest);
+}
+
 void editor_mode::recognise_connection()
 {
 	auto &tool{m_switch};
@@ -224,28 +313,13 @@ void editor_mode::recognise_connection()
 	tool.partner = nullptr;
 	if (false == tool.placing || tool.free || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip || tool.templates[tool.armed].twofold())
 		return;
-	auto const mark = [&](connection::kind const Kind) {
-		tool.connection = static_cast<int>(Kind);
-		tool.recognised = true;
-	};
 	// let go at a free end, the switch joins it
 	auto const own{tool.curved ? std::vector<TTrack const *>(tool.frame_tracks.begin(), tool.frame_tracks.end()) : std::vector<TTrack const *>(tool.line.tracks.begin(), tool.line.tracks.end())};
 	if (editor_track::find_free_end(nullptr, ::track_mode::kRailCategory, tool.mouse, ::track_mode::kLaySnapRadius, own).track != nullptr)
 		return;
 	if (tool.curved)
 	{
-		// along a curve a crossover only, let go on the track running beside it
-		if (tool.frame.size() < 2 || plan_distance(sample_at(tool.frame, nearest_station(tool.frame, tool.mouse)).position, tool.mouse) < kOffTrack)
-			return;
-		for (auto *section : simulation::Region->sections(tool.mouse, 40.f))
-			for (auto const &cell : section->m_cells)
-				for (auto *track : cell.m_paths)
-					if (track->eType == tt_Normal && false == track->m_editorremoved && false == track->m_paths.empty() && std::find(tool.frame_tracks.begin(), tool.frame_tracks.end(), track) == tool.frame_tracks.end() &&
-					    plan_distance(editor_track::point_at(*track, editor_track::nearest_parameter(*track, tool.mouse)), tool.mouse) < kOntoTrack)
-					{
-						mark(connection::kind::crossover);
-						return;
-					}
+		recognise_curved_connection();
 		return;
 	}
 	if (tool.line.tracks.empty())
@@ -258,53 +332,8 @@ void editor_mode::recognise_connection()
 	if (other.tracks.empty())
 		return;
 	auto const otherline{connection::of(other)};
-	mark(connection::kind::crossover);
-	// a crossover between the two tracks turned the other way: behind the press, or past it on the other track, a double crossover
-	// with it; over it a scissors one
-	auto const forward{glm::dot(plan_of(tool.mouse - tool.point), line.direction) >= 0.0 ? 1.0 : -1.0};
-	auto const press{line.along(tool.point)};
-	auto nearest{kDoubleGap};
-	for (auto *section : simulation::Region->sections(tool.point, 200.f))
-		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_paths)
-			{
-				if (track->eType != tt_Switch || track->m_editorremoved || track->m_paths.size() < 2 || false == on_line(*track, line))
-					continue;
-				auto const crossover{crossover_of(*track)};
-				if (false == crossover.has_value())
-					continue;
-				auto const *opposite{crossover->first == track ? crossover->second : crossover->first};
-				if (false == on_line(*opposite, otherline))
-					continue;
-				auto const &main{track->m_paths.front()};
-				auto const way{glm::dot(plan_of(main.points[segment_data::point::end] - main.points[segment_data::point::start]), line.direction) >= 0.0 ? 1.0 : -1.0};
-				if (way == forward)
-					continue;
-				// along this track in the way the crossover there runs from it to the other one: its switch here starts at 0, the one on
-				// the other track at Span; the one dragged, turned the other way, crosses it from 0 to twice that
-				auto const span{way * (line.along(opposite->m_paths.front().points[segment_data::point::start]) - line.along(main.points[segment_data::point::start]))};
-				auto const at{way * (press - line.along(main.points[segment_data::point::start]))};
-				if (span <= 0.0)
-					continue;
-				double gap;
-				bool together{false};
-				if (at < 0.0)
-				{
-					gap = -at;
-					together = true;
-				}
-				else if (at > 2.0 * span)
-					gap = at - 2.0 * span;
-				else
-					gap = 0.0;
-				if (gap >= nearest)
-					continue;
-				nearest = gap;
-				tool.partner = track;
-				tool.connection = static_cast<int>(at >= 0.0 && at <= 2.0 * span ? connection::kind::scissors : connection::kind::double_crossover);
-				tool.connection_together = together;
-				tool.connection_gap = gap;
-			}
+	mark_connection(connection::kind::crossover);
+	recognise_crossovers(line, otherline);
 	if (tool.partner != nullptr)
 		return;
 	// across tracks running parallel between the two, a ladder onto all of them
