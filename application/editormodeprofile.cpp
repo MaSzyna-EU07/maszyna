@@ -1224,14 +1224,12 @@ bool editor_mode::profile_own_bed(TTrack const &Track)
 	return Track.fTexHeight1 - Track.fTexHeightOffset > kNoBed;
 }
 
-std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<double, double>> const &Beds, double const Reach)
+namespace
 {
-	auto &state{m_profile};
-	auto &works{state.earthworks};
-	auto const &samples{state.samples};
-	if (samples.empty() || false == ensure_terrain())
-		return {0, 0};
-	auto const size{heightmap::chunk_size};
+
+// the chunks of the terrain within the reach of the samples of the route
+std::set<heightmap::chunk_key> chunks_along(std::vector<editor_track::route_sample> const &samples, double const Reach)
+{
 	std::set<heightmap::chunk_key> keys;
 	for (auto const &sample : samples)
 	{
@@ -1242,63 +1240,93 @@ std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<d
 			for (auto z = low.second; z <= high.second; ++z)
 				keys.insert({x, z});
 	}
+	return keys;
+}
+
+// the sample nearest to the point in the plan, of those of the indices around
+std::size_t nearest_sample(std::vector<editor_track::route_sample> const &samples, std::vector<std::size_t> const &around, glm::dvec3 const &point)
+{
+	auto best{around.front()};
+	auto distance{std::numeric_limits<double>::max()};
+	for (auto const i : around)
+	{
+		auto const d{plan_distance(point, samples[i].position)};
+		if (d < distance)
+		{
+			distance = d;
+			best = i;
+		}
+	}
+	return best;
+}
+
+} // namespace
+
+// a chunk of the terrain made under the route, unless it's there already or the scenery has its own ground there; counted in made and
+// skipped
+void editor_mode::profile_generate_chunk(heightmap::chunk_key const &key, std::vector<std::pair<double, double>> const &Beds, double const Reach, int &made, int &skipped)
+{
+	auto &state{m_profile};
+	auto &works{state.earthworks};
+	auto const &samples{state.samples};
+	auto const size{heightmap::chunk_size};
 	auto const cells{heightmap::cells_for(m_terrain_spacing)};
 	auto const cellsize{size / cells};
 	auto const side{static_cast<std::size_t>(cells) + 1};
+	if (m_streamer.exists(key))
+		return;
+	auto const low{heightmap::chunk_corner(key)};
+	glm::dvec2 const middle{low + glm::dvec2{size * 0.5}};
+	std::vector<std::size_t> around;
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		if (std::abs(samples[i].position.x - middle.x) <= size * 0.5 + Reach && std::abs(samples[i].position.z - middle.y) <= size * 0.5 + Reach)
+			around.push_back(i);
+	if (around.empty())
+		return;
+	// where the scenery has its own ground, the chunk isn't made: the two would cover each other
+	std::vector<glm::dvec3> probes;
+	for (int iz = 1; iz < 10; ++iz)
+		for (int ix = 1; ix < 10; ++ix)
+			probes.emplace_back(low.x + ix * size / 10.0, profile::elevation(state.line, samples[around.front()].chainage), low.y + iz * size / 10.0);
+	std::vector<char> found;
+	ground_heights(probes, true, &found);
+	if (std::count(found.begin(), found.end(), 1) * 20 > static_cast<long>(probes.size()))
+	{
+		++skipped;
+		return;
+	}
+	// the ground of the chunk: the ground under the nearest point of the route, or the formation there
+	std::vector<float> heights(side * side);
+	for (std::size_t iz = 0; iz < side; ++iz)
+		for (std::size_t ix = 0; ix < side; ++ix)
+		{
+			glm::dvec3 const point{low.x + static_cast<double>(ix) * cellsize, 0.0, low.y + static_cast<double>(iz) * cellsize};
+			auto const best{nearest_sample(samples, around, point)};
+			heights[iz * side + ix] = static_cast<float>(best < state.terrain.size() && std::isfinite(state.terrain[best]) ? state.terrain[best] : profile::elevation(state.line, samples[best].chainage) - Beds[best].first);
+		}
+	auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&low, &cellsize, &cells, &heights, &side](double const X, double const Z) {
+		auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / cellsize), 0, cells))};
+		auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / cellsize), 0, cells))};
+		return heights[iz * side + ix];
+	})};
+	if (false == added)
+		return;
+	works.generated.push_back(key);
+	++made;
+}
+
+std::pair<int, int> editor_mode::profile_generate_ground(std::vector<std::pair<double, double>> const &Beds, double const Reach)
+{
+	auto const &state{m_profile};
+	auto const &samples{state.samples};
+	if (samples.empty() || false == ensure_terrain())
+		return {0, 0};
+	auto const keys{chunks_along(samples, Reach)};
 	int made{0};
 	int skipped{0};
 	for (auto const &key : keys)
 	{
-		if (m_streamer.exists(key))
-			continue;
-		auto const low{heightmap::chunk_corner(key)};
-		glm::dvec2 const middle{low + glm::dvec2{size * 0.5}};
-		std::vector<std::size_t> around;
-		for (std::size_t i = 0; i < samples.size(); ++i)
-			if (std::abs(samples[i].position.x - middle.x) <= size * 0.5 + Reach && std::abs(samples[i].position.z - middle.y) <= size * 0.5 + Reach)
-				around.push_back(i);
-		if (around.empty())
-			continue;
-		// where the scenery has its own ground, the chunk isn't made: the two would cover each other
-		std::vector<glm::dvec3> probes;
-		for (int iz = 1; iz < 10; ++iz)
-			for (int ix = 1; ix < 10; ++ix)
-				probes.emplace_back(low.x + ix * size / 10.0, profile::elevation(state.line, samples[around.front()].chainage), low.y + iz * size / 10.0);
-		std::vector<char> found;
-		ground_heights(probes, true, &found);
-		if (std::count(found.begin(), found.end(), 1) * 20 > static_cast<long>(probes.size()))
-		{
-			++skipped;
-			continue;
-		}
-		// the ground of the chunk: the ground under the nearest point of the route, or the formation there
-		std::vector<float> heights(side * side);
-		for (std::size_t iz = 0; iz < side; ++iz)
-			for (std::size_t ix = 0; ix < side; ++ix)
-			{
-				glm::dvec3 const point{low.x + static_cast<double>(ix) * cellsize, 0.0, low.y + static_cast<double>(iz) * cellsize};
-				auto best{around.front()};
-				auto distance{std::numeric_limits<double>::max()};
-				for (auto const i : around)
-				{
-					auto const d{plan_distance(point, samples[i].position)};
-					if (d < distance)
-					{
-						distance = d;
-						best = i;
-					}
-				}
-				heights[iz * side + ix] = static_cast<float>(best < state.terrain.size() && std::isfinite(state.terrain[best]) ? state.terrain[best] : profile::elevation(state.line, samples[best].chainage) - Beds[best].first);
-			}
-		auto const added{m_streamer.add_chunk(key.first, key.second, m_terrain_spacing, [&low, &cellsize, &cells, &heights, &side](double const X, double const Z) {
-			auto const ix{static_cast<std::size_t>(std::clamp<long>(std::lround((X - low.x) / cellsize), 0, cells))};
-			auto const iz{static_cast<std::size_t>(std::clamp<long>(std::lround((Z - low.y) / cellsize), 0, cells))};
-			return heights[iz * side + ix];
-		})};
-		if (false == added)
-			continue;
-		works.generated.push_back(key);
-		++made;
+		profile_generate_chunk(key, Beds, Reach, made, skipped);
 	}
 	return {made, skipped};
 }
