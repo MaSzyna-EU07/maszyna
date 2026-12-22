@@ -418,7 +418,7 @@ void editorSettings::writeTools(std::ostream &Stream) const
 void editorSettings::writeTopView(std::ostream &Stream) const
 {
 	Stream << "top_tracks " << m_top_tracks << "\n";
-	Stream << "top_rails " << std::hex << (m_top_rails & 0xffffffu) << std::dec << "\n";
+	Stream << std::format("top_rails {:x}\n", m_top_rails & 0xffffffu);
 	Stream << "laying_heights " << heightsName(m_heights) << "\n";
 	for (auto const &layer : m_wms_layers)
 		Stream << "wms_layer " << (layer.visible ? 1 : 0) << ";" << layer.opacity << ";" << encoded(layer.url) << ";" << encoded(layer.layers) << ";" << encoded(layer.title) << ";" << encoded(layer.terms) << "\n";
