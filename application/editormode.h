@@ -2723,6 +2723,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_straight_curves();
 	void render_straight_values(editor_track::straight const &line);
 	struct slip_movers;
+	struct double_laying;
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;

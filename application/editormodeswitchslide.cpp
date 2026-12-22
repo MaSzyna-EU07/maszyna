@@ -601,6 +601,92 @@ bool editor_mode::double_room(double_switch const &Set, double &Low, double &Hig
 	return true;
 }
 
+// a double switch laid by new paths: its two switches with what they join
+struct editor_mode::double_laying
+{
+	struct outer_end
+	{
+		TTrack *track{nullptr};
+		switch_end_move move;
+	};
+	std::vector<outer_end> ends;
+	std::array<TTrack *, 2> switches{};
+	std::array<std::vector<editor_track::joint>, 2> joints;
+	std::array<std::vector<glm::dvec3>, 2> positions;
+	std::array<std::vector<bool>, 2> handled;
+	std::array<std::vector<switch_branch>, 2> branches;
+
+	// the ends of the set moved along its straight, in the order they're to be moved; false where there's no room for one
+	bool find_ends(double_switch const &Set, std::vector<segment_data> const &Paths, editor_track::straight_axis const &axis, bool const online, std::pair<double, double> const &room, double const offset, std::string &Status)
+	{
+		auto const outer = [this, &axis, online, &room, offset, &Status](TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, bool const Atstart) {
+			if (false == online || glm::distance(From, To) < 0.005 || axis.lateral(To) > offset)
+				return true;
+			auto const target{axis.along(To)};
+			if (target < room.first - 0.01 || target > room.second + 0.01)
+			{
+				Status = STR_C("The switch would run into another switch or past the end of the straight");
+				return false;
+			}
+			ends.emplace_back(outer_end{&Track, {From, To, Atstart ? axis.along(From) - target : target - axis.along(From)}});
+			return true;
+		};
+		if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true) ||
+		    false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
+			return false;
+		std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
+		return true;
+	}
+
+	void collect(double_switch const &Set)
+	{
+		for (std::size_t k = 0; k < 2; ++k)
+		{
+			joints[k] = editor_track::joints(*switches[k]);
+			for (auto const &joint : joints[k])
+			{
+				positions[k].push_back(editor_track::point_position(*switches[k], joint.own));
+				handled[k].push_back(joint.other == Set.link || joint.other == Set.first || joint.other == Set.second);
+			}
+		}
+	}
+
+	// the joints where the end was go to the track laid up to its new place
+	void leave(glm::dvec3 const &from)
+	{
+		for (std::size_t k = 0; k < 2; ++k)
+			for (std::size_t i = 0; i < joints[k].size(); ++i)
+				if (glm::distance(positions[k][i], from) < geometry::same_point)
+					handled[k][i] = true;
+	}
+
+	// the lines leaving the switches off their straight, planned for the paths laid; what they tell the user
+	std::string plan_branches(editor_mode const &mode)
+	{
+		std::string notes;
+		for (std::size_t k = 0; k < 2; ++k)
+		{
+			auto const note{mode.plan_switch_branches(*switches[k], joints[k], branches[k], handled[k])};
+			if (false == note.empty())
+				notes += (notes.empty() ? "" : "\n") + note;
+		}
+		return notes;
+	}
+
+	// the tracks joined again; the names of the ones too far
+	std::string rejoin(editor_track::edit &edit) const
+	{
+		std::string loose;
+		for (std::size_t k = 0; k < 2; ++k)
+		{
+			auto const left{switch_rejoin(*switches[k], joints[k], handled[k], edit)};
+			if (false == left.empty())
+				loose += (loose.empty() ? "" : ", ") + left;
+		}
+		return loose;
+	}
+};
+
 bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segment_data> const &Paths, std::string &Status)
 {
 	auto const axis{editor_track::main_axis(*Set.first)};
@@ -616,56 +702,22 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 		Status = reason;
 		return false;
 	}
-	struct outer_end
-	{
-		TTrack *track{nullptr};
-		switch_end_move move;
-	};
-	std::vector<outer_end> ends;
-	auto const outer = [&](TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, bool const Atstart) {
-		if (false == online || glm::distance(From, To) < 0.005 || axis->lateral(To) > m_straights.tolerance.offset)
-			return true;
-		auto const target{axis->along(To)};
-		if (target < low - 0.01 || target > high + 0.01)
-		{
-			Status = STR_C("The switch would run into another switch or past the end of the straight");
-			return false;
-		}
-		ends.emplace_back(outer_end{&Track, {From, To, Atstart ? axis->along(From) - target : target - axis->along(From)}});
-		return true;
-	};
-	if (false == outer(*Set.first, Set.first->m_paths.front().points[segment_data::point::start], Paths[0].points[segment_data::point::start], true) ||
-	    false == outer(*Set.second, Set.second->m_paths.front().points[segment_data::point::end], Paths[2].points[segment_data::point::end], false))
+	double_laying laying{};
+	if (false == laying.find_ends(Set, Paths, *axis, online, {low, high}, m_straights.tolerance.offset, Status))
 		return false;
-	std::ranges::stable_sort(ends, [](outer_end const &A, outer_end const &B) { return A.move.shift > B.move.shift; });
-	std::array<TTrack *, 2> const switches{Set.first, Set.second};
-	std::array<std::vector<editor_track::joint>, 2> joints;
-	std::array<std::vector<glm::dvec3>, 2> positions;
-	std::array<std::vector<bool>, 2> handled;
-	for (std::size_t k = 0; k < 2; ++k)
-	{
-		joints[k] = editor_track::joints(*switches[k]);
-		for (auto const &joint : joints[k])
-		{
-			positions[k].push_back(editor_track::point_position(*switches[k], joint.own));
-			handled[k].push_back(joint.other == Set.link || joint.other == Set.first || joint.other == Set.second);
-		}
-	}
+	laying.switches = {Set.first, Set.second};
+	laying.collect(Set);
 	auto const joint{Set.first->m_paths.front().points[segment_data::point::end]};
 	auto const &link{Set.link->m_paths.front()};
 	bool const reversed{glm::distance(link.points[segment_data::point::start], joint) > glm::distance(link.points[segment_data::point::end], joint)};
-	std::array<std::vector<switch_branch>, 2> branches;
 	for (std::size_t k = 0; k < 2; ++k)
-		branches[k] = switch_branches(*switches[k], joints[k], {Set.first, Set.link, Set.second});
+		laying.branches[k] = switch_branches(*laying.switches[k], laying.joints[k], {Set.first, Set.link, Set.second});
 	editor_track::edit edit;
 	for (auto *track : {Set.first, Set.link, Set.second})
 		edit.capture(*track);
-	for (auto const &end : ends)
+	for (auto const &end : laying.ends)
 	{
-		for (std::size_t k = 0; k < 2; ++k)
-			for (std::size_t i = 0; i < joints[k].size(); ++i)
-				if (glm::distance(positions[k][i], end.move.from) < geometry::same_point)
-					handled[k][i] = true;
+		laying.leave(end.move.from);
 		auto const line{editor_track::find_straight(*end.track, m_straights.tolerance)};
 		if (false == switch_vacate(*end.track, end.move.from, end.move.to, end.move.shift, line, edit, Status))
 			return false;
@@ -673,22 +725,10 @@ bool editor_mode::move_double_paths(double_switch const &Set, std::vector<segmen
 	Set.first->m_paths.assign(Paths.begin(), Paths.begin() + 2);
 	Set.second->m_paths.assign(Paths.begin() + 2, Paths.begin() + 4);
 	Set.link->m_paths = {reversed ? geometry::reversed(Paths[4]) : Paths[4]};
-	std::string notes;
-	for (std::size_t k = 0; k < 2; ++k)
-	{
-		auto const note{plan_switch_branches(*switches[k], joints[k], branches[k], handled[k])};
-		if (false == note.empty())
-			notes += (notes.empty() ? "" : "\n") + note;
-	}
-	std::string loose;
-	for (std::size_t k = 0; k < 2; ++k)
-	{
-		auto const left{switch_rejoin(*switches[k], joints[k], handled[k], edit)};
-		if (false == left.empty())
-			loose += (loose.empty() ? "" : ", ") + left;
-	}
+	auto const notes{laying.plan_branches(*this)};
+	auto const loose{laying.rejoin(edit)};
 	editor_track::commit(edit.changed);
-	for (auto const &set : branches)
+	for (auto const &set : laying.branches)
 		for (auto const &branch : set)
 			lay_switch_branch(branch, edit);
 	push_track_snapshot(std::move(edit.states), std::move(edit.created), std::move(edit.removed));
