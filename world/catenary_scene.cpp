@@ -5132,27 +5132,27 @@ rope_beside_holder( scene_chain const &Chain, std::size_t const Position, std::s
     auto const point { outer + ( Chain.data.anchor_start.empty() ? 0 : 1 ) };
     if( point < 0 || point >= static_cast<long>( chain_points( Chain ) ) ) { return false; }
     std::array<double, 3> wire { 0.0, 0.0, 0.0 };
-    std::array<double, 3> far { 0.0, 0.0, 0.0 };
+    std::array<double, 3> ropenext { 0.0, 0.0, 0.0 };
     if( outer >= 0 && outer < static_cast<long>( names.size() ) ) {
         // punkt liny jego wysięgnika wprost (nie przez raw_point: dwa takie słupy obok siebie pytałyby się nawzajem)
         auto const index { suspension_named( Chain.file, rope_holder( Chain, static_cast<std::size_t>( outer ) ) ) };
         if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
-        rope_of( Suspensions[ index ].data, far.data() );
+        rope_of( Suspensions[ index ].data, ropenext.data() );
         std::ranges::copy( Suspensions[ index ].data.at, wire.begin() );
     }
     else {
         bool anchored;
         bool wireknown;
-        if( bool ropeknown; false == raw_point( Chain, static_cast<std::size_t>( point ), wire.data(), far.data(), anchored, wireknown, ropeknown ) ) { return false; }
+        if( bool ropeknown; false == raw_point( Chain, static_cast<std::size_t>( point ), wire.data(), ropenext.data(), anchored, wireknown, ropeknown ) ) { return false; }
     }
-    early_messenger_point( Chain, static_cast<std::size_t>( point ), wire.data(), far.data() );
-    std::array<double, 3> near;
-    rope_of( holding.data, near.data() );
-    glm::dvec2 const way { far[ 0 ] - near[ 0 ], far[ 2 ] - near[ 2 ] };
+    early_messenger_point( Chain, static_cast<std::size_t>( point ), wire.data(), ropenext.data() );
+    std::array<double, 3> ropehere;
+    rope_of( holding.data, ropehere.data() );
+    glm::dvec2 const way { ropenext[ 0 ] - ropehere[ 0 ], ropenext[ 2 ] - ropehere[ 2 ] };
     auto const own { suspension_named( Chain.file, names[ Position ] ) };
     auto const &at { Suspensions[ own ].data.at };
-    auto const t { std::clamp( glm::dot( glm::dvec2 { at[ 0 ] - near[ 0 ], at[ 2 ] - near[ 2 ] }, way ) / std::max( glm::dot( way, way ), 1e-9 ), 0.0, 1.0 ) };
-    for( std::size_t i = 0; i < 3; ++i ) { Rope[ i ] = near[ i ] + ( far[ i ] - near[ i ] ) * t; }
+    auto const t { std::clamp( glm::dot( glm::dvec2 { at[ 0 ] - ropehere[ 0 ], at[ 2 ] - ropehere[ 2 ] }, way ) / std::max( glm::dot( way, way ), 1e-9 ), 0.0, 1.0 ) };
+    for( std::size_t i = 0; i < 3; ++i ) { Rope[ i ] = ropehere[ i ] + ( ropenext[ i ] - ropehere[ i ] ) * t; }
     return true;
 }
 
