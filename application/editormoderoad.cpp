@@ -3579,215 +3579,297 @@ void editor_mode::render_road_selection()
 		gesture_rows({{"LMB", "a road piece, a junction, a point where pieces meet, a level crossing or a traffic point"}});
 }
 
-void editor_mode::draw_road_overlay() const
+// what the road tools draw over the view
+struct editor_mode::road_overlay
 {
-	auto const &tool{m_roadtool};
-	if (false == tool.lanes && false == tool.window)
-		return;
+	explicit road_overlay(editor_mode const &Editor) : editor{Editor} {}
 
-	road_screen_projection projection;
-	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
-	glm::dvec3 const camera{Global.pCamera.Pos};
 	// pieces of a line needed to draw a path: one for a straight, more the longer a bend is and the nearer it is
-	auto const pieces = [&camera](segment_data const &Path, glm::dvec3 const &Location) {
-		auto const locationDistance{glm::distance(Location, camera)};
-		auto const length{glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end])};
-		return std::clamp(static_cast<int>(length / (locationDistance < 100.0 ? 3.0 : locationDistance < 300.0 ? 8.0 : 20.0)), 2, 12);
-	};
-	auto const drawpath = [&](segment_data const &Path, ImU32 const Color, float const Thickness, int const Samples) {
-		auto previous{path_point(Path, 0.0)};
-		for (int i = 1; i <= Samples; ++i)
-		{
-			auto const next{path_point(Path, static_cast<double>(i) / Samples)};
-			projection.line(drawlist, previous, next, Color, Thickness);
-			previous = next;
-		}
-	};
+	int pieces(segment_data const &Path, glm::dvec3 const &Location) const;
+	void drawpath(segment_data const &Path, ImU32 const Color, float const Thickness, int const Samples) const;
+	// outline of a road piece: its axis and the edges of its surface
+	void drawroad(road_node::state const &State, ImU32 const Color) const;
+	void drawpoint(glm::dvec3 const &Point, ImU32 const Color, float const Radius, bool const Filled) const;
+	// outline of a junction: the edge of its surface, with the ends of the roads it's made for
+	void drawjunction(junction_node::state const &State, ImU32 const Color) const;
+	// a circle lying on the ground
+	void drawring(glm::dvec3 const &Centre, double const Radius, ImU32 const Color) const;
+	void drawlabel(glm::dvec3 const &Point, ImU32 const Color, char const *Text) const;
+	// a level crossing or a traffic point. Point: the node it's drawn for, nullptr for one which isn't made yet
+	void drawmarker(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color) const;
+	void drawcrossing(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color, bool const Labelled) const;
+	ImU32 marker_color(roadpoint_node const &Point) const;
 
 	// lanes, as the vehicles see them: a line for each, with an arrow pointing where the traffic goes
-	if (tool.lanes)
+	void draw_lanes();
+	void draw_road_lanes(road_node const &Road, double const Distance) const;
+	// Slot: twice the number of the lane, with 1 added for its path at the end of the axis
+	void draw_road_lane(road_node const &Road, std::size_t const Slot, double const Distance) const;
+	void draw_markers() const;
+	void draw_selection() const;
+
+	// what the tools show at the cursor, along with the hint for them
+	void draw_roundabout();
+	void draw_building();
+	void draw_starting();
+	void draw_placing();
+	void draw_picking();
+	// the pieces as they'd go with the dragged point let go here
+	void draw_dragging() const;
+	// where the lifted points go: a line up or down to each, and the change by the cursor
+	void draw_lifting() const;
+	char const *building_hint() const;
+	std::string picking_hint() const;
+	void draw_hint() const;
+
+	editor_mode const &editor;
+	road_tool const &tool{editor.m_roadtool};
+	road_screen_projection projection;
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 camera{Global.pCamera.Pos};
+	std::string hint;
+};
+
+int editor_mode::road_overlay::pieces(segment_data const &Path, glm::dvec3 const &Location) const
+{
+	auto const locationDistance{glm::distance(Location, camera)};
+	auto const length{glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end])};
+	auto step{20.0};
+	if (locationDistance < 100.0)
+		step = 3.0;
+	else if (locationDistance < 300.0)
+		step = 8.0;
+	return std::clamp(static_cast<int>(length / step), 2, 12);
+}
+
+void editor_mode::road_overlay::drawpath(segment_data const &Path, ImU32 const Color, float const Thickness, int const Samples) const
+{
+	auto previous{path_point(Path, 0.0)};
+	for (int i = 1; i <= Samples; ++i)
 	{
-		projection.limit = road_screen_projection::kLaneVertexLimit;
-		for (auto const *road : simulation::Roads.sequence())
-		{
-			if (road == nullptr || road->m_editorremoved)
-				continue;
-			auto const roadDistance{glm::distance(road->location(), camera)};
-			if (roadDistance > kLaneRange + 0.5 * glm::distance(road->definition().axis.points[segment_data::point::start], road->definition().axis.points[segment_data::point::end]))
-				continue;
-			if (false == projection.room(drawlist))
-				break;
-			auto const against{static_cast<std::size_t>(road->definition().backward)};
-			// a lane of a piece which gains or loses lanes is a path at each end of the piece; the ways between these are drawn below
-			auto const lanecount{road->definition().lanes.size()};
-			for (std::size_t slot = 0; slot < 2 * lanecount; ++slot)
-			{
-				auto const lane{slot / 2};
-				auto const *track{road->lane_track(lane, static_cast<int>(slot % 2))};
-				if (track == nullptr || track->m_paths.empty() || (slot % 2 == 1 && track == road->lane_track(lane, 0)))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const color{lane >= against ? kForwardColor : kBackwardColor};
-				drawpath(path, color, 2.0f, is_curved(path) ? pieces(path, road->location()) : 1);
-				if (roadDistance > 300.0 || road->definition().changing())
-					continue;
-				auto const middle{path_point(path, 0.5)};
-				auto direction{path_point(path, 0.52) - middle};
-				if (glm::length(direction) < 1e-6)
-					continue;
-				direction = glm::normalize(direction);
-				glm::dvec3 const across{direction.z, 0.0, -direction.x};
-				auto const tip{middle + direction * 1.2};
-				projection.line(drawlist, tip, middle - direction * 0.6 + across * 0.6, color, 2.0f);
-				projection.line(drawlist, tip, middle - direction * 0.6 - across * 0.6, color, 2.0f);
-			}
-			for (auto const *turn : road->turns())
-			{
-				if (turn != nullptr && false == turn->m_paths.empty() && roadDistance < 300.0)
-					drawpath(turn->m_paths.front(), kTurnColor, 1.5f, 8);
-			}
-			// ways from the lanes at one end to the lanes at the other
-			for (auto const &way : road->ways())
-				drawpath(way, kWayColor, 1.5f, pieces(way, road->location()));
-		}
-		// ways through the junctions
-		for (auto const *junction : simulation::Junctions.sequence())
-		{
-			if (junction == nullptr || junction->m_editorremoved || glm::distance(junction->location(), camera) > kLaneRange)
-				continue;
-			for (auto const &way : junction->movements())
-				drawpath(way, kWayColor, 1.5f, pieces(way, junction->location()));
-		}
-		projection.limit = road_screen_projection::kVertexLimit;
+		auto const next{path_point(Path, static_cast<double>(i) / Samples)};
+		projection.line(drawlist, previous, next, Color, Thickness);
+		previous = next;
 	}
-	if (false == tool.window)
+}
+
+void editor_mode::road_overlay::draw_road_lane(road_node const &Road, std::size_t const Slot, double const Distance) const
+{
+	auto const against{static_cast<std::size_t>(Road.definition().backward)};
+	auto const lane{Slot / 2};
+	auto const *track{Road.lane_track(lane, static_cast<int>(Slot % 2))};
+	if (track == nullptr || track->m_paths.empty() || (Slot % 2 == 1 && track == Road.lane_track(lane, 0)))
 		return;
+	auto const &path{track->m_paths.front()};
+	auto const color{lane >= against ? kForwardColor : kBackwardColor};
+	drawpath(path, color, 2.0f, is_curved(path) ? pieces(path, Road.location()) : 1);
+	if (Distance > 300.0 || Road.definition().changing())
+		return;
+	auto const middle{path_point(path, 0.5)};
+	auto direction{path_point(path, 0.52) - middle};
+	if (glm::length(direction) < 1e-6)
+		return;
+	direction = glm::normalize(direction);
+	glm::dvec3 const across{direction.z, 0.0, -direction.x};
+	auto const tip{middle + direction * 1.2};
+	projection.line(drawlist, tip, middle - direction * 0.6 + across * 0.6, color, 2.0f);
+	projection.line(drawlist, tip, middle - direction * 0.6 - across * 0.6, color, 2.0f);
+}
 
-	// outline of a road piece: its axis and the edges of its surface
-	auto const drawroad = [&](road_node::state const &State, ImU32 const Color) {
-		auto const samples{is_curved(State.axis) || State.taper[0] != State.taper[1] ? pieces(State.axis, State.axis.points[segment_data::point::start]) : 1};
-		drawpath(State.axis, Color, 3.0f, samples);
-		std::array<glm::dvec3, 2> previous;
-		for (int i = 0; i <= samples; ++i)
-		{
-			auto const t{static_cast<double>(i) / samples};
-			auto const position{path_point(State.axis, t)};
-			auto const tangent{path_direction(State.axis, t)};
-			glm::dvec3 across{tangent.z, 0.0, -tangent.x};
-			if (glm::length(across) > 1e-6)
-				across = glm::normalize(across);
-			auto const halfwidth{0.5 * State.span(t)};
-			std::array<glm::dvec3, 2> const edges{position + across * halfwidth, position - across * halfwidth};
-			if (i > 0)
-			{
-				projection.line(drawlist, previous[0], edges[0], Color, 1.5f);
-				projection.line(drawlist, previous[1], edges[1], Color, 1.5f);
-			}
-			previous[0] = edges[0];
-			previous[1] = edges[1];
-		}
-	};
-	auto const drawpoint = [&](glm::dvec3 const &Point, ImU32 const Color, float const Radius, bool const Filled) {
-		ImVec2 screen;
-		if (false == projection.room(drawlist) || false == projection.project(Point, screen) || projection.outside(screen, screen))
-			return;
-		if (Filled)
-			drawlist->AddCircleFilled(screen, Radius, Color);
-		else
-			drawlist->AddCircle(screen, Radius, Color, 20, 3.0f);
-	};
+void editor_mode::road_overlay::draw_road_lanes(road_node const &Road, double const Distance) const
+{
+	// a lane of a piece which gains or loses lanes is a path at each end of the piece; the ways between these are drawn below
+	auto const lanecount{Road.definition().lanes.size()};
+	for (std::size_t slot = 0; slot < 2 * lanecount; ++slot)
+		draw_road_lane(Road, slot, Distance);
+	for (auto const *turn : Road.turns())
+	{
+		if (turn != nullptr && false == turn->m_paths.empty() && Distance < 300.0)
+			drawpath(turn->m_paths.front(), kTurnColor, 1.5f, 8);
+	}
+	// ways from the lanes at one end to the lanes at the other
+	for (auto const &way : Road.ways())
+		drawpath(way, kWayColor, 1.5f, pieces(way, Road.location()));
+}
 
-	// outline of a junction: the edge of its surface, with the ends of the roads it's made for
-	auto const drawjunction = [&](junction_node::state const &State, ImU32 const Color) {
-		auto const outline{State.outline()};
-		for (std::size_t i = 0; i < outline.size(); ++i)
-			projection.line(drawlist, outline[i], outline[(i + 1) % outline.size()], Color, 2.0f);
-		for (auto const &arm : State.arms)
-			drawpoint(arm.position, Color, 5.0f, true);
-	};
+void editor_mode::road_overlay::draw_lanes()
+{
+	projection.limit = road_screen_projection::kLaneVertexLimit;
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+			continue;
+		auto const roadDistance{glm::distance(road->location(), camera)};
+		if (roadDistance > kLaneRange + 0.5 * glm::distance(road->definition().axis.points[segment_data::point::start], road->definition().axis.points[segment_data::point::end]))
+			continue;
+		if (false == projection.room(drawlist))
+			break;
+		draw_road_lanes(*road, roadDistance);
+	}
+	// ways through the junctions
+	for (auto const *junction : simulation::Junctions.sequence())
+	{
+		if (junction == nullptr || junction->m_editorremoved || glm::distance(junction->location(), camera) > kLaneRange)
+			continue;
+		for (auto const &way : junction->movements())
+			drawpath(way, kWayColor, 1.5f, pieces(way, junction->location()));
+	}
+	projection.limit = road_screen_projection::kVertexLimit;
+}
 
-	// a circle lying on the ground
-	auto const drawring = [&](glm::dvec3 const &Centre, double const Radius, ImU32 const Color) {
-		int const segmentCount{24};
-		glm::dvec3 previous{Centre + glm::dvec3{Radius, 0.0, 0.0}};
-		for (int i = 1; i <= segmentCount; ++i)
+void editor_mode::road_overlay::drawroad(road_node::state const &State, ImU32 const Color) const
+{
+	auto const samples{is_curved(State.axis) || State.taper[0] != State.taper[1] ? pieces(State.axis, State.axis.points[segment_data::point::start]) : 1};
+	drawpath(State.axis, Color, 3.0f, samples);
+	std::array<glm::dvec3, 2> previous;
+	for (int i = 0; i <= samples; ++i)
+	{
+		auto const t{static_cast<double>(i) / samples};
+		auto const position{path_point(State.axis, t)};
+		auto const tangent{path_direction(State.axis, t)};
+		glm::dvec3 across{tangent.z, 0.0, -tangent.x};
+		if (glm::length(across) > 1e-6)
+			across = glm::normalize(across);
+		auto const halfwidth{0.5 * State.span(t)};
+		std::array<glm::dvec3, 2> const edges{position + across * halfwidth, position - across * halfwidth};
+		if (i > 0)
 		{
-			auto const angle{kFullTurn * i / segmentCount};
-			glm::dvec3 const next{Centre + glm::dvec3{Radius * std::cos(angle), 0.0, Radius * std::sin(angle)}};
-			projection.line(drawlist, previous, next, Color, 2.0f);
-			previous = next;
+			projection.line(drawlist, previous[0], edges[0], Color, 1.5f);
+			projection.line(drawlist, previous[1], edges[1], Color, 1.5f);
 		}
-	};
-	auto const drawlabel = [&](glm::dvec3 const &Point, ImU32 const Color, char const *Text) {
-		ImVec2 screen;
-		if (false == projection.room(drawlist) || false == projection.project(Point, screen) || projection.outside(screen, screen))
-			return;
-		drawlist->AddText(ImVec2(screen.x + 14.0f, screen.y - 8.0f), Color, Text);
-	};
-	// a level crossing or a traffic point. Point: the node it's drawn for, nullptr for one which isn't made yet
-	auto const drawmarker = [&](roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color) {
-		drawpoint(State.position, Color, 6.0f, true);
-		auto const labelled{glm::distance(State.position, camera) < 200.0};
-		switch (State.kind)
+		previous[0] = edges[0];
+		previous[1] = edges[1];
+	}
+}
+
+void editor_mode::road_overlay::drawpoint(glm::dvec3 const &Point, ImU32 const Color, float const Radius, bool const Filled) const
+{
+	ImVec2 screen;
+	if (false == projection.room(drawlist) || false == projection.project(Point, screen) || projection.outside(screen, screen))
+		return;
+	if (Filled)
+		drawlist->AddCircleFilled(screen, Radius, Color);
+	else
+		drawlist->AddCircle(screen, Radius, Color, 20, 3.0f);
+}
+
+void editor_mode::road_overlay::drawjunction(junction_node::state const &State, ImU32 const Color) const
+{
+	auto const outline{State.outline()};
+	for (std::size_t i = 0; i < outline.size(); ++i)
+		projection.line(drawlist, outline[i], outline[(i + 1) % outline.size()], Color, 2.0f);
+	for (auto const &arm : State.arms)
+		drawpoint(arm.position, Color, 5.0f, true);
+}
+
+void editor_mode::road_overlay::drawring(glm::dvec3 const &Centre, double const Radius, ImU32 const Color) const
+{
+	int const segmentCount{24};
+	glm::dvec3 previous{Centre + glm::dvec3{Radius, 0.0, 0.0}};
+	for (int i = 1; i <= segmentCount; ++i)
+	{
+		auto const angle{kFullTurn * i / segmentCount};
+		glm::dvec3 const next{Centre + glm::dvec3{Radius * std::cos(angle), 0.0, Radius * std::sin(angle)}};
+		projection.line(drawlist, previous, next, Color, 2.0f);
+		previous = next;
+	}
+}
+
+void editor_mode::road_overlay::drawlabel(glm::dvec3 const &Point, ImU32 const Color, char const *Text) const
+{
+	ImVec2 screen;
+	if (false == projection.room(drawlist) || false == projection.project(Point, screen) || projection.outside(screen, screen))
+		return;
+	drawlist->AddText(ImVec2(screen.x + 14.0f, screen.y - 8.0f), Color, Text);
+}
+
+void editor_mode::road_overlay::drawcrossing(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color, bool const Labelled) const
+{
+	// the tracks within the circle are the ones it's closed for, the lines are where the vehicles stop
+	drawring(State.position, State.clearance, Color);
+	auto const closed{Point != nullptr && Point->closed()};
+	if (Point != nullptr)
+	{
+		for (auto const &stop : Point->stops())
 		{
-		case roadpoint_node::kind_type::crossing:
-		{
-			// the tracks within the circle are the ones it's closed for, the lines are where the vehicles stop
-			drawring(State.position, State.clearance, Color);
-			auto const closed{Point != nullptr && Point->closed()};
-			if (Point != nullptr)
-			{
-				for (auto const &stop : Point->stops())
-				{
-					glm::dvec3 across{stop.direction.z, 0.0, -stop.direction.x};
-					if (glm::length(across) < 1e-6)
-						continue;
-					across = glm::normalize(across) * (0.5 * stop.width);
-					projection.line(drawlist, stop.position - across, stop.position + across, closed ? kRefusedColor : Color, 4.0f);
-				}
-			}
-			if (labelled)
-				drawlabel(State.position, Color, closed ? STR_C("crossing, closed") : STR_C("crossing"));
-			break;
+			glm::dvec3 across{stop.direction.z, 0.0, -stop.direction.x};
+			if (glm::length(across) < 1e-6)
+				continue;
+			across = glm::normalize(across) * (0.5 * stop.width);
+			projection.line(drawlist, stop.position - across, stop.position + across, closed ? kRefusedColor : Color, 4.0f);
 		}
-		case roadpoint_node::kind_type::spawn:
-		{
-			drawpoint(State.position, Color, 11.0f, false);
-			if (labelled)
-				drawlabel(State.position, Color, STR_C("spawn"));
-			break;
-		}
-		case roadpoint_node::kind_type::despawn:
-		{
-			drawring(State.position, State.radius, Color);
-			if (labelled)
-				drawlabel(State.position, Color, STR_C("removal"));
-			break;
-		}
-		case roadpoint_node::kind_type::crosswalk:
-		{
-			drawpoint(State.position, Color, 11.0f, false);
-			if (labelled)
-				drawlabel(State.position, Color, STR_C("pedestrians"));
-			break;
-		}
-		}
-	};
+	}
+	if (Labelled)
+		drawlabel(State.position, Color, closed ? STR_C("crossing, closed") : STR_C("crossing"));
+}
+
+void editor_mode::road_overlay::drawmarker(roadpoint_node::state const &State, roadpoint_node const *Point, ImU32 const Color) const
+{
+	drawpoint(State.position, Color, 6.0f, true);
+	auto const labelled{glm::distance(State.position, camera) < 200.0};
+	switch (State.kind)
+	{
+	case roadpoint_node::kind_type::crossing:
+	{
+		drawcrossing(State, Point, Color, labelled);
+		break;
+	}
+	case roadpoint_node::kind_type::spawn:
+	{
+		drawpoint(State.position, Color, 11.0f, false);
+		if (labelled)
+			drawlabel(State.position, Color, STR_C("spawn"));
+		break;
+	}
+	case roadpoint_node::kind_type::despawn:
+	{
+		drawring(State.position, State.radius, Color);
+		if (labelled)
+			drawlabel(State.position, Color, STR_C("removal"));
+		break;
+	}
+	case roadpoint_node::kind_type::crosswalk:
+	{
+		drawpoint(State.position, Color, 11.0f, false);
+		if (labelled)
+			drawlabel(State.position, Color, STR_C("pedestrians"));
+		break;
+	}
+	}
+}
+
+ImU32 editor_mode::road_overlay::marker_color(roadpoint_node const &Point) const
+{
+	using enum roadpoint_node::kind_type;
+	if (&Point == tool.marker)
+		return kSelectedColor;
+	switch (Point.definition().kind)
+	{
+	case spawn:
+		return kSpawnColor;
+	case despawn:
+		return kDespawnColor;
+	case crosswalk:
+		return kCrosswalkColor;
+	default:
+		return kCrossingColor;
+	}
+}
+
+void editor_mode::road_overlay::draw_markers() const
+{
 	for (auto const *point : simulation::Roadpoints.sequence())
 	{
 		if (point == nullptr || point->m_editorremoved || glm::distance(point->location(), camera) > kPointRange)
 			continue;
-		auto const kind{point->definition().kind};
-		drawmarker(point->definition(), point,
-		           point == tool.marker                         ? kSelectedColor :
-		           kind == roadpoint_node::kind_type::spawn     ? kSpawnColor :
-		           kind == roadpoint_node::kind_type::despawn   ? kDespawnColor :
-		           kind == roadpoint_node::kind_type::crosswalk ? kCrosswalkColor :
-		                                                          kCrossingColor);
+		drawmarker(point->definition(), point, marker_color(*point));
 		if (point == tool.marker)
 			drawpoint(point->definition().position, kSelectedColor, 15.0f, false);
 	}
+}
 
+void editor_mode::road_overlay::draw_selection() const
+{
 	if (tool.selected != nullptr && false == tool.selected->m_editorremoved)
 	{
 		auto const &state{tool.selected->definition()};
@@ -3803,153 +3885,211 @@ void editor_mode::draw_road_overlay() const
 		for (std::size_t arm = 0; arm < arms.size(); ++arm)
 			drawlabel(arms[arm].position, kSelectedColor, std::to_string(arm + 1).c_str());
 	}
+}
 
-	std::string hint;
-	if (tool.tool == 1 && tool.ring)
+void editor_mode::road_overlay::draw_roundabout()
+{
+	// the road going around, as wide as its lanes
+	auto layout{tool.settings};
+	layout.backward = 0;
+	layout.forward = std::max(1, layout.forward);
+	layout.lanes.clear();
+	layout.normalize();
+	auto const centre{tool.mouse + glm::dvec3{0.0, tool.offset, 0.0}};
+	drawring(centre, tool.ringradius + 0.5 * layout.width(), kPreviewColor);
+	drawring(centre, std::max(0.0, tool.ringradius - 0.5 * layout.width()), kPreviewColor);
+	hint = STR_C("LMB: put a roundabout here");
+}
+
+char const *editor_mode::road_overlay::building_hint() const
+{
+	if (tool.branchroad != nullptr)
+		return STR_C("LMB: lead the road out to the cursor, with a junction where it leaves   Esc: give up");
+	if (tool.branchjunction != nullptr)
+		return STR_C("LMB: lead the road out to the cursor, as another road of the junction   Esc: give up");
+	return STR_C("LMB: build up to the cursor   Ctrl: straight ahead   Alt: a gentle arc, not straightened   Esc: finish   Ctrl+Z: undo the last piece");
+}
+
+void editor_mode::road_overlay::draw_building()
+{
+	auto const &plan{tool.plan};
+	drawpoint(tool.point, kPreviewColor, 6.0f, true);
+	if (plan.pieces.empty())
 	{
-		// the road going around, as wide as its lanes
-		auto layout{tool.settings};
-		layout.backward = 0;
-		layout.forward = std::max(1, layout.forward);
-		layout.lanes.clear();
-		layout.normalize();
-		auto const centre{tool.mouse + glm::dvec3{0.0, tool.offset, 0.0}};
-		drawring(centre, tool.ringradius + 0.5 * layout.width(), kPreviewColor);
-		drawring(centre, std::max(0.0, tool.ringradius - 0.5 * layout.width()), kPreviewColor);
-		hint = STR_C("LMB: put a roundabout here");
-	}
-	else if (tool.tool == 1)
-	{
-		if (tool.chain)
-		{
-			auto const &plan{tool.plan};
-			drawpoint(tool.point, kPreviewColor, 6.0f, true);
-			if (plan.pieces.empty())
-			{
-				projection.line(drawlist, tool.point, tool.mouse, kRefusedColor, 2.0f);
-				hint = STR(plan.error) + "   ";
-			}
-			else
-			{
-				// junctions the road would start or end with
-				if (plan.hasstart)
-					drawjunction(plan.start.layout, kPreviewColor);
-				if (plan.hasend)
-					drawjunction(plan.end.layout, kPreviewColor);
-			}
-			for (auto const &piece : plan.pieces)
-			{
-				auto state{tool.settings};
-				state.axis = piece;
-				drawroad(state, kPreviewColor);
-			}
-			if (plan.snap.valid())
-				drawpoint(plan.snap.position, kSnapColor, 14.0f, false);
-			hint += (tool.branchroad != nullptr ? STR_C("LMB: lead the road out to the cursor, with a junction where it leaves   Esc: give up") :
-			         tool.branchjunction != nullptr ? STR_C("LMB: lead the road out to the cursor, as another road of the junction   Esc: give up") :
-			                                          STR_C("LMB: build up to the cursor   Ctrl: straight ahead   Alt: a gentle arc, not straightened   Esc: finish   Ctrl+Z: undo the last piece"));
-		}
-		else
-		{
-			auto const end{editor_road::find_end(tool.mouse, kSnapRadius)};
-			if (end.valid())
-			{
-				drawpoint(end.position, kSnapColor, 14.0f, false);
-				hint = STR_C("LMB: carry on from this end");
-			}
-			else if (tool.hashover)
-			{
-				drawpoint(tool.hover, kSnapColor, 5.0f, true);
-				drawpoint(tool.hover, kSnapColor, 14.0f, false);
-				hint = STR_C("LMB: lead a road out of here, with a junction");
-			}
-			else
-			{
-				hint = STR_C("LMB: set where the road starts; on a loose end of a road to carry it on, on the side of a road or on a junction to lead a road out of it");
-			}
-		}
-	}
-	else if (tool.tool == 2)
-	{
-		if (tool.hastarget)
-		{
-			drawmarker(tool.target, nullptr, kPreviewColor);
-			if (glm::length(tool.targetdirection) > 1e-6)
-			{
-				// the way the traffic goes on the lane
-				auto const direction{glm::normalize(tool.targetdirection)};
-				glm::dvec3 const across{direction.z, 0.0, -direction.x};
-				auto const tip{tool.target.position + direction * 5.0};
-				projection.line(drawlist, tool.target.position, tip, kPreviewColor, 2.0f);
-				projection.line(drawlist, tip, tip - direction * 1.2 + across * 0.8, kPreviewColor, 2.0f);
-				projection.line(drawlist, tip, tip - direction * 1.2 - across * 0.8, kPreviewColor, 2.0f);
-			}
-			hint = format(STR_C("LMB: put a %s here"), point_label(tool.target.kind));
-			if (false == tool.targetnote.empty())
-				hint += "   " + tool.targetnote;
-		}
-		else
-		{
-			hint = (tool.targetnote.empty() ? format(STR_C("LMB: put a %s on a road"), point_label(point_kind(tool.placekind))) : tool.targetnote);
-		}
+		projection.line(drawlist, tool.point, tool.mouse, kRefusedColor, 2.0f);
+		hint = STR(plan.error) + "   ";
 	}
 	else
 	{
-		// points where the pieces meet or end, to pick from
-		for (auto const *road : simulation::Roads.sequence())
-		{
-			if (road == nullptr || road->m_editorremoved || glm::distance(road->location(), camera) > kPointRange)
-				continue;
-			drawpoint(road->definition().axis.points[segment_data::point::start], kPointColor, 3.5f, true);
-			drawpoint(road->definition().axis.points[segment_data::point::end], kPointColor, 3.5f, true);
-		}
-		if (tool.dragging)
-		{
-			// the pieces as they'd go with the point let go here
-			auto const target{drag_target(tool.dragfrom, tool.mouse)};
-			if (glm::distance(target, tool.dragfrom) >= kDragMinimum)
-			{
-				for (auto const &change : drag_changes(tool.dragfrom, target))
-					drawpath(change.second.axis, kSelectedColor, 2.5f, is_curved(change.second.axis) ? 24 : 1);
-				drawpoint(target, kSelectedColor, 6.0f, true);
-				drawpoint(target, kSelectedColor, 11.0f, false);
-			}
-		}
-		for (auto const &point : tool.points)
-		{
-			drawpoint(point, kSelectedColor, 6.0f, true);
-			drawpoint(point, kSelectedColor, 11.0f, false);
-		}
-		if (tool.lifting)
-		{
-			// where the points go: a line up or down to each, and the change by the cursor
-			auto const offset{road_lift_offset()};
-			ImU32 const lifted{IM_COL32(255, 210, 60, 255)};
-			for (auto const &point : tool.points)
-			{
-				glm::dvec3 const target{point.x, point.y + offset, point.z};
-				projection.line(drawlist, point, target, lifted, 2.0f);
-				drawpoint(target, lifted, 6.0f, true);
-			}
-			auto const mouse{ImGui::GetIO().MousePos};
-			char label[64];
-			std::snprintf(label, sizeof(label), STR_C("%+.2f m, to %.2f m"), offset, tool.points.empty() ? 0.0 : tool.points.front().y + offset);
-			drawlist->AddRectFilled(ImVec2(mouse.x + 14.0f, mouse.y - 4.0f), ImVec2(mouse.x + 22.0f + ImGui::CalcTextSize(label).x, mouse.y + 18.0f), IM_COL32(0, 0, 0, 170), 3.0f);
-			drawlist->AddText(ImVec2(mouse.x + 18.0f, mouse.y - 2.0f), lifted, label);
-		}
-		hint = tool.lifting                 ? STR_C("Drag up or down: the height of the selected points   Ctrl: finer   let go: set") :
-		       tool.marker != nullptr       ? STR_C("LMB: select a piece, a junction, a point or a marker   Del: delete   Ctrl+Z: undo") :
-		       false == tool.points.empty() ? tool.dragging    ? STR_C("Let go of LMB to put the point here, the pieces keep leaving it in their directions") :
-		       tool.dragpoints  ? STR_C("LMB: select a point (under the terrain too), drag it to move it   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo") :
-		                          STR_C("LMB: select a point (under the terrain too)   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo") :
-		       tool.selected != nullptr     ? format(STR_C("LMB: select a piece, a junction or a point (white dot)   %s: split at the cursor   Del: delete   Ctrl+Z: undo"),
-		                                             editor_commands::key_text(editor_commands::command::roads_split)) :
-		       tool.junction != nullptr     ? STR_C("LMB: select a piece, a junction or a point (white dot)   Del: delete   Ctrl+Z: undo") :
-		                                      (tool.dragpoints ? STR_C("LMB: select a piece, a junction, a point (white dot) or a marker; drag a point to move it") : STR_C("LMB: select a piece, a junction, a point (white dot) or a marker"));
+		// junctions the road would start or end with
+		if (plan.hasstart)
+			drawjunction(plan.start.layout, kPreviewColor);
+		if (plan.hasend)
+			drawjunction(plan.end.layout, kPreviewColor);
 	}
+	for (auto const &piece : plan.pieces)
+	{
+		auto state{tool.settings};
+		state.axis = piece;
+		drawroad(state, kPreviewColor);
+	}
+	if (plan.snap.valid())
+		drawpoint(plan.snap.position, kSnapColor, 14.0f, false);
+	hint += building_hint();
+}
+
+void editor_mode::road_overlay::draw_starting()
+{
+	auto const end{editor_road::find_end(tool.mouse, kSnapRadius)};
+	if (end.valid())
+	{
+		drawpoint(end.position, kSnapColor, 14.0f, false);
+		hint = STR_C("LMB: carry on from this end");
+	}
+	else if (tool.hashover)
+	{
+		drawpoint(tool.hover, kSnapColor, 5.0f, true);
+		drawpoint(tool.hover, kSnapColor, 14.0f, false);
+		hint = STR_C("LMB: lead a road out of here, with a junction");
+	}
+	else
+	{
+		hint = STR_C("LMB: set where the road starts; on a loose end of a road to carry it on, on the side of a road or on a junction to lead a road out of it");
+	}
+}
+
+void editor_mode::road_overlay::draw_placing()
+{
+	if (tool.hastarget)
+	{
+		drawmarker(tool.target, nullptr, kPreviewColor);
+		if (glm::length(tool.targetdirection) > 1e-6)
+		{
+			// the way the traffic goes on the lane
+			auto const direction{glm::normalize(tool.targetdirection)};
+			glm::dvec3 const across{direction.z, 0.0, -direction.x};
+			auto const tip{tool.target.position + direction * 5.0};
+			projection.line(drawlist, tool.target.position, tip, kPreviewColor, 2.0f);
+			projection.line(drawlist, tip, tip - direction * 1.2 + across * 0.8, kPreviewColor, 2.0f);
+			projection.line(drawlist, tip, tip - direction * 1.2 - across * 0.8, kPreviewColor, 2.0f);
+		}
+		hint = format(STR_C("LMB: put a %s here"), point_label(tool.target.kind));
+		if (false == tool.targetnote.empty())
+			hint += "   " + tool.targetnote;
+	}
+	else
+	{
+		hint = (tool.targetnote.empty() ? format(STR_C("LMB: put a %s on a road"), point_label(point_kind(tool.placekind))) : tool.targetnote);
+	}
+}
+
+void editor_mode::road_overlay::draw_dragging() const
+{
+	auto const target{drag_target(tool.dragfrom, tool.mouse)};
+	if (glm::distance(target, tool.dragfrom) >= kDragMinimum)
+	{
+		for (auto const &change : drag_changes(tool.dragfrom, target))
+			drawpath(change.second.axis, kSelectedColor, 2.5f, is_curved(change.second.axis) ? 24 : 1);
+		drawpoint(target, kSelectedColor, 6.0f, true);
+		drawpoint(target, kSelectedColor, 11.0f, false);
+	}
+}
+
+void editor_mode::road_overlay::draw_lifting() const
+{
+	auto const offset{editor.road_lift_offset()};
+	ImU32 const lifted{IM_COL32(255, 210, 60, 255)};
+	for (auto const &point : tool.points)
+	{
+		glm::dvec3 const target{point.x, point.y + offset, point.z};
+		projection.line(drawlist, point, target, lifted, 2.0f);
+		drawpoint(target, lifted, 6.0f, true);
+	}
+	auto const mouse{ImGui::GetIO().MousePos};
+	char label[64];
+	std::snprintf(label, sizeof(label), STR_C("%+.2f m, to %.2f m"), offset, tool.points.empty() ? 0.0 : tool.points.front().y + offset);
+	drawlist->AddRectFilled(ImVec2(mouse.x + 14.0f, mouse.y - 4.0f), ImVec2(mouse.x + 22.0f + ImGui::CalcTextSize(label).x, mouse.y + 18.0f), IM_COL32(0, 0, 0, 170), 3.0f);
+	drawlist->AddText(ImVec2(mouse.x + 18.0f, mouse.y - 2.0f), lifted, label);
+}
+
+std::string editor_mode::road_overlay::picking_hint() const
+{
+	if (tool.lifting)
+		return STR_C("Drag up or down: the height of the selected points   Ctrl: finer   let go: set");
+	if (tool.marker != nullptr)
+		return STR_C("LMB: select a piece, a junction, a point or a marker   Del: delete   Ctrl+Z: undo");
+	if (false == tool.points.empty())
+	{
+		if (tool.dragging)
+			return STR_C("Let go of LMB to put the point here, the pieces keep leaving it in their directions");
+		if (tool.dragpoints)
+			return STR_C("LMB: select a point (under the terrain too), drag it to move it   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo");
+		return STR_C("LMB: select a point (under the terrain too)   Shift+LMB: add a point or take it out   Alt+LMB drag: the height   Del: delete the points   Ctrl+Z: undo");
+	}
+	if (tool.selected != nullptr)
+		return format(STR_C("LMB: select a piece, a junction or a point (white dot)   %s: split at the cursor   Del: delete   Ctrl+Z: undo"), editor_commands::key_text(editor_commands::command::roads_split));
+	if (tool.junction != nullptr)
+		return STR_C("LMB: select a piece, a junction or a point (white dot)   Del: delete   Ctrl+Z: undo");
+	return tool.dragpoints ? STR_C("LMB: select a piece, a junction, a point (white dot) or a marker; drag a point to move it") : STR_C("LMB: select a piece, a junction, a point (white dot) or a marker");
+}
+
+void editor_mode::road_overlay::draw_picking()
+{
+	// points where the pieces meet or end, to pick from
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved || glm::distance(road->location(), camera) > kPointRange)
+			continue;
+		drawpoint(road->definition().axis.points[segment_data::point::start], kPointColor, 3.5f, true);
+		drawpoint(road->definition().axis.points[segment_data::point::end], kPointColor, 3.5f, true);
+	}
+	if (tool.dragging)
+		draw_dragging();
+	for (auto const &point : tool.points)
+	{
+		drawpoint(point, kSelectedColor, 6.0f, true);
+		drawpoint(point, kSelectedColor, 11.0f, false);
+	}
+	if (tool.lifting)
+		draw_lifting();
+	hint = picking_hint();
+}
+
+void editor_mode::road_overlay::draw_hint() const
+{
 	// shown above the place the track tools put their hints at
 	ImVec2 const position{editor_ui::view_min().x + 12.0f, editor_ui::view_max().y - 56.0f};
 	auto const size{ImGui::CalcTextSize(hint.c_str())};
 	drawlist->AddRectFilled(ImVec2(position.x - 6.0f, position.y - 4.0f), ImVec2(position.x + size.x + 6.0f, position.y + size.y + 4.0f), IM_COL32(0, 0, 0, 150), 4.0f);
 	drawlist->AddText(position, IM_COL32(255, 255, 255, 230), hint.c_str());
+}
+
+void editor_mode::draw_road_overlay() const
+{
+	auto const &tool{m_roadtool};
+	if (false == tool.lanes && false == tool.window)
+		return;
+
+	road_overlay overlay{*this};
+	if (tool.lanes)
+		overlay.draw_lanes();
+	if (false == tool.window)
+		return;
+
+	overlay.draw_markers();
+	overlay.draw_selection();
+	if (tool.tool == 1 && tool.ring)
+		overlay.draw_roundabout();
+	else if (tool.tool == 1)
+	{
+		if (tool.chain)
+			overlay.draw_building();
+		else
+			overlay.draw_starting();
+	}
+	else if (tool.tool == 2)
+		overlay.draw_placing();
+	else
+		overlay.draw_picking();
+	overlay.draw_hint();
 }
