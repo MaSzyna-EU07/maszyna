@@ -547,7 +547,7 @@ glm::dvec2 editor_mode::profile_joining::heading(double const Chainage) const
 
 bool editor_mode::profile_joining::taken(double const Chainage) const
 {
-	return std::any_of(covered.begin(), covered.end(), [&](auto const &Stretch) { return Chainage > Stretch.first + 0.25 && Chainage < Stretch.second - 0.25; });
+	return std::ranges::any_of(covered, [&](auto const &Stretch) { return Chainage > Stretch.first + 0.25 && Chainage < Stretch.second - 0.25; });
 }
 
 // the chainage of the design on the route; false when it isn't over it
@@ -629,7 +629,7 @@ bool editor_mode::profile_joining::part::inside(double const Chainage) const
 
 bool editor_mode::profile_joining::part::changed(double const Chainage) const
 {
-	return std::any_of(stale.begin(), stale.end(), [&](auto const &Stretch) { return Chainage >= Stretch.first - 0.25 && Chainage <= Stretch.second + 0.25; });
+	return std::ranges::any_of(stale, [&](auto const &Stretch) { return Chainage >= Stretch.first - 0.25 && Chainage <= Stretch.second + 0.25; });
 }
 
 void editor_mode::profile_joining::part::find_stale()
@@ -870,7 +870,7 @@ void add_touching(TTrack *track, glm::dvec3 const &Point, std::vector<TTrack *> 
 {
 	for (auto const &path : track->m_paths)
 		for (auto const index : {segment_data::point::start, segment_data::point::end})
-			if (plan_distance(path.points[index], Point) <= 0.1 && std::abs(path.points[index].y - Point.y) < 3.0 && std::find(result.begin(), result.end(), track) == result.end())
+			if (plan_distance(path.points[index], Point) <= 0.1 && std::abs(path.points[index].y - Point.y) < 3.0 && std::ranges::find(result, track) == result.end())
 				result.push_back(track);
 }
 

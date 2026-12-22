@@ -5446,7 +5446,7 @@ void srk_tool::heads_check::order_leading()
 		{
 			if (checked[index] || routes_of[index] < 0 || posts[index].kind == role::entry)
 				continue;
-			if (auto const &routes{found[routes_of[index]]}; std::none_of(routes.begin(), routes.end(), [this](station::route const &Route) { return Route.next >= 0 && checked[Route.next]; }))
+			if (auto const &routes{found[routes_of[index]]}; std::ranges::none_of(routes, [this](station::route const &Route) { return Route.next >= 0 && checked[Route.next]; }))
 				continue;
 			checked[index] = 1;
 			order.push_back(index);

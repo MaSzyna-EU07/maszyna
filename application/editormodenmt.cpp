@@ -970,7 +970,7 @@ std::vector<TTrack *> editor_mode::nmt_changed_shaped() const
 	{
 		if (track == nullptr || false == state.changed.contains(track) || track->m_editorremoved || false == rail(*track) || track->name().empty())
 			continue;
-		if (std::any_of(modifiers.begin(), modifiers.end(), [&](heightmap::modifier const &Modifier) { return formation_of(Modifier, track->name()); }))
+		if (std::ranges::any_of(modifiers, [&](heightmap::modifier const &Modifier) { return formation_of(Modifier, track->name()); }))
 			shaped.push_back(track);
 	}
 	return shaped;
@@ -1192,7 +1192,7 @@ void editor_mode::nmt_begin_formation(heightmap::modifier &modifier, nmt_place c
 // the formations of the paths of these tracks, or of all of them; over: the places with none
 std::map<std::tuple<TTrack *, int, int>, heightmap::modifier> editor_mode::nmt_formations(std::vector<TTrack *> const *Only, std::vector<nmt_place> &over) const
 {
-	auto const wanted = [Only](TTrack const *Track) { return Only == nullptr || std::find(Only->begin(), Only->end(), Track) != Only->end(); };
+	auto const wanted = [Only](TTrack const *Track) { return Only == nullptr || std::ranges::find(*Only, Track) != Only->end(); };
 	// one modifier per path: the formation under its axis and the slopes from its edges to the ground. laid over each other the
 	// modifiers keep the highest of the slopes going down and the lowest of those going up, so tracks side by side share one
 	// formation instead of a saw of their own ones
@@ -4483,7 +4483,7 @@ bool editor_mode::nmt_fit_line(TTrack &Track, std::function<bool(TTrack const *)
 		line.hold_crossing(found);
 	for (std::size_t i = 0; i < line.count; ++i)
 		line.add_ground(i);
-	if (std::none_of(line.ground.begin(), line.ground.end(), [](double const Height) { return std::isfinite(Height); }))
+	if (std::ranges::none_of(line.ground, [](double const Height) { return std::isfinite(Height); }))
 	{
 		nmt_note(nmt_state::finding::kind::refused, line.from, line.to, m_profile.route.length, line.middle, STR("The terrain model has no data under the line"));
 		return false;

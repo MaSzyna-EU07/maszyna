@@ -1030,7 +1030,7 @@ bool editor_mode::infra_recognition::bind_read(scope_paths &paths, std::vector<c
 		state.elsewhere += found.nearby ? 1 : 0;
 		return false;
 	}
-	if (auto const &thread{paths.thread_of(found.candidate.reader)}; found.nearby && found.geometric.track != station.track && std::none_of(thread.begin(), thread.end(), [&](track_area const &Area) { return Area.track == found.geometric.track; }))
+	if (auto const &thread{paths.thread_of(found.candidate.reader)}; found.nearby && found.geometric.track != station.track && std::ranges::none_of(thread, [&](track_area const &Area) { return Area.track == found.geometric.track; }))
 	{
 		found.candidate.nearer = found.geometric.track;
 		found.candidate.nearer_foot = infra::frame_at(found.geometric).point;
