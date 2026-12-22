@@ -3834,6 +3834,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void add_wms_layer(editor_orthophoto::service_info const &info, std::string const &layers);
 	// the model turned and scaled as the area says, by the random numbers drawn for it
 	void pose_fill_model(TAnimModel *cloned, fill_store::area const &Area, double const yaw, double const scale);
+	// the area chosen by each button of the list
+	struct fill_list_choice
+	{
+		std::string edit;
+		std::string remove;
+		std::string show;
+	};
+	// returns: false when the list changed under the row
+	bool render_fill_area_row(fill_store::area const &area, fill_list_choice &Choice);
+	// returns: true with the cursor over one of the buttons
+	static bool render_fill_area_buttons(fill_store::area const &area, fill_list_choice &Choice);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

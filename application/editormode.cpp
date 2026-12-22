@@ -6354,6 +6354,64 @@ void editor_mode::render_area_fill()
     render_fill_area_list();
 }
 
+bool editor_mode::render_fill_area_buttons(fill_store::area const &area, fill_list_choice &Choice)
+{
+    if (ImGui::SmallButton(STR_C("Change")))
+        Choice.edit = area.id;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Its outline and settings back in the tool: move the points, change the models or the density, Enter fills it anew"));
+    auto hovered{ImGui::IsItemHovered()};
+    ImGui::SameLine();
+    if (ImGui::SmallButton(STR_C("Show")))
+        Choice.show = area.id;
+    item_tooltip("Moves the camera over the area, so the whole outline is seen");
+    hovered = hovered || ImGui::IsItemHovered();
+    ImGui::SameLine();
+    if (ImGui::SmallButton(STR_C("Remove")))
+        Choice.remove = area.id;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("The area and its models removed; Undo last fill brings them back"));
+    hovered = hovered || ImGui::IsItemHovered();
+    return hovered;
+}
+
+bool editor_mode::render_fill_area_row(fill_store::area const &area, fill_list_choice &Choice)
+{
+    ImGui::PushID(area.id.c_str());
+    ImGui::TableNextRow();
+    if (area.id == m_fill_editing)
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 120, 150, 120));
+    ImGui::TableNextColumn();
+    // the name, changed in place and kept with the area once the field is left
+    std::array<char, 96> name{};
+    std::snprintf(name.data(), name.size(), "%s", area.label.c_str());
+    ImGui::SetNextItemWidth(-1.0f);
+    ImGui::InputText("##name", name.data(), name.size());
+    item_tooltip("The name of the area, kept once the field is left");
+    if (ImGui::IsItemDeactivatedAfterEdit())
+    {
+        auto changed{area};
+        changed.label = name.data();
+        relabel_fill_steps(changed.id, changed.label);
+        fill_store::put(std::move(changed));
+        ImGui::PopID();
+        return false; // the list changed under the loop
+    }
+    auto hovered{ImGui::IsItemHovered()};
+    ImGui::TableNextColumn();
+    ImGui::Text("%zu", area.objects);
+    hovered = hovered || ImGui::IsItemHovered();
+    ImGui::TableNextColumn();
+    ImGui::Text("%.2f", polygon_area_xz(area.outline) / 10000.0);
+    hovered = hovered || ImGui::IsItemHovered();
+    ImGui::TableNextColumn();
+    auto const overbuttons{render_fill_area_buttons(area, Choice)};
+    if (hovered || overbuttons)
+        m_fill_hover = area.id;
+    ImGui::PopID();
+    return true;
+}
+
 void editor_mode::render_fill_area_list()
 {
     ImGui::Separator();
@@ -6366,9 +6424,7 @@ void editor_mode::render_fill_area_list()
         return;
     }
     // the buttons act after the list is drawn: they change the list
-    std::string edit;
-    std::string remove;
-    std::string show;
+    fill_list_choice choice;
     if (ImGui::BeginTable("fillareas", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0.0f, std::min(10, static_cast<int>(areas.size()) + 1) * ImGui::GetFrameHeightWithSpacing())))
     {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -6379,65 +6435,20 @@ void editor_mode::render_fill_area_list()
         ImGui::TableHeadersRow();
         for (auto const &area : areas)
         {
-            ImGui::PushID(area.id.c_str());
-            ImGui::TableNextRow();
-            if (area.id == m_fill_editing)
-                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, IM_COL32(60, 120, 150, 120));
-            ImGui::TableNextColumn();
-            // the name, changed in place and kept with the area once the field is left
-            std::array<char, 96> name{};
-            std::snprintf(name.data(), name.size(), "%s", area.label.c_str());
-            ImGui::SetNextItemWidth(-1.0f);
-            ImGui::InputText("##name", name.data(), name.size());
-            item_tooltip("The name of the area, kept once the field is left");
-            if (ImGui::IsItemDeactivatedAfterEdit())
-            {
-                auto changed{area};
-                changed.label = name.data();
-                relabel_fill_steps(changed.id, changed.label);
-                fill_store::put(std::move(changed));
-                ImGui::PopID();
-                break; // the list changed under the loop
-            }
-            auto hovered{ImGui::IsItemHovered()};
-            ImGui::TableNextColumn();
-            ImGui::Text("%zu", area.objects);
-            hovered = hovered || ImGui::IsItemHovered();
-            ImGui::TableNextColumn();
-            ImGui::Text("%.2f", polygon_area_xz(area.outline) / 10000.0);
-            hovered = hovered || ImGui::IsItemHovered();
-            ImGui::TableNextColumn();
-            if (ImGui::SmallButton(STR_C("Change")))
-                edit = area.id;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("Its outline and settings back in the tool: move the points, change the models or the density, Enter fills it anew"));
-            hovered = hovered || ImGui::IsItemHovered();
-            ImGui::SameLine();
-            if (ImGui::SmallButton(STR_C("Show")))
-                show = area.id;
-            item_tooltip("Moves the camera over the area, so the whole outline is seen");
-            hovered = hovered || ImGui::IsItemHovered();
-            ImGui::SameLine();
-            if (ImGui::SmallButton(STR_C("Remove")))
-                remove = area.id;
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", STR_C("The area and its models removed; Undo last fill brings them back"));
-            hovered = hovered || ImGui::IsItemHovered();
-            if (hovered)
-                m_fill_hover = area.id;
-            ImGui::PopID();
+            if (false == render_fill_area_row(area, choice))
+                break;
         }
         ImGui::EndTable();
     }
-    if (false == show.empty())
-        show_fill_area(show);
-    if (false == edit.empty())
+    if (false == choice.show.empty())
+        show_fill_area(choice.show);
+    if (false == choice.edit.empty())
     {
-        edit_fill_area(edit);
-        show_fill_area(edit);
+        edit_fill_area(choice.edit);
+        show_fill_area(choice.edit);
     }
-    if (false == remove.empty())
-        remove_fill_area(remove);
+    if (false == choice.remove.empty())
+        remove_fill_area(choice.remove);
 }
 
 glm::vec3 editor_mode::array_size(TAnimModel const &Base)
