@@ -1097,23 +1097,90 @@ void editor_mode::render_track_guide()
 	ImGui::Spacing();
 }
 
+// the name of the track taken into the field, with what uses it
+void editor_mode::sync_track_name(TTrack &Track, std::string const &current)
+{
+	auto &edit{m_track_name};
+	edit.track = &Track;
+	edit.synced = current;
+	std::snprintf(edit.text, sizeof(edit.text), "%s", current.c_str());
+	edit.uses = editor_track::uses_of_name(Track);
+}
+
+// the track renamed to what the field has, if it's a name it can take
+void editor_mode::apply_track_name(TTrack &Track, std::string const &current)
+{
+	auto &edit{m_track_name};
+	std::string name{edit.text};
+	std::string reason;
+	if (false == editor_track::name_valid(Track, name, reason))
+		return;
+	auto const before{editor_track::capture(Track)};
+	editor_track::rename(Track, name);
+	push_track_snapshot({{&Track, before}});
+	edit.status = format(STR_C("Renamed from %s"), current.empty() ? STR_C("(no name)") : current.c_str());
+	sync_track_name(Track, current);
+}
+
+// the button giving the track the name typed, and what the change comes to
+void editor_mode::render_rename_button(TTrack &Track, std::string const &current, std::string const &typed)
+{
+	auto &edit{m_track_name};
+	auto const warned{false == edit.uses.events.empty() || false == edit.uses.loose.empty()};
+	if (ImGui::SmallButton(warned ? STR_C("Rename anyway") : STR_C("Rename")))
+		apply_track_name(Track, current);
+	std::vector<std::string> notes;
+	if (typed != edit.text)
+		notes.push_back(format(STR_C("Saved as %s: the scenery keeps the names in lower case"), typed.c_str()));
+	if (edit.uses.cells > 0 || edit.uses.includes > 0)
+		notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
+	if (warned)
+		notes.emplace_back(STR_C("The events listed below work until the scenery is loaded again; then they need the new name in their files"));
+	if (false == notes.empty() && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", lines_of(notes).c_str());
+	else if (notes.empty())
+		item_tooltip("Gives the path the name typed");
+}
+
+// why the track can't have the name typed, and the way to the one which has it
+void editor_mode::render_name_refused(std::string const &reason, TTrack *owner)
+{
+	ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "%s", STR_C(reason.c_str()));
+	if (owner != nullptr)
+	{
+		ImGui::SameLine();
+		auto const look{ImGui::SmallButton(STR_C("Look at it"))};
+		item_tooltip("Takes the camera to the track which already has this name");
+		if (look)
+			focus_track(*owner, 0, owner->location());
+	}
+}
+
+namespace
+{
+// the first four of the names, and how many more there are
+std::string first_names(std::vector<std::string> const &Names)
+{
+	std::string result;
+	for (std::size_t i = 0; i < Names.size() && i < 4; ++i)
+		result += (i > 0 ? ", " : "") + Names[i];
+	if (Names.size() > 4)
+		result += format(" (+%d)", static_cast<int>(Names.size() - 4));
+	return result;
+}
+} // namespace
+
 void editor_mode::render_track_name(TTrack &Track)
 {
 	auto &edit{m_track_name};
 	auto const current{Track.name() == "none" ? std::string{} : Track.name()};
-	auto const sync = [&]() {
-		edit.track = &Track;
-		edit.synced = current;
-		std::snprintf(edit.text, sizeof(edit.text), "%s", current.c_str());
-		edit.uses = editor_track::uses_of_name(Track);
-	};
 	if (edit.track != &Track)
 	{
-		sync();
+		sync_track_name(Track, current);
 		edit.status.clear();
 	}
 	else if (edit.synced != current && edit.synced == edit.text)
-		sync();
+		sync_track_name(Track, current);
 
 	std::string why;
 	if (false == scene::Layers.editable(&Track, &why))
@@ -1123,22 +1190,11 @@ void editor_mode::render_track_name(TTrack &Track)
 		ImGui::TextDisabled(STR_C("(can't be changed: %s)"), why.c_str());
 		return;
 	}
-	auto const apply = [&]() {
-		std::string name{edit.text};
-		std::string reason;
-		if (false == editor_track::name_valid(Track, name, reason))
-			return;
-		auto const before{editor_track::capture(Track)};
-		editor_track::rename(Track, name);
-		push_track_snapshot({{&Track, before}});
-		edit.status = format(STR_C("Renamed from %s"), current.empty() ? STR_C("(no name)") : current.c_str());
-		sync();
-	};
 	if (begin_fields("##tracknamefields", 0.3f))
 	{
 		field_row("Name##trackname");
 		if (ImGui::InputTextWithHint("##trackname", STR_C("(no name)"), edit.text, sizeof(edit.text), ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank))
-			apply();
+			apply_track_name(Track, current);
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("%s", STR_C("Enter renames the path, Esc while typing takes the text back.\nThe events, memory cells and the map of the game find the path by its name"));
 		ImGui::EndTable();
@@ -1158,22 +1214,7 @@ void editor_mode::render_track_name(TTrack &Track)
 	auto const valid{editor_track::name_valid(Track, typed, reason, &owner)};
 	ImGui::SameLine();
 	if (valid)
-	{
-		auto const warned{false == edit.uses.events.empty() || false == edit.uses.loose.empty()};
-		if (ImGui::SmallButton(warned ? STR_C("Rename anyway") : STR_C("Rename")))
-			apply();
-		std::vector<std::string> notes;
-		if (typed != edit.text)
-			notes.push_back(format(STR_C("Saved as %s: the scenery keeps the names in lower case"), typed.c_str()));
-		if (edit.uses.cells > 0 || edit.uses.includes > 0)
-			notes.push_back(format(STR_C("The new name goes to %d memory cell(s) and %d include(s), the drives of a switch among them"), edit.uses.cells, edit.uses.includes));
-		if (warned)
-			notes.emplace_back(STR_C("The events listed below work until the scenery is loaded again; then they need the new name in their files"));
-		if (false == notes.empty() && ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", lines_of(notes).c_str());
-		else if (notes.empty())
-			item_tooltip("Gives the path the name typed");
-	}
+		render_rename_button(Track, current, typed);
 	ImGui::SameLine();
 	auto const keep{ImGui::SmallButton(STR_C("Keep the old"))};
 	item_tooltip("Drops the name typed and puts the present name of the path back in the field");
@@ -1184,29 +1225,13 @@ void editor_mode::render_track_name(TTrack &Track)
 	}
 	if (false == valid)
 	{
-		ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "%s", STR_C(reason.c_str()));
-		if (owner != nullptr)
-		{
-			ImGui::SameLine();
-			auto const look{ImGui::SmallButton(STR_C("Look at it"))};
-			item_tooltip("Takes the camera to the track which already has this name");
-			if (look)
-				focus_track(*owner, 0, owner->location());
-		}
+		render_name_refused(reason, owner);
 		return;
 	}
-	auto const listed = [](std::vector<std::string> const &Names) {
-		std::string result;
-		for (std::size_t i = 0; i < Names.size() && i < 4; ++i)
-			result += (i > 0 ? ", " : "") + Names[i];
-		if (Names.size() > 4)
-			result += format(" (+%d)", static_cast<int>(Names.size() - 4));
-		return result;
-	};
 	if (false == edit.uses.events.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events aim at the path by the old name and the editor doesn't write them: %s"), listed(edit.uses.events).c_str());
+		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events aim at the path by the old name and the editor doesn't write them: %s"), first_names(edit.uses.events).c_str());
 	if (false == edit.uses.loose.empty())
-		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events belong to the path by the old name: %s"), listed(edit.uses.loose).c_str());
+		ImGui::TextColored(ImVec4(1.f, 0.75f, 0.3f, 1.f), STR_C("These events belong to the path by the old name: %s"), first_names(edit.uses.loose).c_str());
 }
 
 // the switch shown by the switch tool, or the first one of a double switch, along the axis from its start to the end of its main track
