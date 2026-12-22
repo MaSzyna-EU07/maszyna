@@ -473,81 +473,98 @@ void cParser::updateCharClasses(char const *Break)
 	mCharClassesValid = true;
 }
 
+// adds the run of regular characters, which only need to be added to the token
+void cParser::appendPlainRun(std::string &token, bool const toLower)
+{
+	auto const *const data{mBuffer.data()};
+	auto const size{mBuffer.size()};
+	auto const begin{static_cast<std::size_t>(mPosition)};
+	auto end{begin + 1};
+	while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == 0)
+	{
+		++end;
+	}
+	if (token.empty())
+	{
+		mTokenBegin = mPosition;
+	}
+	auto const converted{token.size()};
+	token.append(data + begin, end - begin);
+	if (toLower)
+	{
+		for (auto index{converted}; index < token.size(); ++index)
+		{
+			token[index] = toLowerChar(token[index]);
+		}
+	}
+	mPosition = static_cast<std::streamoff>(end);
+}
+
+// moves past the rest of a run of separators
+void cParser::skipSeparators()
+{
+	auto const *const data{mBuffer.data()};
+	auto const size{mBuffer.size()};
+	auto next{static_cast<std::size_t>(mPosition)};
+	while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break)) {
+		if (data[next] == '\n') {
+			++mLine;
+		}
+		++next;
+	}
+	mPosition = static_cast<std::streamoff>(next);
+}
+
+// takes a character which needs more than being added to the token. returns: true if the token ends there; separated: set if it was
+// ended by a separator, which isn't a part of it
+bool cParser::readSpecialChar(std::string &token, bool const toLower, bool &separated)
+{
+	char c = mBuffer[static_cast<std::size_t>(mPosition)];
+	++mPosition;
+	if (c == '\n') {
+		++mLine;
+	}
+
+	if (mCharClasses[static_cast<unsigned char>(c)] & char_break) {
+		// separator ends token (or continues skipping if token empty)
+		if (!token.empty()) {
+			separated = true;
+			return true;
+		}
+		// the rest of a run of separators is skipped right away
+		skipSeparators();
+		return false;
+	}
+
+	if (token.empty()) {
+		mTokenBegin = mPosition - 1;
+	}
+	if (toLower) c = toLowerChar(c);
+	token.push_back(c);
+
+	if (findQuotes(token)) {
+		return false; // glue quoted content
+	}
+	return skipComments && trimComments(token); // don't glue tokens separated by comment
+}
+
 void cParser::readTokenFromStream(std::string &token, bool ToLower, const char *Break)
 {
 	token.clear();
 
 	updateCharClasses(Break);
-	char c = 0;
 	bool separated = false; // the token was ended by a separator, which isn't a part of it
 
-
 	while (token.empty() && hasChar()) {
-		while (hasChar()) {
-			auto const *const data{mBuffer.data()};
-			auto const size{mBuffer.size()};
-			auto const begin{static_cast<std::size_t>(mPosition)};
-			if (mCharClasses[static_cast<unsigned char>(data[begin])] == 0)
+		bool ended = false;
+		while (!ended && hasChar()) {
+			if (mCharClasses[static_cast<unsigned char>(mBuffer[static_cast<std::size_t>(mPosition)])] == 0)
 			{
-				// run of regular characters, which only need to be added to the token
-				auto end{begin + 1};
-				while (end < size && mCharClasses[static_cast<unsigned char>(data[end])] == 0)
-				{
-					++end;
-				}
-				if (token.empty())
-				{
-					mTokenBegin = mPosition;
-				}
-				auto const converted{token.size()};
-				token.append(data + begin, end - begin);
-				if (ToLower)
-				{
-					for (auto index{converted}; index < token.size(); ++index)
-					{
-						token[index] = toLowerChar(token[index]);
-					}
-				}
-				mPosition = static_cast<std::streamoff>(end);
-				continue;
+				appendPlainRun(token, ToLower);
 			}
-
-			c = data[begin];
-			++mPosition;
-			if (c == '\n') {
-				++mLine;
-			}
-
-			auto const uc = static_cast<unsigned char>(c);
-			if (mCharClasses[uc] & char_break) {
-				// separator ends token (or continues skipping if token empty)
-				if (!token.empty()) {
-					separated = true;
-					break;
-				}
-				// the rest of a run of separators is skipped right away
-				auto next{begin + 1};
-				while (next < size && (mCharClasses[static_cast<unsigned char>(data[next])] & char_break)) {
-					if (data[next] == '\n') {
-						++mLine;
-					}
-					++next;
-				}
-				mPosition = static_cast<std::streamoff>(next);
-				continue;
-			}
-
-			if (token.empty()) {
-				mTokenBegin = mPosition - 1;
-			}
-			if (ToLower) c = toLowerChar(c);
-			token.push_back(c);
-
-			if (findQuotes(token)) {
-				continue; // glue quoted content
-			}
-			if (skipComments && trimComments(token)) {
-				break; // don't glue tokens separated by comment
+			else
+			{
+				ended = readSpecialChar(token, ToLower, separated);
 			}
 		}
 	}
