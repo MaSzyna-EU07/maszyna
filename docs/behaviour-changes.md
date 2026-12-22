@@ -692,10 +692,17 @@ existing data.
   nothing but the time of the frame.
 - **`gfx.shadow.smallcasters`** (#914, new, 0 by default, off): models smaller than this many texels of a cascade cast
   no sun shadow in it.
-- **The steel ropes of the new catenary age with its fittings** (#1050): the ropes of the tensioning devices, the steel cords of
+- **Fixed: the steel ropes of the new catenary didn't age with its fittings** (#1050): the ropes of the tensioning devices, the steel cords of
   the cantilevers and the guys take one of four looks (new, used, old, extreme) by the texture of the fittings of their anchor or
   suspension; they were always drawn as new galvanised steel. Notices: everyone, in sceneries with the new catenary and used or
   old fittings. Needs: nothing.
+- **The messenger goes straight past the pole of a holder standing beside it** (#1050): where another cantilever listed in the
+  chain next to it holds the messenger (a messenger only cantilever between spread pull-offs, or one named by `messenger_from`),
+  the messenger goes straight from that holder to its next point rather than bending at each cantilever, and the contact wires go
+  straight between the cantilevers holding them. Notices: everyone, in sceneries with such cantilevers. Needs: nothing.
+- **The group earthing goes through the tension overlaps found from the points of the wire** (#1050), at both ends of a chain,
+  rather than from the spans at its very ends: the poles of two chains overlapping get into one section more often, and its wire
+  can be drawn where it was missing. Notices: everyone, in sceneries with group earthing. Needs: nothing.
 - **`gfx.catenary.far_supports`** (#1050, new, `no` by default): with `yes` the poles, gantries and beams of the new catenary
   whose models have phases of detail (`_LOD<n>`) change them twice as far, and the last one is seen to 2000 m rather than 500 m.
   Read as the scenery loads. Models without phases keep their range.

@@ -300,6 +300,8 @@ std::string catenary_scene_new_disconnector_name( std::string const &File );
 std::size_t catenary_anchor_size();
 catenary::anchor const *catenary_anchor_get( std::size_t Index );
 std::string catenary_anchor_file( std::size_t Index );
+// plik, w którym stoi słup albo bramka kotwienia Data z pliku File, w pisowni, pod którą sceneria go wczytała ("file" wpisu bywa inna)
+std::string catenary_anchor_pole_file( catenary::anchor const &Data, std::string const &File );
 // słup kotwienia na istniejącym słupie albo nodze bramki (2026-12-17): ok - jest (albo kotwienie ma własny słup), no_file - plik z "file"
 // nie jest w scenerii, missing - pliku nie brak, ale słupa albo bramki w nim nie ma
 enum class catenary_anchor_pole { ok, no_file, missing };

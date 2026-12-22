@@ -818,18 +818,18 @@ std::string file_key( std::string_view const Name ) {
 
 // plik sieci, w którym stoi słup (albo bramka) kotwienia: "file" wpisu w pisowni, pod którą sceneria wczytała ten plik; bez "file" -
 // plik kotwienia. Plik jeszcze niewczytany (albo żaden) - tak, jak go wpisano
-std::string anchor_pole_file( scene_anchor const &Anchor ) {
-    auto const &wanted { Anchor.data.file };
-    if( wanted.empty() ) { return Anchor.file; }
-    auto const key { file_key( wanted ) };
+std::string anchor_pole_file( std::string const &Wanted, std::string const &Own ) {
+    if( Wanted.empty() ) { return Own; }
+    auto const key { file_key( Wanted ) };
     for( auto const &file : Files ) {
         if( file_key( file.name ) == key ) { return file.name; }
     }
     for( auto const &suspension : Suspensions ) {
         if( false == suspension.removed && file_key( suspension.file ) == key ) { return suspension.file; }
     }
-    return wanted;
+    return Wanted;
 }
+std::string anchor_pole_file( scene_anchor const &Anchor ) { return anchor_pole_file( Anchor.data.file, Anchor.file ); }
 
 // czy w scenie jest już cokolwiek z pliku File (słupy i bramki kotwień z innych plików wiąże się po wczytaniu wszystkich)
 bool file_loaded( std::string_view const File ) {
@@ -13608,6 +13608,11 @@ catenary_anchor_pole_state( std::size_t const Index ) {
 std::string
 catenary_anchor_file( std::size_t const Index ) {
     return ( Index < Anchors.size() ? Anchors[ Index ].file : std::string() );
+}
+
+std::string
+catenary_anchor_pole_file( catenary::anchor const &Data, std::string const &File ) {
+    return anchor_pole_file( Data.file, File );
 }
 
 std::size_t
