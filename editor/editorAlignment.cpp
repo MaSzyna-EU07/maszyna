@@ -4647,6 +4647,44 @@ void fit_curve(design &Design, std::size_t const Vertex, std::vector<glm::dvec2>
 	Design = fitted;
 }
 
+// how long the transitions into the first arc of the curve and out of the last one can be, turning no more than those arcs
+double compoundReach(vertex const &Curve, double const Deflection)
+{
+	auto total{std::max(0.0, Curve.share)};
+	for (auto const &arc : Curve.arcs)
+		total += std::max(0.0, arc.share);
+	auto const first{total > 0.0 ? std::max(0.0, Curve.share) / total : 1.0};
+	auto const last{total > 0.0 && false == Curve.arcs.empty() ? std::max(0.0, Curve.arcs.back().share) / total : 1.0};
+	return std::min(Curve.radius * first, Curve.arcs.empty() ? Curve.radius : Curve.arcs.back().radius * last) * Deflection;
+}
+
+// the radii and the shares of the curve as traced_shape takes them
+std::vector<double> compoundParameters(vertex const &Curve)
+{
+	std::vector<double> parameters{std::log(std::max(kTraceRadiusMin, Curve.radius))};
+	for (auto const &arc : Curve.arcs)
+		parameters.push_back(std::log(std::max(kTraceRadiusMin, arc.radius)));
+	for (auto const &arc : Curve.arcs)
+		parameters.push_back(std::log(std::max(1e-3, arc.share) / std::max(1e-3, Curve.share)));
+	return parameters;
+}
+
+// the radii of the curve and its transitions to the metre, the cant of the norms for the sharpest arc
+void roundCompound(vertex &Curve, double const Speed, limits const &Norms)
+{
+	Curve.radius = std::max(kTraceRadiusMin, std::round(Curve.radius));
+	auto smallest{Curve.radius};
+	for (auto &arc : Curve.arcs)
+	{
+		arc.radius = std::max(kTraceRadiusMin, std::round(arc.radius));
+		smallest = std::min(smallest, arc.radius);
+	}
+	Curve.transition_out = std::round(Curve.transition_in);
+	Curve.transition_in = Curve.transition_out;
+	auto const limit{std::max(1.0, std::min(Speed, speed_limit(smallest, Norms)))};
+	Curve.cant = Curve.transition_in > 0.0 ? ramped_cant(recommend(limit, smallest, Norms).cant, Curve.transition_in, limit, Norms) : 0.0;
+}
+
 // the radii and the shares of the compound curve of the vertex together with the length of its transitions, following the points
 // best, from the shape it has; Between: the transitions of the norms between the arcs, else the arcs meet with none
 void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, bool const Between = true)
@@ -4656,23 +4694,10 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 		return;
 	auto const speed{std::max(1.0, Design.speed)};
 	int const radii{static_cast<int>(base.arcs.size()) + 1};
-	// the transitions into the first arc and out of the last one turn no more than those arcs
 	auto const deflection{vertex_deflection(Design, Vertex)};
-	auto const reach = [&deflection](vertex const &Curve) {
-		auto total{std::max(0.0, Curve.share)};
-		for (auto const &arc : Curve.arcs)
-			total += std::max(0.0, arc.share);
-		auto const first{total > 0.0 ? std::max(0.0, Curve.share) / total : 1.0};
-		auto const last{total > 0.0 && false == Curve.arcs.empty() ? std::max(0.0, Curve.arcs.back().share) / total : 1.0};
-		return std::min(Curve.radius * first, Curve.arcs.empty() ? Curve.radius : Curve.arcs.back().radius * last) * deflection;
-	};
-	// as traced_shape takes them, the square root of the length of the transitions last
-	std::vector<double> start{std::log(std::max(kTraceRadiusMin, base.radius))};
-	for (auto const &arc : base.arcs)
-		start.push_back(std::log(std::max(kTraceRadiusMin, arc.radius)));
-	for (auto const &arc : base.arcs)
-		start.push_back(std::log(std::max(1e-3, arc.share) / std::max(1e-3, base.share)));
-	auto const shaped = [&Design, &Vertex, &Between, &base, &radii, &reach, &speed](std::vector<double> const &Parameters, design &Trial) {
+	// the parameters: the radii and the shares, the square root of the length of the transitions last
+	auto const start{compoundParameters(base)};
+	auto const shaped = [&Design, &Vertex, &Between, &base, &radii, &deflection, &speed](std::vector<double> const &Parameters, design &Trial) {
 		Trial = Design;
 		auto &curve{Trial.vertices[Vertex]};
 		auto shape{Design};
@@ -4681,7 +4706,8 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 		if (false == Between)
 			for (auto &arc : curve.arcs)
 				arc.transition = 0.0;
-		curve.transition_in = curve.transition_out = std::min({Parameters.back() * Parameters.back(), reach(curve), longest_transition(speed, curve.radius, Trial.norms), longest_transition(speed, curve.arcs.empty() ? curve.radius : curve.arcs.back().radius, Trial.norms)});
+		curve.transition_out = std::min({Parameters.back() * Parameters.back(), compoundReach(curve, deflection), longest_transition(speed, curve.radius, Trial.norms), longest_transition(speed, curve.arcs.empty() ? curve.radius : curve.arcs.back().radius, Trial.norms)});
+		curve.transition_in = curve.transition_out;
 	};
 	residuals_of const residuals{[&shaped, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 		design trial;
@@ -4698,7 +4724,7 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 	for (auto const length : {base.transition_in, 0.5 * base.transition_in, recommend(allowed, sharpest, Design.norms).transition})
 	{
 		auto parameters{start};
-		parameters.push_back(std::sqrt(std::max(std::min(length, 0.9 * std::min({reach(base), longest_transition(speed, base.radius, Design.norms), longest_transition(speed, base.arcs.back().radius, Design.norms)})), 10.0)));
+		parameters.push_back(std::sqrt(std::max(std::min(length, 0.9 * std::min({compoundReach(base, deflection), longest_transition(speed, base.radius, Design.norms), longest_transition(speed, base.arcs.back().radius, Design.norms)})), 10.0)));
 		if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
 		{
 			lowest = cost;
@@ -4710,14 +4736,7 @@ void fit_compound(design &Design, std::size_t const Vertex, std::vector<glm::dve
 	design fitted;
 	shaped(best, fitted);
 	auto &curve{fitted.vertices[Vertex]};
-	curve.radius = std::max(kTraceRadiusMin, std::round(curve.radius));
-	auto smallest{curve.radius};
-	for (auto &arc : curve.arcs)
-		smallest = std::min(smallest, arc.radius = std::max(kTraceRadiusMin, std::round(arc.radius)));
-	curve.transition_out = std::round(curve.transition_in);
-	curve.transition_in = curve.transition_out;
-	auto const limit{std::max(1.0, std::min(speed, speed_limit(smallest, fitted.norms)))};
-	curve.cant = curve.transition_in > 0.0 ? ramped_cant(recommend(limit, smallest, fitted.norms).cant, curve.transition_in, limit, fitted.norms) : 0.0;
+	roundCompound(curve, speed, fitted.norms);
 	if (Between)
 		recommend_between(curve, speed, fitted.norms);
 	Design = fitted;
