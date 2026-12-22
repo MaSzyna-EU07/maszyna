@@ -9634,7 +9634,7 @@ void editor_mode::road_left(int const Action)
     }
 }
 
-bool editor_mode::pick_for_tool(scene::basic_node *node)
+bool editor_mode::pick_for_tool(scene::basic_node const *node)
 {
     // the model of a point of the train protection: the point is edited in its tool, not the model the game made for it
     if (auto *point{simulation::TrackPoints.OfModel(node)}; point != nullptr)

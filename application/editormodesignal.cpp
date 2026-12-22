@@ -1153,7 +1153,7 @@ struct nearest_signal_path
 };
 
 // a signal past the frog of a switch is read by the track joined to its path: it stands by the switch
-void consider_switches(TTrack &Read, nearest_signal_path &Nearest)
+void consider_switches(TTrack const &Read, nearest_signal_path &Nearest)
 {
 	for (auto *neighbour : editor_track::neighbours(Read))
 	{
