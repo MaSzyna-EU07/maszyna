@@ -1663,21 +1663,22 @@ void editor_mode::draw_track_aids()
 
 void editor_mode::update_track_tab_tools()
 {
-    if (m_track_tab == track_tab::turntable)
+    using enum editor_track_tab;
+    if (m_track_tab == turntable)
         draw_turntable_overlay();
-    if (m_track_tab == track_tab::signals)
+    if (m_track_tab == signals)
     {
         signal_refresh();
         signal_move_update();
         draw_signal_overlay();
     }
-    if (m_track_tab == track_tab::catenary)
+    if (m_track_tab == catenary)
     {
         catenary_drag_update();
         draw_catenary_overlay();
     }
     m_parallel.draw_overlay();
-    if (m_track_tab == track_tab::lineside)
+    if (m_track_tab == lineside)
     {
         m_hekto.draw_overlay();
         m_fouling.draw_overlay();
@@ -2739,17 +2740,18 @@ struct editor_mode::terrain_pen
 
 ImU32 editor_mode::terrain_brush_colour(terrain_tool const Tool)
 {
+    using enum terrain_tool;
     switch (Tool)
     {
-    case terrain_tool::paint:
+    case paint:
         return IM_COL32(120, 230, 120, 220);
-    case terrain_tool::grass:
+    case grass:
         return IM_COL32(170, 255, 90, 220);
-    case terrain_tool::holes:
+    case holes:
         return IM_COL32(255, 90, 90, 230);
-    case terrain_tool::smooth:
+    case smooth:
         return IM_COL32(120, 200, 255, 220);
-    case terrain_tool::restore:
+    case restore:
         return IM_COL32(230, 120, 230, 220);
     default:
         return IM_COL32(255, 180, 80, 220);
@@ -2819,13 +2821,14 @@ void editor_mode::draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 co
 
 void editor_mode::draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const
 {
-    if (m_terrain_tool == terrain_tool::spacing)
+    using enum terrain_tool;
+    if (m_terrain_tool == spacing)
         for (auto const &key : m_terrain_selection)
             Pen.chunk_outline(key, cursor.y, IM_COL32(90, 220, 255, 230), 3.0f);
     // the chunk chosen in the list of the chunks
     if (m_chunklist.open && m_chunklist.chosen)
         Pen.chunk_outline(*m_chunklist.chosen, cursor.y, IM_COL32(255, 150, 40, 230), 3.0f);
-    if ((m_terrain_tool == terrain_tool::chunks || m_terrain_tool == terrain_tool::spacing) && hovering)
+    if ((m_terrain_tool == chunks || m_terrain_tool == spacing) && hovering)
     {
         auto const key = heightmap::chunk_at(cursor.x, cursor.z);
         auto const exists = m_streamer.exists(key);
@@ -3641,25 +3644,26 @@ void editor_mode::click_terrain_water(glm::dvec3 const &world, bool const Shift)
 
 void editor_mode::handle_terrain_click(bool const Shift)
 {
+    using enum terrain_tool;
     glm::dvec3 world;
     if (false == cursor_on_ground(world))
         return; // nothing under the cursor
     switch (m_terrain_tool)
     {
-    case terrain_tool::chunks:
+    case chunks:
         click_terrain_chunk(world, Shift);
         break;
-    case terrain_tool::spacing:
+    case spacing:
         click_terrain_spacing(world);
         break;
-    case terrain_tool::fill:
-    case terrain_tool::fields:
+    case fill:
+    case fields:
         click_terrain_outline(world, Shift);
         break;
-    case terrain_tool::grass:
+    case grass:
         click_grass_path(world, Shift);
         break;
-    case terrain_tool::water:
+    case water:
         click_terrain_water(world, Shift);
         break;
     default:
@@ -8305,9 +8309,10 @@ void editor_mode::render_gizmo_target() const
 
 void editor_mode::render_gizmo_options()
 {
+    using enum editor_track_tab;
     render_ortho_options();
-    if (ui()->mode() == nodebank_panel::TRACK && m_track_tab != track_tab::path && m_track_tab != track_tab::turnout && m_track_tab != track_tab::turntable && m_track_tab != track_tab::signals &&
-        m_track_tab != track_tab::lineside)
+    if (ui()->mode() == nodebank_panel::TRACK && m_track_tab != path && m_track_tab != turnout && m_track_tab != turntable && m_track_tab != signals &&
+        m_track_tab != lineside)
         return;
     auto &enabled{ui()->mode() == nodebank_panel::TRACK ? m_track_gizmo_on : m_gizmo_enabled};
     int op{enabled ? static_cast<int>(m_gizmo_op) : -1};
