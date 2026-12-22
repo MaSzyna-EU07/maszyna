@@ -39,10 +39,10 @@
 
 // what the thread of the maps has yet to do, which only the maps themselves know
 template <auto Jobs_, auto Dirty_, auto Mutex_, auto Wake_> struct sky_occlusion_thread {
-	friend auto &jobs_of(gfx::sky_occlusion &Maps) { return Maps.*Jobs_; }
-	friend std::vector<bool> &dirty_of(gfx::sky_occlusion &Maps) { return Maps.*Dirty_; }
-	friend std::mutex &mutex_of(gfx::sky_occlusion &Maps) { return Maps.*Mutex_; }
-	friend std::condition_variable &wake_of(gfx::sky_occlusion &Maps) { return Maps.*Wake_; }
+	friend auto &jobs_of(gfx::sky_occlusion &Maps) { return Maps.*Jobs_; } // NOSONAR(cpp:S995) the member is given out to be changed
+	friend std::vector<bool> &dirty_of(gfx::sky_occlusion &Maps) { return Maps.*Dirty_; } // NOSONAR(cpp:S995) the member is given out to be changed
+	friend std::mutex &mutex_of(gfx::sky_occlusion &Maps) { return Maps.*Mutex_; } // NOSONAR(cpp:S995) the member is given out to be changed
+	friend std::condition_variable &wake_of(gfx::sky_occlusion &Maps) { return Maps.*Wake_; } // NOSONAR(cpp:S995) the member is given out to be changed
 };
 auto &jobs_of(gfx::sky_occlusion &Maps);
 std::vector<bool> &dirty_of(gfx::sky_occlusion &Maps);
@@ -52,7 +52,7 @@ template struct sky_occlusion_thread<&gfx::sky_occlusion::m_jobs, &gfx::sky_occl
 
 // a tree which sways, which only the loader of the models marks
 template <auto Member_> struct model_sways {
-	friend bool &sways_of(TModel3d &Model) { return Model.*Member_; }
+	friend bool &sways_of(TModel3d &Model) { return Model.*Member_; } // NOSONAR(cpp:S995) the member is given out to be changed
 };
 bool &sways_of(TModel3d &Model);
 template struct model_sways<&TModel3d::m_sways>;

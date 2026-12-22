@@ -34,7 +34,7 @@
 
 // the vehicle of a train, which only the game sets
 template <auto Member_> struct train_vehicle {
-	friend TDynamicObject *&vehicle_of(TTrain &Train) { return Train.*Member_; }
+	friend TDynamicObject *&vehicle_of(TTrain &Train) { return Train.*Member_; } // NOSONAR(cpp:S995) the member is given out to be changed
 };
 TDynamicObject *&vehicle_of(TTrain &Train);
 template struct train_vehicle<&TTrain::DynamicObject>;
