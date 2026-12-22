@@ -3720,6 +3720,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// a semaphore of Count arms, Found taken for it
 	void render_signal_arm(int const Count, int const Arms, int const Found);
 	void render_signal_arms(signal_template const &Current, std::string const &Key);
+	// where it stands: from the axis of its track, along it to the switch ahead, in the table begun for them. returns: true when it was
+	// moved, the table ended
+	bool render_signal_metre(signal_standing const &Found, signal_metre const &Metre);
+	bool render_signal_height(signal_standing const &Found, signal_metre const &Metre, signal_template const *Shape, bool const Gantry);
+	// its entry into the gauge of the tracks around. returns: true when it was taken off it
+	bool render_signal_gauge(signal_standing const &Found);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

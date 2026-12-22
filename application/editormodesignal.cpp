@@ -3598,6 +3598,93 @@ bool editor_mode::render_signal_template(signal_standing const &Found, signal_te
 	return false;
 }
 
+bool editor_mode::render_signal_height(signal_standing const &Found, signal_metre const &Metre, signal_template const *Shape, bool const Gantry)
+{
+	// a gantry head stands by default at the height over the rails set in More settings: shown and typed over the rail heads
+	auto const lift{Gantry ? static_cast<double>(m_signal.height) : 0.0};
+	auto height{static_cast<float>(Found.include.location.y - (Shape != nullptr ? signal_default_height(*Shape, Metre.spot.axis, Found.include.location) : Metre.spot.axis.y + kRailTop) + lift)};
+	auto const before{height};
+	ImGui::SetNextItemWidth(-1.0f);
+	ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
+	if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
+	{
+		ImGui::EndTable();
+		signal_set_across(Found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0) - lift);
+		return true;
+	}
+	return false;
+}
+
+bool editor_mode::render_signal_metre(signal_standing const &Found, signal_metre const &Metre)
+{
+	auto const *shape{signal_template_of(Found.include.file)};
+	auto const gantry{shape != nullptr && shape->mount == "gantry"};
+	field_row("From the track axis");
+	if (gantry)
+		ImGui::Text("%.2f m", Metre.spot.offset);
+	else
+	{
+		auto offset{static_cast<float>(Metre.spot.offset)};
+		auto const before{offset};
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
+		if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
+		{
+			ImGui::EndTable();
+			signal_set_across(Found, std::clamp(static_cast<double>(offset), 0.0, 10.0), std::nullopt);
+			return true;
+		}
+	}
+	item_tooltip("The distance of the mast from the axis of the track it stands by, in the plan: type another one and the signal moves across, as far along the track as it stands. Not nearer than the gauge lets it: the gauge chosen in the Gauge window pushes it out again. One step of undo");
+	field_row(gantry ? "Over the rails (m)" : "Raised (m)");
+	if (render_signal_height(Found, Metre, shape, gantry))
+		return true;
+	item_tooltip(gantry ? "The head hangs this high over the rail heads of its track. One step of undo" : "0: the signal stands as high as its include gives for the rail heads of its track, by Ie-117 the top of its foundation 0.10 m under them, of a dwarf 0.20 m; where the ground falls away, down an embankment, lower, its foundation on the ground. Raise it where it stands higher, on a platform. One step of undo");
+	field_row("To the switch ahead");
+	auto const text{danger_text(Metre.danger)};
+	if (Metre.danger.what == track_trace::danger::kind::none)
+		ImGui::TextDisabled("%s", text.c_str());
+	else if (Metre.danger.distance < 0.0)
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", text.c_str());
+	else
+		ImGui::TextWrapped("%s", text.c_str());
+	item_tooltip("Along the track the trains it faces run: to the start of the first switch they run onto, or to the fouling point of one they run onto from behind, where the axes of its tracks are 3.50 m apart, more in a curve under 250 m by the widening of the gauge and on a cant by the leaning of the cars, a W17 marker there or not. Dragged or placed the signal goes to 50, 100, 150 m... from it when that near, Alt keeps it where it is");
+	if (Metre.danger.what == track_trace::danger::kind::fouling)
+		ImGui::TextDisabled("%s", format(STR_C("the axes %.2f m apart there"), Metre.danger.spacing).c_str());
+	ImGui::EndTable();
+	return false;
+}
+
+bool editor_mode::render_signal_gauge(signal_standing const &Found)
+{
+	auto const instance{Found.include.instance};
+	// the gauge of the tracks around, measured again after each change
+	auto &gauge{m_signal.gauge};
+	if (gauge.instance != instance || gauge.history != history_revision() || gauge.location != Found.include.location)
+	{
+		gauge.instance = instance;
+		gauge.history = history_revision();
+		gauge.location = Found.include.location;
+		gauge.hit = signal_gauge(instance);
+	}
+	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
+	{
+		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
+		auto const *item{signal_template_of(Found.include.file)};
+		if ((item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
+		{
+			signal_spot spot;
+			if (signal_standing_spot(Found, spot))
+				signal_move_to(Found, spot, STR_C("Signal %s moved out of the gauge, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved out of the gauge, Ctrl+Z takes it back"));
+			else
+				m_signal.status = refused(STR_C("No track by the signal to take it from"));
+			return true;
+		}
+		item_tooltip("Moves the signal sideways, away from the axis of the track whose gauge it enters, as far as it goes in. The gauge is the one chosen in the Gauge window");
+	}
+	return false;
+}
+
 void editor_mode::render_signal_selected()
 {
 	auto const *found{m_signal.selected == m_instance ? signal_standing_of(m_signal.selected) : nullptr};
@@ -3610,56 +3697,8 @@ void editor_mode::render_signal_selected()
 	else if (render_signal_reads(*found))
 		return;
 	// where it stands: from the axis of its track, along it to the switch ahead
-	if (auto const &metre{signal_metre_of(*found)}; metre.valid && begin_fields("##signalmetre"))
-	{
-		auto const *shape{signal_template_of(found->include.file)};
-		auto const gantry{shape != nullptr && shape->mount == "gantry"};
-		field_row("From the track axis");
-		if (gantry)
-			ImGui::Text("%.2f m", metre.spot.offset);
-		else
-		{
-			auto offset{static_cast<float>(metre.spot.offset)};
-			auto const before{offset};
-			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::InputFloat("##signalacross", &offset, 0.05f, 0.25f, "%.2f m");
-			if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(offset - before) > 0.005f)
-			{
-				ImGui::EndTable();
-				signal_set_across(*found, std::clamp(static_cast<double>(offset), 0.0, 10.0), std::nullopt);
-				return;
-			}
-		}
-		item_tooltip("The distance of the mast from the axis of the track it stands by, in the plan: type another one and the signal moves across, as far along the track as it stands. Not nearer than the gauge lets it: the gauge chosen in the Gauge window pushes it out again. One step of undo");
-		field_row(gantry ? "Over the rails (m)" : "Raised (m)");
-		{
-			// a gantry head stands by default at the height over the rails set in More settings: shown and typed over the rail heads
-			auto const lift{gantry ? static_cast<double>(m_signal.height) : 0.0};
-			auto height{static_cast<float>(found->include.location.y - (shape != nullptr ? signal_default_height(*shape, metre.spot.axis, found->include.location) : metre.spot.axis.y + kRailTop) + lift)};
-			auto const before{height};
-			ImGui::SetNextItemWidth(-1.0f);
-			ImGui::InputFloat("##signalfoot", &height, 0.05f, 0.25f, "%.2f m");
-			if (ImGui::IsItemDeactivatedAfterEdit() && std::abs(height - before) > 0.005f)
-			{
-				ImGui::EndTable();
-				signal_set_across(*found, std::nullopt, std::clamp(static_cast<double>(height), -10.0, 20.0) - lift);
-				return;
-			}
-		}
-		item_tooltip(gantry ? "The head hangs this high over the rail heads of its track. One step of undo" : "0: the signal stands as high as its include gives for the rail heads of its track, by Ie-117 the top of its foundation 0.10 m under them, of a dwarf 0.20 m; where the ground falls away, down an embankment, lower, its foundation on the ground. Raise it where it stands higher, on a platform. One step of undo");
-		field_row("To the switch ahead");
-		auto const text{danger_text(metre.danger)};
-		if (metre.danger.what == track_trace::danger::kind::none)
-			ImGui::TextDisabled("%s", text.c_str());
-		else if (metre.danger.distance < 0.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", text.c_str());
-		else
-			ImGui::TextWrapped("%s", text.c_str());
-		item_tooltip("Along the track the trains it faces run: to the start of the first switch they run onto, or to the fouling point of one they run onto from behind, where the axes of its tracks are 3.50 m apart, more in a curve under 250 m by the widening of the gauge and on a cant by the leaning of the cars, a W17 marker there or not. Dragged or placed the signal goes to 50, 100, 150 m... from it when that near, Alt keeps it where it is");
-		if (metre.danger.what == track_trace::danger::kind::fouling)
-			ImGui::TextDisabled("%s", format(STR_C("the axes %.2f m apart there"), metre.danger.spacing).c_str());
-		ImGui::EndTable();
-	}
+	if (auto const &metre{signal_metre_of(*found)}; metre.valid && begin_fields("##signalmetre") && render_signal_metre(*found, metre))
+		return;
 	auto const instance{found->include.instance};
 	if (auto const *item{signal_template_of(found->include.file)}; item != nullptr && render_signal_template(*found, *item))
 		return;
@@ -3680,30 +3719,8 @@ void editor_mode::render_signal_selected()
 	item_tooltip("Turns the signal to the trains of the other direction, they read it by the other event of the path");
 	if (render_signal_indicators(*found))
 		return;
-	// the gauge of the tracks around, measured again after each change
-	auto &gauge{m_signal.gauge};
-	if (gauge.instance != instance || gauge.history != history_revision() || gauge.location != found->include.location)
-	{
-		gauge.instance = instance;
-		gauge.history = history_revision();
-		gauge.location = found->include.location;
-		gauge.hit = signal_gauge(instance);
-	}
-	if (gauge.hit.depth > kGaugeSlack && gauge.hit.track != nullptr)
-	{
-		ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), STR_C("In the gauge of %s by %.0f cm"), name_of(*gauge.hit.track).c_str(), gauge.hit.depth * 100.0);
-		auto const *item{signal_template_of(found->include.file)};
-		if ((item == nullptr || item->mount != "gantry") && ImGui::Button(STR_C("Move it out of the gauge"), ImVec2(-1.0f, 0.0f)))
-		{
-			signal_spot spot;
-			if (signal_standing_spot(*found, spot))
-				signal_move_to(*found, spot, STR_C("Signal %s moved out of the gauge, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved out of the gauge, Ctrl+Z takes it back"));
-			else
-				m_signal.status = refused(STR_C("No track by the signal to take it from"));
-			return;
-		}
-		item_tooltip("Moves the signal sideways, away from the axis of the track whose gauge it enters, as far as it goes in. The gauge is the one chosen in the Gauge window");
-	}
+	if (render_signal_gauge(*found))
+		return;
 	ImGui::Separator();
 }
 
