@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include <atomic>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <mutex>
 #include <sstream>
@@ -233,11 +234,87 @@ void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, S
 	}
 }
 
+// a whole number in groups of 7 bits, the lowest first, the high bit of a byte set where another follows
+void writeVarint(world_source_binary::FieldWriter &fields, std::uint64_t value) {
+	while (value >= 0x80) {
+		fields.U8(static_cast<std::uint8_t>(value & 0x7f) | 0x80);
+		value >>= 7;
+	}
+	fields.U8(static_cast<std::uint8_t>(value));
+}
+std::uint64_t readVarint(world_source_binary::FieldReader &fields) {
+	std::uint64_t value{0};
+	for (auto shift = 0; shift < 64 && false == fields.Failed(); shift += 7) {
+		auto const byte{fields.U8()};
+		value |= static_cast<std::uint64_t>(byte & 0x7f) << shift;
+		if ((byte & 0x80) == 0)
+			return value;
+	}
+	return value;
+}
+
+// a number of a list of vertices: the digits of its shortest form (std::to_chars()) as a whole number, twice that and its sign, then its
+// exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3). that form read back gives the same bits, -0 included; a number has to be finite
+void writeNumber(world_source_binary::FieldWriter &fields, double const value) {
+	std::array<char, 64> buffer{};
+	auto const [end, error]{std::to_chars(buffer.data(), buffer.data() + buffer.size(), value, std::chars_format::scientific)};
+	std::string_view const text{buffer.data(), error == std::errc{} ? static_cast<std::size_t>(end - buffer.data()) : 0};
+	auto const negative{text.starts_with('-')};
+	std::uint64_t digits{0};
+	std::int64_t exponent{0};
+	std::int64_t after{-1};
+	for (auto position{negative ? std::size_t{1} : std::size_t{0}}; position < text.size(); ++position) {
+		auto const letter{text[position]};
+		if (letter == 'e') {
+			std::from_chars(text.data() + position + (text[position + 1] == '+' ? 2 : 1), text.data() + text.size(), exponent);
+			break;
+		}
+		if (letter == '.') {
+			after = 0;
+			continue;
+		}
+		digits = digits * 10 + static_cast<std::uint64_t>(letter - '0');
+		if (after >= 0)
+			++after;
+	}
+	exponent -= std::max<std::int64_t>(after, 0);
+	writeVarint(fields, digits * 2 + (negative ? 1 : 0));
+	writeVarint(fields, exponent < 0 ? static_cast<std::uint64_t>(-exponent) * 2 - 1 : static_cast<std::uint64_t>(exponent) * 2);
+}
+double readNumber(world_source_binary::FieldReader &fields) {
+	auto const digits{readVarint(fields)};
+	auto const zigzag{readVarint(fields)};
+	auto const exponent{(zigzag & 1) != 0 ? -static_cast<std::int64_t>((zigzag + 1) / 2) : static_cast<std::int64_t>(zigzag / 2)};
+	auto const text{std::format("{}{}e{}", (digits & 1) != 0 ? "-" : "", digits / 2, exponent)};
+	double value{0.};
+	std::from_chars(text.data(), text.data() + text.size(), value);
+	return value;
+}
+
+void writeVertices(world_source_binary::FieldWriter &fields, Field const &field, Value const &value) {
+	auto const components{std::max<std::size_t>(field.Group().size(), 1)};
+	fields.U32(static_cast<std::uint32_t>(value.numbers.size() / components));
+	for (std::size_t index = 0; index < value.numbers.size() / components * components; ++index)
+		writeNumber(fields, value.numbers[index]);
+}
+bool readVertices(world_source_binary::FieldReader &fields, Field const &field, Value &value) {
+	auto const count{static_cast<std::size_t>(fields.U32()) * field.Group().size()};
+	// reserved up to a bound, so that a broken count doesn't take the memory ahead of the fields running out
+	value.numbers.reserve(std::min<std::size_t>(count, 1u << 20));
+	for (std::size_t index = 0; index < count && false == fields.Failed(); ++index)
+		value.numbers.push_back(readNumber(fields));
+	return false == fields.Failed();
+}
+
 void writeValue(world_source_binary::FieldWriter &fields, Field const &field, Value const &value) {
 	if (field.optional) {
 		fields.U8(value.present ? 1 : 0);
 		if (false == value.present)
 			return;
+	}
+	if (field.kind == FieldKind::vertices) {
+		writeVertices(fields, field, value);
+		return;
 	}
 	auto const count{field.kind == FieldKind::group ? value.groups.size() : value.items.size()};
 	if (field.list)
@@ -298,6 +375,8 @@ bool readValue(world_source_binary::FieldReader &fields, Field const &field, Val
 		if (false == value.present)
 			return false == fields.Failed();
 	}
+	if (field.kind == FieldKind::vertices)
+		return readVertices(fields, field, value);
 	auto const count{field.list ? fields.U32() : 1};
 	for (std::uint32_t item = 0; item < count && false == fields.Failed(); ++item) {
 		if (field.kind != FieldKind::group) {
@@ -369,9 +448,28 @@ std::string checkGroup(Field const &field, Group const &group) {
 	return {};
 }
 
+// the numbers of a list of vertices: whole vertices, each number finite and in the range of its field
+std::string checkVertices(Field const &field, Value const &value) {
+	auto const components{field.Group()};
+	if (components.empty() || value.numbers.size() % components.size() != 0)
+		return std::format("the field {} holds a part of a vertex", field.name);
+	for (std::size_t index = 0; index < value.numbers.size(); ++index) {
+		auto const &component{components[index % components.size()]};
+		auto const number{value.numbers[index]};
+		if (false == std::isfinite(number))
+			return std::format("the field {} holds a number which isn't finite", field.name);
+		if (number < component.least || number > component.most)
+			return std::format("the {} of the vertex {} of the field {} is {}, out of {} to {}", component.name, index / components.size() + 1, field.name, Word(number), Word(component.least),
+			                   Word(component.most));
+	}
+	return {};
+}
+
 std::string checkValue(Field const &field, Value const &value) {
 	if (false == value.present)
 		return field.optional ? std::string{} : std::format("the field {} has to have a value", field.name);
+	if (field.kind == FieldKind::vertices)
+		return checkVertices(field, value);
 	auto const count{field.kind == FieldKind::group ? value.groups.size() : value.items.size()};
 	if (false == field.list && count != 1)
 		return std::format("the field {} holds one value", field.name);
@@ -409,10 +507,22 @@ void referencesOf(std::span<Field const> const fields, std::vector<Value> const 
 	}
 }
 
+// whether the word is one of the words of the list, apart by spaces
+bool listed(std::string_view const list, std::string_view const word) {
+	std::size_t position{0};
+	while (position < list.size()) {
+		auto const end{std::min(list.find(' ', position), list.size())};
+		if (list.substr(position, end - position) == word)
+			return true;
+		position = end + 1;
+	}
+	return false;
+}
+
 // the type of records of a statement of the keyword (and the type of a node), nullptr for none
 Type const *typeOf(std::string_view const keyword, std::string_view const node) {
 	for (auto const *type : Types()) {
-		if (node.empty() ? type->keyword == keyword : type->node == node)
+		if (node.empty() ? listed(type->keyword, keyword) : listed(type->node, node))
 			return type;
 	}
 	return nullptr;
@@ -460,6 +570,7 @@ bool scanStatement(Tokens &tokens, Found &found) {
 	auto const keyword{tokens.Lower()};
 	found.begin = tokens.Begin();
 	found.kind = keyword;
+	found.type = typeOf(keyword, {});
 	if (keyword == "origin" || keyword == "rotate" || keyword == "scale") {
 		for (auto number = 0; number < 3; ++number) {
 			if (false == tokens.Next())
@@ -496,7 +607,6 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		return true;
 	}
 	auto const end{world_source_prefab::StatementEnd(keyword)};
-	found.type = typeOf(keyword, {});
 	if (end.empty() || false == tokens.SkipUntil(end))
 		return false;
 	found.end = tokens.End();
@@ -612,6 +722,26 @@ std::int64_t ReadInteger(std::string_view const word) {
 
 std::string Lowered(std::string_view const word) {
 	return lowered(word);
+}
+
+Value TextValue(std::string word) {
+	return Value{true, {Scalar{std::move(word)}}, {}, {}};
+}
+
+Value RealValue(double const number) {
+	return Value{true, {Scalar{number}}, {}, {}};
+}
+
+Value WholeValue(std::int64_t const number) {
+	return Value{true, {Scalar{number}}, {}, {}};
+}
+
+Value AbsentValue() {
+	return Value{false, {}, {}, {}};
+}
+
+bool PlainNumber(std::string_view const word, double &value) {
+	return cParser::parseNumber(word, value) && std::isfinite(value);
 }
 
 std::string Word(Scalar const &value) {
@@ -761,6 +891,14 @@ std::vector<Piece> Pieces(std::string_view const text) {
 		else
 			pieces.push_back({std::move(part.text), std::nullopt, std::nullopt});
 	}
+	if (pieces.empty())
+		pieces.emplace_back();
+	return pieces;
+}
+
+std::vector<Piece> RecordPieces(std::string_view const text) {
+	std::vector<Piece> pieces;
+	recordPieces(text, pieces);
 	if (pieces.empty())
 		pieces.emplace_back();
 	return pieces;

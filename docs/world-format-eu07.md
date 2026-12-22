@@ -1899,7 +1899,10 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
   their own (an `updatevalues`, an `animation rotate`). A field (`world_source_record::Field`) says its name, its kind (a text, a
   name of another object, a real number, an integer, a flag, a choice of words, a group of fields), whether it is a list or
   optional, its unit, what a name refers to (an event, a memory cell, a track, a model), the words of a choice, the range the
-  editors keep a number in, a help line, and whether it may hold a parameter of a prefab. The writer, the reader, the check
+  editors keep a number in, a help line, and whether it may hold a parameter of a prefab. A list of vertices (the kind `vertices`,
+  of the triangles and the lines) is a list of points, each the numbers of the fields of its group (`x y z nx ny nz u v`), which a
+  record keeps one after another (`Value::numbers`) rather than as a value each, so that a large terrain file doesn't take a value
+  of the size of a text for each of its millions of numbers. The writer, the reader, the check
   (`Check()`), the list of references (`References()`) and the field editors all go by the schema. A type gives three functions:
   `Read` makes the fields of the words of a statement, `Words` gives the words of the statement of a record, and `Canonical`, where
   the game reads two spellings the same, gives the one the check compares.
@@ -1934,7 +1937,11 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
 
   A value: of an optional field a uint8, 1 there and 0 not; of a list a uint32 count; then each item: a uint8, 0 a constant (a text
   or a name as a text, a real number as float64, an integer or a choice as uint64, a flag as uint8), 1 a parameter (uint32), 2 a
-  text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its fields. All little-endian, the
+  text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its fields. A list of vertices
+  is a uint32 count of its points, then their numbers, each the digits of its shortest form (`std::to_chars()`) as a whole number,
+  twice that plus 1 if it is negative, and its exponent, zigzag (0, -1, 1, -2 as 0, 1, 2, 3), both as varints (7 bits a byte, the
+  lowest first, the high bit set where another byte follows): `-9073.36` is the digits 907336 and the exponent -2, 4 bytes, and
+  reads back to the same bits, `-0` included. All little-endian, the
   numbers by their bits, so the same record gives the same bytes on any machine; a unit test pins the hash of a region file of
   version 7. The package file of a package with records is of version 7, with the fields of version 5.
 - **Reading.** The reader makes the statement of each record (`Statement()`) and puts it into the text of its run, so the parser,
@@ -1965,7 +1972,9 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | 8 | the text a package stands for (`stands_for`) as fields | the package file (`ESPK`) | after step 4 |
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
-their fields, `Read`, `Words` and, where needed, `Canonical`. It goes into the list of `world_source_record::Types()`, and its
+their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,
+`Grouping()`, ...) make the fields. A type which takes several keywords or types of nodes lists them apart by spaces
+(`triangles triangle_strip triangle_fan`). It goes into the list of `world_source_record::Types()`, and its
 checker, the loader's own reading of one statement, into `world_source_checks::Register()`. The scan of a run finds its statements
 by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one.
 The tests of a type: a round trip of each form through `Make()`, `Statement()`, `Write()` and `Read()`, the refusals, and the gate

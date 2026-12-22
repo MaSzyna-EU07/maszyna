@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -53,7 +54,10 @@ enum class FieldKind : std::uint8_t {
 	// one of the words of Field::choices, kept as its index
 	choice,
 	// the fields of Field::group, together
-	group
+	group,
+	// a list of points (the vertices of a shape or a line), each the numbers of the fields of Field::group, in Value::numbers one point
+	// after another; written as the digits of the shortest form of each number and its exponent, which read back to the same bits
+	vertices
 };
 
 // a field of a form: what it holds and how it is checked. a list is any number of its values, an optional one may be absent (a word
@@ -102,11 +106,12 @@ using Scalar = std::variant<std::string, double, std::int64_t, Parameter, TextTe
 struct Value;
 using Group = std::vector<Value>;
 // the value of a field: whether it is there (an optional one), and its values, one unless the field is a list; of a group its groups,
-// each the values of the fields of the group
+// each the values of the fields of the group; of a list of vertices their numbers
 struct Value {
 	bool present{true};
 	std::vector<Scalar> items;
 	std::vector<Group> groups;
+	std::vector<double> numbers;
 	friend bool operator==(Value const &, Value const &) = default;
 };
 
@@ -128,7 +133,8 @@ struct Type {
 	std::uint32_t tag{0};
 	std::uint32_t version{1};
 	std::string_view name;
-	// the statements it takes: the keyword of the statement (event), or of a node its type (memcell)
+	// the statements it takes: the keyword of the statement (event), or of a node its type (memcell); several words apart by spaces where
+	// it takes more than one (triangles triangle_strip triangle_fan)
 	std::string_view keyword;
 	std::string_view node;
 	std::span<Form const> forms;
@@ -136,6 +142,61 @@ struct Type {
 	std::vector<std::string> (*Words)(Record const &record){nullptr};
 	std::string (*Canonical)(Record const &record, std::size_t place, std::string_view word){nullptr};
 };
+
+// the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
+// unless it is a group or a list of vertices, and its variants
+constexpr Field MakeField(std::string_view const name, FieldKind const kind, std::string_view const help) {
+	Field made{};
+	made.name = name;
+	made.kind = kind;
+	made.slots = kind != FieldKind::group && kind != FieldKind::vertices;
+	made.help = help;
+	return made;
+}
+constexpr Field Optional(Field made) {
+	made.optional = true;
+	return made;
+}
+constexpr Field Listed(Field made) {
+	made.list = true;
+	return made;
+}
+constexpr Field Measured(Field made, std::string_view const unit) {
+	made.unit = unit;
+	return made;
+}
+constexpr Field Ranged(Field made, double const least, double const most) {
+	made.least = least;
+	made.most = most;
+	return made;
+}
+constexpr Field Naming(std::string_view const name, std::string_view const refers, std::string_view const help) {
+	auto made{MakeField(name, FieldKind::name, help)};
+	made.refers = refers;
+	return made;
+}
+template <std::size_t Count> constexpr Field Choosing(std::string_view const name, std::array<std::string_view, Count> const &choices, std::string_view const help) {
+	auto made{MakeField(name, FieldKind::choice, help)};
+	made.choices = choices;
+	return made;
+}
+// a group of the fields given, or with the kind vertices a list of vertices of them (numbers each)
+template <std::size_t Count>
+constexpr Field Grouping(std::string_view const name, std::array<Field, Count> const &members, std::string_view const help, FieldKind const kind = FieldKind::group) {
+	auto made{MakeField(name, kind, help)};
+	made.members = members.data();
+	made.memberCount = Count;
+	return made;
+}
+
+// the values of the fields as the readers of the types make them
+Value TextValue(std::string word);
+Value RealValue(double number);
+Value WholeValue(std::int64_t number);
+Value AbsentValue();
+// a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
+// which the game reads in a way of its own (a stream, atof()) and the types leave as text
+bool PlainNumber(std::string_view word, double &value);
 
 // the types of records this build knows, and the one of the tag (nullptr for none)
 std::span<Type const *const> Types();
@@ -195,6 +256,9 @@ struct Piece {
 // the pieces of the text of a run: the include directives of the templates as instance records (where the definitions are made,
 // world_source_prefab::Maker()), the statements of the types of records as records (Making()), the rest as text. counted into the census
 std::vector<Piece> Pieces(std::string_view text);
+// the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
+// a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. counted into the census
+std::vector<Piece> RecordPieces(std::string_view text);
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 
