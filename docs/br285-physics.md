@@ -64,12 +64,10 @@ What is the BR 285's own (`physics/components/br285/`, namespace `physics::br285
   `TraxxBrakeResistor:`, `TraxxSlipControl:`, `TraxxMotors:`, `TraxxInverters:`, `TraxxBrakeDiscs:`);
 - the cooling of the engine, `physics::br285::EngineCooling` (`br285/enginecooling.*`, section `TraxxCooling:`): the HT
   and NT circuits, the hydrostatic fan, the charge air, the thermostat of the water, the block of the engine apart from
-  its water, the Webasto with its own pump, the flow of the pumps with the engine stopped. It started as new keys of the
-  shared `Cooling:` (`CoolingModel=HeatBalance`, `dieselcooling.*`), which the ST44 reads; the shared cooling is as on
-  `staging` again, and a BR 285 file has no `CoolingModel=HeatBalance`;
-- the emergency start of the cold engine (`TraxxDrive: EmergencyStartTime, EmergencyStartTemp`; at first `Engine:` keys);
+  its water, the Webasto with its own pump, the flow of the pumps with the engine stopped. The shared `Cooling:` (`CoolingModel=HeatBalance`, `dieselcooling.*`), which the ST44 reads, is as on `staging`, and a BR 285 file has no `CoolingModel=HeatBalance`; the two coolings share only the formulas of their heat exchangers (`physics/components/heatexchange.h`);
+- the emergency start of the cold engine (`TraxxDrive: EmergencyStartTime, EmergencyStartTemp`);
 - the gains of the sand, 1.25 before the leading wheelset and 1.12 behind it (`TraxxSlipControl: SandMu0Gain,
-  SandMu0GainTrailing`; at first `Polach:` keys);
+  SandMu0GainTrailing`);
 - its state in its own snapshot record `dieselcircuit` (44 numbers), the cooling with it; the shared `cooling` record is
   as on `staging` (10 numbers, no `coolingblock`) and empty for the BR 285.
 
@@ -195,8 +193,7 @@ chopper holding the link at 1800 V; the engine idles and carries only the fan of
 Each branch (`Branches=2`, one state for both, as they take the power alike) has `R20` 2.77 ohm rising by `Alpha`
 (3.8 ohm at 300 deg C), `Capacity` 81.75 kJ/K, and is cooled by one fan of two speeds (`UA` 3.077 kW/K fast, `UALow`
 half of it slow, `UAStill` a twentieth standing; fast over 400 kW a branch or 200 deg C, slow over 20 kW or 80 deg C,
-stopping under 60 deg C, taking 16 or 2 kW from the DC link). Between `Tderate` (280 deg C) and `Tmax` (300 deg C) the
-power it may take, and the brake with it, is taken back to none. The fan stands while the DC link has no voltage. While
+stopping under 60 deg C, taking 16 or 2 kW from the DC link). Between `Tderate` (280 deg C) and `Tmax` (300 deg C) the power it may take is taken back to none, and the power of the brake with it (assumed): the force is whole under the speed at which the envelope needs the power left, and falls with the speed over it. The fan stands while the DC link has no voltage. While
 the motors brake the vehicle's dynamic brake shows as on (`brakes.electrodynamic.on`) and the sound
 `brakingresistorventilator:` plays while the fan runs.
 
@@ -204,8 +201,7 @@ the motors brake the vehicle's dynamic brake shows as on (`brakes.electrodynamic
 
 By the brake pipe the locomotive brakes with the share of 130 kN (distributor in R) or 100 kN (P, G) that the drop of
 the pipe is of the drop to the full service application, from a drop of 0.15 bar (`TrainBrakeForceR`,
-`TrainBrakeForcePG`, `TrainBrakeMinDrop`, S1 4-9). The motors give what the dynamic brake can at that speed with the
-resistors as hot as they are; the friction brake the rest: the KE distributor valve is held to the cylinder pressure of
+`TrainBrakeForcePG`, `TrainBrakeMinDrop`, S1 4-9). The motors give what the dynamic brake can at that speed with the resistors as hot as they are; the friction brake the rest, counted by the force the motors have at the rims after the control of the slip, so what a slippery rail takes from the motors the friction brake makes up: the KE distributor valve is held to the cylinder pressure of
 that force, never over what it would give by itself (`TBrake::SetOwnPressureLimit()`, a limit only the `KE` valve takes,
 kept in a snapshot under `brakeownlimit`). The limit is off standing, with the motors out and in an emergency
 application (the pipe under 2.5 bar, `EmergencyPipePressure`), where the motors give 30 kN (`EmergencyBrakeForce`,

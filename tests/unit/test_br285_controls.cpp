@@ -912,7 +912,7 @@ TEST_CASE("br285: the sand") {
 		CHECK(run.loco->SandDose());
 		// not with the switch of the automatic sanding off
 		rolling off;
-		off.loco->SandDoseAutoAllow = false;
+		off.loco->SandboxAutoAllow(false);
 		test::HoldSpeed(off.driven, 100.0, 1.0);
 		off.loco->BrakeLevelSet(off.position(bh_EB));
 		test::HoldSpeed(off.driven, 100.0, 3.0);

@@ -460,7 +460,12 @@ TEST_CASE("brake handles: the E186 with the keys of the TRAXX's brake") {
 		test::HoldSpeed(driven, 80.0, 6.0);
 		CHECK(with->brakes.independentWatch.IsBraking());
 		vehicle without{definition::fiz("e186_v2/eu47"), 0.0, "test", 1};
+		without->BatterySwitch(true);
+		without->CabActivisation();
+		without.hold_main_reservoir(std::max(without->air.compressor.config.maxPressure, 8.0));
+		without->BrakeLevelSet(without->brakes.driverValve->GetPos(bh_RP));
 		auto const plain{test::driving(without)};
+		test::drive(plain, {}, 60.0);
 		test::HoldSpeed(plain, 80.0, 1.0);
 		without->brakes.SetIndependentPosition(1.0);
 		test::HoldSpeed(plain, 80.0, 6.0);
