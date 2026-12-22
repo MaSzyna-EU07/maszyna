@@ -462,7 +462,7 @@ TEST_CASE("sweep: the switches beside the curve widen the gauge") {
 }
 
 TEST_CASE("sweep: on a curved body") {
-	auto const plane{world_geometry::current_body()};
+	auto const plane{world_geometry::current_body()}; // NOSONAR(cpp:S6032) a reference would follow the body the test puts in its place
 	test::scene_renderer_scope const renderer;
 	model_shop shop{renderer};
 	shop.model("platform.t3d", shop.submodel("root", 0, {vertex({0.f, 0.f, 0.f}), vertex({1.f, 0.f, 0.f}), vertex({0.f, 1.f, 1.f})}));
