@@ -19,7 +19,7 @@ folder, or those of -Scenario):
    vehicle has none, so only the read of its packages is checked; the summary gives the number of logs compared.
 
 -Output gets summary.txt, one line per scenario (converted, or failed with the reason), the logs of every run under
-logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there. A package is named by the first file of its
+logs\<scenario> (of a scenario converted only the lines of the world source and of the test, in world.txt), and at the end scenery\source of the game folder, moved there, without the stored files no index of a scenario lists (eu07 -prune-stored-files). A package is named by the first file of its
 map and a tag of the include directives it stands for, so scenarios which include the same map with the same directives
 share it and those with others get their own. Should a later build still change the files of a package an earlier
 scenario read, summary.txt lists that scenario as written over, as its package may no longer stand for it.
@@ -207,6 +207,12 @@ foreach ($name in $Scenario) {
     }
 }
 $source = Join-Path $scenery 'source'
+# the stored files no index of a scenario lists, which no scenario reads any more (a template or a catenary file a later build of a
+# scenario stopped reading); a load never removes one
+if (Test-Path $source) {
+    $pruned = Start-Process -FilePath $Exe -ArgumentList '-prune-stored-files scenery' -WorkingDirectory $Game -WindowStyle Hidden -PassThru -Wait
+    "pruned`tthe stored files no scenario reads`texit code $($pruned.ExitCode)" | Out-File -Append -Encoding utf8 $summary
+}
 # moved rather than copied, as it may take gigabytes; on the same drive that is a rename
 if (Test-Path $source) { Move-Item $source (Join-Path $Output 'source') }
 $changed = @(Get-ChildItem -LiteralPath $data -Recurse -Force -Attributes !ReparsePoint -ErrorAction SilentlyContinue |

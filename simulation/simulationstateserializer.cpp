@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
 #include "world/worldtiles.h"
 #include "scene/scenerychunks.h"
@@ -946,16 +947,65 @@ read_scenery_file( std::string const &Name, std::string &Bytes ) {
     return false == file.bad();
 }
 
-// a file of the scenery that isn't on the disk, from its stored file of the world source (cParser::ReadStoredFiles()): a template whose
-// instance record a package read names from the definition of the prefab, the other files from their stored files
+// a file of the scenery that isn't on the disk, from its stored file of the world source (cParser::ReadStoredFiles()); in the editor
+// the file of a map only the packages hold first, as the text of its runs (world_source_editor::MapStore); a template whose instance
+// record a package read names from the definition of the prefab
 bool
 read_stored_file( std::string const &Name, std::string &Bytes ) {
 
+    auto *maps { dynamic_cast<world_source_editor::MapStore *>( scene::Layers.Store() ) };
+    auto const relative { Name.starts_with( Global.asCurrentSceneryPath ) ? Name.substr( Global.asCurrentSceneryPath.size() ) : std::string {} };
+    if( maps != nullptr && false == relative.empty() ) {
+        if( auto const text { maps->Text( relative ) }; text != nullptr ) {
+            Bytes = *text;
+            return true;
+        }
+    }
     if( true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes ) ) {
         return true;
     }
+    if( auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) }; stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
+        return false;
+    }
+    if( maps != nullptr && false == relative.empty() ) {
+        // written as a text by "Export to .scn"
+        maps->NoteStored( relative );
+    }
+    return true;
+}
+
+// whether the file of the scenery (as the parser names it) has a stored file of the world source the parser reads when it isn't on the
+// disk (read_stored_file())
+bool
+storedFilePresent( std::string const &Name ) {
+
+    if( false == Global.world_source || false == Global.world_binary_standalone ) {
+        return false;
+    }
     auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
-    return false == stored.empty() && world_source::ReadStoredFile( FileOnDisk( stored ), Bytes );
+    std::error_code error;
+    return false == stored.empty() && std::filesystem::is_regular_file( FileOnDisk( stored ), error );
+}
+
+// in the editor with the packages the source of the maps (world.source and world.binary.standalone), those of the maps of the scenario
+// whose files aren't there are read and saved through their packages
+void
+openMapStore( std::string const &Scenariofile ) {
+
+    if( false == Global.world_source || false == Global.world_binary_standalone || Scenariofile == "$.scn" ) {
+        return;
+    }
+    std::string scenario;
+    if( false == read_scenery_file( Global.asCurrentSceneryPath + Scenariofile, scenario ) ) {
+        return;
+    }
+    auto maps { std::make_shared<world_source_editor::MapStore>() };
+    auto const report { maps->Open( Global.asCurrentSceneryPath, scenario ) };
+    if( true == maps->Empty() ) {
+        return;
+    }
+    WriteLog( std::format( "World source: the editor reads the maps from the packages: {}", report ) );
+    scene::Layers.UseStore( std::move( maps ) );
 }
 
 // the definition of the prefab of the template the directive names (world_source_prefab::MakeDefinitions()), made of its file, or of
@@ -1104,9 +1154,10 @@ world_source_unwritten( deserializer_state const &Loading ) {
 
 // writes the index of the scenario for the starters beside the packages of its maps (world/scenarioindex.h): its trainsets, those of the
 // files it includes with trainsets, whose text it keeps, and the files the packages hold. none of a scenario the launcher wrote ($ ahead
-// of its name), which no starter lists. a file the scenario includes which isn't there any more keeps its text from the index before
+// of its name), which no starter lists. a file the scenario includes which isn't there any more keeps its text from the index before.
+// Stored: the files it reads from their stored files, if they're all known
 void
-writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source::package> const &Packages ) {
+writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source::package> const &Packages, std::optional<std::vector<std::string>> Stored ) {
 
     auto const &scenario { Loading.scenariofile };
     if( auto const name { scenario.find_last_of( "/\\" ) + 1 }; name >= scenario.size() || scenario[ name ] == '$' ) { return; }
@@ -1125,6 +1176,7 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
         ErrorLog( std::format( R"(Bad world source: the index of "{}" couldn't be made: {})", scenario, failure ) );
         return;
     }
+    index.stored = std::move( Stored );
     if( auto const failure { scenario_index::Write( file, index ) }; false == failure.empty() ) {
         ErrorLog( std::format( "Bad world source: the index of the scenario: {}", failure ) );
         return;
@@ -1132,11 +1184,11 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
     WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, the text of {} files)", file, index.trainsets.size(), index.texts.size() ) );
 }
 
-// with world.binary.standalone: the files the packages and the scenario read as files (the templates, the text terrain files, those of
-// the runs which got no package) and the files of the catenary go into their stored files, so that the scenery loads with none of its
-// files but the scenario file. a file that isn't there keeps the stored file it has
-void
-writeStoredFiles( std::vector<std::string> files ) {
+// the files which go into their stored files with world.binary.standalone: those the packages and the scenario read as files (the
+// templates, the text terrain files, those of the runs which got no package) and the files of the catenary, as the tape names them,
+// each once
+std::vector<std::string>
+storedSources( std::vector<std::string> files ) {
 
     for( auto const &catenary : catenary_scene_files() ) {
         files.push_back( Global.asCurrentSceneryPath + catenary );
@@ -1144,6 +1196,36 @@ writeStoredFiles( std::vector<std::string> files ) {
     std::ranges::sort( files );
     auto const repeated { std::ranges::unique( files ) };
     files.erase( repeated.begin(), repeated.end() );
+    return files;
+}
+
+// the files of the scenery the scenario reads from their stored files, as the index lists them (scenario_index::Index::stored): those of
+// the sources (storedSources()) and the files of the packages, as those of a package taken over aren't read again
+// (split_result::readAsFiles) and its header lists them
+std::vector<std::string>
+storedListing( std::vector<std::string> const &Sources, std::vector<world_source::package> const &Packages ) {
+
+    auto files { Sources };
+    for( auto const &package : Packages ) {
+        files.insert( files.end(), package.files.begin(), package.files.end() );
+    }
+    std::vector<std::string> listed;
+    for( auto const &file : files ) {
+        if( false == world_source::StoredFileName( Global.asCurrentSceneryPath, file ).empty() ) {
+            listed.push_back( file.substr( Global.asCurrentSceneryPath.size() ) );
+        }
+    }
+    std::ranges::sort( listed );
+    auto const repeated { std::ranges::unique( listed ) };
+    listed.erase( repeated.begin(), repeated.end() );
+    return listed;
+}
+
+// the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
+// scenario file. a file that isn't there keeps the stored file it has
+void
+writeStoredFiles( std::vector<std::string> const &files ) {
+
     world_source::write_counts counts;
     std::size_t absent { 0 };
     for( auto const &file : files ) {
@@ -1242,9 +1324,15 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         Loading.cachefiles.emplace_back( folder );
     }
     log_prefab_census();
-    writeScenarioIndex( Loading, result.packages );
+    std::vector<std::string> stored;
+    std::optional<std::vector<std::string>> listed;
     if( true == Global.world_binary_standalone ) {
-        writeStoredFiles( std::move( result.readAsFiles ) );
+        stored = storedSources( std::move( result.readAsFiles ) );
+        listed = storedListing( stored, result.packages );
+    }
+    writeScenarioIndex( Loading, result.packages, std::move( listed ) );
+    if( true == Global.world_binary_standalone ) {
+        writeStoredFiles( stored );
     }
 }
 
@@ -1600,6 +1688,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
         && Region->is_scene( Scenariofile ) };
     auto binaryterrain { false == terrainblocks && classicterrain };
 
+    scene::Layers.clear();
+    if( true == Global.editor_session ) {
+        // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
+        openMapStore( Scenariofile );
+    }
 	// the text models the scenery names are parsed on the other processors while it loads (models.asyncload)
 	if( Global.modelsAsyncLoad ) {
 		text_models_ahead::Start( Scenariofile );
@@ -1678,7 +1771,6 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
     scene::Groups.create();
 
-    scene::Layers.clear();
     if( true == Global.editor_session ) {
         // scenery opened for editing: keep track of which scenery file defines each node.
         // the scenario file itself is the root layer, and the default target for nodes created in the editor
@@ -4186,7 +4278,8 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     // what the directive gives the parser depends on both files, so a recorded tape follows the changes of both
     Input.recordFile( textfile );
     Input.recordFile( binaryfile );
-    auto const textpresent { FileExists( textfile ) };
+    // not on the disk, the text is read from its stored file of the world source, if it has one
+    auto const textpresent { FileExists( textfile ) || storedFilePresent( textfile ) };
     // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation,
     // nor on the planet (world.planet)
     auto const relocated {

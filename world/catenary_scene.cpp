@@ -37,7 +37,9 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "world/worldimport.h"
+#include "world/worldsource.h"
 
 #include <cmath>
 #include <filesystem>
@@ -47,6 +49,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iterator>
 #include <locale>
 #include <sstream>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 
@@ -10055,6 +10058,21 @@ refresh_earthings( std::string_view const File, bool const Force ) {
     }
 }
 
+// the bytes of a catenary file: from the disk, or, when the file isn't there, from its stored file of the world source
+// (cParser::ReadStoredFiles())
+std::string
+catenaryFileText( std::string const &Path ) {
+
+    std::string bytes;
+    if( std::ifstream input { Path, std::ios::binary }; input.is_open() ) {
+        bytes.assign( std::istreambuf_iterator<char> { input }, std::istreambuf_iterator<char> {} );
+    }
+    else {
+        cParser::ReadStored( Path, bytes );
+    }
+    return bytes;
+}
+
 } // namespace
 
 namespace {
@@ -10375,7 +10393,7 @@ catenary_scene_load( cParser &Input, double const *Offset ) {
         known.name = filename;
         known.skin = file.skin;
         if( Offset != nullptr ) { std::copy( Offset, Offset + 3, known.origin.begin() ); }
-        std::ifstream source { Global.asCurrentSceneryPath + filename };
+        std::istringstream source { catenaryFileText( Global.asCurrentSceneryPath + filename ) };
         std::string line;
         while( std::getline( source, line ) ) {
             if( false == line.empty() && line.back() == '\r' ) { line.pop_back(); }
@@ -11229,6 +11247,9 @@ catenary_scene_save( std::string &Message ) {
         scene_file *file;
         std::string path;
         std::size_t count;
+        // the file isn't on the disk, only its stored file of the world source is: the text goes into it (world_source::StoreFile())
+        std::string stored;
+        std::string text;
     };
     std::vector<pending> aside;
     // usuwa pliki tymczasowe od From dalej; te przed From są już na swoim miejscu
@@ -11282,6 +11303,15 @@ catenary_scene_save( std::string &Message ) {
             text += catenary::write_substation( relative( item.data, &catenary::suspension_file::substations ) ) + "\r\n";
         }
         auto const path { Global.asCurrentSceneryPath + file.name };
+        // only where the game reads the stored files (world.source and world.binary.standalone)
+        if( auto stored { ( Global.world_source && Global.world_binary_standalone ) ? world_source::StoredFileName( Global.asCurrentSceneryPath, path ) : std::string {} }; false == stored.empty() ) {
+            std::error_code error;
+            stored = FileOnDiskToWriteQuiet( stored );
+            if( false == std::filesystem::exists( FileOnDiskToWriteQuiet( path ), error ) && std::filesystem::exists( stored, error ) ) {
+                aside.emplace_back( &file, path, count, std::move( stored ), std::move( text ) );
+                continue;
+            }
+        }
         aside.emplace_back( &file, path, count );
         std::ofstream output { path + ".tmp", std::ios::binary | std::ios::trunc };
         output << text;
@@ -11297,7 +11327,12 @@ catenary_scene_save( std::string &Message ) {
     while( index < aside.size() ) {
         auto const &item { aside[ index ] };
         std::error_code error;
-        std::filesystem::rename( item.path + ".tmp", item.path, error );
+        if( item.stored.empty() ) {
+            std::filesystem::rename( item.path + ".tmp", item.path, error );
+        }
+        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts ).empty() ) {
+            error = std::make_error_code( std::errc::io_error );
+        }
         if( error ) {
             // te przed nim są już na miejscu (i zapisane), ten i dalsze zostają zmienione do następnego zapisu
             Message = "catenary file \"" + item.file->name + "\" can't be written";

@@ -411,6 +411,12 @@ editor_mode::selftest_result editor_mode::selftest_scene(std::string const &comm
 		save();
 		return selftest_result::handled;
 	}
+	if (command == "exportscn")
+	{
+		// "Export to .scn" of the File menu, of a scenery whose maps the packages of the world source hold
+		WriteLog(std::string{"SELFTEST exportscn: "} + (exportScn() ? "exported" : "not exported"));
+		return selftest_result::handled;
+	}
 	if (command == "sourcecompilewait")
 	{
 		// the compiler the save started with world.source (and the runs after it) ends before the script goes on
