@@ -852,6 +852,52 @@ void editor_mode::nmt_track_gone(TTrack const &Track)
 	state.changed_time = ImGui::GetTime();
 }
 
+namespace
+{
+
+// the formation of the track of the name, or of a path of it
+bool formation_of(heightmap::modifier const &Modifier, std::string const &Track)
+{
+	return Modifier.name == "nmt " + Track || Modifier.name.starts_with("nmt " + Track + " ");
+}
+
+void add_formations_of(std::vector<heightmap::modifier> const &modifiers, std::string const &name, std::vector<std::string> &dropped)
+{
+	for (auto const &modifier : modifiers)
+		if (formation_of(modifier, name))
+			dropped.push_back(modifier.name);
+}
+
+} // namespace
+
+// the names of the formations of the tracks gone
+std::vector<std::string> editor_mode::nmt_formations_gone() const
+{
+	auto const &state{m_nmt_state};
+	auto const &modifiers{m_streamer.modifiers()};
+	std::vector<std::string> dropped;
+	for (auto const &name : state.gone)
+		if (simulation::Paths.find(name) == nullptr)
+			add_formations_of(modifiers, name, dropped);
+	return dropped;
+}
+
+// the tracks changed which have a formation
+std::vector<TTrack *> editor_mode::nmt_changed_shaped() const
+{
+	auto const &state{m_nmt_state};
+	auto const &modifiers{m_streamer.modifiers()};
+	std::vector<TTrack *> shaped;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || false == state.changed.contains(track) || track->m_editorremoved || false == rail(*track) || track->name().empty())
+			continue;
+		if (std::any_of(modifiers.begin(), modifiers.end(), [&](heightmap::modifier const &Modifier) { return formation_of(Modifier, track->name()); }))
+			shaped.push_back(track);
+	}
+	return shaped;
+}
+
 void editor_mode::nmt_follow_tracks()
 {
 	auto &state{m_nmt_state};
@@ -875,24 +921,10 @@ void editor_mode::nmt_follow_tracks()
 		state.gone.clear();
 		return;
 	}
-	auto const &modifiers{m_streamer.modifiers()};
-	auto const of = [](heightmap::modifier const &Modifier, std::string const &Track) { return Modifier.name == "nmt " + Track || Modifier.name.starts_with("nmt " + Track + " "); };
-	std::vector<std::string> dropped;
-	for (auto const &name : state.gone)
-		if (simulation::Paths.find(name) == nullptr)
-			for (auto const &modifier : modifiers)
-				if (of(modifier, name))
-					dropped.push_back(modifier.name);
+	auto const dropped{nmt_formations_gone()};
 	state.gone.clear();
 	// the tracks with a formation take it along; one with none leaves the terrain as it is, until it's drawn to the track
-	std::vector<TTrack *> shaped;
-	for (auto *track : simulation::Paths.sequence())
-	{
-		if (track == nullptr || false == state.changed.contains(track) || track->m_editorremoved || false == rail(*track) || track->name().empty())
-			continue;
-		if (std::any_of(modifiers.begin(), modifiers.end(), [&](heightmap::modifier const &Modifier) { return of(Modifier, track->name()); }))
-			shaped.push_back(track);
-	}
+	auto const shaped{nmt_changed_shaped()};
 	state.changed.clear();
 	if (dropped.empty() && shaped.empty())
 		return;
