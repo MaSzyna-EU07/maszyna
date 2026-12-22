@@ -5808,6 +5808,15 @@ namespace
             auto const lookup = occupancy.find(Key);
             return lookup != occupancy.end() && std::ranges::any_of(lookup->second, [this, &p](std::size_t const Index) { return glm::distance(points[Index], p) < spacing; });
         }
+        // the same of the cell or of one of those around it
+        bool crowded_around(std::int64_t const cx, std::int64_t const cz, glm::dvec2 const &p) const
+        {
+            for (std::int64_t dz = -1; dz <= 1; ++dz)
+                for (std::int64_t dx = -1; dx <= 1; ++dx)
+                    if (crowded(cell_key(cx + dx, cz + dz), p))
+                        return true;
+            return false;
+        }
         // takes the point unless it's closer than the spacing to one already accepted
         void add(glm::dvec2 const &p)
         {
@@ -5815,10 +5824,8 @@ namespace
             {
                 auto const cx = static_cast<std::int64_t>(std::floor(p.x / spacing));
                 auto const cz = static_cast<std::int64_t>(std::floor(p.y / spacing));
-                for (std::int64_t dz = -1; dz <= 1; ++dz)
-                    for (std::int64_t dx = -1; dx <= 1; ++dx)
-                        if (crowded(cell_key(cx + dx, cz + dz), p))
-                            return;
+                if (crowded_around(cx, cz, p))
+                    return;
                 occupancy[cell_key(cx, cz)].push_back(points.size());
             }
             points.push_back(p);
