@@ -2459,6 +2459,135 @@ void srk_tool::render_head_aspects(head_check const &Head)
 		lamp_row(Head.lamps, Head.own);
 }
 
+// a route of the trains of a signal in its tooltip
+void srk_tool::render_head_route(head_check const &head, std::size_t const k, double const line) const
+{
+	auto const &route{head.routes[k]};
+	std::string text;
+	if (route.next >= 0)
+		text = format(STR_C("To %s: %.0f m"), head.nexts[k].c_str(), route.length);
+	else if (route.ended)
+		text = format(STR_C("To the end of the tracks: %.0f m"), route.length);
+	else
+		text = format(STR_C("No signal within %.0f m"), route.length);
+	if (head.kind == "main")
+		text += ", " + (route.speed > 0.0 && shown_speed(route.speed, line) > 0 ? format(STR_C("%d km/h through the switches"), shown_speed(route.speed, line)) : format(STR_C("%.0f km/h"), line));
+	std::string turnouts;
+	for (auto const *turnout : route.turnouts)
+		turnouts += (turnouts.empty() ? "" : ", ") + without_stem(turnout->name(), stem_of_open());
+	if (false == turnouts.empty())
+		text += ", " + format(STR_P("off the straight at switch %s", "off the straight at switches %s", route.turnouts.size()), turnouts.c_str());
+	if (route.warning >= 0)
+		text += ", " + STR("past a warning disc");
+	ImGui::BulletText("%s", text.c_str());
+}
+
+// the SHP track resonator of a signal in its tooltip
+void srk_tool::render_head_shp(head_check const &head)
+{
+	if (auto const state{head.shp_of()}; state != shp_state::needless)
+	{
+		auto const wanted{head.shp > 0.0 ? format(STR_C("its SHP resonator belongs %.0f m before it"), head.shp) : std::string{STR_C("its SHP resonator belongs at it, it tells of the next signal")}};
+		if (state == shp_state::missing || state == shp_state::beyond)
+			ImGui::TextColored(kWrong, "%s", (wanted + ", " + (state == shp_state::beyond ? STR("the tracks before it end short of it") : STR("none stands"))).c_str());
+		else
+			ImGui::TextColored(state == shp_state::off ? kDoubtful : kRight, "%s", (wanted + ", " + format(STR_C("its event %.0f m before it"), head.shp_found)).c_str());
+	}
+}
+
+void srk_tool::render_head_tooltip(head_check const &head, double const line) const
+{
+	ImGui::BeginTooltip();
+	ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
+	auto const *kind{head.kind == "main" ? STR_C("Main signal %s") : head.kind == "block" ? STR_C("Block signal %s") : STR_C("Warning disc %s")};
+	ImGui::TextUnformatted(format(kind, head.name.c_str()).c_str());
+	ImGui::TextDisabled("%s", head.file.c_str());
+	for (std::size_t k = 0; k < head.routes.size(); ++k)
+		render_head_route(head, k, line);
+	if (head.kind != "warning")
+	{
+		head_need need;
+		need.speeds = head.speeds;
+		need.informs = head.informs;
+		need.white = head.white;
+		ImGui::TextUnformatted(format(STR_C("Needs: %s"), (head.arms > 0 ? need_arms_text(need) : need_text(need)).c_str()).c_str());
+	}
+	if (head.shortened > 0)
+		ImGui::TextColored(kDoubtful, "%s", format(STR_C("The next signal stands nearer than the braking distance: with it at stop this one slows the trains to %d km/h, Ie-4 § 8 ust. 5"), head.shortened).c_str());
+	if (head.indicator)
+		ImGui::TextColored(kDoubtful, "%s", STR_C("Give it a W21 indicator \"14\": 140 km/h with the next signal at stop, Ie-4 § 8 ust. 5"));
+	render_head_fit(head);
+	for (auto const &problem : head.problems)
+		ImGui::TextColored(kWrong, "%s", problem.c_str());
+	render_head_shp(head);
+	ImGui::TextDisabled("%s", STR_C("LMB: fly to it"));
+	ImGui::PopTextWrapPos();
+	ImGui::EndTooltip();
+}
+
+// what the lights of a signal lack for its routes, in its row
+void srk_tool::render_head_state(head_check const &head)
+{
+	if (head.lamps.empty() && head.arms == 0 && false == head.told)
+		ImGui::TextDisabled("-");
+	else if (head.unsaid)
+		ImGui::TextDisabled("%s", STR_C("not described"));
+	else if (false == head.fits)
+	{
+		auto const *missing{head.arms > 0 || head.told ? STR_C("aspects missing") : STR_C("lights missing")};
+		ImGui::TextColored(head.fit.empty() ? kWrong : kDoubtful, "%s", head.fit.empty() ? STR_C("no template") : missing);
+	}
+	else if (head.more)
+		ImGui::TextDisabled("%s", STR_C("more than needed"));
+	else
+		ImGui::TextColored(kRight, "%s", STR_C("fits"));
+	if (false == head.problems.empty())
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(kWrong, "%s", STR_C("too near"));
+	}
+}
+
+void srk_tool::render_head_row(std::size_t const index, double const line)
+{
+	auto const &head{m_heads[index]};
+	ImGui::TableNextRow();
+	ImGui::TableNextColumn();
+	if (ImGui::Selectable((head.name + "##srkhead" + std::to_string(index)).c_str(), static_cast<int>(index) == m_head_hover, ImGuiSelectableFlags_SpanAllColumns))
+	{
+		m_view.fly_to(head.position + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{head.travel.x, -0.3, head.travel.y}), 30.0);
+		m_signals.select_signal(head.instance);
+	}
+	if (ImGui::IsItemHovered())
+	{
+		m_head_hover = static_cast<int>(index);
+		render_head_tooltip(head, line);
+	}
+	ImGui::TableNextColumn();
+	if (head.kind == "main")
+	{
+		auto text{format("%.0f", line)};
+		for (auto speed{head.speeds.rbegin()}; speed != head.speeds.rend(); ++speed)
+			text += std::format(", {}", *speed);
+		ImGui::TextUnformatted(text.c_str());
+	}
+	else
+		ImGui::TextDisabled("-");
+	ImGui::TableNextColumn();
+	render_head_aspects(head);
+	ImGui::TableNextColumn();
+	render_head_state(head);
+	ImGui::TableNextColumn();
+	switch (head.shp_of())
+	{
+	case shp_state::needless: ImGui::TextDisabled("-"); break;
+	case shp_state::missing: ImGui::TextColored(kWrong, "%s", STR_C("none")); break;
+	case shp_state::beyond: ImGui::TextColored(kWrong, "%s", STR_C("no track")); break;
+	case shp_state::off: ImGui::TextColored(kDoubtful, "%.0f m", head.shp_found); break;
+	default: ImGui::TextColored(kRight, "%s", head.shp > 0.0 ? format("%.0f m", head.shp_found).c_str() : STR_C("at it")); break;
+	}
+}
+
 void srk_tool::render_heads()
 {
 	auto const dimmed = [](char const *Text) {
@@ -2500,112 +2629,7 @@ void srk_tool::render_heads()
 		ImGui::TableSetupColumn(STR_C("SHP"), ImGuiTableColumnFlags_WidthStretch, 0.15f);
 		ImGui::TableHeadersRow();
 		for (auto const index : rows)
-		{
-			auto const &head{m_heads[index]};
-			ImGui::TableNextRow();
-			ImGui::TableNextColumn();
-			if (ImGui::Selectable((head.name + "##srkhead" + std::to_string(index)).c_str(), static_cast<int>(index) == m_head_hover, ImGuiSelectableFlags_SpanAllColumns))
-			{
-				m_view.fly_to(head.position + glm::dvec3{0.0, 4.0, 0.0}, glm::normalize(glm::dvec3{head.travel.x, -0.3, head.travel.y}), 30.0);
-				m_signals.select_signal(head.instance);
-			}
-			if (ImGui::IsItemHovered())
-			{
-				m_head_hover = static_cast<int>(index);
-				ImGui::BeginTooltip();
-				ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0f);
-				auto const *kind{head.kind == "main" ? STR_C("Main signal %s") : head.kind == "block" ? STR_C("Block signal %s") : STR_C("Warning disc %s")};
-				ImGui::TextUnformatted(format(kind, head.name.c_str()).c_str());
-				ImGui::TextDisabled("%s", head.file.c_str());
-				for (std::size_t k = 0; k < head.routes.size(); ++k)
-				{
-					auto const &route{head.routes[k]};
-					std::string text;
-					if (route.next >= 0)
-						text = format(STR_C("To %s: %.0f m"), head.nexts[k].c_str(), route.length);
-					else if (route.ended)
-						text = format(STR_C("To the end of the tracks: %.0f m"), route.length);
-					else
-						text = format(STR_C("No signal within %.0f m"), route.length);
-					if (head.kind == "main")
-						text += ", " + (route.speed > 0.0 && shown_speed(route.speed, line) > 0 ? format(STR_C("%d km/h through the switches"), shown_speed(route.speed, line)) : format(STR_C("%.0f km/h"), line));
-					std::string turnouts;
-					for (auto const *turnout : route.turnouts)
-						turnouts += (turnouts.empty() ? "" : ", ") + without_stem(turnout->name(), stem_of_open());
-					if (false == turnouts.empty())
-						text += ", " + format(STR_P("off the straight at switch %s", "off the straight at switches %s", route.turnouts.size()), turnouts.c_str());
-					if (route.warning >= 0)
-						text += ", " + STR("past a warning disc");
-					ImGui::BulletText("%s", text.c_str());
-				}
-				if (head.kind != "warning")
-				{
-					head_need need;
-					need.speeds = head.speeds;
-					need.informs = head.informs;
-					need.white = head.white;
-					ImGui::TextUnformatted(format(STR_C("Needs: %s"), (head.arms > 0 ? need_arms_text(need) : need_text(need)).c_str()).c_str());
-				}
-				if (head.shortened > 0)
-					ImGui::TextColored(kDoubtful, "%s", format(STR_C("The next signal stands nearer than the braking distance: with it at stop this one slows the trains to %d km/h, Ie-4 § 8 ust. 5"), head.shortened).c_str());
-				if (head.indicator)
-					ImGui::TextColored(kDoubtful, "%s", STR_C("Give it a W21 indicator \"14\": 140 km/h with the next signal at stop, Ie-4 § 8 ust. 5"));
-				render_head_fit(head);
-				for (auto const &problem : head.problems)
-					ImGui::TextColored(kWrong, "%s", problem.c_str());
-				if (auto const state{head.shp_of()}; state != shp_state::needless)
-				{
-					auto const wanted{head.shp > 0.0 ? format(STR_C("its SHP resonator belongs %.0f m before it"), head.shp) : std::string{STR_C("its SHP resonator belongs at it, it tells of the next signal")}};
-					if (state == shp_state::missing || state == shp_state::beyond)
-						ImGui::TextColored(kWrong, "%s", (wanted + ", " + (state == shp_state::beyond ? STR("the tracks before it end short of it") : STR("none stands"))).c_str());
-					else
-						ImGui::TextColored(state == shp_state::off ? kDoubtful : kRight, "%s", (wanted + ", " + format(STR_C("its event %.0f m before it"), head.shp_found)).c_str());
-				}
-				ImGui::TextDisabled("%s", STR_C("LMB: fly to it"));
-				ImGui::PopTextWrapPos();
-				ImGui::EndTooltip();
-			}
-			ImGui::TableNextColumn();
-			if (head.kind == "main")
-			{
-				auto text{format("%.0f", line)};
-				for (auto speed{head.speeds.rbegin()}; speed != head.speeds.rend(); ++speed)
-					text += std::format(", {}", *speed);
-				ImGui::TextUnformatted(text.c_str());
-			}
-			else
-				ImGui::TextDisabled("-");
-			ImGui::TableNextColumn();
-			render_head_aspects(head);
-			ImGui::TableNextColumn();
-			if (head.lamps.empty() && head.arms == 0 && false == head.told)
-				ImGui::TextDisabled("-");
-			else if (head.unsaid)
-				ImGui::TextDisabled("%s", STR_C("not described"));
-			else if (false == head.fits)
-			{
-				auto const *missing{head.arms > 0 || head.told ? STR_C("aspects missing") : STR_C("lights missing")};
-				ImGui::TextColored(head.fit.empty() ? kWrong : kDoubtful, "%s", head.fit.empty() ? STR_C("no template") : missing);
-			}
-			else if (head.more)
-				ImGui::TextDisabled("%s", STR_C("more than needed"));
-			else
-				ImGui::TextColored(kRight, "%s", STR_C("fits"));
-			if (false == head.problems.empty())
-			{
-				ImGui::SameLine();
-				ImGui::TextColored(kWrong, "%s", STR_C("too near"));
-			}
-			ImGui::TableNextColumn();
-			switch (head.shp_of())
-			{
-			case shp_state::needless: ImGui::TextDisabled("-"); break;
-			case shp_state::missing: ImGui::TextColored(kWrong, "%s", STR_C("none")); break;
-			case shp_state::beyond: ImGui::TextColored(kWrong, "%s", STR_C("no track")); break;
-			case shp_state::off: ImGui::TextColored(kDoubtful, "%.0f m", head.shp_found); break;
-			default: ImGui::TextColored(kRight, "%s", head.shp > 0.0 ? format("%.0f m", head.shp_found).c_str() : STR_C("at it")); break;
-			}
-		}
+			render_head_row(index, line);
 		ImGui::EndTable();
 	}
 	if (fine > 0)

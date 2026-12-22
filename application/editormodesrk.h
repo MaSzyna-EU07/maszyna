@@ -429,6 +429,11 @@ class srk_tool final : public editor_tool
 	// of a signal in the list: in its tooltip how its template fits, in its row its aspects or its lights
 	static void render_head_fit(head_check const &Head);
 	static void render_head_aspects(head_check const &Head);
+	void render_head_route(head_check const &head, std::size_t const k, double const line) const;
+	static void render_head_shp(head_check const &head);
+	void render_head_tooltip(head_check const &head, double const line) const;
+	static void render_head_state(head_check const &head);
+	void render_head_row(std::size_t const index, double const line);
 	// the signals given the templates whose lights fit their routes; one step of the history
 	void fit_heads();
 	// the lengths of the station tracks as the list of the tracks gives them, the useful ones each way
