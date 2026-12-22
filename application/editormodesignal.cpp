@@ -2394,7 +2394,7 @@ text_set events_on_tracks()
 text_set circuits_on(std::span<TTrack *const> const Tracks)
 {
 	text_set circuits;
-	for (auto *track : Tracks)
+	for (auto const *track : Tracks)
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
