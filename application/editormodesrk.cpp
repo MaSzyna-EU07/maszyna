@@ -1199,27 +1199,48 @@ void srk_tool::forget(scene::basic_node const *Node)
 	}
 }
 
-void srk_tool::draw_overlay() const
+// what draw_overlay() draws in the scenery, part by part
+struct srk_tool::overlay_drawing
 {
-	if (false == m_open || false == m_layout.has_value())
-		return;
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	glm::dvec3 const camera{Global.pCamera.Pos};
-	auto const near_enough = [&](glm::dvec3 const &Point, double const Range) { return Global.EditorOrtho || glm::distance(Point, camera) < Range; };
-	glm::dvec3 const lift{0.0, kRailHead, 0.0};
-	// the track circuits: the tracks in their colours, a bar across them at each joint with a post, the station tracks named
-	for (std::size_t index = 0; index < m_layout->paths.size() && index < m_circuit_of.size(); ++index)
+	srk_tool const &tool;
+	screen_projection const &projection;
+	ImDrawList *drawlist;
+	glm::dvec3 camera;
+	glm::dvec3 lift;
+
+	bool near_enough(glm::dvec3 const &Point, double const Range) const { return Global.EditorOrtho || glm::distance(Point, camera) < Range; }
+	void circuits() const;
+	void joints() const;
+	void circuit_names() const;
+	void hovered_path() const;
+	void switches() const;
+	void useful_length(station::lengths const &track, station::stand const &part) const;
+	void useful_lengths() const;
+	void drawn_boundary() const;
+	void bar(glm::dvec3 const &Point, ImU32 const Colour, float const Width) const;
+	void edited_joints() const;
+	void signals() const;
+	void hovered_signal() const;
+};
+
+// the track circuits: the tracks in their colours, a bar across them at each joint with a post, the station tracks named
+void srk_tool::overlay_drawing::circuits() const
+{
+	for (std::size_t index = 0; index < tool.m_layout->paths.size() && index < tool.m_circuit_of.size(); ++index)
 	{
-		if (m_circuit_of[index] < 0)
+		if (tool.m_circuit_of[index] < 0)
 			continue;
-		auto const colour{(m_circuits[m_circuit_of[index]].colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 200)};
-		auto const &points{m_layout->paths[index].points};
+		auto const colour{(tool.m_circuits[tool.m_circuit_of[index]].colour & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 200)};
+		auto const &points{tool.m_layout->paths[index].points};
 		for (std::size_t i = 1; i < points.size(); ++i)
 			if (near_enough(points[i], kOverlayRange))
 				projection.line(drawlist, points[i - 1] + lift, points[i] + lift, colour, Global.EditorOrtho ? 6.0f : 3.0f);
 	}
-	for (auto const &joint : m_joints)
+}
+
+void srk_tool::overlay_drawing::joints() const
+{
+	for (auto const &joint : tool.m_joints)
 	{
 		if (false == near_enough(joint.at, kJointRange))
 			continue;
@@ -1230,7 +1251,11 @@ void srk_tool::draw_overlay() const
 		if (projection.project(centre + joint.across * 1.7 + glm::dvec3{0.0, 1.2, 0.0}, top))
 			drawlist->AddCircleFilled(top, 3.0f, kJoint);
 	}
-	for (auto const &mark : m_circuits)
+}
+
+void srk_tool::overlay_drawing::circuit_names() const
+{
+	for (auto const &mark : tool.m_circuits)
 	{
 		ImVec2 screen;
 		if (false == mark.labelled || false == near_enough(mark.world, kLabelRange) || false == projection.project(mark.world + glm::dvec3{0.0, 0.8, 0.0}, screen))
@@ -1239,13 +1264,21 @@ void srk_tool::draw_overlay() const
 		drawlist->AddRectFilled(ImVec2(screen.x - size.x * 0.5f - 3.0f, screen.y - size.y - 2.0f), ImVec2(screen.x + size.x * 0.5f + 3.0f, screen.y + 2.0f), IM_COL32(0, 0, 0, 160), 3.0f);
 		drawlist->AddText(ImVec2(screen.x - size.x * 0.5f, screen.y - size.y), mark.colour, mark.text.c_str());
 	}
-	if (m_hover >= 0 && m_hover < static_cast<int>(m_layout->paths.size()))
+}
+
+void srk_tool::overlay_drawing::hovered_path() const
+{
+	if (tool.m_hover >= 0 && tool.m_hover < static_cast<int>(tool.m_layout->paths.size()))
 	{
-		auto const &points{m_layout->paths[m_hover].points};
+		auto const &points{tool.m_layout->paths[tool.m_hover].points};
 		for (std::size_t i = 1; i < points.size(); ++i)
 			projection.line(drawlist, points[i - 1], points[i], kHovered, 4.0f);
 	}
-	for (auto const *track : m_layout->switches)
+}
+
+void srk_tool::overlay_drawing::switches() const
+{
+	for (auto const *track : tool.m_layout->switches)
 	{
 		auto const start{track->m_paths.front().points[segment_data::point::start] + glm::dvec3{0.0, 1.0, 0.0}};
 		ImVec2 screen;
@@ -1256,47 +1289,58 @@ void srk_tool::draw_overlay() const
 		drawlist->AddRectFilled(ImVec2(screen.x - 3.0f, screen.y - size.y - 4.0f), ImVec2(screen.x + size.x + 3.0f, screen.y), IM_COL32(0, 0, 0, 160), 3.0f);
 		drawlist->AddText(ImVec2(screen.x, screen.y - size.y - 2.0f), kSwitch, text.c_str());
 	}
-	// the useful lengths of the station track shown, beside it on the right of the trains, a post where they stop
-	if (m_length_shown >= 0 && m_length_shown < static_cast<int>(m_lengths.size()))
+}
+
+// the useful lengths of the station track shown, beside it on the right of the trains, a post where they stop
+void srk_tool::overlay_drawing::useful_length(station::lengths const &track, station::stand const &part) const
+{
+	if (part.length <= 0.0)
+		return;
+	auto const points{stretch_of(track, part.rear.along, part.head.along)};
+	std::vector<glm::dvec3> beside;
+	for (std::size_t i = 0; i < points.size(); ++i)
 	{
-		auto const &track{m_lengths[m_length_shown]};
-		for (auto const &part : track.ways)
-		{
-			if (part.length <= 0.0)
-				continue;
-			auto const points{stretch_of(track, part.rear.along, part.head.along)};
-			std::vector<glm::dvec3> beside;
-			for (std::size_t i = 0; i < points.size(); ++i)
-			{
-				auto const way{points[std::min(i + 1, points.size() - 1)] - points[i > 0 && i + 1 == points.size() ? i - 1 : i]};
-				glm::dvec2 const along{glm::normalize(glm::dvec2{way.x, way.z} + glm::dvec2{1e-12, 0.0})};
-				beside.push_back(points[i] + lift + glm::dvec3{-along.y, 0.1, along.x} * 0.9);
-			}
-			for (std::size_t i = 1; i < beside.size(); ++i)
-				if (near_enough(beside[i], kOverlayRange))
-					projection.line(drawlist, beside[i - 1], beside[i], kUseful, 3.0f);
-			auto const top{beside.back() + glm::dvec3{0.0, 2.5, 0.0}};
-			projection.line(drawlist, beside.front(), beside.front() + glm::dvec3{0.0, 1.0, 0.0}, kUseful, 2.0f);
-			projection.line(drawlist, beside.back(), top, kUseful, 2.0f);
-			ImVec2 screen;
-			if (false == near_enough(top, kLabelRange) || false == projection.project(top, screen))
-				continue;
-			auto const text{format(STR_C("track %s: %.0f m"), track.number.c_str(), part.length)};
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			drawlist->AddRectFilled(ImVec2(screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f), ImVec2(screen.x + size.x * 0.5f + 4.0f, screen.y), IM_COL32(0, 0, 0, 180), 3.0f);
-			drawlist->AddText(ImVec2(screen.x - size.x * 0.5f, screen.y - size.y - 2.0f), kUseful, text.c_str());
-		}
+		auto const way{points[std::min(i + 1, points.size() - 1)] - points[i > 0 && i + 1 == points.size() ? i - 1 : i]};
+		glm::dvec2 const along{glm::normalize(glm::dvec2{way.x, way.z} + glm::dvec2{1e-12, 0.0})};
+		beside.push_back(points[i] + lift + glm::dvec3{-along.y, 0.1, along.x} * 0.9);
 	}
-	// the block boundary under the mouse while they are drawn: a bar across each track at the joint and a post where each signal goes
-	if (drawing() && m_boundary.valid)
+	for (std::size_t i = 1; i < beside.size(); ++i)
+		if (near_enough(beside[i], kOverlayRange))
+			projection.line(drawlist, beside[i - 1], beside[i], kUseful, 3.0f);
+	auto const top{beside.back() + glm::dvec3{0.0, 2.5, 0.0}};
+	projection.line(drawlist, beside.front(), beside.front() + glm::dvec3{0.0, 1.0, 0.0}, kUseful, 2.0f);
+	projection.line(drawlist, beside.back(), top, kUseful, 2.0f);
+	ImVec2 screen;
+	if (false == near_enough(top, kLabelRange) || false == projection.project(top, screen))
+		return;
+	auto const text{format(STR_C("track %s: %.0f m"), track.number.c_str(), part.length)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	drawlist->AddRectFilled(ImVec2(screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f), ImVec2(screen.x + size.x * 0.5f + 4.0f, screen.y), IM_COL32(0, 0, 0, 180), 3.0f);
+	drawlist->AddText(ImVec2(screen.x - size.x * 0.5f, screen.y - size.y - 2.0f), kUseful, text.c_str());
+}
+
+void srk_tool::overlay_drawing::useful_lengths() const
+{
+	if (tool.m_length_shown >= 0 && tool.m_length_shown < static_cast<int>(tool.m_lengths.size()))
 	{
-		auto const colour{m_boundary.remove ? IM_COL32(255, 90, 80, 255) : IM_COL32(110, 230, 120, 255)};
-		for (auto const &[point, way] : m_boundary.joints)
+		auto const &track{tool.m_lengths[tool.m_length_shown]};
+		for (auto const &part : track.ways)
+			useful_length(track, part);
+	}
+}
+
+// the block boundary under the mouse while they are drawn: a bar across each track at the joint and a post where each signal goes
+void srk_tool::overlay_drawing::drawn_boundary() const
+{
+	if (tool.drawing() && tool.m_boundary.valid)
+	{
+		auto const colour{tool.m_boundary.remove ? IM_COL32(255, 90, 80, 255) : IM_COL32(110, 230, 120, 255)};
+		for (auto const &[point, way] : tool.m_boundary.joints)
 		{
 			glm::dvec3 const across{-way.z, 0.0, way.x};
 			projection.line(drawlist, point + lift - across * 2.0, point + lift + across * 2.0, colour, 4.0f);
 		}
-		for (auto const &post : m_boundary.posts)
+		for (auto const &post : tool.m_boundary.posts)
 		{
 			auto const base{post.point + lift + post.side * 2.4};
 			projection.line(drawlist, post.point + lift, base, colour, 2.0f);
@@ -1310,35 +1354,45 @@ void srk_tool::draw_overlay() const
 			drawlist->AddText(ImVec2(screen.x - size.x * 0.5f, screen.y - size.y - 2.0f), IM_COL32(0, 0, 0, 255), text.c_str());
 		}
 	}
-	// the joint taken while the joints are edited, and where a click puts one or takes it away
-	if (editing_joints())
+}
+
+// across the track at the point, the way of the nearest joint or path
+void srk_tool::overlay_drawing::bar(glm::dvec3 const &Point, ImU32 const Colour, float const Width) const
+{
+	glm::dvec3 across{1.0, 0.0, 0.0};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (auto const &path : tool.m_layout->paths)
+		for (std::size_t i = 1; i < path.points.size(); ++i)
+			if (auto const gap{glm::distance(path.points[i], Point)}; gap < nearest)
+			{
+				nearest = gap;
+				glm::dvec2 const way{glm::normalize(glm::dvec2{path.points[i].x - path.points[i - 1].x, path.points[i].z - path.points[i - 1].z} + glm::dvec2{1e-12, 0.0})};
+				across = glm::dvec3{-way.y, 0.0, way.x};
+			}
+	projection.line(drawlist, Point + lift - across * 2.2, Point + lift + across * 2.2, Colour, Width);
+}
+
+// the joint taken while the joints are edited, and where a click puts one or takes it away
+void srk_tool::overlay_drawing::edited_joints() const
+{
+	if (tool.editing_joints())
 	{
-		auto const bar = [&](glm::dvec3 const &Point, ImU32 const Colour, float const Width) {
-			// across the track at the point, the way of the nearest joint or path
-			glm::dvec3 across{1.0, 0.0, 0.0};
-			auto nearest{std::numeric_limits<double>::max()};
-			for (auto const &path : m_layout->paths)
-				for (std::size_t i = 1; i < path.points.size(); ++i)
-					if (auto const gap{glm::distance(path.points[i], Point)}; gap < nearest)
-					{
-						nearest = gap;
-						glm::dvec2 const way{glm::normalize(glm::dvec2{path.points[i].x - path.points[i - 1].x, path.points[i].z - path.points[i - 1].z} + glm::dvec2{1e-12, 0.0})};
-						across = glm::dvec3{-way.y, 0.0, way.x};
-					}
-			projection.line(drawlist, Point + lift - across * 2.2, Point + lift + across * 2.2, Colour, Width);
-		};
-		if (m_joint_held.has_value())
-			bar(*m_joint_held, IM_COL32(255, 200, 60, 255), 6.0f);
-		switch (m_joint_target.what)
+		if (tool.m_joint_held.has_value())
+			bar(*tool.m_joint_held, IM_COL32(255, 200, 60, 255), 6.0f);
+		switch (tool.m_joint_target.what)
 		{
 		case joint_target::kind::add:
-		case joint_target::kind::move: bar(m_joint_target.point, IM_COL32(110, 230, 120, 255), 5.0f); break;
-		case joint_target::kind::remove: bar(m_joint_target.point, IM_COL32(255, 90, 80, 255), 7.0f); break;
-		case joint_target::kind::pick: bar(m_joint_target.point, IM_COL32(255, 200, 60, 255), 5.0f); break;
+		case joint_target::kind::move: bar(tool.m_joint_target.point, IM_COL32(110, 230, 120, 255), 5.0f); break;
+		case joint_target::kind::remove: bar(tool.m_joint_target.point, IM_COL32(255, 90, 80, 255), 7.0f); break;
+		case joint_target::kind::pick: bar(tool.m_joint_target.point, IM_COL32(255, 200, 60, 255), 5.0f); break;
 		default: break;
 		}
 	}
-	for (auto const &mark : m_signal_marks)
+}
+
+void srk_tool::overlay_drawing::signals() const
+{
+	for (auto const &mark : tool.m_signal_marks)
 	{
 		ImVec2 screen;
 		if (false == near_enough(mark.head, kLabelRange) || false == projection.project(mark.head, screen))
@@ -1348,9 +1402,13 @@ void srk_tool::draw_overlay() const
 		drawlist->AddRectFilled(ImVec2(screen.x - size.x * 0.5f - 4.0f, screen.y - size.y - 4.0f), ImVec2(screen.x + size.x * 0.5f + 4.0f, screen.y), mark.unfit ? kUnfit : kSignal, 3.0f);
 		drawlist->AddText(ImVec2(screen.x - size.x * 0.5f, screen.y - size.y - 2.0f), mark.unfit ? IM_COL32(0, 0, 0, 255) : IM_COL32(255, 255, 255, 255), text.c_str());
 	}
-	if (m_head_hover >= 0 && m_head_hover < static_cast<int>(m_heads.size()))
+}
+
+void srk_tool::overlay_drawing::hovered_signal() const
+{
+	if (tool.m_head_hover >= 0 && tool.m_head_hover < static_cast<int>(tool.m_heads.size()))
 	{
-		auto const &head{m_heads[m_head_hover]};
+		auto const &head{tool.m_heads[tool.m_head_hover]};
 		ImVec2 label;
 		if (projection.project(head.position + glm::dvec3{0.0, 7.0, 0.0}, label))
 		{
@@ -1360,6 +1418,26 @@ void srk_tool::draw_overlay() const
 			drawlist->AddCircle(ImVec2(top.x, top.y - 9.0f), 9.0f, kHovered, 0, 3.0f);
 		}
 	}
+}
+
+void srk_tool::draw_overlay() const
+{
+	if (false == m_open || false == m_layout.has_value())
+		return;
+	screen_projection const projection;
+	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	overlay_drawing const drawing_of{*this, projection, drawlist, camera, glm::dvec3{0.0, kRailHead, 0.0}};
+	drawing_of.circuits();
+	drawing_of.joints();
+	drawing_of.circuit_names();
+	drawing_of.hovered_path();
+	drawing_of.switches();
+	drawing_of.useful_lengths();
+	drawing_of.drawn_boundary();
+	drawing_of.edited_joints();
+	drawing_of.signals();
+	drawing_of.hovered_signal();
 }
 
 void srk_tool::render_found()

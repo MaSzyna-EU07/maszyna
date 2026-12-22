@@ -388,6 +388,8 @@ class srk_tool final : public editor_tool
 	void refresh();
 	record &record_of_open();
 	std::string title() const;
+	// what draw_overlay() draws, part by part
+	struct overlay_drawing;
 	void render_found();
 	// the station as the Station tool set it, for the other tools; Line: the line and the km needed
 	void render_summary(bool const Line);
