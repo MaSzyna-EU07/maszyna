@@ -55,9 +55,9 @@ private:
 	std::vector<world_source_record::Record> m_preview;
 	std::string m_expanded;
 	std::vector<std::string> m_previewed;
+	std::size_t m_previewRecord{0};
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
-
 };
 
 } // namespace package_tool
