@@ -55,6 +55,75 @@ double seconds()
 	return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
+// the words of a place typed in, the letters and the signs around the numbers out, as of "52.2297° N, 21.0122° E" or
+// "X: 456787 Y: 579897"
+std::vector<std::string> placeWords(std::string_view const Text)
+{
+	std::string text;
+	for (unsigned char const letter : Text)
+		text += std::isdigit(letter) || letter == '.' || letter == ',' || letter == '-' ? static_cast<char>(letter) : ' ';
+	std::vector<std::string> words;
+	for (std::size_t at{0}; at < text.size();)
+	{
+		auto const begin{text.find_first_not_of(" ,", at)};
+		if (begin == std::string::npos)
+			break;
+		auto end{text.find(' ', begin)};
+		if (end == std::string::npos)
+			end = text.size();
+		auto word{text.substr(begin, end - begin)};
+		while (false == word.empty() && word.back() == ',')
+			word.pop_back();
+		words.push_back(word);
+		at = end;
+	}
+	return words;
+}
+
+// one word: the comma parts the numbers, or the numbers and their decimals
+std::vector<std::string> numbersOf(std::string_view const Word)
+{
+	std::vector<std::string> parts;
+	for (std::size_t at{0};;)
+	{
+		auto const comma{Word.find(',', at)};
+		parts.emplace_back(Word.substr(at, comma == std::string::npos ? std::string::npos : comma - at));
+		if (comma == std::string::npos)
+			break;
+		at = comma + 1;
+	}
+	if (parts.size() == 2)
+		return parts;
+	if (parts.size() == 4)
+		return {parts[0] + "." + parts[1], parts[2] + "." + parts[3]};
+	return {};
+}
+
+// the two numbers of a place; false when they aren't there
+bool placeNumbers(std::string_view const Text, std::array<double, 2> &Values)
+{
+	auto const words{placeWords(Text)};
+	std::vector<std::string> numbers;
+	if (words.size() == 1)
+		numbers = numbersOf(words[0]);
+	else if (words.size() == 2)
+		for (auto word : words)
+		{
+			std::ranges::replace(word, ',', '.');
+			numbers.push_back(word);
+		}
+	if (numbers.size() != 2)
+		return false;
+	for (int i = 0; i < 2; ++i)
+	{
+		char *end{nullptr};
+		Values[i] = std::strtod(numbers[i].c_str(), &end);
+		if (end == numbers[i].c_str() || *end != '\0')
+			return false;
+	}
+	return true;
+}
+
 } // namespace
 
 namespace editor_geo
@@ -107,59 +176,9 @@ bool in_poland(glm::dvec2 const &Point)
 
 bool parse_place(std::string const &Text, glm::dvec2 &Point)
 {
-	// the letters and the signs around the numbers out, as of "52.2297° N, 21.0122° E" or "X: 456787 Y: 579897"
-	std::string text;
-	for (unsigned char const letter : Text)
-		text += std::isdigit(letter) || letter == '.' || letter == ',' || letter == '-' ? static_cast<char>(letter) : ' ';
-	std::vector<std::string> words;
-	for (std::size_t at{0}; at < text.size();)
-	{
-		auto const begin{text.find_first_not_of(" ,", at)};
-		if (begin == std::string::npos)
-			break;
-		auto end{text.find(' ', begin)};
-		if (end == std::string::npos)
-			end = text.size();
-		auto word{text.substr(begin, end - begin)};
-		while (false == word.empty() && word.back() == ',')
-			word.pop_back();
-		words.push_back(word);
-		at = end;
-	}
-	std::vector<std::string> numbers;
-	if (words.size() == 1)
-	{
-		// one word: the comma parts the numbers, or the numbers and their decimals
-		std::vector<std::string> parts;
-		for (std::size_t at{0};;)
-		{
-			auto const comma{words[0].find(',', at)};
-			parts.push_back(words[0].substr(at, comma == std::string::npos ? std::string::npos : comma - at));
-			if (comma == std::string::npos)
-				break;
-			at = comma + 1;
-		}
-		if (parts.size() == 2)
-			numbers = parts;
-		else if (parts.size() == 4)
-			numbers = {parts[0] + "." + parts[1], parts[2] + "." + parts[3]};
-	}
-	else if (words.size() == 2)
-		for (auto word : words)
-		{
-			std::ranges::replace(word, ',', '.');
-			numbers.push_back(word);
-		}
-	if (numbers.size() != 2)
-		return false;
 	std::array<double, 2> values;
-	for (int i = 0; i < 2; ++i)
-	{
-		char *end{nullptr};
-		values[i] = std::strtod(numbers[i].c_str(), &end);
-		if (end == numbers[i].c_str() || *end != '\0')
-			return false;
-	}
+	if (false == placeNumbers(Text, values))
+		return false;
 	// with the world map of the foreign sources the whole of Europe, Finland too; else around Poland
 	auto const wide{foreign_map()};
 	auto const latitude = [wide](double const Value) { return wide ? Value >= 34.0 && Value <= 72.0 : Value >= 48.0 && Value <= 56.0; };
