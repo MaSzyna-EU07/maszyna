@@ -218,7 +218,9 @@ bool coupled(TDynamicObject const *From, TDynamicObject const *To) {
 		auto const *vehicle{From};
 		auto side{start};
 		// going on away from the first vehicle: through the coupler opposite the one each was reached by
-		for (int step = 0; step < 1000 && vehicle != nullptr; ++step) {
+		for (int step = 0; step < 1000; ++step) {
+			if (vehicle == nullptr)
+				break;
 			auto const *physics{vehicle->physics};
 			auto const &neighbour{physics->Neighbours[side]};
 			if (physics->Couplers[side].CouplingFlag.Empty() || neighbour.vehicle == nullptr)

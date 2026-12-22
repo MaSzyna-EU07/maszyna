@@ -417,18 +417,14 @@ void windscreen_water::update(double const Seconds)
 
 	gl::water_ubs block{};
 	// the blades of the wipers of the vehicle, as the glasses read them (the channels of the mask follow the wipers of the cab
-	// the vehicle is driven from)
+	// the vehicle is driven from, or with CabWipers of the cab the crew is in: TDynamicObject::WiperMaskChannels())
 	glm::vec4 blades{-1.f};
-	if (auto const cabactive{vehicle->ActiveCab()}; cabactive != 0)
+	auto const channels{vehicle->WiperMaskChannels(vehicle->WiperMaskCab())};
+	for (int i = 0; i < 4; ++i)
 	{
-		auto const count{static_cast<int>(vehicle->dWiperPos.size())};
-		for (int i = 0; i < 4; ++i)
+		if (channels[i] >= 0)
 		{
-			if (i < count)
-			{
-				auto const index{cabactive > 0 ? i : count - 1 - i};
-				blades[i] = static_cast<float>(std::clamp(vehicle->dWiperPos[index], 0.0, 1.0));
-			}
+			blades[i] = static_cast<float>(std::clamp(vehicle->dWiperPos[channels[i]], 0.0, 1.0));
 		}
 	}
 	// the space of the model of the cab, drawn with the matrix of the vehicle

@@ -397,7 +397,7 @@ std::vector<table_row> table_rows(tiff const &Tiff, std::vector<entry> const &En
 {
 	std::vector<table_row> rows;
 	for (std::size_t i = 0; i < Entries.size(); ++i)
-		rows.push_back({Entries[i].tag, Entries[i].type, Entries[i].count, Entries[i].data, Layout.places[i]});
+		rows.emplace_back(Entries[i].tag, Entries[i].type, Entries[i].count, Entries[i].data, Layout.places[i]);
 	if (Tiff.strips)
 		rows.push_back({Layout.strips_tag, 4, static_cast<std::uint32_t>(Blocks), {}, Layout.blocks_table});
 	else
@@ -1419,6 +1419,14 @@ std::vector<std::uint8_t> spoiled_imagery()
 	return make_tiff(picture);
 }
 
+// the opacity of the column of what was there: whole left of Opaque, half at Opaque, nothing right of it
+std::uint8_t givenAlpha(int const Column, int const Opaque)
+{
+	if (Column < Opaque)
+		return 255;
+	return Column == Opaque ? 128 : 0;
+}
+
 // what was there: the columns left of Opaque whole, the one at Opaque half, the rest nothing
 std::vector<std::uint8_t> given_imagery(int const Opaque)
 {
@@ -1429,7 +1437,7 @@ std::vector<std::uint8_t> given_imagery(int const Opaque)
 			rgba.push_back(static_cast<std::uint8_t>(200 - row * 10));
 			rgba.push_back(static_cast<std::uint8_t>(20 + column * 30));
 			rgba.push_back(90);
-			rgba.push_back(static_cast<std::uint8_t>(column < Opaque ? 255 : column == Opaque ? 128 : 0));
+			rgba.push_back(givenAlpha(column, Opaque));
 		}
 	return rgba;
 }
@@ -1445,19 +1453,19 @@ std::vector<compose_case> compose_cases()
 	auto const files = [](std::vector<std::uint8_t> const &A, std::vector<std::uint8_t> const &B) {
 		return files_t{{cached("a", kComposeA, ".img"), A}, {cached("b", kComposeB, ".img"), B}};
 	};
-	list.push_back({"the first source with clear columns, the second under it", two_sources(), files(imagery_of(3, true), imagery_of(0, false, true))});
-	list.push_back({"the first source opaque, the second not asked", two_sources(), files(imagery_of(0, false), spoiled_imagery())});
-	list.push_back({"the first source failing, the second fills", two_sources(), files(spoiled_imagery(), imagery_of(0, false, true))});
-	list.push_back({"the first source with nothing there, the second fills", two_sources(), files({}, imagery_of(0, false, true))});
-	list.push_back({"no source gives all of it", two_sources(), files(imagery_of(2, true), imagery_of(4, true, true))});
-	list.push_back({"under what was there, its edge faded", two_sources(), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
-	list.push_back({"under what was there, no fading", two_sources("feather=0"), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3)});
-	list.push_back({"what was there over all of it", two_sources(), files(spoiled_imagery(), spoiled_imagery()), given_imagery(6)});
-	list.push_back({"a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true))});
+	list.emplace_back("the first source with clear columns, the second under it", two_sources(), files(imagery_of(3, true), imagery_of(0, false, true)));
+	list.emplace_back("the first source opaque, the second not asked", two_sources(), files(imagery_of(0, false), spoiled_imagery()));
+	list.emplace_back("the first source failing, the second fills", two_sources(), files(spoiled_imagery(), imagery_of(0, false, true)));
+	list.emplace_back("the first source with nothing there, the second fills", two_sources(), files({}, imagery_of(0, false, true)));
+	list.emplace_back("no source gives all of it", two_sources(), files(imagery_of(2, true), imagery_of(4, true, true)));
+	list.emplace_back("under what was there, its edge faded", two_sources(), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3));
+	list.emplace_back("under what was there, no fading", two_sources("feather=0"), files(imagery_of(2, true), imagery_of(0, false, true)), given_imagery(3));
+	list.emplace_back("what was there over all of it", two_sources(), files(spoiled_imagery(), spoiled_imagery()), given_imagery(6));
+	list.emplace_back("a black picture of the orthophoto", two_sources(), files(imagery_of(0, false, false, true), imagery_of(0, false, true)));
 	{
 		compose_case map{"a black picture of a map layer", "map m wcs crs=2180 url=" + kComposeA + "\nmap n wcs crs=2180 url=" + kComposeB + "\n", {}, {}, "m"};
-		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / (std::format("{:016x}", fnv(kComposeA)) + ".img"), imagery_of(0, false, false, true)},
-		             {editor_foreign::terrain_cache() / "maps" / "n" / (std::format("{:016x}", fnv(kComposeB)) + ".img"), spoiled_imagery()}};
+		map.files = {{editor_foreign::terrain_cache() / "maps" / "m" / std::format("{:016x}.img", fnv(kComposeA)), imagery_of(0, false, false, true)},
+		             {editor_foreign::terrain_cache() / "maps" / "n" / std::format("{:016x}.img", fnv(kComposeB)), spoiled_imagery()}};
 		list.push_back(map);
 	}
 	return list;
@@ -1478,7 +1486,7 @@ imagery_answer ask_compose(compose_case const &Case)
 	return {ok, error, bytes_text(rgba)};
 }
 
-expectation const compose_golden[] = {
+auto const compose_golden = std::to_array<expectation>({
 	{"the first source with clear columns, the second under it", true, "", " 42 20 20 255 111 30 20 255 113 40 20 25", 0xf1c8710ab0ed4e02ULL},
 	{"the first source opaque, the second not asked", true, "", " 110 20 20 255 112 30 20 255 114 40 20 2", 0x86f26c1fee4a2b62ULL},
 	{"the first source failing, the second fills", false, "a: the imagery of a is a TIFF this can't read (8-bit RGB/RGBA, not compressed or deflated)", " 42 20 20 255 47 30 20 255 52 40 20 255 ", 0xee06a8803b034712ULL},
@@ -1489,7 +1497,7 @@ expectation const compose_golden[] = {
 	{"what was there over all of it", true, "", " 200 20 90 255 200 50 90 255 200 80 90 2", 0x3f9ad2005205bd35ULL},
 	{"a black picture of the orthophoto", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
 	{"a black picture of a map layer", true, "", " 0 20 20 255 0 30 20 255 0 40 20 255 0 5", 0xdc26e0ae49507139ULL},
-};
+});
 
 } // namespace
 

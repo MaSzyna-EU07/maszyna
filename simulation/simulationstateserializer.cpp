@@ -1288,6 +1288,10 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
             Loading.cachefailures.emplace_back( std::format( "{} couldn't be written: {}", folder, failure ) );
             continue;
         }
+        // the key of its run, which the next compile of the editor takes it over by, apart from the package
+        if( package.key != 0 && false == world_source::WriteKey( FileOnDiskToWrite( world_source::KeyFile( Global.asCurrentSceneryPath, folder ) ), package ) ) {
+            WriteLog( std::format( R"(World source: the key of "{}" couldn't be kept; the editor's next compile makes it anew)", folder ) );
+        }
         std::set<std::uint64_t> tiles;
         for( auto const &run : package.runs ) {
             if( true == run.surroundings ) { tiles.insert( run.region ); }

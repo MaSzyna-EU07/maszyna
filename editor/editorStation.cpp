@@ -160,6 +160,14 @@ TTrack *first_switch(TTrack &From, options const &Options)
 	return first;
 }
 
+// the tracks not known before: known from now on, plain tracks of the station
+void addPlainTracks(area &Result, std::unordered_set<TTrack const *> &Known, std::vector<TTrack *> const &Tracks)
+{
+	for (auto *track : Tracks)
+		if (Known.insert(track).second)
+			Result.plain.push_back(track);
+}
+
 // the switches reached from the first one, the tracks between them and the lines out of the station
 void gather_switches(area &Result, std::unordered_set<TTrack const *> &Known, options const &Options)
 {
@@ -174,9 +182,7 @@ void gather_switches(area &Result, std::unordered_set<TTrack const *> &Known, op
 				(line.ended ? Result.ends : Result.exits).push_back(std::move(line));
 				continue;
 			}
-			for (auto *track : line.tracks)
-				if (Known.insert(track).second)
-					Result.plain.push_back(track);
+			addPlainTracks(Result, Known, line.tracks);
 			if (line.reached != nullptr && Known.insert(line.reached).second)
 				Result.switches.push_back(line.reached);
 		}
@@ -1494,8 +1500,10 @@ std::pair<glm::dvec3, glm::dvec3> in_from(TTrack const &Track, bool const Atend,
 std::tuple<TTrack *, bool, glm::dvec3, glm::dvec3> back_from(TTrack *Track, bool Atend, double Distance)
 {
 	std::unordered_set<TTrack const *> seen{Track};
-	for (auto length{plan_length(*Track, 0)}; false == (Distance < length - 1.0); length = plan_length(*Track, 0))
+	// plan_length() only reads the track: worked out again in the body rather than kept in a floating-point loop counter
+	while (false == (Distance < plan_length(*Track, 0) - 1.0))
 	{
+		auto const length{plan_length(*Track, 0)};
 		auto const inner{end_of(*Track, 0, false == Atend)};
 		auto *before{neighbour(*Track, 0, false == Atend)};
 		int path{0};
