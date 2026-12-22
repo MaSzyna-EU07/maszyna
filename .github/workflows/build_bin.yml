@@ -21,8 +21,8 @@ on:
 
   workflow_dispatch:
     inputs:
-      openvr:
-        description: Build Windows binaries with SteamVR support
+      openxr:
+        description: Build Windows binaries with VR support (OpenXR)
         type: boolean
         default: false
 
@@ -172,7 +172,7 @@ jobs:
       ccache-key-avx2: ${{ steps.ccache-saved.outputs.avx2 }}
       ccache-key-noavx2: ${{ steps.ccache-saved.outputs.noavx2 }}
     concurrency:
-      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ inputs.openvr && 'openvr' || 'standard' }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+      group: ${{ github.workflow }}-windows-${{ matrix.variant.suffix }}-${{ inputs.openxr && 'openxr' || 'standard' }}-${{ github.event_name }}-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
       cancel-in-progress: true
 
     strategy:
@@ -299,8 +299,8 @@ jobs:
           Write-Host "Extra CMake flags: ${{ matrix.variant.cmake_flags }}"
 
           $vrFlags = @()
-          if ('${{ inputs.openvr }}' -eq 'true') {
-            $vrFlags = @('-DWITH_OPENVR=ON')
+          if ('${{ inputs.openxr }}' -eq 'true') {
+            $vrFlags = @('-DWITH_OPENXR=ON')
           }
 
           # the CMake of the runner, not the one of Visual Studio which vcvars64.bat puts on PATH
@@ -758,7 +758,7 @@ jobs:
       - name: Upload Windows build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
+          name: maszyna-windows-x64-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openxr && '-openxr' || '' }}
           path: |
             build/bin/${{ env.CONFIG_WIN }}/
           if-no-files-found: error
@@ -767,7 +767,7 @@ jobs:
       - name: Upload Windows debug symbols
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openvr && '-openvr' || '' }}
+          name: maszyna-windows-x64-symbols-${{ matrix.variant.suffix }}-${{ env.CONFIG_WIN }}${{ inputs.openxr && '-openxr' || '' }}
           path: |
             build/pdb/${{ env.CONFIG_WIN }}/*.pdb
             build/bin/${{ env.CONFIG_WIN }}/*.map
@@ -1059,7 +1059,7 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE="${CONFIG_LINUX}" \
             -DWITH_ZMQ=OFF \
-            -DWITH_OPENVR=OFF \
+            -DWITH_OPENXR=OFF \
             -DUSE_LTO=OFF \
             ${{ matrix.variant.cmake_flags }} \
             -DPython3_EXECUTABLE="${{ steps.python.outputs.python-path }}" \
@@ -1226,7 +1226,7 @@ jobs:
             -DCMAKE_BUILD_TYPE="${CONFIG_MACOS}" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix openal-soft);$(brew --prefix)" \
             -DWITH_ZMQ=OFF \
-            -DWITH_OPENVR=OFF \
+            -DWITH_OPENXR=OFF \
             -DWITH_CRASHPAD=OFF \
             -DUSE_LTO=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -1352,7 +1352,7 @@ jobs:
     name: Publish public download
     needs: [changes, windows, linux, macos]
     # a failed or skipped macos job leaves out only the macOS download
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.openvr && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && !inputs.openxr && needs.windows.result == 'success' && needs.linux.result == 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

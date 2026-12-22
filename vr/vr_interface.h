@@ -4,6 +4,24 @@
 #include "model/Model3d.h"
 #include "model/Texture.h"
 
+#include <cstdint>
+#include <string>
+#include <vector>
+
+// the objects of the vulkan api, named as the vulkan headers name them (this header doesn't include them)
+struct VkInstance_T;
+struct VkPhysicalDevice_T;
+struct VkDevice_T;
+
+// the device the vulkan renderer draws with, and the family of its graphics queue (the first one of it)
+struct vr_vulkan_device
+{
+    VkInstance_T *instance{nullptr};
+    VkPhysicalDevice_T *physicalDevice{nullptr};
+    VkDevice_T *device{nullptr};
+    std::uint32_t queueFamily{0};
+};
+
 class vr_interface
 {
 public:
@@ -16,7 +34,20 @@ public:
     virtual TModel3d* get_hiddenarea_mesh(eye_e) = 0;
     virtual glm::ivec2 get_target_size() = 0;
     virtual void begin_frame() = 0;
-    virtual void submit(eye_e, opengl_texture*) = 0;
+    // the opengl renderer: the headset takes the images of the context current now, false when it can't; then the picture of an eye
+    // in Framebuffer, of the target size
+    virtual bool StartOpenGL() = 0;
+    virtual void submit(eye_e, unsigned int Framebuffer) = 0;
+    // the vulkan renderer: the extensions the instance and the device are made with, the gpu of the headset (null: not known), and the
+    // device once it's made, false when the headset can't take its images
+    virtual std::vector<std::string> VulkanInstanceExtensions() = 0;
+    virtual VkPhysicalDevice_T *VulkanDevice(VkInstance_T *Instance) = 0;
+    virtual std::vector<std::string> VulkanDeviceExtensions() = 0;
+    virtual bool StartVulkan(vr_vulkan_device const &Device) = 0;
+    // the image (VkImage) of the headset the picture of an eye goes to in this frame, of the target size, 8 bits a channel in srgb, its
+    // first row the top one; its content isn't kept, and it's handed back in VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL by finish_frame(),
+    // once the commands went to the queue. 0: the frame isn't shown
+    virtual std::uint64_t VulkanTarget(eye_e Eye) = 0;
     virtual std::vector<TModel3d*> get_render_models() = 0;
     virtual glm::mat4 get_pick_transform() = 0;
     virtual void finish_frame() = 0;

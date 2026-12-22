@@ -1040,6 +1040,8 @@ void vulkan14_renderer::destroy_scene()
 	scene.water.destroy();
 	scene.grass_program.reset();
 	scene.grass_tried = false;
+	scene.vrMask.reset();
+	scene.vrMaskTried = false;
 	scene.cluster_heatmap.reset();
 	scene.cluster_heatmap_tried = false;
 	destroy_sky();

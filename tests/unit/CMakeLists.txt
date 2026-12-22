@@ -89,6 +89,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${DEPS_DIR}/zstd/zstd.c"
 	# and the movement of the free camera the motion blur takes
 	"${CMAKE_SOURCE_DIR}/rendering/common/freecameramotion.cpp"
+	# and the view the controls are picked along with a vr headset
+	"${CMAKE_SOURCE_DIR}/rendering/common/vrview.cpp"
 	# and the map the haze of the snow the vehicles throw up is drawn from
 	"${CMAKE_SOURCE_DIR}/rendering/common/snowwakefield.cpp"
 	# and the guard against the graphics driver crashing on a program

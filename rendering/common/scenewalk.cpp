@@ -2379,6 +2379,21 @@ bool scene_walk::Render(TModel3d *Model, material_data const *Material, float co
 	return true;
 }
 
+void scene_walk::Render_vr_models(std::vector<TModel3d *> const &Models)
+{
+	::glPushMatrix();
+	glm::dmat4 camera;
+	Global.pCamera.SetMatrix(camera);
+	camera = glm::dmat3(camera);
+	::glMultMatrixd(glm::value_ptr(glm::inverse(camera)));
+	material_data data;
+	for (auto *model : Models)
+	{
+		Render(model, &data, 0.f);
+	}
+	::glPopMatrix();
+}
+
 bool scene_walk::Render(TModel3d *Model, material_data const *Material, float const Squaredistance, glm::dvec3 const &Position, glm::vec3 const &Angle)
 {
 	::glPushMatrix();

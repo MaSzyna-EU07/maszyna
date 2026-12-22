@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/common/debugwindows.h"
 #include "rendering/common/castersides.h"
 #include "rendering/common/exposure.h"
+#include "rendering/common/vrview.h"
 #include "world/catenary_arcing.h"
 #include "world/catenary_dust.h"
 #include "world/worldgeometry.h"
@@ -384,6 +385,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
     if (Global.vr) {
         vr = vr_interface_factory::get_instance()->create(Global.vr_backend);
         crashreport_add_info("vr_backend", Global.vr_backend);
+        if (vr && (false == vr->StartOpenGL()))
+            vr.reset();
     }
 
     if (vr) {
@@ -2275,9 +2278,9 @@ if (!Global.gfx_skippipeline)
 
             if (vr) {
                 if (vp.proj_type == viewport_config::vr_left)
-                    vr->submit(vr_interface::eye_left, vp.backbuffer_tex.get());
+                    vr->submit(vr_interface::eye_left, *vp.backbuffer_fb);
                 if (vp.proj_type == viewport_config::vr_right)
-                    vr->submit(vr_interface::eye_right, vp.backbuffer_tex.get());
+                    vr->submit(vr_interface::eye_right, *vp.backbuffer_fb);
             }
 
             if (vp.custom_backbuffer && vp.real_window) {
@@ -2843,21 +2846,10 @@ void opengl46_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 			zfar = editor_track_view_range(zfar, true);
 
         if (vr) {
-            glm::mat4 transform = vr->get_pick_transform();
-            camera.position() += glm::vec3(transform[3]) * glm::mat3(viewmatrix);
-            viewmatrix = glm::dmat4(glm::inverse(glm::mat3(transform))) * viewmatrix;
-
-            znear = 0.01f;
-            zfar = 10.0f;
-            float const fovy = glm::radians(3.0f);
-
-            glm::vec2 screen_h = glm::vec2(1000.0f, 1000.0f) / 2.0f;
-            float const dist = screen_h.y / glm::tan(fovy / 2.0f);
-
-            proj.pa = glm::vec3(-screen_h.x, -screen_h.y, -dist);
-            proj.pb = glm::vec3( screen_h.x, -screen_h.y, -dist);
-            proj.pc = glm::vec3(-screen_h.x,  screen_h.y, -dist);
-            proj.pe = glm::vec3(0.0f, 0.0f, 0.0f);
+            auto const pick{gfx::VrPickView(vr->get_pick_transform(), camera.position(), viewmatrix)};
+            znear = pick.znear;
+            zfar = pick.zfar;
+            proj = pick.projection;
         }
 
         camera.projection() = perspective_projection(proj, znear, zfar, frustumtest_proj);
@@ -5938,16 +5930,7 @@ void opengl46_renderer::Render_vr_models()
 
     glDebug("Render_vr_models");
 
-    ::glPushMatrix();
-    glm::dmat4 tmpmat;
-    Global.pCamera.SetMatrix(tmpmat);
-    tmpmat = glm::dmat3(tmpmat);
-    glMultMatrixd(glm::value_ptr(glm::inverse(tmpmat)));
-    std::vector<TModel3d*> list = vr->get_render_models();
-    material_data data;
-    for (TModel3d *mdl : list)
-        Render(mdl, &data, 0.0);
-    ::glPopMatrix();
+    scene_walk::Render_vr_models(vr->get_render_models());
 }
 
 void opengl46_renderer::Render_precipitation()

@@ -40,3 +40,6 @@
 	path = ref/meshoptimizer
 	url = https://github.com/zeux/meshoptimizer.git
 	shallow = true
+[submodule "ref/OpenXR-SDK"]
+	path = ref/OpenXR-SDK
+	url = https://github.com/KhronosGroup/OpenXR-SDK.git

@@ -129,6 +129,9 @@ void global_settings::FinalizeConfig()
     {
         gfx_skippipeline = false;
         VSync = false;
+        // the headsets of steamvr go through openxr too, which took the place of openvr
+        if (vr_backend.empty() || (vr_backend == "openvr"))
+            vr_backend = "openxr";
     }
 
     if (iPause)

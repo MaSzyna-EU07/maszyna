@@ -1,0 +1,131 @@
+#pragma once
+#include "vr_interface.h"
+#include "input/command.h"
+
+#ifdef _WIN32
+#include <windows.h>
+#include <unknwn.h>
+#define XR_USE_PLATFORM_WIN32
+#define XR_USE_GRAPHICS_API_OPENGL
+#endif
+#ifdef WITH_VULKAN
+#ifndef VK_NO_PROTOTYPES
+#define VK_NO_PROTOTYPES
+#endif
+#include <vulkan/vulkan.h>
+#define XR_USE_GRAPHICS_API_VULKAN
+#endif
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+
+#include <array>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+// the vr headset through openxr: whichever runtime is set as the active one on the machine (steamvr, the one of the headset). the
+// runtime owns the images the headset shows; the renderer copies the images of the eyes into them
+class vr_openxr : public vr_interface
+{
+public:
+    vr_openxr();
+    vr_openxr(vr_openxr const &) = delete;
+    vr_openxr &operator=(vr_openxr const &) = delete;
+    ~vr_openxr() override;
+
+    bool StartOpenGL() override;
+    std::vector<std::string> VulkanInstanceExtensions() override;
+    VkPhysicalDevice_T *VulkanDevice(VkInstance_T *Instance) override;
+    std::vector<std::string> VulkanDeviceExtensions() override;
+    bool StartVulkan(vr_vulkan_device const &Device) override;
+
+    viewport_proj_config get_proj_config(eye_e) override;
+    glm::ivec2 get_target_size() override;
+    void begin_frame() override;
+    void submit(eye_e, unsigned int Framebuffer) override;
+    std::uint64_t VulkanTarget(eye_e Eye) override;
+    std::vector<TModel3d *> get_render_models() override;
+    TModel3d *get_hiddenarea_mesh(eye_e) override;
+    glm::mat4 get_pick_transform() override;
+    void finish_frame() override;
+
+    static std::unique_ptr<vr_interface> create_func();
+
+private:
+    // the image chain of an eye, and the area of it the headset doesn't show
+    struct eye_state
+    {
+        XrSwapchain swapchain{XR_NULL_HANDLE};
+        std::vector<std::uint64_t> images; // VkImage, or the name of an opengl texture
+        std::uint32_t image{0};
+        bool acquired{false};
+        std::unique_ptr<TModel3d> hiddenArea;
+        bool hiddenAreaMade{false};
+    };
+    struct controller
+    {
+        XrPath hand{XR_NULL_PATH};
+        XrSpace aim{XR_NULL_HANDLE};
+        glm::mat4 pose{1.f};
+        bool tracked{false};
+        std::unique_ptr<TModel3d> pointer;
+    };
+    struct button_bindings
+    {
+        user_command primary;
+        user_command secondary;
+    };
+
+    // whether the call went well; what failed goes to the log
+    bool check(XrResult Result, char const *What) const;
+    template <class Function> Function load(char const *Name) const;
+    bool createInstance();
+    bool createActions();
+    void suggestBindings(char const *Profile, std::vector<std::pair<XrAction, char const *>> const &Bindings) const;
+    // the session on the graphics api of Binding, the spaces and the images of the eyes, in the first of Formats the runtime has
+    bool startSession(void const *Binding, std::vector<std::int64_t> const &Formats);
+    bool createSwapchain(eye_state &Eye, std::int64_t Format) const;
+    void pollEvents();
+    void changeState(XrSessionState State);
+    void locateViews();
+    void updateControllers();
+    void updateButtons();
+    void pressButton(std::size_t Hand, bool Primary);
+    bool buttonHeld(XrAction Action, XrPath Hand, bool &Pressed) const;
+    // the next image of the eye, waited for; false when the frame isn't shown
+    bool acquireImage(eye_state &Eye) const;
+    std::unique_ptr<TModel3d> createHiddenArea(eye_e Eye) const;
+
+    XrInstance instance{XR_NULL_HANDLE};
+    XrSystemId system{XR_NULL_SYSTEM_ID};
+    XrSession session{XR_NULL_HANDLE};
+    XrSpace world{XR_NULL_HANDLE}; // where the headset was at the start (or was centred to), standing or sitting
+    XrSpace head{XR_NULL_HANDLE};
+    bool openglEnabled{false};
+    bool vulkanEnabled{false};
+    bool visibilityMask{false};
+    bool usesVulkan{false};
+    glm::ivec2 targetSize{0};
+
+    bool running{false};
+    bool frameBegun{false};
+    bool viewsLocated{false};
+    XrFrameState frame{XR_TYPE_FRAME_STATE};
+    std::array<XrView, 2> views{};
+    glm::mat4 headPose{1.f};
+    std::array<eye_state, 2> eyes;
+
+    XrActionSet actionSet{XR_NULL_HANDLE};
+    XrAction primaryAction{XR_NULL_HANDLE};
+    XrAction secondaryAction{XR_NULL_HANDLE};
+    XrAction aimAction{XR_NULL_HANDLE};
+    std::array<controller, 2> controllers;
+    std::size_t activeHand{1};
+    bool activePrimary{true};
+    user_command activeCommand{user_command::none};
+
+    static std::unordered_map<std::string, button_bindings> const buttonBindings;
+    static bool const registered;
+};
