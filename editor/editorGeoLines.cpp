@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <utility>
 
@@ -46,8 +47,9 @@ struct Joints
 	std::vector<Feature const *> lines;
 	std::vector<std::array<std::optional<End>, 2>> next; // of each line, at its first and at its last point
 	std::vector<char> used;
+	double mostTurn; // rad, between two lines joined
 
-	explicit Joints(std::vector<Feature> const &Lines)
+	Joints(std::vector<Feature> const &Lines, double const MostTurn) : mostTurn{MostTurn}
 	{
 		for (auto const &line : Lines)
 			if (line.parts.size() == 1 && line.parts.front().size() >= 2)
@@ -66,6 +68,24 @@ struct Joints
 
 	std::vector<glm::dvec2> const &points(std::size_t const Line) const { return lines[Line]->parts.front(); }
 
+	// the point of a line next to one of its ends
+	glm::dvec2 const &inward(End const &Of) const
+	{
+		auto const &line{points(Of.line)};
+		return Of.last ? line[line.size() - 2] : line[1];
+	}
+
+	// whether a line coming in by one end and going on by the other turns by no more than the most allowed
+	bool straightEnough(End const &Into, End const &Onto) const
+	{
+		if (mostTurn >= std::numbers::pi)
+			return true;
+		auto const &at{Into.last ? points(Into.line).back() : points(Into.line).front()};
+		auto const arriving{at - inward(Into)};
+		auto const leaving{inward(Onto) - at};
+		return glm::dot(arriving, leaving) >= std::cos(mostTurn) * glm::length(arriving) * glm::length(leaving);
+	}
+
 	// the two ends of a place made one the next of the other, when they're of two lines alike
 	void link(std::vector<End> const &Ends)
 	{
@@ -74,6 +94,8 @@ struct Joints
 		auto const &left{*lines[Ends[0].line]};
 		auto const &right{*lines[Ends[1].line]};
 		if (left.kind != right.kind || left.details != right.details)
+			return;
+		if (false == straightEnough(Ends[0], Ends[1]))
 			return;
 		next[Ends[0].line][Ends[0].last ? 1 : 0] = Ends[1];
 		next[Ends[1].line][Ends[1].last ? 1 : 0] = Ends[0];
@@ -116,9 +138,9 @@ std::string_view DetailOf(Feature const &Of, std::string_view const Name)
 	return found == Of.details.end() ? std::string_view{} : std::string_view{found->second};
 }
 
-std::vector<Feature> JoinLines(std::vector<Feature> const &Lines)
+std::vector<Feature> JoinLines(std::vector<Feature> const &Lines, double const MostTurn)
 {
-	Joints joints{Lines};
+	Joints joints{Lines, MostTurn};
 	std::vector<Feature> joined;
 	// the lines with a free end first, each from that end; what's left then are the rings
 	for (std::size_t i = 0; i < joints.lines.size(); ++i)

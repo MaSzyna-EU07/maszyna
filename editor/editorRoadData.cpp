@@ -33,7 +33,8 @@ constexpr double narrowest{1.5};
 constexpr double widest{40.0};
 
 // the classes with the width of the two lanes of each, m
-constexpr std::array<std::pair<std::string_view, double>, 6> classWidths{{
+constexpr std::array<std::pair<std::string_view, double>, 7> classWidths{{
+    {"autostrada", 7.0},
     {"droga ekspresowa", 7.0},
     {"droga główna ruchu przyśpieszonego", 7.0},
     {"droga główna", 7.0},

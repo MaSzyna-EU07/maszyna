@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -27,6 +28,24 @@ geo_data::Feature lineOf(std::string Kind, std::vector<glm::dvec2> Points, Detai
 	feature.details = std::move(About);
 	feature.parts.push_back(std::move(Points));
 	return feature;
+}
+
+// the length of a line of points [m]
+double lengthOf(std::vector<glm::dvec2> const &Points)
+{
+	auto length{0.0};
+	for (std::size_t i = 1; i < Points.size(); ++i)
+		length += glm::distance(Points[i - 1], Points[i]);
+	return length;
+}
+
+// the chains the Tracks make of the tracks of the database
+std::vector<rail_data::chain> chainsOf(std::vector<geo_data::Feature> const &Tracks)
+{
+	rail_data::dataset data;
+	std::string error;
+	REQUIRE(rail_data::read_geojson(rail_source::GeoJson(Tracks), data, error));
+	return rail_data::chains_of(data);
 }
 
 char const *const kMedium{"linia elektroenergetyczna średniego napięcia"};
@@ -66,6 +85,22 @@ TEST_CASE("geo layers: lines aren't joined through a junction, nor where they di
 	// an object which isn't a line is left out
 	geo_data::Feature empty;
 	CHECK(geo_data::JoinLines(std::vector{empty}).empty());
+}
+
+TEST_CASE("geo layers: with a limit of the turn two lines that meet turning by more stay apart")
+{
+	constexpr double limit{30.0 * 3.14159265358979323846 / 180.0};
+	// two legs of a switch, the third leg not among the lines: they leave the point 10 degrees apart, so a line through
+	// both would turn back by 170
+	std::vector const legs{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{0.0, 0.0}, {98.5, 17.4}})};
+	CHECK(geo_data::JoinLines(legs).size() == 1);
+	CHECK(geo_data::JoinLines(legs, limit).size() == 2);
+	// a line bending by 20 degrees where two of its pieces meet is still one, bending by 40 it's two
+	std::vector const bend{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{100.0, 0.0}, {194.0, 34.2}})};
+	CHECK(geo_data::JoinLines(bend, limit).size() == 1);
+	std::vector const corner{lineOf("a", {{0.0, 0.0}, {100.0, 0.0}}), lineOf("a", {{176.6, 64.3}, {100.0, 0.0}})};
+	CHECK(geo_data::JoinLines(corner, limit).size() == 2);
+	CHECK(geo_data::JoinLines(corner).size() == 1);
 }
 
 TEST_CASE("geo layers: a ring of lines comes as one closed line")
@@ -117,6 +152,44 @@ TEST_CASE("geo layers: the tracks become a map the Tracks read")
 	CHECK(none.sections.empty());
 }
 
+TEST_CASE("geo layers: the two tracks of a passing loop stay two tracks, whole")
+{
+	// 600 m between the same two switches, 5 m apart; the tracks beyond the switches are of another kind, so they aren't
+	// among these
+	std::vector const loop{
+	    lineOf("tor stacyjny", {{0.0, 0.0}, {600.0, 0.0}}, {{"liczbaTorow", "1"}}),
+	    lineOf("tor stacyjny", {{0.0, 0.0}, {50.0, 5.0}, {550.0, 5.0}, {600.0, 0.0}}, {{"liczbaTorow", "1"}}),
+	};
+	auto const chains{chainsOf(loop)};
+	REQUIRE(chains.size() == 2);
+	CHECK(chains[0].name != chains[1].name);
+	CHECK(chains[0].spikes + chains[1].spikes == 0);
+	CHECK(lengthOf(chains[0].points) == doctest::Approx(600.0));
+	CHECK(lengthOf(chains[1].points) == doctest::Approx(lengthOf(loop[1].parts.front())));
+	// the same with the number of a railway line on both
+	std::vector const numbered{
+	    lineOf("tor stacyjny", {{0.0, 0.0}, {600.0, 0.0}}, {{"numerLinii", "137"}}),
+	    lineOf("tor stacyjny", {{0.0, 0.0}, {50.0, 5.0}, {550.0, 5.0}, {600.0, 0.0}}, {{"numerLinii", "137"}}),
+	};
+	auto const lines{chainsOf(numbered)};
+	REQUIRE(lines.size() == 2);
+	CHECK(lines[0].spikes + lines[1].spikes == 0);
+	CHECK(lengthOf(lines[0].points) + lengthOf(lines[1].points) == doctest::Approx(600.0 + lengthOf(numbered[1].parts.front())));
+}
+
+TEST_CASE("geo layers: two legs of a switch whose third leg is of another kind stay two tracks")
+{
+	// a siding running back beside the track it left; the track that goes on beyond the switch is of another kind
+	std::vector const legs{
+	    lineOf("bocznica", {{0.0, 0.0}, {400.0, 0.0}}),
+	    lineOf("bocznica", {{0.0, 0.0}, {60.0, 5.0}, {300.0, 5.0}}),
+	};
+	auto const chains{chainsOf(legs)};
+	REQUIRE(chains.size() == 2);
+	CHECK(chains[0].spikes + chains[1].spikes == 0);
+	CHECK(lengthOf(chains[0].points) + lengthOf(chains[1].points) == doctest::Approx(400.0 + lengthOf(legs[1].parts.front())));
+}
+
 TEST_CASE("geo layers: the file of the tracks is named by the question")
 {
 	geo_data::Box const box{{361250.0, 349000.0}, {361500.0, 349250.0}};
@@ -164,6 +237,7 @@ TEST_CASE("geo layers: the surfaces and the usual widths")
 	CHECK(road_data::Paved("bruk"));
 	CHECK_FALSE(road_data::Paved("żwir"));
 	CHECK_FALSE(road_data::Paved("tłuczeń"));
+	CHECK(road_data::UsualWidth("autostrada", true) == 7.0);
 	CHECK(road_data::UsualWidth("droga ekspresowa", true) == 7.0);
 	CHECK(road_data::UsualWidth("droga dojazdowa", true) == 5.0);
 	CHECK(road_data::UsualWidth("droga wewnętrzna", true) == 3.5);
