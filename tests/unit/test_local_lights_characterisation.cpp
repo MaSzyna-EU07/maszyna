@@ -400,7 +400,7 @@ TEST_CASE("local lights: the light points of the vehicles") {
 		text += scene.gathered("luminance " + test::number(luminance));
 	}
 	{
-		test::setting<TDynamicObject *> const owner{Global.pCamera.m_owner, &full};
+		test::setting const owner{Global.pCamera.m_owner, &full};
 		text += scene.gathered("from the vehicle");
 		test::setting const cab{Global.render_cab, false};
 		text += scene.gathered("from the vehicle with its cab not drawn");
