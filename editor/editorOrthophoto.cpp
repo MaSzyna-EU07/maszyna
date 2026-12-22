@@ -405,7 +405,8 @@ std::optional<hires_cover> probe_hires(http_client &Client, tile_request const &
 }
 
 // the high-resolution image of a tile covered by it, wholly or in a part
-bool load_hires(http_client &Client, tile_request const &Request, hires_cover const Cover, image &Out, std::string &Error, stop_check const &Stop, stop_check const &Superseded)
+template <typename Superseded_>
+bool load_hires(http_client &Client, tile_request const &Request, hires_cover const Cover, image &Out, std::string &Error, stop_check const &Stop, Superseded_ const &Superseded)
 {
 	// edge of the covered area: transparent png, holes filled from the standard imagery
 	auto const png{Cover == hires_cover::part};
@@ -1454,14 +1455,14 @@ struct HeightGrid
 	double z(int const J) const { return corner.y - J * step; }
 	std::size_t missing() const { return std::ranges::count(heights, no_height); }
 	bool none() const { return missing() == heights.size(); }
-	void ask(editor_orthophoto::height_query const &Query);
+	template <typename Query_> void ask(Query_ const &Query);
 	void raise(editor_orthophoto::world_triangle const &Triangle);
 	std::size_t fillBeside();
 	void spread();
 };
 
 // the points the query answers
-void HeightGrid::ask(editor_orthophoto::height_query const &Query)
+template <typename Query_> void HeightGrid::ask(Query_ const &Query)
 {
 	for (int j = 0; j < samples; ++j)
 		for (int i = 0; i < samples; ++i)
