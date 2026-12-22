@@ -371,12 +371,12 @@ class recorder {
 		m_text += std::format("kinds of lines gone {}\n", std::ranges::count_if(m_before, [&now](auto const &item) { return now.find(item.first) == now.end(); }));
 		m_before = std::move(now);
 	}
-	void add(std::string const &text) { m_text += text; }
+	void add(std::string_view const text) { m_text += text; }
 	std::string const &text() const { return m_text; }
 
   private:
 	std::string m_catalogue;
-	test::log_capture m_capture;
+	[[no_unique_address]] test::log_capture m_capture;
 	std::size_t m_logged{0};
 	figures m_before;
 	std::string m_text;
@@ -483,7 +483,7 @@ TEST_CASE("catenary scene characterisation: files loaded, changed and saved") {
 		CAPTURE(name);
 		using enum test::catenary_world::fittings;
 		auto const now{record(textOf(scene), catalogue, name.find("nodes") != std::string::npos, name.find("bare") != std::string::npos ? none : made)};
-		auto const path{data / "expected" / name};
+		auto const path{data / "expected" / scene.filename()};
 		if (false == std::filesystem::exists(path)) {
 			std::filesystem::create_directories(path.parent_path());
 			std::ofstream{path, std::ios::binary} << now;
