@@ -62,7 +62,7 @@ sp_return sp_list_ports(sp_port ***list_ptr)
 	made = {};
 	for (auto const &name : test::serial().ports)
 	{
-		made.ports.push_back({name});
+		made.ports.emplace_back(name);
 	}
 	for (auto &port : made.ports)
 	{
@@ -81,7 +81,7 @@ sp_return sp_get_port_by_name(char const *portname, sp_port **port_ptr)
 	{
 		return SP_ERR_ARG;
 	}
-	*port_ptr = std::make_unique<sp_port>(sp_port{portname}).release(); // sp_free_port() takes it back
+	*port_ptr = std::make_unique<sp_port>(portname).release(); // sp_free_port() takes it back
 	return SP_OK;
 }
 void sp_free_port(sp_port *port) { std::unique_ptr<sp_port>{port}.reset(); }
