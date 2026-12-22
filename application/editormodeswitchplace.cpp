@@ -1185,30 +1185,21 @@ std::vector<TTrack *> editor_mode::link_tracks(editor_track::snap_target const &
 namespace
 {
 
-// the part of the slip curve from Start along Heading, turning by Turn to Finish, between the distances From and To along it; where it
-// changes the radius made of pieces, with one curve from end to end for the versions which know no pieces
-segment_data slip_arc(editor_track::slip_curve const &Curve, glm::dvec3 const &Start, glm::dvec2 const &Heading, double const Turn, glm::dvec3 const &Finish, double const From, double const To)
+// a zone of the curve broken at the cut, unless a joint is near there
+void cut_zone(std::vector<std::pair<double, double>> &zones, double const cut)
+{
+	for (std::size_t i = 0; i < zones.size(); ++i)
+		if (cut > (i > 0 ? zones[i - 1].first : 0.0) + 0.05 && cut < zones[i].first - 0.05)
+		{
+			zones.insert(zones.begin() + i, {cut, zones[i].second});
+			break;
+		}
+}
+
+// the radii along the slip curve, each with the distance it goes to
+std::vector<std::pair<double, double>> slip_zones(editor_track::slip_curve const &Curve)
 {
 	auto const whole{Curve.length()};
-	auto const place = [&](double const Along) {
-		auto const local{Curve.point(Along)};
-		auto const planar{plan_of(Start) + Heading * local.x + glm::dvec2{-Heading.y, Heading.x} * (Turn * local.y)};
-		return glm::dvec3{planar.x, Start.y + (Finish.y - Start.y) * Along / whole, planar.y};
-	};
-	auto const bend = [&](double const Begin, double const End, double const Radius, double const Handle0, double const Handle1) {
-		auto const d0{turned(Heading, Turn * Curve.heading(Begin))};
-		auto const d3{turned(Heading, Turn * Curve.heading(End))};
-		segment_data path;
-		path.points[segment_data::point::start] = place(Begin);
-		path.points[segment_data::point::end] = place(End);
-		if (Radius > 0.0)
-		{
-			path.points[segment_data::point::control1] = {d0.x * Handle0, 0.0, d0.y * Handle0};
-			path.points[segment_data::point::control2] = {-d3.x * Handle1, 0.0, -d3.y * Handle1};
-		}
-		path.radius = static_cast<float>(Radius);
-		return path;
-	};
 	std::vector<std::pair<double, double>> zones;
 	for (auto const &zone : {std::pair{Curve.lead, 0.0}, {Curve.lead + Curve.ends, Curve.radius}, {Curve.lead + Curve.ends + Curve.between, Curve.middle}, {whole - Curve.lead, Curve.radius}, {whole, 0.0}})
 	{
@@ -1222,12 +1213,35 @@ segment_data slip_arc(editor_track::slip_curve const &Curve, glm::dvec3 const &S
 	// broken at the tips of the blades of the tables, so the model of the switch finds them there
 	if (Curve.tip > 0.0)
 		for (auto const cut : {Curve.tip, whole - Curve.tip})
-			for (std::size_t i = 0; i < zones.size(); ++i)
-				if (cut > (i > 0 ? zones[i - 1].first : 0.0) + 0.05 && cut < zones[i].first - 0.05)
-				{
-					zones.insert(zones.begin() + i, {cut, zones[i].second});
-					break;
-				}
+			cut_zone(zones, cut);
+	return zones;
+}
+
+// the part of the slip curve from Start along Heading, turning by Turn to Finish, between the distances From and To along it; where it
+// changes the radius made of pieces, with one curve from end to end for the versions which know no pieces
+segment_data slip_arc(editor_track::slip_curve const &Curve, glm::dvec3 const &Start, glm::dvec2 const &Heading, double const Turn, glm::dvec3 const &Finish, double const From, double const To)
+{
+	auto const whole{Curve.length()};
+	auto const place = [&Curve, &Start, &Heading, &Finish, Turn, whole](double const Along) {
+		auto const local{Curve.point(Along)};
+		auto const planar{plan_of(Start) + Heading * local.x + glm::dvec2{-Heading.y, Heading.x} * (Turn * local.y)};
+		return glm::dvec3{planar.x, Start.y + (Finish.y - Start.y) * Along / whole, planar.y};
+	};
+	auto const bend = [&Curve, &Heading, &place, Turn](double const Begin, double const End, double const Radius, double const Handle0, double const Handle1) {
+		auto const d0{turned(Heading, Turn * Curve.heading(Begin))};
+		auto const d3{turned(Heading, Turn * Curve.heading(End))};
+		segment_data path;
+		path.points[segment_data::point::start] = place(Begin);
+		path.points[segment_data::point::end] = place(End);
+		if (Radius > 0.0)
+		{
+			path.points[segment_data::point::control1] = {d0.x * Handle0, 0.0, d0.y * Handle0};
+			path.points[segment_data::point::control2] = {-d3.x * Handle1, 0.0, -d3.y * Handle1};
+		}
+		path.radius = static_cast<float>(Radius);
+		return path;
+	};
+	auto const zones{slip_zones(Curve)};
 	std::vector<segment_data> pieces;
 	auto from{From};
 	for (auto const &[to, radius] : zones)
