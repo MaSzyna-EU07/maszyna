@@ -14,6 +14,12 @@
 namespace test
 {
 
+// what the renderer of the tests throws when it's asked for a texture
+struct no_texture : public std::logic_error
+{
+	no_texture() : std::logic_error{"no textures in the unit tests"} {}
+};
+
 // a renderer which draws nothing and keeps what the code under test gives it and asks it for: the geometry in chunks, and the
 // materials by their names. a material of a name with "glass" in it is see-through
 class scene_renderer : public gfx_renderer
@@ -79,8 +85,8 @@ class scene_renderer : public gfx_renderer
 	texture_handle Fetch_Texture(std::string const &, bool const, GLint) override { return 0; }
 	void Bind_Texture(texture_handle const) override { /* nothing drawn */ }
 	void Bind_Texture(std::size_t const, texture_handle const) override { /* nothing drawn */ }
-	ITexture &Texture(texture_handle const) override { throw std::logic_error("no textures in the unit tests"); }
-	ITexture const &Texture(texture_handle const) const override { throw std::logic_error("no textures in the unit tests"); }
+	ITexture &Texture(texture_handle const) override { throw no_texture{}; }
+	ITexture const &Texture(texture_handle const) const override { throw no_texture{}; }
 	void Pick_Control_Callback(std::function<void(TSubModel const *, glm::vec2 const)> const &) override { /* no mouse */ }
 	void Pick_Node_Callback(std::function<void(scene::basic_node *)> const &) override { /* no mouse */ }
 	TSubModel const *Pick_Control() const override { return nullptr; }
