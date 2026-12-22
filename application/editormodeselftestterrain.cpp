@@ -202,7 +202,7 @@ void add_spots(TTrack const *track, std::vector<beside_spot> &spots)
 		for (int i = 0; i <= count; ++i)
 		{
 			auto const tangent{geometry::plan_of(curve.first(static_cast<double>(i) / count))};
-			spots.emplace_back(beside_spot{curve.point(static_cast<double>(i) / count), glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : glm::dvec2{1.0, 0.0}, track});
+			spots.emplace_back(curve.point(static_cast<double>(i) / count), glm::length(tangent) > 1e-9 ? glm::normalize(tangent) : glm::dvec2{1.0, 0.0}, track);
 		}
 	}
 }
