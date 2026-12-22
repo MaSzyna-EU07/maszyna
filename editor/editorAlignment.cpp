@@ -2833,38 +2833,76 @@ double squares(std::vector<double> const &Values)
 
 using residuals_of = std::function<bool(std::vector<double> const &, std::vector<double> &)>;
 
-// Levenberg-Marquardt: the parameters of the least sum of the squares of the residuals; a step to where Residuals fails isn't taken
-double least_squares(std::vector<double> &Parameters, residuals_of const &Residuals)
+// the least sum of the squares of the residuals sought from the parameters given
+class LeastSquares
 {
-	constexpr double kDifference{1e-4};
-	std::vector<double> residuals;
-	if (false == Residuals(Parameters, residuals))
-		return std::numeric_limits<double>::max();
-	auto cost{squares(residuals)};
-	auto const n{Parameters.size()};
-	auto const m{residuals.size()};
-	double damping{1e-3};
-	std::vector<double> trial;
-	for (int iteration = 0; iteration < 40 && cost > 1e-12; ++iteration)
+  public:
+	LeastSquares(std::vector<double> &Parameters, residuals_of const &Residuals) : parameters{Parameters}, residualsAt{Residuals}, n{Parameters.size()} {}
+
+	double cost()
 	{
-		std::vector<std::vector<double>> jacobian(n, std::vector<double>(m, 0.0));
-		for (std::size_t j = 0; j < n; ++j)
+		if (false == residualsAt(parameters, residuals))
+			return std::numeric_limits<double>::max();
+		lowest = squares(residuals);
+		m = residuals.size();
+		for (int iteration = 0; iteration < 40 && lowest > 1e-12; ++iteration)
+			if (false == improved())
+				break;
+		return lowest;
+	}
+
+  private:
+	// a step to a lower sum, damped until there's one; false where there's none or where it hardly lowers it
+	bool improved()
+	{
+		linearise();
+		for (int attempt = 0; attempt < 12; ++attempt)
 		{
-			auto parameters{Parameters};
-			parameters[j] += kDifference;
-			auto sign{1.0};
-			if (false == Residuals(parameters, trial) || trial.size() != m)
+			auto candidate{parameters};
+			auto const step{dampedStep()};
+			for (std::size_t j = 0; j < n; ++j)
+				candidate[j] += step[j];
+			if (residualsAt(candidate, trial) && trial.size() == m && squares(trial) < lowest)
 			{
-				parameters[j] = Parameters[j] - kDifference;
-				sign = -1.0;
-				if (false == Residuals(parameters, trial) || trial.size() != m)
-					continue;
+				auto const lower{squares(trial)};
+				auto const settled{lowest - lower < 1e-6 * lowest};
+				parameters = candidate;
+				residuals = trial;
+				lowest = lower;
+				damping = std::max(1e-9, damping * 0.3);
+				return false == settled;
 			}
-			for (std::size_t i = 0; i < m; ++i)
-				jacobian[j][i] = sign * (trial[i] - residuals[i]) / kDifference;
+			damping *= 8.0;
 		}
-		std::vector normal(n * n, 0.0);
-		std::vector gradient(n, 0.0);
+		return false;
+	}
+	bool measured(std::vector<double> const &Parameters) { return residualsAt(Parameters, trial) && trial.size() == m; }
+	// how the residuals change with the parameter; nought where they fail on both sides of it
+	std::vector<double> derivatives(std::size_t const J)
+	{
+		constexpr double kDifference{1e-4};
+		std::vector<double> result(m, 0.0);
+		auto moved{parameters};
+		moved[J] += kDifference;
+		auto sign{1.0};
+		if (false == measured(moved))
+		{
+			moved[J] = parameters[J] - kDifference;
+			sign = -1.0;
+			if (false == measured(moved))
+				return result;
+		}
+		for (std::size_t i = 0; i < m; ++i)
+			result[i] = sign * (trial[i] - residuals[i]) / kDifference;
+		return result;
+	}
+	void linearise()
+	{
+		std::vector<std::vector<double>> jacobian;
+		for (std::size_t j = 0; j < n; ++j)
+			jacobian.push_back(derivatives(j));
+		normal.assign(n * n, 0.0);
+		gradient.assign(n, 0.0);
 		for (std::size_t j = 0; j < n; ++j)
 		{
 			for (std::size_t i = 0; i < m; ++i)
@@ -2873,64 +2911,65 @@ double least_squares(std::vector<double> &Parameters, residuals_of const &Residu
 				for (std::size_t i = 0; i < m; ++i)
 					normal[j * n + k] += jacobian[j][i] * jacobian[k][i];
 		}
-		auto better{false};
-		auto settled{false};
-		for (int attempt = 0; attempt < 12 && false == better; ++attempt)
-		{
-			auto system{normal};
-			std::vector<double> step(n);
-			for (std::size_t j = 0; j < n; ++j)
-			{
-				system[j * n + j] += damping * std::max(normal[j * n + j], 1e-9);
-				step[j] = -gradient[j];
-			}
-			for (std::size_t c = 0; c < n; ++c)
-			{
-				auto pivot{c};
-				for (std::size_t r = c + 1; r < n; ++r)
-					if (std::abs(system[r * n + c]) > std::abs(system[pivot * n + c]))
-						pivot = r;
-				if (std::abs(system[pivot * n + c]) < 1e-300)
-					break;
-				for (std::size_t k = 0; k < n; ++k)
-					std::swap(system[c * n + k], system[pivot * n + k]);
-				std::swap(step[c], step[pivot]);
-				for (std::size_t r = c + 1; r < n; ++r)
-				{
-					auto const factor{system[r * n + c] / system[c * n + c]};
-					for (std::size_t k = c; k < n; ++k)
-						system[r * n + k] -= factor * system[c * n + k];
-					step[r] -= factor * step[c];
-				}
-			}
-			for (std::size_t c = n; c-- > 0;)
-			{
-				for (std::size_t k = c + 1; k < n; ++k)
-					step[c] -= system[c * n + k] * step[k];
-				step[c] = std::abs(system[c * n + c]) > 1e-300 ? step[c] / system[c * n + c] : 0.0;
-			}
-			auto candidate{Parameters};
-			for (std::size_t j = 0; j < n; ++j)
-				candidate[j] += step[j];
-			if (Residuals(candidate, trial) && trial.size() == m && squares(trial) < cost)
-			{
-				auto const lower{squares(trial)};
-				settled = cost - lower < 1e-6 * cost;
-				Parameters = candidate;
-				residuals = trial;
-				cost = lower;
-				damping = std::max(1e-9, damping * 0.3);
-				better = true;
-			}
-			else
-			{
-				damping *= 8.0;
-			}
-		}
-		if (false == better || settled)
-			break;
 	}
-	return cost;
+	std::vector<double> dampedStep() const
+	{
+		auto system{normal};
+		std::vector<double> step(n);
+		for (std::size_t j = 0; j < n; ++j)
+		{
+			system[j * n + j] += damping * std::max(normal[j * n + j], 1e-9);
+			step[j] = -gradient[j];
+		}
+		for (std::size_t c = 0; c < n; ++c)
+			if (false == eliminated(system, step, c))
+				break;
+		for (std::size_t c = n; c-- > 0;)
+		{
+			for (std::size_t k = c + 1; k < n; ++k)
+				step[c] -= system[c * n + k] * step[k];
+			step[c] = std::abs(system[c * n + c]) > 1e-300 ? step[c] / system[c * n + c] : 0.0;
+		}
+		return step;
+	}
+	// the column cleared below the diagonal, the row with the largest number in it brought there; false where there's none but nought
+	bool eliminated(std::vector<double> &System, std::vector<double> &Step, std::size_t const C) const
+	{
+		auto pivot{C};
+		for (std::size_t r = C + 1; r < n; ++r)
+			if (std::abs(System[r * n + C]) > std::abs(System[pivot * n + C]))
+				pivot = r;
+		if (std::abs(System[pivot * n + C]) < 1e-300)
+			return false;
+		for (std::size_t k = 0; k < n; ++k)
+			std::swap(System[C * n + k], System[pivot * n + k]);
+		std::swap(Step[C], Step[pivot]);
+		for (std::size_t r = C + 1; r < n; ++r)
+		{
+			auto const factor{System[r * n + C] / System[C * n + C]};
+			for (std::size_t k = C; k < n; ++k)
+				System[r * n + k] -= factor * System[C * n + k];
+			Step[r] -= factor * Step[C];
+		}
+		return true;
+	}
+
+	std::vector<double> &parameters;
+	residuals_of const &residualsAt;
+	std::size_t n; // of the parameters and of the residuals
+	std::size_t m{0};
+	double lowest{0.0};
+	double damping{1e-3};
+	std::vector<double> residuals;
+	std::vector<double> trial;
+	std::vector<double> normal;
+	std::vector<double> gradient;
+};
+
+// Levenberg-Marquardt: the parameters of the least sum of the squares of the residuals; a step to where Residuals fails isn't taken
+double least_squares(std::vector<double> &Parameters, residuals_of const &Residuals)
+{
+	return LeastSquares{Parameters, Residuals}.cost();
 }
 
 bool compound_residuals(design const &Trial, std::vector<glm::dvec2> const &Points, std::vector<double> &Residuals);
