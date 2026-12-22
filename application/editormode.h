@@ -3728,6 +3728,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_signal_gauge(signal_standing const &Found);
 	// the path at Index of those reading the signal. returns: true when Reads, a copy of them all, was changed by its buttons
 	static bool render_signal_read(signal_standing const &Found, std::size_t const Index, std::vector<std::pair<TTrack *, int>> &Reads);
+	// the template the signals of the kind are placed with, and the list of the others of the kind
+	void render_signal_kind(int const Kind);
+	void render_signal_kind_list(int const Kind, int const Chosen);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

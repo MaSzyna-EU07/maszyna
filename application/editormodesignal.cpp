@@ -3808,6 +3808,40 @@ void editor_mode::select_signal(scene::instance_handle const Instance)
 	signal_select(Instance);
 }
 
+void editor_mode::render_signal_kind_list(int const Kind, int const Chosen)
+{
+	auto &tool{m_signal};
+	auto const shown = [](signal_template const &Template) { return Template.lamps.empty() ? Template.name : Template.name + "  " + Template.lamps; };
+	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+	{
+		auto const &item{tool.templates[i]};
+		if (item.kind != kKinds[Kind])
+			continue;
+		if (ImGui::Selectable((shown(item) + "##" + item.file).c_str(), i == Chosen))
+			tool.chosen[Kind] = i;
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s\n%s", item.description.empty() ? item.name.c_str() : item.description.c_str(), item.file.c_str());
+	}
+}
+
+void editor_mode::render_signal_kind(int const Kind)
+{
+	auto &tool{m_signal};
+	auto const shown = [](signal_template const &Template) { return Template.lamps.empty() ? Template.name : Template.name + "  " + Template.lamps; };
+	field_row(kKindLabels[Kind]);
+	auto const index{tool.chosen[Kind]};
+	auto const *current{index >= 0 && index < static_cast<int>(tool.templates.size()) ? &tool.templates[index] : nullptr};
+	ImGui::PushID(Kind);
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::BeginCombo("##kindtemplate", current != nullptr ? shown(*current).c_str() : STR_C("none"), ImGuiComboFlags_HeightLarge))
+	{
+		render_signal_kind_list(Kind, index);
+		ImGui::EndCombo();
+	}
+	item_tooltip("The template the signals of this kind are placed with; the Signals tool places it too");
+	ImGui::PopID();
+}
+
 void editor_mode::render_signal_templates(std::vector<std::string> const &Kinds)
 {
 	auto &tool{m_signal};
@@ -3820,33 +3854,9 @@ void editor_mode::render_signal_templates(std::vector<std::string> const &Kinds)
 	}
 	if (false == begin_fields("##signalkinds", 0.4f))
 		return;
-	auto const shown = [](signal_template const &Template) { return Template.lamps.empty() ? Template.name : Template.name + "  " + Template.lamps; };
 	for (int k = 0; k < kKindCount; ++k)
-	{
-		if (false == Kinds.empty() && std::find(Kinds.begin(), Kinds.end(), kKinds[k]) == Kinds.end())
-			continue;
-		field_row(kKindLabels[k]);
-		auto const index{tool.chosen[k]};
-		auto const *current{index >= 0 && index < static_cast<int>(tool.templates.size()) ? &tool.templates[index] : nullptr};
-		ImGui::PushID(k);
-		ImGui::SetNextItemWidth(-1.0f);
-		if (ImGui::BeginCombo("##kindtemplate", current != nullptr ? shown(*current).c_str() : STR_C("none"), ImGuiComboFlags_HeightLarge))
-		{
-			for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-			{
-				auto const &item{tool.templates[i]};
-				if (item.kind != kKinds[k])
-					continue;
-				if (ImGui::Selectable((shown(item) + "##" + item.file).c_str(), i == index))
-					tool.chosen[k] = i;
-				if (ImGui::IsItemHovered())
-					ImGui::SetTooltip("%s\n%s", item.description.empty() ? item.name.c_str() : item.description.c_str(), item.file.c_str());
-			}
-			ImGui::EndCombo();
-		}
-		item_tooltip("The template the signals of this kind are placed with; the Signals tool places it too");
-		ImGui::PopID();
-	}
+		if (Kinds.empty() || std::ranges::find(Kinds, kKinds[k]) != Kinds.end())
+			render_signal_kind(k);
 	ImGui::EndTable();
 }
 
