@@ -1001,6 +1001,15 @@ void editor_mode::straight_reshape(editor_track::straight const &Line, double co
 	}
 	std::vector<std::size_t> intervals;
 	auto pieces{alignment::pieces_at(m_route.result, m_route.design, m_route.chain.tracks.size(), editor_track::chain_joints(m_route.chain), intervals)};
+	if (pieces.empty())
+	{
+		for (auto const &entry : states)
+			editor_track::apply(*entry.first, entry.second);
+		editor_track::commit(tracks);
+		undo_split();
+		state.status = refused(format(STR_C("The line of %.0f km is too long to be laid"), m_route.result.length * 0.001));
+		return;
+	}
 	editor_track::keep_heights(m_route.chain, pieces);
 	auto created{editor_track::relay(m_route.chain, pieces, &m_route.to, &intervals)};
 	editor_track::commit(tracks);
