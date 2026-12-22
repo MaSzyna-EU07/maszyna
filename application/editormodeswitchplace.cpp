@@ -694,6 +694,79 @@ double straight_height(editor_track::straight const &Line, double const Distance
 	return Line.start.y + Line.grade * Distance;
 }
 
+// a point of the straight in the plan, at the height of the track there
+glm::dvec3 straight_point(editor_track::straight const &Line, double const Distance)
+{
+	auto result{Line.start + glm::dvec3{Line.direction.x, 0.0, Line.direction.y} * Distance};
+	result.y = straight_height(Line, Distance);
+	return result;
+}
+
+// a track of a straight and where it lies along it
+struct straight_span
+{
+	TTrack *track;
+	int path;
+	double from;
+	double to;
+	bool forward;
+};
+
+std::vector<straight_span> spans_of(editor_track::straight const &Line)
+{
+	std::vector<straight_span> spans;
+	for (std::size_t i = 0; i < Line.tracks.size(); ++i)
+	{
+		auto const &path{Line.tracks[i]->m_paths[Line.paths[i]]};
+		auto const a{Line.along(path.points[segment_data::point::start])};
+		auto const b{Line.along(path.points[segment_data::point::end])};
+		spans.emplace_back(Line.tracks[i], Line.paths[i], std::min(a, b), std::max(a, b), a < b);
+	}
+	std::ranges::sort(spans, [](straight_span const &A, straight_span const &B) { return A.from < B.from; });
+	return spans;
+}
+
+// the first and the last of the spans between the distances, -1 if none
+std::pair<int, int> spans_within(std::vector<straight_span> const &spans, double const from, double const to)
+{
+	int first{-1};
+	int last{-1};
+	for (int i = 0; i < static_cast<int>(spans.size()); ++i)
+	{
+		if (spans[i].to > from + 1e-3 && spans[i].from < to - 1e-3)
+		{
+			if (first < 0)
+				first = i;
+			last = i;
+		}
+	}
+	return {first, last};
+}
+
+// false where one of the tracks isn't a plain one
+bool chain_of(std::vector<straight_span> const &spans, int const first, int const last, editor_track::chain &chain)
+{
+	for (int i = first; i <= last; ++i)
+	{
+		if (spans[i].track->eType != tt_Normal)
+			return false;
+		chain.tracks.push_back(spans[i].track);
+		chain.forward.push_back(spans[i].forward);
+	}
+	return true;
+}
+
+void straight_pieces(editor_track::straight const &Line, double const Start, double const End, std::size_t const Count, std::vector<segment_data> &pieces)
+{
+	for (std::size_t i = 0; i < Count; ++i)
+	{
+		segment_data path;
+		path.points[segment_data::point::start] = straight_point(Line, Start + (End - Start) * static_cast<double>(i) / static_cast<double>(Count));
+		path.points[segment_data::point::end] = straight_point(Line, Start + (End - Start) * static_cast<double>(i + 1) / static_cast<double>(Count));
+		pieces.push_back(path);
+	}
+}
+
 } // namespace
 
 bool editor_mode::cut_straight(editor_track::straight const &Line, double const From, double const To, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, std::vector<TTrack *> &Removed, TTrack **Style)
@@ -710,55 +783,19 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 		flash_switch_problem(reason, std::move(paths));
 		return false;
 	}
-	struct span
-	{
-		TTrack *track;
-		int path;
-		double from;
-		double to;
-		bool forward;
-	};
-	std::vector<span> spans;
-	for (std::size_t i = 0; i < Line.tracks.size(); ++i)
-	{
-		auto const &path{Line.tracks[i]->m_paths[Line.paths[i]]};
-		auto const a{Line.along(path.points[segment_data::point::start])};
-		auto const b{Line.along(path.points[segment_data::point::end])};
-		spans.emplace_back(Line.tracks[i], Line.paths[i], std::min(a, b), std::max(a, b), a < b);
-	}
-	std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
-	int first{-1};
-	int last{-1};
-	for (int i = 0; i < static_cast<int>(spans.size()); ++i)
-	{
-		if (spans[i].to > from + 1e-3 && spans[i].from < to - 1e-3)
-		{
-			if (first < 0)
-				first = i;
-			last = i;
-		}
-	}
+	auto const spans{spans_of(Line)};
+	auto const [first, last]{spans_within(spans, from, to)};
 	if (first < 0)
 		return false;
 	editor_track::chain chain;
-	for (int i = first; i <= last; ++i)
-	{
-		if (spans[i].track->eType != tt_Normal)
-			return false;
-		chain.tracks.push_back(spans[i].track);
-		chain.forward.push_back(spans[i].forward);
-	}
+	if (false == chain_of(spans, first, last, chain))
+		return false;
 	if (Style != nullptr)
 		*Style = spans[first].track;
 	auto const before{std::max(0.0, from - spans[first].from)};
 	auto const after{std::max(0.0, spans[last].to - to)};
 	bool const hasbefore{before > 0.01};
 	bool const hasafter{after > 0.01};
-	auto const point = [&](double const Distance) {
-		auto result{Line.start + glm::dvec3{Line.direction.x, 0.0, Line.direction.y} * Distance};
-		result.y = straight_height(Line, Distance);
-		return result;
-	};
 	if (false == hasbefore && false == hasafter)
 	{
 		for (auto *track : chain.tracks)
@@ -773,19 +810,10 @@ bool editor_mode::cut_straight(editor_track::straight const &Line, double const 
 	else if (hasbefore)
 		countbefore = count;
 	std::vector<segment_data> pieces;
-	auto const straight = [&](double const Start, double const End, std::size_t const Count) {
-		for (std::size_t i = 0; i < Count; ++i)
-		{
-			segment_data path;
-			path.points[segment_data::point::start] = point(Start + (End - Start) * static_cast<double>(i) / static_cast<double>(Count));
-			path.points[segment_data::point::end] = point(Start + (End - Start) * static_cast<double>(i + 1) / static_cast<double>(Count));
-			pieces.push_back(path);
-		}
-	};
 	if (hasbefore)
-		straight(spans[first].from, from, countbefore);
+		straight_pieces(Line, spans[first].from, from, countbefore, pieces);
 	if (hasafter)
-		straight(to, spans[last].to, count - countbefore);
+		straight_pieces(Line, to, spans[last].to, count - countbefore, pieces);
 	for (auto *track : chain.tracks)
 		States.emplace_back(track, editor_track::capture(*track));
 	auto const relaid{editor_track::relay(chain, pieces)};
