@@ -430,6 +430,8 @@ class srk_tool final : public editor_tool
 	double braking_of_open() const;
 	// the lights of the signals checked against the routes of their trains and the places of the signals they tell of
 	void check_heads(std::vector<standing_signal> const &Standing);
+	// what check_heads() works out step by step
+	struct heads_check;
 	void render_heads();
 	// of a signal in the list: in its tooltip how its template fits, in its row its aspects or its lights
 	static void render_head_fit(head_check const &Head);

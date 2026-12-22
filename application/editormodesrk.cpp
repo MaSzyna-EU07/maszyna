@@ -4988,9 +4988,279 @@ double srk_tool::braking_of_open() const
 	return set > 0 ? static_cast<double>(set) : braking_distance(speed_of_open());
 }
 
-void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
+// the signals by the station and along its lines being checked: what check_heads() works out step by step, each step a function
+struct srk_tool::heads_check
 {
 	using role = station::signal::role;
+
+	srk_tool &tool;
+	std::vector<standing_signal> const &Standing;
+	std::string stem;
+	double line_speed;
+	double braking;
+	std::vector<signal_head> heads;
+	std::vector<station::post> posts;
+	std::vector<std::size_t> owners;
+	std::vector<char> own; // the main signals of the station
+	std::vector<std::vector<station::route>> found;
+	std::vector<int> routes_of; // of each post, -1 for none
+	std::vector<char> checked;
+	std::vector<std::size_t> order;
+	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> by_file;
+	// the braking distance of the line out a signal stands along, beyond its entry signal, as Set the line signals goes by it; the one of
+	// the station elsewhere
+	std::vector<station::line> lines;
+
+	void find_posts();
+	void find_routes();
+	void add_told(station::route const &route);
+	void order_told();
+	void order_leading();
+	void find_lines();
+	signal_head const *semaphore_at(station::route const &Route) const;
+	double braking_on(glm::dvec3 const &Position) const;
+	void check_shp(head_check &check, std::size_t const index, std::vector<shp_trigger> const &triggers) const;
+	void check_warning(head_check &check, standing_signal const &signal, signal_head const *template_of, double const local) const;
+	static void check_blocks(head_check &check, signal_head const *template_of, double const local);
+	void check_signal(std::size_t const index, std::vector<shp_trigger> const &triggers);
+};
+
+void srk_tool::heads_check::find_posts()
+{
+	auto const &layout{*tool.m_layout};
+	auto const middle{axis_point(layout, (layout.from + layout.to) * 0.5)};
+	for (std::size_t k = 0; k < Standing.size(); ++k)
+		if (geometry::plan_distance(Standing[k].position, middle) <= kLineLimit)
+			if (auto const post{post_of(Standing[k])}; post.track != nullptr)
+			{
+				posts.push_back(post);
+				owners.push_back(k);
+			}
+}
+
+// the routes of the main signals of the station, the block signals and the warning discs of the lines in and out of it
+void srk_tool::heads_check::find_routes()
+{
+	auto const &layout{*tool.m_layout};
+	std::vector<std::size_t> from;
+	own.assign(posts.size(), 0);
+	for (std::size_t index = 0; index < posts.size(); ++index)
+	{
+		if (posts[index].kind == role::entry && gap_to(layout, posts[index].point) <= 8.0)
+			own[index] = 1;
+		if (own[index] || posts[index].kind == role::block || posts[index].kind == role::warning)
+			from.push_back(index);
+	}
+	found = station::routes(posts, from, route_reach(braking));
+	routes_of.assign(posts.size(), -1);
+	for (std::size_t k = 0; k < from.size(); ++k)
+		routes_of[from[k]] = static_cast<int>(k);
+}
+
+// the signals of the lines the route tells of, checked as well
+void srk_tool::heads_check::add_told(station::route const &route)
+{
+	for (auto const index : {route.warning, route.next})
+		if (index >= 0 && 0 == checked[index] && posts[index].kind != role::entry && routes_of[index] >= 0)
+		{
+			checked[index] = 1;
+			order.push_back(static_cast<std::size_t>(index));
+		}
+}
+
+// the main signals of the station, the ones they tell of
+void srk_tool::heads_check::order_told()
+{
+	checked = own;
+	for (std::size_t index = 0; index < posts.size(); ++index)
+		if (own[index])
+			order.push_back(index);
+	for (std::size_t at = 0; at < order.size(); ++at)
+		for (auto const &route : found[routes_of[order[at]]])
+			add_told(route);
+}
+
+// the ones that lead to those
+void srk_tool::heads_check::order_leading()
+{
+	for (auto grown{true}; grown;)
+	{
+		grown = false;
+		for (std::size_t index = 0; index < posts.size(); ++index)
+		{
+			if (checked[index] || routes_of[index] < 0 || posts[index].kind == role::entry)
+				continue;
+			auto const &routes{found[routes_of[index]]};
+			if (std::none_of(routes.begin(), routes.end(), [this](station::route const &Route) { return Route.next >= 0 && checked[Route.next]; }))
+				continue;
+			checked[index] = 1;
+			order.push_back(index);
+			grown = true;
+		}
+	}
+}
+
+void srk_tool::heads_check::find_lines()
+{
+	std::vector<station::signal> entries;
+	std::vector<std::size_t> line_owners;
+	std::string problem;
+	if (false == tool.lines_of_open(Standing, lines, entries, line_owners, problem))
+		lines.clear();
+}
+
+// the semaphore described with its arms a route leads to, none for a route to another signal or to none
+signal_head const *srk_tool::heads_check::semaphore_at(station::route const &Route) const
+{
+	auto const ahead{Route.next >= 0 ? by_file.find(Standing[owners[Route.next]].file) : by_file.end()};
+	return ahead != by_file.end() && heads[ahead->second].arms > 0 ? &heads[ahead->second] : nullptr;
+}
+
+double srk_tool::heads_check::braking_on(glm::dvec3 const &Position) const
+{
+	auto nearest{4.5};
+	auto mergedBraking{braking};
+	for (auto const &line : lines)
+	{
+		double gap{0.0};
+		auto const distance{station::distance_on(line, Position, gap)};
+		if (gap <= nearest && distance >= 0.0 && distance <= line.length())
+		{
+			nearest = gap;
+			mergedBraking = tool.line_braking(line);
+		}
+	}
+	return mergedBraking;
+}
+
+// the SHP track resonator the signal needs and the one found
+void srk_tool::heads_check::check_shp(head_check &check, std::size_t const index, std::vector<shp_trigger> const &triggers) const
+{
+	auto const &layout{*tool.m_layout};
+	auto const &signal{Standing[owners[index]]};
+	auto const &post{posts[index]};
+	glm::dvec3 const travel{check.travel.x, 0.0, check.travel.y};
+	if (post.kind != role::entry)
+		check.shp = kShpBefore;
+	else if (own[index])
+	{
+		auto const along{station::project(layout, signal.position).x};
+		auto const ahead{station::project(layout, signal.position + travel * 10.0).x};
+		if ((along < layout.from && ahead > along) || (along > layout.to && ahead < along))
+			check.shp = kShpBefore;
+		else if (std::any_of(check.routes.begin(), check.routes.end(), [](station::route const &Route) { return Route.next >= 0 && Route.warning < 0; }))
+			check.shp = 0.0;
+	}
+	if (check.shp >= 0.0)
+	{
+		auto const way{station::approach(*post.track, post.point, post.facing, check.shp + kShpWindow)};
+		check.shp_found = shp_before(way, signal.position, travel, triggers, check.shp);
+		check.shp_short = way.empty() || way.back().distance < check.shp - kShpTolerance;
+	}
+}
+
+void srk_tool::heads_check::check_warning(head_check &check, standing_signal const &signal, signal_head const *template_of, double const local) const
+{
+	for (std::size_t k = 0; k < check.routes.size(); ++k)
+	{
+		auto const &route{check.routes[k]};
+		if (route.next < 0)
+			check.problems.push_back(format(STR_C("No main signal within %.0f m ahead of it to tell of"), route.length));
+		else if (route.length < local - 1.0)
+			check.problems.push_back(format(STR_C("It stands %.0f m before %s, less than the braking distance of %.0f m: the trains don't stop by the signal in time"), route.length, check.nexts[k].c_str(), local));
+	}
+	// a shaped disc before a semaphore described with its arms: the events it repeats tell apart all the semaphore shows. One not
+	// described so may as well, it is offered the one described as a hint and the fitting leaves it be. A disc with lights isn't
+	// checked, nor one whose template isn't among the scanned, its mount not known
+	auto const described{template_of != nullptr && false == template_of->repeats.empty()};
+	if (auto const mount{tool.m_signals.signal_mount("warning", signal.file)}; false == mount.empty() && (described || template_of == nullptr || template_of->lamps.empty()))
+	{
+		std::vector<signal_head const *> mains;
+		std::ranges::transform(check.routes, std::back_inserter(mains), [this](station::route const &Route) { return semaphore_at(Route); });
+		auto disc{check_disc(heads, by_file, mains, template_of, signal.file, mount)};
+		check.told = disc.told;
+		check.unsaid = disc.unsaid;
+		check.fits = disc.fits;
+		check.fit = std::move(disc.fit);
+	}
+}
+
+// the block sections shorter than the trains need
+void srk_tool::heads_check::check_blocks(head_check &check, signal_head const *template_of, double const local)
+{
+	for (std::size_t k = 0; k < check.routes.size(); ++k)
+	{
+		auto const &route{check.routes[k]};
+		if (route.next < 0 || route.warning >= 0)
+			continue;
+		if (template_of != nullptr && template_of->aspects == 4)
+		{
+			if (route.length < local * 0.5 - 1.0)
+				check.problems.push_back(format(STR_C("The block section to %s is %.0f m long, shorter than half the braking distance of %.0f m, of the 4-aspect block"), check.nexts[k].c_str(), route.length, local));
+		}
+		else if (route.length < local - 1.0)
+			check.problems.push_back(format(STR_C("The block section to %s is %.0f m long, shorter than the braking distance of %.0f m, Ie-4 § 8 ust. 1"), check.nexts[k].c_str(), route.length, local));
+	}
+}
+
+void srk_tool::heads_check::check_signal(std::size_t const index, std::vector<shp_trigger> const &triggers)
+{
+	auto const &signal{Standing[owners[index]]};
+	auto const &post{posts[index]};
+	head_check check;
+	check.instance = signal.instance;
+	check.name = signal_shown(signal.name, stem);
+	check.kind = signal.kind;
+	check.position = signal.position;
+	check.travel = travel_of(signal.yaw);
+	check.file = signal.file;
+	check.station = own[index] != 0;
+	check.routes = found[routes_of[index]];
+	for (auto const &route : check.routes)
+		check.nexts.push_back(route.next >= 0 ? signal_shown(Standing[owners[route.next]].name, stem) : std::string{});
+	auto const known{by_file.find(signal.file)};
+	auto const *template_of{known != by_file.end() ? &heads[known->second] : nullptr};
+	if (template_of != nullptr)
+	{
+		check.lamps = template_of->lamps;
+		check.arms = template_of->arms;
+		check.aspect_names = template_of->aspect_names;
+		check.own = template_of->speeds;
+	}
+	check_shp(check, index, triggers);
+	// a signal of a line goes by the braking distance of its line, as Set the line signals placed it, the ones of the station by its
+	// own
+	auto const local{post.kind == role::warning || post.kind == role::block ? braking_on(signal.position) : braking};
+	if (post.kind == role::warning)
+	{
+		check_warning(check, signal, template_of, local);
+		tool.m_heads.push_back(std::move(check));
+		return;
+	}
+	auto const main{post.kind == role::entry};
+	auto const need{need_of(check.routes, main, line_speed, local)};
+	check.speeds = need.speeds;
+	check.informs = need.informs;
+	check.white = need.white;
+	check.shortened = need.shortened;
+	check.indicator = need.indicator;
+	if (false == main)
+		check_blocks(check, template_of, local);
+	if (template_of != nullptr)
+	{
+		check.fits = shows(*template_of, need);
+		auto const best{best_head(heads, signal.kind, template_of->mount, template_of->name, template_of->aspects, need, template_of->arms > 0)};
+		if (best >= 0)
+		{
+			check.fit = heads[best].file;
+			check.more = check.fits && surplus(heads[best], need) < surplus(*template_of, need);
+		}
+	}
+	tool.m_heads.push_back(std::move(check));
+}
+
+void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
+{
 	m_heads.clear();
 	std::vector<signal_head> heads;
 	m_heads_known = m_layout.has_value() && m_signals.signal_heads(heads, false);
@@ -5001,196 +5271,19 @@ void srk_tool::check_heads(std::vector<standing_signal> const &Standing)
 	auto const line{speed_of_open()};
 	auto const braking{braking_of_open()};
 	auto const middle{axis_point(layout, (layout.from + layout.to) * 0.5)};
-	std::vector<station::post> posts;
-	std::vector<std::size_t> owners;
-	for (std::size_t k = 0; k < Standing.size(); ++k)
-		if (geometry::plan_distance(Standing[k].position, middle) <= kLineLimit)
-			if (auto const post{post_of(Standing[k])}; post.track != nullptr)
-			{
-				posts.push_back(post);
-				owners.push_back(k);
-			}
+	heads_check work{*this, Standing, stem, line, braking};
+	work.heads = std::move(heads);
+	work.find_posts();
 	// the main signals of the station, the block signals and the warning discs of the lines in and out of it
-	std::vector<std::size_t> from;
-	std::vector<char> own(posts.size(), 0);
-	for (std::size_t index = 0; index < posts.size(); ++index)
-	{
-		if (posts[index].kind == role::entry && gap_to(layout, posts[index].point) <= 8.0)
-			own[index] = 1;
-		if (own[index] || posts[index].kind == role::block || posts[index].kind == role::warning)
-			from.push_back(index);
-	}
-	auto const found{station::routes(posts, from, route_reach(braking))};
-	std::vector routes_of(posts.size(), -1);
-	for (std::size_t k = 0; k < from.size(); ++k)
-		routes_of[from[k]] = static_cast<int>(k);
-	std::vector<char> checked(own);
-	std::vector<std::size_t> order;
-	for (std::size_t index = 0; index < posts.size(); ++index)
-		if (own[index])
-			order.push_back(index);
-	for (std::size_t at = 0; at < order.size(); ++at)
-		for (auto const &route : found[routes_of[order[at]]])
-			for (auto const index : {route.warning, route.next})
-				if (index >= 0 && 0 == checked[index] && posts[index].kind != role::entry && routes_of[index] >= 0)
-				{
-					checked[index] = 1;
-					order.push_back(static_cast<std::size_t>(index));
-				}
-	for (auto grown{true}; grown;)
-	{
-		grown = false;
-		for (std::size_t index = 0; index < posts.size(); ++index)
-		{
-			if (checked[index] || routes_of[index] < 0 || posts[index].kind == role::entry)
-				continue;
-			auto const &routes{found[routes_of[index]]};
-			if (std::none_of(routes.begin(), routes.end(), [&](station::route const &Route) { return Route.next >= 0 && checked[Route.next]; }))
-				continue;
-			checked[index] = 1;
-			order.push_back(index);
-			grown = true;
-		}
-	}
-	std::unordered_map<std::string, std::size_t, transparent_string_hash, std::equal_to<>> by_file;
-	for (std::size_t index = 0; index < heads.size(); ++index)
-		by_file.emplace(heads[index].file, index);
-	// the semaphore described with its arms a route leads to, none for a route to another signal or to none
-	auto const semaphore_at = [&heads, &by_file, &Standing, &owners](station::route const &Route) {
-		auto const ahead{Route.next >= 0 ? by_file.find(Standing[owners[Route.next]].file) : by_file.end()};
-		return ahead != by_file.end() && heads[ahead->second].arms > 0 ? &heads[ahead->second] : nullptr;
-	};
+	work.find_routes();
+	work.order_told();
+	work.order_leading();
+	for (std::size_t index = 0; index < work.heads.size(); ++index)
+		work.by_file.emplace(work.heads[index].file, index);
 	auto const triggers{shp_triggers()};
-	// the braking distance of the line out a signal stands along, beyond its entry signal, as Set the line signals goes by it; the one of
-	// the station elsewhere
-	std::vector<station::line> lines;
-	{
-		std::vector<station::signal> entries;
-		std::vector<std::size_t> line_owners;
-		std::string problem;
-		if (false == lines_of_open(Standing, lines, entries, line_owners, problem))
-			lines.clear();
-	}
-	auto const braking_on = [&](glm::dvec3 const &Position) {
-		auto nearest{4.5};
-		auto mergedBraking{braking};
-		for (auto const &line : lines)
-		{
-			double gap{0.0};
-			auto const distance{station::distance_on(line, Position, gap)};
-			if (gap <= nearest && distance >= 0.0 && distance <= line.length())
-			{
-				nearest = gap;
-				mergedBraking = line_braking(line);
-			}
-		}
-		return mergedBraking;
-	};
-	for (auto const index : order)
-	{
-		auto const &signal{Standing[owners[index]]};
-		auto const &post{posts[index]};
-		head_check check;
-		check.instance = signal.instance;
-		check.name = signal_shown(signal.name, stem);
-		check.kind = signal.kind;
-		check.position = signal.position;
-		check.travel = travel_of(signal.yaw);
-		check.file = signal.file;
-		check.station = own[index] != 0;
-		check.routes = found[routes_of[index]];
-		for (auto const &route : check.routes)
-			check.nexts.push_back(route.next >= 0 ? signal_shown(Standing[owners[route.next]].name, stem) : std::string{});
-		auto const known{by_file.find(signal.file)};
-		auto const *template_of{known != by_file.end() ? &heads[known->second] : nullptr};
-		if (template_of != nullptr)
-		{
-			check.lamps = template_of->lamps;
-			check.arms = template_of->arms;
-			check.aspect_names = template_of->aspect_names;
-			check.own = template_of->speeds;
-		}
-		glm::dvec3 const travel{check.travel.x, 0.0, check.travel.y};
-		if (post.kind != role::entry)
-			check.shp = kShpBefore;
-		else if (own[index])
-		{
-			auto const along{station::project(layout, signal.position).x};
-			auto const ahead{station::project(layout, signal.position + travel * 10.0).x};
-			if ((along < layout.from && ahead > along) || (along > layout.to && ahead < along))
-				check.shp = kShpBefore;
-			else if (std::any_of(check.routes.begin(), check.routes.end(), [](station::route const &Route) { return Route.next >= 0 && Route.warning < 0; }))
-				check.shp = 0.0;
-		}
-		if (check.shp >= 0.0)
-		{
-			auto const way{station::approach(*post.track, post.point, post.facing, check.shp + kShpWindow)};
-			check.shp_found = shp_before(way, signal.position, travel, triggers, check.shp);
-			check.shp_short = way.empty() || way.back().distance < check.shp - kShpTolerance;
-		}
-		// a signal of a line goes by the braking distance of its line, as Set the line signals placed it, the ones of the station by its
-		// own
-		auto const local{post.kind == role::warning || post.kind == role::block ? braking_on(signal.position) : braking};
-		if (post.kind == role::warning)
-		{
-			for (std::size_t k = 0; k < check.routes.size(); ++k)
-			{
-				auto const &route{check.routes[k]};
-				if (route.next < 0)
-					check.problems.push_back(format(STR_C("No main signal within %.0f m ahead of it to tell of"), route.length));
-				else if (route.length < local - 1.0)
-					check.problems.push_back(format(STR_C("It stands %.0f m before %s, less than the braking distance of %.0f m: the trains don't stop by the signal in time"), route.length, check.nexts[k].c_str(), local));
-			}
-			// a shaped disc before a semaphore described with its arms: the events it repeats tell apart all the semaphore shows. One not
-			// described so may as well, it is offered the one described as a hint and the fitting leaves it be. A disc with lights isn't
-			// checked, nor one whose template isn't among the scanned, its mount not known
-			auto const described{template_of != nullptr && false == template_of->repeats.empty()};
-			if (auto const mount{m_signals.signal_mount("warning", signal.file)}; false == mount.empty() && (described || template_of == nullptr || template_of->lamps.empty()))
-			{
-				std::vector<signal_head const *> mains;
-				std::ranges::transform(check.routes, std::back_inserter(mains), semaphore_at);
-				auto disc{check_disc(heads, by_file, mains, template_of, signal.file, mount)};
-				check.told = disc.told;
-				check.unsaid = disc.unsaid;
-				check.fits = disc.fits;
-				check.fit = std::move(disc.fit);
-			}
-			m_heads.push_back(std::move(check));
-			continue;
-		}
-		auto const main{post.kind == role::entry};
-		auto const need{need_of(check.routes, main, line, local)};
-		check.speeds = need.speeds;
-		check.informs = need.informs;
-		check.white = need.white;
-		check.shortened = need.shortened;
-		check.indicator = need.indicator;
-		if (false == main)
-			for (std::size_t k = 0; k < check.routes.size(); ++k)
-			{
-				auto const &route{check.routes[k]};
-				if (route.next < 0 || route.warning >= 0)
-					continue;
-				if (template_of != nullptr && template_of->aspects == 4)
-				{
-					if (route.length < local * 0.5 - 1.0)
-						check.problems.push_back(format(STR_C("The block section to %s is %.0f m long, shorter than half the braking distance of %.0f m, of the 4-aspect block"), check.nexts[k].c_str(), route.length, local));
-				}
-				else if (route.length < local - 1.0)
-					check.problems.push_back(format(STR_C("The block section to %s is %.0f m long, shorter than the braking distance of %.0f m, Ie-4 § 8 ust. 1"), check.nexts[k].c_str(), route.length, local));
-			}
-		if (template_of != nullptr)
-		{
-			check.fits = shows(*template_of, need);
-			auto const best{best_head(heads, signal.kind, template_of->mount, template_of->name, template_of->aspects, need, template_of->arms > 0)};
-			if (best >= 0)
-			{
-				check.fit = heads[best].file;
-				check.more = check.fits && surplus(heads[best], need) < surplus(*template_of, need);
-			}
-		}
-		m_heads.push_back(std::move(check));
-	}
+	work.find_lines();
+	for (auto const index : work.order)
+		work.check_signal(index, triggers);
 	std::ranges::stable_sort(m_heads, [&](head_check const &A, head_check const &B) {
 		if (A.station != B.station)
 			return A.station;
