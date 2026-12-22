@@ -337,16 +337,19 @@ void add_path_speed(std::vector<track_property> &List, int const Path, char cons
 	};
 }
 
-std::vector<track_property> make_properties()
+bool any_track(TTrack const &)
 {
-	std::vector<track_property> list;
-	auto const any = [](TTrack const &) { return true; };
-	float const lowest{std::numeric_limits<float>::lowest()};
+	return true;
+}
 
-	// traffic
+float constexpr kLowest{std::numeric_limits<float>::lowest()};
+
+// the helpers of make_properties() below, a few properties of the sheet each, in their order in it
+void add_speeds(std::vector<track_property> &list)
+{
 	{
 		auto &property{add(list, "speed", field::number, section::traffic, group::speed, "Speed (km/h)", "Speed limit of the track for the AI drivers and the timetable.\nEmpty or -1: no limit of its own")};
-		property.applies = any;
+		property.applies = any_track;
 		property.empty = "no limit";
 		property.get = [](TTrack const &Track) {
 			auto const velocity{editor_track::velocity(Track)};
@@ -366,31 +369,55 @@ std::vector<track_property> make_properties()
 	}
 	add_path_speed(list, 0, "speedmain", "Speed to P2 (km/h)", "Speed limit of the main path of the switch, from point 1 to point 2.\nEmpty: no limit of its own");
 	add_path_speed(list, 1, "speeddiverging", "Speed to P4 (km/h)", "Speed limit of the diverging path of the switch, from point 3 to point 4.\nEmpty: no limit of its own");
-	{
-		auto &property{add(list, "environment", field::choice, section::traffic, group::surroundings, "Environment", "Surroundings of the track, they affect the sound of the passing vehicles")};
-		property.applies = any;
-		property.choices = {"flat", "mountains", "canyon", "tunnel", "bridge", "bank"};
-		property.get = [](TTrack const &Track) { return std::to_string(std::clamp(static_cast<int>(Track.eEnvironment), 0, 5)); };
-		property.set = [](TTrack &Track, std::string const &Text) {
-			double index;
-			if (false == parse_number(Text, index) || index < 0.0 || index > 5.0 || static_cast<int>(index) == static_cast<int>(Track.eEnvironment))
-				return false;
-			Track.eEnvironment = static_cast<TEnvironmentType>(static_cast<int>(index));
-			return true;
-		};
-	}
+}
+
+void add_environment(std::vector<track_property> &list)
+{
+	auto &property{add(list, "environment", field::choice, section::traffic, group::surroundings, "Environment", "Surroundings of the track, they affect the sound of the passing vehicles")};
+	property.applies = any_track;
+	property.choices = {"flat", "mountains", "canyon", "tunnel", "bridge", "bank"};
+	property.get = [](TTrack const &Track) { return std::to_string(std::clamp(static_cast<int>(Track.eEnvironment), 0, 5)); };
+	property.set = [](TTrack &Track, std::string const &Text) {
+		double index;
+		if (false == parse_number(Text, index) || index < 0.0 || index > 5.0 || static_cast<int>(index) == static_cast<int>(Track.eEnvironment))
+			return false;
+		Track.eEnvironment = static_cast<TEnvironmentType>(static_cast<int>(index));
+		return true;
+	};
+}
+
+// the choice in the list which stands for the state of the overhead line
+char const *overhead_choice(float const Overhead)
+{
+	if (Overhead < 0.f)
+		return "0";
+	return Overhead == 0.f ? "1" : "2";
+}
+
+// the state of the overhead line of the choice, the speed limit the track has kept
+float overhead_chosen(int const mode, float const Overhead)
+{
+	if (mode == 0)
+		return -1.f;
+	if (mode == 1)
+		return 0.f;
+	return Overhead > 0.f ? Overhead : 40.f;
+}
+
+void add_overhead_line(std::vector<track_property> &list)
+{
 	{
 		auto &property{add(list, "overhead", field::choice, section::traffic, group::overhead_line, "Overhead line", "State of the overhead line over the track: the trains coast through a section with no current,\nor lower the pantographs and keep to the speed limit given")};
-		property.applies = any;
+		property.applies = any_track;
 		property.more = true;
 		property.choices = {"Normal", "No current, coasting", "Pantographs lowered, speed limit"};
-		property.get = [](TTrack const &Track) { return std::string{Track.fOverhead < 0.f ? "0" : Track.fOverhead == 0.f ? "1" : "2"}; };
+		property.get = [](TTrack const &Track) { return std::string{overhead_choice(Track.fOverhead)}; };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			double index;
 			if (false == parse_number(Text, index) || index < 0.0 || index > 2.0)
 				return false;
 			auto const mode{static_cast<int>(index)};
-			auto const overhead{mode == 0 ? -1.f : mode == 1 ? 0.f : Track.fOverhead > 0.f ? Track.fOverhead : 40.f};
+			auto const overhead{overhead_chosen(mode, Track.fOverhead)};
 			if (overhead == Track.fOverhead)
 				return false;
 			editor_track::overhead(Track, overhead);
@@ -413,30 +440,34 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
-	{
-		auto &property{add(list, "circuits", field::text, section::traffic, group::circuits, "Track circuits", "Names of the track circuits (isolated) the track belongs to, separated by spaces.\nA name which doesn't exist yet makes a new circuit. Tracks with vehicles on them keep theirs")};
-		property.applies = any;
-		property.more = true;
-		property.empty = "no circuits";
-		property.get = [](TTrack const &Track) {
-			std::string text;
-			for (auto const *isolated : Track.Isolated)
-				text += (text.empty() ? "" : " ") + isolated->asName;
-			return text;
-		};
-		property.set = [get = property.get](TTrack &Track, std::string const &Text) {
-			auto const names{words_of(Text)};
-			std::string joined;
-			for (auto const &name : names)
-				joined += (joined.empty() ? "" : " ") + name;
-			if (false == Track.Dynamics.empty() || joined == get(Track))
-				return false;
-			editor_track::isolated(Track, names);
-			return true;
-		};
-	}
+}
 
-	// look
+void add_circuits(std::vector<track_property> &list)
+{
+	auto &property{add(list, "circuits", field::text, section::traffic, group::circuits, "Track circuits", "Names of the track circuits (isolated) the track belongs to, separated by spaces.\nA name which doesn't exist yet makes a new circuit. Tracks with vehicles on them keep theirs")};
+	property.applies = any_track;
+	property.more = true;
+	property.empty = "no circuits";
+	property.get = [](TTrack const &Track) {
+		std::string text;
+		for (auto const *isolated : Track.Isolated)
+			text += (text.empty() ? "" : " ") + isolated->asName;
+		return text;
+	};
+	property.set = [get = property.get](TTrack &Track, std::string const &Text) {
+		auto const names{words_of(Text)};
+		std::string joined;
+		for (auto const &name : names)
+			joined += (joined.empty() ? "" : " ") + name;
+		if (false == Track.Dynamics.empty() || joined == get(Track))
+			return false;
+		editor_track::isolated(Track, names);
+		return true;
+	};
+}
+
+void add_rails(std::vector<track_property> &list)
+{
 	{
 		auto &property{add(list, "rails", field::texture, section::look, group::rails, "Rails", "Texture of the rails; of both paths of a switch, those of its path 2 can then be set apart.\nA material dragged from the texture browser can be dropped here")};
 		property.rebuild = true;
@@ -478,54 +509,62 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
-	{
-		// the profiles of the rails the game has (models/tory/railprofile_*), the first: none, the default shape
-		static std::array const profiles = {"", "s60", "uic60", "s49", "s42", "s39", "s30pn", "s30din", "s24", "s20", "s18", "s14", "s10", "r-65", "ri60n", "lk1"};
-		auto &property{add(list, "railprofile", field::choice, section::look, group::rails, "Rail profile",
-		                   "Shape of the rails, the railprofile of the track. It also picks the switch templates of the rail: S60 60E1, S49 49E1.\nNo profile: the default shape, and the templates of all the rails are offered")};
-		property.rebuild = true;
-		property.more = true;
-		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.iCategoryFlag & 15) == 1; };
-		property.choices = {"No profile", "S60 (60E1)", "UIC60", "S49 (49E1)", "S42", "S39", "S30 PN", "S30 DIN", "S24", "S20", "S18", "S14", "S10", "R65", "Ri60N", "LK1"};
-		property.get = [](TTrack const &Track) {
-			auto const at{std::ranges::find_if(profiles, [&](char const *Name) { return Track.m_profile1.first == Name; })};
-			return at != std::end(profiles) ? std::to_string(at - std::begin(profiles)) : Track.m_profile1.first;
-		};
-		property.set = [](TTrack &Track, std::string const &Text) {
-			double index;
-			if (false == parse_number(Text, index) || index < 0.0 || index >= static_cast<double>(std::size(profiles)))
+}
+
+void add_rail_profile(std::vector<track_property> &list)
+{
+	// the profiles of the rails the game has (models/tory/railprofile_*), the first: none, the default shape
+	static std::array const profiles = {"", "s60", "uic60", "s49", "s42", "s39", "s30pn", "s30din", "s24", "s20", "s18", "s14", "s10", "r-65", "ri60n", "lk1"};
+	auto &property{add(list, "railprofile", field::choice, section::look, group::rails, "Rail profile",
+	                   "Shape of the rails, the railprofile of the track. It also picks the switch templates of the rail: S60 60E1, S49 49E1.\nNo profile: the default shape, and the templates of all the rails are offered")};
+	property.rebuild = true;
+	property.more = true;
+	property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.iCategoryFlag & 15) == 1; };
+	property.choices = {"No profile", "S60 (60E1)", "UIC60", "S49 (49E1)", "S42", "S39", "S30 PN", "S30 DIN", "S24", "S20", "S18", "S14", "S10", "R65", "Ri60N", "LK1"};
+	property.get = [](TTrack const &Track) {
+		auto const at{std::ranges::find_if(profiles, [&](char const *Name) { return Track.m_profile1.first == Name; })};
+		return at != std::end(profiles) ? std::to_string(at - std::begin(profiles)) : Track.m_profile1.first;
+	};
+	property.set = [](TTrack &Track, std::string const &Text) {
+		double index;
+		if (false == parse_number(Text, index) || index < 0.0 || index >= static_cast<double>(std::size(profiles)))
+			return false;
+		std::string const name{profiles[static_cast<int>(index)]};
+		if (name == Track.m_profile1.first)
+			return false;
+		Track.rail_profile(name);
+		return true;
+	};
+}
+
+void add_trackbed(std::vector<track_property> &list)
+{
+	auto &property{add(list, "trackbed", field::texture, section::look, group::trackbed, "Trackbed", "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here")};
+	property.rebuild = true;
+	property.texture = 1;
+	property.empty = "No texture";
+	property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.eType != tt_Switch || Track.SwitchExtension != nullptr); };
+	property.get = [](TTrack const &Track) { return Track.eType == tt_Switch ? editor_track::material_name(bed_of(Track)) : shownMaterial(Track, 1); };
+	property.set = [](TTrack &Track, std::string const &Text) {
+		auto const material{editor_track::fetch_material(Text)};
+		if (Track.eType == tt_Switch)
+		{
+			if (material == bed_of(Track))
 				return false;
-			std::string const name{profiles[static_cast<int>(index)]};
-			if (name == Track.m_profile1.first)
-				return false;
-			Track.rail_profile(name);
+			Track.SwitchExtension->m_material3 = material;
 			return true;
-		};
-	}
-	{
-		auto &property{add(list, "trackbed", field::texture, section::look, group::trackbed, "Trackbed", "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here")};
-		property.rebuild = true;
-		property.texture = 1;
-		property.empty = "No texture";
-		property.applies = [](TTrack const &Track) { return Track.m_visible && (Track.eType != tt_Switch || Track.SwitchExtension != nullptr); };
-		property.get = [](TTrack const &Track) { return Track.eType == tt_Switch ? editor_track::material_name(bed_of(Track)) : shownMaterial(Track, 1); };
-		property.set = [](TTrack &Track, std::string const &Text) {
-			auto const material{editor_track::fetch_material(Text)};
-			if (Track.eType == tt_Switch)
-			{
-				if (material == bed_of(Track))
-					return false;
-				Track.SwitchExtension->m_material3 = material;
-				return true;
-			}
-			auto const kept{keptName(material, Text)};
-			if (holdsMaterial(Track, 1, material, kept))
-				return false;
-			Track.m_material2 = material;
-			Track.unloadedMaterials[1] = kept;
-			return true;
-		};
-	}
+		}
+		auto const kept{keptName(material, Text)};
+		if (holdsMaterial(Track, 1, material, kept))
+			return false;
+		Track.m_material2 = material;
+		Track.unloadedMaterials[1] = kept;
+		return true;
+	};
+}
+
+void add_frogs(std::vector<track_property> &list)
+{
 	{
 		auto &property{add(list, "frogs", field::check, section::look, group::frogs, "Frog and check rails made from the rails", "Cuts the rails of the switch at its frog and lays wing rails and check rails.\nOff for a switch whose include has its own model of them")};
 		property.rebuild = true;
@@ -554,69 +593,80 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
+}
+
+// a measure of the blades of a switch
+void add_blade(std::vector<track_property> &list, char const *Key, char const *Label, char const *Tooltip, double TSwitchExtension::*Member)
+{
+	auto &property{add(list, Key, field::number, section::look, group::frogs, Label, Tooltip)};
+	property.rebuild = true;
+	property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
+	property.get = [Member](TTrack const &Track) { return decimal(( *Track.SwitchExtension ).*Member, 3); };
+	property.set = [Member](TTrack &Track, std::string const &Text) {
+		double value;
+		if (false == parse_number(Text, value))
+			return false;
+		value = std::max(0.0, value);
+		if (decimal(value, 3) == decimal(( *Track.SwitchExtension ).*Member, 3))
+			return false;
+		( *Track.SwitchExtension ).*Member = value;
+		return true;
+	};
+}
+
+void add_blades(std::vector<track_property> &list)
+{
+	add_blade(list, "bladeheel", "Blade heel (m)", "Where the moving blades end, from the start of the switch, as the template of the switch gives it.\n0: as long as the flangeway of 58 mm behind them needs", &TSwitchExtension::m_bladeheel);
+	add_blade(list, "bladethrow", "Blade throw (m)", "How far the tips of the blades move over between the two paths.\n0: the usual 0.160 m", &TSwitchExtension::m_bladethrow);
+}
+
+void add_blending(std::vector<track_property> &list)
+{
+	// how far from each end the ballast and the rails blend, apart: the ends of a plain track are p1 and p2, a switch has p4 as
+	// the end of its second path; a switch blends its trackbed alone, not its rails
+	struct blend_field
 	{
-		auto const blades = [&](char const *Key, char const *Label, char const *Tooltip, double TSwitchExtension::*Member) {
-			auto &property{add(list, Key, field::number, section::look, group::frogs, Label, Tooltip)};
-			property.rebuild = true;
-			property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
-			property.get = [Member](TTrack const &Track) { return decimal(( *Track.SwitchExtension ).*Member, 3); };
-			property.set = [Member](TTrack &Track, std::string const &Text) {
-				double value;
-				if (false == parse_number(Text, value))
-					return false;
-				value = std::max(0.0, value);
-				if (decimal(value, 3) == decimal(( *Track.SwitchExtension ).*Member, 3))
-					return false;
-				( *Track.SwitchExtension ).*Member = value;
-				return true;
-			};
-		};
-		blades("bladeheel", "Blade heel (m)", "Where the moving blades end, from the start of the switch, as the template of the switch gives it.\n0: as long as the flangeway of 58 mm behind them needs", &TSwitchExtension::m_bladeheel);
-		blades("bladethrow", "Blade throw (m)", "How far the tips of the blades move over between the two paths.\n0: the usual 0.160 m", &TSwitchExtension::m_bladethrow);
-	}
+		char const *key;
+		char const *label;
+		char const *tooltip;
+		track_blend::kind kind;
+		int end;
+	};
+	blend_field const fields[] = {
+	    {"blendballast1", "Ballast blending at p1 (m)", "How far from the end p1 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 0},
+	    {"blendballast2", "Ballast blending at p2 (m)", "How far from the end p2 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 1},
+	    {"blendballast3", "Ballast blending at p4 (m)", "How far from the end p4 of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 2},
+	    {"blendrails1", "Rails blending at p1 (m)", "How far from the end p1 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 0},
+	    {"blendrails2", "Rails blending at p2 (m)", "How far from the end p2 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 1}};
+	for (auto const &blend : fields)
 	{
-		// how far from each end the ballast and the rails blend, apart: the ends of a plain track are p1 and p2, a switch has p4 as
-		// the end of its second path; a switch blends its trackbed alone, not its rails
-		struct blend_field
-		{
-			char const *key;
-			char const *label;
-			char const *tooltip;
-			track_blend::kind kind;
-			int end;
+		auto &property{add(list, blend.key, field::slider, section::look, group::blending, blend.label, blend.tooltip)};
+		property.rebuild = true;
+		property.more = true;
+		property.least = 0.f;
+		property.most = 20.f;
+		auto const kind{static_cast<int>(blend.kind)};
+		auto const end{blend.end};
+		auto const onRails{blend.kind == track_blend::kind::rails};
+		property.applies = [end, onRails](TTrack const &Track) {
+			return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == onRails));
 		};
-		blend_field const fields[] = {
-		    {"blendballast1", "Ballast blending at p1 (m)", "How far from the end p1 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 0},
-		    {"blendballast2", "Ballast blending at p2 (m)", "How far from the end p2 the ballast fades into that of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 1},
-		    {"blendballast3", "Ballast blending at p4 (m)", "How far from the end p4 of the switch its trackbed fades into the ballast of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::ballast, 2},
-		    {"blendrails1", "Rails blending at p1 (m)", "How far from the end p1 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 0},
-		    {"blendrails2", "Rails blending at p2 (m)", "How far from the end p2 the rails fade into those of the track joined there, where their textures differ; 0: the joint stays sharp, whatever the track joined there has", track_blend::kind::rails, 1}};
-		for (auto const &blend : fields)
-		{
-			auto &property{add(list, blend.key, field::slider, section::look, group::blending, blend.label, blend.tooltip)};
-			property.rebuild = true;
-			property.more = true;
-			property.least = 0.f;
-			property.most = 20.f;
-			auto const kind{static_cast<int>(blend.kind)};
-			auto const end{blend.end};
-			auto const onRails{blend.kind == track_blend::kind::rails};
-			property.applies = [end, onRails](TTrack const &Track) {
-				return Track.m_visible && (Track.iCategoryFlag & 15) == kRailCategory && (Track.eType == tt_Normal ? end < 2 : (Track.eType == tt_Switch && false == onRails));
-			};
-			property.get = [kind, end](TTrack const &Track) { return decimal(Track.m_blend[kind][end], 2); };
-			property.set = [kind, end](TTrack &Track, std::string const &Text) {
-				double length;
-				if (false == parse_number(Text, length))
-					return false;
-				auto const clamped{static_cast<float>(std::max(0.0, length))};
-				if (decimal(clamped, 2) == decimal(Track.m_blend[kind][end], 2))
-					return false;
-				Track.m_blend[kind][end] = clamped;
-				return true;
-			};
-		}
+		property.get = [kind, end](TTrack const &Track) { return decimal(Track.m_blend[kind][end], 2); };
+		property.set = [kind, end](TTrack &Track, std::string const &Text) {
+			double length;
+			if (false == parse_number(Text, length))
+				return false;
+			auto const clamped{static_cast<float>(std::max(0.0, length))};
+			if (decimal(clamped, 2) == decimal(Track.m_blend[kind][end], 2))
+				return false;
+			Track.m_blend[kind][end] = clamped;
+			return true;
+		};
 	}
+}
+
+void add_trackbed_shape(std::vector<track_property> &list)
+{
 	add_float(list, "texlength", section::look_bed, group::trackbed_shape, "Texture length (m)", "Length after which the texture of the rails and the trackbed repeats", &TTrack::fTexLength, 2, 0.01f, true);
 	{
 		auto &property{add(list, "bedheight", field::number, section::look_bed, group::trackbed_shape, "Trackbed height (m)", "Height of the slope of the trackbed: how far its outer edge lies below its top, the level of the rail foot")};
@@ -630,8 +680,12 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
-	add_float(list, "bedwidth", section::look_bed, group::trackbed_shape, "Trackbed width (m)", "Width of the trackbed outside of the rail", &TTrack::fTexWidth, 3, lowest, true);
-	add_float(list, "bedslope", section::look_bed, group::trackbed_shape, "Trackbed slope (m)", "Horizontal reach of the slope at the outer edge of the trackbed", &TTrack::fTexSlope, 3, lowest, true);
+	add_float(list, "bedwidth", section::look_bed, group::trackbed_shape, "Trackbed width (m)", "Width of the trackbed outside of the rail", &TTrack::fTexWidth, 3, kLowest, true);
+	add_float(list, "bedslope", section::look_bed, group::trackbed_shape, "Trackbed slope (m)", "Horizontal reach of the slope at the outer edge of the trackbed", &TTrack::fTexSlope, 3, kLowest, true);
+}
+
+void add_sleeper_model(std::vector<track_property> &list)
+{
 	{
 		auto &property{add(list, "sleepermodel", field::text, section::look_sleepers, group::sleepers, "Sleeper model", "Path of the .e3d model, as in the scenery file")};
 		property.rebuild = true;
@@ -661,91 +715,118 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
+}
+
+void add_sleeper_skin(std::vector<track_property> &list)
+{
+	auto &property{add(list, "sleeperskin", field::text, section::look_sleepers, group::sleepers, "Sleeper skin", "Replaceable skin of the model, empty: the one of the model")};
+	property.rebuild = true;
+	property.empty = "of the model";
+	property.get = [](TTrack const &Track) { return Track.m_sleeper_skin_name; };
+	property.set = [](TTrack &Track, std::string const &Text) {
+		auto const words{words_of(Text)};
+		auto skin{words.empty() ? std::string{} : words.front()};
+		if (skin == "none")
+			skin.clear();
+		if (skin == Track.m_sleeper_skin_name)
+			return false;
+		Track.m_sleeper_skin_name = skin;
+		return true;
+	};
+}
+
+// the models of sleepers and timbers of the scenery data, chosen by the name; the first choice leaves the one of eu07.ini
+struct model_pack
+{
+	std::vector<std::string> sleepers;
+	std::vector<std::string> timbers;
+};
+
+model_pack read_model_pack()
+{
+	model_pack pack;
+	for (auto const &model : track_sleepers::pack_models())
+		(model.timber ? pack.timbers : pack.sleepers).push_back(model.name);
+	return pack;
+}
+
+model_pack const &sleeper_models()
+{
+	static model_pack const pack{read_model_pack()};
+	return pack;
+}
+
+std::vector<char const *> model_choices(std::vector<std::string> const &Models)
+{
+	std::vector<char const *> result{"(as in eu07.ini)"};
+	for (auto const &model : Models)
+		result.push_back(model.c_str());
+	return result;
+}
+
+int model_index(std::vector<std::string> const &Models, std::string const &Name)
+{
+	auto const found{std::ranges::find(Models, Name)};
+	return found == Models.end() ? 0 : static_cast<int>(found - Models.begin()) + 1;
+}
+
+void add_sleeper_pack(std::vector<track_property> &list)
+{
+	auto &property{add(list, "sleeperpack", field::choice, section::look_sleepers, group::sleepers, "Sleeper model from the pack", "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the one set with sleepers3dplain in eu07.ini. (as in eu07.ini): the one set there")};
+	property.rebuild = true;
+	property.choices = model_choices(sleeper_models().sleepers);
+	property.get = [](TTrack const &Track) { return std::to_string(Track.m_sleeper_enabled ? model_index(sleeper_models().sleepers, Track.m_sleeper_model_name) : 0); };
+	property.set = [](TTrack &Track, std::string const &Text) {
+		double index;
+		if (false == parse_number(Text, index) || index < 0.0 || index > static_cast<double>(sleeper_models().sleepers.size()))
+			return false;
+		auto const model{index < 1.0 ? std::string{} : sleeper_models().sleepers[static_cast<std::size_t>(index) - 1]};
+		if (model == (Track.m_sleeper_enabled ? Track.m_sleeper_model_name : std::string{}))
+			return false;
+		Track.m_sleeper_model_name = model;
+		Track.m_sleeper_enabled = (false == model.empty());
+		return true;
+	};
+}
+
+void add_timber_pack(std::vector<track_property> &list)
+{
 	{
-		auto &property{add(list, "sleeperskin", field::text, section::look_sleepers, group::sleepers, "Sleeper skin", "Replaceable skin of the model, empty: the one of the model")};
+		auto &property{add(list, "timbermodel", field::choice, section::look_sleepers, group::sleepers, "Timber model", "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the one set with sleepers3d in eu07.ini. It's put together from its submodels begin, main and end to the length of each timber")};
+		property.rebuild = true;
+		property.choices = model_choices(sleeper_models().timbers);
+		property.get = [](TTrack const &Track) { return std::to_string(model_index(sleeper_models().timbers, Track.m_timber_model_name)); };
+		property.set = [](TTrack &Track, std::string const &Text) {
+			double index;
+			if (false == parse_number(Text, index) || index < 0.0 || index > static_cast<double>(sleeper_models().timbers.size()))
+				return false;
+			auto const model{index < 1.0 ? std::string{} : sleeper_models().timbers[static_cast<std::size_t>(index) - 1]};
+			if (model == Track.m_timber_model_name)
+				return false;
+			Track.m_timber_model_name = model;
+			return true;
+		};
+	}
+	{
+		auto &property{add(list, "timberskin", field::text, section::look_sleepers, group::sleepers, "Timber skin", "Replaceable skin of the timber model, empty: the one of the model")};
 		property.rebuild = true;
 		property.empty = "of the model";
-		property.get = [](TTrack const &Track) { return Track.m_sleeper_skin_name; };
+		property.get = [](TTrack const &Track) { return Track.m_timber_skin_name; };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			auto const words{words_of(Text)};
 			auto skin{words.empty() ? std::string{} : words.front()};
 			if (skin == "none")
 				skin.clear();
-			if (skin == Track.m_sleeper_skin_name)
+			if (skin == Track.m_timber_skin_name)
 				return false;
-			Track.m_sleeper_skin_name = skin;
+			Track.m_timber_skin_name = skin;
 			return true;
 		};
 	}
-	{
-		// the models of sleepers and timbers of the scenery data, chosen by the name; the first choice leaves the one of eu07.ini
-		static std::vector<std::string> sleepermodels;
-		static std::vector<std::string> timbermodels;
-		if (sleepermodels.empty())
-		{
-			for (auto const &model : track_sleepers::pack_models())
-				(model.timber ? timbermodels : sleepermodels).push_back(model.name);
-		}
-		auto const choices = [](std::vector<std::string> const &Models) {
-			std::vector<char const *> result{"(as in eu07.ini)"};
-			for (auto const &model : Models)
-				result.push_back(model.c_str());
-			return result;
-		};
-		auto const index_of = [](std::vector<std::string> const &Models, std::string const &Name) {
-			auto const found{std::ranges::find(Models, Name)};
-			return found == Models.end() ? 0 : static_cast<int>(found - Models.begin()) + 1;
-		};
-		{
-			auto &property{add(list, "sleeperpack", field::choice, section::look_sleepers, group::sleepers, "Sleeper model from the pack", "Model of the sleepers of the track running alone, of the models of sleepers in the scenery data, laid as 3D sleepers\nin place of the one set with sleepers3dplain in eu07.ini. (as in eu07.ini): the one set there")};
-			property.rebuild = true;
-			property.choices = choices(sleepermodels);
-			property.get = [index_of](TTrack const &Track) { return std::to_string(Track.m_sleeper_enabled ? index_of(sleepermodels, Track.m_sleeper_model_name) : 0); };
-			property.set = [](TTrack &Track, std::string const &Text) {
-				double index;
-				if (false == parse_number(Text, index) || index < 0.0 || index > static_cast<double>(sleepermodels.size()))
-					return false;
-				auto const model{index < 1.0 ? std::string{} : sleepermodels[static_cast<std::size_t>(index) - 1]};
-				if (model == (Track.m_sleeper_enabled ? Track.m_sleeper_model_name : std::string{}))
-					return false;
-				Track.m_sleeper_model_name = model;
-				Track.m_sleeper_enabled = (false == model.empty());
-				return true;
-			};
-		}
-		{
-			auto &property{add(list, "timbermodel", field::choice, section::look_sleepers, group::sleepers, "Timber model", "Model of the timbers under the switch or the crossing the track is part of, of the models of timbers in the scenery data,\nin place of the one set with sleepers3d in eu07.ini. It's put together from its submodels begin, main and end to the length of each timber")};
-			property.rebuild = true;
-			property.choices = choices(timbermodels);
-			property.get = [index_of](TTrack const &Track) { return std::to_string(index_of(timbermodels, Track.m_timber_model_name)); };
-			property.set = [](TTrack &Track, std::string const &Text) {
-				double index;
-				if (false == parse_number(Text, index) || index < 0.0 || index > static_cast<double>(timbermodels.size()))
-					return false;
-				auto const model{index < 1.0 ? std::string{} : timbermodels[static_cast<std::size_t>(index) - 1]};
-				if (model == Track.m_timber_model_name)
-					return false;
-				Track.m_timber_model_name = model;
-				return true;
-			};
-		}
-		{
-			auto &property{add(list, "timberskin", field::text, section::look_sleepers, group::sleepers, "Timber skin", "Replaceable skin of the timber model, empty: the one of the model")};
-			property.rebuild = true;
-			property.empty = "of the model";
-			property.get = [](TTrack const &Track) { return Track.m_timber_skin_name; };
-			property.set = [](TTrack &Track, std::string const &Text) {
-				auto const words{words_of(Text)};
-				auto skin{words.empty() ? std::string{} : words.front()};
-				if (skin == "none")
-					skin.clear();
-				if (skin == Track.m_timber_skin_name)
-					return false;
-				Track.m_timber_skin_name = skin;
-				return true;
-			};
-		}
-	}
+}
+
+void add_sleeper_placement(std::vector<track_property> &list)
+{
 	add_float(list, "sleeperspacing", section::look_sleepers, group::sleeper_placement, "Sleeper spacing (m)", "Distance between the sleepers along the track", &TTrack::m_sleeper_frequency, 3, 0.1f, true);
 	char const *const offsets[][3] = {{"sleeperside", "Sleeper shift sideways (m)", "Shift of each model sideways, to the right of the track"},
 	                                  {"sleeperalong", "Sleeper shift along (m)", "Shift of each model along the track"},
@@ -763,64 +844,79 @@ std::vector<track_property> make_properties()
 			return true;
 		};
 	}
-	add_float(list, "bedshift", section::look_sleepers, group::sleeper_placement, "Trackbed shift (m)", "Vertical shift of the drawn trackbed under the sleepers, negative lowers it", &TTrack::m_sleeper_ballast_z, 3, lowest, true);
+	add_float(list, "bedshift", section::look_sleepers, group::sleeper_placement, "Trackbed shift (m)", "Vertical shift of the drawn trackbed under the sleepers, negative lowers it", &TTrack::m_sleeper_ballast_z, 3, kLowest, true);
+}
 
-	// ride and sound
+void add_wear(std::vector<track_property> &list)
+{
 	add_float(list, "friction", section::ride, group::ride_sound, "Friction", "Friction coefficient of the rails, 0.15 for the dry rails; lower values make the wheels slip", &TTrack::fFriction, 3, 0.f, false);
-	list.back().applies = any;
+	list.back().applies = any_track;
 	// the rails dip at the joints of an uneven track, every sound distance
 	add_float(list, "sounddistance", section::ride, group::ride_sound, "Sound distance (m)", "Distance between the rail joints, sets the rhythm of the wheel clatter; 0: no clatter; -1: the rhythm of the track driven on before goes on", &TTrack::fSoundDistance, 1, -1.f, true);
-	list.back().applies = any;
-	{
-		auto const railway = [](TTrack const &Track) { return (Track.eType == tt_Normal || Track.eType == tt_Switch) && (Track.iCategoryFlag & 15) == 1; };
-		auto &property{add(list, "uneven", field::number, section::ride, group::ride_sound, "Unevenness (mm)",
-		    "Peak deviation of a rail on a 10 m chord. Id-14 limits: 6 mm at 160 km/h, 10 at 120, 18 at 80, 35 at 40.\nWith a sound distance set, the rails also dip at the joints. Joined switches use the lowest of their values")};
-		property.applies = railway;
-		property.rebuild = true;
-		property.get = [](TTrack const &Track) { return decimal(Track.m_uneven.value, 1); };
-		property.set = [](TTrack &Track, std::string const &Text) {
-			double value;
-			if (false == parse_number(Text, value))
-				return false;
-			auto const clamped{std::clamp(static_cast<float>(value), 0.f, track_uneven::most)};
-			if (decimal(clamped, 1) == decimal(Track.m_uneven.value, 1))
-				return false;
-			Track.m_uneven.value = clamped;
-			return true;
-		};
-		// a component set apart from the unevenness, empty or negative: the unevenness
-		auto const component = [&](char const *Key, char const *Label, char const *Tooltip, float track_uneven::attribute::*Member, std::function<bool(TTrack const &)> Applies) {
-			auto &fieldEntry{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
-			fieldEntry.applies = std::move(Applies);
-			fieldEntry.rebuild = true;
-			fieldEntry.empty = "as the unevenness";
-			fieldEntry.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
-			fieldEntry.set = [Member](TTrack &Track, std::string const &Text) {
-				double value{-1.0};
-				if (false == words_of(Text).empty() && false == parse_number(Text, value))
-					return false;
-				auto const clamped{value < 0.0 ? -1.f : std::min(static_cast<float>(value), track_uneven::most)};
-				if (decimal(clamped, 1) == decimal(Track.m_uneven.*Member, 1))
-					return false;
-				Track.m_uneven.*Member = clamped;
-				return true;
-			};
-		};
-		auto const plain = [railway](TTrack const &Track) { return railway(Track) && Track.eType == tt_Normal; };
-		auto const turnout = [railway](TTrack const &Track) { return railway(Track) && Track.eType == tt_Switch; };
-		char const *const apart{"Set apart from the unevenness, mm. Empty: the unevenness"};
-		component("unevenup", "Up and down (mm)", apart, &track_uneven::attribute::up, railway);
-		component("unevenside", "Sideways (mm)", apart, &track_uneven::attribute::side, railway);
-		component("unevencross", "Cross level (mm)", apart, &track_uneven::attribute::cross, plain);
-		component("unevenbranch", "Diverging path (mm)", apart, &track_uneven::attribute::branch, turnout);
-		component("unevenbranchup", "Diverging, up and down (mm)", apart, &track_uneven::attribute::branchup, turnout);
-		component("unevenbranchside", "Diverging, sideways (mm)", apart, &track_uneven::attribute::branchside, turnout);
-		component("jointdip", "Dip at rail joints (mm)", "Depth of the dip at each rail joint, every sound distance. Works with unevenness at 0. Empty: 0.4 of the unevenness",
-		    &track_uneven::attribute::dip, plain);
-	}
+	list.back().applies = any_track;
+}
+
+// a track of rails, its unevenness is felt
+bool uneven_track(TTrack const &Track)
+{
+	return (Track.eType == tt_Normal || Track.eType == tt_Switch) && (Track.iCategoryFlag & 15) == 1;
+}
+
+// a component set apart from the unevenness, empty or negative: the unevenness
+void add_uneven_component(std::vector<track_property> &list, char const *Key, char const *Label, char const *Tooltip, float track_uneven::attribute::*Member, std::function<bool(TTrack const &)> Applies)
+{
+	auto &fieldEntry{add(list, Key, field::number, section::ride, group::ride_sound, Label, Tooltip)};
+	fieldEntry.applies = std::move(Applies);
+	fieldEntry.rebuild = true;
+	fieldEntry.empty = "as the unevenness";
+	fieldEntry.get = [Member](TTrack const &Track) { return Track.m_uneven.*Member < 0.f ? std::string{} : decimal(Track.m_uneven.*Member, 1); };
+	fieldEntry.set = [Member](TTrack &Track, std::string const &Text) {
+		double value{-1.0};
+		if (false == words_of(Text).empty() && false == parse_number(Text, value))
+			return false;
+		auto const clamped{value < 0.0 ? -1.f : std::min(static_cast<float>(value), track_uneven::most)};
+		if (decimal(clamped, 1) == decimal(Track.m_uneven.*Member, 1))
+			return false;
+		Track.m_uneven.*Member = clamped;
+		return true;
+	};
+}
+
+void add_unevenness(std::vector<track_property> &list)
+{
+	auto &property{add(list, "uneven", field::number, section::ride, group::ride_sound, "Unevenness (mm)",
+	    "Peak deviation of a rail on a 10 m chord. Id-14 limits: 6 mm at 160 km/h, 10 at 120, 18 at 80, 35 at 40.\nWith a sound distance set, the rails also dip at the joints. Joined switches use the lowest of their values")};
+	property.applies = uneven_track;
+	property.rebuild = true;
+	property.get = [](TTrack const &Track) { return decimal(Track.m_uneven.value, 1); };
+	property.set = [](TTrack &Track, std::string const &Text) {
+		double value;
+		if (false == parse_number(Text, value))
+			return false;
+		auto const clamped{std::clamp(static_cast<float>(value), 0.f, track_uneven::most)};
+		if (decimal(clamped, 1) == decimal(Track.m_uneven.value, 1))
+			return false;
+		Track.m_uneven.value = clamped;
+		return true;
+	};
+	auto const plain = [](TTrack const &Track) { return uneven_track(Track) && Track.eType == tt_Normal; };
+	auto const turnout = [](TTrack const &Track) { return uneven_track(Track) && Track.eType == tt_Switch; };
+	char const *const apart{"Set apart from the unevenness, mm. Empty: the unevenness"};
+	add_uneven_component(list, "unevenup", "Up and down (mm)", apart, &track_uneven::attribute::up, uneven_track);
+	add_uneven_component(list, "unevenside", "Sideways (mm)", apart, &track_uneven::attribute::side, uneven_track);
+	add_uneven_component(list, "unevencross", "Cross level (mm)", apart, &track_uneven::attribute::cross, plain);
+	add_uneven_component(list, "unevenbranch", "Diverging path (mm)", apart, &track_uneven::attribute::branch, turnout);
+	add_uneven_component(list, "unevenbranchup", "Diverging, up and down (mm)", apart, &track_uneven::attribute::branchup, turnout);
+	add_uneven_component(list, "unevenbranchside", "Diverging, sideways (mm)", apart, &track_uneven::attribute::branchside, turnout);
+	add_uneven_component(list, "jointdip", "Dip at rail joints (mm)", "Depth of the dip at each rail joint, every sound distance. Works with unevenness at 0. Empty: 0.4 of the unevenness",
+	    &track_uneven::attribute::dip, plain);
+}
+
+void add_condition(std::vector<track_property> &list)
+{
 	{
 		auto &property{add(list, "quality", field::number, section::ride, group::ride_sound, "Quality", "Quality of the track, 20 is the nominal one; it only sets how loud the wheels sound on it, lower values quieter, and doesn't change the ride")};
-		property.applies = any;
+		property.applies = any_track;
 		property.get = [](TTrack const &Track) { return std::to_string(Track.iQualityFlag); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			double quality;
@@ -832,7 +928,7 @@ std::vector<track_property> make_properties()
 	}
 	{
 		auto &property{add(list, "damage", field::number, section::ride, group::ride_sound, "Damage flags", "Numbers added up. 0: track in order; 2 worn, 4 loose, 8 thin, 16 bent rails: the vehicles derail more easily; 128: no rails, the vehicles derail on the track")};
-		property.applies = any;
+		property.applies = any_track;
 		property.get = [](TTrack const &Track) { return std::to_string(Track.iDamageFlag); };
 		property.set = [](TTrack &Track, std::string const &Text) {
 			double damage;
@@ -843,7 +939,37 @@ std::vector<track_property> make_properties()
 		};
 	}
 	add_float(list, "gauge", section::ride, group::ride_sound, "Gauge (m)", "Gauge of the track, 1.435 m for the standard gauge", &TTrack::fTrackWidth, 3, 0.01f, true);
-	list.back().applies = any;
+	list.back().applies = any_track;
+}
+
+std::vector<track_property> make_properties()
+{
+	std::vector<track_property> list;
+
+	// traffic
+	add_speeds(list);
+	add_environment(list);
+	add_overhead_line(list);
+	add_circuits(list);
+
+	// look
+	add_rails(list);
+	add_rail_profile(list);
+	add_trackbed(list);
+	add_frogs(list);
+	add_blades(list);
+	add_blending(list);
+	add_trackbed_shape(list);
+	add_sleeper_model(list);
+	add_sleeper_skin(list);
+	add_sleeper_pack(list);
+	add_timber_pack(list);
+	add_sleeper_placement(list);
+
+	// ride and sound
+	add_wear(list);
+	add_unevenness(list);
+	add_condition(list);
 	return list;
 }
 
