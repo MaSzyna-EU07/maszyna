@@ -3856,6 +3856,22 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos);
 	// the node moved, turned or scaled by the gizmo as far as Matrix says, by Delta in this frame
 	void apply_node_gizmo(int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos);
+	// parameters of the template the gizmo can drive, as indices of their values; -1 where the template has none
+	struct include_axes
+	{
+		std::array<int, 3> position{-1, -1, -1};
+		std::array<int, 3> rotation{-1, -1, -1};
+		std::array<double, 3> location{};
+		std::array<double, 3> angles{};
+		int positions{0};
+		int rotations{0};
+	};
+	// the value of the include with the role, as a number. returns: its index, -1 with none or not a number
+	int numeric_parameter(char const *Role, double &Value) const;
+	include_axes read_include_axes() const;
+	// the axes the gizmo may move or turn, as ImGuizmo takes them
+	int include_gizmo_operation(include_axes const &Axes, bool const signal) const;
+	void write_include_axes(include_axes const &Axes, glm::mat4 const &matrix, glm::dvec3 const &Camerapos);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

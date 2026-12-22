@@ -8505,33 +8505,26 @@ void editor_mode::render_gizmo()
     render_node_gizmo(view, projection, camerapos);
 }
 
-void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos)
+int editor_mode::numeric_parameter(char const *Role, double &Value) const
 {
-    m_gizmo_using = false;
-    if (false == m_include.placement || false == m_include.issue.empty())
-        return;
+    auto const index = editor_includes::parameter_with_role(m_include.info, Role) - 1;
+    if (index < 0 || index >= static_cast<int>(m_include.values.size()))
+        return -1;
+    auto const &text = m_include.values[index];
+    char *end = nullptr;
+    auto const number = std::strtod(text.c_str(), &end);
+    if (text.empty() || *end != '\0')
+        return -1;
+    Value = number;
+    return index;
+}
 
-    // parameters of the template the gizmo can drive, as indices of their values; -1 where the template has none
-    static std::array const positionroles = {"pos.x", "pos.y", "pos.z"};
-    static std::array const rotationroles = {"rot.x", "rot.y", "rot.z"};
-    auto const numeric_parameter = [this](char const *Role, double &Value) {
-        auto const index = editor_includes::parameter_with_role(m_include.info, Role) - 1;
-        if (index < 0 || index >= static_cast<int>(m_include.values.size()))
-            return -1;
-        auto const &text = m_include.values[index];
-        char *end = nullptr;
-        auto const number = std::strtod(text.c_str(), &end);
-        if (text.empty() || *end != '\0')
-            return -1;
-        Value = number;
-        return index;
-    };
-    int position[3];
-    int rotation[3];
-    double location[3] = {0.0, 0.0, 0.0};
-    double angles[3] = {0.0, 0.0, 0.0};
-    auto positions = 0;
-    auto rotations = 0;
+editor_mode::include_axes editor_mode::read_include_axes() const
+{
+    static std::array constexpr positionroles = {"pos.x", "pos.y", "pos.z"};
+    static std::array constexpr rotationroles = {"rot.x", "rot.y", "rot.z"};
+    include_axes axes;
+    auto &[position, rotation, location, angles, positions, rotations]{axes};
     for (auto axis = 0; axis < 3; ++axis)
     {
         position[axis] = numeric_parameter(positionroles[axis], location[axis]);
@@ -8539,7 +8532,66 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
         positions += (position[axis] >= 0 ? 1 : 0);
         rotations += (rotation[axis] >= 0 ? 1 : 0);
     }
-    if (positions == 0)
+    return axes;
+}
+
+int editor_mode::include_gizmo_operation(include_axes const &Axes, bool const signal) const
+{
+    auto operation = 0;
+    for (auto axis = 0; axis < 3; ++axis)
+    {
+        if (m_gizmo_op == gizmo_operation::translate && Axes.position[axis] >= 0 && false == (signal && axis == 1))
+            operation |= (ImGuizmo::TRANSLATE_X << axis);
+        else if (m_gizmo_op == gizmo_operation::rotate && Axes.rotation[axis] >= 0)
+            operation |= (ImGuizmo::ROTATE_X << axis);
+    }
+    return operation;
+}
+
+void editor_mode::write_include_axes(include_axes const &Axes, glm::mat4 const &matrix, glm::dvec3 const &Camerapos)
+{
+    auto const translating = (m_gizmo_op == gizmo_operation::translate);
+    // the parameters are relative to the origin in effect at the directive
+    auto const &offset = scene::Layers.instance(m_instance).context.offset;
+    float newtranslation[3];
+    float newrotation[3];
+    float newscale[3];
+    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
+    if (translating)
+    {
+        glm::dvec3 const newlocation = Camerapos + glm::dvec3{newtranslation[0], newtranslation[1], newtranslation[2]} - offset;
+        for (auto axis = 0; axis < 3; ++axis)
+        {
+            if (Axes.position[axis] >= 0)
+                m_include.values[Axes.position[axis]] = editor_includes::number(newlocation[axis]);
+        }
+    }
+    else
+    {
+        if (Axes.rotations == 1)
+        {
+            // the decomposition spreads a turn of more than a quarter over all three angles;
+            // with a single axis to turn around the angle is taken straight from the matrix
+            newrotation[0] = glm::degrees(std::atan2(matrix[1][2], matrix[1][1]));
+            newrotation[1] = glm::degrees(std::atan2(-matrix[0][2], matrix[0][0]));
+            newrotation[2] = glm::degrees(std::atan2(matrix[0][1], matrix[0][0]));
+        }
+        for (auto axis = 0; axis < 3; ++axis)
+        {
+            if (Axes.rotation[axis] >= 0)
+                m_include.values[Axes.rotation[axis]] = editor_includes::number(clamp_circular(newrotation[axis]));
+        }
+    }
+}
+
+void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos)
+{
+    m_gizmo_using = false;
+    if (false == m_include.placement || false == m_include.issue.empty())
+        return;
+
+    auto const axes{read_include_axes()};
+    if (axes.positions == 0)
         return; // nothing tells where the include is
 
     // only the axes the template has parameters for can be manipulated. a signal stands on the ground by its track: it is moved in
@@ -8548,29 +8600,22 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
     if (m_include.info.category == "signal")
         signal_scan(false);
     auto const signal{signal_template_of(m_include.target) != nullptr};
-    auto operation = 0;
-    for (auto axis = 0; axis < 3; ++axis)
-    {
-        if (m_gizmo_op == gizmo_operation::translate && position[axis] >= 0 && false == (signal && axis == 1))
-            operation |= (ImGuizmo::TRANSLATE_X << axis);
-        else if (m_gizmo_op == gizmo_operation::rotate && rotation[axis] >= 0)
-            operation |= (ImGuizmo::ROTATE_X << axis);
-    }
+    auto const operation{include_gizmo_operation(axes, signal)};
     if (operation == 0)
         return;
     auto const translating = (m_gizmo_op == gizmo_operation::translate);
 
     // the parameters are relative to the origin in effect at the directive
     auto const &offset = scene::Layers.instance(m_instance).context.offset;
-    auto const relativepos = glm::vec3(offset + glm::dvec3{location[0], location[1], location[2]} - Camerapos);
+    auto const relativepos = glm::vec3(offset + glm::dvec3{axes.location[0], axes.location[1], axes.location[2]} - Camerapos);
     float const translation[3] = {relativepos.x, relativepos.y, relativepos.z};
-    float const rotationangles[3] = {static_cast<float>(angles[0]), static_cast<float>(angles[1]), static_cast<float>(angles[2])};
+    float const rotationangles[3] = {static_cast<float>(axes.angles[0]), static_cast<float>(axes.angles[1]), static_cast<float>(axes.angles[2])};
     float const scale[3] = {1.0f, 1.0f, 1.0f};
     glm::mat4 matrix(1.0f);
     ImGuizmo::RecomposeMatrixFromComponents(translation, rotationangles, scale, glm::value_ptr(matrix));
 
     // moving along the axes of the include would need all three of them
-    ImGuizmo::MODE const mode = (m_gizmo_local && (false == translating || positions == 3)) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+    ImGuizmo::MODE const mode = (m_gizmo_local && (false == translating || axes.positions == 3)) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
     glm::vec3 const snapvalue(translating ? m_gizmo_snap : 5.0f);
     float const *snap = Global.ctrlState && snapvalue.x > 0.0f ? glm::value_ptr(snapvalue) : nullptr;
 
@@ -8589,35 +8634,7 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
     m_gizmo_using = true;
     signal_gizmo_begin();
 
-    float newtranslation[3];
-    float newrotation[3];
-    float newscale[3];
-    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
-    if (translating)
-    {
-        glm::dvec3 const newlocation = Camerapos + glm::dvec3{newtranslation[0], newtranslation[1], newtranslation[2]} - offset;
-        for (auto axis = 0; axis < 3; ++axis)
-        {
-            if (position[axis] >= 0)
-                m_include.values[position[axis]] = editor_includes::number(newlocation[axis]);
-        }
-    }
-    else
-    {
-        if (rotations == 1)
-        {
-            // the decomposition spreads a turn of more than a quarter over all three angles;
-            // with a single axis to turn around the angle is taken straight from the matrix
-            newrotation[0] = glm::degrees(std::atan2(matrix[1][2], matrix[1][1]));
-            newrotation[1] = glm::degrees(std::atan2(-matrix[0][2], matrix[0][0]));
-            newrotation[2] = glm::degrees(std::atan2(matrix[0][1], matrix[0][0]));
-        }
-        for (auto axis = 0; axis < 3; ++axis)
-        {
-            if (rotation[axis] >= 0)
-                m_include.values[rotation[axis]] = editor_includes::number(clamp_circular(newrotation[axis]));
-        }
-    }
+    write_include_axes(axes, matrix, Camerapos);
     apply_include();
     signal_gizmo_step();
 }
