@@ -9174,6 +9174,250 @@ earthing_limiter( earthing_limiter_input const &Input, std::vector<catenary::can
     // połączenie z szyną 6621 (bryła): przy szyjce
     add_box( solid, web - toward * 0.01, toward, 0.02, 0.05 );
 }
+// an earthing section being assembled (assemble_earthing)
+struct earthing_job {
+    scene_earthing &earthing;
+    catenary::cantilever_catalog const &catalog;
+    catenary::earthing_line const *line;
+    std::size_t last;       // miejsce ostatniego słupa na trasie
+    std::string skin;       // osprzętu na słupie, który się właśnie składa
+};
+
+// tekstura części na słupie (Jan 2026-11-28): własna uchwytu na tym słupie, inaczej sekcji, inaczej osprzętu wysięgnika na tym
+// słupie (uchwyt 6120 jak to, co na słupie wisi)
+std::string
+earthing_skin_at( scene_earthing const &Earthing, std::size_t const Standing ) {
+    if( auto const own { earthing_holder_of( Earthing, Standing ).skin }; false == own.empty() ) { return fitting_skin( own ); }
+    if( Earthing.data.skin.compare( 0, 19, "siec_trakcyjna/siec" ) == 0 ) { return fitting_skin( Earthing.data.skin ); }
+    return Standing < Suspensions.size() ? fitting_skin( Suspensions[ Standing ].data.skin ) : fitting_default();
+}
+
+// części wysięgnika 6130 na swojej teksturze: nazwa pliku tekstury osprzętu z "siec" na początku zamienionym na nazwę z wpisu,
+// dopisek zużycia zostaje (siec_trakcyjna/siec_used -> siec_trakcyjna/uszynienia_used); przy samej "siec" - wariant domyślny
+std::string
+earthing_part_skin( std::string const &Skin, std::string const &Role, earthing_place const &Place ) {
+    if( ( Role != "earthing_arm" && Role != "lpn" && Role != "lpn_mount" ) || Place.arm_skin.empty() ) { return Skin; }
+    auto const slash { Skin.find_last_of( "/\\" ) };
+    auto const folder { slash == std::string::npos ? std::string() : Skin.substr( 0, slash + 1 ) };
+    auto const file { slash == std::string::npos ? Skin : Skin.substr( slash + 1 ) };
+    if( file == "siec" && false == Place.arm_skin_default.empty() ) { return folder + Place.arm_skin_default; }
+    return folder + Place.arm_skin + ( file.compare( 0, 4, "siec" ) == 0 ? file.substr( 4 ) : std::string() );
+}
+
+std::string
+earthing_model( earthing_job const &Job, catenary::cantilever_placement const &Placement, earthing_place const &Place ) {
+    if( false == Placement.model.empty() ) { return Placement.model; }
+    return Placement.role == "lpn" ? Place.model : Job.catalog.models() + Placement.part;
+}
+
+void
+put_earthing_parts( earthing_job const &Job, std::vector<catenary::cantilever_placement> const &Parts, earthing_place const &Place ) {
+    auto &Earthing { Job.earthing };
+    for( auto const &placement : Parts ) {
+        if( placement.part.empty() ) { continue; }
+        auto const part { catenary::cantilever_to_scene( placement, Place.heading ) };
+        auto const entry {
+            "node " + text_number( Earthing.data.range_max, 1 ) + " " + text_number( Earthing.data.range_min, 1 ) + " none model 0 0 0 0 "
+            + earthing_model( Job, placement, Place ) + ".t3d " + earthing_part_skin( Job.skin, placement.role, Place )
+            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
+        glm::dvec3 const position { Place.origin.x + part.offset[ 0 ], Place.origin.y + part.offset[ 1 ], Place.origin.z + part.offset[ 2 ] };
+        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
+            catenary_part_detach( model );
+            part_rail_near( model, Earthing.file, position );
+            Earthing.parts.push_back( model );
+        }
+    }
+}
+
+// na słupie Pole zaczyna się albo kończy inna sekcja tego samego przewodu
+bool
+feeder_goes_on( scene_earthing const &Earthing, catenary::earthing_line const *Line, std::size_t const Pole ) {
+    return std::ranges::any_of( Earthings, [ &Earthing, Line, Pole ]( scene_earthing const &Other ) {
+        if( &Other == &Earthing || Other.removed || Other.file != Earthing.file || earthing_line_of( Other ) != Line ) { return false; }
+        auto const route { Other.path.empty() ? earthing_route_of( Other ) : Other.path };
+        return false == route.empty() && ( route.front() == Pole || route.back() == Pole ); } );
+}
+
+// przewód wzmacniający nie może kończyć się na izolatorze 0301 bez kotwienia (użytkownik 2026-11-16: "niemożliwe") - koniec bez
+// kotwienia 23-0419, na którym nie zaczyna się ani nie kończy inna sekcja tego przewodu, do logu (izolator tam wisi pionowo)
+void
+check_feeder_ends( earthing_job const &Job ) {
+    auto const &Earthing { Job.earthing };
+    auto const *line { Job.line };
+    if( line == nullptr || false == line->feeder || Earthing.path.size() < 2 ) { return; }
+    for( auto const end : { std::size_t { 0 }, Job.last } ) {
+        if( auto const &kind { end == 0 ? Earthing.data.start : Earthing.data.end }; false == kind.empty() && line->chain( kind ) != nullptr ) { continue; }
+        auto const pole { Earthing.path[ end ] };
+        if( false == feeder_goes_on( Earthing, line, pole ) ) {
+            WriteLog( ( "Catenary: feeder \"" + Earthing.data.name + "\" ends at \"" + Suspensions[ pole ].data.name + "\" without an anchoring (23-0419) - a feeder can't end on an insulator 0301" ).c_str() );
+        }
+    }
+}
+
+// ściana słupa końcowego od strony przęsła w układzie słupa (x od ściany na zewnątrz, z w górę) i mocowanie na niej
+struct earthing_wall {
+    glm::dvec3 ex { 0.0 };
+    glm::dvec3 ey { 0.0 };
+    glm::dvec3 ez { 0.0, 0.0, 1.0 };
+    glm::dvec3 face { 0.0 };
+    double thick { 0.0 };
+};
+
+double
+pole_thickness( catenary::cantilever_pole const *Pole, double const Height ) {
+    if( Pole == nullptr ) { return 0.20; }
+    return Pole->width > 0.0 ? Pole->width : Pole->depth( Height );
+}
+
+// jeden uchwyt pary mocowania: w At od ściany, osie modelu w układzie ściany
+catenary::cantilever_placement
+earthing_bracket( earthing_wall const &Wall, std::string const &Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes ) {
+    auto const in_pole = [ &Wall ]( glm::dvec3 const &V ) { return Wall.ex * V.x + Wall.ey * V.y + Wall.ez * V.z; };
+    catenary::cantilever_placement placement;
+    placement.role = "earthing_end";
+    placement.part = Part;
+    store_point( Wall.face + Wall.ex * At.x + Wall.ey * At.y + Wall.ez * At.z, placement.position );
+    for( std::size_t column = 0; column < 3; ++column ) {
+        auto const axis { in_pole( Axes[ column ] ) };
+        for( std::size_t row = 0; row < 3; ++row ) { placement.rotation[ row * 3 + column ] = axis_of( axis, static_cast<int>( row ) ); }
+    }
+    return placement;
+}
+
+void
+earthing_brackets( earthing_wall const &Wall, catenary::tensioner_device const &Device, catenary::tensioner_device::bracket_set const &Set, std::vector<catenary::cantilever_placement> &Parts ) {
+    auto const add = [ &Wall, &Parts ]( std::string const &Part, glm::dvec3 const &At, std::array<glm::dvec3, 3> const &Axes ) {
+        if( false == Part.empty() && Part != "-" ) { Parts.push_back( earthing_bracket( Wall, Part, At, Axes ) ); }
+    };
+    auto const top { Device.pivot_top + Set.hole_drop };
+    auto const bottom { -Device.pivot_bottom - Set.hole_drop };
+    add( Set.top_front, { 0.0, 0.0, top }, { { { -1.0, 0.0, 0.0 }, { 0.0, -1.0, 0.0 }, { 0.0, 0.0, 1.0 } } } );
+    add( Set.bottom_front, { 0.0, 0.0, bottom }, { { { -1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, -1.0 } } } );
+    add( Set.top_back, { -Wall.thick, 0.0, top }, { { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } } } );
+    add( Set.bottom_back, { -Wall.thick, 0.0, bottom }, { { { 1.0, 0.0, 0.0 }, { 0.0, -1.0, 0.0 }, { 0.0, 0.0, -1.0 } } } );
+}
+
+// przegub 4430 w parze uchwytów kotwienia stałego sieci na ścianie słupa od strony przęsła, w osi słupa,
+// na wysokości liny (układ uchwytów jak w catenary_tensioner: x od ściany na zewnątrz, z w górę); zwraca przegub w scenerii
+glm::dvec3
+earthing_wall_pivot( earthing_job const &Job, std::size_t const Standing, earthing_place const &Place, glm::dvec3 const &Way, std::vector<catenary::cantilever_placement> &Parts ) {
+    auto const &Earthing { Job.earthing };
+    auto const &poletype { Suspensions[ Standing ].data.pole_type };
+    auto const *pole { Job.catalog.pole( poletype ) };
+    auto const towardpole { earthing_to_pole( Way, Place.origin, Place.heading, true ) };
+    earthing_wall wall;
+    wall.ex = { towardpole.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0 };
+    wall.ey = glm::cross( wall.ez, wall.ex );
+    auto height { earthing_to_pole( Place.wire, Place.origin, Place.heading ).z };
+    // styk z sekcją, która kotwi na tym samym słupie: jedno mocowanie - stawia je sekcja o niższym numerze, druga
+    // wpina się z drugiej strony (tył mocowania jak przód) na tej samej wysokości
+    auto const partner { earthing_shared_anchor( Earthing, Standing ) };
+    auto const shared { partner < Earthings.size() && partner < static_cast<std::size_t>( &Earthing - Earthings.data() ) };
+    if( earthing_place theirs; shared && earthing_place_at( Earthings[ partner ], Standing, theirs ) ) { height = earthing_to_pole( theirs.wire, Place.origin, Place.heading ).z; }
+    wall.thick = pole_thickness( pole, height );
+    wall.face = wall.ex * ( 0.5 * wall.thick ) + wall.ez * height;
+    auto const *devices { tensioners() };
+    auto const *device { devices != nullptr && false == Job.line->brackets.empty() ? devices->device( Job.line->brackets ) : nullptr };
+    auto const *set { device != nullptr ? device->brackets_for( poletype ) : nullptr };
+    auto pivot { wall.face };
+    if( set != nullptr ) {
+        if( false == shared ) { earthing_brackets( wall, *device, *set, Parts ); }
+        pivot = wall.face + wall.ex * set->hole_out;
+    }
+    else {
+        WriteLog( ( "Catenary: earthing \"" + Earthing.data.name + "\": no brackets for the anchoring on pole " + poletype ).c_str() );
+    }
+    return earthing_to_scene( pivot, Place.origin, Place.heading );
+}
+
+// zwiernik na słupie końcowym Standing z kotwieniem, którego łańcuch kończy się w End
+void
+put_earthing_limiter( earthing_job const &Job, std::size_t const Standing, earthing_place const &Place, glm::dvec3 const &End ) {
+    auto &Earthing { Job.earthing };
+    auto const limiter { earthing_holder_of( Earthing, Standing ).limiter };
+    if( limiter == 0 ) { return; }
+    std::vector<catenary::cantilever_placement> fittings;
+    // przewód do zwiernika z ostatniego punktu prowadzenia liny w zacisku 5180 (Jan 2026-12-06: wychodził z pierwszego -
+    // z końca łańcucha części); bez prowadzenia - koniec łańcucha
+    auto from { End };
+    if( auto const tails { Earthing.tails.find( Standing ) }; tails != Earthing.tails.end() && false == tails->second.empty() && false == tails->second.back().empty() ) {
+        from = tails->second.back().back();
+    }
+    earthing_limiter( earthing_limiter_input { Earthing, Standing, Place, from, limiter == 2 }, fittings );
+    put_earthing_parts( Job, fittings, Place );
+}
+
+// koniec sekcji z kotwieniem na K-tym słupie trasy: zamiast uchwytu łańcuch od słupa w stronę sąsiedniego słupu sekcji;
+// false - nie ma go tam (albo się nie da), zostaje uchwyt
+bool
+anchor_earthing_end( earthing_job const &Job, std::size_t const K, earthing_place const &Place ) {
+    auto &Earthing { Job.earthing };
+    if( Earthing.path.size() < 2 || ( K != 0 && K != Job.last ) || Job.line == nullptr ) { return false; }
+    auto const &kind { K == 0 ? Earthing.data.start : Earthing.data.end };
+    auto const *links { kind == "anchor" || kind == "plain" ? Job.line->chain( kind ) : nullptr };
+    if( links == nullptr ) { return false; }
+    auto const standing { Earthing.path[ K ] };
+    earthing_place other;
+    if( false == earthing_place_at( Earthing, Earthing.path[ K == 0 ? 1 : Job.last - 1 ], other ) ) { return false; }
+    auto way { other.wire - Place.wire };
+    way.y = 0.0;
+    if( false == ( glm::length( way ) > 0.1 ) ) { return false; }
+    std::vector<catenary::cantilever_placement> parts;
+    glm::dvec3 start { Place.wire };
+    auto const holder { earthing_holder_of( Earthing, standing ) };
+    if( holder.arm && std::ranges::any_of( Place.parts, []( catenary::cantilever_placement const &P ) { return P.role == "earthing_arm"; } ) ) {
+        // wysięgnik 6130 na słupie końcowym: stoi, kotwienie na jego końcu (wysokość wysięgnika)
+        parts = Place.parts;
+    }
+    else { start = earthing_wall_pivot( Job, standing, Place, way, parts ); }
+    auto const end { earthing_chain( *links, Place.origin, Place.heading, start, other.wire - start, parts, &Earthing.tails[ standing ], Job.line ) };
+    put_earthing_parts( Job, parts, Place );
+    Earthing.anchored[ standing ] = end;
+    put_earthing_limiter( Job, standing, Place, end );
+    return true;
+}
+
+// słup następnej sekcji (Next), która zaczyna się "split" obok ostatniego słupa tej, i miejsce jej liny na nim
+bool
+next_section( scene_earthing const &Earthing, std::size_t &Next, earthing_place &Place ) {
+    auto const graph { earthing_graph( Earthing.file ) };
+    auto const found { graph.find( Earthing.path.back() ) };
+    if( found == graph.end() ) { return false; }
+    auto const before { Earthing.path[ Earthing.path.size() - 2 ] };
+    for( auto const next : found->second ) {
+        if( next == before ) { continue; }
+        auto const partner { earthing_split_partner( Earthing.file, next, &Earthing ) };
+        if( partner >= Earthings.size() ) { continue; }
+        Next = next;
+        return earthing_place_at( Earthings[ partner ], next, Place );
+    }
+    return false;
+}
+
+// koniec "split": punkt izolujący w przęśle do pierwszego słupu następnej sekcji (ta, która zaczyna się "split" na sąsiednim słupie)
+void
+split_earthing_end( earthing_job const &Job, earthing_place const &Place ) {
+    auto &Earthing { Job.earthing };
+    if( Job.last == 0 || Earthing.data.end != "split" || Job.line == nullptr || Job.line->chain( "split" ) == nullptr ) { return; }
+    std::size_t next { 0 };
+    earthing_place other;
+    if( false == next_section( Earthing, next, other ) ) { return; }
+    auto const &splitlinks { *Job.line->chain( "split" ) };
+    auto total { 0.0 };
+    for( auto const &link : splitlinks ) { total += link.length; }
+    auto const chord { other.wire - Place.wire };
+    auto const span { glm::length( chord ) };
+    if( span < total + 1.0 ) { return; }
+    auto const way { chord / span };
+    // łańcuch na środku przęsła, opuszczony o strzałkę zwisu
+    auto const middle { Place.wire + chord * 0.5 - glm::dvec3 { 0.0, Job.line->sag( span ), 0.0 } };
+    std::vector<catenary::cantilever_placement> parts;
+    Earthing.split_from = middle - way * ( 0.5 * total );
+    Earthing.split_to = earthing_chain( splitlinks, Place.origin, Place.heading, Earthing.split_from, way, parts, &Earthing.tails[ next ], Job.line );
+    put_earthing_parts( Job, parts, Place );
+    Earthing.split_next = next;
+}
+
 std::size_t
 assemble_earthing( scene_earthing &Earthing ) {
     for( auto *part : Earthing.parts ) { catenary_part_delete( part ); }
@@ -9187,193 +9431,31 @@ assemble_earthing( scene_earthing &Earthing ) {
     if( Earthing.removed ) { return 0; }
     auto const *catalog { cantilevers() };
     if( catalog == nullptr ) { return 0; }
+    auto const label { "Catenary: earthing \"" + Earthing.data.name + "\"" };
     if( Earthing.data.section() && Earthing.path.empty() ) {
-        WriteLog( ( "Catenary: earthing \"" + Earthing.data.name + "\": no way along the chains from \"" + Earthing.data.from + "\" to \"" + Earthing.data.to + "\"" ).c_str() );
+        WriteLog( ( label + ": no way along the chains from \"" + Earthing.data.from + "\" to \"" + Earthing.data.to + "\"" ).c_str() );
         return 0;
     }
     for( std::size_t k = 0; k + 1 < Earthing.path.size(); ++k ) { Earthing.length += earthing_plan_distance( Earthing.path[ k ], Earthing.path[ k + 1 ] ); }
     earthing_loose_pieces( Earthing );
-    auto const *line { earthing_line_of( Earthing ) };
-    std::size_t count { 0 };
-    // tekstura części na słupie (Jan 2026-11-28): własna uchwytu na tym słupie, inaczej sekcji, inaczej osprzętu wysięgnika na tym
-    // słupie (uchwyt 6120 jak to, co na słupie wisi)
-    std::string skin { fitting_default() };
-    auto const skin_at = [ & ]( std::size_t const Standing ) {
-        if( auto const own { earthing_holder_of( Earthing, Standing ).skin }; false == own.empty() ) { return fitting_skin( own ); }
-        if( Earthing.data.skin.compare( 0, 19, "siec_trakcyjna/siec" ) == 0 ) { return fitting_skin( Earthing.data.skin ); }
-        return Standing < Suspensions.size() ? fitting_skin( Suspensions[ Standing ].data.skin ) : fitting_default(); };
-    auto const spawn = [ & ]( catenary::cantilever_placement const &Placement, earthing_place const &Place ) {
-        if( Placement.part.empty() ) { return; }
-        auto const part { catenary::cantilever_to_scene( Placement, Place.heading ) };
-        // części wysięgnika 6130 na swojej teksturze: nazwa pliku tekstury osprzętu z "siec" na początku zamienionym na nazwę z wpisu,
-        // dopisek zużycia zostaje (siec_trakcyjna/siec_used -> siec_trakcyjna/uszynienia_used); przy samej "siec" - wariant domyślny
-        auto partskin { skin };
-        if( ( Placement.role == "earthing_arm" || Placement.role == "lpn" || Placement.role == "lpn_mount" ) && false == Place.arm_skin.empty() ) {
-            auto const slash { partskin.find_last_of( "/\\" ) };
-            auto const folder { slash == std::string::npos ? std::string() : partskin.substr( 0, slash + 1 ) };
-            auto const file { slash == std::string::npos ? partskin : partskin.substr( slash + 1 ) };
-            partskin = ( file == "siec" && false == Place.arm_skin_default.empty() )
-                ? folder + Place.arm_skin_default
-                : folder + Place.arm_skin + ( file.compare( 0, 4, "siec" ) == 0 ? file.substr( 4 ) : std::string() );
-        }
-        auto const entry {
-            "node " + text_number( Earthing.data.range_max, 1 ) + " " + text_number( Earthing.data.range_min, 1 ) + " none model 0 0 0 0 "
-            + ( false == Placement.model.empty() ? Placement.model : Placement.role == "lpn" ? Place.model : catalog->models() + Placement.part ) + ".t3d " + partskin
-            + " angles " + text_number( part.angles[ 0 ] ) + " " + text_number( part.angles[ 1 ] ) + " " + text_number( part.angles[ 2 ] ) + " endmodel" };
-        glm::dvec3 const position { Place.origin.x + part.offset[ 0 ], Place.origin.y + part.offset[ 1 ], Place.origin.z + part.offset[ 2 ] };
-        if( auto *model { simulation::State.create_model( entry, "none", position ) }; model != nullptr ) {
-            catenary_part_detach( model );
-            part_rail_near( model, Earthing.file, position );
-            Earthing.parts.push_back( model );
-            ++count;
-        }
-    };
-    auto const last { Earthing.path.empty() ? 0 : Earthing.path.size() - 1 };
-    // przewód wzmacniający nie może kończyć się na izolatorze 0301 bez kotwienia (użytkownik 2026-11-16: "niemożliwe") - koniec bez
-    // kotwienia 23-0419, na którym nie zaczyna się ani nie kończy inna sekcja tego przewodu, do logu (izolator tam wisi pionowo)
-    if( line != nullptr && line->feeder && Earthing.path.size() >= 2 ) {
-        for( auto const end : { std::size_t { 0 }, last } ) {
-            if( auto const &kind { end == 0 ? Earthing.data.start : Earthing.data.end }; false == kind.empty() && line->chain( kind ) != nullptr ) { continue; }
-            auto const pole { Earthing.path[ end ] };
-            auto const continued { std::ranges::any_of( Earthings, [ & ]( scene_earthing const &Other ) {
-                if( &Other == &Earthing || Other.removed || Other.file != Earthing.file || earthing_line_of( Other ) != line ) { return false; }
-                auto const route { Other.path.empty() ? earthing_route_of( Other ) : Other.path };
-                return false == route.empty() && ( route.front() == pole || route.back() == pole ); } ) };
-            if( false == continued ) {
-                WriteLog( ( "Catenary: feeder \"" + Earthing.data.name + "\" ends at \"" + Suspensions[ pole ].data.name + "\" without an anchoring (23-0419) - a feeder can't end on an insulator 0301" ).c_str() );
-            }
-        }
-    }
+    earthing_job job { Earthing, *catalog, earthing_line_of( Earthing ), Earthing.path.empty() ? 0 : Earthing.path.size() - 1, fitting_default() };
+    check_feeder_ends( job );
     for( std::size_t k = 0; k < Earthing.path.size(); ++k ) {
         auto const standing { Earthing.path[ k ] };
-        skin = skin_at( standing );
+        job.skin = earthing_skin_at( Earthing, standing );
         earthing_place place;
         if( false == earthing_place_at( Earthing, standing, place ) ) {
-            WriteLog( ( "Catenary: earthing \"" + Earthing.data.name + "\" goes over \"" + Suspensions[ standing ].data.name + "\": " + place.problem ).c_str() );
+            WriteLog( ( label + " goes over \"" + Suspensions[ standing ].data.name + "\": " + place.problem ).c_str() );
             continue;
         }
         if( false == place.note.empty() ) {
-            WriteLog( ( "Catenary: earthing \"" + Earthing.data.name + "\" at \"" + Suspensions[ standing ].data.name + "\": " + place.note ).c_str() );
+            WriteLog( ( label + " at \"" + Suspensions[ standing ].data.name + "\": " + place.note ).c_str() );
         }
-        // koniec sekcji z kotwieniem: zamiast uchwytu łańcuch od słupa w stronę sąsiedniego słupu sekcji
-        auto const kind { Earthing.path.size() < 2 ? std::string() : k == 0 ? Earthing.data.start : k == last ? Earthing.data.end : std::string() };
-        if( auto const *links { line != nullptr && ( kind == "anchor" || kind == "plain" ) ? line->chain( kind ) : nullptr }; links != nullptr ) {
-            auto const neighbour { Earthing.path[ k == 0 ? 1 : last - 1 ] };
-            earthing_place other;
-            if( earthing_place_at( Earthing, neighbour, other ) ) {
-                auto way { other.wire - place.wire };
-                way.y = 0.0;
-                if( glm::length( way ) > 0.1 ) {
-                    std::vector<catenary::cantilever_placement> parts;
-                    glm::dvec3 start { place.wire };
-                    auto const holder { earthing_holder_of( Earthing, standing ) };
-                    auto const onarm { holder.arm && std::any_of( place.parts.begin(), place.parts.end(), []( catenary::cantilever_placement const &P ) { return P.role == "earthing_arm"; } ) };
-                    if( onarm ) {
-                        // wysięgnik 6130 na słupie końcowym: stoi, kotwienie na jego końcu (wysokość wysięgnika)
-                        parts = place.parts;
-                    }
-                    else {
-                        // przegub 4430 w parze uchwytów kotwienia stałego sieci na ścianie słupa od strony przęsła, w osi słupa,
-                        // na wysokości liny (układ uchwytów jak w catenary_tensioner: x od ściany na zewnątrz, z w górę)
-                        auto const *pole { cantilevers()->pole( Suspensions[ standing ].data.pole_type ) };
-                        auto const towardpole { earthing_to_pole( way, place.origin, place.heading, true ) };
-                        glm::dvec3 const ex { towardpole.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0 };
-                        glm::dvec3 const ez { 0.0, 0.0, 1.0 };
-                        auto const ey { glm::cross( ez, ex ) };
-                        auto const wire { earthing_to_pole( place.wire, place.origin, place.heading ) };
-                        auto height { wire.z };
-                        // styk z sekcją, która kotwi na tym samym słupie: jedno mocowanie - stawia je sekcja o niższym numerze, druga
-                        // wpina się z drugiej strony (tył mocowania jak przód) na tej samej wysokości
-                        auto const partner { earthing_shared_anchor( Earthing, standing ) };
-                        auto const shared { partner < Earthings.size() && partner < static_cast<std::size_t>( &Earthing - Earthings.data() ) };
-                        if( shared ) {
-                            earthing_place theirs;
-                            if( earthing_place_at( Earthings[ partner ], standing, theirs ) ) { height = earthing_to_pole( theirs.wire, place.origin, place.heading ).z; }
-                        }
-                        auto const thick { pole != nullptr && pole->width > 0.0 ? pole->width : pole != nullptr ? pole->depth( height ) : 0.20 };
-                        auto const face { ex * ( 0.5 * thick ) + ez * height };
-                        auto const *devices { tensioners() };
-                        auto const *device { devices != nullptr && false == line->brackets.empty() ? devices->device( line->brackets ) : nullptr };
-                        auto const *set { device != nullptr ? device->brackets_for( Suspensions[ standing ].data.pole_type ) : nullptr };
-                        auto const add = [ & ]( std::string_view const Part, glm::dvec3 const &At, glm::dvec3 const &X, glm::dvec3 const &Y, glm::dvec3 const &Z ) {
-                            if( Part.empty() || Part == "-" || shared ) { return; }
-                            catenary::cantilever_placement placement;
-                            placement.role = "earthing_end";
-                            placement.part = Part;
-                            auto const at { face + ex * At.x + ey * At.y + ez * At.z };
-                            placement.position[ 0 ] = at.x; placement.position[ 1 ] = at.y; placement.position[ 2 ] = at.z;
-                            std::array<glm::dvec3, 3> const axes { ex * X.x + ey * X.y + ez * X.z, ex * Y.x + ey * Y.y + ez * Y.z, ex * Z.x + ey * Z.y + ez * Z.z };
-                            for( int row = 0; row < 3; ++row ) {
-                                for( int column = 0; column < 3; ++column ) {
-                                    placement.rotation[ row * 3 + column ] = ( row == 0 ? axes[ column ].x : row == 1 ? axes[ column ].y : axes[ column ].z );
-                                }
-                            }
-                            parts.push_back( placement );
-                        };
-                        auto pivot { face };
-                        if( set != nullptr ) {
-                            auto const top { device->pivot_top + set->hole_drop };
-                            auto const bottom { -device->pivot_bottom - set->hole_drop };
-                            add( set->top_front, { 0.0, 0.0, top }, { -1.0, 0.0, 0.0 }, { 0.0, -1.0, 0.0 }, { 0.0, 0.0, 1.0 } );
-                            add( set->bottom_front, { 0.0, 0.0, bottom }, { -1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, -1.0 } );
-                            add( set->top_back, { -thick, 0.0, top }, { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } );
-                            add( set->bottom_back, { -thick, 0.0, bottom }, { 1.0, 0.0, 0.0 }, { 0.0, -1.0, 0.0 }, { 0.0, 0.0, -1.0 } );
-                            pivot = face + ex * set->hole_out;
-                        }
-                        else {
-                            WriteLog( ( "Catenary: earthing \"" + Earthing.data.name + "\": no brackets for the anchoring on pole " + Suspensions[ standing ].data.pole_type ).c_str() );
-                        }
-                        start = earthing_to_scene( pivot, place.origin, place.heading );
-                    }
-                    auto const end { earthing_chain( *links, place.origin, place.heading, start, other.wire - start, parts, &Earthing.tails[ standing ], line ) };
-                    for( auto const &part : parts ) { spawn( part, place ); }
-                    Earthing.anchored[ standing ] = end;
-                    if( auto const limiter { earthing_holder_of( Earthing, standing ).limiter }; limiter != 0 ) {
-                        std::vector<catenary::cantilever_placement> fittings;
-                        // przewód do zwiernika z ostatniego punktu prowadzenia liny w zacisku 5180 (Jan 2026-12-06: wychodził z pierwszego -
-                        // z końca łańcucha części); bez prowadzenia - koniec łańcucha
-                        auto from { end };
-                        if( auto const tails { Earthing.tails.find( standing ) }; tails != Earthing.tails.end() && false == tails->second.empty() && false == tails->second.back().empty() ) {
-                            from = tails->second.back().back();
-                        }
-                        earthing_limiter( earthing_limiter_input { Earthing, standing, place, from, limiter == 2 }, fittings );
-                        for( auto const &part : fittings ) { spawn( part, place ); }
-                    }
-                    continue;
-                }
-            }
-        }
-        for( auto const &item : place.parts ) { spawn( item, place ); }
-        // koniec "split": punkt izolujący w przęśle do pierwszego słupu następnej sekcji (ta, która zaczyna się "split" na sąsiednim słupie)
-        if( k == last && k > 0 && Earthing.data.end == "split" && line != nullptr && line->chain( "split" ) != nullptr ) {
-            auto const graph { earthing_graph( Earthing.file ) };
-            auto const found { graph.find( standing ) };
-            if( found == graph.end() ) { continue; }
-            for( auto const next : found->second ) {
-                if( next == Earthing.path[ k - 1 ] ) { continue; }
-                auto const partner { earthing_split_partner( Earthing.file, next, &Earthing ) };
-                if( partner >= Earthings.size() ) { continue; }
-                earthing_place other;
-                if( false == earthing_place_at( Earthings[ partner ], next, other ) ) { break; }
-                auto const &splitlinks { *line->chain( "split" ) };
-                auto total { 0.0 };
-                for( auto const &link : splitlinks ) { total += link.length; }
-                auto const chord { other.wire - place.wire };
-                auto const span { glm::length( chord ) };
-                if( span < total + 1.0 ) { break; }
-                auto const way { chord / span };
-                // łańcuch na środku przęsła, opuszczony o strzałkę zwisu
-                auto const middle { place.wire + chord * 0.5 - glm::dvec3 { 0.0, line->sag( span ), 0.0 } };
-                std::vector<catenary::cantilever_placement> parts;
-                Earthing.split_from = middle - way * ( 0.5 * total );
-                Earthing.split_to = earthing_chain( splitlinks, place.origin, place.heading, Earthing.split_from, way, parts, &Earthing.tails[ next ], line );
-                for( auto const &part : parts ) { spawn( part, place ); }
-                Earthing.split_next = next;
-                break;
-            }
-        }
+        if( anchor_earthing_end( job, k, place ) ) { continue; }
+        put_earthing_parts( job, place.parts, place );
+        if( k == job.last ) { split_earthing_end( job, place ); }
     }
-    return count;
+    return Earthing.parts.size();
 }
 
 // promień liny uszynienia (z danych przewodu)
