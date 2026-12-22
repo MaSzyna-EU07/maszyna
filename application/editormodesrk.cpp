@@ -891,6 +891,83 @@ srk_tool::shp_state srk_tool::head_check::shp_of() const
 	return std::abs(shp_found - shp) > kShpTolerance ? shp_state::off : shp_state::placed;
 }
 
+// the block of the lines by their entry signals: A=sbl4,B=semi
+void srk_tool::read_blocks(std::string const &word, record &entry)
+{
+	for (std::size_t from = 0; from < word.size();)
+	{
+		auto const comma{std::min(word.find(',', from), word.size())};
+		auto const item{word.substr(from, comma - from)};
+		if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
+		{
+			auto const kind{item.substr(equals + 1)};
+			entry.blocks[item.substr(0, equals)] = kind == "sbl4" ? block_kind::four : kind == "sbl" || kind == "sbl3" ? block_kind::three : block_kind::semi;
+		}
+		from = comma + 1;
+	}
+}
+
+// the automatic block of the lines by their entry signals both ways: A=2,B=1
+void srk_tool::read_ways(std::string const &word, record &entry)
+{
+	for (std::size_t from = 0; from < word.size();)
+	{
+		auto const comma{std::min(word.find(',', from), word.size())};
+		auto const item{word.substr(from, comma - from)};
+		if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
+			entry.ways[item.substr(0, equals)] = item.substr(equals + 1) == "2";
+		from = comma + 1;
+	}
+}
+
+// +x/y/z for one put by hand, -x/y/z for a planned one taken away
+void srk_tool::read_joints(std::string const &word, record &entry)
+{
+	for (std::size_t from = 0; from < word.size();)
+	{
+		auto const comma{std::min(word.find(',', from), word.size())};
+		auto const item{word.substr(from, comma - from)};
+		glm::dvec3 point{0.0};
+		if (item.size() > 1 && (item.front() == '+' || item.front() == '-') && std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
+			(item.front() == '+' ? entry.joints_added : entry.joints_removed).push_back(point);
+		from = comma + 1;
+	}
+}
+
+// the station of a line of the file after its first word
+void srk_tool::read_record(std::istringstream &words, record &entry)
+{
+	std::string word;
+	while (words >> word)
+	{
+		if (word == "line")
+			words >> entry.line;
+		else if (word == "km")
+			words >> entry.km;
+		else if (word == "from")
+			entry.reversed = (words >> word) && word == "right";
+		else if (word == "braking")
+			words >> entry.braking;
+		else if (word == "blocks" && words >> word)
+			read_blocks(word, entry);
+		else if (word == "ways" && words >> word)
+			read_ways(word, entry);
+		else if (word == "joints" && words >> word)
+			read_joints(word, entry);
+		else if (word == "anchor")
+			words >> entry.anchor;
+		else if (word == "name")
+		{
+			std::getline(words, entry.name);
+			entry.name.erase(0, entry.name.find_first_not_of(' '));
+			// windows-1250 like the rest of the scenery file; earlier builds wrote it in utf-8, which stays as it is
+			if (std::u32string decoded; false == utf8_to_utf32(entry.name, decoded))
+				entry.name = win1250_to_utf8(entry.name);
+			break;
+		}
+	}
+}
+
 void srk_tool::load()
 {
 	if (m_loaded)
@@ -909,60 +986,7 @@ void srk_tool::load()
 			record entry;
 			entry.layer = layer;
 			words >> entry.code;
-			while (words >> word)
-			{
-				if (word == "line")
-					words >> entry.line;
-				else if (word == "km")
-					words >> entry.km;
-				else if (word == "from")
-					entry.reversed = (words >> word) && word == "right";
-				else if (word == "braking")
-					words >> entry.braking;
-				else if (word == "blocks" && words >> word)
-					for (std::size_t from = 0; from < word.size();)
-					{
-						auto const comma{std::min(word.find(',', from), word.size())};
-						auto const item{word.substr(from, comma - from)};
-						if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
-						{
-							auto const kind{item.substr(equals + 1)};
-							entry.blocks[item.substr(0, equals)] = kind == "sbl4" ? block_kind::four : kind == "sbl" || kind == "sbl3" ? block_kind::three : block_kind::semi;
-						}
-						from = comma + 1;
-					}
-				else if (word == "ways" && words >> word)
-					for (std::size_t from = 0; from < word.size();)
-					{
-						auto const comma{std::min(word.find(',', from), word.size())};
-						auto const item{word.substr(from, comma - from)};
-						if (auto const equals{item.find('=')}; equals != std::string::npos && equals > 0)
-							entry.ways[item.substr(0, equals)] = item.substr(equals + 1) == "2";
-						from = comma + 1;
-					}
-				else if (word == "joints" && words >> word)
-					// +x/y/z for one put by hand, -x/y/z for a planned one taken away
-					for (std::size_t from = 0; from < word.size();)
-					{
-						auto const comma{std::min(word.find(',', from), word.size())};
-						auto const item{word.substr(from, comma - from)};
-						glm::dvec3 point{0.0};
-						if (item.size() > 1 && (item.front() == '+' || item.front() == '-') && std::sscanf(item.c_str() + 1, "%lf/%lf/%lf", &point.x, &point.y, &point.z) == 3)
-							(item.front() == '+' ? entry.joints_added : entry.joints_removed).push_back(point);
-						from = comma + 1;
-					}
-				else if (word == "anchor")
-					words >> entry.anchor;
-				else if (word == "name")
-				{
-					std::getline(words, entry.name);
-					entry.name.erase(0, entry.name.find_first_not_of(' '));
-					// windows-1250 like the rest of the scenery file; earlier builds wrote it in utf-8, which stays as it is
-					if (std::u32string decoded; false == utf8_to_utf32(entry.name, decoded))
-						entry.name = win1250_to_utf8(entry.name);
-					break;
-				}
-			}
+			read_record(words, entry);
 			entry.code = shown(entry.code);
 			entry.line = shown(entry.line);
 			entry.km = shown(entry.km);

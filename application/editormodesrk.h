@@ -384,6 +384,11 @@ class srk_tool final : public editor_tool
 	std::string m_numbering_confirm;
 
 	void load();
+	// a station as its line in the file of the layer keeps it, the lists of its lines and of its joints
+	static void read_blocks(std::string const &word, record &entry);
+	static void read_ways(std::string const &word, record &entry);
+	static void read_joints(std::string const &word, record &entry);
+	static void read_record(std::istringstream &words, record &entry);
 	static std::string blocks_text(record const &entry);
 	static std::string ways_text(record const &entry);
 	static std::string joints_text(record const &entry);
