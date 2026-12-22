@@ -484,7 +484,7 @@ std::string curve_cants_text(editor_track::curve const &Curve)
 {
 	std::string text;
 	// the arcs of a compound curve kept with its design have each a cant of their own: all shown where they aren't the same
-	if (auto const cants{Curve.designed.has_value() && Curve.compound ? alignment::compound_cants(*Curve.designed) : std::vector<double>{}}; std::any_of(cants.begin(), cants.end(), [&cants](double const Cant) { return std::abs(Cant - cants.front()) >= 0.5; }))
+	if (auto const cants{Curve.designed.has_value() && Curve.compound ? alignment::compound_cants(*Curve.designed) : std::vector<double>{}}; std::ranges::any_of(cants, [&cants](double const Cant) { return std::abs(Cant - cants.front()) >= 0.5; }))
 		for (std::size_t i = 0; i < cants.size(); ++i)
 			text += format(i == 0 ? "  h %.0f" : "/%.0f", cants[i]);
 	else if (Curve.cant >= 0.5)
@@ -646,7 +646,7 @@ struct label_placer
 				ImVec2 const b{middle.x + width * 0.5f, middle.y + height * 0.5f};
 				if (a.x < low.x || a.y < low.y || b.x > high.x || b.y > high.y)
 					continue;
-				if (std::any_of(taken.begin(), taken.end(), [&a, &b](auto const &Rect) { return a.x < Rect.second.x + 4.0f && b.x > Rect.first.x - 4.0f && a.y < Rect.second.y + 2.0f && b.y > Rect.first.y - 2.0f; }))
+				if (std::ranges::any_of(taken, [&a, &b](auto const &Rect) { return a.x < Rect.second.x + 4.0f && b.x > Rect.first.x - 4.0f && a.y < Rect.second.y + 2.0f && b.y > Rect.first.y - 2.0f; }))
 					continue;
 				auto const cost{ring + 5.0f * static_cast<float>(grid.tracks_under(a, b))};
 				if (cost < best)

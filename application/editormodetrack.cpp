@@ -2128,7 +2128,7 @@ void editor_mode::delete_double_switch(double_switch const &set)
 		ui()->set_status(note, false);
 	push_track_snapshot({}, created, {set.first, set.link, set.second});
 	drives_deleted({set.first, set.second});
-	if (std::any_of(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), [&](TTrack const *Each) { return Each == set.first || Each == set.link || Each == set.second; }))
+	if (std::ranges::any_of(m_route.chain.tracks, [&](TTrack const *Each) { return Each == set.first || Each == set.link || Each == set.second; }))
 		m_route = {};
 	m_node = nullptr;
 	ui()->set_node(nullptr);
@@ -2159,7 +2159,7 @@ void editor_mode::delete_slip(slip_set const &slip)
 		ui()->set_status(note, false);
 	push_track_snapshot({}, created, slip.parts);
 	drives_deleted(slip.switches);
-	if (std::any_of(m_route.chain.tracks.begin(), m_route.chain.tracks.end(), [&](TTrack const *Each) { return std::find(slip.parts.begin(), slip.parts.end(), Each) != slip.parts.end(); }))
+	if (std::ranges::any_of(m_route.chain.tracks, [&](TTrack const *Each) { return std::ranges::find(slip.parts, Each) != slip.parts.end(); }))
 		m_route = {};
 	m_node = nullptr;
 	ui()->set_node(nullptr);

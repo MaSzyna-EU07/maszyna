@@ -1729,7 +1729,7 @@ void editor_mode::update_track_notes(std::size_t const signature)
 void editor_mode::property_row_help(std::vector<TTrack *> const &Tracks, std::size_t const Index) const
 {
 	auto const &cache{m_track_values};
-	if (std::none_of(m_track_notes.begin(), m_track_notes.end(), [&Index](track_note const &Note) { return Note.property == static_cast<int>(Index); }))
+	if (std::ranges::none_of(m_track_notes, [&Index](track_note const &Note) { return Note.property == static_cast<int>(Index); }))
 		row_tooltip(properties()[Index], cache.values[Index], cache.applies[Index], Tracks.size());
 }
 
