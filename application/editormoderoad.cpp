@@ -3317,6 +3317,62 @@ void editor_mode::road_choose_tool(int const Tool)
 	}
 }
 
+// what the build tool makes and how it leads it
+void editor_mode::render_road_build_options()
+{
+	auto &tool{m_roadtool};
+	ImGui::SeparatorText(STR_C("Building"));
+	if (ImGui::Checkbox(STR_C("Roundabout"), &tool.ring))
+		road_cancel();
+	item_tooltip("A one-way road going around, with the lanes set below as the lanes along the axis.\nThen untick this and lead the roads out of its side, or into it");
+	if (tool.ring)
+	{
+		gesture_rows({{"LMB", "a roundabout around the cursor"}});
+		ImGui::SetNextItemWidth(120.0f);
+		if (ImGui::InputFloat(STR_C("Radius [m]##ring"), &tool.ringradius, 1.0f, 5.0f, "%.1f"))
+			tool.ringradius = std::clamp(tool.ringradius, 8.0f, 200.0f);
+		item_tooltip("Radius of the middle of the road going around");
+		render_road_material("Island in the middle", tool.island);
+		item_tooltip("What the middle is covered with; it's raised on a kerb as high as the kerbs of the road.\nNo texture: the middle is left as it is");
+	}
+	else
+	{
+		gesture_rows({{"LMB", "the start, then each next point"},
+		              {"Ctrl", "straight ahead"},
+		              {"Alt", "a gentle arc as it is, not straightened"},
+		              {"Esc", "finish the road"},
+		              {"LMB on a road or a junction", "the new road is joined to it there"}});
+	}
+	if (tool.chain)
+	{
+		if (ImGui::Button(STR_C("Finish (Esc)")))
+			road_cancel();
+		item_tooltip("Stops building the road here; the pieces built so far stay");
+	}
+	// how the road is put on the ground
+	ImGui::Checkbox(STR_C("Follow the ground"), &tool.follow);
+	item_tooltip("On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct");
+	ImGui::PushID("build");
+	auto const moreopen{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("How high over the ground the points of the road are put, and the speed limit of the junctions it makes");
+	if (moreopen)
+	{
+		ImGui::SetNextItemWidth(120.0f);
+		if (ImGui::InputFloat(STR_C("Height above the ground [m]"), &tool.offset, 0.05f, 0.25f, "%.2f"))
+			tool.offset = std::clamp(tool.offset, -10.0f, 100.0f);
+		item_tooltip("How far over the ground under the cursor the points are put.\nA few centimetres keep the surface from flickering where it lies on the ground");
+		ImGui::SetNextItemWidth(120.0f);
+		if (ImGui::InputFloat(STR_C("Junction speed limit [km/h]"), &tool.crossingspeed, 5.0f, 10.0f, "%.0f"))
+			tool.crossingspeed = std::clamp(tool.crossingspeed, 5.0f, 200.0f);
+		item_tooltip("The speed limit the junctions made by the new roads get");
+		ImGui::TreePop();
+	}
+	ImGui::PopID();
+	// what's set here is what the next pieces get
+	ImGui::Spacing();
+	render_road_layout(tool.settings);
+}
+
 // the road tools and what the next pieces get, in the tool options window; the selection is drawn in the inspector by render_road_selection()
 void editor_mode::render_road_tool_options()
 {
@@ -3329,56 +3385,7 @@ void editor_mode::render_road_tool_options()
 
 	if (tool.tool == 1)
 	{
-		ImGui::SeparatorText(STR_C("Building"));
-		if (ImGui::Checkbox(STR_C("Roundabout"), &tool.ring))
-			road_cancel();
-		item_tooltip("A one-way road going around, with the lanes set below as the lanes along the axis.\nThen untick this and lead the roads out of its side, or into it");
-		if (tool.ring)
-		{
-			gesture_rows({{"LMB", "a roundabout around the cursor"}});
-			ImGui::SetNextItemWidth(120.0f);
-			if (ImGui::InputFloat(STR_C("Radius [m]##ring"), &tool.ringradius, 1.0f, 5.0f, "%.1f"))
-				tool.ringradius = std::clamp(tool.ringradius, 8.0f, 200.0f);
-			item_tooltip("Radius of the middle of the road going around");
-			render_road_material("Island in the middle", tool.island);
-			item_tooltip("What the middle is covered with; it's raised on a kerb as high as the kerbs of the road.\nNo texture: the middle is left as it is");
-		}
-		else
-		{
-			gesture_rows({{"LMB", "the start, then each next point"},
-			              {"Ctrl", "straight ahead"},
-			              {"Alt", "a gentle arc as it is, not straightened"},
-			              {"Esc", "finish the road"},
-			              {"LMB on a road or a junction", "the new road is joined to it there"}});
-		}
-		if (tool.chain)
-		{
-			if (ImGui::Button(STR_C("Finish (Esc)")))
-				road_cancel();
-			item_tooltip("Stops building the road here; the pieces built so far stay");
-		}
-		// how the road is put on the ground
-		ImGui::Checkbox(STR_C("Follow the ground"), &tool.follow);
-		item_tooltip("On: the road is led over the ground between the clicked points, in pieces as short as the ground calls for,\nwith the profile rounded so the slope doesn't change abruptly.\nOff: the road goes straight from a point to the next one, like a ramp or a viaduct");
-		ImGui::PushID("build");
-		auto const moreopen{ImGui::TreeNode(STR_C("More settings"))};
-		item_tooltip("How high over the ground the points of the road are put, and the speed limit of the junctions it makes");
-		if (moreopen)
-		{
-			ImGui::SetNextItemWidth(120.0f);
-			if (ImGui::InputFloat(STR_C("Height above the ground [m]"), &tool.offset, 0.05f, 0.25f, "%.2f"))
-				tool.offset = std::clamp(tool.offset, -10.0f, 100.0f);
-			item_tooltip("How far over the ground under the cursor the points are put.\nA few centimetres keep the surface from flickering where it lies on the ground");
-			ImGui::SetNextItemWidth(120.0f);
-			if (ImGui::InputFloat(STR_C("Junction speed limit [km/h]"), &tool.crossingspeed, 5.0f, 10.0f, "%.0f"))
-				tool.crossingspeed = std::clamp(tool.crossingspeed, 5.0f, 200.0f);
-			item_tooltip("The speed limit the junctions made by the new roads get");
-			ImGui::TreePop();
-		}
-		ImGui::PopID();
-		// what's set here is what the next pieces get
-		ImGui::Spacing();
-		render_road_layout(tool.settings);
+		render_road_build_options();
 	}
 	else if (tool.tool == 2)
 	{
