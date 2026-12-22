@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include "utilities/gpupolicy.h"
 
@@ -141,10 +142,8 @@ TEST_CASE("gpu policy: a value of another type than the field takes is refused, 
 
 TEST_CASE("gpu policy: the newer of the installation's and the starter's policy counts")
 {
-	auto const folder{std::filesystem::current_path() / "eu07_test_gpupolicy"};
-	std::error_code error;
-	std::filesystem::remove_all(folder, error);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{"gpupolicy"};
+	auto const &folder{scratch.root()};
 	{
 		std::ofstream{folder / "shipped.json"} << R"({"schema":"eu07.gpupolicy/1","version":2,"rules":[]})";
 		std::ofstream{folder / "starter.json"} << policyText;
@@ -156,5 +155,4 @@ TEST_CASE("gpu policy: the newer of the installation's and the starter's policy 
 	CHECK(policy->version == 4);
 	REQUIRE(problems.size() == 1);
 	CHECK(problems.front().find("broken.json") != std::string::npos);
-	std::filesystem::remove_all(folder, error);
 }

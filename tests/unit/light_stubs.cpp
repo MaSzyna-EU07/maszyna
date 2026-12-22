@@ -80,7 +80,6 @@ TAnimModel::TAnimModel(scene::node_data const &Nodedata) : basic_node(Nodedata) 
 float TAnimModel::radius_() const { return 5.f; }
 void TAnimModel::serialize_(std::ostream &) const { /* not kept in a binary file here */ }
 void TAnimModel::deserialize_(std::istream &) { /* not kept in a binary file here */ }
-void TAnimModel::export_as_text_(std::ostream &) const { /* never written here */ }
 void TAnimModel::RaAnimate(unsigned int const Framestamp) { test::light_calls().push_back("instance " + name() + " animated in frame " + std::to_string(Framestamp)); } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
 void TAnimModel::RaPrepare() { test::light_calls().push_back("instance " + name() + " set up"); } // NOSONAR(cpp:S5817) signature from model/AnimModel.h
 glm::mat4 const &TAnimModel::rotation_scale() { return m_rotationscale; } // NOSONAR(cpp:S5817) signature from model/AnimModel.h

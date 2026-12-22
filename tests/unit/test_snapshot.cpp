@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include "physics/bufferstop.h"
 #include "simulation/simulationsnapshot.h"
@@ -887,9 +888,8 @@ TEST_CASE("snapshot: a damaged file isn't put over the scenery unless that's for
 
 TEST_CASE("snapshot: a file is written whole or not at all")
 {
-	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "snapshot_write"};
-	std::filesystem::remove_all(folder);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{"snapshot_write"};
+	auto const &folder{scratch.root()};
 	auto const file{folder / "state.snapshot"};
 	auto const temporary{folder / "state.snapshot.tmp"};
 	auto const document{sample()};
@@ -927,7 +927,6 @@ TEST_CASE("snapshot: a file is written whole or not at all")
 		CHECK_FALSE(snapshot::write_file((folder / "no" / "such.snapshot").string(), document).empty());
 		CHECK_FALSE(std::filesystem::exists(folder / "no"));
 	}
-	std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("snapshot: a vehicle put further than a metre from the place in the world its entry gives isn't where it was")
@@ -1085,9 +1084,8 @@ TEST_CASE("snapshot: the flank contacts going on come back, a vehicle of an olde
 
 TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name of its own")
 {
-	auto const folder{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / "snapshot_names"};
-	std::filesystem::remove_all(folder);
-	std::filesystem::create_directories(folder);
+	test::scratch_folder const scratch{"snapshot_names"};
+	auto const &folder{scratch.root()};
 	auto const file{(folder / "td_2026-11-24_10-32-15.snapshot").generic_string()};
 	CHECK(snapshot::free_file(file) == file);
 	std::ofstream{file} << "snapshot 1 endsnapshot";
@@ -1099,7 +1097,6 @@ TEST_CASE("snapshot: a snapshot saved where one of the same name is takes a name
 	auto const bare{(folder / "state").generic_string()};
 	std::ofstream{bare} << "snapshot 1 endsnapshot";
 	CHECK(snapshot::free_file(bare) == bare + "_2");
-	std::filesystem::remove_all(folder);
 }
 
 TEST_CASE("snapshot: what a region let go of keeps reads back the same through the text of the file")
