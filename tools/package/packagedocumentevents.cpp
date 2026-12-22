@@ -7,7 +7,7 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-// the events of a package in eu07-package's document (tools/package/packagedocument.h): each an edit of the run it is in
+// the events and the records of a package in eu07-package's document (tools/package/packagedocument.h): each an edit of the run it is in
 
 #include "stdafx.h"
 #include "tools/package/packagedocument.h"
@@ -76,9 +76,7 @@ std::size_t insertionPoint(std::string_view const text) {
 
 } // namespace
 
-EventIndex const &Document::Events() const {
-	if (m_events.has_value())
-		return *m_events;
+std::vector<EventSource> Document::runSources() const {
 	std::vector<EventSource> sources;
 	std::size_t runs{0};
 	if (m_kind == FileKind::package)
@@ -87,7 +85,13 @@ EventIndex const &Document::Events() const {
 		runs = m_regionFile.runs.size();
 	for (std::size_t run = 0; run < runs; ++run)
 		sources.emplace_back(run, runText(run));
-	return m_events.emplace(sources);
+	return sources;
+}
+
+EventIndex const &Document::Events() const {
+	if (m_events.has_value())
+		return *m_events;
+	return m_events.emplace(runSources());
 }
 
 std::string Document::RunLabel(std::size_t const run) const {
@@ -120,6 +124,8 @@ void Document::setRun(std::size_t const run, std::string text) {
 	else
 		m_runEdits[run] = std::move(text);
 	m_events.reset();
+	m_records.reset();
+	m_prefabs.reset();
 }
 
 std::string Document::checkedStatement(std::size_t const run, std::string_view const statement, std::string &bytes, std::vector<std::string> &warnings) const {
@@ -202,6 +208,142 @@ std::string Document::DeleteEvent(std::size_t const event) {
 	auto text{runText(entry.source)};
 	auto const [begin, end]{lineOf(text, entry.statement.begin, entry.statement.end)};
 	text.erase(begin, end - begin);
+	setRun(entry.source, std::move(text));
+	return {};
+}
+
+RecordIndex const &Document::Records() const {
+	if (m_records.has_value())
+		return *m_records;
+	return m_records.emplace(runSources());
+}
+
+world_source_record::Record Document::ShownRecord(std::size_t const record) const {
+	auto const &entry{Records().Records()[record]};
+	auto shown{entry.record};
+	if (isCp1250(originalRun(entry.source)))
+		ConvertWords(shown, [](std::string &word) {
+			word = Cp1250ToUtf8(word);
+			return true;
+		});
+	return shown;
+}
+
+std::vector<std::string> Document::UnknownReferences(world_source_record::Record const &record) const {
+	std::vector<std::string> unknown;
+	for (auto const &[refers, name] : world_source_record::References(record)) {
+		auto const lower{world_source_record::Lowered(name)};
+		std::string cp1250;
+		auto const known{[this](std::string const &word) { return Records().Knows(word) || Events().Knows(word); }};
+		if (lower == "none" || known(lower) || (Utf8ToCp1250(lower, cp1250) && known(cp1250)))
+			continue;
+		unknown.push_back(std::format("\"{}\" ({}) is no record, event or node of this package (it may be in another one, or made by an include)", name, refers));
+	}
+	return unknown;
+}
+
+std::string Document::NamedKind(std::string_view const name) const {
+	auto const kindOf{[this](std::string const &word) {
+		if (auto const record{Records().Find(word)}; record.has_value())
+			return RecordKind(Records().Records()[*record].record);
+		return Events().KindOf(word);
+	}};
+	auto const lower{world_source_record::Lowered(name)};
+	if (auto kind{kindOf(lower)}; false == kind.empty())
+		return kind;
+	std::string cp1250;
+	return Utf8ToCp1250(lower, cp1250) ? kindOf(cp1250) : std::string{};
+}
+
+std::string Document::checkedRecord(std::size_t const run, world_source_record::Record const &record, std::string &bytes, std::vector<std::string> &warnings) const {
+	if (auto const failure{world_source_record::Check(record)}; false == failure.empty())
+		return std::format("the record isn't as its form has it: {}", failure);
+	if (auto const failure{editedBytes(originalRun(run), world_source_record::Statement(record), bytes)}; false == failure.empty())
+		return failure;
+	if (world_source::HoldsRunMark(bytes))
+		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
+	warnings = UnknownReferences(record);
+	return {};
+}
+
+std::string Document::EditRecord(std::size_t const record, world_source_record::Record const &edited, std::vector<std::string> &warnings) {
+	auto const entry{Records().Records()[record]};
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	std::string bytes;
+	if (auto const failure{checkedRecord(entry.source, edited, bytes, warnings)}; false == failure.empty())
+		return failure;
+	auto text{runText(entry.source)};
+	if (auto const after{std::string_view{text}.substr(entry.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
+		bytes += '\n';
+	text.replace(entry.begin, entry.end - entry.begin, bytes);
+	setRun(entry.source, std::move(text));
+	return {};
+}
+
+std::string Document::AddRecord(world_source_record::Record const &record, std::vector<std::string> &warnings, std::size_t &added) {
+	if (m_kind != FileKind::package)
+		return "records are added to a package";
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	auto const logic{std::ranges::find_if(m_package.runs.rbegin(), m_package.runs.rend(), [](world_source::run const &part) { return false == part.surroundings; })};
+	if (logic == m_package.runs.rend())
+		return "the package has no run of the logic to put a record in";
+	auto const run{static_cast<std::size_t>(m_package.runs.rend() - logic) - 1};
+	std::string bytes;
+	if (auto const failure{checkedRecord(run, record, bytes, warnings)}; false == failure.empty())
+		return failure;
+	if (auto const name{RecordName(record)}; false == name.empty() && Records().Knows(name))
+		warnings.push_back(std::format("a record \"{}\" is there already", name));
+	auto text{runText(run)};
+	auto const place{insertionPoint(text)};
+	std::string_view const lineEnd{place > 0 && text[place - 1] != '\n' ? "\n" : ""};
+	text.insert(place, std::format("{}{}\n", lineEnd, bytes));
+	setRun(run, std::move(text));
+	auto const begin{place + lineEnd.size()};
+	auto const &records{Records().Records()};
+	auto const entry{std::ranges::find_if(records, [run, begin, &bytes](RecordEntry const &made) { return made.source == run && made.end > begin && made.begin <= begin + bytes.size(); })};
+	added = static_cast<std::size_t>(entry - records.begin());
+	return {};
+}
+
+std::string Document::DeleteRecord(std::size_t const record) {
+	auto const entry{Records().Records()[record]};
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	auto text{runText(entry.source)};
+	auto const [begin, end]{lineOf(text, entry.begin, entry.end)};
+	text.erase(begin, end - begin);
+	setRun(entry.source, std::move(text));
+	return {};
+}
+
+std::filesystem::path Document::SceneryFolder() const {
+	return m_kind == FileKind::package ? SceneryFolderOf(m_folder) : std::filesystem::path{};
+}
+
+PrefabIndex const &Document::Prefabs() const {
+	if (m_prefabs.has_value())
+		return *m_prefabs;
+	return m_prefabs.emplace(runSources(), SceneryFolder());
+}
+
+std::string Document::EditInstance(std::size_t const instance, std::vector<std::string> const &parameters) {
+	auto const entry{Prefabs().Instances()[instance]};
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	std::vector<std::string> values;
+	for (auto const &parameter : parameters) {
+		std::string bytes;
+		if (auto const failure{editedBytes(originalRun(entry.source), parameter, bytes)}; false == failure.empty())
+			return failure;
+		values.push_back(std::move(bytes));
+	}
+	auto const directive{DirectiveText(entry.file, values)};
+	if (directive.empty())
+		return "a value is no word of a directive (white space, a ;, a quote or a comment in it, or none)";
+	auto text{runText(entry.source)};
+	text.replace(entry.begin, entry.end - entry.begin, directive);
 	setRun(entry.source, std::move(text));
 	return {};
 }

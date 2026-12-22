@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagegui.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <format>
@@ -59,8 +60,10 @@ void Window::Open(std::filesystem::path const &path) {
 	m_document = std::move(next);
 	m_opened = true;
 	m_editing = false;
-	m_showEvents = false;
+	m_view = View::text;
 	m_eventView.Reset();
+	m_recordView.Reset();
+	m_prefabView.Reset();
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	for (std::size_t node = 0; node < m_document.Nodes().size(); ++node) {
 		if (auto const &item{m_document.Nodes()[node]}; item.type == NodeType::regionFile)
@@ -71,13 +74,37 @@ void Window::Open(std::filesystem::path const &path) {
 	Select(m_document.FirstNode());
 }
 
-void Window::ShowEvents(bool const show) {
-	m_showEvents = show && holdsEvents(m_document);
+void Window::showView(View const view) {
+	m_view = holdsEvents(m_document) ? view : View::text;
 	m_editing = false;
 	// what one view changed shows in the other: the text of the node with the edits of the events, the events with the edits of the
 	// text, whose places among the events may have moved
 	m_eventView.Reset();
+	m_recordView.Reset();
+	m_prefabView.Reset();
 	refreshText();
+}
+
+void Window::ShowEvents(bool const show) {
+	showView(show ? View::events : View::text);
+}
+
+void Window::ShowRecords(bool const show) {
+	showView(show ? View::records : View::text);
+}
+
+void Window::ShowPrefabs(bool const show) {
+	showView(show ? View::prefabs : View::text);
+}
+
+std::string Window::pendingView() const {
+	if (m_view == View::events && m_eventView.Pending(m_document))
+		return "the statement in the view of the events isn't applied";
+	if (m_view == View::records && m_recordView.Pending())
+		return "the record in the form isn't applied";
+	if (m_view == View::prefabs && m_prefabView.Pending())
+		return "the values of the instance aren't applied";
+	return {};
 }
 
 void Window::ApplyEvent() {
@@ -188,8 +215,8 @@ void Window::goToMatch(std::size_t const match) {
 }
 
 void Window::save() {
-	if (m_showEvents && m_eventView.Pending(m_document)) {
-		setStatus("Not saved: the statement in the view of the events isn't applied: apply it or cancel it first.", true);
+	if (auto const pending{pendingView()}; false == pending.empty()) {
+		setStatus(std::format("Not saved: {}: apply it or cancel it first.", pending), true);
 		return;
 	}
 	if (false == m_document.Dirty())
@@ -203,6 +230,8 @@ void Window::save() {
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	std::copy_n(expanded.begin(), std::min(expanded.size(), m_expanded.size()), m_expanded.begin());
 	m_eventView.Reset();
+	m_recordView.Reset();
+	m_prefabView.Reset();
 	if (m_document.Nodes().empty()) {
 		m_opened = false;
 		setStatus("Saved, but the file can't be shown again.", true);
@@ -258,9 +287,14 @@ void Window::Draw() {
 		auto const statusHeight{ImGui::GetFrameHeightWithSpacing()};
 		// the panes end above the status line: a child in a cell of a table would take the height of the window
 		m_panesBottom = ImGui::GetCursorScreenPos().y + ImGui::GetContentRegionAvail().y - statusHeight;
-		if (m_showEvents) {
-			ImGui::BeginChild("eventsview", ImVec2{0.f, -statusHeight});
-			Report(m_eventView.Draw(m_document, m_panesBottom));
+		if (m_view != View::text) {
+			ImGui::BeginChild("packageview", ImVec2{0.f, -statusHeight});
+			if (m_view == View::events)
+				Report(m_eventView.Draw(m_document, m_panesBottom));
+			else if (m_view == View::records)
+				Report(m_recordView.Draw(m_document, m_panesBottom));
+			else
+				Report(m_prefabView.Draw(m_document, m_panesBottom));
 			ImGui::EndChild();
 		}
 		else if (ImGui::BeginTable("panes", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2{0.f, -statusHeight})) {
@@ -292,6 +326,8 @@ void Window::drawToolbar() {
 	if (ImGui::Button("Revert")) {
 		m_document.Revert();
 		m_eventView.Reset();
+		m_recordView.Reset();
+		m_prefabView.Reset();
 		m_editing = false;
 		refreshText();
 		setStatus("The edits are dropped.", false);
@@ -299,10 +335,13 @@ void Window::drawToolbar() {
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 	if (m_opened && holdsEvents(m_document)) {
-		auto show{m_showEvents};
-		if (ImGui::Checkbox("Events", &show))
-			ShowEvents(show);
-		ImGui::SameLine();
+		auto view{static_cast<int>(m_view)};
+		constexpr std::array<char const *, 4> names{"Text", "Events", "Records", "Prefabs"};
+		for (std::size_t index = 0; index < names.size(); ++index) {
+			if (ImGui::RadioButton(names[index], &view, static_cast<int>(index)))
+				showView(static_cast<View>(view));
+			ImGui::SameLine();
+		}
 	}
 	if (m_opened)
 		ImGui::TextUnformatted(PathText(m_document.Path()).c_str());

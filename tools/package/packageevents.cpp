@@ -320,6 +320,13 @@ bool EventIndex::Knows(std::string_view const name) const {
 	       || std::ranges::any_of(m_nodes, [name](std::pair<std::size_t, NodeMention> const &node) { return false == node.second.include && node.second.name == name; });
 }
 
+std::string EventIndex::KindOf(std::string_view const name) const {
+	if (std::ranges::any_of(m_events, [name](EventEntry const &entry) { return entry.statement.name == name; }))
+		return "event";
+	auto const node{std::ranges::find_if(m_nodes, [name](std::pair<std::size_t, NodeMention> const &mention) { return false == mention.second.include && mention.second.name == name; })};
+	return node == m_nodes.end() ? std::string{} : node->second.type;
+}
+
 bool EventIndex::NodeSource(std::string_view const name, std::size_t &source) const {
 	auto const node{std::ranges::find_if(m_nodes, [name](std::pair<std::size_t, NodeMention> const &mention) { return false == mention.second.include && mention.second.name == name; })};
 	if (node == m_nodes.end())

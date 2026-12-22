@@ -91,6 +91,8 @@ public:
 	std::vector<EventCaller> Callers(std::string_view name) const;
 	// whether an event or a node of the file has the name (lower case)
 	bool Knows(std::string_view name) const;
+	// what has the name (lower case): "event", the type of the first node of it, empty for nothing
+	std::string KindOf(std::string_view name) const;
 	// the source of the first node of the name, none if no node has it
 	bool NodeSource(std::string_view name, std::size_t &source) const;
 

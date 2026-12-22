@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 // eu07-package: the window and the command line of the tool which shows and edits the files of the source of the world format
 // (tools/package/packagecommands.h). the window is GLFW and Dear ImGui drawn with OpenGL 1.1, which every driver has
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -20,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -228,6 +230,48 @@ void prepareEventsScreenshot(package_tool::Window &window) {
 	}
 }
 
+// what a test asks of the view of the records before its screenshot: the view (and the type it shows: a name of a type, or all), its
+// filter, the record to select, its statement shown
+void prepareRecordsScreenshot(package_tool::Window &window) {
+	auto const type{environment("EU07_PACKAGE_RECORDS")};
+	if (false == type.has_value())
+		return;
+	window.ShowRecords(true);
+	auto &view{window.Records()};
+	view.SetType(*type);
+	if (auto const filter{environment("EU07_PACKAGE_RECORD_FILTER")}; filter.has_value())
+		view.SetFilter(*filter);
+	if (auto const record{environment("EU07_PACKAGE_RECORD")}; record.has_value())
+		view.Select(window.CurrentDocument(), *record);
+	if (environment("EU07_PACKAGE_RECORD_NEW").has_value())
+		view.BeginNew();
+	view.ShowStatement(environment("EU07_PACKAGE_RECORD_STATEMENT").has_value());
+}
+
+// what a test asks of the view of the prefabs before its screenshot: the view, its filter, the instance to select (by its template),
+// values of its parameters (number=value, apart by |), the record of the preview to select
+void preparePrefabsScreenshot(package_tool::Window &window) {
+	if (false == environment("EU07_PACKAGE_PREFABS").has_value())
+		return;
+	window.ShowPrefabs(true);
+	auto &view{window.Prefabs()};
+	if (auto const filter{environment("EU07_PACKAGE_PREFAB_FILTER")}; filter.has_value())
+		view.SetFilter(*filter);
+	if (auto const file{environment("EU07_PACKAGE_PREFAB")}; file.has_value())
+		view.Select(window.CurrentDocument(), *file);
+	auto const values{environment("EU07_PACKAGE_PREFAB_VALUES").value_or(std::string{})};
+	std::size_t from{0};
+	while (from < values.size()) {
+		auto const end{std::min(values.find('|', from), values.size())};
+		auto const item{std::string_view{values}.substr(from, end - from)};
+		if (auto const equals{item.find('=')}; equals != std::string_view::npos)
+			view.SetValue(static_cast<std::size_t>(std::atoi(std::string{item.substr(0, equals)}.c_str())), item.substr(equals + 1));
+		from = end + 1;
+	}
+	if (auto const record{environment("EU07_PACKAGE_PREFAB_PREVIEW")}; record.has_value())
+		view.SelectPreview(static_cast<std::size_t>(std::atoi(record->c_str())));
+}
+
 // what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node
 void prepareScreenshot(package_tool::Window &window) {
 	if (auto const select{environment("EU07_PACKAGE_SELECT")}; select.has_value())
@@ -237,6 +281,8 @@ void prepareScreenshot(package_tool::Window &window) {
 	if (environment("EU07_PACKAGE_EDIT").has_value())
 		window.BeginEdit();
 	prepareEventsScreenshot(window);
+	prepareRecordsScreenshot(window);
+	preparePrefabsScreenshot(window);
 }
 
 std::string title(package_tool::Window const &window) {

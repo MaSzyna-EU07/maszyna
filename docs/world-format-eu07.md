@@ -1952,9 +1952,8 @@ version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events
 - **The census.** The compile logs `World source: the records: <n> of the type <type>`, for each reason the statements of a type of
   records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), and the
   comments moved into the leads. That list is the open work of the table below.
-- **eu07-package** reads a package of version 7 and shows its runs with the statements of their records, read only. The form of
-  the fields of a record (built of the schema: the fields of each form, the choices, the ranges, the references, the check by the
-  game's own parser), the list of the records of a type with its filter and the references to an object come with the next step.
+- **eu07-package** reads a package of version 7, shows its runs with the statements of their records, and edits the records in a
+  form made of their schemas ("The tool eu07-package", the records), saving the edited regions with their records again.
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
@@ -2017,9 +2016,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
   tile, as the editor's patch does. Read only, with the reason: a package or an index of a newer version than the build reads, a
   file that can't be read whole, a file the writer of the build doesn't write to the same content (the key and the line ends of the
-  text a package stands for aside, which the writer no longer keeps), a package of version 6 (its instance records: the tool has no
-  templates to make their definitions of, so a save would leave the directives of the edited regions as text; `pack` writes
-  version 5 for the same reason, as a load without `world.binary.standalone` does), a region file away from its package, a stored scenario (shown as the game puts its text together from the packages), what the package file
+  text a package stands for aside, which the writer no longer keeps), a region file away from its package, a stored scenario (shown as the game puts its text together from the packages), what the package file
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
@@ -2042,6 +2039,29 @@ it reads and writes exactly what the game does. It is built with the game on Win
   save waits while a statement in the view isn't applied. A scenario of the
   binary form, once there is one, gives its texts to the same index (`package_tool::EventIndex`). `eu07-package events <file>
   [<text>]` lists them on the command line.
+- **The prefabs** (the view Prefabs, for a package or a region file): the instances of the templates of the runs (their include
+  directives, the instance records of a package of version 6), with a filter by the template or a value. The instance selected is a
+  form of the parameters of its template, each with its value and where the template uses it (the lines with
+  its `(pN)`), and a preview of the records the template makes with the values in the form, each in the form of the records, read
+  only, with the text it expands to; applied, the directive is written again with the values, one space between its words.
+- **The records** (the view Records, for a package or a region file): every statement of the runs of a type of records
+  (`world_source_record::Types()`, whatever types the build has), made into its fields by the game's own reading as a load makes
+  them (`Make()`), in any version of the package (the text of versions 3 to 6 too). A list of the records of a type or of all, with
+  a filter by the name, the type or a name a record refers to; the record selected as a form built of the schema of its type alone,
+  so a new type needs nothing of the tool: the form of the record (the type's forms, changed keeping the fields of the same name),
+  each field by its kind (a text, a name, a number with its unit, range and help, an integer, a flag, a choice of its words), the
+  optional ones with a box for being there, the lists with buttons to add and take away, the groups as nodes, a list of vertices
+  as a table of a row a vertex and a column a number, and in each field which may hold one the slot of a prefab: a parameter
+  (`(pN)`) or a text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own.
+  The record is checked as it is typed (`Check()`: the kinds, the ranges, the choices, the values not optional, the statement read
+  by the game to its end), with the names it refers to that no record, event or node of the package has (a warning: they may be in
+  another package) and what names it: the records referring to it (selected with a click) and the nodes with its name among their
+  words. Its statement (`Statement()`) is shown, read only. Applied, the statement of the fields replaces the bytes of the record
+  alone in its run (its lead and statement, found again in the text by the end word of its statement), a new one goes into the last
+  run of the logic ahead of the lines closing its transformation, a deleted one takes its line with it; each is an edit of its
+  run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
+  wrote it made them: the templates by the definitions its records named, the statements of the types of records where the
+  package has records.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
   package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;
   no path in it, so that two versions of a file compare), `eu07-package unpack <package folder> <out folder>` (the package in the

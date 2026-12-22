@@ -1,0 +1,310 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "imgui/imgui.h"
+#include "tools/package/packagedocument.h"
+#include "tools/package/packagegui.h"
+#include "tools/package/packageprefabs.h"
+#include "tools/package/packagerecords.h"
+#include "world/worldsource.h"
+#include "world/worldsourcechecks.h"
+#include "world/worldsourceevents.h"
+#include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
+
+// the records of a package in eu07-package (tools/package/packagerecords.h): listed by their types, edited in a form of the fields of
+// their schemas, added and deleted as edits of their runs, each the bytes of its statement alone; and the instances of the templates
+// with the parameters of their templates and the records the templates make (tools/package/packageprefabs.h)
+
+namespace {
+
+namespace fs = std::filesystem;
+using world_source_record::Record;
+
+constexpr std::uint64_t recordsRegion{0x0123456789abcdefULL};
+
+struct RecordsScratch {
+	fs::path path;
+	explicit RecordsScratch(std::string const &name) : path(fs::path{EU07_UNIT_TESTS_SCRATCH} / "package_records" / name) {
+		fs::remove_all(path);
+		fs::create_directories(path);
+	}
+	RecordsScratch(RecordsScratch const &) = delete;
+	RecordsScratch &operator=(RecordsScratch const &) = delete;
+	~RecordsScratch() {
+		std::error_code error;
+		fs::remove_all(path, error);
+	}
+};
+
+std::string const logicRun{"// the logic\n"
+                           "event ev_open multiple 0 none ev_set ev_log endevent\n"
+                           "event ev_set updatevalues 1.5 cell_a text 1 2 endevent\n"
+                           "  event ev_log logvalues 0 cell_a endevent  \n"
+                           "event ev_copy copyvalues 0 cell_a cell_b endevent\n"};
+std::string const regionRun{"node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell\n"
+                            "node 1000 0 track_a track normal 100 1.435 0.2 20 10 0 1.5 vis\nevent1 ev_open\nendtrack\n"};
+
+// a package of a run of events and a run of a cell and a track; with records, of version 7, as a load which makes them writes it
+fs::path writeRecordsPackage(fs::path const &folder, bool const records) {
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(0, logicRun, false, "scenery/sample/map.scm");
+	package.runs.emplace_back(recordsRegion, regionRun, false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{folder / "map.0a0b0c0d.eu07"};
+	world_source_checks::Register();
+	world_source_record::MakeRecords(records);
+	auto const written{world_source::write(path.string(), package)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	return path;
+}
+
+std::size_t recordNamed(package_tool::Document const &document, std::string const &name) {
+	auto const &records{document.Records().Records()};
+	auto const found{std::ranges::find_if(records, [&name](package_tool::RecordEntry const &entry) { return entry.name == name; })};
+	REQUIRE(found != records.end());
+	return static_cast<std::size_t>(found - records.begin());
+}
+
+std::size_t fieldNamed(Record const &record, std::string_view const name) {
+	auto const *form{world_source_record::FormOf(record)};
+	REQUIRE(form != nullptr);
+	auto const found{std::ranges::find_if(form->fields, [name](world_source_record::Field const &field) { return field.name == name; })};
+	REQUIRE(found != form->fields.end());
+	return static_cast<std::size_t>(found - form->fields.begin());
+}
+
+std::vector<std::string> namesOf(package_tool::Document const &document, std::vector<std::size_t> const &records) {
+	std::vector<std::string> names;
+	for (auto const record : records)
+		names.push_back(document.Records().Records()[record].name);
+	return names;
+}
+
+char regionVersion(fs::path const &package) {
+	std::ifstream file{package / world_source::region_file_name(recordsRegion, true), std::ios::binary};
+	std::string bytes(9, '\0');
+	file.read(bytes.data(), 9);
+	return bytes[8];
+}
+
+} // namespace
+
+TEST_CASE("the records of a package are listed by their types, each with the bytes of its statement, what it names and who names it") {
+	RecordsScratch folder{"list"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto const &index{document.Records()};
+	CHECK(index.Unplaced().empty());
+	REQUIRE(index.Records().size() == 5);
+	CHECK(namesOf(document, index.Filter(0, "")) == std::vector<std::string>{"ev_open", "ev_set", "ev_log", "ev_copy", "cell_a"});
+	CHECK(namesOf(document, index.Filter(world_source_events::memory_cell_tag, "")) == std::vector<std::string>{"cell_a"});
+	CHECK(namesOf(document, index.Filter(0, "CELL_B")) == std::vector<std::string>{"ev_copy"});
+	CHECK(namesOf(document, index.Filter(0, "updatevalues")) == std::vector<std::string>{"ev_set"});
+	// the bytes of each: its lead (from the end of the statement ahead) and its statement
+	auto const &log{index.Records()[recordNamed(document, "ev_log")]};
+	CHECK(logicRun.substr(log.begin, log.end - log.begin) == "\n  event ev_log logvalues 0 cell_a endevent");
+	auto const &cell{index.Records()[recordNamed(document, "cell_a")]};
+	CHECK(cell.source == 1);
+	CHECK(regionRun.substr(cell.begin, cell.end - cell.begin) == "node -1 0 cell_a memcell 10 0 20 text 1 2 none endmemcell");
+	CHECK(package_tool::RecordKind(cell.record) == "memory cell");
+	CHECK(package_tool::RecordKind(log.record) == "event logvalues");
+	// who names it: the events by their fields, the track among the nodes of the texts
+	CHECK(namesOf(document, index.Referrers(recordNamed(document, "cell_a"))) == std::vector<std::string>{"ev_set", "ev_log", "ev_copy"});
+	CHECK(namesOf(document, index.Referrers(recordNamed(document, "ev_set"))) == std::vector<std::string>{"ev_open"});
+	CHECK(document.Events().Callers("ev_open").size() == 1);
+	CHECK(document.UnknownReferences(index.Records()[recordNamed(document, "ev_copy")].record).size() == 1);
+}
+
+TEST_CASE("records edited, added and deleted change the bytes of their statements alone, and the game reads them so") {
+	RecordsScratch folder{"edit"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	std::vector<std::string> warnings;
+
+	// refused, by the schema and by the game's reading: nothing changes
+	auto set{document.ShownRecord(recordNamed(document, "ev_set"))};
+	auto const delay{fieldNamed(set, "delay")};
+	auto wrong{set};
+	wrong.values[delay] = world_source_record::TextValue("soon");
+	CHECK(document.EditRecord(recordNamed(document, "ev_set"), wrong, warnings).find("isn't as its form has it") != std::string::npos);
+	wrong = set;
+	wrong.lead = "\n//$x 4\n";
+	CHECK(document.EditRecord(recordNamed(document, "ev_set"), wrong, warnings).find("mark of the runs") != std::string::npos);
+	CHECK_FALSE(document.Dirty());
+
+	// a field changed: the statement of the fields in place of its bytes, the rest of the run as it was
+	set.values[delay] = world_source_record::RealValue(3.0);
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_set"), set, warnings) == "");
+	CHECK(warnings.empty());
+	// a name the package hasn't: a warning, as it may be in another package
+	auto open{document.ShownRecord(recordNamed(document, "ev_open"))};
+	open.values[fieldNamed(open, "events")].groups.push_back({world_source_record::TextValue("ev_elsewhere"), world_source_record::WholeValue(0)});
+	REQUIRE(document.EditRecord(recordNamed(document, "ev_open"), open, warnings) == "");
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings[0].find("\"ev_elsewhere\"") != std::string::npos);
+
+	// a new record goes into the last run of the logic; one of a name there is a warning
+	auto cell{document.ShownRecord(recordNamed(document, "cell_a"))};
+	cell.values[fieldNamed(cell, "name")] = world_source_record::TextValue("cell_c");
+	cell.lead.clear();
+	std::size_t added{0};
+	warnings.clear();
+	REQUIRE(document.AddRecord(cell, warnings, added) == "");
+	CHECK(warnings.empty());
+	CHECK(added == recordNamed(document, "cell_c"));
+	REQUIRE(document.AddRecord(cell, warnings, added) == "");
+	CHECK(warnings.back().find("is there already") != std::string::npos);
+	REQUIRE(document.DeleteRecord(added) == "");
+	REQUIRE(document.DeleteRecord(recordNamed(document, "ev_log")) == "");
+	REQUIRE(document.Save() == "");
+
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text
+	      == "// the logic\n"
+	         "event ev_open multiple 0 none ev_set ev_log ev_elsewhere endevent\n"
+	         "event ev_set updatevalues 3 cell_a text 1 2 endevent  \n"
+	         "event ev_copy copyvalues 0 cell_a cell_b endevent\n");
+	CHECK(read.runs[1].text == regionRun + "node -1 0 cell_c memcell 10 0 20 text 1 2 none endmemcell\n");
+}
+
+TEST_CASE("a package of records (version 7) is edited and saved with its records") {
+	RecordsScratch folder{"version7"};
+	auto const path{writeRecordsPackage(folder.path, true)};
+	REQUIRE(regionVersion(path) == static_cast<char>(world_source_record::record_version));
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	CHECK(document.ReadOnly() == "");
+	auto cell{document.ShownRecord(recordNamed(document, "cell_a"))};
+	cell.values[fieldNamed(cell, "value 1")] = world_source_record::RealValue(7.25);
+	std::vector<std::string> warnings;
+	REQUIRE(document.EditRecord(recordNamed(document, "cell_a"), cell, warnings) == "");
+	REQUIRE(document.Save() == "");
+	CHECK(regionVersion(path) == static_cast<char>(world_source_record::record_version));
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[1].text.starts_with("node -1 0 cell_a memcell 10 0 20 text 7.25 2 none endmemcell\n"));
+	CHECK_FALSE(world_source_record::Making());
+}
+
+TEST_CASE("a slot of a prefab is a parameter or a text of words and parameters") {
+	using world_source_record::Parameter;
+	using world_source_record::TextTemplate;
+	CHECK_FALSE(package_tool::SlotOf("track_a").has_value());
+	CHECK_FALSE(package_tool::SlotOf("(px)").has_value());
+	REQUIRE(package_tool::SlotOf("(p3)").has_value());
+	CHECK(*package_tool::SlotOf("(p3)") == world_source_record::Scalar{Parameter{3}});
+	auto const made{package_tool::SlotOf("track_(p1)_(p12)")};
+	REQUIRE(made.has_value());
+	CHECK(*made == world_source_record::Scalar{TextTemplate{{std::string{"track_"}, Parameter{1}, std::string{"_"}, Parameter{12}}}});
+	CHECK(package_tool::SlotText(*made) == "track_(p1)_(p12)");
+}
+
+TEST_CASE("the instances of the templates of a package are listed with the parameters of their templates and the records they make") {
+	RecordsScratch folder{"prefabs"};
+	auto const scenery{folder.path / "scenery"};
+	fs::create_directories(scenery / "tpl");
+	std::ofstream{scenery / "tpl" / "cell.inc", std::ios::binary} << "// a cell\nnode -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\nevent (p1)_log logvalues 0 (p1) endevent\n";
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(0, std::string{"include tpl/cell.inc cell_x hello end\nevent ev_a multiple 0 none endevent\n"}, false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{scenery / "source" / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto const &prefabs{document.Prefabs()};
+	REQUIRE(prefabs.Instances().size() == 1);
+	auto const &instance{prefabs.Instances()[0]};
+	CHECK(instance.file == "tpl/cell.inc");
+	CHECK(instance.parameters == std::vector<std::string>{"cell_x", "hello"});
+	CHECK(package.runs[0].text.substr(instance.begin, instance.end - instance.begin) == "include tpl/cell.inc cell_x hello end");
+	auto const &info{prefabs.Template("tpl/cell.inc")};
+	REQUIRE(info.definition.has_value());
+	CHECK(info.from == "file");
+	REQUIRE(info.parameters.size() == 2);
+	CHECK(info.parameters[0].uses.size() == 2);
+	CHECK(info.parameters[1].uses == std::vector<std::string>{"node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell"});
+	auto const expanded{package_tool::Expanded(*info.definition, {"cell_y", "bye"})};
+	CHECK(expanded == "// a cell\nnode -1 0 cell_y memcell 0 0 0 bye 1 2 none endmemcell\nevent cell_y_log logvalues 0 cell_y endevent\n");
+	auto const pieces{world_source_record::RecordPieces(expanded)};
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) == 2);
+
+	CHECK(package_tool::DirectiveText("tpl/cell.inc", {"a b"}).empty());
+	CHECK(document.EditInstance(0, {"cell_z", "two words"}) != "");
+	REQUIRE(document.EditInstance(0, {"cell_z", "bye"}) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text == "include tpl/cell.inc cell_z bye end\nevent ev_a multiple 0 none endevent\n");
+}
+
+TEST_CASE("the views of the records and of the prefabs are drawn, and edit through their forms") {
+	RecordsScratch folder{"view"};
+	auto const path{writeRecordsPackage(folder.path, false)};
+	ImGui::CreateContext();
+	auto &io{ImGui::GetIO()};
+	io.IniFilename = nullptr;
+	io.DisplaySize = ImVec2{1280.f, 800.f};
+	io.DeltaTime = 1.f / 60.f;
+	unsigned char *pixels{nullptr};
+	auto width{0};
+	auto height{0};
+	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+	auto const frame{[](package_tool::Window &window) {
+		ImGui::NewFrame();
+		window.Draw();
+		ImGui::Render();
+		return ImGui::GetDrawData()->TotalVtxCount;
+	}};
+	package_tool::Window window;
+	window.Open(path / "package.eu07");
+	window.ShowRecords(true);
+	CHECK(frame(window) > 0);
+	auto &view{window.Records()};
+	view.SetType("memory cell");
+	CHECK(frame(window) > 0);
+	view.SetType("");
+	view.Select(window.CurrentDocument(), "ev_set");
+	view.ShowStatement(true);
+	CHECK(frame(window) > 0);
+	CHECK_FALSE(view.Pending());
+	auto document{window.CurrentDocument()};
+	auto &edited{view.Edited()};
+	edited.values[fieldNamed(edited, "delay")] = world_source_record::RealValue(4.0);
+	CHECK(view.Pending());
+	auto const applied{view.Apply(document)};
+	REQUIRE(applied.has_value());
+	CHECK_FALSE(applied->error);
+	CHECK(document.Records().Records()[recordNamed(document, "ev_set")].record.values[fieldNamed(edited, "delay")] == world_source_record::RealValue(4.0));
+	view.BeginNew();
+	CHECK(frame(window) > 0);
+	auto const deleted{[&view, &document]() {
+		view.Select(document, "ev_copy");
+		return view.Delete(document);
+	}()};
+	REQUIRE(deleted.has_value());
+	CHECK_FALSE(deleted->error);
+	window.ShowPrefabs(true);
+	CHECK(frame(window) > 0);
+	ImGui::DestroyContext();
+}
