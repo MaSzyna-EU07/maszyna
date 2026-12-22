@@ -113,10 +113,13 @@ sweep_node::state platform_by(std::vector<segment_data> const &Pieces, double co
 std::string curve_of(sweep_node const &Sweep, double const Every = 4.7) {
 	std::ostringstream text;
 	text << "length " << test::number(Sweep.length()) << " location " << text_of(Sweep.location()) << " range " << test::number(Sweep.start()) << " " << test::number(Sweep.end()) << "\n";
-	for (auto station{-6.3}; station < Sweep.length() + 7.0; station += Every) {
+	// added up rather than worked out from the number of the step, as the kept texts have the stations to the last digit
+	auto station{-6.3};
+	while (station < Sweep.length() + 7.0) {
 		auto const frame{Sweep.frame_at(station)};
 		text << "at " << test::number(station) << " widening " << text_of(frame.widening) << " cant " << text_of(frame.cant) << " setback " << test::number(Sweep.setback(frame)) << " rise "
 		     << test::number(Sweep.rise(frame)) << " distance " << test::number(Sweep.distance_at(station)) << "\n";
+		station += Every;
 	}
 	return text.str();
 }
@@ -487,7 +490,8 @@ TEST_CASE("sweep: on a curved body") {
 		state.step = 9.0;
 		sweep.define(state);
 		text += std::string{curved ? "on the body" : "on the plane"} + "\n" + text_of(sweep.create_shapes());
-		for (auto station{0.0}; station < sweep.length() + 2.0; station += 5.0) {
+		for (int step = 0; step * 5.0 < sweep.length() + 2.0; ++step) {
+			auto const station{step * 5.0};
 			auto const frame{sweep.frame_at(station)};
 			text += "at " + test::number(station) + " place " + text_of(frame.position) + " widening " + text_of(frame.widening) + " cant " + text_of(frame.cant) + "\n";
 		}
