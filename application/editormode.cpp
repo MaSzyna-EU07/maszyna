@@ -2671,20 +2671,21 @@ void editor_mode::render_terrain_files_panel()
     ImGui::TextDisabled("%s", STR_C("The terrain is written with the scenery (Ctrl+S)."));
 }
 
-void editor_mode::draw_terrain_overlay()
+struct editor_mode::terrain_pen
 {
-    if (false == m_streamer.active())
-        return;
-    screen_projection const projection;
-    auto *drawlist = ImGui::GetBackgroundDrawList();
-    // the cursor where a click would put the point: the ground along the ray through the cursor in this frame
-    glm::dvec3 cursor{Camera.Pos};
-    bool const hovering = false == ImGui::GetIO().WantCaptureMouse && cursor_on_ground(cursor);
-    auto const ground = [&](double const X, double const Z, double const Fallback) {
+    terrain_streamer const &streamer;
+    screen_projection projection;
+    ImDrawList *drawlist{ImGui::GetBackgroundDrawList()};
+
+    explicit terrain_pen(terrain_streamer const &Streamer) : streamer(Streamer) {}
+
+    double ground(double const X, double const Z, double const Fallback) const
+    {
         double height;
-        return m_streamer.height_at(X, Z, height) ? height : Fallback;
-    };
-    auto const polyline = [&](std::vector<glm::dvec3> const &Points, ImU32 const Color, bool const Closed, float const Thickness) {
+        return streamer.height_at(X, Z, height) ? height : Fallback;
+    }
+    void polyline(std::vector<glm::dvec3> const &Points, ImU32 const Color, bool const Closed, float const Thickness) const
+    {
         auto const count = Points.size();
         for (std::size_t i = 0; i + (Closed ? 0 : 1) < count; ++i)
         {
@@ -2693,60 +2694,22 @@ void editor_mode::draw_terrain_overlay()
             if (projection.project(Points[i], from) && projection.project(Points[(i + 1) % count], to))
                 drawlist->AddLine(from, to, Color, Thickness);
         }
-    };
-
-    // the brush aimed at the ground itself along the ray through the cursor
-    glm::dvec3 brushcentre = cursor;
-    bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre);
-    if (terrain_brush() && onground)
+    }
+    void dots(std::vector<glm::dvec3> const &Points, ImU32 const Color) const
     {
-        auto const circleCentre = brushcentre;
-        std::vector<glm::dvec3> circle;
-        for (int i = 0; i < 64; ++i)
+        for (auto const &point : Points)
         {
-            auto const angle = i * 2.0 * std::numbers::pi / 64.0;
-            auto const x = circleCentre.x + std::cos(angle) * m_terrain_brush_radius;
-            auto const z = circleCentre.z + std::sin(angle) * m_terrain_brush_radius;
-            circle.emplace_back(x, ground(x, z, circleCentre.y) + 0.1, z);
-        }
-        auto const color = m_terrain_tool == terrain_tool::paint     ? IM_COL32(120, 230, 120, 220)
-                           : m_terrain_tool == terrain_tool::grass   ? IM_COL32(170, 255, 90, 220)
-                           : m_terrain_tool == terrain_tool::holes   ? IM_COL32(255, 90, 90, 230)
-                           : m_terrain_tool == terrain_tool::smooth  ? IM_COL32(120, 200, 255, 220)
-                           : m_terrain_tool == terrain_tool::restore ? IM_COL32(230, 120, 230, 220)
-                                                                     : IM_COL32(255, 180, 80, 220);
-        polyline(circle, color, true, 2.0f);
-        if (m_terrain_tool == terrain_tool::level)
-        {
-            // the target: the rim of the brush at its height, joined with the ground, and the height by the cursor
-            auto const target = static_cast<double>(m_terrain_target);
-            std::vector<glm::dvec3> level;
-            for (auto const &point : circle)
-                level.emplace_back(point.x, target, point.z);
-            ImU32 const levelcolor = IM_COL32(255, 230, 90, 230);
-            polyline(level, levelcolor, true, 1.5f);
-            for (std::size_t i = 0; i < circle.size(); i += circle.size() / 8)
-            {
-                ImVec2 from;
-                ImVec2 to;
-                if (projection.project(circle[i], from) && projection.project(level[i], to))
-                    drawlist->AddLine(from, to, IM_COL32(255, 230, 90, 120), 1.0f);
-            }
-            ImVec2 label;
-            if (projection.project(glm::dvec3{circleCentre.x, target, circleCentre.z}, label))
-            {
-                double groundHeight{circleCentre.y};
-                m_streamer.height_at(circleCentre.x, circleCentre.z, groundHeight);
-                auto const text = format("%.2f m (%+.2f)", target, target - groundHeight);
-                drawlist->AddText(ImVec2(label.x + 12.0f, label.y - 8.0f), levelcolor, text.c_str());
-            }
+            ImVec2 dot;
+            if (projection.project(point, dot))
+                drawlist->AddCircleFilled(dot, 4.0f, Color);
         }
     }
     // outline of a chunk, laid over the ground
-    auto const chunk_outline = [&](heightmap::chunk_key const &Key, double const Fallback, ImU32 const Color, float const Thickness) {
+    void chunk_outline(heightmap::chunk_key const &Key, double const Fallback, ImU32 const Color, float const Thickness) const
+    {
         auto const low = heightmap::chunk_corner(Key);
         std::vector<glm::dvec3> square;
-        auto const edge = [&](glm::dvec2 const &From, glm::dvec2 const &To) {
+        auto const edge = [this, &square, Fallback](glm::dvec2 const &From, glm::dvec2 const &To) {
             for (int i = 0; i < 25; ++i)
             {
                 auto const point = From + (To - From) * (i / 25.0);
@@ -2759,37 +2722,109 @@ void editor_mode::draw_terrain_overlay()
         edge(low + glm::dvec2{size}, low + glm::dvec2{0.0, size});
         edge(low + glm::dvec2{0.0, size}, low);
         polyline(square, Color, true, Thickness);
-    };
+    }
+};
+
+ImU32 editor_mode::terrain_brush_colour(terrain_tool const Tool)
+{
+    switch (Tool)
+    {
+    case terrain_tool::paint:
+        return IM_COL32(120, 230, 120, 220);
+    case terrain_tool::grass:
+        return IM_COL32(170, 255, 90, 220);
+    case terrain_tool::holes:
+        return IM_COL32(255, 90, 90, 230);
+    case terrain_tool::smooth:
+        return IM_COL32(120, 200, 255, 220);
+    case terrain_tool::restore:
+        return IM_COL32(230, 120, 230, 220);
+    default:
+        return IM_COL32(255, 180, 80, 220);
+    }
+}
+
+void editor_mode::draw_terrain_level(terrain_pen const &Pen, std::vector<glm::dvec3> const &circle, glm::dvec3 const &circleCentre) const
+{
+    // the target: the rim of the brush at its height, joined with the ground, and the height by the cursor
+    auto const target = static_cast<double>(m_terrain_target);
+    std::vector<glm::dvec3> level;
+    for (auto const &point : circle)
+        level.emplace_back(point.x, target, point.z);
+    ImU32 const levelcolor = IM_COL32(255, 230, 90, 230);
+    Pen.polyline(level, levelcolor, true, 1.5f);
+    for (std::size_t i = 0; i < circle.size(); i += circle.size() / 8)
+    {
+        ImVec2 from;
+        ImVec2 to;
+        if (Pen.projection.project(circle[i], from) && Pen.projection.project(level[i], to))
+            Pen.drawlist->AddLine(from, to, IM_COL32(255, 230, 90, 120), 1.0f);
+    }
+    ImVec2 label;
+    if (Pen.projection.project(glm::dvec3{circleCentre.x, target, circleCentre.z}, label))
+    {
+        double groundHeight{circleCentre.y};
+        m_streamer.height_at(circleCentre.x, circleCentre.z, groundHeight);
+        auto const text = format("%.2f m (%+.2f)", target, target - groundHeight);
+        Pen.drawlist->AddText(ImVec2(label.x + 12.0f, label.y - 8.0f), levelcolor, text.c_str());
+    }
+}
+
+void editor_mode::draw_terrain_brush(terrain_pen const &Pen, glm::dvec3 const &circleCentre) const
+{
+    std::vector<glm::dvec3> circle;
+    for (int i = 0; i < 64; ++i)
+    {
+        auto const angle = i * 2.0 * std::numbers::pi / 64.0;
+        auto const x = circleCentre.x + std::cos(angle) * m_terrain_brush_radius;
+        auto const z = circleCentre.z + std::sin(angle) * m_terrain_brush_radius;
+        circle.emplace_back(x, Pen.ground(x, z, circleCentre.y) + 0.1, z);
+    }
+    Pen.polyline(circle, terrain_brush_colour(m_terrain_tool), true, 2.0f);
+    if (m_terrain_tool == terrain_tool::level)
+        draw_terrain_level(Pen, circle, circleCentre);
+}
+
+void editor_mode::draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 const &cursor, heightmap::chunk_key const &key) const
+{
+    ImVec2 label;
+    if (false == Pen.projection.project(cursor, label))
+        return;
+    auto const *chunk = m_streamer.terrain_at(cursor.x, cursor.z);
+    if (chunk == nullptr)
+        return;
+    auto const &data = chunk->data();
+    auto text = std::string(spacing_label(static_cast<float>(data.spacing())));
+    if (m_terrain_tool == terrain_tool::spacing)
+    {
+        if (data.paint > 0)
+            text += format(STR_C(", paint every %.2f m"), heightmap::chunk_size / data.paint);
+        if (m_terrain_selection.contains(key))
+            text += STR(" (selected)");
+    }
+    Pen.drawlist->AddText(ImVec2(label.x + 14.0f, label.y - 14.0f), IM_COL32(255, 255, 255, 230), text.c_str());
+}
+
+void editor_mode::draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const
+{
     if (m_terrain_tool == terrain_tool::spacing)
         for (auto const &key : m_terrain_selection)
-            chunk_outline(key, cursor.y, IM_COL32(90, 220, 255, 230), 3.0f);
+            Pen.chunk_outline(key, cursor.y, IM_COL32(90, 220, 255, 230), 3.0f);
     // the chunk chosen in the list of the chunks
     if (m_chunklist.open && m_chunklist.chosen)
-        chunk_outline(*m_chunklist.chosen, cursor.y, IM_COL32(255, 150, 40, 230), 3.0f);
+        Pen.chunk_outline(*m_chunklist.chosen, cursor.y, IM_COL32(255, 150, 40, 230), 3.0f);
     if ((m_terrain_tool == terrain_tool::chunks || m_terrain_tool == terrain_tool::spacing) && hovering)
     {
         auto const key = heightmap::chunk_at(cursor.x, cursor.z);
         auto const exists = m_streamer.exists(key);
-        chunk_outline(key, cursor.y, exists ? IM_COL32(255, 255, 255, 200) : IM_COL32(255, 230, 90, 200), 2.0f);
-        ImVec2 label;
-        if (exists && projection.project(cursor, label))
-        {
-            auto const *chunk = m_streamer.terrain_at(cursor.x, cursor.z);
-            if (chunk != nullptr)
-            {
-                auto const &data = chunk->data();
-                auto text = std::string(spacing_label(static_cast<float>(data.spacing())));
-                if (m_terrain_tool == terrain_tool::spacing)
-                {
-                    if (data.paint > 0)
-                        text += format(STR_C(", paint every %.2f m"), heightmap::chunk_size / data.paint);
-                    if (m_terrain_selection.count(key) != 0)
-                        text += STR(" (selected)");
-                }
-                drawlist->AddText(ImVec2(label.x + 14.0f, label.y - 14.0f), IM_COL32(255, 255, 255, 230), text.c_str());
-            }
-        }
+        Pen.chunk_outline(key, cursor.y, exists ? IM_COL32(255, 255, 255, 200) : IM_COL32(255, 230, 90, 200), 2.0f);
+        if (exists)
+            draw_terrain_chunk_label(Pen, cursor, key);
     }
+}
+
+void editor_mode::draw_terrain_water(terrain_pen const &Pen) const
+{
     // the bodies of water, and the one being outlined
     auto const &water = m_streamer.water();
     for (std::size_t i = 0; i < water.size(); ++i)
@@ -2797,60 +2832,80 @@ void editor_mode::draw_terrain_overlay()
         std::vector<glm::dvec3> outline;
         for (auto const &point : water[i].outline)
             outline.emplace_back(point.x, water[i].level, point.y);
-        polyline(outline, static_cast<int>(i) == m_water_selected ? IM_COL32(120, 200, 255, 255) : IM_COL32(60, 120, 220, 160), true, static_cast<int>(i) == m_water_selected ? 2.5f : 1.5f);
+        Pen.polyline(outline, static_cast<int>(i) == m_water_selected ? IM_COL32(120, 200, 255, 255) : IM_COL32(60, 120, 220, 160), true, static_cast<int>(i) == m_water_selected ? 2.5f : 1.5f);
     }
-    if ((m_terrain_tool == terrain_tool::fill || m_terrain_tool == terrain_tool::fields) && false == m_paint_outline.empty())
+}
+
+void editor_mode::draw_paint_outline(terrain_pen const &Pen) const
+{
+    if ((m_terrain_tool != terrain_tool::fill && m_terrain_tool != terrain_tool::fields) || m_paint_outline.empty())
+        return;
+    // laid over the ground, the edges followed every few metres
+    std::vector<glm::dvec3> outline;
+    auto const closed = m_paint_outline.size() >= 3;
+    for (std::size_t i = 0; i + (closed ? 0 : 1) < m_paint_outline.size(); ++i)
     {
-        // laid over the ground, the edges followed every few metres
-        std::vector<glm::dvec3> outline;
-        auto const closed = m_paint_outline.size() >= 3;
-        for (std::size_t i = 0; i + (closed ? 0 : 1) < m_paint_outline.size(); ++i)
+        auto const &from = m_paint_outline[i];
+        auto const &to = m_paint_outline[(i + 1) % m_paint_outline.size()];
+        auto const steps = std::clamp(static_cast<int>(glm::distance(glm::dvec2{from.x, from.z}, glm::dvec2{to.x, to.z}) / 4.0), 1, 200);
+        for (int k = 0; k < steps; ++k)
         {
-            auto const &from = m_paint_outline[i];
-            auto const &to = m_paint_outline[(i + 1) % m_paint_outline.size()];
-            auto const steps = std::clamp(static_cast<int>(glm::distance(glm::dvec2{from.x, from.z}, glm::dvec2{to.x, to.z}) / 4.0), 1, 200);
-            for (int k = 0; k < steps; ++k)
-            {
-                auto const point = from + (to - from) * (static_cast<double>(k) / steps);
-                outline.emplace_back(point.x, ground(point.x, point.z, point.y) + 0.15, point.z);
-            }
-        }
-        if (false == closed)
-            outline.push_back(m_paint_outline.back() + glm::dvec3{0.0, 0.15, 0.0});
-        polyline(outline, IM_COL32(250, 200, 90, 255), false, 2.0f);
-        for (auto const &point : m_paint_outline)
-        {
-            ImVec2 dot;
-            if (projection.project(point + glm::dvec3{0.0, 0.15, 0.0}, dot))
-                drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(250, 200, 90, 255));
+            auto const point = from + (to - from) * (static_cast<double>(k) / steps);
+            outline.emplace_back(point.x, Pen.ground(point.x, point.z, point.y) + 0.15, point.z);
         }
     }
-    if (grass_on_path() && false == m_grass_path_points.empty())
+    if (false == closed)
+        outline.push_back(m_paint_outline.back() + glm::dvec3{0.0, 0.15, 0.0});
+    Pen.polyline(outline, IM_COL32(250, 200, 90, 255), false, 2.0f);
+    for (auto const &point : m_paint_outline)
     {
-        std::vector<glm::dvec3> path;
-        for (auto const &point : m_grass_path_points)
-            path.emplace_back(point.x, ground(point.x, point.z, point.y) + 0.15, point.z);
-        polyline(path, IM_COL32(170, 255, 90, 255), false, 2.0f);
-        for (auto const &point : path)
-        {
-            ImVec2 dot;
-            if (projection.project(point, dot))
-                drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(170, 255, 90, 255));
-        }
+        ImVec2 dot;
+        if (Pen.projection.project(point + glm::dvec3{0.0, 0.15, 0.0}, dot))
+            Pen.drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(250, 200, 90, 255));
     }
-    if (m_terrain_tool == terrain_tool::water && false == m_water_points.empty())
-    {
-        std::vector<glm::dvec3> outline;
-        for (auto const &point : m_water_points)
-            outline.emplace_back(point.x, m_water_level, point.z);
-        polyline(outline, IM_COL32(120, 220, 255, 255), m_water_points.size() >= 3, 2.0f);
-        for (auto const &point : outline)
-        {
-            ImVec2 dot;
-            if (projection.project(point, dot))
-                drawlist->AddCircleFilled(dot, 4.0f, IM_COL32(120, 220, 255, 255));
-        }
-    }
+}
+
+void editor_mode::draw_grass_path(terrain_pen const &Pen) const
+{
+    if (false == grass_on_path() || m_grass_path_points.empty())
+        return;
+    std::vector<glm::dvec3> path;
+    for (auto const &point : m_grass_path_points)
+        path.emplace_back(point.x, Pen.ground(point.x, point.z, point.y) + 0.15, point.z);
+    Pen.polyline(path, IM_COL32(170, 255, 90, 255), false, 2.0f);
+    Pen.dots(path, IM_COL32(170, 255, 90, 255));
+}
+
+void editor_mode::draw_water_outline(terrain_pen const &Pen) const
+{
+    if (m_terrain_tool != terrain_tool::water || m_water_points.empty())
+        return;
+    std::vector<glm::dvec3> outline;
+    for (auto const &point : m_water_points)
+        outline.emplace_back(point.x, m_water_level, point.z);
+    Pen.polyline(outline, IM_COL32(120, 220, 255, 255), m_water_points.size() >= 3, 2.0f);
+    Pen.dots(outline, IM_COL32(120, 220, 255, 255));
+}
+
+void editor_mode::draw_terrain_overlay()
+{
+    if (false == m_streamer.active())
+        return;
+    terrain_pen const pen{m_streamer};
+    // the cursor where a click would put the point: the ground along the ray through the cursor in this frame
+    glm::dvec3 cursor{Camera.Pos};
+    bool const hovering = false == ImGui::GetIO().WantCaptureMouse && cursor_on_ground(cursor);
+
+    // the brush aimed at the ground itself along the ray through the cursor
+    glm::dvec3 brushcentre = cursor;
+    bool const onground = false == ImGui::GetIO().WantCaptureMouse && terrain_cursor(brushcentre);
+    if (terrain_brush() && onground)
+        draw_terrain_brush(pen, brushcentre);
+    draw_terrain_chunks(pen, cursor, hovering);
+    draw_terrain_water(pen);
+    draw_paint_outline(pen);
+    draw_grass_path(pen);
+    draw_water_outline(pen);
 }
 
 void editor_mode::load_orthophoto_settings()

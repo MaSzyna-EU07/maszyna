@@ -3766,6 +3766,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void tell_workspace();
 	// what follows the start of the frame: the catenary, the bindings and the templates looked for in the background
 	void prepare_scene();
+	// draws over the view: the projection, the list and the ground asked about, in editormode.cpp
+	struct terrain_pen;
+	static ImU32 terrain_brush_colour(terrain_tool const Tool);
+	void draw_terrain_brush(terrain_pen const &Pen, glm::dvec3 const &Centre) const;
+	void draw_terrain_level(terrain_pen const &Pen, std::vector<glm::dvec3> const &circle, glm::dvec3 const &circleCentre) const;
+	void draw_terrain_chunks(terrain_pen const &Pen, glm::dvec3 const &cursor, bool const hovering) const;
+	void draw_terrain_chunk_label(terrain_pen const &Pen, glm::dvec3 const &cursor, heightmap::chunk_key const &key) const;
+	void draw_terrain_water(terrain_pen const &Pen) const;
+	void draw_paint_outline(terrain_pen const &Pen) const;
+	void draw_grass_path(terrain_pen const &Pen) const;
+	void draw_water_outline(terrain_pen const &Pen) const;
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
