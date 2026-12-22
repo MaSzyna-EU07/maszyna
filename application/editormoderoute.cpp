@@ -1161,22 +1161,32 @@ void editor_mode::route_lay()
 	WriteLog("Editor: route design - " + route.status, logtype::generic);
 }
 
-// the switches of the chain are moved as a whole onto the designed line, the regular paths between them re-laid
-bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, TTrack *&Last)
+namespace
 {
-	auto &route{m_route};
-	auto const &result{route.result};
-	auto const name = [](TTrack const *Track) { return name_of(*Track); };
-	auto const plan = [](glm::dvec3 const &Vector) { return glm::normalize(plan_of(Vector)); };
-	struct placement
-	{
-		TTrack *track;
-		double from;
-		double length; // chainage along the new line
-		glm::dvec3 entry; // of the main track, where the chain comes in
-		double angle;
-	};
-	// chainages along the old line, the switches keep their distance from the nearer end of the chain
+
+// a switch of the line, where it goes along the new one
+struct SwitchPlacement
+{
+	TTrack *track;
+	double from;
+	double length; // chainage along the new line
+	glm::dvec3 entry; // of the main track, where the chain comes in
+	double angle;
+};
+
+// the new line cut at the switches and at the joints of the old paths
+struct LineIntervals
+{
+	void addPart(std::vector<double> const &inner, std::size_t const part, std::size_t const first, std::size_t const last);
+
+	std::vector<double> breaks;
+	std::vector<std::size_t> counts;
+	std::vector<std::pair<int, int>> owners; // of each interval: the part, -1 for none, and its path, -1 for any
+};
+
+// chainages of the switches along the old line, and its length; the switches keep their distance from the nearer end of the chain
+std::vector<double> switchStarts(editor_track::chain const &Chain, double &oldlength)
+{
 	double before{0.0};
 	std::vector<double> starts;
 	std::size_t next{0};
@@ -1190,9 +1200,15 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		if (i < Chain.tracks.size())
 			before += bezier{Chain.tracks[i]->m_paths.front()}.plan_length();
 	}
-	auto const oldlength{before};
-	std::vector<placement> placements;
-	std::vector<double> ends; // of the switches along the new line
+	oldlength = before;
+	return starts;
+}
+
+// returns: false, with the reason, when a switch doesn't fall on the designed line
+bool placeSwitches(editor_track::chain const &Chain, alignment::result const &result, std::vector<double> const &starts, double const oldlength, std::vector<SwitchPlacement> &placements, std::vector<double> &ends, std::string &error)
+{
+	auto const name = [](TTrack const *Track) { return name_of(*Track); };
+	auto const plan = [](glm::dvec3 const &Vector) { return glm::normalize(plan_of(Vector)); };
 	for (std::size_t k = 0; k < Chain.switches.size(); ++k)
 	{
 		auto const &passage{Chain.switches[k]};
@@ -1201,7 +1217,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		auto const from{starts[k] + length * 0.5 < oldlength * 0.5 ? starts[k] : result.length - (oldlength - starts[k])};
 		if (from < 0.0 || from + length > result.length || (false == ends.empty() && from < ends.back() - 0.01))
 		{
-			route.error = format(STR_C("The switch %s doesn't fit on the designed line"), name(passage.track).c_str());
+			error = format(STR_C("The switch %s doesn't fit on the designed line"), name(passage.track).c_str());
 			return false;
 		}
 		auto const entry{main.points[passage.forward ? segment_data::point::start : segment_data::point::end]};
@@ -1216,7 +1232,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		auto const departure{glm::distance(moved, plan_of(last.position))};
 		if (departure > 0.02)
 		{
-			route.error = format(STR_C("The switch %s would leave the designed line by %.2f m at its other end: it lies in a curve of the design. "
+			error = format(STR_C("The switch %s would leave the designed line by %.2f m at its other end: it lies in a curve of the design. "
 			                     "Move the vertices so that the switch falls on a straight"),
 			                     name(passage.track).c_str(), departure);
 			return false;
@@ -1225,13 +1241,32 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		ends.push_back(from);
 		ends.push_back(from + length);
 	}
-	// the regular parts between the switches, cut at the joints of their paths set square onto the new line where they follow one
-	// another along it, else one interval each; the switches taking the ones between
-	auto const parts{editor_track::chain_parts(Chain)};
-	std::vector<double> breaks;
-	std::vector<std::size_t> counts;
-	std::vector<std::pair<int, int>> owners; // of each interval: the part, -1 for none, and its path, -1 for any
-	std::size_t part{0};
+	return true;
+}
+
+void LineIntervals::addPart(std::vector<double> const &inner, std::size_t const part, std::size_t const first, std::size_t const last)
+{
+	if (last - first > 1 && inner.size() + 1 == last - first)
+		for (std::size_t j = 0; j < last - first; ++j)
+		{
+			if (j > 0)
+				breaks.push_back(inner[j - 1]);
+			counts.push_back(1);
+			owners.emplace_back(static_cast<int>(part), static_cast<int>(j));
+		}
+	else
+	{
+		counts.push_back(last - first);
+		owners.emplace_back(static_cast<int>(part), -1);
+	}
+}
+
+// the regular parts between the switches, cut at the joints of their paths set square onto the new line where they follow one
+// another along it, else one interval each; the switches taking the ones between
+LineIntervals cutLine(editor_track::chain const &Chain, alignment::result const &result, std::vector<editor_track::chain> const &parts, std::vector<double> const &ends, std::size_t &part)
+{
+	LineIntervals cut;
+	auto &[breaks, counts, owners]{cut};
 	for (std::size_t k = 0; k <= Chain.switches.size(); ++k)
 	{
 		auto const first{k == 0 ? std::size_t{0} : Chain.switches[k - 1].before};
@@ -1239,19 +1274,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		if (last > first && part < parts.size())
 		{
 			auto const inner{alignment::breaks_at(result, editor_track::chain_joints(parts[part]), k == 0 ? 0.0 : ends[2 * k - 1], k == Chain.switches.size() ? result.length : ends[2 * k])};
-			if (last - first > 1 && inner.size() + 1 == last - first)
-				for (std::size_t j = 0; j < last - first; ++j)
-				{
-					if (j > 0)
-						breaks.push_back(inner[j - 1]);
-					counts.push_back(1);
-					owners.emplace_back(static_cast<int>(part), static_cast<int>(j));
-				}
-			else
-			{
-				counts.push_back(last - first);
-				owners.emplace_back(static_cast<int>(part), -1);
-			}
+			cut.addPart(inner, part, first, last);
 			++part;
 		}
 		else
@@ -1267,15 +1290,13 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 			owners.emplace_back(-1, -1);
 		}
 	}
-	if (part != parts.size())
-	{
-		route.error = STR_C("The paths between the switches can't be read as a chain");
-		return false;
-	}
-	std::vector<std::size_t> intervals;
-	auto const pieces{alignment::pieces(result, route.design, 0, breaks, counts, &intervals)};
-	std::vector<std::vector<segment_data>> groups(parts.size());
-	std::vector<std::vector<std::size_t>> paths(parts.size()); // of each piece of a part, its path, where its joints cut the line
+	return cut;
+}
+
+// the pieces of each part of the line between the switches, paths: of each of them, its path, where its joints cut the line. returns:
+// false when a part has less pieces than paths
+bool groupPieces(std::vector<segment_data> const &pieces, std::vector<std::size_t> const &intervals, std::vector<std::pair<int, int>> const &owners, std::vector<editor_track::chain> const &parts, std::vector<std::vector<segment_data>> &groups, std::vector<std::vector<std::size_t>> &paths)
+{
 	for (std::size_t i = 0; i < pieces.size() && i < intervals.size(); ++i)
 		if (intervals[i] < owners.size() && owners[intervals[i]].first >= 0)
 		{
@@ -1286,35 +1307,70 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		}
 	for (std::size_t i = 0; i < parts.size(); ++i)
 		if (groups[i].size() < parts[i].tracks.size())
-		{
-			route.error = STR_C("The designed line between the switches is too short for the paths there");
 			return false;
-		}
+	return true;
+}
+
+void rememberState(TTrack *Track, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+{
+	if (std::none_of(States.begin(), States.end(), [&Track](auto const &Entry) { return Entry.first == Track; }))
+		States.emplace_back(Track, editor_track::capture(*Track));
+}
+
+void moveSwitch(SwitchPlacement const &place, editor_track::chain const &Chain, alignment::result const &result, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+{
+	auto joints{editor_track::joints(*place.track)};
+	std::erase_if(joints, [&Chain](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
+	rememberState(place.track, States);
+	std::vector changed{place.track};
+	for (auto const &joint : joints)
+	{
+		rememberState(joint.other, States);
+		if (std::find(changed.begin(), changed.end(), joint.other) == changed.end())
+			changed.push_back(joint.other);
+	}
+	// the heights stay, the paths between the switches keep theirs too
+	auto target{alignment::evaluate(result, place.from).position};
+	target.y = place.entry.y;
+	editor_track::place(*place.track, place.entry, target, place.angle);
+	editor_track::follow(*place.track, joints);
+	editor_track::commit(changed);
+}
+
+} // namespace
+
+// the switches of the chain are moved as a whole onto the designed line, the regular paths between them re-laid
+bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, TTrack *&Last)
+{
+	auto &route{m_route};
+	auto const &result{route.result};
+	double oldlength{0.0};
+	auto const starts{switchStarts(Chain, oldlength)};
+	std::vector<SwitchPlacement> placements;
+	std::vector<double> ends; // of the switches along the new line
+	if (false == placeSwitches(Chain, result, starts, oldlength, placements, ends, route.error))
+		return false;
+	auto const parts{editor_track::chain_parts(Chain)};
+	std::size_t part{0};
+	auto const cut{cutLine(Chain, result, parts, ends, part)};
+	if (part != parts.size())
+	{
+		route.error = STR_C("The paths between the switches can't be read as a chain");
+		return false;
+	}
+	std::vector<std::size_t> intervals;
+	auto const pieces{alignment::pieces(result, route.design, 0, cut.breaks, cut.counts, &intervals)};
+	std::vector<std::vector<segment_data>> groups(parts.size());
+	std::vector<std::vector<std::size_t>> paths(parts.size()); // of each piece of a part, its path, where its joints cut the line
+	if (false == groupPieces(pieces, intervals, cut.owners, parts, groups, paths))
+	{
+		route.error = STR_C("The designed line between the switches is too short for the paths there");
+		return false;
+	}
 
 	// all checked, the changes go in
-	auto const remember = [&](TTrack *Track) {
-		if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == Track; }))
-			States.emplace_back(Track, editor_track::capture(*Track));
-	};
 	for (auto const &place : placements)
-	{
-		auto joints{editor_track::joints(*place.track)};
-		std::erase_if(joints, [&](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
-		remember(place.track);
-		std::vector changed{place.track};
-		for (auto const &joint : joints)
-		{
-			remember(joint.other);
-			if (std::find(changed.begin(), changed.end(), joint.other) == changed.end())
-				changed.push_back(joint.other);
-		}
-		// the heights stay, the paths between the switches keep theirs too
-		auto target{alignment::evaluate(result, place.from).position};
-		target.y = place.entry.y;
-		editor_track::place(*place.track, place.entry, target, place.angle);
-		editor_track::follow(*place.track, joints);
-		editor_track::commit(changed);
-	}
+		moveSwitch(place, Chain, result, States);
 	for (std::size_t i = 0; i < parts.size(); ++i)
 	{
 		auto group{groups[i]};
