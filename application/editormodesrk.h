@@ -411,6 +411,8 @@ class srk_tool final : public editor_tool
 	// the signals placed where the station has none and the standing ones named, the circuits before the entry signals set too; one
 	// step of the history
 	void set_signals();
+	// what set_signals() works out step by step
+	struct signal_setting;
 	// the signals standing by the station, for the schematic
 	void survey_signals();
 	// the lengths of the station tracks, the signals given by them

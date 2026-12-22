@@ -3028,49 +3028,73 @@ void srk_tool::renumber_track(TTrack const &Track, std::string const &Number)
 	m_status = format(STR_C("Track %s is track %s now"), from.c_str(), to.c_str());
 }
 
-void srk_tool::set_signals()
+// the signals of the station being set: what set_signals() works out step by step, each step a function
+struct srk_tool::signal_setting
 {
-	begin_status();
-	auto const stem{stem_of_open()};
-	if (stem.empty())
+	struct cut
 	{
-		refuse(STR_C("Give the station its code first: the signals are named after it"));
-		return;
-	}
-	auto const &layout{*m_layout};
-	std::vector<station::numbered> tracks;
-	std::unordered_set<TTrack const *> inside;
-	if (false == station_tracks(tracks, inside))
-	{
-		refuse(STR_C("Set the track circuits first: the signals stand at their joints"));
-		return;
-	}
-	auto plan{station::signals(layout, tracks, [&](TTrack const &Track) { return inside.contains(&Track); })};
+		std::size_t signal{0};
+		TTrack *track{nullptr};
+		double parameter{0.0};
+		glm::dvec3 point{0.0};
+		bool outward{false};
+		std::vector<TTrack *> named; // between the station and the cut
+		std::vector<TTrack *> beyond; // out from the cut to the signal and on
+	};
+
+	srk_tool &tool;
+	std::string stem;
+	std::vector<station::signal> plan;
 	std::vector<standing_signal> standing;
-	m_signals.standing_signals(standing, true);
-	std::erase_if(standing, [&](standing_signal const &Signal) { return gap_to(layout, Signal.position) > 8.0; });
-	auto const full = [&](station::signal const &Signal) { return stem + ToLower(Signal.name); };
-	// the standing ones by their places, then by their names the ones moved away
-	std::vector match(plan.size(), -1);
-	std::vector<char> used(standing.size(), 0);
+	std::vector<int> match; // of each one planned, the standing one, -1 for none
+	std::vector<char> used; // the standing ones matched
+	std::vector<cut> cuts;
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	std::unordered_set<TTrack const *> captured;
+	std::vector<signal_order> placed;
+	std::vector<signal_rename> renamed;
+	std::vector<std::string> unfit; // the signals placed no template fits
+
+	std::string full(station::signal const &Signal) const { return stem + ToLower(Signal.name); }
+	void add_candidates(std::size_t const i, std::vector<std::tuple<double, std::size_t, std::size_t>> &candidates) const;
+	void match_standing();
+	bool plan_cut(std::size_t const i);
+	bool plan_cuts();
+	bool templates_there();
+	void cut_track(cut &entry);
+	void name_circuit(cut const &entry);
+	void order_signals();
+	std::vector<station::post> standing_posts();
+	void fit_lights();
+	void finish();
+};
+
+// the standing signals by the place of the planned one
+void srk_tool::signal_setting::add_candidates(std::size_t const i, std::vector<std::tuple<double, std::size_t, std::size_t>> &candidates) const
+{
+	auto const &planned{plan[i]};
+	glm::dvec2 const travel{glm::normalize(glm::dvec2{planned.travel.x, planned.travel.z} + glm::dvec2{1e-12, 0.0})};
+	auto const reach{planned.kind == station::signal::role::entry ? 400.0 : planned.kind == station::signal::role::exit ? 60.0 : 40.0};
+	for (std::size_t k = 0; k < standing.size(); ++k)
+	{
+		auto const &signal{standing[k]};
+		if ((signal.kind == "shunt") != (planned.kind == station::signal::role::shunting) || (signal.kind != "shunt" && signal.kind != "main") || glm::dot(travel_of(signal.yaw), travel) < 0.87)
+			continue;
+		glm::dvec2 const offset{signal.position.x - planned.point.x, signal.position.z - planned.point.z};
+		auto const along{glm::dot(offset, travel)};
+		auto const across{std::abs(offset.x * travel.y - offset.y * travel.x)};
+		if (std::abs(along) < reach && across < 3.0)
+			candidates.emplace_back(std::abs(along) + across * 10.0, i, k);
+	}
+}
+
+// the standing ones by their places, then by their names the ones moved away
+void srk_tool::signal_setting::match_standing()
+{
 	std::vector<std::tuple<double, std::size_t, std::size_t>> candidates;
 	for (std::size_t i = 0; i < plan.size(); ++i)
-	{
-		auto const &planned{plan[i]};
-		glm::dvec2 const travel{glm::normalize(glm::dvec2{planned.travel.x, planned.travel.z} + glm::dvec2{1e-12, 0.0})};
-		auto const reach{planned.kind == station::signal::role::entry ? 400.0 : planned.kind == station::signal::role::exit ? 60.0 : 40.0};
-		for (std::size_t k = 0; k < standing.size(); ++k)
-		{
-			auto const &signal{standing[k]};
-			if ((signal.kind == "shunt") != (planned.kind == station::signal::role::shunting) || (signal.kind != "shunt" && signal.kind != "main") || glm::dot(travel_of(signal.yaw), travel) < 0.87)
-				continue;
-			glm::dvec2 const offset{signal.position.x - planned.point.x, signal.position.z - planned.point.z};
-			auto const along{glm::dot(offset, travel)};
-			auto const across{std::abs(offset.x * travel.y - offset.y * travel.x)};
-			if (std::abs(along) < reach && across < 3.0)
-				candidates.emplace_back(std::abs(along) + across * 10.0, i, k);
-		}
-	}
+		add_candidates(i, candidates);
 	std::ranges::sort(candidates);
 	for (auto const &[score, i, k] : candidates)
 		if (match[i] < 0 && 0 == used[k])
@@ -3085,129 +3109,139 @@ void srk_tool::set_signals()
 				match[i] = static_cast<int>(k);
 				used[k] = 1;
 			}
-	// the circuits from the entry signals to the station: the line cut by each one, all of it checked before any is
-	struct cut
+}
+
+// the cut of the line at an entry signal; false, told why, when a track there can't be cut or changed
+bool srk_tool::signal_setting::plan_cut(std::size_t const i)
+{
+	auto const &planned{plan[i]};
+	if (planned.kind != station::signal::role::entry || planned.run.empty())
+		return true;
+	// the joint the trains pass the signal to, in from it towards the station
+	auto const run{station::run_line(planned)};
+	double gap{0.0};
+	auto const signal_at{station::distance_on(run, match[i] >= 0 ? standing[match[i]].position : planned.point, gap)};
+	auto const at{station::point_on(run, std::max(0.0, signal_at - station::signal_drop)).point};
+	cut entry;
+	entry.signal = i;
+	auto best{std::numeric_limits<double>::max()};
+	std::size_t nearest{0};
+	for (std::size_t k = 0; k < planned.run.size(); ++k)
 	{
-		std::size_t signal{0};
-		TTrack *track{nullptr};
-		double parameter{0.0};
-		glm::dvec3 point{0.0};
-		bool outward{false};
-		std::vector<TTrack *> named; // between the station and the cut
-		std::vector<TTrack *> beyond; // out from the cut to the signal and on
-	};
-	std::vector<cut> cuts;
+		auto const t{editor_track::nearest_parameter(*planned.run[k].first, at)};
+		auto const point{editor_track::point_at(*planned.run[k].first, t)};
+		if (auto const distance{glm::distance(glm::dvec2{point.x, point.z}, glm::dvec2{at.x, at.z})}; distance < best)
+		{
+			best = distance;
+			nearest = k;
+			entry.parameter = t;
+			entry.point = point;
+		}
+	}
+	for (std::size_t k = 0; k < nearest; ++k)
+		entry.named.push_back(planned.run[k].first);
+	for (std::size_t k = nearest + 1; k < planned.run.size(); ++k)
+		entry.beyond.push_back(planned.run[k].first);
+	entry.track = planned.run[nearest].first;
+	entry.outward = planned.run[nearest].second;
+	auto const &ends{entry.track->m_paths.front().points};
+	auto const to_start{glm::distance(entry.point, ends[segment_data::point::start])};
+	auto const to_end{glm::distance(entry.point, ends[segment_data::point::end])};
+	std::string reason;
+	if (std::min(to_start, to_end) <= 0.3)
+	{
+		// at an end already
+		((to_end < to_start) == entry.outward ? entry.named : entry.beyond).push_back(entry.track);
+		entry.track = nullptr;
+	}
+	else if (false == editor_track::can_edit_geometry(*entry.track, reason))
+	{
+		tool.refuse(format(STR_C("%s can't be cut: %s"), name_of(*entry.track).c_str(), reason.c_str()));
+		return false;
+	}
+	for (auto *part : entry.named)
+		if (false == scene::Layers.editable(part, &reason))
+		{
+			tool.refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
+			return false;
+		}
+	cuts.push_back(std::move(entry));
+	return true;
+}
+
+// the circuits from the entry signals to the station: the line cut by each one, all of it checked before any is
+bool srk_tool::signal_setting::plan_cuts()
+{
 	for (std::size_t i = 0; i < plan.size(); ++i)
+		if (false == plan_cut(i))
+			return false;
+	return true;
+}
+
+// a template for each signal placed, before any track is cut for them
+bool srk_tool::signal_setting::templates_there()
+{
+	std::vector<signal_order> wanted;
+	for (std::size_t i = 0; i < plan.size(); ++i)
+		if (match[i] < 0)
+		{
+			wanted.emplace_back();
+			wanted.back().kind = plan[i].kind == station::signal::role::shunting ? "shunt" : "main";
+		}
+	if (auto const missing{tool.m_signals.signal_templates_missing(wanted)}; false == missing.empty())
 	{
-		auto const &planned{plan[i]};
-		if (planned.kind != station::signal::role::entry || planned.run.empty())
+		tool.refuse(format(STR_C("The signals couldn't be placed: %s"), missing.c_str()));
+		return false;
+	}
+	return true;
+}
+
+void srk_tool::signal_setting::cut_track(cut &entry)
+{
+	auto &planned{plan[entry.signal]};
+	if (entry.track != nullptr)
+	{
+		captured.insert(entry.track);
+		states.emplace_back(entry.track, editor_track::capture(*entry.track));
+		if (auto *piece{editor_track::split_path(*entry.track, entry.parameter)})
+		{
+			created.push_back(piece);
+			captured.insert(piece);
+			entry.named.push_back(entry.outward ? entry.track : piece);
+			entry.beyond.push_back(entry.outward ? piece : entry.track);
+			if (planned.track == entry.track)
+				planned.track = entry.outward ? piece : entry.track;
+		}
+	}
+}
+
+// the circuit from the entry signal to the station named after it
+void srk_tool::signal_setting::name_circuit(cut const &entry)
+{
+	auto const &planned{plan[entry.signal]};
+	auto const name{stem + "it" + ToLower(planned.name)};
+	for (auto *part : entry.named)
+	{
+		if (part->Isolated.size() == 1 && part->Isolated.front()->asName == name)
 			continue;
-		// the joint the trains pass the signal to, in from it towards the station
-		auto const run{station::run_line(planned)};
-		double gap{0.0};
-		auto const signal_at{station::distance_on(run, match[i] >= 0 ? standing[match[i]].position : planned.point, gap)};
-		auto const at{station::point_on(run, std::max(0.0, signal_at - station::signal_drop)).point};
-		cut entry;
-		entry.signal = i;
-		auto best{std::numeric_limits<double>::max()};
-		std::size_t nearest{0};
-		for (std::size_t k = 0; k < planned.run.size(); ++k)
-		{
-			auto const t{editor_track::nearest_parameter(*planned.run[k].first, at)};
-			auto const point{editor_track::point_at(*planned.run[k].first, t)};
-			if (auto const distance{glm::distance(glm::dvec2{point.x, point.z}, glm::dvec2{at.x, at.z})}; distance < best)
-			{
-				best = distance;
-				nearest = k;
-				entry.parameter = t;
-				entry.point = point;
-			}
-		}
-		for (std::size_t k = 0; k < nearest; ++k)
-			entry.named.push_back(planned.run[k].first);
-		for (std::size_t k = nearest + 1; k < planned.run.size(); ++k)
-			entry.beyond.push_back(planned.run[k].first);
-		entry.track = planned.run[nearest].first;
-		entry.outward = planned.run[nearest].second;
-		auto const &ends{entry.track->m_paths.front().points};
-		auto const to_start{glm::distance(entry.point, ends[segment_data::point::start])};
-		auto const to_end{glm::distance(entry.point, ends[segment_data::point::end])};
-		std::string reason;
-		if (std::min(to_start, to_end) <= 0.3)
-		{
-			// at an end already
-			((to_end < to_start) == entry.outward ? entry.named : entry.beyond).push_back(entry.track);
-			entry.track = nullptr;
-		}
-		else if (false == editor_track::can_edit_geometry(*entry.track, reason))
-		{
-			refuse(format(STR_C("%s can't be cut: %s"), name_of(*entry.track).c_str(), reason.c_str()));
-			return;
-		}
-		for (auto *part : entry.named)
-			if (false == scene::Layers.editable(part, &reason))
-			{
-				refuse(format(STR_C("%s can't be changed: %s"), name_of(*part).c_str(), reason.c_str()));
-				return;
-			}
-		cuts.push_back(std::move(entry));
+		if (captured.insert(part).second)
+			states.emplace_back(part, editor_track::capture(*part));
+		editor_track::isolated(*part, {name});
 	}
-	// a template for each signal placed, before any track is cut for them
+	// out of the circuit beyond its joint, where an earlier one ended at the signal
+	for (auto *part : entry.beyond)
 	{
-		std::vector<signal_order> wanted;
-		for (std::size_t i = 0; i < plan.size(); ++i)
-			if (match[i] < 0)
-			{
-				wanted.emplace_back();
-				wanted.back().kind = plan[i].kind == station::signal::role::shunting ? "shunt" : "main";
-			}
-		if (auto const missing{m_signals.signal_templates_missing(wanted)}; false == missing.empty())
-		{
-			refuse(format(STR_C("The signals couldn't be placed: %s"), missing.c_str()));
-			return;
-		}
+		if (part->Isolated.size() != 1 || ToLower(part->Isolated.front()->asName) != name)
+			continue;
+		if (captured.insert(part).second)
+			states.emplace_back(part, editor_track::capture(*part));
+		editor_track::isolated(*part, {});
 	}
-	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::vector<TTrack *> created;
-	std::unordered_set<TTrack const *> captured;
-	for (auto &entry : cuts)
-	{
-		auto &planned{plan[entry.signal]};
-		if (entry.track != nullptr)
-		{
-			captured.insert(entry.track);
-			before.emplace_back(entry.track, editor_track::capture(*entry.track));
-			if (auto *piece{editor_track::split_path(*entry.track, entry.parameter)})
-			{
-				created.push_back(piece);
-				captured.insert(piece);
-				entry.named.push_back(entry.outward ? entry.track : piece);
-				entry.beyond.push_back(entry.outward ? piece : entry.track);
-				if (planned.track == entry.track)
-					planned.track = entry.outward ? piece : entry.track;
-			}
-		}
-		auto const name{stem + "it" + ToLower(planned.name)};
-		for (auto *part : entry.named)
-		{
-			if (part->Isolated.size() == 1 && part->Isolated.front()->asName == name)
-				continue;
-			if (captured.insert(part).second)
-				before.emplace_back(part, editor_track::capture(*part));
-			editor_track::isolated(*part, {name});
-		}
-		// out of the circuit beyond its joint, where an earlier one ended at the signal
-		for (auto *part : entry.beyond)
-		{
-			if (part->Isolated.size() != 1 || ToLower(part->Isolated.front()->asName) != name)
-				continue;
-			if (captured.insert(part).second)
-				before.emplace_back(part, editor_track::capture(*part));
-			editor_track::isolated(*part, {});
-		}
-	}
-	std::vector<signal_order> placed;
-	std::vector<signal_rename> renamed;
+}
+
+// the signals to be placed and renamed
+void srk_tool::signal_setting::order_signals()
+{
 	for (std::size_t i = 0; i < plan.size(); ++i)
 	{
 		auto const &planned{plan[i]};
@@ -3232,24 +3266,28 @@ void srk_tool::set_signals()
 	for (std::size_t k = 0; k < standing.size(); ++k)
 		if (0 == used[k] && std::any_of(plan.begin(), plan.end(), [&](station::signal const &Signal) { return full(Signal) == ToLower(standing[k].name); }))
 			renamed.emplace_back(signal_rename{standing[k].instance, ToLower(standing[k].name) + "_old", std::string{"0_nothing"}}); // a plate of no text: one left for removal
-	if (placed.empty() && renamed.empty() && before.empty() && created.empty())
-	{
-		m_status = STR_C("The signals are set already");
-		return;
-	}
-	// the lights of the main signals placed after the routes of their trains, to the signals standing and to these
-	std::vector<std::string> unfit;
+}
+
+std::vector<station::post> srk_tool::signal_setting::standing_posts()
+{
+	std::vector<standing_signal> everywhere;
+	tool.m_signals.standing_signals(everywhere, true);
+	std::vector<station::post> posts;
+	for (auto const &signal : everywhere)
+		if (auto const post{post_of(signal)}; post.track != nullptr)
+			posts.push_back(post);
+	return posts;
+}
+
+// the lights of the main signals placed after the routes of their trains, to the signals standing and to these
+void srk_tool::signal_setting::fit_lights()
+{
 	std::vector<signal_head> heads;
-	m_signals.signal_heads(heads, true);
+	tool.m_signals.signal_heads(heads, true);
 	auto const chosen{std::find_if(heads.begin(), heads.end(), [](signal_head const &Head) { return Head.kind == "main" && Head.chosen; })};
 	if (chosen != heads.end())
 	{
-		std::vector<standing_signal> everywhere;
-		m_signals.standing_signals(everywhere, true);
-		std::vector<station::post> posts;
-		for (auto const &signal : everywhere)
-			if (auto const post{post_of(signal)}; post.track != nullptr)
-				posts.push_back(post);
+		auto posts{standing_posts()};
 		std::vector<std::size_t> from;
 		for (auto const &order : placed)
 		{
@@ -3257,34 +3295,79 @@ void srk_tool::set_signals()
 				from.push_back(posts.size());
 			posts.emplace_back(station::post{order.track, order.facing, order.point, order.kind == "shunt" ? station::signal::role::shunting : station::signal::role::entry});
 		}
-		auto const found{station::routes(posts, from, route_reach(braking_of_open()))};
-		auto const line{speed_of_open()};
+		auto const found{station::routes(posts, from, route_reach(tool.braking_of_open()))};
+		auto const line{tool.speed_of_open()};
 		std::size_t next{0};
 		for (auto &order : placed)
 		{
 			if (order.kind != "main")
 				continue;
-			auto const need{need_of(found[next++], true, line, braking_of_open())};
+			auto const need{need_of(found[next++], true, line, tool.braking_of_open())};
 			if (auto const best{best_head(heads, "main", chosen->mount, chosen->name, 0, need, chosen->arms > 0)}; best >= 0)
 				order.file = heads[best].file;
 			else
 				unfit.push_back(signal_shown(order.name, stem));
 		}
 	}
+}
+
+void srk_tool::signal_setting::finish()
+{
 	std::string error;
-	auto const touched{false == before.empty() || false == created.empty()};
-	auto const count{m_signals.signal_batch({placed, renamed, {}, {}, {}}, std::move(before), std::move(created), error)};
+	auto const touched{false == states.empty() || false == created.empty()};
+	auto const count{tool.m_signals.signal_batch({placed, renamed, {}, {}, {}}, std::move(states), std::move(created), error)};
 	if (false == error.empty())
-		refuse(format(STR_C("The signals couldn't be placed: %s"), error.c_str()) + (touched ? ". " + STR("Ctrl+Z takes back the tracks cut") : std::string{}));
+		tool.refuse(format(STR_C("The signals couldn't be placed: %s"), error.c_str()) + (touched ? ". " + STR("Ctrl+Z takes back the tracks cut") : std::string{}));
 	else
-		m_status = format(STR_P("%zu signal placed", "%zu signals placed", count), count) + ", " + format(STR_P("%zu renamed", "%zu renamed", renamed.size()), renamed.size());
+		tool.m_status = format(STR_P("%zu signal placed", "%zu signals placed", count), count) + ", " + format(STR_P("%zu renamed", "%zu renamed", renamed.size()), renamed.size());
 	if (false == unfit.empty())
 	{
 		std::string names;
 		for (auto const &name : unfit)
 			names += (names.empty() ? "" : ", ") + name;
-		m_status += "\n" + format(STR_C("No template has what %s need, they got the one chosen in Templates: see Signal heads"), names.c_str());
+		tool.m_status += "\n" + format(STR_C("No template has what %s need, they got the one chosen in Templates: see Signal heads"), names.c_str());
 	}
+}
+
+void srk_tool::set_signals()
+{
+	begin_status();
+	auto const stem{stem_of_open()};
+	if (stem.empty())
+	{
+		refuse(STR_C("Give the station its code first: the signals are named after it"));
+		return;
+	}
+	auto const &layout{*m_layout};
+	std::vector<station::numbered> tracks;
+	std::unordered_set<TTrack const *> inside;
+	if (false == station_tracks(tracks, inside))
+	{
+		refuse(STR_C("Set the track circuits first: the signals stand at their joints"));
+		return;
+	}
+	signal_setting work{*this, stem};
+	work.plan = station::signals(layout, tracks, [&inside](TTrack const &Track) { return inside.contains(&Track); });
+	m_signals.standing_signals(work.standing, true);
+	std::erase_if(work.standing, [&layout](standing_signal const &Signal) { return gap_to(layout, Signal.position) > 8.0; });
+	work.match.assign(work.plan.size(), -1);
+	work.used.assign(work.standing.size(), 0);
+	work.match_standing();
+	if (false == work.plan_cuts() || false == work.templates_there())
+		return;
+	for (auto &entry : work.cuts)
+	{
+		work.cut_track(entry);
+		work.name_circuit(entry);
+	}
+	work.order_signals();
+	if (work.placed.empty() && work.renamed.empty() && work.states.empty() && work.created.empty())
+	{
+		m_status = STR_C("The signals are set already");
+		return;
+	}
+	work.fit_lights();
+	work.finish();
 }
 
 bool srk_tool::lines_of_open(std::vector<standing_signal> const &Standing, std::vector<station::line> &Lines, std::vector<station::signal> &Entries, std::vector<std::size_t> &Owners, std::string &Problem) const
