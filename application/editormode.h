@@ -3664,6 +3664,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved);
 	// the indicators under the lights from Place on, Heads the highest first, a place down each
 	bool signal_indicators_down(std::vector<standing_template const *> const &Heads, std::size_t const Place, glm::dmat3 const &Frame, include_directives &Moved);
+	// the indicator of the signal at Index in its list stands under the lights
+	bool signal_indicator_head(signal_standing const &Found, std::size_t const Index) const;
+	static void signal_indicator_tooltip(signal_standing const &Found, standing_template const &Mark, indicator_template const &Item);
+	// the arrows of an indicator under the lights. returns: the index of the one it is to change places with, none if not clicked
+	std::optional<std::size_t> render_signal_indicator_order(signal_standing const &Found, std::size_t const Index) const;
+	// the list of the indicators to put on a signal: the one picked, nullptr for none
+	indicator_template const *signal_indicator_combo() const;
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

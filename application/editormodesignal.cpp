@@ -1846,6 +1846,66 @@ void editor_mode::signal_indicators_follow(signal_standing const &Standing, glm:
 	}
 }
 
+bool editor_mode::signal_indicator_head(signal_standing const &Found, std::size_t const Index) const
+{
+	auto const *other{indicator_template_of(Found.indicators[Index].file)};
+	return other != nullptr && other->place == "head";
+}
+
+void editor_mode::signal_indicator_tooltip(signal_standing const &Found, standing_template const &Mark, indicator_template const &Item)
+{
+	std::string events;
+	for (auto const &[shown, event] : Item.events)
+		events += "\n" + shown + ": " + Found.name + "_" + event;
+	ImGui::SetTooltip("%s\n%s%s", Mark.file.c_str(), Item.description.c_str(), events.c_str());
+}
+
+std::optional<std::size_t> editor_mode::render_signal_indicator_order(signal_standing const &Found, std::size_t const Index) const
+{
+	std::optional<std::size_t> swap;
+	if (signal_indicator_head(Found, Index))
+	{
+		ImGui::SameLine();
+		ImGui::BeginDisabled(Index == 0 || false == signal_indicator_head(Found, Index - 1));
+		if (ImGui::ArrowButton("##up", ImGuiDir_Up))
+			swap = Index - 1;
+		ImGui::EndDisabled();
+		item_tooltip("Up: it changes places with the indicator above it. One step of undo");
+		ImGui::SameLine();
+		ImGui::BeginDisabled(Index + 1 >= Found.indicators.size() || false == signal_indicator_head(Found, Index + 1));
+		if (ImGui::ArrowButton("##down", ImGuiDir_Down))
+			swap = Index + 1;
+		ImGui::EndDisabled();
+		item_tooltip("Down: it changes places with the indicator below it. One step of undo");
+	}
+	return swap;
+}
+
+editor_mode::indicator_template const *editor_mode::signal_indicator_combo() const
+{
+	ImGui::SetNextItemWidth(-1.0f);
+	indicator_template const *chosen{nullptr};
+	if (ImGui::BeginCombo("##indicator", STR_C("Add an indicator...")))
+	{
+		std::string sign;
+		for (auto const &item : m_signal.indicators)
+		{
+			if (item.sign != sign)
+			{
+				sign = item.sign;
+				ImGui::SeparatorText(sign.c_str());
+			}
+			if (ImGui::Selectable((item.name + "##" + item.file).c_str(), false))
+				chosen = &item;
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%s\n%s", item.file.c_str(), item.description.c_str());
+		}
+		ImGui::EndCombo();
+	}
+	item_tooltip("An indicator of the scenery templates described as one, named after the signal: a lit one under its lights in its place by Ie-117 (from the top W21, W24, W20, W19, W26, the others below them), a plate at its foot. It moves with the signal");
+	return chosen;
+}
+
 bool editor_mode::render_signal_indicators(signal_standing const &Found)
 {
 	auto const &tool{m_signal};
@@ -1861,34 +1921,10 @@ bool editor_mode::render_signal_indicators(signal_standing const &Found)
 		ImGui::SameLine();
 		ImGui::TextUnformatted(item != nullptr ? item->name.c_str() : mark.file.c_str());
 		if (item != nullptr && ImGui::IsItemHovered())
-		{
-			std::string events;
-			for (auto const &[shown, event] : item->events)
-				events += "\n" + shown + ": " + Found.name + "_" + event;
-			ImGui::SetTooltip("%s\n%s%s", mark.file.c_str(), item->description.c_str(), events.c_str());
-		}
+			signal_indicator_tooltip(Found, mark, *item);
 		// the ones under the lights, one above another: each changes places with the one above or below it
-		auto const head = [&](std::size_t const Index) {
-			auto const *other{indicator_template_of(Found.indicators[Index].file)};
-			return other != nullptr && other->place == "head";
-		};
 		auto const index{static_cast<std::size_t>(&mark - Found.indicators.data())};
-		std::optional<std::size_t> swap;
-		if (head(index))
-		{
-			ImGui::SameLine();
-			ImGui::BeginDisabled(index == 0 || false == head(index - 1));
-			if (ImGui::ArrowButton("##up", ImGuiDir_Up))
-				swap = index - 1;
-			ImGui::EndDisabled();
-			item_tooltip("Up: it changes places with the indicator above it. One step of undo");
-			ImGui::SameLine();
-			ImGui::BeginDisabled(index + 1 >= Found.indicators.size() || false == head(index + 1));
-			if (ImGui::ArrowButton("##down", ImGuiDir_Down))
-				swap = index + 1;
-			ImGui::EndDisabled();
-			item_tooltip("Down: it changes places with the indicator below it. One step of undo");
-		}
+		auto const swap{render_signal_indicator_order(Found, index)};
 		ImGui::SameLine();
 		auto const drop{ImGui::SmallButton(STR_C("Remove"))};
 		item_tooltip("Takes this indicator off the signal. Ctrl+Z brings it back");
@@ -1898,26 +1934,7 @@ bool editor_mode::render_signal_indicators(signal_standing const &Found)
 		if (drop)
 			return signal_indicator_remove(mark.instance);
 	}
-	ImGui::SetNextItemWidth(-1.0f);
-	indicator_template const *chosen{nullptr};
-	if (ImGui::BeginCombo("##indicator", STR_C("Add an indicator...")))
-	{
-		std::string sign;
-		for (auto const &item : tool.indicators)
-		{
-			if (item.sign != sign)
-			{
-				sign = item.sign;
-				ImGui::SeparatorText(sign.c_str());
-			}
-			if (ImGui::Selectable((item.name + "##" + item.file).c_str(), false))
-				chosen = &item;
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s\n%s", item.file.c_str(), item.description.c_str());
-		}
-		ImGui::EndCombo();
-	}
-	item_tooltip("An indicator of the scenery templates described as one, named after the signal: a lit one under its lights in its place by Ie-117 (from the top W21, W24, W20, W19, W26, the others below them), a plate at its foot. It moves with the signal");
+	auto const *chosen{signal_indicator_combo()};
 	return chosen != nullptr && signal_indicator_add(Found, *chosen);
 }
 
