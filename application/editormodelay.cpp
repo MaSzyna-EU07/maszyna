@@ -1149,134 +1149,135 @@ bool editor_mode::track_wheel(double const Offset)
 	return true;
 }
 
-std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const &Points, std::vector<lay_mode> const &Modes, editor_track::snap_target const &End, double &Length, std::string &Error,
-                                                  lay_line_plan *Plan) const
+// the track from the free end the laying started at, or from a point, straight to a free end
+std::vector<segment_data> editor_mode::lay_to_free_end(std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, double &Length, std::string &Error) const
 {
 	auto const &tool{m_lay};
-	Length = 0.0;
-	m_eased_last.reset();
-	if (Points.size() < 2)
-		return {};
 	auto const unknown{std::numeric_limits<double>::quiet_NaN()};
-	if (Points.size() == 2 && End.track != nullptr)
+	// two free ends: the curve between them is the one the join finds
+	if (tool.start.track != nullptr)
 	{
-		// two free ends: the curve between them is the one the join finds
-		if (tool.start.track != nullptr)
+		auto const leaving{-plan_of(tool.start.direction)};
+		if (glm::length(leaving) < 1e-6)
 		{
-			auto const leaving{-plan_of(tool.start.direction)};
-			if (glm::length(leaving) < 1e-6)
-			{
-				Error = STR_C("Two points lie on one another");
-				return {};
-			}
-			return join_pieces(tool.start.track, tool.start.point, Points[0], glm::normalize(leaving), End, Length, Error);
+			Error = STR_C("Two points lie on one another");
+			return {};
 		}
-		// from a point to a free end: the shape of the layout laid back from the end
-		m_join_last = {};
-		std::vector<segment_data> pieces;
-		if (glm::length(plan_of(End.direction)) > 1e-6)
-		{
-			auto const eased{eased_layout(End.track, End.position, glm::normalize(-plan_of(End.direction)), Points[0], tool.radius)};
-			auto const laid{eased.has_value() && false == eased->pieces.empty()};
-			auto const back{laid ? eased->pieces : editor_track::layout_pieces(m_track_layout, End.position, glm::normalize(-plan_of(End.direction)), -grade_of(End.direction), Points[0], tool.radius)};
-			for (auto piece{back.rbegin()}; piece != back.rend(); ++piece)
-				pieces.push_back(reversed(*piece));
-			Error = laid ? narrowed(m_track_layout, tool.radius, eased->radius) : narrowed(pieces, m_track_layout, tool.radius);
-			follow_ground(pieces, Points[0].y, unknown, End.position.y, grade_of(End.direction), End.track);
-		}
-		for (auto const &piece : pieces)
-			Length += bezier{piece}.plan_length();
-		if (pieces.empty())
-			Error = STR_C("The track can't be laid through these points");
-		lead_cant(pieces, editor_track::joint_roll(*End.track, End.point), laying_norms().gauge, false);
-		return pieces;
+		return join_pieces(tool.start.track, tool.start.point, Points[0], glm::normalize(leaving), End, Length, Error);
 	}
+	// from a point to a free end: the shape of the layout laid back from the end
 	m_join_last = {};
-	lay_line_plan plan;
-	if (false == lay_line(Points, Modes, End, plan, Error))
-		return {};
-	auto const &design{plan.design};
-	auto const &shape{plan.shape};
-	Error = lines_of(shape.warnings);
-	auto const count = [&](alignment::result const &Shape, alignment::design const &Design) {
-		return std::max(alignment::minimum_pieces(Shape, Design), static_cast<std::size_t>(std::ceil(Shape.length / std::max(5.0, tool.piece_length))));
-	};
 	std::vector<segment_data> pieces;
-	// the curvature of the track laid has to go on from the one of the plain track it joins, a jump gets a transition curve between them
-	auto const grade{(Points.back().y - Points.front().y) / std::max(1.0, plan_distance(Points.front(), Points.back()))};
-	// out of the curve of a plain track a line which doesn't go on with it begins by a transition; at the end of the diverging track of a
-	// switch it goes on with the curve of the switch or begins with a straight right there, as lay_line decided, never eased
-	auto const eased = [&](editor_track::snap_target const &Joint, double const Chainage, double const Sign) {
-		if (Joint.track == nullptr || Joint.track->eType != tt_Normal)
-			return editor_track::easing{};
-		auto result{editor_track::ease_out_of(*Joint.track, Joint.position, grade * Sign, design.speed, design.norms)};
-		auto const own{Sign * curvature_at(shape, Chainage)};
-		if (std::abs(own - result.curvature) <= 0.05 * std::abs(result.curvature))
-			result.pieces.clear();
-		return result;
-	};
-	auto const in{eased(tool.start, 0.0, 1.0)};
-	auto const out{eased(End, shape.length, -1.0)};
-	if ((false == in.pieces.empty() || false == out.pieces.empty()) && editor_track::eases_room(in, out, Points.front(), design.start_direction, Points.back(), design.end_direction))
+	if (glm::length(plan_of(End.direction)) > 1e-6)
 	{
-		auto easeddesign{design};
-		// an end moved out of the curve of the adjoining track is on a straight
-		if (false == in.pieces.empty())
-		{
-			easeddesign.start = in.end;
-			easeddesign.start_direction = in.direction;
-			easeddesign.start_curved = false;
-			easeddesign.start_radius = 0.0;
-			easeddesign.start_turn = 0;
-		}
-		if (false == out.pieces.empty())
-		{
-			easeddesign.end = out.end;
-			easeddesign.end_direction = -out.direction;
-			easeddesign.end_curved = false;
-			easeddesign.end_radius = 0.0;
-			easeddesign.end_turn = 0;
-		}
-		// a straight with no bend, clicked on from the end the way it went: after the transition it runs on the way the transition leaves,
-		// as far as the point clicked
-		if (false == in.pieces.empty() && out.pieces.empty() && End.track == nullptr && easeddesign.vertices.empty())
-		{
-			auto const along{glm::normalize(in.direction)};
-			auto const distance{glm::dot(plan_of(easeddesign.end - in.end), along)};
-			easeddesign.end = {in.end.x + along.x * distance, easeddesign.end.y, in.end.z + along.y * distance};
-			easeddesign.end_direction = along;
-		}
-		// the bends stay where they are, measured from the ends moved
-		if (easeddesign.vertices.size() >= 2 && shape.vertices.size() == easeddesign.vertices.size())
-		{
-			easeddesign.vertices.front().offset = std::max(0.1, glm::dot(shape.vertices.front() - plan_of(easeddesign.start), glm::normalize(easeddesign.start_direction)));
-			easeddesign.vertices.back().offset = std::max(0.1, glm::dot(plan_of(easeddesign.end) - shape.vertices.back(), glm::normalize(easeddesign.end_direction)));
-		}
-		auto const easedshape{alignment::ease_corners(easeddesign, plan.corners, {}, bends_fit())};
-		if (easedshape.valid)
-		{
-			Length = editor_track::eased_length(in, easedshape.length, out);
-			Error = lines_of(easedshape.warnings);
-			pieces = editor_track::eased_pieces(in, alignment::pieces(easedshape, easeddesign, count(easedshape, easeddesign)), out);
-			plan.design = easeddesign;
-			plan.shape = easedshape;
-		}
-		else
-			Error = STR("The curvature changes abruptly where the track joins, there's no room for a transition curve") + (easedshape.errors.empty() ? std::string{} : ": " + easedshape.errors.front());
+		auto const eased{eased_layout(End.track, End.position, glm::normalize(-plan_of(End.direction)), Points[0], tool.radius)};
+		auto const laid{eased.has_value() && false == eased->pieces.empty()};
+		auto const back{laid ? eased->pieces : editor_track::layout_pieces(m_track_layout, End.position, glm::normalize(-plan_of(End.direction)), -grade_of(End.direction), Points[0], tool.radius)};
+		for (auto piece{back.rbegin()}; piece != back.rend(); ++piece)
+			pieces.push_back(reversed(*piece));
+		Error = laid ? narrowed(m_track_layout, tool.radius, eased->radius) : narrowed(pieces, m_track_layout, tool.radius);
+		follow_ground(pieces, Points[0].y, unknown, End.position.y, grade_of(End.direction), End.track);
 	}
+	for (auto const &piece : pieces)
+		Length += bezier{piece}.plan_length();
 	if (pieces.empty())
+		Error = STR_C("The track can't be laid through these points");
+	lead_cant(pieces, editor_track::joint_roll(*End.track, End.point), laying_norms().gauge, false);
+	return pieces;
+}
+
+namespace
+{
+// out of the curve of a plain track a line which doesn't go on with it begins by a transition; at the end of the diverging track of a
+// switch it goes on with the curve of the switch or begins with a straight right there, as lay_line decided, never eased
+editor_track::easing ease_at(editor_track::snap_target const &Joint, alignment::result const &shape, alignment::design const &design, double const grade, double const Chainage, double const Sign)
+{
+	if (Joint.track == nullptr || Joint.track->eType != tt_Normal)
+		return editor_track::easing{};
+	auto result{editor_track::ease_out_of(*Joint.track, Joint.position, grade * Sign, design.speed, design.norms)};
+	auto const own{Sign * curvature_at(shape, Chainage)};
+	if (std::abs(own - result.curvature) <= 0.05 * std::abs(result.curvature))
+		result.pieces.clear();
+	return result;
+}
+
+// the design with its ends where the transitions out of the curves of the adjoining tracks end
+alignment::design eased_ends(alignment::design const &design, alignment::result const &shape, editor_track::easing const &in, editor_track::easing const &out, editor_track::snap_target const &End)
+{
+	auto easeddesign{design};
+	// an end moved out of the curve of the adjoining track is on a straight
+	if (false == in.pieces.empty())
 	{
-		Length = shape.length;
-		pieces = alignment::pieces(shape, design, count(shape, design));
-		// a line lay_line begins at the end of the transition out of the curve of the free end keeps the transition before it
-		auto const after = [&](editor_track::easing const &Easing, glm::dvec3 const &Joint, glm::dvec3 const &Own) { return false == Easing.pieces.empty() && plan_distance(Joint, Own) > 0.01; };
-		auto const &before{after(in, Points.front(), design.start) ? in : editor_track::easing{}};
-		auto const &beyond{after(out, Points.back(), design.end) ? out : editor_track::easing{}};
-		Length = editor_track::eased_length(before, Length, beyond);
-		pieces = editor_track::eased_pieces(before, pieces, beyond);
+		easeddesign.start = in.end;
+		easeddesign.start_direction = in.direction;
+		easeddesign.start_curved = false;
+		easeddesign.start_radius = 0.0;
+		easeddesign.start_turn = 0;
 	}
-	// the heights: fitted to the ground, or from point to point through the points clicked
-	TTrack const *style{tool.start.track != nullptr ? tool.start.track : End.track != nullptr ? End.track : tool.copy_selected ? selected_track() : nullptr};
+	if (false == out.pieces.empty())
+	{
+		easeddesign.end = out.end;
+		easeddesign.end_direction = -out.direction;
+		easeddesign.end_curved = false;
+		easeddesign.end_radius = 0.0;
+		easeddesign.end_turn = 0;
+	}
+	// a straight with no bend, clicked on from the end the way it went: after the transition it runs on the way the transition leaves,
+	// as far as the point clicked
+	if (false == in.pieces.empty() && out.pieces.empty() && End.track == nullptr && easeddesign.vertices.empty())
+	{
+		auto const along{glm::normalize(in.direction)};
+		auto const distance{glm::dot(plan_of(easeddesign.end - in.end), along)};
+		easeddesign.end = {in.end.x + along.x * distance, easeddesign.end.y, in.end.z + along.y * distance};
+		easeddesign.end_direction = along;
+	}
+	// the bends stay where they are, measured from the ends moved
+	if (easeddesign.vertices.size() >= 2 && shape.vertices.size() == easeddesign.vertices.size())
+	{
+		easeddesign.vertices.front().offset = std::max(0.1, glm::dot(shape.vertices.front() - plan_of(easeddesign.start), glm::normalize(easeddesign.start_direction)));
+		easeddesign.vertices.back().offset = std::max(0.1, glm::dot(plan_of(easeddesign.end) - shape.vertices.back(), glm::normalize(easeddesign.end_direction)));
+	}
+	return easeddesign;
+}
+} // namespace
+
+// the paths a line is cut into
+std::size_t editor_mode::lay_piece_count(alignment::result const &Shape, alignment::design const &Design) const
+{
+	return std::max(alignment::minimum_pieces(Shape, Design), static_cast<std::size_t>(std::ceil(Shape.length / std::max(5.0, m_lay.piece_length))));
+}
+
+// the line between the transitions out of the curves of the adjoining tracks, the plan then the one of that line; none where there's
+// no room for them
+std::vector<segment_data> editor_mode::lay_between_eases(lay_line_plan &plan, editor_track::snap_target const &End, editor_track::easing const &in, editor_track::easing const &out, double &Length, std::string &Error) const
+{
+	std::vector<segment_data> pieces;
+	auto easeddesign{eased_ends(plan.design, plan.shape, in, out, End)};
+	auto const easedshape{alignment::ease_corners(easeddesign, plan.corners, {}, bends_fit())};
+	if (easedshape.valid)
+	{
+		Length = editor_track::eased_length(in, easedshape.length, out);
+		Error = lines_of(easedshape.warnings);
+		pieces = editor_track::eased_pieces(in, alignment::pieces(easedshape, easeddesign, lay_piece_count(easedshape, easeddesign)), out);
+		plan.design = easeddesign;
+		plan.shape = easedshape;
+	}
+	else
+		Error = STR("The curvature changes abruptly where the track joins, there's no room for a transition curve") + (easedshape.errors.empty() ? std::string{} : ": " + easedshape.errors.front());
+	return pieces;
+}
+
+// the heights: fitted to the ground, or from point to point through the points clicked; the cant led on from the tracks joined
+void editor_mode::lay_line_heights(std::vector<segment_data> &pieces, std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan const &plan) const
+{
+	auto const &tool{m_lay};
+	auto const &design{plan.design};
+	auto const unknown{std::numeric_limits<double>::quiet_NaN()};
+	TTrack const *style{tool.copy_selected ? selected_track() : nullptr};
+	if (tool.start.track != nullptr)
+		style = tool.start.track;
+	else if (End.track != nullptr)
+		style = End.track;
 	auto const grade0{tool.start.track != nullptr ? -grade_of(tool.start.direction) : unknown};
 	auto const grade1{End.track != nullptr ? grade_of(End.direction) : unknown};
 	if (EditorSettings.heights() == editorSettings::lay_heights::fitted)
@@ -1287,6 +1288,44 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 		lead_cant(pieces, -editor_track::joint_roll(*tool.start.track, tool.start.point), design.norms.gauge, true);
 	if (End.track != nullptr)
 		lead_cant(pieces, editor_track::joint_roll(*End.track, End.point), design.norms.gauge, false);
+}
+
+std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const &Points, std::vector<lay_mode> const &Modes, editor_track::snap_target const &End, double &Length, std::string &Error,
+                                                  lay_line_plan *Plan) const
+{
+	auto const &tool{m_lay};
+	Length = 0.0;
+	m_eased_last.reset();
+	if (Points.size() < 2)
+		return {};
+	if (Points.size() == 2 && End.track != nullptr)
+		return lay_to_free_end(Points, End, Length, Error);
+	m_join_last = {};
+	lay_line_plan plan;
+	if (false == lay_line(Points, Modes, End, plan, Error))
+		return {};
+	auto const &design{plan.design};
+	auto const &shape{plan.shape};
+	Error = lines_of(shape.warnings);
+	std::vector<segment_data> pieces;
+	// the curvature of the track laid has to go on from the one of the plain track it joins, a jump gets a transition curve between them
+	auto const grade{(Points.back().y - Points.front().y) / std::max(1.0, plan_distance(Points.front(), Points.back()))};
+	auto const in{ease_at(tool.start, shape, design, grade, 0.0, 1.0)};
+	auto const out{ease_at(End, shape, design, grade, shape.length, -1.0)};
+	if ((false == in.pieces.empty() || false == out.pieces.empty()) && editor_track::eases_room(in, out, Points.front(), design.start_direction, Points.back(), design.end_direction))
+		pieces = lay_between_eases(plan, End, in, out, Length, Error);
+	if (pieces.empty())
+	{
+		Length = shape.length;
+		pieces = alignment::pieces(shape, design, lay_piece_count(shape, design));
+		// a line lay_line begins at the end of the transition out of the curve of the free end keeps the transition before it
+		auto const after = [](editor_track::easing const &Easing, glm::dvec3 const &Joint, glm::dvec3 const &Own) { return false == Easing.pieces.empty() && plan_distance(Joint, Own) > 0.01; };
+		auto const &before{after(in, Points.front(), design.start) ? in : editor_track::easing{}};
+		auto const &beyond{after(out, Points.back(), design.end) ? out : editor_track::easing{}};
+		Length = editor_track::eased_length(before, Length, beyond);
+		pieces = editor_track::eased_pieces(before, pieces, beyond);
+	}
+	lay_line_heights(pieces, Points, End, plan);
 	if (Plan != nullptr)
 		*Plan = std::move(plan);
 	return pieces;
