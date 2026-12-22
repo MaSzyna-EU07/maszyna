@@ -10169,6 +10169,262 @@ lpn_span( scene_earthing const &Earthing, std::size_t const A, std::size_t const
     }
 }
 
+// the line of an earthing section between two poles of a span, being drawn (earthing_rope)
+struct earthing_drawing {
+    scene_earthing const &earthing;
+    catenary::earthing_line const *line;
+    std::vector<catenary::solid_vertex> &solid;
+    connector_clamps *clamps;
+};
+
+// punkt liny na słupie: tam, gdzie jest zakotwiona, albo w jej uchwycie; false - nie ma jej na nim
+bool
+earthing_point( scene_earthing const &Earthing, std::size_t const Pole, glm::dvec3 &Point ) {
+    if( auto const anchored { Earthing.anchored.find( Pole ) }; anchored != Earthing.anchored.end() ) { Point = anchored->second; return true; }
+    earthing_place place;
+    if( false == earthing_place_at( Earthing, Pole, place ) ) { return false; }
+    Point = place.wire;
+    return true;
+}
+
+// zawinięcia liny w zaciskach kotwienia na słupie Pole i jego zwiernik
+void
+draw_earthing_tails( earthing_drawing const &Drawing, std::size_t const Pole ) {
+    auto const &earthing { Drawing.earthing };
+    auto &Solid { Drawing.solid };
+    if( auto const limiter { earthing.limiters.find( Pole ) }; limiter != earthing.limiters.end() ) {
+        Solid.insert( Solid.end(), limiter->second.begin(), limiter->second.end() );
+    }
+    auto const found { earthing.tails.find( Pole ) };
+    if( found == earthing.tails.end() ) { return; }
+    auto const *line { Drawing.line };
+    for( auto const &tail : found->second ) {
+        if( tail.size() < 2 ) { continue; }
+        add_tube( Solid, tail, line_radius( line ) );
+        if( line != nullptr && line->feeder ) { feeder_anchor_tail( tail, line_radius( line ), Solid, feeder_lug( line->name ) ); }
+    }
+}
+
+// koniec linki przyłącza: skąd rusza i w którą stronę wychodzi z tulei (zero - bez tulei)
+struct jumper_end {
+    glm::dvec3 at { 0.0 };
+    glm::dvec3 way { 0.0 };
+    std::array<glm::dvec3, 2> barrel {};    // tuleja końcówki
+};
+
+// karta 13-0885 (Jan 2026-12-05: modele): na linie zacisk 5630-8, linka 9822-7 przez jego tuleję (nad liną, wzdłuż niej)
+// wychodzi w stronę słupa. Bez modelu - jak dotąd: linka z osi liny
+jumper_end
+jumper_at_clamp( earthing_drawing const &Drawing, glm::dvec3 const &Clamp, glm::dvec3 const &Along, std::vector<glm::dvec3> &Points ) {
+    jumper_end end;
+    end.at = Clamp;
+    if( false == clamp_model_exists( kJumperClamp ) ) { return end; }
+    auto const shape { clamp_shape_of( kJumperClamp ) };
+    auto const barrel { Clamp + glm::dvec3 { 0.0, 1.0, 0.0 } * clamp_lift( kJumperClamp, false ) };
+    Points.push_back( barrel + Along * shape.half );
+    Points.push_back( barrel - Along * shape.half );
+    end.at = barrel - Along * ( shape.half + kCordStraight );
+    end.way = Along * -1.0;
+    connector_clamp_at( Drawing.clamps, Drawing.solid, false, barrel, Along, kJumperClamp );
+    return end;
+}
+
+// na wierzchu słupa końcówka 6160-8 (płasko, tuleja poziomo od strony zacisku); Across - w planie od zacisku do słupa
+// osie końcówki: Y od słupa w stronę zacisku, Z w górę; tuleja "wire_start" -> "wire_end" (układ silnika: x = -X, y = Z, z = Y)
+jumper_end
+jumper_at_lug( earthing_drawing const &Drawing, earthing_place const &Place, std::string const &Part, glm::dvec3 const &Across ) {
+    glm::dvec3 const up { 0.0, 1.0, 0.0 };
+    auto const ylug { Across * -1.0 };
+    auto const xlug { glm::cross( ylug, up ) };
+    auto const *catalog { cantilevers() };
+    auto const file { catalog->models() + Part + ".t3d" };
+    auto const read = [ &file, &xlug, &ylug, &up ]( char const *Name, glm::dvec3 const &At ) {
+        glm::dvec3 point { 0.0 };
+        CatenaryFittings.point( file, Name, point );
+        return At + xlug * -point.x + ylug * point.z + up * point.y;
+    };
+    jumper_end end;
+    end.barrel = { read( "wire_start", Place.lug ), read( "wire_end", Place.lug ) };
+    end.way = end.barrel[ 1 ] - end.barrel[ 0 ];
+    // linka jest sztywna: przed tuleją końcówki 6160 / 6161 kawałek prosto w jej osi, dopiero dalej łuk (Jan 2026-12-06)
+    end.at = glm::length( end.way ) > 1e-6 ? end.barrel[ 0 ] - glm::normalize( end.way ) * kCordStraight : end.barrel[ 0 ];
+    Drawing.clamps->push_back( { Part, Place.lug, xlug, false } );
+    return end;
+}
+
+// krzywa Béziera trzeciego stopnia; Skip - bez pierwszego punktu
+void
+add_bezier( std::vector<glm::dvec3> &Points, std::array<glm::dvec3, 4> const &P, bool const Skip ) {
+    for( int step = Skip ? 1 : 0; step <= 12; ++step ) {
+        auto const t { step / 12.0 };
+        auto const u { 1.0 - t };
+        Points.push_back( P[ 0 ] * ( u * u * u ) + P[ 1 ] * ( 3.0 * u * u * t ) + P[ 2 ] * ( 3.0 * u * t * t ) + P[ 3 ] * ( t * t * t ) );
+    }
+}
+
+// łuk jak na zdjęciu: z zacisku w górę i lekko do słupa, nad wysięgnikiem, potem prawie pionowo w dół w wierzch słupa; "rise" - o ile
+// wierzchołek łuku wychodzi nad zacisk. Z tulei zacisku linka rusza wzdłuż liny, w tuleję końcówki wchodzi poziomo
+// Jan 2026-12-06 (screen): z tulei zacisku i do tulei końcówki płasko wzdłuż ich osi, łagodny garb pośrodku na wysokości
+// "above" - dwie krzywe Béziera: tuleja zacisku - szczyt (styczna pozioma) - tuleja końcówki; bez osi tulei - jak dawniej,
+// ramię w stronę szczytu
+void
+add_jumper_arc( std::vector<glm::dvec3> &Points, jumper_end const &Start, jumper_end const &End, double const Rise, glm::dvec3 const &Across ) {
+    auto const &start { Start.at };
+    auto const &end { End.at };
+    auto const above { std::max( start.y, end.y ) + Rise };
+    auto const span { glm::length( end - start ) };
+    glm::dvec3 const flatway { end.x - start.x, 0.0, end.z - start.z };
+    auto const toend { glm::length( flatway ) > 1e-6 ? glm::normalize( flatway ) : Across };
+    auto const peak { ( start + end ) * 0.5 + glm::dvec3 { 0.0, above - 0.5 * ( start.y + end.y ), 0.0 } };
+    auto const flat { 0.3 * span };
+    auto const top { 0.22 * span };
+    auto const first { glm::length( Start.way ) > 0.5 ? start + Start.way * flat : start + ( peak - start ) * 0.4 };
+    auto const second { glm::length( End.way ) > 1e-6 ? end - glm::normalize( End.way ) * flat : end + ( peak - end ) * 0.4 };
+    add_bezier( Points, { start, first, peak - toend * top, peak }, false );
+    add_bezier( Points, { peak, peak + toend * top, second, end }, true );
+}
+
+// przyłącze 13-0885 słupa Pole: od zacisku na linie (Path - łamana liny od tego słupa) do końcówki na konstrukcji
+void
+draw_earthing_jumper( earthing_drawing const &Drawing, std::size_t const Pole, std::vector<glm::dvec3> const &Path ) {
+    auto const &earthing { Drawing.earthing };
+    auto const *line { Drawing.line };
+    if( line == nullptr || line->jumper_diameter <= 0.0 ) { return; }
+    // słup z kotwieniem końca sekcji (13-0491 / 13-0492): bez przyłącza - przewód idzie dalej z zacisku końcowego do
+    // ogranicznika niskonapięciowego (użytkownik 2026-11-16; modelu ogranicznika jeszcze nie ma, więc na razie nic)
+    if( earthing.anchored.contains( Pole ) ) { return; }
+    auto const holder { earthing_holder_of( earthing, Pole ) };
+    earthing_place place;
+    // słup bez uchwytu: przyłącze z liny do ściany słupu (earthing_place_bare)
+    if( auto const placed { holder.bare ? earthing_place_at( earthing, Pole, place ) : earthing_place_of( Pole, holder, place, line ) }; holder.nojumper || false == placed || false == place.has_lug || Path.size() < 2 ) { return; }
+    glm::dvec3 way;
+    // ujemne przesunięcie: zacisk w przęśle po drugiej stronie słupa (Path to wtedy łamana tamtego przęsła), tyle samo od słupa
+    auto const clamp { rope_point_at( Path, std::max( 0.05, std::abs( line->jumper_along + holder.jumper_shift ) ), way ) };
+    way.y = 0.0;
+    if( glm::length( way ) < 0.1 ) { return; }
+    std::vector<glm::dvec3> points;
+    auto const start { jumper_at_clamp( Drawing, clamp, glm::normalize( way ), points ) };
+    auto toward { place.lug - start.at };
+    toward.y = 0.0;
+    auto const reach { glm::length( toward ) };
+    auto const across { reach > 1e-3 ? toward * ( 1.0 / reach ) : glm::dvec3 { 0.0, 0.0, 0.0 } };
+    // bez modelu końcówki linka dochodzi do punktu na słupie
+    jumper_end end;
+    end.at = place.lug;
+    auto const &lugpart { place.lug_part.empty() ? kJumperLug : place.lug_part };
+    if( false == holder.bare && reach > 1e-3 && Drawing.clamps != nullptr && clamp_model_exists( lugpart ) ) { end = jumper_at_lug( Drawing, place, lugpart, across ); }
+    add_jumper_arc( points, start, end, line->jumper_rise, across );
+    if( glm::length( end.way ) > 1e-6 ) {
+        points.push_back( end.barrel[ 0 ] );
+        points.push_back( end.barrel[ 1 ] );
+    }
+    add_tube( Drawing.solid, points, 0.5 * line->jumper_diameter );
+}
+
+// odgromnik na słupie (użytkownik 2026-11-21): linka z przyłącza wire_1 (najpierw w kierunku wire_1_end) łukiem do liny
+// uszynienia, 0,3 m od uchwytu w stronę następnego słupa; tylko uszynienie, nie przewód wzmacniający
+// Jan 2026-12-06: na linie zacisk (jak przyłącze 13-0885: 5630-8, ZAŁOŻENIE - karty 0681 / 0683 / 0684 tej linki nie pokazują,
+// odgromnik uziemia się belką przez słup) w miejscu z wpisu
+// "arrester_earth_at" (m od słupa, suwak w edytorze), w osi liny tak, jak ją rysuje przęsło (earthing_rope_points); linka przez
+// jego tuleję w stronę słupa
+void
+draw_arrester_earth( earthing_drawing const &Drawing, std::size_t const Pole, std::vector<glm::dvec3> const &Path ) {
+    if( Pole >= Suspensions.size() || false == Suspensions[ Pole ].has_arrester_earth || Path.size() < 2 ) { return; }
+    if( auto const *line { Drawing.line }; line != nullptr && line->feeder ) { return; }
+    auto const length { glm::length( Path.back() - Path.front() ) };
+    if( length < 0.5 ) { return; }
+    auto const reach { std::clamp( Suspensions[ Pole ].data.arrester_earth_at, 0.1, 0.5 * length ) };
+    glm::dvec3 way;
+    auto const at { rope_point_at( Path, reach, way ) };
+    auto const along { plan_direction( way ) };   // od słupa w przęsło
+    if( glm::length( along ) < 0.5 ) { return; }
+    auto const &lug { Suspensions[ Pole ].arrester_earth };
+    std::vector<glm::dvec3> points;
+    auto exit { at };
+    if( clamp_model_exists( kJumperClamp ) ) {
+        auto const shape { clamp_shape_of( kJumperClamp ) };
+        auto const barrel { at + glm::dvec3 { 0.0, clamp_lift( kJumperClamp, false ), 0.0 } };
+        points.push_back( barrel + along * shape.half );
+        points.push_back( barrel - along * shape.half );
+        exit = barrel - along * ( shape.half + kCordStraight );
+        connector_clamp_at( Drawing.clamps, Drawing.solid, false, barrel, along, kJumperClamp );
+    }
+    else { add_box( Drawing.solid, at, along, 0.08, 0.035 ); }
+    // linka sztywna: z tulei wzdłuż liny w stronę słupa, łukiem w przyłącze w kierunku wire_1 -> wire_1_end
+    auto const arc { stiff_cable( exit, along * -1.0, lug[ 0 ], lug[ 1 ] - lug[ 0 ] ) };
+    points.insert( points.end(), arc.begin(), arc.end() );
+    points.push_back( lug[ 1 ] );
+    add_tube( Drawing.solid, points, 0.0045 );
+}
+
+// suwak przyłącza na minus: zacisk w przęśle przed słupem
+bool
+jumper_before( earthing_drawing const &Drawing, std::size_t const Pole ) {
+    return Drawing.line != nullptr && Drawing.line->jumper_along + earthing_holder_of( Drawing.earthing, Pole ).jumper_shift < 0.0;
+}
+
+// lina sekcji między jej K-tym słupem i następnym, z przyłączami i odgromnikami
+void
+draw_earthing_piece( earthing_drawing const &Drawing, std::size_t const K ) {
+    auto const &poles { Drawing.earthing.path };
+    auto const from { poles[ K ] };
+    auto const to { poles[ K + 1 ] };
+    auto const last { K + 2 == poles.size() };
+    glm::dvec3 first;
+    glm::dvec3 second;
+    if( false == earthing_point( Drawing.earthing, from, first ) || false == earthing_point( Drawing.earthing, to, second ) ) { return; }
+    auto const *line { Drawing.line };
+    auto const forward { earthing_rope_points( first, glm::dvec3 { 0.0 }, second, glm::dvec3 { 0.0 }, line ) };
+    if( forward.size() >= 2 ) { add_tube( Drawing.solid, forward, line_radius( line ) ); }
+    std::vector<glm::dvec3> const backward( forward.rbegin(), forward.rend() );
+    // przyłącza: każdego słupa w przęśle za nim, ostatniego - w przęśle przed nim (po linie tak, jak ją rysuje przęsło)
+    // Jan 2026-12-06: suwak przyłącza na minus przekłada zacisk do przęsła po drugiej stronie słupa (np. żeby linka minęła
+    // odgromnik) - słup k bierze wtedy przęsło przed sobą (to tutaj dla słupa k+1); pierwszy słup sekcji nie ma przęsła przed
+    if( K == 0 || false == jumper_before( Drawing, from ) ) { draw_earthing_jumper( Drawing, from, forward ); }
+    if( last || jumper_before( Drawing, to ) ) { draw_earthing_jumper( Drawing, to, backward ); }
+    draw_arrester_earth( Drawing, from, forward );
+    if( last ) { draw_arrester_earth( Drawing, to, backward ); }
+}
+
+// odcinki sekcji rysowane przez to przęsło (A, B - jego słupy)
+void
+draw_earthing_pieces( earthing_drawing const &Drawing, std::pair<std::size_t, std::size_t> const &Owner, std::size_t const A, std::size_t const B ) {
+    auto const &earthing { Drawing.earthing };
+    auto const &poles { earthing.path };
+    for( std::size_t k = 0; k + 1 < poles.size(); ++k ) {
+        auto const loose { earthing.loose.find( k ) };
+        auto const owned { loose != earthing.loose.end() && loose->second == Owner };
+        auto const here { ( poles[ k ] == A && poles[ k + 1 ] == B ) || ( poles[ k ] == B && poles[ k + 1 ] == A ) };
+        if( false == owned && false == here ) { continue; }
+        if( Drawing.line != nullptr && Drawing.line->lpn ) {
+            lpn_span( earthing, poles[ k ], poles[ k + 1 ], Drawing.solid, *Drawing.line );
+            continue;
+        }
+        draw_earthing_piece( Drawing, k );
+        // zawinięcia w zaciskach kotwień końców sekcji
+        if( k == 0 && earthing.anchored.contains( poles[ k ] ) ) { draw_earthing_tails( Drawing, poles[ k ] ); }
+        if( k + 2 == poles.size() && earthing.anchored.contains( poles[ k + 1 ] ) ) { draw_earthing_tails( Drawing, poles[ k + 1 ] ); }
+    }
+}
+
+// punkt izolujący: lina od ostatniego słupu do łańcucha i od łańcucha do pierwszego słupu następnej sekcji
+void
+draw_earthing_split( earthing_drawing const &Drawing, std::size_t const A, std::size_t const B ) {
+    auto const &earthing { Drawing.earthing };
+    auto const &poles { earthing.path };
+    auto const next { earthing.split_next };
+    if( poles.empty() || next >= Suspensions.size() ) { return; }
+    auto const last { poles.back() };
+    if( ( last != A || next != B ) && ( last != B || next != A ) ) { return; }
+    glm::dvec3 first;
+    auto const partner { earthing_split_partner( earthing.file, next, &earthing ) };
+    if( earthing_place other; earthing_point( earthing, last, first ) && partner < Earthings.size() && earthing_place_at( Earthings[ partner ], next, other ) ) {
+        earthing_rope_piece( first, earthing.split_from, Drawing.solid, Drawing.line );
+        earthing_rope_piece( earthing.split_to, other.wire, Drawing.solid, Drawing.line );
+        draw_earthing_tails( Drawing, next );
+    }
+}
+
 // lina uszynienia w przęśle łańcucha: gdy słupy obu końców przęsła są kolejnymi słupami uszynienia (albo przęsło z punktem
 // izolującym do następnej sekcji). Zwis z naciągu liny (earthing_line), na końcu z kotwieniem lina dochodzi do łańcucha kotwienia
 void
@@ -10179,197 +10435,14 @@ earthing_rope( scene_chain const &Chain, std::size_t const Span, std::array<std:
     auto const a { earthing_pole( suspension_named( Chain.file, Chain.data.suspensions[ Span - offset ] ) ) };
     auto const b { earthing_pole( suspension_named( Chain.file, Chain.data.suspensions[ Span + 1 - offset ] ) ) };
     if( a >= Suspensions.size() || b >= Suspensions.size() || a == b ) { return; }
+    std::pair<std::size_t, std::size_t> const owner { static_cast<std::size_t>( &Chain - Chains.data() ), Span };
     for( auto const &earthing : Earthings ) {
         if( earthing.removed || earthing.file != Chain.file ) { continue; }
         // kubełek wg stanu lin sekcji (użytkownik 2026-11-29): 0 bez stanu, 1..4 nowe / przejściowe / czarne / zaśniedziałe
-        auto &Solid { Buckets[ earthing.data.wires >= 0 && earthing.data.wires < 4 ? static_cast<std::size_t>( earthing.data.wires ) + 1 : 0 ] };
-        auto const &poles { earthing.path };
-        auto const point = [ & ]( std::size_t const Pole, glm::dvec3 &Point ) {
-            if( auto const anchored { earthing.anchored.find( Pole ) }; anchored != earthing.anchored.end() ) { Point = anchored->second; return true; }
-            earthing_place place;
-            if( false == earthing_place_at( earthing, Pole, place ) ) { return false; }
-            Point = place.wire;
-            return true;
-        };
-        auto const tails = [ & ]( std::size_t const Pole ) {
-            if( auto const limiter { earthing.limiters.find( Pole ) }; limiter != earthing.limiters.end() ) {
-                Solid.insert( Solid.end(), limiter->second.begin(), limiter->second.end() );
-            }
-            auto const found { earthing.tails.find( Pole ) };
-            if( found == earthing.tails.end() ) { return; }
-            auto const *line { earthing_line_of( earthing ) };
-            for( auto const &tail : found->second ) {
-                if( tail.size() < 2 ) { continue; }
-                add_tube( Solid, tail, line_radius( line ) );
-                if( line != nullptr && line->feeder ) { feeder_anchor_tail( tail, line_radius( line ), Solid, feeder_lug( line->name ) ); }
-            }
-        };
-        // przyłącze 13-0885 słupa Pole: od zacisku na linie (Path - łamana liny od tego słupa) do końcówki na konstrukcji
-        auto const jumper = [ & ]( std::size_t const Pole, std::vector<glm::dvec3> const &Path ) {
-            auto const *line { earthing_line_of( earthing ) };
-            if( line == nullptr || line->jumper_diameter <= 0.0 ) { return; }
-            // słup z kotwieniem końca sekcji (13-0491 / 13-0492): bez przyłącza - przewód idzie dalej z zacisku końcowego do
-            // ogranicznika niskonapięciowego (użytkownik 2026-11-16; modelu ogranicznika jeszcze nie ma, więc na razie nic)
-            if( earthing.anchored.count( Pole ) ) { return; }
-            auto const holder { earthing_holder_of( earthing, Pole ) };
-            earthing_place place;
-            // słup bez uchwytu: przyłącze z liny do ściany słupu (earthing_place_bare)
-            if( auto const placed { holder.bare ? earthing_place_at( earthing, Pole, place ) : earthing_place_of( Pole, holder, place, earthing_line_of( earthing ) ) }; holder.nojumper || false == placed || false == place.has_lug || Path.size() < 2 ) { return; }
-            glm::dvec3 way;
-            // ujemne przesunięcie: zacisk w przęśle po drugiej stronie słupa (Path to wtedy łamana tamtego przęsła), tyle samo od słupa
-            auto const clamp { rope_point_at( Path, std::max( 0.05, std::abs( line->jumper_along + holder.jumper_shift ) ), way ) };
-            way.y = 0.0;
-            if( glm::length( way ) < 0.1 ) { return; }
-            // karta 13-0885 (Jan 2026-12-05: modele): na linie zacisk 5630-8, linka 9822-7 przez jego tuleję (nad liną, wzdłuż niej)
-            // wychodzi w stronę słupa; na wierzchu słupa końcówka 6160-8 (płasko, tuleja poziomo od strony zacisku). Bez modeli - jak dotąd:
-            // linka z osi liny do punktu na słupie
-            glm::dvec3 const up { 0.0, 1.0, 0.0 };
-            auto const along { glm::normalize( way ) };
-            auto start { clamp };
-            auto exit { glm::dvec3 { 0.0 } };       // kierunek wyjścia z tulei zacisku (zero - bez zacisku)
-            std::vector<glm::dvec3> points;
-            if( clamp_model_exists( kJumperClamp ) ) {
-                auto const shape { clamp_shape_of( kJumperClamp ) };
-                auto const barrel { clamp + up * clamp_lift( kJumperClamp, false ) };
-                points.push_back( barrel + along * shape.half );
-                points.push_back( barrel - along * shape.half );
-                start = barrel - along * ( shape.half + kCordStraight );
-                exit = along * -1.0;
-                connector_clamp_at( Clamps, Solid, false, barrel, along, kJumperClamp );
-            }
-            auto end { place.lug };
-            auto entry { glm::dvec3 { 0.0 } };      // kierunek wejścia w tuleję końcówki (zero - bez końcówki)
-            auto toward { place.lug - start };
-            toward.y = 0.0;
-            auto const reach { glm::length( toward ) };
-            auto const across { reach > 1e-3 ? toward * ( 1.0 / reach ) : glm::dvec3 { 0.0, 0.0, 0.0 } };
-            std::array<glm::dvec3, 2> lugbarrel {};
-            if( auto const &lugpart { place.lug_part.empty() ? kJumperLug : place.lug_part }; false == holder.bare && reach > 1e-3 && Clamps != nullptr && clamp_model_exists( lugpart ) ) {
-                // osie końcówki: Y od słupa w stronę zacisku, Z w górę; tuleja "wire_start" -> "wire_end" (układ silnika: x = -X, y = Z, z = Y)
-                auto const ylug { across * -1.0 };
-                auto const xlug { glm::cross( ylug, up ) };
-                auto const *catalog { cantilevers() };
-                auto const file { catalog->models() + lugpart + ".t3d" };
-                auto const read = [ &file, &xlug, &ylug, &up ]( char const *Name, glm::dvec3 const &At ) {
-                    glm::dvec3 point { 0.0 };
-                    CatenaryFittings.point( file, Name, point );
-                    return At + xlug * -point.x + ylug * point.z + up * point.y;
-                };
-                lugbarrel = { read( "wire_start", place.lug ), read( "wire_end", place.lug ) };
-                entry = lugbarrel[ 1 ] - lugbarrel[ 0 ];
-                // linka jest sztywna: przed tuleją końcówki 6160 / 6161 kawałek prosto w jej osi, dopiero dalej łuk (Jan 2026-12-06)
-                end = glm::length( entry ) > 1e-6 ? lugbarrel[ 0 ] - glm::normalize( entry ) * kCordStraight : lugbarrel[ 0 ];
-                Clamps->push_back( { lugpart, place.lug, xlug, false } );
-            }
-            // łuk jak na zdjęciu: z zacisku w górę i lekko do słupa, nad wysięgnikiem, potem prawie pionowo w dół w wierzch słupa
-            // (krzywa Béziera trzeciego stopnia); "rise" - o ile wierzchołek łuku wychodzi nad zacisk. Z tulei zacisku linka rusza wzdłuż
-            // liny, w tuleję końcówki wchodzi poziomo
-            auto const above { std::max( start.y, end.y ) + line->jumper_rise };
-            auto first { glm::dvec3 { start.x, above, start.z } + across * ( 0.15 * reach ) };
-            auto second { glm::dvec3 { end.x, above, end.z } - across * ( 0.05 * reach ) };
-            // Jan 2026-12-06 (screen): z tulei zacisku i do tulei końcówki płasko wzdłuż ich osi, łagodny garb pośrodku na wysokości
-            // "above" - dwie krzywe Béziera: tuleja zacisku - szczyt (styczna pozioma) - tuleja końcówki; bez osi tulei - jak dawniej,
-            // ramię w stronę szczytu
-            auto const span { glm::length( end - start ) };
-            auto const toend { glm::length( glm::dvec3 { end.x - start.x, 0.0, end.z - start.z } ) > 1e-6 ? glm::normalize( glm::dvec3 { end.x - start.x, 0.0, end.z - start.z } ) : across };
-            auto const peak { ( start + end ) * 0.5 + glm::dvec3 { 0.0, above - 0.5 * ( start.y + end.y ), 0.0 } };
-            auto const flat { 0.3 * span };
-            auto const top { 0.22 * span };
-            first = glm::length( exit ) > 0.5 ? start + exit * flat : start + ( peak - start ) * 0.4;
-            second = glm::length( entry ) > 1e-6 ? end - glm::normalize( entry ) * flat : end + ( peak - end ) * 0.4;
-            auto const bezier = [ &points ]( glm::dvec3 const &P0, glm::dvec3 const &P1, glm::dvec3 const &P2, glm::dvec3 const &P3, bool const Skip ) {
-                for( int step = Skip ? 1 : 0; step <= 12; ++step ) {
-                    auto const t { step / 12.0 };
-                    auto const u { 1.0 - t };
-                    points.push_back( P0 * ( u * u * u ) + P1 * ( 3.0 * u * u * t ) + P2 * ( 3.0 * u * t * t ) + P3 * ( t * t * t ) );
-                }
-            };
-            bezier( start, first, peak - toend * top, peak, false );
-            bezier( peak, peak + toend * top, second, end, true );
-            if( glm::length( entry ) > 1e-6 ) {
-                points.push_back( lugbarrel[ 0 ] );
-                points.push_back( lugbarrel[ 1 ] );
-            }
-            add_tube( Solid, points, 0.5 * line->jumper_diameter );
-        };
-        // odgromnik na słupie (użytkownik 2026-11-21): linka z przyłącza wire_1 (najpierw w kierunku wire_1_end) łukiem do liny
-        // uszynienia, 0,3 m od uchwytu w stronę następnego słupa; tylko uszynienie, nie przewód wzmacniający
-        // Jan 2026-12-06: na linie zacisk (jak przyłącze 13-0885: 5630-8, ZAŁOŻENIE - karty 0681 / 0683 / 0684 tej linki nie pokazują,
-        // odgromnik uziemia się belką przez słup) w miejscu z wpisu
-        // "arrester_earth_at" (m od słupa, suwak w edytorze), w osi liny tak, jak ją rysuje przęsło (earthing_rope_points); linka przez
-        // jego tuleję w stronę słupa
-        auto const arrester = [ & ]( std::size_t const Pole, std::vector<glm::dvec3> const &Path ) {
-            if( Pole >= Suspensions.size() || false == Suspensions[ Pole ].has_arrester_earth || Path.size() < 2 ) { return; }
-            if( auto const *line { earthing_line_of( earthing ) }; line != nullptr && line->feeder ) { return; }
-            auto const length { glm::length( Path.back() - Path.front() ) };
-            if( length < 0.5 ) { return; }
-            auto const reach { std::clamp( Suspensions[ Pole ].data.arrester_earth_at, 0.1, 0.5 * length ) };
-            glm::dvec3 way;
-            auto const at { rope_point_at( Path, reach, way ) };
-            auto const along { plan_direction( way ) };   // od słupa w przęsło
-            if( glm::length( along ) < 0.5 ) { return; }
-            auto const &lug { Suspensions[ Pole ].arrester_earth };
-            std::vector<glm::dvec3> points;
-            auto exit { at };
-            if( clamp_model_exists( kJumperClamp ) ) {
-                auto const shape { clamp_shape_of( kJumperClamp ) };
-                auto const barrel { at + glm::dvec3 { 0.0, clamp_lift( kJumperClamp, false ), 0.0 } };
-                points.push_back( barrel + along * shape.half );
-                points.push_back( barrel - along * shape.half );
-                exit = barrel - along * ( shape.half + kCordStraight );
-                connector_clamp_at( Clamps, Solid, false, barrel, along, kJumperClamp );
-            }
-            else { add_box( Solid, at, along, 0.08, 0.035 ); }
-            // linka sztywna: z tulei wzdłuż liny w stronę słupa, łukiem w przyłącze w kierunku wire_1 -> wire_1_end
-            auto const arc { stiff_cable( exit, along * -1.0, lug[ 0 ], lug[ 1 ] - lug[ 0 ] ) };
-            points.insert( points.end(), arc.begin(), arc.end() );
-            points.push_back( lug[ 1 ] );
-            add_tube( Solid, points, 0.0045 );
-        };
-        auto const chainindex { static_cast<std::size_t>( &Chain - Chains.data() ) };
-        auto const *own { earthing_line_of( earthing ) };
-        for( std::size_t k = 0; k + 1 < poles.size(); ++k ) {
-            auto const loose { earthing.loose.find( k ) };
-            if( auto const owned { loose != earthing.loose.end() && loose->second.first == chainindex && loose->second.second == Span }; false == owned && false == ( ( poles[ k ] == a && poles[ k + 1 ] == b ) || ( poles[ k ] == b && poles[ k + 1 ] == a ) ) ) { continue; }
-            if( own != nullptr && own->lpn ) {
-                lpn_span( earthing, poles[ k ], poles[ k + 1 ], Solid, *own );
-                continue;
-            }
-            glm::dvec3 first;
-            if( glm::dvec3 second; point( poles[ k ], first ) && point( poles[ k + 1 ], second ) ) {
-                auto const *line { earthing_line_of( earthing ) };
-                auto const forward { earthing_rope_points( first, glm::dvec3 { 0.0 }, second, glm::dvec3 { 0.0 }, line ) };
-                if( forward.size() >= 2 ) { add_tube( Solid, forward, line != nullptr ? 0.5 * line->diameter : kEarthingRadius ); }
-                std::vector<glm::dvec3> const backward( forward.rbegin(), forward.rend() );
-                // przyłącza: każdego słupa w przęśle za nim, ostatniego - w przęśle przed nim (po linie tak, jak ją rysuje przęsło)
-                // Jan 2026-12-06: suwak przyłącza na minus przekłada zacisk do przęsła po drugiej stronie słupa (np. żeby linka minęła
-                // odgromnik) - słup k bierze wtedy przęsło przed sobą (to tutaj dla słupa k+1); pierwszy słup sekcji nie ma przęsła przed
-                auto const before = [ & ]( std::size_t const Pole ) {
-                    auto const *holderline { earthing_line_of( earthing ) };
-                    return holderline != nullptr && holderline->jumper_along + earthing_holder_of( earthing, Pole ).jumper_shift < 0.0;
-                };
-                if( k == 0 || false == before( poles[ k ] ) ) { jumper( poles[ k ], forward ); }
-                if( k + 2 == poles.size() || before( poles[ k + 1 ] ) ) { jumper( poles[ k + 1 ], backward ); }
-                arrester( poles[ k ], forward );
-                if( k + 2 == poles.size() ) { arrester( poles[ k + 1 ], backward ); }
-            }
-            // zawinięcia w zaciskach kotwień końców sekcji
-            if( k == 0 && earthing.anchored.count( poles[ k ] ) ) { tails( poles[ k ] ); }
-            if( k + 2 == poles.size() && earthing.anchored.count( poles[ k + 1 ] ) ) { tails( poles[ k + 1 ] ); }
-        }
-        // punkt izolujący: lina od ostatniego słupu do łańcucha i od łańcucha do pierwszego słupu następnej sekcji
-        if( false == poles.empty() && earthing.split_next < Suspensions.size()
-         && ( ( poles.back() == a && earthing.split_next == b ) || ( poles.back() == b && earthing.split_next == a ) ) ) {
-            glm::dvec3 first;
-            auto const partner { earthing_split_partner( earthing.file, earthing.split_next, &earthing ) };
-            earthing_place other;
-            if( point( poles.back(), first ) && partner < Earthings.size()
-             && earthing_place_at( Earthings[ partner ], earthing.split_next, other ) ) {
-                earthing_rope_piece( first, earthing.split_from, Solid, earthing_line_of( earthing ) );
-                earthing_rope_piece( earthing.split_to, other.wire, Solid, earthing_line_of( earthing ) );
-                tails( earthing.split_next );
-            }
-        }
+        auto &solid { Buckets[ earthing.data.wires >= 0 && earthing.data.wires < 4 ? static_cast<std::size_t>( earthing.data.wires ) + 1 : 0 ] };
+        earthing_drawing const drawing { earthing, earthing_line_of( earthing ), solid, Clamps };
+        draw_earthing_pieces( drawing, owner, a, b );
+        draw_earthing_split( drawing, a, b );
     }
 }
 
