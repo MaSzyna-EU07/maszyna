@@ -163,9 +163,10 @@ bool readCamera(editorSettings::camera_settings &Camera, std::string_view const 
 
 editorSettings::lay_heights layHeights(std::string_view const Value)
 {
+	using enum editorSettings::lay_heights;
 	if (Value == "points")
-		return editorSettings::lay_heights::points;
-	return Value == "level" ? editorSettings::lay_heights::level : editorSettings::lay_heights::fitted;
+		return points;
+	return Value == "level" ? level : fitted;
 }
 
 // the radius and the strength of the brush of a tool of the terrain

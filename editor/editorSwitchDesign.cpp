@@ -1133,7 +1133,8 @@ std::vector<design> catalogue()
 	std::vector<design> result;
 	addOrdinary(result);
 	// not of Id-4: the tangents as measured, too long for one arc alone
-	for (auto const &[name, kind] : {std::pair{"Rz S42-140-1:6,6 16/12", tangent_fit::straights}, std::pair{"Rz S42-140-1:6,6 16/12 KP", tangent_fit::transition}, std::pair{"Rz S42-140-1:6,6 16/12 łuk-prosta-łuk", tangent_fit::arc_straight_arc}})
+	using enum tangent_fit;
+	for (auto const &[name, kind] : {std::pair{"Rz S42-140-1:6,6 16/12", straights}, std::pair{"Rz S42-140-1:6,6 16/12 KP", transition}, std::pair{"Rz S42-140-1:6,6 16/12 łuk-prosta-łuk", arc_straight_arc}})
 	{
 		design fitted;
 		fitted.name = name;
