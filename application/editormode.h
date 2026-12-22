@@ -870,6 +870,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct profile_point_fields; // the fields of render_profile_point()
 	void render_profile_joint() const;
 	void render_profile_findings() const;
+	void render_profile_tabs();
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

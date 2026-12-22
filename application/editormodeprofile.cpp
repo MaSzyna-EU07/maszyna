@@ -1992,6 +1992,48 @@ void editor_mode::render_profile_body()
 	render_profile_earthworks();
 }
 
+// the tabs beside the plot: the point selected, all of them, the remarks
+void editor_mode::render_profile_tabs()
+{
+	auto &state{m_profile};
+	if (ImGui::BeginTabBar("##profiletabs"))
+	{
+		// a click on a point in the plot brings its tab forward, a click on the state of the grade line the remarks
+		bool const picked{state.selected >= 0 && state.selected != state.shown};
+		state.shown = state.selected;
+		bool const point_tab{ImGui::BeginTabItem(STR_C("Point"), nullptr, picked ? ImGuiTabItemFlags_SetSelected : 0)};
+		item_tooltip("The point of the grade line selected in the plot: its place, height, grades and vertical curve");
+		if (point_tab)
+		{
+			render_profile_point();
+			ImGui::EndTabItem();
+		}
+		bool const points_tab{ImGui::BeginTabItem(format("%s (%zu)###profilepoints", STR_C("Points"), state.line.points.size()).c_str())};
+		item_tooltip("All the points of the grade line; a click selects one");
+		if (points_tab)
+		{
+			ImGui::BeginChild("##profilepointlist");
+			render_profile_points();
+			ImGui::EndChild();
+			ImGui::EndTabItem();
+		}
+		bool const errors{has_errors(state.issues)};
+		if (false == state.issues.empty())
+			ImGui::PushStyleColor(ImGuiCol_Text, errors ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
+		bool const remarks{ImGui::BeginTabItem(format("%s (%zu)###profileremarks", STR_C("Remarks"), state.issues.size()).c_str(), nullptr, state.show_remarks ? ImGuiTabItemFlags_SetSelected : 0)};
+		item_tooltip("What of the grade line is beyond the limits: the errors in red, the warnings in yellow");
+		state.show_remarks = false;
+		if (false == state.issues.empty())
+			ImGui::PopStyleColor();
+		if (remarks)
+		{
+			render_profile_issues();
+			ImGui::EndTabItem();
+		}
+		ImGui::EndTabBar();
+	}
+}
+
 void editor_mode::render_profile_strip()
 {
 	profile_follow_edits();
@@ -2030,42 +2072,7 @@ void editor_mode::render_profile_strip()
 			ImGui::EndChild();
 			ImGui::SameLine();
 			ImGui::BeginChild("##profileside", ImVec2(0.0f, 0.0f), false);
-			if (ImGui::BeginTabBar("##profiletabs"))
-			{
-				// a click on a point in the plot brings its tab forward, a click on the state of the grade line the remarks
-				bool const picked{state.selected >= 0 && state.selected != state.shown};
-				state.shown = state.selected;
-				bool const point_tab{ImGui::BeginTabItem(STR_C("Point"), nullptr, picked ? ImGuiTabItemFlags_SetSelected : 0)};
-				item_tooltip("The point of the grade line selected in the plot: its place, height, grades and vertical curve");
-				if (point_tab)
-				{
-					render_profile_point();
-					ImGui::EndTabItem();
-				}
-				bool const points_tab{ImGui::BeginTabItem(format("%s (%zu)###profilepoints", STR_C("Points"), state.line.points.size()).c_str())};
-				item_tooltip("All the points of the grade line; a click selects one");
-				if (points_tab)
-				{
-					ImGui::BeginChild("##profilepointlist");
-					render_profile_points();
-					ImGui::EndChild();
-					ImGui::EndTabItem();
-				}
-				bool const errors{has_errors(state.issues)};
-				if (false == state.issues.empty())
-					ImGui::PushStyleColor(ImGuiCol_Text, errors ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(1.0f, 0.8f, 0.3f, 1.0f));
-				bool const remarks{ImGui::BeginTabItem(format("%s (%zu)###profileremarks", STR_C("Remarks"), state.issues.size()).c_str(), nullptr, state.show_remarks ? ImGuiTabItemFlags_SetSelected : 0)};
-				item_tooltip("What of the grade line is beyond the limits: the errors in red, the warnings in yellow");
-				state.show_remarks = false;
-				if (false == state.issues.empty())
-					ImGui::PopStyleColor();
-				if (remarks)
-				{
-					render_profile_issues();
-					ImGui::EndTabItem();
-				}
-				ImGui::EndTabBar();
-			}
+			render_profile_tabs();
 			ImGui::EndChild();
 		}
 	}
