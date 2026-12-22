@@ -1364,7 +1364,7 @@ tie_steady( catenary::cantilever_result &Result ) {
     // koniec zwisa pionowo (Jan 2026-12-06: kutasika nie było widać)
     path.push_back( path.back() + glm::dvec3 { 0.0, 0.0, -std::max( kTiedTail, length - glm::length( tied - start ) - 3.0 * std::numbers::pi * wrap ) } );
     // kopia: kawałki dokładane do Result.parts przenoszą ich tablicę w pamięci, razem z linką, na którą wskazuje line
-    auto const tiedcord { *line };
+    auto const tiedcord { *line }; // NOSONAR(cpp:S6032) kopia potrzebna, jak wyżej
     for( std::size_t k = 1; k < path.size(); ++k ) {
         if( glm::length( path[ k ] - path[ k - 1 ] ) < 1e-4 ) { continue; }
         auto loose { tiedcord };
