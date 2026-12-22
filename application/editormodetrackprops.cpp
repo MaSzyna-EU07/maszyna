@@ -2209,6 +2209,48 @@ std::vector<TTrack *> editor_mode::similar_tracks(int const Property, std::vecto
 	return found;
 }
 
+// a row of the list of the selected tracks: the cross takes the track out, a double click keeps it alone
+void editor_mode::render_listed_track(TTrack *track, float const column, TTrack *&removed, TTrack *&alone)
+{
+	if (ImGui::SmallButton("x"))
+		removed = track;
+	item_tooltip("Takes the track out of the selection");
+	ImGui::SameLine();
+	if (ImGui::Selectable(name_of(*track).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick))
+	{
+		if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			alone = track;
+		else
+			focus_track(*track, 0, bezier{track->m_paths.front()}.point(0.5));
+	}
+	if (ImGui::IsItemHovered())
+	{
+		m_track_list_hover = track;
+		m_track_list_hover_frame = ImGui::GetFrameCount();
+		ImGui::SetTooltip("%s", STR_C("Click: look at it, double click: select only this one"));
+	}
+	ImGui::SameLine(column);
+	ImGui::TextDisabled("%s, %.1f m", STR_C(track_type_name(*track)), track->Length());
+}
+
+void editor_mode::render_track_list(std::vector<TTrack *> const &Tracks, TTrack *&removed, TTrack *&alone)
+{
+	auto const rows{std::min<std::size_t>(Tracks.size(), 10)};
+	ImGui::BeginChild("##selectedtracks", ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(rows) + 8.0f), ImGuiChildFlags_Borders);
+	auto const column{ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x * 0.62f};
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(Tracks.size()));
+	while (clipper.Step())
+		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+		{
+			auto *track{Tracks[i]};
+			ImGui::PushID(i);
+			render_listed_track(track, column, removed, alone);
+			ImGui::PopID();
+		}
+	ImGui::EndChild();
+}
+
 void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 {
 	double length{0.0};
@@ -2238,40 +2280,9 @@ void editor_mode::render_track_set_header(std::vector<TTrack *> const &Tracks)
 	item_tooltip("The selected tracks one by one, with their type and length in m; a track can be looked at or taken out of the selection here");
 	if (listed)
 	{
-		auto const rows{std::min<std::size_t>(Tracks.size(), 10)};
-		ImGui::BeginChild("##selectedtracks", ImVec2(0.0f, ImGui::GetFrameHeightWithSpacing() * static_cast<float>(rows) + 8.0f), ImGuiChildFlags_Borders);
-		auto const column{ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x * 0.62f};
 		TTrack *removed{nullptr};
 		TTrack *alone{nullptr};
-		ImGuiListClipper clipper;
-		clipper.Begin(static_cast<int>(Tracks.size()));
-		while (clipper.Step())
-			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-			{
-				auto *track{Tracks[i]};
-				ImGui::PushID(i);
-				if (ImGui::SmallButton("x"))
-					removed = track;
-				item_tooltip("Takes the track out of the selection");
-				ImGui::SameLine();
-				if (ImGui::Selectable(name_of(*track).c_str(), false, ImGuiSelectableFlags_AllowDoubleClick))
-				{
-					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-						alone = track;
-					else
-						focus_track(*track, 0, bezier{track->m_paths.front()}.point(0.5));
-				}
-				if (ImGui::IsItemHovered())
-				{
-					m_track_list_hover = track;
-					m_track_list_hover_frame = ImGui::GetFrameCount();
-					ImGui::SetTooltip("%s", STR_C("Click: look at it, double click: select only this one"));
-				}
-				ImGui::SameLine(column);
-				ImGui::TextDisabled("%s, %.1f m", STR_C(track_type_name(*track)), track->Length());
-				ImGui::PopID();
-			}
-		ImGui::EndChild();
+		render_track_list(Tracks, removed, alone);
 		ImGui::TreePop();
 		if (removed != nullptr)
 			track_set_toggle(*removed);
