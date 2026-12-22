@@ -60,8 +60,10 @@ std::optional<double> numberOf(std::string_view const word) {
 }
 
 void dropAll(std::string &text, std::string_view const what) {
-	for (auto at{text.find(what)}; at != std::string::npos; at = text.find(what, at)) {
+	auto at{text.find(what)};
+	while (at != std::string::npos) {
 		text.erase(at, what.size());
+		at = text.find(what, at);
 	}
 }
 
@@ -155,7 +157,8 @@ std::string differenceOf(std::string const &expected, std::string const &now) {
 	std::string result;
 	std::size_t different{0};
 	std::string stage;
-	for (std::size_t index = 0; index < std::max(before.size(), after.size()) && different < 10; ++index) {
+	std::size_t index{0};
+	while (index < std::max(before.size(), after.size()) && different < 10) {
 		auto const &left{index < before.size() ? before[index] : std::string{}};
 		auto const &right{index < after.size() ? after[index] : std::string{}};
 		if (left.starts_with("====")) {
@@ -165,6 +168,7 @@ std::string differenceOf(std::string const &expected, std::string const &now) {
 			result += std::format("{}\n  expected {}\n  now      {}\n", stage, left, right);
 			++different;
 		}
+		++index;
 	}
 	return result;
 }
@@ -399,18 +403,19 @@ class global_state {
 // the entries as nodes of a scenery file
 void loadNodes(std::string const &text) {
 	cParser parser{text, cParser::buffer_TEXT, "", true};
-	for (auto token{parser.getToken<std::string>()}; false == token.empty(); token = parser.getToken<std::string>()) {
+	auto token{parser.getToken<std::string>()};
+	while (false == token.empty()) {
 		if (token == "skin") {
 			catenary_scene_skin(parser, fileName());
 		}
-		if (token != "node") {
-			continue;
+		else if (token == "node") {
+			auto const rangeMax{parser.getToken<double>()};
+			auto const rangeMin{parser.getToken<double>()};
+			auto const name{parser.getToken<std::string>(false)};
+			auto const type{parser.getToken<std::string>()};
+			catenary_scene_node(parser, type, rangeMax, rangeMin, name, fileName(), nullptr);
 		}
-		auto const rangeMax{parser.getToken<double>()};
-		auto const rangeMin{parser.getToken<double>()};
-		auto const name{parser.getToken<std::string>(false)};
-		auto const type{parser.getToken<std::string>()};
-		catenary_scene_node(parser, type, rangeMax, rangeMin, name, fileName(), nullptr);
+		token = parser.getToken<std::string>();
 	}
 }
 
