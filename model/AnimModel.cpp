@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 #include "rendering/renderer.h"
 #include "model/MdlMngr.h"
@@ -683,6 +684,63 @@ std::shared_ptr<TAnimContainer> TAnimModel::GetContainer(std::string const &Name
 	return AddContainer(Name);
 }
 
+// how long a light of the mode is on and off in each of its periods
+// interpretacja ułamka zależnie od typu
+// case ls_Off: ustalenie czasu migotania, t<1s (f>1Hz), np. 0.1 => t=0.1 (f=10Hz)
+// case ls_On: ustalenie wypełnienia ułamkiem, np. 1.25 => zapalony przez 1/4 okresu
+// case ls_Blink: ustalenie częstotliwości migotania, f<1Hz (t>1s), np. 2.2 => f=0.2Hz (t=5s)
+std::pair<float, float> TAnimModel::lightPeriod( TLightState const Mode, float const Fraction ) const {
+
+    if( Fraction < 0.01f ) {
+        return { fOnTime, fOffTime };
+    }
+    switch( Mode ) {
+        case ls_Off: {
+            return { Fraction * 0.5f, Fraction * 0.5f };
+        }
+        case ls_On: {
+            return { Fraction * ( fOnTime + fOffTime ), ( 1 - Fraction ) * ( fOnTime + fOffTime ) };
+        }
+        case ls_Blink: {
+            return { 0.5f / Fraction, 0.5f / Fraction };
+        }
+        default: {
+            return { fOnTime, fOffTime };
+        }
+    }
+}
+
+// moves the timer and the brightness of a light by the time of the frame
+void TAnimModel::animateLight( int const Light, double const Timedelta, bool const Transition ) {
+
+    float modeintegral;
+    float const modefractional = std::modf( std::abs( lsLights[ Light ] ), &modeintegral );
+    auto const mode = static_cast<TLightState>( modeintegral );
+    if( mode == ls_Dark || mode == ls_Home ) { return; } // light threshold modes don't use timers
+
+    auto const [ ontime, offtime ] { lightPeriod( mode, modefractional ) };
+    // Determine whether the light is currently on and update the timers
+    bool on { mode == ls_On };
+    if( ( mode != ls_Off && mode != ls_On ) || modefractional >= 0.01f ) {
+        float &timer { m_lighttimers[ Light ] };
+        timer = fmod( timer + Timedelta, ontime + offtime ); // 0..(ontime+offtime)
+        float const time = fmod( timer + ( lsLights[ Light ] > 0.f ? 0.f : 0.5f ), ontime + offtime ); // time with correction for phase shift for negative light values
+        on = time < ontime;
+    }
+    // Update the light brightness
+    float &opacity { m_lightopacities[ Light ] };
+    if( on ) {
+        float const transitionontime = std::min( 0.25f, std::min( ontime, offtime ) * 0.95f );
+        opacity = static_cast<float>( opacity + ( Transition ? Timedelta / transitionontime : 1.0 ) ); // increase to max value
+    }
+    else {
+        float const transitionofftime = std::min( 0.45f, std::min( ontime, offtime ) * 0.95f );
+        opacity = static_cast<float>( opacity - ( Transition ? Timedelta / transitionofftime : 1.0 ) ); // reduce to zero
+    }
+    // Clamp the opacity
+    opacity = std::clamp( opacity, 0.f, 1.f );
+}
+
 // przeliczenie animacji - jednorazowo na klatkę
 void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     
@@ -695,50 +753,8 @@ void TAnimModel::RaAnimate( unsigned int const Framestamp ) {
     // a fade from 1 showed a light that is off as lit for a moment, the first time it came into view
     bool const transition { m_transition && m_lightsanimated };
 
-    // interpretacja ułamka zależnie od typu
-    // case ls_Off: ustalenie czasu migotania, t<1s (f>1Hz), np. 0.1 => t=0.1 (f=10Hz)
-    // case ls_On: ustalenie wypełnienia ułamkiem, np. 1.25 => zapalony przez 1/4 okresu
-    // case ls_Blink: ustalenie częstotliwości migotania, f<1Hz (t>1s), np. 2.2 => f=0.2Hz (t=5s)
-    for (int idx = 0; idx < iNumLights; ++idx) {
-		float modeintegral;
-        const float modefractional = std::modf(std::abs(lsLights[idx]), &modeintegral);
-    	const auto mode = static_cast<TLightState>(modeintegral);
-        if (mode == ls_Dark || mode == ls_Home)
-            continue; // light threshold modes don't use timers
-
-        float &opacity { m_lightopacities[ idx ] };
-        float &timer { m_lighttimers[ idx ] };
-    	// Phase logic
-    	float ontime =
-    		modefractional < 0.01f ? fOnTime :
-    		mode == ls_Off ? modefractional * 0.5f :
-    		mode == ls_On ? modefractional * (fOnTime + fOffTime) :
-    		mode == ls_Blink ? 0.5f / modefractional :
-    		fOnTime; // fallback
-    	float offtime =
-    		modefractional < 0.01f ? fOffTime :
-    		mode == ls_Off ? modefractional * 0.5f :
-    		mode == ls_On ? (1 - modefractional) * (fOnTime + fOffTime) :
-    		mode == ls_Blink ? 0.5f / modefractional :
-    		fOffTime; // fallback
-    	// Determine whether the light is currently on and update the timers
-    	bool on = false;
-    	if ((mode == ls_Off || mode == ls_On) && modefractional < 0.01f)
-    		on = mode == ls_On;
-    	else {
-    		timer = fmod(timer + timedelta, ontime + offtime); // 0..(ontime+offtime)
-			const float time = fmod(timer + ( lsLights[ idx ] > 0.f ? 0.f : 0.5f ), ontime + offtime); // time with correction for phase shift for negative light values
-    		on = time < ontime;
-    	}
-    	// Update the light brightness
-    	const float transitionontime = std::min(0.25f, std::min(ontime, offtime) * 0.95f);
-    	const float transitionofftime = std::min(0.45f, std::min(ontime, offtime) * 0.95f);
-    	if (on)
-    		opacity = static_cast<float>( opacity + ( transition ? timedelta / transitionontime : 1.0 ) ); // increase to max value
-    	else
-    		opacity = static_cast<float>( opacity - ( transition ? timedelta / transitionofftime : 1.0 ) ); // reduce to zero
-    	// Clamp the opacity
-		opacity = std::clamp(opacity, 0.f, 1.f);
+    for( int idx = 0; idx < iNumLights; ++idx ) {
+        animateLight( idx, timedelta, transition );
     }
     m_lightsanimated = true;
 

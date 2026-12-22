@@ -256,6 +256,8 @@ public:
     // rotation and scale of the instance as a matrix: rotate y * rotate x * rotate z * scale
     glm::mat4 const &rotation_scale();
     void RaAnimate( unsigned int const Framestamp ); // przeliczenie animacji egzemplarza
+    std::pair<float, float> lightPeriod( TLightState const Mode, float const Fraction ) const;
+    void animateLight( int const Light, double const Timedelta, bool const Transition );
     // starts the animation clip of the model (EU07M) with the name at From seconds of it (its beginning by default), at Speed times its
     // pace; a clip already playing starts over. with the time stopped (the editor) it holds the pose of From. From is counted only for
     // a positive Speed: 0 holds the clip at its start, a negative Speed runs it backwards. false when the model has no clip of the name
