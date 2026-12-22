@@ -171,7 +171,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct stored_profile;
 	struct EditorSnapshot
 	{
-		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, Lamps, TrackPoints, Fill };
+		enum class Action { Move, Rotate, Scale, Add, Delete, TrackEdit, Other, RoadEdit, Array, Bend, Terrain, Kilometrage, Lamps, TrackPoints, Fill, Properties };
 		// copy of a model an array made
 		struct array_copy
 		{
@@ -1094,6 +1094,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool setDefaultLamps(TAnimModel &Model, std::vector<float> const &Before);
 	// the lamps of the model of the snapshot (Action::Lamps) set as it has them, and the snapshot given those they had
 	void swapLamps(EditorSnapshot &Snapshot);
+	// the name, the place, the angles and the scale of the model of the snapshot (Action::Properties) set as it has them, and the
+	// snapshot given those the model had. the rest of its group stays, as it does when they are changed in the inspector
+	void swapProperties(EditorSnapshot &Snapshot);
 	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
 	bool takeCab(TDynamicObject &Vehicle, int Index); // another cab of the vehicle taken, the camera in the seat of its driver
 	// the camera of the cab of the vehicle owning it at its place there, looking ahead of the cab
