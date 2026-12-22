@@ -851,6 +851,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_mark_over(std::vector<nmt_place> &result) const;
 	std::vector<std::size_t> infra_along() const;
 	void render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const;
+	struct infra_candidate;
+	bool infra_shown(infra_candidate const &Candidate) const;
+	void infra_choose(std::optional<infra::category> const Group, bool const Chosen);
+	void render_infra_filter();
+	static std::string infra_candidate_text(infra_candidate const &candidate);
+	void render_infra_candidate(int const i);
+	void render_infra_group(infra::category const group, std::vector<int> const &rows);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

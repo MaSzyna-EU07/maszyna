@@ -1730,45 +1730,31 @@ void editor_mode::render_infra_search()
 
 }
 
-void editor_mode::render_infra_candidates()
+// the candidate goes through the filter chosen
+bool editor_mode::infra_shown(infra_candidate const &Candidate) const
+{
+	auto const &state{m_infra};
+	switch (state.filter)
+	{
+	case 1: return Candidate.reader != nullptr;
+	case 2: return Candidate.nearer != nullptr;
+	case 3: return Candidate.unread;
+	default: return true;
+	}
+}
+
+// the candidates shown ticked or unticked, of one group or of all of them
+void editor_mode::infra_choose(std::optional<infra::category> const Group, bool const Chosen)
+{
+	for (auto &candidate : m_infra.candidates)
+		if ((false == Group.has_value() || candidate.binding.group == *Group) && infra_shown(candidate))
+			candidate.chosen = Chosen && false == candidate.bound;
+}
+
+void editor_mode::render_infra_filter()
 {
 	auto &state{m_infra};
-	auto &candidates{state.candidates};
-	ImVec4 const readcolour{0.45f, 0.85f, 1.f, 1.f};
-	ImVec4 const warncolour{1.f, 0.75f, 0.3f, 1.f};
-	auto const shown = [&](infra_candidate const &Candidate) {
-		switch (state.filter)
-		{
-		case 1: return Candidate.reader != nullptr;
-		case 2: return Candidate.nearer != nullptr;
-		case 3: return Candidate.unread;
-		default: return true;
-		}
-	};
-	auto const choose = [&](std::optional<infra::category> const Group, bool const Chosen) {
-		for (auto &candidate : candidates)
-			if ((false == Group.has_value() || candidate.binding.group == *Group) && shown(candidate))
-				candidate.chosen = Chosen && false == candidate.bound;
-	};
-	state.hovered = -1;
-	if (candidates.empty())
-		return;
-	int chosen{0};
-	for (auto const &candidate : candidates)
-		chosen += candidate.chosen ? 1 : 0;
-	ImGui::SameLine();
-	if (ImGui::Button(format(STR_C("Bind the chosen (%d)"), chosen).c_str()))
-		infra_bind_chosen();
-	item_tooltip("Binds the objects ticked to their paths: they follow the changes of the track from now on");
-	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("All")))
-		choose({}, true);
-	item_tooltip("Ticks all the objects shown that aren't bound yet");
-	ImGui::SameLine();
-	if (ImGui::SmallButton(STR_C("None")))
-		choose({}, false);
-	item_tooltip("Unticks all the objects shown");
-
+	auto const &candidates{state.candidates};
 	if (state.read > 0 || state.unread > 0)
 	{
 		std::array const labels{format("%s (%d)", STR_C("All"), static_cast<int>(candidates.size())), format("%s (%d)", STR_C("Read by a path"), state.read),
@@ -1781,6 +1767,118 @@ void editor_mode::render_infra_candidates()
 		              {2, labels[2].c_str(), "By the distance alone these would go to the wrong thread. Check them in 3D: the dashed line goes to the nearer path"},
 		              {3, labels[3].c_str(), "The signal has a memory cell, but no event of a path reads it: the vehicles won't see it.\nBound to the nearest path"}});
 	}
+}
+
+std::string editor_mode::infra_candidate_text(infra_candidate const &candidate)
+{
+	auto const &anchor{candidate.binding.anchors.front()};
+	std::string text{format(STR_C("%s, %s\n%.2f m %s of the axis, %.2f m above the rail top\n%s"), infra::name(candidate.binding.type), anchor.at.track != nullptr ? anchor.at.track->name().c_str() : "-", std::abs(candidate.offset),
+	                        candidate.offset >= 0.0 ? STR_C("on the left") : STR_C("on the right"), anchor.height, candidate.reason.c_str())};
+	if (candidate.reader != nullptr)
+		text += format(STR_C("\nRead by the path %s: event %s, getvalues of the memory cell %s"), candidate.reader->name().c_str(), candidate.event.c_str(), candidate.cell.c_str()) +
+		        (candidate.loose ? STR(" (written loose, the path takes it by the name)") : std::string{});
+	if (candidate.nearer != nullptr)
+		text += format(STR_C("\nThe path %s is nearer, but it doesn't read the object"), candidate.nearer->name().c_str());
+	if (candidate.unread)
+		text += STR("\nNo path reads the memory cell of the signal");
+	text += STR("\nClick to look at it");
+	return text;
+}
+
+void editor_mode::render_infra_candidate(int const i)
+{
+	auto &state{m_infra};
+	auto &candidate{state.candidates[i]};
+	ImVec4 const readcolour{0.45f, 0.85f, 1.f, 1.f};
+	ImVec4 const warncolour{1.f, 0.75f, 0.3f, 1.f};
+	auto const &anchor{candidate.binding.anchors.front()};
+	ImGui::PushID(i);
+	if (candidate.bound)
+		ImGui::TextDisabled("%s", STR_C("[bound]"));
+	else
+	{
+		ImGui::Checkbox("##chosen", &candidate.chosen);
+		item_tooltip("Ticked: bound to its path by Bind the chosen");
+	}
+	ImGui::SameLine();
+	if (ImGui::Selectable(candidate.binding.label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(candidate.binding.label.c_str()).x, 0.f)) && anchor.at.track != nullptr)
+		focus_track(*anchor.at.track, anchor.at.path, anchor.foot);
+	if (ImGui::IsItemHovered())
+	{
+		state.hovered = i;
+		ImGui::SetTooltip("%s", infra_candidate_text(candidate).c_str());
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled("%s %+.1f m", infra::name(candidate.binding.type), candidate.offset);
+	if (candidate.reader != nullptr)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(readcolour, STR_C("read by %s"), candidate.reader->name().c_str());
+	}
+	if (candidate.nearer != nullptr)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(warncolour, STR_C("(nearer: %s)"), candidate.nearer->name().c_str());
+	}
+	if (candidate.unread)
+	{
+		ImGui::SameLine();
+		ImGui::TextColored(warncolour, "%s", STR_C("not read"));
+	}
+	ImGui::PopID();
+}
+
+// a group of the candidates, those shown in it the rows
+void editor_mode::render_infra_group(infra::category const group, std::vector<int> const &rows)
+{
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(colour(group)));
+	auto const open{ImGui::TreeNodeEx(format("%s (%d)", STR_C(infra::name(group)), static_cast<int>(rows.size())).c_str(), group == infra::category::other || group == infra::category::environment ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
+	ImGui::PopStyleColor();
+	item_tooltip("The objects found of this group, sorted into it by the rules for the names of the files");
+	ImGui::SameLine();
+	if (ImGui::SmallButton((std::string{STR_C("all##g")} + infra::name(group)).c_str()))
+		infra_choose(group, true);
+	item_tooltip("Ticks the objects of this group shown that aren't bound yet");
+	ImGui::SameLine();
+	if (ImGui::SmallButton((std::string{STR_C("none##g")} + infra::name(group)).c_str()))
+		infra_choose(group, false);
+	item_tooltip("Unticks the objects of this group shown");
+	if (false == open)
+		return;
+	ImGuiListClipper clipper;
+	clipper.Begin(static_cast<int>(rows.size()));
+	while (clipper.Step())
+	{
+		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+			render_infra_candidate(rows[row]);
+	}
+	ImGui::TreePop();
+}
+
+void editor_mode::render_infra_candidates()
+{
+	auto &state{m_infra};
+	auto const &candidates{state.candidates};
+	state.hovered = -1;
+	if (candidates.empty())
+		return;
+	int chosen{0};
+	for (auto const &candidate : candidates)
+		chosen += candidate.chosen ? 1 : 0;
+	ImGui::SameLine();
+	if (ImGui::Button(format(STR_C("Bind the chosen (%d)"), chosen).c_str()))
+		infra_bind_chosen();
+	item_tooltip("Binds the objects ticked to their paths: they follow the changes of the track from now on");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("All")))
+		infra_choose({}, true);
+	item_tooltip("Ticks all the objects shown that aren't bound yet");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(STR_C("None")))
+		infra_choose({}, false);
+	item_tooltip("Unticks all the objects shown");
+
+	render_infra_filter();
 
 	ImGui::BeginChild("##infracandidates", ImVec2(0.f, 260.f), true);
 	std::vector<int> rows;
@@ -1788,80 +1886,11 @@ void editor_mode::render_infra_candidates()
 	{
 		rows.clear();
 		for (int i = 0; i < static_cast<int>(candidates.size()); ++i)
-			if (candidates[i].binding.group == group && shown(candidates[i]))
+			if (candidates[i].binding.group == group && infra_shown(candidates[i]))
 				rows.push_back(i);
 		if (rows.empty())
 			continue;
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(colour(group)));
-		auto const open{ImGui::TreeNodeEx(format("%s (%d)", STR_C(infra::name(group)), static_cast<int>(rows.size())).c_str(), group == infra::category::other || group == infra::category::environment ? 0 : ImGuiTreeNodeFlags_DefaultOpen)};
-		ImGui::PopStyleColor();
-		item_tooltip("The objects found of this group, sorted into it by the rules for the names of the files");
-		ImGui::SameLine();
-		if (ImGui::SmallButton((std::string{STR_C("all##g")} + infra::name(group)).c_str()))
-			choose(group, true);
-		item_tooltip("Ticks the objects of this group shown that aren't bound yet");
-		ImGui::SameLine();
-		if (ImGui::SmallButton((std::string{STR_C("none##g")} + infra::name(group)).c_str()))
-			choose(group, false);
-		item_tooltip("Unticks the objects of this group shown");
-		if (false == open)
-			continue;
-		ImGuiListClipper clipper;
-		clipper.Begin(static_cast<int>(rows.size()));
-		while (clipper.Step())
-		{
-			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-			{
-				auto const i{rows[row]};
-				auto &candidate{candidates[i]};
-				auto const &anchor{candidate.binding.anchors.front()};
-				ImGui::PushID(i);
-				if (candidate.bound)
-					ImGui::TextDisabled("%s", STR_C("[bound]"));
-				else
-				{
-					ImGui::Checkbox("##chosen", &candidate.chosen);
-					item_tooltip("Ticked: bound to its path by Bind the chosen");
-				}
-				ImGui::SameLine();
-				if (ImGui::Selectable(candidate.binding.label.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(candidate.binding.label.c_str()).x, 0.f)) && anchor.at.track != nullptr)
-					focus_track(*anchor.at.track, anchor.at.path, anchor.foot);
-				if (ImGui::IsItemHovered())
-				{
-					state.hovered = i;
-					std::string text{format(STR_C("%s, %s\n%.2f m %s of the axis, %.2f m above the rail top\n%s"), infra::name(candidate.binding.type), anchor.at.track != nullptr ? anchor.at.track->name().c_str() : "-", std::abs(candidate.offset),
-					                        candidate.offset >= 0.0 ? STR_C("on the left") : STR_C("on the right"), anchor.height, candidate.reason.c_str())};
-					if (candidate.reader != nullptr)
-						text += format(STR_C("\nRead by the path %s: event %s, getvalues of the memory cell %s"), candidate.reader->name().c_str(), candidate.event.c_str(), candidate.cell.c_str()) +
-						        (candidate.loose ? STR(" (written loose, the path takes it by the name)") : std::string{});
-					if (candidate.nearer != nullptr)
-						text += format(STR_C("\nThe path %s is nearer, but it doesn't read the object"), candidate.nearer->name().c_str());
-					if (candidate.unread)
-						text += STR("\nNo path reads the memory cell of the signal");
-					text += STR("\nClick to look at it");
-					ImGui::SetTooltip("%s", text.c_str());
-				}
-				ImGui::SameLine();
-				ImGui::TextDisabled("%s %+.1f m", infra::name(candidate.binding.type), candidate.offset);
-				if (candidate.reader != nullptr)
-				{
-					ImGui::SameLine();
-					ImGui::TextColored(readcolour, STR_C("read by %s"), candidate.reader->name().c_str());
-				}
-				if (candidate.nearer != nullptr)
-				{
-					ImGui::SameLine();
-					ImGui::TextColored(warncolour, STR_C("(nearer: %s)"), candidate.nearer->name().c_str());
-				}
-				if (candidate.unread)
-				{
-					ImGui::SameLine();
-					ImGui::TextColored(warncolour, "%s", STR_C("not read"));
-				}
-				ImGui::PopID();
-			}
-		}
-		ImGui::TreePop();
+		render_infra_group(group, rows);
 	}
 	ImGui::EndChild();
 }
