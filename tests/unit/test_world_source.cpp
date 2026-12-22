@@ -2609,7 +2609,7 @@ public:
 
 } // namespace
 
-TEST_CASE("the editor opens packages of records, saves a region keeping its records, and Export to .scn writes their statements") {
+TEST_CASE("the editor opens packages of records, saves a region keeping its records with the default settings, and Export to .scn writes their statements") {
 	test::scratch_folder const folder{"world_source_editor_records"};
 	write_binary_scenery(folder);
 	folder.write("map/a.scm",
@@ -2619,12 +2619,14 @@ TEST_CASE("the editor opens packages of records, saves a region keeping its reco
 	             "event e1 updatevalues 0.5 c1 a 1 2 endevent // after it\n"
 	             "node 900 0 After model 1 2 3 none 3 endmodel\n"
 	             "event e2 multiple 0 none e1 else e3 condition trackfree endevent\n");
-	records_made const made;
 	world_source::split_result result;
 	auto const recorded{record_and_split(folder, result, true)};
 	for (auto &package : result.packages)
 		package.binary = true;
-	write_named(folder, result);
+	{
+		records_made const made;
+		write_named(folder, result);
+	}
 	remove_maps(folder, {"map/a.scm", "map/b.scm"});
 	auto const versions{record_files(files_of(folder.path("source")))};
 	REQUIRE(versions >= 1);
@@ -2634,7 +2636,8 @@ TEST_CASE("the editor opens packages of records, saves a region keeping its reco
 	REQUIRE(maps.Holds("map/a.scm"));
 	CHECK(read_as_editor(folder, maps).transcript == recorded.transcript);
 
-	// a node moved and saved: the region keeps its records, and the editor and the game read it as edited
+	// a node moved and saved with the default settings (world.binary.standalone off): the region keeps its records, and the editor and
+	// the game read it as edited
 	auto const edited{replaced(*maps.Text("map/a.scm"), "After model 1 2 3", "After model 4 2 3")};
 	std::vector<std::string> written;
 	REQUIRE(maps.Write({{"map/a.scm", edited}}, written).empty());

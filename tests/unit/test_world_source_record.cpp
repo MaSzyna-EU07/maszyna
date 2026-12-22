@@ -140,6 +140,13 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK_FALSE(refused(EventType(), "event e1 animation 0 m spin s 0 0 0 0 endevent").empty());
 	// a number the compact decimals can't hold
 	CHECK(refused(EventType(), "event e1 updatevalues 0 c t 1e999 0 endevent").find("isn't finite") != std::string::npos);
+	// read apart by the libraries of C++ (infinity or the largest double; denormals): refused alike on every system
+	CHECK(refused(EventType(), "event e1 updatevalues 0 c t -1e999 0 endevent").find("isn't finite") != std::string::npos);
+	CHECK(refused(EventType(), "event e1 updatevalues 0 c t +1e999 0 endevent").find("isn't finite") != std::string::npos);
+	CHECK(refused(EventType(), "event e1 updatevalues 0 c t 1e-320 0 endevent").find("isn't finite") != std::string::npos);
+	CHECK(refused(EventType(), "event e1 updatevalues 0 c t 1e-999 0 endevent").find("isn't finite") != std::string::npos);
+	CHECK(world_source_record::ReadReal("1e308") == 1e308);
+	CHECK(world_source_record::ReadReal("2.2250738585072014e-308") == 2.2250738585072014e-308);
 }
 
 TEST_CASE("the fields of a record of a type or a layout this build doesn't know are refused") {
@@ -218,7 +225,7 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
 	CHECK(version == world_source_binary::record_version);
 	// integers little-endian, floats by their bits, whatever the compiler and the system
-	CHECK(world_source_prefab::Hash(fields) == 0x1E6E'210A'ACA1'8939ull);
+	CHECK(world_source_prefab::Hash(fields) == 0xCED8'39B7'545B'6433ull);
 	std::string text;
 	REQUIRE(world_source::read(folder.path("package"), text).empty());
 	CHECK(words_of(text) == words_of(package.runs.front().text));
@@ -259,4 +266,20 @@ TEST_CASE("a package without events and memory cells has its regions written as 
 	CHECK(withFile.header.stands_for == withoutFile.header.stands_for);
 	CHECK(withFile.version == static_cast<int>(world_source_binary::record_version));
 	CHECK(withoutFile.version == static_cast<int>(world_source_binary::first_version));
+}
+
+TEST_CASE("a comment glued to the end word of an event or a memory cell stays after its record, with its line end") {
+	std::string const text{"event e1 updatevalues 0 c1 a 1 2 endevent//glued\n"
+	                       "node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell/* glued */\n"
+	                       "rotate 0 90 0\n"};
+	world_source_checks::Register();
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::Pieces(text)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
+	auto const again{world_source_record::Text(pieces)};
+	CHECK(again.find("endevent//glued\n") != std::string::npos);
+	CHECK(again.find("endmemcell/* glued */\n") != std::string::npos);
+	CHECK(words_of(again) == words_of(text));
 }

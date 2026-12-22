@@ -230,7 +230,8 @@ bool Making();
 std::string Word(Scalar const &value);
 std::string Word(double value);
 std::string Word(std::int64_t value);
-// a word read as a number as the game reads one (cParser::operator>>()): for the readers of the types
+// a word read as a number as the game reads one (cParser::operator>>()): for the readers of the types. a real number past the range
+// of the doubles or denormal, which the libraries of C++ read apart, is NaN, which no record holds
 double ReadReal(std::string_view word);
 std::int64_t ReadInteger(std::string_view word);
 // the word in lower case, as the parser gives the words it reads by default (the letters of ASCII only)
