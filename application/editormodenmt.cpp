@@ -159,6 +159,12 @@ bool ground_card(char const *Id, char const *Title, char const *Text, bool const
 // the model; under, the track stays level and the ground comes to it; only, the hills of the model as they are over a level track
 enum class way_sketch { onto, under, only };
 
+ImU32 card_fill(bool const lit, bool const held, bool const hovered)
+{
+	return lit ? (held ? IM_COL32(45, 110, 55, 255) : hovered ? IM_COL32(40, 95, 50, 255) : IM_COL32(32, 72, 40, 255))
+	           : ImGui::GetColorU32(held ? ImGuiCol_FrameBgActive : hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg);
+}
+
 // a way of the tracks and the terrain as a card the width of the panel: the sketch on the left, the name and what it's for on
 // the right, the one to take first lit green; true when clicked
 bool way_card(char const *Id, char const *Title, char const *Text, way_sketch const Sketch, bool const First, bool const Enabled)
@@ -183,22 +189,21 @@ bool way_card(char const *Id, char const *Title, char const *Text, way_sketch co
 	auto const rounding{std::round(font * 0.4f)};
 	auto const lit{First && Enabled};
 	auto const green{IM_COL32(70, 170, 85, 255)};
-	auto const fill{lit ? (held ? IM_COL32(45, 110, 55, 255) : hovered ? IM_COL32(40, 95, 50, 255) : IM_COL32(32, 72, 40, 255))
-	                    : ImGui::GetColorU32(held ? ImGuiCol_FrameBgActive : hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg)};
+	auto const fill{card_fill(lit, held, hovered)};
 	list->AddRectFilled(top, bottom, fill, rounding);
 	list->AddRect(top, bottom, lit ? green : hovered ? family_colour(0) : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, lit || hovered ? 2.0f : 1.0f);
 	auto const alpha{Enabled ? 1.0f : 0.35f};
-	auto const tint = [&](ImU32 const Colour) { return (Colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(((Colour >> IM_COL32_A_SHIFT) & 0xFF) * alpha) << IM_COL32_A_SHIFT); };
+	auto const tint = [alpha](ImU32 const Colour) { return (Colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(((Colour >> IM_COL32_A_SHIFT) & 0xFF) * alpha) << IM_COL32_A_SHIFT); };
 	ImVec2 const low{top.x + pad, top.y + (height - sketch.y) * 0.5f};
 	ImVec2 const high{low.x + sketch.x, low.y + sketch.y};
 	list->AddRectFilled(low, high, tint(IM_COL32(20, 26, 34, 255)), rounding * 0.6f);
 	list->PushClipRect(low, high, true);
-	int constexpr steps{40};
-	auto const at = [&](float const Share, float const Height) { return ImVec2(low.x + sketch.x * Share, low.y + sketch.y * Height); };
+	static int constexpr steps{40};
+	auto const at = [&low, &sketch](float const Share, float const Height) { return ImVec2(low.x + sketch.x * Share, low.y + sketch.y * Height); };
 	auto const hills = [](float const Share) { return 0.52f + 0.2f * std::sin(Share * 6.0f + 0.4f) + 0.07f * std::sin(Share * 15.0f); };
 	auto const level{0.5f};
 	// the ground as a line and the strips under it, drawn without the soft edges, else seams show between them
-	auto const ground = [&](auto const &Height, ImU32 const Colour) {
+	auto const ground = [list, &at, &high, &tint](auto const &Height, ImU32 const Colour) {
 		std::vector<ImVec2> line;
 		for (int i = 0; i <= steps; ++i)
 		{
@@ -212,7 +217,7 @@ bool way_card(char const *Id, char const *Title, char const *Text, way_sketch co
 		list->Flags = flags;
 		list->AddPolyline(line.data(), static_cast<int>(line.size()), tint(IM_COL32(150, 200, 110, 255)), 0, 1.5f);
 	};
-	auto const track = [&](auto const &Height) {
+	auto const track = [list, &at, &tint](auto const &Height) {
 		std::vector<ImVec2> line;
 		for (int i = 0; i <= steps; ++i)
 		{
