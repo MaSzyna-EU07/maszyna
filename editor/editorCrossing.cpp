@@ -1551,6 +1551,39 @@ bool in_outline(std::vector<glm::dvec2> const &Outline, glm::dvec2 const &P)
 	return inside;
 }
 
+// a hole reaches into the cell of the ground, by its points 0.25 m apart
+bool holeWithin(std::vector<std::vector<glm::dvec2>> const &Holes, glm::dvec2 const &Low, double const Cell)
+{
+	for (auto const &hole : Holes)
+		for (int iz = 0; 0.25 * iz <= Cell; ++iz)
+			for (int ix = 0; 0.25 * ix <= Cell; ++ix)
+				if (in_outline(hole, Low + glm::dvec2{0.25 * ix, 0.25 * iz}))
+					return true;
+	return false;
+}
+
+void addTriangles(std::vector<shaded_triangle> &Out, std::vector<glm::dvec3> const &Points, glm::dvec3 const &Colour)
+{
+	for (std::size_t i = 0; i + 2 < Points.size(); i += 3)
+		Out.push_back({{Points[i], Points[i + 1], Points[i + 2]}, Colour});
+}
+
+// the track's ballast on the formation
+void addBallast(std::vector<shaded_triangle> &Out, glm::dvec2 const &Track, double const Formation)
+{
+	glm::dvec2 const t{Track};
+	glm::dvec2 const m{-t.y, t.x};
+	for (int i = -12; i < 12; ++i)
+	{
+		auto const a{t * (i * 2.5)};
+		auto const b{t * (i * 2.5 + 2.5)};
+		auto const on = [&m](glm::dvec2 const &P, double const D, double const Y) { return glm::dvec3{P.x + m.x * D, Y, P.y + m.y * D}; };
+		glm::dvec3 const ballast{0.55, 0.50, 0.45};
+		Out.push_back({{on(a, -1.7, Formation + 0.35), on(b, -1.7, Formation + 0.35), on(b, 1.7, Formation + 0.35)}, ballast});
+		Out.push_back({{on(a, -1.7, Formation + 0.35), on(b, 1.7, Formation + 0.35), on(a, 1.7, Formation + 0.35)}, ballast});
+	}
+}
+
 } // namespace
 
 std::vector<shaded_triangle> preview(options const &Options)
@@ -1599,12 +1632,7 @@ std::vector<shaded_triangle> preview(options const &Options)
 			std::array<double, 4> heights{};
 			for (int i = 0; i < 4; ++i)
 				heights[i] = raised(plan[i]);
-			bool touched{false};
-			for (auto const &hole : made.holes)
-				for (int iz = 0; 0.25 * iz <= cell && false == touched; ++iz)
-					for (int ix = 0; 0.25 * ix <= cell && false == touched; ++ix)
-						touched = in_outline(hole, low + glm::dvec2{0.25 * ix, 0.25 * iz});
-			if (touched)
+			if (holeWithin(made.holes, low, cell))
 			{
 				cut.emplace_back(low, cell, heights);
 				continue;
@@ -1615,30 +1643,11 @@ std::vector<shaded_triangle> preview(options const &Options)
 			out.push_back({{p[0], p[1], p[2]}, colour});
 			out.push_back({{p[3], p[2], p[1]}, colour});
 		}
-	auto const laid{ground_outside(cut, made.holes)};
-	for (std::size_t i = 0; i + 2 < laid.size(); i += 3)
-		out.push_back({{laid[i], laid[i + 1], laid[i + 2]}, grass});
-	auto const earth{skirt(made.skirts, raised, 1.42 * cell + 0.6)};
-	for (std::size_t i = 0; i + 2 < earth.size(); i += 3)
-		out.push_back({{earth[i], earth[i + 1], earth[i + 2]}, glm::dvec3{0.48, 0.40, 0.30}});
-	// the track's ballast on the formation
-	glm::dvec2 const t{place.track};
-	glm::dvec2 const m{-t.y, t.x};
-	for (int i = -12; i < 12; ++i)
-	{
-		auto const a{t * (i * 2.5)};
-		auto const b{t * (i * 2.5 + 2.5)};
-		auto const on = [&m](glm::dvec2 const &P, double const D, double const Y) { return glm::dvec3{P.x + m.x * D, Y, P.y + m.y * D}; };
-		glm::dvec3 const ballast{0.55, 0.50, 0.45};
-		out.push_back({{on(a, -1.7, formation + 0.35), on(b, -1.7, formation + 0.35), on(b, 1.7, formation + 0.35)}, ballast});
-		out.push_back({{on(a, -1.7, formation + 0.35), on(b, 1.7, formation + 0.35), on(a, 1.7, formation + 0.35)}, ballast});
-	}
+	addTriangles(out, ground_outside(cut, made.holes), grass);
+	addTriangles(out, skirt(made.skirts, raised, 1.42 * cell + 0.6), glm::dvec3{0.48, 0.40, 0.30});
+	addBallast(out, place.track, formation);
 	for (auto const &part : made.mesh.parts())
-	{
-		auto const colour{colour_of(part)};
-		for (std::size_t i = 0; i + 2 < part.points.size(); i += 3)
-			out.push_back({{part.points[i], part.points[i + 1], part.points[i + 2]}, colour});
-	}
+		addTriangles(out, part.points, colour_of(part));
 	return out;
 }
 
