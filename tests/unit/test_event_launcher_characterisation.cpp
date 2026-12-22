@@ -66,6 +66,65 @@ std::string described(TEventLauncher &Launcher, std::string const &Definition) {
 	return printable(text.str());
 }
 
+// a launcher made of a definition, with the lines logged, among them the hour it goes off at
+struct loaded_launcher {
+	TEventLauncher launcher{scene::node_data{}};
+	std::vector<std::string> log;
+	std::vector<std::string> left; // the words after the definition
+
+	explicit loaded_launcher(cParser &Parser) {
+		test::log_capture const logged;
+		launcher.Load(&Parser);
+		for (auto token{Parser.getToken<std::string>()}; false == token.empty(); token = Parser.getToken<std::string>()) {
+			left.push_back(token);
+		}
+		log = logged.lines();
+	}
+	std::string exported() const {
+		std::ostringstream text;
+		text.precision(17);
+		launcher.export_as_text(text);
+		return text.str();
+	}
+	std::string condition() {
+		TMemCell cell{scene::node_data{}};
+		launcher.MemCell = &cell;
+		test::memcellQuestions().clear();
+		launcher.check_conditions();
+		launcher.MemCell = nullptr;
+		std::string text;
+		for (auto const &question : test::memcellQuestions()) {
+			text += std::format("[{}] {} {} {}", question.text, question.value1, question.value2, question.mask);
+		}
+		return text;
+	}
+};
+
+void check_read_back(std::string const &Definition) {
+	CAPTURE(Definition);
+	cParser definition{Definition};
+	loaded_launcher first{definition};
+	auto const text{first.exported()};
+	CAPTURE(printable(text));
+	cParser exported{text};
+	exported.getTokens(8); // node, its range and name, the kind and the location, which the scenery reads itself
+	loaded_launcher second{exported};
+	CHECK(second.launcher.dRadius == doctest::Approx(first.launcher.dRadius));
+	CHECK(second.launcher.key() == first.launcher.key());
+	CHECK(second.launcher.asEvent1Name == first.launcher.asEvent1Name);
+	CHECK(second.launcher.asEvent2Name == first.launcher.asEvent2Name);
+	CHECK(second.launcher.asMemCellName == first.launcher.asMemCellName);
+	CHECK(second.launcher.iCheckMask == first.launcher.iCheckMask);
+	CHECK(second.launcher.train_triggered == first.launcher.train_triggered);
+	CHECK(second.launcher.IsGlobal() == first.launcher.IsGlobal());
+	CHECK(second.launcher.IsRadioActivated() == first.launcher.IsRadioActivated());
+	CHECK(second.condition() == first.condition());
+	CHECK(second.log == first.log);
+	CHECK(second.exported() == text);
+	// "traintriggered" closes a definition for Load(), which leaves the "end" after it
+	CHECK(second.left == (first.launcher.train_triggered ? std::vector<std::string>{"end"} : std::vector<std::string>{}));
+}
+
 std::string described(std::string const &Definition) {
 	TEventLauncher launcher{scene::node_data{}};
 	return described(launcher, Definition) + "\n";
@@ -88,6 +147,37 @@ TEST_CASE("event launcher: the key, the radius and the events of a definition") 
 	text += described("50 none -5 first second traintriggered next words");
 	text += described("50 none -5 first");
 	test::check_golden_text("event_launcher/events", text);
+}
+
+TEST_CASE("event launcher: an exported launcher reads back as it was") {
+	std::vector<std::string> keys{"none", "radio_call1", "radio_call3"};
+	for (auto code{-5}; code <= 'z'; ++code) {
+		keys.push_back(std::format("{:02}", code));
+	}
+	for (auto letter{'a'}; letter <= 'z'; ++letter) {
+		keys.emplace_back(1, letter);
+	}
+	for (auto digit{'0'}; digit <= '9'; ++digit) {
+		keys.emplace_back(1, digit);
+	}
+	for (auto const &key : keys) {
+		check_read_back("50 " + key + " -5 first second end");
+	}
+	for (float const offset : {0.f, 1.5f, -13.25f}) {
+		offset_guard const guard{offset};
+		CAPTURE(offset);
+		for (auto hour{0}; hour < 24; ++hour) {
+			for (auto const minute : {0, 5, 9, 10, 30, 59}) {
+				check_read_back(std::format("-1 none {}{:02} first second end", hour, minute));
+			}
+		}
+		for (std::string const time : {"0", "0.5", "-0.5", "-5", "-10000", "1275", "2400", "10000"}) {
+			check_read_back("-1 a " + time + " first end");
+		}
+	}
+	check_read_back("50 q 905 first condition cell text 1.5 -2.25 end");
+	check_read_back("50 65 -5 first second condition cell * * 3 traintriggered");
+	check_read_back("50 radio_call3 1205 first traintriggered");
 }
 
 TEST_CASE("event launcher: the condition of a definition") {

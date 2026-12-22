@@ -26,13 +26,13 @@ definition 50 none -5 first condition cell * * 5 traintriggered next words
 loaded 1 left [next] [words]
 radius 2500 key 0 events [first] [none] cell [cell] mask 4 train 1 global 0 radio 0
 condition 1 [*] 0 5 4
-export node 0 0 none eventlauncher 0 0 0 50 none -5 first none condition cell * * 5.000000 end
+export node 0 0 none eventlauncher 0 0 0 50 none -5 first none condition cell * * 5.000000 traintriggered end
 
 definition 50 none -5 first condition cell text word 0 traintriggered end next words
 loaded 1 left [end] [next] [words]
 radius 2500 key 0 events [first] [none] cell [cell] mask 7 train 1 global 0 radio 0
 condition 1 [text] 0 0 7
-export node 0 0 none eventlauncher 0 0 0 50 none -5 first none condition cell text 0.000000 0.000000 end
+export node 0 0 none eventlauncher 0 0 0 50 none -5 first none condition cell text 0.000000 0.000000 traintriggered end
 
 definition 50 none -5 first second condition cell * * * end next words
 loaded 1 left [next] [words]
@@ -62,13 +62,13 @@ definition 50 none -5 first second condition cell * * 5 traintriggered next word
 loaded 1 left [next] [words]
 radius 2500 key 0 events [first] [second] cell [cell] mask 4 train 1 global 0 radio 0
 condition 1 [*] 0 5 4
-export node 0 0 none eventlauncher 0 0 0 50 none -5 first second condition cell * * 5.000000 end
+export node 0 0 none eventlauncher 0 0 0 50 none -5 first second condition cell * * 5.000000 traintriggered end
 
 definition 50 none -5 first second condition cell text word 0 traintriggered end next words
 loaded 1 left [end] [next] [words]
 radius 2500 key 0 events [first] [second] cell [cell] mask 7 train 1 global 0 radio 0
 condition 1 [text] 0 0 7
-export node 0 0 none eventlauncher 0 0 0 50 none -5 first second condition cell text 0.000000 0.000000 end
+export node 0 0 none eventlauncher 0 0 0 50 none -5 first second condition cell text 0.000000 0.000000 traintriggered end
 
 definition 50 none -5 first second condition
 loaded 1 left
@@ -116,21 +116,21 @@ definition 50 none -5 first second condition traintriggered
 loaded 1 left
 radius 2500 key 0 events [first] [second] cell [traintriggered] mask 7 train 1 global 0 radio 0
 condition 1 [traintriggered] 0 0 7
-export node 0 0 none eventlauncher 0 0 0 50 none -5 first second condition traintriggered traintriggered 0.000000 0.000000 end
+export node 0 0 none eventlauncher 0 0 0 50 none -5 first second condition traintriggered traintriggered 0.000000 0.000000 traintriggered end
 
 definition 50 a -5 first second condition cell text 1.5 -2.25 traintriggered
 loaded 1 left
 radius 2500 key 65 events [first] [second] cell [cell] mask 7 train 1 global 0 radio 0
 condition 1 [text] 1.5 -2.25 7
-export node 0 0 none eventlauncher 0 0 0 50 a-5 first second condition cell text 1.500000 -2.250000 end
+export node 0 0 none eventlauncher 0 0 0 50 a -5 first second condition cell text 1.500000 -2.250000 traintriggered end
 definition -1 none 0 third end
 loaded 1 left
 radius -1 key 65 events [third] [none] cell [cell] mask 7 train 1 global 0 radio 0
 condition 1 [text] 1.5 -2.25 7
-export node 0 0 none eventlauncher 0 0 0 -1 a0 third none condition cell text 1.500000 -2.250000 end
+export node 0 0 none eventlauncher 0 0 0 -1 a 0 third none condition cell text 1.500000 -2.250000 traintriggered end
 definition 20 none 1215 fourth condition other * * * end
 loaded 1 left
 radius 400 key 65 events [fourth] [none] cell [other] mask 7 train 1 global 0 radio 0
 condition 1 [*] 0 0 7
-export node 0 0 none eventlauncher 0 0 0 20 a1215 fourth none condition other * 0.000000 0.000000 end
+export node 0 0 none eventlauncher 0 0 0 20 a 1215 fourth none condition other * 0.000000 0.000000 traintriggered end
 log EventLauncher at 12:15 (fourth)
