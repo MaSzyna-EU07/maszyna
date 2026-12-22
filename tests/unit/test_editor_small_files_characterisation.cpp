@@ -47,7 +47,7 @@ void set_variable(char const *Name, std::optional<std::string> const &Value)
 class config_folder
 {
   public:
-	config_folder() : m_root{fs::temp_directory_path() / ("eu07_editor_test_" + std::to_string(std::random_device{}()))}
+	config_folder()
 	{
 		for (std::size_t i = 0; i < names.size(); ++i)
 		{
@@ -82,7 +82,7 @@ class config_folder
 
   private:
 	static constexpr std::array names{"APPDATA", "HOME", "XDG_CONFIG_HOME"};
-	fs::path m_root;
+	fs::path m_root{fs::temp_directory_path() / ("eu07_editor_test_" + std::to_string(std::random_device{}()))};
 #ifdef __APPLE__
 	fs::path m_folder{m_root / "Library" / "Application Support" / "MaSzyna"};
 #else
