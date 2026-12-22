@@ -109,12 +109,12 @@ public:
 
 	static inline scenario_panel *current{nullptr}; // the one the stand-ins below work for
 
-	int brakeSteps{0}; // how many more steps of the brakes work
-	bool isConnected{false};
-	bool isPc1{false};
-	bool isPc2{false};
-	bool isPc5{false};
-	std::map<std::pair<std::string, int>, int> lamps; // the pattern lit at the end of a vehicle
+	// what the stand-ins for the vehicles of the scenery answer
+	bool connected() const { return isConnected; }
+	bool showsPc1() const { return isPc1; }
+	bool showsPc2() const { return isPc2; }
+	bool showsPc5() const { return isPc5; }
+	bool isLit(TDynamicObject const *vehicle, VehicleEnd end, int pattern) const;
 
 private:
 	void baseVehicle(physics::Vehicle &vehicle, bool isOn) const;
@@ -128,6 +128,12 @@ private:
 	std::vector<std::vector<std::byte>> objects;
 	std::unique_ptr<TController> driver;
 	std::string calls;
+	int brakeSteps{0}; // how many more steps of the brakes work
+	bool isConnected{false};
+	bool isPc1{false};
+	bool isPc2{false};
+	bool isPc5{false};
+	std::map<std::pair<std::string, int>, int> lamps; // the pattern lit at the end of a vehicle
 };
 
 using bench = scenario_panel;
@@ -229,7 +235,7 @@ TDynamicObject *TDynamicObject::Prev(CouplingSet) const { // NOSONAR(cpp:S5817) 
 
 bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet const couplings) const {
 	bench::current->note(std::format("is_connected({},{},{})", bench::current->name(this), bench::current->name(Vehicle), couplings.Bits()));
-	return bench::current->isConnected;
+	return bench::current->connected();
 }
 
 bool TDynamicObject::attach_coupler_adapter(VehicleEnd const Side, bool const Enforce) { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
@@ -248,20 +254,19 @@ void TDynamicObject::RaLightsSet(int head, int rear) { // NOSONAR(cpp:S5817) sig
 
 // the first vehicle shows the signals of the head of the train, the last one those of its end
 bool TDynamicObject::has_signal_pc1_on() const {
-	return bench::current->isPc1 && bench::current->object(0) == this;
+	return bench::current->showsPc1() && bench::current->object(0) == this;
 }
 
 bool TDynamicObject::has_signal_pc2_on() const {
-	return bench::current->isPc2 && bench::current->object(0) == this;
+	return bench::current->showsPc2() && bench::current->object(0) == this;
 }
 
 bool TDynamicObject::has_signal_pc5_on() const {
-	return bench::current->isPc5 && bench::current->object(bench::current->size() - 1) == this;
+	return bench::current->showsPc5() && bench::current->object(bench::current->size() - 1) == this;
 }
 
 bool TDynamicObject::has_signal_on(VehicleEnd const Side, int const Pattern) const {
-	auto const lamp{bench::current->lamps.find({bench::current->name(this), NumberOf(Side)})};
-	return lamp != bench::current->lamps.end() && lamp->second == Pattern;
+	return bench::current->isLit(this, Side, Pattern);
 }
 
 // the bench ----------------------------------------------------------------------------------------------------------
@@ -285,6 +290,11 @@ scenario_panel::scenario_panel(trainSetup const &setup) {
 
 std::string scenario_panel::name(TDynamicObject const *object) const {
 	return object->physics->Name;
+}
+
+bool scenario_panel::isLit(TDynamicObject const *vehicle, VehicleEnd const end, int const pattern) const {
+	auto const lamp{lamps.find({name(vehicle), NumberOf(end)})};
+	return lamp != lamps.end() && lamp->second == pattern;
 }
 
 bool scenario_panel::brakeStep(std::string const &call) {
