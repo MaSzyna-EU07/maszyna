@@ -327,6 +327,7 @@ set(SOURCES
 "world/Spring.cpp"
 "rendering/frustum.cpp"
 "application/uilayer.cpp"
+"application/uistyle.cpp"
 "rendering/openglmatrixstack.cpp"
 "environment/moon.cpp"
 "input/command.cpp"
@@ -1838,6 +1839,8 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packagecommands.cpp"
 	"tools/package/packageassociation.cpp"
 	"tools/package/packagegui.cpp"
+	# the look of the scenery editor: its palettes, the sizes of its elements
+	"application/uistyle.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
 	"tools/package/packageevents.cpp"
 	"tools/package/packagedocumentevents.cpp"

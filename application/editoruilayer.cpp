@@ -414,21 +414,8 @@ void editor_ui::place_new_windows()
 
 void editor_ui::island_shadow()
 {
-	// a few rounded rectangles, wider and fainter, behind every window: the islands lift off the 3d view
-	auto const position{ImGui::GetWindowPos()};
-	auto const size{ImGui::GetWindowSize()};
-	auto *list{ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport())};
-	auto const s{island_scale()};
-	auto const rounding{ImGui::GetStyle().WindowRounding};
-	auto const dark{ui_layer::m_palette == 3};
-	constexpr int layers{6};
-	for (int layer = layers; layer > 0; --layer)
-	{
-		auto const spread{static_cast<float>(layer) * 2.5f * s};
-		auto const drop{static_cast<float>(layer) * 1.2f * s};
-		auto const alpha{static_cast<int>((dark ? 34.0f : 16.0f) * (1.0f - static_cast<float>(layer - 1) / layers))};
-		list->AddRectFilled(ImVec2(position.x - spread, position.y - spread + drop), ImVec2(position.x + size.x + spread, position.y + size.y + spread + drop), IM_COL32(10, 14, 22, alpha), rounding + spread);
-	}
+	// behind every window: the islands lift off the 3d view
+	ui_style::DrawShadow(*ImGui::GetBackgroundDrawList(ImGui::GetWindowViewport()), ImGui::GetWindowPos(), ImGui::GetWindowSize(), ImGui::GetStyle().WindowRounding, island_scale(), ui_layer::m_palette == ui_style::dark);
 }
 
 void editor_ui::before_frame()
@@ -1448,22 +1435,7 @@ void editor_ui::render_tool_options()
 
 void editor_ui::island_heading(char const *Kind, char const *Name)
 {
-	// what the island holds, small and faint, over its name in the bold font
-	ImGui::TextDisabled("%s", Kind);
-	if (Name == nullptr || *Name == 0)
-	{
-		ImGui::Spacing();
-		return;
-	}
-	if (ui_layer::font_bold != nullptr)
-	{
-		ImGui::PushFont(ui_layer::font_bold);
-		ImGui::TextUnformatted(Name);
-		ImGui::PopFont();
-	}
-	else
-		ImGui::TextUnformatted(Name);
-	ImGui::Spacing();
+	ui_style::IslandHeading(Kind, Name, ui_layer::font_bold);
 }
 
 void editor_ui::render_inspector()
