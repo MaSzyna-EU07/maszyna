@@ -591,178 +591,221 @@ void editor_mode::roadpoint_apply(roadpoint_node &Point, roadpoint_node::state c
 	tool.status = STR_C("Changed, Ctrl+Z takes it back");
 }
 
-// draws controls for a level crossing or a traffic point. returns: true if something was changed
-bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoint_node const *Point)
+namespace
+{
+
+ImVec4 const kFaultColor{1.0f, 0.6f, 0.3f, 1.0f};
+
+// a number typed in, with buttons for a step. taken when confirmed unless Flags tell otherwise, so what it's for isn't made anew with each digit
+bool number_field(char const *Label, float &Value, float const Step, char const *Format, ImGuiInputTextFlags const Flags = ImGuiInputTextFlags_EnterReturnsTrue)
+{
+	ImGui::SetNextItemWidth(120.0f);
+	return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, Flags);
+}
+
+// draws controls for the memory cell of a level crossing. returns: true if another one was named
+bool crossing_memcell_layout(roadpoint_node::state &State, roadpoint_node const *Point)
+{
+	bool changed{false};
+	// what the scenery closes the entry onto the crossing with
+	char memcell[128];
+	copy_text(memcell, sizeof(memcell), State.memcell);
+	ImGui::SetNextItemWidth(200.0f);
+	if (ImGui::InputTextWithHint(STR_C("Memory cell"), STR_C("(named after the crossing)"), memcell, sizeof(memcell), ImGuiInputTextFlags_EnterReturnsTrue))
+	{
+		auto name{lower_case(memcell)};
+		if (name == "none")
+			name.clear();
+		if (name.find(' ') == std::string::npos && name != State.memcell)
+		{
+			State.memcell = name;
+			changed = true;
+		}
+	}
+	item_tooltip("Events of the scenery close the entry onto the crossing with the first value of this memory cell:\n"
+	             "above 0 the vehicles heading for the crossing are stopped, below 0 it's kept open whatever comes by the rails,\n"
+	             "0 leaves it to the trains. The vehicles past the stops, on the crossing or leaving it, drive on.\n"
+	             "The crossing sets the second value: 1 while the entry is closed, 0 while it's open.\n"
+	             "Left empty, the cell is the one named after the crossing with \":block\" added, made if the scenery doesn't have it");
+	if (Point != nullptr)
+	{
+		auto *cell{Point->memcell()};
+		if (cell == nullptr)
+		{
+			ImGui::TextColored(kFaultColor, "%s", STR_C("The crossing has no name, so there's no memory cell to tell it by"));
+		}
+		else
+		{
+			renderCrossingCell(*cell, *Point);
+		}
+	}
+	return changed;
+}
+
+// draws controls for a level crossing. Stopmargin: distance from the outermost track to the places the vehicles stop at, for one about to be made.
+// returns: true if something was changed
+bool crossing_layout(roadpoint_node::state &State, roadpoint_node const *Point, float &Stopmargin, ImGuiInputTextFlags const Flags)
+{
+	bool changed{false};
+	if (Point != nullptr)
+	{
+		ImGui::Text(STR_C("Lanes stopping here: %d, tracks watched for trains: %d"), static_cast<int>(Point->stops().size()), static_cast<int>(Point->rails()));
+		if (Point->rails() == 0)
+			ImGui::TextColored(kFaultColor, "%s", STR_C("No rails pass through it, so it never closes"));
+		// the crossing is tied to what's there when it's made or changed, and when the roads change
+		if (ImGui::Button(STR_C("Look for the rails again")))
+			changed = true;
+		item_tooltip("For when the tracks were laid or changed after the crossing was made");
+		if (number_field(STR_C("Stop distance from the middle [m]"), State.clearance, 0.5f, "%.1f", Flags))
+			changed = true;
+		item_tooltip("Where the vehicles stop, measured along the road from the middle of the crossing.\n"
+		             "The crossing closes for the tracks passing within that distance from the middle");
+	}
+	else
+	{
+		if (number_field(STR_C("Stop distance from the track [m]"), Stopmargin, 0.5f, "%.1f", Flags))
+			Stopmargin = std::clamp(Stopmargin, 2.0f, 50.0f);
+		item_tooltip("Where the vehicles stop, measured along the road from the axis of the first track they'd get to");
+	}
+	if (number_field(STR_C("Closing distance [m]"), State.warning, 50.0f, "%.0f", Flags))
+		changed = true;
+	item_tooltip("How far a train is when the crossing closes. Measured along the tracks, both ways, with both ways of each switch counted.\n"
+	             "A rail vehicle within that distance which gets nearer closes the crossing, and so does one right at it.\n"
+	             "It opens a few seconds after the last one is gone");
+	if (ImGui::Checkbox(STR_C("Paint the stop lines"), &State.stoplines))
+		changed = true;
+	item_tooltip("Lines are painted across the lanes where the vehicles stop while the crossing is closed");
+	if (crossing_memcell_layout(State, Point))
+		changed = true;
+	return changed;
+}
+
+// draws controls for how the vehicles of a spawn point appear. returns: true if something was changed
+bool spawn_layout(roadpoint_node::state &State, roadpoint_node const *Point, ImGuiInputTextFlags const Flags)
+{
+	bool changed{false};
+	if (Point != nullptr)
+	{
+		if (Point->lanes().empty())
+			ImGui::TextColored(kFaultColor, "%s", STR_C("It isn't on a lane, so nothing appears here"));
+		else if (Point->vehicles() == 0)
+			ImGui::TextDisabled("%s", STR_C("The vehicles are made when the simulation runs"));
+		else
+			ImGui::Text(STR_C("Vehicles made: %d, waiting for their turn: %d"), static_cast<int>(Point->vehicles()), static_cast<int>(Point->waiting()));
+	}
+	if (number_field(STR_C("A vehicle every [s]"), State.interval, 1.0f, "%.0f", Flags))
+		changed = true;
+	item_tooltip("Seconds from one vehicle put on the road here to the next, on average (1 to 3600 s); Randomness spreads it");
+	if (number_field(STR_C("Randomness [0-1]"), State.variation, 0.1f, "%.2f", Flags))
+		changed = true;
+	item_tooltip("Part of the time between vehicles which is drawn at random each time.\n"
+	             "0: they come like clockwork, 1: anything from one right after another to twice the time");
+	if (number_field(STR_C("Speed [km/h]"), State.velocity, 5.0f, "%.0f", Flags))
+		changed = true;
+	item_tooltip("The speed the vehicles appear with. From there on the drivers go by the speed limits of the lanes");
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputInt(STR_C("Vehicles at a time"), &State.count, 1, 5, Flags))
+		changed = true;
+	item_tooltip("How many vehicles of this point can be on the scenery at once. That many are made along with the scenery,\n"
+	             "drawn from the listed ones in turn; one of those which wait is put on the road each time its turn comes,\n"
+	             "until all of them are out. A vehicle taken by a removal point goes back to wait for its next turn,\n"
+	             "and so does one which stood still for 15 seconds, other than at a closed level crossing, or went backwards");
+	return changed;
+}
+
+}
+
+// draws controls for the set of vehicles of a spawn point. returns: true if the set was changed
+bool editor_mode::render_spawn_set(roadpoint_node::state &State)
 {
 	auto &tool{m_roadtool};
 	bool changed{false};
+	ImGui::Separator();
+	ImGui::Text(STR_C("Vehicles of the set: %d"), static_cast<int>(State.vehicles.size()));
+	int removed{-1};
+	for (std::size_t index = 0; index < State.vehicles.size(); ++index)
+	{
+		auto const &vehicle{State.vehicles[index]};
+		ImGui::PushID(static_cast<int>(index));
+		if (ImGui::SmallButton("x"))
+			removed = static_cast<int>(index);
+		item_tooltip("Remove from the set");
+		ImGui::SameLine();
+		if (vehicle.load > 0)
+			ImGui::Text("%s / %s, %s, %d %s", vehicle.folder.c_str(), vehicle.type.c_str(), vehicle.skin.c_str(), vehicle.load, vehicle.loadtype.c_str());
+		else
+			ImGui::Text("%s / %s, %s", vehicle.folder.c_str(), vehicle.type.c_str(), vehicle.skin.c_str());
+		ImGui::PopID();
+	}
+	if (removed >= 0)
+	{
+		State.vehicles.erase(State.vehicles.begin() + removed);
+		changed = true;
+	}
+	if (State.vehicles.empty())
+		ImGui::TextColored(kFaultColor, "%s", STR_C("No vehicles, so nothing appears here"));
+	ImGui::InputTextMultiline("##vehicles", tool.vehicles, sizeof(tool.vehicles), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f));
+	item_tooltip("node -1 0 none dynamic <folder> <skin> <type> <path>\n"
+	             "  <offset> <driver> <velocity> <load> enddynamic\n"
+	             "or <folder> <skin> <type>, one vehicle a line.\n"
+	             "The path, the offset, the driver and the velocity don't matter");
+	auto const adding{ImGui::Button(STR_C("Add to the set"))};
+	item_tooltip("Reads the vehicles out of the text above, adds them to the set and empties the text");
+	if (adding)
+	{
+		auto const parsed{roadpoint_node::parse_vehicles(tool.vehicles)};
+		if (parsed.empty())
+		{
+			tool.status = STR_C("No vehicle found in the text");
+		}
+		else
+		{
+			State.vehicles.insert(State.vehicles.end(), parsed.begin(), parsed.end());
+			tool.vehicles[0] = 0;
+			changed = true;
+		}
+	}
+	ImGui::SameLine();
+	auto const emptying{ImGui::Button(STR_C("Empty the set"))};
+	item_tooltip("Takes all the vehicles out of the set: nothing appears here until it's given some");
+	if (emptying && false == State.vehicles.empty())
+	{
+		State.vehicles.clear();
+		changed = true;
+	}
+	ImGui::TextDisabled("%s", STR_C("Paste the vehicles above the way a scenery lists them"));
+	item_tooltip("node -1 0 none dynamic <folder> <skin> <type> <path>\n"
+	             "  <offset> <driver> <velocity> <load> enddynamic\n"
+	             "or <folder> <skin> <type>, one vehicle a line.\n"
+	             "The path, the offset, the driver and the velocity don't matter");
+	return changed;
+}
+
+// draws controls for a level crossing or a traffic point. returns: true if something was changed
+bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoint_node const *Point)
+{
+	bool changed{false};
 	// values typed for a point which is there already are taken when confirmed, so the point isn't made anew with each digit
 	auto const flags{Point != nullptr ? ImGuiInputTextFlags_EnterReturnsTrue : ImGuiInputTextFlags_None};
-	auto const number = [flags](char const *Label, float &Value, float const Step, char const *Format) {
-		ImGui::SetNextItemWidth(120.0f);
-		return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, flags);
-	};
-	ImVec4 const warning{1.0f, 0.6f, 0.3f, 1.0f};
 	switch (State.kind)
 	{
 	case roadpoint_node::kind_type::crossing:
 	{
-		if (Point != nullptr)
-		{
-			ImGui::Text(STR_C("Lanes stopping here: %d, tracks watched for trains: %d"), static_cast<int>(Point->stops().size()), static_cast<int>(Point->rails()));
-			if (Point->rails() == 0)
-				ImGui::TextColored(warning, "%s", STR_C("No rails pass through it, so it never closes"));
-			// the crossing is tied to what's there when it's made or changed, and when the roads change
-			if (ImGui::Button(STR_C("Look for the rails again")))
-				changed = true;
-			item_tooltip("For when the tracks were laid or changed after the crossing was made");
-			if (number(STR_C("Stop distance from the middle [m]"), State.clearance, 0.5f, "%.1f"))
-				changed = true;
-			item_tooltip("Where the vehicles stop, measured along the road from the middle of the crossing.\n"
-			             "The crossing closes for the tracks passing within that distance from the middle");
-		}
-		else
-		{
-			if (number(STR_C("Stop distance from the track [m]"), tool.stopmargin, 0.5f, "%.1f"))
-				tool.stopmargin = std::clamp(tool.stopmargin, 2.0f, 50.0f);
-			item_tooltip("Where the vehicles stop, measured along the road from the axis of the first track they'd get to");
-		}
-		if (number(STR_C("Closing distance [m]"), State.warning, 50.0f, "%.0f"))
-			changed = true;
-		item_tooltip("How far a train is when the crossing closes. Measured along the tracks, both ways, with both ways of each switch counted.\n"
-		             "A rail vehicle within that distance which gets nearer closes the crossing, and so does one right at it.\n"
-		             "It opens a few seconds after the last one is gone");
-		if (ImGui::Checkbox(STR_C("Paint the stop lines"), &State.stoplines))
-			changed = true;
-		item_tooltip("Lines are painted across the lanes where the vehicles stop while the crossing is closed");
-		// what the scenery closes the entry onto the crossing with
-		char memcell[128];
-		copy_text(memcell, sizeof(memcell), State.memcell);
-		ImGui::SetNextItemWidth(200.0f);
-		if (ImGui::InputTextWithHint(STR_C("Memory cell"), STR_C("(named after the crossing)"), memcell, sizeof(memcell), ImGuiInputTextFlags_EnterReturnsTrue))
-		{
-			auto name{lower_case(memcell)};
-			if (name == "none")
-				name.clear();
-			if (name.find(' ') == std::string::npos && name != State.memcell)
-			{
-				State.memcell = name;
-				changed = true;
-			}
-		}
-		item_tooltip("Events of the scenery close the entry onto the crossing with the first value of this memory cell:\n"
-		             "above 0 the vehicles heading for the crossing are stopped, below 0 it's kept open whatever comes by the rails,\n"
-		             "0 leaves it to the trains. The vehicles past the stops, on the crossing or leaving it, drive on.\n"
-		             "The crossing sets the second value: 1 while the entry is closed, 0 while it's open.\n"
-		             "Left empty, the cell is the one named after the crossing with \":block\" added, made if the scenery doesn't have it");
-		if (Point != nullptr)
-		{
-			auto *cell{Point->memcell()};
-			if (cell == nullptr)
-			{
-				ImGui::TextColored(warning, "%s", STR_C("The crossing has no name, so there's no memory cell to tell it by"));
-			}
-			else
-			{
-				renderCrossingCell(*cell, *Point);
-			}
-		}
+		changed = crossing_layout(State, Point, m_roadtool.stopmargin, flags);
 		break;
 	}
 	case roadpoint_node::kind_type::spawn:
 	{
-		if (Point != nullptr)
-		{
-			if (Point->lanes().empty())
-				ImGui::TextColored(warning, "%s", STR_C("It isn't on a lane, so nothing appears here"));
-			else if (Point->vehicles() == 0)
-				ImGui::TextDisabled("%s", STR_C("The vehicles are made when the simulation runs"));
-			else
-				ImGui::Text(STR_C("Vehicles made: %d, waiting for their turn: %d"), static_cast<int>(Point->vehicles()), static_cast<int>(Point->waiting()));
-		}
-		if (number(STR_C("A vehicle every [s]"), State.interval, 1.0f, "%.0f"))
+		changed = spawn_layout(State, Point, flags);
+		if (render_spawn_set(State))
 			changed = true;
-		item_tooltip("Seconds from one vehicle put on the road here to the next, on average (1 to 3600 s); Randomness spreads it");
-		if (number(STR_C("Randomness [0-1]"), State.variation, 0.1f, "%.2f"))
-			changed = true;
-		item_tooltip("Part of the time between vehicles which is drawn at random each time.\n"
-		             "0: they come like clockwork, 1: anything from one right after another to twice the time");
-		if (number(STR_C("Speed [km/h]"), State.velocity, 5.0f, "%.0f"))
-			changed = true;
-		item_tooltip("The speed the vehicles appear with. From there on the drivers go by the speed limits of the lanes");
-		ImGui::SetNextItemWidth(120.0f);
-		if (ImGui::InputInt(STR_C("Vehicles at a time"), &State.count, 1, 5, flags))
-			changed = true;
-		item_tooltip("How many vehicles of this point can be on the scenery at once. That many are made along with the scenery,\n"
-		             "drawn from the listed ones in turn; one of those which wait is put on the road each time its turn comes,\n"
-		             "until all of them are out. A vehicle taken by a removal point goes back to wait for its next turn,\n"
-		             "and so does one which stood still for 15 seconds, other than at a closed level crossing, or went backwards");
-		// the set
-		ImGui::Separator();
-		ImGui::Text(STR_C("Vehicles of the set: %d"), static_cast<int>(State.vehicles.size()));
-		int removed{-1};
-		for (std::size_t index = 0; index < State.vehicles.size(); ++index)
-		{
-			auto const &vehicle{State.vehicles[index]};
-			ImGui::PushID(static_cast<int>(index));
-			if (ImGui::SmallButton("x"))
-				removed = static_cast<int>(index);
-			item_tooltip("Remove from the set");
-			ImGui::SameLine();
-			if (vehicle.load > 0)
-				ImGui::Text("%s / %s, %s, %d %s", vehicle.folder.c_str(), vehicle.type.c_str(), vehicle.skin.c_str(), vehicle.load, vehicle.loadtype.c_str());
-			else
-				ImGui::Text("%s / %s, %s", vehicle.folder.c_str(), vehicle.type.c_str(), vehicle.skin.c_str());
-			ImGui::PopID();
-		}
-		if (removed >= 0)
-		{
-			State.vehicles.erase(State.vehicles.begin() + removed);
-			changed = true;
-		}
-		if (State.vehicles.empty())
-			ImGui::TextColored(warning, "%s", STR_C("No vehicles, so nothing appears here"));
-		ImGui::InputTextMultiline("##vehicles", tool.vehicles, sizeof(tool.vehicles), ImVec2(-1.0f, ImGui::GetTextLineHeight() * 5.0f));
-		item_tooltip("node -1 0 none dynamic <folder> <skin> <type> <path>\n"
-		             "  <offset> <driver> <velocity> <load> enddynamic\n"
-		             "or <folder> <skin> <type>, one vehicle a line.\n"
-		             "The path, the offset, the driver and the velocity don't matter");
-		auto const adding{ImGui::Button(STR_C("Add to the set"))};
-		item_tooltip("Reads the vehicles out of the text above, adds them to the set and empties the text");
-		if (adding)
-		{
-			auto const parsed{roadpoint_node::parse_vehicles(tool.vehicles)};
-			if (parsed.empty())
-			{
-				tool.status = STR_C("No vehicle found in the text");
-			}
-			else
-			{
-				State.vehicles.insert(State.vehicles.end(), parsed.begin(), parsed.end());
-				tool.vehicles[0] = 0;
-				changed = true;
-			}
-		}
-		ImGui::SameLine();
-		auto const emptying{ImGui::Button(STR_C("Empty the set"))};
-		item_tooltip("Takes all the vehicles out of the set: nothing appears here until it's given some");
-		if (emptying && false == State.vehicles.empty())
-		{
-			State.vehicles.clear();
-			changed = true;
-		}
-		ImGui::TextDisabled("%s", STR_C("Paste the vehicles above the way a scenery lists them"));
-		item_tooltip("node -1 0 none dynamic <folder> <skin> <type> <path>\n"
-		             "  <offset> <driver> <velocity> <load> enddynamic\n"
-		             "or <folder> <skin> <type>, one vehicle a line.\n"
-		             "The path, the offset, the driver and the velocity don't matter");
 		break;
 	}
 	case roadpoint_node::kind_type::despawn:
 	{
 		if (Point != nullptr)
 			ImGui::Text(STR_C("Lanes it takes vehicles from: %d"), static_cast<int>(Point->lanes().size()));
-		if (number(STR_C("Reach [m]"), State.radius, 0.5f, "%.1f"))
+		if (number_field(STR_C("Reach [m]"), State.radius, 0.5f, "%.1f", flags))
 			changed = true;
 		item_tooltip("Road vehicles on the lanes passing within this distance from the point are taken off the road when they get here,\n"
 		             "except for the one the user drives. Vehicles which came from a spawn point go back to wait for their next turn.\n"
@@ -771,7 +814,7 @@ bool editor_mode::render_roadpoint_layout(roadpoint_node::state &State, roadpoin
 	}
 	case roadpoint_node::kind_type::crosswalk:
 	{
-		if (number(STR_C("Length along the road [m]"), State.length, 0.5f, "%.1f"))
+		if (number_field(STR_C("Length along the road [m]"), State.length, 0.5f, "%.1f", flags))
 			changed = true;
 		item_tooltip("How much of the road the stripes take along it, in metres (1 to 20 m)");
 		ImGui::TextDisabled("%s", STR_C("Stripes across the whole road"));
