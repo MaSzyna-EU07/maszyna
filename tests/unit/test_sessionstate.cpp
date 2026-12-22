@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "doctest.h"
+#include "scratch.h"
 
 #include "utilities/sessionstate.h"
 
@@ -22,10 +23,9 @@ std::string ReadAll(std::filesystem::path const &Path)
 
 TEST_CASE("session marker: written at the start, rewritten at each phase, gone at the first frame")
 {
-	// a folder of the test's own in the folder the tests run in (the build), never the player's crashdumps nor a folder every user can write to
-	auto const folder{std::filesystem::current_path() / "eu07_test_sessionstate"};
-	std::error_code error;
-	std::filesystem::remove_all(folder, error);
+	// a folder of the test's own, never the player's crashdumps. the session makes it
+	test::scratch_folder const scratch{"sessionstate"};
+	auto const folder{scratch.root() / "crashdumps"};
 
 	crashdump::SessionInfo info;
 	info.folder = folder;
@@ -67,15 +67,12 @@ TEST_CASE("session marker: written at the start, rewritten at each phase, gone a
 	crashdump::SetPhase(crashdump::Phase::firstFrame);
 	CHECK(crashdump::CurrentPhase() == crashdump::Phase::running);
 	CHECK_FALSE(std::filesystem::exists(marker));
-
-	std::filesystem::remove_all(folder, error);
 }
 
 TEST_CASE("session marker: ids drawn anew after an error report are written into it")
 {
-	auto const folder{std::filesystem::current_path() / "eu07_test_sessionstate_ids"};
-	std::error_code error;
-	std::filesystem::remove_all(folder, error);
+	test::scratch_folder const scratch{"sessionstate_ids"};
+	auto const folder{scratch.root() / "crashdumps"};
 
 	crashdump::SessionInfo info;
 	info.folder = folder;
@@ -92,5 +89,4 @@ TEST_CASE("session marker: ids drawn anew after an error report are written into
 	// without a marker none is made
 	crashdump::RenewSessionIds("third-id", "MSZ-THIRD");
 	CHECK_FALSE(std::filesystem::exists(folder / "session.json"));
-	std::filesystem::remove_all(folder, error);
 }

@@ -19,6 +19,8 @@
 #include "editor/editorGeoMap.hpp"
 #include "rendering/renderer.h"
 
+#include <limits>
+
 namespace simulation {
 
 world_environment Environment; // NOSONAR(cpp:S5421) the engine's extern global, declared in the headers; it can't be const
@@ -52,8 +54,15 @@ glm::dvec2 to_degrees(glm::dvec2 const &Point) { return Point; }
 bool in_poland(glm::dvec2 const &) { return true; }
 } // namespace editor_geo
 
-// the nodes of the scene and the power sources, made of nothing but their names
-scene::basic_node::basic_node(scene::node_data const &Nodedata) : m_name{Nodedata.name} {}
+// the nodes of the scene and the power sources, made of nothing but what the scenery says of any node
+scene::basic_node::basic_node(scene::node_data const &Nodedata) :
+    node_type{Nodedata.type},
+    m_rangesquaredmin{Nodedata.range_min * Nodedata.range_min},
+    m_rangesquaredmax{Nodedata.range_max >= 0.0 ? Nodedata.range_max * Nodedata.range_max : std::numeric_limits<double>::max()},
+    m_name{Nodedata.name},
+    m_layer{Nodedata.layer},
+    m_instance{Nodedata.instance}
+{}
 TTractionPowerSource::TTractionPowerSource(scene::node_data const &Nodedata) : basic_node{Nodedata} {}
 void TTractionPowerSource::Init(double const, double const) { /* nothing to set up */ } // NOSONAR(cpp:S5817) signature from world/TractionPower.h
 double TTractionPowerSource::CurrentGet(double const) { return 0.0; } // NOSONAR(cpp:S5817) signature from world/TractionPower.h
@@ -61,14 +70,9 @@ double TTractionPowerSource::CurrentGet(double const) { return 0.0; } // NOSONAR
 std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const &, TTraction const *) { return {nullptr, 0}; } // NOSONAR(cpp:S5817) signature from scene/scene.h
 std::tuple<TTraction *, int> scene::basic_region::find_traction(glm::dvec3 const &, TTraction const *, int const) { return {nullptr, 0}; } // NOSONAR(cpp:S5817) signature from scene/scene.h
 
-// the catenary spans of the new network, which a span of the old one never has here
+// the catenary spans of the new network, which a span of the old one never has here (the rest of them in catenary_scene_world.cpp)
 bool catenary_power_voltage(TTraction const &, double, double, double &) { return false; }
 bool catenary_span_lines(TTraction const &, std::vector<gfx::basic_vertex> &) { return false; }
-std::string catenary_span_symbol(TTraction const &) { return {}; }
-void catenary_span_assign(TTraction &, std::string const &, double, double, catenary_span_extras const &) { /* not reached by these tests */ }
-void catenary_span_gaps(TTraction const &, double const *, double const *) { /* not reached by these tests */ }
-void catenary_span_no_y(TTraction const &, bool, bool) { /* not reached by these tests */ }
-void catenary_span_refresh(TTraction &) { /* not reached by these tests */ }
 void TTractionPowerSource::deserialize_(std::istream &) { /* not reached by these tests */ }
 void TTractionPowerSource::serialize_(std::ostream &) const { /* not reached by these tests */ }
 void TTractionPowerSource::export_as_text_(std::ostream &) const { /* not reached by these tests */ }

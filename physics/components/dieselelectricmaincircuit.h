@@ -140,6 +140,9 @@ class DieselElectricMainCircuit
 	virtual bool IsEngineHeldIdling() const = 0;
 	// an overcurrent relay of the circuit tripped, which shows as the fuse
 	virtual bool IsOvercurrentTripped() const = 0;
+	// the current of a group of motors over which its overcurrent relay of the circuit trips [A]; 0, the circuit has no
+	// such relays
+	virtual double OvercurrentThreshold() const { return 0.0; }
 	// the first position of the controller which closes the line contactors
 	virtual int ContactorsPosition() const { return 1; }
 	// the position of the controller a governor with steps of the fill goes by on the position given: lower while the

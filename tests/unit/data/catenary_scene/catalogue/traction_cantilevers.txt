@@ -1,0 +1,473 @@
+models siec_trakcyjna/components/
+part 6001-01 kind strut length 1.5700 pin 0.0300 radius 0.0300 endpart
+part 6001-02 kind strut length 2.1200 pin 0.0300 radius 0.0300 endpart
+part 6001-03 kind strut length 2.3700 pin 0.0300 radius 0.0300 endpart
+part 6001-04 kind strut length 2.6200 pin 0.0300 radius 0.0300 endpart
+part 6001-05 kind strut length 2.8700 pin 0.0300 radius 0.0300 endpart
+part 6001-06 kind strut length 3.1200 pin 0.0300 radius 0.0300 endpart
+part 6001-07 kind strut length 3.3700 pin 0.0300 radius 0.0300 endpart
+part 6001-08 kind strut length 3.6200 pin 0.0300 radius 0.0300 endpart
+part 6007-02 kind stay length 0.9500 endpart
+part 6007-03 kind stay length 1.2500 endpart
+part 6007-04 kind stay length 1.5500 endpart
+part 6007-05 kind stay length 1.8500 endpart
+part 6007-06 kind stay length 2.1500 endpart
+part 6002-01 kind stay length 0.6400 radius 0.0300 endpart
+part 6002-02 kind stay length 0.9400 radius 0.0300 endpart
+part 6002-04 kind stay length 1.5400 radius 0.0300 endpart
+part 6002-05 kind stay length 1.8400 radius 0.0300 endpart
+part 6002-07 kind stay length 2.4400 radius 0.0300 endpart
+part 6002-08 kind stay length 2.7400 radius 0.0300 endpart
+part 6011-02 kind steady length 1.2730 hook 0.0150 0.0000 endpart
+part 6011-03 kind steady length 1.5230 hook 0.0150 0.0000 endpart
+part 6011-04 kind steady length 1.7730 hook 0.0150 0.0000 endpart
+part 6011-05 kind steady length 2.0230 hook 0.0150 0.0000 endpart
+part 6011-06 kind steady length 2.2730 hook 0.0150 0.0000 endpart
+part 6011-07 kind steady length 2.5230 hook 0.0150 0.0000 endpart
+part 6011-08 kind steady length 2.7730 hook 0.0150 0.0000 endpart
+part 6011-09 kind steady length 3.0230 hook 0.0150 0.0000 endpart
+part 6011-10 kind steady length 3.2730 hook 0.0150 0.0000 endpart
+part 6011-11 kind steady length 3.5230 hook 0.0150 0.0000 endpart
+part 6111-01 kind steady length 1.0750 endpart
+part 6111-03 kind steady length 1.7750 endpart
+part 6111-06 kind steady length 2.9750 endpart
+part 6111-07 kind steady length 3.4750 endpart
+part 4400-01 kind stay_end holes 0.1400 0.1900 0.2400 0.2900 0.3400 endpart
+part 4400-02 kind stay_end holes 0.1400 0.1900 0.2400 0.2900 0.3400 endpart
+part 4050-01 kind clamp eye 0.0800 endpart
+part 4070-01 kind clamp eye 0.0830 endpart
+part 4210-02 kind clamp eye 0.0410 endpart
+part 4140-01 kind messenger_clamp hook -0.0062 0.0751 end 0.0056 -0.0357 endpart
+part 7100-01 kind insulator length 0.3300 endpart
+part 7010-01 kind insulator length 0.3200 endpart
+part 7020-01 kind insulator length 0.3200 endpart
+part 7010-25 kind insulator length 0.6401 clearance 0.0840 endpart
+part 7020-25 kind insulator length 0.6360 clearance 0.0350 endpart
+part 7100-25 kind insulator length 0.6360 clearance 0.0350 endpart
+part 7100-cro kind insulator length 0.3300 skin izolatory_1 skin_default izolatory_1_used endpart
+part 7010-cro kind insulator length 0.3200 skin izolatory_1 skin_default izolatory_1_used endpart
+part 7020-cro kind insulator length 0.3200 skin izolatory_1 skin_default izolatory_1_used endpart
+part 7040-cro kind insulator length 0.3900 skin izolatory_1 skin_default izolatory_1_used endpart
+part 7600-01 kind insulator length 0.2300 skin izolatory_1 skin_default izolatory_1_used endpart
+part 4700-01 kind shackle length 0.0480 endpart
+part 4490-00 kind cord length 1.0000 solid 0.0020 endpart
+part 4490-01 kind cord length 1.0000 endpart
+registration 111x-1 tube 0.2200 clamp 0.1689
+endregistration
+registration 111x-3 tube 0.2284 clamp 0.1689
+endregistration
+registration 111x-4 tube 0.2284 clamp 0.1689
+endregistration
+registration 112x-1 tube 0.2200 clamp -1.1450
+endregistration
+registration 112x-3 tube 0.2297 clamp -1.1450
+endregistration
+registration 112x-4 tube 0.2297 clamp -1.1450
+endregistration
+registration 112x-5 tube 0.2200 clamp -1.1450
+endregistration
+registration 113x-1 tube 0.2200 clamp 0.1689
+endregistration
+registration 113x-4 tube 0.2284 clamp 0.1689
+endregistration
+registration 113x-5 tube 0.2200 clamp 0.1689
+endregistration
+registration 114x-1 tube 0.2200 clamp -1.3266
+endregistration
+registration 114x-3 tube 0.2297 clamp -1.1450
+endregistration
+registration 114x-4 tube 0.2297 clamp -1.1450
+endregistration
+rules cord_clamp_inset 0.0200 umbrella_spread 0.1000 endrules
+rules pulloff_drop 8 2.20 0.140 2.25 0.150 2.30 0.155 2.35 0.160 2.40 0.170 2.45 0.180 2.50 0.190 2.55 0.200 endrules
+assembly swing
+  point cord_clamp_at registration
+  repeat 6 cord_clamp_at
+    shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+    hang messenger_clamp messenger cord_anchor
+    tangent strut strut_mount messenger_clamp.hook head_clamp.eye head_clamp
+    level strut steady_clamp registration -steady_clamp.eye
+    side steady_eye strut strut.steady_clamp -steady_clamp.eye
+    shift steady_start steady_eye -steady.hook.y 0
+    line steady steady_start dir -1 0
+    project steady cord_clamp registration steady.length rules.cord_clamp_inset
+    point cord_clamp_at steady@steady.cord_clamp
+  endrepeat
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  limit strut head_clamp strut_insulator.length+strut.length rules.clamp_margin
+  window strut steady_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin strut.head_clamp-rules.stay_gap_min
+  chain strut stay_clamp stay_mount stay_clamp.eye stay_insulator.length+stay.length stay_end head_clamp rules.stay_gap_min rules.stay_gap rules.stay_gap_max
+  window strut stay_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin -
+  side stay_pin strut strut.stay_clamp stay_clamp.eye
+  line stay stay_mount toward stay_pin
+  place ?stay_shackle stay@-stay_shackle.length stay -y
+  place stay_insulator stay_mount stay -y
+  roll stay_insulator stay_shackle
+  place stay stay@stay_insulator.length stay -y
+  place stay_end stay_pin -stay +y
+  place stay_clamp strut@strut.stay_clamp strut.up +z
+  place strut_insulator strut_mount strut -y
+  place strut strut@strut_insulator.length strut -y
+  place head_clamp strut@strut.head_clamp strut.down -z
+  place steady_clamp strut@strut.steady_clamp strut.down -z
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  stretch ?cord cord_anchor messenger_clamp.end +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  registration
+endassembly
+assembly swing_steady
+  point cord_clamp_at registration
+  repeat 6 cord_clamp_at
+    shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+    hang messenger_clamp messenger cord_anchor
+    tangent strut strut_mount messenger_clamp.hook head_clamp.eye head_clamp
+    line steady_insulator steady_mount toward registration
+    point steady_start steady_insulator@steady_insulator.length
+    line steady steady_start along steady_insulator
+    project steady cord_clamp registration steady.length rules.cord_clamp_inset
+    point cord_clamp_at steady@steady.cord_clamp
+  endrepeat
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  limit strut head_clamp strut_insulator.length+strut.length rules.clamp_margin
+  chain strut stay_clamp stay_mount stay_clamp.eye stay_insulator.length+stay.length stay_end head_clamp rules.stay_gap_min rules.stay_gap rules.stay_gap_max
+  window strut stay_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin -
+  side stay_pin strut strut.stay_clamp stay_clamp.eye
+  line stay stay_mount toward stay_pin
+  place ?stay_shackle stay@-stay_shackle.length stay -y
+  place stay_insulator stay_mount stay -y
+  roll stay_insulator stay_shackle
+  place stay stay@stay_insulator.length stay -y
+  place stay_end stay_pin -stay +y
+  place stay_clamp strut@strut.stay_clamp strut.up +z
+  place strut_insulator strut_mount strut -y
+  place strut strut@strut_insulator.length strut -y
+  place head_clamp strut@strut.head_clamp strut.down -z
+  place steady_insulator steady_mount steady_insulator -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  stretch ?cord cord_anchor messenger_clamp.end +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  registration
+  roll steady_insulator -
+  roll steady -
+endassembly
+assembly messenger_only
+  line clamp_axis messenger dir 0.8660 0.5000
+  hang messenger_clamp messenger clamp_axis@-1
+  tangent strut strut_mount messenger_clamp.hook head_clamp.eye head_clamp
+  limit strut head_clamp strut_insulator.length+strut.length rules.clamp_margin
+  chain strut stay_clamp stay_mount stay_clamp.eye stay_insulator.length+stay.length stay_end head_clamp rules.stay_gap_min rules.stay_gap rules.stay_gap_max
+  window strut stay_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin -
+  side stay_pin strut strut.stay_clamp stay_clamp.eye
+  line stay stay_mount toward stay_pin
+  place stay_insulator stay_mount stay -y
+  place stay stay@stay_insulator.length stay -y
+  place stay_end stay_pin -stay +y
+  place stay_clamp strut@strut.stay_clamp strut.up +z
+  place strut_insulator strut_mount strut -y
+  place strut strut@strut_insulator.length strut -y
+  place head_clamp strut@strut.head_clamp strut.down -z
+endassembly
+assembly swing_vee_contacts
+  point cord_clamp_at registration
+  repeat 6 cord_clamp_at
+    shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+    hang messenger_clamp messenger cord_anchor
+    tangent strut strut_mount messenger_clamp.hook head_clamp.eye head_clamp
+    level strut steady_clamp registration -steady_clamp.eye
+    side steady_eye strut strut.steady_clamp -steady_clamp.eye
+    shift steady_start steady_eye -steady.hook.y 0
+    line steady steady_start dir -1 0
+    project steady cord_clamp registration steady.length rules.cord_clamp_inset
+    point cord_clamp_at steady@steady.cord_clamp
+  endrepeat
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  limit strut head_clamp strut_insulator.length+strut.length rules.clamp_margin
+  window strut steady_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin strut.head_clamp-rules.stay_gap_min
+  chain strut stay_clamp stay_mount stay_clamp.eye stay_insulator.length+stay.length stay_end head_clamp rules.stay_gap_min rules.stay_gap rules.stay_gap_max
+  window strut stay_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin -
+  side stay_pin strut strut.stay_clamp stay_clamp.eye
+  line stay stay_mount toward stay_pin
+  place ?stay_shackle stay@-stay_shackle.length stay -y
+  place stay_insulator stay_mount stay -y
+  roll stay_insulator stay_shackle
+  place stay stay@stay_insulator.length stay -y
+  place stay_end stay_pin -stay +y
+  place stay_clamp strut@strut.stay_clamp strut.up +z
+  place strut_insulator strut_mount strut -y
+  place strut strut@strut_insulator.length strut -y
+  place head_clamp strut@strut.head_clamp strut.down -z
+  place steady_clamp strut@strut.steady_clamp strut.down -z
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  vee cord cord_anchor messenger 0.125 +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  registration
+  shift wire_a wire 0.04 0
+  shift wire_b wire -0.04 0
+  place ?contact_clamp wire steady -y
+  place ?contact_clamp_a wire_a steady -y
+  place ?contact_clamp_b wire_b steady -y
+  export wire_a
+  export wire_b
+endassembly
+assembly rope_arms
+  shift arms_side wire 1 0
+  setarms ?arms arms_side
+  hang messenger_clamp messenger wire
+  tangent strut strut_mount messenger_clamp.hook head_clamp.eye head_clamp
+  level strut rope_clamp arms_holder -rope_clamp.eye
+  atleast strut rope_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin
+  side rope_eye strut strut.rope_clamp -rope_clamp.eye
+  limit strut head_clamp strut_insulator.length+strut.length rules.clamp_margin
+  window strut rope_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin strut.head_clamp-rules.stay_gap_min
+  chain strut stay_clamp stay_mount stay_clamp.eye stay_insulator.length+stay.length stay_end head_clamp rules.stay_gap_min rules.stay_gap rules.stay_gap_max
+  window strut stay_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin -
+  side stay_pin strut strut.stay_clamp stay_clamp.eye
+  line stay stay_mount toward stay_pin
+  place ?stay_shackle stay@-stay_shackle.length stay -y
+  place stay_insulator stay_mount stay -y
+  roll stay_insulator stay_shackle
+  place stay stay@stay_insulator.length stay -y
+  place stay_end stay_pin -stay +y
+  place stay_clamp strut@strut.stay_clamp strut.up +z
+  place strut_insulator strut_mount strut -y
+  place strut strut@strut_insulator.length strut -y
+  place head_clamp strut@strut.head_clamp strut.down -z
+  place rope_clamp strut@strut.rope_clamp strut.down -z
+  armropes rope rope_eye
+  armcords ?arms_cord ?arms_cord_clamp messenger 0.125
+endassembly
+assembly level_arms_in
+  shift below messenger 0 -1
+  hang messenger_clamp messenger below
+  tangent strut strut_mount messenger_clamp.hook head_clamp.eye head_clamp
+  limit strut head_clamp strut_insulator.length+strut.length rules.clamp_margin
+  chain strut stay_clamp stay_mount stay_clamp.eye stay_insulator.length+stay.length stay_end head_clamp rules.stay_gap_min rules.stay_gap rules.stay_gap_max
+  window strut stay_clamp strut_insulator.length+strut_insulator.clearance+rules.clamp_margin strut_insulator.length+strut.length-rules.clamp_margin
+  side stay_pin strut strut.stay_clamp stay_clamp.eye
+  line stay stay_mount toward stay_pin
+  place stay_insulator stay_mount stay -y
+  place stay stay@stay_insulator.length stay -y
+  place stay_end stay_pin -stay +y
+  place stay_clamp strut@strut.stay_clamp strut.up +z
+  place strut_insulator strut_mount strut -y
+  place strut strut@strut_insulator.length strut -y
+  place head_clamp strut@strut.head_clamp strut.down -z
+  shift arms_side wire 1 0
+  hangarms ?arms arms_bracket ?arms_head strut arms_side
+endassembly
+assembly tee_bar_steady
+  tee_bar strut_mount stay_mount messenger hole_1
+  line steady_insulator steady_mount toward registration
+  point steady_start steady_insulator@steady_insulator.length
+  line steady steady_start along steady_insulator
+  project steady cord_clamp strut.hole_2 steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  line cord_line strut.hole_2 toward cord_anchor
+  point cord_top cord_line@-cord_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle stay -y
+  place ?messenger_base saddle stay -y
+  place steady_insulator steady_mount steady_insulator -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  place cord_holder strut.hole_2 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  roll steady_insulator -
+  roll steady -
+endassembly
+assembly tee_bar_node_out
+  tee_bar strut_mount stay_mount messenger hole_1
+  level leg steady_clamp registration steady_clamp.eye.z
+  window leg steady_clamp -steady_clamp.eye.y leg.end-steady_clamp.eye.y
+  side steady_start leg leg.steady_clamp steady_clamp.eye.z
+  line steady steady_start dir -1 0
+  project steady cord_clamp registration steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  line cord_line stay.hole_1 toward cord_anchor
+  point cord_top cord_line@-cord_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle stay -y
+  place ?messenger_base saddle stay -y
+  place steady_clamp leg@leg.steady_clamp+steady_clamp.eye.y leg -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  place cord_holder stay.hole_1 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+endassembly
+assembly tee_swing_wire_out
+  shift cord_far wire -3 0
+  tee strut_mount stay_mount messenger
+  shift tube_ref registration 0 -steady_head.eye.z
+  level leg steady_clamp tube_ref steady_clamp.eye.z
+  window leg steady_clamp 0 leg.end
+  side steady_pivot leg leg.steady_clamp steady_clamp.eye.z
+  shift steady_start steady_pivot steady_head.eye.y steady_head.eye.z
+  line steady steady_start dir -1 0
+  project steady cord_clamp cord_far steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  line cord_line strut.hole_1 toward cord_anchor
+  point cord_top cord_line@-cord_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle tee -y
+  place ?messenger_base saddle tee -y
+  place steady_clamp leg@leg.steady_clamp leg -y
+  place steady_head steady_pivot steady -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  place cord_holder strut.hole_1 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  shift second_ref wire messenger.y+messenger.y 0
+  project steady second_clamp second_ref steady.length rules.cord_clamp_inset
+  point second_tube steady@steady.second_clamp
+  shift second_wire second_tube 0 -second_clamp.eye.z
+  place ?second_clamp second_wire steady -y
+  export second_wire
+endassembly
+assembly tee_bar_steady_wire_in
+  shift cord_far wire -3 0
+  tee_bar strut_mount stay_mount messenger hole_1
+  line steady_insulator steady_mount toward registration
+  point steady_start steady_insulator@steady_insulator.length
+  line steady steady_start along steady_insulator
+  project steady cord_clamp cord_far steady.length rules.cord_clamp_inset
+  point cord_clamp_at steady@steady.cord_clamp
+  shift cord_anchor cord_clamp_at 0 cord_clamp.eye
+  line cord_line stay.hole_1 toward cord_anchor
+  point cord_top cord_line@-cord_holder.eye.z
+  place strut_insulator strut_pin strut_insulator -y
+  place strut strut_start tee -y
+  place stay_insulator stay_pin stay -y
+  place stay stay_start stay -y
+  place messenger_clamp saddle stay -y
+  place ?messenger_base saddle stay -y
+  place steady_insulator steady_mount steady_insulator -y
+  place steady steady_start steady -y
+  place cord_clamp cord_clamp_at steady.up +z
+  place cord_holder stay.hole_1 cord_line -z
+  stretch ?cord cord_anchor cord_top +z
+  hangarms ?arms arms_bracket ?arms_head steady registration
+  shift second_ref wire messenger.y+messenger.y 0
+  project steady second_clamp second_ref steady.length rules.cord_clamp_inset
+  point second_tube steady@steady.second_clamp
+  shift second_wire second_tube 0 -second_clamp.eye.z
+  place ?second_clamp second_wire steady -y
+  export second_wire
+  roll steady_insulator -
+  roll steady -
+endassembly
+assembly pulloff
+  shift arms_side wire 1 0
+  setarms arms arms_side
+  line hold_line steady_mount toward arms_holder
+  project hold_line hold_at arms_holder 100 0
+  side rope_hold hold_line hold_line.hold_at 0.03277
+  line rope_line steady_mount toward rope_hold
+  point rope_eye steady_mount
+  stretch rope rope_eye rope_hold +z
+  place ?rope_holder rope_hold rope_line -y
+  stretch rope_end rope_hold messenger +z
+endassembly
+assembly pulloff_double
+  shift arms_side wire 1 0
+  setarms arms arms_side
+  line hold_line steady_mount toward arms_holder
+  project hold_line hold_at arms_holder 100 0
+  side rope_hold hold_line hold_line.hold_at 0.03277
+  line rope_line steady_mount toward rope_hold
+  point rope_eye steady_mount
+  stretch rope rope_eye rope_hold +z
+  place ?rope_holder rope_hold rope_line -y
+  stretch rope_end rope_hold messenger +z
+  line upper_line upper_mount toward messenger
+  stretch rope_upper upper_mount messenger +z
+  point tie_low rope_line@0.9
+  project upper_line tie_at tie_low 10 0
+  stretch rope_tie tie_low upper_line@upper_line.tie_at +z
+endassembly
+part 6201-01 kind arms point holder 0.8210 0.0000 endpart
+part 6201-02 kind arms point holder 0.8590 0.0000 endpart
+part 6201-03 kind arms point holder 1.1104 0.0015 endpart
+part 6201-04 kind arms point holder 1.1563 -0.0023 endpart
+part 6202-01 kind arms point holder 0.7656 0.1791 endpart
+part 6203-01 kind arms point holder 0.8817 0.0219 endpart
+part 6205-02 kind arms point holder 0.8278 0.0219 endpart
+part 4240-02 kind arm_holder point slide_min 0.0000 -0.0971 point slide_max 0.0000 -0.2521 endpart
+part 4240-21 kind arm_holder_head point eye -0.0500 0.0000 endpart
+part 4240-22 kind arm_holder_head point eye -0.0450 0.0000 endpart
+part 4250-03 kind arm_holder point eye 0.0000 -0.0300 endpart
+part 4260-01 kind arm_holder point eye 0.0000 -0.1898 endpart
+scheme 1111 4 reach 1.7500 2.0500 height 1.3000 registration 111x-4 mount stay 1.5000 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-02 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-02 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-02 role steady_clamp 4050-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 1115 1 reach 2.9500 3.2500 height 1.7000 registration 111x-1 mount stay 1.9000 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-06 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-07 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-06 role steady_clamp 4050-01 role arms 6201-02 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1115 3 reach 2.9500 3.2500 height 1.7000 registration 111x-3 mount stay 1.9000 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-06 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-07 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-06 role steady_clamp 4050-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 1122 1 reach 2.0500 2.3500 height 1.7000 registration 112x-1 mount stay 1.8970 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-03 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-08 role steady_clamp 4050-01 role arms 6201-02 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1123 4 reach 2.3500 2.6500 height 1.3000 registration 112x-4 mount stay 1.4982 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-04 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-09 role steady_clamp 4050-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 1124 4 reach 2.6500 2.9500 height 1.3000 registration 112x-4 mount stay 1.4987 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-05 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-05 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-10 role steady_clamp 4050-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 1125 1 reach 2.9500 3.2500 height 1.7000 registration 112x-1 mount stay 1.8986 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-06 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-07 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-11 role steady_clamp 4050-01 role arms 6201-02 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1132 4 reach 2.0500 2.3500 height 1.3000 registration 113x-4 mount stay 1.5000 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-03 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-03 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-03 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+scheme 1133 4 reach 2.3500 2.6500 height 1.3000 registration 113x-4 mount stay 1.5000 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-04 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-04 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+scheme 1134 1 reach 2.6500 2.9500 height 1.7000 registration 113x-1 mount stay 1.9000 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-05 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-06 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-05 role steady_clamp 4050-01 role arms 6201-04 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1134 4 reach 2.6500 2.9500 height 1.3000 registration 113x-4 mount stay 1.5007 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-05 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-05 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-05 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+scheme 1135 5 reach 2.9500 3.2500 height 1.7000 registration 113x-5 mount stay 1.9000 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-06 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-07 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-06 role steady_clamp 4050-01 role arms 6201-03 role arms_bracket 4240-02 role arms_head 4240-21 endscheme
+scheme 1141 1 reach 1.7500 2.0500 height 1.7000 registration 114x-1 mount stay 1.8951 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-02 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-03 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-08 role steady_clamp 4050-01 role arms 6201-04 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1142 1 reach 2.0500 2.3500 height 1.7000 registration 114x-1 mount stay 1.8970 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-03 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-09 role steady_clamp 4050-01 role arms 6201-04 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1143 4 reach 2.3500 2.6500 height 1.3000 registration 114x-4 mount stay 1.4982 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-04 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-09 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+scheme 1144 4 reach 2.6500 2.9500 height 1.3000 registration 114x-4 mount stay 1.4987 mount strut -0.1000 assembly swing role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-05 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-05 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-10 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+scheme 1211 1 reach 1.7500 2.0500 height 1.7000 registration 111x-1 mount stay 1.9000 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_insulator 7100-01 role stay 6002-02 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-03 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-02 role steady_clamp 4050-01 role arms 6201-02 role arms_bracket 4240-02 role arms_head 4240-22 endscheme
+scheme 1221 4 reach 1.7500 2.0500 height 1.3000 registration 112x-4 mount stay 1.5000 mount strut -0.1000 assembly swing role stay_insulator 7100-01 role stay 6002-02 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-02 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-07 role steady_clamp 4050-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 1221 5 reach 1.7500 2.0500 height 1.7000 registration 112x-5 mount stay 1.9000 mount strut -0.1000 tube_steps -0.1070 -0.1000 -0.0900 -0.0800 -0.0700 -0.0600 -0.0500 -0.0400 -0.0300 -0.0200 -0.0100 0.0000 0.0100 0.0200 0.0300 0.0400 0.0480 tube_prefer 0.0000 assembly swing role stay_insulator 7100-01 role stay 6002-02 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-03 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-07 role steady_clamp 4050-01 role arms 6201-01 role arms_bracket 4240-02 role arms_head 4240-21 endscheme
+scheme 1223 4 reach 2.3500 2.6500 height 1.3000 registration 112x-4 mount stay 1.5000 mount strut -0.1000 assembly swing role stay_insulator 7100-01 role stay 6002-04 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-09 role steady_clamp 4050-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 1237 4 reach 3.5500 3.8500 height 1.3000 registration 113x-4 mount stay 1.5000 mount strut -0.1000 assembly swing role stay_insulator 7100-01 role stay 6002-08 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-08 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-08 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+scheme 1241 3 reach 1.7500 2.0500 height 1.7000 registration 114x-3 mount stay 1.9000 mount strut -0.1000 assembly swing role stay_insulator 7100-01 role stay 6002-02 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-03 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-07 role steady_clamp 4050-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+registration 120x tube 0.0519 clamp -0.1400 endregistration
+scheme 1204 2 reach 2.6500 2.9500 height 1.3000 registration 120x mount stay 1.3000 mount strut -0.3000 assembly swing_vee_contacts role stay_insulator 7100-01 role stay 6002-05 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-05 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-07 role steady_clamp 4050-01 role contact_clamp_a 4120-03 role contact_clamp_b 4120-03 endscheme
+scheme 1206 3 reach 3.2500 3.5500 height 1.7000 registration 120x mount stay 1.7000 mount strut -0.3000 assembly swing_vee_contacts role stay_insulator 7100-01 role stay 6002-07 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-08 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6011-09 role steady_clamp 4050-01 role contact_clamp 4120-03 endscheme
+registration 0781 tube 0.2325 clamp -1.1991 endregistration
+scheme 781 3 reach 1.7500 2.0500 height 1.9000 registration 0781 mount stay 2.0409 mount strut 1.1589 mount steady 0.2332 tube_steps 0.0000 0.0900 0.1800 0.2700 0.3600 0.4500 0.5400 tube_prefer 0.0000 assembly swing_steady role stay_insulator 7100-01 role stay 6002-02 role stay_end 4400-01 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-02 role head_clamp 4050-01 role messenger_clamp 4140-01 role cord 4490-00 role cord_clamp 4210-02 role steady 6111-06 role steady_insulator 7010-01 role arms 6203-01 role arms_bracket 4260-01 endscheme
+part 4120-03 kind contact_clamp point eye 0.0000 0.0519 endpart
+part 4760-01 kind clamp eye 0.0462 endpart
+registration 1287 tube 0.3052 clamp 0.0000 endregistration
+registration ropex tube 0.0000 clamp 0.0000 endregistration
+scheme 1253 4 reach 2.3500 2.6500 height 1.3000 registration ropex mount stay 1.5000 mount strut -0.1000 assembly rope_arms role stay_shackle 4700-01 role stay_insulator 7020-01 role stay 6007-04 role stay_end 4400-02 role stay_clamp 4070-01 role strut_insulator 7100-01 role strut 6001-04 role head_clamp 4050-01 role messenger_clamp 4140-01 role rope 9811-03 role arms 6203-01 role rope_clamp 4050-01 endscheme
+part 6101-02 kind tee_strut point eye -1.2127 1.5735 point hole_1 -1.9227 1.5128 point hole_2 -1.2562 1.4537 point slide_min -0.0566 0.0651 point slide_max -1.2244 1.4085 point slide_horizontal_min -1.3877 1.5578 point slide_horizontal_max -1.8727 1.5578 endpart
+part 6101-04 kind tee_strut point eye -2.0727 1.6346 point hole_1 -2.7827 1.5739 point hole_2 -2.1075 1.5314 point slide_min -0.0689 0.0499 point slide_max -2.0654 1.4951 point slide_horizontal_min -2.2477 1.6189 point slide_horizontal_max -2.7327 1.6189 endpart
+part 4310-02 kind stay length 1.2700 point eye -1.2700 0.0000 endpart
+part 4310-04 kind stay length 2.1700 point eye -2.1700 0.0000 endpart
+part 6102-01 kind tee_strut point hole_1 -0.7188 0.5333 point hole_2 -0.6627 0.4916 point slide_min -0.0683 0.0507 point slide_max -0.6224 0.4618 endpart
+part 4360-01 kind clamp point eye 0.0425 -0.0759 endpart
+part 6103-01 kind tee_strut point hole_1 -4.1250 0.0000 point eye -3.6250 -0.0500 point slide_min -0.2450 0.0000 point slide_max -3.5050 0.0000 endpart
+part 4330-01 kind stay point hole_1 -1.3750 0.0000 point eye -0.6930 -0.0625 point slide_horizontal_min -0.8400 0.0445 point slide_horizontal_max -1.3400 0.0445 endpart
+part 4330-05 kind stay point hole_1 -4.0750 0.0000 point eye -3.5450 0.0000 point slide_horizontal_min -3.5850 0.0445 point slide_horizontal_max -4.0400 0.0445 endpart
+part 7110-01 kind insulator length 0.2000 endpart
+part 7120-01 kind insulator length 0.1700 endpart
+part 4160-01 kind messenger_clamp point rope 0.0000 0.0106 endpart
+part 4230-01 kind clamp point eye 0.0000 -0.0781 endpart
+part 4350-02 kind clamp point eye 0.0000 -0.0432 endpart
+part 4350-01 kind clamp point eye -0.0515 0.0004 point mount -0.0514 -0.0359 endpart
+scheme 115 4 reach 2.6500 3.1000 height 1.7000 registration 111x-1 mount stay 1.7051 mount strut -0.0468 assembly tee_swing_wire_out role strut_insulator 7110-01 role strut 6101-04 role stay_insulator 7120-01 role stay 4310-04 role steady_clamp 4350-02 role steady_head 4350-01 role messenger_clamp 4160-01 role steady 6111-06 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6201-02 role arms_bracket 4240-02 role arms_head 4240-22 role second_clamp 4120-03 endscheme
+scheme 155 2 reach 1.7500 2.2000 height 1.3000 registration 111x-3 mount stay 1.3051 mount strut -0.4193 assembly tee_swing_wire_out role strut_insulator 7110-01 role strut 6101-02 role stay_insulator 7120-01 role stay 4310-02 role steady_clamp 4350-02 role steady_head 4350-01 role messenger_clamp 4160-01 role steady 6111-03 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 role second_clamp 4120-03 endscheme
+scheme 156 1 reach 1.3000 1.7500 height 1.3000 registration 112x-3 mount stay 1.2449 mount strut 0.5486 mount steady 0.2200 assembly tee_bar_steady_wire_in role strut_insulator 7110-01 role strut 6102-01 role stay_insulator 7110-01 role stay 4330-01 role steady_insulator 7110-01 role messenger_clamp 4160-01 role steady 6111-06 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 role second_clamp 4120-03 endscheme
+part 9811-03 kind cord length 1.0000 model 4490-00 girth 1.9000 solid 0.00375 endpart
+part 4270-01 kind clamp endpart
+part 4270-02 kind clamp endpart
+scheme 313 1 reach 1.0000 55.0000 height 0.3100 registration ropex pulloff mount steady 0.0000 assembly pulloff role rope 9811-03 role rope_end 9811-03 role arms 6205-02 role rope_holder 4270-02 endscheme
+scheme 325 2 reach 1.0000 55.0000 height 0.9000 registration ropex pulloff mount steady 0.0000 mount upper 0.9000 assembly pulloff_double role rope 9811-03 role rope_end 9811-03 role arms 6202-01 role rope_holder 4270-01 role rope_upper 9811-03 role rope_tie 9811-03 endscheme
+scheme 161 1 reach 1.3000 1.7500 height 1.3000 registration 111x-3 mount stay 1.2449 mount strut 0.5486 mount steady 0.2200 assembly tee_bar_steady role strut_insulator 7110-01 role strut 6102-01 role stay_insulator 7110-01 role stay 4330-01 role steady_insulator 7110-01 role messenger_clamp 4160-01 role steady 6111-01 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 endscheme
+scheme 162 5 reach 3.7000 4.5000 height 1.3000 registration 112x-3 mount stay 1.2449 mount strut -0.9186 assembly tee_bar_node_out role strut_insulator 7110-01 role strut 6103-01 role stay_insulator 7110-01 role stay 4330-05 role steady_clamp 4360-01 role messenger_clamp 4160-01 role steady 6111-07 role cord 4490-00 role cord_clamp 4210-02 role cord_holder 4230-01 role arms 6202-01 role arms_bracket 4250-03 endscheme

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "input/driverkeyboardinput.h"
 #include "logcapture.h"
 
@@ -53,7 +54,7 @@ class RecallKeyboard : public driverkeyboard_input
 
 struct ScratchFile
 {
-	explicit ScratchFile(std::string_view const name) : path(std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / name)
+	explicit ScratchFile(std::string_view const name) : path(test::scratch_path(name))
 	{
 		std::error_code ignored;
 		std::filesystem::create_directories(path.parent_path(), ignored);

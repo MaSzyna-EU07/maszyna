@@ -417,6 +417,25 @@ TEST_CASE("local lights: the light points of the vehicles") {
 	test::check_golden_text("locallights/vehicles", text);
 }
 
+TEST_CASE("local lights: a faint compartment light reaches no farther than its brightness carries") {
+	night scene;
+	auto &coach{scene.vehicle("coach", {12.0, 1.0, -8.0})};
+	auto &little{scene.box("little", {0.f, 0.f, 1.f}, {0.1f, 0.2f, 0.3f})};
+	auto &large{scene.box("large", {0.f, 0.f, -4.f}, {1.5f, 1.2f, 30.f}, nullptr, &little)};
+	scene.inside(coach, large);
+	test::setting const faint{Global.gfx_lights_compartment_intensity, 0.05f};
+	scene.gathered("faint");
+	auto const &lights{scene.lights().lights()};
+	REQUIRE(lights.size() == 2);
+	for (auto const &light : lights) {
+		// where the light falls under the threshold of 0.01 with the square of the distance, here nearer than the least reach of 2 m
+		auto const carried{std::sqrt(std::max({light.color.r, light.color.g, light.color.b}) / 0.01f)};
+		REQUIRE(carried > 1.f);
+		REQUIRE(carried < 2.f);
+		CHECK(light.range == doctest::Approx(carried));
+	}
+}
+
 TEST_CASE("local lights: the lit compartments") {
 	std::string text;
 	night scene;
