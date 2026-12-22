@@ -815,6 +815,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model);
 	std::set<scene::instance_handle> nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves);
 	void nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models);
+	void render_nmt_placed(bool const busy);
+	void render_nmt_load(bool const busy);
+	void render_nmt_sheets();
+	void render_nmt_band(bool const tracks, bool const busy);
+	void render_nmt_formation(bool const tracks, bool const busy);
+	void render_nmt_settings(bool const tracks, bool const busy);
+	void render_nmt_messages(bool const busy);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{
