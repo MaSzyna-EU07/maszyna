@@ -400,6 +400,51 @@ namespace
         ground_shapes.clear();
     }
 
+    // the shape has a bounding area, which lies out of the XZ rectangle
+    bool lies_beyond(scene::bounding_area const &Area, glm::dvec2 const &Min, glm::dvec2 const &Max)
+    {
+        if (Area.radius < 0.0f)
+            return false;
+        double const r = Area.radius;
+        return Area.center.x + r < Min.x || Area.center.x - r > Max.x || Area.center.z + r < Min.y || Area.center.z - r > Max.y;
+    }
+
+    // the triangles of the geometry, as they are in it
+    std::vector<ground_mesh::triangle> geometry_triangles(gfx::vertex_array const &verts, gfx::index_array const &indices, std::size_t const Count)
+    {
+        std::vector<ground_mesh::triangle> triangles;
+        triangles.reserve(Count);
+        if (false == indices.empty())
+        {
+            for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
+                triangles.emplace_back(ground_mesh::triangle{verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
+        }
+        else
+        {
+            for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
+                triangles.emplace_back(ground_mesh::triangle{verts[i].position, verts[i + 1].position, verts[i + 2].position});
+        }
+        return triangles;
+    }
+
+    // a large shape is sorted once, and asked for what's in the rectangle from then on
+    void collect_large_shape(scene::shape_node::shapenode_data const &data, gfx::vertex_array const &verts, gfx::index_array const &indices, std::size_t const Count, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<world_triangle> &Out)
+    {
+        auto &record = ground_shapes[(static_cast<std::uint64_t>(data.geometry.bank) << 32) | data.geometry.chunk];
+        if (record.mesh.size() == 0 || record.vertices != verts.size() || record.indices != indices.size() || record.origin != data.origin)
+        {
+            auto triangles{geometry_triangles(verts, indices, Count)};
+            ground_held -= record.mesh.size();
+            record.mesh.assign(std::move(triangles), data.origin);
+            ground_held += record.mesh.size();
+            record.vertices = verts.size();
+            record.indices = indices.size();
+            record.origin = data.origin;
+        }
+        record.used = ground_question;
+        record.mesh.collect(Min, Max, Out);
+    }
+
     // appends triangles of a shape node which overlap specified XZ rectangle
     void gather_shape_triangles(scene::shape_node const &Shape, glm::dvec2 const &Min, glm::dvec2 const &Max, std::vector<world_triangle> &Out, bool const Skiproads = false)
     {
@@ -408,14 +453,10 @@ namespace
             return; // the orthophoto laid over the ground isn't ground itself
         if (Skiproads && owned_shapes::owns(data.geometry))
             return; // neither are the roads, for the ones which ask where to put a road
-        if (data.area.radius >= 0.0f)
-        {
-            double const r = data.area.radius;
-            if (data.area.center.x + r < Min.x || data.area.center.x - r > Max.x || data.area.center.z + r < Min.y || data.area.center.z - r > Max.y)
-                return;
-        }
+        if (lies_beyond(data.area, Min, Max))
+            return;
 
-        auto const add = [&](glm::dvec3 const &a, glm::dvec3 const &b, glm::dvec3 const &c) {
+        auto const add = [&Min, &Max, &Out](glm::dvec3 const &a, glm::dvec3 const &b, glm::dvec3 const &c) {
             if (std::max({a.x, b.x, c.x}) < Min.x || std::min({a.x, b.x, c.x}) > Max.x || std::max({a.z, b.z, c.z}) < Min.y || std::min({a.z, b.z, c.z}) > Max.y)
                 return;
             Out.emplace_back(world_triangle{a, b, c});
@@ -435,34 +476,10 @@ namespace
         auto const count = (indices.empty() ? verts.size() : indices.size()) / 3;
         if (count >= ground_small)
         {
-            // a large shape is sorted once, and asked for what's in the rectangle from then on
-            auto &record = ground_shapes[(static_cast<std::uint64_t>(data.geometry.bank) << 32) | data.geometry.chunk];
-            if (record.mesh.size() == 0 || record.vertices != verts.size() || record.indices != indices.size() || record.origin != data.origin)
-            {
-                std::vector<ground_mesh::triangle> triangles;
-                triangles.reserve(count);
-                if (false == indices.empty())
-                {
-                    for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                        triangles.emplace_back(ground_mesh::triangle{verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
-                }
-                else
-                {
-                    for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                        triangles.emplace_back(ground_mesh::triangle{verts[i].position, verts[i + 1].position, verts[i + 2].position});
-                }
-                ground_held -= record.mesh.size();
-                record.mesh.assign(std::move(triangles), data.origin);
-                ground_held += record.mesh.size();
-                record.vertices = verts.size();
-                record.indices = indices.size();
-                record.origin = data.origin;
-            }
-            record.used = ground_question;
-            record.mesh.collect(Min, Max, Out);
+            collect_large_shape(data, verts, indices, count, Min, Max, Out);
             return;
         }
-        auto const to_world = [&](gfx::basic_vertex const &v) { return data.origin + glm::dvec3(v.position); };
+        auto const to_world = [&data](gfx::basic_vertex const &v) { return data.origin + glm::dvec3(v.position); };
         if (false == indices.empty())
         {
             for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
