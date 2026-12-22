@@ -5208,39 +5208,64 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 
 } // namespace
 
-trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Points)
+namespace
 {
-	trace_stretch fit;
-	if (Points.empty() || false == Base.start_curved || Base.start_radius <= 0.0 || glm::length(Base.start_direction) < 1e-9)
-		return fit;
-	auto const speed{std::max(1.0, Base.speed)};
-	auto const start{plan_of(Base.start)};
-	auto const heading{glm::normalize(Base.start_direction)};
-	auto const side{Base.start_turn > 0 ? 1.0 : -1.0};
-	auto const from{1.0 / Base.start_radius};
-	auto const fromcant{std::max(0.0, Base.start_cant)};
-	// going on from the diverging track of a switch: its first arc of the radius of the switch, with no transition before it
-	auto const held{Base.start_held};
-	auto const target{Points.back()};
-	// none where the last point lies on the other side of the heading
-	auto const offset{target - start};
-	auto const lateral{glm::dot(offset, perpendicular(heading) * side)};
-	auto const chord{glm::length(offset)};
-	if (lateral < 1e-3 || chord < 1.0)
-		return fit;
-	// the shape: the transition from the curvature of the adjoining track to the first arc, the arcs with the transitions between them,
-	// the transition from the last one to the straight, which goes on to the last point where the points clicked after the curve show it
-	struct shape
+
+// a curve going on from the curve of an adjoining track: the transition from its curvature to the first arc, the arcs with the
+// transitions between them, the transition from the last one to the straight, which goes on to the last point where the points clicked
+// after the curve show it
+struct GoingShape
+{
+	double in{0.0};
+	std::vector<double> curvatures;
+	std::vector<double> arcs;
+	std::vector<double> between;
+	double out{0.0};
+	double straight{0.0};
+};
+
+// where a shape ends, heading which way
+struct GoingEnd
+{
+	glm::dvec2 position{0.0};
+	glm::dvec2 leaving{0.0};
+};
+
+// such a curve fitted to points, ending at the last of them
+class GoingOnFitter
+{
+  public:
+	GoingOnFitter(design const &Base, std::vector<glm::dvec2> const &Points)
+	    : base{Base}, points{Points}, speed{std::max(1.0, Base.speed)}, start{plan_of(Base.start)}, heading{glm::normalize(Base.start_direction)}, side{Base.start_turn > 0 ? 1.0 : -1.0}, from{1.0 / Base.start_radius},
+	      fromcant{std::max(0.0, Base.start_cant)}, held{Base.start_held}, target{Points.back()}, lateral{glm::dot(target - start, perpendicular(heading) * side)}, chord{glm::length(target - start)}
 	{
-		double in{0.0};
-		std::vector<double> curvatures;
-		std::vector<double> arcs;
-		std::vector<double> between;
-		double out{0.0};
-		double straight{0.0};
-	};
-	auto const curvature_of = [](double const Logarithm) { return 1.0 / std::exp(std::clamp(Logarithm, std::log(kTraceRadiusMin), std::log(kTraceRadiusMax))); };
-	auto const segments_of = [&](shape const &Shape) {
+	}
+	GoingOnFitter(GoingOnFitter const &) = delete;
+	GoingOnFitter &operator=(GoingOnFitter const &) = delete;
+
+	std::optional<trace_stretch> fitted()
+	{
+		// none where the last point lies on the other side of the heading
+		if (lateral < 1e-3 || chord < 1.0)
+			return std::nullopt;
+		seekOne();
+		auto one{settledBest()};
+		if (auto const alone{switchArc()}; alone.has_value() && (false == one.has_value() || alone->rms < one->rms))
+			one = alone;
+		// two arcs where one doesn't keep to the points and there are enough of them to tell
+		if (points.size() >= 3 && (false == one.has_value() || one->worst > kPointsWithin))
+		{
+			seekTwo();
+			if (auto const two{settledBest()}; two.has_value() && (false == one.has_value() || two->rms < 0.6 * one->rms))
+				one = two;
+		}
+		return one;
+	}
+
+  private:
+	static double curvatureOf(double const Logarithm) { return 1.0 / std::exp(std::clamp(Logarithm, std::log(kTraceRadiusMin), std::log(kTraceRadiusMax))); }
+	std::vector<std::array<double, 3>> segmentsOf(GoingShape const &Shape) const
+	{
 		std::vector<std::array<double, 3>> segments{{from, Shape.curvatures.front(), Shape.in}};
 		for (std::size_t i = 0; i < Shape.curvatures.size(); ++i)
 		{
@@ -5251,18 +5276,19 @@ trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Po
 		segments.push_back({Shape.curvatures.back(), 0.0, Shape.out});
 		segments.push_back({0.0, 0.0, Shape.straight});
 		return segments;
-	};
-	auto const turn_of = [&](shape const &Shape) {
+	}
+	double turnOf(GoingShape const &Shape) const
+	{
 		double turn{0.0};
-		for (auto const &[first, last, length] : segments_of(Shape))
+		for (auto const &[first, last, length] : segmentsOf(Shape))
 			turn += 0.5 * (first + last) * length;
 		return turn;
-	};
-	// where the shape ends, heading which way
-	auto const end_of = [&](shape const &Shape, glm::dvec2 &End, glm::dvec2 &Leaving) {
+	}
+	GoingEnd endOf(GoingShape const &Shape) const
+	{
 		glm::dvec2 origin{start};
 		glm::dvec2 direction{heading};
-		for (auto const &[first, last, length] : segments_of(Shape))
+		for (auto const &[first, last, length] : segmentsOf(Shape))
 		{
 			if (length < 1e-9)
 				continue;
@@ -5270,18 +5296,18 @@ trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Po
 			origin += direction * local.x + perpendicular(direction) * side * local.y;
 			direction = turned(direction, side * local.angle);
 		}
-		End = origin;
-		Leaving = direction;
-	};
+		return {origin, direction};
+	}
 	// the line of the shape in the plan, a point every half a metre about
-	auto const line_of = [&](shape const &Shape) {
+	plan_line lineOf(GoingShape const &Shape) const
+	{
 		plan_line line;
 		glm::dvec2 origin{start};
 		glm::dvec2 direction{heading};
 		double chainage{0.0};
 		line.points.push_back(origin);
 		line.chainages.push_back(0.0);
-		for (auto const &[first, last, length] : segments_of(Shape))
+		for (auto const &[first, last, length] : segmentsOf(Shape))
 		{
 			if (length < 1e-6)
 				continue;
@@ -5299,256 +5325,207 @@ trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Po
 			chainage += length;
 		}
 		return line;
-	};
+	}
+
 	// the shape of the parameters: the square roots of the lengths of the transitions and of the straight, then for each arc but the
 	// last the logarithm of its radius, the square root of its length and of the transition after it; the last arc, its radius and
-	// length, Last. Held, the transition in is none and the first arc of the radius of the switch; a single arc so is given the square
-	// root of the straight after it in Last in place of its radius
-	auto const single_held = [&](std::vector<double> const &Parameters) { return held && Parameters.size() == 3; };
-	auto const shaped = [&](std::vector<double> const &Parameters, std::array<double, 2> const &Last) {
-		shape result;
+	// length, Last. Held, going on from the diverging track of a switch, the transition in is none and the first arc of the radius of the
+	// switch; a single arc so is given the square root of the straight after it in Last in place of its radius
+	bool singleHeld(std::vector<double> const &Parameters) const { return held && Parameters.size() == 3; }
+	GoingShape shaped(std::vector<double> const &Parameters, std::array<double, 2> const &Last) const
+	{
+		GoingShape result;
 		result.in = held ? 0.0 : Parameters[0] * Parameters[0];
 		result.out = Parameters[1] * Parameters[1];
 		result.straight = Parameters[2] * Parameters[2];
 		for (std::size_t i = 3; i + 2 < Parameters.size(); i += 3)
 		{
-			result.curvatures.push_back(held && i == 3 ? from : curvature_of(Parameters[i]));
+			result.curvatures.push_back(held && i == 3 ? from : curvatureOf(Parameters[i]));
 			result.arcs.push_back(Parameters[i + 1] * Parameters[i + 1]);
 			result.between.push_back(Parameters[i + 2] * Parameters[i + 2]);
 		}
-		if (single_held(Parameters))
+		if (singleHeld(Parameters))
 		{
 			result.curvatures.push_back(from);
 			result.straight = Last[0] * Last[0];
 		}
 		else
-			result.curvatures.push_back(curvature_of(Last[0]));
+			result.curvatures.push_back(curvatureOf(Last[0]));
 		result.arcs.push_back(Last[1] * Last[1]);
 		return result;
-	};
+	}
+	// how far from the last point the shape ends; none where it turns back
+	std::optional<glm::dvec2> miss(std::vector<double> const &Parameters, std::array<double, 2> const &Last) const
+	{
+		auto const trial{shaped(Parameters, Last)};
+		if (turnOf(trial) > kPi - 1e-2)
+			return std::nullopt;
+		return endOf(trial).position - target;
+	}
 	// the radius and the length of the last arc bringing the end to the last point, the rest given: by Newton from the ones found last
-	auto const reach = [&](std::vector<double> const &Parameters, std::array<double, 2> &Solution) {
-		auto const miss = [&](std::array<double, 2> const &At, glm::dvec2 &Miss) {
-			auto const trial{shaped(Parameters, At)};
-			if (turn_of(trial) > kPi - 1e-2)
-				return false;
-			glm::dvec2 end;
-			glm::dvec2 leaving;
-			end_of(trial, end, leaving);
-			Miss = end - target;
-			return true;
-		};
-		constexpr double kStep{1e-6};
+	bool reach(std::vector<double> const &Parameters, std::array<double, 2> &Solution) const
+	{
 		auto at{Solution};
 		for (int i = 0; i < 40; ++i)
 		{
-			glm::dvec2 here;
-			if (false == miss(at, here))
+			auto const here{miss(Parameters, at)};
+			if (false == here.has_value())
 				return false;
-			if (glm::length(here) < 1e-5)
+			if (glm::length(*here) < 1e-5)
 			{
 				Solution = at;
 				return true;
 			}
-			glm::dvec2 radial;
-			glm::dvec2 along;
-			auto byradius{at};
-			byradius[0] += kStep;
-			auto byarc{at};
-			byarc[1] += kStep;
-			if (false == miss(byradius, radial) || false == miss(byarc, along))
+			if (false == step(Parameters, *here, at))
 				return false;
-			radial = (radial - here) / kStep;
-			along = (along - here) / kStep;
-			auto const determinant{radial.x * along.y - radial.y * along.x};
-			if (std::abs(determinant) < 1e-12)
-				return false;
-			auto const stepradius{(along.x * here.y - here.x * along.y) / determinant};
-			auto const steparc{(here.x * radial.y - radial.x * here.y) / determinant};
-			// half a step of the logarithm of the radius at most, the curve not swinging round; of the root of the straight after an arc
-			// held two
-			auto const damped{std::min(1.0, (single_held(Parameters) ? 2.0 : 0.5) / std::max(std::abs(stepradius), 1e-12))};
-			at[0] += stepradius * damped;
-			if (single_held(Parameters))
-				at[0] = std::abs(at[0]);
-			at[1] = std::abs(at[1] + steparc * damped);
 		}
 		return false;
-	};
-	// the transitions as long as the norms ask for where the points don't show them shorter: a metre short of it weighed as a millimetre
-	// off a point, which only chooses among the shapes too few points leave open
-	constexpr double kShort{0.001};
-	std::array<double, 2> solution{};
-	residuals_of const residuals{[&](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+	}
+	bool step(std::vector<double> const &Parameters, glm::dvec2 const &Here, std::array<double, 2> &At) const
+	{
+		constexpr double kStep{1e-6};
+		auto byradius{At};
+		byradius[0] += kStep;
+		auto byarc{At};
+		byarc[1] += kStep;
+		auto const missradius{miss(Parameters, byradius)};
+		auto const missarc{miss(Parameters, byarc)};
+		if (false == missradius.has_value() || false == missarc.has_value())
+			return false;
+		auto const radial{(*missradius - Here) / kStep};
+		auto const along{(*missarc - Here) / kStep};
+		auto const determinant{radial.x * along.y - radial.y * along.x};
+		if (std::abs(determinant) < 1e-12)
+			return false;
+		auto const stepradius{(along.x * Here.y - Here.x * along.y) / determinant};
+		auto const steparc{(Here.x * radial.y - radial.x * Here.y) / determinant};
+		// half a step of the logarithm of the radius at most, the curve not swinging round; of the root of the straight after an arc
+		// held two
+		auto const damped{std::min(1.0, (singleHeld(Parameters) ? 2.0 : 0.5) / std::max(std::abs(stepradius), 1e-12))};
+		At[0] += stepradius * damped;
+		if (singleHeld(Parameters))
+			At[0] = std::abs(At[0]);
+		At[1] = std::abs(At[1] + steparc * damped);
+		return true;
+	}
+
+	// the length of the transition the norms ask for between the two curvatures
+	double neededBetween(double const First, double const Second) const
+	{
+		auto const sharper{1.0 / std::max({First, Second, 1e-9})};
+		auto const allowed{std::max(1.0, std::min(speed, speed_limit(sharper, base.norms)))};
+		return std::min(between_curves(allowed, First, 0.0, Second, 0.0, base.norms), 0.9 * longest_transition(speed, sharper, base.norms));
+	}
+	bool residualsAt(std::vector<double> const &Parameters, std::vector<double> &Residuals)
+	{
+		// the transitions as long as the norms ask for where the points don't show them shorter: a metre short of it weighed as a millimetre
+		// off a point, which only chooses among the shapes too few points leave open
+		constexpr double kShort{0.001};
 		auto at{solution};
 		if (false == reach(Parameters, at))
 			return false;
 		solution = at;
 		auto const trial{shaped(Parameters, at)};
-		auto const line{line_of(trial)};
+		auto const line{lineOf(trial)};
 		Residuals.clear();
-		for (std::size_t i = 0; i + 1 < Points.size(); ++i)
-			Residuals.push_back(project_on(line, Points[i]).offset);
-		auto const need_between = [&](double const First, double const Second) {
-			auto const sharper{1.0 / std::max({First, Second, 1e-9})};
-			auto const allowed{std::max(1.0, std::min(speed, speed_limit(sharper, Base.norms)))};
-			return std::min(between_curves(allowed, First, 0.0, Second, 0.0, Base.norms), 0.9 * longest_transition(speed, sharper, Base.norms));
-		};
+		for (std::size_t i = 0; i + 1 < points.size(); ++i)
+			Residuals.push_back(project_on(line, points[i]).offset);
 		auto const last{1.0 / trial.curvatures.back()};
-		auto const allowed{std::max(1.0, std::min(speed, speed_limit(last, Base.norms)))};
-		Residuals.push_back(kShort * std::max(0.0, need_between(from, trial.curvatures.front()) - trial.in));
+		auto const allowed{std::max(1.0, std::min(speed, speed_limit(last, base.norms)))};
+		Residuals.push_back(kShort * std::max(0.0, neededBetween(from, trial.curvatures.front()) - trial.in));
 		for (std::size_t i = 1; i < trial.curvatures.size(); ++i)
-			Residuals.push_back(kShort * std::max(0.0, need_between(trial.curvatures[i - 1], trial.curvatures[i]) - trial.between[i - 1]));
-		Residuals.push_back(kShort * std::max(0.0, std::min(transition_length(allowed, last, 0.0, Base.norms), 0.9 * longest_transition(speed, last, Base.norms)) - trial.out));
+			Residuals.push_back(kShort * std::max(0.0, neededBetween(trial.curvatures[i - 1], trial.curvatures[i]) - trial.between[i - 1]));
+		Residuals.push_back(kShort * std::max(0.0, std::min(transition_length(allowed, last, 0.0, base.norms), 0.9 * longest_transition(speed, last, base.norms)) - trial.out));
 		// the curve ending at the last point where the points don't show a straight after it
 		Residuals.push_back(kShort * trial.straight);
 		return true;
-	}};
-	std::vector<double> best;
-	std::array<double, 2> bestsolution{};
-	auto lowest{std::numeric_limits<double>::max()};
-	// the square root of the straight to start from: off nought, where the fit couldn't move it
-	constexpr double kSeed{0.5};
+	}
 	// an arc of a compound curve shorter than the shortest one, a sharp one squeezed between two long transitions to bring the curve to
 	// the points (R 21 m for a millimetre after R 229 m): no curve to lay, as the fit of the arcs through the points has it. The first arc
 	// going on from a switch at its radius may be as short as it is
-	auto const kinked = [&](shape const &Shape) {
+	bool kinked(GoingShape const &Shape) const
+	{
 		if (Shape.curvatures.size() < 2)
 			return false;
-		for (std::size_t i = held ? 1 : 0; i < Shape.arcs.size(); ++i)
-			if (Shape.arcs[i] < kShortestArc)
-				return true;
-		return false;
-	};
+		return std::any_of(Shape.arcs.begin() + (held ? 1 : 0), Shape.arcs.end(), [](double const Arc) { return Arc < kShortestArc; });
+	}
 	// the parameters fitted: all but those of a curve going on from a switch which the shape doesn't take, the transition in and the
 	// radius of the first arc, or the straight after a single arc, which the reach finds then
-	auto const attempt = [&](std::vector<double> Parameters, std::array<double, 2> const &Start) {
-		solution = Start;
+	std::vector<std::size_t> looseOf(std::vector<double> const &Parameters) const
+	{
+		std::size_t const taken{singleHeld(Parameters) ? 2u : 3u};
 		std::vector<std::size_t> loose;
 		for (std::size_t i = 0; i < Parameters.size(); ++i)
-			if (false == held || (i != 0 && i != (single_held(Parameters) ? 2u : 3u)))
+			if (false == held || (i != 0 && i != taken))
 				loose.push_back(i);
-		auto const whole = [&](std::vector<double> const &Loose) {
+		return loose;
+	}
+	// the fit from the parameters and the last arc given, kept where it's the best one
+	void attempt(std::vector<double> const &Parameters, std::array<double, 2> const &Start)
+	{
+		solution = Start;
+		auto const loose{looseOf(Parameters)};
+		auto const whole = [&Parameters, &loose](std::vector<double> const &Loose) {
 			auto result{Parameters};
 			for (std::size_t i = 0; i < loose.size(); ++i)
 				result[loose[i]] = Loose[i];
 			return result;
 		};
-		std::vector<double> fitted;
+		std::vector<double> fit;
 		for (auto const i : loose)
-			fitted.push_back(Parameters[i]);
-		residuals_of const some{[&](std::vector<double> const &Loose, std::vector<double> &Residuals) { return residuals(whole(Loose), Residuals); }};
-		if (auto const cost{least_squares(fitted, some)}; cost < lowest && false == kinked(shaped(whole(fitted), solution)))
+			fit.push_back(Parameters[i]);
+		residuals_of const residuals{[this, &whole](std::vector<double> const &Loose, std::vector<double> &Residuals) { return residualsAt(whole(Loose), Residuals); }};
+		if (auto const cost{least_squares(fit, residuals)}; cost < lowest && false == kinked(shaped(whole(fit), solution)))
 		{
 			lowest = cost;
-			best = whole(fitted);
+			best = whole(fit);
 			bestsolution = solution;
 		}
-	};
-	// one arc, from two guesses of how far it turns: as the points head at the end, Base ending that way, and as the circle going on
-	// from the start through the last point does; held at the radius of a switch, as far round as that, the straight after it the rest
-	// of the way
-	std::vector<double> turns;
-	if (glm::length(Base.end_direction) > 1e-9)
-	{
-		auto const ending{glm::normalize(Base.end_direction)};
-		auto turn{std::atan2(side * cross(heading, ending), glm::dot(heading, ending))};
-		if (turn < 0.0)
-			turn += 2.0 * kPi;
-		if (turn > 1e-3 && turn < kPi - 2e-2)
-			turns.push_back(turn);
 	}
-	turns.push_back(2.0 * std::asin(std::clamp(lateral / chord, 0.0, 1.0)));
-	for (auto const turn : turns)
-		for (auto const length : {10.0, 25.0})
-		{
-			if (held)
-			{
-				auto const arc{std::max(1.0, Base.start_radius * turn - 0.5 * length)};
-				attempt({0.0, std::sqrt(length), 0.0}, {std::sqrt(std::max(1.0, chord - arc)), std::sqrt(arc)});
-				continue;
-			}
-			auto const radius{std::clamp(chord / std::max(1e-3, 2.0 * std::sin(0.5 * turn)), kTraceRadiusMin, kTraceRadiusMax)};
-			attempt({std::sqrt(length), std::sqrt(length), kSeed}, {std::log(radius), std::sqrt(std::max(1.0, radius * turn - length))});
-		}
-	// Abreast: the shape ends abreast of the last point, not on it
-	auto const settle = [&](shape const &Found, bool const Abreast) -> std::optional<trace_stretch> {
-		glm::dvec2 end;
-		glm::dvec2 leaving;
-		end_of(Found, end, leaving);
-		if (false == Abreast && glm::distance(end, target) > 0.01)
-			return std::nullopt;
-		// laid as the design lays a curve going on from an adjoining one: its vertex where the straights cross, its radii scaled to make
-		// the tangent before it reach the start, which they do
-		design laid{Base};
-		laid.end = {end.x, Base.end.y, end.y};
-		laid.end_direction = leaving;
-		laid.end_curved = false;
-		laid.end_reserve = 0.0;
-		laid.vertices.assign(1, vertex{});
-		glm::dvec2 meeting;
-		if (false == tangent_intersection(laid, meeting))
-			return std::nullopt;
-		auto &curve{laid.vertices.front()};
-		curve.position = meeting;
-		curve.radius = 1.0 / Found.curvatures.front();
-		curve.transition_in = Found.in;
-		curve.transition_out = Found.out;
-		if (Found.curvatures.size() > 1)
-		{
-			// the shares of the arcs by how far they turn
-			curve.compound = true;
-			curve.share = std::max(1e-6, Found.arcs.front() * Found.curvatures.front());
-			for (std::size_t i = 1; i < Found.curvatures.size(); ++i)
-			{
-				compound_arc arc;
-				arc.radius = 1.0 / Found.curvatures[i];
-				arc.transition = Found.between[i - 1];
-				arc.share = std::max(1e-6, Found.arcs[i] * Found.curvatures[i]);
-				curve.arcs.push_back(arc);
-			}
-		}
-		curve.cant = Found.curvatures.size() > 1 ? 0.0 : curved_cant(curve.radius, Found.in, Found.out, fromcant, speed, Base.norms);
-		auto stretch{stretch_of(laid, Points)};
-		if (stretch.has_value())
-		{
-			stretch->leaving = leaving;
-			stretch->ending = end;
-		}
-		return stretch;
-	};
-	std::optional<trace_stretch> one;
-	if (false == best.empty())
-		one = settle(shaped(best, bestsolution), false);
-	// held, the arc of the switch alone, as far round as abreast of the last point seen from its centre and ending there: as the points
-	// clicked along it show it, no transition out of it bringing it to a point on it
-	if (held)
+
+	// two guesses of how far one arc turns: as the points head at the end, the base ending that way, and as the circle going on from the
+	// start through the last point does
+	std::vector<double> turns() const
 	{
-		auto const centre{start + perpendicular(heading) * side * Base.start_radius};
-		auto const outward{target - centre};
-		auto sweep{std::fmod(side * (std::atan2(outward.y, outward.x) - std::atan2(start.y - centre.y, start.x - centre.x)), 2.0 * kPi)};
-		if (sweep < 0.0)
-			sweep += 2.0 * kPi;
-		if (glm::length(outward) > 0.5 && sweep > 1e-3 && sweep < kPi - 2e-2)
+		std::vector<double> guesses;
+		if (glm::length(base.end_direction) > 1e-9)
 		{
-			shape arc;
-			arc.curvatures = {from};
-			arc.arcs = {Base.start_radius * sweep};
-			if (auto const alone{settle(arc, true)}; alone.has_value() && (false == one.has_value() || alone->rms < one->rms))
-				one = alone;
+			auto const ending{glm::normalize(base.end_direction)};
+			auto turn{std::atan2(side * cross(heading, ending), glm::dot(heading, ending))};
+			if (turn < 0.0)
+				turn += 2.0 * kPi;
+			if (turn > 1e-3 && turn < kPi - 2e-2)
+				guesses.push_back(turn);
 		}
+		guesses.push_back(2.0 * std::asin(std::clamp(lateral / chord, 0.0, 1.0)));
+		return guesses;
 	}
-	// two arcs where one doesn't keep to the points and there are enough of them to tell: a flatter one going on from the end, even a
-	// straight about, then a sharper one, as where the line turns hard at the last points. Going on from a switch, the first one of its
-	// radius, then a flatter or a sharper one
-	if (Points.size() >= 3 && (false == one.has_value() || one->worst > kPointsWithin))
+	// one arc; held at the radius of a switch, as far round as the guess, the straight after it the rest of the way
+	void seekOne()
+	{
+		for (auto const turn : turns())
+			for (auto const length : {10.0, 25.0})
+			{
+				if (held)
+				{
+					auto const arc{std::max(1.0, base.start_radius * turn - 0.5 * length)};
+					attempt({0.0, std::sqrt(length), 0.0}, {std::sqrt(std::max(1.0, chord - arc)), std::sqrt(arc)});
+					continue;
+				}
+				auto const radius{std::clamp(chord / std::max(1e-3, 2.0 * std::sin(0.5 * turn)), kTraceRadiusMin, kTraceRadiusMax)};
+				attempt({std::sqrt(length), std::sqrt(length), kSeed}, {std::log(radius), std::sqrt(std::max(1.0, radius * turn - length))});
+			}
+	}
+	// two arcs: a flatter one going on from the end, even a straight about, then a sharper one, as where the line turns hard at the last
+	// points. Going on from a switch, the first one of its radius, then a flatter or a sharper one
+	void seekTwo()
 	{
 		auto const single{best.empty() || held ? std::array<double, 2>{std::log(std::clamp(chord, kTraceRadiusMin, kTraceRadiusMax)), std::sqrt(chord)} : bestsolution};
 		auto const radius{std::exp(single[0])};
 		lowest = std::numeric_limits<double>::max();
 		best.clear();
-		std::vector<double> const firsts{held ? std::vector<double>{Base.start_radius} : std::vector<double>{Base.start_radius, 2.0 * Base.start_radius, 3000.0}};
-		std::vector<double> const seconds{held ? std::vector<double>{0.5 * Base.start_radius, 2.0 * Base.start_radius} : std::vector<double>{0.5 * radius}};
+		std::vector<double> const firsts{held ? std::vector<double>{base.start_radius} : std::vector<double>{base.start_radius, 2.0 * base.start_radius, 3000.0}};
+		std::vector<double> const seconds{held ? std::vector<double>{0.5 * base.start_radius, 2.0 * base.start_radius} : std::vector<double>{0.5 * radius}};
 		auto const shares{held ? std::array<double, 2>{0.15, 0.5} : std::array<double, 2>{0.4, 0.7}};
 		for (auto const first : firsts)
 			for (auto const second : seconds)
@@ -5557,13 +5534,113 @@ trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Po
 					auto const along{std::max(1.0, share * chord)};
 					attempt({std::sqrt(10.0), std::sqrt(10.0), kSeed, std::log(first), std::sqrt(along), std::sqrt(10.0)}, {std::log(std::max(kTraceRadiusMin, second)), std::sqrt(std::max(1.0, (1.0 - share) * chord))});
 				}
-		if (false == best.empty())
-			if (auto const two{settle(shaped(best, bestsolution), false)}; two.has_value() && (false == one.has_value() || two->rms < 0.6 * one->rms))
-				one = two;
 	}
-	if (one.has_value())
-		fit = *one;
-	return fit;
+
+	std::optional<trace_stretch> settledBest() const
+	{
+		if (best.empty())
+			return std::nullopt;
+		return settle(shaped(best, bestsolution), false);
+	}
+	// held, the arc of the switch alone, as far round as abreast of the last point seen from its centre and ending there: as the points
+	// clicked along it show it, no transition out of it bringing it to a point on it
+	std::optional<trace_stretch> switchArc() const
+	{
+		if (false == held)
+			return std::nullopt;
+		auto const centre{start + perpendicular(heading) * side * base.start_radius};
+		auto const outward{target - centre};
+		auto sweep{std::fmod(side * (std::atan2(outward.y, outward.x) - std::atan2(start.y - centre.y, start.x - centre.x)), 2.0 * kPi)};
+		if (sweep < 0.0)
+			sweep += 2.0 * kPi;
+		if (false == (glm::length(outward) > 0.5 && sweep > 1e-3 && sweep < kPi - 2e-2))
+			return std::nullopt;
+		GoingShape arc;
+		arc.curvatures = {from};
+		arc.arcs = {base.start_radius * sweep};
+		return settle(arc, true);
+	}
+	// Abreast: the shape ends abreast of the last point, not on it
+	std::optional<trace_stretch> settle(GoingShape const &Found, bool const Abreast) const
+	{
+		auto const [end, leaving]{endOf(Found)};
+		if (false == Abreast && glm::distance(end, target) > 0.01)
+			return std::nullopt;
+		// laid as the design lays a curve going on from an adjoining one: its vertex where the straights cross, its radii scaled to make
+		// the tangent before it reach the start, which they do
+		design laid{base};
+		laid.end = {end.x, base.end.y, end.y};
+		laid.end_direction = leaving;
+		laid.end_curved = false;
+		laid.end_reserve = 0.0;
+		laid.vertices.assign(1, vertex{});
+		glm::dvec2 meeting;
+		if (false == tangent_intersection(laid, meeting))
+			return std::nullopt;
+		laid.vertices.front() = curveOf(Found, meeting);
+		auto stretch{stretch_of(laid, points)};
+		if (stretch.has_value())
+		{
+			stretch->leaving = leaving;
+			stretch->ending = end;
+		}
+		return stretch;
+	}
+	vertex curveOf(GoingShape const &Found, glm::dvec2 const &Position) const
+	{
+		vertex curve;
+		curve.position = Position;
+		curve.radius = 1.0 / Found.curvatures.front();
+		curve.transition_in = Found.in;
+		curve.transition_out = Found.out;
+		if (Found.curvatures.size() < 2)
+		{
+			curve.cant = curved_cant(curve.radius, Found.in, Found.out, fromcant, speed, base.norms);
+			return curve;
+		}
+		// the shares of the arcs by how far they turn
+		curve.compound = true;
+		curve.share = std::max(1e-6, Found.arcs.front() * Found.curvatures.front());
+		for (std::size_t i = 1; i < Found.curvatures.size(); ++i)
+		{
+			compound_arc arc;
+			arc.radius = 1.0 / Found.curvatures[i];
+			arc.transition = Found.between[i - 1];
+			arc.share = std::max(1e-6, Found.arcs[i] * Found.curvatures[i]);
+			curve.arcs.push_back(arc);
+		}
+		curve.cant = 0.0;
+		return curve;
+	}
+
+	// the square root of the straight to start from: off nought, where the fit couldn't move it
+	static constexpr double kSeed{0.5};
+
+	design const &base;
+	std::vector<glm::dvec2> const &points;
+	double speed;
+	glm::dvec2 start;
+	glm::dvec2 heading;
+	double side;
+	double from; // the curvature and the cant of the adjoining track
+	double fromcant;
+	bool held; // going on from the diverging track of a switch: its first arc of the radius of the switch, with no transition before it
+	glm::dvec2 target;
+	double lateral;
+	double chord;
+	std::array<double, 2> solution{}; // the last arc as the reach found it last
+	std::vector<double> best;
+	std::array<double, 2> bestsolution{};
+	double lowest{std::numeric_limits<double>::max()};
+};
+
+} // namespace
+
+trace_stretch fit_going_on(design const &Base, std::vector<glm::dvec2> const &Points)
+{
+	if (Points.empty() || false == Base.start_curved || Base.start_radius <= 0.0 || glm::length(Base.start_direction) < 1e-9)
+		return {};
+	return GoingOnFitter{Base, Points}.fitted().value_or(trace_stretch{});
 }
 
 trace_stretch fit_trace_stretch(design const &Base, std::vector<glm::dvec2> const &Points, int const Radii, bool const Straights)
