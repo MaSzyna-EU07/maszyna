@@ -4761,26 +4761,31 @@ bool flattened(vertex const &Curve)
 	return flattest > kCompoundSpread * sharpest;
 }
 
-// the one curve of the design as a compound curve of more arcs than it has, up to Most, as few as keep within kPointsWithin of the
-// points, all along with the transitions of the norms between the arcs: each count started from the curve fitted with an arc less,
-// its longest arc cut in two, and from the curvature the points show, the better fit taken
-std::optional<trace_stretch> fit_arcs(design const &Single, std::vector<glm::dvec2> const &Points, int const Most)
+// the arcs of a curve as a list, the first one too
+std::vector<compound_arc> arcsOf(vertex const &Curve)
 {
-	auto const laid{compute(Single)};
-	if (false == laid.valid || Points.size() < 3)
-		return std::nullopt;
-	auto from{laid.length};
-	auto to{0.0};
-	for (auto const &e : laid.elements)
-		if (e.vertex == 0)
-		{
-			from = std::min(from, e.chainage);
-			to = std::max(to, e.chainage + e.length);
-		}
-	if (from >= to)
-		return std::nullopt;
-	// the curvature at each point of the circle through it and the points either side, at the chainage of the point on the curve
-	auto const projections{project(laid, Points)};
+	std::vector<compound_arc> arcs{{Curve.radius, 0.0, Curve.compound ? Curve.share : 1.0}};
+	if (Curve.compound)
+		arcs.insert(arcs.end(), Curve.arcs.begin(), Curve.arcs.end());
+	return arcs;
+}
+
+// the longest of the arcs cut in two, one a little sharper than the other
+void cutLongest(std::vector<compound_arc> &Arcs)
+{
+	auto longest{Arcs.begin()};
+	for (auto arc{Arcs.begin()}; arc != Arcs.end(); ++arc)
+		if (arc->share * arc->radius > longest->share * longest->radius)
+			longest = arc;
+	auto const cut{*longest};
+	*longest = {cut.radius * 0.9, cut.transition, cut.share * 0.5};
+	Arcs.insert(std::next(longest), {cut.radius * 1.1, 0.0, cut.share * 0.5});
+}
+
+// the curvature at each point of the circle through it and the points either side, at the chainage of the point on the line
+std::vector<std::pair<double, double>> shownCurvatures(result const &Line, std::vector<glm::dvec2> const &Points)
+{
+	auto const projections{project(Line, Points)};
 	std::vector<std::pair<double, double>> curvatures;
 	for (std::size_t i = 1; i + 1 < Points.size(); ++i)
 	{
@@ -4791,89 +4796,135 @@ std::optional<trace_stretch> fit_arcs(design const &Single, std::vector<glm::dve
 			continue;
 		curvatures.emplace_back(projections[i].chainage, 2.0 * std::abs(cross(Points[i] - Points[i - 1], Points[i + 1] - Points[i - 1])) / (a * b * c));
 	}
-	auto const &single{Single.vertices.front()};
-	// the arcs of a curve as a list, the first one too, and back
-	auto const arcs_of = [](vertex const &Curve) {
-		std::vector<compound_arc> arcs{{Curve.radius, 0.0, Curve.compound ? Curve.share : 1.0}};
-		if (Curve.compound)
-			arcs.insert(arcs.end(), Curve.arcs.begin(), Curve.arcs.end());
-		return arcs;
+	return curvatures;
+}
+
+// the one curve of a design fitted as a compound curve, with the curvature the points show along it
+class ArcsFitter
+{
+  public:
+	// a curve with the transitions of the norms between its arcs, how far the points are from it
+	struct Fit
+	{
+		design shape;
+		trace_stretch stretch;
 	};
-	auto const shaped_of = [&](std::vector<compound_arc> const &Arcs) {
-		auto shaped{Single};
+
+	ArcsFitter(design const &Single, std::vector<glm::dvec2> const &Points, result const &Laid) : single{Single}, points{Points}, from{Laid.length}
+	{
+		for (auto const &e : Laid.elements)
+			if (e.vertex == 0)
+			{
+				from = std::min(from, e.chainage);
+				to = std::max(to, e.chainage + e.length);
+			}
+		if (false == empty())
+			curvatures = shownCurvatures(Laid, Points);
+	}
+	bool empty() const { return from >= to; }
+	// the better of the curve started from the one fitted with an arc less, its longest arc cut in two, and the one from the curvature
+	// the points show; none where neither is one
+	std::optional<Fit> withArcs(std::size_t const Count, design const &Previous) const
+	{
+		auto arcs{arcsOf(Previous.vertices.front())};
+		cutLongest(arcs);
+		auto choice{fitted(arcs)};
+		if (auto other{fitted(shownArcs(Count))}; other.has_value() && (false == choice.has_value() || other->stretch.worst < choice->stretch.worst))
+			choice = other;
+		return choice;
+	}
+
+  private:
+	// each arc along its share of the curve, of the curvature the points show there
+	std::vector<compound_arc> shownArcs(std::size_t const Count) const
+	{
+		std::vector<compound_arc> shown;
+		auto const span{(to - from) / Count};
+		for (std::size_t j = 0; j < Count; ++j)
+		{
+			double sum{0.0};
+			int inside{0};
+			for (auto const &[chainage, curvature] : curvatures)
+				if (chainage >= from + span * j && chainage < from + span * (j + 1))
+				{
+					sum += curvature;
+					++inside;
+				}
+			auto const curvature{inside > 0 ? sum / inside : 1.0 / std::max(kTraceRadiusMin, single.vertices.front().radius)};
+			shown.emplace_back(std::clamp(1.0 / std::max(curvature, 1.0 / kTraceRadiusMax), kTraceRadiusMin, kTraceRadiusMax), 0.0, span * std::max(curvature, 1e-6));
+		}
+		return shown;
+	}
+	// a curve with the transitions of the norms between its arcs fitted from the arcs given, all along with them; none where an
+	// arc came out too short to be one, a kink the points made
+	std::optional<Fit> fitted(std::vector<compound_arc> const &Arcs) const
+	{
+		auto shaped{single};
 		auto &curve{shaped.vertices.front()};
 		curve.compound = true;
 		curve.spirals = false;
 		curve.radius = Arcs.front().radius;
 		curve.share = Arcs.front().share;
 		curve.arcs.assign(Arcs.begin() + 1, Arcs.end());
-		return shaped;
-	};
-	// a curve with the transitions of the norms between its arcs fitted from the shape given, all along with them; none where an
-	// arc came out too short to be one, a kink the points made
-	auto const fitted = [&](design Shaped) -> std::optional<std::pair<design, trace_stretch>> {
-		recommend_between(Shaped.vertices.front(), Single.speed, Single.norms);
-		fit_compound(Shaped, 0, Points);
-		auto const laid{compute(Shaped)};
-		if (std::any_of(laid.elements.begin(), laid.elements.end(), [](element const &Element) {
+		recommend_between(curve, single.speed, single.norms);
+		fit_compound(shaped, 0, points);
+		auto const laid{compute(shaped)};
+		if (std::ranges::any_of(laid.elements, [](element const &Element) {
 			    return Element.vertex == 0 && Element.curvature_start == Element.curvature_end && Element.curvature_start > 0.0 && Element.length < kShortestArc;
 		    }))
 			return std::nullopt;
-		auto const stretch{stretch_of(Shaped, Points)};
+		auto const stretch{stretch_of(shaped, points)};
 		if (false == stretch.has_value())
 			return std::nullopt;
-		return std::make_pair(Shaped, *stretch);
-	};
-	std::vector<trace_stretch> counts; // the fit of each count of arcs, the fewest first
+		return Fit{shaped, *stretch};
+	}
+
+	design const &single;
+	std::vector<glm::dvec2> const &points;
+	double from; // the curve along the line
+	double to{0.0};
+	std::vector<std::pair<double, double>> curvatures;
+};
+
+// the fewest arcs within kPointsWithin; where none keeps within it, the fewest no more than 0.1 m further off than the closest:
+// more arcs only to follow points clicked a little off aren't worth it. Counts: the fit of each count of arcs, the fewest first
+trace_stretch const &fewestArcs(std::vector<trace_stretch> const &Counts)
+{
+	auto closest{Counts.front().worst};
+	for (auto const &fit : Counts)
+		closest = std::min(closest, fit.worst);
+	for (auto const &fit : Counts)
+		if (fit.worst <= std::max(kPointsWithin, closest + 0.1))
+			return fit;
+	return Counts.back();
+}
+
+// the one curve of the design as a compound curve of more arcs than it has, up to Most, as few as keep within kPointsWithin of the
+// points, all along with the transitions of the norms between the arcs: each count started from the curve fitted with an arc less,
+// its longest arc cut in two, and from the curvature the points show, the better fit taken
+std::optional<trace_stretch> fit_arcs(design const &Single, std::vector<glm::dvec2> const &Points, int const Most)
+{
+	auto const laid{compute(Single)};
+	if (false == laid.valid || Points.size() < 3)
+		return std::nullopt;
+	ArcsFitter const fitter{Single, Points, laid};
+	if (fitter.empty())
+		return std::nullopt;
+	std::vector<trace_stretch> counts;
 	auto previous{Single};
-	for (auto count{arcs_of(single).size() + 1}; count <= static_cast<std::size_t>(Most); ++count)
+	for (auto count{arcsOf(Single.vertices.front()).size() + 1}; count <= static_cast<std::size_t>(Most); ++count)
 	{
-		// from the curve fitted with one arc less, its longest arc cut in two, one a little sharper than the other
-		auto arcs{arcs_of(previous.vertices.front())};
-		auto longest{arcs.begin()};
-		for (auto arc{arcs.begin()}; arc != arcs.end(); ++arc)
-			if (arc->share * arc->radius > longest->share * longest->radius)
-				longest = arc;
-		auto const cut{*longest};
-		*longest = {cut.radius * 0.9, cut.transition, cut.share * 0.5};
-		arcs.insert(std::next(longest), {cut.radius * 1.1, 0.0, cut.share * 0.5});
-		auto choice{fitted(shaped_of(arcs))};
-		// and from the curvature the points show, each arc along its share of the curve
-		std::vector<compound_arc> shown;
-		auto const span{(to - from) / count};
-		for (std::size_t j = 0; j < count; ++j)
-		{
-			double sum{0.0};
-			int points{0};
-			for (auto const &[chainage, curvature] : curvatures)
-				if (chainage >= from + span * j && chainage < from + span * (j + 1))
-				{
-					sum += curvature;
-					++points;
-				}
-			auto const curvature{points > 0 ? sum / points : 1.0 / std::max(kTraceRadiusMin, single.radius)};
-			shown.emplace_back(std::clamp(1.0 / std::max(curvature, 1.0 / kTraceRadiusMax), kTraceRadiusMin, kTraceRadiusMax), 0.0, span * std::max(curvature, 1e-6));
-		}
-		if (auto other{fitted(shaped_of(shown))}; other.has_value() && (false == choice.has_value() || other->second.worst < choice->second.worst))
-			choice = other;
+		auto const choice{fitter.withArcs(count, previous)};
 		if (false == choice.has_value())
 			continue;
-		previous = choice->first;
-		counts.push_back(choice->second);
-		if (choice->second.worst <= kPointsWithin)
+		previous = choice->shape;
+		counts.push_back(choice->stretch);
+		if (choice->stretch.worst <= kPointsWithin)
 			break;
 	}
 	if (counts.empty())
 		return std::nullopt;
-	// the fewest arcs within kPointsWithin; where none keeps within it, the fewest no more than 0.1 m further off than the closest:
-	// more arcs only to follow points clicked a little off aren't worth it
-	auto closest{counts.front().worst};
-	for (auto const &fit : counts)
-		closest = std::min(closest, fit.worst);
-	for (auto const &fit : counts)
-		if (fit.worst <= std::max(kPointsWithin, closest + 0.1))
-			return fit;
-	return counts.back();
+	return fewestArcs(counts);
 }
 
 } // namespace
