@@ -13124,114 +13124,138 @@ catenary_scene_move( std::size_t const Index, std::string const &File, bool cons
     return result;
 }
 
+namespace {
+
+// a catenary file written aside, before it goes to its place (catenary_scene_save)
+struct pending_file {
+    scene_file *file;
+    std::string path;
+    std::size_t count;
+    // the file isn't on the disk, only its stored file of the world source is: the text goes into it (world_source::StoreFile())
+    std::string stored;
+    std::string text;
+};
+
+// usuwa pliki tymczasowe od From dalej; te przed From są już na swoim miejscu
+void
+drop_aside( std::vector<pending_file> const &Aside, std::size_t const From ) {
+    std::error_code error;
+    for( auto position { From }; position < Aside.size(); ++position ) { std::filesystem::remove( Aside[ position ].path + ".tmp", error ); }
+}
+
+// punkty względem bloku "origin" dyrektywy, jak w wczytanym pliku
+template <typename Data_>
+Data_
+relative_entry( scene_file const &File, Data_ const &Data, std::vector<Data_> catenary::suspension_file::*Member ) {
+    catenary::suspension_file one;
+    ( one.*Member ).push_back( Data );
+    catenary::shift_suspensions( one, File.origin.data(), -1.0 );
+    return ( one.*Member ).front();
+}
+
+// dopisuje wpisy z tego pliku, w kolejności listy; usunięte pomijane. Zwraca, ile ich było
+template <typename Items_, typename Write_>
+std::size_t
+write_entries( std::string &Text, Items_ const &Items, scene_file const &File, Write_ const &Write ) {
+    std::size_t count { 0 };
+    for( auto const &item : Items ) {
+        if( item.removed || item.file != File.name ) { continue; }
+        Text += Write( item.data ) + "\r\n";
+        ++count;
+    }
+    return count;
+}
+
+// treść pliku; Count - ile w nim podwieszeń. CRLF jak w pozostałych plikach scenerii
+std::string
+catenary_file_text( scene_file const &File, std::size_t &Count ) {
+    std::string text;
+    std::istringstream header { File.header };
+    for( std::string line; std::getline( header, line ); ) { text += line + "\r\n"; }
+    if( false == File.skin.empty() ) { text += "skin " + File.skin + "\r\n"; }
+    using content = catenary::suspension_file;
+    Count = write_entries( text, Suspensions, File, [ &File ]( auto const &Data ) { return catenary::write_suspension( relative_entry( File, Data, &content::entries ) ); } );
+    write_entries( text, Chains, File, []( auto const &Data ) { return catenary::write_chain( Data ); } );
+    write_entries( text, Gantries, File, [ &File ]( auto const &Data ) { return catenary::write_gantry( relative_entry( File, Data, &content::gantries ) ); } );
+    write_entries( text, Anchors, File, [ &File ]( auto const &Data ) { return catenary::write_anchor( relative_entry( File, Data, &content::anchors ) ); } );
+    write_entries( text, Earthings, File, []( auto const &Data ) { return catenary::write_earthing( Data ); } );
+    write_entries( text, Disconnectors, File, []( auto const &Data ) { return catenary::write_disconnector( Data ); } );
+    write_entries( text, Substations, File, [ &File ]( auto const &Data ) { return catenary::write_substation( relative_entry( File, Data, &content::substations ) ); } );
+    return text;
+}
+
+// plik zapisany we wczytywanych (world source), gdy na dysku jest tylko on; pusty - zapis zwykły
+// only where the editor reads the stored files (world.source and world.binary.standalone, or world.source.read)
+std::string
+stored_only_file( std::string const &Path ) {
+    if( false == ( Global.world_source && Global.world_binary_standalone ) && false == Global.world_source_read ) { return {}; }
+    auto stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Path ) };
+    if( stored.empty() ) { return {}; }
+    std::error_code error;
+    stored = FileOnDiskToWriteQuiet( stored );
+    return false == std::filesystem::exists( FileOnDiskToWriteQuiet( Path ), error ) && std::filesystem::exists( stored, error ) ? stored : std::string {};
+}
+
+// zapisuje plik pod nazwą tymczasową; false - nie dało się
+bool
+write_aside( scene_file &File, std::vector<pending_file> &Aside ) {
+    std::size_t count { 0 };
+    auto text { catenary_file_text( File, count ) };
+    auto const path { Global.asCurrentSceneryPath + File.name };
+    if( auto stored { stored_only_file( path ) }; false == stored.empty() ) {
+        Aside.emplace_back( &File, path, count, std::move( stored ), std::move( text ) );
+        return true;
+    }
+    Aside.emplace_back( &File, path, count );
+    std::ofstream output { path + ".tmp", std::ios::binary | std::ios::trunc };
+    output << text;
+    output.close();
+    return false == output.fail();
+}
+
+// plik tymczasowy w miejsce dotychczasowego; false - nie dało się. Wait: wspólne dla całego zapisu
+bool
+put_in_place( pending_file const &Item, RenameWait &Wait ) {
+    if( Item.stored.empty() ) {
+        std::error_code error;
+        RenameHeld( Item.path + ".tmp", Item.path, error, Wait );
+        return false == static_cast<bool>( error );
+    }
+    world_source::write_counts counts;
+    return world_source::StoreFile( Item.stored, Item.file->name, Item.text, counts ).empty();
+}
+
+} // namespace
+
 bool
 catenary_scene_save( std::string &Message ) {
 
     // najpierw wszystkie pliki pod nazwami tymczasowymi, dopiero gdy wszystkie się zapisały, w miejsce dotychczasowych:
     // nieudany zapis nie zostawia na dysku części plików sieci nowych, a części starych
-    struct pending {
-        scene_file *file;
-        std::string path;
-        std::size_t count;
-        // the file isn't on the disk, only its stored file of the world source is: the text goes into it (world_source::StoreFile())
-        std::string stored;
-        std::string text;
-    };
-    std::vector<pending> aside;
-    // usuwa pliki tymczasowe od From dalej; te przed From są już na swoim miejscu
-    auto const drop_aside = [ &aside ]( std::size_t const From ) {
-        std::error_code error;
-        for( auto position { From }; position < aside.size(); ++position ) { std::filesystem::remove( aside[ position ].path + ".tmp", error ); }
-    };
+    std::vector<pending_file> aside;
     for( auto &file : Files ) {
         // wpisy w pliku scenerii zapisuje zapis scenerii
         if( false == file.changed || InlineFiles.contains( file.name ) ) { continue; }
-        // wpisy w kolejności listy; usunięte pomijane. CRLF jak w pozostałych plikach scenerii
-        std::string text;
-        std::istringstream header { file.header };
-        for( std::string line; std::getline( header, line ); ) { text += line + "\r\n"; }
-        if( false == file.skin.empty() ) { text += "skin " + file.skin + "\r\n"; }
-        std::size_t count { 0 };
-        // punkty względem bloku "origin" dyrektywy, jak w wczytanym pliku
-        auto const relative = [ & ]( auto const &Data, auto Member ) {
-            catenary::suspension_file one;
-            ( one.*Member ).push_back( Data );
-            catenary::shift_suspensions( one, file.origin.data(), -1.0 );
-            return ( one.*Member ).front();
-        };
-        for( auto const &suspension : Suspensions ) {
-            if( suspension.removed || suspension.file != file.name ) { continue; }
-            text += catenary::write_suspension( relative( suspension.data, &catenary::suspension_file::entries ) ) + "\r\n";
-            ++count;
-        }
-        for( auto const &chain : Chains ) {
-            if( chain.removed || chain.file != file.name ) { continue; }
-            text += catenary::write_chain( chain.data ) + "\r\n";
-        }
-        for( auto const &gantry : Gantries ) {
-            if( gantry.removed || gantry.file != file.name ) { continue; }
-            text += catenary::write_gantry( relative( gantry.data, &catenary::suspension_file::gantries ) ) + "\r\n";
-        }
-        for( auto const &anchor : Anchors ) {
-            if( anchor.removed || anchor.file != file.name ) { continue; }
-            text += catenary::write_anchor( relative( anchor.data, &catenary::suspension_file::anchors ) ) + "\r\n";
-        }
-        for( auto const &earthing : Earthings ) {
-            if( earthing.removed || earthing.file != file.name ) { continue; }
-            text += catenary::write_earthing( earthing.data ) + "\r\n";
-        }
-        for( auto const &item : Disconnectors ) {
-            if( item.removed || item.file != file.name ) { continue; }
-            text += catenary::write_disconnector( item.data ) + "\r\n";
-        }
-        for( auto const &item : Substations ) {
-            if( item.removed || item.file != file.name ) { continue; }
-            text += catenary::write_substation( relative( item.data, &catenary::suspension_file::substations ) ) + "\r\n";
-        }
-        auto const path { Global.asCurrentSceneryPath + file.name };
-        // only where the editor reads the stored files (world.source and world.binary.standalone, or world.source.read)
-        if( auto stored { ( ( Global.world_source && Global.world_binary_standalone ) || Global.world_source_read ) ? world_source::StoredFileName( Global.asCurrentSceneryPath, path ) : std::string {} }; false == stored.empty() ) {
-            std::error_code error;
-            stored = FileOnDiskToWriteQuiet( stored );
-            if( false == std::filesystem::exists( FileOnDiskToWriteQuiet( path ), error ) && std::filesystem::exists( stored, error ) ) {
-                aside.emplace_back( &file, path, count, std::move( stored ), std::move( text ) );
-                continue;
-            }
-        }
-        aside.emplace_back( &file, path, count );
-        std::ofstream output { path + ".tmp", std::ios::binary | std::ios::trunc };
-        output << text;
-        output.close();
-        if( output.fail() ) {
-            drop_aside( 0 );
+        if( false == write_aside( file, aside ) ) {
+            drop_aside( aside, 0 );
             Message = "catenary file \"" + file.name + "\" can't be written";
             return false;
         }
     }
-    std::vector<std::string> written;
-    std::size_t index { 0 };
+    std::string written;
     RenameWait wait;
-    while( index < aside.size() ) {
+    for( std::size_t index = 0; index < aside.size(); ++index ) {
         auto const &item { aside[ index ] };
-        std::error_code error;
-        if( item.stored.empty() ) {
-            RenameHeld( item.path + ".tmp", item.path, error, wait );
-        }
-        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts ).empty() ) {
-            error = std::make_error_code( std::errc::io_error );
-        }
-        if( error ) {
+        if( false == put_in_place( item, wait ) ) {
             // te przed nim są już na miejscu (i zapisane), ten i dalsze zostają zmienione do następnego zapisu
             Message = "catenary file \"" + item.file->name + "\" can't be written";
-            drop_aside( index );
+            drop_aside( aside, index );
             return false;
         }
         item.file->changed = false;
-        written.push_back( std::format( "{} ({})", item.file->name, item.count ) );
-        ++index;
+        written += std::format( "{}{} ({})", written.empty() ? "" : ", ", item.file->name, item.count );
     }
-    Message.clear();
-    for( auto const &name : written ) { Message += ( Message.empty() ? "" : ", " ) + name; }
+    Message = written;
     return true;
 }
 
