@@ -22,9 +22,13 @@
 
 // what the alignments, the curves traced and the joins give (editor/editorAlignment.cpp), every field of it, so that the functions
 // can be restructured without changing any: designs written by hand compared as text, and some hundreds of random ones, each as the
-// number of its fields, a hash of its texts and a weighted sum of all its numbers. The expected values are in
+// number of its fields, a hash of its texts and weighted sums of the numbers of its parts. The expected values are in
 // data/alignment_characterisation.txt; with EU07_ALIGNMENT_RECORD=<file> the test writes there what the code gives now.
-// The numbers are compared with a tolerance: the compilers and their maths libraries differ in the last bits
+// The numbers are compared with a tolerance: the compilers and their maths libraries differ in the last bits.
+// A tolerance doesn't help where the last bits choose: pieces() halves the longest path, and of paths equally long another one with
+// another library, so the points of the line differ by metres; likewise a number in a text rounded at its edge. So the seeds in the
+// data aren't one after another: only those are there whose line stays the same with the results of sin, cos, log and the like moved
+// by a bit all over the program, some hundreds of times differently. A seed added needs the same check
 
 namespace {
 
@@ -71,8 +75,21 @@ class Random {
 // all the fields of what a function gave
 class Record {
   public:
+	// what is added from here on is summed on its own, so that a failure tells where the difference is
+	void part(std::string_view const name) {
+		parts.push_back({std::string{name}, numbers.size()});
+	}
 	void add(double const value) {
 		numbers.push_back(value);
+		names.push_back(path);
+	}
+	// a field, or an item of a list, by its name
+	template <typename Type>
+	void add(std::string_view const name, Type const &value) {
+		auto const length{path.size()};
+		path.append(".").append(name);
+		add(value);
+		path.resize(length);
 	}
 	void add(int const value) {
 		add(static_cast<double>(value));
@@ -87,168 +104,194 @@ class Record {
 		texts += value + "\n";
 	}
 	void add(dvec2 const &value) {
-		add(value.x);
-		add(value.y);
+		add("x", value.x);
+		add("y", value.y);
 	}
 	void add(glm::dvec3 const &value) {
-		add(value.x);
-		add(value.y);
-		add(value.z);
+		add("x", value.x);
+		add("y", value.y);
+		add("z", value.z);
 	}
 	template <typename Type>
 	void add(std::vector<Type> const &values) {
-		add(values.size());
-		for (auto const &value : values) {
-			add(value);
+		add("size", values.size());
+		for (std::size_t i = 0; i < values.size(); ++i) {
+			add(std::format("{}", i), values[i]);
 		}
 	}
 	void add(alignment::compound_arc const &arc) {
-		add(arc.radius);
-		add(arc.transition);
-		add(arc.share);
-		add(arc.cant);
+		add("radius", arc.radius);
+		add("transition", arc.transition);
+		add("share", arc.share);
+		add("cant", arc.cant);
 	}
 	void add(alignment::vertex const &vertex) {
-		add(vertex.position);
-		add(vertex.offset);
-		add(vertex.radius);
-		add(vertex.transition_in);
-		add(vertex.transition_out);
-		add(vertex.cant);
-		add(vertex.reverse_turn);
-		add(vertex.compound);
-		add(vertex.share);
-		add(vertex.arcs);
-		add(vertex.first_cant);
-		add(vertex.spirals);
-		add(vertex.ramp_in_offset);
-		add(vertex.ramp_in_length);
-		add(vertex.ramp_out_offset);
-		add(vertex.ramp_out_length);
+		add("position", vertex.position);
+		add("offset", vertex.offset);
+		add("radius", vertex.radius);
+		add("transition_in", vertex.transition_in);
+		add("transition_out", vertex.transition_out);
+		add("cant", vertex.cant);
+		add("reverse_turn", vertex.reverse_turn);
+		add("compound", vertex.compound);
+		add("share", vertex.share);
+		add("arcs", vertex.arcs);
+		add("first_cant", vertex.first_cant);
+		add("spirals", vertex.spirals);
+		add("ramp_in_offset", vertex.ramp_in_offset);
+		add("ramp_in_length", vertex.ramp_in_length);
+		add("ramp_out_offset", vertex.ramp_out_offset);
+		add("ramp_out_length", vertex.ramp_out_length);
 	}
 	void add(alignment::element const &element) {
-		add(static_cast<int>(element.kind));
-		add(element.vertex);
-		add(element.chainage);
-		add(element.length);
-		add(element.radius);
-		add(element.transition);
-		add(element.turn);
-		add(element.cant);
-		add(element.curvature_start);
-		add(element.curvature_end);
-		add(element.cant_start);
-		add(element.cant_end);
-		add(element.origin);
-		add(element.direction);
-		add(element.normal);
+		add("kind", static_cast<int>(element.kind));
+		add("vertex", element.vertex);
+		add("chainage", element.chainage);
+		add("length", element.length);
+		add("radius", element.radius);
+		add("transition", element.transition);
+		add("turn", element.turn);
+		add("cant", element.cant);
+		add("curvature_start", element.curvature_start);
+		add("curvature_end", element.curvature_end);
+		add("cant_start", element.cant_start);
+		add("cant_end", element.cant_end);
+		add("origin", element.origin);
+		add("direction", element.direction);
+		add("normal", element.normal);
 	}
 	void add(alignment::recommendation const &recommended) {
-		add(recommended.cant_equilibrium);
-		add(recommended.cant_min);
-		add(recommended.cant);
-		add(recommended.radius_min);
-		add(recommended.transition);
+		add("cant_equilibrium", recommended.cant_equilibrium);
+		add("cant_min", recommended.cant_min);
+		add("cant", recommended.cant);
+		add("radius_min", recommended.radius_min);
+		add("transition", recommended.transition);
 	}
 	void add(alignment::curve_report const &curve) {
-		add(curve.vertex);
-		add(curve.radius);
-		add(curve.radii);
-		add(curve.cants);
-		add(curve.transition_in);
-		add(curve.transition_out);
-		add(curve.deflection);
-		add(curve.arc_length);
-		add(curve.tangent_in);
-		add(curve.tangent_out);
-		add(curve.unbalanced);
-		add(curve.cant_rate_in);
-		add(curve.cant_rate_out);
-		add(curve.jerk_in);
-		add(curve.jerk_out);
-		add(curve.recommended);
-		add(curve.spirals);
-		add(curve.cant);
-		add(curve.curvature_in);
-		add(curve.cant_in);
-		add(curve.curvature_out);
-		add(curve.cant_out);
+		add("vertex", curve.vertex);
+		add("radius", curve.radius);
+		add("radii", curve.radii);
+		add("cants", curve.cants);
+		add("transition_in", curve.transition_in);
+		add("transition_out", curve.transition_out);
+		add("deflection", curve.deflection);
+		add("arc_length", curve.arc_length);
+		add("tangent_in", curve.tangent_in);
+		add("tangent_out", curve.tangent_out);
+		add("unbalanced", curve.unbalanced);
+		add("cant_rate_in", curve.cant_rate_in);
+		add("cant_rate_out", curve.cant_rate_out);
+		add("jerk_in", curve.jerk_in);
+		add("jerk_out", curve.jerk_out);
+		add("recommended", curve.recommended);
+		add("spirals", curve.spirals);
+		add("cant", curve.cant);
+		add("curvature_in", curve.curvature_in);
+		add("cant_in", curve.cant_in);
+		add("curvature_out", curve.curvature_out);
+		add("cant_out", curve.cant_out);
 	}
 	void add(alignment::profile_point const &point) {
-		add(point.chainage);
-		add(point.elevation);
-		add(point.radius);
-		add(point.tangent);
+		add("chainage", point.chainage);
+		add("elevation", point.elevation);
+		add("radius", point.radius);
+		add("tangent", point.tangent);
 	}
 	void add(alignment::result::cant_ramp const &ramp) {
-		add(ramp.vertex);
-		add(ramp.from);
-		add(ramp.to);
-		add(ramp.cant);
-		add(ramp.own);
+		add("vertex", ramp.vertex);
+		add("from", ramp.from);
+		add("to", ramp.to);
+		add("cant", ramp.cant);
+		add("own", ramp.own);
 	}
 	void add(alignment::result const &line) {
-		add(line.valid);
-		add(static_cast<int>(line.shape));
-		add(line.gauge);
-		add(line.errors);
-		add(line.warnings);
-		add(line.radius_warnings);
-		add(line.vertices);
-		add(line.vertex_chainages);
-		add(line.vertex_elevations);
-		add(line.elements);
-		add(line.curves);
-		add(line.profile);
-		add(line.cants);
-		add(line.ramps);
-		add(line.length);
-		add(line.start);
-		add(line.end);
-		add(line.start_extension);
-		add(line.end_extension);
+		part("line");
+		add("valid", line.valid);
+		add("shape", static_cast<int>(line.shape));
+		add("gauge", line.gauge);
+		add("errors", line.errors);
+		add("warnings", line.warnings);
+		add("radius_warnings", line.radius_warnings);
+		part("vertices");
+		add("vertices", line.vertices);
+		add("vertex_chainages", line.vertex_chainages);
+		add("vertex_elevations", line.vertex_elevations);
+		part("elements");
+		add("elements", line.elements);
+		part("curves");
+		add("curves", line.curves);
+		part("profile");
+		add("profile", line.profile);
+		part("cants");
+		add("cants", line.cants);
+		part("ramps");
+		add("ramps", line.ramps);
+		part("ends");
+		add("length", line.length);
+		add("start", line.start);
+		add("end", line.end);
+		add("start_extension", line.start_extension);
+		add("end_extension", line.end_extension);
 	}
 	void add(segment_data const &path) {
 		for (auto const &point : path.points) {
-			add(point);
+			add("point", point);
 		}
 		for (auto const roll : path.rolls) {
-			add(static_cast<double>(roll));
+			add("roll", static_cast<double>(roll));
 		}
-		add(static_cast<double>(path.radius));
+		add("radius", static_cast<double>(path.radius));
 	}
 	void add(alignment::trace_fit const &fit) {
-		add(fit.valid);
-		add(fit.fitted);
-		add(fit.rms);
-		add(fit.worst);
+		add("valid", fit.valid);
+		add("fitted", fit.fitted);
+		add("rms", fit.rms);
+		add("worst", fit.worst);
 	}
 	void add(alignment::trace_stretch const &fit) {
-		add(fit.valid);
-		add(fit.vertices);
-		add(fit.offsets);
-		add(fit.rms);
-		add(fit.worst);
-		add(fit.leaving);
-		add(fit.ending);
+		add("valid", fit.valid);
+		add("vertices", fit.vertices);
+		add("offsets", fit.offsets);
+		add("rms", fit.rms);
+		add("worst", fit.worst);
+		add("leaving", fit.leaving);
+		add("ending", fit.ending);
 	}
-	// the number of the numbers, the hash of the texts and the weighted sum of the numbers, each number pressed to the scale of the
-	// others, so that a small one counts as much as a large one
+	// the number of the numbers, the hash of the texts and for each part the weighted sum of its numbers, each number pressed to the
+	// scale of the others, so that a small one counts as much as a large one
 	std::string line() const {
 		std::uint32_t hash{2166136261U};
 		for (auto const letter : texts) {
 			hash = (hash ^ static_cast<unsigned char>(letter)) * 16777619U;
 		}
+		auto text{std::format("{} {:08x}", numbers.size(), hash)};
 		Random weights{numbers.size()};
-		double sum{0.0};
-		for (auto const number : numbers) {
-			sum += weights.between(0.5, 1.5) * (std::isfinite(number) ? std::asinh(number * 100.0) : 1000.0);
+		for (std::size_t i = 0; i < parts.size(); ++i) {
+			double sum{0.0};
+			for (std::size_t j = parts[i].from; j < endOf(i); ++j) {
+				sum += weights.between(0.5, 1.5) * (std::isfinite(numbers[j]) ? std::asinh(numbers[j] * 100.0) : 1000.0);
+			}
+			text += std::format(" {:.5f}", sum);
 		}
-		return std::format("{} {:08x} {:.7f}", numbers.size(), hash, sum);
+		return text;
 	}
+	// for the message of a failure: the first part whose sum isn't the one expected, with its fields as they are now; the data has no
+	// room for each field, which one differs shows beside the same list of a build which passes
+	std::string firstDifference(std::string const &wanted, double const tolerance) const;
 
   private:
+	struct Part {
+		std::string name;
+		std::size_t from;
+	};
+	std::size_t endOf(std::size_t const index) const {
+		return index + 1 < parts.size() ? parts[index + 1].from : numbers.size();
+	}
+
+	std::vector<Part> parts{{"start", 0}};
 	std::vector<double> numbers;
+	std::vector<std::string> names;
+	std::string path;
 	std::string texts;
 };
 
@@ -608,6 +651,7 @@ void addLaid(Record &record, Random &random, alignment::design const &design, al
 	if (line.elements.empty() || false == (line.length < 5e4)) {
 		return;
 	}
+	record.part("stations");
 	std::vector<dvec2> points;
 	for (int i = -1; i <= 12; ++i) {
 		auto const station{alignment::evaluate(line, line.length * i / 11.0)};
@@ -617,10 +661,12 @@ void addLaid(Record &record, Random &random, alignment::design const &design, al
 		record.add(station.turn);
 		points.push_back(planOf(station.position) + dvec2{random.between(-3.0, 3.0), random.between(-3.0, 3.0)});
 	}
+	record.part("projections");
 	for (auto const &projection : alignment::project(line, points)) {
 		record.add(projection.chainage);
 		record.add(projection.offset);
 	}
+	record.part("pieces");
 	record.add(alignment::minimum_pieces(line, design));
 	record.add(alignment::pieces(line, design, static_cast<std::size_t>(random.below(40))));
 	std::vector<double> breaks;
@@ -634,10 +680,13 @@ void addLaid(Record &record, Random &random, alignment::design const &design, al
 		counts.push_back(static_cast<std::size_t>(random.below(5)));
 	}
 	std::vector<std::size_t> intervals;
+	record.part("pieces between breaks");
 	record.add(alignment::pieces(line, design, static_cast<std::size_t>(random.below(10)), breaks, counts, &intervals));
 	record.add(intervals);
+	record.part("pieces between joints");
 	record.add(alignment::pieces_at(line, design, static_cast<std::size_t>(random.below(12)), {points[4], points[8]}, intervals));
 	record.add(intervals);
+	record.part("norms");
 	for (auto const &curve : line.curves) {
 		record.add(alignment::meets_norms(curve, design));
 	}
@@ -658,12 +707,14 @@ void addComputed(Record &record, Random &random) {
 	addLaid(record, random, design, line);
 	auto vertices{design.vertices};
 	alignment::settle_laid(vertices, line);
+	record.part("settled");
 	record.add(vertices);
 }
 
 void addRecommended(Record &record, Random &random) {
 	auto design{random.chance(0.5) ? anyDesign(random) : layableDesign(random, 1, 3)};
 	record.add(alignment::compute_recommended(design));
+	record.part("recommended");
 	record.add(design.vertices);
 	record.add(design.speed);
 }
@@ -745,6 +796,7 @@ void addEased(Record &record, Random &random, bool const rows) {
 		return stretch;
 	}};
 	record.add(alignment::ease_corners(design, corners, radii, fit));
+	record.part("eased");
 	record.add(design.vertices);
 	for (auto const corner : corners) {
 		record.add(static_cast<int>(corner));
@@ -787,6 +839,7 @@ void addLaidOn(Record &record, Random &random) {
 	record.add(laid->exit);
 	record.add(laid->from_radius);
 	record.add(laid->compound);
+	record.part("pieces");
 	record.add(laid->pieces);
 }
 
@@ -811,7 +864,9 @@ void addJoined(Record &record, Random &random) {
 	request.shape = randomShape(random);
 	auto const joined{alignment::join(request)};
 	record.add(static_cast<int>(joined.kind));
+	record.part("pieces");
 	record.add(joined.pieces);
+	record.part("joined");
 	record.add(joined.length);
 	record.add(joined.radius);
 	record.add(joined.cant);
@@ -872,6 +927,7 @@ void addTrace(Record &record, Random &random) {
 	auto const points{traced(random, alignment::compute(*design), spacing, noise)};
 	design->vertices.front().radius *= random.between(0.6, 1.6);
 	record.add(alignment::fit_trace(*design, 0, points, random.below(4)));
+	record.part("refit");
 	record.add(alignment::refit_radii(*design, 0, points));
 }
 
@@ -893,11 +949,11 @@ std::map<std::string, Adder, std::less<>> const &adders() {
 	return known;
 }
 
-std::string randomCase(std::string const &name, std::uint64_t const seed) {
+Record randomCase(std::string const &name, std::uint64_t const seed) {
 	Record record;
 	Random random{seed};
 	adders().find(name)->second(record, random);
-	return record.line();
+	return record;
 }
 
 // the designs written by hand, one for each way fit_between goes
@@ -946,6 +1002,17 @@ alignment::design intoCurve(alignment::design design, bool const held) {
 	design.end_curved = true;
 	design.end_held = held;
 	design.end_cant = 40.0;
+	return design;
+}
+
+// an arc of the radius of the curves adjoining at both ends, the straights left before and after it of the length given
+alignment::design besideCurve(double const straight) {
+	auto const leg{600.0 * std::tan(0.2) + straight};
+	auto design{curved(straights({leg, leg}, {0.4}), 0, curve(600.0, 0.0, 40.0))};
+	design.start_radius = 600.0;
+	design.start_turn = 1;
+	design.end_radius = 600.0;
+	design.end_turn = 1;
 	return design;
 }
 
@@ -1015,6 +1082,9 @@ std::vector<Written> writtenDesigns() {
 		     design.start_turn = -1;
 		     return design;
 	     }},
+	    // the straight before the curve of the adjoining track is passed over under 1 cm only
+	    {"on to a curve at once", []() { return besideCurve(0.005); }},
+	    {"on to a curve after a short straight", []() { return besideCurve(0.5); }},
 	    {"cant ramps of their own", [one]() {
 		     auto design{curved(one(), 0, curve(600.0, 60.0, 80.0))};
 		     design.vertices.front().ramp_in_offset = -40.0;
@@ -1057,28 +1127,63 @@ std::string textOf(alignment::result const &line) {
 	return text;
 }
 
-// the words the same, the numbers but for the tolerance
+// the same word, or two numbers with no more than the tolerance between them; no number is near one which isn't
 bool alike(std::string const &one, std::string const &other, double const tolerance) {
-	std::istringstream first{one};
-	std::istringstream second{other};
-	std::string a;
-	std::string b;
-	while (first >> a) {
-		if (false == static_cast<bool>(second >> b)) {
-			return false;
+	if (one == other) {
+		return true;
+	}
+	char *endone{nullptr};
+	char *endother{nullptr};
+	auto const x{std::strtod(one.c_str(), &endone)};
+	auto const y{std::strtod(other.c_str(), &endother)};
+	return endone != one.c_str() && *endone == '\0' && endother != other.c_str() && *endother == '\0' && std::abs(x - y) <= tolerance;
+}
+
+std::vector<std::string> wordsOf(std::string const &text) {
+	std::istringstream stream{text};
+	return {std::istream_iterator<std::string>{stream}, std::istream_iterator<std::string>{}};
+}
+
+// the first line of the texts with a word or a number not alike; none where the texts are alike
+std::string firstDifference(std::string const &given, std::string const &wanted, double const tolerance) {
+	std::istringstream first{given};
+	std::istringstream second{wanted};
+	std::string now;
+	std::string then;
+	while (true) {
+		auto const more{static_cast<bool>(std::getline(first, now))};
+		if (auto const expected{static_cast<bool>(std::getline(second, then))}; false == more && false == expected) {
+			return {};
 		}
-		if (a == b) {
-			continue;
+		else if (more != expected) {
+			return more ? "a line more: " + now : "a line missing: " + then;
 		}
-		char *enda{nullptr};
-		char *endb{nullptr};
-		auto const x{std::strtod(a.c_str(), &enda)};
-		auto const y{std::strtod(b.c_str(), &endb)};
-		if (enda == a.c_str() || *enda != '\0' || endb == b.c_str() || *endb != '\0' || std::abs(x - y) > tolerance) {
-			return false;
+		if (false == std::ranges::equal(wordsOf(now), wordsOf(then), [tolerance](std::string const &a, std::string const &b) { return alike(a, b, tolerance); })) {
+			return "expected: " + then + "\nis: " + now;
 		}
 	}
-	return false == static_cast<bool>(second >> b);
+}
+
+std::string Record::firstDifference(std::string const &wanted, double const tolerance) const {
+	auto const now{wordsOf(line())};
+	auto const then{wordsOf(wanted)};
+	if (then.size() != now.size() || then[0] != now[0]) {
+		return std::format("expected: {}\nis: {}\nother counts of the fields or the parts", wanted, line());
+	}
+	if (then[1] != now[1]) {
+		return "other texts, now:\n" + texts;
+	}
+	for (std::size_t i = 0; i < parts.size(); ++i) {
+		if (alike(now[i + 2], then[i + 2], tolerance)) {
+			continue;
+		}
+		auto message{std::format("the first part which differs: {}, expected {}, is {}; its fields now:", parts[i].name, then[i + 2], now[i + 2])};
+		for (std::size_t j = parts[i].from; j < endOf(i); ++j) {
+			message += std::format("\n{} {} {}", j, names[j], numbers[j]);
+		}
+		return message;
+	}
+	return {};
 }
 
 // what is expected: after a line "= <name>" the text of it, up to the next one
@@ -1119,34 +1224,31 @@ TEST_CASE("alignment characterisation: designs written by hand are laid as they 
 		auto const text{textOf(alignment::compute(written.design()))};
 		recorded(name, text);
 		CAPTURE(name);
-		CAPTURE(text);
 		auto const found{texts.find(name)};
-		CHECK(alike(text, found == texts.end() ? std::string{} : found->second, 2e-4));
+		CHECK(firstDifference(text, found == texts.end() ? std::string{} : found->second, 2e-4) == "");
 	}
 }
 
 TEST_CASE("alignment characterisation: random designs, traces and joins give what they gave") {
-	std::size_t count{0};
-	for (auto const &[kind, text] : expected()) {
-		if (false == adders().contains(kind)) {
-			continue;
-		}
-		// each line: the seed, the number of the fields, the hash of the texts and the sum
-		std::istringstream lines{text};
+	auto const texts{expected()};
+	for (auto const &[kind, add] : adders()) {
+		CAPTURE(kind);
+		auto const found{texts.find(kind)};
+		// a section lost in a new recording would pass otherwise
+		REQUIRE(found != texts.end());
+		CHECK_FALSE(found->second.empty());
+		// each line: the seed, the number of the fields, the hash of the texts and the sums of the parts
+		std::istringstream lines{found->second};
 		std::string line;
 		std::string now;
 		while (std::getline(lines, line)) {
 			auto const space{line.find(' ')};
 			auto const seed{line.substr(0, space)};
 			auto const given{randomCase(kind, std::stoull(seed))};
-			now += seed + " " + given + "\n";
-			CAPTURE(kind);
+			now += seed + " " + given.line() + "\n";
 			CAPTURE(seed);
-			CAPTURE(given);
-			CHECK(alike(given, line.substr(space + 1), 1e-3));
-			++count;
+			CHECK(given.firstDifference(line.substr(space + 1), 1e-3) == "");
 		}
 		recorded(kind, now);
 	}
-	CHECK(count > 300);
 }
