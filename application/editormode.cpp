@@ -8863,6 +8863,101 @@ void editor_mode::ride_enter()
         ui()->set_status(STR_C("No track nearby"), true);
 }
 
+void editor_mode::leave_vehicle_view()
+{
+    if (FreeFlyModeFlag)
+        return;
+    auto const *vehicle = Camera.m_owner;
+    if (vehicle)
+    {
+        const int cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
+        const glm::dvec3 left = vehicle->VectorLeft() * (double)cab;
+        // up along the vertical of the body at the vehicle: y on the plane
+        Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), world_geometry::current_body().up(vehicle->GetPosition()));
+        Camera.m_owner = nullptr;
+        Camera.LookAt = vehicle->GetPosition();
+        Camera.RaLook(); // single camera reposition
+        FreeFlyModeFlag = true;
+    }
+}
+
+void editor_mode::restore_saved_camera()
+{
+    auto const saved{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$c")};
+    if (saved.empty())
+        return;
+    std::istringstream values(saved.front());
+    glm::dvec3 position{0.0};
+    glm::vec3 angle{0.0f};
+    if (values >> position.x >> position.y >> position.z >> angle.x >> angle.y)
+    {
+        Camera.Pos = position;
+        Camera.Angle = angle;
+        Camera.m_owner = nullptr;
+        FreeFlyModeFlag = true;
+        Global.pCamera = Camera;
+        m_saved_camera = {position, angle};
+        WriteLog("Editor: camera where it was at the last save");
+    }
+}
+
+void editor_mode::show_first_track()
+{
+    for (auto *track : simulation::Paths.sequence())
+    {
+        if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
+            continue;
+        auto const &path{track->m_paths.front()};
+        auto const start{path.points[segment_data::point::start]};
+        auto const end{path.points[segment_data::point::end]};
+        auto const centre{0.5 * (start + end)};
+        glm::dvec3 along{end.x - start.x, 0.0, end.z - start.z};
+        along = glm::length(along) > 1e-6 ? glm::normalize(along) : glm::dvec3{0.0, 0.0, 1.0};
+        glm::dvec3 const side{-along.z, 0.0, along.x};
+        Camera.Pos = centre - along * 30.0 + side * 15.0 + glm::dvec3{0.0, 20.0, 0.0};
+        auto const look{glm::normalize(centre - Camera.Pos)};
+        Camera.Angle = glm::vec3(static_cast<float>(std::asin(std::clamp(look.y, -1.0, 1.0))), static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f);
+        Camera.m_owner = nullptr;
+        FreeFlyModeFlag = true;
+        Global.pCamera = Camera;
+        WriteLog("Editor: camera at the first track, " + track->name());
+        return;
+    }
+}
+
+void editor_mode::show_empty_origin()
+{
+    std::vector<char> found;
+    auto const ground{ground_heights({glm::dvec3{0.0, 5000.0, 0.0}}, true, &found).front()};
+    Camera.Pos = glm::dvec3{0.0, (found.front() != 0 ? ground : 0.0) + 60.0, 0.0};
+    // facing north, the top view with the north up as on a map: the yaw 0 looks along -z, to the south
+    Camera.Angle = glm::vec3(glm::radians(-45.0f), glm::pi<float>(), 0.0f);
+    Camera.m_owner = nullptr;
+    FreeFlyModeFlag = true;
+    if (false == Global.EditorOrtho)
+    {
+        Global.EditorOrthoExtent = 150.0f;
+        toggle_ortho();
+    }
+    Global.pCamera = Camera;
+    choose_work_area(work_area::tracks);
+    WriteLog("Editor: camera over the origin of the empty scenery");
+}
+
+void editor_mode::place_opening_camera()
+{
+    m_opened_at_track = true;
+    check_track_names(true);
+    restore_saved_camera();
+    if (false == m_saved_camera.has_value())
+    {
+        show_first_track();
+        if (simulation::Paths.sequence().empty())
+            show_empty_origin();
+    }
+    m_first_steps_open = EditorSettings.first_steps();
+}
+
 void editor_mode::enter()
 {
 	crashdump::SetPhase(crashdump::Phase::editor);
@@ -8886,83 +8981,10 @@ void editor_mode::enter()
 
     Camera = Global.pCamera;
 
-    if (!FreeFlyModeFlag)
-    {
-        auto const *vehicle = Camera.m_owner;
-        if (vehicle)
-        {
-            const int cab = vehicle->physics->CabOccupied() == 0 ? 1 : vehicle->physics->CabOccupied();
-            const glm::dvec3 left = vehicle->VectorLeft() * (double)cab;
-            // up along the vertical of the body at the vehicle: y on the plane
-            Camera.Pos = cameraviews::beside_eye(Camera.Pos, vehicle->GetPosition(), left, vehicle->GetWidth(), world_geometry::current_body().up(vehicle->GetPosition()));
-            Camera.m_owner = nullptr;
-            Camera.LookAt = vehicle->GetPosition();
-            Camera.RaLook(); // single camera reposition
-            FreeFlyModeFlag = true;
-        }
-    }
+    leave_vehicle_view();
 
     if (Global.editor_session && false == m_opened_at_track)
-    {
-        m_opened_at_track = true;
-        check_track_names(true);
-        auto const saved{scene::Layers.empty() ? std::vector<std::string>{} : scene::Layers.marked(scene::layer_handle{1}, "//$c")};
-        if (false == saved.empty())
-        {
-            std::istringstream values(saved.front());
-            glm::dvec3 position{0.0};
-            glm::vec3 angle{0.0f};
-            if (values >> position.x >> position.y >> position.z >> angle.x >> angle.y)
-            {
-                Camera.Pos = position;
-                Camera.Angle = angle;
-                Camera.m_owner = nullptr;
-                FreeFlyModeFlag = true;
-                Global.pCamera = Camera;
-                m_saved_camera = {position, angle};
-                WriteLog("Editor: camera where it was at the last save");
-            }
-        }
-        for (auto *track : simulation::Paths.sequence())
-        {
-            if (m_saved_camera.has_value() || track == nullptr || track->m_editorremoved || track->m_paths.empty())
-                continue;
-            auto const &path{track->m_paths.front()};
-            auto const start{path.points[segment_data::point::start]};
-            auto const end{path.points[segment_data::point::end]};
-            auto const centre{0.5 * (start + end)};
-            glm::dvec3 along{end.x - start.x, 0.0, end.z - start.z};
-            along = glm::length(along) > 1e-6 ? glm::normalize(along) : glm::dvec3{0.0, 0.0, 1.0};
-            glm::dvec3 const side{-along.z, 0.0, along.x};
-            Camera.Pos = centre - along * 30.0 + side * 15.0 + glm::dvec3{0.0, 20.0, 0.0};
-            auto const look{glm::normalize(centre - Camera.Pos)};
-            Camera.Angle = glm::vec3(static_cast<float>(std::asin(std::clamp(look.y, -1.0, 1.0))), static_cast<float>(std::atan2(-look.x, -look.z)), 0.0f);
-            Camera.m_owner = nullptr;
-            FreeFlyModeFlag = true;
-            Global.pCamera = Camera;
-            WriteLog("Editor: camera at the first track, " + track->name());
-            break;
-        }
-        if (false == m_saved_camera.has_value() && simulation::Paths.sequence().empty())
-        {
-            std::vector<char> found;
-            auto const ground{ground_heights({glm::dvec3{0.0, 5000.0, 0.0}}, true, &found).front()};
-            Camera.Pos = glm::dvec3{0.0, (found.front() != 0 ? ground : 0.0) + 60.0, 0.0};
-            // facing north, the top view with the north up as on a map: the yaw 0 looks along -z, to the south
-            Camera.Angle = glm::vec3(glm::radians(-45.0f), glm::pi<float>(), 0.0f);
-            Camera.m_owner = nullptr;
-            FreeFlyModeFlag = true;
-            if (false == Global.EditorOrtho)
-            {
-                Global.EditorOrthoExtent = 150.0f;
-                toggle_ortho();
-            }
-            Global.pCamera = Camera;
-            choose_work_area(work_area::tracks);
-            WriteLog("Editor: camera over the origin of the empty scenery");
-        }
-        m_first_steps_open = EditorSettings.first_steps();
-    }
+        place_opening_camera();
 
     Global.ControlPicking = true;
     EditorModeFlag = true;

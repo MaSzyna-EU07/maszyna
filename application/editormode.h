@@ -3878,6 +3878,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool render_chosen_water();
 	// the level of the ground under the camera: the terrain, else the scenery; none if neither is below it
 	std::optional<double> level_below(glm::dvec3 const &camera) const;
+	// the camera put as the editor starts: out of the vehicle it was in, and where to look at a scenery just opened
+	void leave_vehicle_view();
+	void place_opening_camera();
+	void restore_saved_camera();
+	void show_first_track();
+	void show_empty_origin();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
