@@ -384,7 +384,7 @@ bool catenary_span_messenger_solid(TTraction const &Traction, double const Lift,
 		if (false == catenary_span_point(Traction, along, true, point, -1)) {
 			return false;
 		}
-		Solid.push_back({catenary::vec3{point.x, point.y + Lift, point.z}, catenary::vec3{0.0, Hangers ? 1.0 : -1.0, 0.0}});
+		Solid.emplace_back(catenary::vec3{point.x, point.y + Lift, point.z}, catenary::vec3{0.0, Hangers ? 1.0 : -1.0, 0.0});
 	}
 	return true;
 }
