@@ -92,6 +92,19 @@ struct Nested {
 	friend bool operator==(Nested const &, Nested const &) = default;
 };
 
+// what a parameter of a prefab names or holds, for the editors: any word, a number, a text, or the name of an object of a kind
+enum class ParameterType : std::uint8_t { any, number, text, track, model, texture, event, memoryCell, sound, name };
+inline constexpr std::uint8_t last_parameter_type{static_cast<std::uint8_t>(ParameterType::name)};
+// a parameter of a definition as declared: its number (pN), a name, what it holds, and the value an instance without one takes
+struct Declaration {
+	std::uint32_t number{0};
+	std::string name;
+	ParameterType type{ParameterType::any};
+	std::optional<std::string> fallback;
+
+	friend bool operator==(Declaration const &, Declaration const &) = default;
+};
+
 // the definition of a prefab: the template as its file holds it, and what it is made of. not the name of the file: the same bytes
 // under two names are one definition
 struct Definition {
@@ -103,6 +116,10 @@ struct Definition {
 	std::vector<Nested> nested;
 	// its last rotate isn't 0 0 0: the rotation carries over to what follows its instances, as the loader has it
 	bool leavesRotation{false};
+	// its parameters as an editor declared them (world/worldsourceprefabrecords.h): none for a definition made of a template, whose
+	// parameters are (p1) to (pN) with no name nor type. a definition with them is of version 7 of the binary form, and they go into
+	// its name
+	std::vector<Declaration> declared;
 
 	friend bool operator==(Definition const &, Definition const &) = default;
 };
@@ -115,7 +132,7 @@ std::string_view StatementEnd(std::string_view keyword);
 // FNV-1a of 64 bits of the bytes
 std::uint64_t Hash(std::string_view bytes);
 // the name of a definition: the hash of the bytes of its template and of the names of the definitions of the templates it includes, so
-// that a template whose nested one changed is another definition
+// that a template whose nested one changed is another definition; then of its declared parameters, where it has them
 std::uint64_t Name(Definition const &definition);
 
 // gives the definition of the template its directive names (the name relative to the folder of the sceneries), made and stored, none
@@ -162,10 +179,12 @@ void Note(std::string const &file, std::uint64_t definition);
 void Forget();
 // the definition the records read name for the template (as a directive names it): the first one read. none if no record named it
 std::optional<std::uint64_t> Noted(std::string const &file);
+// the name a template is noted by: its file as a directive names it, in lower case, with / between its folders
+std::string NotedName(std::string_view file);
 // the bytes of the template of the file (as the parser names it: in the folder of the sceneries) from its definition, when a record
 // read named it; the definitions of the templates it includes are noted then. the records read naming other definitions of the same
 // template are an error in the log, once for the template, and the first one read is used. Path: the file of a definition as it is on
-// the disk
-bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes);
+// the disk. Read: the definition read, where the caller wants it
+bool ReadNoted(std::string const &sceneryFolder, std::string const &name, std::function<std::string(std::string const &)> const &path, std::string &bytes, Definition *read = nullptr);
 
 } // namespace world_source_prefab

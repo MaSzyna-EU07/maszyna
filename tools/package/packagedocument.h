@@ -191,6 +191,10 @@ public:
 	// the values of the parameters of the instance replaced: an edit of the run its directive is in, its directive written anew with
 	// one space between its words. returns the empty string on success, the reason why nothing changed otherwise
 	std::string EditInstance(std::size_t instance, std::vector<std::string> const &parameters);
+	// the instance pointed to another definition of its template: its directive names the template by the name of that definition
+	// (VariantFile()), its values kept, and the definition is noted for the save to name in its instance record. returns the empty
+	// string on success, the reason why nothing changed otherwise
+	std::string RepointInstance(std::size_t instance, std::uint64_t definition);
 	// the folder of the sceneries the package is in, empty for none
 	std::filesystem::path SceneryFolder() const;
 

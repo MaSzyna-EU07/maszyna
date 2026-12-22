@@ -196,6 +196,12 @@ struct global_settings {
     // from its stored file when it isn't there. the scenarios without such a package load as before, and the editor reads the maps whose
     // files are gone and the stored files with it. on by default; off: the packages are read only with world.source, as before
     bool world_source_read{ true };
+    // world.prefab.records: a template read from its definition in the store of the prefabs (a package of version 6 or newer) is made
+    // into records with the slots of its parameters once, and each instance of it is put together of them with its values, the
+    // parameters declared by an edited definition (its names, types and values for none) taken into account
+    // (world/worldsourceprefabrecords.h); the objects are the same as of the text. on by default; off: the parser puts the values
+    // into the text of the template, as before, and the values for none of an edited definition aren't used
+    bool world_prefab_records{ true };
     // world.chunks: the chunks of the scenery (docs/world-format-eu07.md, section 13, step 3). the model instances nothing can refer to
     // (with no name, no group, no lights) go into the tiles of the layer of the surroundings, 1024 m each, written to the cache file
     // <scenery>.surroundings.eu07 next to the scenery, and are made only while the camera is within their range, so what is drawn

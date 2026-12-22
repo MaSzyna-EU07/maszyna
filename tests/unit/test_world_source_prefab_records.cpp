@@ -1,0 +1,127 @@
+#include "stdafx.h"
+#include "doctest.h"
+
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "utilities/parser.h"
+#include "world/worldsourcechecks.h"
+#include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
+#include "world/worldsourcerecord.h"
+
+// the definitions of the prefabs as records (world/worldsourceprefabrecords.h): a template made into records with its parameters as
+// slots, an instance made of them with its values read by the parser as the template expanded by the parser, the parameters declared
+// with names, types and values for none, and an edited body a definition of its own name
+
+namespace {
+
+using world_source_prefab::ParameterType;
+using world_source_record::Parameter;
+
+std::string const cellTemplate{"// a cell and its log\n"
+                               "node -1 0 (p1) memcell (p4) 0 0 (p2) 1 2 none endmemcell\n"
+                               "event (p1)_log logvalues 0 (p1) endevent\n"
+                               "node 1 0 (p1)_box model 0 0 0 0 (p3).t3d none\n"};
+
+world_source_prefab::Definition definitionOf(std::string const &bytes) {
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition(bytes, nullptr, definition).empty());
+	return definition;
+}
+
+// the tokens the parser reads of the text with the parameters, as the loader reads a template
+std::vector<std::string> tokensOf(std::string const &text, std::vector<std::string> const &parameters) {
+	cParser parser{text, cParser::buffer_TEXT, "", true, parameters};
+	parser.expandIncludes = false;
+	std::vector<std::string> tokens;
+	for (auto token{parser.getToken<std::string>(true)}; false == token.empty(); token = parser.getToken<std::string>(true))
+		tokens.push_back(token);
+	return tokens;
+}
+
+std::size_t recordsOf(world_source_prefab_records::Body const &body) {
+	return static_cast<std::size_t>(std::ranges::count_if(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }));
+}
+
+} // namespace
+
+TEST_CASE("a template is made into records with its parameters as slots, the rest of it text") {
+	world_source_checks::Register();
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(cellTemplate))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(body) == 2);
+	REQUIRE(body.pieces.front().record.has_value());
+	auto const &cell{*body.pieces.front().record};
+	CHECK(cell.lead == "// a cell and its log\n");
+	CHECK(cell.values[2].items.front() == world_source_record::Scalar{Parameter{1}});
+	CHECK(cell.values[3].items.front() == world_source_record::Scalar{Parameter{4}});
+	CHECK(world_source_record::Check(cell).empty());
+	// the model isn't a type of records: text, its (pN) in it
+	CHECK(body.pieces.back().text.find("(p1)_box model 0 0 0 0 (p3).t3d") != std::string::npos);
+	REQUIRE(body.parameters.size() == 4);
+	CHECK(body.parameters[0].type == ParameterType::any);
+	CHECK(body.parameters[1].type == ParameterType::text);
+	CHECK(body.parameters[2].type == ParameterType::any);
+	CHECK(body.parameters[3].type == ParameterType::number);
+	CHECK(body.parameters[3].name.empty());
+	// written back, the template reads as it did
+	CHECK(tokensOf(world_source_prefab_records::TemplateBytes(body), {"a", "b", "c", "1"}) == tokensOf(cellTemplate, {"a", "b", "c", "1"}));
+}
+
+TEST_CASE("an instance made of the records reads as the template expanded by the parser") {
+	world_source_checks::Register();
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(cellTemplate))};
+	static_cast<void>(world_source_record::TakeCensus());
+	for (std::vector<std::string> const &values : {std::vector<std::string>{"Cell_A", "Hello", "box", "12.50"}, std::vector<std::string>{"cell_b", "x"}, std::vector<std::string>{}}) {
+		auto const text{world_source_prefab_records::Instantiate(body, values)};
+		CHECK(tokensOf(text, values) == tokensOf(cellTemplate, values));
+	}
+	// the slots hold the values, not the parser
+	CHECK(world_source_prefab_records::Instantiate(body, {"cell_c", "t", "b", "7"}).find("node -1 0 cell_c memcell 7 0 0 t 1 2 none endmemcell") != std::string::npos);
+}
+
+TEST_CASE("the declared parameters have names, types and values for an instance without one, and go into the name of the definition") {
+	world_source_checks::Register();
+	auto const definition{definitionOf(cellTemplate)};
+	auto body{world_source_prefab_records::MakeBody(definition)};
+	static_cast<void>(world_source_record::TakeCensus());
+	// as made: the definition of the template alone, of its name
+	world_source_prefab::Definition same;
+	REQUIRE(world_source_prefab_records::MakeEdited(body, nullptr, same).empty());
+	CHECK(same.declared.empty());
+	CHECK(world_source_prefab::Name(same) == world_source_prefab::Name(definitionOf(world_source_prefab_records::TemplateBytes(body))));
+
+	body.parameters[0].name = "cell";
+	body.parameters[0].type = ParameterType::memoryCell;
+	body.parameters[3].fallback = "5";
+	CHECK(world_source_prefab_records::Instantiate(body, {"cell_d", "t", "b"}).find("node -1 0 cell_d memcell 5 0 0 t") != std::string::npos);
+	world_source_prefab::Definition edited;
+	REQUIRE(world_source_prefab_records::MakeEdited(body, nullptr, edited).empty());
+	CHECK(edited.declared == body.parameters);
+	CHECK(world_source_prefab::Name(edited) != world_source_prefab::Name(same));
+	// packed in a file of version 7, read back by its name with what was declared
+	auto const packed{world_source_prefab::Pack(edited)};
+	CHECK(static_cast<std::uint8_t>(packed[8]) == world_source_binary::record_version);
+	world_source_prefab::Definition read;
+	REQUIRE(world_source_prefab::Unpack(packed, world_source_prefab::Name(edited), read).empty());
+	CHECK(read == edited);
+	CHECK(world_source_prefab_records::MakeBody(read).parameters == body.parameters);
+	CHECK(static_cast<std::uint8_t>(world_source_prefab::Pack(same)[8]) == world_source_binary::prefab_version);
+	CHECK(world_source_prefab_records::TypeOf(world_source_prefab_records::TypeName(ParameterType::memoryCell)) == ParameterType::memoryCell);
+	CHECK_FALSE(world_source_prefab_records::TypeOf("nothing").has_value());
+}
+
+TEST_CASE("an include of a template read from its definition reads the instance of its records") {
+	world_source_checks::Register();
+	world_source_prefab_records::ForgetRead();
+	CHECK_FALSE(world_source_prefab_records::InstanceText("tpl/cell.inc", {"a"}).has_value());
+	world_source_prefab_records::NoteRead("tpl\\Cell.inc", definitionOf(cellTemplate));
+	static_cast<void>(world_source_record::TakeCensus());
+	auto const text{world_source_prefab_records::InstanceText("tpl/cell.inc", {"cell_e", "t", "b", "1"})};
+	REQUIRE(text.has_value());
+	CHECK(tokensOf(*text, {"cell_e", "t", "b", "1"}) == tokensOf(cellTemplate, {"cell_e", "t", "b", "1"}));
+	world_source_prefab_records::ForgetRead();
+	CHECK_FALSE(world_source_prefab_records::InstanceText("tpl/cell.inc", {"a"}).has_value());
+}

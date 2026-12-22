@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
 #include "tools/package/packagerecordview.h"
+#include "world/worldsourceprefabrecords.h"
 
 namespace package_tool {
 
@@ -38,11 +39,17 @@ std::string valuesText(std::vector<std::string> const &values) {
 
 void PrefabView::Reset() {
 	m_selected.reset();
+	m_template.clear();
+	m_body.reset();
+	m_saved.reset();
+	m_uses.reset();
+	m_chosen.clear();
 	m_original.clear();
 	m_values.clear();
 	m_preview.clear();
 	m_expanded.clear();
 	m_previewed.clear();
+	m_instanceBody.reset();
 	m_previewRecord = 0;
 }
 
@@ -54,7 +61,11 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 		m_original.push_back(document.ShownName(value));
 	m_values = m_original;
 	// as many values as the template has parameters
-	if (auto const &info{document.Prefabs().Template(entry.file)}; info.definition.has_value() && m_values.size() < info.definition->parameters)
+	auto const &info{document.Prefabs().Template(entry.file)};
+	if (false == info.definition.has_value())
+		return;
+	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
+	if (m_values.size() < info.definition->parameters)
 		m_values.resize(info.definition->parameters);
 }
 
@@ -101,15 +112,258 @@ std::optional<ViewStatus> PrefabView::Apply(Document &document) {
 std::optional<ViewStatus> PrefabView::Draw(Document &document, float const bottom) {
 	std::optional<ViewStatus> status;
 	if (ImGui::BeginTable("prefabs", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV)) {
-		ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthStretch, .34f);
-		ImGui::TableSetupColumn("instance", ImGuiTableColumnFlags_WidthStretch, .66f);
+		ImGui::TableSetupColumn("list", ImGuiTableColumnFlags_WidthStretch, .3f);
+		ImGui::TableSetupColumn("instance", ImGuiTableColumnFlags_WidthStretch, .7f);
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
-		drawList(document, bottom);
+		auto mode{m_definitions ? 1 : 0};
+		ImGui::RadioButton("Instances", &mode, 0);
+		ImGui::SameLine();
+		ImGui::RadioButton("Definitions", &mode, 1);
+		m_definitions = mode == 1;
+		if (m_definitions)
+			drawTemplates(document, bottom);
+		else
+			drawList(document, bottom);
 		ImGui::TableSetColumnIndex(1);
-		status = drawInstance(document, bottom);
+		status = m_definitions ? drawDefinition(document, bottom) : drawInstance(document, bottom);
 		ImGui::EndTable();
 	}
+	return status;
+}
+
+void PrefabView::SelectTemplate(Document const &document, std::string_view const file) {
+	auto const part{world_source_record::Lowered(file)};
+	auto const &files{document.Prefabs().Files()};
+	auto const found{std::ranges::find_if(files, [&part](std::string const &each) { return world_source_record::Lowered(each).find(part) != std::string::npos; })};
+	m_template = found == files.end() ? std::string{} : *found;
+	m_body.reset();
+	m_saved.reset();
+	m_uses.reset();
+	m_chosen.clear();
+	m_bodyRecord = 0;
+	if (m_template.empty())
+		return;
+	if (auto const &info{document.Prefabs().Template(m_template)}; info.definition.has_value()) {
+		m_originalBody = world_source_prefab_records::MakeBody(*info.definition);
+		m_body = m_originalBody;
+	}
+	m_chosen.assign(document.Prefabs().Instances().size(), 0);
+}
+
+void PrefabView::drawTemplates(Document const &document, float const bottom) {
+	auto const &prefabs{document.Prefabs()};
+	ImGui::TextColored(quietColour, "%zu templates", prefabs.Files().size());
+	ImGui::BeginChild("templatelist", ImVec2{0.f, bottom - ImGui::GetCursorScreenPos().y}, ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
+	std::optional<std::string> clicked;
+	for (auto const &file : prefabs.Files()) {
+		auto const &info{prefabs.Template(file)};
+		auto const label{std::format("{}  ({} instances){}", document.ShownName(file), prefabs.InstancesOf(file).size(), info.definition.has_value() ? "" : "  no definition")};
+		if (ImGui::Selectable(label.c_str(), file == m_template))
+			clicked = file;
+	}
+	ImGui::EndChild();
+	if (clicked.has_value())
+		SelectTemplate(document, *clicked);
+}
+
+std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
+	if (false == m_body.has_value())
+		return std::nullopt;
+	std::uint64_t name{0};
+	if (auto const failure{StoreDefinition(document.SceneryFolder(), *m_body, name)}; false == failure.empty())
+		return ViewStatus{std::format("The definition isn't saved: {}", failure), true};
+	m_saved = name;
+	return ViewStatus{std::format("The definition {:016x} is in the store of the prefabs; its template is named {} by the instances pointed to it.", name, VariantFile(m_template, name)), false};
+}
+
+void PrefabView::FindUses(Document const &document) {
+	m_uses = package_tool::FindUses(document.SceneryFolder(), m_template);
+}
+
+std::optional<ViewStatus> PrefabView::Repoint(Document &document) {
+	if (false == m_saved.has_value())
+		return ViewStatus{"Save the definition first: the instances are pointed to the definition saved.", true};
+	auto const instances{document.Prefabs().InstancesOf(m_template)};
+	auto const any{std::ranges::any_of(instances, [this](std::size_t const instance) { return instance < m_chosen.size() && m_chosen[instance] != 0; })};
+	std::size_t pointed{0};
+	for (auto const instance : instances) {
+		if (any && (instance >= m_chosen.size() || m_chosen[instance] == 0))
+			continue;
+		if (auto const failure{document.RepointInstance(instance, *m_saved)}; false == failure.empty())
+			return ViewStatus{std::format("The instance isn't pointed to the definition: {}", failure), true};
+		++pointed;
+	}
+	auto const file{m_template};
+	auto const saved{*m_saved};
+	SelectTemplate(document, file);
+	m_saved = saved;
+	return ViewStatus{std::format("{} instances point to the definition {:016x}, not saved (Ctrl+S).", pointed, saved), false};
+}
+
+std::optional<ViewStatus> PrefabView::drawDefinition(Document &document, float const bottom) {
+	if (m_template.empty()) {
+		ImGui::TextWrapped("Select a template to edit its definition as records: its parameters and its statements with their slots.");
+		return std::nullopt;
+	}
+	auto const &info{document.Prefabs().Template(m_template)};
+	ImGui::Text("template %s", document.ShownName(m_template).c_str());
+	if (info.definition.has_value()) {
+		ImGui::SameLine();
+		ImGui::TextColored(quietColour, "definition %016llx (%s)", static_cast<unsigned long long>(info.name), info.from == "store" ? "in the store of the prefabs" : "made of the template's file");
+	}
+	if (false == m_body.has_value()) {
+		ImGui::TextColored(errorColour, "%s", info.problem.empty() ? "no definition" : info.problem.c_str());
+		return std::nullopt;
+	}
+	std::optional<ViewStatus> status;
+	auto const edited{*m_body != m_originalBody};
+	ImGui::BeginDisabled(false == edited);
+	if (ImGui::Button("Save as a new definition"))
+		status = SaveDefinition(document);
+	ImGui::SameLine();
+	if (ImGui::Button("Revert"))
+		m_body = m_originalBody;
+	ImGui::EndDisabled();
+	if (m_saved.has_value()) {
+		ImGui::SameLine();
+		ImGui::TextColored(slotColour, "saved as %016llx", static_cast<unsigned long long>(*m_saved));
+	}
+	drawDeclarations();
+	auto const usesHeight{ImGui::GetFrameHeightWithSpacing() * 8.f};
+	drawBody(std::max(ImGui::GetFrameHeightWithSpacing() * 4.f, bottom - ImGui::GetCursorScreenPos().y - usesHeight));
+	if (auto const used{drawUses(document)}; used.has_value())
+		status = used;
+	return status;
+}
+
+void PrefabView::drawDeclarations() {
+	auto &parameters{m_body->parameters};
+	ImGui::Text("Parameters (%zu)", parameters.size());
+	ImGui::SameLine();
+	if (ImGui::SmallButton("add parameter")) {
+		std::uint32_t highest{0};
+		for (auto const &declaration : parameters)
+			highest = std::max(highest, declaration.number);
+		parameters.push_back({highest + 1, {}, world_source_prefab::ParameterType::any, std::nullopt});
+	}
+	auto const height{std::min(static_cast<float>(parameters.size() + 1), 7.f) * ImGui::GetFrameHeightWithSpacing()};
+	if (false == ImGui::BeginTable("declarations", 5, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2{0.f, height}))
+		return;
+	ImGui::TableSetupScrollFreeze(0, 1);
+	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 3.f);
+	ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, .35f);
+	ImGui::TableSetupColumn("type", ImGuiTableColumnFlags_WidthStretch, .25f);
+	ImGui::TableSetupColumn("value for none", ImGuiTableColumnFlags_WidthStretch, .4f);
+	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 4.f);
+	ImGui::TableHeadersRow();
+	std::optional<std::size_t> removed;
+	for (std::size_t row = 0; row < parameters.size(); ++row) {
+		auto &declaration{parameters[row]};
+		ImGui::PushID(static_cast<int>(row));
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(0);
+		ImGui::TextColored(slotColour, "(p%u)", declaration.number);
+		ImGui::TableSetColumnIndex(1);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		InputText("##name", declaration.name, ImGuiInputTextFlags_None);
+		ImGui::TableSetColumnIndex(2);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (ImGui::BeginCombo("##type", std::string{world_source_prefab_records::TypeName(declaration.type)}.c_str())) {
+			for (std::uint8_t type = 0; type <= world_source_prefab::last_parameter_type; ++type) {
+				auto const each{static_cast<world_source_prefab::ParameterType>(type)};
+				if (ImGui::Selectable(std::string{world_source_prefab_records::TypeName(each)}.c_str(), each == declaration.type))
+					declaration.type = each;
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::TableSetColumnIndex(3);
+		auto fallback{declaration.fallback.has_value()};
+		if (ImGui::Checkbox("##hasfallback", &fallback))
+			declaration.fallback = fallback ? std::optional<std::string>{std::string{}} : std::nullopt;
+		if (declaration.fallback.has_value()) {
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(-FLT_MIN);
+			InputText("##fallback", *declaration.fallback, ImGuiInputTextFlags_None);
+		}
+		ImGui::TableSetColumnIndex(4);
+		if (ImGui::SmallButton("remove"))
+			removed = row;
+		ImGui::PopID();
+	}
+	ImGui::EndTable();
+	if (removed.has_value())
+		parameters.erase(parameters.begin() + static_cast<std::ptrdiff_t>(*removed));
+}
+
+void PrefabView::drawBody(float const height) {
+	auto &pieces{m_body->pieces};
+	std::vector<std::size_t> records;
+	for (std::size_t index = 0; index < pieces.size(); ++index) {
+		if (pieces[index].record.has_value())
+			records.push_back(index);
+	}
+	ImGui::Text("Records of the definition (%zu; the rest of it is text with its (pN))", records.size());
+	if (false == ImGui::BeginTable("body", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2{0.f, height}))
+		return;
+	ImGui::TableSetupColumn("records", ImGuiTableColumnFlags_WidthStretch, .3f);
+	ImGui::TableSetupColumn("record", ImGuiTableColumnFlags_WidthStretch, .7f);
+	ImGui::TableNextRow();
+	ImGui::TableSetColumnIndex(0);
+	ImGui::BeginChild("bodylist", ImVec2{0.f, height});
+	for (std::size_t row = 0; row < records.size(); ++row) {
+		auto const &record{*pieces[records[row]].record};
+		auto const label{std::format("{}  {}##{}", RecordKind(record), RecordName(record), row)};
+		if (ImGui::Selectable(label.c_str(), row == m_bodyRecord))
+			m_bodyRecord = row;
+	}
+	for (auto const &piece : pieces) {
+		if (false == piece.record.has_value() && piece.text.find_first_not_of(" \t\r\n") != std::string::npos)
+			ImGui::TextColored(quietColour, "text, %zu bytes", piece.text.size());
+	}
+	ImGui::EndChild();
+	ImGui::TableSetColumnIndex(1);
+	ImGui::BeginChild("bodyrecord", ImVec2{0.f, height});
+	if (m_bodyRecord < records.size()) {
+		auto &record{*pieces[records[m_bodyRecord]].record};
+		if (auto const fault{world_source_record::Check(record)}; false == fault.empty())
+			ImGui::TextColored(errorColour, "%s", fault.c_str());
+		DrawFields(record);
+	}
+	ImGui::EndChild();
+	ImGui::EndTable();
+}
+
+std::optional<ViewStatus> PrefabView::drawUses(Document &document) {
+	std::optional<ViewStatus> status;
+	if (ImGui::Button("Where used"))
+		FindUses(document);
+	ImGui::SameLine();
+	ImGui::BeginDisabled(false == m_saved.has_value());
+	if (ImGui::Button("Point the chosen instances of this package to the new definition"))
+		status = Repoint(document);
+	ImGui::EndDisabled();
+	ImGui::BeginChild("uses", ImVec2{0.f, 0.f}, ImGuiChildFlags_Borders);
+	auto const instances{document.Prefabs().InstancesOf(m_template)};
+	ImGui::TextColored(quietColour, "in this package (%zu; none chosen: all of them)", instances.size());
+	for (auto const instance : instances) {
+		if (instance >= m_chosen.size())
+			m_chosen.resize(instance + 1, 0);
+		auto const &entry{document.Prefabs().Instances()[instance]};
+		auto chosen{m_chosen[instance] != 0};
+		ImGui::PushID(static_cast<int>(instance));
+		if (ImGui::Checkbox("##chosen", &chosen))
+			m_chosen[instance] = chosen ? 1 : 0;
+		ImGui::SameLine();
+		ImGui::Text("%s  (%s)", document.RunLabel(entry.source).c_str(), document.ShownName(valuesText(entry.parameters)).c_str());
+		ImGui::PopID();
+	}
+	if (m_uses.has_value()) {
+		ImGui::TextColored(quietColour, "in the packages of the scenery (%zu)", m_uses->size());
+		for (auto const &use : *m_uses)
+			ImGui::BulletText("%s  run %zu  %s  (%s)", PathText(use.package.filename()).c_str(), use.run, document.ShownName(use.file).c_str(), document.ShownName(valuesText(use.parameters)).c_str());
+	}
+	ImGui::EndChild();
 	return status;
 }
 
@@ -149,7 +403,11 @@ void PrefabView::preview(TemplateInfo const &info) {
 	if (m_previewed == m_values && false == m_expanded.empty())
 		return;
 	m_previewed = m_values;
-	m_expanded = Expanded(*info.definition, m_values);
+	// the values given: those up to the last one not empty, as the directive is written
+	auto given{m_values};
+	while (false == given.empty() && given.back().empty())
+		given.pop_back();
+	m_expanded = m_instanceBody.has_value() ? world_source_prefab_records::Instantiate(*m_instanceBody, given) : Expanded(*info.definition, given);
 	m_preview.clear();
 	for (auto &piece : world_source_record::RecordPieces(m_expanded)) {
 		if (piece.record.has_value())
@@ -196,23 +454,39 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, float con
 void PrefabView::drawParameters(TemplateInfo const &info) {
 	auto const rows{std::max(m_values.size(), info.parameters.size())};
 	auto const height{std::min(static_cast<float>(rows + 1), 9.f) * ImGui::GetFrameHeightWithSpacing()};
-	if (false == ImGui::BeginTable("parameters", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2{0.f, height}))
+	if (false == ImGui::BeginTable("parameters", 4, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2{0.f, height}))
 		return;
 	ImGui::TableSetupScrollFreeze(0, 1);
-	ImGui::TableSetupColumn("parameter", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFontSize() * 6.f);
-	ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, .35f);
-	ImGui::TableSetupColumn("used in the template", ImGuiTableColumnFlags_WidthStretch, .65f);
+	ImGui::TableSetupColumn("parameter", ImGuiTableColumnFlags_WidthStretch, .22f);
+	ImGui::TableSetupColumn("type", ImGuiTableColumnFlags_WidthStretch, .12f);
+	ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, .26f);
+	ImGui::TableSetupColumn("used in the template", ImGuiTableColumnFlags_WidthStretch, .4f);
 	ImGui::TableHeadersRow();
 	m_values.resize(rows);
 	for (std::size_t row = 0; row < rows; ++row) {
 		ImGui::PushID(static_cast<int>(row));
 		ImGui::TableNextRow();
 		ImGui::TableSetColumnIndex(0);
+		auto const &declarations{m_instanceBody.has_value() ? m_instanceBody->parameters : std::vector<world_source_prefab::Declaration>{}};
+		auto const declared{std::ranges::find(declarations, static_cast<std::uint32_t>(row + 1), &world_source_prefab::Declaration::number)};
+		auto const known{declared != declarations.end()};
+		if (known && false == declared->name.empty())
+			ImGui::Text("%s", declared->name.c_str());
+		else
+			ImGui::TextColored(quietColour, "(no name)");
+		ImGui::SameLine();
 		ImGui::TextColored(slotColour, "(p%zu)", row + 1);
 		ImGui::TableSetColumnIndex(1);
-		ImGui::SetNextItemWidth(-FLT_MIN);
-		InputText("##value", m_values[row], ImGuiInputTextFlags_None);
+		ImGui::TextUnformatted(std::string{world_source_prefab_records::TypeName(known ? declared->type : world_source_prefab::ParameterType::any)}.c_str());
 		ImGui::TableSetColumnIndex(2);
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		auto const hint{known && declared->fallback.has_value() ? std::format("{} (for none)", *declared->fallback) : std::string{}};
+		InputText("##value", m_values[row], ImGuiInputTextFlags_None);
+		if (m_values[row].empty() && false == hint.empty()) {
+			ImGui::SameLine();
+			ImGui::TextColored(quietColour, "%s", hint.c_str());
+		}
+		ImGui::TableSetColumnIndex(3);
 		if (row >= info.parameters.size() || info.parameters[row].uses.empty())
 			ImGui::TextColored(quietColour, "%s", info.definition.has_value() ? "not used by the template" : "?");
 		else {

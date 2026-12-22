@@ -328,6 +328,23 @@ PrefabIndex const &Document::Prefabs() const {
 	return m_prefabs.emplace(runSources(), SceneryFolder());
 }
 
+std::string Document::RepointInstance(std::size_t const instance, std::uint64_t const definition) {
+	auto const entry{Prefabs().Instances()[instance]};
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	if (m_kind != FileKind::package || m_packageFile.version < world_source_binary::prefab_version)
+		return std::format("a package of version {} keeps its templates as their files: an instance names a definition of its own in a package of version {} or newer", m_packageFile.version, world_source_binary::prefab_version);
+	auto const file{VariantFile(entry.file, definition)};
+	auto const directive{DirectiveText(file, entry.parameters)};
+	if (directive.empty())
+		return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
+	world_source_prefab::Note(file, definition);
+	auto text{runText(entry.source)};
+	text.replace(entry.begin, entry.end - entry.begin, directive);
+	setRun(entry.source, std::move(text));
+	return {};
+}
+
 std::string Document::EditInstance(std::size_t const instance, std::vector<std::string> const &parameters) {
 	auto const entry{Prefabs().Instances()[instance]};
 	if (false == m_readOnly.empty())

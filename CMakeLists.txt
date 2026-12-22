@@ -1184,6 +1184,7 @@ set(CORE_SOURCES
 "world/worldsourcebinary.cpp"
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
 "world/worldsourceprefab.cpp"
+"world/worldsourceprefabrecords.cpp"
 # and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
 "world/worldsourcerecord.cpp"
 "world/worldsourceevents.cpp"

@@ -248,6 +248,33 @@ void prepareRecordsScreenshot(package_tool::Window &window) {
 	view.ShowStatement(environment("EU07_PACKAGE_RECORD_STATEMENT").has_value());
 }
 
+// what a test asks of the definitions of the view of the prefabs: the template whose definition is shown, the names of its
+// parameters (number=name, apart by |), the record of it to select, the uses of the template looked for
+void prepareDefinitionScreenshot(package_tool::Window &window) {
+	auto const file{environment("EU07_PACKAGE_PREFAB_DEFINITION")};
+	if (false == file.has_value())
+		return;
+	auto &view{window.Prefabs()};
+	view.ShowDefinitions(true);
+	view.SelectTemplate(window.CurrentDocument(), *file);
+	auto *const body{view.EditedBody()};
+	auto const names{environment("EU07_PACKAGE_PREFAB_NAMES").value_or(std::string{})};
+	std::size_t from{0};
+	while (body != nullptr && from < names.size()) {
+		auto const end{std::min(names.find('|', from), names.size())};
+		auto const item{std::string_view{names}.substr(from, end - from)};
+		auto const number{static_cast<std::uint32_t>(std::atoi(std::string{item.substr(0, item.find('='))}.c_str()))};
+		auto const declared{std::ranges::find(body->parameters, number, &world_source_prefab::Declaration::number)};
+		if (auto const equals{item.find('=')}; equals != std::string_view::npos && declared != body->parameters.end())
+			declared->name = item.substr(equals + 1);
+		from = end + 1;
+	}
+	if (auto const record{environment("EU07_PACKAGE_PREFAB_BODY")}; record.has_value())
+		view.SelectBodyRecord(static_cast<std::size_t>(std::atoi(record->c_str())));
+	if (environment("EU07_PACKAGE_PREFAB_USES").has_value())
+		view.FindUses(window.CurrentDocument());
+}
+
 // what a test asks of the view of the prefabs before its screenshot: the view, its filter, the instance to select (by its template),
 // values of its parameters (number=value, apart by |), the record of the preview to select
 void preparePrefabsScreenshot(package_tool::Window &window) {
@@ -270,6 +297,7 @@ void preparePrefabsScreenshot(package_tool::Window &window) {
 	}
 	if (auto const record{environment("EU07_PACKAGE_PREFAB_PREVIEW")}; record.has_value())
 		view.SelectPreview(static_cast<std::size_t>(std::atoi(record->c_str())));
+	prepareDefinitionScreenshot(window);
 }
 
 // what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node

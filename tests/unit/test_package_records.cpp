@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -16,6 +18,7 @@
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 
 // the records of a package in eu07-package (tools/package/packagerecords.h): listed by their types, edited in a form of the fields of
@@ -256,6 +259,86 @@ TEST_CASE("the instances of the templates of a package are listed with the param
 	world_source::package read;
 	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
 	CHECK(read.runs[0].text == "include tpl/cell.inc cell_z bye end\nevent ev_a multiple 0 none endevent\n");
+}
+
+TEST_CASE("an edited definition of a template is stored under its own name, and the instances chosen are pointed to it") {
+	CHECK(package_tool::VariantFile("tpl/cell.inc", 0x0123456789abcdefULL) == "tpl/cell~0123456789abcdef.inc");
+	CHECK(package_tool::VariantFile("tpl/cell~00000000000000ff.inc", 0x0123456789abcdefULL) == "tpl/cell~0123456789abcdef.inc");
+	CHECK(package_tool::VariantFile("cell", 1) == "cell~0000000000000001");
+	CHECK(package_tool::TemplateBase("tpl/cell~0123456789abcdef.inc") == "tpl/cell.inc");
+	CHECK(package_tool::TemplateBase("tpl/a~b.inc") == "tpl/a~b.inc");
+
+	RecordsScratch folder{"definitions"};
+	auto const scenery{folder.path / "scenery"};
+	fs::create_directories(scenery / "tpl");
+	std::string const cell{"node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\nevent (p1)_log logvalues 0 (p1) endevent\n"};
+	std::ofstream{scenery / "tpl" / "cell.inc", std::ios::binary} << cell;
+	world_source::package package;
+	package.file = "scenery/sample/map.scm";
+	package.stands_for = "include sample/map.scm end\n";
+	package.runs.emplace_back(0, std::string{"include tpl/cell.inc cell_x hello end\ninclude tpl/cell.inc cell_y bye end\n"}, false, "scenery/sample/map.scm");
+	package.files = {"scenery/sample/map.scm"};
+	package.stamps = {{100, 0x1d000000, 0x1111}};
+	package.binary = true;
+	auto const path{scenery / "source" / "map.0a0b0c0d.eu07"};
+	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
+		world_source_prefab::Definition definition;
+		if (file != "tpl/cell.inc" || false == world_source_prefab::MakeDefinition("node -1 0 (p1) memcell 0 0 0 (p2) 1 2 none endmemcell\nevent (p1)_log logvalues 0 (p1) endevent\n", nullptr, definition).empty())
+			return std::nullopt;
+		return world_source_prefab::Name(definition);
+	}};
+	world_source_prefab::MakeDefinitions(maker);
+	auto const written{world_source::write(path.string(), package)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(written.empty());
+
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	REQUIRE(document.ReadOnly() == "");
+	REQUIRE(document.Prefabs().Instances().size() == 2);
+	auto const &info{document.Prefabs().Template("tpl/cell.inc")};
+	REQUIRE(info.definition.has_value());
+	auto body{world_source_prefab_records::MakeBody(*info.definition)};
+	REQUIRE(body.parameters.size() == 2);
+	body.parameters[0].name = "cell";
+	body.parameters[1].fallback = "empty";
+	std::uint64_t name{0};
+	REQUIRE(package_tool::StoreDefinition(document.SceneryFolder(), body, name) == "");
+	auto const store{fs::path{world_source_prefab::StoreName((scenery / "").generic_string(), name)}};
+	REQUIRE(fs::exists(store));
+	world_source_prefab::Definition stored;
+	std::ifstream input{store, std::ios::binary};
+	std::string const packed{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
+	REQUIRE(world_source_prefab::Unpack(packed, name, stored) == "");
+	REQUIRE(stored.declared.size() == 2);
+	CHECK(stored.declared[0].name == "cell");
+	CHECK(stored.declared[1].fallback == std::optional<std::string>{"empty"});
+	CHECK(name != info.name);
+
+	REQUIRE(document.RepointInstance(1, name) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	CHECK(read.runs[0].text == std::format("include tpl/cell.inc cell_x hello end\ninclude tpl/cell~{:016x}.inc cell_y bye end\n", name));
+	CHECK(world_source_prefab::Noted(std::format("tpl/cell~{:016x}.inc", name)) == name);
+	auto const uses{package_tool::FindUses(scenery, "tpl/cell.inc")};
+	REQUIRE(uses.size() == 2);
+	CHECK(uses[1].file == std::format("tpl/cell~{:016x}.inc", name));
+	CHECK(uses[1].parameters == std::vector<std::string>{"cell_y", "bye"});
+	world_source_prefab::Forget();
+
+	world_source::package text;
+	text.file = package.file;
+	text.stands_for = package.stands_for;
+	text.runs = package.runs;
+	text.files = package.files;
+	text.stamps = package.stamps;
+	auto const textPath{scenery / "source" / "text.0a0b0c0e.eu07"};
+	REQUIRE(world_source::write(textPath.string(), text).empty());
+	package_tool::Document plain;
+	REQUIRE(plain.Open(textPath / "package.eu07") == "");
+	CHECK(plain.RepointInstance(0, name) != "");
 }
 
 TEST_CASE("the views of the records and of the prefabs are drawn, and edit through their forms") {

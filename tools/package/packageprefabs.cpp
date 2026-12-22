@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprefabs.h"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <fstream>
 #include <iterator>
@@ -20,6 +21,8 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
+#include "world/worldsource.h"
 
 namespace package_tool {
 
@@ -179,6 +182,71 @@ std::string DirectiveText(std::string_view const file, std::vector<std::string> 
 	for (auto const &parameter : parameters)
 		text += std::format(" {}", parameter);
 	return text + " end";
+}
+
+std::string VariantFile(std::string_view const file, std::uint64_t const definition) {
+	auto const base{TemplateBase(file)};
+	auto const dot{base.rfind('.')};
+	auto const slash{base.find_last_of("/\\")};
+	auto const stem{dot == std::string::npos || (slash != std::string::npos && dot < slash) ? base.size() : dot};
+	return std::format("{}~{:016x}{}", base.substr(0, stem), definition, base.substr(stem));
+}
+
+std::string TemplateBase(std::string_view const file) {
+	auto const tilde{file.rfind('~')};
+	constexpr std::size_t digits{16};
+	if (tilde == std::string_view::npos || tilde + 1 + digits > file.size())
+		return std::string{file};
+	auto const hash{file.substr(tilde + 1, digits)};
+	auto const rest{file.substr(tilde + 1 + digits)};
+	if (false == std::ranges::all_of(hash, [](char const letter) { return std::isxdigit(static_cast<unsigned char>(letter)) != 0; }) || rest.find_first_of("/\\") != std::string_view::npos)
+		return std::string{file};
+	return std::format("{}{}", file.substr(0, tilde), rest);
+}
+
+std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view const file) {
+	std::vector<UseEntry> uses;
+	auto const base{world_source_record::Lowered(TemplateBase(file))};
+	std::vector<fs::path> packages;
+	std::error_code error;
+	constexpr int deepest{3};
+	for (fs::recursive_directory_iterator entry{sceneryFolder / "source", error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error)) {
+		if (entry->is_directory() && (entry.depth() >= deepest || entry->path().filename() == "logic" || entry->path().filename() == "surroundings"))
+			entry.disable_recursion_pending();
+		else if (entry->path().filename() == "package.eu07")
+			packages.push_back(entry->path().parent_path());
+	}
+	std::ranges::sort(packages);
+	for (auto const &folder : packages) {
+		world_source::package package;
+		if (false == world_source::ReadPackage(folder.string(), package).empty())
+			continue;
+		std::vector<EventSource> sources;
+		for (std::size_t run = 0; run < package.runs.size(); ++run)
+			sources.emplace_back(run, package.runs[run].text);
+		for (auto &instance : ScanInstances(sources)) {
+			if (world_source_record::Lowered(TemplateBase(instance.file)) == base)
+				uses.emplace_back(folder, instance.source, std::move(instance.file), std::move(instance.parameters));
+		}
+	}
+	return uses;
+}
+
+std::string StoreDefinition(fs::path const &sceneryFolder, world_source_prefab_records::Body const &body, std::uint64_t &name) {
+	if (sceneryFolder.empty())
+		return "the package isn't in the folder source/ of a folder of sceneries, which the store of the prefabs is in";
+	world_source_prefab::Definition definition;
+	if (auto const failure{world_source_prefab_records::MakeEdited(body, &world_source_prefab::Noted, definition)}; false == failure.empty())
+		return std::format("no definition can be made of it: {}", failure);
+	name = world_source_prefab::Name(definition);
+	auto const store{fs::path{world_source_prefab::StoreName((sceneryFolder / "").generic_string(), name)}};
+	std::error_code error;
+	if (fs::exists(store, error))
+		return {};
+	fs::create_directories(store.parent_path(), error);
+	if (error || false == WriteFileWhole(store, world_source_prefab::Pack(definition)))
+		return std::format("the definition can't be written into the store of the prefabs ({})", store.generic_string());
+	return {};
 }
 
 PrefabIndex::PrefabIndex(std::vector<EventSource> const &sources, fs::path const &sceneryFolder) : m_instances{ScanInstances(sources)} {

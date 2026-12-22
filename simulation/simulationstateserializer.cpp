@@ -58,6 +58,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceeditor.h"
@@ -1007,7 +1008,16 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
     }
     // what the file is read from, for the log
     std::string source { "the definition of its prefab" };
-    if( false == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes ) ) {
+    world_source_prefab::Definition definition;
+    if( true == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes, &definition ) ) {
+        // its instances are made of the definition as records (world/worldsourceprefabrecords.h)
+        if( true == Global.world_prefab_records ) {
+            if( auto const records { world_source_prefab_records::NoteRead( std::string_view { Name }.substr( Global.asCurrentSceneryPath.size() ), definition ) }; records.has_value() ) {
+                WriteLog( std::format( "World source: the instances of \"{}\" are made of the {} records of its definition (world.prefab.records)", Name, *records ) );
+            }
+        }
+    }
+    else {
         auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) };
         if( stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
             return false;
@@ -1752,15 +1762,22 @@ deserializer_state::~deserializer_state() {
 
 namespace {
 
-// treegenx.classic: the classic trees are read as trees of TreeGenX, the include files opened as they were
+// what an include reads in place of its file: with treegenx.classic the classic trees as trees of TreeGenX, the include files opened as
+// they were; with world.prefab.records an instance of a template read from the definition of its prefab, of the definition as records
+// (world/worldsourceprefabrecords.h)
 void
-read_classic_trees( cParser &Parser ) {
+read_rewritten_includes( cParser &Parser ) {
 
-    if( false == Global.treegenx_classic ) {
-        return;
-    }
-    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) {
-        return trees::classic_tree_text( File, Parameters, trees::pool_settings{} ); } );
+    Parser.rewriteIncludes( []( std::string const &File, std::vector<std::string> const &Parameters ) -> std::optional<std::string> {
+        if( true == Global.treegenx_classic ) {
+            if( auto text { trees::classic_tree_text( File, Parameters, trees::pool_settings{} ) }; text.has_value() ) {
+                return text;
+            }
+        }
+        if( false == Global.world_prefab_records ) {
+            return std::nullopt;
+        }
+        return world_source_prefab_records::InstanceText( File, Parameters ); } );
 }
 
 // the files a tape was split into (world_logic_cache::split_tape) go once the cache is written, or failed to be
@@ -1844,6 +1861,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     // on, the editor's map store's too, for the parser to read their templates from their definitions
     world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
     world_source_prefab::Forget();
+    world_source_prefab_records::ForgetRead();
     // and the statements of the types of records as records (version 7), checked by the game's own reading of them
     world_source_checks::Register();
     world_source_record::MakeRecords( Global.world_binary_standalone );
@@ -1876,7 +1894,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     }
 
 	state->scratchpad.name = Scenariofile;
-    read_classic_trees( state->input );
+    read_rewritten_includes( state->input );
 	state->scratchpad.binary.terrainBlocks = terrainblocks;
     if( terrainblocks && onplanet ) {
         // the shapes for the cache stay in the axes of the scenery, as on the plane, so the cache holds the same blocks either way
@@ -5299,8 +5317,8 @@ std::pair<int, int> state_serializer::preview_include(std::string const &Directi
 	    { "sky", "endsky" }, { "weather", "endweather" }, { "test", "endtest" }, { "time", "endtime" }, { "terrain", "endterrain" }, { "heightmap_terrain", "endheightmap_terrain" }, { "editorterrain", "endeditorterrain" } };
 
 	cParser parser(Directive, cParser::buffer_TEXT, Global.asCurrentSceneryPath, Global.bLoadTraction);
-	// a classic tree edited stays the tree of TreeGenX it was loaded as
-	read_classic_trees(parser);
+	// a classic tree edited stays the tree of TreeGenX it was loaded as, a template read from its definition is made of it as records
+	read_rewritten_includes(parser);
 	// the template is processed with the placement its directive is going to be loaded with
 	scene::scratch_data scratch;
 	scratch.location.offset.emplace(Context.offset);

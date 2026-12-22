@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,10 +19,14 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packagedocument.h"
 #include "tools/package/packageeventview.h"
 
-// the view of the prefabs of eu07-package's window: the instances of the templates of the package on the left, filtered by the
-// template or a value; the instance selected on the right as a form of the parameters of its template, each with where the template
-// uses it, and a preview of the records the template makes with the values (as the generic form shows records, read only), with the
-// text it expands to; the values applied through the document (Document::EditInstance())
+// the view of the prefabs of eu07-package's window, of the instances or of the definitions. the instances of the templates of the
+// package on the left, filtered by the template or a value; the instance selected on the right as a form of the parameters of its
+// template, each with its name, type and where the template uses it, and a preview of the records the template makes with the values
+// (as the generic form shows records, read only), with the text it expands to; the values applied through the document
+// (Document::EditInstance()). the templates of the package on the left; the definition of the one selected made into records
+// (world/worldsourceprefabrecords.h) on the right: its parameters (added, taken away, named, typed, a value for none) and its records
+// in the generic form with their slots, saved as a new definition in the store of the prefabs; where the template is used in the
+// packages of the scenery, and the instances of the package chosen pointed to the new definition
 namespace package_tool {
 
 class PrefabView {
@@ -37,6 +42,18 @@ public:
 	void SelectPreview(std::size_t record) { m_previewRecord = record; }
 	bool Pending() const;
 	std::optional<ViewStatus> Apply(Document &document);
+
+	// the definitions in place of the instances, and the template whose definition is shown (the first whose name holds the text)
+	void ShowDefinitions(bool show) { m_definitions = show; }
+	void SelectTemplate(Document const &document, std::string_view file);
+	// the body of the definition shown, as edited, and the record of it selected
+	world_source_prefab_records::Body *EditedBody() { return m_body.has_value() ? &*m_body : nullptr; }
+	void SelectBodyRecord(std::size_t record) { m_bodyRecord = record; }
+	// the definition as edited written into the store, the uses of the template looked for, the instances chosen pointed to the
+	// definition written (all of the package's when none is chosen)
+	std::optional<ViewStatus> SaveDefinition(Document const &document);
+	void FindUses(Document const &document);
+	std::optional<ViewStatus> Repoint(Document &document);
 
 private:
 	void drawList(Document const &document, float bottom);
@@ -55,9 +72,28 @@ private:
 	std::vector<world_source_record::Record> m_preview;
 	std::string m_expanded;
 	std::vector<std::string> m_previewed;
+	// the definition of the template of the instance made into records, which the game puts the instance together of (with
+	// world.prefab.records): its parameters as declared (or as made: no name, the types of their fields)
+	std::optional<world_source_prefab_records::Body> m_instanceBody;
+	std::size_t m_previewRecord{0};
 	bool m_showText{false};
 	bool m_scrollToSelected{false};
 
+	void drawTemplates(Document const &document, float bottom);
+	std::optional<ViewStatus> drawDefinition(Document &document, float bottom);
+	void drawDeclarations();
+	void drawBody(float height);
+	std::optional<ViewStatus> drawUses(Document &document);
+
+	bool m_definitions{false};
+	std::string m_template;
+	std::optional<world_source_prefab_records::Body> m_body;
+	world_source_prefab_records::Body m_originalBody;
+	std::size_t m_bodyRecord{0};
+	std::optional<std::uint64_t> m_saved;
+	std::optional<std::vector<UseEntry>> m_uses;
+	// the instances of the open package chosen to point to the definition saved
+	std::vector<char> m_chosen;
 };
 
 } // namespace package_tool
