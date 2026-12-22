@@ -511,6 +511,14 @@ class srk_tool final : public editor_tool
 	bool render_line_kind(line_row const &row);
 	std::vector<line_row const *> automatic_lines() const;
 	void render_line_ways(bool &changed);
+	// parts of boundary_hover(): the line under the mouse, why no boundary can stand there, the boundary standing, the signals of a new one
+	int line_at(glm::dvec3 const &Point, double &at) const;
+	static std::string boundary_refused(line_row const &row, double const at);
+	static std::vector<std::pair<double, std::string>>::const_iterator near_stop(line_row const &Row, double const Distance);
+	std::pair<double, double> boundary_between(line_row const &row, double const at) const;
+	void post_at(station::line const &Way, double const Distance, std::string const &Name);
+	std::string free_name(std::string const &Base) const;
+	void place_boundary(std::size_t const index, double const distance);
 	void survey_problems(std::vector<standing_signal> const &Standing);
 	bool by_open(glm::dvec3 const &Point) const;
 	void check_line_end(line_row const &row, station::line const &line);

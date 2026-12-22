@@ -2007,15 +2007,11 @@ void srk_tool::render_lines()
 	}
 }
 
-std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
+// the line out of the station the point is on, how far out At; -1 for none
+int srk_tool::line_at(glm::dvec3 const &Point, double &at) const
 {
-	m_boundary = {};
-	Valid = false;
-	if (false == drawing())
-		return {};
 	auto best{-1};
 	auto nearest{3.0};
-	double at{0.0};
 	for (std::size_t index = 0; index < m_lines.size() && index < m_line_ways.size(); ++index)
 	{
 		double gap{0.0};
@@ -2027,10 +2023,12 @@ std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
 			at = distance;
 		}
 	}
-	if (best < 0)
-		return STR("Drawing the block boundaries: LMB on a track of a line out of the station, beyond its entry signal");
-	auto const &row{m_lines[best]};
-	auto const &line{m_line_ways[best]};
+	return best;
+}
+
+// why a block boundary can't stand on the line there, empty when it can
+std::string srk_tool::boundary_refused(line_row const &row, double const at)
+{
 	if (row.legacy)
 		return format(STR_C("No block section of the editor switches the block signals beyond %s: the line keeps them as they stand"), row.entry.c_str());
 	if (row.block == block_kind::semi)
@@ -2039,19 +2037,19 @@ std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
 		return format(STR_C("The line beyond %s is single-track: the editor draws the block boundaries of double-track lines only"), row.entry.c_str());
 	if (at < kBoundaryEnd || at > row.length - kBoundaryEnd)
 		return format(STR_C("A block boundary stands %.0f m or more from the entry signals"), kBoundaryEnd);
-	m_boundary.entry = row.entry;
-	m_boundary.point = station::point_on(line, at).point;
-	// the other track across, the block signals standing within reach on both
-	std::vector<std::pair<std::size_t, double>> tracks{{static_cast<std::size_t>(best), at}};
-	if (row.partner >= 0 && row.partner < static_cast<int>(std::min(m_lines.size(), m_line_ways.size())) && false == m_lines[row.partner].legacy && m_lines[row.partner].block != block_kind::semi)
-		if (double gap{0.0}; true)
-			if (auto const across{station::distance_on(m_line_ways[row.partner], m_boundary.point, gap)}; gap < 12.0)
-				tracks.emplace_back(static_cast<std::size_t>(row.partner), across);
-	auto const near_stop = [&](line_row const &Row, double const Distance) {
-		auto const found{std::ranges::min_element(Row.stops, [&](auto const &A, auto const &B) { return std::abs(A.first - Distance) < std::abs(B.first - Distance); })};
-		return found != Row.stops.end() && std::abs(found->first - Distance) < kBoundaryReach ? found : Row.stops.end();
-	};
-	m_boundary.remove = near_stop(row, at) != row.stops.end();
+	return {};
+}
+
+// the block boundary of the line within reach of the point there, the end of the list for none
+std::vector<std::pair<double, std::string>>::const_iterator srk_tool::near_stop(line_row const &Row, double const Distance)
+{
+	auto const found{std::ranges::min_element(Row.stops, [&](auto const &A, auto const &B) { return std::abs(A.first - Distance) < std::abs(B.first - Distance); })};
+	return found != Row.stops.end() && std::abs(found->first - Distance) < kBoundaryReach ? found : Row.stops.end();
+}
+
+// the nearest block boundaries before and after the point there, or the entry signals
+std::pair<double, double> srk_tool::boundary_between(line_row const &row, double const at) const
+{
 	auto previous{0.0};
 	auto next{row.length};
 	for (auto const &stop : row.stops)
@@ -2063,46 +2061,81 @@ std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
 		else
 			next = std::min(next, stop.first);
 	}
-	// the joint across each track, the block signal of its trains before it, the wrong-track one beyond it, both on the outside
-	auto const post_at = [&](station::line const &Way, double const Distance, std::string const &Name) {
-		auto const on{station::point_on(Way, Distance)};
-		glm::dvec3 const travel{on.way * out_of(Way)};
-		m_boundary.posts.emplace_back(boundary::post{on.point, glm::dvec3{-travel.z, 0.0, travel.x}, Name});
-	};
-	for (auto const &[index, distance] : tracks)
+	return {previous, next};
+}
+
+// the block signal standing by the joint, of its trains before it, the wrong-track one beyond it, both on the outside
+void srk_tool::post_at(station::line const &Way, double const Distance, std::string const &Name)
+{
+	auto const on{station::point_on(Way, Distance)};
+	glm::dvec3 const travel{on.way * out_of(Way)};
+	m_boundary.posts.emplace_back(boundary::post{on.point, glm::dvec3{-travel.z, 0.0, travel.x}, Name});
+}
+
+// a number standing already gets a letter, as Set the line signals gives it
+std::string srk_tool::free_name(std::string const &Base) const
+{
+	auto name{Base};
+	for (char letter = 'a'; m_signal_names.count(ToLower(name)) > 0 && letter <= 'z'; ++letter)
+		name = Base + letter;
+	return name;
+}
+
+// the joint across each track, the block signal of its trains before it, the wrong-track one beyond it, both on the outside
+void srk_tool::place_boundary(std::size_t const index, double const distance)
+{
+	auto const &other{m_lines[index]};
+	auto const &way{m_line_ways[index]};
+	auto const drop{station::signal_drop * out_of(way)};
+	auto joint{distance};
+	if (m_boundary.remove)
 	{
-		auto const &other{m_lines[index]};
-		auto const &way{m_line_ways[index]};
-		auto const drop{station::signal_drop * out_of(way)};
-		auto joint{distance};
-		if (m_boundary.remove)
-		{
-			auto const stop{near_stop(other, distance)};
-			if (stop == other.stops.end())
-				continue;
-			joint = stop->first;
-			post_at(way, joint - drop, stop->second);
-			auto const wrong{std::ranges::min_element(other.wrong, [&](auto const &A, auto const &B) { return std::abs(A.first - joint - drop) < std::abs(B.first - joint - drop); })};
-			if (wrong != other.wrong.end() && std::abs(wrong->first - joint - drop) < kWrongTrack)
-				post_at(way, wrong->first, wrong->second);
-		}
-		else
-		{
-			// a number standing already gets a letter, as Set the line signals gives it
-			auto const free = [&](std::string const &Base) {
-				auto name{Base};
-				for (char letter = 'a'; m_signal_names.count(ToLower(name)) > 0 && letter <= 'z'; ++letter)
-					name = Base + letter;
-				return name;
-			};
-			auto const name{free(station::block_number(km_along(way, other.km_number, joint - drop), way.number, other.rising))};
-			post_at(way, joint - drop, signal_shown(name, {}));
-			if (other.both)
-				post_at(way, joint + drop, signal_shown(free(name + "N"), {}));
-		}
-		auto const on{station::point_on(way, joint)};
-		m_boundary.joints.emplace_back(on.point, on.way);
+		auto const stop{near_stop(other, distance)};
+		if (stop == other.stops.end())
+			return;
+		joint = stop->first;
+		post_at(way, joint - drop, stop->second);
+		auto const wrong{std::ranges::min_element(other.wrong, [&](auto const &A, auto const &B) { return std::abs(A.first - joint - drop) < std::abs(B.first - joint - drop); })};
+		if (wrong != other.wrong.end() && std::abs(wrong->first - joint - drop) < kWrongTrack)
+			post_at(way, wrong->first, wrong->second);
 	}
+	else
+	{
+		auto const name{free_name(station::block_number(km_along(way, other.km_number, joint - drop), way.number, other.rising))};
+		post_at(way, joint - drop, signal_shown(name, {}));
+		if (other.both)
+			post_at(way, joint + drop, signal_shown(free_name(name + "N"), {}));
+	}
+	auto const on{station::point_on(way, joint)};
+	m_boundary.joints.emplace_back(on.point, on.way);
+}
+
+std::string srk_tool::boundary_hover(glm::dvec3 const &Point, bool &Valid)
+{
+	m_boundary = {};
+	Valid = false;
+	if (false == drawing())
+		return {};
+	double at{0.0};
+	auto const best{line_at(Point, at)};
+	if (best < 0)
+		return STR("Drawing the block boundaries: LMB on a track of a line out of the station, beyond its entry signal");
+	auto const &row{m_lines[best]};
+	auto const &line{m_line_ways[best]};
+	if (auto refusal{boundary_refused(row, at)}; false == refusal.empty())
+		return refusal;
+	m_boundary.entry = row.entry;
+	m_boundary.point = station::point_on(line, at).point;
+	// the other track across, the block signals standing within reach on both
+	std::vector<std::pair<std::size_t, double>> tracks{{static_cast<std::size_t>(best), at}};
+	if (row.partner >= 0 && row.partner < static_cast<int>(std::min(m_lines.size(), m_line_ways.size())) && false == m_lines[row.partner].legacy && m_lines[row.partner].block != block_kind::semi)
+		if (double gap{0.0}; true)
+			if (auto const across{station::distance_on(m_line_ways[row.partner], m_boundary.point, gap)}; gap < 12.0)
+				tracks.emplace_back(static_cast<std::size_t>(row.partner), across);
+	m_boundary.remove = near_stop(row, at) != row.stops.end();
+	auto const [previous, next]{boundary_between(row, at)};
+	for (auto const &[index, distance] : tracks)
+		place_boundary(index, distance);
 	std::string names;
 	for (auto const &post : m_boundary.posts)
 		names += (names.empty() ? "" : ", ") + post.name;
