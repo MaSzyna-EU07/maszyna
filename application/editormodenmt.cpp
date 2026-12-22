@@ -2081,6 +2081,52 @@ void editor_mode::area_update()
 	drawing.points[drawing.dragged] = {cursor.x, cursor.z};
 }
 
+struct editor_mode::area_sketch
+{
+	editor_mode const &mode;
+	screen_projection const projection{};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList()};
+
+	void failed() const;
+	void points_drawn(std::vector<glm::dvec2> const &points, ImU32 const edge, ImU32 const closing) const;
+};
+
+// the tiles of the area which failed
+void editor_mode::area_sketch::failed() const
+{
+	auto const &drawing{mode.m_area_drawing};
+	// the tiles of the area which failed: those in the cache or waiting left clear, the green over all the cached ones got in the way
+	if (false == drawing.active && mode.orthophoto_settings_open())
+		for (auto const &square : mode.m_orthophoto.area_squares())
+		{
+			if (square.state != 2)
+				continue;
+			std::array<ImVec2, 4> corners;
+			auto seen{true};
+			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
+			for (int i = 0; i < 4 && seen; ++i)
+				seen = projection.project(mode.area_point(at[i]), corners[i]);
+			if (seen)
+				drawlist->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], IM_COL32(240, 80, 70, 80));
+		}
+}
+
+// the points of the area being drawn
+void editor_mode::area_sketch::points_drawn(std::vector<glm::dvec2> const &points, ImU32 const edge, ImU32 const closing) const
+{
+	auto const &drawing{mode.m_area_drawing};
+	// the points, the one under the cursor larger, and the line on to the cursor
+	ImVec2 screen;
+	for (auto const &point : points)
+		if (projection.project(mode.area_point(point), screen))
+			drawlist->AddCircleFilled(screen, projection.mouse_distance2(mode.area_point(point)) < 100.0f ? 6.0f : 4.0f, edge);
+	if (false == points.empty() && drawing.dragged < 0 && false == ImGui::GetIO().WantCaptureMouse)
+	{
+		auto const cursor{std::as_const(mode).cursor_ground()};
+		projection.line(drawlist, mode.area_point(points.back()), mode.area_point({cursor.x, cursor.z}), closing, 1.5f);
+	}
+}
+
 void editor_mode::draw_download_area() const
 {
 	auto const &drawing{m_area_drawing};
@@ -2093,22 +2139,8 @@ void editor_mode::draw_download_area() const
 	// shown while it's drawn and with the settings of the orthophoto open
 	if (points.empty() || (false == drawing.active && false == orthophoto_settings_open()))
 		return;
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList()};
-	// the tiles of the area which failed: those in the cache or waiting left clear, the green over all the cached ones got in the way
-	if (false == drawing.active && orthophoto_settings_open())
-		for (auto const &square : m_orthophoto.area_squares())
-		{
-			if (square.state != 2)
-				continue;
-			std::array<ImVec2, 4> corners;
-			auto seen{true};
-			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
-			for (int i = 0; i < 4 && seen; ++i)
-				seen = projection.project(area_point(at[i]), corners[i]);
-			if (seen)
-				drawlist->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], IM_COL32(240, 80, 70, 80));
-		}
+	area_sketch const sketch{*this};
+	sketch.failed();
 	auto const edge{IM_COL32(80, 220, 255, 230)};
 	auto const closing{IM_COL32(80, 220, 255, drawing.active ? 110 : 230)};
 	// the edge back to the first point from three points on
@@ -2116,20 +2148,11 @@ void editor_mode::draw_download_area() const
 	for (std::size_t i = 0; i < edges; ++i)
 	{
 		auto const last{i + 1 == points.size()};
-		projection.line(drawlist, area_point(points[i]), area_point(points[(i + 1) % points.size()]), last ? closing : edge, 2.0f);
+		sketch.projection.line(sketch.drawlist, area_point(points[i]), area_point(points[(i + 1) % points.size()]), last ? closing : edge, 2.0f);
 	}
 	if (false == drawing.active)
 		return;
-	// the points, the one under the cursor larger, and the line on to the cursor
-	ImVec2 screen;
-	for (auto const &point : points)
-		if (projection.project(area_point(point), screen))
-			drawlist->AddCircleFilled(screen, projection.mouse_distance2(area_point(point)) < 100.0f ? 6.0f : 4.0f, edge);
-	if (false == points.empty() && drawing.dragged < 0 && false == ImGui::GetIO().WantCaptureMouse)
-	{
-		auto const cursor{std::as_const(*this).cursor_ground()};
-		projection.line(drawlist, area_point(points.back()), area_point({cursor.x, cursor.z}), closing, 1.5f);
-	}
+	sketch.points_drawn(points, edge, closing);
 }
 
 void editor_mode::area_square(int const Side)

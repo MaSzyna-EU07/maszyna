@@ -805,6 +805,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// terrain and survey helpers (srk, nmt, infra, profile)
 	struct nmt_line_fit; // what nmt_fit_line() works out step by step
 	struct nmt_grade_share; // what nmt_share_grades() does
+	struct area_sketch; // what draw_download_area() draws with
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
 	void nmt_auto_queue();
 	void nmt_auto_begin();
