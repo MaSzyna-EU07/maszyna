@@ -225,6 +225,9 @@ class roadpoint_node : public scene::basic_node
 	void update_crossing(double const Deltatime);
 	void scanRails();
 	void update_spawn(double const Deltatime);
+	void take_stuck(double const Deltatime);
+	bool obstructed() const;
+	pooled_vehicle const *draw_waiting() const;
 	void update_despawn();
 	void close(bool const Closed);
 	// members

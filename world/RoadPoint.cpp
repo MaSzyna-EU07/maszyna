@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <iterator>
 #include <optional>
@@ -1208,8 +1209,41 @@ void roadpoint_node::update_spawn(double const Deltatime)
 		// the point was made in the editor, or the scenery was loaded for editing
 		prepare();
 	}
-	// vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
-	// for too long, unless it's a closed level crossing they wait at, and the ones which started to go backwards
+	take_stuck(Deltatime);
+	if (m_pool.empty() || m_lanes.empty())
+	{
+		return;
+	}
+	m_timer -= Deltatime;
+	if (m_timer > 0.0)
+	{
+		return;
+	}
+	// not with something in the way
+	auto const *entry{obstructed() ? nullptr : draw_waiting()};
+	if (entry == nullptr)
+	{
+		m_timer = retry_period;
+		return;
+	}
+	auto *vehicle{entry->vehicle};
+	// it comes back the way it was made: whole, at speed, with the driver told to drive on
+	vehicle->bEnabled = true;
+	vehicle->physics->repair_damage();
+	vehicle->physics->SetV(entry->velocity);
+	vehicle->place_on_track(m_lanes.front(), m_offset + 0.5 * vehicle->physics->Dim.L, false);
+	if (vehicle->Mechanik != nullptr)
+	{
+		// the same order a vehicle put in the scenery gets; it has the driver forget the road they knew
+		vehicle->Mechanik->PutCommand("Timetable:", m_state.velocity, 0, nullptr);
+	}
+	m_timer = m_state.interval * (1.0 + m_state.variation * LocalRandom(-1.0, 1.0));
+}
+
+// vehicles of the point which got stuck are taken off the road, to wait for their next turn: the ones standing still
+// for too long, unless it's a closed level crossing they wait at, and the ones which started to go backwards
+void roadpoint_node::take_stuck(double const Deltatime)
+{
 	for (auto &entry : m_pool)
 	{
 		auto *vehicle{entry.vehicle};
@@ -1238,33 +1272,20 @@ void roadpoint_node::update_spawn(double const Deltatime)
 			TDynamicObject::bDynamicRemove = true;
 		}
 	}
-	if (m_pool.empty() || m_lanes.empty())
-	{
-		return;
-	}
-	m_timer -= Deltatime;
-	if (m_timer > 0.0)
-	{
-		return;
-	}
-	// not with something in the way
+}
+
+// true if there's a vehicle where the next one would be put on the road
+bool roadpoint_node::obstructed() const
+{
+	auto const in_the_way = [this](TDynamicObject const *Other) { return Other != nullptr && planar_distance(Other->GetPosition(), m_state.position) < clear_zone; };
 	auto const *lane{m_lanes.front()};
-	for (auto const *track : {lane, static_cast<TTrack const *>(lane->trPrev), static_cast<TTrack const *>(lane->trNext)})
-	{
-		if (track == nullptr)
-		{
-			continue;
-		}
-		for (auto const *other : track->Dynamics)
-		{
-			if (other != nullptr && planar_distance(other->GetPosition(), m_state.position) < clear_zone)
-			{
-				m_timer = retry_period;
-				return;
-			}
-		}
-	}
-	// one of the vehicles which wait, picked at random
+	return std::ranges::any_of(std::array<TTrack const *, 3>{lane, lane->trPrev, lane->trNext},
+	                           [&in_the_way](TTrack const *Track) { return Track != nullptr && std::ranges::any_of(Track->Dynamics, in_the_way); });
+}
+
+// one of the vehicles which wait, picked at random; nullptr if none does
+roadpoint_node::pooled_vehicle const *roadpoint_node::draw_waiting() const
+{
 	std::vector<pooled_vehicle const *> ready;
 	for (auto const &entry : m_pool)
 	{
@@ -1275,22 +1296,9 @@ void roadpoint_node::update_spawn(double const Deltatime)
 	}
 	if (ready.empty())
 	{
-		m_timer = retry_period;
-		return;
+		return nullptr;
 	}
-	auto const &entry{*ready[std::min(ready.size() - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(ready.size()))))]};
-	auto *vehicle{entry.vehicle};
-	// it comes back the way it was made: whole, at speed, with the driver told to drive on
-	vehicle->bEnabled = true;
-	vehicle->physics->repair_damage();
-	vehicle->physics->SetV(entry.velocity);
-	vehicle->place_on_track(m_lanes.front(), m_offset + 0.5 * vehicle->physics->Dim.L, false);
-	if (vehicle->Mechanik != nullptr)
-	{
-		// the same order a vehicle put in the scenery gets; it has the driver forget the road they knew
-		vehicle->Mechanik->PutCommand("Timetable:", m_state.velocity, 0, nullptr);
-	}
-	m_timer = m_state.interval * (1.0 + m_state.variation * LocalRandom(-1.0, 1.0));
+	return ready[std::min(ready.size() - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(ready.size()))))];
 }
 
 // takes away the road vehicles which got to the point
