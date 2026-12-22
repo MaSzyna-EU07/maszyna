@@ -128,6 +128,37 @@ struct Turnout
 	TTrack *siding{nullptr};
 };
 
+// takes an axle of the Vehicle, or a probe, from the Start over the switch Set one way, back and forth
+std::string switch_passed(Turnout const &Way, Car &Vehicle, TTrack &Start, int const Set, bool const Probe)
+{
+	std::vector<TTrackFollower::Passage> passages;
+	TTrackFollower probing;
+	auto &axle{Probe ? probing : Vehicle.object().Axle0};
+	test::set_switch(*Way.points, Set);
+	// towards the switch
+	put(axle, Vehicle, Start, 20.0, &Start == Way.straight ? -1.0 : 1.0);
+	if (Probe)
+	{
+		probing.MakeProbe(&Vehicle.object(), &passages);
+	}
+	auto text{std::format("set to {}, from {}{}\n", Set, Start.name(), Probe ? ", a probe" : "")};
+	for (auto const distance : {50.0, 5.0, 45.0, -45.0, -70.0})
+	{
+		text += moved(axle, distance, true);
+		// thrown when the axle is on it, and once more behind it
+		test::set_switch(*Way.points, 1 - Way.points->GetSwitchState());
+	}
+	for (auto const &[track, from, to] : passages)
+	{
+		text += std::format("passed {} from {} to {}\n", track->name(), number(from), number(to));
+	}
+	for (auto *track : {Way.approach, Way.straight, Way.siding, Way.points})
+	{
+		track->Dynamics.clear();
+	}
+	return text;
+}
+
 // crossroads of three or four roads, 40 m each, every other one laid away from the crossing; Gap from the ends of its ways to the roads
 struct Crossing
 {
@@ -375,34 +406,9 @@ TEST_CASE("axle: onto a switch from its points and from its heel, and the switch
 			Turnout turnout;
 			Car car{"car"};
 			car.runs(10.0);
-			std::vector<TTrackFollower::Passage> passages;
 			for (auto *start : {turnout.approach, turnout.straight, turnout.siding})
 			{
-				TTrackFollower probing;
-				auto &axle{probe ? probing : car.object().Axle0};
-				test::set_switch(*turnout.points, set);
-				// towards the switch
-				put(axle, car, *start, 20.0, start == turnout.straight ? -1.0 : 1.0);
-				if (probe)
-				{
-					probing.MakeProbe(&car.object(), &passages);
-				}
-				text += std::format("set to {}, from {}{}\n", set, start->name(), probe ? ", a probe" : "");
-				for (auto const distance : {50.0, 5.0, 45.0, -45.0, -70.0})
-				{
-					text += moved(axle, distance, true);
-					// thrown when the axle is on it, and once more behind it
-					test::set_switch(*turnout.points, 1 - turnout.points->GetSwitchState());
-				}
-				for (auto const &[track, from, to] : passages)
-				{
-					text += std::format("passed {} from {} to {}\n", track->name(), number(from), number(to));
-				}
-				passages.clear();
-				turnout.approach->Dynamics.clear();
-				turnout.straight->Dynamics.clear();
-				turnout.siding->Dynamics.clear();
-				turnout.points->Dynamics.clear();
+				text += switch_passed(turnout, car, *start, set, probe);
 			}
 		}
 	}
