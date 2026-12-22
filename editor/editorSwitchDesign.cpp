@@ -674,90 +674,125 @@ bool fit_tangents(design &Design, double const Radius, double const Ratio, doubl
 	return true;
 }
 
-bool fit_clicks(design &Design, std::vector<glm::dvec2> const &Clicks, tangent_fit const Kind, double const First, clicks_fit &Result, std::string &Error)
+namespace
+{
+
+// the diverging track of a switch as a line of short chords
+std::vector<glm::dvec2> chordsOf(shape const &Shape)
+{
+	std::vector<glm::dvec2> line;
+	std::vector<segment_data> pieces{Shape.paths[1].pieces};
+	if (pieces.empty())
+		pieces.push_back(Shape.paths[1]);
+	for (auto const &piece : pieces)
+	{
+		geometry::bezier const curve{piece};
+		for (int j = 0; j <= 16; ++j)
+		{
+			auto const at{curve.point(j / 16.0)};
+			line.emplace_back(at.x, at.z);
+		}
+	}
+	return line;
+}
+
+double distanceTo(std::vector<glm::dvec2> const &Line, glm::dvec2 const &Point)
+{
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t k = 0; k + 1 < Line.size(); ++k)
+	{
+		auto const run{Line[k + 1] - Line[k]};
+		auto const t{std::clamp(glm::dot(Point - Line[k], run) / std::max(1e-12, glm::dot(run, run)), 0.0, 1.0)};
+		nearest = std::min(nearest, glm::length(Point - (Line[k] + run * t)));
+	}
+	return nearest;
+}
+
+// how far the points are from the diverging track of the design: the worst and the mean square
+double offTrack(design const &Trial, std::vector<glm::dvec2> const &Points, double &Worst)
+{
+	std::string problem;
+	auto const shape{build(Trial, problem)};
+	if (shape.paths.size() < 2)
+		return std::numeric_limits<double>::max();
+	auto const line{chordsOf(shape)};
+	auto sum{0.0};
+	Worst = 0.0;
+	for (auto const &point : Points)
+	{
+		auto const nearest{distanceTo(line, point)};
+		sum += nearest * nearest;
+		Worst = std::max(Worst, nearest);
+	}
+	return sum / static_cast<double>(std::max<std::size_t>(1, Points.size()));
+}
+
+// a switch clicked: what was measured of it and the points on its diverging track, x across and y along the main track
+struct ClickedSwitch
 {
 	measured found;
-	if (false == measure_clicks(Clicks, found, Error))
+	double first; // the radius of the first arc of an arc, a straight and an arc
+	std::vector<glm::dvec2> points;
+};
+
+// the best radius of the shape, from a coarse row of them closing in, 0 none; Best: its mean square of the points off the track
+double bestRadius(design const &Design, ClickedSwitch const &Clicked, tangent_fit const Kind, double &Best)
+{
+	auto low{40.0};
+	auto high{2000.0};
+	auto best_radius{0.0};
+	Best = std::numeric_limits<double>::max();
+	for (int pass = 0; pass < 3; ++pass)
+	{
+		int constexpr kRow{24};
+		for (int i = 0; i <= kRow; ++i)
+		{
+			auto const radius{low * std::pow(high / low, static_cast<double>(i) / kRow)};
+			design trial{Design};
+			std::string problem;
+			double worst;
+			if (false == fit_tangents(trial, radius, Clicked.found.ratio, Clicked.found.a, Clicked.found.b, Kind, problem, Clicked.first))
+				continue;
+			if (auto const value{offTrack(trial, Clicked.points, worst)}; value < Best)
+			{
+				Best = value;
+				best_radius = radius;
+			}
+		}
+		if (best_radius <= 0.0)
+			break;
+		auto const step{std::pow(high / low, 1.0 / kRow)};
+		low = best_radius / step;
+		high = best_radius * step;
+	}
+	return best_radius;
+}
+
+} // namespace
+
+bool fit_clicks(design &Design, std::vector<glm::dvec2> const &Clicks, tangent_fit const Kind, double const First, clicks_fit &Result, std::string &Error)
+{
+	ClickedSwitch clicked{.first = First};
+	auto const &found{clicked.found};
+	if (false == measure_clicks(Clicks, clicked.found, Error))
 		return false;
 	auto const main{glm::normalize(Clicks[1] - Clicks[0])};
 	auto const beside{Clicks[2] - Clicks[0]};
 	auto const side{main.x * beside.y - main.y * beside.x < 0.0 ? -1.0 : 1.0};
 	// the points in the space of the switch, x across and y along the main track
-	std::vector<glm::dvec2> points;
 	for (std::size_t i = 4; i < Clicks.size(); ++i)
 	{
 		auto const offset{Clicks[i] - Clicks[0]};
-		points.push_back({(main.x * offset.y - main.y * offset.x) * side, glm::dot(main, offset)});
+		clicked.points.emplace_back((main.x * offset.y - main.y * offset.x) * side, glm::dot(main, offset));
 	}
-	// how far the points are from the diverging track of the design: the worst and the mean square
-	auto const off = [&](design const &Trial, double &Worst) {
-		std::string problem;
-		auto const shape{build(Trial, problem)};
-		if (shape.paths.size() < 2)
-			return std::numeric_limits<double>::max();
-		std::vector<glm::dvec2> line;
-		std::vector<segment_data> pieces{shape.paths[1].pieces};
-		if (pieces.empty())
-			pieces.push_back(shape.paths[1]);
-		for (auto const &piece : pieces)
-		{
-			geometry::bezier const curve{piece};
-			for (int j = 0; j <= 16; ++j)
-			{
-				auto const at{curve.point(j / 16.0)};
-				line.push_back({at.x, at.z});
-			}
-		}
-		auto sum{0.0};
-		Worst = 0.0;
-		for (auto const &point : points)
-		{
-			auto nearest{std::numeric_limits<double>::max()};
-			for (std::size_t k = 0; k + 1 < line.size(); ++k)
-			{
-				auto const run{line[k + 1] - line[k]};
-				auto const t{std::clamp(glm::dot(point - line[k], run) / std::max(1e-12, glm::dot(run, run)), 0.0, 1.0)};
-				nearest = std::min(nearest, glm::length(point - (line[k] + run * t)));
-			}
-			sum += nearest * nearest;
-			Worst = std::max(Worst, nearest);
-		}
-		return sum / static_cast<double>(std::max<std::size_t>(1, points.size()));
-	};
 	double constexpr kAboutAsClose{0.01}; // m of the mean, what clicking off a photo can't tell apart
 	auto best{std::numeric_limits<double>::max()};
 	design chosen;
 	auto any{false};
 	for (auto const kind : {Kind, tangent_fit::arc_straight_arc, tangent_fit::straights, tangent_fit::transition, tangent_fit::two_arcs})
 	{
-		// the best radius of the shape, from a coarse row of them closing in
-		auto low{40.0};
-		auto high{2000.0};
-		auto best_radius{0.0};
-		auto best_of_kind{std::numeric_limits<double>::max()};
-		for (int pass = 0; pass < 3; ++pass)
-		{
-			int constexpr kRow{24};
-			for (int i = 0; i <= kRow; ++i)
-			{
-				auto const radius{low * std::pow(high / low, static_cast<double>(i) / kRow)};
-				design trial{Design};
-				std::string problem;
-				double worst;
-				if (false == fit_tangents(trial, radius, found.ratio, found.a, found.b, kind, problem, First))
-					continue;
-				if (auto const value{off(trial, worst)}; value < best_of_kind)
-				{
-					best_of_kind = value;
-					best_radius = radius;
-				}
-			}
-			if (best_radius <= 0.0)
-				break;
-			auto const step{std::pow(high / low, 1.0 / kRow)};
-			low = best_radius / step;
-			high = best_radius * step;
-		}
+		double best_of_kind;
+		auto const best_radius{bestRadius(Design, clicked, kind, best_of_kind)};
 		if (best_radius <= 0.0)
 			continue;
 		// the shape asked for keeps its place unless another is clearly closer
@@ -767,7 +802,7 @@ bool fit_clicks(design &Design, std::vector<glm::dvec2> const &Clicks, tangent_f
 			design trial{Design};
 			std::string problem;
 			fit_tangents(trial, best_radius, found.ratio, found.a, found.b, kind, problem, First);
-			off(trial, Result.worst);
+			offTrack(trial, clicked.points, Result.worst);
 			Result.kind = kind;
 			Result.radius = best_radius;
 			trial.main = found.main;
