@@ -880,20 +880,69 @@ std::vector<segment_data> editor_mode::join_pieces(TTrack const *From, editor_tr
 	return result.pieces;
 }
 
+// a click on a free end, not dragged on: the laying starts there, or the end is picked
+void editor_mode::extend_clicked()
+{
+	m_extend.active = false;
+	if (m_lay.active && m_lay.points.empty() && m_extend.origin.track != nullptr)
+	{
+		m_lay.status.clear();
+		m_lay.start = m_extend.origin;
+		m_lay.points.push_back(m_extend.origin.position);
+	}
+	else if (false == m_lay.active && m_extend.origin.track != nullptr && m_extend.origin.track == selected_track())
+		m_track_point = m_extend.origin.point;
+}
+
+namespace
+{
+// a track between the two switches of a crossover meets them at the heights they're at
+void meet_switches(segment_data &piece, std::array<TTrack const *, 2> const &switches)
+{
+	for (auto const index : {segment_data::point::start, segment_data::point::end})
+		for (auto const *track : switches)
+			if (auto const &end{track->m_paths.back().points[segment_data::point::end]}; geometry::plan_distance(piece.points[index], end) < 0.05)
+				piece.points[index].y = end.y;
+}
+} // namespace
+
+// the crossover a switch dragged into another straight makes
+void editor_mode::finish_crossover(crossover_plan const &plan)
+{
+	auto *origin{m_extend.track};
+	m_extend.active = false;
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	std::vector<TTrack *> removed;
+	if (false == place_switch_on_straight(plan.target, plan.shape, origin, plan.along, plan.direction, plan.side, false, states, created, removed, switch_name_for_new()))
+		return;
+	auto *placed{*std::find_if(created.begin(), created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
+	std::vector<TTrack *> inserts;
+	for (auto piece : plan.inserts)
+	{
+		if (glm::distance(piece.points[segment_data::point::start], piece.points[segment_data::point::end]) <= 0.01)
+			continue;
+		meet_switches(piece, {origin, placed});
+		if (auto *insert{editor_track::create_path(*origin, piece)})
+			inserts.push_back(insert);
+	}
+	editor_track::commit(inserts);
+	created.insert(created.end(), inserts.begin(), inserts.end());
+	// kept as a crossover, so it's taken out, slid and followed as one
+	record_connection(connection::kind::crossover, {origin, placed}, plan.connection, editor_track::template_of_switch(origin).value_or(plan.shape));
+	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
+	straight_refresh();
+	if (place_switch_drive(*placed))
+		join_last_steps();
+	advance_switch_name();
+}
+
 void editor_mode::finish_extend()
 {
 	auto const &io{ImGui::GetIO()};
 	if (glm::length(glm::vec2{io.MousePos.x, io.MousePos.y} - m_extend.pressed) < kDragPixels)
 	{
-		m_extend.active = false;
-		if (m_lay.active && m_lay.points.empty() && m_extend.origin.track != nullptr)
-		{
-			m_lay.status.clear();
-			m_lay.start = m_extend.origin;
-			m_lay.points.push_back(m_extend.origin.position);
-		}
-		else if (false == m_lay.active && m_extend.origin.track != nullptr && m_extend.origin.track == selected_track())
-			m_track_point = m_extend.origin.point;
+		extend_clicked();
 		return;
 	}
 	std::string reason;
@@ -908,36 +957,7 @@ void editor_mode::finish_extend()
 	editor_track::snap_target target;
 	if (false == extend_snap(target) && plan_crossover(plan))
 	{
-		auto *origin{m_extend.track};
-		m_extend.active = false;
-		std::vector<std::pair<TTrack *, editor_track::state>> states;
-		std::vector<TTrack *> created;
-		std::vector<TTrack *> removed;
-		if (false == place_switch_on_straight(plan.target, plan.shape, origin, plan.along, plan.direction, plan.side, false, states, created, removed, switch_name_for_new()))
-			return;
-		auto *placed{*std::find_if(created.begin(), created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
-		std::vector<TTrack *> inserts;
-		for (auto piece : plan.inserts)
-		{
-			if (glm::distance(piece.points[segment_data::point::start], piece.points[segment_data::point::end]) <= 0.01)
-				continue;
-			// meeting the two switches at the heights they're at
-			for (auto const index : {segment_data::point::start, segment_data::point::end})
-				for (auto const *track : {origin, placed})
-					if (auto const &end{track->m_paths.back().points[segment_data::point::end]}; geometry::plan_distance(piece.points[index], end) < 0.05)
-						piece.points[index].y = end.y;
-			if (auto *insert{editor_track::create_path(*origin, piece)})
-				inserts.push_back(insert);
-		}
-		editor_track::commit(inserts);
-		created.insert(created.end(), inserts.begin(), inserts.end());
-		// kept as a crossover, so it's taken out, slid and followed as one
-		record_connection(connection::kind::crossover, {origin, placed}, plan.connection, editor_track::template_of_switch(origin).value_or(plan.shape));
-		push_track_snapshot(std::move(states), std::move(created), std::move(removed));
-		straight_refresh();
-		if (place_switch_drive(*placed))
-			join_last_steps();
-		advance_switch_name();
+		finish_crossover(plan);
 		return;
 	}
 	auto const pieces{extend_pieces()};

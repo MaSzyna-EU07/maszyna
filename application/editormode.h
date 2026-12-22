@@ -3758,6 +3758,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void connection_wheel(int const step);
 	void speed_wheel(int const step);
 	void radius_wheel(int const step, bool const joined);
+	void extend_clicked();
+	void finish_crossover(crossover_plan const &plan);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
