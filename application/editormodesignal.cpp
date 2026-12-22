@@ -2791,6 +2791,30 @@ bool editor_mode::signal_delete(scene::instance_handle const Instance)
 	return true;
 }
 
+namespace
+{
+
+// the track has an event of the name in small letters
+bool has_event(TTrack &Track, std::string_view const Name)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(Track, list))
+			if (ToLower(event.first) == Name)
+				return true;
+	return false;
+}
+
+// its events of the name in small letters called After, to be bound anew
+void rename_events(TTrack &Track, std::string_view const Name, std::string const &After)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto &event : editor_track::events(Track, list))
+			if (ToLower(event.first) == Name)
+				event = {ToLower(After), nullptr};
+}
+
+} // namespace
+
 void editor_mode::signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot)
 {
 	auto const name{ToLower(Before)};
@@ -2798,18 +2822,11 @@ void editor_mode::signal_renamed(std::string const &Before, std::string const &A
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;
-		bool carries{false};
-		for (int list = 0; list < 6 && false == carries; ++list)
-			for (auto const &event : editor_track::events(*track, list))
-				carries = carries || ToLower(event.first) == name;
-		if (false == carries)
+		if (false == has_event(*track, name))
 			continue;
-		if (std::none_of(Snapshot.tracks.begin(), Snapshot.tracks.end(), [&](auto const &State) { return State.first == track; }))
+		if (std::ranges::none_of(Snapshot.tracks, [&](auto const &State) { return State.first == track; }))
 			Snapshot.tracks.emplace_back(track, editor_track::capture(*track));
-		for (int list = 0; list < 6; ++list)
-			for (auto &event : editor_track::events(*track, list))
-				if (ToLower(event.first) == name)
-					event = {ToLower(After), nullptr};
+		rename_events(*track, name, After);
 		std::string missing;
 		editor_track::bind_events(*track, missing);
 		track->mark_dirty();
