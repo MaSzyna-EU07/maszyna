@@ -80,6 +80,10 @@ class water_ice
 	// June to September: no ice is left from the winter then, and none of the autumn has come yet
 	static std::vector<day> season_days(std::array<day, 12> const &Months, int const Yearday);
 
+	// the last Count days up to the day of the year Yearday as the normals of the months give them, the oldest first: what the water
+	// of the warm months, which has no ice to keep, is as warm as (the fog over it goes by its temperature, environment/waterfog.h)
+	static std::vector<day> last_days(std::array<day, 12> const &Months, int const Yearday, int const Count = 20);
+
 	// the last Count of Days turned towards Today, the nearer to it the more: the weather of the start stands for the days just
 	// before it (a frost colder than the normals, a thaw milder)
 	static void recent_days(std::vector<day> &Days, day const &Today, int const Count = 5);

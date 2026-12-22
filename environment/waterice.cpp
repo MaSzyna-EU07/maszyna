@@ -313,6 +313,17 @@ std::vector<water_ice::day> water_ice::season_days(std::array<day, 12> const &Mo
 	return days;
 }
 
+std::vector<water_ice::day> water_ice::last_days(std::array<day, 12> const &Months, int const Yearday, int const Count)
+{
+	std::vector<day> days;
+	auto const today{std::clamp(Yearday, 1, YEAR)};
+	auto const count{std::max(Count, 0)};
+	days.reserve(static_cast<std::size_t>(count));
+	for (int index = count - 1; index >= 0; --index)
+		days.push_back(normal_day(Months, (today - 1 - index + YEAR) % YEAR + 1));
+	return days;
+}
+
 void water_ice::recent_days(std::vector<day> &Days, day const &Today, int const Count)
 {
 	auto const count{std::min(Count, static_cast<int>(Days.size()))};
