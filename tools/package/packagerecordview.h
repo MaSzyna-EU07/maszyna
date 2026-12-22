@@ -12,12 +12,12 @@ http://mozilla.org/MPL/2.0/.
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
-#include "tools/package/packageeventview.h"
 #include "tools/package/packageui.h"
 
 // the view of the records of eu07-package's window: the records of the package on the left, of a type or all, filtered by a name, a
@@ -37,8 +37,29 @@ enum class FormUse {
 	preview
 };
 // the fields of the record as the form draws them, by the schema of its type, its lead after them, each with its fault under it; true
-// if one changed. nothing for a record of a type or a form this build doesn't know
-bool DrawFields(world_source_record::Record &record, FormUse use);
+// if one changed. nothing for a record of a type or a form this build doesn't know. parameters: those of the template, which its fields
+// choose among
+bool DrawFields(world_source_record::Record &record, FormUse use, std::span<world_source_prefab::Declaration const> parameters = {});
+
+// a list of vertices as a table: a row each, a column each number of the fields of the group, headed with their names and units
+struct VertexTable {
+	float height{0.f};
+	bool editable{true};
+	// the row marked, which a click on it or the typing in it chooses
+	std::optional<std::size_t> selected{};
+	// the row with a fault
+	std::optional<std::size_t> fault{};
+	// brings the row marked into view
+	bool scrollToSelected{false};
+};
+// draws the table; true if a number changed or a row was taken away
+bool DrawVertices(world_source_record::Field const &field, std::vector<double> &numbers, VertexTable &table);
+
+// what names an event or a record, as a row: its name, what it is, where it is in the tooltip
+Row CallerRow(Document const &document, EventCaller const &caller);
+
+// the name of a kind of records as a heading has it: what it is called and the keyword of the scenery, "event wielokrotny · multiple"
+std::string KindHeading(world_source_record::Record const &record);
 
 class RecordView {
 public:
@@ -55,16 +76,26 @@ public:
 	bool Pending() const;
 	// begins a new record of the type shown (the first type with all shown)
 	void BeginNew();
+	// begins a new record of the type and form, for a view which shows this type alone
+	void BeginNew(world_source_record::Type const &type, std::uint32_t form);
+	// the form and the references of the record selected or added, without the list, for a view with a list of its own: the record it
+	// has open, which a click among the references changes
+	std::optional<ViewStatus> DrawForm(Document &document, Area const &area);
+	std::optional<std::size_t> Selected() const { return m_selected; }
+	bool Adding() const { return m_adding; }
+	void SelectRecord(Document const &document, std::size_t record);
 	// the record in the form, and the actions of the buttons
 	world_source_record::Record &Edited() { return m_edited; }
 	void ShowStatement(bool show) { m_showStatement = show; }
+	// scrolls the form down by the pixels, for a test's screenshot
+	void ScrollForm(float pixels) { m_scrollForm = pixels; }
 	std::optional<ViewStatus> Apply(Document &document);
 	std::optional<ViewStatus> Delete(Document &document);
 
 private:
 	void drawList(Document const &document, Area const &area);
 	std::optional<ViewStatus> drawForm(Document &document, Area const &area);
-	std::optional<ViewStatus> drawFormHeading(Document &document, world_source_record::Type const &type, world_source_record::Form const &form);
+	std::optional<ViewStatus> drawFormHeading(Document &document);
 	void drawStatement();
 	void drawTypeFilter(std::vector<RecordEntry> const &records);
 	std::optional<ViewStatus> drawButtons(Document &document);
@@ -74,7 +105,6 @@ private:
 	void drawLinks(Document const &document, Area const &area);
 	void drawNames(Document const &document) const;
 	std::optional<std::size_t> drawReferrers(Document const &document) const;
-	void selectRecord(Document const &document, std::size_t record);
 	void edited();
 
 	std::uint32_t m_type{0};
@@ -83,6 +113,8 @@ private:
 	// the record selected (an index into Document::Records().Records()), none while a new one is written
 	std::optional<std::size_t> m_selected;
 	bool m_adding{false};
+	// whether the type of the new record is chosen in the form
+	bool m_chooseType{true};
 	world_source_record::Record m_original;
 	world_source_record::Record m_edited;
 	// the check of the record in the form as it is now, and the names it refers to that the package hasn't
@@ -94,11 +126,12 @@ private:
 	std::vector<std::string> m_warnings;
 	std::string m_refusal;
 	bool m_showStatement{false};
+	std::optional<float> m_scrollForm;
 	bool m_scrollToSelected{false};
 	bool m_checked{false};
 	// the part of the width the list has, and of the rest the form
 	float m_listShare{.28f};
-	float m_formShare{.68f};
+	float m_formShare{.65f};
 };
 
 } // namespace package_tool

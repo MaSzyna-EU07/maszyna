@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <system_error>
 #include <utility>
 
+#include "tools/package/packagedocument.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/worldsource.h"
@@ -95,6 +96,15 @@ std::vector<TemplateParameter> parametersOf(world_source_prefab::Definition cons
 
 bool holds(std::string_view const text, std::string_view const lowerPart) {
 	return world_source_record::Lowered(text).find(lowerPart) != std::string::npos;
+}
+
+// each word and text of the body through the conversion; false if one fails
+bool convertBody(world_source_prefab_records::Body &body, std::function<bool(std::string &)> const &convert) {
+	for (auto &declaration : body.parameters) {
+		if (false == convert(declaration.name) || (declaration.fallback.has_value() && false == convert(*declaration.fallback)))
+			return false;
+	}
+	return std::ranges::all_of(body.pieces, [&convert](world_source_record::Piece &piece) { return convert(piece.text) && (false == piece.record.has_value() || ConvertWords(*piece.record, convert)); });
 }
 
 } // namespace
@@ -201,6 +211,26 @@ std::string TemplateBase(std::string_view const file) {
 	if (false == std::ranges::all_of(hash, [](char const letter) { return std::isxdigit(static_cast<unsigned char>(letter)) != 0; }) || rest.find_first_of("/\\") != std::string_view::npos)
 		return std::string{file};
 	return std::format("{}{}", file.substr(0, tilde), rest);
+}
+
+bool ShowBody(world_source_prefab_records::Body &body) {
+	if (IsDataUtf8(world_source_prefab_records::TemplateBytes(body)))
+		return false;
+	// a character for each byte: back the same bytes
+	return convertBody(body, [](std::string &text) {
+		text = Cp1250ToUtf8(text);
+		return true;
+	});
+}
+
+bool Cp1250Body(world_source_prefab_records::Body &body) {
+	return convertBody(body, [](std::string &text) {
+		std::string bytes;
+		if (false == Utf8ToCp1250(text, bytes))
+			return false;
+		text = std::move(bytes);
+		return true;
+	});
 }
 
 std::vector<UseEntry> FindUses(fs::path const &sceneryFolder, std::string_view const file) {

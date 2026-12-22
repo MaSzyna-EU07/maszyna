@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cfloat>
 #include <format>
 #include <utility>
@@ -19,36 +20,44 @@ http://mozilla.org/MPL/2.0/.
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagetexts.h"
 #include "world/worldsourceprefabrecords.h"
 
 namespace package_tool {
 
 namespace {
 
+constexpr char const *showAsTextDescription{"Shows the text the game reads for this prefab, in place of the list of objects."};
+
+// the type of a parameter, or the kind of object it names
+std::string typeText(world_source_prefab::ParameterType const type) {
+	return Text(std::string{world_source_prefab_records::TypeName(type)});
+}
+
 // the type of a parameter chosen among the types
 void typeCombo(world_source_prefab::ParameterType &type) {
-	if (false == ImGui::BeginCombo("##type", std::string{world_source_prefab_records::TypeName(type)}.c_str()))
+	if (false == ImGui::BeginCombo("##type", typeText(type).c_str()))
 		return;
 	for (std::uint8_t number = 0; number <= world_source_prefab::last_parameter_type; ++number) {
 		auto const each{static_cast<world_source_prefab::ParameterType>(number)};
-		if (ImGui::Selectable(std::string{world_source_prefab_records::TypeName(each)}.c_str(), each == type))
+		if (ImGui::Selectable(typeText(each).c_str(), each == type))
 			type = each;
 	}
 	ImGui::EndCombo();
 }
 
 // the lines of the template a parameter is used in: the first, the others in a tooltip
-void drawParameterUses(std::vector<std::string> const &uses) {
+void drawParameterUses(Document const &document, std::vector<std::string> const &uses) {
 	auto const more{uses.size() < 2 ? std::string{} : std::format("  +{}", uses.size() - 1)};
 	auto const room{ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(more.c_str()).x};
 	ImGui::AlignTextToFramePadding();
 	PushMono();
-	ImGui::TextUnformatted(CutMiddle(uses.front(), room).c_str());
+	ImGui::TextUnformatted(CutMiddle(document.ShownName(uses.front()), room).c_str());
 	ImGui::PopFont();
 	if (ImGui::IsItemHovered()) {
 		std::string all;
 		for (auto const &use : uses)
-			all += use + "\n";
+			all += document.ShownName(use) + "\n";
 		ImGui::SetTooltip("%s", all.c_str());
 	}
 	if (more.empty())
@@ -57,23 +66,35 @@ void drawParameterUses(std::vector<std::string> const &uses) {
 	ImGui::TextDisabled("%s", more.c_str());
 }
 
+std::string valuesText(std::vector<std::string> const &values) {
+	std::string text;
+	for (auto const &value : values)
+		text += text.empty() ? value : std::format(", {}", value);
+	return text;
+}
+
+// what a use of a template is called in the list: its first value, a name as a rule; without a name the first few
+std::string titleOf(Document const &document, InstanceEntry const &entry) {
+	if (entry.parameters.empty())
+		return Text("(no values)");
+	auto const &first{entry.parameters.front()};
+	if (first != "none" && std::ranges::any_of(first, [](unsigned char const letter) { return std::isalpha(letter) != 0; }))
+		return document.ShownName(first);
+	return document.ShownName(valuesText({entry.parameters.begin(), entry.parameters.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(entry.parameters.size(), 4))}));
+}
+
 // the name of a definition with where it is from
 std::string definitionText(TemplateInfo const &info) {
-	return std::format("definition {:016x} ({})", info.name, info.from == "store" ? "in the store of the prefabs" : "made of the template's file");
+	return Format(info.from == "store" ? "version {} of the template, kept with the scenery" : "version {} of the template, read from its .inc file", std::format("{:016x}", info.name));
 }
 
 // the rows of the records of a definition or of a preview, the one selected
 template <typename RecordAt_> void drawRecordRows(std::size_t const count, RecordAt_ const &at, std::size_t &selected) {
-	ImGuiListClipper clipper;
-	clipper.Begin(static_cast<int>(count));
-	while (clipper.Step()) {
-		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
-			auto const index{static_cast<std::size_t>(row)};
-			world_source_record::Record const &record{at(index)};
-			if (SelectableRow(row, {.text = RecordName(record), .detail = RecordKind(record)}, index == selected))
-				selected = index;
-		}
-	}
+	DrawRows(count, std::nullopt, [&at, &selected](std::size_t const row) {
+		world_source_record::Record const &record{at(row)};
+		if (SelectableRow(static_cast<int>(row), {.text = RecordName(record), .detail = KindText(record), .tooltip = std::format("{}\n{}", RecordName(record), KindHeading(record))}, row == selected))
+			selected = row;
+	});
 }
 
 // a row of the table of the parameters of a definition; true if its cross was clicked
@@ -84,7 +105,7 @@ bool drawDeclaration(world_source_prefab::Declaration &declaration) {
 	ImGui::TextColored(SlotColour(), "(p%u)", declaration.number);
 	ImGui::TableSetColumnIndex(1);
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	InputTextHint("##name", "no name", declaration.name, ImGuiInputTextFlags_None);
+	InputTextHint("##name", Text("no name"), declaration.name, ImGuiInputTextFlags_None);
 	ImGui::TableSetColumnIndex(2);
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	typeCombo(declaration.type);
@@ -101,15 +122,8 @@ bool drawDeclaration(world_source_prefab::Declaration &declaration) {
 	ImGui::TableSetColumnIndex(4);
 	auto const removed{RemoveButton("##remove")};
 	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("Takes the parameter away; the records which hold it keep their (p%u)", declaration.number);
+		ImGui::SetTooltip("%s", Format("Removes the parameter. Objects which use it keep their (p{}).", declaration.number).c_str());
 	return removed;
-}
-
-std::string valuesText(std::vector<std::string> const &values) {
-	std::string text;
-	for (auto const &value : values)
-		text += text.empty() ? value : std::format(", {}", value);
-	return text;
 }
 
 } // namespace
@@ -142,6 +156,7 @@ void PrefabView::selectInstance(Document const &document, std::size_t const inst
 	if (false == info.definition.has_value())
 		return;
 	m_instanceBody = world_source_prefab_records::MakeBody(*info.definition);
+	static_cast<void>(ShowBody(*m_instanceBody));
 	if (m_values.size() < info.definition->parameters)
 		m_values.resize(info.definition->parameters);
 }
@@ -180,10 +195,10 @@ std::optional<ViewStatus> PrefabView::Apply(Document &document) {
 	while (values.size() > m_original.size() && values.back().empty())
 		values.pop_back();
 	if (auto const failure{document.EditInstance(*m_selected, values)}; false == failure.empty())
-		return ViewStatus{std::format("The values aren't taken: {}", failure), true};
+		return ViewStatus{std::format("The values can't be taken: {}", failure), true};
 	auto const instance{*m_selected};
 	selectInstance(document, instance);
-	return ViewStatus{"The values of the instance are changed, not saved (Ctrl+S).", false};
+	return ViewStatus{"The values are changed, not saved yet (Ctrl+S).", false};
 }
 
 std::optional<ViewStatus> PrefabView::Draw(Document &document, Area const &area) {
@@ -220,7 +235,7 @@ std::optional<ViewStatus> PrefabView::drawDefinitions(Document &document, Area c
 }
 
 void PrefabView::drawMode() {
-	constexpr std::array<char const *, 2> modes{"Instances", "Definitions"};
+	constexpr std::array<char const *, 2> modes{"Uses", "Templates"};
 	m_definitions = Segments(modes, m_definitions ? 1 : 0) == 1;
 }
 
@@ -238,6 +253,7 @@ void PrefabView::SelectTemplate(Document const &document, std::string_view const
 		return;
 	if (auto const &info{document.Prefabs().Template(m_template)}; info.definition.has_value()) {
 		m_originalBody = world_source_prefab_records::MakeBody(*info.definition);
+		m_cp1250 = ShowBody(m_originalBody);
 		m_body = m_originalBody;
 	}
 	m_chosen.assign(document.Prefabs().Instances().size(), 0);
@@ -246,7 +262,7 @@ void PrefabView::SelectTemplate(Document const &document, std::string_view const
 void PrefabView::drawTemplates(Document const &document, Area const &area) {
 	auto const &prefabs{document.Prefabs()};
 	BeginIsland("templatelist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading("Templates", CountText(prefabs.Files().size(), prefabs.Files().size()));
+	Heading(Text("Templates"), CountText(prefabs.Files().size(), prefabs.Files().size()));
 	drawMode();
 	BeginRows("rows");
 	std::optional<std::string> clicked;
@@ -254,8 +270,8 @@ void PrefabView::drawTemplates(Document const &document, Area const &area) {
 		auto const &file{prefabs.Files()[index]};
 		auto const defined{prefabs.Template(file).definition.has_value()};
 		auto const count{prefabs.InstancesOf(file).size()};
-		Row row{.text = document.ShownName(file), .detail = defined ? std::format("{}", count) : "no definition"};
-		row.tooltip = std::format("{}\n{} instances{}", row.text, count, defined ? "" : ", no definition");
+		Row row{.text = document.ShownName(file), .detail = defined ? std::format("{}\xC3\x97", count) : Text("not found")};
+		row.tooltip = std::format("{}\n{}", row.text, defined ? Format("used here: {} times", count) : Text("The file of this template isn't there, so it can't be shown."));
 		if (SelectableRow(static_cast<int>(index), row, file == m_template))
 			clicked = file;
 	}
@@ -268,11 +284,14 @@ void PrefabView::drawTemplates(Document const &document, Area const &area) {
 std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (false == m_body.has_value())
 		return std::nullopt;
+	auto body{*m_body};
+	if (m_cp1250 && false == Cp1250Body(body))
+		return ViewStatus{"The template can't be saved: it is of Windows-1250, which has no character you typed.", true};
 	std::uint64_t name{0};
-	if (auto const failure{StoreDefinition(document.SceneryFolder(), *m_body, name)}; false == failure.empty())
-		return ViewStatus{std::format("The definition isn't saved: {}", failure), true};
+	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
+		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
 	m_saved = name;
-	return ViewStatus{std::format("The definition {:016x} is in the store of the prefabs; its template is named {} by the instances pointed to it.", name, VariantFile(m_template, name)), false};
+	return ViewStatus{std::format("Saved as a new template: {}. Now choose under Where used what is to use it.", VariantFile(m_template, name)), false};
 }
 
 void PrefabView::FindUses(Document const &document) {
@@ -281,7 +300,7 @@ void PrefabView::FindUses(Document const &document) {
 
 std::optional<ViewStatus> PrefabView::Repoint(Document &document) {
 	if (false == m_saved.has_value())
-		return ViewStatus{"Save the definition first: the instances are pointed to the definition saved.", true};
+		return ViewStatus{"Save the changed template first.", true};
 	auto const instances{document.Prefabs().InstancesOf(m_template)};
 	auto const any{std::ranges::any_of(instances, [this](std::size_t const instance) { return instance < m_chosen.size() && m_chosen[instance] != 0; })};
 	std::size_t pointed{0};
@@ -289,40 +308,39 @@ std::optional<ViewStatus> PrefabView::Repoint(Document &document) {
 		if (any && (instance >= m_chosen.size() || m_chosen[instance] == 0))
 			continue;
 		if (auto const failure{document.RepointInstance(instance, *m_saved)}; false == failure.empty())
-			return ViewStatus{std::format("The instance isn't pointed to the definition: {}", failure), true};
+			return ViewStatus{std::format("The template can't be replaced: {}", failure), true};
 		++pointed;
 	}
 	auto const file{m_template};
 	auto const saved{*m_saved};
 	SelectTemplate(document, file);
 	m_saved = saved;
-	return ViewStatus{std::format("{} instances point to the definition {:016x}, not saved (Ctrl+S).", pointed, saved), false};
+	return ViewStatus{std::format("The new template is used now in {} places, not saved yet (Ctrl+S).", pointed), false};
 }
 
 std::optional<ViewStatus> PrefabView::drawDefinition(Document const &document, Area const &area) {
 	BeginIsland("definition", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	if (m_template.empty()) {
-		Heading("Definition", "No template is selected");
-		ImGui::TextWrapped("Select a template to edit its definition as records: its parameters and its statements with their slots.");
+		EmptyState(Text("Template"), Text("Choose a template from the list"),
+		           Text("A template is a ready-made element which the scenery uses many times, such as a level crossing. Click one to see its parameters and what it is made of. Changes are saved as a new "
+		                "template, so nothing changes until you put it to use."));
 		EndIsland();
 		return std::nullopt;
 	}
 	auto const &info{document.Prefabs().Template(m_template)};
 	std::optional<ViewStatus> status;
 	if (m_body.has_value()) {
-		constexpr std::array<char const *, 2> labels{"Save as a new definition", "Undo the edits"};
-		HeadingWithButtons("Template", document.ShownName(m_template), labels, [this, &document, &status]() { status = drawDefinitionButtons(document); });
+		constexpr std::array<char const *, 2> labels{"Save as a new template", "Undo"};
+		HeadingWithButtons(Text("Template"), document.ShownName(m_template), info.definition.has_value() ? definitionText(info) : std::string{}, labels, [this, &document, &status]() { status = drawDefinitionButtons(document); });
 	}
 	else
-		Heading("Template", document.ShownName(m_template));
-	if (info.definition.has_value())
-		CutText(definitionText(info), ImGui::GetContentRegionAvail().x);
+		Heading(Text("Template"), document.ShownName(m_template));
 	if (m_saved.has_value())
-		ImGui::TextColored(FineColour(), "saved as %016llx", static_cast<unsigned long long>(*m_saved));
+		Wrapped(FineColour(), Format("Saved as {}", document.ShownName(VariantFile(m_template, *m_saved))));
 	if (m_body.has_value())
 		drawDeclarations();
 	else
-		Wrapped(ErrorColour(), info.problem.empty() ? "no definition" : info.problem);
+		Wrapped(ErrorColour(), info.problem.empty() ? Text("not found") : Message(info.problem));
 	EndIsland();
 	return status;
 }
@@ -331,21 +349,22 @@ std::optional<ViewStatus> PrefabView::drawDefinitionButtons(Document const &docu
 	std::optional<ViewStatus> status;
 	auto const edited{*m_body != m_originalBody};
 	ImGui::BeginDisabled(false == edited);
-	if (MainButton("Save as a new definition", edited))
+	auto const *const blocked{edited ? nullptr : "Nothing in the template has been changed yet."};
+	if (MainButton("Save as a new template", edited))
 		status = SaveDefinition(document);
-	Describe("Save as a new definition", "Writes the definition into the store of the prefabs of the scenery under a name of its own. The instances keep the definition they have until you point them to the new one, "
-	                                     "under Where used.");
+	Describe("Save as a new template", "Keeps your changes as a new template beside the old one. What uses the old one stays as it is until you switch it, under Where used.", blocked);
 	ImGui::SameLine();
-	if (ImGui::Button("Undo the edits"))
+	if (PlainButton("Undo"))
 		m_body = m_originalBody;
-	Describe("Undo the edits", "Puts the definition back as it was read, its parameters and all its records.");
+	Describe("Undo", "Puts the template back as it was, its parameters and everything in it.", blocked);
 	ImGui::EndDisabled();
 	return status;
 }
 
 void PrefabView::drawDeclarations() {
 	auto &parameters{m_body->parameters};
-	SmallHeading(std::format("Parameters {}", parameters.size()));
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("%s", Format("Parameters ({})", parameters.size()).c_str());
 	ImGui::SameLine();
 	if (QuietButton("+ add")) {
 		std::uint32_t highest{0};
@@ -355,14 +374,14 @@ void PrefabView::drawDeclarations() {
 		added.number = highest + 1;
 		parameters.push_back(std::move(added));
 	}
-	Describe("Add a parameter", "Declares another parameter, with the next number. Put it into a record below: choose parameter or text with (pN) at the field.");
+	Describe("Add a parameter", "Another value to be given at each use of the template. Put it into an object below: choose parameter at its field.");
 	if (false == ImGui::BeginTable("declarations", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2{0.f, ImGui::GetContentRegionAvail().y}))
 		return;
 	ImGui::TableSetupScrollFreeze(0, 1);
 	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, Scaled(44.f));
-	ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, .35f);
-	ImGui::TableSetupColumn("type", ImGuiTableColumnFlags_WidthStretch, .25f);
-	ImGui::TableSetupColumn("value for none", ImGuiTableColumnFlags_WidthStretch, .4f);
+	ImGui::TableSetupColumn(Text("name"), ImGuiTableColumnFlags_WidthStretch, .35f);
+	ImGui::TableSetupColumn(Text("type"), ImGuiTableColumnFlags_WidthStretch, .25f);
+	ImGui::TableSetupColumn(Text("default value"), ImGuiTableColumnFlags_WidthStretch, .4f);
 	ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
 	ImGui::TableHeadersRow();
 	std::optional<std::size_t> removed;
@@ -389,14 +408,14 @@ void PrefabView::drawBody(Area const &area) {
 	}
 	auto const [list, form]{SplitColumns("##bodysplit", area, m_recordsShare, Scaled(200.f))};
 	BeginIsland("bodylist", list, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading("Records of the definition", std::format("{}", records.size()));
+	Heading(Text("What the template is made of"), Format("objects: {}", records.size()));
 	BeginRows("rows");
 	drawRecordRows(records.size(), [&pieces, &records](std::size_t const row) -> world_source_record::Record const & { return *pieces[records[row]].record; }, m_bodyRecord);
 	if (texts > 0) {
-		SmallHeading("The rest of it, text with its (pN)");
+		SmallHeading(Text("The rest of the template, as text"));
 		for (auto const &piece : pieces) {
 			if (false == piece.record.has_value() && piece.text.find_first_not_of(" \t\r\n") != std::string::npos)
-				PlainRow({.text = "text", .detail = std::format("{} bytes", piece.text.size()), .tooltip = piece.text.substr(0, 2000), .colour = QuietColour()});
+				PlainRow({.text = Text("text"), .detail = Format("{} bytes", piece.text.size()), .tooltip = piece.text.substr(0, 2000), .colour = QuietColour()});
 		}
 	}
 	EndRows();
@@ -404,33 +423,34 @@ void PrefabView::drawBody(Area const &area) {
 	BeginIsland("bodyrecord", form);
 	if (m_bodyRecord < records.size()) {
 		auto &record{*pieces[records[m_bodyRecord]].record};
-		Heading(RecordKind(record), RecordName(record));
+		Heading(KindHeading(record), RecordName(record));
 		if (auto const fault{world_source_record::Check(record)}; false == fault.empty())
-			Wrapped(ErrorColour(), fault);
-		DrawFields(record, FormUse::definition);
+			Wrapped(ErrorColour(), Message(std::format("To correct: {}", fault)));
+		DrawFields(record, FormUse::definition, m_body->parameters);
 	}
 	else
-		Heading("Record", "The definition has no records");
+		Heading(Text("Object"), Text("The template has no objects to edit"));
 	EndIsland();
 }
 
 std::optional<ViewStatus> PrefabView::drawUsesButtons(Document &document) {
 	std::optional<ViewStatus> status;
-	if (ImGui::Button("Look in the scenery"))
+	if (PlainButton("Search the whole scenery"))
 		FindUses(document);
-	Describe("Look in the scenery", "Looks for the instances of the template in all the packages of the scenery, and lists them under the ones of this package.");
-	ImGui::SameLine();
+	Describe("Search the whole scenery", "Looks for this template in all the packages of the scenery and lists the places below.");
 	ImGui::BeginDisabled(false == m_saved.has_value());
-	if (MainButton("Point to the new one", m_saved.has_value()))
+	if (MainButton("Switch to the new template", m_saved.has_value()))
 		status = Repoint(document);
 	ImGui::EndDisabled();
-	Describe("Point the chosen instances to the new definition", "The instances ticked, or all of this package when none is, name the definition saved instead of the one they had. Save the definition as a new one first.");
+	Describe("Switch to the new template", "The places ticked, or all of this package where none is ticked, use the template you have just saved.", m_saved.has_value() ? nullptr : "First change the template and save it as a new one.");
 	return status;
 }
 
 void PrefabView::drawPackageUses(Document const &document) {
 	auto const instances{document.Prefabs().InstancesOf(m_template)};
-	SmallHeading(std::format("In this package {} (none ticked: all of them)", instances.size()));
+	SmallHeading(Format("In this package ({})", instances.size()));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{Scaled(3.f), Scaled(3.f)});
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ImGui::GetStyle().ItemSpacing.x, Scaled(3.f)});
 	for (auto const instance : instances) {
 		if (instance >= m_chosen.size())
 			m_chosen.resize(instance + 1, 0);
@@ -441,26 +461,27 @@ void PrefabView::drawPackageUses(Document const &document) {
 			m_chosen[instance] = chosen ? 1 : 0;
 		ImGui::SameLine(0.f, 0.f);
 		auto const values{document.ShownName(valuesText(entry.parameters))};
-		PlainRow({.text = values, .tooltip = std::format("{}\n{}", values, document.RunLabel(entry.source))});
+		PlainRow({.text = values, .tooltip = std::format("{}\n{}", values, Message(document.RunLabel(entry.source)))});
 		ImGui::PopID();
 	}
+	ImGui::PopStyleVar(2);
 }
 
 std::optional<ViewStatus> PrefabView::drawUses(Document &document, Area const &area) {
 	BeginIsland("uses", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading("Where used", m_template.empty() ? "" : document.ShownName(m_template));
+	Heading(Text("Where used"), m_template.empty() ? "" : document.ShownName(m_template));
 	std::optional<ViewStatus> status;
 	if (m_template.empty())
-		ImGui::TextDisabled("Shown for the template selected.");
+		Wrapped(QuietColour(), Text("Here you will see where the chosen template is used."));
 	else {
 		status = drawUsesButtons(document);
 		BeginRows("rows");
 		drawPackageUses(document);
 		if (m_uses.has_value()) {
-			SmallHeading(std::format("In the packages of the scenery {}", m_uses->size()));
+			SmallHeading(Format("In the whole scenery ({})", m_uses->size()));
 			for (auto const &use : *m_uses) {
 				auto const values{document.ShownName(valuesText(use.parameters))};
-				PlainRow({.text = values, .detail = PathText(use.package.filename()), .tooltip = std::format("{}\n{}\nrun {}\n{}", values, PathText(use.package.filename()), use.run, document.ShownName(use.file))});
+				PlainRow({.text = values, .detail = PathText(use.package.filename()), .tooltip = std::format("{}\n{}\n{}\n{}", values, PathText(use.package.filename()), Format("part {}", use.run), document.ShownName(use.file))});
 			}
 		}
 		EndRows();
@@ -473,29 +494,27 @@ void PrefabView::drawList(Document const &document, Area const &area) {
 	auto const &prefabs{document.Prefabs()};
 	m_shown = prefabs.Filter(m_filter);
 	BeginIsland("instancelist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading(std::format("Instances of {} templates", prefabs.Files().size()), CountText(m_shown.size(), prefabs.Instances().size()));
+	Heading(Text("Prefabs in this package"), CountText(m_shown.size(), prefabs.Instances().size()));
 	drawMode();
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	InputTextHint("##filter", "Filter: the template, a value", m_filter, ImGuiInputTextFlags_None);
+	InputTextHint("##filter", Text("Search: the template, a value"), m_filter, ImGuiInputTextFlags_None);
 	BeginRows("rows");
-	if (m_scrollToSelected && m_selected.has_value()) {
-		ScrollToRow(std::ranges::find(m_shown, *m_selected) - m_shown.begin());
-		m_scrollToSelected = false;
+	std::optional<std::size_t> scrollTo;
+	if (std::exchange(m_scrollToSelected, false) && m_selected.has_value()) {
+		if (auto const place{std::ranges::find(m_shown, *m_selected)}; place != m_shown.end())
+			scrollTo = static_cast<std::size_t>(place - m_shown.begin());
 	}
-	ImGuiListClipper clipper;
-	clipper.Begin(static_cast<int>(m_shown.size()));
 	std::optional<std::size_t> clicked;
-	while (clipper.Step()) {
-		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
-			auto const index{m_shown[static_cast<std::size_t>(row)]};
-			auto const &entry{prefabs.Instances()[index]};
-			// the values first, which tell the instances of a template apart
-			Row shown{.text = document.ShownName(valuesText(entry.parameters)), .detail = document.ShownName(entry.file)};
-			shown.tooltip = std::format("{}\n{}\n{}", shown.text, shown.detail, document.RunLabel(entry.source));
-			if (SelectableRow(static_cast<int>(index), shown, m_selected == index))
-				clicked = index;
-		}
-	}
+	DrawRows(m_shown.size(), scrollTo, [this, &document, &prefabs, &clicked](std::size_t const row) {
+		auto const index{m_shown[row]};
+		auto const &entry{prefabs.Instances()[index]};
+		// the first value whole, which is a name as a rule and tells the uses of a template apart; all of them in the tooltip
+		auto const file{document.ShownName(entry.file)};
+		Row shown{.text = titleOf(document, entry), .detail = file.substr(file.find_last_of("/\\") + 1)};
+		shown.tooltip = std::format("{}\n{}\n{}", document.ShownName(valuesText(entry.parameters)), file, Message(document.RunLabel(entry.source)));
+		if (SelectableRow(static_cast<int>(index), shown, m_selected == index))
+			clicked = index;
+	});
 	EndRows();
 	EndIsland();
 	if (clicked.has_value())
@@ -522,10 +541,9 @@ void PrefabView::preview(TemplateInfo const &info) {
 std::optional<ViewStatus> PrefabView::drawInstance(Document &document, Area const &area) {
 	BeginIsland("instance", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	if (false == m_selected.has_value()) {
-		Heading("Instance", "No instance is selected");
-		ImGui::TextWrapped("%zu instances of templates. Select one to see the parameters of its template, give them values, and see the records the template makes "
-		                   "with them.",
-		                   document.Prefabs().Instances().size());
+		EmptyState(Text("Prefab"), Text("Choose a prefab from the list"),
+		           Text("These are ready-made elements put into the scenery from templates, each with values of its own, such as its name and place. Click one to see and change the values. The templates themselves "
+		                "are under Templates."));
 		EndIsland();
 		return std::nullopt;
 	}
@@ -534,49 +552,49 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, Area cons
 	auto const info{document.Prefabs().Template(entry.file)};
 	std::optional<ViewStatus> status;
 	constexpr std::array<char const *, 2> labels{"Apply", "Cancel"};
-	HeadingWithButtons(std::format("Instance, {}", document.RunLabel(entry.source)), document.ShownName(entry.file), labels, [this, &document, &status]() {
+	auto const more{info.definition.has_value() ? std::format("{}\n{}", Message(document.RunLabel(entry.source)), definitionText(info)) : Message(document.RunLabel(entry.source))};
+	HeadingWithButtons(Format("Prefab from {}", document.ShownName(entry.file)), titleOf(document, entry), more, labels, [this, &document, &status]() {
 		auto const pending{Pending()};
 		ImGui::BeginDisabled(false == pending);
+		auto const *const blocked{pending ? nullptr : "No value has been changed yet."};
 		if (MainButton("Apply", pending))
 			status = Apply(document);
-		Describe("Apply", "Takes the values into the package: the include directive of the instance is written with them. It goes to the disk with Save.");
+		Describe("Apply", "Puts the values into the package. Save then writes them to the disk.", blocked);
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel"))
+		if (PlainButton("Cancel"))
 			m_values = m_original;
-		Describe("Cancel", "Puts back the values the instance has.");
+		Describe("Cancel", "Puts back the values the prefab has.", blocked);
 		ImGui::EndDisabled();
 	});
-	if (info.definition.has_value())
-		CutText(std::format("{}, {} parameters, {} statements", definitionText(info), info.definition->parameters, info.definition->statements.size()), ImGui::GetContentRegionAvail().x);
 	if (false == info.problem.empty())
-		Wrapped(ErrorColour(), info.problem);
-	drawParameters(info);
+		Wrapped(ErrorColour(), Message(info.problem));
+	drawParameters(document, info);
 	EndIsland();
 	if (info.definition.has_value())
 		preview(info);
 	return status;
 }
 
-void PrefabView::drawParameters(TemplateInfo const &info) {
+void PrefabView::drawParameters(Document const &document, TemplateInfo const &info) {
 	auto const rows{std::max(m_values.size(), info.parameters.size())};
 	if (false == ImGui::BeginTable("parameters", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable, ImVec2{0.f, ImGui::GetContentRegionAvail().y}))
 		return;
 	ImGui::TableSetupScrollFreeze(0, 1);
-	ImGui::TableSetupColumn("parameter", ImGuiTableColumnFlags_WidthStretch, .22f);
-	ImGui::TableSetupColumn("type", ImGuiTableColumnFlags_WidthStretch, .12f);
-	ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, .26f);
-	ImGui::TableSetupColumn("used in the template", ImGuiTableColumnFlags_WidthStretch, .4f);
+	ImGui::TableSetupColumn(Text("parameter"), ImGuiTableColumnFlags_WidthStretch, .22f);
+	ImGui::TableSetupColumn(Text("type"), ImGuiTableColumnFlags_WidthStretch, .12f);
+	ImGui::TableSetupColumn(Text("value"), ImGuiTableColumnFlags_WidthStretch, .26f);
+	ImGui::TableSetupColumn(Text("used in the template"), ImGuiTableColumnFlags_WidthStretch, .4f);
 	ImGui::TableHeadersRow();
 	m_values.resize(rows);
 	for (std::size_t row = 0; row < rows; ++row) {
 		ImGui::PushID(static_cast<int>(row));
-		drawParameter(info, row);
+		drawParameter(document, info, row);
 		ImGui::PopID();
 	}
 	ImGui::EndTable();
 }
 
-void PrefabView::drawParameter(TemplateInfo const &info, std::size_t const row) {
+void PrefabView::drawParameter(Document const &document, TemplateInfo const &info, std::size_t const row) {
 	world_source_prefab::Declaration declared;
 	if (m_instanceBody.has_value()) {
 		auto const &declarations{m_instanceBody->parameters};
@@ -589,30 +607,30 @@ void PrefabView::drawParameter(TemplateInfo const &info, std::size_t const row) 
 	ImGui::TextColored(SlotColour(), "(p%zu)", row + 1);
 	ImGui::SameLine();
 	if (declared.name.empty())
-		ImGui::TextDisabled("(no name)");
+		ImGui::TextDisabled("%s", Text("no name"));
 	else
 		ImGui::TextUnformatted(declared.name.c_str());
 	ImGui::TableSetColumnIndex(1);
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextUnformatted(std::string{world_source_prefab_records::TypeName(declared.type)}.c_str());
+	ImGui::TextUnformatted(typeText(declared.type).c_str());
 	ImGui::TableSetColumnIndex(2);
 	ImGui::SetNextItemWidth(-FLT_MIN);
-	auto const hint{declared.fallback.has_value() ? std::format("{} (for none)", *declared.fallback) : std::string{}};
+	auto const hint{declared.fallback.has_value() ? Format("{} (default)", *declared.fallback) : std::string{}};
 	InputTextHint("##value", hint.c_str(), m_values[row], ImGuiInputTextFlags_None);
 	ImGui::TableSetColumnIndex(3);
 	if (row < info.parameters.size() && false == info.parameters[row].uses.empty()) {
-		drawParameterUses(info.parameters[row].uses);
+		drawParameterUses(document, info.parameters[row].uses);
 		return;
 	}
 	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("%s", info.definition.has_value() ? "not used by the template" : "?");
+	ImGui::TextDisabled("%s", info.definition.has_value() ? Text("not used by the template") : "?");
 }
 
 void PrefabView::drawPreviewText(Area const &area) {
 	BeginIsland("previewtext", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading("The template with these values", "Expanded text");
-	ImGui::Checkbox("Expanded text", &m_showText);
-	Describe("Expanded text", "Shows the text the template expands to with the values, in place of its records.");
+	Heading(Text("What these values make"), Text("The text the game reads"));
+	Tick("Show as text", m_showText);
+	Describe("Show as text", showAsTextDescription);
 	PushMono();
 	InputMultiline("##expanded", m_expanded, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y}, ImGuiInputTextFlags_ReadOnly);
 	ImGui::PopFont();
@@ -622,19 +640,19 @@ void PrefabView::drawPreviewText(Area const &area) {
 void PrefabView::drawPreview(Area const &area) {
 	auto const [list, form]{SplitColumns("##previewsplit", area, m_recordsShare, Scaled(200.f))};
 	BeginIsland("previewlist", list, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading("Records made with these values", std::format("{}", m_preview.size()));
-	ImGui::Checkbox("Expanded text", &m_showText);
-	Describe("Expanded text", "Shows the text the template expands to with the values, in place of its records.");
+	Heading(Text("What these values make"), Format("objects: {}", m_preview.size()));
+	Tick("Show as text", m_showText);
+	Describe("Show as text", showAsTextDescription);
 	BeginRows("rows");
 	drawRecordRows(m_preview.size(), [this](std::size_t const row) -> world_source_record::Record const & { return m_preview[row]; }, m_previewRecord);
 	if (m_preview.empty())
-		Wrapped(QuietColour(), "None: the template has no statements of a type of records.");
+		Wrapped(QuietColour(), Text("No objects to show: the template holds other things, which you see with Show as text."));
 	EndRows();
 	EndIsland();
 	BeginIsland("previewrecord", form);
 	if (m_previewRecord < m_preview.size()) {
 		auto shown{m_preview[m_previewRecord]};
-		Heading(std::format("{}, only to read", RecordKind(shown)), RecordName(shown));
+		Heading(Format("{}, only to read", KindHeading(shown)), RecordName(shown));
 		// only to read, but still readable
 		ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, .85f);
 		ImGui::BeginDisabled();
@@ -643,7 +661,7 @@ void PrefabView::drawPreview(Area const &area) {
 		ImGui::PopStyleVar();
 	}
 	else
-		Heading("Record", "No record is selected");
+		Heading(Text("Object"), Text("Choose an object from the list"));
 	EndIsland();
 }
 

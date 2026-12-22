@@ -16,10 +16,14 @@ http://mozilla.org/MPL/2.0/.
 
 #include "application/uidescription.h"
 #include "application/uistyle.h"
+#include "tools/package/packagetexts.h"
 
 namespace package_tool {
 
 namespace {
+
+// of the reach the shadows have in the editor: the islands lie closer to each other here than there, over no picture
+constexpr float shadowReach{.45f};
 
 Look &currentLook() {
 	static Look look; // NOSONAR: the look of the frame, touched by the thread of the window only
@@ -32,6 +36,11 @@ ImVec4 toned(int const onDark, int const onLight) {
 
 bool isLetterStart(char const byte) {
 	return (static_cast<unsigned char>(byte) & 0xC0U) != 0x80U;
+}
+
+// a label in the language shown, its identity the English one
+std::string labelled(char const *label) {
+	return std::format("{}###{}", Text(label), label);
 }
 
 // the bar between two parts, dragged along the axis (0: x, 1: y): a short grip which lights up under the cursor
@@ -69,9 +78,9 @@ void drawRow(ImVec2 const position, float const width, Row const &row) {
 	auto const left{position.x + pad + row.indent};
 	auto right{position.x + width - pad};
 	if (false == row.detail.empty()) {
-		// the detail has the room the text leaves, and a third of the row at the least
+		// the detail has the room the text leaves, and a fifth of the row at the least
 		auto const textWidth{ImGui::CalcTextSize(row.text.c_str()).x};
-		auto const room{std::max((right - left) * .33f, right - left - textWidth - 2.f * pad)};
+		auto const room{std::max((right - left) * .2f, right - left - textWidth - 2.f * pad)};
 		auto const detailWidth{std::min(ImGui::CalcTextSize(row.detail.c_str()).x, room)};
 		ImVec2 const at{right - detailWidth, y};
 		ImGui::PushStyleColor(ImGuiCol_Text, QuietColour());
@@ -102,6 +111,7 @@ void rowTooltip(Row const &row, float const width) {
 
 void ApplyLook(Look const &look, int const accent) {
 	currentLook() = look;
+	ShowPolish(look.Polish());
 	ui_style::SetGeometry(true, look.scale);
 	ui_style::SetColours(look.Dark() ? ui_style::dark : ui_style::light, accent, 1.f);
 }
@@ -153,7 +163,7 @@ void BeginIsland(char const *id, Area const &area, ImGuiWindowFlags const flags)
 	auto const rounding{style.WindowRounding};
 	// a size of 0 is the room left to imgui
 	ImVec2 const size{std::max(area.size.x, 1.f), std::max(area.size.y, 1.f)};
-	ui_style::DrawShadow(*ImGui::GetWindowDrawList(), area.min, size, rounding, CurrentLook().scale, CurrentLook().Dark());
+	ui_style::DrawShadow(*ImGui::GetWindowDrawList(), area.min, size, rounding, CurrentLook().scale * shadowReach, CurrentLook().Dark());
 	ImGui::SetCursorScreenPos(area.min);
 	ImGui::PushStyleColor(ImGuiCol_ChildBg, style.Colors[ImGuiCol_WindowBg]);
 	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, rounding);
@@ -167,42 +177,55 @@ void EndIsland() {
 	ImGui::EndChild();
 }
 
-void Heading(std::string const &kind, std::string const &name, float const room) {
+void Heading(std::string const &kind, std::string const &name, std::string const &more, float const room) {
 	auto *const bold{CurrentLook().bold};
 	auto const width{ImGui::GetContentRegionAvail().x - room};
+	auto const shownKind{CutMiddle(kind, width)};
 	if (bold != nullptr)
 		ImGui::PushFont(bold);
 	auto const shown{CutMiddle(name, width)};
 	if (bold != nullptr)
 		ImGui::PopFont();
 	ImGui::BeginGroup();
-	ui_style::IslandHeading(kind.c_str(), shown.c_str(), bold);
+	ui_style::IslandHeading(shownKind.c_str(), shown.c_str(), bold);
 	ImGui::EndGroup();
-	if (shown != name && ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", name.c_str());
+	if (false == ImGui::IsItemHovered() || (shown == name && shownKind == kind && more.empty()))
+		return;
+	ImGui::SetTooltip("%s\n%s%s%s", kind.c_str(), name.c_str(), more.empty() ? "" : "\n", more.c_str());
 }
 
-void HeadingWithButtons(std::string const &kind, std::string const &name, std::span<char const *const> const labels, std::function<void()> const &buttons) {
+void HeadingWithButtons(std::string const &kind, std::string const &name, std::string const &more, std::span<char const *const> const labels, std::function<void()> const &buttons) {
 	auto const &style{ImGui::GetStyle()};
 	auto width{0.f};
 	for (auto const *const label : labels)
-		width += ImGui::CalcTextSize(label, nullptr, true).x + 2.f * style.FramePadding.x + style.ItemSpacing.x;
+		width += ImGui::CalcTextSize(Text(label)).x + 2.f * style.FramePadding.x + style.ItemSpacing.x;
 	auto const top{ImGui::GetCursorPos()};
 	auto const right{top.x + ImGui::GetContentRegionAvail().x};
-	Heading(kind, name, width);
+	// too narrow for both in a row: the buttons go under the name
+	auto const beside{width < (right - top.x) * .65f};
+	Heading(kind, name, more, beside ? width : 0.f);
 	auto const below{ImGui::GetCursorPos()};
-	ImGui::SetCursorPos({std::max(top.x, right - width + style.ItemSpacing.x), top.y});
+	if (beside)
+		ImGui::SetCursorPos({right - width + style.ItemSpacing.x, top.y});
 	buttons();
-	ImGui::SetCursorPos(below);
+	if (beside)
+		ImGui::SetCursorPos(below);
+}
+
+void EmptyState(std::string const &kind, std::string const &name, std::string const &text) {
+	Heading(kind, name);
+	ImGui::PushStyleColor(ImGuiCol_Text, QuietColour());
+	ImGui::TextWrapped("%s", text.c_str());
+	ImGui::PopStyleColor();
 }
 
 void SmallHeading(std::string const &text) {
-	ImGui::Dummy(ImVec2{1.f, Scaled(4.f)});
+	ImGui::Dummy(ImVec2{1.f, Scaled(6.f)});
 	ImGui::TextDisabled("%s", text.c_str());
 }
 
 std::string CountText(std::size_t const shown, std::size_t const all) {
-	return shown == all ? std::format("{}", all) : std::format("{} of {}", shown, all);
+	return shown == all ? std::format("{}", all) : Format("{} of {}", shown, all);
 }
 
 std::string CutMiddle(std::string_view const text, float const width, std::function<float(std::string_view)> const &measure) {
@@ -249,7 +272,7 @@ void Wrapped(ImVec4 const &colour, std::string const &text) {
 
 void BeginRows(char const *id, float const height) {
 	ImGui::BeginChild(id, ImVec2{0.f, height});
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ImGui::GetStyle().ItemSpacing.x, Scaled(1.f)});
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2{ImGui::GetStyle().ItemSpacing.x, std::round(Scaled(1.f))});
 }
 
 void EndRows() {
@@ -257,8 +280,19 @@ void EndRows() {
 	ImGui::EndChild();
 }
 
-void ScrollToRow(std::ptrdiff_t const row) {
-	ImGui::SetScrollY(std::max(0.f, static_cast<float>(row) * (RowHeight() + ImGui::GetStyle().ItemSpacing.y) - ImGui::GetWindowHeight() * .3f));
+void DrawRows(std::size_t const count, std::optional<std::size_t> const scrollTo, std::function<void(std::size_t)> const &row) {
+	ImGuiListClipper clipper;
+	// the height given, a whole number: measured on the first row it would be off by a part of a pixel, and thousands of rows by many
+	clipper.Begin(static_cast<int>(count), RowHeight() + ImGui::GetStyle().ItemSpacing.y);
+	if (scrollTo.has_value())
+		clipper.IncludeItemByIndex(static_cast<int>(*scrollTo));
+	while (clipper.Step()) {
+		for (auto place{clipper.DisplayStart}; place < clipper.DisplayEnd; ++place) {
+			row(static_cast<std::size_t>(place));
+			if (scrollTo == static_cast<std::size_t>(place))
+				ImGui::SetScrollHereY(.35f);
+		}
+	}
 }
 
 float RowHeight() {
@@ -289,29 +323,44 @@ void PlainRow(Row const &row) {
 	rowTooltip(row, width);
 }
 
-void Describe(char const *title, char const *description) {
-	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-		ImGui::SetTooltip("%s", title);
-	ui::rest_description(description, title, CurrentLook().bold);
+void Describe(char const *title, char const *description, char const *blocked) {
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+		if (blocked != nullptr)
+			ImGui::SetTooltip("%s\n%s", Text(title), Text(blocked));
+		else
+			ImGui::SetTooltip("%s", Text(title));
+	}
+	auto const text{blocked == nullptr ? std::string{Text(description)} : std::format("{}\n\n{}", Text(description), Text(blocked))};
+	ui::rest_description(text, Text(title), CurrentLook().bold);
+}
+
+bool PlainButton(char const *label) {
+	return ImGui::Button(labelled(label).c_str());
 }
 
 bool MainButton(char const *label, bool const ready) {
 	if (false == ready)
-		return ImGui::Button(label);
+		return PlainButton(label);
 	auto const accent{ImGui::GetStyleColorVec4(ImGuiCol_SliderGrab)};
 	ImGui::PushStyleColor(ImGuiCol_Button, accent);
 	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4{accent.x, accent.y, accent.z, .85f});
 	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4{accent.x, accent.y, accent.z, .7f});
 	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.f, 1.f, 1.f, 1.f});
-	auto const clicked{ImGui::Button(label)};
+	auto const clicked{PlainButton(label)};
 	ImGui::PopStyleColor(4);
 	return clicked;
+}
+
+void Tick(char const *label, bool &ticked) {
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{Scaled(3.f), Scaled(3.f)});
+	ImGui::Checkbox(labelled(label).c_str(), &ticked);
+	ImGui::PopStyleVar();
 }
 
 bool QuietButton(char const *label) {
 	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{0.f, 0.f, 0.f, 0.f});
 	ImGui::PushStyleColor(ImGuiCol_Text, QuietColour());
-	auto const clicked{ImGui::Button(label)};
+	auto const clicked{PlainButton(label)};
 	ImGui::PopStyleColor(2);
 	return clicked;
 }
@@ -325,7 +374,7 @@ std::size_t Segments(std::span<char const *const> const labels, std::size_t chos
 			ImGui::SameLine(0.f, gap);
 		if (index == before)
 			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
-		if (ImGui::Button(labels[index], ImVec2{width, 0.f}))
+		if (ImGui::Button(labelled(labels[index]).c_str(), ImVec2{width, 0.f}))
 			chosen = index;
 		if (index == before)
 			ImGui::PopStyleColor();

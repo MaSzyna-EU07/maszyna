@@ -16,12 +16,14 @@ http://mozilla.org/MPL/2.0/.
 #include <cfloat>
 #include <cmath>
 #include <format>
+#include <sstream>
 #include <utility>
 
 #include "application/uistyle.h"
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
 #include "tools/package/packageprofileview.h"
+#include "tools/package/packagetexts.h"
 
 namespace package_tool {
 
@@ -39,6 +41,27 @@ constexpr ImVec4 lightBackdrop{.894f, .910f, .933f, 1.f};
 
 char lower(char const letter) {
 	return static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
+}
+
+// a node of the tree as a row: the name of the file a run is of, without its folder, and the number of the run; all of it in the tooltip
+Row nodeRow(Node const &node) {
+	Row row{.text = Message(node.label), .tooltip = Message(node.label)};
+	constexpr std::string_view gap{"  "};
+	auto const size{node.label.rfind(std::string{gap} + "(")};
+	if (size == std::string::npos)
+		return row;
+	auto const name{node.label.substr(0, size)};
+	if (node.type == NodeType::regionFile) {
+		row.text = name;
+		return row;
+	}
+	auto const at{name.find(gap)};
+	if (node.type != NodeType::run || at == std::string::npos)
+		return row;
+	auto const path{name.substr(at + gap.size())};
+	row.text = Text(path.substr(path.find_last_of('/') + 1));
+	row.detail = Message(name.substr(0, at));
+	return row;
 }
 
 // the triangle of a region file, folded or open, in the row drawn last, ahead of its label
@@ -77,7 +100,8 @@ ImU32 capsuleTextColour(CapsuleItem const &item, bool const hovered) {
 bool drawCapsuleItem(CapsuleItem const &item, float const height) {
 	auto const pad{Scaled(12.f)};
 	auto const picture{item.accent >= 0 || item.arrow ? Scaled(16.f) : 0.f};
-	auto const textWidth{ImGui::CalcTextSize(item.label).x};
+	auto const *const label{Text(item.label)};
+	auto const textWidth{ImGui::CalcTextSize(label).x};
 	auto const keyWidth{item.key == nullptr ? 0.f : Scaled(7.f) + ui_style::KeyCapWidth(item.key, CurrentLook().scale)};
 	ImVec2 const size{2.f * pad + picture + textWidth + keyWidth, height};
 	auto const position{ImGui::GetCursorScreenPos()};
@@ -98,7 +122,7 @@ bool drawCapsuleItem(CapsuleItem const &item, float const height) {
 	else if (item.accent >= 0)
 		list.AddCircleFilled({x + Scaled(4.f), middle}, Scaled(3.5f), item.chosen ? white : accent);
 	x += picture;
-	list.AddText({x, std::round(middle - ImGui::GetFontSize() * .5f)}, colour, item.label);
+	list.AddText({x, std::round(middle - ImGui::GetFontSize() * .5f)}, colour, label);
 	if (item.key != nullptr)
 		ui_style::DrawKeyCap(list, {x + textWidth + Scaled(7.f), middle}, item.key, colour, CurrentLook().scale);
 	return clicked;
@@ -113,13 +137,30 @@ void drawCapsuleLine(float const height) {
 	ImGui::SameLine(0.f, Scaled(6.f));
 }
 
-constexpr char const *saveDescription{"Writes the edits into the files they are of. The first copies of this session of the files replaced are kept: of a package beside its folder (.backup), of another "
-                                      "file beside it (.bak). An edit in a form that isn't applied yet is not saved: the status line says so."};
-constexpr char const *revertDescription{"Drops every edit since the file was opened or saved last, in all the views."};
+constexpr char const *saveDescription{"Writes all your changes to the disk. A copy of each file as it was is kept, beside the folder of the package (.backup) or beside the file (.bak). Changes in a form which "
+                                      "you haven't applied yet aren't saved."};
+constexpr char const *revertDescription{"Drops all the changes made since the file was opened or saved, in every view."};
+constexpr char const *findDescription{"Looks for a word in the text shown, whatever the case of its letters."};
+constexpr char const *nextDescription{"Goes to the next place where the word is; after the last one to the first."};
+constexpr char const *previousDescription{"Goes to the place before; before the first one to the last."};
+constexpr char const *nothingChanged{"Nothing has been changed yet."};
 
 // the files whose events the view of the events shows: a package, a region file
 bool holdsEvents(Document const &document) {
 	return document.Kind() == FileKind::package || document.Kind() == FileKind::region;
+}
+
+// the text of the node; the description the tool makes of the file itself, line by line in the language of the window
+std::string shownText(Document const &document, Node const &node) {
+	auto text{document.NodeText(node)};
+	if (node.type != NodeType::header || false == PolishShown())
+		return text;
+	std::string shown;
+	std::istringstream lines{text};
+	std::string line;
+	while (std::getline(lines, line))
+		shown += Message(line) + "\n";
+	return shown;
 }
 
 } // namespace
@@ -133,10 +174,10 @@ struct Window::ViewInfo {
 
 std::span<Window::ViewInfo const> Window::views() {
 	static constexpr std::array<ViewInfo, 4> all{
-	    {{View::text, "Text", ui_style::blue, "The tree of the file: what the package says of itself, the files of its regions and their runs. The text of the run selected is searched and edited as it is."},
-	     {View::events, "Events", ui_style::orange, "The events of the package as the game reads them, with a filter. The statement of the event selected is edited as text and checked by the game's parser; what names it is listed beside it."},
-	     {View::records, "Records", ui_style::teal, "The statements which are records (events, memory cells and the others) as forms: a field for each value, checked as it is typed, with what the record names and who names it."},
-	     {View::prefabs, "Prefabs", ui_style::violet, "The instances of the templates with the values of their parameters and the records they make, and the definitions of the templates."}}};
+	    {{View::records, "Objects", ui_style::teal, "Everything this package describes field by field: events, memory cells, tracks and others. Choose one to change its fields, or add a new one."},
+	     {View::events, "Events", ui_style::orange, "All the events of this package. Choose one to change what it does and to see what sets it off, or add a new one."},
+	     {View::prefabs, "Prefabs", ui_style::violet, "Ready-made elements put into the scenery from templates (.inc), such as a level crossing or a signal. Change the values of one, or the template they are all made from."},
+	     {View::text, "File contents", ui_style::blue, "What the file is made of, for the curious and for repairs: its header, its regions and the text the game reads of each part. For everyday changes use the other views."}}};
 	return all;
 }
 
@@ -150,17 +191,18 @@ void Window::Open(std::filesystem::path const &path) {
 	m_document = std::move(next);
 	m_opened = true;
 	m_editing = false;
-	m_view = View::text;
+	m_view = holdsEvents(m_document) ? View::records : View::text;
 	m_eventView.Reset();
 	m_recordView.Reset();
 	m_prefabView.Reset();
+	m_profileView.Reset();
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	for (std::size_t node = 0; node < m_document.Nodes().size(); ++node) {
 		if (auto const &item{m_document.Nodes()[node]}; item.type == NodeType::regionFile)
 			m_expanded[node] = (m_document.Kind() == FileKind::region || m_document.Regions()[item.index].runs.size() <= unfoldedRuns) ? 1 : 0;
 	}
 	refreshVisible();
-	setStatus(m_document.ReadOnly().empty() ? std::string{"Opened."} : std::format("Read only: {}", m_document.ReadOnly()), false);
+	setStatus(m_document.ReadOnly().empty() ? std::string{"The file is open."} : std::format("Only to read: {}", m_document.ReadOnly()), false);
 	Select(m_document.FirstNode());
 }
 
@@ -172,7 +214,13 @@ void Window::showView(View const view) {
 	m_eventView.Reset();
 	m_recordView.Reset();
 	m_prefabView.Reset();
+	m_profileView.Reset();
 	refreshText();
+}
+
+void Window::ShowContents() {
+	if (m_view != View::text)
+		showView(View::text);
 }
 
 void Window::ShowEvents(bool const show) {
@@ -190,12 +238,20 @@ void Window::ShowPrefabs(bool const show) {
 std::string Window::pendingView() const {
 	using enum View;
 	if (m_view == events && m_eventView.Pending(m_document))
-		return "the statement in the view of the events isn't applied";
+		return "the changes of the event aren't applied";
 	if (m_view == records && m_recordView.Pending())
-		return "the record in the form isn't applied";
+		return "the changes of the object aren't applied";
 	if (m_view == prefabs && m_prefabView.Pending())
-		return "the values of the instance aren't applied";
+		return "the values of the prefab aren't applied";
 	return {};
+}
+
+std::string Window::saveBlocked() const {
+	if (auto const refused{m_document.RefusedEdit()}; false == refused.empty())
+		return Message(std::format("This change can't be taken: {}", refused));
+	if (auto const pending{pendingView()}; false == pending.empty())
+		return Message(std::format("{}. Apply or cancel them first.", pending));
+	return m_document.Dirty() ? std::string{} : std::string{Text(nothingChanged)};
 }
 
 void Window::ApplyEvent() {
@@ -226,7 +282,11 @@ void Window::refreshVisible() {
 }
 
 void Window::refreshText() {
-	m_text = m_document.Nodes().empty() ? std::string{} : m_document.NodeText(m_document.Nodes()[m_selected]);
+	// while the text is edited, as it is written: the document keeps the last one it could take
+	if (m_editing)
+		m_text = m_editBuffer;
+	else
+		m_text = m_document.Nodes().empty() ? std::string{} : shownText(m_document, m_document.Nodes()[m_selected]);
 	m_lineStarts.assign(1, 0);
 	for (std::size_t place = 0; place < m_text.size(); ++place) {
 		if (m_text[place] == '\n')
@@ -268,8 +328,35 @@ void Window::Search(std::string_view const text) {
 		goToMatch(0);
 }
 
+std::string Window::editBlocked(Node const &node) const {
+	if (node.type == NodeType::run && m_document.HoldsRecords())
+		return "This package keeps objects, and this text is made of them: change it under Objects or Events.";
+	return m_document.NodeReadOnly(node);
+}
+
+bool Window::SearchEverywhere() {
+	std::string query;
+	std::ranges::transform(m_query, std::back_inserter(query), lower);
+	auto const &nodes{m_document.Nodes()};
+	if (query.empty() || nodes.empty())
+		return false;
+	// each part after the one shown, round to it again; a region file is the parts under it
+	for (std::size_t step = 1; step <= nodes.size(); ++step) {
+		auto const node{(m_selected + step) % nodes.size()};
+		if (nodes[node].type == NodeType::regionFile)
+			continue;
+		auto const text{m_document.NodeText(nodes[node])};
+		if (std::ranges::search(text, query, {}, lower).empty())
+			continue;
+		Select(node);
+		goToMatch(0);
+		return true;
+	}
+	return false;
+}
+
 void Window::BeginEdit() {
-	if (false == m_opened || false == m_document.NodeReadOnly(m_document.Nodes()[m_selected]).empty())
+	if (false == m_opened || false == editBlocked(m_document.Nodes()[m_selected]).empty())
 		return;
 	m_editing = true;
 	m_editBuffer = m_text;
@@ -303,7 +390,7 @@ void Window::goToMatch(std::size_t const match) {
 
 void Window::save() {
 	if (auto const pending{pendingView()}; false == pending.empty()) {
-		setStatus(std::format("Not saved: {}: apply it or cancel it first.", pending), true);
+		setStatus(std::format("Not saved: {}. Apply or cancel them first.", pending), true);
 		return;
 	}
 	if (false == m_document.Dirty())
@@ -319,6 +406,7 @@ void Window::save() {
 	m_eventView.Reset();
 	m_recordView.Reset();
 	m_prefabView.Reset();
+	m_profileView.Reset();
 	if (m_document.Nodes().empty()) {
 		m_opened = false;
 		setStatus("Saved, but the file can't be shown again.", true);
@@ -327,13 +415,14 @@ void Window::save() {
 	refreshVisible();
 	Select(std::min(selected, m_document.Nodes().size() - 1));
 	if (false == m_document.ReadOnly().empty()) {
-		setStatus(std::format("Saved. Read only now: {}", m_document.ReadOnly()), true);
+		setStatus(std::format("Saved. Only to read from now on: {}", m_document.ReadOnly()), true);
 		return;
 	}
-	auto status{std::format("Saved. The first copies of this session of the files replaced are kept {}.", m_document.Kind() == FileKind::package ? "beside the folder of the package (.backup)" : "beside the file (.bak)")};
+	std::string const status{m_document.Kind() == FileKind::package ? "Saved. The files as they were are kept beside the folder of the package (.backup)." : "Saved. The file as it was is kept beside it (.bak)."};
 	if (m_document.MapFilesThere())
-		status += " The files of its map are there: a compile of the scenario makes the package anew from them, without this edit.";
-	setStatus(std::move(status), false);
+		setStatus(std::format("{} The map files of this package are there too: when the game compiles them again, this change is lost.", status), false);
+	else
+		setStatus(status, false);
 }
 
 void Window::revert() {
@@ -341,9 +430,10 @@ void Window::revert() {
 	m_eventView.Reset();
 	m_recordView.Reset();
 	m_prefabView.Reset();
+	m_profileView.Reset();
 	m_editing = false;
 	refreshText();
-	setStatus("The edits are dropped.", false);
+	setStatus("The changes are dropped.", false);
 }
 
 void Window::RequestOpen(std::filesystem::path const &path) {
@@ -367,14 +457,18 @@ void Window::shortcuts() {
 	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_S, false))
 		save();
 	if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
-		m_focusSearch = true;
+		m_focusSearch = m_view == View::text;
 	if (ImGui::IsKeyPressed(ImGuiKey_F3, false))
 		goToMatch(io.KeyShift ? m_match + m_matches.size() - 1 : m_match + 1);
 }
 
 void Window::Draw() {
 	auto const &shown{views()[static_cast<std::size_t>(m_view)]};
+	auto const polish{PolishShown()};
 	ApplyLook(m_look, shown.accent.On(m_look.Dark()));
+	// the description of a file is made in the language it was shown in
+	if (polish != PolishShown() && m_opened && false == m_editing)
+		refreshText();
 	drawMenu();
 	auto const *const viewport{ImGui::GetMainViewport()};
 	ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -405,9 +499,7 @@ void Window::Draw() {
 void Window::drawView(Area const &area) {
 	if (false == m_opened) {
 		BeginIsland("nofile", area);
-		Heading("eu07-package", "No file is open");
-		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario), or open one "
-		                   "with eu07-package <file>.");
+		EmptyState("eu07-package", Text("No file is open"), Text("Drag a .eu07 file of a scenery here, or open one with this program: package.eu07 holds a part of the scenery, its events, tracks and prefabs."));
 		EndIsland();
 		return;
 	}
@@ -426,51 +518,72 @@ void Window::drawView(Area const &area) {
 	}
 	auto const [tree, pane]{SplitColumns("##textsplit", area, m_treeShare, Scaled(240.f))};
 	drawTree(tree);
-	drawTextPane(pane);
+	if (false == profileShown()) {
+		drawTextPane(pane);
+		return;
+	}
+	if (m_editing) {
+		drawTextPane(m_profileView.DrawOverText(m_editBuffer, pane));
+		return;
+	}
+	Report(m_profileView.Draw(m_document, m_document.Nodes()[m_selected], pane));
+	if (m_profileView.TextAsked()) {
+		refreshText();
+		BeginEdit();
+	}
+}
+
+bool Window::profileShown() const {
+	return m_document.Kind() == FileKind::railProfile && m_selected < m_document.Nodes().size() && m_document.Nodes()[m_selected].type == NodeType::file;
 }
 
 void Window::drawMenu() {
 	if (false == ImGui::BeginMainMenuBar())
 		return;
-	if (ImGui::BeginMenu("File")) {
-		if (ImGui::MenuItem("Save", "Ctrl+S", false, m_document.Dirty()))
+	auto const *const blocked{m_document.Dirty() ? nullptr : nothingChanged};
+	auto const unsavable{saveBlocked()};
+	if (ImGui::BeginMenu(Text("File"))) {
+		if (ImGui::MenuItem(Text("Save"), "Ctrl+S", false, unsavable.empty()))
 			save();
-		Describe("Save  [Ctrl+S]", saveDescription);
-		if (ImGui::MenuItem("Revert", nullptr, false, m_document.Dirty()))
+		Describe("Save", saveDescription, unsavable.empty() ? nullptr : unsavable.c_str());
+		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, m_document.Dirty()))
 			revert();
-		Describe("Revert", revertDescription);
+		Describe("Undo all changes", revertDescription, blocked);
 		ImGui::EndMenu();
 	}
 	drawViewMenu();
 	drawPaletteMenu();
+	drawLanguageMenu();
 	ImGui::EndMainMenuBar();
 }
 
 void Window::drawViewMenu() {
-	if (false == ImGui::BeginMenu("View"))
+	if (false == ImGui::BeginMenu(Text("View")))
 		return;
 	auto const several{m_opened && holdsEvents(m_document)};
 	for (auto const &each : views()) {
-		if (ImGui::MenuItem(each.name, nullptr, m_view == each.view, several))
+		if (ImGui::MenuItem(Text(each.name), nullptr, m_view == each.view, several))
 			showView(each.view);
-		Describe(each.name, each.description);
+		Describe(each.name, each.description, several ? nullptr : "This file holds text alone: the other views are for a package.");
 	}
 	ImGui::Separator();
 	auto const text{m_opened && m_view == View::text};
-	if (ImGui::MenuItem("Find in the text", "Ctrl+F", false, text))
+	auto const *const blocked{text ? nullptr : "Works in the view File contents."};
+	if (ImGui::MenuItem(Text("Find"), "Ctrl+F", false, text))
 		m_focusSearch = true;
-	Describe("Find in the text  [Ctrl+F]", "Goes to the search over the text of the node selected. The places found are counted, whatever the case of their letters.");
-	if (ImGui::MenuItem("Next place", "F3", false, text && false == m_matches.empty()))
+	Describe("Find", findDescription, blocked);
+	auto const found{text && false == m_matches.empty()};
+	if (ImGui::MenuItem(Text("Next found"), "F3", false, found))
 		goToMatch(m_match + 1);
-	Describe("Next place  [F3]", "Goes to the next place of the text looked for; after the last one to the first.");
-	if (ImGui::MenuItem("Previous place", "Shift+F3", false, text && false == m_matches.empty()))
+	Describe("Next found", nextDescription, found ? nullptr : "Look for something in the view File contents first.");
+	if (ImGui::MenuItem(Text("Previous found"), "Shift+F3", false, found))
 		goToMatch(m_match + m_matches.size() - 1);
-	Describe("Previous place  [Shift+F3]", "Goes to the place before of the text looked for; before the first one to the last.");
+	Describe("Previous found", previousDescription, found ? nullptr : "Look for something in the view File contents first.");
 	ImGui::EndMenu();
 }
 
 void Window::drawPaletteMenu() {
-	if (false == ImGui::BeginMenu("Colours"))
+	if (false == ImGui::BeginMenu(Text("Look")))
 		return;
 	struct Choice {
 		Palette palette;
@@ -478,14 +591,28 @@ void Window::drawPaletteMenu() {
 		char const *description;
 	};
 	constexpr std::array<Choice, 3> choices{
-	    {{Palette::asEditor, "As in the scenery editor", "The light or the dark palette, as chosen in the settings of the scenery editor; the dark one where the editor has its green or amber colours, or was never started."},
-	     {Palette::dark, "Dark", "The dark palette, whatever the scenery editor has."},
-	     {Palette::light, "Light", "The light palette, whatever the scenery editor has."}}};
+	    {{Palette::asEditor, "As in the scenery editor", "Light or dark, as you chose in the settings of the scenery editor. Dark where the editor has its older green or amber look."},
+	     {Palette::dark, "Dark", "Always dark, whatever the scenery editor has."},
+	     {Palette::light, "Light", "Always light, whatever the scenery editor has."}}};
 	for (auto const &choice : choices) {
-		if (ImGui::MenuItem(choice.name, nullptr, m_look.palette == choice.palette))
-			m_look.palette = choice.palette;
+		if (ImGui::MenuItem(Text(choice.name), nullptr, m_look.settings.palette == choice.palette))
+			m_look.settings.palette = choice.palette;
 		Describe(choice.name, choice.description);
 	}
+	ImGui::EndMenu();
+}
+
+void Window::drawLanguageMenu() {
+	if (false == ImGui::BeginMenu(Text("Language")))
+		return;
+	if (ImGui::MenuItem(Text("As in the game"), nullptr, m_look.settings.language == Language::asGame))
+		m_look.settings.language = Language::asGame;
+	Describe("As in the game", "The language set in the game, or the one of the system where the game isn't set up.");
+	// each in its own language, so that it is found whatever the window speaks
+	if (ImGui::MenuItem("Polski", nullptr, m_look.settings.language == Language::polish))
+		m_look.settings.language = Language::polish;
+	if (ImGui::MenuItem("English", nullptr, m_look.settings.language == Language::english))
+		m_look.settings.language = Language::english;
 	ImGui::EndMenu();
 }
 
@@ -509,7 +636,7 @@ void Window::drawCapsule(Area const &area) {
 void Window::drawCapsuleViews(float const height) {
 	auto next{m_view};
 	for (auto const &each : views()) {
-		if (each.view != View::text)
+		if (each.view != views().front().view)
 			ImGui::SameLine(0.f, Scaled(2.f));
 		CapsuleItem const item{.label = each.name, .accent = each.accent.On(m_look.Dark()), .chosen = m_view == each.view};
 		if (drawCapsuleItem(item, height))
@@ -523,19 +650,21 @@ void Window::drawCapsuleViews(float const height) {
 void Window::drawCapsuleActions(float const height) {
 	auto const dirty{m_document.Dirty()};
 	auto const accent{views()[static_cast<std::size_t>(m_view)].accent.On(m_look.Dark())};
-	if (drawCapsuleItem({.label = "Save", .key = "Ctrl+S", .accent = dirty ? accent : -1, .chosen = dirty, .enabled = dirty}, height))
+	auto const unsavable{saveBlocked()};
+	auto const ready{unsavable.empty()};
+	if (drawCapsuleItem({.label = "Save", .key = "Ctrl+S", .accent = ready ? accent : -1, .chosen = ready, .enabled = ready}, height))
 		save();
-	Describe("Save  [Ctrl+S]", saveDescription);
+	Describe("Save", saveDescription, ready ? nullptr : unsavable.c_str());
 	ImGui::SameLine(0.f, Scaled(2.f));
-	if (drawCapsuleItem({.label = "Revert", .enabled = dirty, .arrow = true}, height))
+	if (drawCapsuleItem({.label = "Undo all changes", .enabled = dirty, .arrow = true}, height))
 		revert();
-	Describe("Revert", revertDescription);
+	Describe("Undo all changes", revertDescription, dirty ? nullptr : nothingChanged);
 }
 
 void Window::drawFileName(float const height) const {
 	auto const path{PathText(m_document.Path())};
 	auto const readOnly{false == m_document.ReadOnly().empty()};
-	auto const *const mark{readOnly ? "read only" : "edited, not saved"};
+	auto const *const mark{Text(readOnly ? "only to read" : "not saved")};
 	auto const marked{readOnly || m_document.Dirty()};
 	auto const markWidth{marked ? ImGui::CalcTextSize(mark).x + Scaled(20.f) : 0.f};
 	auto const y{ImGui::GetCursorPosY() + std::round((height - ImGui::GetFontSize()) * .5f)};
@@ -550,33 +679,31 @@ void Window::drawFileName(float const height) const {
 	ImGui::SetCursorPos({right - markWidth + Scaled(12.f), y});
 	ImGui::TextColored(readOnly ? QuietColour() : WarningColour(), "%s", mark);
 	if (readOnly && ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", m_document.ReadOnly().c_str());
+		ImGui::SetTooltip("%s", Message(m_document.ReadOnly()).c_str());
 }
 
 void Window::drawTree(Area const &area) {
 	auto const &nodes{m_document.Nodes()};
 	BeginIsland("tree", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-	Heading("Contents", PathText(m_document.Path().filename()));
+	Heading(Text("Contents"), PathText(m_document.Path().filename()), PathText(m_document.Path()));
 	BeginRows("nodes");
 	// the node selected other than by a click (opening a region file, a test) is brought into view
-	if (m_scrollTreeToSelected) {
-		ScrollToRow(std::ranges::find(m_visible, m_selected) - m_visible.begin());
-		m_scrollTreeToSelected = false;
-	}
-	ImGuiListClipper clipper;
-	clipper.Begin(static_cast<int>(m_visible.size()));
-	std::size_t clicked{nodes.size()};
-	while (clipper.Step()) {
-		for (auto row{clipper.DisplayStart}; row < clipper.DisplayEnd; ++row) {
-			auto const index{m_visible[static_cast<std::size_t>(row)]};
-			auto const &node{nodes[index]};
-			Row shown{.text = node.label, .detail = m_document.Edited(node) ? "edited" : "", .indent = Scaled(14.f) * static_cast<float>(node.depth + 1)};
-			if (SelectableRow(static_cast<int>(index), shown, index == m_selected))
-				clicked = index;
-			if (node.type == NodeType::regionFile)
-				drawFold(m_expanded[index] != 0);
-		}
-	}
+	std::optional<std::size_t> scrollTo;
+	if (std::exchange(m_scrollTreeToSelected, false))
+		scrollTo = static_cast<std::size_t>(std::ranges::find(m_visible, m_selected) - m_visible.begin());
+	auto clicked{nodes.size()};
+	DrawRows(m_visible.size(), scrollTo, [this, &nodes, &clicked](std::size_t const row) {
+		auto const index{m_visible[row]};
+		auto const &node{nodes[index]};
+		auto shown{nodeRow(node)};
+		if (m_document.Edited(node))
+			shown.detail = Text("changed");
+		shown.indent = Scaled(14.f) * static_cast<float>(node.depth + 1);
+		if (SelectableRow(static_cast<int>(index), shown, index == m_selected))
+			clicked = index;
+		if (node.type == NodeType::regionFile)
+			drawFold(m_expanded[index] != 0);
+	});
 	EndRows();
 	EndIsland();
 	if (clicked == nodes.size())
@@ -595,27 +722,29 @@ void Window::drawTextPane(Area const &area) {
 	if (m_document.Nodes().empty())
 		return;
 	auto const &node{m_document.Nodes()[m_selected]};
-	auto const readOnly{m_document.NodeReadOnly(node)};
-	auto const kind{std::format("Text in {}{}", m_document.NodeIsCp1250(node) ? "Windows-1250" : "UTF-8", readOnly.empty() ? "" : ", read only")};
+	auto const readOnly{Message(editBlocked(node))};
+	auto const *const encoding{m_document.NodeIsCp1250(node) ? "Windows-1250" : "UTF-8"};
+	auto const kind{readOnly.empty() ? Format("Text ({})", encoding) : Format("Text ({}), only to read", encoding)};
 	BeginIsland("textpane", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	std::array<char const *, 1> const labels{m_editing ? "Done" : "Edit"};
-	HeadingWithButtons(kind, node.label, labels, [this, &labels, &readOnly]() {
+	HeadingWithButtons(kind, Message(node.label), {}, labels, [this, &labels, &readOnly]() {
 		ImGui::BeginDisabled(false == readOnly.empty());
 		if (MainButton(labels.front(), readOnly.empty())) {
-			if (m_editing)
+			if (m_editing) {
 				m_editing = false;
+				refreshText();
+			}
 			else
 				BeginEdit();
 		}
 		ImGui::EndDisabled();
-		if (readOnly.empty())
-			Describe(labels.front(), "Edits the text shown, as it is in the file. An edit is taken as it is typed and written with Save.");
-		else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", readOnly.c_str());
+		Describe(labels.front(), "Lets you change the text by hand. Each change counts as you type it; Save writes it to the disk.", readOnly.empty() ? nullptr : readOnly.c_str());
 	});
+	if (m_editing && profileShown()) {
+		if (auto const read{ReadProfileLines(m_editBuffer)}; false == read.fault.empty())
+			Wrapped(ErrorColour(), Format("Point {}, line {}: {}", read.point + 1, read.line, Message(read.fault)));
+	}
 	drawSearch();
-	if (m_document.Kind() == FileKind::railProfile && node.type == NodeType::file)
-		DrawRailProfile(m_document.ProfilePoints(), std::min(Scaled(260.f), ImGui::GetContentRegionAvail().y * .5f));
 	if (m_editing)
 		drawEditor();
 	else
@@ -629,39 +758,64 @@ void Window::drawSearch() {
 		ImGui::SetKeyboardFocusHere();
 		m_focusSearch = false;
 	}
-	if (InputTextHint("##search", "Search the text (Ctrl+F)", m_query, ImGuiInputTextFlags_EnterReturnsTrue))
-		goToMatch(m_match + 1);
+	auto everywhere{false};
+	if (InputTextHint("##search", Text("Find in this part (Ctrl+F)"), m_query, ImGuiInputTextFlags_EnterReturnsTrue)) {
+		if (m_matches.empty())
+			everywhere = true;
+		else
+			goToMatch(m_match + 1);
+	}
 	if (ImGui::IsItemEdited())
 		Search(m_query);
 	ImGui::SameLine();
 	if (ImGui::ArrowButton("##previous", ImGuiDir_Up))
 		goToMatch(m_match + m_matches.size() - 1);
-	Describe("Previous place  [Shift+F3]", "Goes to the place before of the text looked for; before the first one to the last.");
+	Describe("Previous found", previousDescription);
 	ImGui::SameLine();
 	if (ImGui::ArrowButton("##next", ImGuiDir_Down))
 		goToMatch(m_match + 1);
-	Describe("Next place  [F3]", "Goes to the next place of the text looked for; after the last one to the first.");
+	Describe("Next found", nextDescription);
 	ImGui::SameLine();
 	ImGui::AlignTextToFramePadding();
 	if (m_query.empty())
-		ImGui::TextDisabled("%zu lines", m_lineStarts.size());
+		ImGui::TextDisabled("%s", Format("lines: {}", m_lineStarts.size()).c_str());
 	else if (m_matches.empty())
-		ImGui::TextColored(WarningColour(), "not found");
+		ImGui::TextColored(WarningColour(), "%s", Text("not in this part"));
 	else
-		ImGui::Text("%zu of %zu%s", m_match + 1, m_matches.size(), m_matches.size() == matchLimit ? "+" : "");
+		ImGui::Text("%s%s", Format("{} of {}", m_match + 1, m_matches.size()).c_str(), m_matches.size() == matchLimit ? "+" : "");
+	// a file of one part has nowhere else to look
+	if (m_query.empty() || m_editing || m_document.Nodes().size() < 3)
+		return;
+	ImGui::SameLine();
+	if (PlainButton("Search everywhere"))
+		everywhere = true;
+	Describe("Search everywhere", "Goes to the next part of the file which has the word. Pressed again, it goes on to the one after.");
+	if (everywhere && false == SearchEverywhere())
+		setStatus(std::format("There is no \"{}\" anywhere in this file.", m_query), true);
 }
 
 void Window::drawEditor() {
 	PushMono();
 	auto const typed{InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, ImGui::GetContentRegionAvail().y}, ImGuiInputTextFlags_AllowTabInput)};
 	ImGui::PopFont();
-	if (typed) {
-		if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
-			setStatus(std::format("The edit isn't taken: {}", failure), true);
-		else
-			setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
-		refreshText();
-	}
+	if (typed)
+		takeEdit();
+}
+
+void Window::EditText(std::string_view const text) {
+	BeginEdit();
+	if (false == m_editing)
+		return;
+	m_editBuffer = text;
+	takeEdit();
+}
+
+void Window::takeEdit() {
+	if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
+		setStatus(std::format("This change can't be taken: {}", failure), true);
+	else
+		setStatus(m_document.Dirty() ? "Changed, not saved yet (Ctrl+S)." : "The same as on the disk.", false);
+	refreshText();
 }
 
 void Window::drawTextLines() {
@@ -700,24 +854,26 @@ void Window::drawStatus(Area const &area) const {
 		return;
 	// a caption as wide as its text, as the editor has at the bottom of its view
 	auto const pad{Scaled(12.f)};
-	auto const shown{CutMiddle(m_status, area.size.x - 2.f * pad)};
+	auto const status{Message(m_status)};
+	auto const shown{CutMiddle(status, area.size.x - 2.f * pad)};
 	auto &list{*ImGui::GetWindowDrawList()};
 	auto const width{ImGui::CalcTextSize(shown.c_str()).x + 2.f * pad};
 	list.AddRectFilled(area.min, {area.min.x + width, area.min.y + area.size.y}, ImGui::GetColorU32(ImGuiCol_WindowBg), area.size.y * .5f);
 	ImGui::SetCursorScreenPos({area.min.x + pad, area.min.y + std::round((area.size.y - ImGui::GetFontSize()) * .5f)});
 	ImGui::TextColored(m_statusError ? ErrorColour() : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s", shown.c_str());
-	if (shown != m_status && ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", m_status.c_str());
+	if (shown != status && ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", status.c_str());
 }
 
 void Window::drawCloseQuestion() {
+	auto const title{std::format("{}###notsaved", Text("Changes not saved"))};
 	if (m_askClose) {
-		ImGui::OpenPopup("Edits not saved");
+		ImGui::OpenPopup(title.c_str());
 		m_askClose = false;
 	}
-	if (false == ImGui::BeginPopupModal("Edits not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
-	ImGui::TextUnformatted(m_pendingOpen.has_value() ? "The file has edits that aren't saved. Save them before another file opens?" : "The file has edits that aren't saved.");
+	ImGui::TextUnformatted(Text(m_pendingOpen.has_value() ? "This file has changes you haven't saved. Save them before the other file opens?" : "This file has changes you haven't saved."));
 	ImGui::Spacing();
 	if (MainButton("Save", true)) {
 		save();
@@ -725,13 +881,13 @@ void Window::drawCloseQuestion() {
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Don't save")) {
+	if (PlainButton("Don't save")) {
 		m_document.Revert();
 		answerQuestion(true);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Cancel")) {
+	if (PlainButton("Cancel")) {
 		m_pendingOpen.reset();
 		ImGui::CloseCurrentPopup();
 	}

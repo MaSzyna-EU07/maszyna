@@ -110,8 +110,9 @@ std::optional<std::string> environment(char const *name) {
 }
 
 // the first of the files there as a font of the atlas, nullptr if none is; with the letters of the latin scripts of central europe
+// and the sign of the ohm
 ImFont *addFont(ImFontAtlas &atlas, std::vector<fs::path> const &candidates, float const size) {
-	static constexpr std::array<ImWchar, 13> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
+	static constexpr std::array<ImWchar, 15> ranges{0x0020, 0x017F, 0x02C7, 0x02DD, 0x03A9, 0x03A9, 0x2010, 0x203A, 0x20AC, 0x20AC, 0x2122, 0x2122, 0xFFFD, 0xFFFD, 0};
 	for (auto const &candidate : candidates) {
 		std::error_code error;
 		if (false == fs::is_regular_file(candidate, error))
@@ -149,14 +150,17 @@ void loadFonts(ImFontAtlas &atlas, fs::path const &program, package_tool::Look &
 	look.mono = addFont(atlas, fontFiles(program, "dejavusansmono.ttf", {"consola.ttf", "cour.ttf"}, "DejaVuSansMono.ttf"), size);
 }
 
-// the palette the window starts with: as a test asks (EU07_PACKAGE_COLOURS=dark or light, not kept), else the one chosen, which may
-// follow the editor's
-void choosePalette(package_tool::Look &look) {
+// the palette and the language the window starts with: as a test asks (EU07_PACKAGE_COLOURS=dark or light, EU07_PACKAGE_LANGUAGE=pl or
+// en, not kept), else as chosen, which may follow the editor and the game
+void chooseLook(package_tool::Look &look, fs::path const &program) {
 	look.editorPalette = package_tool::EditorPalette();
+	look.gamePolish = package_tool::GamePolish(program.parent_path());
+	if (auto const file{package_tool::SettingsFile()}; false == file.empty())
+		look.settings = package_tool::ReadSettings(file);
 	if (auto const asked{environment("EU07_PACKAGE_COLOURS")}; asked.has_value())
-		look.palette = *asked == "light" ? package_tool::Palette::light : package_tool::Palette::dark;
-	else if (auto const file{package_tool::SettingsFile()}; false == file.empty())
-		look.palette = package_tool::ReadPalette(file);
+		look.settings.palette = *asked == "light" ? package_tool::Palette::light : package_tool::Palette::dark;
+	if (auto const asked{environment("EU07_PACKAGE_LANGUAGE")}; asked.has_value())
+		look.settings.language = *asked == "pl" ? package_tool::Language::polish : package_tool::Language::english;
 }
 
 GLuint uploadFont(ImGuiIO &io) {
@@ -262,7 +266,7 @@ void prepareEventsScreenshot(package_tool::Window &window) {
 }
 
 // what a test asks of the view of the records before its screenshot: the view (and the type it shows: a name of a type, or all), its
-// filter, the record to select, its statement shown
+// filter, the record to select, its statement shown, its form scrolled down by some pixels
 void prepareRecordsScreenshot(package_tool::Window &window) {
 	auto const type{environment("EU07_PACKAGE_RECORDS")};
 	if (false == type.has_value())
@@ -277,6 +281,8 @@ void prepareRecordsScreenshot(package_tool::Window &window) {
 	if (environment("EU07_PACKAGE_RECORD_NEW").has_value())
 		view.BeginNew();
 	view.ShowStatement(environment("EU07_PACKAGE_RECORD_STATEMENT").has_value());
+	if (auto const pixels{environment("EU07_PACKAGE_RECORD_SCROLL")}; pixels.has_value())
+		view.ScrollForm(static_cast<float>(std::atoi(pixels->c_str())));
 }
 
 // what a test asks of the definitions of the view of the prefabs: the template whose definition is shown, the names of its
@@ -331,14 +337,23 @@ void preparePrefabsScreenshot(package_tool::Window &window) {
 	prepareDefinitionScreenshot(window);
 }
 
-// what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node
+// what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node, a text
+// for it, the point of a profile to choose
 void prepareScreenshot(package_tool::Window &window) {
+	if (environment("EU07_PACKAGE_SELECT").has_value() || environment("EU07_PACKAGE_SEARCH").has_value() || environment("EU07_PACKAGE_EDIT").has_value())
+		window.ShowContents();
 	if (auto const select{environment("EU07_PACKAGE_SELECT")}; select.has_value())
 		window.Select(window.FindNode(*select));
 	if (auto const search{environment("EU07_PACKAGE_SEARCH")}; search.has_value())
 		window.Search(*search);
+	if (environment("EU07_PACKAGE_SEARCH_EVERYWHERE").has_value())
+		window.SearchEverywhere();
 	if (environment("EU07_PACKAGE_EDIT").has_value())
 		window.BeginEdit();
+	if (auto const text{environment("EU07_PACKAGE_EDIT_TEXT")}; text.has_value())
+		window.EditText(*text);
+	if (auto const point{environment("EU07_PACKAGE_PROFILE_POINT")}; point.has_value())
+		window.Profile().Select(static_cast<std::size_t>(std::atoi(point->c_str())));
 	prepareEventsScreenshot(window);
 	prepareRecordsScreenshot(window);
 	preparePrefabsScreenshot(window);
@@ -403,7 +418,7 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 	io.IniFilename = nullptr;
 	io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
 	package_tool::Look look{.scale = scale};
-	choosePalette(look);
+	chooseLook(look, program);
 	loadFonts(*io.Fonts, program, look);
 	ImGui_ImplGlfw_InitForOpenGL(handle, true);
 	auto const font{uploadFont(io)};
@@ -434,10 +449,10 @@ int runWindow(std::optional<fs::path> const &file, fs::path const &program) {
 			feed(io, *pointer, frame);
 		ImGui::NewFrame();
 		window.Draw();
-		if (window.ChosenPalette() != look.palette) {
-			look.palette = window.ChosenPalette();
+		if (window.ChosenSettings() != look.settings) {
+			look.settings = window.ChosenSettings();
 			if (auto const kept{package_tool::SettingsFile()}; false == kept.empty())
-				package_tool::WritePalette(kept, look.palette);
+				package_tool::WriteSettings(kept, look.settings);
 		}
 		ImGui::Render();
 		auto width{0};

@@ -2028,8 +2028,9 @@ of files of their own:
   texture: the rail, then the blade of a switch) as a list of vertices. The game reads `models/tory/railprofile_<name>.txt` as
   before; the compile which writes the packages (`world.binary.standalone`) stores each profile it read from a text as a file of
   the binary form of its own kind (`ERPF`, the record of the points), `scenery/source/railprofiles/railprofile_<name>.eu07`, and a
-  profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as its points, a
-  line of five numbers each, edited and saved through the game's writer, with a preview of the outline of the rail and the blade.
+  profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as a table of
+  its points (or as text, a line of five numbers each), edited and saved through the game's writer, with a preview of the outline of
+  the rail and the blade in which the point chosen, and one with a fault, is marked.
 
 Check: unit tests (`test_world_source_track_records.cpp`): every kind of a track with every attribute, a span with every entry and
 the power sources made records whose statements the game reads the same, their refusals, the readers stopping at their end words,
@@ -2067,7 +2068,22 @@ it reads and writes exactly what the game does. It is built with the game on Win
   file (its name and text), a definition of a prefab in `source/prefabs` (its template, its parameters, statements and nested
   templates, read only), the index of a scenario, a package of the text form. A region file of version 6 shows its instance records
   as the include directives the game's reader gives back for them. The tree of the file on the left, the text of
-  what is selected on the right, with a search (Ctrl+F, F3). A text that isn't UTF-8 is shown as Windows-1250 and saved in it.
+  what is selected on the right, with a search in it (Ctrl+F, F3) and on through the other parts of the file. A text that isn't
+  UTF-8 is shown as Windows-1250 and saved in it. This is the view of any file but a package, and the last one of a package ("File
+  contents"), which opens with its records ("Objects"); then come its events and its prefabs. In a package which keeps records
+  (version 7) the text of a run is only to read: it is made of them.
+- **The look and the language**: the window is drawn in the look of the scenery editor, with the same code (`application/uistyle.h`:
+  its light and dark palettes, the sizes of its elements, the accents of its work modes; `application/uidescription.h`: what a tool
+  does, told when the cursor rests on it), light or dark as the editor has it (`eu07_editor.ini`) or as chosen in the menu of the
+  tool. The texts are English in the code and Polish by the entries of `lang/editor_pl.po` with the context `eu07-package`, between
+  the two marks of the tool there; that part is built into the program, which runs without a game folder too. The names, the helps
+  and the units of the fields of the records are looked up the same way, where they are drawn (the schemas stay in English), with
+  the keyword of the scenery beside them. The messages of the layers under the window come in English with their values in them,
+  and are shown by the entry they were made of (`package_tool::Message()`). The language is that of the game (`lang` of its
+  `eu07.ini`), of the system where there is none, or the one chosen; the command line stays in English. The choices are kept in
+  `eu07_package.ini` beside the settings of the editor. The unit tests fail for a text of the window, or a type, a form or a field
+  of the records, without a Polish entry (`test_package_texts.cpp`), and for a change of the look of the editor
+  (`test_ui_style.cpp`).
 - **Editing**: the text of a run, of a stored file and of the index, saved with Ctrl+S through the game's writer: a package by
   `world_source::write()` with the files of the regions edited only, the package file with no key, as the editor's patch leaves it,
   so that no split takes it over as the run it was made of (the key kept apart for its folder, `logic/<hash>.key`, goes too); its
@@ -2087,7 +2103,8 @@ it reads and writes exactly what the game does. It is built with the game on Win
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
-- **The events** (the box Events of the window, for a package or a region file): every event statement of the runs, with its
+- **The events** (the view Events, for a package or a region file; an event which is a record is edited in the form of the records
+  below, and as its text where it isn't one, or where asked in a package of a version before 7): every event statement of the runs, with its
   name, type and run, read by the game's own parser of the events (`make_event()` and `basic_event::deserialize()` of
   `world/Event.cpp`, linked into the program with stand-ins of what the events reach when they run, `tools/package/eventstubs.cpp`).
   A filter by the name, the type or a name an event refers to (its targets, the events a multiple sets off, the cell a copyvalues
@@ -2116,15 +2133,17 @@ it reads and writes exactly what the game does. It is built with the game on Win
   records with their slots; saved as a new definition into the store of the prefabs. "Where used" lists the instances of the
   template in the packages of the folder `source/` of the scenery (either name of it), and the instances of the package chosen (or
   all of them) are pointed to the new definition, an edit of their runs saved as any.
-- **The records** (the view Records, for a package or a region file): every statement of the runs of a type of records
+- **The records** (the view Objects, for a package or a region file): every statement of the runs of a type of records
   (`world_source_record::Types()`, whatever types the build has), made into its fields by the game's own reading as a load makes
   them (`Make()`), in any version of the package (the text of versions 3 to 6 too). A list of the records of a type or of all, with
   a filter by the name, the type or a name a record refers to; the record selected as a form built of the schema of its type alone,
   so a new type needs nothing of the tool: the form of the record (the type's forms, changed keeping the fields of the same name),
   each field by its kind (a text, a name, a number with its unit, range and help, an integer, a flag, a choice of its words), the
-  optional ones with a box for being there, the lists with buttons to add and take away, the groups as nodes, a list of vertices
-  as a table of a row a vertex and a column a number, and in each field which may hold one the slot of a prefab: a parameter
-  (`(pN)`) or a text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own.
+  optional ones with a button to add them, the lists with buttons to add and take away, a group of a few values as a row of a table,
+  one with a choice first as a row with what the choice takes (`UseOf()`), a place as a row of its three coordinates, a form with
+  larger groups in parts with headings, a list of vertices as a table of a row a vertex and a column a number, a fault of a field
+  under it (`CheckField()`); and in the definition of a prefab, in each field which may hold one, its slot: a parameter (`(pN)`) or a
+  text of words and parameters (`ev_(p1)_a`). The lead (the comments ahead of the statement) is a box of its own.
   The record is checked as it is typed (`Check()`: the kinds, the ranges, the choices, the values not optional, the statement read
   by the game to its end), with the names it refers to that no record, event or node of the package has (a warning: they may be in
   another package) and what names it: the records referring to it (selected with a click) and the nodes with its name among their

@@ -670,6 +670,7 @@ TEST_CASE("the window is drawn over each kind of file") {
 		window.Open(file);
 		REQUIRE(window.HasDocument());
 		CHECK(frame(window) > 0);
+		window.ShowContents();
 		for (std::size_t node = 0; node < window.CurrentDocument().Nodes().size(); ++node) {
 			window.Select(node);
 			CHECK(frame(window) > 0);

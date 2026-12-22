@@ -947,6 +947,24 @@ string(REGEX REPLACE "(................................)" "\\1\n" EDITOR_ICONS_H
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," EDITOR_ICONS_HEX "${EDITOR_ICONS_HEX}")
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/geninc/editor_icons_png.inc" CONTENT "${EDITOR_ICONS_HEX}\n")
 
+# the texts of eu07-package are built into it (tools/package/packagetexts.cpp), as it runs without a game folder beside it too: the part
+# of the translation of the editor between the two lines naming the tool, as the bytes of an array
+set(PACKAGE_TEXTS "${CMAKE_SOURCE_DIR}/lang/editor_pl.po")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PACKAGE_TEXTS}")
+file(READ "${PACKAGE_TEXTS}" PACKAGE_TEXTS_HEX HEX)
+string(HEX "# eu07-package: begin" PACKAGE_TEXTS_BEGIN)
+string(HEX "# eu07-package: end" PACKAGE_TEXTS_END)
+string(FIND "${PACKAGE_TEXTS_HEX}" "${PACKAGE_TEXTS_BEGIN}" PACKAGE_TEXTS_FROM)
+string(FIND "${PACKAGE_TEXTS_HEX}" "${PACKAGE_TEXTS_END}" PACKAGE_TEXTS_TO)
+if (PACKAGE_TEXTS_FROM LESS 0 OR PACKAGE_TEXTS_TO LESS PACKAGE_TEXTS_FROM)
+	message(FATAL_ERROR "lang/editor_pl.po has no texts of eu07-package between its two marks")
+endif()
+math(EXPR PACKAGE_TEXTS_SIZE "${PACKAGE_TEXTS_TO} - ${PACKAGE_TEXTS_FROM}")
+string(SUBSTRING "${PACKAGE_TEXTS_HEX}" ${PACKAGE_TEXTS_FROM} ${PACKAGE_TEXTS_SIZE} PACKAGE_TEXTS_HEX)
+string(REGEX REPLACE "(................................)" "\\1\n" PACKAGE_TEXTS_HEX "${PACKAGE_TEXTS_HEX}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PACKAGE_TEXTS_HEX "${PACKAGE_TEXTS_HEX}")
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/geninc/package_texts_pl.inc" CONTENT "${PACKAGE_TEXTS_HEX}\n")
+
 set (PREFIX "")
 set (SUFFIX "")
 
@@ -1848,6 +1866,7 @@ add_library(eu07_package_tool STATIC
 	# the look of the scenery editor (its palettes, the sizes of its elements), and the islands and the widgets of the window in it
 	"application/uistyle.cpp"
 	"tools/package/packagelook.cpp"
+	"tools/package/packagetexts.cpp"
 	"tools/package/packageui.cpp"
 	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
 	"tools/package/packageevents.cpp"

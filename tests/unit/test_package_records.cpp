@@ -400,3 +400,19 @@ TEST_CASE("the views of the records and of the prefabs are drawn, and edit throu
 	CHECK(frame(window) > 0);
 	ImGui::DestroyContext();
 }
+
+TEST_CASE("the texts of a template of Windows-1250 are shown in UTF-8 and written back as they were") {
+	world_source_prefab::Definition definition;
+	definition.bytes = "// zawieraj\xb9" "cego\nevent (p1)_a multiple 0 none endevent\n";
+	definition.parameters = 1;
+	auto const body{world_source_prefab_records::MakeBody(definition)};
+	auto shown{body};
+	REQUIRE(package_tool::ShowBody(shown));
+	CHECK(world_source_prefab_records::TemplateBytes(shown).find("zawieraj\xC4\x85" "cego") != std::string::npos);
+	auto written{shown};
+	REQUIRE(package_tool::Cp1250Body(written));
+	CHECK(written == body);
+	// a letter the encoding hasn't is told, not lost
+	shown.pieces.front().text += "\xCE\xA9";
+	CHECK_FALSE(package_tool::Cp1250Body(shown));
+}

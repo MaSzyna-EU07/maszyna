@@ -136,6 +136,15 @@ std::string wordAt(std::vector<Word> const &words, std::size_t const index) {
 	return index < words.size() ? words[index].text : std::string{};
 }
 
+// the word as the text has it, without the quotes the parser takes away; none past the end of the words
+std::string writtenAt(std::string_view const text, std::vector<Word> const &words, std::size_t const index) {
+	if (index >= words.size())
+		return {};
+	std::string written{text.substr(words[index].begin, words[index].end - words[index].begin)};
+	std::erase(written, '"');
+	return written;
+}
+
 // the event statement starting at the word: its name and type, and its end past the word endevent. without its endevent it ends with
 // the word ahead of the next statement starting a line (event, node), which isn't a part of it, or with the last word of the text.
 // returns the index of the word after it
@@ -220,12 +229,19 @@ void ScanText(std::string_view const text, std::vector<EventStatement> &events, 
 	auto const words{wordsOf(text)};
 	std::size_t index{0};
 	while (index < words.size()) {
-		if (words[index].text == "event")
-			index = readEvent(words, index, events);
-		else if (words[index].text == "node")
-			index = readNode(words, index, nodes);
-		else if (words[index].text == "include")
-			index = readInclude(words, index, nodes);
+		auto const first{index};
+		if (words[first].text == "event") {
+			index = readEvent(words, first, events);
+			events.back().written = writtenAt(text, words, first + 1);
+		}
+		else if (words[first].text == "node") {
+			index = readNode(words, first, nodes);
+			nodes.back().written = writtenAt(text, words, first + 3);
+		}
+		else if (words[first].text == "include") {
+			index = readInclude(words, first, nodes);
+			nodes.back().written = writtenAt(text, words, first + 1);
+		}
 		else
 			++index;
 	}
@@ -305,12 +321,12 @@ std::vector<EventCaller> EventIndex::Callers(std::string_view const name) const 
 	std::vector<EventCaller> callers;
 	for (auto const &entry : m_events) {
 		if (entry.check.refusal.empty() && std::ranges::find(entry.check.names, wanted) != entry.check.names.end())
-			callers.emplace_back(std::format("event {}", entry.statement.type), entry.statement.name, entry.source);
+			callers.emplace_back(std::format("event {}", entry.statement.type), entry.statement.written, entry.source);
 	}
 	for (auto const &[source, node] : m_nodes) {
 		if (node.name == wanted || std::ranges::find(node.words, wanted) == node.words.end())
 			continue;
-		callers.emplace_back(node.include ? std::string{"include"} : std::format("node {}", node.type), node.name, source);
+		callers.emplace_back(node.include ? std::string{"include"} : std::format("node {}", node.type), node.written, source);
 	}
 	return callers;
 }

@@ -72,6 +72,11 @@ std::string DirectiveText(std::string_view file, std::vector<std::string> const 
 std::string VariantFile(std::string_view file, std::uint64_t definition);
 std::string TemplateBase(std::string_view file);
 
+// the body of a template of Windows-1250 with its words and texts as the window shows them (UTF-8); whether it was of it. and back, for
+// the definition written: false if an edit has a character Windows-1250 hasn't
+bool ShowBody(world_source_prefab_records::Body &body);
+bool Cp1250Body(world_source_prefab_records::Body &body);
+
 // an instance of a template in a package of the folder of the sceneries
 struct UseEntry {
 	std::filesystem::path package;

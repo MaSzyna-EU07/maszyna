@@ -33,6 +33,8 @@ struct EventStatement {
 	std::string type;
 	std::size_t begin{0};
 	std::size_t end{0};
+	// its name as the text has it, the case of its letters kept
+	std::string written{};
 };
 
 // a node of a text, and the words of its statement (lower case) but the numbers with a fraction, which name what it refers to; or an include
@@ -42,6 +44,8 @@ struct NodeMention {
 	std::string type;
 	std::vector<std::string> words;
 	bool include{false};
+	// its name as the text has it, the case of its letters kept
+	std::string written{};
 };
 
 // what the game's parser makes of an event statement
@@ -64,7 +68,8 @@ struct EventEntry {
 	EventCheck check;
 };
 
-// what names an event: an event (a multiple setting it off), or a node naming it among its words (a track, a launcher, a cell)
+// what names an event: an event (a multiple setting it off), or a node naming it among its words (a track, a launcher, a cell); its
+// name as written
 struct EventCaller {
 	std::string kind;
 	std::string name;

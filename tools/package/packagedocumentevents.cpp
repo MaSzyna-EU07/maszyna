@@ -232,6 +232,9 @@ world_source_record::Record Document::ShownRecord(std::size_t const record) cons
 std::vector<std::string> Document::UnknownReferences(world_source_record::Record const &record) const {
 	std::vector<std::string> unknown;
 	for (auto const &[refers, name] : world_source_record::References(record)) {
+		// what no object of a package is: a circuit is there by its name alone, a profile is a file
+		if (refers == "isolated circuit" || refers == "rail profile")
+			continue;
 		auto const lower{world_source_record::Lowered(name)};
 		std::string cp1250;
 		if (auto const known{[this](std::string const &word) { return Records().Knows(word) || Events().Knows(word); }}; lower == "none" || known(lower) || (Utf8ToCp1250(lower, cp1250) && known(cp1250)))

@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagedocument.h"
-#include "tools/package/packageeventview.h"
 #include "tools/package/packageui.h"
 
 // the view of the prefabs of eu07-package's window, of the instances or of the definitions. the instances of the templates of the
@@ -62,8 +61,8 @@ private:
 	void drawMode();
 	void drawList(Document const &document, Area const &area);
 	std::optional<ViewStatus> drawInstance(Document &document, Area const &area);
-	void drawParameters(TemplateInfo const &info);
-	void drawParameter(TemplateInfo const &info, std::size_t row);
+	void drawParameters(Document const &document, TemplateInfo const &info);
+	void drawParameter(Document const &document, TemplateInfo const &info, std::size_t row);
 	void drawPreview(Area const &area);
 	void drawPreviewText(Area const &area);
 	void selectInstance(Document const &document, std::size_t instance);
@@ -104,6 +103,8 @@ private:
 	std::string m_template;
 	std::optional<world_source_prefab_records::Body> m_body;
 	world_source_prefab_records::Body m_originalBody;
+	// whether the template is of Windows-1250, its texts in the body in UTF-8 as the window shows them
+	bool m_cp1250{false};
 	std::size_t m_bodyRecord{0};
 	std::optional<std::uint64_t> m_saved;
 	std::optional<std::vector<UseEntry>> m_uses;

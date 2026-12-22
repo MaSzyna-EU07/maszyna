@@ -122,6 +122,9 @@ public:
 	std::vector<RegionEntry> const &Regions() const { return m_regions; }
 	// the node the file opened stands for: the file of a region opened in its package
 	std::size_t FirstNode() const { return m_firstNode; }
+	// whether the statements of the package are kept as records (version 7 on); false for the texts of the versions before and for the
+	// other files
+	bool HoldsRecords() const { return m_kind == FileKind::package && m_packageFile.version >= static_cast<int>(world_source_binary::record_version); }
 	// why the file is read only, empty if its texts can be edited (a package of a newer version, one which couldn't be read whole,
 	// a file the writer of this build doesn't write the same, ...)
 	std::string const &ReadOnly() const { return m_readOnly; }
@@ -140,6 +143,8 @@ public:
 	// edits not saved, an edit not taken (a character Windows-1250 hasn't) among them
 	bool Dirty() const { return false == m_runEdits.empty() || m_fileEdit.has_value() || false == m_refusedEdits.empty(); }
 	bool Edited(Node const &node) const;
+	// why an edit isn't taken, which a save waits for; empty where all are
+	std::string RefusedEdit() const { return m_refusedEdits.empty() ? std::string{} : m_refusedEdits.begin()->second; }
 	void Revert();
 	// writes the edits: the package through world_source::write() (the files of the regions edited and the package file, its key
 	// cleared as the editor's patch clears it), a stored file through world_source::StoreFile(), the index through scenario_index::
