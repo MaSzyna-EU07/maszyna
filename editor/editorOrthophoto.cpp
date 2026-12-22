@@ -1381,6 +1381,180 @@ bool editor_orthophoto::sampled_height(tile_key const &Own, double const X, doub
 	return true;
 }
 
+namespace
+{
+
+int constexpr samples{ground_grid + 1};
+
+// the heights of the points of a tile being gathered: rows north->south, columns west->east
+struct HeightGrid
+{
+	glm::dvec2 corner; // north-west
+	double step;
+	std::vector<float> heights = std::vector<float>(static_cast<std::size_t>(samples) * samples, no_height);
+
+	float &at(int const I, int const J) { return heights[static_cast<std::size_t>(J) * samples + I]; }
+	double x(int const I) const { return corner.x - I * step; }
+	double z(int const J) const { return corner.y - J * step; }
+	std::size_t missing() const { return std::ranges::count(heights, no_height); }
+	bool none() const { return missing() == heights.size(); }
+	void ask(editor_orthophoto::height_query const &Query);
+	void raise(editor_orthophoto::world_triangle const &Triangle);
+	void spread();
+};
+
+// the points the query answers
+void HeightGrid::ask(editor_orthophoto::height_query const &Query)
+{
+	for (int j = 0; j < samples; ++j)
+		for (int i = 0; i < samples; ++i)
+			if (double y; Query(x(i), z(j), y))
+				at(i, j) = static_cast<float>(y);
+}
+
+// heightfield samples under the (whole) triangle, the highest surface wins
+void HeightGrid::raise(editor_orthophoto::world_triangle const &Triangle)
+{
+	auto const &[a, b, c] {Triangle};
+	double const xlo = std::min({a.x, b.x, c.x});
+	double const xhi = std::max({a.x, b.x, c.x});
+	double const zlo = std::min({a.z, b.z, c.z});
+	double const zhi = std::max({a.z, b.z, c.z});
+	int const i0 = std::clamp(static_cast<int>(std::ceil((corner.x - xhi) / step)), 0, samples - 1);
+	int const i1 = std::clamp(static_cast<int>(std::floor((corner.x - xlo) / step)), 0, samples - 1);
+	int const j0 = std::clamp(static_cast<int>(std::ceil((corner.y - zhi) / step)), 0, samples - 1);
+	int const j1 = std::clamp(static_cast<int>(std::floor((corner.y - zlo) / step)), 0, samples - 1);
+	for (int j = j0; j <= j1; ++j)
+		for (int i = i0; i <= i1; ++i)
+		{
+			double y;
+			if (triangle_height(a, b, c, x(i), z(j), y))
+			{
+				float &sample = at(i, j);
+				sample = std::max(sample, static_cast<float>(y));
+			}
+		}
+}
+
+// the average of the neighbours of a point which have a height, no_height when none has
+float neighboursMean(HeightGrid &Grid, int const I, int const J)
+{
+	double sum{0.0};
+	int found{0};
+	std::array<std::array<int, 2>, 4> constexpr offsets{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+	for (auto const &offset : offsets)
+	{
+		int const x = I + offset[0];
+		int const y = J + offset[1];
+		if (x < 0 || y < 0 || x >= samples || y >= samples)
+			continue;
+		float const neighbour = Grid.at(x, y);
+		if (neighbour == no_height)
+			continue;
+		sum += neighbour;
+		++found;
+	}
+	return found > 0 ? static_cast<float>(sum / found) : no_height;
+}
+
+// holes (places without ground) take the average of their neighbours, spreading inwards
+void HeightGrid::spread()
+{
+	for (auto left{missing()}; left > 0;)
+	{
+		std::vector<float> next = heights;
+		for (int j = 0; j < samples; ++j)
+			for (int i = 0; i < samples; ++i)
+			{
+				if (at(i, j) != no_height)
+					continue;
+				if (auto const mean{neighboursMean(*this, i, j)}; mean != no_height)
+				{
+					next[static_cast<std::size_t>(j) * samples + i] = mean;
+					--left;
+				}
+			}
+		heights.swap(next);
+	}
+}
+
+// the triangle facing up, with the winding the editor terrain uses; false for walls and the like, which don't receive the imagery
+bool faceUp(editor_orthophoto::world_triangle &Triangle)
+{
+	auto &[a, b, c] {Triangle};
+	glm::dvec3 normal = glm::cross(b - a, c - a);
+	if (normal.y < 0.0)
+	{
+		std::swap(b, c);
+		normal = -normal;
+	}
+	double const length = glm::length(normal);
+	return false == (length < 1e-9 || normal.y / length < steepest_ground);
+}
+
+// the part of the triangle within the tile added to its surface
+void addClipped(std::vector<glm::dvec3> &Surface, editor_orthophoto::world_triangle const &Triangle, glm::dvec2 const &Min, glm::dvec2 const &Max)
+{
+	std::array<glm::dvec3, 8> polygon{Triangle[0], Triangle[1], Triangle[2]};
+	std::array<glm::dvec3, 8> scratch;
+	int count = clip_xz(polygon.data(), 3, scratch.data(), 0, Max.x, true);
+	count = clip_xz(scratch.data(), count, polygon.data(), 0, Min.x, false);
+	count = clip_xz(polygon.data(), count, scratch.data(), 2, Max.y, true);
+	count = clip_xz(scratch.data(), count, polygon.data(), 2, Min.y, false);
+	for (int k = 1; k + 1 < count; ++k)
+	{
+		Surface.push_back(polygon[0]);
+		Surface.push_back(polygon[k]);
+		Surface.push_back(polygon[k + 1]);
+	}
+}
+
+// how far a point of the edge of a tile is moved out of it, to lie on the tile beside
+double outwardOf(int const Index)
+{
+	double constexpr outward{0.01};
+	if (Index == 0)
+		return outward;
+	return Index == ground_grid ? -outward : 0.0;
+}
+
+} // namespace
+
+// the points the ground didn't answer
+std::vector<std::uint16_t> editor_orthophoto::unanswered_points(std::vector<float> const &Heights, glm::dvec2 const &Corner, bool const Surface) const
+{
+	std::vector<std::uint16_t> unanswered;
+	double const step{m_tile / ground_grid};
+	auto const columns{static_cast<std::size_t>(samples)};
+	for (std::size_t index = 0; index < Heights.size(); ++index)
+	{
+		if (Heights[index] != no_height)
+			continue;
+		// in the scene the heights come from the triangles, and a steep spot (a wall, a quarry face) gives none: where the heightmap
+		// terrain answers the point, its ground is there already, and ground_came() would find it again on every chunk that comes
+		if (double y; Surface && m_height && m_height(Corner.x - static_cast<double>(index % columns) * step, Corner.y - static_cast<double>(index / columns) * step, y))
+			continue;
+		unanswered.push_back(static_cast<std::uint16_t>(index));
+	}
+	return unanswered;
+}
+
+// the heights of the tiles beside along the edges of the tile
+void editor_orthophoto::borrow_heights(tile_key const &Key, glm::dvec2 const &Corner, std::vector<float> &Heights) const
+{
+	double const step{m_tile / ground_grid};
+	for (int j = 0; j < samples; ++j)
+		for (int i = 0; i < samples; ++i)
+		{
+			if (i != 0 && i != ground_grid && j != 0 && j != ground_grid)
+				continue;
+			auto const x{Corner.x - i * step + outwardOf(i)};
+			auto const z{Corner.y - j * step + outwardOf(j)};
+			if (float y; sampled_height(Key, x, z, y))
+				Heights[static_cast<std::size_t>(j) * samples + i] = y;
+		}
+}
+
 void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 {
 	Tile.grounded = true;
@@ -1399,147 +1573,37 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 	std::vector<world_triangle> triangles;
 	m_ground(tileMin, tileMax, surface, triangles);
 
-	int constexpr samples{ground_grid + 1};
-	double const step{m_tile / ground_grid};
-	std::vector<float> heights(static_cast<std::size_t>(samples) * samples, no_height);
+	HeightGrid grid{corner, m_tile / ground_grid};
 	if (!surface)
-		for (int j = 0; j < samples; ++j)
-			for (int i = 0; i < samples; ++i)
-			{
-				double y;
-				if (m_height(corner.x - i * step, corner.y - j * step, y))
-					heights[static_cast<std::size_t>(j) * samples + i] = static_cast<float>(y);
-			}
+		grid.ask(m_height);
 
-	for (auto const &triangle : triangles)
+	for (auto &triangle : triangles)
 	{
-		glm::dvec3 a = triangle[0];
-		glm::dvec3 b = triangle[1];
-		glm::dvec3 c = triangle[2];
-		glm::dvec3 normal = glm::cross(b - a, c - a);
-		if (normal.y < 0.0)
-		{
-			// keep every triangle facing up, with the winding the editor terrain uses
-			std::swap(b, c);
-			normal = -normal;
-		}
-		double const length = glm::length(normal);
-		if (length < 1e-9 || normal.y / length < steepest_ground)
-			continue; // walls and the like don't receive the imagery
-
+		if (!faceUp(triangle))
+			continue;
 		if (surface)
-		{
-			glm::dvec3 polygon[8] = {a, b, c};
-			glm::dvec3 scratch[8];
-			int count = clip_xz(polygon, 3, scratch, 0, tileMax.x, true);
-			count = clip_xz(scratch, count, polygon, 0, tileMin.x, false);
-			count = clip_xz(polygon, count, scratch, 2, tileMax.y, true);
-			count = clip_xz(scratch, count, polygon, 2, tileMin.y, false);
-			for (int k = 1; k + 1 < count; ++k)
-			{
-				Tile.surface.push_back(polygon[0]);
-				Tile.surface.push_back(polygon[k]);
-				Tile.surface.push_back(polygon[k + 1]);
-			}
-		}
-
-		// heightfield samples under the (whole) triangle, the highest surface wins
-		double const xlo = std::min({a.x, b.x, c.x});
-		double const xhi = std::max({a.x, b.x, c.x});
-		double const zlo = std::min({a.z, b.z, c.z});
-		double const zhi = std::max({a.z, b.z, c.z});
-		int const i0 = std::clamp(static_cast<int>(std::ceil((corner.x - xhi) / step)), 0, samples - 1);
-		int const i1 = std::clamp(static_cast<int>(std::floor((corner.x - xlo) / step)), 0, samples - 1);
-		int const j0 = std::clamp(static_cast<int>(std::ceil((corner.y - zhi) / step)), 0, samples - 1);
-		int const j1 = std::clamp(static_cast<int>(std::floor((corner.y - zlo) / step)), 0, samples - 1);
-		for (int j = j0; j <= j1; ++j)
-			for (int i = i0; i <= i1; ++i)
-			{
-				double y;
-				if (triangle_height(a, b, c, corner.x - i * step, corner.y - j * step, y))
-				{
-					float &sample = heights[static_cast<std::size_t>(j) * samples + i];
-					sample = std::max(sample, static_cast<float>(y));
-				}
-			}
+			addClipped(Tile.surface, triangle, tileMin, tileMax);
+		grid.raise(triangle);
 	}
 
 	// the points the ground didn't answer: the ground coming there later (the terrain loaded after the imagery, which comes from the
 	// disk cache at once) has the tile sampled again, rather than left at the heights filled in or guessed now
-	Tile.unanswered.clear();
-	auto const columns{static_cast<std::size_t>(samples)};
-	for (std::size_t index = 0; index < heights.size(); ++index)
-	{
-		if (heights[index] != no_height)
-			continue;
-		// in the scene the heights come from the triangles, and a steep spot (a wall, a quarry face) gives none: where the heightmap
-		// terrain answers the point, its ground is there already, and ground_came() would find it again on every chunk that comes
-		if (double y; surface && m_height && m_height(corner.x - static_cast<double>(index % columns) * step, corner.y - static_cast<double>(index / columns) * step, y))
-			continue;
-		Tile.unanswered.push_back(static_cast<std::uint16_t>(index));
-	}
+	Tile.unanswered = unanswered_points(grid.heights, corner, surface);
 
-	// holes (places without ground) take the average of their neighbours, spreading inwards
-	std::size_t missing = std::ranges::count(heights, no_height);
-	if (missing == heights.size())
+	if (grid.none())
 	{
 		// no ground at all yet: the heights of the terrain model it waits for, else those of the tiles beside along its edges
-		for (int j = 0; j < samples; ++j)
-			for (int i = 0; i < samples; ++i)
-				if (double y; m_guess && m_guess(corner.x - i * step, corner.y - j * step, y))
-					heights[static_cast<std::size_t>(j) * samples + i] = static_cast<float>(y);
-		if (std::count(heights.begin(), heights.end(), no_height) == static_cast<std::ptrdiff_t>(heights.size()))
-		{
-			double constexpr outward{0.01};
-			for (int j = 0; j < samples; ++j)
-				for (int i = 0; i < samples; ++i)
-				{
-					if (i != 0 && i != ground_grid && j != 0 && j != ground_grid)
-						continue;
-					auto const x{corner.x - i * step + (i == 0 ? outward : i == ground_grid ? -outward : 0.0)};
-					auto const z{corner.y - j * step + (j == 0 ? outward : j == ground_grid ? -outward : 0.0)};
-					if (float y; sampled_height(Key, x, z, y))
-						heights[static_cast<std::size_t>(j) * samples + i] = y;
-				}
-		}
+		if (m_guess)
+			grid.ask(m_guess);
+		if (grid.none())
+			borrow_heights(Key, corner, grid.heights);
 		// nothing to go by yet: the tile stays flat at the layer height, and is sampled again when something comes
 		Tile.guessed = true;
-		missing = std::ranges::count(heights, no_height);
-		if (missing == heights.size())
+		if (grid.none())
 			return;
 	}
-	while (missing > 0)
-	{
-		std::vector<float> next = heights;
-		for (int j = 0; j < samples; ++j)
-			for (int i = 0; i < samples; ++i)
-			{
-				if (heights[static_cast<std::size_t>(j) * samples + i] != no_height)
-					continue;
-				double sum{0.0};
-				int found{0};
-				int const offsets[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-				for (auto const &offset : offsets)
-				{
-					int const x = i + offset[0];
-					int const y = j + offset[1];
-					if (x < 0 || y < 0 || x >= samples || y >= samples)
-						continue;
-					float const neighbour = heights[static_cast<std::size_t>(y) * samples + x];
-					if (neighbour == no_height)
-						continue;
-					sum += neighbour;
-					++found;
-				}
-				if (found > 0)
-				{
-					next[static_cast<std::size_t>(j) * samples + i] = static_cast<float>(sum / found);
-					--missing;
-				}
-			}
-		heights.swap(next);
-	}
-	Tile.heights = std::move(heights);
+	grid.spread();
+	Tile.heights = std::move(grid.heights);
 	auto const heightRange = std::minmax_element(Tile.heights.begin(), Tile.heights.end());
 	Tile.height_min = *heightRange.first;
 	Tile.height_max = *heightRange.second;

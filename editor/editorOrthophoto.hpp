@@ -294,6 +294,8 @@ class editor_orthophoto
 	void release_tile(tile &Tile);
 	texture_slot acquire_slot();
 	void sample_ground(tile_key const &Key, tile &Tile);
+	std::vector<std::uint16_t> unanswered_points(std::vector<float> const &Heights, glm::dvec2 const &Corner, bool Surface) const;
+	void borrow_heights(tile_key const &Key, glm::dvec2 const &Corner, std::vector<float> &Heights) const;
 	// the ground has come under a point of the tile which had none when it was sampled
 	bool ground_came(tile_key const &Key, tile const &Tile) const;
 	// a new tile isn't asked for yet: the ground under it is still to come
