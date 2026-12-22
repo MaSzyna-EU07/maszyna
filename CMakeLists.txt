@@ -300,6 +300,8 @@ set(SOURCES
 "model/MdlMngr.cpp"
 "model/TreeGenXModels.cpp"
 "world/MemCell.cpp"
+# the game's own reading of the statements of the records of the world source, for their check (world/worldsourcerecord.h)
+"world/worldsourcechecks.cpp"
 "model/Model3d.cpp"
 "model/TextModelsAhead.cpp"
 "world/mtable.cpp"
@@ -1187,6 +1189,11 @@ set(CORE_SOURCES
 "world/worldsourcebinary.cpp"
 # and the prefabs of its packages: the records of the instances of templates, and the definitions of the templates
 "world/worldsourceprefab.cpp"
+# and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
+"world/worldsourcerecord.cpp"
+"world/worldsourceevents.cpp"
+# the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
+"world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
@@ -1837,6 +1844,8 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packageeventview.cpp"
 	"tools/package/eventstubs.cpp"
 	"world/Event.cpp"
+	# the game's own reading of the statements of the records of the source (world/worldsourcerecord.h)
+	"world/worldsourcechecks.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
 target_link_libraries(eu07_package_tool PUBLIC eu07_core)

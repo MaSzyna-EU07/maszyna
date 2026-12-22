@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 // the script screen host (scripting/scriptscreens.cpp) with the real runtimes: a script reads its input, draws an
 // image that goes to the screen's texture, bottom row first, and sends a command; a script stuck in a loop is stopped,
@@ -87,7 +88,7 @@ struct recording_texture : ITexture {
 class script_folder {
   public:
 	explicit script_folder(std::string const &Name)
-	    : m_root{std::filesystem::path{EU07_UNIT_TESTS_SCRATCH} / std::format("eu07_script_screen_test_{}", Name)}, m_folder{m_root / "scripts"} {
+	    : m_root{test::scratch_path("script_screen_" + Name)}, m_folder{m_root / "scripts"} {
 		std::filesystem::remove_all(m_root);
 		std::filesystem::create_directories(m_folder);
 	}
