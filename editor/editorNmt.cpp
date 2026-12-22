@@ -322,6 +322,137 @@ std::string editor_nmt::local_status() const
 	return m_localstatus;
 }
 
+namespace
+{
+
+std::vector<std::string> ascFiles(fs::path const &Folder)
+{
+	std::error_code fault;
+	std::vector<std::string> files;
+	for (auto it{fs::recursive_directory_iterator(Folder, fs::directory_options::skip_permission_denied, fault)}; it != fs::recursive_directory_iterator(); it.increment(fault))
+	{
+		if (fault)
+			break;
+		if (it->is_regular_file(fault) && lowercase(to_utf8(it->path().extension())) == ".asc")
+			files.push_back(to_utf8(it->path()));
+	}
+	// where sheets overlap the one first by name is taken
+	std::ranges::sort(files);
+	return files;
+}
+
+// where a sheet may lie: one of the systems with one of the orders of the coordinates
+struct SheetGuess
+{
+	int zone;
+	bool swapped;
+	double east;
+	double north; // the middle in PUWG 1992
+};
+
+// the system the coordinates fit: 0 PUWG 1992, 5-8 the zones of PUWG 2000, below 0 none
+int zoneOf(double const East, double const North)
+{
+	if (East > 0.0 && East < 1000000.0 && North > 0.0 && North < 1000000.0)
+		return 0;
+	if (auto const millions{static_cast<int>(std::floor(East / 1000000.0))}; millions >= 5 && millions <= 8 && North > 5000000.0 && North < 6300000.0)
+		return millions;
+	return -1;
+}
+
+// the system and the order of the coordinates told apart: PUWG 1992 has both under a million, PUWG 2000 has the zone in
+// the millions of the easting; some tools write the northing first, as the surveyors do. of what fits, what lands
+// nearest the scenery
+template <typename Sheet> std::vector<SheetGuess> guessesOf(Sheet const &Item, double const X, double const Y)
+{
+	std::vector<SheetGuess> guesses;
+	for (auto const swapped : {false, true})
+	{
+		auto const east{swapped ? Y : X};
+		auto const north{swapped ? X : Y};
+		auto const zone{zoneOf(east, north)};
+		if (zone < 0)
+			continue;
+		double middleeast;
+		double middlenorth;
+		regrid(zone, 0, east + 0.5 * Item.columns * Item.cell, north + 0.5 * Item.rows * Item.cell, middleeast, middlenorth);
+		guesses.emplace_back(zone, swapped, middleeast, middlenorth);
+	}
+	return guesses;
+}
+
+// the extent in PUWG 1992 from its corners and the middles of its edges; a zone of 2000 turns the grid a little
+template <typename Sheet> void setExtent(Sheet &Item)
+{
+	Item.low_north = std::numeric_limits<double>::max();
+	Item.low_east = Item.low_north;
+	Item.high_north = std::numeric_limits<double>::lowest();
+	Item.high_east = Item.high_north;
+	for (int i = 0; i <= 2; ++i)
+		for (int j = 0; j <= 2; ++j)
+		{
+			double e;
+			double n;
+			regrid(Item.zone, 0, Item.east + 0.5 * i * Item.columns * Item.cell, Item.south + 0.5 * j * Item.rows * Item.cell, e, n);
+			Item.low_east = std::min(Item.low_east, e);
+			Item.high_east = std::max(Item.high_east, e);
+			Item.low_north = std::min(Item.low_north, n);
+			Item.high_north = std::max(Item.high_north, n);
+		}
+}
+
+template <typename Sheet> bool readGrid(std::string const &File, Sheet &Item, double &X, double &Y)
+{
+	std::ifstream input{from_utf8(File), std::ios::binary};
+	std::string text(4096, '\0');
+	input.read(text.data(), static_cast<std::streamsize>(text.size()));
+	text.resize(static_cast<std::size_t>(input.gcount()));
+	std::map<std::string, double, std::less<>> header;
+	std::size_t body;
+	if (false == read_asc_header(text, header, body))
+	{
+		WriteLog("Editor: NMT sheet " + File + " skipped: not an ESRI ASCII grid", logtype::generic);
+		return false;
+	}
+	Item.file = File;
+	Item.cell = header["cellsize"];
+	Item.columns = static_cast<int>(header["ncols"]);
+	Item.rows = static_cast<int>(header["nrows"]);
+	if (header.contains("nodata_value"))
+		Item.nodata = header["nodata_value"];
+	X = header.contains("xllcorner") ? header["xllcorner"] : header["xllcenter"] - 0.5 * Item.cell;
+	Y = header.contains("yllcorner") ? header["yllcorner"] : header["yllcenter"] - 0.5 * Item.cell;
+	return false == (Item.cell <= 0.0 || Item.columns < 2 || Item.rows < 2);
+}
+
+} // namespace
+
+// the sheet of the file with its place told; false if it's of no use
+// NOTE: called with m_mutex held
+bool editor_nmt::place_sheet(std::string const &File, sheet &Item) const
+{
+	double x;
+	double y;
+	if (false == readGrid(File, Item, x, y))
+		return false;
+	auto const guesses{guessesOf(Item, x, y)};
+	if (guesses.empty())
+	{
+		WriteLog("Editor: NMT sheet " + File + " skipped: its coordinates are neither PUWG 1992 nor PUWG 2000", logtype::generic);
+		return false;
+	}
+	auto best{guesses.front()};
+	if (m_north != 0.0 || m_east != 0.0)
+		for (auto const &other : guesses)
+			if (std::hypot(other.east - m_east, other.north - m_north) < std::hypot(best.east - m_east, best.north - m_north))
+				best = other;
+	Item.zone = best.zone;
+	Item.east = best.swapped ? y : x;
+	Item.south = best.swapped ? x : y;
+	setExtent(Item);
+	return true;
+}
+
 // NOTE: called with m_mutex held
 void editor_nmt::index_sheets()
 {
@@ -334,104 +465,18 @@ void editor_nmt::index_sheets()
 		m_localstatus = STR("The folder isn't there");
 		return;
 	}
-	std::vector<std::string> files;
-	for (auto it{fs::recursive_directory_iterator(from_utf8(m_folder), fs::directory_options::skip_permission_denied, fault)}; it != fs::recursive_directory_iterator(); it.increment(fault))
-	{
-		if (fault)
-			break;
-		if (it->is_regular_file(fault) && lowercase(to_utf8(it->path().extension())) == ".asc")
-			files.push_back(to_utf8(it->path()));
-	}
 	// where sheets overlap the one first by name is taken
-	std::ranges::sort(files);
-	bool const placed{m_north != 0.0 || m_east != 0.0};
+	auto const files{ascFiles(from_utf8(m_folder))};
 	std::array<int, 9> counts{};
 	std::size_t skipped{0};
 	for (auto const &file : files)
 	{
-		std::ifstream input{from_utf8(file), std::ios::binary};
-		std::string text(4096, '\0');
-		input.read(text.data(), static_cast<std::streamsize>(text.size()));
-		text.resize(static_cast<std::size_t>(input.gcount()));
-		std::map<std::string, double, std::less<>> header;
-		std::size_t body;
-		if (false == read_asc_header(text, header, body))
-		{
-			++skipped;
-			WriteLog("Editor: NMT sheet " + file + " skipped: not an ESRI ASCII grid", logtype::generic);
-			continue;
-		}
 		sheet item;
-		item.file = file;
-		item.cell = header["cellsize"];
-		item.columns = static_cast<int>(header["ncols"]);
-		item.rows = static_cast<int>(header["nrows"]);
-		if (header.contains("nodata_value"))
-			item.nodata = header["nodata_value"];
-		auto const x{header.contains("xllcorner") ? header["xllcorner"] : header["xllcenter"] - 0.5 * item.cell};
-		auto const y{header.contains("yllcorner") ? header["yllcorner"] : header["yllcenter"] - 0.5 * item.cell};
-		if (item.cell <= 0.0 || item.columns < 2 || item.rows < 2)
+		if (false == place_sheet(file, item))
 		{
 			++skipped;
 			continue;
 		}
-		// the system and the order of the coordinates told apart: PUWG 1992 has both under a million, PUWG 2000 has the zone in
-		// the millions of the easting; some tools write the northing first, as the surveyors do. of what fits, what lands
-		// nearest the scenery
-		struct guess
-		{
-			int zone;
-			bool swapped;
-			double east;
-			double north; // the middle in PUWG 1992
-		};
-		std::vector<guess> guesses;
-		for (int swapped = 0; swapped < 2; ++swapped)
-		{
-			auto const east{swapped ? y : x};
-			auto const north{swapped ? x : y};
-			int zone{-1};
-			if (east > 0.0 && east < 1000000.0 && north > 0.0 && north < 1000000.0)
-				zone = 0;
-			else if (auto const millions{static_cast<int>(std::floor(east / 1000000.0))}; millions >= 5 && millions <= 8 && north > 5000000.0 && north < 6300000.0)
-				zone = millions;
-			if (zone < 0)
-				continue;
-			double middleeast;
-			double middlenorth;
-			regrid(zone, 0, east + 0.5 * item.columns * item.cell, north + 0.5 * item.rows * item.cell, middleeast, middlenorth);
-			guesses.emplace_back(zone, swapped != 0, middleeast, middlenorth);
-		}
-		if (guesses.empty())
-		{
-			++skipped;
-			WriteLog("Editor: NMT sheet " + file + " skipped: its coordinates are neither PUWG 1992 nor PUWG 2000", logtype::generic);
-			continue;
-		}
-		auto best{guesses.front()};
-		if (placed)
-			for (auto const &other : guesses)
-				if (std::hypot(other.east - m_east, other.north - m_north) < std::hypot(best.east - m_east, best.north - m_north))
-					best = other;
-		item.zone = best.zone;
-		item.east = best.swapped ? y : x;
-		item.south = best.swapped ? x : y;
-		// the extent in PUWG 1992 from its corners and the middles of its edges; a zone of 2000 turns the grid a little
-		item.low_north = std::numeric_limits<double>::max();
-		item.low_east = item.low_north;
-		item.high_north = std::numeric_limits<double>::lowest();
-		item.high_east = item.high_north;
-		for (int i = 0; i <= 2; ++i)
-			for (int j = 0; j <= 2; ++j)
-			{
-				double e;
-				double n;
-				regrid(item.zone, 0, item.east + 0.5 * i * item.columns * item.cell, item.south + 0.5 * j * item.rows * item.cell, e, n);
-				item.low_east = std::min(item.low_east, e);
-				item.high_east = std::max(item.high_east, e);
-				item.low_north = std::min(item.low_north, n);
-				item.high_north = std::max(item.high_north, n);
-			}
 		++counts[item.zone];
 		m_sheets.push_back(std::move(item));
 	}

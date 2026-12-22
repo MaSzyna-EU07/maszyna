@@ -129,6 +129,7 @@ class editor_nmt
 	std::shared_ptr<square const> fetch_service(key const &Key, std::string &Error, bool *Yielded = nullptr);
 	// the square from the sheets of the folder; null where none of them reaches it. Missing: pixels they don't cover
 	std::shared_ptr<square> fetch_local(key const &Key, bool &Missing);
+	bool place_sheet(std::string const &File, sheet &Item) const;
 	// the heights of a sheet, rows from the north; read once and kept while a few others are
 	std::shared_ptr<std::vector<float> const> sheet_heights(sheet const &Sheet);
 	void index_sheets();
