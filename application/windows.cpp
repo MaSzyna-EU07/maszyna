@@ -43,8 +43,9 @@ LRESULT APIENTRY WndProc( HWND hWnd, // handle for this window
         case WM_COPYDATA: {
             // obsługa danych przesłanych przez program sterujący
             pDane = (PCOPYDATASTRUCT)lParam;
-            if( pDane->dwData == MAKE_ID4('E', 'U', '0', '7')) // sygnatura danych
-                multiplayer::OnCommandGet( ( multiplayer::DaneRozkaz *)( pDane->lpData ) );
+            if( pDane->dwData == MAKE_ID4('E', 'U', '0', '7') // sygnatura danych
+             && pDane->lpData != nullptr )
+                multiplayer::OnCommandGet( { static_cast<char const *>( pDane->lpData ), pDane->cbData } );
             break;
         }
 		case WM_INPUTLANGCHANGEREQUEST: {
