@@ -311,9 +311,10 @@ void apply_cache_build_settings(global_settings &Settings)
 	if (false == Settings.test.build_caches)
 		return;
 	// the caches are those of world.binary, recorded from the files with the assets: the maps aren't read from their packages
-	// (world.source), and the terrain isn't left out (test.noassets)
+	// (world.source, world.source.read), and the terrain isn't left out (test.noassets)
 	Settings.world_binary = true;
 	Settings.world_source = false;
+	Settings.world_source_read = false;
 	Settings.test.no_assets = false;
 	// world.terrain stays as the settings give it: with it the cache of the shapes is written beside the logic cache, the same as a
 	// player's game writes, as the null renderer describes the textures the shapes follow as the others read them

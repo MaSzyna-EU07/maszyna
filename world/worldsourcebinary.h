@@ -29,6 +29,8 @@ inline constexpr std::uint32_t package_type{world_cache::four_cc('E', 'S', 'P', 
 inline constexpr std::uint32_t region_type{world_cache::four_cc('E', 'S', 'R', 'G')};
 // a stored file: a template, a file of the catenary or another file the packages and the scenario read as a file
 inline constexpr std::uint32_t file_type{world_cache::four_cc('E', 'S', 'F', 'L')};
+// the stored scenario: the text of a scenario file, the runs its packages stand for named by their packages (world_source::StoreScenario())
+inline constexpr std::uint32_t scenario_type{world_cache::four_cc('E', 'S', 'S', 'C')};
 // the versions of the package, after those of the text (3 and 4): 5, its first binary form, and 6, which adds the instance records of
 // the prefabs to the files of its regions and the definitions of the prefabs (world/worldsourceprefab.h). a file is written in the
 // first version which holds what it holds, so a package without records is of version 5, byte for byte as before. a reader reads
@@ -40,6 +42,8 @@ inline constexpr std::size_t header_size{24};
 
 // whether the bytes start as a file of the binary form does, of either kind
 bool IsBinary(std::string_view bytes);
+// whether the bytes start as a file of the binary form of the kind does (its header, without the fields)
+bool IsKind(std::string_view bytes, std::uint32_t type);
 // the bytes of a file of the kind and the version holding the fields, which are the parts one after another (the text of a large
 // region isn't copied into one string first); empty if zstd failed
 std::string Pack(std::uint32_t type, std::vector<std::string_view> const &parts, std::uint32_t fileVersion = first_version);
