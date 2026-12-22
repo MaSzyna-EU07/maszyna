@@ -1777,7 +1777,11 @@ set, a comment in a directive, a template not there, an include inside a stateme
 and a definition only by its own name; a template a record names is read from its definition, its nested template too; a package of
 a scenario with templates (marks, nested, a rotation not reset, the traction) written with the definitions is of version 6, the same
 bytes twice, the same runs and text as version 5, and with the files of the maps and all the templates gone loads to the same
-scenery from the definitions; without them it doesn't; a newer version is refused.
+scenery from the definitions; without them it doesn't; a newer version is refused. On the data (pctga, 22.12.2026): calkowo_wycieczka, linia61_pospieszny1
+and stary_jawor_eszelon, 198,080 records of 336, 460 and 290 templates (8 directives stay text: their templates aren't in the data), with
+the files of the maps the packages hold, the templates and the stored files of the templates with a definition gone, load from
+the packages with the physics logs and the black box of a 30 s test run the same as from the files. The stored file of a template
+stays beside its definition (the compile writes every file read as a file), for the uses of it that stay text.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its
