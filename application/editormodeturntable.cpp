@@ -1374,8 +1374,12 @@ std::string template_text(std::string const &File, int const Track, std::string_
 	events = ToLower(events);
 	std::ranges::replace_if(events, [](char const Character) { return Character == '\t' || Character == '\r' || Character == '\n'; }, ' ');
 	auto const parameter{std::format("(p{})", Track)};
-	for (auto at{events.find(parameter)}; at != std::string::npos; at = events.find(parameter, at + Name.size()))
+	auto at{events.find(parameter)};
+	while (at != std::string::npos)
+	{
 		events.replace(at, parameter.size(), Name);
+		at = events.find(parameter, at + Name.size());
+	}
 	return events;
 }
 
@@ -1482,14 +1486,14 @@ void drop_other_controls(std::string const &File)
 // true if the scenery includes the file
 bool controls_included(std::string const &File)
 {
-	auto included{false};
-	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
+	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
-		included = ToLower(name) == ToLower(File) || ToLower(name).ends_with("/" + ToLower(File));
+		if (ToLower(name) == ToLower(File) || ToLower(name).ends_with("/" + ToLower(File)))
+			return true;
 	}
-	return included;
+	return false;
 }
 
 }
