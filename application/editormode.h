@@ -883,6 +883,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void profile_resample_beds();
 	void profile_zone_switches();
 	void profile_zone_timbers();
+	profile::line profile_refit_line(profile::line const &Line) const;
+	void profile_tell_unfitted(stored_profile const &entry, double const before) const;
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

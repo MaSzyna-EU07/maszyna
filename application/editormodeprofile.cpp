@@ -756,15 +756,50 @@ std::optional<editor_track::route> editor_mode::profile_stored_route(stored_prof
 	return std::nullopt;
 }
 
+// the line of a kept design laid anew onto the tracks of the route as they lie now
+profile::line editor_mode::profile_refit_line(profile::line const &Line) const
+{
+	double constexpr kTolerance{0.01}; // m
+	double constexpr kReach{100.0}; // m, however far a track is, it's what the line keeps to
+	double constexpr kSteepest{50.0}; // per mille, as the lines are fitted to the terrain, past the limit of the norms
+	auto const &state{m_profile};
+	auto const &samples{state.samples};
+	// the tracks are no ground with structures to go past: the line keeps to all of them, as steep as they are, as sharply bent as
+	// on a hump the line was fitted to
+	std::vector<double> chainages;
+	std::vector<double> heights;
+	for (auto const &sample : samples)
+	{
+		chainages.push_back(sample.chainage);
+		heights.push_back(sample.position.y);
+	}
+	std::vector const tolerances(samples.size(), kTolerance * 0.5);
+	std::vector const reaches(samples.size(), kReach);
+	profile::ground_fit options;
+	options.tolerance = kTolerance;
+	options.grade_max = kSteepest;
+	options.humps = profile::humps(chainages, heights, state.context, kTolerance);
+	options.hump_radius = 300.0;
+	return profile::fit_ground(chainages, heights, state.context, Line, options, tolerances, reaches);
+}
+
+// the errors the design would have laid anew; before: how far it was off the tracks
+void editor_mode::profile_tell_unfitted(stored_profile const &entry, double const before) const
+{
+	auto const &state{m_profile};
+	std::string errors;
+	for (auto const &issue : state.issues)
+		if (issue.error)
+			errors += " | " + issue.text;
+	WriteLog(format("Editor: vertical profile - the design of %.0f m from %.1f %.1f, %.3f m off the tracks moved, can't be laid onto them anew without an error, it stays as it was%s", state.route.length, entry.start.x, entry.start.z, before, errors.c_str()), logtype::generic);
+}
+
 std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unordered_set<TTrack const *> const &Moved)
 {
 	// the designs were applied to the tracks one line at a time, the grade lines shared moved the tracks after them: a design left as
 	// it was parts from them, and a profile opened over them reads the stretches changed from the track again, a polyline bending
 	// wherever it falls, on the switches too. Each is laid anew onto the tracks as they lie now, as a line is onto the ground, within a
 	// centimetre and to the norms; one which can't be without an error stays as it was
-	double constexpr kTolerance{0.01}; // m
-	double constexpr kReach{100.0}; // m, however far a track is, it's what the line keeps to
-	double constexpr kSteepest{50.0}; // per mille, as the lines are fitted to the terrain, past the limit of the norms
 	profile_library_load();
 	auto &state{m_profile};
 	auto const show_model{state.show_model};
@@ -788,23 +823,7 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 		if (state.departure <= kStale && false == has_errors(state.issues))
 			continue;
 		auto const before{state.departure};
-		// the tracks are no ground with structures to go past: the line keeps to all of them, as steep as they are, as sharply bent as
-		// on a hump the line was fitted to
-		std::vector<double> chainages;
-		std::vector<double> heights;
-		for (auto const &sample : samples)
-		{
-			chainages.push_back(sample.chainage);
-			heights.push_back(sample.position.y);
-		}
-		std::vector const tolerances(samples.size(), kTolerance * 0.5);
-		std::vector const reaches(samples.size(), kReach);
-		profile::ground_fit options;
-		options.tolerance = kTolerance;
-		options.grade_max = kSteepest;
-		options.humps = profile::humps(chainages, heights, state.context, kTolerance);
-		options.hump_radius = 300.0;
-		auto line{profile::fit_ground(chainages, heights, state.context, entry.line, options, tolerances, reaches)};
+		auto line{profile_refit_line(entry.line)};
 		if (line.points.size() < 2)
 			continue;
 		state.line = std::move(line);
@@ -812,11 +831,7 @@ std::pair<std::size_t, std::size_t> editor_mode::profile_refit_stored(std::unord
 		if (has_errors(state.issues))
 		{
 			++failed;
-			std::string errors;
-			for (auto const &issue : state.issues)
-				if (issue.error)
-					errors += " | " + issue.text;
-			WriteLog(format("Editor: vertical profile - the design of %.0f m from %.1f %.1f, %.3f m off the tracks moved, can't be laid onto them anew without an error, it stays as it was%s", state.route.length, entry.start.x, entry.start.z, before, errors.c_str()), logtype::generic);
+			profile_tell_unfitted(entry, before);
 			continue;
 		}
 		++refitted;
