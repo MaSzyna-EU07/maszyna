@@ -342,20 +342,182 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 	return none;
 }
 
+glm::dvec3 shifted(glm::dvec3 const &Point, glm::dvec2 const &Direction, double const Offset)
+{
+	auto const planar{plan_of(Point) + glm::dvec2{-Direction.y, Direction.x} * Offset};
+	return glm::dvec3{planar.x, Point.y, planar.y};
+}
+
+// from between the tracks over to one of them, within kBlend of the ends of the stretch apart
+double eased(double const From, double const To, double const Low, double const High)
+{
+	return From < To ? Low * (1.0 - std::clamp(From / kBlend, 0.0, 1.0)) : High * (1.0 - std::clamp(To / kBlend, 0.0, 1.0));
+}
+
+// the tracks apart between the samples a and b of the line: the track beside from the sample by a to the one by b, turned along the line
+struct ApartStretch
+{
+	std::size_t a;
+	std::size_t b;
+	std::vector<editor_track::route_sample> beside;
+	std::vector<double> along; // of the track beside
+	double ownLength;
+	double besideLength;
+
+	glm::dvec3 atShare(double const Share) const;
+};
+
+// the point of the track beside by the share of its length
+glm::dvec3 ApartStretch::atShare(double const Share) const
+{
+	auto const target{Share * besideLength};
+	auto const next{std::min<std::size_t>(beside.size() - 1, static_cast<std::size_t>(std::ranges::lower_bound(along, target) - along.begin()))};
+	if (next == 0)
+		return beside.front().position;
+	auto const span{along[next] - along[next - 1]};
+	return glm::mix(beside[next - 1].position, beside[next].position, span > 1e-9 ? (target - along[next - 1]) / span : 0.0);
+}
+
+struct AxisComposer
+{
+	axis &result;
+	std::vector<editor_track::route_sample> const &samples;
+	pairing const &pairs;
+	std::optional<axis::side> pending{};
+	std::vector<double> shares{};
+
+	double half(std::size_t const Index) const { return pairs.across[Index] * 0.5; }
+	void emit(glm::dvec3 const &Point, glm::dvec2 const &Direction);
+	// the axis by the sample of the line, off it to the left
+	void emitBy(editor_track::route_sample const &Sample, double const Offset) { emit(shifted(Sample.position, Sample.direction, Offset), Sample.direction); }
+	void closeSide();
+	ApartStretch stretchOf(std::size_t const A, std::size_t const B) const;
+	bool together(ApartStretch const &Stretch) const;
+	void layBetween(std::size_t const A, std::size_t const B, double const Length);
+	void layApart(ApartStretch const &Stretch);
+	void compose(std::vector<std::size_t> const &Matched);
+};
+
+void AxisComposer::emit(glm::dvec3 const &Point, glm::dvec2 const &Direction)
+{
+	result.chainage.push_back(result.points.empty() ? 0.0 : result.chainage.back() + plan_distance(result.points.back(), Point));
+	result.points.push_back(Point);
+	result.directions.push_back(Direction);
+}
+
+// the stretch apart ends where the axis has come to
+void AxisComposer::closeSide()
+{
+	if (false == pending.has_value())
+		return;
+	pending->to = result.chainage.back();
+	for (auto const share : shares)
+		pending->chainage.push_back(pending->from + share * (pending->to - pending->from));
+	result.sides.push_back(std::move(*pending));
+	pending.reset();
+}
+
+ApartStretch AxisComposer::stretchOf(std::size_t const A, std::size_t const B) const
+{
+	auto const ja{pairs.match[A]};
+	auto const jb{pairs.match[B]};
+	std::vector<editor_track::route_sample> beside;
+	for (auto j = ja; j != jb; j += ja < jb ? 1 : -1)
+	{
+		auto entry{pairs.partner[static_cast<std::size_t>(j)]};
+		if (ja > jb)
+			entry.direction = -entry.direction;
+		beside.push_back(entry);
+	}
+	beside.push_back(pairs.partner[static_cast<std::size_t>(jb)]);
+	if (ja > jb)
+		beside.back().direction = -beside.back().direction;
+	std::vector along{0.0};
+	for (std::size_t q = 1; q < beside.size(); ++q)
+		along.push_back(along.back() + plan_distance(beside[q - 1].position, beside[q].position));
+	auto const own_length{samples[B].chainage - samples[A].chainage};
+	auto const beside_length{along.back()};
+	return {A, B, std::move(beside), std::move(along), own_length, beside_length};
+}
+
+// spread a little, as through a station: between them still
+bool AxisComposer::together(ApartStretch const &Stretch) const
+{
+	auto widest{0.0};
+	for (auto i = Stretch.a + 1; i < Stretch.b; ++i)
+		widest = std::max(widest, plan_distance(samples[i].position, Stretch.atShare((samples[i].chainage - samples[Stretch.a].chainage) / Stretch.ownLength)));
+	return widest <= kApart || Stretch.ownLength < 1e-6 || Stretch.besideLength < 1e-6;
+}
+
+void AxisComposer::layBetween(std::size_t const A, std::size_t const B, double const Length)
+{
+	for (auto i = A + 1; i < B; ++i)
+	{
+		auto const t{(samples[i].chainage - samples[A].chainage) / Length};
+		emitBy(samples[i], half(A) + (half(B) - half(A)) * t);
+	}
+}
+
+// the axis along the longer track, the other one a side of it
+void AxisComposer::layApart(ApartStretch const &Stretch)
+{
+	auto const &[a, b, beside, along, own_length, beside_length]{Stretch};
+	pending = axis::side{};
+	shares.clear();
+	pending->from = result.chainage.back();
+	if (beside_length > own_length + kLonger)
+	{
+		for (std::size_t q = 1; q + 1 < beside.size(); ++q)
+			emitBy(beside[q], -eased(along[q], beside_length - along[q], half(a), half(b)));
+		pending->length = own_length;
+		for (auto i = a + 1; i < b; ++i)
+		{
+			pending->points.push_back(samples[i].position);
+			pending->along.push_back(samples[i].chainage - samples[a].chainage);
+			shares.push_back(pending->along.back() / own_length);
+		}
+	}
+	else
+	{
+		for (auto i = a + 1; i < b; ++i)
+			emitBy(samples[i], eased(samples[i].chainage - samples[a].chainage, samples[b].chainage - samples[i].chainage, half(a), half(b)));
+		pending->length = beside_length;
+		for (std::size_t q = 1; q + 1 < beside.size(); ++q)
+		{
+			pending->points.push_back(beside[q].position);
+			pending->along.push_back(along[q]);
+			shares.push_back(along[q] / beside_length);
+		}
+	}
+}
+
+void AxisComposer::compose(std::vector<std::size_t> const &Matched)
+{
+	auto const first{Matched.front()};
+	for (std::size_t i = 0; i < first; ++i)
+		emitBy(samples[i], half(first) * std::clamp(1.0 - (samples[first].chainage - samples[i].chainage) / kBlend, 0.0, 1.0));
+	for (std::size_t k = 0; k < Matched.size(); ++k)
+	{
+		auto const a{Matched[k]};
+		emitBy(samples[a], half(a));
+		closeSide();
+		if (k + 1 == Matched.size() || Matched[k + 1] == a + 1)
+			continue;
+		if (auto const stretch{stretchOf(a, Matched[k + 1])}; together(stretch))
+			layBetween(stretch.a, stretch.b, stretch.ownLength);
+		else
+			layApart(stretch);
+	}
+	auto const last{Matched.back()};
+	for (auto i = last + 1; i < samples.size(); ++i)
+		emitBy(samples[i], half(last) * std::clamp(1.0 - (samples[i].chainage - samples[last].chainage) / kBlend, 0.0, 1.0));
+}
+
 // the axis: between the tracks where they run side by side, along the longer one where they part and come together again
 // (PKP GK-1 6.1.12), the other one getting the km by the share of its length, on the track of the line where the other one ends
 void compose(axis &Result, std::vector<editor_track::route_sample> const &Samples, pairing const &Pairs)
 {
-	using sample = editor_track::route_sample;
-	auto const emit = [&](glm::dvec3 const &Point, glm::dvec2 const &Direction) {
-		Result.chainage.push_back(Result.points.empty() ? 0.0 : Result.chainage.back() + plan_distance(Result.points.back(), Point));
-		Result.points.push_back(Point);
-		Result.directions.push_back(Direction);
-	};
-	auto const shifted = [](glm::dvec3 const &Point, glm::dvec2 const &Direction, double const Offset) {
-		auto const planar{plan_of(Point) + glm::dvec2{-Direction.y, Direction.x} * Offset};
-		return glm::dvec3{planar.x, Point.y, planar.y};
-	};
+	AxisComposer composer{Result, Samples, Pairs};
 	std::vector<std::size_t> matched;
 	for (std::size_t i = 0; i < Samples.size(); ++i)
 		if (Pairs.match[i] >= 0)
@@ -363,108 +525,11 @@ void compose(axis &Result, std::vector<editor_track::route_sample> const &Sample
 	if (matched.empty())
 	{
 		for (auto const &entry : Samples)
-			emit(entry.position, entry.direction);
+			composer.emit(entry.position, entry.direction);
 		return;
 	}
 	Result.between = true;
-	auto const half = [&](std::size_t const Index) { return Pairs.across[Index] * 0.5; };
-	// from between the tracks over to one of them, within kBlend of the ends of the stretch apart
-	auto const eased = [&](double const From, double const To, double const Low, double const High) {
-		return From < To ? Low * (1.0 - std::clamp(From / kBlend, 0.0, 1.0)) : High * (1.0 - std::clamp(To / kBlend, 0.0, 1.0));
-	};
-	auto const first{matched.front()};
-	for (std::size_t i = 0; i < first; ++i)
-		emit(shifted(Samples[i].position, Samples[i].direction, half(first) * std::clamp(1.0 - (Samples[first].chainage - Samples[i].chainage) / kBlend, 0.0, 1.0)), Samples[i].direction);
-	std::optional<axis::side> pending;
-	std::vector<double> shares;
-	for (std::size_t k = 0; k < matched.size(); ++k)
-	{
-		auto const a{matched[k]};
-		emit(shifted(Samples[a].position, Samples[a].direction, half(a)), Samples[a].direction);
-		if (pending)
-		{
-			pending->to = Result.chainage.back();
-			for (auto const share : shares)
-				pending->chainage.push_back(pending->from + share * (pending->to - pending->from));
-			Result.sides.push_back(std::move(*pending));
-			pending.reset();
-		}
-		if (k + 1 == matched.size())
-			break;
-		auto const b{matched[k + 1]};
-		if (b == a + 1)
-			continue;
-		// the tracks apart between a and b: the track beside from the sample by a to the one by b, turned along the line
-		auto const ja{Pairs.match[a]};
-		auto const jb{Pairs.match[b]};
-		std::vector<sample> beside;
-		for (auto j = ja; j != jb; j += ja < jb ? 1 : -1)
-		{
-			auto entry{Pairs.partner[static_cast<std::size_t>(j)]};
-			if (ja > jb)
-				entry.direction = -entry.direction;
-			beside.push_back(entry);
-		}
-		beside.push_back(Pairs.partner[static_cast<std::size_t>(jb)]);
-		if (ja > jb)
-			beside.back().direction = -beside.back().direction;
-		std::vector along{0.0};
-		for (std::size_t q = 1; q < beside.size(); ++q)
-			along.push_back(along.back() + plan_distance(beside[q - 1].position, beside[q].position));
-		auto const own_length{Samples[b].chainage - Samples[a].chainage};
-		auto const beside_length{along.back()};
-		auto const at_share = [&](double const Share) {
-			auto const target{Share * beside_length};
-			auto const next{std::min<std::size_t>(beside.size() - 1, static_cast<std::size_t>(std::ranges::lower_bound(along, target) - along.begin()))};
-			if (next == 0)
-				return beside.front().position;
-			auto const span{along[next] - along[next - 1]};
-			return glm::mix(beside[next - 1].position, beside[next].position, span > 1e-9 ? (target - along[next - 1]) / span : 0.0);
-		};
-		auto widest{0.0};
-		for (auto i = a + 1; i < b; ++i)
-			widest = std::max(widest, plan_distance(Samples[i].position, at_share((Samples[i].chainage - Samples[a].chainage) / own_length)));
-		if (widest <= kApart || own_length < 1e-6 || beside_length < 1e-6)
-		{
-			// spread a little, as through a station: between them still
-			for (auto i = a + 1; i < b; ++i)
-			{
-				auto const t{(Samples[i].chainage - Samples[a].chainage) / own_length};
-				emit(shifted(Samples[i].position, Samples[i].direction, half(a) + (half(b) - half(a)) * t), Samples[i].direction);
-			}
-			continue;
-		}
-		pending = axis::side{};
-		shares.clear();
-		pending->from = Result.chainage.back();
-		if (beside_length > own_length + kLonger)
-		{
-			for (std::size_t q = 1; q + 1 < beside.size(); ++q)
-				emit(shifted(beside[q].position, beside[q].direction, -eased(along[q], beside_length - along[q], half(a), half(b))), beside[q].direction);
-			pending->length = own_length;
-			for (auto i = a + 1; i < b; ++i)
-			{
-				pending->points.push_back(Samples[i].position);
-				pending->along.push_back(Samples[i].chainage - Samples[a].chainage);
-				shares.push_back(pending->along.back() / own_length);
-			}
-		}
-		else
-		{
-			for (auto i = a + 1; i < b; ++i)
-				emit(shifted(Samples[i].position, Samples[i].direction, eased(Samples[i].chainage - Samples[a].chainage, Samples[b].chainage - Samples[i].chainage, half(a), half(b))), Samples[i].direction);
-			pending->length = beside_length;
-			for (std::size_t q = 1; q + 1 < beside.size(); ++q)
-			{
-				pending->points.push_back(beside[q].position);
-				pending->along.push_back(along[q]);
-				shares.push_back(along[q] / beside_length);
-			}
-		}
-	}
-	auto const last{matched.back()};
-	for (auto i = last + 1; i < Samples.size(); ++i)
-		emit(shifted(Samples[i].position, Samples[i].direction, half(last) * std::clamp(1.0 - (Samples[i].chainage - Samples[last].chainage) / kBlend, 0.0, 1.0)), Samples[i].direction);
+	composer.compose(matched);
 }
 
 // the marks, or the vias, of the line
