@@ -3786,6 +3786,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static void render_orthophoto_picture(orthophoto_edit &Edit);
 	static void render_orthophoto_year(orthophoto_edit &Edit);
 	void render_orthophoto_cache(editor_orthophoto::statistics const &stats);
+	// a click of a tool of the terrain on the ground at the place; Shift takes back
+	void click_terrain_chunk(glm::dvec3 const &world, bool const Shift);
+	void click_terrain_spacing(glm::dvec3 const &world);
+	void click_terrain_outline(glm::dvec3 const &world, bool const Shift);
+	void click_grass_path(glm::dvec3 const &world, bool const Shift);
+	void click_terrain_water(glm::dvec3 const &world, bool const Shift);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

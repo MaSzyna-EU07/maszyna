@@ -3522,6 +3522,112 @@ void editor_mode::add_chunks_around(int const Count)
     m_terrain_status = format(STR_C("%d chunks made"), made);
 }
 
+namespace
+{
+    // the neighbour of the chunk by its edge nearest to the point
+    heightmap::chunk_key nearest_neighbour(heightmap::chunk_key const &key, glm::dvec3 const &world)
+    {
+        auto target = key;
+        auto const low = heightmap::chunk_corner(key);
+        double const west = world.x - low.x;
+        double const east = heightmap::chunk_size - west;
+        double const south = world.z - low.y;
+        double const north = heightmap::chunk_size - south;
+        double const nearest = std::min({west, east, south, north});
+        if (nearest == west)
+            --target.first;
+        else if (nearest == east)
+            ++target.first;
+        else if (nearest == south)
+            --target.second;
+        else
+            ++target.second;
+        return target;
+    }
+} // namespace
+
+void editor_mode::click_terrain_chunk(glm::dvec3 const &world, bool const Shift)
+{
+    if (false == ensure_terrain())
+        return;
+    auto const key = heightmap::chunk_at(world.x, world.z);
+    if (Shift)
+    {
+        if (m_streamer.exists(key))
+        {
+            m_streamer.remove_chunk(key.first, key.second);
+            ground_tiles.clear();
+            forget_ground_shapes();
+            m_terrain_status = format(STR_C("Chunk %d,%d removed"), key.first, key.second);
+        }
+        return;
+    }
+    // a click on a chunk adds the neighbour by the nearest edge, a click outside fills the clicked place
+    auto const target = m_streamer.exists(key) ? nearest_neighbour(key, world) : key;
+    m_terrain_status = add_chunk_from_ground(target, m_terrain_spacing) ? format(STR_C("Chunk %d,%d made"), target.first, target.second) : std::string(STR_C("There's a chunk there already"));
+}
+
+void editor_mode::click_terrain_spacing(glm::dvec3 const &world)
+{
+    // a click selects the chunk, Ctrl adds it to the selection or takes it away
+    auto const key = heightmap::chunk_at(world.x, world.z);
+    if (false == m_streamer.exists(key))
+    {
+        if (false == Global.ctrlState)
+            m_terrain_selection.clear();
+        return;
+    }
+    if (false == Global.ctrlState)
+        m_terrain_selection = {key};
+    else if (m_terrain_selection.erase(key) == 0)
+        m_terrain_selection.insert(key);
+    m_terrain_status = format(STR_C("Chunks selected: %zu"), m_terrain_selection.size());
+}
+
+void editor_mode::click_terrain_outline(glm::dvec3 const &world, bool const Shift)
+{
+    // the field from the cadastre: the parcel under the click, Shift adds the next one or takes one away
+    if (m_terrain_tool == terrain_tool::fields && m_parcel_click)
+    {
+        parcel_fetch(world, {}, Shift);
+        return;
+    }
+    if (Shift)
+    {
+        if (false == m_paint_outline.empty())
+            m_paint_outline.pop_back();
+        return;
+    }
+    m_paint_outline.push_back(placement_on_ground(world));
+}
+
+void editor_mode::click_grass_path(glm::dvec3 const &world, bool const Shift)
+{
+    // the path of the 3D grass: a point of it, Shift takes the last one back
+    if (Shift)
+    {
+        if (false == m_grass_path_points.empty())
+            m_grass_path_points.pop_back();
+        return;
+    }
+    m_grass_path_points.push_back(placement_on_ground(world));
+}
+
+void editor_mode::click_terrain_water(glm::dvec3 const &world, bool const Shift)
+{
+    if (Shift)
+    {
+        if (false == m_water_points.empty())
+            m_water_points.pop_back();
+        return;
+    }
+    auto const point = placement_on_ground(world);
+    // the water reaches the lowest point of its shore, unless given by hand
+    if (false == m_water_level_edited)
+        m_water_level = m_water_points.empty() ? static_cast<float>(point.y) : std::min(m_water_level, static_cast<float>(point.y));
+    m_water_points.push_back(point);
+}
+
 void editor_mode::handle_terrain_click(bool const Shift)
 {
     glm::dvec3 world;
@@ -3530,105 +3636,21 @@ void editor_mode::handle_terrain_click(bool const Shift)
     switch (m_terrain_tool)
     {
     case terrain_tool::chunks:
-    {
-        if (false == ensure_terrain())
-            return;
-        auto const key = heightmap::chunk_at(world.x, world.z);
-        if (Shift)
-        {
-            if (m_streamer.exists(key))
-            {
-                m_streamer.remove_chunk(key.first, key.second);
-                ground_tiles.clear();
-                forget_ground_shapes();
-                m_terrain_status = format(STR_C("Chunk %d,%d removed"), key.first, key.second);
-            }
-            return;
-        }
-        // a click on a chunk adds the neighbour by the nearest edge, a click outside fills the clicked place
-        auto target = key;
-        if (m_streamer.exists(key))
-        {
-            auto const low = heightmap::chunk_corner(key);
-            double const west = world.x - low.x;
-            double const east = heightmap::chunk_size - west;
-            double const south = world.z - low.y;
-            double const north = heightmap::chunk_size - south;
-            double const nearest = std::min({west, east, south, north});
-            if (nearest == west)
-                --target.first;
-            else if (nearest == east)
-                ++target.first;
-            else if (nearest == south)
-                --target.second;
-            else
-                ++target.second;
-        }
-        m_terrain_status = add_chunk_from_ground(target, m_terrain_spacing) ? format(STR_C("Chunk %d,%d made"), target.first, target.second) : std::string(STR_C("There's a chunk there already"));
+        click_terrain_chunk(world, Shift);
         break;
-    }
     case terrain_tool::spacing:
-    {
-        // a click selects the chunk, Ctrl adds it to the selection or takes it away
-        auto const key = heightmap::chunk_at(world.x, world.z);
-        if (false == m_streamer.exists(key))
-        {
-            if (false == Global.ctrlState)
-                m_terrain_selection.clear();
-            return;
-        }
-        if (false == Global.ctrlState)
-            m_terrain_selection = {key};
-        else if (m_terrain_selection.erase(key) == 0)
-            m_terrain_selection.insert(key);
-        m_terrain_status = format(STR_C("Chunks selected: %zu"), m_terrain_selection.size());
+        click_terrain_spacing(world);
         break;
-    }
     case terrain_tool::fill:
     case terrain_tool::fields:
-    {
-        // the field from the cadastre: the parcel under the click, Shift adds the next one or takes one away
-        if (m_terrain_tool == terrain_tool::fields && m_parcel_click)
-        {
-            parcel_fetch(world, {}, Shift);
-            return;
-        }
-        if (Shift)
-        {
-            if (false == m_paint_outline.empty())
-                m_paint_outline.pop_back();
-            return;
-        }
-        m_paint_outline.push_back(placement_on_ground(world));
+        click_terrain_outline(world, Shift);
         break;
-    }
     case terrain_tool::grass:
-    {
-        // the path of the 3D grass: a point of it, Shift takes the last one back
-        if (Shift)
-        {
-            if (false == m_grass_path_points.empty())
-                m_grass_path_points.pop_back();
-            return;
-        }
-        m_grass_path_points.push_back(placement_on_ground(world));
+        click_grass_path(world, Shift);
         break;
-    }
     case terrain_tool::water:
-    {
-        if (Shift)
-        {
-            if (false == m_water_points.empty())
-                m_water_points.pop_back();
-            return;
-        }
-        auto const point = placement_on_ground(world);
-        // the water reaches the lowest point of its shore, unless given by hand
-        if (false == m_water_level_edited)
-            m_water_level = m_water_points.empty() ? static_cast<float>(point.y) : std::min(m_water_level, static_cast<float>(point.y));
-        m_water_points.push_back(point);
+        click_terrain_water(world, Shift);
         break;
-    }
     default:
         break;
     }
