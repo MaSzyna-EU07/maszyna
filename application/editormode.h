@@ -101,6 +101,7 @@ class TDynamicObject;
 struct catenary_editor; // application/editormodecatenary.h
 struct power_editor; // application/editormodepower.h
 class screen_projection; // application/editorprojection.h
+struct editor_track_preset; // editor/editorTrackPresets.hpp
 
 class editor_mode : public application_mode, private editor_track::observer, private editor_services
 {
@@ -3818,6 +3819,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_style_pick();
 	bool render_style_line(track_style_line const &line, std::size_t const selected);
 	void render_style_lines(std::vector<TTrack *> const &Tracks);
+	void render_preset_list(editor_track_preset const *selected);
+	void render_preset_buttons(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width);
+	void render_preset_name(editor_track_preset const *&selected);
+	void render_preset_changes(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

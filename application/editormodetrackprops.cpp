@@ -1912,26 +1912,14 @@ std::size_t editor_mode::apply_track_preset(int const Id, std::vector<TTrack *> 
 	return *changed;
 }
 
-void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
+// the list of the presets, the one chosen shown
+void editor_mode::render_preset_list(editor_track_preset const *selected)
 {
-	if (Tracks.empty())
-		return;
-	// a section of its own, after the one taking the properties of another track; the id stays that of the tree node it was before
-	auto const open{ImGui::CollapsingHeader(format("%s###Presets", STR_C("Track presets")).c_str())};
-	item_tooltip("Saved sets of the properties of a track, to put on other tracks with the choice of what they overwrite; kept next to the user's settings");
-	if (false == open)
-		return;
 	auto &panel{m_track_presets};
-	auto const &presets{EditorTrackPresets.presets()};
-	if (EditorTrackPresets.find(panel.selected) == nullptr)
-		panel.selected = presets.empty() ? 0 : presets.front().id;
-	auto const single{Tracks.size() == 1};
-	auto const *selected{EditorTrackPresets.find(panel.selected)};
-
 	ImGui::SetNextItemWidth(-FLT_MIN);
 	if (ImGui::BeginCombo("##trackpreset", selected != nullptr ? selected->name.c_str() : STR_C("No presets yet")))
 	{
-		for (auto const &preset : presets)
+		for (auto const &preset : EditorTrackPresets.presets())
 		{
 			if (ImGui::Selectable(preset.name.c_str(), preset.id == panel.selected))
 				panel.selected = preset.id;
@@ -1942,8 +1930,13 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 	}
 	if (selected != nullptr && ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", preset_summary(*selected).c_str());
+}
 
-	auto const width{button_width(2)};
+// the preset applied on the tracks, or a new one taken from the only one of them
+void editor_mode::render_preset_buttons(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width)
+{
+	auto &panel{m_track_presets};
+	auto const single{Tracks.size() == 1};
 	ImGui::BeginDisabled(selected == nullptr);
 	if (ImGui::Button(format(STR_P("Apply on %d track", "Apply on %d tracks", static_cast<long long>(Tracks.size())), static_cast<int>(Tracks.size())).c_str(), ImVec2(width, 0.0f)))
 		apply_track_preset(panel.selected, Tracks);
@@ -1964,19 +1957,12 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 	ImGui::EndDisabled();
 	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		ImGui::SetTooltip("%s", STR_C(single ? "Saves the properties of this track as a new preset" : "Select one track to save its properties as a preset"));
+}
 
-	// pointers to the presets don't outlive a change of their list
-	selected = EditorTrackPresets.find(panel.selected);
-	if (selected == nullptr)
-	{
-		ImGui::PushTextWrapPos(0.0f);
-		ImGui::TextDisabled("%s", STR_C("A preset keeps the properties of a track: its rails, trackbed, sleepers... to put them on other tracks,\nwith the choice of what it overwrites"));
-		ImGui::PopTextWrapPos();
-		return;
-	}
+void editor_mode::render_preset_name(editor_track_preset const *&selected)
+{
+	auto &panel{m_track_presets};
 	auto const id{selected->id};
-
-	// the name
 	if (panel.nameid != id)
 	{
 		std::snprintf(panel.name, sizeof(panel.name), "%s", selected->name.c_str());
@@ -1994,8 +1980,14 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		selected = EditorTrackPresets.find(id);
 	}
 	item_tooltip("Gives the preset the name typed; a name taken already is changed to stay unique");
+}
 
-	// what it overwrites, of the groups it has values of
+namespace
+{
+// what it overwrites, of the groups it has values of
+void render_preset_groups(editor_track_preset const *&selected)
+{
+	auto const id{selected->id};
 	ImGui::TextDisabled("%s", STR_C("Overwrites:"));
 	// its own id scope: the group checkboxes share their labels with the sections of the properties
 	ImGui::PushID("presetgroups");
@@ -2025,7 +2017,15 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		EditorTrackPresets.set_groups(id, group_keys(kept));
 		selected = EditorTrackPresets.find(id);
 	}
+}
+} // namespace
 
+// the preset taken again from the only track selected, or deleted after a question
+void editor_mode::render_preset_changes(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width)
+{
+	auto &panel{m_track_presets};
+	auto const single{Tracks.size() == 1};
+	auto const id{selected->id};
 	ImGui::BeginDisabled(false == single);
 	if (ImGui::Button(STR_C("Update from the track"), ImVec2(width, 0.0f)))
 	{
@@ -2055,6 +2055,40 @@ void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
 		item_tooltip("Keeps the preset");
 		ImGui::EndPopup();
 	}
+}
+
+void editor_mode::render_track_presets(std::vector<TTrack *> const &Tracks)
+{
+	if (Tracks.empty())
+		return;
+	// a section of its own, after the one taking the properties of another track; the id stays that of the tree node it was before
+	auto const open{ImGui::CollapsingHeader(format("%s###Presets", STR_C("Track presets")).c_str())};
+	item_tooltip("Saved sets of the properties of a track, to put on other tracks with the choice of what they overwrite; kept next to the user's settings");
+	if (false == open)
+		return;
+	auto &panel{m_track_presets};
+	auto const &presets{EditorTrackPresets.presets()};
+	if (EditorTrackPresets.find(panel.selected) == nullptr)
+		panel.selected = presets.empty() ? 0 : presets.front().id;
+	auto const *selected{EditorTrackPresets.find(panel.selected)};
+
+	render_preset_list(selected);
+
+	auto const width{button_width(2)};
+	render_preset_buttons(Tracks, selected, width);
+
+	// pointers to the presets don't outlive a change of their list
+	selected = EditorTrackPresets.find(panel.selected);
+	if (selected == nullptr)
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextDisabled("%s", STR_C("A preset keeps the properties of a track: its rails, trackbed, sleepers... to put them on other tracks,\nwith the choice of what it overwrites"));
+		ImGui::PopTextWrapPos();
+		return;
+	}
+	render_preset_name(selected);
+	render_preset_groups(selected);
+	render_preset_changes(Tracks, selected, width);
 }
 
 void editor_mode::render_track_presets_menu()
