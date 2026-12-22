@@ -1125,7 +1125,7 @@ void editor_mode::selftest_lay_point(glm::dvec3 Point)
 }
 
 // the vertex of the index of the line planned with the curves at it, told in the log
-void editor_mode::selftest_log_plan_vertex(lay_line_plan const &plan, std::size_t const k)
+void editor_mode::selftest_log_plan_vertex(lay_line_plan const &plan, std::size_t const k) const
 {
 	auto const &vertex{plan.design.vertices[k]};
 	auto text{format("SELFTEST layplan vertex %zu: %s at %.3f %.3f, designed R %.1f L %.1f/%.1f", k, plan.corners[k] != 0 ? "bend" : "traced", k < plan.shape.vertices.size() ? plan.shape.vertices[k].x : 0.0,

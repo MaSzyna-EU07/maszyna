@@ -643,7 +643,7 @@ void editor_mode::selftest_log_pending()
 }
 
 // nmtcheck [step] [top]
-editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream &words) const
 {
 	// the ground under the axis of the tracks against their formation (the foot of the ballast), every Step m: over the top of the
 	// ballast it sticks out of the track, far below it the track floats; and the places with no terrain at all
@@ -688,7 +688,7 @@ editor_mode::selftest_result editor_mode::selftest_nmt_check(std::istringstream 
 }
 
 // the height of the terrain model at the place with the offset, none where the model isn't in
-double editor_mode::selftest_model_height(double const x, double const z)
+double editor_mode::selftest_model_height(double const x, double const z) const
 {
 	if (double height; m_nmt.height(x, z, height))
 		return height + m_nmt_state.offset;
@@ -696,7 +696,7 @@ double editor_mode::selftest_model_height(double const x, double const z)
 }
 
 // the model under the rails at the sample of the chainage, nothing where it isn't in
-std::string editor_mode::selftest_model_text(std::vector<editor_track::route_sample> const &samples, double const chainage, double const rails)
+std::string editor_mode::selftest_model_text(std::vector<editor_track::route_sample> const &samples, double const chainage, double const rails) const
 {
 	for (auto const &sample : samples)
 		if (std::abs(sample.chainage - chainage) < 0.51)
@@ -974,7 +974,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_fit(std::string const
 }
 
 // the greatest step of the ground along the edge two chunks meet at
-void editor_mode::selftest_seam_step(glm::dvec2 const &corner, int const dx, int const dz, double &worst, glm::dvec2 &where)
+void editor_mode::selftest_seam_step(glm::dvec2 const &corner, int const dx, int const dz, double &worst, glm::dvec2 &where) const
 {
 	for (int i = 0; i <= 32; ++i)
 	{
@@ -1026,7 +1026,7 @@ void editor_mode::selftest_count_held(std::vector<TAnimModel *> const &sequence,
 }
 
 // models the cells hold which aren't in the scene any more, or are about to be destroyed
-editor_mode::selftest_result editor_mode::selftest_danglers()
+editor_mode::selftest_result editor_mode::selftest_danglers() const
 {
 	std::set<TAnimModel const *> const alive{simulation::Instances.sequence().begin(), simulation::Instances.sequence().end()};
 	std::size_t held{0};
@@ -1741,7 +1741,7 @@ editor_mode::selftest_result editor_mode::selftest_terrain_reports(std::string c
 }
 
 // terrainprobe <x> <z>
-editor_mode::selftest_result editor_mode::selftest_terrain_probe(std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_terrain_probe(std::istringstream &words) const
 {
 	double x{0.0};
 	double z{0.0};

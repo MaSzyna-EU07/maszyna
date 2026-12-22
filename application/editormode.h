@@ -3915,8 +3915,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_switch_throw(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_drives(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_free(std::string const &command, std::istringstream &words);
-	void selftest_log_curve_frame();
-	void selftest_log_curved_slip();
+	void selftest_log_curve_frame() const;
+	void selftest_log_curved_slip() const;
 	bool selftest_curve_place(TTrack *nearest, glm::dvec3 const &point, int const direction, int const side, std::string_view const snap);
 	selftest_result selftest_switch_place(std::string const &command, std::istringstream &words);
 	selftest_result selftest_switch_placing(std::string const &command, std::istringstream &words);
@@ -3933,7 +3933,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_join_checks(std::string const &command, std::istringstream &words);
 	selftest_result selftest_join_curves(std::string const &command, std::istringstream &words);
 	void selftest_lay_point(glm::dvec3 Point);
-	void selftest_log_plan_vertex(lay_line_plan const &plan, std::size_t const k);
+	void selftest_log_plan_vertex(lay_line_plan const &plan, std::size_t const k) const;
 	void selftest_lay_report(std::string const &Label);
 	selftest_result selftest_lay_walk(std::istringstream &words);
 	selftest_result selftest_lay_bends(std::istringstream &words);
@@ -3964,9 +3964,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_nmt_settings(std::istringstream &words);
 	selftest_result selftest_terrain_layers(std::string const &command, std::istringstream &words);
 	void selftest_log_pending();
-	selftest_result selftest_nmt_check(std::istringstream &words);
-	double selftest_model_height(double const x, double const z);
-	std::string selftest_model_text(std::vector<editor_track::route_sample> const &samples, double const chainage, double const rails);
+	selftest_result selftest_nmt_check(std::istringstream &words) const;
+	double selftest_model_height(double const x, double const z) const;
+	std::string selftest_model_text(std::vector<editor_track::route_sample> const &samples, double const chainage, double const rails) const;
 	void selftest_log_table_track(nmt_state::turntable const &table, TTrack *track, int const path, bool const atend);
 	void selftest_log_turntable(nmt_state::turntable const &table);
 	selftest_result selftest_terrain_model(std::string const &command, std::istringstream &words);
@@ -3974,10 +3974,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_fitted_state(std::istringstream &words);
 	selftest_result selftest_nmt_probe(std::istringstream &words);
 	selftest_result selftest_terrain_fit(std::string const &command, std::istringstream &words);
-	void selftest_seam_step(glm::dvec2 const &corner, int const dx, int const dz, double &worst, glm::dvec2 &where);
+	void selftest_seam_step(glm::dvec2 const &corner, int const dx, int const dz, double &worst, glm::dvec2 &where) const;
 	selftest_result selftest_terrain_seams();
 	void selftest_count_held(std::vector<TAnimModel *> const &sequence, std::set<TAnimModel const *> const &alive, std::size_t &held, std::size_t &gone, std::size_t &retired) const;
-	selftest_result selftest_danglers();
+	selftest_result selftest_danglers() const;
 	selftest_result selftest_terrain_chunks(std::string const &command, std::istringstream &words);
 	selftest_result selftest_track_bed_cut();
 	selftest_result selftest_terrain_modifiers(std::string const &command, std::istringstream &words);
@@ -4001,7 +4001,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	selftest_result selftest_profile_audit();
 	selftest_result selftest_grade_lines(std::istringstream &words);
 	selftest_result selftest_terrain_reports(std::string const &command, std::istringstream &words);
-	selftest_result selftest_terrain_probe(std::istringstream &words);
+	selftest_result selftest_terrain_probe(std::istringstream &words) const;
 	selftest_result selftest_terrain_convert();
 	selftest_result selftest_terrain_ground(std::string const &command, std::istringstream &words);
 	selftest_result selftest_scene(std::string const &command, std::istringstream &words);

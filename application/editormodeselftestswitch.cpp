@@ -1026,7 +1026,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_free(std::string const
 }
 
 // the frame of the curve a switch is put into, told in the log
-void editor_mode::selftest_log_curve_frame()
+void editor_mode::selftest_log_curve_frame() const
 {
 	auto const &tool{m_switch};
 	// the tracks of the curve and their ends along it, where the frame has them and where they are
@@ -1041,7 +1041,7 @@ void editor_mode::selftest_log_curve_frame()
 }
 
 // the slip bent into the curve, its paths and its record told in the log
-void editor_mode::selftest_log_curved_slip()
+void editor_mode::selftest_log_curved_slip() const
 {
 	if (auto const *part{selected_track()}; part != nullptr && part->DoubleSlip())
 		if (auto const known{switch_store::named(*part)})
