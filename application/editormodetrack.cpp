@@ -47,6 +47,7 @@ http:
 #include <functional>
 #include <iterator>
 #include <set>
+#include <span>
 #include <string_view>
 #include <array>
 
@@ -1311,7 +1312,7 @@ struct turnout_lines
 	double high_across{0.0};
 };
 
-turnout_lines turnout_lines_of(std::vector<TTrack *> const &switches, glm::dvec3 const &origin, glm::dvec2 const &axis, glm::dvec2 const &normal)
+turnout_lines turnout_lines_of(std::span<TTrack *const> switches, glm::dvec3 const &origin, glm::dvec2 const &axis, glm::dvec2 const &normal)
 {
 	auto const local = [&origin, &axis, &normal](glm::dvec3 const &Point) {
 		glm::dvec2 const relative{Point.x - origin.x, Point.z - origin.z};

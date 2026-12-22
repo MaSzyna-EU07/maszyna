@@ -47,6 +47,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <map>
 #include <set>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -1231,7 +1232,7 @@ std::vector<TTrack *> tracks_having(track_property const &property, std::vector<
 }
 
 // why the first of the tracks which can't be changed is left as it is
-std::string locked_reason(std::vector<TTrack *> const &targets)
+std::string locked_reason(std::span<TTrack *const> targets)
 {
 	std::string reason;
 	for (auto const *track : targets)
