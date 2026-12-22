@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <regex>
 #include <optional>
 #include <ranges>
+#include <span>
 #include "application/editormode.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
@@ -718,6 +719,65 @@ editor_mode::~editor_mode()
 	m_wms_adding.closing = true;
 }
 
+namespace
+{
+
+// the tile of the ground at the key, gathered now when it is due: told to wait the caller gets every tile it needs, otherwise what's
+// there, with one tile gathered each frame
+ground_tile &ground_tile_at(std::pair<int, int> const &key, bool const Fresh, double const now, int const frame)
+{
+    auto &tile = ground_tiles[key];
+    bool const missing = (tile.grid == nullptr);
+    bool const stale = missing || now < tile.gathered || now - tile.gathered > ground_tile_lifetime;
+    if (stale && (Fresh ? missing : ground_tile_frame != frame))
+    {
+        glm::dvec2 const tilemin{key.first * ground_tile_size, key.second * ground_tile_size};
+        glm::dvec2 const tilemax{tilemin + glm::dvec2{ground_tile_size}};
+        std::vector<world_triangle> triangles;
+        // the same ground as the area fill uses, terrain tile models included
+        gather_ground_triangles(tilemin, tilemax, true, 50.0f, triangles, true);
+        tile.grid = std::make_unique<triangle_grid>(std::move(triangles), tilemin, tilemax);
+        tile.gathered = now;
+        if (false == Fresh)
+            ground_tile_frame = frame;
+    }
+    tile.used = frame;
+    return tile;
+}
+
+// the surface of the terrains at the point put in y when it's higher than what was found, not over the ceiling
+void raise_to_terrains(std::span<editor_terrain *const> const terrains, glm::dvec3 const &p, double const ceiling, bool &found, double &y)
+{
+    for (editor_terrain *terrain : terrains)
+    {
+        if (!terrain->contains(p.x, p.z))
+            continue;
+        double const h = terrain->height_at(p.x, p.z);
+        if (h <= ceiling && (!found || h > y))
+        {
+            y = h;
+            found = true;
+        }
+    }
+}
+
+// the tiles left alone the longest go once there are too many
+void trim_ground_tiles(int const frame)
+{
+    while (ground_tiles.size() > ground_tile_limit)
+    {
+        auto oldest = ground_tiles.begin();
+        for (auto tile = ground_tiles.begin(); tile != ground_tiles.end(); ++tile)
+            if (tile->second.used < oldest->second.used)
+                oldest = tile;
+        if (oldest->second.used == frame)
+            break;
+        ground_tiles.erase(oldest);
+    }
+}
+
+} // namespace
+
 std::vector<double> editor_mode::ground_heights(std::vector<glm::dvec3> const &Points, bool const Fresh, std::vector<char> *Found) const
 {
     std::vector<double> heights;
@@ -740,54 +800,18 @@ std::vector<double> editor_mode::ground_heights(std::vector<glm::dvec3> const &P
         if (false == std::isfinite(p.x) || false == std::isfinite(p.y) || false == std::isfinite(p.z))
             continue;
         std::pair<int, int> const key{static_cast<int>(std::floor(p.x / ground_tile_size)), static_cast<int>(std::floor(p.z / ground_tile_size))};
-        auto &tile = ground_tiles[key];
-        bool const missing = (tile.grid == nullptr);
-        bool const stale = missing || now < tile.gathered || now - tile.gathered > ground_tile_lifetime;
-        // told to wait the caller gets every tile it needs, otherwise what's there, with one tile gathered each frame
-        if (stale && (Fresh ? missing : ground_tile_frame != frame))
-        {
-            glm::dvec2 const tilemin{key.first * ground_tile_size, key.second * ground_tile_size};
-            glm::dvec2 const tilemax{tilemin + glm::dvec2{ground_tile_size}};
-            std::vector<world_triangle> triangles;
-            // the same ground as the area fill uses, terrain tile models included
-            gather_ground_triangles(tilemin, tilemax, true, 50.0f, triangles, true);
-            tile.grid = std::make_unique<triangle_grid>(std::move(triangles), tilemin, tilemax);
-            tile.gathered = now;
-            if (false == Fresh)
-                ground_tile_frame = frame;
-        }
-        tile.used = frame;
+        auto &tile = ground_tile_at(key, Fresh, now, frame);
 
         double const ceiling = p.y + height_tolerance;
         double y = 0.0;
         bool found = (tile.grid != nullptr) && tile.grid->height_at(p.x, p.z, ceiling, y);
-        for (editor_terrain *terrain : terrains)
-        {
-            if (!terrain->contains(p.x, p.z))
-                continue;
-            double const h = terrain->height_at(p.x, p.z);
-            if (h <= ceiling && (!found || h > y))
-            {
-                y = h;
-                found = true;
-            }
-        }
+        raise_to_terrains(terrains, p, ceiling, found, y);
         if (found)
             heights[i] = y;
         if (Found != nullptr)
             (*Found)[i] = found ? 1 : 0;
     }
-    // the tiles left alone the longest go once there are too many
-    while (ground_tiles.size() > ground_tile_limit)
-    {
-        auto oldest = ground_tiles.begin();
-        for (auto tile = ground_tiles.begin(); tile != ground_tiles.end(); ++tile)
-            if (tile->second.used < oldest->second.used)
-                oldest = tile;
-        if (oldest->second.used == frame)
-            break;
-        ground_tiles.erase(oldest);
-    }
+    trim_ground_tiles(frame);
     return heights;
 }
 
