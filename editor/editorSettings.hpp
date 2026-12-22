@@ -4,6 +4,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -153,6 +154,10 @@ public:
 	camera_settings &camera() { return m_camera; }
 
 private:
+	bool readTools(std::string_view const Key, std::string const &Value);
+	bool readTopView(std::string_view const Key, std::string const &Value);
+	void readKept(std::string const &Key, std::string const &Value);
+
 	movement_scheme m_movement{movement_scheme::wsad};
 	orthophoto_settings m_orthophoto;
 	camera_settings m_camera;
