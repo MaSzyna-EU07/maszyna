@@ -712,7 +712,7 @@ world_source_record::Type const &TestType() {
 }
 
 world_source_record::Type const &TrainsetType() {
-	static world_source_record::Type const type{trainset_tag, 1, "trainset", "trainset", {}, trainset_forms, nullptr, nullptr, nullptr, &readTrainset, &trainsetText};
+	static world_source_record::Type const type{trainset_tag, 1, "trainset", "trainset", {}, trainset_forms, nullptr, nullptr, nullptr, nullptr, &readTrainset, &trainsetText};
 	return type;
 }
 

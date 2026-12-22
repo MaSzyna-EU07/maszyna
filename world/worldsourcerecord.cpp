@@ -89,6 +89,15 @@ std::string_view commentsOf(std::string_view gap) {
 	return gap;
 }
 
+// the length of the word's own text at the start of the text of its token, quoted or plain; the whole token where it can't be told
+std::size_t ownLength(std::string_view const raw, std::string_view const word) {
+	if (raw.starts_with(word))
+		return word.size();
+	if (raw.size() >= word.size() + 2 && raw.front() == '"' && raw.substr(1, word.size()) == word && raw[word.size() + 1] == '"')
+		return word.size() + 2;
+	return raw.size();
+}
+
 Written writtenWords(std::string_view const statement) {
 	Written result;
 	Spelling spelling;
@@ -303,8 +312,10 @@ double readNumber(world_source_binary::FieldReader &fields) {
 	auto const zigzag{readVarint(fields)};
 	auto const exponent{(zigzag & 1) != 0 ? -static_cast<std::int64_t>((zigzag + 1) / 2) : static_cast<std::int64_t>(zigzag / 2)};
 	auto const text{std::format("{}{}e{}", (digits & 1) != 0 ? "-" : "", digits / 2, exponent)};
+	// a form out of the range of the doubles (made by no writer) is no number, which the check of the fields refuses
 	double value{0.};
-	std::from_chars(text.data(), text.data() + text.size(), value);
+	if (auto const [end, error]{std::from_chars(text.data(), text.data() + text.size(), value)}; error != std::errc{} || end != text.data() + text.size())
+		return std::numeric_limits<double>::quiet_NaN();
 	return value;
 }
 
@@ -526,6 +537,8 @@ std::string checkFields(Record const &record) {
 		if (auto failure{checkValue(form->fields[index], record.values[index])}; false == failure.empty())
 			return failure;
 	}
+	if (auto const *type{FindType(record.type)}; type != nullptr && type->Consistent != nullptr)
+		return type->Consistent(record);
 	return {};
 }
 
@@ -710,9 +723,28 @@ void countRecord(std::string_view const name, std::size_t const moved) {
 	census().moved += moved;
 }
 
-void countKept(std::string_view const name, std::string_view const reason) {
+void countKept(std::string_view const name, std::string_view const reason, std::string note) {
 	std::scoped_lock const lock{censusLock()};
 	++census().kept[std::format("{}: {}", name, reason)];
+	census().notes.push_back(std::move(note));
+}
+
+void noteDropped(std::vector<std::string> notes) {
+	if (notes.empty())
+		return;
+	std::scoped_lock const lock{censusLock()};
+	census().dropped += notes.size();
+	std::ranges::move(notes, std::back_inserter(census().notes));
+}
+
+// the statement by its keyword and its name, as the census names it: event <name>, node <name> (<type>)
+std::string statementName(std::string_view const statement) {
+	auto const words{writtenWords(statement).words};
+	if (words.size() > 4 && lowered(words[0]) == "node")
+		return std::format("node \"{}\" ({})", words[3], words[4]);
+	if (words.size() > 1)
+		return std::format("{} \"{}\"", words[0], words[1]);
+	return "a statement";
 }
 
 void countUntyped(std::string_view const kind) {
@@ -736,7 +768,8 @@ bool lineEndBetween(std::string_view const text, std::size_t const from, std::si
 // the words the loader passes over that go into comments, each run of them on a line its first word, where "// " goes in
 class PieceScan {
 public:
-	PieceScan(std::string_view const text, std::vector<Piece> &pieces, ScanOptions const options) : m_text{text}, m_pieces{pieces}, m_options{options} {}
+	PieceScan(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options)
+	    : m_text{text}, m_file{file}, m_pieces{pieces}, m_options{options} {}
 
 	void Run() {
 		Tokens tokens{m_text};
@@ -762,6 +795,8 @@ public:
 
 private:
 	std::string_view m_text;
+	// the file of the text, for the notes of the census
+	std::string_view m_file;
 	std::vector<Piece> &m_pieces;
 	ScanOptions m_options;
 	std::size_t m_from{0};
@@ -830,17 +865,24 @@ private:
 	void addRecord(Found const &found) {
 		Record record;
 		std::size_t moved{0};
+		std::vector<std::string> dropped;
 		std::vector<std::uint32_t> lineEnds;
 		auto const lead{passage(m_last, found.begin)};
 		std::string statement{m_text.substr(found.begin, found.end - found.begin)};
 		if (found.unended)
 			statement += " end";
-		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &lineEnds)}; false == failure.empty()) {
-			countKept(found.type->name, failure);
+		// the line ends are kept where the lines matter, in a stored file or a stored scenario (RecordPieces()); a region file doesn't keep them
+		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &dropped, m_options.comments ? &lineEnds : nullptr)}; false == failure.empty()) {
+			countKept(found.type->name, failure, std::format("{} in \"{}\" stays text, {}", statementName(statement), m_file, failure));
 			m_last = found.end;
 			return;
 		}
 		countRecord(found.type->name, moved);
+		std::vector<std::string> notes;
+		for (auto const &word : dropped)
+			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
+			                            statementName(statement), m_file, word));
+		noteDropped(std::move(notes));
 		addText(m_from, m_last);
 		m_pieces.push_back({{}, std::nullopt, std::move(record), std::move(lineEnds)});
 		m_from = found.end;
@@ -849,8 +891,8 @@ private:
 };
 
 // the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
-void recordPieces(std::string_view const text, std::vector<Piece> &pieces, ScanOptions const options = {}) {
-	PieceScan{text, pieces, options}.Run();
+void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces, ScanOptions const options = {}) {
+	PieceScan{text, file, pieces, options}.Run();
 }
 
 } // namespace
@@ -986,13 +1028,17 @@ bool Spell(std::string_view const statement, Spelling &result) {
 	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false)) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
 		auto end{static_cast<std::size_t>(parser.TokenEnd())};
-		if (begin < previous || end > statement.size())
+		if (begin < previous || end > statement.size() || end < begin)
 			return false;
-		// a comment glued to the end of the word is the parser's part of it up to its line end (Tokens::Next()): it goes ahead of the next
-		// word, so that it is kept
-		if (auto const raw{statement.substr(begin, end - begin)}; raw.size() > word.size() && raw.starts_with(word)
-		                                                          && (raw.substr(word.size()).starts_with("//") || raw.substr(word.size()).starts_with("/*")))
-			end = begin + word.size();
+		// a comment glued to the word, plain or quoted (40// speed limit), is the parser's part of its token up to its line end
+		// (Tokens::Next()): it goes ahead of the next word, so that it is kept. where the word's own text can't be told (a quote inside a
+		// quoted word), a comment in the token keeps the statement text
+		auto const raw{statement.substr(begin, end - begin)};
+		auto const own{ownLength(raw, word)};
+		if (auto const rest{raw.substr(own)}; rest.starts_with("//") || rest.starts_with("/*"))
+			end = begin + own;
+		else if (rest.find("//") != std::string_view::npos || rest.find("/*") != std::string_view::npos)
+			return false;
 		auto const gap{statement.substr(previous, begin - previous)};
 		// a comment, or what the parser takes in with a word (a quote) and the scan doesn't
 		if (auto const comments{commentsOf(gap)}; false == comments.empty() && false == comments.starts_with("//") && false == comments.starts_with("/*"))
@@ -1005,7 +1051,8 @@ bool Spell(std::string_view const statement, Spelling &result) {
 	return true;
 }
 
-std::string Make(Type const &type, std::string_view const statement, std::string_view const lead, Record &record, std::size_t *moved, std::vector<std::uint32_t> *lineEnds) {
+std::string Make(Type const &type, std::string_view const statement, std::string_view const lead, Record &record, std::size_t *moved,
+                 std::vector<std::string> *droppedWords, std::vector<std::uint32_t> *lineEnds) {
 	auto const checker{checkerOf(type.tag)};
 	auto const laidOut{type.ReadLaidOut != nullptr && type.LaidOut != nullptr};
 	if (checker == nullptr || (false == laidOut && (type.Read == nullptr || type.Words == nullptr)))
@@ -1059,6 +1106,22 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		return "the statement of its fields reads otherwise";
 	if (moved != nullptr)
 		*moved = laidOut ? 0 : written.comments.size();
+	// the words the game passes over stay visible to the author, as a comment ahead of the statement
+	std::string passed;
+	for (auto const place : dropped) {
+		passed += std::format("{}{}", passed.empty() ? "" : " ", written.words[place]);
+		if (droppedWords != nullptr)
+			droppedWords->push_back(written.words[place]);
+	}
+	if (passed.empty())
+		return {};
+	// where the line ends are kept, on the line of the statement, so that the lines after it stay where they were
+	if (lineEnds == nullptr)
+		record.lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", passed);
+	else if (passed.find("*/") == std::string::npos)
+		record.lead += std::format("/* words of the statement which the game reads to no effect, left out of its record: {} */ ", passed);
+	else
+		return "a word the game reads to no effect holds */, which a comment of its line can't";
 	return {};
 }
 
@@ -1122,18 +1185,15 @@ std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 		if (false == readValue(reader, form->fields[index], record.values[index]))
 			return std::format("the fields of a record of the type {} are broken", type->name);
 	}
-	return reader.Done() ? std::string{} : std::format("the fields of a record of the type {} are broken", type->name);
+	if (false == reader.Done())
+		return std::format("the fields of a record of the type {} are broken", type->name);
+	// values a writer of this build doesn't make (a file of another tool, or a faulty one): the statement isn't made of them
+	if (auto failure{checkFields(record)}; false == failure.empty())
+		return std::format("a record of the type {} whose fields are wrong: {}", type->name, failure);
+	return {};
 }
 
-std::vector<Piece> RecordPieces(std::string_view const text, TextEnd const end) {
-	std::vector<Piece> pieces;
-	recordPieces(text, pieces, {true, end == TextEnd::file});
-	if (pieces.empty())
-		pieces.emplace_back();
-	return pieces;
-}
-
-std::vector<Piece> Pieces(std::string_view const text) {
+std::vector<Piece> Pieces(std::string_view const text, std::string_view const file) {
 	std::vector<Piece> pieces;
 	std::vector<world_source_prefab::Piece> parts;
 	if (world_source_prefab::Maker() != nullptr)
@@ -1144,12 +1204,20 @@ std::vector<Piece> Pieces(std::string_view const text) {
 		if (part.instance.has_value())
 			pieces.push_back({{}, std::move(part.instance), std::nullopt});
 		else if (Making())
-			recordPieces(part.text, pieces);
+			recordPieces(part.text, file, pieces);
 		else if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value())
 			pieces.back().text += part.text;
 		else
 			pieces.push_back({std::move(part.text), std::nullopt, std::nullopt});
 	}
+	if (pieces.empty())
+		pieces.emplace_back();
+	return pieces;
+}
+
+std::vector<Piece> RecordPieces(std::string_view const text, std::string_view const file, TextEnd const end) {
+	std::vector<Piece> pieces;
+	recordPieces(text, file, pieces, {true, end == TextEnd::file});
 	if (pieces.empty())
 		pieces.emplace_back();
 	return pieces;

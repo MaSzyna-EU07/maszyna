@@ -115,9 +115,10 @@ TEST_CASE("the records of the statements of a scenario keep what the game reads 
 	CHECK(world_source_record::Statement(time) == "time 8:05 0:00 0:00 endtime");
 	// the words after the overcast, the model of the sky and the number of a camera
 	auto const atmo{made(AtmoType(), "atmo 0 0 0 500 3000 0.5 0.5 0.5 1 extra words endatmo")};
-	CHECK(world_source_record::Statement(atmo) == "atmo 0 0 0 500 3000 0.5 0.5 0.5 1 endatmo");
+	CHECK(world_source_record::Statement(atmo) == "// words of the statement which the game reads to no effect, left out of its record: extra words\n"
+	                                               "atmo 0 0 0 500 3000 0.5 0.5 0.5 1 endatmo");
 	auto const sky{made(SkyType(), "sky cumulus old endsky")};
-	CHECK(world_source_record::Statement(sky) == "sky cumulus endsky");
+	CHECK(world_source_record::Statement(sky) == "// words of the statement which the game reads to no effect, left out of its record: old\nsky cumulus endsky");
 	// the settings split at their keys
 	auto const config{made(ConfigType(), "config movelight 200 joinduplicatedevents true endconfig")};
 	REQUIRE(config.values[0].groups.size() == 2);
@@ -200,14 +201,15 @@ TEST_CASE("what pctga writes oddly still makes records: a coupling with an empty
 	CHECK(census.records.contains("sky"));
 	CHECK(census.records.contains("endtrainset"));
 	CHECK(world_source_record::Text(pieces) == "endtrainset\n// /$n The name\nsky cumulus endsky\n");
-	CHECK(std::ranges::all_of(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }));
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
+	CHECK(pieces.back().text == "\n");
 }
 
 TEST_CASE("what the loader passes over goes into a comment, and an include the file ends is a record with its end word") {
 	world_source_checks::Register();
 	auto const piecesOf{[](std::string_view const text, world_source_record::TextEnd const end) {
 		world_source_record::MakeRecords(true);
-		auto pieces{world_source_record::RecordPieces(text, end)};
+		auto pieces{world_source_record::RecordPieces(text, {}, end)};
 		world_source_record::MakeRecords(false);
 		static_cast<void>(world_source_record::TakeCensus());
 		return pieces;
@@ -224,7 +226,7 @@ TEST_CASE("what the loader passes over goes into a comment, and an include the f
 	// after a statement on their line: so too
 	pieces = piecesOf("sky cumulus endsky /$n Odd\nFirstInit\n", world_source_record::TextEnd::part);
 	CHECK(world_source_record::Text(pieces) == "sky cumulus endsky /$n Odd\nFirstInit\n");
-	CHECK(texts(pieces) == 1);
+	CHECK(texts(pieces) == 2);
 
 	// the last include of a file without its end word (baltyk_km.scn), which the parser reads to the end of the file: at the end of a
 	// file a record, written with its end word, the comment after it kept; in a part of a file, which more of it follows, text
@@ -279,7 +281,7 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	// a comment on a line of the words, whose line end isn't there to take, keeps the statement text
 	world_source_record::Record record;
 	std::vector<std::uint32_t> lineEnds;
-	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, &lineEnds).empty());
+	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, &lineEnds).empty());
 	CHECK(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record).empty());
 }
 

@@ -1746,8 +1746,9 @@ namespace {
 struct scenario_parts {
 	world_source_binary::FieldWriter fields;
 	std::uint64_t count{0};
-	// the statements of the types of records made records, and whether any was
+	// the statements of the types of records made records, and whether any was; the scenario, for the notes of the census
 	bool making{false};
+	std::string_view file;
 	bool records{false};
 
 	void Add(stored_part const kind, std::string_view const value) {
@@ -1760,7 +1761,7 @@ struct scenario_parts {
 			Add(stored_part::text, text);
 			return;
 		}
-		for (auto const &piece : world_source_record::RecordPieces(text, end)) {
+		for (auto const &piece : world_source_record::RecordPieces(text, file, end)) {
 			if (false == piece.record.has_value()) {
 				Add(stored_part::text, piece.text);
 				continue;
@@ -1786,6 +1787,7 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 		texts.push_back(LfLineEnds(run.standsFor));
 	scenario_parts parts;
 	parts.making = records == StoredRecords::always || world_source_record::Making();
+	parts.file = name;
 	std::size_t from{0};
 	for (auto const &run : place_runs(text, texts)) {
 		parts.AddText(std::string_view{text}.substr(from, run.at - from), world_source_record::TextEnd::part);
@@ -1979,14 +1981,14 @@ std::string piecedRegionFields(package const &Package, std::vector<std::size_t> 
 }
 
 // the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are
-std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces) {
+std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces, std::string_view const file) {
 	std::vector<world_source_record::Piece> result;
 	for (auto &piece : pieces) {
 		if (piece.instance.has_value() || piece.record.has_value()) {
 			result.push_back(std::move(piece));
 			continue;
 		}
-		std::ranges::move(world_source_record::RecordPieces(piece.text), std::back_inserter(result));
+		std::ranges::move(world_source_record::RecordPieces(piece.text, file), std::back_inserter(result));
 	}
 	return result;
 }
@@ -2013,9 +2015,10 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 		auto instances{false};
 		auto records{false};
 		for (std::size_t run = 0; run < indices.size(); ++run) {
-			pieces[run] = world_source_record::Pieces(Package.runs[indices[run]].text);
+			auto const &part{Package.runs[indices[run]]};
+			pieces[run] = world_source_record::Pieces(part.text, part.layer);
 			if (keepRecords)
-				pieces[run] = recordsOfText(std::move(pieces[run]));
+				pieces[run] = recordsOfText(std::move(pieces[run]), part.layer);
 			instances = instances || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.instance.has_value(); });
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
