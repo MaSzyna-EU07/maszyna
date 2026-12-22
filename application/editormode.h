@@ -4370,6 +4370,12 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool bend_drag_end(sweep_node::state &State);
 	bool bend_drag_lift(sweep_node::state &State);
 	bool bend_drag_along(sweep_node::state &State);
+	void render_turntable_settings();
+	void render_turntable_fit(int const Index);
+	void render_turntable_fits();
+	void render_turntable_selected(TTrack &Table);
+	void render_turntable_templates();
+	void render_turntable_new(TTrack const *Selected);
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)

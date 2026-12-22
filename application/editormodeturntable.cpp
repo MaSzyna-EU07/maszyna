@@ -900,6 +900,267 @@ editor_mode::track_intent editor_mode::turntable_intent(glm::dvec3 const &Ground
 	return make(kind::turntable_place, STR("Press: the centre of a new turntable, drag: the direction of its bridge"));
 }
 
+namespace
+{
+
+ImVec4 const kWarnColour{1.f, 0.75f, 0.3f, 1.f};
+
+// true if a track comes to the rim there
+bool rim_taken(std::vector<rim_end> const &Ends, double const Heading)
+{
+	return std::ranges::any_of(Ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; });
+}
+
+// draws the bridge and the numbers of its positions round the pit. Yaw: the direction the positions are counted from
+void draw_dial(std::vector<double> const &Exits, double const Yaw, std::vector<rim_end> const &Ends)
+{
+	// the positions round the pit: a track out of the end of a position in green, a free end as a grey tick, the numbers
+	// past them, the bridge at the first position
+	auto const font{ImGui::GetFontSize()};
+	auto const width{ImGui::GetContentRegionAvail().x};
+	auto const height{std::round(font * 10.0f)};
+	auto const top{ImGui::GetCursorScreenPos()};
+	ImGui::Dummy(ImVec2(width, height));
+	auto *list{ImGui::GetWindowDrawList()};
+	list->AddRectFilled(top, ImVec2(top.x + width, top.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
+	ImVec2 const middle{std::round(top.x + width * 0.5f), std::round(top.y + height * 0.5f)};
+	auto const rim{height * 0.22f};
+	auto const point = [&](double const Heading, float const Distance) {
+		auto const direction{heading_vector(Heading)};
+		return ImVec2(middle.x + static_cast<float>(direction.x) * Distance, middle.y - static_cast<float>(direction.y) * Distance);
+	};
+	list->AddCircleFilled(middle, rim, IM_COL32(40, 44, 52, 255), 48);
+	list->AddCircle(middle, rim, ImGui::GetColorU32(ImGuiCol_Text, 0.7f), 48, 2.0f);
+	auto const bridge{Yaw + Exits.front()};
+	list->AddLine(point(bridge, rim * 0.95f), point(bridge + 180.0, rim * 0.95f), IM_COL32(150, 160, 175, 255), std::round(font * 0.55f));
+	list->AddLine(point(bridge, rim * 0.95f), point(bridge + 180.0, rim * 0.95f), ImGui::GetColorU32(ImGuiCol_Text), 1.5f);
+	list->AddCircleFilled(middle, 3.0f, ImGui::GetColorU32(ImGuiCol_Text));
+	for (std::size_t i = 0; i < Exits.size(); ++i)
+		for (auto const back : {false, true})
+		{
+			auto const heading{Yaw + Exits[i] + (back ? 180.0 : 0.0)};
+			auto const taken{rim_taken(Ends, heading)};
+			if (taken)
+				list->AddLine(point(heading, rim), point(heading, rim * 1.5f), IM_COL32(90, 230, 110, 255), 3.0f);
+			else
+				list->AddLine(point(heading, rim), point(heading, rim * 1.15f), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.5f);
+			if (back)
+				continue;
+			auto const number{std::to_string(i + 1)};
+			auto const size{ImGui::CalcTextSize(number.c_str())};
+			auto const at{point(heading, rim * (taken ? 1.5f : 1.15f) + font * 0.75f)};
+			list->AddText(ImVec2(std::round(at.x - size.x * 0.5f), std::round(at.y - size.y * 0.5f)), taken ? IM_COL32(150, 240, 160, 255) : ImGui::GetColorU32(ImGuiCol_TextDisabled), number.c_str());
+		}
+	ImGui::TextDisabled("%s", STR_C("green: a track out of the position"));
+}
+
+// lists the positions with the tracks at both ends of the bridge there
+void list_positions(std::vector<double> const &Exits, double const Yaw, std::vector<rim_end> const &Ends)
+{
+	auto const positions{ImGui::TreeNodeEx(format(STR_C("Positions (%d)"), static_cast<int>(Exits.size())).c_str())};
+	item_tooltip("The positions the bridge stops at, by their angle in degrees, and whether a track goes out of each end of the bridge there");
+	if (false == positions)
+		return;
+	for (std::size_t i = 0; i < Exits.size(); ++i)
+	{
+		auto const heading{Yaw + Exits[i]};
+		auto const front{rim_taken(Ends, heading)};
+		auto const back{rim_taken(Ends, heading + 180.0)};
+		ImGui::Text("%2d  %7.2f°", static_cast<int>(i + 1), Exits[i]);
+		ImGui::SameLine();
+		if (front || back)
+			ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.f), "%s%s%s", front ? STR_C("track") : "", front && back ? " + " : "", back ? STR_C("track on the other end") : "");
+		else
+			ImGui::TextDisabled("%s", STR_C("no track"));
+	}
+	ImGui::TreePop();
+}
+
+}
+
+// how the tracks around are led to the turntable
+void editor_mode::render_turntable_settings()
+{
+	auto &tool{m_turntable};
+	if (begin_fields("##turntablefields", 0.5f))
+	{
+		field_row("Reach from the rim, m");
+		ImGui::InputFloat("##turntablereach", &tool.reach, 10.f, 50.f, "%.0f");
+		item_tooltip("How far from the rim, in m, a click makes a track out of the turntable and the free ends are looked for; 5 to 500");
+		tool.reach = std::clamp(tool.reach, 5.f, 500.f);
+		field_row("Radius of the curves, m");
+		ImGui::InputFloat("##turntableradius", &tool.radius, 10.f, 50.f, "%.0f");
+		item_tooltip("The largest radius in m of the curve a free end is led to the rim with; where it doesn't fit, the radius goes down by a tenth at a time to 80 m. 80 to 2000");
+		tool.radius = std::clamp(tool.radius, static_cast<float>(kMinimumRadius), 2000.f);
+		if (tool.kind < 0 || tool.templates[tool.kind].angles > 0)
+		{
+			field_row("Angle step of a new track, deg (0: free)");
+			ImGui::InputFloat("##turntablestep", &tool.step, 0.5f, 2.5f, "%.2f");
+			item_tooltip("A new track out of the turntable turns by whole steps of this many degrees from the bridge; 0: any angle");
+			tool.step = std::clamp(tool.step, 0.f, 45.f);
+		}
+		ImGui::EndTable();
+	}
+}
+
+// draws a free end found around the turntable. Index: of it among those found
+void editor_mode::render_turntable_fit(int const Index)
+{
+	auto &tool{m_turntable};
+	auto &fit{tool.fits[Index]};
+	ImGui::PushID(Index);
+	if (fit.issue.empty())
+	{
+		ImGui::Checkbox("##chosen", &fit.chosen);
+		item_tooltip("Ticked, this free end is led to the turntable with the others");
+	}
+	else
+		ImGui::TextDisabled("  -  ");
+	ImGui::SameLine();
+	auto const name{name_of(*fit.end.track)};
+	if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
+		focus_track(*fit.end.track, fit.end.point.path, fit.end.position);
+	if (ImGui::IsItemHovered())
+	{
+		tool.hovered = Index;
+		ImGui::SetTooltip("%s", STR_C("Takes the camera to this free end; the way it would be led is lit in the view"));
+	}
+	ImGui::SameLine();
+	if (false == fit.issue.empty())
+		ImGui::TextColored(kWarnColour, "%s", fit.issue.c_str());
+	else if (fit.radius > 0.0)
+		ImGui::TextDisabled(STR_C("%.1f deg, curve R %.0f m, %.1f m"), circular(fit.heading - tool.table_yaw), fit.radius, fit.length);
+	else
+		ImGui::TextDisabled(STR_C("%.1f deg, straight %.1f m"), circular(fit.heading - tool.table_yaw), fit.length);
+	if (fit.replaces != nullptr)
+	{
+		ImGui::SameLine();
+		ImGui::TextDisabled(STR_C("in place of its last straight %s"), fit.replaces->name().c_str());
+	}
+	ImGui::PopID();
+}
+
+// lists the free ends found around the turntable, to lead the chosen ones to it
+void editor_mode::render_turntable_fits()
+{
+	auto &tool{m_turntable};
+	if (tool.fits.empty())
+		return;
+	int chosen{0};
+	for (auto const &fit : tool.fits)
+		chosen += fit.chosen && fit.issue.empty() ? 1 : 0;
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
+	ImGui::BeginDisabled(chosen == 0);
+	auto const lead{ImGui::Button(format(STR_C("Lead the chosen to the turntable (%d)"), chosen).c_str(), ImVec2(-FLT_MIN, 0.f))};
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", STR_C("Leads the free ends ticked in the list to the rim, straight or with a curve, as each line says"));
+	ImGui::EndDisabled();
+	ImGui::PopStyleColor(2);
+	if (lead)
+	{
+		std::vector<turntable_fit const *> fits;
+		for (auto const &fit : tool.fits)
+			if (fit.chosen && fit.issue.empty())
+				fits.push_back(&fit);
+		turntable_build(fits);
+		turntable_find_fits();
+	}
+	tool.hovered = -1;
+	ImGui::BeginChild("##turntablefits", ImVec2(0.f, 180.f), true);
+	for (int i = 0; i < static_cast<int>(tool.fits.size()); ++i)
+		render_turntable_fit(i);
+	ImGui::EndChild();
+}
+
+// draws controls for the turntable selected
+void editor_mode::render_turntable_selected(TTrack &Table)
+{
+	auto &tool{m_turntable};
+	ImGui::Text(STR_C("Turntable %s, bridge %.1f m"), Table.name().c_str(), tool.length);
+	if (tool.kind >= 0)
+	{
+		auto const &kind{tool.templates[tool.kind]};
+		ImGui::TextDisabled("%s", kind.name.c_str());
+		ImGui::TextDisabled(kind.angles > 0 ? STR_C("(positions set by the tracks around, up to %d)") : STR_C("(%d positions fixed by the template)"), kind.angles > 0 ? kind.positions : static_cast<int>(kind.fixed.size()));
+	}
+	else
+		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
+	render_track_name(Table);
+
+	auto const centre{turntable_centre()};
+	auto const ends{rim_ends(&Table, centre, tool.length * 0.5)};
+	if (false == tool.exits.empty())
+	{
+		draw_dial(tool.exits, tool.table_yaw, ends);
+		list_positions(tool.exits, tool.table_yaw, ends);
+	}
+
+	ImGui::SeparatorText(STR_C("Tracks around"));
+	ImGui::PushID("turntablemore");
+	auto const more{ImGui::TreeNode(STR_C("More settings"))};
+	item_tooltip("How far from the rim the tracks are led in and found, the radius of their curves and the angle step of a new track");
+	if (more)
+	{
+		render_turntable_settings();
+		ImGui::TreePop();
+	}
+	ImGui::PopID();
+	gesture_rows({{"LMB around the turntable", "a track out of it, as long as the cursor is far"}, {"LMB on a free end near it", "that track is led to the rim, straight or with a curve"}});
+	if (ImGui::Button(STR_C("Find the free ends around"), ImVec2(-FLT_MIN, 0.f)))
+		turntable_find_fits();
+	item_tooltip("Lists the free ends of the tracks within the reach of the rim, with how each would be led to the turntable");
+	render_turntable_fits();
+}
+
+// draws the kinds of the turntables there are to choose from
+void editor_mode::render_turntable_templates()
+{
+	auto &tool{m_turntable};
+	if (tool.templates.empty() && EditorIncludes.searching())
+		ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
+	else if (tool.templates.empty())
+		ImGui::TextColored(kWarnColour, "%s", STR_C("No turntables: no template is described with category: turntable and its turntable: {length}"));
+	for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
+	{
+		auto const &kind{tool.templates[i]};
+		// the name, and under it the size and the positions
+		auto const details{kind.angles > 0 ? format(STR_C("%.0f m, up to %d positions set by the tracks"), kind.length, kind.positions)
+		                                   : format(STR_C("%.0f m, %d fixed positions"), kind.length, static_cast<int>(kind.fixed.size()))};
+		auto const line{ImGui::GetTextLineHeight()};
+		auto const at{ImGui::GetCursorScreenPos()};
+		if (ImGui::Selectable(("##turntable" + std::to_string(i)).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
+			tool.chosen = i;
+		auto *list{ImGui::GetWindowDrawList()};
+		list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
+		list->AddText(ImVec2(at.x + 4.0f, at.y + line + 1.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), details.c_str());
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s\n%s", STR_C("The template of the new turntable: its length and its positions under its name, its file below"), kind.file.c_str());
+	}
+}
+
+// draws controls for a turntable about to be placed. Selected: the track selected, nullptr if there's none
+void editor_mode::render_turntable_new(TTrack const *Selected)
+{
+	auto &tool{m_turntable};
+	if (Selected != nullptr && Selected->eType == tt_Table)
+		ImGui::TextColored(kWarnColour, "%s", STR_C("This turntable can't be read"));
+	ImGui::TextUnformatted(STR_C("New turntable"));
+	render_turntable_templates();
+	if (begin_fields("##turntablenamefields", 0.3f))
+	{
+		field_row("Name##turntablename");
+		// the name of the bridge track: plain ASCII as every name the editor gives (editor_track::name_valid)
+		bool dropped{false};
+		ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
+		item_tooltip("Name of the bridge track of the new turntable, ASCII only; empty: the next free obr1, obr2...");
+		if (dropped)
+			tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
+		ImGui::EndTable();
+	}
+	gesture_rows({{"Drag", "from where the centre goes, turning the bridge"}, {"LMB on a free end", "the turntable lines up with it, at its end"}, {"Shift+LMB", "no lining up"}});
+}
+
 void editor_mode::render_turntable_ui()
 {
 	auto &tool{m_turntable};
@@ -907,218 +1168,10 @@ void editor_mode::render_turntable_ui()
 	auto *selected{selected_track()};
 	if (tool.table != selected)
 		turntable_read(selected);
-	ImVec4 const warncolour{1.f, 0.75f, 0.3f, 1.f};
-
 	if (tool.table != nullptr)
-	{
-		auto &table{*tool.table};
-		ImGui::Text(STR_C("Turntable %s, bridge %.1f m"), table.name().c_str(), tool.length);
-		if (tool.kind >= 0)
-		{
-			auto const &kind{tool.templates[tool.kind]};
-			ImGui::TextDisabled("%s", kind.name.c_str());
-			ImGui::TextDisabled(kind.angles > 0 ? STR_C("(positions set by the tracks around, up to %d)") : STR_C("(%d positions fixed by the template)"), kind.angles > 0 ? kind.positions : static_cast<int>(kind.fixed.size()));
-		}
-		else
-			ImGui::TextColored(warncolour, "%s", STR_C("No turntable template takes this path as its track: the positions aren't known"));
-		render_track_name(table);
-
-		auto const centre{turntable_centre()};
-		auto const ends{rim_ends(&table, centre, tool.length * 0.5)};
-		if (false == tool.exits.empty())
-		{
-			// the positions round the pit: a track out of the end of a position in green, a free end as a grey tick, the numbers
-			// past them, the bridge at the first position
-			auto const occupied = [&](double const Heading) { return std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
-			auto const font{ImGui::GetFontSize()};
-			auto const width{ImGui::GetContentRegionAvail().x};
-			auto const height{std::round(font * 10.0f)};
-			auto const top{ImGui::GetCursorScreenPos()};
-			ImGui::Dummy(ImVec2(width, height));
-			auto *list{ImGui::GetWindowDrawList()};
-			list->AddRectFilled(top, ImVec2(top.x + width, top.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
-			ImVec2 const middle{std::round(top.x + width * 0.5f), std::round(top.y + height * 0.5f)};
-			auto const rim{height * 0.22f};
-			auto const point = [&](double const Heading, float const Distance) {
-				auto const direction{heading_vector(Heading)};
-				return ImVec2(middle.x + static_cast<float>(direction.x) * Distance, middle.y - static_cast<float>(direction.y) * Distance);
-			};
-			list->AddCircleFilled(middle, rim, IM_COL32(40, 44, 52, 255), 48);
-			list->AddCircle(middle, rim, ImGui::GetColorU32(ImGuiCol_Text, 0.7f), 48, 2.0f);
-			auto const bridge{tool.table_yaw + tool.exits.front()};
-			list->AddLine(point(bridge, rim * 0.95f), point(bridge + 180.0, rim * 0.95f), IM_COL32(150, 160, 175, 255), std::round(font * 0.55f));
-			list->AddLine(point(bridge, rim * 0.95f), point(bridge + 180.0, rim * 0.95f), ImGui::GetColorU32(ImGuiCol_Text), 1.5f);
-			list->AddCircleFilled(middle, 3.0f, ImGui::GetColorU32(ImGuiCol_Text));
-			for (std::size_t i = 0; i < tool.exits.size(); ++i)
-				for (auto const back : {false, true})
-				{
-					auto const heading{tool.table_yaw + tool.exits[i] + (back ? 180.0 : 0.0)};
-					auto const taken{occupied(heading)};
-					if (taken)
-						list->AddLine(point(heading, rim), point(heading, rim * 1.5f), IM_COL32(90, 230, 110, 255), 3.0f);
-					else
-						list->AddLine(point(heading, rim), point(heading, rim * 1.15f), ImGui::GetColorU32(ImGuiCol_TextDisabled), 1.5f);
-					if (back)
-						continue;
-					auto const number{std::to_string(i + 1)};
-					auto const size{ImGui::CalcTextSize(number.c_str())};
-					auto const at{point(heading, rim * (taken ? 1.5f : 1.15f) + font * 0.75f)};
-					list->AddText(ImVec2(std::round(at.x - size.x * 0.5f), std::round(at.y - size.y * 0.5f)), taken ? IM_COL32(150, 240, 160, 255) : ImGui::GetColorU32(ImGuiCol_TextDisabled), number.c_str());
-				}
-			ImGui::TextDisabled("%s", STR_C("green: a track out of the position"));
-		}
-		auto const positions{false == tool.exits.empty() && ImGui::TreeNodeEx(format(STR_C("Positions (%d)"), static_cast<int>(tool.exits.size())).c_str())};
-		if (false == tool.exits.empty())
-			item_tooltip("The positions the bridge stops at, by their angle in degrees, and whether a track goes out of each end of the bridge there");
-		if (positions)
-		{
-			for (std::size_t i = 0; i < tool.exits.size(); ++i)
-			{
-				auto const heading{tool.table_yaw + tool.exits[i]};
-				auto const occupied = [&](double const Heading) { return std::ranges::any_of(ends, [&](rim_end const &End) { return std::abs(circular(End.heading - Heading)) < 0.05; }); };
-				auto const front{occupied(heading)};
-				auto const back{occupied(heading + 180.0)};
-				ImGui::Text("%2d  %7.2f°", static_cast<int>(i + 1), tool.exits[i]);
-				ImGui::SameLine();
-				if (front || back)
-					ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.5f, 1.f), "%s%s%s", front ? STR_C("track") : "", front && back ? " + " : "", back ? STR_C("track on the other end") : "");
-				else
-					ImGui::TextDisabled("%s", STR_C("no track"));
-			}
-			ImGui::TreePop();
-		}
-
-		ImGui::SeparatorText(STR_C("Tracks around"));
-		ImGui::PushID("turntablemore");
-		auto const more{ImGui::TreeNode(STR_C("More settings"))};
-		item_tooltip("How far from the rim the tracks are led in and found, the radius of their curves and the angle step of a new track");
-		if (more)
-		{
-			if (begin_fields("##turntablefields", 0.5f))
-			{
-				field_row("Reach from the rim, m");
-				ImGui::InputFloat("##turntablereach", &tool.reach, 10.f, 50.f, "%.0f");
-				item_tooltip("How far from the rim, in m, a click makes a track out of the turntable and the free ends are looked for; 5 to 500");
-				tool.reach = std::clamp(tool.reach, 5.f, 500.f);
-				field_row("Radius of the curves, m");
-				ImGui::InputFloat("##turntableradius", &tool.radius, 10.f, 50.f, "%.0f");
-				item_tooltip("The largest radius in m of the curve a free end is led to the rim with; where it doesn't fit, the radius goes down by a tenth at a time to 80 m. 80 to 2000");
-				tool.radius = std::clamp(tool.radius, static_cast<float>(kMinimumRadius), 2000.f);
-				if (tool.kind < 0 || tool.templates[tool.kind].angles > 0)
-				{
-					field_row("Angle step of a new track, deg (0: free)");
-					ImGui::InputFloat("##turntablestep", &tool.step, 0.5f, 2.5f, "%.2f");
-				item_tooltip("A new track out of the turntable turns by whole steps of this many degrees from the bridge; 0: any angle");
-					tool.step = std::clamp(tool.step, 0.f, 45.f);
-				}
-				ImGui::EndTable();
-			}
-			ImGui::TreePop();
-		}
-		ImGui::PopID();
-		gesture_rows({{"LMB around the turntable", "a track out of it, as long as the cursor is far"}, {"LMB on a free end near it", "that track is led to the rim, straight or with a curve"}});
-		if (ImGui::Button(STR_C("Find the free ends around"), ImVec2(-FLT_MIN, 0.f)))
-			turntable_find_fits();
-		item_tooltip("Lists the free ends of the tracks within the reach of the rim, with how each would be led to the turntable");
-		if (false == tool.fits.empty())
-		{
-			int chosen{0};
-			for (auto const &fit : tool.fits)
-				chosen += fit.chosen && fit.issue.empty() ? 1 : 0;
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.42f, 0.24f, 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.52f, 0.30f, 1.0f));
-			ImGui::BeginDisabled(chosen == 0);
-			auto const lead{ImGui::Button(format(STR_C("Lead the chosen to the turntable (%d)"), chosen).c_str(), ImVec2(-FLT_MIN, 0.f))};
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("%s", STR_C("Leads the free ends ticked in the list to the rim, straight or with a curve, as each line says"));
-			ImGui::EndDisabled();
-			ImGui::PopStyleColor(2);
-			if (lead)
-			{
-				std::vector<turntable_fit const *> fits;
-				for (auto const &fit : tool.fits)
-					if (fit.chosen && fit.issue.empty())
-						fits.push_back(&fit);
-				turntable_build(fits);
-				turntable_find_fits();
-			}
-			tool.hovered = -1;
-			ImGui::BeginChild("##turntablefits", ImVec2(0.f, 180.f), true);
-			for (int i = 0; i < static_cast<int>(tool.fits.size()); ++i)
-			{
-				auto &fit{tool.fits[i]};
-				ImGui::PushID(i);
-				if (fit.issue.empty())
-				{
-					ImGui::Checkbox("##chosen", &fit.chosen);
-					item_tooltip("Ticked, this free end is led to the turntable with the others");
-				}
-				else
-					ImGui::TextDisabled("  -  ");
-				ImGui::SameLine();
-				auto const name{name_of(*fit.end.track)};
-				if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
-					focus_track(*fit.end.track, fit.end.point.path, fit.end.position);
-				if (ImGui::IsItemHovered())
-				{
-					tool.hovered = i;
-					ImGui::SetTooltip("%s", STR_C("Takes the camera to this free end; the way it would be led is lit in the view"));
-				}
-				ImGui::SameLine();
-				if (false == fit.issue.empty())
-					ImGui::TextColored(warncolour, "%s", fit.issue.c_str());
-				else if (fit.radius > 0.0)
-					ImGui::TextDisabled(STR_C("%.1f deg, curve R %.0f m, %.1f m"), circular(fit.heading - tool.table_yaw), fit.radius, fit.length);
-				else
-					ImGui::TextDisabled(STR_C("%.1f deg, straight %.1f m"), circular(fit.heading - tool.table_yaw), fit.length);
-				if (fit.replaces != nullptr)
-				{
-					ImGui::SameLine();
-					ImGui::TextDisabled(STR_C("in place of its last straight %s"), fit.replaces->name().c_str());
-				}
-				ImGui::PopID();
-			}
-			ImGui::EndChild();
-		}
-	}
+		render_turntable_selected(*tool.table);
 	else
-	{
-		if (selected != nullptr && selected->eType == tt_Table)
-			ImGui::TextColored(warncolour, "%s", STR_C("This turntable can't be read"));
-		ImGui::TextUnformatted(STR_C("New turntable"));
-		if (tool.templates.empty() && EditorIncludes.searching())
-			ImGui::TextDisabled("%s", STR_C("Looking for the templates..."));
-		else if (tool.templates.empty())
-			ImGui::TextColored(warncolour, "%s", STR_C("No turntables: no template is described with category: turntable and its turntable: {length}"));
-		for (int i = 0; i < static_cast<int>(tool.templates.size()); ++i)
-		{
-			auto const &kind{tool.templates[i]};
-			// the name, and under it the size and the positions
-			auto const details{kind.angles > 0 ? format(STR_C("%.0f m, up to %d positions set by the tracks"), kind.length, kind.positions)
-			                                   : format(STR_C("%.0f m, %d fixed positions"), kind.length, static_cast<int>(kind.fixed.size()))};
-			auto const line{ImGui::GetTextLineHeight()};
-			auto const at{ImGui::GetCursorScreenPos()};
-			if (ImGui::Selectable(("##turntable" + std::to_string(i)).c_str(), tool.chosen == i, ImGuiSelectableFlags_None, ImVec2(0.0f, line * 2.0f + 2.0f)))
-				tool.chosen = i;
-			auto *list{ImGui::GetWindowDrawList()};
-			list->AddText(ImVec2(at.x + 4.0f, at.y), ImGui::GetColorU32(ImGuiCol_Text), kind.name.c_str());
-			list->AddText(ImVec2(at.x + 4.0f, at.y + line + 1.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled), details.c_str());
-			if (ImGui::IsItemHovered())
-				ImGui::SetTooltip("%s\n%s", STR_C("The template of the new turntable: its length and its positions under its name, its file below"), kind.file.c_str());
-		}
-		if (begin_fields("##turntablenamefields", 0.3f))
-		{
-			field_row("Name##turntablename");
-			// the name of the bridge track: plain ASCII as every name the editor gives (editor_track::name_valid)
-			bool dropped{false};
-			ImGui::InputTextWithHint("##turntablename", turntable_name_for_new().c_str(), tool.name, sizeof(tool.name), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_CallbackCharFilter, ascii_only_filter, &dropped);
-			item_tooltip("Name of the bridge track of the new turntable, ASCII only; empty: the next free obr1, obr2...");
-			if (dropped)
-				tool.status = refused(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
-			ImGui::EndTable();
-		}
-		gesture_rows({{"Drag", "from where the centre goes, turning the bridge"}, {"LMB on a free end", "the turntable lines up with it, at its end"}, {"Shift+LMB", "no lining up"}});
-	}
+		render_turntable_new(selected);
 	if (false == tool.error.empty())
 		ImGui::TextColored(ImVec4(1.f, 0.45f, 0.35f, 1.f), "%s", tool.error.c_str());
 	else if (false == tool.status.empty())
