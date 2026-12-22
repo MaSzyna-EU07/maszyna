@@ -338,8 +338,7 @@ void editor_mode::track_gizmo_fix_end(bool const own, editor_track::point_ref co
 	bool const start{theirs.kind == editor_track::point_kind::start};
 	auto const control{path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
 	auto const chord{path.points[start ? segment_data::point::end : segment_data::point::start] - path.points[start ? segment_data::point::start : segment_data::point::end]};
-	auto const along{control != glm::dvec3{} ? control : chord};
-	if (glm::length(along) > 1e-9)
+	if (auto const along{control != glm::dvec3{} ? control : chord}; glm::length(along) > 1e-9)
 		drag.fixed = (own && theirs.kind == end.kind ? 1.0 : -1.0) * glm::normalize(along);
 }
 

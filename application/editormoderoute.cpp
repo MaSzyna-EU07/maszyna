@@ -395,8 +395,7 @@ bool editor_mode::route_load(TTrack &Track)
 // what the reading of the design kept in the scenery did, added to the status; count: the paths of the fragment
 void editor_mode::route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure)
 {
-	auto &route{m_route};
-	if (digitized && route.designed == 0)
+	if (auto &route{m_route}; digitized && route.designed == 0)
 		route.status += STR_C("\nThe line is digitized now, a straight");
 	else if (digitized)
 		route.status += format(STR_C("\nThe line is digitized now, curves kept in the scenery: %d"), route.designed);
@@ -1018,8 +1017,7 @@ bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
 	std::vector<TTrack *> switches;
 	for (auto const &passage : chain.switches)
 		switches.push_back(passage.track);
-	auto const crossovers{route_crossovers(switches)};
-	if (false == crossovers.empty())
+	if (auto const crossovers{route_crossovers(switches)}; false == crossovers.empty())
 	{
 		auto const tab{m_track_tab};
 		route_take_out_crossovers(switches);
@@ -1076,8 +1074,7 @@ bool editor_mode::route_cut_straights(editor_track::chain &chain, route_relay &s
 		std::string error;
 		auto const found{editor_track::find_chain(from, to, chain, error, true)};
 		auto const startoff{found && startextension > 0.0 ? plan_distance(chain.start, route.result.start) : 0.0};
-		auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0};
-		if (false == found || startoff > 5.0 || endoff > 5.0)
+		if (auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0}; false == found || startoff > 5.0 || endoff > 5.0)
 		{
 			route_cut_failed(before, chain, step, found, startoff, endoff, error);
 			return false;
@@ -1125,8 +1122,7 @@ void editor_mode::route_take_ends(route_relay const &step)
 	if (step.startextension > 0.0 || step.endextension > 0.0)
 	{
 		route_bind_ends();
-		auto &vertices{route.design.vertices};
-		if (vertices.size() >= 2)
+		if (auto &vertices{route.design.vertices}; vertices.size() >= 2)
 		{
 			vertices.front().offset += step.startextension;
 			vertices.back().offset += step.endextension;
@@ -1151,8 +1147,7 @@ void editor_mode::route_tell_laid(route_relay const &step, std::size_t const cou
 // the crossovers taken out before which fit the lines now
 void editor_mode::route_retry_crossovers()
 {
-	auto &route{m_route};
-	if (false == route.relaying && false == route.crossovers_out.empty())
+	if (auto &route{m_route}; false == route.relaying && false == route.crossovers_out.empty())
 	{
 		auto const tab{m_track_tab};
 		std::string back;
@@ -1677,7 +1672,11 @@ void editor_mode::route_pen::draw_elements() const
 {
 	for (auto const &e : result.elements)
 	{
-		ImU32 const color = e.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : e.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
+		ImU32 color{IM_COL32(255, 140, 30, 255)};
+		if (e.kind == alignment::element_kind::straight)
+			color = IM_COL32(255, 255, 255, 230);
+		else if (e.kind == alignment::element_kind::arc)
+			color = overlay_color::grip;
 		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
 		auto previous{alignment::evaluate(result, e.chainage).position};
 		for (int j = 1; j <= steps; ++j)
@@ -2194,17 +2193,17 @@ struct editor_mode::route_band_view
 	void assign_roles();
 	void near_edge(alignment::element const &element);
 	void find_under();
-	void press();
+	void press() const;
 	int dragged_turn() const;
-	bool drag();
-	bool wheel();
+	bool drag() const;
+	bool wheel() const;
 	void draw_elements(ImU32 const disabled) const;
 	bool place(float const Left, float const Right);
 	void draw_ends(ImU32 const disabled);
 	void draw_radius(alignment::element const &element, float const from, float const to, float const middle) const;
 	void draw_length(alignment::element const &element, float const from, float const to, float const middle);
 	void draw_labels(ImU32 const disabled);
-	void draw_pointed();
+	void draw_pointed() const;
 	void draw_dragged() const;
 	void tooltip() const;
 	static std::pair<double, double> ends(alignment::element const &Element);
@@ -2274,7 +2273,9 @@ std::pair<double, double> editor_mode::route_band_view::ends(alignment::element 
 
 ImU32 editor_mode::route_band_view::colour(alignment::element const &Element)
 {
-	return Element.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
+	if (Element.kind == alignment::element_kind::straight)
+		return IM_COL32(255, 255, 255, 230);
+	return Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
 }
 
 void editor_mode::route_band_view::measure()
@@ -2300,7 +2301,10 @@ void editor_mode::route_band_view::measure()
 	flip = (false == both && right) ? -1.0f : 1.0f;
 	dragging = band.vertex >= 0;
 	metres = dragging ? band.metres : inner_width / static_cast<float>(result.length);
-	curvature = dragging ? band.curvature : (peak > 0.0 ? (axis - plot_top) * 0.85f / static_cast<float>(peak) : 0.0f);
+	if (dragging)
+		curvature = band.curvature;
+	else
+		curvature = peak > 0.0 ? (axis - plot_top) * 0.85f / static_cast<float>(peak) : 0.0f;
 	mouse = ImGui::GetIO().MousePos;
 	count = static_cast<int>(result.elements.size());
 }
@@ -2308,7 +2312,9 @@ void editor_mode::route_band_view::measure()
 // a transition: in from the straight, out to it, or between two arcs
 editor_mode::route_band_view::role editor_mode::route_band_view::transition_role(double const from, double const to, int const number)
 {
-	return std::abs(from) <= 1e-9 ? role{2, 0} : std::abs(to) <= 1e-9 ? role{3, 0} : role{4, number + 1};
+	if (std::abs(from) <= 1e-9)
+		return role{2, 0};
+	return std::abs(to) <= 1e-9 ? role{3, 0} : role{4, number + 1};
 }
 
 void editor_mode::route_band_view::assign_roles()
@@ -2349,8 +2355,7 @@ void editor_mode::route_band_view::near_edge(alignment::element const &element)
 {
 	auto const from{x_of(element.chainage)};
 	auto const to{x_of(element.chainage + element.length)};
-	auto const edge{std::min(std::round(font * 0.5f), (to - from) * 0.25f)};
-	if (mouse.x < from + edge)
+	if (auto const edge{std::min(std::round(font * 0.5f), (to - from) * 0.25f)}; mouse.x < from + edge)
 		part = arc == 0 ? 2 : 4;
 	else if (mouse.x >= to - edge)
 	{
@@ -2399,7 +2404,7 @@ double editor_mode::route_band_view::rounded_radius(double const Radius)
 	return std::clamp(std::round(Radius / step) * step, 10.0, 100000.0);
 }
 
-void editor_mode::route_band_view::press()
+void editor_mode::route_band_view::press() const
 {
 	if (part != 0 && ImGui::IsItemActivated())
 	{
@@ -2422,7 +2427,7 @@ int editor_mode::route_band_view::dragged_turn() const
 	return turn;
 }
 
-bool editor_mode::route_band_view::drag()
+bool editor_mode::route_band_view::drag() const
 {
 	bool changed{false};
 	if (band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()) && active)
@@ -2456,7 +2461,7 @@ bool editor_mode::route_band_view::drag()
 	return changed;
 }
 
-bool editor_mode::route_band_view::wheel()
+bool editor_mode::route_band_view::wheel() const
 {
 	bool changed{false};
 	if (part != 0)
@@ -2520,8 +2525,7 @@ void editor_mode::route_band_view::draw_radius(alignment::element const &element
 	auto text{format("R %.0f", element.radius)};
 	if (vertex.cant > 0.0)
 	{
-		auto const longer{text + format(" \xc2\xb7 %.0f mm", vertex.cant)};
-		if (ImGui::CalcTextSize(longer.c_str()).x <= to - from)
+		if (auto const longer{text + format(" \xc2\xb7 %.0f mm", vertex.cant)}; ImGui::CalcTextSize(longer.c_str()).x <= to - from)
 			text = longer;
 	}
 	auto const size{ImGui::CalcTextSize(text.c_str())};
@@ -2564,7 +2568,7 @@ void editor_mode::route_band_view::draw_labels(ImU32 const disabled)
 }
 
 // the point under the mouse, shown in the view too
-void editor_mode::route_band_view::draw_pointed()
+void editor_mode::route_band_view::draw_pointed() const
 {
 	if (hovered || dragging)
 	{
@@ -2863,7 +2867,11 @@ void editor_mode::route_vertex_fields::render_clicked()
 	if (clicked > 0)
 	{
 		ImGui::SameLine();
-		auto const colour{worst <= 0.1 ? ImVec4(0.35f, 0.86f, 0.43f, 1.0f) : worst <= 0.3 ? ImVec4(1.0f, 0.78f, 0.24f, 1.0f) : ImVec4(1.0f, 0.35f, 0.27f, 1.0f)};
+		ImVec4 colour{1.0f, 0.35f, 0.27f, 1.0f};
+		if (worst <= 0.1)
+			colour = ImVec4(0.35f, 0.86f, 0.43f, 1.0f);
+		else if (worst <= 0.3)
+			colour = ImVec4(1.0f, 0.78f, 0.24f, 1.0f);
 		auto const average{std::sqrt(sum / static_cast<double>(clicked)) * 100.0};
 		// with no points clicked kept, the points are the ones of the old track
 		if (false == route.clicks.empty())
@@ -3064,7 +3072,10 @@ void editor_mode::route_vertex_fields::render_ramp(std::vector<alignment::result
 	if (ImGui::Checkbox(Label, &along))
 	{
 		// let go of the transition where it lay along it, to be moved from there
-		Length = along ? -1.0 : Which < ramps.size() ? ramps[Which].to - ramps[Which].from : 0.0;
+		if (along)
+			Length = -1.0;
+		else
+			Length = Which < ramps.size() ? ramps[Which].to - ramps[Which].from : 0.0;
 		Offset = 0.0;
 		changed = true;
 	}

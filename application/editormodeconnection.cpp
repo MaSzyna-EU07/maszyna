@@ -165,8 +165,7 @@ void editor_mode::connection_fan::take(TTrack *track, std::vector<TTrack const *
 	auto const &path{track->m_paths.front()};
 	auto const a{path.points[segment_data::point::start]};
 	auto const b{path.points[segment_data::point::end]};
-	auto const direction{plan_of(b - a)};
-	if (glm::length(direction) < 1e-6 || std::abs(cross(glm::normalize(direction), heading)) > 1e-3)
+	if (auto const direction{plan_of(b - a)}; glm::length(direction) < 1e-6 || std::abs(cross(glm::normalize(direction), heading)) > 1e-3)
 		return;
 	auto const distance{lateral(a)};
 	auto const along1{glm::dot(travel, plan_of(a - point))};
@@ -174,8 +173,7 @@ void editor_mode::connection_fan::take(TTrack *track, std::vector<TTrack const *
 	if (distance < 1.0 || distance > outermost + 0.05 || std::max(along1, along2) <= 0.0)
 		return;
 	auto const nearer{std::min(along1, along2)};
-	auto &entry{tracks[std::lround(distance * 20.0)]};
-	if (entry.second == nullptr || better(nearer, entry.first))
+	if (auto &entry{tracks[std::lround(distance * 20.0)]}; entry.second == nullptr || better(nearer, entry.first))
 		entry = {nearer, track};
 }
 
@@ -535,7 +533,7 @@ void raise_to(segment_data &insert, std::vector<glm::dvec3> const &ends)
 // the tracks of a connection as they're laid
 struct editor_mode::connection_laying
 {
-	void fail(std::string const &Reason);
+	void fail(std::string const &Reason) const;
 	bool put_switch(connection::placed const &entry);
 	void put_inserts();
 	void put_crossing();
@@ -551,7 +549,7 @@ struct editor_mode::connection_laying
 	std::vector<TTrack *> switches;
 };
 
-void editor_mode::connection_laying::fail(std::string const &Reason)
+void editor_mode::connection_laying::fail(std::string const &Reason) const
 {
 	for (auto *track : created)
 		editor_track::retire(*track);
@@ -590,8 +588,7 @@ bool editor_mode::connection_laying::put_switch(connection::placed const &entry)
 			fail(STR_C("A switch of the connection goes where its track isn't a plain straight"));
 			return false;
 		}
-		auto const forward{glm::dot(found.direction, plan_of(end - start)) > 0.0 ? 1 : -1};
-		if (false == editor.place_switch_on_straight(found, shape, nullptr, found.along(start), forward, entry.side, false, states, created, removed, name))
+		if (auto const forward{glm::dot(found.direction, plan_of(end - start)) > 0.0 ? 1 : -1}; false == editor.place_switch_on_straight(found, shape, nullptr, found.along(start), forward, entry.side, false, states, created, removed, name))
 		{
 			fail(tool.status);
 			return false;

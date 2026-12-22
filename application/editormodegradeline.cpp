@@ -371,8 +371,7 @@ std::size_t editor_mode::grade_line_follow(std::vector<editor_track::route_sampl
 	{
 		if (track == nullptr || track->m_editorremoved || route.contains(track))
 			continue;
-		auto const touched{std::any_of(track->m_paths.begin(), track->m_paths.end(), [&moves](auto const &Path) { return moves.contains(key_of(Path.points[segment_data::point::start])) || moves.contains(key_of(Path.points[segment_data::point::end])); })};
-		if (false == touched)
+		if (auto const touched{std::any_of(track->m_paths.begin(), track->m_paths.end(), [&moves](auto const &Path) { return moves.contains(key_of(Path.points[segment_data::point::start])) || moves.contains(key_of(Path.points[segment_data::point::end])); })}; false == touched)
 			continue;
 		edit.capture(*track);
 		moved.push_back(track);
@@ -486,7 +485,10 @@ int editor_mode::grade_line_make(std::unordered_set<TTrack const *> const &route
 	auto &hand{m_nmt_state.grade_lines_hand};
 	int number{0};
 	for (auto const &[key, line] : lines)
-		number = std::max(number, line >= 0 ? line + 1 : line <= nmt_state::grade_line_off_number ? nmt_state::grade_line_off_number - line + 1 : 0);
+		if (line >= 0)
+			number = std::max(number, line + 1);
+		else if (line <= nmt_state::grade_line_off_number)
+			number = std::max(number, nmt_state::grade_line_off_number - line + 1);
 	for (auto const *track : route)
 	{
 		auto const key{grade_line_key(*track)};
@@ -583,8 +585,7 @@ bool lies_on_path(segment_data const &path, glm::dvec3 const &middle, glm::dvec2
 {
 	double constexpr kOn{0.3}; // m off the path it lay on
 	geometry::bezier const theirs{path};
-	auto const reach{theirs.plan_length()};
-	if (geometry::plan_distance(middle, theirs.point(0.5)) > 0.5 * reach + kOn)
+	if (auto const reach{theirs.plan_length()}; geometry::plan_distance(middle, theirs.point(0.5)) > 0.5 * reach + kOn)
 		return false;
 	int constexpr kSteps{64};
 	for (int k = 0; k < kSteps; ++k)
@@ -595,8 +596,7 @@ bool lies_on_path(segment_data const &path, glm::dvec3 const &middle, glm::dvec2
 		auto const square{glm::dot(run, run)};
 		if (square < 1e-12)
 			continue;
-		auto const t{std::clamp(glm::dot(geometry::plan_of(middle - a), run) / square, 0.0, 1.0)};
-		if (glm::length(geometry::plan_of(middle - a) - run * t) < kOn && std::abs(glm::dot(glm::normalize(run), glm::normalize(way))) > 0.98)
+		if (auto const t{std::clamp(glm::dot(geometry::plan_of(middle - a), run) / square, 0.0, 1.0)}; glm::length(geometry::plan_of(middle - a) - run * t) < kOn && std::abs(glm::dot(glm::normalize(run), glm::normalize(way))) > 0.98)
 			return true;
 	}
 	return false;

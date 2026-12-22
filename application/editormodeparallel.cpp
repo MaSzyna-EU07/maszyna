@@ -40,7 +40,9 @@ std::array const kSpacings = {3.5, 4.0, 4.5, 4.75, 5.0, 6.0};
 // -1 over the row above the line, 1 over the one below it
 int row_pointed(float const Y, float const top, float const row)
 {
-	return Y < top + row ? -1 : Y >= top + row * 2.0f ? 1 : 0;
+	if (Y < top + row)
+		return -1;
+	return Y >= top + row * 2.0f ? 1 : 0;
 }
 
 // the drawing of the sides, where its parts lie
@@ -305,9 +307,13 @@ std::vector<std::pair<TTrack *, segment_data>> sources_of(TTrack *track, int con
 glm::dvec3 joint_place(segment_data const &before, segment_data const &after, bool const first, bool const last, double const offset)
 {
 	auto const point{first ? after.points[segment_data::point::start] : before.points[segment_data::point::end]};
-	glm::dvec2 heading{first ? direction(after, false) : last ? direction(before, true) : direction(before, true) + direction(after, false)};
+	glm::dvec2 heading{first ? direction(after, false) : direction(before, true)};
+	if (false == first && false == last)
+		heading += direction(after, false);
 	heading = glm::length(heading) > 1e-9 ? glm::normalize(heading) : glm::dvec2{0.0, 1.0};
-	auto const roll{first ? after.rolls[0] : last ? before.rolls[1] : 0.5f * (before.rolls[1] + after.rolls[0])};
+	auto roll{first ? after.rolls[0] : before.rolls[1]};
+	if (false == first && false == last)
+		roll = 0.5f * (before.rolls[1] + after.rolls[0]);
 	glm::dvec2 const left{-heading.y, heading.x};
 	auto const planar{plan_of(point) + left * offset};
 	return {planar.x, point.y - offset * std::tan(glm::radians(static_cast<double>(roll))), planar.y};
@@ -380,7 +386,7 @@ void parallel_tool::parallel_update()
 	{
 		bool const first{k == 0};
 		bool const last{k == sources.size()};
-		auto const &before{sources[last ? k - 1 : (first ? 0 : k - 1)].second};
+		auto const &before{sources[first ? 0 : k - 1].second};
 		auto const &after{sources[last ? k - 1 : k].second};
 		joints.push_back(joint_place(before, after, first, last, offset));
 	}

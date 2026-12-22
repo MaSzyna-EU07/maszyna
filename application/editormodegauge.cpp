@@ -283,8 +283,7 @@ private:
 			auto const distance{glm::length2(plan_of(sample(candidate).position) - point)};
 			if (distance > m_margin * m_margin)
 				continue;
-			auto const same{std::ranges::find_if(nearest, [&candidate](auto const &Other) { return Other.first.line == candidate.line; })};
-			if (same == nearest.end())
+			if (auto const same{std::ranges::find_if(nearest, [&candidate](auto const &Other) { return Other.first.line == candidate.line; })}; same == nearest.end())
 				nearest.emplace_back(std::pair<entry, double>{candidate, distance});
 			else if (distance < same->second)
 				*same = {candidate, distance};
