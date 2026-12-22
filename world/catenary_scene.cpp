@@ -4185,6 +4185,69 @@ anchor_hang_carriage( catenary::tensioner_result &Result ) {
     }
 }
 
+// obrót urządzenia z dodatkowym obrotem Skew (anchor_hang); Flat - kierunek drutów
+std::array<double, 9>
+anchor_skewed( std::array<double, 9> const &Turn, glm::dvec3 const &Flat, std::array<double, 2> const &Skew ) {
+    if( Skew[ 0 ] == 0.0 && Skew[ 1 ] == 0.0 ) { return Turn; }
+    auto const radians { std::numbers::pi / 180.0 };
+    auto const turn { anchor_turn_after( anchor_axis_turn( Flat, Skew[ 1 ] * radians ), Turn ) };
+    return anchor_turn_after( anchor_axis_turn( glm::dvec3 { 0.0, 0.0, 1.0 }, Skew[ 0 ] * radians ), turn );
+}
+
+// lina urządzenia za obracaną grupą (bez ostatniego punktu - ten zostaje przy stosie)
+template <typename Rope_>
+void
+anchor_hang_rope( anchor_hinge_turn const &Hang, Rope_ &Rope ) {
+    for( std::size_t k = 0; k + 1 < Rope.size(); ++k ) {
+        if( Rope[ k ].size() >= 3 ) { Hang.point( Rope[ k ].data() ); }
+    }
+}
+
+// końce drutów za obracaną grupą Group; Separate - urządzenie samych przewodów
+void
+anchor_hang_ends( anchor_hinge_turn const &Hang, catenary::tensioner_result &Result, std::string const &Group, bool const Separate ) {
+    auto const set = []( double const *P ) { return std::abs( P[ 0 ] ) + std::abs( P[ 1 ] ) + std::abs( P[ 2 ] ) > 1e-9; };
+    if( false == Separate && ( Group == "*" || Group == "messenger" ) ) {
+        if( set( Result.messenger_end.data() ) ) { Hang.point( Result.messenger_end.data() ); }
+        if( set( Result.messenger2_end.data() ) ) { Hang.point( Result.messenger2_end.data() ); }
+    }
+    if( Separate || Group == "contact" || ( Group == "*" && Result.rope2.empty() ) ) {
+        for( auto &item : Result.contact_ends ) {
+            if( item.size() >= 3 ) { Hang.point( item.data() ); }
+        }
+    }
+}
+
+// jeden przegub urządzenia; zwraca, czy zwisa z nim wózek z rolkami
+bool
+anchor_hang_hinge( catenary::tensioner_result &Result, catenary::tensioner_hinge const &Hinge, double const Angle, std::array<double, 2> const &Skew ) {
+    glm::dvec3 end;
+    if( false == anchor_hinge_end( Result, Hinge.group, end ) ) { return false; }
+    glm::dvec3 pivot { Hinge.at[ 0 ], Hinge.at[ 1 ], Hinge.at[ 2 ] };
+    auto const straight { anchor_hinge_link( Result, Hinge.group, pivot ) };
+    auto const from { end - pivot };
+    glm::dvec3 flat { from.x, from.y, 0.0 };
+    flat = glm::length( flat ) > 1e-6 ? glm::normalize( flat ) : glm::dvec3 { 1.0, 0.0, 0.0 };
+    auto const separate { role_starts( Hinge.group, "contact_device." ) };
+    auto const group { separate ? Hinge.group.substr( 15 ) : Hinge.group };
+    auto degrees { Angle };
+    auto carriage { false };
+    if( group == "*" ) {
+        auto const pulleys { anchor_pulleys( Result, separate ? "contact_device." : "" ) };
+        degrees = anchor_clear_angle( pulleys, pivot, from, flat, Angle );
+        carriage = false == separate && std::ranges::any_of( pulleys, []( anchor_pulley const &P ) { return P.role == "pulley_fixed_small"; } );
+    }
+    auto const angle { degrees * std::numbers::pi / 180.0 };
+    auto const down { anchor_turn_down( from, flat * std::cos( angle ) + glm::dvec3 { 0.0, 0.0, -std::sin( angle ) } ) };
+    anchor_hinge_turn const hang { pivot, anchor_skewed( down, flat, Skew ) };
+    for( auto &part : Result.parts ) {
+        if( part.role != straight && anchor_hinge_member( Hinge.group, part.role ) ) { hang.part( part ); }
+    }
+    if( group == "*" ) { anchor_hang_rope( hang, separate ? Result.rope2 : Result.rope ); }
+    anchor_hang_ends( hang, Result, group, separate );
+    return carriage;
+}
+
 // druty ucięte (Jan 2026-11-25): urządzenie bez naciągu zwisa z przegubu przy słupie w dół - części grupy, końce drutów i lina
 // urządzenia (bez ostatniego punktu - ten zostaje przy stosie). Angle - kąt od poziomu w stronę, w którą szły druty (90 - pionowo;
 // kotwienie środkowe 75-80, Jan: lina jeszcze trochę ciągnie); z rolkami najwyżej tyle, żeby nie weszły w słup (anchor_clear_angle)
@@ -4193,50 +4256,7 @@ anchor_hang_carriage( catenary::tensioner_result &Result ) {
 void
 anchor_hang( catenary::tensioner_result &Result, double const Angle = 90.0, std::array<double, 2> const &Skew = { 0.0, 0.0 } ) {
     auto carriage { false };
-    for( auto const &hinge : Result.hinges ) {
-        glm::dvec3 end;
-        if( false == anchor_hinge_end( Result, hinge.group, end ) ) { continue; }
-        glm::dvec3 pivot { hinge.at[ 0 ], hinge.at[ 1 ], hinge.at[ 2 ] };
-        auto const straight { anchor_hinge_link( Result, hinge.group, pivot ) };
-        auto const from { end - pivot };
-        glm::dvec3 flat { from.x, from.y, 0.0 };
-        flat = glm::length( flat ) > 1e-6 ? glm::normalize( flat ) : glm::dvec3 { 1.0, 0.0, 0.0 };
-        auto const separate { role_starts( hinge.group, "contact_device." ) };
-        auto const group { separate ? hinge.group.substr( 15 ) : hinge.group };
-        auto degrees { Angle };
-        if( group == "*" ) {
-            auto const pulleys { anchor_pulleys( Result, separate ? "contact_device." : "" ) };
-            degrees = anchor_clear_angle( pulleys, pivot, from, flat, Angle );
-            carriage = carriage || ( false == separate && std::ranges::any_of( pulleys, []( anchor_pulley const &P ) { return P.role == "pulley_fixed_small"; } ) );
-        }
-        auto const angle { degrees * std::numbers::pi / 180.0 };
-        auto turn { anchor_turn_down( from, flat * std::cos( angle ) + glm::dvec3 { 0.0, 0.0, -std::sin( angle ) } ) };
-        if( Skew[ 0 ] != 0.0 || Skew[ 1 ] != 0.0 ) {
-            auto const radians { std::numbers::pi / 180.0 };
-            turn = anchor_turn_after( anchor_axis_turn( flat, Skew[ 1 ] * radians ), turn );
-            turn = anchor_turn_after( anchor_axis_turn( glm::dvec3 { 0.0, 0.0, 1.0 }, Skew[ 0 ] * radians ), turn );
-        }
-        anchor_hinge_turn const hang { pivot, turn };
-        for( auto &part : Result.parts ) {
-            if( part.role != straight && anchor_hinge_member( hinge.group, part.role ) ) { hang.part( part ); }
-        }
-        if( group == "*" ) {
-            auto &rope { separate ? Result.rope2 : Result.rope };
-            for( std::size_t k = 0; k + 1 < rope.size(); ++k ) {
-                if( rope[ k ].size() >= 3 ) { hang.point( rope[ k ].data() ); }
-            }
-        }
-        auto const set = []( double const *P ) { return std::abs( P[ 0 ] ) + std::abs( P[ 1 ] ) + std::abs( P[ 2 ] ) > 1e-9; };
-        if( false == separate && ( group == "*" || group == "messenger" ) ) {
-            if( set( Result.messenger_end.data() ) ) { hang.point( Result.messenger_end.data() ); }
-            if( set( Result.messenger2_end.data() ) ) { hang.point( Result.messenger2_end.data() ); }
-        }
-        if( separate || group == "contact" || ( group == "*" && Result.rope2.empty() ) ) {
-            for( auto &item : Result.contact_ends ) {
-                if( item.size() >= 3 ) { hang.point( item.data() ); }
-            }
-        }
-    }
+    for( auto const &hinge : Result.hinges ) { carriage |= anchor_hang_hinge( Result, hinge, Angle, Skew ); }
     if( carriage ) { anchor_hang_carriage( Result ); }
 }
 
@@ -5426,6 +5446,82 @@ pulloff_run( scene_chain const &Chain, std::size_t const Span, std::size_t &Firs
     return Full > 1.0;
 }
 
+// rozpiętość między podwieszeniami, przedzielona odciągami: jej skrajne punkty łańcucha i druty w nich
+struct pulloff_length {
+    std::size_t first { 0 };
+    std::size_t last { 0 };
+    double full { 0.0 };            // długość w planie
+    std::array<double, 3> wirea {};
+    std::array<double, 3> wireb {};
+    std::array<double, 3> ropea {};
+    std::array<double, 3> ropeb {};
+};
+
+// lina nad przewodem wzdłuż całej rozpiętości: rozwiązanie przęsła tej długości (wieszaki z tablicy); pusta - bez typu sieci albo
+// nie do rozwiązania
+std::vector<catenary::point2>
+pulloff_messenger( catenary::network_definition const *Definition, pulloff_length const &Length ) {
+    if( Definition == nullptr ) { return {}; }
+    catenary::span_input input;
+    input.length = Length.full;
+    input.hanger_gaps = catenary::types().hanger_gaps( Definition->hanger_table, Length.full );
+    input.height_start = std::max( 0.0, Length.ropea[ 1 ] - Length.wirea[ 1 ] );
+    input.height_end = std::max( 0.0, Length.ropeb[ 1 ] - Length.wireb[ 1 ] );
+    input.y_at_end = Definition->type.y_tension > 0.0;
+    input.y_at_start = input.y_at_end;
+    std::vector<catenary::point2> messenger;
+    for( int attempt = 0; attempt < 2 && messenger.empty(); ++attempt ) {
+        try { messenger = catenary::solve_span( Definition->type, input, 1.0 ).messenger; }
+        catch( std::exception const & ) { input.y_at_start = input.y_at_end = false; }
+    }
+    return messenger;
+}
+
+// wysokość liny nad przewodem w odległości Along od początku rozpiętości
+double
+pulloff_rope_height( pulloff_length const &Length, std::vector<catenary::point2> const &Messenger, double const Along ) {
+    auto const &full { Length.full };
+    if( Messenger.size() > 1 ) {
+        std::size_t k { 1 };
+        while( Messenger[ k ].x < Along && k + 1 < Messenger.size() ) { ++k; }
+        auto const &a { Messenger[ k - 1 ] };
+        auto const &b { Messenger[ k ] };
+        auto const u { b.x - a.x > 1e-9 ? std::clamp( ( Along - a.x ) / ( b.x - a.x ), 0.0, 1.0 ) : 0.0 };
+        return a.y + ( b.y - a.y ) * u;
+    }
+    // bez typu sieci: parabola, zwis ok. 0,30 m na 72 m (rośnie z kwadratem rozpiętości)
+    auto const t { std::clamp( Along / full, 0.0, 1.0 ) };
+    auto const chord { ( Length.ropea[ 1 ] - Length.wirea[ 1 ] ) * ( 1.0 - t ) + ( Length.ropeb[ 1 ] - Length.wireb[ 1 ] ) * t };
+    return chord - 4.0 * 0.30 * ( full / 72.0 ) * ( full / 72.0 ) * t * ( 1.0 - t );
+}
+
+// punkt "rope" odciągu z liną na tej wysokości nad przewodem; false - już taki był
+bool
+set_pulloff_rope( catenary::suspension &Data, double const Height ) {
+    std::array<double, 3> rope { Data.at[ 0 ], Data.at[ 1 ] + std::max( Height, 0.05 ), Data.at[ 2 ] };
+    if( Data.has_rope ) { rope[ 0 ] = Data.rope[ 0 ]; rope[ 2 ] = Data.rope[ 2 ]; }
+    if( Data.has_rope && std::abs( Data.rope[ 1 ] - rope[ 1 ] ) <= 0.001 ) { return false; }
+    Data.has_rope = true;
+    std::ranges::copy( rope, Data.rope );
+    return true;
+}
+
+// odciągi jednej rozpiętości; numery podwieszeń ze zmienioną liną - do Changed
+void
+set_pulloff_length( scene_chain const &Chain, pulloff_length const &Length, std::vector<catenary::point2> const &Messenger, std::vector<std::size_t> &Changed ) {
+    auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
+    double along { 0.0 };
+    auto previous { Length.wirea };
+    for( auto point { Length.first + 1 }; point < Length.last; ++point ) {
+        auto const index { suspension_named( Chain.file, Chain.data.suspensions[ point - offset ] ) };
+        if( index >= Suspensions.size() ) { continue; }
+        auto &data { Suspensions[ index ].data };
+        along += std::hypot( data.at[ 0 ] - previous[ 0 ], data.at[ 2 ] - previous[ 2 ] );
+        std::ranges::copy( data.at, previous.data() );
+        if( set_pulloff_rope( data, pulloff_rope_height( Length, Messenger, along ) ) ) { Changed.push_back( index ); }
+    }
+}
+
 // lina nośna w miejscu odciągów: na wysokości z całej rozpiętości między podwieszeniami (odciąg nie niesie sieci; Głowacki 13.6 - zwis
 // liczony dla odległości między podwieszeniami). Zapisuje ją w punkcie "rope" odciągu; zwraca numery podwieszeń, którym się zmieniła
 std::vector<std::size_t>
@@ -5433,66 +5529,14 @@ pulloff_ropes( scene_chain &Chain ) {
     std::vector<std::size_t> changed;
     auto const *definition { Chain.data.type.empty() ? nullptr : catenary::types().find( Chain.data.type ) };
     auto const points { chain_points( Chain ) };
-    auto const offset { Chain.data.anchor_start.empty() ? 0u : 1u };
     for( std::size_t span = 0; span + 1 < points; ++span ) {
-        std::size_t first;
-        std::size_t last;
+        pulloff_length length;
         double start;
-        double full;
-        if( false == pulloff_run( Chain, span, first, last, start, full ) || span != first ) { continue; }
-        std::array<double, 3> wirea;
-        double wireb[ 3 ];
-        double ropea[ 3 ];
-        double ropeb[ 3 ];
+        if( false == pulloff_run( Chain, span, length.first, length.last, start, length.full ) || span != length.first ) { continue; }
         bool anchored;
         bool wk;
-        if( bool rk; false == raw_point( Chain, first, wirea.data(), ropea, anchored, wk, rk ) || false == raw_point( Chain, last, wireb, ropeb, anchored, wk, rk ) ) { continue; }
-        // lina nad przewodem wzdłuż całej rozpiętości: rozwiązanie przęsła tej długości (wieszaki z tablicy), inaczej parabola
-        std::vector<catenary::point2> messenger;
-        if( definition != nullptr ) {
-            catenary::span_input input;
-            input.length = full;
-            input.hanger_gaps = catenary::types().hanger_gaps( definition->hanger_table, full );
-            input.height_start = std::max( 0.0, ropea[ 1 ] - wirea[ 1 ] );
-            input.height_end = std::max( 0.0, ropeb[ 1 ] - wireb[ 1 ] );
-            input.y_at_end = definition->type.y_tension > 0.0;
-            input.y_at_start = input.y_at_end;
-            for( int attempt = 0; attempt < 2; ++attempt ) {
-                if( false == messenger.empty() ) { break; }
-                try { messenger = catenary::solve_span( definition->type, input, 1.0 ).messenger; }
-                catch( std::exception const & ) { input.y_at_start = input.y_at_end = false; }
-            }
-        }
-        double along { 0.0 };
-        std::array<double, 3> previous { wirea[ 0 ], wirea[ 1 ], wirea[ 2 ] };
-        for( auto point { first + 1 }; point < last; ++point ) {
-            auto const index { suspension_named( Chain.file, Chain.data.suspensions[ point - offset ] ) };
-            if( index >= Suspensions.size() ) { continue; }
-            auto &data { Suspensions[ index ].data };
-            along += std::hypot( data.at[ 0 ] - previous[ 0 ], data.at[ 2 ] - previous[ 2 ] );
-            std::ranges::copy( data.at, previous.data() );
-            auto const t { std::clamp( along / full, 0.0, 1.0 ) };
-            auto const chord { ( ropea[ 1 ] - wirea[ 1 ] ) * ( 1.0 - t ) + ( ropeb[ 1 ] - wireb[ 1 ] ) * t };
-            // bez typu sieci: parabola, zwis ok. 0,30 m na 72 m (rośnie z kwadratem rozpiętości)
-            auto height { chord - 4.0 * 0.30 * ( full / 72.0 ) * ( full / 72.0 ) * t * ( 1.0 - t ) };
-            if( messenger.size() > 1 ) {
-                for( std::size_t k = 1; k < messenger.size(); ++k ) {
-                    if( messenger[ k ].x < along && k + 1 < messenger.size() ) { continue; }
-                    auto const &a { messenger[ k - 1 ] };
-                    auto const &b { messenger[ k ] };
-                    auto const u { b.x - a.x > 1e-9 ? std::clamp( ( along - a.x ) / ( b.x - a.x ), 0.0, 1.0 ) : 0.0 };
-                    height = a.y + ( b.y - a.y ) * u;
-                    break;
-                }
-            }
-            std::array<double, 3> rope { data.at[ 0 ], data.at[ 1 ] + std::max( height, 0.05 ), data.at[ 2 ] };
-            if( data.has_rope ) { rope[ 0 ] = data.rope[ 0 ]; rope[ 2 ] = data.rope[ 2 ]; }
-            if( false == data.has_rope || std::abs( data.rope[ 1 ] - rope[ 1 ] ) > 0.001 ) {
-                data.has_rope = true;
-                std::copy( rope.data(), rope.data() + 3, data.rope );
-                changed.push_back( index );
-            }
-        }
+        if( bool rk; false == raw_point( Chain, length.first, length.wirea.data(), length.ropea.data(), anchored, wk, rk ) || false == raw_point( Chain, length.last, length.wireb.data(), length.ropeb.data(), anchored, wk, rk ) ) { continue; }
+        set_pulloff_length( Chain, length, pulloff_messenger( definition, length ), changed );
     }
     return changed;
 }
@@ -5556,6 +5600,56 @@ wires_pass( scene_chain const &Chain, std::size_t const Position, catenary::susp
     return messenger_only_entry( Data ) && pole_neighbour( Chain, Position, []( catenary::suspension const &Other ) { return false == messenger_only_entry( Other ); } ) != nullptr;
 }
 
+// druty na kotwieniu łańcucha; przewody zakotwione osobno: ich koniec z drugiego kotwienia (Contactname)
+bool
+raw_anchor_point( std::string const &File, std::string const &Name, std::string const &Contactname, double *Wire, double *Rope ) {
+    auto const *anchor { anchor_named( File, Name ) };
+    if( anchor == nullptr || false == anchor->solved ) { return false; }
+    auto const *contact { Contactname.empty() ? anchor : anchor_named( File, Contactname ) };
+    if( contact == nullptr || false == contact->solved ) { return false; }
+    std::ranges::copy( contact->contact, Wire );
+    std::ranges::copy( anchor->messenger, Rope );
+    return true;
+}
+
+// druga sieć wysięgnika: drugi uchwyt przewodu (117x/118x, przerwy izolacyjne), drugi uchwyt liny (102x) albo lina z wysięgnika
+// samej liny; czego wysięgnik nie trzyma, przechodzi swobodnie (chain_point)
+void
+raw_second_net_point( scene_chain const &Chain, std::size_t const Point, scene_suspension const &Suspension, double *Wire, double *Rope, bool &WireKnown, bool &RopeKnown ) {
+    WireKnown = Suspension.has_net_b_wire;
+    if( WireKnown ) { std::ranges::copy( Suspension.net_b_wire, Wire ); }
+    else if( Suspension.has_wire_pair && single_contact( Chain ) ) {
+        // dwa uchwyty przewodu i sieć z jednym przewodem: drugi uchwyt jest jej
+        WireKnown = true;
+        std::ranges::copy( Suspension.wire_pair[ 1 ], Wire );
+    }
+    if( held_rope( Chain, Point, Rope ) ) { return; }
+    rope_of( Suspension.data, Rope );
+    RopeKnown = Suspension.has_net_b_rope;
+    if( RopeKnown ) { std::ranges::copy( Suspension.net_b_rope, Rope ); }
+}
+
+// druga sieć podwieszenia, z jednym przewodem, w innym łańcuchu
+bool
+single_second_net( scene_suspension const &Suspension ) {
+    auto const other { std::ranges::find_if( Chains, [ &Suspension ]( scene_chain const &C ) {
+        return false == C.removed && C.file == Suspension.file && std::ranges::find( C.data.second_net, Suspension.data.name ) != C.data.second_net.end(); } ) };
+    return other != Chains.end() && single_contact( *other );
+}
+
+// punkt podwieszenia, na którym łańcuch jest pierwszą siecią (Wire - uchwyt przewodów wysięgnika)
+void
+raw_first_net_point( scene_chain const &Chain, std::size_t const Point, scene_suspension const &Suspension, double *Wire, double *Rope, bool &WireKnown ) {
+    // pierwsza sieć z jednym przewodem na wysięgniku z dwoma uchwytami przewodu, którego drugą sieć (też z jednym przewodem) ma inny
+    // łańcuch: przewód w pierwszym uchwycie
+    if( Suspension.has_wire_pair && single_contact( Chain ) && single_second_net( Suspension ) ) { std::ranges::copy( Suspension.wire_pair[ 0 ], Wire ); }
+    if( wires_pass( Chain, Point, Suspension.data ) ) { WireKnown = false; }
+    // lina nośna z innego wysięgnika (rozstawione, sama lina): gdy go nie ma, z tego samego (obróconego z temperaturą)
+    if( held_rope( Chain, Point, Rope ) ) { return; }
+    rope_of( Suspension.data, Rope );
+    for( int i = 0; i < 3; ++i ) { Rope[ i ] += Suspension.swing_rope[ i ]; }
+}
+
 // punkt łańcucha bez rozwiązywania przewodu i liny przechodzących swobodnie: WireKnown / RopeKnown - false, gdy w tym miejscu nic ich
 // nie trzyma (druga sieć wysięgnika bez tego uchwytu); Wire i Rope są wtedy przybliżone (w punkcie A wysięgnika)
 bool
@@ -5564,24 +5658,18 @@ raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Ro
     Anchored = false;
     RopeKnown = true;
     WireKnown = true;
-    auto const *anchor { static_cast<scene_anchor const *>( nullptr ) };
+    std::string const *anchor { nullptr };
     if( false == data.anchor_start.empty() ) {
-        if( Point == 0 ) { anchor = anchor_named( Chain.file, data.anchor_start ); Anchored = true; }
+        if( Point == 0 ) { anchor = &data.anchor_start; }
         else { --Point; }
     }
-    if( false == Anchored && Point >= data.suspensions.size() ) {
-        if( Point == data.suspensions.size() && false == data.anchor_end.empty() ) { anchor = anchor_named( Chain.file, data.anchor_end ); Anchored = true; }
-        else { return false; }
+    if( anchor == nullptr && Point >= data.suspensions.size() ) {
+        if( Point != data.suspensions.size() || data.anchor_end.empty() ) { return false; }
+        anchor = &data.anchor_end;
     }
-    if( Anchored ) {
-        if( anchor == nullptr || false == anchor->solved ) { return false; }
-        // przewody zakotwione osobno: ich koniec z drugiego kotwienia
-        auto const &contactname { Point == 0 && false == data.anchor_start.empty() ? data.anchor_start_contact : data.anchor_end_contact };
-        auto const *contact { contactname.empty() ? anchor : anchor_named( Chain.file, contactname ) };
-        if( contact == nullptr || false == contact->solved ) { return false; }
-        std::ranges::copy( contact->contact, Wire );
-        std::ranges::copy( anchor->messenger, Rope );
-        return true;
+    if( anchor != nullptr ) {
+        Anchored = true;
+        return raw_anchor_point( Chain.file, *anchor, Point == 0 && false == data.anchor_start.empty() ? data.anchor_start_contact : data.anchor_end_contact, Wire, Rope );
     }
     auto const index { suspension_named( Chain.file, data.suspensions[ Point ] ) };
     if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
@@ -5589,35 +5677,8 @@ raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Ro
     std::ranges::copy( suspension.data.at, Wire );
     // wysięgnik obrócony od temperatury: uchwyt przewodów poszedł z nim
     for( int i = 0; i < 3; ++i ) { Wire[ i ] += suspension.swing_wire[ i ]; }
-    if( second_net( Chain, Point ) ) {
-        // druga sieć wysięgnika: drugi uchwyt przewodu (117x/118x, przerwy izolacyjne), drugi uchwyt liny (102x) albo lina z wysięgnika
-        // samej liny; czego wysięgnik nie trzyma, przechodzi swobodnie (chain_point)
-        WireKnown = suspension.has_net_b_wire;
-        if( WireKnown ) { std::copy( std::begin( suspension.net_b_wire ), std::end( suspension.net_b_wire ), Wire ); }
-        else if( suspension.has_wire_pair && single_contact( Chain ) ) {
-            // dwa uchwyty przewodu i sieć z jednym przewodem: drugi uchwyt jest jej
-            WireKnown = true;
-            std::ranges::copy( suspension.wire_pair[ 1 ], Wire );
-        }
-        if( held_rope( Chain, Point, Rope ) ) { return true; }
-        rope_of( suspension.data, Rope );
-        RopeKnown = suspension.has_net_b_rope;
-        if( RopeKnown ) { std::copy( std::begin( suspension.net_b_rope ), std::end( suspension.net_b_rope ), Rope ); }
-        return true;
-    }
-    // pierwsza sieć z jednym przewodem na wysięgniku z dwoma uchwytami przewodu, którego drugą sieć (też z jednym przewodem) ma inny
-    // łańcuch: przewód w pierwszym uchwycie
-    if( suspension.has_wire_pair && single_contact( Chain ) ) {
-        auto const other { std::ranges::find_if( Chains, [ & ]( scene_chain const &C ) {
-            return false == C.removed && C.file == suspension.file && std::find( C.data.second_net.begin(), C.data.second_net.end(), suspension.data.name ) != C.data.second_net.end(); } ) };
-        if( other != Chains.end() && single_contact( *other ) ) { std::copy( std::begin( suspension.wire_pair[ 0 ] ), std::end( suspension.wire_pair[ 0 ] ), Wire ); }
-    }
-    if( wires_pass( Chain, Point, suspension.data ) ) { WireKnown = false; }
-    // lina nośna z innego wysięgnika (rozstawione, sama lina): gdy go nie ma, z tego samego (obróconego z temperaturą)
-    if( false == held_rope( Chain, Point, Rope ) ) {
-        rope_of( suspension.data, Rope );
-        for( int i = 0; i < 3; ++i ) { Rope[ i ] += suspension.swing_rope[ i ]; }
-    }
+    if( second_net( Chain, Point ) ) { raw_second_net_point( Chain, Point, suspension, Wire, Rope, WireKnown, RopeKnown ); }
+    else { raw_first_net_point( Chain, Point, suspension, Wire, Rope, WireKnown ); }
     return true;
 }
 
@@ -5736,6 +5797,60 @@ held_rope_at( std::size_t const Index, glm::dvec3 &Rope ) {
     return false;
 }
 
+// odległości punktów łańcucha od jego początku; false - któregoś punktu nie ma
+bool
+chain_distances( scene_chain const &Chain, std::vector<double> &Along ) {
+    std::array<double, 3> previous;
+    std::array<double, 3> wire;
+    std::array<double, 3> rope;
+    bool anchored;
+    for( std::size_t point = 0; point < Along.size(); ++point ) {
+        if( false == chain_point( Chain, point, wire.data(), rope.data(), anchored ) ) { return false; }
+        if( point > 0 ) { Along[ point ] = Along[ point - 1 ] + std::hypot( wire[ 0 ] - previous[ 0 ], wire[ 2 ] - previous[ 2 ] ); }
+        std::ranges::copy( wire, previous.begin() );
+    }
+    return true;
+}
+
+// punkt łańcucha z kotwieniem środkowym; bez niego - Points
+std::size_t
+chain_centre( scene_chain const &Chain, std::size_t const Points ) {
+    if( Chain.data.middle.empty() ) { return Points; }
+    auto const &names { Chain.data.suspensions };
+    auto const found { std::ranges::find( names, Chain.data.middle ) };
+    return found != names.end() ? static_cast<std::size_t>( found - names.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u ) : Points;
+}
+
+// kotwienie z niepełnym stosem ciężarów na końcu łańcucha; brak - nullptr
+scene_anchor const *
+pulling_anchor( scene_chain const &Chain, std::string const &Name ) {
+    if( Name.empty() ) { return nullptr; }
+    auto const *anchor { anchor_named( Chain.file, Name ) };
+    return anchor != nullptr && anchor->solved && false == anchor->result.grounded && anchor->result.nominal_tension > 0.0 ? anchor : nullptr;
+}
+
+// naciąg przęsła k jako część naciągu typu sieci, wg bliższego kotwienia z niepełnym stosem ciężarów; Along - odległości punktów
+// łańcucha od jego początku
+double
+span_tension_ratio( scene_chain const &Chain, std::size_t const Span, std::vector<double> const &Along ) {
+    // odległości wzdłuż łańcucha od początku do środka przęsła i od środka przęsła do końca
+    auto const middle { 0.5 * ( Along[ Span ] + Along[ Span + 1 ] ) };
+    // kotwienie środkowe dzieli łańcuch: przęsło dostaje naciąg tylko od kotwienia po swojej stronie
+    auto const centre { chain_centre( Chain, Along.size() ) };
+    double best { 1e30 };
+    double ratio { 1.0 };
+    for( auto const end : { 0, 1 } ) {
+        if( centre < Along.size() && ( end == 0 ? Span >= centre : Span + 1 <= centre ) ) { continue; }
+        auto const *anchor { pulling_anchor( Chain, end == 0 ? Chain.data.anchor_start : Chain.data.anchor_end ) };
+        if( anchor == nullptr ) { continue; }
+        auto const reach { end == 0 ? middle : Along.back() - middle };
+        if( reach > anchor->data.distance || reach >= best ) { continue; }
+        best = reach;
+        ratio = anchor->result.tension / anchor->result.nominal_tension;
+    }
+    return ratio;
+}
+
 // naciąg przęsła k łańcucha od kotwienia z niepełnym stosem ciężarów (daN): przęsła od tego kotwienia do kotwienia
 // środkowego albo stałego (distance wzdłuż łańcucha); false, gdy przęsło ma naciąg typu sieci. Bliższe kotwienie wygrywa,
 // ciężary na gruncie zostawiają naciąg typu (sieć bez naciągu urządzenia nie da się policzyć)
@@ -5745,38 +5860,9 @@ span_tension( scene_chain const &Chain, std::size_t const Span, double &Messenge
     if( type == nullptr ) { return false; }
     auto const points { chain_points( Chain ) };
     if( Span + 1 >= points ) { return false; }
-    // odległości wzdłuż łańcucha od początku do środka przęsła i od środka przęsła do końca
     std::vector along( points, 0.0 );
-    std::array<double, 3> previous;
-    std::array<double, 3> wire;
-    std::array<double, 3> rope;
-    bool anchored;
-    for( std::size_t point = 0; point < points; ++point ) {
-        if( false == chain_point( Chain, point, wire.data(), rope.data(), anchored ) ) { return false; }
-        if( point > 0 ) { along[ point ] = along[ point - 1 ] + std::hypot( wire[ 0 ] - previous[ 0 ], wire[ 2 ] - previous[ 2 ] ); }
-        std::ranges::copy( wire, previous.begin() );
-    }
-    auto const middle { 0.5 * ( along[ Span ] + along[ Span + 1 ] ) };
-    // kotwienie środkowe dzieli łańcuch: przęsło dostaje naciąg tylko od kotwienia po swojej stronie
-    std::size_t centre { points };
-    if( false == Chain.data.middle.empty() ) {
-        auto const &names { Chain.data.suspensions };
-        auto const found { std::ranges::find( names, Chain.data.middle ) };
-        if( found != names.end() ) { centre = static_cast<std::size_t>( found - names.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u ); }
-    }
-    double best { 1e30 };
-    double ratio { 1.0 };
-    for( auto const end : { 0, 1 } ) {
-        auto const &name { end == 0 ? Chain.data.anchor_start : Chain.data.anchor_end };
-        if( name.empty() ) { continue; }
-        if( centre < points && ( end == 0 ? Span >= centre : Span + 1 <= centre ) ) { continue; }
-        auto const *anchor { anchor_named( Chain.file, name ) };
-        if( anchor == nullptr || false == anchor->solved || anchor->result.grounded || anchor->result.nominal_tension <= 0.0 ) { continue; }
-        auto const reach { end == 0 ? middle : along.back() - middle };
-        if( reach > anchor->data.distance || reach >= best ) { continue; }
-        best = reach;
-        ratio = anchor->result.tension / anchor->result.nominal_tension;
-    }
+    if( false == chain_distances( Chain, along ) ) { return false; }
+    auto const ratio { span_tension_ratio( Chain, Span, along ) };
     if( std::abs( ratio - 1.0 ) < 1e-3 || ratio <= 0.0 ) { return false; }
     Messenger = 0.1 * type->type.messenger_tension * ratio;
     Contact = 0.1 * type->type.contact_tension * ratio;
@@ -5799,33 +5885,64 @@ span_shared( scene_chain const &Chain, std::size_t const Span ) {
 }
 std::string section_gap_text( scene_chain const &Chain, std::size_t Span, double const *WireA, double const *WireB );
 bool point_no_y( scene_chain const &Chain, std::size_t Point );
+// izolatory sekcyjne: przęsła za przęsłem z izolatorem zasila jego zasilacz (przęsło z izolatorem jeszcze ten sprzed niego -
+// ZAŁOŻENIE: przęsło nie jest dzielone, granica elektryczna na jego końcu)
+std::string
+span_power( catenary::chain const &Data, std::size_t const Span ) {
+    auto power { Data.power };
+    auto const offset { Data.anchor_start.empty() ? 0u : 1u };
+    for( auto const &insulator : Data.insulators ) {
+        auto const found { std::ranges::find( Data.suspensions, insulator.after ) };
+        if( found == Data.suspensions.end() || insulator.power.empty() ) { continue; }
+        auto const span { static_cast<std::size_t>( found - Data.suspensions.begin() ) + offset };
+        if( span < Span ) { power = insulator.power; }
+    }
+    return power;
+}
+
+// ramiona 6207/6208 na końcu przęsła: przewody szerzej w uchwytach (pierwsza sieć wysięgnika, sieć dwuprzewodowa)
+std::string
+span_spread_text( scene_chain const &Chain, std::size_t const Span ) {
+    if( single_contact( Chain ) ) { return {}; }
+    auto const &data { Chain.data };
+    auto const offset { data.anchor_start.empty() ? 0u : 1u };
+    std::string text;
+    for( auto const end : { 0, 1 } ) {
+        auto const point { Span + end };
+        if( point < offset || point - offset >= data.suspensions.size() || second_net( Chain, point - offset ) ) { continue; }
+        auto const index { suspension_named( Chain.file, data.suspensions[ point - offset ] ) };
+        if( index < Suspensions.size() && Suspensions[ index ].contact_spread > 0.0 ) {
+            text += std::string( " spread " ) + ( end == 0 ? "start " : "end " ) + text_number( Suspensions[ index ].contact_spread, 3 );
+        }
+    }
+    return text;
+}
+
+// kotwienie z dwiema liniami: dolna lina przęsła kończy się na swoim uchwycie krańcowym. End: 0 - początek łańcucha, 1 - koniec;
+// Anchored - przęsło dochodzi tam do kotwienia
+std::string
+span_rope2_text( scene_chain const &Chain, std::size_t const Span, std::size_t const End, bool const Anchored ) {
+    if( false == ( messenger_ends_early( Chain, End ) ? messenger_drop_span( Chain, Span, End ) : Anchored ) ) { return {}; }
+    auto const *anchor { anchor_named( Chain.file, End == 0 ? Chain.data.anchor_start : Chain.data.anchor_end ) };
+    if( anchor == nullptr || false == anchor->has_messenger2 ) { return {}; }
+    return std::format( " rope2 {} {}", End == 0 ? "start" : "end", point_text( anchor->messenger2.data() ) );
+}
+
 // treść wpisu node traction dla przęsła k łańcucha; pusta, gdy brakuje podwieszenia. Przęsło do kotwienia bez wieszaków
 std::string
 span_body( scene_chain const &Chain, std::size_t const Span ) {
     auto const &data { Chain.data };
     if( Span + 1 >= chain_points( Chain ) ) { return {}; }
     std::array<double, 3> wirea;
-    double wireb[ 3 ];
-    double ropea[ 3 ];
-    double ropeb[ 3 ];
+    std::array<double, 3> wireb;
+    std::array<double, 3> ropea;
+    std::array<double, 3> ropeb;
     bool anchoreda;
     bool anchoredb;
-    if( false == chain_point( Chain, Span, wirea.data(), ropea, anchoreda ) || false == chain_point( Chain, Span + 1, wireb, ropeb, anchoredb ) ) { return {}; }
-    // izolatory sekcyjne: przęsła za przęsłem z izolatorem zasila jego zasilacz (przęsło z izolatorem jeszcze ten sprzed niego -
-    // ZAŁOŻENIE: przęsło nie jest dzielone, granica elektryczna na jego końcu)
-    auto power { data.power };
-    {
-        auto const offset { data.anchor_start.empty() ? 0u : 1u };
-        for( auto const &insulator : data.insulators ) {
-            auto const found { std::ranges::find( data.suspensions, insulator.after ) };
-            if( found == data.suspensions.end() || insulator.power.empty() ) { continue; }
-            auto const span { static_cast<std::size_t>( found - data.suspensions.begin() ) + offset };
-            if( span < Span ) { power = insulator.power; }
-        }
-    }
-    std::string body { std::format( "{} {} {} {} {} {} {}\n", power, text_number( data.voltage, 1 ), text_number( data.current, 1 ), text_number( data.resistivity, 4 ),
+    if( false == chain_point( Chain, Span, wirea.data(), ropea.data(), anchoreda ) || false == chain_point( Chain, Span + 1, wireb.data(), ropeb.data(), anchoredb ) ) { return {}; }
+    std::string body { std::format( "{} {} {} {} {} {} {}\n", span_power( data, Span ), text_number( data.voltage, 1 ), text_number( data.current, 1 ), text_number( data.resistivity, 4 ),
                                  data.material, text_number( data.thickness, 2 ), data.state ) };
-    body += point_text( wirea.data() ) + "\n" + point_text( wireb ) + "\n" + point_text( ropea ) + "\n" + point_text( ropeb ) + "\n";
+    body += point_text( wirea.data() ) + "\n" + point_text( wireb.data() ) + "\n" + point_text( ropea.data() ) + "\n" + point_text( ropeb.data() ) + "\n";
     // do kotwienia (także samej liny, na słupie wysięgnika samych przewodów) bez wieszaków
     auto const dropping { messenger_drop_span( Chain, Span, 0 ) || messenger_drop_span( Chain, Span, 1 ) };
     auto const spacing { anchoreda || anchoredb || dropping ? 0.0 : data.hangers[ 1 ] };
@@ -5839,44 +5956,23 @@ span_body( scene_chain const &Chain, std::size_t const Span ) {
     }
     // bieżnia wspólna: przęsło naprężenia (drugi łańcuch obok) i przewody nad rozjazdem (drugi łańcuch krzyżuje się z tym w zasięgu
     // ślizgu), także przęsła do kotwienia; ręcznie wpisem "shared" (on - choćby samo ze sobą, off - nigdy)
-    {
-        auto parallel { span_parallel( Chain, Span, wirea.data(), wireb ) };
-        if( parallel.empty() && span_shared( Chain, Span ) == 1 ) { parallel = span_name( Chain, Span ); }
-        if( false == parallel.empty() ) { body += " parallel " + parallel; }
-    }
-    // ramiona 6207/6208 na końcu przęsła: przewody szerzej w uchwytach (pierwsza sieć wysięgnika, sieć dwuprzewodowa)
-    if( false == single_contact( Chain ) ) {
-        auto const offset { data.anchor_start.empty() ? 0u : 1u };
-        for( auto const end : { 0, 1 } ) {
-            auto const point { Span + end };
-            if( point < offset || point - offset >= data.suspensions.size() || second_net( Chain, point - offset ) ) { continue; }
-            auto const index { suspension_named( Chain.file, data.suspensions[ point - offset ] ) };
-            if( index < Suspensions.size() && Suspensions[ index ].contact_spread > 0.0 ) {
-                body += std::string( " spread " ) + ( end == 0 ? "start " : "end " ) + text_number( Suspensions[ index ].contact_spread, 3 );
-            }
-        }
-    }
+    auto parallel { span_parallel( Chain, Span, wirea.data(), wireb.data() ) };
+    if( parallel.empty() && span_shared( Chain, Span ) == 1 ) { parallel = span_name( Chain, Span ); }
+    if( false == parallel.empty() ) { body += " parallel " + parallel; }
+    body += span_spread_text( Chain, Span );
     // słup bez Y na końcu przęsła
-    for( auto const end : { 0, 1 } ) {
-        if( point_no_y( Chain, Span + end ) ) { body += std::string( " noy " ) + ( end == 0 ? "start" : "end" ); }
-    }
+    if( point_no_y( Chain, Span ) ) { body += " noy start"; }
+    if( point_no_y( Chain, Span + 1 ) ) { body += " noy end"; }
     // przęsło przedzielone odciągiem sieci: wieszaki i linka Y wg całej rozpiętości między podwieszeniami
-    {
-        std::size_t first;
-        std::size_t last;
-        double start;
-        double full;
-        if( pulloff_run( Chain, Span, first, last, start, full ) ) { body += " pull " + text_number( start, 3 ) + " " + text_number( full, 3 ); }
-    }
-    // kotwienie z dwiema liniami: dolna lina przęsła kończy się na swoim uchwycie krańcowym
-    for( auto const end : { 0, 1 } ) {
-        if( messenger_ends_early( Chain, end ) ? false == messenger_drop_span( Chain, Span, end ) : ( end == 0 ? anchoreda : anchoredb ) == false ) { continue; }
-        auto const *anchor { anchor_named( Chain.file, end == 0 ? data.anchor_start : data.anchor_end ) };
-        if( anchor == nullptr || false == anchor->has_messenger2 ) { continue; }
-        body += std::string( " rope2 " ) + ( end == 0 ? "start " : "end " ) + point_text( anchor->messenger2.data() );
-    }
+    std::size_t first;
+    std::size_t last;
+    double start;
+    double full;
+    if( pulloff_run( Chain, Span, first, last, start, full ) ) { body += " pull " + text_number( start, 3 ) + " " + text_number( full, 3 ); }
+    body += span_rope2_text( Chain, Span, 0, anchoreda );
+    body += span_rope2_text( Chain, Span, 1, anchoredb );
     // izolator sekcyjny: przewody i lina nie rysowane w jego miejscu
-    body += section_gap_text( Chain, Span, wirea.data(), wireb );
+    body += section_gap_text( Chain, Span, wirea.data(), wireb.data() );
     // za wysięgnikiem samych przewodów liny już nie ma: w całości w przerwie (ostatni dopisek "gap messenger" się liczy)
     if( contact_only_span( Chain, Span ) ) {
         body += " gap messenger -10 " + text_number( std::hypot( wireb[ 0 ] - wirea[ 0 ], wireb[ 2 ] - wirea[ 2 ] ) + 10.0, 3 );
