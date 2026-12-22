@@ -542,49 +542,14 @@ bool editor_mode::change_switch_template(TTrack &Switch, int const Index)
 	return true;
 }
 
-int editor_mode::render_template_picker(char const *Id, std::function<bool(editor_track::switch_template const &)> const &Fits, std::string const &Rail, int const Chosen, bool const Popup)
+namespace
 {
-	auto &tool{m_switch};
-	auto const &templates{tool.templates};
-	auto const count{static_cast<int>(templates.size())};
-	int picked{-1};
-	ImGui::PushID(Id);
-	// the rail: of the track, else the one picked, among the rails the catalogue has templates of the kind for
-	auto rail{Rail};
-	if (rail.empty())
-	{
-		std::vector<std::string> rails;
-		for (auto const &entry : templates)
-			if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::find(rails.begin(), rails.end(), entry.rail) == rails.end())
-				rails.push_back(entry.rail);
-		if (std::find(rails.begin(), rails.end(), tool.rail_pick) == rails.end() && false == rails.empty())
-			tool.rail_pick = rails.front();
-		if (rails.size() > 1)
-		{
-			ImGui::TextDisabled("%s", STR_C("Rails"));
-			item_tooltip("The track doesn't tell its rail: the templates of the rail picked are listed, all of them under All templates");
-			int pick{static_cast<int>(std::ranges::find(rails, tool.rail_pick) - rails.begin())};
-			std::vector<segment_option> options;
-			for (std::size_t i = 0; i < rails.size(); ++i)
-				options.emplace_back(static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail");
-			ImGui::SameLine();
-			if (choice_chips("##rails", pick, options))
-				tool.rail_pick = rails[pick];
-		}
-		rail = tool.rail_pick;
-	}
-	// the short list: the catalogue of the rail and the own templates, the one chosen also when it's of neither
-	std::vector<int> listed;
-	for (int i = 0; i < count; ++i)
-	{
-		auto const &entry{templates[i]};
-		if (Fits(entry) && entry.source == nullptr && (entry.own || entry.rail == rail || entry.rail == "-"))
-			listed.push_back(i);
-	}
-	auto const outside{Chosen >= 0 && Chosen < count && std::find(listed.begin(), listed.end(), Chosen) == listed.end()};
-	// the speeds on the diverging track the switches of the rail are made for, each picking the switch usual for it
+
+// the usual switch of the rail for each speed on the diverging track, among the templates listed
+std::map<int, int> usual_speeds(std::vector<editor_track::switch_template> const &templates, std::vector<int> const &listed)
+{
 	std::map<int, int> speeds;
-	auto const usual = [&](int const Index) {
+	auto const usual = [&templates](int const Index) {
 		auto const &entry{templates[Index]};
 		return std::make_tuple(entry.movable, std::abs(entry.ratio - usual_ratio(speed_of(entry))), false == words_of(entry).rest.empty(), Index);
 	};
@@ -597,6 +562,14 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		if (auto const known{speeds.find(speed)}; known == speeds.end() || usual(index) < usual(known->second))
 			speeds[speed] = index;
 	}
+	return speeds;
+}
+
+// the chips of the speeds; the template of the one picked, -1 while none is
+int pick_by_speed(std::map<int, int> &speeds, std::vector<editor_track::switch_template> const &templates, int const Chosen)
+{
+	auto const count{static_cast<int>(templates.size())};
+	int picked{-1};
 	if (speeds.size() > 1)
 	{
 		ImGui::TextDisabled("%s", STR_C("Speed on the diverging track"));
@@ -612,24 +585,41 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 		if (choice_chips("##speeds", speed, options))
 			picked = speeds[speed];
 	}
-	// by the skos, the steepest first; the own templates and the one chosen from elsewhere after them
-	std::vector<std::pair<double, std::string>> groups;
-	auto const group_of = [&](int const Index) -> std::pair<double, std::string> {
+	return picked;
+}
+
+// the templates listed by the skos, the steepest first; the own templates and the one chosen from elsewhere after them
+struct template_short_list
+{
+	std::vector<editor_track::switch_template> const &templates;
+	int Chosen;
+	bool outside; // the one chosen isn't among the listed ones
+	std::vector<int> shown{};
+	std::vector<std::pair<double, std::string>> groups{};
+
+	std::pair<double, std::string> group_of(int const Index) const
+	{
 		auto const &entry{templates[Index]};
 		if (Index == Chosen && outside)
 			return {1e9, STR("Chosen")};
 		if (entry.own)
 			return {1e8, STR("Own templates")};
 		return {entry.ratio, skos_of(entry)};
-	};
-	auto shown{listed};
-	if (outside)
-		shown.push_back(Chosen);
-	for (auto const index : shown)
-		if (auto const group{group_of(index)}; std::find(groups.begin(), groups.end(), group) == groups.end())
-			groups.push_back(group);
-	std::ranges::sort(groups);
-	if (Popup || ImGui::BeginChild("##short", ImVec2(0.0f, list_height(static_cast<int>(shown.size()), static_cast<int>(groups.size()))), ImGuiChildFlags_Borders))
+	}
+
+	void collect(std::vector<int> const &listed)
+	{
+		shown = listed;
+		if (outside)
+			shown.push_back(Chosen);
+		for (auto const index : shown)
+			if (auto const group{group_of(index)}; std::find(groups.begin(), groups.end(), group) == groups.end())
+				groups.push_back(group);
+		std::ranges::sort(groups);
+	}
+
+	void render_rows(int &picked) const
+	{
 		for (auto const &group : groups)
 		{
 			ImGui::SeparatorText(group.second.c_str());
@@ -637,38 +627,123 @@ int editor_mode::render_template_picker(char const *Id, std::function<bool(edito
 				if (group_of(index) == group && template_row(index, templates[index], row_name(templates[index]), index == Chosen))
 					picked = index;
 		}
-	if (false == Popup)
-		ImGui::EndChild();
-	// all of them: the switches of the scenery, the own templates, then the catalogue rail by rail
+	}
+
+	void render(bool const Popup, int &picked) const
+	{
+		if (Popup || ImGui::BeginChild("##short", ImVec2(0.0f, list_height(static_cast<int>(shown.size()), static_cast<int>(groups.size()))), ImGuiChildFlags_Borders))
+			render_rows(picked);
+		if (false == Popup)
+			ImGui::EndChild();
+	}
+};
+
+// the part of the list of all the templates this one is in
+std::string whole_group(editor_track::switch_template const &Template)
+{
+	return Template.source != nullptr ? std::string{STR("From the scenery")} : Template.own ? std::string{STR("Own templates")} : "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);
+}
+
+// the parts of the list of all the templates which fit, and how many of those there are
+std::vector<std::string> whole_groups(std::vector<editor_track::switch_template> const &templates, std::function<bool(editor_track::switch_template const &)> const &Fits, int &rows)
+{
+	std::vector<std::string> wholes;
+	for (auto const &entry : templates)
+		if (Fits(entry))
+		{
+			++rows;
+			if (auto const group{whole_group(entry)}; std::find(wholes.begin(), wholes.end(), group) == wholes.end())
+				wholes.push_back(group);
+		}
+	return wholes;
+}
+
+void render_whole_groups(std::vector<std::string> const &wholes, std::vector<editor_track::switch_template> const &templates, std::function<bool(editor_track::switch_template const &)> const &Fits, int const Chosen, int &picked)
+{
+	auto const count{static_cast<int>(templates.size())};
+	for (auto const &group : wholes)
+	{
+		ImGui::SeparatorText(group.c_str());
+		for (int i = 0; i < count; ++i)
+			if (Fits(templates[i]) && whole_group(templates[i]) == group &&
+			    template_row(i, templates[i], templates[i].source != nullptr ? row_name(templates[i]) : switch_name_translated(templates[i].title()), i == Chosen))
+				picked = i;
+	}
+}
+
+// all of them: the switches of the scenery, the own templates, then the catalogue rail by rail
+void render_all_templates(std::vector<editor_track::switch_template> const &templates, std::function<bool(editor_track::switch_template const &)> const &Fits, int const Chosen, bool const Popup, int &picked)
+{
 	auto const all{ImGui::TreeNode(STR_C("All templates"))};
 	item_tooltip("Every template of this kind: the switches of the scenery, the own templates, then the catalogue rail by rail");
 	if (all)
 	{
-		auto const whole_group = [](editor_track::switch_template const &Template) {
-			return Template.source != nullptr ? std::string{STR("From the scenery")} : Template.own ? std::string{STR("Own templates")} : "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);
-		};
-		std::vector<std::string> wholes;
 		int rows{0};
-		for (auto const &entry : templates)
-			if (Fits(entry))
-			{
-				++rows;
-				if (auto const group{whole_group(entry)}; std::find(wholes.begin(), wholes.end(), group) == wholes.end())
-					wholes.push_back(group);
-			}
+		auto const wholes{whole_groups(templates, Fits, rows)};
 		if (Popup || ImGui::BeginChild("##all", ImVec2(0.0f, list_height(rows, static_cast<int>(wholes.size()))), ImGuiChildFlags_Borders))
-			for (auto const &group : wholes)
-			{
-				ImGui::SeparatorText(group.c_str());
-				for (int i = 0; i < count; ++i)
-					if (Fits(templates[i]) && whole_group(templates[i]) == group &&
-					    template_row(i, templates[i], templates[i].source != nullptr ? row_name(templates[i]) : switch_name_translated(templates[i].title()), i == Chosen))
-						picked = i;
-			}
+			render_whole_groups(wholes, templates, Fits, Chosen, picked);
 		if (false == Popup)
 			ImGui::EndChild();
 		ImGui::TreePop();
 	}
+}
+
+} // namespace
+
+// the rail picked among the rails the catalogue has templates of the kind for
+std::string editor_mode::pick_template_rail(std::function<bool(editor_track::switch_template const &)> const &Fits)
+{
+	auto &tool{m_switch};
+	auto const &templates{tool.templates};
+	std::vector<std::string> rails;
+	for (auto const &entry : templates)
+		if (Fits(entry) && entry.source == nullptr && false == entry.own && entry.rail != "-" && std::find(rails.begin(), rails.end(), entry.rail) == rails.end())
+			rails.push_back(entry.rail);
+	if (std::find(rails.begin(), rails.end(), tool.rail_pick) == rails.end() && false == rails.empty())
+		tool.rail_pick = rails.front();
+	if (rails.size() > 1)
+	{
+		ImGui::TextDisabled("%s", STR_C("Rails"));
+		item_tooltip("The track doesn't tell its rail: the templates of the rail picked are listed, all of them under All templates");
+		int pick{static_cast<int>(std::ranges::find(rails, tool.rail_pick) - rails.begin())};
+		std::vector<segment_option> options;
+		for (std::size_t i = 0; i < rails.size(); ++i)
+			options.emplace_back(static_cast<int>(i), rails[i].c_str(), "Lists the templates of the catalogue for this rail");
+		ImGui::SameLine();
+		if (choice_chips("##rails", pick, options))
+			tool.rail_pick = rails[pick];
+	}
+	return tool.rail_pick;
+}
+
+int editor_mode::render_template_picker(char const *Id, std::function<bool(editor_track::switch_template const &)> const &Fits, std::string const &Rail, int const Chosen, bool const Popup)
+{
+	auto &tool{m_switch};
+	auto const &templates{tool.templates};
+	auto const count{static_cast<int>(templates.size())};
+	int picked{-1};
+	ImGui::PushID(Id);
+	// the rail: of the track, else the one picked, among the rails the catalogue has templates of the kind for
+	auto rail{Rail};
+	if (rail.empty())
+		rail = pick_template_rail(Fits);
+	// the short list: the catalogue of the rail and the own templates, the one chosen also when it's of neither
+	std::vector<int> listed;
+	for (int i = 0; i < count; ++i)
+	{
+		auto const &entry{templates[i]};
+		if (Fits(entry) && entry.source == nullptr && (entry.own || entry.rail == rail || entry.rail == "-"))
+			listed.push_back(i);
+	}
+	auto const outside{Chosen >= 0 && Chosen < count && std::find(listed.begin(), listed.end(), Chosen) == listed.end()};
+	// the speeds on the diverging track the switches of the rail are made for, each picking the switch usual for it
+	auto speeds{usual_speeds(templates, listed)};
+	picked = pick_by_speed(speeds, templates, Chosen);
+	// by the skos, the steepest first; the own templates and the one chosen from elsewhere after them
+	template_short_list choice{templates, Chosen, outside};
+	choice.collect(listed);
+	choice.render(Popup, picked);
+	render_all_templates(templates, Fits, Chosen, Popup, picked);
 	ImGui::PopID();
 	return picked == Chosen ? -1 : picked;
 }
