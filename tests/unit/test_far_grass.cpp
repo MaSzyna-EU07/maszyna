@@ -176,3 +176,30 @@ TEST_CASE("far grass: with more blades of the grasses (gfx.grass.light) a grass 
 	CHECK(texel(lit, width, 1, 3).z == doctest::Approx(texel(plain, width, 1, 3).z));
 	CHECK(texel(lit, width, 4, 3).x == doctest::Approx(texel(plain, width, 4, 3).x));
 }
+
+TEST_CASE("far grass: the blades shaded by the sward (gfx.grass.shade) make a darker field, a crop and the blades of gfx.grass.light don't") {
+	std::vector<std::uint8_t> const density(9 * 2, 255);
+	auto crop{meadow()};
+	crop.archetype = 1;
+	auto const paint{gfx::FarGrassPaint(2, density.data(), {0, 1, -1, -1}, {meadow(), crop})};
+	gfx::far_grass_frame frame;
+	frame.season = gfx::GrassSeason(180);
+	frame.lod = gfx::GrassFrameLod(60.f, 70.f);
+	int width{0};
+	int height{0};
+	std::vector const layers(8 * 2 * 4, 0.f);
+	auto const plain{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	frame.shade = true;
+	auto const shaded{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	// darker, never black, and never brighter than the colour of the kind
+	CHECK(gfx::GrassShade() > 0.2f);
+	CHECK(gfx::GrassShade() < 0.7f);
+	CHECK(texel(shaded, width, 0, 2).y == doctest::Approx(texel(plain, width, 0, 2).y * gfx::GrassShade()));
+	CHECK(texel(shaded, width, 0, 2).w == doctest::Approx(1.f));
+	CHECK(texel(shaded, width, 1, 2).y == doctest::Approx(texel(plain, width, 1, 2).y));
+	// the cover of the ground stays
+	CHECK(texel(shaded, width, 0, 3).z == doctest::Approx(texel(plain, width, 0, 3).z));
+	frame.light = true;
+	auto const lit{gfx::FarGrassTable(layers, 8, paint, frame, width, height)};
+	CHECK(texel(lit, width, 0, 2).y == doctest::Approx(texel(plain, width, 0, 2).y));
+}
