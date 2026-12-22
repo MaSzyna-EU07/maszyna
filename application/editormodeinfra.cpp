@@ -1321,6 +1321,47 @@ void editor_mode::infra_adopt(TTrack &Track)
 	}
 }
 
+namespace
+{
+
+// the anchor of a point moved by hand measured again; true when the point is away from the track, off its side; single: the object has
+// one point only
+bool measured_away(infra::binding const &binding, infra::anchor &anchor, TTrack const &Track, glm::dvec3 const &point, bool const single)
+{
+	if (anchor.at.track != &Track || anchor.at.path >= static_cast<int>(Track.m_paths.size()))
+		return false;
+	auto const &path{Track.m_paths[anchor.at.path]};
+	if (glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
+		return false;
+	auto placed{anchor};
+	if (glm::distance(infra::place(placed), point) <= 0.01)
+		return false;
+	infra::station station;
+	bool interior{false};
+	auto const reach{binding.adopted ? kAdoptReach : kBoundReach};
+	if (single && (infra::project(const_cast<TTrack &>(Track), point, station, interior) > reach || false == beside(station, point, interior)))
+		return true;
+	anchor = infra::make_anchor(anchor.at.track, anchor.at.path, point);
+	return false;
+}
+
+// the anchors of the object on the track measured again where it was moved by hand; true when it was moved away from the track
+bool moved_away(infra::binding &binding, TTrack const &Track, std::vector<glm::dvec3> &points)
+{
+	std::optional<double> yaw;
+	auto away{false};
+	if (object_points(binding, points, yaw) && points.size() == binding.anchors.size())
+	{
+		for (std::size_t i = 0; i < points.size() && false == away; ++i)
+			away = measured_away(binding, binding.anchors[i], Track, points[i], points.size() == 1);
+		if (false == away && binding.turns && yaw.has_value() && binding.anchors.front().at.track == &Track)
+			binding.yaw = turn_of(binding, *yaw);
+	}
+	return away;
+}
+
+} // namespace
+
 void editor_mode::track_captured(TTrack const &Track)
 {
 	sweeps_captured(Track);
@@ -1343,32 +1384,7 @@ void editor_mode::track_captured(TTrack const &Track)
 		// an object moved by hand since it was bound is measured again, as long as the path is the way it was measured. one of a single
 		// point moved away from the track, off its side, doesn't follow it any more: measured along it, it would be taken back to its end
 		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		auto away{false};
-		if (object_points(binding, points, yaw) && points.size() == binding.anchors.size())
-		{
-			for (std::size_t i = 0; i < points.size() && false == away; ++i)
-			{
-				auto &anchor{binding.anchors[i]};
-				if (anchor.at.track != &Track || anchor.at.path >= static_cast<int>(Track.m_paths.size()))
-					continue;
-				auto const &path{Track.m_paths[anchor.at.path]};
-				if (glm::distance(path.points[segment_data::point::start], anchor.start) > 1e-4 || glm::distance(path.points[segment_data::point::end], anchor.end) > 1e-4)
-					continue;
-				auto placed{anchor};
-				if (glm::distance(infra::place(placed), points[i]) <= 0.01)
-					continue;
-				infra::station station;
-				bool interior{false};
-				auto const reach{binding.adopted ? kAdoptReach : kBoundReach};
-				if (points.size() == 1 && (infra::project(const_cast<TTrack &>(Track), points[i], station, interior) > reach || false == beside(station, points[i], interior)))
-					away = true;
-				else
-					anchor = infra::make_anchor(anchor.at.track, anchor.at.path, points[i]);
-			}
-			if (false == away && binding.turns && yaw.has_value() && binding.anchors.front().at.track == &Track)
-				binding.yaw = turn_of(binding, *yaw);
-		}
+		auto const away{moved_away(binding, Track, points)};
 		if (away)
 		{
 			WriteLog("Editor: " + binding.label + " moved away from track " + Track.name() + ", it doesn't follow it any more");
