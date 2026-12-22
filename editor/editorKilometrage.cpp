@@ -467,12 +467,135 @@ void compose(axis &Result, std::vector<editor_track::route_sample> const &Sample
 		emit(shifted(Samples[i].position, Samples[i].direction, half(last) * std::clamp(1.0 - (Samples[i].chainage - Samples[last].chainage) / kBlend, 0.0, 1.0)), Samples[i].direction);
 }
 
+// the marks, or the vias, of the line
+template <typename Entry_> std::vector<std::size_t> indicesOf(std::vector<Entry_> const &Entries, std::string_view const Line)
+{
+	std::vector<std::size_t> result;
+	for (std::size_t index = 0; index < Entries.size(); ++index)
+		if (Entries[index].line == Line)
+			result.push_back(index);
+	return result;
+}
+
+// the sample nearest to the point
+std::size_t originOf(std::vector<editor_track::route_sample> const &Samples, glm::dvec3 const &Point)
+{
+	std::size_t origin{0};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (std::size_t i = 0; i < Samples.size(); ++i)
+		if (auto const distance{plan_distance(Samples[i].position, Point)}; distance < nearest)
+		{
+			nearest = distance;
+			origin = i;
+		}
+	return origin;
+}
+
+// a line being led by its marks and vias
+struct LineCourse
+{
+	std::vector<std::size_t> const &own; // the marks
+	std::vector<TTrack *> const &tracks; // of the marks
+	std::vector<std::size_t> const &passes; // the vias
+	editor_track::route route{};
+	std::vector<editor_track::route_sample> samples{};
+	pairing pairs{};
+
+	std::size_t firstAway(std::set<std::size_t> const &Tried) const;
+	void turn(std::size_t const At, editor_track::route const &Found);
+	void lead(TTrack *First, glm::dvec3 const &Origin);
+};
+
+// the first mark the line and the track beside it lead away from, of those not tried yet; as many as there are for none
+std::size_t LineCourse::firstAway(std::set<std::size_t> const &Tried) const
+{
+	std::size_t away{own.size()};
+	for (std::size_t k = 0; k < own.size() && away == own.size(); ++k)
+		if (tracks[k] != nullptr && false == Tried.contains(k) && plan_gap(samples, g_marks[own[k]].point) > kOnAxis && plan_gap(pairs.partner, g_marks[own[k]].point) > kOnAxis)
+			away = k;
+	return away;
+}
+
+// the line turned at the track At of its route onto the route found to a mark, and on from it
+void LineCourse::turn(std::size_t const At, editor_track::route const &Found)
+{
+	std::vector<span> spans;
+	if (Found.spans.front().forward == route.spans[At].forward)
+	{
+		spans.assign(route.spans.begin(), route.spans.begin() + At);
+		spans.insert(spans.end(), Found.spans.begin(), Found.spans.end());
+		auto const more{onward(Found.spans.back())};
+		spans.insert(spans.end(), more.begin(), more.end());
+	}
+	else
+	{
+		spans = flipped(onward(Found.spans.back()));
+		auto const back{flipped(Found.spans)};
+		spans.insert(spans.end(), back.begin(), back.end());
+		spans.insert(spans.end(), route.spans.begin() + At + 1, route.spans.end());
+	}
+	route.spans = once(spans);
+}
+
+// the marks the main paths of the switches lead away from: the line goes their way
+void LineCourse::lead(TTrack *First, glm::dvec3 const &Origin)
+{
+	std::set<std::size_t> tried;
+	for (std::size_t round = 0; round <= own.size(); ++round)
+	{
+		samples = editor_track::sample_route(route, kStep);
+		// the track beside goes along the vias the line doesn't
+		std::vector<std::size_t> beside;
+		std::ranges::copy_if(passes, std::back_inserter(beside), [this](std::size_t const Via) { return false == runs_by(route, Via); });
+		pairs = pair_up(samples, route, originOf(samples, Origin), beside);
+		auto const away{firstAway(tried)};
+		if (away == own.size())
+			return;
+		tried.insert(away);
+		editor_track::route found;
+		std::string error;
+		if (false == editor_track::find_route(First, tracks[away], found, error) || found.spans.size() < 2)
+			continue;
+		auto const at{index_of(route.spans, First)};
+		if (at == route.spans.size())
+			return;
+		turn(at, found);
+		through(route, passes);
+	}
+}
+
+// the marks of the line at their places along the axis, those too far from it apart
+void anchorMarks(axis &Result, std::vector<std::size_t> const &Own)
+{
+	for (auto const index : Own)
+	{
+		axis::anchor anchor;
+		anchor.mark = index;
+		anchor.chainage = chainage_at(Result, g_marks[index].point, anchor.gap);
+		if (anchor.gap > kOnAxis)
+		{
+			Result.astray.push_back(index);
+			continue;
+		}
+		anchor.before = g_marks[index].km;
+		anchor.after = g_marks[index].beyond.value_or(g_marks[index].km);
+		Result.anchors.push_back(anchor);
+	}
+}
+
+// the km rise the way the marks grow, the way the only one says
+int growthOf(axis const &Axis)
+{
+	auto const &low{Axis.anchors.front()};
+	auto const &high{Axis.anchors.back()};
+	if (Axis.anchors.size() > 1 && std::abs(high.before - low.before) > 1e-6)
+		return high.before > low.before ? 1 : -1;
+	return glm::dot(g_marks[low.mark].way, direction_on(Axis, low.chainage)) >= 0.0 ? 1 : -1;
+}
+
 std::optional<axis> build(std::string const &Line)
 {
-	std::vector<std::size_t> own;
-	for (std::size_t index = 0; index < g_marks.size(); ++index)
-		if (g_marks[index].line == Line)
-			own.push_back(index);
+	auto const own{indicesOf(g_marks, Line)};
 	if (own.empty())
 		return std::nullopt;
 	std::vector<TTrack *> tracks;
@@ -483,73 +606,20 @@ std::optional<axis> build(std::string const &Line)
 		return std::nullopt;
 	auto *first{*start};
 	auto const first_mark{own[static_cast<std::size_t>(start - tracks.begin())]};
-	std::vector<std::size_t> passes;
-	for (std::size_t index = 0; index < g_vias.size(); ++index)
-		if (g_vias[index].line == Line)
-			passes.push_back(index);
-	auto route{editor_track::run_route(*first, kReach)};
-	through(route, passes);
+	auto const passes{indicesOf(g_vias, Line)};
+	LineCourse course{own, tracks, passes};
+	auto const &route{course.route};
+	auto const &pairs{course.pairs};
+	course.route = editor_track::run_route(*first, kReach);
+	through(course.route, passes);
 	if (route.spans.empty())
 		return std::nullopt;
-	// the marks the main paths of the switches lead away from: the line goes their way
-	std::set<std::size_t> tried;
-	std::vector<editor_track::route_sample> samples;
-	pairing pairs;
-	auto const origin_of = [&](std::vector<editor_track::route_sample> const &Samples) {
-		std::size_t origin{0};
-		auto nearest{std::numeric_limits<double>::max()};
-		for (std::size_t i = 0; i < Samples.size(); ++i)
-			if (auto const distance{plan_distance(Samples[i].position, g_marks[first_mark].point)}; distance < nearest)
-			{
-				nearest = distance;
-				origin = i;
-			}
-		return origin;
-	};
-	for (std::size_t round = 0; round <= own.size(); ++round)
-	{
-		samples = editor_track::sample_route(route, kStep);
-		// the track beside goes along the vias the line doesn't
-		std::vector<std::size_t> beside;
-		std::ranges::copy_if(passes, std::back_inserter(beside), [&](std::size_t const Via) { return false == runs_by(route, Via); });
-		pairs = pair_up(samples, route, origin_of(samples), beside);
-		std::size_t away{own.size()};
-		for (std::size_t k = 0; k < own.size() && away == own.size(); ++k)
-			if (tracks[k] != nullptr && tried.count(k) == 0 && plan_gap(samples, g_marks[own[k]].point) > kOnAxis && plan_gap(pairs.partner, g_marks[own[k]].point) > kOnAxis)
-				away = k;
-		if (away == own.size())
-			break;
-		tried.insert(away);
-		editor_track::route found;
-		std::string error;
-		if (false == editor_track::find_route(first, tracks[away], found, error) || found.spans.size() < 2)
-			continue;
-		auto const at{index_of(route.spans, first)};
-		if (at == route.spans.size())
-			break;
-		std::vector<span> spans;
-		if (found.spans.front().forward == route.spans[at].forward)
-		{
-			spans.assign(route.spans.begin(), route.spans.begin() + at);
-			spans.insert(spans.end(), found.spans.begin(), found.spans.end());
-			auto const more{onward(found.spans.back())};
-			spans.insert(spans.end(), more.begin(), more.end());
-		}
-		else
-		{
-			spans = flipped(onward(found.spans.back()));
-			auto const back{flipped(found.spans)};
-			spans.insert(spans.end(), back.begin(), back.end());
-			spans.insert(spans.end(), route.spans.begin() + at + 1, route.spans.end());
-		}
-		route.spans = once(spans);
-		through(route, passes);
-	}
-	if (samples.size() < 2)
+	course.lead(first, g_marks[first_mark].point);
+	if (course.samples.size() < 2)
 		return std::nullopt;
 	axis result;
 	result.line = Line;
-	compose(result, samples, pairs);
+	compose(result, course.samples, pairs);
 	for (auto const &entry : route.spans)
 		result.paths.emplace_back(entry.track, entry.path);
 	auto const paired{std::ranges::any_of(pairs.match, [](int const Match) { return Match >= 0; })};
@@ -559,30 +629,11 @@ std::optional<axis> build(std::string const &Line)
 	for (auto const index : passes)
 		if (false == runs_by(route, index) && (false == paired || false == runs_by(pairs.route, index)))
 			result.blocked.push_back(index);
-	for (auto const index : own)
-	{
-		axis::anchor anchor;
-		anchor.mark = index;
-		anchor.chainage = chainage_at(result, g_marks[index].point, anchor.gap);
-		if (anchor.gap > kOnAxis)
-		{
-			result.astray.push_back(index);
-			continue;
-		}
-		anchor.before = g_marks[index].km;
-		anchor.after = g_marks[index].beyond.value_or(g_marks[index].km);
-		result.anchors.push_back(anchor);
-	}
+	anchorMarks(result, own);
 	if (result.anchors.empty())
 		return std::nullopt;
 	std::ranges::sort(result.anchors, [](axis::anchor const &A, axis::anchor const &B) { return A.chainage < B.chainage; });
-	// the km rise the way the marks grow, the way the only one says
-	auto const &low{result.anchors.front()};
-	auto const &high{result.anchors.back()};
-	if (result.anchors.size() > 1 && std::abs(high.before - low.before) > 1e-6)
-		result.growth = high.before > low.before ? 1 : -1;
-	else
-		result.growth = glm::dot(g_marks[low.mark].way, direction_on(result, low.chainage)) >= 0.0 ? 1 : -1;
+	result.growth = growthOf(result);
 	return result;
 }
 
