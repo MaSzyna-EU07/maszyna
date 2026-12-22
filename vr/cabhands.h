@@ -3,7 +3,7 @@
 #include "vehicle/cablever.h"
 #include "vehicle/handpush.h"
 #include "vehicle/levergrip.h"
-#include "vr/handmodel.h"
+#include "vr/handpose.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -33,6 +33,7 @@ public:
         float pinched{0.f}; // the same for the thumb and the index finger alone
         glm::vec3 fingers{0.f}; // where they meet
         hand_joints joints{};
+        hand_shape shape{hand_shape::other};
     };
     struct state
     {
@@ -41,6 +42,7 @@ public:
         // where the hand is drawn, from where it is: a lever doesn't let go of it between its steps, nor past its ends
         glm::vec3 shift{0.f};
         float buzz{0.f}; // the controller shakes this much for a moment, from 0 to 1
+        std::optional<finger_bends> around; // how the fingers lie around what it holds
     };
 
     std::array<state, 2> Update(std::array<hand, 2> const &Hands);
@@ -55,6 +57,7 @@ private:
         lever_grip::drag drag;
         glm::vec3 place; // the place it's held by, in its moving frame
         float start; // what it showed when it was taken
+        finger_bends around; // how the fingers lie on it
         float value; // of its gauge, as asked for last
         double asked; // when
     };
@@ -136,10 +139,11 @@ private:
     void listScreens();
     bool longSlide(TGauge const &Gauge);
     std::optional<reach> nearest(glm::vec3 const &Hand, glm::vec3 const &Fingers);
-    void take(hand_state &Hand, reach const &Reach, glm::mat4 const &Pose, glm::vec3 const &Fingers);
+    void take(std::size_t Hand, reach const &Reach, glm::mat4 const &Pose, glm::vec3 const &Fingers);
+    finger_bends wrap(std::size_t Hand, held const &Held, glm::mat4 const &Pose);
     bool move(held &Held, glm::mat4 const &Pose);
     void updateGrip(std::size_t Hand, hand const &Input, bool Closes, bool Pinches, state &Output);
-    bool updateScreen(hand_state &Hand, hand_parts const &Parts, state &Output);
+    bool updateScreen(hand_state &Hand, hand_parts const &Parts, hand_shape Shape, state &Output);
     std::optional<screen_touch> screenAt(std::size_t Part, glm::vec3 const &Place) const;
     void updatePush(hand_state &Hand, hand const &Input, state &Output);
     bool touches(hand_state &Hand, std::size_t Part, glm::vec3 const &Place);

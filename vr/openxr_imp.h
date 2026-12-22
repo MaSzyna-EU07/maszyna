@@ -82,6 +82,15 @@ private:
         XrHandTrackerEXT tracker{XR_NULL_HANDLE};
         cab_hands::hand held;
         float trigger{0.f}; // how far it's pulled, from 0 to 1
+        bool bare{false}; // there's no controller in the hand
+        hand_shape shape{hand_shape::other};
+        // a bare hand which points clicks with its thumb: raised to aim, down to press
+        bool thumbDown{false};
+        bool aims{false};
+        bool clicks{false};
+        bool clicked{false}; // in this frame
+        float wrapped{0.f}; // how far the fingers drawn went from where they are to around what the hand holds, from 0 to 1
+        finger_bends around{};
         cab_hands::state atCab;
         std::unique_ptr<hand_model> model;
     };
@@ -102,13 +111,16 @@ private:
     void createTrackers();
     void updateHands();
     // the joints of the hand as the headset sees them, false when it doesn't
-    bool locateJoints(controller const &Controller, hand_joints &Joints) const;
+    bool locateJoints(controller const &Controller, hand_joints &Joints, bool &Bare) const;
     void updateHand(controller &Controller, hand_joints &Joints) const;
+    void updateGesture(controller &Controller, hand_joints const &Joints) const;
+    void placeFingers(controller &Controller, hand_joints &Joints) const;
+    void placePointer(controller &Controller) const;
     float squeezed(XrAction Action, XrPath Hand, bool &Active) const;
     void buzz(controller const &Controller) const;
     void updateButtons();
     void pressButton(std::size_t Hand, bool Primary);
-    bool buttonHeld(XrAction Action, XrPath Hand, bool &Pressed) const;
+    bool buttonHeld(controller const &Controller, bool Primary, bool &Pressed) const;
     // the next image of the eye, waited for; false when the frame isn't shown
     bool acquireImage(eye_state &Eye) const;
     std::unique_ptr<TModel3d> createHiddenArea(eye_e Eye);
@@ -122,6 +134,7 @@ private:
     bool vulkanEnabled{false};
     bool visibilityMask{false};
     bool handTracking{false};
+    bool handSource{false};
     PFN_xrLocateHandJointsEXT locateHandJoints{nullptr};
     bool usesVulkan{false};
     glm::ivec2 targetSize{0};

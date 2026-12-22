@@ -141,6 +141,7 @@ bool vr_openxr::createInstance()
 #endif
     visibilityMask = enable(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME);
     handTracking = enable(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
+    handSource = handTracking && enable(XR_EXT_HAND_TRACKING_DATA_SOURCE_EXTENSION_NAME);
 
     XrInstanceCreateInfo info{XR_TYPE_INSTANCE_CREATE_INFO};
     std::strcpy(info.applicationInfo.applicationName, "MaSzyna");
@@ -602,28 +603,6 @@ void vr_openxr::updateControllers()
         if (false == controller.tracked)
             continue;
         controller.pose = matrixOf(location.pose);
-        if (controller.pointer == nullptr)
-        {
-            // openxr gives no models of the controllers: only the pointer, seen from both sides
-            glm::vec3 const ahead{0.0f, 0.0f, -2.0f};
-            gfx::vertex_array vertices;
-            // two ribbons across each other, so that one of them is seen from any side
-            for (auto const &aside : {glm::vec3{0.0012f, 0.0f, 0.0f}, glm::vec3{0.0f, 0.0012f, 0.0f}})
-            {
-                for (auto const &point : {aside, -aside, ahead, ahead, -aside, aside})
-                    vertices.emplace_back(point, glm::vec3{0.0f, 1.0f, 0.0f}, glm::vec2{0.0f});
-            }
-            controller.pointer = std::make_unique<TModel3d>();
-            controller.pointer->AppendChildFromGeometry("__root", "none", gfx::vertex_array(), gfx::index_array());
-            auto *line{controller.pointer->AppendChildFromGeometry("__pointer", "__root", vertices, gfx::index_array())};
-            // bright by itself, at night too
-            line->f4Diffuse = glm::vec4{0.35f, 0.75f, 1.0f, 1.0f};
-            line->f4Emision = line->f4Diffuse;
-            line->fLight = 10.0f;
-            controller.pointer->Init();
-        }
-        // the renderers draw it around the head
-        controller.pointer->GetSMRoot()->ReplaceMatrix(glm::translate(glm::mat4{1.f}, glm::vec3(controller.pose[3]) - Global.viewport_move) * glm::mat4(glm::mat3(controller.pose)));
     }
 }
 
@@ -656,11 +635,18 @@ void vr_openxr::createTrackers()
         XrHandTrackerCreateInfoEXT info{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
         info.hand = &controller == &controllers.front() ? XR_HAND_LEFT_EXT : XR_HAND_RIGHT_EXT;
         info.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
+        // asked for both, the runtime tells which it's from
+        std::array sources{XR_HAND_TRACKING_DATA_SOURCE_UNOBSTRUCTED_EXT, XR_HAND_TRACKING_DATA_SOURCE_CONTROLLER_EXT};
+        XrHandTrackingDataSourceInfoEXT source{XR_TYPE_HAND_TRACKING_DATA_SOURCE_INFO_EXT};
+        source.requestedDataSourceCount = static_cast<std::uint32_t>(sources.size());
+        source.requestedDataSources = sources.data();
+        if (handSource)
+            info.next = &source;
         check(create(session, &info, &controller.tracker), "following the fingers");
     }
 }
 
-bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints) const
+bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints, bool &Bare) const
 {
     if ((false == handTracking) || (Controller.tracker == XR_NULL_HANDLE))
         return false;
@@ -670,6 +656,9 @@ bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints) 
     static_assert(hand_joint::count == XR_HAND_JOINT_COUNT_EXT);
     std::array<XrHandJointLocationEXT, hand_joint::count> places{};
     XrHandJointLocationsEXT located{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
+    XrHandTrackingDataSourceStateEXT source{XR_TYPE_HAND_TRACKING_DATA_SOURCE_STATE_EXT};
+    if (handSource)
+        located.next = &source;
     located.jointCount = static_cast<std::uint32_t>(places.size());
     located.jointLocations = places.data();
     if (XR_FAILED(locateHandJoints(Controller.tracker, &info, &located)) || (located.isActive != XR_TRUE) || (false == std::ranges::all_of(places, tracks, &XrHandJointLocationEXT::locationFlags)))
@@ -679,6 +668,8 @@ bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints) 
         auto const &position{places[i].pose.position};
         Joints[i] = glm::vec3{position.x, position.y, position.z};
     }
+    if (handSource && (source.isActive == XR_TRUE))
+        Bare = source.dataSource == XR_HAND_TRACKING_DATA_SOURCE_UNOBSTRUCTED_EXT;
     return true;
 }
 
@@ -688,18 +679,26 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
     auto &hand{Controller.held};
     XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
     auto const holds{(Controller.grip != XR_NULL_HANDLE) && XR_SUCCEEDED(xrLocateSpace(Controller.grip, world, frame.predictedDisplayTime, &location)) && tracks(location.locationFlags)};
-    auto const seen{locateJoints(Controller, Joints)};
+    // a runtime which doesn't tell where the fingers are from: a hand without a controller is bare
+    auto bare{false == holds};
+    auto const seen{locateJoints(Controller, Joints, bare)};
+    Controller.bare = seen && bare;
     hand.tracked = holds || seen;
     Controller.trigger = 0.f;
     if (false == hand.tracked)
+    {
+        Controller.aims = false;
+        Controller.clicks = false;
+        Controller.clicked = false;
         return;
+    }
 
     bool squeezes{false};
     bool triggers{false};
     auto const squeeze{squeezed(squeezeAction, Controller.hand, squeezes)};
     Controller.trigger = squeezed(triggerAction, Controller.hand, triggers);
-    hand.closed = (squeezes || (false == seen)) ? squeeze : HandClosed(Joints);
-    if (holds)
+    hand.closed = ((squeezes && (false == Controller.bare)) || (false == seen)) ? squeeze : HandClosed(Joints);
+    if (holds && (false == Controller.bare))
     {
         hand.pose = matrixOf(location.pose);
     }
@@ -719,7 +718,7 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
     // where the thumb and the index finger meet, and how far they did: a bare hand shows it, one on a controller holds as half closed
     // fingers would, and pinches with the trigger
     auto const left{&Controller == &controllers.front()};
-    if (seen && (false == holds))
+    if (Controller.bare)
     {
         auto const thumb{Joints[hand_joint::thumb + 3]};
         auto const index{Joints[hand_joint::indexFinger + 4]};
@@ -730,16 +729,57 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
     }
     else
     {
-        auto const half{PoseHand(left, 0.4f, 0.4f)};
+        auto const half{PoseHand(left, {0.4f, 0.4f, 0.4f, 0.4f, 0.4f})};
         hand.fingers = glm::vec3{hand.pose * glm::vec4{(half[hand_joint::thumb + 3] + half[hand_joint::indexFinger + 4]) * 0.5f, 1.f}};
         hand.pinched = Controller.trigger;
     }
     if (false == seen)
     {
-        Joints = PoseHand(left, Controller.trigger, squeeze);
+        Joints = PoseHand(left, {squeeze, Controller.trigger, squeeze, squeeze, squeeze});
         for (auto &joint : Joints)
             joint = glm::vec3{hand.pose * glm::vec4{joint, 1.f}};
     }
+    updateGesture(Controller, Joints);
+}
+
+// what the hand makes: the shape it pushes with, and for a bare one the aiming with the index finger and the thumb
+void vr_openxr::updateGesture(controller &Controller, hand_joints const &Joints) const
+{
+    Controller.shape = ShapeOf(Joints, Controller.shape);
+    Controller.held.shape = Controller.shape;
+    if (false == Controller.bare)
+    {
+        Controller.aims = false;
+        Controller.clicks = false;
+        Controller.clicked = false;
+        return;
+    }
+    auto const was{std::exchange(Controller.thumbDown, ThumbDown(Joints, Controller.thumbDown))};
+    auto const points{Controller.shape == hand_shape::pointing};
+    // a thumb which lay on the fingers from the start presses nothing
+    Controller.clicked = points && Controller.aims && Controller.thumbDown && (false == was);
+    Controller.clicks = points && Controller.thumbDown && (Controller.clicks || Controller.clicked);
+    Controller.aims = points && ((false == Controller.thumbDown) || Controller.clicks);
+    auto const knuckle{Joints[hand_joint::indexFinger + 1]};
+    auto const tip{Joints[hand_joint::fingers[1].tip]};
+    Controller.tracked = points && (glm::distance(knuckle, tip) > 0.01f);
+    if (Controller.tracked)
+        Controller.pose = glm::inverse(glm::lookAt(tip, tip + tip - knuckle, glm::vec3{Controller.held.pose[2]} * -1.f));
+}
+
+// the fingers drawn around what the hand holds. they go there and back within a moment
+void vr_openxr::placeFingers(controller &Controller, hand_joints &Joints) const
+{
+    if (Controller.atCab.around)
+        Controller.around = *Controller.atCab.around;
+    constexpr float moment{0.12f}; // s
+    auto const step{std::clamp(static_cast<float>(frame.predictedDisplayPeriod) * 1e-9f / moment, 0.f, 1.f)};
+    Controller.wrapped = std::clamp(Controller.wrapped + (Controller.atCab.around ? step : -step), 0.f, 1.f);
+    if (Controller.wrapped <= 0.f)
+        return;
+    auto const fitted{PoseHand(&Controller == &controllers.front(), Controller.around)};
+    for (std::size_t joint = 0; joint < Joints.size(); ++joint)
+        Joints[joint] = glm::mix(Joints[joint], glm::vec3{Controller.held.pose * glm::vec4{fitted[joint], 1.f}}, Controller.wrapped);
 }
 
 void vr_openxr::buzz(controller const &Controller) const
@@ -754,6 +794,32 @@ void vr_openxr::buzz(controller const &Controller) const
     vibration.duration = 25'000'000; // ns
     vibration.frequency = XR_FREQUENCY_UNSPECIFIED;
     xrApplyHapticFeedback(session, &info, reinterpret_cast<XrHapticBaseHeader const *>(&vibration));
+}
+
+void vr_openxr::placePointer(controller &Controller) const
+{
+    if (Controller.pointer == nullptr)
+    {
+        // openxr gives no models of the controllers: only the pointer, seen from both sides
+        glm::vec3 const ahead{0.0f, 0.0f, -2.0f};
+        gfx::vertex_array vertices;
+        // two ribbons across each other, so that one of them is seen from any side
+        for (auto const &aside : {glm::vec3{0.0012f, 0.0f, 0.0f}, glm::vec3{0.0f, 0.0012f, 0.0f}})
+        {
+            for (auto const &point : {aside, -aside, ahead, ahead, -aside, aside})
+                vertices.emplace_back(point, glm::vec3{0.0f, 1.0f, 0.0f}, glm::vec2{0.0f});
+        }
+        Controller.pointer = std::make_unique<TModel3d>();
+        Controller.pointer->AppendChildFromGeometry("__root", "none", gfx::vertex_array(), gfx::index_array());
+        auto *line{Controller.pointer->AppendChildFromGeometry("__pointer", "__root", vertices, gfx::index_array())};
+        // bright by itself, at night too
+        line->f4Diffuse = glm::vec4{0.35f, 0.75f, 1.0f, 1.0f};
+        line->f4Emision = line->f4Diffuse;
+        line->fLight = 10.0f;
+        Controller.pointer->Init();
+    }
+    // the renderers draw it around the head
+    Controller.pointer->GetSMRoot()->ReplaceMatrix(glm::translate(glm::mat4{1.f}, glm::vec3(Controller.pose[3]) - Global.viewport_move) * glm::mat4(glm::mat3(Controller.pose)));
 }
 
 // the hands taken to the levers of the cab, and drawn there
@@ -773,10 +839,13 @@ void vr_openxr::updateHands()
         auto &controller{controllers[i]};
         controller.atCab = states[i];
         buzz(controller);
+        if (controller.tracked)
+            placePointer(controller);
         if (false == controller.held.tracked)
             continue;
         if (controller.model == nullptr)
             controller.model = std::make_unique<hand_model>();
+        placeFingers(controller, joints[i]);
         // the renderers draw it around the head
         for (auto &joint : joints[i])
             joint += controller.atCab.shift - Global.viewport_move;
@@ -784,11 +853,17 @@ void vr_openxr::updateHands()
     }
 }
 
-bool vr_openxr::buttonHeld(XrAction const Action, XrPath const Hand, bool &Pressed) const
+bool vr_openxr::buttonHeld(controller const &Controller, bool const Primary, bool &Pressed) const
 {
+    if (Controller.bare)
+    {
+        // a runtime may make buttons of the gestures of a bare hand, which would work what it only takes or touches
+        Pressed = Primary && Controller.clicked;
+        return Primary && Controller.clicks;
+    }
     XrActionStateGetInfo info{XR_TYPE_ACTION_STATE_GET_INFO};
-    info.action = Action;
-    info.subactionPath = Hand;
+    info.action = Primary ? primaryAction : secondaryAction;
+    info.subactionPath = Controller.hand;
     XrActionStateBoolean state{XR_TYPE_ACTION_STATE_BOOLEAN};
     auto const held{XR_SUCCEEDED(xrGetActionStateBoolean(session, &info, &state)) && (state.isActive == XR_TRUE) && (state.currentState == XR_TRUE)};
     Pressed = held && (state.changedSinceLastSync == XR_TRUE);
@@ -800,7 +875,7 @@ void vr_openxr::updateButtons()
     bool pressed{false};
     if (activeCommand != user_command::none)
     {
-        if (false == buttonHeld(activePrimary ? primaryAction : secondaryAction, controllers[activeHand].hand, pressed))
+        if (false == buttonHeld(controllers[activeHand], activePrimary, pressed))
         {
             command_relay const relay;
             relay.post(activeCommand, 0, 0, GLFW_RELEASE, 0);
@@ -815,7 +890,7 @@ void vr_openxr::updateButtons()
             continue;
         for (auto const primary : {true, false})
         {
-            buttonHeld(primary ? primaryAction : secondaryAction, controllers[hand].hand, pressed);
+            buttonHeld(controllers[hand], primary, pressed);
             if (pressed)
             {
                 pressButton(hand, primary);
@@ -934,10 +1009,10 @@ std::vector<TModel3d *> vr_openxr::get_render_models()
     {
         if (false == running)
             continue;
-        // the hand is enough to see where it is: the pointer shows only while the trigger is pulled, to aim at a control before it's
+        // the hand is enough to see where it is: the pointer shows only while the trigger is pulled or a bare hand aims, before a control is
         // pressed, and not at a lever. without a hand drawn it's all there is
         constexpr float aiming{0.05f};
-        if (controller.tracked && ((false == controller.held.tracked) || ((controller.trigger > aiming) && (false == controller.atCab.atLever))))
+        if (controller.tracked && ((false == controller.held.tracked) || (((controller.trigger > aiming) || controller.aims) && (false == controller.atCab.atLever))))
             models.push_back(controller.pointer.get());
         if (controller.held.tracked && (controller.model != nullptr))
             models.push_back(controller.model->Model());

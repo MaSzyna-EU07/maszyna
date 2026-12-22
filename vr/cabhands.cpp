@@ -63,6 +63,25 @@ void gather(TSubModel &Part, glm::mat4 const &Frame, std::vector<glm::vec3> &Tri
         gather(*child, child->GetMatrix() != nullptr ? Frame * glm::make_mat4(child->GetMatrix()->readArray()) : Frame, Triangles);
 }
 
+// what a hand of this shape pushes with: a pointing one with its index finger, a fist with its knuckles, an open one with the tips and
+// the palm. the rest of it only goes along
+bool pushes(std::size_t const Part, hand_shape const Shape)
+{
+    constexpr std::size_t knuckles{5}; // after the tips
+    constexpr std::size_t palm{13};
+    switch (Shape)
+    {
+    case hand_shape::pointing:
+        return Part == 0;
+    case hand_shape::fist:
+        return (Part >= knuckles) && (Part < palm);
+    case hand_shape::open:
+        return (Part < knuckles) || (Part == palm);
+    default:
+        return true;
+    }
+}
+
 float scaleOf(glm::mat4 const &Frame)
 {
     return std::max(1e-6f, glm::length(glm::vec3{Frame[2]}));
@@ -270,16 +289,28 @@ std::optional<cab_hands::reach> cab_hands::nearest(glm::vec3 const &Hand, glm::v
     return found;
 }
 
-void cab_hands::take(hand_state &Hand, reach const &Reach, glm::mat4 const &Pose, glm::vec3 const &Fingers)
+void cab_hands::take(std::size_t const Hand, reach const &Reach, glm::mat4 const &Pose, glm::vec3 const &Fingers)
 {
+    auto &grip{hands[Hand].grip};
     auto const &[lever, tight]{graspables[Reach.lever]};
     auto const frame{shapeOf(*lever.gauge).rest};
     auto const at{Reach.byFingers ? glm::vec3{glm::inverse(Pose) * glm::vec4{Fingers, 1.f}} : glm::vec3{0.f}};
     auto const inlever{glm::inverse(frame) * Pose * glm::translate(glm::mat4{1.f}, at)};
     auto const value{lever.gauge->GetDesiredValue()};
-    Hand.grip.emplace(held{lever, tight, at, lever_grip::drag{lever.gauge->turns(), glm::vec3{inlever[3]}, glm::mat3{inlever}, scaleOf(frame)}, Reach.place, lever.gauge->ScaledValue(value), value, 0.0});
+    grip.emplace(held{lever, tight, at, lever_grip::drag{lever.gauge->turns(), glm::vec3{inlever[3]}, glm::mat3{inlever}, scaleOf(frame)}, Reach.place, lever.gauge->ScaledValue(value), {}, value, 0.0});
+    grip->around = wrap(Hand, *grip, Pose);
     if (lever.command != user_command::none)
-        set(*Hand.grip, value, 0);
+        set(*grip, value, 0);
+}
+
+// how the fingers of a hand at Pose lie around what it holds, with the hand where it's drawn: at the place it holds it by
+finger_bends cab_hands::wrap(std::size_t const Hand, held const &Held, glm::mat4 const &Pose)
+{
+    auto const &gauge{*Held.lever.gauge};
+    auto const frame{frameOf(gauge)};
+    auto drawn{Pose};
+    drawn[3] = glm::vec4{glm::vec3{frame * glm::vec4{Held.place, 1.f}} - glm::mat3{Pose} * Held.at, 1.f};
+    return WrapFingers(Hand == 0, glm::inverse(frame) * drawn, scaleOf(frame), shapeOf(gauge).triangles);
 }
 
 // asks for Value of the gauge, Steps from the present one
@@ -394,11 +425,14 @@ void cab_hands::updateGrip(std::size_t const Hand, hand const &Input, bool const
         auto const &lever{graspables[found->lever].lever};
         if (auto &other{hands[1 - Hand]}; other.grip && (other.grip->lever.gauge == lever.gauge))
             other.grip.reset();
-        take(hand, *found, pose, fingers);
+        take(Hand, *found, pose, fingers);
         Output.buzz = 0.4f;
     }
     if (move(*hand.grip, pose))
+    {
         Output.buzz = 0.6f;
+        hand.grip->around = wrap(Hand, *hand.grip, pose);
+    }
     glm::vec3 const atlever{frameOf(*hand.grip->lever.gauge) * glm::vec4{hand.grip->place, 1.f}};
     glm::vec3 const place{pose * glm::vec4{hand.grip->at, 1.f}};
     if (glm::distance(atlever, place) > (hand.grip->tight ? tightSlip : slip))
@@ -408,6 +442,7 @@ void cab_hands::updateGrip(std::size_t const Hand, hand const &Input, bool const
     }
     Output.holds = true;
     Output.atLever = true;
+    Output.around = hand.grip->around;
     Output.shift = glm::inverse(glm::mat3{toCab}) * (atlever - place);
 }
 
@@ -554,10 +589,13 @@ std::optional<cab_hands::screen_touch> cab_hands::screenAt(std::size_t const Par
 }
 
 // a finger at a screen: true when there's one. a tap is a touch, the finger has to go away before the next one
-bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Parts, state &Output)
+bool cab_hands::updateScreen(hand_state &Hand, hand_parts const &Parts, hand_shape const Shape, state &Output)
 {
     for (std::size_t tip = 0; (tip < tipCount) && (false == Hand.onScreen.has_value()); ++tip)
-        Hand.onScreen = screenAt(tip, Parts[tip]);
+    {
+        if (pushes(tip, Shape))
+            Hand.onScreen = screenAt(tip, Parts[tip]);
+    }
     if (false == Hand.onScreen.has_value())
         return false;
     auto &touch{*Hand.onScreen};
@@ -579,7 +617,7 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
     for (std::size_t part = 0; part < parts.size(); ++part)
         parts[part] = glm::vec3{toCab * glm::vec4{Input.joints[pushingParts[part].joint], 1.f}};
     auto const before{std::exchange(Hand.parts, parts)};
-    if ((false == Hand.pushed.has_value()) && updateScreen(Hand, parts, Output))
+    if ((false == Hand.pushed.has_value()) && updateScreen(Hand, parts, Input.shape, Output))
         return;
 
     if (false == Hand.pushed.has_value())
@@ -591,7 +629,7 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
         for (std::size_t i = 0; (i < parts.size() * samples) && (false == found); ++i)
         {
             auto const part{i / samples};
-            found = touches(Hand, part, glm::mix(from[part], parts[part], static_cast<float>(i % samples + 1) / static_cast<float>(samples)));
+            found = pushes(part, Input.shape) && touches(Hand, part, glm::mix(from[part], parts[part], static_cast<float>(i % samples + 1) / static_cast<float>(samples)));
         }
         if (false == found)
             return;

@@ -665,7 +665,7 @@ endif()
 
 if (WITH_OPENXR)
 	set(DEFINITIONS ${DEFINITIONS} "WITH_OPENXR")
-	set(SOURCES ${SOURCES} "vr/openxr_imp.cpp" "vr/cabbindings.cpp" "vr/cabhands.cpp" "vr/handmodel.cpp")
+	set(SOURCES ${SOURCES} "vr/openxr_imp.cpp" "vr/cabbindings.cpp" "vr/cabhands.cpp" "vr/handmodel.cpp" "vr/handpose.cpp")
 endif()
 
 if (WITH_LUA)
