@@ -5231,6 +5231,198 @@ void srk_tool::fit_heads()
 		m_status = format(STR_P("%zu signal got what it needs, Ctrl+Z takes it back", "%zu signals got what they need, Ctrl+Z takes it back", changed), changed);
 }
 
+namespace
+{
+
+// the events of the track, lower case
+void take_events(TTrack &track, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken)
+{
+	for (int list = 0; list < 6; ++list)
+		for (auto const &event : editor_track::events(track, list))
+			taken.insert(ToLower(event.first));
+}
+
+} // namespace
+
+// the SHP track resonators being placed: what set_shp() works out step by step, each step a function
+struct srk_tool::shp_setting
+{
+	struct placing
+	{
+		std::string signal; // shown
+		std::string name; // of the resonator, its event is <name>_shp
+		TTrack *track{nullptr}; // the trains run into its event on, where a joint of the tracks lies
+		TTrack *cut{nullptr}; // the track cut at the point, else
+		int facing{1}; // the trains run on the track, 1: towards the end of its path
+		glm::dvec3 point{0.0};
+		glm::dvec3 way{0.0, 0.0, 1.0};
+		glm::dvec3 inside{0.0}; // of the track the trains run into, a metre on from the point
+	};
+
+	srk_tool &tool;
+	std::vector<standing_signal> standing;
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
+	std::vector<placing> places;
+	std::vector<std::string> problems;
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	std::unordered_set<TTrack const *> captured;
+	std::unordered_map<TTrack const *, std::vector<TTrack *>> pieces; // of each track cut, itself and the pieces cut off it
+	std::size_t cuts{0};
+	signal_changes changes;
+
+	void find_place(head_check const &head);
+	TTrack *piece_at(TTrack *Track, glm::dvec3 const &Point) const;
+	void cut_tracks();
+	void place(placing const &entry);
+	void finish();
+};
+
+// the place of the resonator of the signal, when it needs one and has none; a problem told where there is no such place
+void srk_tool::shp_setting::find_place(head_check const &head)
+{
+	if (head.shp_of() != shp_state::missing && head.shp_of() != shp_state::beyond)
+		return;
+	if (head.shp_of() == shp_state::beyond)
+	{
+		problems.push_back(format(STR_C("%s: the tracks before it end short of %.0f m"), head.name.c_str(), head.shp));
+		return;
+	}
+	auto const found{std::ranges::find_if(standing, [&](standing_signal const &Signal) { return Signal.instance == head.instance; })};
+	if (found == standing.end())
+		return;
+	auto const post{post_of(*found)};
+	if (post.track == nullptr)
+	{
+		problems.push_back(format(STR_C("%s stands by no track"), head.name.c_str()));
+		return;
+	}
+	auto const way{station::approach(*post.track, post.point, post.facing, head.shp + kShpTolerance + 1.0)};
+	if (way.empty() || way.back().distance < head.shp - kShpTolerance)
+	{
+		problems.push_back(format(STR_C("%s: the tracks before it end short of %.0f m"), head.name.c_str(), head.shp));
+		return;
+	}
+	auto joint{false};
+	auto const best{resonator_at(way, head.shp, joint)};
+	if (best < 0)
+	{
+		problems.push_back(format(STR_C("%s: no plain track within %.0f m of the place of its SHP resonator"), head.name.c_str(), kShpTolerance));
+		return;
+	}
+	auto const &at{way[best]};
+	std::string reason;
+	if (false == scene::Layers.editable(at.track, &reason) || (false == joint && false == editor_track::can_edit_geometry(*at.track, reason)))
+	{
+		problems.push_back(format(STR_C("%s can't be changed: %s"), name_of(*at.track).c_str(), reason.c_str()));
+		return;
+	}
+	if (false == at.track->Dynamics.empty())
+	{
+		problems.push_back(format(STR_C("%s: vehicles stand on %s"), head.name.c_str(), name_of(*at.track).c_str()));
+		return;
+	}
+	placing entry;
+	auto name{found->name + "_rez"};
+	for (int number = 2; taken.count(ToLower(name) + "_shp") > 0 && number < 100; ++number)
+		name = std::format("{}_rez{}", found->name, number);
+	taken.insert(ToLower(name) + "_shp");
+	entry.signal = head.name;
+	entry.name = name;
+	entry.facing = at.facing;
+	entry.point = at.point;
+	entry.way = at.way;
+	if (joint)
+		entry.track = at.track;
+	else
+	{
+		entry.cut = at.track;
+		entry.inside = best > 0 ? way[best - 1].point : at.point + at.way;
+	}
+	places.push_back(std::move(entry));
+}
+
+// of the track and the pieces cut off it, the one the point lies on
+TTrack *srk_tool::shp_setting::piece_at(TTrack *Track, glm::dvec3 const &Point) const
+{
+	auto found{pieces.find(Track)};
+	if (found == pieces.end())
+		return Track;
+	TTrack *nearest{Track};
+	auto gap{std::numeric_limits<double>::max()};
+	for (auto *piece : found->second)
+		if (auto const distance{glm::distance(editor_track::point_at(*piece, editor_track::nearest_parameter(*piece, Point)), Point)}; distance < gap)
+		{
+			gap = distance;
+			nearest = piece;
+		}
+	return nearest;
+}
+
+void srk_tool::shp_setting::cut_tracks()
+{
+	for (auto const &entry : places)
+	{
+		if (entry.cut == nullptr)
+			continue;
+		auto *track{piece_at(entry.cut, entry.point)};
+		if (end_gap(*track, entry.point) <= 0.3)
+			continue;
+		if (captured.insert(track).second)
+			states.emplace_back(track, editor_track::capture(*track));
+		if (auto *piece{editor_track::split_path(*track, editor_track::nearest_parameter(*track, entry.point))})
+		{
+			created.push_back(piece);
+			captured.insert(piece);
+			auto &list{pieces[entry.cut]};
+			if (list.empty())
+				list.push_back(entry.cut);
+			list.push_back(piece);
+			++cuts;
+		}
+	}
+}
+
+// the event of the resonator put on the track the trains run into, its model at the point
+void srk_tool::shp_setting::place(placing const &entry)
+{
+	auto *track{entry.track != nullptr ? piece_at(entry.track, entry.point) : piece_at(entry.cut, entry.inside)};
+	// the trains run into the track at the point: at the start of its path running towards its end
+	if (glm::distance(track->m_paths.front().points[entry.facing > 0 ? segment_data::point::start : segment_data::point::end], entry.point) > 1.0)
+	{
+		problems.push_back(format(STR_C("%s: the track couldn't be cut at the place of its SHP resonator"), entry.signal.c_str()));
+		return;
+	}
+	if (captured.insert(track).second)
+		states.emplace_back(track, editor_track::capture(*track));
+	editor_track::events(*track, entry.facing > 0 ? 2 : 1).emplace_back(ToLower(entry.name) + "_shp", nullptr);
+	std::string missing;
+	editor_track::bind_events(*track, missing);
+	track->mark_dirty();
+	template_item item;
+	item.file = kResonator;
+	item.location = entry.point - glm::dvec3{0.0, kResonatorDrop, 0.0};
+	auto const yaw{geometry::heading_of({entry.way.x, entry.way.z}) + 180.0};
+	item.yaw = yaw >= 360.0 ? yaw - 360.0 : yaw;
+	item.values["name"] = entry.name;
+	changes.others.push_back(std::move(item));
+}
+
+void srk_tool::shp_setting::finish()
+{
+	std::string error;
+	auto const placed{changes.others.size()};
+	tool.m_signals.signal_batch(changes, std::move(states), std::move(created), error);
+	if (false == error.empty())
+	{
+		tool.refuse(format(STR_C("The SHP resonators couldn't be placed: %s. Ctrl+Z takes back the tracks cut"), error.c_str()));
+		return;
+	}
+	tool.m_status = format(STR_P("%zu SHP resonator placed", "%zu SHP resonators placed", placed), placed) + ", " + format(STR_P("%zu track cut", "%zu tracks cut", cuts), cuts) + ". " + STR("Ctrl+Z takes it back, the resonators work after the scenery is saved and opened again");
+	for (auto const &problem : problems)
+		tool.m_status += "\n" + problem;
+}
+
 void srk_tool::set_shp()
 {
 	begin_status();
@@ -5243,169 +5435,23 @@ void srk_tool::set_shp()
 		refuse(format(STR_C("%s isn't in the scenery folder: the SHP resonators can't be placed"), kResonator));
 		return;
 	}
-	std::vector<standing_signal> standing;
-	m_signals.standing_signals(standing, true);
-	check_heads(standing);
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
+	shp_setting work{*this};
+	m_signals.standing_signals(work.standing, true);
+	check_heads(work.standing);
 	for (auto *track : simulation::Paths.sequence())
 		if (track != nullptr && false == track->m_editorremoved)
-			for (int list = 0; list < 6; ++list)
-				for (auto const &event : editor_track::events(*track, list))
-					taken.insert(ToLower(event.first));
-	struct placing
-	{
-		std::string signal; // shown
-		std::string name; // of the resonator, its event is <name>_shp
-		TTrack *track{nullptr}; // the trains run into its event on, where a joint of the tracks lies
-		TTrack *cut{nullptr}; // the track cut at the point, else
-		int facing{1}; // the trains run on the track, 1: towards the end of its path
-		glm::dvec3 point{0.0};
-		glm::dvec3 way{0.0, 0.0, 1.0};
-		glm::dvec3 inside{0.0}; // of the track the trains run into, a metre on from the point
-	};
-	std::vector<placing> places;
-	std::vector<std::string> problems;
+			take_events(*track, work.taken);
 	for (auto const &head : m_heads)
+		work.find_place(head);
+	if (work.places.empty())
 	{
-		if (head.shp_of() != shp_state::missing && head.shp_of() != shp_state::beyond)
-			continue;
-		if (head.shp_of() == shp_state::beyond)
-		{
-			problems.push_back(format(STR_C("%s: the tracks before it end short of %.0f m"), head.name.c_str(), head.shp));
-			continue;
-		}
-		auto const found{std::ranges::find_if(standing, [&](standing_signal const &Signal) { return Signal.instance == head.instance; })};
-		if (found == standing.end())
-			continue;
-		auto const post{post_of(*found)};
-		if (post.track == nullptr)
-		{
-			problems.push_back(format(STR_C("%s stands by no track"), head.name.c_str()));
-			continue;
-		}
-		auto const way{station::approach(*post.track, post.point, post.facing, head.shp + kShpTolerance + 1.0)};
-		if (way.empty() || way.back().distance < head.shp - kShpTolerance)
-		{
-			problems.push_back(format(STR_C("%s: the tracks before it end short of %.0f m"), head.name.c_str(), head.shp));
-			continue;
-		}
-		auto joint{false};
-		auto const best{resonator_at(way, head.shp, joint)};
-		if (best < 0)
-		{
-			problems.push_back(format(STR_C("%s: no plain track within %.0f m of the place of its SHP resonator"), head.name.c_str(), kShpTolerance));
-			continue;
-		}
-		auto const &at{way[best]};
-		std::string reason;
-		if (false == scene::Layers.editable(at.track, &reason) || (false == joint && false == editor_track::can_edit_geometry(*at.track, reason)))
-		{
-			problems.push_back(format(STR_C("%s can't be changed: %s"), name_of(*at.track).c_str(), reason.c_str()));
-			continue;
-		}
-		if (false == at.track->Dynamics.empty())
-		{
-			problems.push_back(format(STR_C("%s: vehicles stand on %s"), head.name.c_str(), name_of(*at.track).c_str()));
-			continue;
-		}
-		placing entry;
-		auto name{found->name + "_rez"};
-		for (int number = 2; taken.count(ToLower(name) + "_shp") > 0 && number < 100; ++number)
-			name = std::format("{}_rez{}", found->name, number);
-		taken.insert(ToLower(name) + "_shp");
-		entry.signal = head.name;
-		entry.name = name;
-		entry.facing = at.facing;
-		entry.point = at.point;
-		entry.way = at.way;
-		if (joint)
-			entry.track = at.track;
-		else
-		{
-			entry.cut = at.track;
-			entry.inside = best > 0 ? way[best - 1].point : at.point + at.way;
-		}
-		places.push_back(std::move(entry));
-	}
-	if (places.empty())
-	{
-		m_status = problems.empty() ? STR_C("The signals have their SHP resonators already") : problems.front();
+		m_status = work.problems.empty() ? STR_C("The signals have their SHP resonators already") : work.problems.front();
 		return;
 	}
-	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::vector<TTrack *> created;
-	std::unordered_set<TTrack const *> captured;
-	std::unordered_map<TTrack const *, std::vector<TTrack *>> pieces; // of each track cut, itself and the pieces cut off it
-	auto const piece_at = [&](TTrack *Track, glm::dvec3 const &Point) {
-		auto found{pieces.find(Track)};
-		if (found == pieces.end())
-			return Track;
-		TTrack *nearest{Track};
-		auto gap{std::numeric_limits<double>::max()};
-		for (auto *piece : found->second)
-			if (auto const distance{glm::distance(editor_track::point_at(*piece, editor_track::nearest_parameter(*piece, Point)), Point)}; distance < gap)
-			{
-				gap = distance;
-				nearest = piece;
-			}
-		return nearest;
-	};
-	std::size_t cuts{0};
-	for (auto const &entry : places)
-	{
-		if (entry.cut == nullptr)
-			continue;
-		auto *track{piece_at(entry.cut, entry.point)};
-		if (end_gap(*track, entry.point) <= 0.3)
-			continue;
-		if (captured.insert(track).second)
-			before.emplace_back(track, editor_track::capture(*track));
-		if (auto *piece{editor_track::split_path(*track, editor_track::nearest_parameter(*track, entry.point))})
-		{
-			created.push_back(piece);
-			captured.insert(piece);
-			auto &list{pieces[entry.cut]};
-			if (list.empty())
-				list.push_back(entry.cut);
-			list.push_back(piece);
-			++cuts;
-		}
-	}
-	signal_changes changes;
-	for (auto const &entry : places)
-	{
-		auto *track{entry.track != nullptr ? piece_at(entry.track, entry.point) : piece_at(entry.cut, entry.inside)};
-		// the trains run into the track at the point: at the start of its path running towards its end
-		if (glm::distance(track->m_paths.front().points[entry.facing > 0 ? segment_data::point::start : segment_data::point::end], entry.point) > 1.0)
-		{
-			problems.push_back(format(STR_C("%s: the track couldn't be cut at the place of its SHP resonator"), entry.signal.c_str()));
-			continue;
-		}
-		if (captured.insert(track).second)
-			before.emplace_back(track, editor_track::capture(*track));
-		editor_track::events(*track, entry.facing > 0 ? 2 : 1).emplace_back(ToLower(entry.name) + "_shp", nullptr);
-		std::string missing;
-		editor_track::bind_events(*track, missing);
-		track->mark_dirty();
-		template_item item;
-		item.file = kResonator;
-		item.location = entry.point - glm::dvec3{0.0, kResonatorDrop, 0.0};
-		auto const yaw{geometry::heading_of({entry.way.x, entry.way.z}) + 180.0};
-		item.yaw = yaw >= 360.0 ? yaw - 360.0 : yaw;
-		item.values["name"] = entry.name;
-		changes.others.push_back(std::move(item));
-	}
-	std::string error;
-	auto const placed{changes.others.size()};
-	m_signals.signal_batch(changes, std::move(before), std::move(created), error);
-	if (false == error.empty())
-	{
-		refuse(format(STR_C("The SHP resonators couldn't be placed: %s. Ctrl+Z takes back the tracks cut"), error.c_str()));
-		return;
-	}
-	m_status = format(STR_P("%zu SHP resonator placed", "%zu SHP resonators placed", placed), placed) + ", " + format(STR_P("%zu track cut", "%zu tracks cut", cuts), cuts) + ". " + STR("Ctrl+Z takes it back, the resonators work after the scenery is saved and opened again");
-	for (auto const &problem : problems)
-		m_status += "\n" + problem;
+	work.cut_tracks();
+	for (auto const &entry : work.places)
+		work.place(entry);
+	work.finish();
 }
 
 // a path of the layout counted into its track circuit, Weights: the points of each circuit

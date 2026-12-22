@@ -493,6 +493,8 @@ class srk_tool final : public editor_tool
 	// signal and a warning disc, at an exit signal onto a line of the automatic block, the track cut where none of its joints lies
 	// within 5 m, its event put on the track the trains run into there; one step of the history
 	void set_shp();
+	// what set_shp() works out step by step
+	struct shp_setting;
 	// the names of the switches and the circuits of the open station begin with it, empty while it has no code
 	std::string stem_of_open() const;
 	// the km at the chainage of the open station: of the kilometrage of its line, else of its record, else of its switches; false
