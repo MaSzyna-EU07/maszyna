@@ -2078,6 +2078,98 @@ void editor_mode::render_track_presets_menu()
 		apply_track_preset(chosen, tracks);
 }
 
+// the button which takes the properties of the next track clicked
+void editor_mode::render_style_pick()
+{
+	auto &style{m_track_style};
+	if (style.picking)
+	{
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.55f, 0.1f, 1.0f));
+		if (ImGui::Button(STR_C("Click a track in the view, Esc gives up"), ImVec2(-FLT_MIN, 0.0f)))
+			style.picking = false;
+		ImGui::PopStyleColor();
+	}
+	else
+	{
+		if (ImGui::Button(STR_C(style.values.empty() ? "Take from a track..." : "Take from another track..."), ImVec2(-FLT_MIN, 0.0f)))
+			style.picking = true;
+		item_tooltip("Then click a track in the view: the list under shows what it changes on the selected tracks, each with a tick");
+	}
+}
+
+// a property of the track taken: the tick, then how it changes, the text a part of the tick; true: ticked
+bool editor_mode::render_style_line(track_style_line const &line, std::size_t const selected)
+{
+	auto &style{m_track_style};
+	// a texture by the name of its file alone
+	auto const brief = [&line](std::string const &Text) {
+		auto const slash{properties()[line.property].kind == field::texture ? Text.find_last_of('/') : std::string::npos};
+		return slash == std::string::npos ? Text : Text.substr(slash + 1);
+	};
+	auto const &property{properties()[line.property]};
+	ImGui::PushID(property.key);
+	auto take{track_style_takes(property.key)};
+	if (ImGui::Checkbox("##take", &take))
+		style.ticks[property.key] = take;
+	item_tooltip("Ticked, the button below sets this property of the track taken on the selected tracks");
+	auto const help = [&property, &line, &style]() {
+		if (false == ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+			return;
+		ImGui::BeginTooltip();
+		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
+		ImGui::TextUnformatted(STR_C(property.tooltip));
+		ImGui::Separator();
+		ImGui::Text(STR_C("Now: %s\nOn %s: %s"), line.now.c_str(), style.from.c_str(), line.taken.c_str());
+		ImGui::Text(STR_P("Changes %d selected track", "Changes %d selected tracks", static_cast<long long>(line.differ)), static_cast<int>(line.differ));
+		ImGui::PopTextWrapPos();
+		ImGui::EndTooltip();
+	};
+	help();
+	ImGui::SameLine();
+	auto text{format("%s: %s -> %s", STR_C(property.label), brief(line.now).c_str(), brief(line.taken).c_str())};
+	if (line.differ < selected)
+		text += format(STR_C("  (%d of %d)"), static_cast<int>(line.differ), static_cast<int>(selected));
+	ImGui::PushTextWrapPos(0.0f);
+	if (take)
+		ImGui::TextUnformatted(text.c_str());
+	else
+		ImGui::TextDisabled("%s", text.c_str());
+	ImGui::PopTextWrapPos();
+	if (ImGui::IsItemClicked())
+		style.ticks[property.key] = false == take;
+	help();
+	ImGui::PopID();
+	return take;
+}
+
+// what the track taken changes on the selected ones and the button which sets the ticked of it
+void editor_mode::render_style_lines(std::vector<TTrack *> const &Tracks)
+{
+	auto const &style{m_track_style};
+	auto const lines{track_style_lines(Tracks)};
+	if (lines.empty())
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextDisabled(STR_C("The selected tracks have all of it as %s has"), style.from.c_str());
+		ImGui::PopTextWrapPos();
+	}
+	ImGui::PushID("taken");
+	int ticked{0};
+	for (auto const &line : lines)
+		ticked += render_style_line(line, Tracks.size()) ? 1 : 0;
+	ImGui::PopID();
+	if (false == lines.empty())
+	{
+		ImGui::BeginDisabled(ticked == 0);
+		if (ImGui::Button(format(STR_P("Set on %d track", "Set on %d tracks", static_cast<long long>(Tracks.size())), static_cast<int>(Tracks.size())).c_str(), ImVec2(-FLT_MIN, 0.0f)))
+			paste_track_style(Tracks);
+		ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			ImGui::SetTooltip("%s", ticked == 0 ? STR_C("Tick what's to be set first")
+			                                    : ui::with_key(STR_C("Sets what's ticked on the selected tracks, in one step of the undo; the same as the key"), editor_commands::command::tracks_paste_properties));
+	}
+}
+
 void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 {
 	auto &style{m_track_style};
@@ -2094,19 +2186,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 		render_track_presets(Tracks);
 		return;
 	}
-	if (style.picking)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.55f, 0.1f, 1.0f));
-		if (ImGui::Button(STR_C("Click a track in the view, Esc gives up"), ImVec2(-FLT_MIN, 0.0f)))
-			style.picking = false;
-		ImGui::PopStyleColor();
-	}
-	else
-	{
-		if (ImGui::Button(STR_C(style.values.empty() ? "Take from a track..." : "Take from another track..."), ImVec2(-FLT_MIN, 0.0f)))
-			style.picking = true;
-		item_tooltip("Then click a track in the view: the list under shows what it changes on the selected tracks, each with a tick");
-	}
+	render_style_pick();
 
 	if (style.values.empty())
 	{
@@ -2122,68 +2202,7 @@ void editor_mode::render_track_style(std::vector<TTrack *> const &Tracks)
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + room);
 		auto forget{ImGui::SmallButton(STR_C("Forget"))};
 		item_tooltip("Forgets the track taken");
-		auto const lines{track_style_lines(Tracks)};
-		if (lines.empty())
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextDisabled(STR_C("The selected tracks have all of it as %s has"), style.from.c_str());
-			ImGui::PopTextWrapPos();
-		}
-		// a property each: the tick, then how it changes, the text a part of the tick
-		auto const brief = [&](int const Property, std::string const &Text) {
-			auto const slash{properties()[Property].kind == field::texture ? Text.find_last_of('/') : std::string::npos};
-			return slash == std::string::npos ? Text : Text.substr(slash + 1);
-		};
-		ImGui::PushID("taken");
-		int ticked{0};
-		for (auto const &line : lines)
-		{
-			auto const &property{properties()[line.property]};
-			ImGui::PushID(property.key);
-			auto take{track_style_takes(property.key)};
-			if (ImGui::Checkbox("##take", &take))
-				style.ticks[property.key] = take;
-			item_tooltip("Ticked, the button below sets this property of the track taken on the selected tracks");
-			auto const help = [&]() {
-				if (false == ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-					return;
-				ImGui::BeginTooltip();
-				ImGui::PushTextWrapPos(ImGui::GetFontSize() * 30.0f);
-				ImGui::TextUnformatted(STR_C(property.tooltip));
-				ImGui::Separator();
-				ImGui::Text(STR_C("Now: %s\nOn %s: %s"), line.now.c_str(), style.from.c_str(), line.taken.c_str());
-				ImGui::Text(STR_P("Changes %d selected track", "Changes %d selected tracks", static_cast<long long>(line.differ)), static_cast<int>(line.differ));
-				ImGui::PopTextWrapPos();
-				ImGui::EndTooltip();
-			};
-			help();
-			ImGui::SameLine();
-			auto text{format("%s: %s -> %s", STR_C(property.label), brief(line.property, line.now).c_str(), brief(line.property, line.taken).c_str())};
-			if (line.differ < Tracks.size())
-				text += format(STR_C("  (%d of %d)"), static_cast<int>(line.differ), static_cast<int>(Tracks.size()));
-			ImGui::PushTextWrapPos(0.0f);
-			if (take)
-				ImGui::TextUnformatted(text.c_str());
-			else
-				ImGui::TextDisabled("%s", text.c_str());
-			ImGui::PopTextWrapPos();
-			if (ImGui::IsItemClicked())
-				style.ticks[property.key] = false == take;
-			help();
-			ticked += take ? 1 : 0;
-			ImGui::PopID();
-		}
-		ImGui::PopID();
-		if (false == lines.empty())
-		{
-			ImGui::BeginDisabled(ticked == 0);
-			if (ImGui::Button(format(STR_P("Set on %d track", "Set on %d tracks", static_cast<long long>(Tracks.size())), static_cast<int>(Tracks.size())).c_str(), ImVec2(-FLT_MIN, 0.0f)))
-				paste_track_style(Tracks);
-			ImGui::EndDisabled();
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-				ImGui::SetTooltip("%s", ticked == 0 ? STR_C("Tick what's to be set first")
-				                                    : ui::with_key(STR_C("Sets what's ticked on the selected tracks, in one step of the undo; the same as the key"), editor_commands::command::tracks_paste_properties));
-		}
+		render_style_lines(Tracks);
 		if (forget)
 		{
 			style.from.clear();

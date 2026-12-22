@@ -3815,6 +3815,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void selftest_trackfilter(std::istringstream &Words);
 	void render_listed_track(TTrack *track, float const column, TTrack *&removed, TTrack *&alone);
 	void render_track_list(std::vector<TTrack *> const &Tracks, TTrack *&removed, TTrack *&alone);
+	void render_style_pick();
+	bool render_style_line(track_style_line const &line, std::size_t const selected);
+	void render_style_lines(std::vector<TTrack *> const &Tracks);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
