@@ -459,68 +459,163 @@ double ramp_length(double const Speed, double const Cant, limits const &Limits)
 	return ceil_to(std::max(Speed * Cant / (3.6 * Limits.cant_rate), Cant / 1000.0 * Limits.ramp_factor * Speed), 5.0);
 }
 
+// the elements of the curve of a vertex along the line, its transitions at the ends and the cant between them
+struct CurveSpan
+{
+	int first{-1};
+	int last{-1};
+	double start{0.0};
+	double end{0.0};
+	double turn{0.0};
+	// the lengths of the transitions at the ends: the first and the last element, where the curvature grows from 0 and goes back to it
+	double entry{0.0};
+	double exit{0.0};
+	double cantin{0.0};
+	double cantout{0.0};
+	// a curve going on from the curve of the adjoining track, or into it, has its cant there from the first: no ramp at that end
+	bool continuedin{false};
+	bool continuedout{false};
+};
+
+// none where the vertex has no curve
+std::optional<CurveSpan> curveSpan(std::vector<element> const &Elements, std::size_t const Vertex)
+{
+	CurveSpan span;
+	for (std::size_t i = 0; i < Elements.size(); ++i)
+		if (Elements[i].vertex == static_cast<int>(Vertex) && Elements[i].length > 1e-6)
+		{
+			span.first = span.first < 0 ? static_cast<int>(i) : span.first;
+			span.last = static_cast<int>(i);
+		}
+	if (span.first < 0)
+		return std::nullopt;
+	auto const &head{Elements[span.first]};
+	auto const &tail{Elements[span.last]};
+	span.start = head.chainage;
+	span.end = tail.chainage + tail.length;
+	span.turn = static_cast<double>(head.turn);
+	span.entry = head.kind == element_kind::transition_in || (head.kind == element_kind::spiral && head.curvature_start == 0.0 && head.curvature_end > 0.0) ? head.length : 0.0;
+	span.exit = tail.kind == element_kind::transition_out || (tail.kind == element_kind::spiral && tail.curvature_end == 0.0 && tail.curvature_start > 0.0) ? tail.length : 0.0;
+	span.cantin = element_cant(head, span.entry);
+	span.cantout = element_cant(tail, tail.length - span.exit);
+	span.continuedin = head.kind == element_kind::spiral && head.curvature_start > 0.0;
+	span.continuedout = tail.kind == element_kind::spiral && tail.curvature_end > 0.0;
+	return span;
+}
+
+void pushCant(result &R, double const Chainage, double const Cant)
+{
+	if (false == R.cants.empty() && std::abs(R.cants.back().x - Chainage) < 1e-6 && std::abs(R.cants.back().y - Cant) < 1e-6)
+		return;
+	R.cants.push_back({Chainage, Cant});
+}
+
+// the cant of a curve going on from the curve of the adjoining track, or into it
+void pushContinuedCants(result &R, CurveSpan const &Span, int const Vertex)
+{
+	pushCant(R, Span.start, Span.continuedin ? Span.turn * Span.cantin : 0.0);
+	for (auto i{Span.first}; i <= Span.last; ++i)
+	{
+		auto const &e{R.elements[i]};
+		for (auto const distance : {0.0, e.length})
+			pushCant(R, e.chainage + distance, Span.turn * element_cant(e, distance));
+	}
+	auto const &tail{R.elements[Span.last]};
+	pushCant(R, Span.end, Span.continuedout ? Span.turn * element_cant(tail, tail.length) : 0.0);
+	if (false == Span.continuedin && Span.cantin >= 0.5)
+		R.ramps.emplace_back(Vertex, Span.start, Span.start + Span.entry, Span.cantin, false);
+	if (false == Span.continuedout && Span.cantout >= 0.5)
+		R.ramps.emplace_back(Vertex, Span.end - Span.exit, Span.end, Span.cantout, false);
+}
+
+// the ramps kept off the curve before, within the line and off each other; Reached: where the cant of the curve before is down to 0
+void keepRampsApart(result &R, std::size_t const Vertex, double const Reached, result::cant_ramp &In, result::cant_ramp &Out)
+{
+	if (In.from < Reached - 1e-6)
+	{
+		R.warnings.emplace_back(R.ramps.empty() ? format(STR_C("Vertex %zu: the cant ramp in reaches back past the start of the line, cut %.1f m shorter"), Vertex + 1, Reached - In.from) :
+		                                          format(STR_C("Vertex %zu: the cant ramp in reaches back into the curve before it, cut %.1f m shorter"), Vertex + 1, Reached - In.from));
+		In.from = std::min(Reached, In.to);
+	}
+	if (Out.to > R.length + 1e-6)
+	{
+		R.warnings.emplace_back(format(STR_C("Vertex %zu: the cant ramp out reaches past the end of the line, cut %.1f m shorter"), Vertex + 1, Out.to - R.length));
+		Out.to = std::max(R.length, Out.from);
+	}
+	if (In.to > Out.from + 1e-6)
+	{
+		R.warnings.emplace_back(format(STR_C("Vertex %zu: the cant ramps in and out of the curve overlap by %.1f m"), Vertex + 1, In.to - Out.from));
+		auto const middle{(In.to + Out.from) * 0.5};
+		In.to = std::max(In.from, middle);
+		Out.from = std::min(Out.to, middle);
+	}
+}
+
+void warnShortRamp(design const &Design, result &R, std::size_t const Vertex, double const Speed, result::cant_ramp const &Ramp)
+{
+	if (false == Ramp.own || false == Design.norms.checked)
+		return;
+	if (auto const required{ramp_length(Speed, Ramp.cant, Design.norms)}; Ramp.to - Ramp.from + 1e-6 < required)
+		R.warnings.emplace_back(format(STR_C("Vertex %zu: the cant ramp of %.1f m is shorter than the %.0f m a cant of %.0f mm asks for"), Vertex + 1, Ramp.to - Ramp.from, required, Ramp.cant));
+}
+
+// the curve between its ramps as its elements carry the cant, the transitions at its ends with the full cant of the curve where
+// the ramps went off them
+void pushCantsBetween(result &R, CurveSpan const &Span, double const Low, double const High)
+{
+	pushCant(R, Low, Span.turn * Span.cantin);
+	for (auto i{Span.first}; i <= Span.last; ++i)
+	{
+		auto const &e{R.elements[i]};
+		for (auto const distance : {0.0, e.length})
+			if (auto const chainage{e.chainage + distance}; chainage > Low + 1e-6 && chainage < High - 1e-6)
+				pushCant(R, chainage, Span.turn * element_cant(e, distance));
+	}
+	pushCant(R, High, Span.turn * Span.cantout);
+}
+
+// the time the cant takes to rise along the ramps of their own
+void rateOwnRamps(result &R, double const Speed, result::cant_ramp const &In, result::cant_ramp const &Out)
+{
+	for (auto &curve : R.curves)
+	{
+		if (curve.vertex != In.vertex)
+			continue;
+		if (In.own && In.to > In.from)
+			curve.cant_rate_in = In.cant * Speed / 3.6 / (In.to - In.from);
+		if (Out.own && Out.to > Out.from)
+			curve.cant_rate_out = Out.cant * Speed / 3.6 / (Out.to - Out.from);
+	}
+}
+
 // the cant along the line: in each curve as its elements carry it, raised from 0 and lowered back to it on its ramps, which go along
 // its transition curves unless the vertex gives them a place and a length of their own
 void make_cants(design const &Design, result &R)
 {
 	R.cants.clear();
 	R.ramps.clear();
-	auto const push = [&](double const Chainage, double const Cant) {
-		if (false == R.cants.empty() && std::abs(R.cants.back().x - Chainage) < 1e-6 && std::abs(R.cants.back().y - Cant) < 1e-6)
-			return;
-		R.cants.push_back({Chainage, Cant});
-	};
 	double reached{0.0}; // where the cant of the curve before is down to 0 again
 	for (std::size_t k = 0; k < Design.vertices.size(); ++k)
 	{
+		auto const span{curveSpan(R.elements, k)};
+		if (false == span.has_value())
+			continue;
+		auto const start{span->start};
+		auto const end{span->end};
+		if (span->continuedin || span->continuedout)
+		{
+			pushContinuedCants(R, *span, static_cast<int>(k));
+			reached = end;
+			continue;
+		}
+		if (std::max(span->cantin, span->cantout) < 0.5)
+		{
+			reached = end;
+			continue;
+		}
 		auto const &vertex{Design.vertices[k]};
-		int first{-1};
-		int last{-1};
-		for (std::size_t i = 0; i < R.elements.size(); ++i)
-			if (R.elements[i].vertex == static_cast<int>(k) && R.elements[i].length > 1e-6)
-			{
-				first = first < 0 ? static_cast<int>(i) : first;
-				last = static_cast<int>(i);
-			}
-		if (first < 0)
-			continue;
-		auto const &head{R.elements[first]};
-		auto const &tail{R.elements[last]};
-		auto const start{head.chainage};
-		auto const end{tail.chainage + tail.length};
-		auto const turn{static_cast<double>(head.turn)};
-		// the transitions at the ends: the first and the last element, where the curvature grows from 0 and goes back to it
-		auto const entry{head.kind == element_kind::transition_in || (head.kind == element_kind::spiral && head.curvature_start == 0.0 && head.curvature_end > 0.0) ? head.length : 0.0};
-		auto const exit{tail.kind == element_kind::transition_out || (tail.kind == element_kind::spiral && tail.curvature_end == 0.0 && tail.curvature_start > 0.0) ? tail.length : 0.0};
-		auto const cantin{element_cant(head, entry)};
-		auto const cantout{element_cant(tail, tail.length - exit)};
-		// a curve going on from the curve of the adjoining track, or into it, has its cant there from the first: no ramp at that end
-		auto const continuedin{head.kind == element_kind::spiral && head.curvature_start > 0.0};
-		auto const continuedout{tail.kind == element_kind::spiral && tail.curvature_end > 0.0};
-		if (continuedin || continuedout)
-		{
-			push(start, continuedin ? turn * cantin : 0.0);
-			for (auto i{first}; i <= last; ++i)
-			{
-				auto const &e{R.elements[i]};
-				for (auto const distance : {0.0, e.length})
-					push(e.chainage + distance, turn * element_cant(e, distance));
-			}
-			push(end, continuedout ? turn * element_cant(tail, tail.length) : 0.0);
-			if (false == continuedin && cantin >= 0.5)
-				R.ramps.emplace_back(static_cast<int>(k), start, start + entry, cantin, false);
-			if (false == continuedout && cantout >= 0.5)
-				R.ramps.emplace_back(static_cast<int>(k), end - exit, end, cantout, false);
-			reached = end;
-			continue;
-		}
-		if (std::max(cantin, cantout) < 0.5)
-		{
-			reached = end;
-			continue;
-		}
-		result::cant_ramp in{static_cast<int>(k), start, start + entry, cantin, vertex.ramp_in_length >= 0.0};
-		result::cant_ramp out{static_cast<int>(k), end - exit, end, cantout, vertex.ramp_out_length >= 0.0};
+		result::cant_ramp in{static_cast<int>(k), start, start + span->entry, span->cantin, vertex.ramp_in_length >= 0.0};
+		result::cant_ramp out{static_cast<int>(k), end - span->exit, end, span->cantout, vertex.ramp_out_length >= 0.0};
 		if (in.own)
 		{
 			in.from = start + vertex.ramp_in_offset;
@@ -531,62 +626,21 @@ void make_cants(design const &Design, result &R)
 			out.to = end - vertex.ramp_out_offset;
 			out.from = out.to - vertex.ramp_out_length;
 		}
-		// the ramps kept off the curve before, within the line and off each other
-		if (in.from < reached - 1e-6)
-		{
-			R.warnings.emplace_back(R.ramps.empty() ? format(STR_C("Vertex %zu: the cant ramp in reaches back past the start of the line, cut %.1f m shorter"), k + 1, reached - in.from) :
-			                                          format(STR_C("Vertex %zu: the cant ramp in reaches back into the curve before it, cut %.1f m shorter"), k + 1, reached - in.from));
-			in.from = std::min(reached, in.to);
-		}
-		if (out.to > R.length + 1e-6)
-		{
-			R.warnings.emplace_back(format(STR_C("Vertex %zu: the cant ramp out reaches past the end of the line, cut %.1f m shorter"), k + 1, out.to - R.length));
-			out.to = std::max(R.length, out.from);
-		}
-		if (in.to > out.from + 1e-6)
-		{
-			R.warnings.emplace_back(format(STR_C("Vertex %zu: the cant ramps in and out of the curve overlap by %.1f m"), k + 1, in.to - out.from));
-			auto const middle{(in.to + out.from) * 0.5};
-			in.to = std::max(in.from, middle);
-			out.from = std::min(out.to, middle);
-		}
+		keepRampsApart(R, k, reached, in, out);
 		auto const speed{std::max(1.0, Design.speed)};
 		for (auto const *ramp : {&in, &out})
-			if (ramp->own && Design.norms.checked)
-				if (auto const required{ramp_length(speed, ramp->cant, Design.norms)}; ramp->to - ramp->from + 1e-6 < required)
-					R.warnings.emplace_back(format(STR_C("Vertex %zu: the cant ramp of %.1f m is shorter than the %.0f m a cant of %.0f mm asks for"), k + 1, ramp->to - ramp->from, required, ramp->cant));
-		// the curve between its ramps as its elements carry the cant, the transitions at its ends with the full cant of the curve where
-		// the ramps went off them
-		push(in.from, 0.0);
-		push(in.to, turn * cantin);
-		auto const low{std::max(in.to, start + entry)};
-		auto const high{std::min(out.from, end - exit)};
-		if (high > low + 1e-6)
-		{
-			push(low, turn * cantin);
-			for (auto i{first}; i <= last; ++i)
-			{
-				auto const &e{R.elements[i]};
-				for (auto const distance : {0.0, e.length})
-					if (auto const chainage{e.chainage + distance}; chainage > low + 1e-6 && chainage < high - 1e-6)
-						push(chainage, turn * element_cant(e, distance));
-			}
-			push(high, turn * cantout);
-		}
-		push(out.from, turn * cantout);
-		push(out.to, 0.0);
+			warnShortRamp(Design, R, k, speed, *ramp);
+		pushCant(R, in.from, 0.0);
+		pushCant(R, in.to, span->turn * span->cantin);
+		auto const low{std::max(in.to, start + span->entry)};
+		if (auto const high{std::min(out.from, end - span->exit)}; high > low + 1e-6)
+			pushCantsBetween(R, *span, low, high);
+		pushCant(R, out.from, span->turn * span->cantout);
+		pushCant(R, out.to, 0.0);
 		R.ramps.push_back(in);
 		R.ramps.push_back(out);
 		reached = out.to;
-		// the time the cant takes to rise along the ramps of their own
-		for (auto &curve : R.curves)
-			if (curve.vertex == static_cast<int>(k))
-			{
-				if (in.own && in.to > in.from)
-					curve.cant_rate_in = cantin * speed / 3.6 / (in.to - in.from);
-				if (out.own && out.to > out.from)
-					curve.cant_rate_out = cantout * speed / 3.6 / (out.to - out.from);
-			}
+		rateOwnRamps(R, speed, in, out);
 	}
 	std::ranges::stable_sort(R.cants, [](glm::dvec2 const &A, glm::dvec2 const &B) { return A.x < B.x; });
 }
