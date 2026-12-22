@@ -4221,7 +4221,7 @@ void editor_mode::nmt_line_fit::switch_beside(TTrack const &other) const
 void editor_mode::nmt_line_fit::find_switches() const
 {
 	auto &profile{mode.m_profile};
-	for (auto *other : simulation::Paths.sequence())
+	for (auto const *other : simulation::Paths.sequence())
 	{
 		if (other == nullptr || other->eType != tt_Switch || other->m_paths.empty() || false == rail(*other))
 			continue;
