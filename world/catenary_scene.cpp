@@ -2070,12 +2070,12 @@ void
 job_insulator_set( cantilever_job &Job ) {
     auto const &data { Job.suspension.data };
     if( data.insulators.empty() ) { return; }
-    for( auto const &role : Job.scheme->roles ) {
-        if( auto const *part { Job.catalog.part( role.second ) }; part == nullptr || part->kind != "insulator" ) { continue; }
-        auto const dash { role.second.find( '-' ) };
-        auto const variant { role.second.substr( 0, dash == std::string::npos ? role.second.size() : dash ) + "-" + data.insulators };
-        if( Job.catalog.part( variant ) != nullptr ) { Job.input.overrides[ role.first ] = variant; }
-        else if( Job.probe == nullptr ) { ErrorLog( Job.label + "asks for insulator set \"" + data.insulators + "\", but part \"" + variant + "\" isn't in the cantilever catalogue; \"" + role.second + "\" kept" ); }
+    for( auto const &[ role, own ] : Job.scheme->roles ) {
+        if( auto const *part { Job.catalog.part( own ) }; part == nullptr || part->kind != "insulator" ) { continue; }
+        auto const dash { own.find( '-' ) };
+        auto const variant { own.substr( 0, dash == std::string::npos ? own.size() : dash ) + "-" + data.insulators };
+        if( Job.catalog.part( variant ) != nullptr ) { Job.input.overrides[ role ] = variant; }
+        else if( Job.probe == nullptr ) { ErrorLog( Job.label + "asks for insulator set \"" + data.insulators + "\", but part \"" + variant + "\" isn't in the cantilever catalogue; \"" + own + "\" kept" ); }
     }
 }
 
@@ -2232,7 +2232,7 @@ fit_shifted_tube( cantilever_job const &Job, std::string const &Role, tube_fits 
     auto const *original { Job.catalog.part( role->second ) };
     if( original == nullptr ) { return; }
     auto sorted { tube_family( Job.catalog, role->second, *original ) };
-    for( auto &part : sorted ) { part.first = std::abs( part.first - original->length ); }
+    for( auto &[ length, name ] : sorted ) { length = std::abs( length - original->length ); }
     std::ranges::sort( sorted );
     std::vector<std::string> candidates;
     for( std::size_t index = 0; index < sorted.size() && index < 12; ++index ) { candidates.push_back( sorted[ index ].second ); }   // do 12 najbliższych (przesuw do ±2,5 m)
@@ -13334,7 +13334,7 @@ take_chains( linked_entries &Entries ) {
             grown = true;
         }
         for( auto const &name : data.suspensions ) { grown |= take_suspension( Entries, name ); }
-        for( auto const &pair : data.messenger_from ) { grown |= take_suspension( Entries, pair.first ); grown |= take_suspension( Entries, pair.second ); }
+        for( auto const &[ held, holder ] : data.messenger_from ) { grown |= take_suspension( Entries, held ); grown |= take_suspension( Entries, holder ); }
         if( false == data.middle.empty() ) { grown |= take_suspension( Entries, data.middle ); }
     }
     return grown;
@@ -13445,10 +13445,10 @@ void
 move_chain( scene_chain &Chain, linked_renames const &Renames, std::string const &File ) {
     auto &data { Chain.data };
     for( auto &name : data.suspensions ) { apply_rename( name, Renames.suspensions ); }
-    for( auto &pair : data.messenger_from ) { apply_rename( pair.first, Renames.suspensions ); apply_rename( pair.second, Renames.suspensions ); }
+    for( auto &[ held, holder ] : data.messenger_from ) { apply_rename( held, Renames.suspensions ); apply_rename( holder, Renames.suspensions ); }
     for( auto &name : data.second_net ) { apply_rename( name, Renames.suspensions ); }
     for( auto &insulator : data.insulators ) { apply_rename( insulator.after, Renames.suspensions ); }
-    for( auto &pair : data.shared ) { apply_rename( pair.first, Renames.suspensions ); }
+    for( auto &[ suspension, sharing ] : data.shared ) { apply_rename( suspension, Renames.suspensions ); }
     apply_rename( data.middle, Renames.suspensions );
     for( auto *name : { &data.anchor_start, &data.anchor_end, &data.anchor_start_contact, &data.anchor_end_contact } ) { apply_rename( *name, Renames.anchors ); }
     Chain.file = File;
