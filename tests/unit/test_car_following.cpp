@@ -158,6 +158,7 @@ TEST_CASE("car following: the AI holds the traction of a road vehicle to a brisk
 		REQUIRE(test::start_up(driven, road));
 		test::release_brakes(driven.cab);
 		while (driven.controlling.IncMainCtrl(1)) {
+			// up to the last position
 		}
 		driven.controlling.AccelerationCap(Cap);
 		auto const before{std::abs(bus.speed())};

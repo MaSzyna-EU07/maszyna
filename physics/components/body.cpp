@@ -936,11 +936,11 @@ void physics::Vehicle::ComputeTotalForce(double dt)
 		FTrain *= FT_factor;
 	}
 	// the AI driver of a road vehicle presses the pedal no harder than a driver in traffic would, whatever force the data
-	// gives: it looks again only at the next frame, and a car of the data with far too much of it (the 126p, Ftmax 82.4 kN
-	// for 580 kg) went from 7 to 26 km/h within one frame into the tractor 8 m ahead (issue 980)
+	// gives: the Ftmax of many cars is far more than their tyres could take
 	if (accelerationCap > 0.0)
 	{
-		auto const most{accelerationCap * totalMass};
+		// FTrain is scaled by FT_factor until the sum of the forces below
+		auto const most{accelerationCap * totalMass * FT_factor};
 		FTrain = std::clamp(FTrain, -most, most);
 	}
 

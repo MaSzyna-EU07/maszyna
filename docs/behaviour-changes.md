@@ -147,6 +147,13 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+- **The AI drives a road vehicle no harder than 3 m/s²** (#1040). The traction of a road vehicle the AI drives is held to
+  3 m/s² times the mass of the vehicle, about 0 to 50 km/h in 5 s. Before, the AI had all the force of the `.fiz`, for many
+  of them far more than tyres can take: 16.7 m/s² for `passat.fiz`, 9.7 for the Defender, 6 to 7 for `a4`, `golf`, `ka` and
+  `arosa`, and 8 to 22 for the pedestrians, the cyclists and the horse, which are road vehicles too. A road-rail vehicle
+  (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
+  Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
+  person an event waits for may come a little later. Needs: nothing.
 
 ## Cab controls
 
