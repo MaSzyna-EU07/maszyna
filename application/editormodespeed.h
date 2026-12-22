@@ -52,6 +52,9 @@ class speed_tool final : public editor_tool
 	speed_state m_speed;
 	void take_norms(speed_state &State) const;
 	void speed_start();
+	void queue_track(TTrack *Track);
+	void queue_switches(editor_track::chain const &line);
+	void queue_line(TTrack *track);
 	void speed_focus(int const Index);
 	// with Branches the limits of the switch branches count too, otherwise they're only warnings
 	void speed_apply(std::vector<int> const &Indices, bool const Branches);

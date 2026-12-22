@@ -57,6 +57,38 @@ void speed_tool::take_norms(speed_state &State) const
 	State.options.norms.jerk = typed.jerk;
 }
 
+void speed_tool::queue_track(TTrack *Track)
+{
+	for (int i = 0; i < static_cast<int>(Track->m_paths.size()); ++i)
+		m_speed.queue.emplace_back(Track, i);
+}
+
+// the switches at the ends of the line too
+void speed_tool::queue_switches(editor_track::chain const &line)
+{
+	auto const &state{m_speed};
+	for (auto *end : {line.tracks.front(), line.tracks.back()})
+		for (auto *neighbour : editor_track::neighbours(*end))
+			if (neighbour->eType == tt_Switch && rail(*neighbour) && std::none_of(state.queue.begin(), state.queue.end(), [&neighbour](auto const &Entry) { return Entry.first == neighbour; }))
+				queue_track(neighbour);
+}
+
+void speed_tool::queue_line(TTrack *track)
+{
+	editor_track::chain line;
+	std::string error;
+	if (track->eType == tt_Normal && editor_track::find_run(*track, kSpeedLineReach, line, error))
+	{
+		for (auto *member : line.tracks)
+			queue_track(member);
+		queue_switches(line);
+	}
+	else
+	{
+		queue_track(track);
+	}
+}
+
 void speed_tool::speed_start()
 {
 	auto &state{m_speed};
@@ -66,10 +98,6 @@ void speed_tool::speed_start()
 	state.selected = -1;
 	state.status.clear();
 	take_norms(state);
-	auto const add = [&](TTrack *Track) {
-		for (int i = 0; i < static_cast<int>(Track->m_paths.size()); ++i)
-			state.queue.emplace_back(Track, i);
-	};
 	if (state.scope == 0)
 	{
 		auto *track{m_selection.selected_track()};
@@ -78,28 +106,13 @@ void speed_tool::speed_start()
 			state.status = STR_C("Select a track first");
 			return;
 		}
-		editor_track::chain line;
-		std::string error;
-		if (track->eType == tt_Normal && editor_track::find_run(*track, kSpeedLineReach, line, error))
-		{
-			for (auto *member : line.tracks)
-				add(member);
-			// the switches at the ends of the line too
-			for (auto *end : {line.tracks.front(), line.tracks.back()})
-				for (auto *neighbour : editor_track::neighbours(*end))
-					if (neighbour->eType == tt_Switch && rail(*neighbour) && std::none_of(state.queue.begin(), state.queue.end(), [&](auto const &Entry) { return Entry.first == neighbour; }))
-						add(neighbour);
-		}
-		else
-		{
-			add(track);
-		}
+		queue_line(track);
 	}
 	else
 	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && rail(*track))
-				add(track);
+				queue_track(track);
 	}
 	state.history = m_history.history_revision();
 }
