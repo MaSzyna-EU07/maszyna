@@ -387,6 +387,8 @@ bool opengl46_renderer::Init(GLFWwindow *Window)
         crashreport_add_info("vr_backend", Global.vr_backend);
         if (vr && (false == vr->StartOpenGL()))
             vr.reset();
+        if (vr)
+            m_vrwindow_shader = make_shader("quad.vert", "vrwindow.frag");
     }
 
     if (vr) {
@@ -2286,15 +2288,18 @@ if (!Global.gfx_skippipeline)
             if (vp.custom_backbuffer && vp.real_window) {
                 if (vp.main)
                     target_size = Global.fb_size;
-                glm::vec4 part{0.f, 0.f, 1.f, 1.f};
-                if (vr && (vp.proj_type == viewport_config::vr_left) && (target_size.y > 0))
-                    part = vr->WindowPart(vr_interface::eye_left, static_cast<float>(target_size.x) / static_cast<float>(target_size.y));
-                // the window shows the part of the eye which fits it, not the whole of it stretched: the whole goes past the edges
-                auto const whole{glm::vec2{target_size} / glm::vec2{part.z - part.x, part.w - part.y}};
-                glViewportIndexedf(0, -part.x * whole.x, -part.y * whole.y, whole.x, whole.y);
+                glViewport(0, 0, target_size.x, target_size.y);
 
                 vp.backbuffer_tex->bind(0);
-                m_copy_shader->bind();
+                if (vr && m_vrwindow_shader && (vp.proj_type == viewport_config::vr_left) && (target_size.y > 0)) {
+                    // the view of the window in the eye, not the whole of it stretched
+                    auto const view{vr->WindowView(static_cast<float>(target_size.x) / static_cast<float>(target_size.y))};
+                    glProgramUniformMatrix3fv(*m_vrwindow_shader, 0, 1, GL_FALSE, glm::value_ptr(view));
+                    m_vrwindow_shader->bind();
+                }
+                else {
+                    m_copy_shader->bind();
+                }
                 m_empty_vao->bind();
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
 

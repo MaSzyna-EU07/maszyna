@@ -1806,6 +1806,13 @@ bool global_settings::ConfigParseHardware(cParser& Parser, const std::string& to
         return true;
     }
 
+    if (token == "vr.window.smoothing")
+    {
+        ParseOne(Parser, vr_window_smoothing, 1);
+        vr_window_smoothing = std::clamp(vr_window_smoothing, 0.f, 2.f);
+        return true;
+    }
+
 #ifdef WITH_UART
     if (token == "uart")
     {
@@ -3224,6 +3231,7 @@ global_settings::export_as_text( std::ostream &Output ) const {
     }
     export_as_text( Output, "vr.enabled", vr );
     export_as_text( Output, "vr.backend", vr_backend );
+    export_as_text( Output, "vr.window.smoothing", vr_window_smoothing );
     // the camera as read: the one in use moves, and is put onto the planet (world.planet) as it's read. the reader takes the three
     // coordinates after the switch, off as well
     Output

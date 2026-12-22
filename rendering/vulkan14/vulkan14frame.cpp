@@ -4913,11 +4913,10 @@ void vulkan14_renderer::present_viewport(std::size_t const Index, vk14::image co
 	auto const srgb{Target != nullptr ? false : window.srgb()};
 	VkExtent2D const extent{Target != nullptr ? VkExtent2D{Target->desc().extent.width, Target->desc().extent.height} : window.extent()};
 	// the output encoded already goes as it is; an srgb output to a window which isn't (no srgb format of the surface) is encoded
-	// an eye of a vr headset: the part of it which fits the window, not the whole of it stretched
-	auto const part{vrWindowPart(m_viewports[Index], extent)};
+	// an eye of a vr headset: the view of the window in it, not the whole of it stretched
 	vk14::draw_constants constants;
-	constants.data[0] = part.value_or(glm::vec4{0.f});
-	auto const pipeline{post_pipeline(part ? "texturewindow.frag" : "present.frag", static_cast<int>(format), (targets.srgb && (false == srgb)) ? 1 : 0)};
+	auto const eye{vrWindowView(m_viewports[Index], extent, constants)};
+	auto const pipeline{post_pipeline(eye ? "vrwindow.frag" : "present.frag", static_cast<int>(format), (targets.srgb && (false == srgb)) ? 1 : 0)};
 	if (pipeline == nullptr)
 	{
 		return;

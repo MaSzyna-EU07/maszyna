@@ -848,6 +848,8 @@ struct global_settings {
     bool gfx_vulkan_checkpoints { true };
     bool vr = false;
     std::string vr_backend;
+    // how long the view in the window takes to follow the head, s, so that those who watch it don't see it tremble; 0: it doesn't lag
+    float vr_window_smoothing { 0.2f };
 
     float gfx_distance_factor_max { 3.f };
     float gfx_shadow_angle_min { -0.2f };

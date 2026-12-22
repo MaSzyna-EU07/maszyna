@@ -2,7 +2,6 @@
 #include "openxr_imp.h"
 #include "utilities/Logs.h"
 #include "utilities/Globals.h"
-#include "rendering/common/vrview.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
@@ -16,6 +15,7 @@
 #include <format>
 #include <ranges>
 #include <string_view>
+#include <utility>
 
 namespace
 {
@@ -427,17 +427,19 @@ glm::ivec2 vr_openxr::get_target_size()
     return targetSize;
 }
 
-glm::vec4 vr_openxr::WindowPart(eye_e const Eye, float const Aspect)
+glm::mat3 vr_openxr::WindowView(float const Aspect)
 {
-    auto &eye{eyes[Eye]};
-    if (Aspect != eye.windowAspect)
+    auto const &view{views[eye_left]};
+    if (false == windowKnowsEye)
     {
-        auto const &fov{views[Eye].fov};
-        eye.windowPart = gfx::VrWindowPart({std::tan(fov.angleLeft), std::tan(fov.angleDown), std::tan(fov.angleRight), std::tan(fov.angleUp)}, Aspect, eye.hiddenTriangles);
-        // the headset hasn't told yet how wide the eyes see
-        eye.windowAspect = viewsLocated ? Aspect : 0.f;
+        window.Eye({std::tan(view.fov.angleLeft), std::tan(view.fov.angleDown), std::tan(view.fov.angleRight), std::tan(view.fov.angleUp)}, eyes[eye_left].hiddenTriangles);
+        // the headset may not have told yet how wide the eyes see
+        windowKnowsEye = viewsLocated;
     }
-    return eye.windowPart;
+    auto const now{std::chrono::steady_clock::now()};
+    std::chrono::duration<float> const passed{now - std::exchange(windowShown, now)};
+    auto const &turn{view.pose.orientation};
+    return window.View(Aspect, glm::quat{turn.w, turn.x, turn.y, turn.z}, passed.count(), Global.vr_window_smoothing);
 }
 
 viewport_proj_config vr_openxr::get_proj_config(eye_e const Eye)
@@ -502,7 +504,7 @@ TModel3d *vr_openxr::get_hiddenarea_mesh(eye_e const Eye)
     {
         eye.hiddenAreaMade = true;
         eye.hiddenTriangles.clear();
-        eye.windowAspect = 0.f;
+        windowKnowsEye = false;
         eye.hiddenArea = createHiddenArea(Eye);
     }
     return eye.hiddenArea.get();

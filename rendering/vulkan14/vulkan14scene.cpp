@@ -770,6 +770,10 @@ bool vulkan14_renderer::init_scene(std::string &Reason)
 		{
 			scene.post_fragments.try_emplace(name, ctx.shaders.get(name));
 		}
+		if (vrBackend)
+		{
+			scene.post_fragments.try_emplace("vrwindow.frag", ctx.shaders.get("vrwindow.frag"));
+		}
 		if (Global.gfx_taa())
 		{
 			scene.post_fragments.try_emplace("postfx_taa.frag", ctx.shaders.get("postfx_taa.frag"));

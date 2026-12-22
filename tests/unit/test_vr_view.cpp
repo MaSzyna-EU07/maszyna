@@ -75,3 +75,58 @@ TEST_CASE("vr window part: what the headset hides isn't in it")
 	std::array const everything{glm::vec2{-3.f, -3.f}, glm::vec2{5.f, -3.f}, glm::vec2{0.f, 5.f}};
 	CHECK(gfx::VrWindowPart(fov, 1.f, everything).z == doctest::Approx(0.65f).epsilon(0.01));
 }
+
+namespace
+{
+
+glm::vec2 at(glm::mat3 const &View, glm::vec2 const &Place)
+{
+	auto const place{View * glm::vec3{Place, 1.f}};
+	return {place.x / place.z, place.y / place.z};
+}
+
+// a head turned to the left by Degrees
+glm::quat looking(float const Degrees)
+{
+	return glm::angleAxis(glm::radians(Degrees), glm::vec3{0.f, 1.f, 0.f});
+}
+
+} // namespace
+
+TEST_CASE("vr window: without smoothing it's the part of the eye which fits")
+{
+	glm::vec4 const fov{-1.4f, -1.3f, 1.0f, 1.1f};
+	gfx::vr_window window;
+	window.Eye(fov, {});
+	auto const part{gfx::VrWindowPart(fov, 1.5f, {})};
+	for (auto const degrees : {0.f, 70.f})
+	{
+		auto const view{window.View(1.5f, looking(degrees), 0.01f, 0.f)};
+		CHECK(glm::distance(at(view, {0.f, 0.f}), glm::vec2{part.x, part.y}) < 1e-5f);
+		CHECK(glm::distance(at(view, {1.f, 1.f}), glm::vec2{part.z, part.w}) < 1e-5f);
+	}
+}
+
+TEST_CASE("vr window: the view follows the head later, and stays in what the eye sees")
+{
+	gfx::vr_window window;
+	window.Eye({-1.f, -1.f, 1.f, 1.f}, {});
+	window.View(1.f, looking(0.f), 0.f, 0.2f);
+	// the head turned a little to the left at once: the view is still where it was, which is to the right in the picture
+	auto view{window.View(1.f, looking(5.f), 0.f, 0.2f)};
+	CHECK(at(view, {0.5f, 0.5f}).x == doctest::Approx(0.5f + 0.5f * std::tan(glm::radians(5.f))).epsilon(1e-3));
+	// it's there after a while
+	view = window.View(1.f, looking(5.f), 2.f, 0.2f);
+	CHECK(at(view, {0.5f, 0.5f}).x == doctest::Approx(0.5f).epsilon(1e-3));
+	// a tremble hardly shows
+	view = window.View(1.f, looking(5.5f), 0.011f, 0.2f);
+	CHECK(at(view, {0.5f, 0.5f}).x - 0.5f > 0.004f);
+	// a quick turn takes it along, nothing past the edges is shown
+	view = window.View(1.f, looking(80.f), 0.011f, 0.2f);
+	for (auto const &corner : {glm::vec2{0.f, 0.f}, glm::vec2{1.f, 0.f}, glm::vec2{0.f, 1.f}, glm::vec2{1.f, 1.f}})
+	{
+		auto const place{at(view, corner)};
+		CHECK(std::min(place.x, place.y) >= 0.f);
+		CHECK(std::max(place.x, place.y) <= 1.f);
+	}
+}

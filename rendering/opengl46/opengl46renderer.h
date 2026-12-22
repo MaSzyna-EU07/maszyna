@@ -1002,6 +1002,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
     std::unique_ptr<gl::program> m_celestial_shader;
     std::unique_ptr<gl::program> m_hiddenarea_shader;
     std::unique_ptr<gl::program> m_copy_shader;
+    std::unique_ptr<gl::program> m_vrwindow_shader; // the view of the window with a vr headset
     std::unique_ptr<gl::program> m_cluster_build_shader;
     std::unique_ptr<gl::program> m_cluster_cull_shader;
     std::unique_ptr<gl::program> m_cluster_heatmap_shader;

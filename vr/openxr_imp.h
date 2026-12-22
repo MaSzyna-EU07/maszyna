@@ -1,5 +1,6 @@
 #pragma once
 #include "vr_interface.h"
+#include "rendering/common/vrview.h"
 #include "vr/cabbindings.h"
 #include "vr/cabhands.h"
 #include "vr/handmodel.h"
@@ -22,6 +23,7 @@
 #include <openxr/openxr_platform.h>
 
 #include <array>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <utility>
@@ -45,7 +47,7 @@ public:
 
     viewport_proj_config get_proj_config(eye_e) override;
     glm::ivec2 get_target_size() override;
-    glm::vec4 WindowPart(eye_e Eye, float Aspect) override;
+    glm::mat3 WindowView(float Aspect) override;
     void begin_frame() override;
     void submit(eye_e, unsigned int Framebuffer) override;
     std::uint64_t VulkanTarget(eye_e Eye) override;
@@ -67,8 +69,6 @@ private:
         std::unique_ptr<TModel3d> hiddenArea;
         bool hiddenAreaMade{false};
         std::vector<glm::vec2> hiddenTriangles; // of the area, in the picture
-        float windowAspect{0.f}; // the proportions windowPart is for, 0: none yet
-        glm::vec4 windowPart{0.f, 0.f, 1.f, 1.f};
     };
     struct controller
     {
@@ -132,6 +132,9 @@ private:
     XrFrameState frame{XR_TYPE_FRAME_STATE};
     std::array<XrView, 2> views{};
     glm::mat4 headPose{1.f};
+    gfx::vr_window window;
+    bool windowKnowsEye{false};
+    std::chrono::steady_clock::time_point windowShown{std::chrono::steady_clock::now()};
     std::array<eye_state, 2> eyes;
 
     XrActionSet actionSet{XR_NULL_HANDLE};

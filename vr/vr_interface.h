@@ -33,8 +33,8 @@ public:
     virtual viewport_proj_config get_proj_config(eye_e) = 0;
     virtual TModel3d* get_hiddenarea_mesh(eye_e) = 0;
     virtual glm::ivec2 get_target_size() = 0;
-    // the part of the picture of an eye to show in a window of the proportions Aspect (gfx::VrWindowPart())
-    virtual glm::vec4 WindowPart(eye_e Eye, float Aspect) = 0;
+    // the picture of the left eye as the window of the proportions Aspect shows it, once a frame (gfx::vr_window::View())
+    virtual glm::mat3 WindowView(float Aspect) = 0;
     virtual void begin_frame() = 0;
     // the opengl renderer: the headset takes the images of the context current now, false when it can't; then the picture of an eye
     // in Framebuffer, of the target size

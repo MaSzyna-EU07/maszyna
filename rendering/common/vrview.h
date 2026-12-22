@@ -14,8 +14,11 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/Camera.h"
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
+#include <optional>
 #include <span>
+#include <vector>
 
 namespace gfx
 {
@@ -38,5 +41,28 @@ vr_pick_view VrPickView(glm::mat4 const &Transform, glm::dvec3 &Position, glm::d
 // stretched. Fov: the tangents of the angles the eye sees to the left, down, right and up (left and down negative); Hidden: the
 // triangles of the hidden area. they and the part (left, bottom, right, top) are in the picture, from 0 to 1 from the left and up
 glm::vec4 VrWindowPart(glm::vec4 const &Fov, float Aspect, std::span<glm::vec2 const> Hidden);
+
+// the view in the window which follows the head smoothly, without its tremble: the picture of the eye turned by as much as the view
+// lags behind the head. nothing is drawn for it, so it's a little narrower, to have what to show at its edges, and it never lags so
+// far that it would show what the eye doesn't see
+class vr_window
+{
+  public:
+	// what the eye sees (VrWindowPart()), from now on
+	void Eye(glm::vec4 const &Fov, std::vector<glm::vec2> const &Hidden);
+	// the view in a window of the proportions Aspect with the eye turned as Orientation, Passed seconds after the last one. Smoothing:
+	// how long the view takes to follow, s; 0: it's the middle of the eye. returns what takes a place in the window, from 0 to 1 from
+	// the left and up, with 1 as the third coordinate, to the place in the picture, to be divided by the third one
+	glm::mat3 View(float Aspect, glm::quat const &Orientation, float Passed, float Smoothing);
+
+  private:
+	bool seen(glm::mat3 const &View) const;
+
+	glm::vec4 fov{-1.f, -1.f, 1.f, 1.f};
+	std::vector<glm::vec2> hidden;
+	float aspect{0.f}; // the proportions half is for, 0: none yet
+	glm::vec2 half{1.f}; // of the view, the tangents of its angles
+	std::optional<glm::quat> shown;
+};
 
 } // namespace gfx
