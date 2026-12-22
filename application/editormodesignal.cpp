@@ -2993,11 +2993,10 @@ namespace
 // the value of the first parameter of the old template having the role, one told by it; empty for none
 std::string value_of_role(include_info &Had, std::string_view const Role, std::vector<std::string> const &Values)
 {
-	std::string value;
-	for (int old = 1; old <= static_cast<int>(Values.size()) && value.empty(); ++old)
-		if (Role != "free" && Role != "text" && Had.parameter(old).role == Role)
-			value = Values[old - 1];
-	return value;
+	for (int old = 1; old <= static_cast<int>(Values.size()); ++old)
+		if (Role != "free" && Role != "text" && Had.parameter(old).role == Role && false == Values[old - 1].empty())
+			return Values[old - 1];
+	return {};
 }
 
 std::string described_value(include_info &Info, int const Id)
