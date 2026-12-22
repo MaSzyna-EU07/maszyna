@@ -2760,7 +2760,7 @@ TTrack const *editor_mode::skew_reference(glm::dvec3 const &From, glm::dvec3 con
 	};
 	for (auto *section : simulation::Region->sections((From + To) * 0.5, static_cast<float>(std::min(0.5 * length + Reach, 2000.0))))
 		for (auto const &cell : section->m_cells)
-			for (auto *track : cell.m_directories.paths)
+			for (auto const *track : cell.m_directories.paths)
 				consider(track);
 	return nearest;
 }

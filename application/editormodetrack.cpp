@@ -1178,7 +1178,7 @@ void editor_mode::apply_track_name(TTrack &Track, std::string const &current)
 // the button giving the track the name typed, and what the change comes to
 void editor_mode::render_rename_button(TTrack &Track, std::string const &current, std::string const &typed)
 {
-	auto &edit{m_track_name};
+	auto const &edit{m_track_name};
 	auto const warned{false == edit.uses.events.empty() || false == edit.uses.loose.empty()};
 	if (ImGui::SmallButton(warned ? STR_C("Rename anyway") : STR_C("Rename")))
 		apply_track_name(Track, current);
@@ -2103,7 +2103,7 @@ void editor_mode::move_thrown_switches()
 // a double switch goes whole, its main track left in its place unless Shift asks for all of it
 void editor_mode::delete_double_switch(double_switch const &set)
 {
-	for (auto *part : {set.first, set.link, set.second})
+	for (auto const *part : {set.first, set.link, set.second})
 		if (false == part->Dynamics.empty())
 		{
 			ui()->set_status(STR_C("The track can't be deleted while vehicles stand on it"), true);
