@@ -2152,6 +2152,30 @@ void editor_mode::junction_bank_to_ground(junction_node &Junction)
 	}
 }
 
+// leads the banks of a side (0: left, 1: right) of a piece with specified layout to the ground beside it
+void editor_mode::road_bank_side(road_node::state &State, int const Side) const
+{
+	auto const &data{State.sides[Side]};
+	auto const sided{data.type != road_node::side_type::none && data.width > 0.f};
+	for (int end = 0; end < 2; ++end)
+	{
+		auto const t{static_cast<double>(end)};
+		// where the bank starts: past the roadway, the kerb and whatever lies beside it
+		auto const tangent{State.tangent(t)};
+		glm::dvec3 across{tangent.z, 0.0, -tangent.x};
+		if (glm::length(across) < 1e-9)
+			continue;
+		across = glm::normalize(across) * (Side == 0 ? 1.0 : -1.0);
+		auto edge{State.point(t) + across * (0.5 * State.span(t) + (State.kerbs[Side] ? State.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
+		if (sided && data.type == road_node::side_type::sidewalk)
+			edge.y += State.kerbheight;
+		auto const reach{bank_reach(edge, across)};
+		State.banks[Side].set = true;
+		State.banks[Side].width[end] = reach.first;
+		State.banks[Side].drop[end] = reach.second;
+	}
+}
+
 // leads the banks of the selected piece, or of the whole road, to the ground beside it
 void editor_mode::road_bank_to_ground()
 {
@@ -2173,27 +2197,7 @@ void editor_mode::road_bank_to_ground()
 	{
 		auto state{road->definition()};
 		for (int side = 0; side < 2; ++side)
-		{
-			auto const &data{state.sides[side]};
-			auto const sided{data.type != road_node::side_type::none && data.width > 0.f};
-			for (int end = 0; end < 2; ++end)
-			{
-				auto const t{static_cast<double>(end)};
-				// where the bank starts: past the roadway, the kerb and whatever lies beside it
-				auto const tangent{state.tangent(t)};
-				glm::dvec3 across{tangent.z, 0.0, -tangent.x};
-				if (glm::length(across) < 1e-9)
-					continue;
-				across = glm::normalize(across) * (side == 0 ? 1.0 : -1.0);
-				auto edge{state.point(t) + across * (0.5 * state.span(t) + (state.kerbs[side] ? state.kerbwidth : 0.f) + (sided ? data.width : 0.f))};
-				if (sided && data.type == road_node::side_type::sidewalk)
-					edge.y += state.kerbheight;
-				auto const reach{bank_reach(edge, across)};
-				state.banks[side].set = true;
-				state.banks[side].width[end] = reach.first;
-				state.banks[side].drop[end] = reach.second;
-			}
-		}
+			road_bank_side(state, side);
 		changes.emplace_back(road, state);
 	}
 	editor_road::record record;

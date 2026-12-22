@@ -4319,6 +4319,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool road_start_off(glm::dvec3 const &Ground);
 	void road_click_start(glm::dvec3 const &Ground);
 	void road_click_build();
+	void road_bank_side(road_node::state &State, int const Side) const;
 	// the vertical profile of the selected road in a window of its own: the road and the ground along it, the nodes (the points
 	// where its bezier parts meet or end) picked in the graph or in the view and dragged up or down, and what's made of them:
 	// level, one grade, a vertical curve, over the ground, up or down by, evened out (editormoderoadprofile.cpp)
