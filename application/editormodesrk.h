@@ -408,6 +408,11 @@ class srk_tool final : public editor_tool
 	void set_circuits();
 	// the track circuits as the tracks have them, for the schematic
 	void survey();
+	// parts of survey(): the circuits by their paths, their marks, the joints between them
+	void add_to_circuit(std::size_t const index, std::string const &stem, std::vector<double> &weights);
+	void near_circuit(std::size_t const path, circuit_mark &mark, double &nearest, glm::dvec2 &on) const;
+	void place_circuit(std::size_t const index, double const weight, std::string const &stem);
+	void survey_joints();
 	// the signals placed where the station has none and the standing ones named, the circuits before the entry signals set too; one
 	// step of the history
 	void set_signals();

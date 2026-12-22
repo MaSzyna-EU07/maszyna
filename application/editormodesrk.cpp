@@ -5408,74 +5408,74 @@ void srk_tool::set_shp()
 		m_status += "\n" + problem;
 }
 
-void srk_tool::survey()
+// a path of the layout counted into its track circuit, Weights: the points of each circuit
+void srk_tool::add_to_circuit(std::size_t const index, std::string const &stem, std::vector<double> &weights)
 {
-	m_circuit_of.assign(m_layout.has_value() ? m_layout->paths.size() : 0, -1);
-	m_circuits.clear();
-	m_ticks.clear();
-	m_ticks_drawn.clear();
-	m_lengths.clear();
-	m_measured = false;
-	m_numbered = false;
-	if (false == m_layout.has_value())
+	auto const &path{m_layout->paths[index]};
+	if (path.track->Isolated.empty())
 		return;
+	// of the lines leading out only the stretches up to the joints of the station
+	auto const &name{path.track->Isolated.front()->asName};
+	if (path.approach && (stem.empty() || name.compare(0, stem.size(), stem) != 0))
+		return;
+	auto found{std::ranges::find_if(m_circuits, [&](circuit_mark const &Mark) { return Mark.text == name; })};
+	if (found == m_circuits.end())
+	{
+		found = m_circuits.emplace(m_circuits.end(), glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name));
+		found->labelled = stem.empty() || name.compare(0, stem.size() + 2, stem + "iz") != 0;
+		weights.push_back(0.0);
+	}
+	auto const circuit{static_cast<std::size_t>(found - m_circuits.begin())};
+	m_circuit_of[index] = static_cast<int>(circuit);
+	for (auto const &point : path.schematic)
+	{
+		found->at += point;
+		weights[circuit] += 1.0;
+	}
+	found->length += path.length;
+}
+
+// the point of the path nearest the middle of the circuit it belongs to
+void srk_tool::near_circuit(std::size_t const path, circuit_mark &mark, double &nearest, glm::dvec2 &on) const
+{
 	auto const &layout{*m_layout};
-	auto const stem{stem_of_open()};
-	std::vector<double> weights;
-	for (std::size_t index = 0; index < layout.paths.size(); ++index)
-	{
-		auto const &path{layout.paths[index]};
-		if (path.track->Isolated.empty())
-			continue;
-		// of the lines leading out only the stretches up to the joints of the station
-		auto const &name{path.track->Isolated.front()->asName};
-		if (path.approach && (stem.empty() || name.compare(0, stem.size(), stem) != 0))
-			continue;
-		auto found{std::ranges::find_if(m_circuits, [&](circuit_mark const &Mark) { return Mark.text == name; })};
-		if (found == m_circuits.end())
+	for (std::size_t k = 0; k < layout.paths[path].schematic.size(); ++k)
+		if (auto const distance{glm::distance(layout.paths[path].schematic[k], mark.at)}; distance < nearest)
 		{
-			found = m_circuits.emplace(m_circuits.end(), glm::dvec2{0.0}, glm::dvec3{0.0}, name, circuit_colour(name));
-			found->labelled = stem.empty() || name.compare(0, stem.size() + 2, stem + "iz") != 0;
-			weights.push_back(0.0);
+			nearest = distance;
+			on = layout.paths[path].schematic[k];
+			mark.world = layout.paths[path].points[k];
+			mark.drawn = m_plot.paths[path][k];
 		}
-		auto const circuit{static_cast<std::size_t>(found - m_circuits.begin())};
-		m_circuit_of[index] = static_cast<int>(circuit);
-		for (auto const &point : path.schematic)
-		{
-			found->at += point;
-			weights[circuit] += 1.0;
-		}
-		found->length += path.length;
-	}
-	for (std::size_t index = 0; index < m_circuits.size(); ++index)
-	{
-		auto &mark{m_circuits[index]};
-		mark.at /= std::max(1.0, weights[index]);
-		// on its track, nearest the middle of its points
-		auto nearest{std::numeric_limits<double>::max()};
-		glm::dvec2 on{mark.at};
-		for (std::size_t path = 0; path < layout.paths.size(); ++path)
-			if (m_circuit_of[path] == static_cast<int>(index))
-				for (std::size_t k = 0; k < layout.paths[path].schematic.size(); ++k)
-					if (auto const distance{glm::distance(layout.paths[path].schematic[k], mark.at)}; distance < nearest)
-					{
-						nearest = distance;
-						on = layout.paths[path].schematic[k];
-						mark.world = layout.paths[path].points[k];
-						mark.drawn = m_plot.paths[path][k];
-					}
-		mark.at = on;
-		auto const entry{entry_circuit(mark.text, stem)};
-		// bpd_it3 shown as It3
-		if (false == stem.empty() && mark.text.compare(0, stem.size(), stem) == 0)
-			mark.text.erase(0, stem.size());
-		if (false == mark.text.empty())
-			mark.text.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(mark.text.front())));
-		// bpd_ita, before the entry signal A, as ItA
-		if (entry && mark.text.size() > 2)
-			std::transform(mark.text.begin() + 2, mark.text.end(), mark.text.begin() + 2, [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
-	}
-	// the joints: the ends where paths of different circuits meet
+}
+
+// the place of the mark of a circuit and its name shown
+void srk_tool::place_circuit(std::size_t const index, double const weight, std::string const &stem)
+{
+	auto &mark{m_circuits[index]};
+	mark.at /= std::max(1.0, weight);
+	// on its track, nearest the middle of its points
+	auto nearest{std::numeric_limits<double>::max()};
+	glm::dvec2 on{mark.at};
+	for (std::size_t path = 0; path < m_layout->paths.size(); ++path)
+		if (m_circuit_of[path] == static_cast<int>(index))
+			near_circuit(path, mark, nearest, on);
+	mark.at = on;
+	auto const entry{entry_circuit(mark.text, stem)};
+	// bpd_it3 shown as It3
+	if (false == stem.empty() && mark.text.compare(0, stem.size(), stem) == 0)
+		mark.text.erase(0, stem.size());
+	if (false == mark.text.empty())
+		mark.text.front() = static_cast<char>(std::toupper(static_cast<unsigned char>(mark.text.front())));
+	// bpd_ita, before the entry signal A, as ItA
+	if (entry && mark.text.size() > 2)
+		std::transform(mark.text.begin() + 2, mark.text.end(), mark.text.begin() + 2, [](char const Letter) { return static_cast<char>(std::toupper(static_cast<unsigned char>(Letter))); });
+}
+
+// the joints: the ends where paths of different circuits meet
+void srk_tool::survey_joints()
+{
+	auto const &layout{*m_layout};
 	struct end
 	{
 		glm::dvec3 point;
@@ -5504,6 +5504,27 @@ void srk_tool::survey()
 				glm::dvec2 const way{glm::normalize(glm::dvec2{ends[i].way.x, ends[i].way.z} + glm::dvec2{1e-12, 0.0})};
 				m_joints.emplace_back(ends[i].point, glm::dvec3{-way.y, 0.0, way.x});
 			}
+}
+
+void srk_tool::survey()
+{
+	m_circuit_of.assign(m_layout.has_value() ? m_layout->paths.size() : 0, -1);
+	m_circuits.clear();
+	m_ticks.clear();
+	m_ticks_drawn.clear();
+	m_lengths.clear();
+	m_measured = false;
+	m_numbered = false;
+	if (false == m_layout.has_value())
+		return;
+	auto const &layout{*m_layout};
+	auto const stem{stem_of_open()};
+	std::vector<double> weights;
+	for (std::size_t index = 0; index < layout.paths.size(); ++index)
+		add_to_circuit(index, stem, weights);
+	for (std::size_t index = 0; index < m_circuits.size(); ++index)
+		place_circuit(index, weights[index], stem);
+	survey_joints();
 	survey_signals();
 }
 
