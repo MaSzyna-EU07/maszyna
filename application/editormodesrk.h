@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -391,6 +392,15 @@ class srk_tool final : public editor_tool
 	// the station as the Station tool set it, for the other tools; Line: the line and the km needed
 	void render_summary(bool const Line);
 	void render_station();
+	// parts of render_station(): a field of its table, Set given what was typed, and the rows of the table; the joints edited by hand,
+	// the number of the track selected
+	template <typename Setter>
+	void station_text(char const *Label, char const *Id, std::string_view const Value, char const *Hint, Setter const &Set, bool const Ascii = false);
+	void render_station_names(record const *entry);
+	void render_station_km(record const *entry);
+	bool render_station_speed();
+	void render_station_joints();
+	void render_track_number();
 	void render_switches();
 	void render_station_signals();
 	void render_line_block();

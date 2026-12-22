@@ -1473,87 +1473,155 @@ void srk_tool::render_summary(bool const Line)
 	item_tooltip("The name, the code, the line, the km and the braking distance of the station are set in the Station tool");
 }
 
+// a field of the table of the station, Set given what was typed
+// Ascii: the value goes into the names the editor gives (editor_track::name_valid), so a letter outside of ASCII is dropped as it's typed
+template <typename Setter>
+void srk_tool::station_text(char const *Label, char const *Id, std::string_view const Value, char const *Hint, Setter const &Set, bool const Ascii)
+{
+	field_row(Label);
+	std::array<char, 128> buffer{};
+	Value.copy(buffer.data(), buffer.size() - 1);
+	bool dropped{false};
+	if (ImGui::InputTextWithHint(Id, Hint, buffer.data(), buffer.size(), Ascii ? ImGuiInputTextFlags_CallbackCharFilter : ImGuiInputTextFlags_None, ascii_only_filter, &dropped))
+	{
+		Set(std::string{buffer.data()});
+		m_changed = true;
+	}
+	if (dropped)
+	{
+		begin_status();
+		refuse(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
+	}
+}
+
+void srk_tool::render_station_names(record const *entry)
+{
+	station_text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [this](std::string const &Value) { record_of_open().name = Value; });
+	item_tooltip("The name of the station, as the list of the stations and the title of its schematic show it");
+	station_text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [this](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); }, true);
+	item_tooltip("The abbreviation of the station: the names of its switches, track circuits and signals begin with it");
+	auto const line_hint{line_of_open()};
+	station_text("Line", "##srkline", entry != nullptr ? entry->line : std::string{}, line_hint.empty() ? example("2").c_str() : line_hint.c_str(), [this](std::string const &Value) { record_of_open().line = word_of(Value) == "-" ? std::string{} : word_of(Value); });
+	item_tooltip("The number of the railway line the station lies on, as the block sections between the stations are named after it");
+}
+
+void srk_tool::render_station_km(record const *entry)
+{
+	auto const &layout{*m_layout};
+	double known{0.0};
+	if (km_of_line((layout.from + layout.to) * 0.5, known))
+	{
+		field_row("Km");
+		ImGui::TextDisabled("%s", format(STR_C("%s, of the kilometrage of line %s"), kilometrage::text(known).c_str(), line_of_open().c_str()).c_str());
+		item_tooltip("The km of the middle of the station, as the Kilometrage tool sets them for the line, the jumps too: the block signals of the lines are numbered after them");
+	}
+	else
+	{
+		auto const hint{layout.kilometrage && km_of_open((layout.from + layout.to) * 0.5, known) ? format("%.3f", known) : example("189.563")};
+		station_text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [this](std::string const &Value) {
+			auto km{word_of(Value)};
+			std::ranges::replace(km, ',', '.');
+			record_of_open().km = km == "-" ? std::string{} : km;
+		});
+		item_tooltip("The km of the middle of the station along the line, rising the way the switches are numbered: the block signals of the lines are numbered after the km");
+		// a km typed here is the station's alone: the one of the line serves the posts and the next stations too
+		ImGui::TableNextRow();
+		ImGui::TableSetColumnIndex(1);
+		if (ImGui::SmallButton(ui::with_key(STR_C("Set the km of the line"), editor_commands::command::tracks_kilometrage)))
+			m_guide.open_kilometrage();
+		item_tooltip("The km typed above is this station's alone. Set with the Kilometrage tool, the km of the line serves this station, the next ones and the hectometre posts, typed once");
+	}
+}
+
+// the speed and the braking distance of the line; true when another distance was chosen
+bool srk_tool::render_station_speed()
+{
+	auto changed{false};
+	field_row("Line speed");
+	auto const set{set_speed_of_open()};
+	if (set > 0.0)
+		ImGui::TextWrapped("%s", format(STR_C("%.0f km/h, the highest set on its main tracks"), set).c_str());
+	else
+		ImGui::TextColored(kWrong, "%s", format(STR_C("%.0f km/h taken: no track of the station has a speed set"), speed_of_open()).c_str());
+	item_tooltip("The speed of the trains through the station, the highest one its main tracks and the lines out of it are set to in the Track tool, up to 250 km/h: the braking distance and the lights of the signals go by it. Without one 160 km/h is taken, or the speed of the braking distance set by hand");
+	field_row("Braking distance");
+	auto const by_hand{m_record >= 0 ? m_records[m_record].braking : 0};
+	auto const after{format(STR_C("%.0f m, after the speed"), braking_distance(set > 0.0 ? set : 160.0))};
+	ImGui::SetNextItemWidth(-1.0f);
+	if (ImGui::BeginCombo("##srkbrakingset", by_hand > 0 ? format(STR_C("%d m, set by hand"), by_hand).c_str() : after.c_str()))
+	{
+		if (ImGui::Selectable(after.c_str(), by_hand == 0))
+		{
+			record_of_open().braking = 0;
+			changed = true;
+		}
+		for (auto const distance : {400, 700, 1000, 1300})
+			if (ImGui::Selectable(format(STR_C("%d m, set by hand"), distance).c_str(), by_hand == distance))
+			{
+				record_of_open().braking = distance;
+				changed = true;
+			}
+		ImGui::EndCombo();
+	}
+	item_tooltip("The braking distance of the trains on the line, Ie-4 § 8: 400 m up to 60 km/h, 700 m up to 100, 1000 m up to 140, 1300 m above. The block sections and the warning discs stand no nearer, a signal telling of the next one standing nearer slows the trains. Set it by hand where the line has another one");
+	return changed;
+}
+
+void srk_tool::render_station_joints()
+{
+	if (ImGui::Checkbox(STR_C("Edit the joints by hand"), &m_joint_editing) && false == m_joint_editing)
+		m_joint_held.reset();
+	item_tooltip("LMB on a plain track of the station: a new joint of the track circuits there. LMB on a joint: it is taken; then LMB on a "
+	             "track moves it there, LMB on it again takes it away. The circuits are set again at once, and Set the track circuits "
+	             "keeps the joints so changed. One step of undo each");
+	if (m_joint_editing && m_record >= 0)
+	{
+		auto const &hand{m_records[m_record]};
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		ImGui::TextWrapped("%s", m_joint_held.has_value() ? STR_C("A joint taken: LMB on a track puts it there, LMB on it again takes it away, elsewhere lets it go") :
+		                                                    STR_C("LMB on a track: a new joint there; on a joint: take it, to move it or take it away"));
+		ImGui::PopStyleColor();
+		if (false == hand.joints_added.empty() || false == hand.joints_removed.empty())
+		{
+			ImGui::TextUnformatted(format(STR_C("By hand: %zu put, %zu taken away"), hand.joints_added.size(), hand.joints_removed.size()).c_str());
+			ImGui::SameLine();
+			if (ImGui::SmallButton(STR_C("As planned")))
+			{
+				auto &entry{record_of_open()};
+				srk_hand_joints const before{entry.track, entry.joints_added, entry.joints_removed};
+				entry.joints_added.clear();
+				entry.joints_removed.clear();
+				joints_changed(before, true);
+			}
+			item_tooltip("The joints put and taken away by hand forgotten, the circuits set again as planned. One step of undo");
+		}
+	}
+}
+
+void srk_tool::render_track_number()
+{
+	if (auto const *selected{m_selection.selected_track()}; selected != nullptr && false == selected->Isolated.empty())
+		if (auto const number{track_of(selected->Isolated.front()->asName, stem_of_open())}; false == number.empty() && begin_fields("##srktrack"))
+		{
+			field_row("Track number");
+			std::array<char, 16> buffer{};
+			number.copy(buffer.data(), buffer.size() - 1);
+			if (ImGui::InputText("##srktracknumber", buffer.data(), buffer.size(), ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit())
+				renumber_track(*selected, buffer.data());
+			item_tooltip("The number of the selected station track: type another one and its track circuits are renamed, bpd_it7a, bpd_it7b. One step of undo");
+			ImGui::EndTable();
+		}
+}
+
 void srk_tool::render_station()
 {
 	auto const &layout{*m_layout};
 	if (begin_fields("##srkstation"))
 	{
-		// Ascii: the value goes into the names the editor gives (editor_track::name_valid), so a letter outside of ASCII is dropped as it's typed
-		auto const text = [this](char const *Label, char const *Id, std::string_view const Value, char const *Hint, auto const &Set, bool const Ascii = false) {
-			field_row(Label);
-			std::array<char, 128> buffer{};
-			Value.copy(buffer.data(), buffer.size() - 1);
-			bool dropped{false};
-			if (ImGui::InputTextWithHint(Id, Hint, buffer.data(), buffer.size(), Ascii ? ImGuiInputTextFlags_CallbackCharFilter : ImGuiInputTextFlags_None, ascii_only_filter, &dropped))
-			{
-				Set(std::string{buffer.data()});
-				m_changed = true;
-			}
-			if (dropped)
-			{
-				begin_status();
-				refuse(STR("The name can hold ASCII only: no Polish letters or other characters outside of it"));
-			}
-		};
 		auto const *entry{m_record >= 0 ? &m_records[m_record] : nullptr};
-		text("Name", "##srkname", entry != nullptr ? entry->name : std::string{}, example("Biała Podlaska").c_str(), [this](std::string const &Value) { record_of_open().name = Value; });
-		item_tooltip("The name of the station, as the list of the stations and the title of its schematic show it");
-		text("Code", "##srkcode", entry != nullptr ? entry->code : std::string{}, example("BPd").c_str(), [this](std::string const &Value) { record_of_open().code = word_of(Value) == "-" ? std::string{} : word_of(Value); }, true);
-		item_tooltip("The abbreviation of the station: the names of its switches, track circuits and signals begin with it");
-		auto const line_hint{line_of_open()};
-		text("Line", "##srkline", entry != nullptr ? entry->line : std::string{}, line_hint.empty() ? example("2").c_str() : line_hint.c_str(), [this](std::string const &Value) { record_of_open().line = word_of(Value) == "-" ? std::string{} : word_of(Value); });
-		item_tooltip("The number of the railway line the station lies on, as the block sections between the stations are named after it");
-		double known{0.0};
-		if (km_of_line((layout.from + layout.to) * 0.5, known))
-		{
-			field_row("Km");
-			ImGui::TextDisabled("%s", format(STR_C("%s, of the kilometrage of line %s"), kilometrage::text(known).c_str(), line_of_open().c_str()).c_str());
-			item_tooltip("The km of the middle of the station, as the Kilometrage tool sets them for the line, the jumps too: the block signals of the lines are numbered after them");
-		}
-		else
-		{
-			auto const hint{layout.kilometrage && km_of_open((layout.from + layout.to) * 0.5, known) ? format("%.3f", known) : example("189.563")};
-			text("Km", "##srkkm", entry != nullptr ? entry->km : std::string{}, hint.c_str(), [this](std::string const &Value) {
-				auto km{word_of(Value)};
-				std::ranges::replace(km, ',', '.');
-				record_of_open().km = km == "-" ? std::string{} : km;
-			});
-			item_tooltip("The km of the middle of the station along the line, rising the way the switches are numbered: the block signals of the lines are numbered after the km");
-			// a km typed here is the station's alone: the one of the line serves the posts and the next stations too
-			ImGui::TableNextRow();
-			ImGui::TableSetColumnIndex(1);
-			if (ImGui::SmallButton(ui::with_key(STR_C("Set the km of the line"), editor_commands::command::tracks_kilometrage)))
-				m_guide.open_kilometrage();
-			item_tooltip("The km typed above is this station's alone. Set with the Kilometrage tool, the km of the line serves this station, the next ones and the hectometre posts, typed once");
-		}
-		auto changed{false};
-		field_row("Line speed");
-		auto const set{set_speed_of_open()};
-		if (set > 0.0)
-			ImGui::TextWrapped("%s", format(STR_C("%.0f km/h, the highest set on its main tracks"), set).c_str());
-		else
-			ImGui::TextColored(kWrong, "%s", format(STR_C("%.0f km/h taken: no track of the station has a speed set"), speed_of_open()).c_str());
-		item_tooltip("The speed of the trains through the station, the highest one its main tracks and the lines out of it are set to in the Track tool, up to 250 km/h: the braking distance and the lights of the signals go by it. Without one 160 km/h is taken, or the speed of the braking distance set by hand");
-		field_row("Braking distance");
-		auto const by_hand{m_record >= 0 ? m_records[m_record].braking : 0};
-		auto const after{format(STR_C("%.0f m, after the speed"), braking_distance(set > 0.0 ? set : 160.0))};
-		ImGui::SetNextItemWidth(-1.0f);
-		if (ImGui::BeginCombo("##srkbrakingset", by_hand > 0 ? format(STR_C("%d m, set by hand"), by_hand).c_str() : after.c_str()))
-		{
-			if (ImGui::Selectable(after.c_str(), by_hand == 0))
-			{
-				record_of_open().braking = 0;
-				changed = true;
-			}
-			for (auto const distance : {400, 700, 1000, 1300})
-				if (ImGui::Selectable(format(STR_C("%d m, set by hand"), distance).c_str(), by_hand == distance))
-				{
-					record_of_open().braking = distance;
-					changed = true;
-				}
-			ImGui::EndCombo();
-		}
-		item_tooltip("The braking distance of the trains on the line, Ie-4 § 8: 400 m up to 60 km/h, 700 m up to 100, 1000 m up to 140, 1300 m above. The block sections and the warning discs stand no nearer, a signal telling of the next one standing nearer slows the trains. Set it by hand where the line has another one");
+		render_station_names(entry);
+		render_station_km(entry);
+		auto const changed{render_station_speed()};
 		ImGui::EndTable();
 		if (changed)
 		{
@@ -1586,44 +1654,8 @@ void srk_tool::render_station()
 	             "Ie-4 gives it, in the middle of a link too short for both. Each switch gets bpd_iz<number>, each station track "
 	             "bpd_it<number>: 1 and 2 the main tracks, track 1 on the right along the km, the odd ones beyond it, the even ones on the "
 	             "other side. Run again after changes, it keeps the numbers the tracks have. One step of undo");
-	if (ImGui::Checkbox(STR_C("Edit the joints by hand"), &m_joint_editing) && false == m_joint_editing)
-		m_joint_held.reset();
-	item_tooltip("LMB on a plain track of the station: a new joint of the track circuits there. LMB on a joint: it is taken; then LMB on a "
-	             "track moves it there, LMB on it again takes it away. The circuits are set again at once, and Set the track circuits "
-	             "keeps the joints so changed. One step of undo each");
-	if (m_joint_editing && m_record >= 0)
-	{
-		auto const &hand{m_records[m_record]};
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::TextWrapped("%s", m_joint_held.has_value() ? STR_C("A joint taken: LMB on a track puts it there, LMB on it again takes it away, elsewhere lets it go") :
-		                                                    STR_C("LMB on a track: a new joint there; on a joint: take it, to move it or take it away"));
-		ImGui::PopStyleColor();
-		if (false == hand.joints_added.empty() || false == hand.joints_removed.empty())
-		{
-			ImGui::TextUnformatted(format(STR_C("By hand: %zu put, %zu taken away"), hand.joints_added.size(), hand.joints_removed.size()).c_str());
-			ImGui::SameLine();
-			if (ImGui::SmallButton(STR_C("As planned")))
-			{
-				auto &entry{record_of_open()};
-				srk_hand_joints const before{entry.track, entry.joints_added, entry.joints_removed};
-				entry.joints_added.clear();
-				entry.joints_removed.clear();
-				joints_changed(before, true);
-			}
-			item_tooltip("The joints put and taken away by hand forgotten, the circuits set again as planned. One step of undo");
-		}
-	}
-	if (auto const *selected{m_selection.selected_track()}; selected != nullptr && false == selected->Isolated.empty())
-		if (auto const number{track_of(selected->Isolated.front()->asName, stem_of_open())}; false == number.empty() && begin_fields("##srktrack"))
-		{
-			field_row("Track number");
-			std::array<char, 16> buffer{};
-			number.copy(buffer.data(), buffer.size() - 1);
-			if (ImGui::InputText("##srktracknumber", buffer.data(), buffer.size(), ImGuiInputTextFlags_EnterReturnsTrue) || ImGui::IsItemDeactivatedAfterEdit())
-				renumber_track(*selected, buffer.data());
-			item_tooltip("The number of the selected station track: type another one and its track circuits are renamed, bpd_it7a, bpd_it7b. One step of undo");
-			ImGui::EndTable();
-		}
+	render_station_joints();
+	render_track_number();
 	ImGui::Spacing();
 	auto const listed{ImGui::CollapsingHeader(format("%s (%zu)###srkswitches", STR_C("Switches"), layout.switches.size()).c_str(), ImGuiTreeNodeFlags_DefaultOpen)};
 	item_tooltip("The switches of the station with their type and their km, or their distance along the station without a kilometrage");
