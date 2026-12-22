@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -25,7 +26,7 @@ constexpr std::uint64_t region{0x0123456789abcdefULL};
 
 struct EventsScratch {
 	fs::path path;
-	explicit EventsScratch(std::string const &name) : path(fs::path{EU07_UNIT_TESTS_SCRATCH} / "package_events" / name) {
+	explicit EventsScratch(std::string const &name) : path(test::scratch_path("package_events_" + name)) {
 		fs::remove_all(path);
 		fs::create_directories(path);
 	}
