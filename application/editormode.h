@@ -822,6 +822,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_nmt_formation(bool const tracks, bool const busy);
 	void render_nmt_settings(bool const tracks, bool const busy);
 	void render_nmt_messages(bool const busy);
+	void render_area_drawing();
+	void render_area_square_popup();
+	void render_area_squares();
+	void render_area_progress(editor_orthophoto::statistics const &Stats);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

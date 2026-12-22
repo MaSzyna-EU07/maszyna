@@ -2150,45 +2150,53 @@ bool editor_mode::in_download_area(glm::dvec2 const &Low, glm::dvec2 const &High
 	return geometry::square_touches(area, config.east - High.x, config.north + Low.y, High.x - Low.x);
 }
 
-void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
+// the area being drawn on the map: what's clicked and the buttons to end it
+void editor_mode::render_area_drawing()
 {
 	auto const &drawing{m_area_drawing};
-	ImGui::TextUnformatted(STR_C("Download area"));
-	if (ImGui::IsItemHovered())
-		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"
-		                              "goes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"));
-	if (drawing.active)
+	ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
+	                                                              "a point dragged moves, Shift+click removes it"));
+	ImGui::Text(STR_C("%zu points"), drawing.points.size());
+	ImGui::SameLine();
+	if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
+		area_finish(true);
+	if (drawing.points.size() >= 3)
+		item_tooltip("The area closed with the points clicked, as Enter does; it replaces the area there was");
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Cancel")))
+		area_finish(false);
+	item_tooltip("Gives up the drawing, as Esc does: the area there was stays as it was");
+}
+
+// asked before the square around the camera takes the place of an area there or a large one is downloaded
+void editor_mode::render_area_square_popup()
+{
+	auto const &area{m_orthophoto.area()};
+	if (ImGui::BeginPopup("##areasquare"))
 	{
-		ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", STR_C("Click the points of the area on the map. Enter closes it, Backspace takes the last point back, Esc gives up;\n"
-		                                                              "a point dragged moves, Shift+click removes it"));
-		ImGui::Text(STR_C("%zu points"), drawing.points.size());
-		ImGui::SameLine();
-		if (drawing.points.size() >= 3 && ImGui::Button(STR_C("Done")))
-			area_finish(true);
-		if (drawing.points.size() >= 3)
-			item_tooltip("The area closed with the points clicked, as Enter does; it replaces the area there was");
+		auto const size{static_cast<double>(m_area_square) * m_area_square};
+		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
+		if (false == area.empty())
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
+		if (size >= 50.0)
+			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
+		if (ImGui::Button(STR_C("Replace")))
+		{
+			area_square(m_area_square);
+			ImGui::CloseCurrentPopup();
+		}
+		item_tooltip("The download area becomes this square, the camera in its middle");
 		ImGui::SameLine();
 		if (ImGui::Button(STR_C("Cancel")))
-			area_finish(false);
-		item_tooltip("Gives up the drawing, as Esc does: the area there was stays as it was");
-		return;
+			ImGui::CloseCurrentPopup();
+		item_tooltip("Closes this without changing anything");
+		ImGui::EndPopup();
 	}
+}
+
+void editor_mode::render_area_squares()
+{
 	auto const &area{m_orthophoto.area()};
-	ImGui::PushTextWrapPos(0.0f);
-	ImGui::TextDisabled("%s", area.empty() ? STR_C("None: the photos are downloaded around the camera, wherever it goes")
-	                                       : STR_C("The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"));
-	ImGui::PopTextWrapPos();
-	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
-		area_start();
-	item_tooltip("Turns the top view and the orthophoto on; the points of the area are clicked in the view, the points of the area there is can be moved");
-	if (false == area.empty())
-	{
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Remove")))
-			m_orthophoto.area({});
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%s", STR_C("No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"));
-	}
 	// a square around the camera, in place of the one drawn: what the wizard of a new scenery gives. Where the scenery lies on
 	// the map must be known for it, or the square would lie anywhere
 	auto const &config{m_orthophoto.settings()};
@@ -2212,28 +2220,12 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 			ImGui::SetTooltip("%s", located ? format(STR_C("The range of the photos a square of %d x %d km, the camera in its middle"), side, side).c_str() : STR_C("Enter the origin of this scenery first"));
 	}
 	ImGui::EndDisabled();
-	if (ImGui::BeginPopup("##areasquare"))
-	{
-		auto const size{static_cast<double>(m_area_square) * m_area_square};
-		ImGui::Text(STR_C("The range of the photos a square of %d x %d km around the camera?"), m_area_square, m_area_square);
-		if (false == area.empty())
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("It replaces the area there is now, which can't be taken back"));
-		if (size >= 50.0)
-			ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), STR_C("%.0f sq km: the download takes long and needs a lot of disk space"), size);
-		if (ImGui::Button(STR_C("Replace")))
-		{
-			area_square(m_area_square);
-			ImGui::CloseCurrentPopup();
-		}
-		item_tooltip("The download area becomes this square, the camera in its middle");
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Cancel")))
-			ImGui::CloseCurrentPopup();
-		item_tooltip("Closes this without changing anything");
-		ImGui::EndPopup();
-	}
-	if (area.empty())
-		return;
+	render_area_square_popup();
+}
+
+// how much of the area is downloaded and the terrain made of it
+void editor_mode::render_area_progress(editor_orthophoto::statistics const &Stats)
+{
 	ImGui::Text(STR_C("Area: %d of %d tiles in the cache, %d failed"), Stats.area_cached, Stats.area_tiles, Stats.area_failed);
 	ImGui::SameLine();
 	if (ImGui::SmallButton(m_area_paused ? STR_C("Resume") : STR_C("Pause")))
@@ -2267,6 +2259,40 @@ void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &S
 		ImGui::SameLine();
 		ImGui::TextDisabled("%s", format(STR_P("%zu chunk made", "%zu chunks made", m_area_terrain.made), m_area_terrain.made).c_str());
 	}
+}
+
+void editor_mode::render_download_area_ui(editor_orthophoto::statistics const &Stats)
+{
+	auto const &drawing{m_area_drawing};
+	ImGui::TextUnformatted(STR_C("Download area"));
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("%s", STR_C("A polygon drawn on the map: what the settings ask for inside it, the orthophoto and the terrain model,\n"
+		                              "goes to the disk cache in the background, and nothing outside it is downloaded, also around the camera"));
+	if (drawing.active)
+	{
+		render_area_drawing();
+		return;
+	}
+	auto const &area{m_orthophoto.area()};
+	ImGui::PushTextWrapPos(0.0f);
+	ImGui::TextDisabled("%s", area.empty() ? STR_C("None: the photos are downloaded around the camera, wherever it goes")
+	                                       : STR_C("The aerial photos and the shape of the ground are downloaded only inside it; outside it there are none"));
+	ImGui::PopTextWrapPos();
+	if (ImGui::Button(area.empty() ? STR_C("Draw on the map") : STR_C("Draw again")))
+		area_start();
+	item_tooltip("Turns the top view and the orthophoto on; the points of the area are clicked in the view, the points of the area there is can be moved");
+	if (false == area.empty())
+	{
+		ImGui::SameLine();
+		if (ImGui::Button(STR_C("Remove")))
+			m_orthophoto.area({});
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", STR_C("No range: the photos around the camera, wherever it goes. The photos downloaded already stay on the disk"));
+	}
+	render_area_squares();
+	if (area.empty())
+		return;
+	render_area_progress(Stats);
 }
 
 void editor_mode::render_nmt_banner()
