@@ -603,6 +603,25 @@ bool shp_event(std::string const &Name)
 	return Name.size() > 4 && ToLower(Name.substr(Name.size() - 4)) == "_shp";
 }
 
+// the event of a list of the track, the point and the way the trains run into it
+shp_trigger shp_trigger_of(TTrack const &track, int const list)
+{
+	auto const towards_end{list % 3 == 2};
+	geometry::bezier const curve{track.m_paths.front()};
+	auto const tangent{curve.first(towards_end ? 0.0 : 1.0)};
+	glm::dvec3 way{tangent.x, 0.0, tangent.z};
+	way = glm::length(way) > 1e-9 ? glm::normalize(way) * (towards_end ? 1.0 : -1.0) : glm::dvec3{0.0, 0.0, 1.0};
+	return shp_trigger{curve.point(towards_end ? 0.0 : 1.0), way};
+}
+
+void take_shp_events(TTrack &track, std::vector<shp_trigger> &result)
+{
+	for (auto const list : {1, 2, 4, 5})
+		for (auto const &event : editor_track::events(track, list))
+			if (shp_event(event.first))
+				result.emplace_back(shp_trigger_of(track, list));
+}
+
 std::vector<shp_trigger> shp_triggers()
 {
 	std::vector<shp_trigger> result;
@@ -610,17 +629,7 @@ std::vector<shp_trigger> shp_triggers()
 	{
 		if (track == nullptr || track->m_editorremoved || track->m_paths.empty())
 			continue;
-		for (auto const list : {1, 2, 4, 5})
-			for (auto const &event : editor_track::events(*track, list))
-				if (shp_event(event.first))
-				{
-					auto const towards_end{list % 3 == 2};
-					geometry::bezier const curve{track->m_paths.front()};
-					auto const tangent{curve.first(towards_end ? 0.0 : 1.0)};
-					glm::dvec3 way{tangent.x, 0.0, tangent.z};
-					way = glm::length(way) > 1e-9 ? glm::normalize(way) * (towards_end ? 1.0 : -1.0) : glm::dvec3{0.0, 0.0, 1.0};
-					result.emplace_back(shp_trigger{curve.point(towards_end ? 0.0 : 1.0), way});
-				}
+		take_shp_events(*track, result);
 	}
 	return result;
 }
