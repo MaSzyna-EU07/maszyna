@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 #include "utilities/workerpool.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourceprefab.h"
 #include "world/worldtiles.h"
 
 namespace world_source {
@@ -1318,13 +1319,14 @@ std::array<float, 3> readFloats(world_source_binary::FieldReader &fields) {
 // otherwise
 std::string readPackageFields(std::string_view const Bytes, package_lines &Lines) {
 	std::string unpacked;
-	if (auto const failure{world_source_binary::Unpack(Bytes, world_source_binary::package_type, unpacked)}; false == failure.empty())
+	std::uint32_t fileVersion{0};
+	if (auto const failure{world_source_binary::Unpack(Bytes, world_source_binary::package_type, unpacked, &fileVersion)}; false == failure.empty())
 		return failure;
 	world_source_binary::FieldReader fields{unpacked};
 	if (fields.U8() != 0)
 		return "made on a body this build doesn't read";
 	Lines.binary = true;
-	Lines.version = static_cast<int>(world_source_binary::version);
+	Lines.version = static_cast<int>(fileVersion);
 	Lines.source = fields.U64();
 	// the count of the runs, which the files of the regions hold
 	static_cast<void>(fields.U64());
@@ -1568,12 +1570,20 @@ std::string StoreFile(std::string const &path, std::string_view const name, std:
 	auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes(), bytes})};
 	if (packed.empty())
 		return std::format("the file \"{}\" can't be packed", path);
+	return StorePacked(path, packed, counts);
+}
+
+std::string StorePacked(std::string const &path, std::string_view const packed, write_counts &counts) {
 	std::error_code error;
 	std::filesystem::create_directories(std::filesystem::path{path}.parent_path(), error);
 	std::set<std::filesystem::path> files;
 	if (error || false == put_file(std::filesystem::path{path}, {packed}, files, counts))
 		return std::format("the file \"{}\" can't be written", path);
 	return {};
+}
+
+bool ReadBytes(std::string const &path, std::string &bytes) {
+	return read_file(std::filesystem::path{path}, bytes);
 }
 
 bool ReadStoredFile(std::string const &path, std::string &bytes) {
@@ -1663,9 +1673,32 @@ bool regionOfFile(std::string const &name, std::uint64_t &region) {
 	});
 }
 
+// the fields of a region file of version 6 of the binary form, the runs as their pieces: each its place in the order of the package,
+// the file of the map it was read from and its pieces, text or an instance record
+std::string prefabRegionFields(package const &Package, std::vector<std::size_t> const &Indices, std::vector<std::vector<world_source_prefab::Piece>> const &Pieces,
+                               world_source_binary::FieldWriter const &Head) {
+	std::vector<world_source_binary::FieldWriter> fields(Indices.size());
+	std::vector<std::string_view> parts{Head.Bytes()};
+	for (std::size_t run = 0; run < Indices.size(); ++run) {
+		fields[run].U64(Indices[run]);
+		fields[run].Text(Package.runs[Indices[run]].layer);
+		fields[run].U64(Pieces[run].size());
+		for (auto const &piece : Pieces[run]) {
+			fields[run].U8(piece.instance.has_value() ? 1 : 0);
+			if (piece.instance.has_value())
+				world_source_prefab::Write(fields[run], *piece.instance);
+			else
+				fields[run].Text(piece.text);
+		}
+		parts.emplace_back(fields[run].Bytes());
+	}
+	return world_source_binary::Pack(world_source_binary::region_type, parts, world_source_binary::prefab_version);
+}
+
 // the fields of a region file of the binary form: the region (or the tile of the surroundings) and its runs, each its place in the
-// order of the package, the file of the map it was read from and its text
-std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings) {
+// order of the package, the file of the map it was read from and its text. where the load makes the definitions of the templates
+// (world_source_prefab::Maker()) and a run holds the directive of one, of version 6 with the runs as their pieces (Prefabs set then)
+std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, bool &Prefabs) {
 	std::vector<std::size_t> indices;
 	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
 		if (Package.runs[index].region == Region && Package.runs[index].surroundings == Surroundings)
@@ -1675,6 +1708,18 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 	head.U8(Surroundings ? 1 : 0);
 	head.U64(Region);
 	head.U64(indices.size());
+	if (world_source_prefab::Maker() != nullptr) {
+		std::vector<std::vector<world_source_prefab::Piece>> pieces(indices.size());
+		auto instances{false};
+		for (std::size_t run = 0; run < indices.size(); ++run) {
+			pieces[run] = world_source_prefab::Pieces(Package.runs[indices[run]].text);
+			instances = instances || std::ranges::any_of(pieces[run], [](world_source_prefab::Piece const &part) { return part.instance.has_value(); });
+		}
+		if (instances) {
+			Prefabs = true;
+			return prefabRegionFields(Package, indices, pieces, head);
+		}
+	}
 	// the fields of each run ahead of its text, all made first: the parts view them
 	std::vector<world_source_binary::FieldWriter> heads(indices.size());
 	for (std::size_t run = 0; run < indices.size(); ++run) {
@@ -1694,11 +1739,16 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 // the runs of a region file of the binary form, by their places in the order of the package, added to runs; Content: its bytes, which
 // become its fields, that the runs view. Where: the region it says it is of. returns the empty string on success, the reason why the
 // file can't be read otherwise
+std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_run> &runs, std::pair<bool, std::uint64_t> &where);
+
 std::string binaryRegionRuns(std::string &content, std::map<std::size_t, marked_run> &runs, std::pair<bool, std::uint64_t> &where) {
 	std::string unpacked;
-	if (auto const failure{world_source_binary::Unpack(content, world_source_binary::region_type, unpacked)}; false == failure.empty())
+	std::uint32_t fileVersion{0};
+	if (auto const failure{world_source_binary::Unpack(content, world_source_binary::region_type, unpacked, &fileVersion)}; false == failure.empty())
 		return failure;
 	content = std::move(unpacked);
+	if (fileVersion >= world_source_binary::prefab_version)
+		return prefabRegionRuns(content, runs, where);
 	world_source_binary::FieldReader fields{content};
 	where.first = fields.U8() != 0;
 	where.second = fields.U64();
@@ -1712,6 +1762,60 @@ std::string binaryRegionRuns(std::string &content, std::map<std::size_t, marked_
 			return std::format("the run {} is in the package twice", index);
 	}
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the runs of a region file of version 6 of the binary form, its fields in Content: each run its text with the directives of its
+// instance records given back, byte for byte, the definitions of the records noted for the parser (world_source_prefab::Note()).
+// Content becomes the texts and the files of the runs, which the runs view
+std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_run> &runs, std::pair<bool, std::uint64_t> &where) {
+	struct read_run {
+		std::size_t index{0};
+		std::string layer;
+		std::string text;
+	};
+	std::vector<read_run> read;
+	{
+		world_source_binary::FieldReader fields{content};
+		where.first = fields.U8() != 0;
+		where.second = fields.U64();
+		for (auto count{fields.U64()}; count > 0 && false == fields.Failed(); --count) {
+			read_run run;
+			run.index = static_cast<std::size_t>(fields.U64());
+			run.layer = fields.Text();
+			for (auto pieces{fields.U64()}; pieces > 0 && false == fields.Failed(); --pieces) {
+				if (fields.U8() == 0) {
+					run.text += fields.Text();
+					continue;
+				}
+				world_source_prefab::Instance instance;
+				if (false == world_source_prefab::Read(fields, instance))
+					break;
+				world_source_prefab::Note(instance.file, instance.definition);
+				run.text += world_source_prefab::Directive(instance);
+			}
+			read.push_back(std::move(run));
+		}
+		if (false == fields.Done())
+			return "its fields are broken";
+	}
+	std::size_t total{0};
+	for (auto const &run : read)
+		total += run.layer.size() + run.text.size();
+	content.clear();
+	content.reserve(total);
+	for (auto const &run : read) {
+		content += run.layer;
+		content += run.text;
+	}
+	std::size_t position{0};
+	for (auto const &run : read) {
+		std::string_view const layer{content.data() + position, run.layer.size()};
+		std::string_view const text{content.data() + position + run.layer.size(), run.text.size()};
+		position += run.layer.size() + run.text.size();
+		if (false == runs.try_emplace(run.index, marked_run{text, layer}).second)
+			return std::format("the run {} is in the package twice", run.index);
+	}
+	return {};
 }
 
 // the runs of a region file of either form, as regionRuns() and binaryRegionRuns() read them
@@ -1823,6 +1927,8 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	package earlier;
 	package_lines earlierLines;
 	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
+	// a package of version 6 before: the files of its regions not written anew may hold instance records
+	auto prefabs{binary && hasEarlier && onlyRegions != nullptr && earlierLines.version >= static_cast<int>(world_source_binary::prefab_version)};
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
@@ -1862,7 +1968,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		std::string packed;
 		file_parts parts;
 		if (binary) {
-			packed = regionFields(Package, region, surroundings);
+			packed = regionFields(Package, region, surroundings, prefabs);
 			if (packed.empty())
 				return std::format("the file \"{}\" can't be packed", (folder / name).string());
 			parts.emplace_back(packed);
@@ -1880,7 +1986,8 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	for (auto const &stamp : Package.stamps)
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	if (binary) {
-		text = world_source_binary::Pack(world_source_binary::package_type, {packageFields(Package, standsFor, layers, regions)});
+		text = world_source_binary::Pack(world_source_binary::package_type, {packageFields(Package, standsFor, layers, regions)},
+		                                 prefabs ? world_source_binary::prefab_version : world_source_binary::first_version);
 		if (text.empty())
 			return std::format("the file \"{}\" can't be packed", (folder / package_file).string());
 	}

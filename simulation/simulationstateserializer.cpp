@@ -57,6 +57,7 @@ http://mozilla.org/MPL/2.0/.
 #include <set>
 #include "world/worldlogiccache.h"
 #include "world/worldsource.h"
+#include "world/worldsourceprefab.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
 #include "world/worldtiles.h"
@@ -947,7 +948,8 @@ read_scenery_file( std::string const &Name, std::string &Bytes ) {
 }
 
 // a file of the scenery that isn't on the disk, from its stored file of the world source (cParser::ReadStoredFiles()); in the editor
-// the file of a map only the packages hold first, as the text of its runs (world_source_editor::MapStore)
+// the file of a map only the packages hold first, as the text of its runs (world_source_editor::MapStore); a template whose instance
+// record a package read names from the definition of the prefab
 bool
 read_stored_file( std::string const &Name, std::string &Bytes ) {
 
@@ -959,11 +961,13 @@ read_stored_file( std::string const &Name, std::string &Bytes ) {
             return true;
         }
     }
-    if( auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) }; stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
-        return false;
+    if( false == world_source_prefab::ReadNoted( Global.asCurrentSceneryPath, Name, []( std::string const &Path ) { return FileOnDisk( Path ); }, Bytes ) ) {
+        if( auto const stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Name ) }; stored.empty() || false == world_source::ReadStoredFile( FileOnDisk( stored ), Bytes ) ) {
+            return false;
+        }
     }
     if( maps != nullptr && false == relative.empty() ) {
-        // written as a text by "Export to .scn"
+        // written as a text by "Export to .scn", from the definition or the stored file as here
         maps->NoteStored( relative );
     }
     return true;
@@ -1001,6 +1005,50 @@ openMapStore( std::string const &Scenariofile ) {
     }
     WriteLog( std::format( "World source: the editor reads the maps from the packages: {}", report ) );
     scene::Layers.UseStore( std::move( maps ) );
+}
+
+// the definition of the prefab of the template the directive names (world_source_prefab::MakeDefinitions()), made of its file, or of
+// what stands for it where it isn't there, and written into the store of the prefabs unless it holds it already (a template the records
+// of the packages read name keeps that definition: world_source_prefab::Made()). none if the template can't be read (an error in the
+// log), or its instances stay directives (MakeDefinition())
+std::optional<std::uint64_t>
+make_prefab_definition( std::string const &File ) {
+
+    auto name { File };
+    std::ranges::replace( name, '\\', '/' );
+    name = Global.asCurrentSceneryPath + name;
+    std::string bytes;
+    if( false == read_scenery_file( name, bytes ) && false == read_stored_file( name, bytes ) ) {
+        ErrorLog( std::format( "Bad world source: the template \"{}\" can't be read, its include directives stay text", File ) );
+        return std::nullopt;
+    }
+    world_source_prefab::Definition definition;
+    if( false == world_source_prefab::MakeDefinition( std::move( bytes ), &world_source_prefab::Made, definition ).empty() ) { return std::nullopt; }
+    auto const hash { world_source_prefab::Name( definition ) };
+    auto const packed { world_source_prefab::Pack( definition ) };
+    world_source::write_counts counts;
+    if( true == packed.empty() ) { return std::nullopt; }
+    if( auto const failure { world_source::StorePacked( FileOnDiskToWrite( world_source_prefab::StoreName( Global.asCurrentSceneryPath, hash ) ), packed, counts ) }; false == failure.empty() ) {
+        ErrorLog( std::format( "Bad world source: the definition of the prefab of \"{}\": {}", File, failure ) );
+        return std::nullopt;
+    }
+    return hash;
+}
+
+// the census of the prefabs the packages written hold (docs/world-format-eu07.md, section 13, "Prefabs in the packages")
+void
+log_prefab_census() {
+
+    auto const census { world_source_prefab::TakeCensus() };
+    if( census.instances == 0 && census.kept.empty() ) { return; }
+    std::size_t sets { 0 };
+    for( auto const &[ definition, parameters ] : census.parameterSets ) {
+        sets += parameters.size();
+    }
+    WriteLog( std::format( "World source: the prefabs: {} instance records of {} templates, {} sets of the values of their parameters", census.instances, census.uses.size(), sets ) );
+    for( auto const &[ reason, count ] : census.kept ) {
+        WriteLog( std::format( "World source: the prefabs: {} include directives stay text: {}", count, reason ) );
+    }
 }
 
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
@@ -1226,6 +1274,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         };
     }
     world_source::split_result result;
+    static_cast<void>( world_source_prefab::TakeCensus() );
     if( auto const failure { world_source::split( Tape, Files, Loading.statements, read_scenery_file, result, Loading.surroundings, &earlier ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the maps of "{}" couldn't be split: {})", Loading.scenariofile, failure ) );
         Loading.cachefailures.emplace_back( "the maps couldn't be split into packages: " + failure );
@@ -1281,6 +1330,7 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         WriteLog( std::format( R"(World source written: "{}", {} runs from {} files; the surroundings in {} tiles; its files: {} written, {} as they were, {} removed)", folder, package.runs.size(), package.files.size(), tiles.size(), written.written, written.kept, written.removed ) );
         Loading.cachefiles.emplace_back( folder );
     }
+    log_prefab_census();
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
     if( true == Global.world_binary_standalone ) {
@@ -1642,6 +1692,11 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     auto binaryterrain { false == terrainblocks && classicterrain };
 
     scene::Layers.clear();
+    // the packages written in the binary form (a --build-caches load, which has world.source off, or a save of the editor) keep the
+    // directives of the templates as instance records of their prefabs (version 6). the records of the packages read are noted from here
+    // on, the editor's map store's too, for the parser to read their templates from their definitions
+    world_source_prefab::MakeDefinitions( true == Global.world_binary_standalone ? &make_prefab_definition : nullptr );
+    world_source_prefab::Forget();
     if( true == Global.editor_session ) {
         // the maps the packages hold before the read-ahead of the text models, which reads them on its thread (read_stored_file())
         openMapStore( Scenariofile );

@@ -6,6 +6,7 @@
 #include "utilities/parsertape.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourceprefab.h"
 #include "world/worldsourceeditor.h"
 #include "world/worldsourcepatch.h"
 #include "world/scenarioindex.h"
@@ -1779,7 +1780,7 @@ TEST_CASE("a package of the binary form of a newer version, or broken, isn't rea
 	REQUIRE(world_source::read_header(packagefolder, header));
 
 	auto newer{bytes};
-	newer[8] = '\x06';
+	newer[8] = '\x07';
 	folder.write("source/map/a.eu07/package.eu07", newer);
 	CHECK_FALSE(world_source::read_header(packagefolder, header));
 	std::string text;
@@ -1884,6 +1885,62 @@ TEST_CASE("the files a scenery reads as files go into stored files, and with its
 
 namespace {
 
+// the definitions of the prefabs of the templates of the folder of stored_folder(), made and stored as the load makes them
+std::optional<std::uint64_t> make_stored_definition(std::string const &File) {
+	std::string bytes;
+	if (auto const name{stored_folder() + File}; false == read_file(name, bytes) && false == read_stored(name, bytes))
+		return std::nullopt;
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition(std::move(bytes), &make_stored_definition, definition).empty())
+		return std::nullopt;
+	auto const hash{world_source_prefab::Name(definition)};
+	world_source::write_counts counts;
+	REQUIRE(world_source::StorePacked(world_source_prefab::StoreName(stored_folder(), hash), world_source_prefab::Pack(definition), counts).empty());
+	return hash;
+}
+
+// a template of the folder of stored_folder() from the definition a record read names, nothing else
+bool read_noted(std::string const &Name, std::string &Bytes) {
+	return world_source_prefab::ReadNoted(stored_folder(), Name, [](std::string const &Path) { return Path; }, Bytes);
+}
+
+// the packages written while it lives keep the directives of the templates as instance records, as with world.binary.standalone
+class prefabs_made {
+public:
+	explicit prefabs_made(std::string const &Folder) {
+		stored_folder() = Folder;
+		world_source_prefab::MakeDefinitions(&make_stored_definition);
+	}
+	~prefabs_made() { world_source_prefab::MakeDefinitions(nullptr); }
+	prefabs_made(prefabs_made const &) = delete;
+	prefabs_made &operator=(prefabs_made const &) = delete;
+};
+
+// the version in the header of a file of the binary form
+std::uint32_t version_of(std::string const &Bytes) {
+	REQUIRE(Bytes.size() >= world_source_binary::header_size);
+	return static_cast<std::uint32_t>(static_cast<unsigned char>(Bytes[8])) | (static_cast<std::uint32_t>(static_cast<unsigned char>(Bytes[9])) << 8);
+}
+
+// a scenario whose map places templates: one with the editor's marks ahead of it, one including another, one which doesn't reset its
+// rotation, so that it carries over to the next node, and one of the traction
+void write_prefab_scenery(test::scratch_folder const &Folder) {
+	write_binary_scenery(Folder);
+	Folder.write("map/a.scm",
+		"//$c 1 2 3 0 0\n"
+		"node 900 0 none model 10 0 10 tree.t3d 3 endmodel\n"
+		"//$o a pole of the editor\n"
+		"include tpl/pole.inc Pole_A 3 endmodel end\n"
+		"include tpl/turn.inc T1 end\n"
+		"node 900 0 After model 1 2 3 none 3 endmodel\n"
+		"include\ttr/mast.inc  M1 end\n"
+		"include tpl/pole.inc Pole_B 4 endmodel end\n");
+	Folder.write("tpl/pole.inc", "node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\ninclude tpl/base.inc (p1)_base end\n");
+	Folder.write("tpl/base.inc", "node 300 0 (p1) model 0 0 0 Base.dds 1 endmodel\n");
+	Folder.write("tpl/turn.inc", "rotate 0 45 0\nnode 300 0 (p1) model 0 0 0 Turn.dds 1 endmodel\n");
+	Folder.write("tr/mast.inc", "node 300 0 (p1) model 0 0 0 Mast.dds 1 endmodel\n");
+}
+
 // the scenery of write_binary_scenery() migrated: its packages in their binary form in the folders of their names, the files of its maps
 // gone. returns the scenery as recorded from the files
 load migrate(test::scratch_folder const &Folder) {
@@ -1920,11 +1977,12 @@ bool read_map(std::string const &Name, std::string &Bytes) {
 	return true;
 }
 
-// the scenario of the folder read as the editor reads it, with the files of the maps which aren't there from the maps
-load read_as_editor(test::scratch_folder const &Folder, world_source_editor::MapStore const &Maps) {
+// the scenario of the folder read as the editor reads it, with the files of the maps which aren't there from the maps (Read: what reads
+// them, read_map() or one which reads more)
+load read_as_editor(test::scratch_folder const &Folder, world_source_editor::MapStore const &Maps, cParser::stored_file_reader const Read = &read_map) {
 	stored_folder() = Folder.path();
 	read_maps() = &Maps;
-	cParser::ReadStoredFiles(&read_map);
+	cParser::ReadStoredFiles(Read);
 	load result;
 	{
 		cParser input{"main.scn", cParser::buffer_FILE, Folder.path(), true};
@@ -1958,6 +2016,109 @@ std::vector<std::string> changed_files(std::map<std::string, std::string, std::l
 }
 
 } // namespace
+
+TEST_CASE("a package of the binary form keeps the directives of templates as instance records, and reads back to the same scenery with no template there") {
+	test::scratch_folder const folder{"world_source_prefabs"};
+	// no records of another load noted
+	world_source_prefab::Forget();
+	write_prefab_scenery(folder);
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result, true)};
+	REQUIRE(result.packages.size() == 2);
+	world_source_prefab::Forget();
+	for (std::size_t index = 0; index < result.packages.size(); ++index) {
+		auto package{result.packages[index]};
+		CAPTURE(package.file);
+		package.stamps = world_logic_cache::stamp_files(package.files);
+		package.source = world_logic_cache::source_hash(package.files, package.stamps, {});
+		package.binary = true;
+		// with no definitions made (world.binary.standalone off), of version 5 as before
+		auto const before{folder.path(std::format("v5/{}", index))};
+		REQUIRE(world_source::write(before, package).empty());
+		auto const old{files_of(before)};
+		for (auto const &[name, bytes] : old)
+			CHECK(version_of(bytes) == world_source_binary::first_version);
+		auto const after{folder.path(std::format("v6/{}", index))};
+		{
+			prefabs_made const made{folder.path()};
+			REQUIRE(world_source::write(after, package).empty());
+			REQUIRE(world_source::write(folder.path(std::format("again/{}", index)), package).empty());
+		}
+		// deterministic: the same package gives the same bytes
+		auto const files{files_of(after)};
+		CHECK(files == files_of(folder.path(std::format("again/{}", index))));
+		CHECK(files.size() == old.size());
+		auto const records{std::ranges::count_if(files, [](auto const &File) { return version_of(File.second) == world_source_binary::prefab_version; })};
+		// the package file and the regions of the templates are of version 6 in the package of the map with the templates, the package
+		// of the other map holds none
+		auto const templated{package.file == folder.path() + "map/a.scm"};
+		CHECK(version_of(files.at("package.eu07")) == (templated ? world_source_binary::prefab_version : world_source_binary::first_version));
+		CHECK((templated ? records >= 2 : records == 0));
+		// the same runs, the same text in place of the includes
+		world_source::package frombefore;
+		world_source::package fromafter;
+		REQUIRE(world_source::ReadPackage(before, frombefore).empty());
+		REQUIRE(world_source::ReadPackage(after, fromafter).empty());
+		CHECK(fromafter.runs == package.runs);
+		CHECK(fromafter.runs == frombefore.runs);
+		CHECK(fromafter.stands_for == frombefore.stands_for);
+		CHECK(fromafter.files == frombefore.files);
+		CHECK(fromafter.layers == frombefore.layers);
+		std::string beforetext;
+		std::string aftertext;
+		REQUIRE(world_source::read(before, beforetext).empty());
+		REQUIRE(world_source::read(after, aftertext).empty());
+		CHECK(aftertext == beforetext);
+		// "Export to .scn" writes the directives of the templates back, as from version 5
+		auto const exported{world_source_editor::ExportLayers(fromafter)};
+		CHECK(exported == world_source_editor::ExportLayers(frombefore));
+		if (templated) {
+			CHECK(std::ranges::any_of(exported, [](std::pair<std::string, std::string> const &layer) { return layer.second.find("include tpl/pole.inc Pole_A 3 endmodel end") != std::string::npos; }));
+		}
+	}
+	// the definitions: the templates the map places and the one a template includes, named by their bytes and those they include
+	std::vector<std::string> stored;
+	for (auto const &[name, bytes] : files_of(folder.path("source/prefabs")))
+		stored.push_back(name);
+	std::vector<std::string> expected;
+	stored_folder() = folder.path();
+	for (auto const *name : {"tpl/pole.inc", "tpl/base.inc", "tpl/turn.inc", "tr/mast.inc"}) {
+		auto const made{make_stored_definition(name)};
+		REQUIRE(made.has_value());
+		expected.push_back(std::format("{:016x}.eu07", *made));
+	}
+	std::ranges::sort(expected);
+	CHECK(stored == expected);
+	// the four directives of the map and the one of the scenario between its maps, written twice
+	auto const census{world_source_prefab::TakeCensus()};
+	CHECK(census.instances == 10);
+	CHECK(census.uses.size() == 3);
+
+	// written in the folders of their names, read in place of their includes with the files of the maps and the templates gone and no
+	// stored files: the templates from their definitions, the same scenery
+	for (auto &package : result.packages)
+		package.binary = true;
+	{
+		prefabs_made const made{folder.path()};
+		write_named(folder, result);
+	}
+	// the directive of the template the scenario has between its maps is in the package, a record too
+	remove_maps(folder, {"map/a.scm", "map/b.scm", "tpl/pole.inc", "tpl/turn.inc", "tr/mast.inc", "tpl/base.inc"});
+	world_source_prefab::Forget();
+	{
+		stored_folder() = folder.path();
+		cParser::ReadStoredFiles(&read_noted);
+		std::vector<std::string> substituted;
+		auto const read{read_with_packages(folder, {}, true, substituted)};
+		cParser::ReadStoredFiles(nullptr);
+		CHECK(read.transcript == recorded.transcript);
+		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm", folder.path() + "map/b.scm"});
+	}
+	// without the definitions read, the templates are missing
+	world_source_prefab::Forget();
+	std::vector<std::string> substituted;
+	CHECK(read_with_packages(folder, {}, true, substituted).transcript != recorded.transcript);
+}
 
 TEST_CASE("the editor reads the files of the maps from their packages, with the marks of their layers, and gets the same scenery") {
 	test::scratch_folder const folder{"world_source_editor_read"};
@@ -2280,4 +2441,83 @@ TEST_CASE("a file of a map with no line end after its last statement has that st
 		CHECK(read_with_packages(folder, settings, true, substituted, scenario).transcript == recorded[scenario].transcript);
 		CHECK(substituted == std::vector<std::string>{folder.path() + "map/a.scm"});
 	}
+}
+
+namespace {
+
+// a file the editor reads where it isn't there: a map from the map store, a template from the definition a record read names
+bool read_map_or_noted(std::string const &Name, std::string &Bytes) {
+	return read_map(Name, Bytes) || read_noted(Name, Bytes);
+}
+
+// the files of the binary form of version 6 among the files
+std::size_t prefab_files(std::map<std::string, std::string, std::less<>> const &Files) {
+	return static_cast<std::size_t>(std::ranges::count_if(Files, [](auto const &File) { return File.first.ends_with(".eu07") && version_of(File.second) == world_source_binary::prefab_version; }));
+}
+
+} // namespace
+
+TEST_CASE("the editor opens packages of records with the templates gone, saves a region keeping its records, and exports the templates") {
+	test::scratch_folder const folder{"world_source_editor_prefabs"};
+	// no records of another load noted
+	world_source_prefab::Forget();
+	write_prefab_scenery(folder);
+	world_source::split_result result;
+	auto const recorded{record_and_split(folder, result, true)};
+	for (auto &package : result.packages)
+		package.binary = true;
+	{
+		prefabs_made const made{folder.path()};
+		write_named(folder, result);
+	}
+	std::string pole;
+	REQUIRE(read_file(folder.path("tpl/pole.inc"), pole));
+	remove_maps(folder, {"map/a.scm", "map/b.scm", "tpl/pole.inc", "tpl/turn.inc", "tr/mast.inc", "tpl/base.inc"});
+	auto const definitions{files_of(folder.path("source/prefabs"))};
+	auto const versions{prefab_files(files_of(folder.path("source")))};
+	REQUIRE(versions >= 2);
+
+	// opened as the editor opens it, the records noted first (state_serializer::deserialize_begin()): the templates from their definitions
+	world_source_prefab::Forget();
+	world_source_editor::MapStore maps;
+	maps.Open(folder.path(), scenario_text(folder));
+	REQUIRE(maps.Holds("map/a.scm"));
+	CHECK(read_as_editor(folder, maps, &read_map_or_noted).transcript == recorded.transcript);
+
+	// a node moved, saved where the packages are written in the binary form: the templates can't be read, and the region keeps its
+	// records with the definitions they named
+	auto const edited{replaced(*maps.Text("map/a.scm"), "After model 1 2 3", "After model 4 2 3")};
+	{
+		prefabs_made const made{folder.path()};
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"map/a.scm", edited}}, written).empty());
+		CHECK(written.size() == 1);
+	}
+	CHECK(files_of(folder.path("source/prefabs")) == definitions);
+	CHECK(prefab_files(files_of(folder.path("source"))) == versions);
+	auto expected{recorded.transcript};
+	auto const moved{std::ranges::find_if(expected, [](std::string_view const Line) { return Line.find("After") != std::string::npos; })};
+	REQUIRE(moved != expected.end());
+	*moved = replaced(*moved, "model 1 2 3", "model 4 2 3");
+	// as the editor reads it again, and as the game reads the packages
+	world_source_prefab::Forget();
+	world_source_editor::MapStore again;
+	again.Open(folder.path(), scenario_text(folder));
+	CHECK(read_as_editor(folder, again, &read_map_or_noted).transcript == expected);
+	{
+		cParser::ReadStoredFiles(&read_noted);
+		std::vector<std::string> substituted;
+		auto const read{read_with_packages(folder, {}, true, substituted)};
+		cParser::ReadStoredFiles(nullptr);
+		CHECK(read.transcript == expected);
+	}
+
+	// "Export to .scn" writes a template the load read from its definition as its text
+	again.NoteStored("tpl/pole.inc");
+	std::size_t files{0};
+	REQUIRE(again.Export("main.scn", folder.path("export"), files).empty());
+	std::string exported;
+	REQUIRE(read_file(folder.path("export/tpl/pole.inc"), exported));
+	CHECK(exported == pole);
+	world_source_prefab::Forget();
 }

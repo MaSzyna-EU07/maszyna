@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/worldsourcepatch.h"
+#include "world/worldsourceprefab.h"
 
 namespace world_source_editor {
 
@@ -495,7 +496,9 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 		stored = m_stored;
 	}
 	for (auto const &name : stored) {
-		if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
+		// as the load read it (read_stored_file()): a template a record named from its definition, the rest from its stored file
+		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + name, [](std::string const &path) { return FileOnDisk(path); }, bytes)
+		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
 			return std::format(R"(the stored file of "{}" can't be read)", name);
 		if (auto const failure{writeText(target / relative(m_sceneryFolder, name), bytes)}; false == failure.empty())
 			return failure;
