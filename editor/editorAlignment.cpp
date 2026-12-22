@@ -3092,124 +3092,152 @@ std::vector<plan_projection> project(result const &Result, std::vector<glm::dvec
 	return projections;
 }
 
-trace_fit fit_trace(design const &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, int const Radii)
+namespace
 {
-	trace_fit best;
-	if (Vertex >= Design.vertices.size() || Points.empty())
-		return best;
-	auto const &base{Design.vertices[Vertex]};
-	auto const residuals = [&](int const Count) { return trace_residuals(Design, Vertex, Points, Count, true); };
-	auto const cost_of = [](residuals_of const &Residuals, std::vector<double> const &Parameters) {
-		std::vector<double> values;
-		return Residuals(Parameters, values) ? squares(values) : std::numeric_limits<double>::max();
-	};
 
-	// one radius: a scan over the whole range, then the golden section around the best of it
-	auto const one{residuals(1)};
+// the parameters of the radii which follow the points best, and what is left of the departures
+struct FittedRadii
+{
+	std::vector<double> parameters;
+	double cost{std::numeric_limits<double>::max()};
+
+	double rms(std::size_t const Points) const { return std::sqrt(cost / static_cast<double>(Points)); }
+};
+
+double costOf(residuals_of const &Residuals, std::vector<double> const &Parameters)
+{
+	std::vector<double> values;
+	return Residuals(Parameters, values) ? squares(values) : std::numeric_limits<double>::max();
+}
+
+// the best of the fits started from each of the parameters
+FittedRadii bestFrom(std::vector<std::vector<double>> const &Starts, residuals_of const &Residuals)
+{
+	FittedRadii best;
+	for (auto parameters : Starts)
+		if (auto const cost{least_squares(parameters, Residuals)}; cost < best.cost)
+			best = {parameters, cost};
+	return best;
+}
+
+// the golden section between A and B
+double goldenSection(residuals_of const &Residuals, double A, double B)
+{
+	constexpr double kGolden{0.6180339887498949};
+	auto c{B - (B - A) * kGolden};
+	auto d{A + (B - A) * kGolden};
+	auto fc{costOf(Residuals, {c})};
+	auto fd{costOf(Residuals, {d})};
+	for (int i = 0; i < 50; ++i)
+	{
+		if (fc < fd)
+		{
+			B = d;
+			d = c;
+			fd = fc;
+			c = B - (B - A) * kGolden;
+			fc = costOf(Residuals, {c});
+		}
+		else
+		{
+			A = c;
+			c = d;
+			fc = fd;
+			d = A + (B - A) * kGolden;
+			fd = costOf(Residuals, {d});
+		}
+	}
+	return (A + B) * 0.5;
+}
+
+// one radius: a scan over the whole range from the one given, then the golden section around the best of it
+FittedRadii oneRadius(residuals_of const &Residuals, double const Radius)
+{
 	auto const low{std::log(kTraceRadiusMin)};
 	auto const high{std::log(kTraceRadiusMax)};
 	constexpr int kScan{60};
 	auto const spacing{(high - low) / kScan};
-	auto bestlog{std::log(std::max(kTraceRadiusMin, base.radius))};
-	auto bestcost{cost_of(one, {bestlog})};
+	auto best{std::log(std::max(kTraceRadiusMin, Radius))};
+	auto lowest{costOf(Residuals, {best})};
 	for (int i = 0; i <= kScan; ++i)
-		if (auto const cost{cost_of(one, {low + spacing * i})}; cost < bestcost)
+		if (auto const cost{costOf(Residuals, {low + spacing * i})}; cost < lowest)
 		{
-			bestcost = cost;
-			bestlog = low + spacing * i;
+			lowest = cost;
+			best = low + spacing * i;
 		}
+	if (auto const alone{lowest < std::numeric_limits<double>::max()}; false == alone)
+		return {{best}, lowest};
+	if (auto const middle{goldenSection(Residuals, best - spacing, best + spacing)}; costOf(Residuals, {middle}) < lowest)
+		best = middle;
+	return {{best}, costOf(Residuals, {best})};
+}
+
+// two radii from the one found, a sharper and a flatter either way round. Going: the curve goes on from another one, radii far apart too
+FittedRadii twoRadii(residuals_of const &Residuals, double const One, bool const Going)
+{
+	std::vector<double> shifts{std::log(1.3)};
+	if (Going)
+		shifts.insert(shifts.end(), {std::log(3.0), std::log(8.0)});
+	std::vector<std::vector<double>> starts;
+	for (auto const apart : shifts)
+		for (auto const fraction : {0.3, 0.5, 0.7})
+			for (auto const sign : {-1.0, 1.0})
+				starts.push_back({One + sign * apart, One - sign * apart, std::log((1.0 - fraction) / fraction)});
+	return bestFrom(starts, Residuals);
+}
+
+// three radii from the one found and from the two
+FittedRadii threeRadii(residuals_of const &Residuals, double const One, std::vector<double> const &Two)
+{
+	auto const shift{std::log(1.3)};
+	std::vector<std::vector<double>> starts;
+	for (auto const sign : {-1.0, 1.0})
+		starts.push_back({One + sign * shift, One - sign * shift, One + sign * shift, 0.0, 0.0});
+	if (false == Two.empty())
+	{
+		auto const second{std::exp(Two[2])};
+		starts.push_back({Two[0], Two[0], Two[1], 0.0, std::log(2.0 * second)});
+		starts.push_back({Two[0], Two[1], Two[1], std::log(0.5 * second), std::log(0.5 * second)});
+	}
+	return bestFrom(starts, Residuals);
+}
+
+} // namespace
+
+trace_fit fit_trace(design const &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, int const Radii)
+{
+	if (Vertex >= Design.vertices.size() || Points.empty())
+		return {};
+	auto const &base{Design.vertices[Vertex]};
+	std::array<FittedRadii, 4> fits;
+	fits[1] = oneRadius(trace_residuals(Design, Vertex, Points, 1, true), base.radius);
 	// two points for each radius; a curve going on from the one of the adjoining track has its start, its curvature there given too, and
 	// where one radius doesn't reach the end from there two are tried: a sharper one after the one it goes on from
 	auto const going{Design.start_curved || Design.end_curved};
-	auto const alone{bestcost < std::numeric_limits<double>::max()};
+	auto const alone{fits[1].cost < std::numeric_limits<double>::max()};
 	auto const most{std::clamp(Radii > 0 ? Radii : 3, 1, std::max(going && false == alone ? 2 : 1, static_cast<int>(Points.size()) / 2))};
 	if (false == alone && most < 2)
-		return best;
-	if (alone)
-	{
-		constexpr double kGolden{0.6180339887498949};
-		auto a{bestlog - spacing};
-		auto b{bestlog + spacing};
-		auto c{b - (b - a) * kGolden};
-		auto d{a + (b - a) * kGolden};
-		auto fc{cost_of(one, {c})};
-		auto fd{cost_of(one, {d})};
-		for (int i = 0; i < 50; ++i)
-		{
-			if (fc < fd)
-			{
-				b = d;
-				d = c;
-				fd = fc;
-				c = b - (b - a) * kGolden;
-				fc = cost_of(one, {c});
-			}
-			else
-			{
-				a = c;
-				c = d;
-				fc = fd;
-				d = a + (b - a) * kGolden;
-				fd = cost_of(one, {d});
-			}
-		}
-		if (auto const middle{(a + b) * 0.5}; cost_of(one, {middle}) < bestcost)
-			bestlog = middle;
-	}
+		return {};
 
-	struct candidate
-	{
-		std::vector<double> parameters;
-		double cost{std::numeric_limits<double>::max()};
-	};
-	std::array<candidate, 4> fits;
-	fits[1] = {{bestlog}, cost_of(one, {bestlog})};
-	auto const shift{std::log(1.3)};
-	auto const share = [](double const Second, double const First) { return std::log(Second / First); };
-	auto const rms = [&](int const Count) { return std::sqrt(fits[Count].cost / static_cast<double>(Points.size())); };
+	auto const one{fits[1].parameters.front()};
 	// the next radius has to halve the departure about, a curve which keeps to the points already gets none
 	constexpr double kClose{0.08};
 	auto chosen{1};
-	auto const wanted = [&](int const Count) { return Count <= most && (Radii > 0 || rms(chosen) > kClose); };
-	auto const take = [&](int const Count) {
+	auto const wanted = [&most, &Radii, &fits, &chosen, &Points](int const Count) { return Count <= most && (Radii > 0 || fits[chosen].rms(Points.size()) > kClose); };
+	auto const take = [&fits, &Radii, &chosen, &Points](int const Count) {
 		if (fits[Count].cost == std::numeric_limits<double>::max())
 			return;
-		if (Radii > 0 || rms(Count) < 0.6 * rms(chosen))
+		if (Radii > 0 || fits[Count].rms(Points.size()) < 0.6 * fits[chosen].rms(Points.size()))
 			chosen = Count;
 	};
 	if (wanted(2))
 	{
-		auto const two{residuals(2)};
-		// radii far apart too where the curve goes on from another one
-		std::vector<double> shifts{shift};
-		if (going)
-			shifts.insert(shifts.end(), {std::log(3.0), std::log(8.0)});
-		for (auto const apart : shifts)
-			for (auto const fraction : {0.3, 0.5, 0.7})
-				for (auto const sign : {-1.0, 1.0})
-				{
-					std::vector<double> parameters{bestlog + sign * apart, bestlog - sign * apart, share(1.0 - fraction, fraction)};
-					if (auto const cost{least_squares(parameters, two)}; cost < fits[2].cost)
-						fits[2] = {parameters, cost};
-				}
+		fits[2] = twoRadii(trace_residuals(Design, Vertex, Points, 2, true), one, going);
 		take(2);
 	}
 	if (wanted(3))
 	{
-		auto const three{residuals(3)};
-		std::vector<std::vector<double>> starts;
-		for (auto const sign : {-1.0, 1.0})
-			starts.push_back({bestlog + sign * shift, bestlog - sign * shift, bestlog + sign * shift, 0.0, 0.0});
-		if (false == fits[2].parameters.empty())
-		{
-			auto const &two{fits[2].parameters};
-			auto const second{std::exp(two[2])};
-			starts.push_back({two[0], two[0], two[1], 0.0, std::log(2.0 * second)});
-			starts.push_back({two[0], two[1], two[1], std::log(0.5 * second), std::log(0.5 * second)});
-		}
-		for (auto parameters : starts)
-			if (auto const cost{least_squares(parameters, three)}; cost < fits[3].cost)
-				fits[3] = {parameters, cost};
+		fits[3] = threeRadii(trace_residuals(Design, Vertex, Points, 3, true), one, fits[2].parameters);
 		take(3);
 	}
 
