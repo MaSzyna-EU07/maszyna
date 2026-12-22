@@ -1885,6 +1885,100 @@ both kinds of line ends, a loose vehicle and vehicles with a load and parameters
 reads of the scenario file and of the file of consists, read back from its text it is the same, a file gone keeps its text from
 the index before, and a newer version is refused.
 
+**Records** (version 7 of the package, 22.12.2026). The target of E3 is a world format with no text in it: every statement the game
+reads is kept as typed fields, not as the words of its statement. A package of version 6 still holds most of a run as text, and
+only the uses of the templates as instance records. Version 7 adds the records: a statement of a type of records is kept in a
+region file as the fields of its form, which the schema of its type describes. The first two types are the events and the memory
+cells; the others follow in the order of the table below, each as its own pull request on the same framework. The compiler writes
+records where it writes the instance records (`world.binary.standalone`); they are read with `world.source` and
+`world.binary.standalone`; without the switches nothing changes, and a package with no statement of a type of records is of
+version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events and the cells in `world/worldsourceevents.h`.
+
+- **The schema.** A type of records (`world_source_record::Type`) has a tag (a fourcc: `EVNT`, `MEMC`), the version of its layout,
+  its name, the statements it takes (a keyword, or the type of a node) and its forms: the kinds of its statements with fields of
+  their own (an `updatevalues`, an `animation rotate`). A field (`world_source_record::Field`) says its name, its kind (a text, a
+  name of another object, a real number, an integer, a flag, a choice of words, a group of fields), whether it is a list or
+  optional, its unit, what a name refers to (an event, a memory cell, a track, a model), the words of a choice, the range the
+  editors keep a number in, a help line, and whether it may hold a parameter of a prefab. The writer, the reader, the check
+  (`Check()`), the list of references (`References()`) and the field editors all go by the schema. A type gives three functions:
+  `Read` makes the fields of the words of a statement, `Words` gives the words of the statement of a record, and `Canonical`, where
+  the game reads two spellings the same, gives the one the check compares.
+- **Exact means read the same by the game.** A record is made only where the game's own parser reads its statement, made again
+  from the fields, to the same words as the statement written. The parser is the loader's own (`world/worldsourcechecks.cpp`:
+  `make_event()` and `basic_event::deserialize()` for an event, `TMemCell::Load()` for a cell), set as the checker of the type by the
+  game and by eu07-package. Both statements are read with the tape on, and their tokens have to be the same: the same text, or a
+  number that the game reads to the same value as `double`, `float`, `long long` and `int`, or a word `Canonical` makes the same
+  (the targets of an event split by `|` or `,`, a flag written `true`, `yes` or `1`). Both have to end where the statement ends. So
+  the bytes of the text aren't kept: a number is written in its shortest fixed form that reads to the same bits (`0.50` as `0.5`,
+  `1e3` as `1000`), one space goes between the words, and a word that needs quotes gets them. A statement which doesn't pass stays
+  text, with its reason in the census.
+- **What a record keeps, and what it leaves out.** The comments and the editor's marks (`//$`) ahead of a statement are its lead, a
+  text field of the record, given back ahead of its statement. A comment between the words of a statement goes into the lead,
+  each on a line of its own, after the comments ahead of it. A word the game reads past without using it (a word the loop of an
+  event doesn't know, the extra words of a `copyvalues`) is left out: the game reads the same object without it. The layer of a
+  record is that of its run, as for the text.
+- **Parameters of prefabs.** A value of a field the schema lets hold one may be a parameter (`(pN)` in a template), or a text put
+  together of words and parameters, which is how the templates write the names of their objects (`ev_(p1)_a`). pctga has 30 632
+  events with `(p` in them, all in templates. The definitions of the prefabs still keep the text of the templates (version 6); the
+  slots are there for when the definitions become lists of records (the type list below, step 6).
+- **The layout.** In a region file of version 7 a run is its number, its file of the map and its pieces, as in version 6; a piece
+  of the kind 2 is a record:
+
+  | Field | Type |
+  | --- | --- |
+  | type | uint32, the tag of the type |
+  | layout | uint32, the version of the layout of the type |
+  | form | uint32, the index of the form |
+  | lead | text |
+  | values | text: the values of the fields of the form, in their order |
+
+  A value: of an optional field a uint8, 1 there and 0 not; of a list a uint32 count; then each item: a uint8, 0 a constant (a text
+  or a name as a text, a real number as float64, an integer or a choice as uint64, a flag as uint8), 1 a parameter (uint32), 2 a
+  text of parts (uint32 count, each a uint8, 0 a text and 1 a parameter); a group is the values of its fields. All little-endian, the
+  numbers by their bits, so the same record gives the same bytes on any machine; a unit test pins the hash of a region file of
+  version 7. The package file of a package with records is of version 7, with the fields of version 5.
+- **Reading.** The reader makes the statement of each record (`Statement()`) and puts it into the text of its run, so the parser,
+  the editor of #1027, the editor's patch and "Export to `.scn`" work on it as on the text. A record of a type this build doesn't
+  know, of a newer layout of its type, or broken, is refused with the reason, and with it the package. A build which reads up to
+  version 6 refuses the files of version 7 as newer than it reads. The objects built directly of the fields, without the parser,
+  come later; the records are made so that the game reads the same objects either way.
+- **The census.** The compile logs `World source: the records: <n> of the type <type>`, for each reason the statements of a type of
+  records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), and the
+  comments moved into the leads. That list is the open work of the table below.
+- **eu07-package** reads a package of version 7 and shows its runs with the statements of their records, read only. The form of
+  the fields of a record (built of the schema: the fields of each form, the choices, the ranges, the references, the check by the
+  game's own parser), the list of the records of a type with its filter and the references to an object come with the next step.
+
+**The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
+and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
+and the `.txt` timetables stay text. The `.key` files are a local cache, not a part of the data.
+
+| Step | Types | Where the text is now | Owner |
+| --- | --- | --- | --- |
+| 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
+| 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files | group (a) |
+| 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`) | the region files | group (b) |
+| 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, the trainsets and their vehicles, the include directives | the stored scenario (`ESSC`) | group (c) |
+| 5 | the index of a scenario: a file of the binary form of its own kind in place of `<scenario>.scenario.eu07` in text, which StarterNG (#95, #96) reads through the simulator (`eu07 -scenario-index`, written as text for it) or a reader of its own in C# | `source/<scenario>.scenario.eu07` | group (c) |
+| 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
+| 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
+| 8 | the text a package stands for (`stands_for`) as fields | the package file (`ESPK`) | after step 4 |
+
+**Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
+their fields, `Read`, `Words` and, where needed, `Canonical`. It goes into the list of `world_source_record::Types()`, and its
+checker, the loader's own reading of one statement, into `world_source_checks::Register()`. The scan of a run finds its statements
+by the keyword or the type of the node of the type. A type changes its layout by raising its version; a reader refuses a newer one.
+The tests of a type: a round trip of each form through `Make()`, `Statement()`, `Write()` and `Read()`, the refusals, and the gate
+of the physics logs on pctga.
+
+Check: unit tests (`test_world_source_record.cpp`): every form of an event and the memory cell made a record whose statement the
+game reads the same and whose fields read back the same; the case, the quotes and the numbers by their values; the comments inside
+a statement moved ahead of it, the words the game passes over left out; the refusals (a type the game doesn't know, a value
+missing, an include inside a statement, too many lights, an animation of an unknown kind); a record of an unknown type or a newer
+layout refused; the slots of a prefab; a run's records made only where the writes make them, with the census; a region file of
+version 7 the same bytes on any machine, read back to the same words, a newer one refused; a package without events and cells the
+same bytes with the records on and off. On the data: the gate on pctga is in the PR.
+
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of
 the source with the game's own reader and writer (`world/worldsource.h`, `world/worldsourcebinary.h`, `world/scenarioindex.h`), so

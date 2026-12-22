@@ -38,9 +38,18 @@ global_settings &global_settings_detail::make() {
 	return settings;
 }
 
+namespace {
+// set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted) {
+	logMuted = Muted;
+}
+
 // the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
 void WriteLog(const char *str, logtype const, bool const isError) {
-	if (str == nullptr)
+	if (str == nullptr || logMuted)
 		return;
 	// the parser of the events says here what it makes of a statement (package_tool::CheckEvent())
 	package_tool::NoteLogLine(str, isError);
@@ -54,6 +63,11 @@ void WriteLog(const std::string &str, logtype const Type) {
 
 void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
+}
+
+// the game's error of a reader, a line of the log as ErrorLog() writes it (TMemCell::Load(), world/worldsourcechecks.cpp)
+void Error(const std::string &asMessage, bool const) {
+	ErrorLog(asMessage, logtype::generic);
 }
 
 // the scenery the parser reports its include directives to: none here
@@ -87,6 +101,9 @@ void node_layers::instance_begin(std::string const &, source_span const &) { // 
 float basic_node::radius_() const {
 	return 0.f;
 }
+
+// a node made of nothing but its name: the memory cell a record of the source is checked with (world/worldsourcechecks.cpp)
+basic_node::basic_node(node_data const &Nodedata) : m_name{Nodedata.name} {}
 
 } // namespace scene
 

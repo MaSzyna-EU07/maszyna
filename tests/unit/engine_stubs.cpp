@@ -99,7 +99,18 @@ std::vector<std::string> unit_tests_logged_lines() {
 	return captured_lines().value_or(std::vector<std::string>{});
 }
 
+namespace {
+// set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted) {
+	logMuted = Muted;
+}
+
 void WriteLog(const char *str, logtype const, bool const isError) {
+	if (logMuted)
+		return;
 	if (str != nullptr) {
 		// what eu07-package's check of an event statement reads of the parser (tools/package/packageevents.h)
 		package_tool::NoteLogLine(str, isError);
@@ -119,6 +130,11 @@ void WriteLog(const std::string &str, logtype const Type) {
 
 void ErrorLog(const std::string &str, logtype const Type) {
 	WriteLog(str.c_str(), Type, true);
+}
+
+// the game's error of a reader, a line of the log as ErrorLog() writes it (TMemCell::Load(), world/worldsourcechecks.cpp)
+void Error(const std::string &asMessage, bool const) {
+	ErrorLog(asMessage, logtype::generic);
 }
 
 // the log's own overloads, which LogRecorded() calls (utilities/LogRecording.cpp)

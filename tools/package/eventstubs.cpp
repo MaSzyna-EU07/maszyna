@@ -117,33 +117,8 @@ std::string lua::get_error() const {
 }
 #endif
 
-// the parts of the scenery the events act on, never made here
-bool TMemCell::Compare(std::string const &, double const, double const, int const, comparison_operator const, comparison_operator const, comparison_operator const,
-                       comparison_pass const) const {
-	return false;
-}
-bool TMemCell::IsVelocity() const {
-	return false;
-}
-std::string TMemCell::Values() const {
-	return {};
-}
-void TMemCell::LogValues() const {
-	// no cells here
-}
-void TMemCell::PutCommand(TController *, glm::dvec3 const *) const {
-	// no cells here
-}
-void TMemCell::StopCommandSent() {
-	// no cells here
-}
-void TMemCell::UpdateValues(std::string_view, double const, double const, int const) {
-	// no cells here
-}
-void memory_table::log_all() const {
-	// no cells here
-}
-
+// the parts of the scenery the events act on, never made here (the memory cells are the game's own, world/MemCell.cpp: the records of
+// the source read their statements with TMemCell::Load(), world/worldsourcechecks.h)
 bool TTrack::Switch(int, float const, float const) {
 	return false;
 }

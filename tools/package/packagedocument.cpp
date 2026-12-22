@@ -555,6 +555,9 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == samePackageFile(bytes, written))
 		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
+	// the records of the statements (version 7) come back from the reader as their statements; a save would write them as text
+	else if (m_packageFile.version >= static_cast<int>(world_source_binary::record_version))
+		m_readOnly = "the package holds records of statements (version 7), shown as their statements: only a load of the game writes them";
 	// the instance records of prefabs (version 6) come back from the reader as the directives they were made of; this tool has no
 	// definitions to make of them, so a save would write the edited regions with the directives as text
 	else if (m_packageFile.version >= static_cast<int>(world_source_binary::prefab_version))

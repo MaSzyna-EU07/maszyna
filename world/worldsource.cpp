@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourcerecord.h"
 #include "world/worldtiles.h"
 
 namespace world_source {
@@ -1873,10 +1874,10 @@ bool regionOfFile(std::string const &name, std::uint64_t &region) {
 	});
 }
 
-// the fields of a region file of version 6 of the binary form, the runs as their pieces: each its place in the order of the package,
-// the file of the map it was read from and its pieces, text or an instance record
-std::string prefabRegionFields(package const &Package, std::vector<std::size_t> const &Indices, std::vector<std::vector<world_source_prefab::Piece>> const &Pieces,
-                               world_source_binary::FieldWriter const &Head) {
+// the fields of a region file of version 6 or 7 of the binary form, the runs as their pieces: each its place in the order of the
+// package, the file of the map it was read from and its pieces, text, an instance record or (version 7) a record
+std::string piecedRegionFields(package const &Package, std::vector<std::size_t> const &Indices, std::vector<std::vector<world_source_record::Piece>> const &Pieces,
+                               world_source_binary::FieldWriter const &Head, std::uint32_t const Version) {
 	std::vector<world_source_binary::FieldWriter> fields(Indices.size());
 	std::vector<std::string_view> parts{Head.Bytes()};
 	for (std::size_t run = 0; run < Indices.size(); ++run) {
@@ -1884,21 +1885,29 @@ std::string prefabRegionFields(package const &Package, std::vector<std::size_t> 
 		fields[run].Text(Package.runs[Indices[run]].layer);
 		fields[run].U64(Pieces[run].size());
 		for (auto const &piece : Pieces[run]) {
-			fields[run].U8(piece.instance.has_value() ? 1 : 0);
-			if (piece.instance.has_value())
+			if (piece.record.has_value()) {
+				fields[run].U8(world_source_record::record_piece);
+				world_source_record::Write(fields[run], *piece.record);
+			}
+			else if (piece.instance.has_value()) {
+				fields[run].U8(1);
 				world_source_prefab::Write(fields[run], *piece.instance);
-			else
+			}
+			else {
+				fields[run].U8(0);
 				fields[run].Text(piece.text);
+			}
 		}
 		parts.emplace_back(fields[run].Bytes());
 	}
-	return world_source_binary::Pack(world_source_binary::region_type, parts, world_source_binary::prefab_version);
+	return world_source_binary::Pack(world_source_binary::region_type, parts, Version);
 }
 
 // the fields of a region file of the binary form: the region (or the tile of the surroundings) and its runs, each its place in the
 // order of the package, the file of the map it was read from and its text. where the load makes the definitions of the templates
-// (world_source_prefab::Maker()) and a run holds the directive of one, of version 6 with the runs as their pieces (Prefabs set then)
-std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, bool &Prefabs) {
+// (world_source_prefab::Maker()) or the records (world_source_record::Making()) and a run holds the directive of one or a statement
+// of a type of records, of version 6 (instance records only) or 7 with the runs as their pieces; Version is raised to it then
+std::string regionFields(package const &Package, std::uint64_t const Region, bool const Surroundings, std::uint32_t &Version) {
 	std::vector<std::size_t> indices;
 	for (std::size_t index = 0; index < Package.runs.size(); ++index) {
 		if (Package.runs[index].region == Region && Package.runs[index].surroundings == Surroundings)
@@ -1908,16 +1917,19 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 	head.U8(Surroundings ? 1 : 0);
 	head.U64(Region);
 	head.U64(indices.size());
-	if (world_source_prefab::Maker() != nullptr) {
-		std::vector<std::vector<world_source_prefab::Piece>> pieces(indices.size());
+	if (world_source_prefab::Maker() != nullptr || world_source_record::Making()) {
+		std::vector<std::vector<world_source_record::Piece>> pieces(indices.size());
 		auto instances{false};
+		auto records{false};
 		for (std::size_t run = 0; run < indices.size(); ++run) {
-			pieces[run] = world_source_prefab::Pieces(Package.runs[indices[run]].text);
-			instances = instances || std::ranges::any_of(pieces[run], [](world_source_prefab::Piece const &part) { return part.instance.has_value(); });
+			pieces[run] = world_source_record::Pieces(Package.runs[indices[run]].text);
+			instances = instances || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.instance.has_value(); });
+			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
-		if (instances) {
-			Prefabs = true;
-			return prefabRegionFields(Package, indices, pieces, head);
+		if (instances || records) {
+			auto const version{records ? world_source_record::record_version : world_source_binary::prefab_version};
+			Version = std::max(Version, version);
+			return piecedRegionFields(Package, indices, pieces, head, version);
 		}
 	}
 	// the fields of each run ahead of its text, all made first: the parts view them
@@ -1964,8 +1976,9 @@ std::string binaryRegionRuns(std::string &content, std::map<std::size_t, marked_
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-// the runs of a region file of version 6 of the binary form, its fields in Content: each run its text with the directives of its
-// instance records given back, byte for byte, the definitions of the records noted for the parser (world_source_prefab::Note()).
+// the runs of a region file of version 6 or 7 of the binary form, its fields in Content: each run its text with the directives of its
+// instance records given back, byte for byte, the definitions of the records noted for the parser (world_source_prefab::Note()), and
+// the statements of its records (version 7) made again of their fields (world_source_record::Statement()).
 // Content becomes the texts and the files of the runs, which the runs view
 std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_run> &runs, std::pair<bool, std::uint64_t> &where) {
 	struct read_run {
@@ -1983,13 +1996,22 @@ std::string prefabRegionRuns(std::string &content, std::map<std::size_t, marked_
 			run.index = static_cast<std::size_t>(fields.U64());
 			run.layer = fields.Text();
 			for (auto pieces{fields.U64()}; pieces > 0 && false == fields.Failed(); --pieces) {
-				if (fields.U8() == 0) {
+				auto const kind{fields.U8()};
+				if (kind == 0) {
 					run.text += fields.Text();
 					continue;
 				}
+				if (kind == world_source_record::record_piece) {
+					// a record of version 7: its statement made again of its fields
+					world_source_record::Record record;
+					if (auto failure{world_source_record::Read(fields, record)}; false == failure.empty())
+						return failure;
+					run.text += world_source_record::Statement(record);
+					continue;
+				}
 				world_source_prefab::Instance instance;
-				if (false == world_source_prefab::Read(fields, instance))
-					break;
+				if (kind != 1 || false == world_source_prefab::Read(fields, instance))
+					return "its fields are broken";
 				world_source_prefab::Note(instance.file, instance.definition);
 				run.text += world_source_prefab::Directive(instance);
 			}
@@ -2127,8 +2149,11 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	package earlier;
 	package_lines earlierLines;
 	auto const hasEarlier{read_header_lines(Folder, earlier, earlierLines)};
-	// a package of version 6 before: the files of its regions not written anew may hold instance records
-	auto prefabs{binary && hasEarlier && onlyRegions != nullptr && earlierLines.version >= static_cast<int>(world_source_binary::prefab_version)};
+	// a package of version 6 or 7 before: the files of its regions not written anew may hold instance records and records, and the
+	// package file keeps its version
+	auto fileVersion{world_source_binary::first_version};
+	if (binary && hasEarlier && onlyRegions != nullptr && earlierLines.version >= static_cast<int>(world_source_binary::prefab_version))
+		fileVersion = static_cast<std::uint32_t>(earlierLines.version);
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
@@ -2168,7 +2193,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		std::string packed;
 		file_parts parts;
 		if (binary) {
-			packed = regionFields(Package, region, surroundings, prefabs);
+			packed = regionFields(Package, region, surroundings, fileVersion);
 			if (packed.empty())
 				return std::format("the file \"{}\" can't be packed", (folder / name).string());
 			parts.emplace_back(packed);
@@ -2187,7 +2212,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		text += std::format("stamp {:x} {:x} {:x}\n", stamp.size, stamp.time, stamp.content);
 	if (binary) {
 		text = world_source_binary::Pack(world_source_binary::package_type, {packageFields(Package, standsFor, layers, regions)},
-		                                 prefabs ? world_source_binary::prefab_version : world_source_binary::first_version);
+		                                 fileVersion);
 		if (text.empty())
 			return std::format("the file \"{}\" can't be packed", (folder / package_file).string());
 	}
