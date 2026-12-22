@@ -2740,6 +2740,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void select_slip_laid(std::string const &name);
 	int pick_template_combo(std::function<bool(editor_track::switch_template const &)> const &fits, std::string const &rail, int const current, std::optional<switch_store::record> const &known, std::string const &blocked);
 	bool tell_switch_template(int const current, std::optional<switch_store::record> const &known, std::string const &blocked) const;
+	void render_switch_kinds(switch_kind const kind);
+	void render_switch_gestures(switch_kind const kind) const;
+	void render_switch_settings(switch_kind const kind);
 	bool start_extend(editor_track::snap_target const &End);
 	void finish_extend();
 	std::vector<segment_data> extend_pieces() const;
