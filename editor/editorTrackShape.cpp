@@ -486,6 +486,158 @@ std::optional<reverse_fit> fit_reverse(glm::dvec2 const &Offset, glm::dvec2 cons
 	return best;
 }
 
+// an arc of a link: its angle and the side it turns to
+using LinkArcs = std::vector<std::pair<double, int>>;
+
+// the way from the end of a diverging track to the end it is to join, in the plan
+struct LinkWay
+{
+	glm::dvec2 tangent;
+	glm::dvec2 into;
+	double turn;
+	glm::dvec2 offset;
+};
+
+// two arcs turning opposite ways; false when none fit
+bool reverseLink(editor_track::branch_link &Link, LinkArcs &Arcs, LinkWay const &Way, double const Insert)
+{
+	auto fit{fit_reverse(Way.offset, Way.tangent, Way.turn, 0.0)};
+	if (false == fit.has_value() || 2.0 / fit->radius > 1.0 / kReverseNoInsert)
+	{
+		fit = fit_reverse(Way.offset, Way.tangent, Way.turn, Insert);
+		Link.insert = Insert;
+	}
+	if (false == fit.has_value())
+		return false;
+	Link.reverse = true;
+	Link.radius = fit->radius;
+	Link.before = 0.0;
+	Link.after = 0.0;
+	Link.shortfall = 0.0;
+	Arcs = {{std::abs(fit->first), fit->first > 0.0 ? 1 : -1}, {std::abs(fit->second), fit->second > 0.0 ? 1 : -1}};
+	return true;
+}
+
+// the straights and the arcs of the link; false when nothing joins the ends
+bool planLink(editor_track::branch_link &Link, LinkArcs &Arcs, LinkWay const &Way, double const Radius, double const Kink, double const Insert)
+{
+	if (std::abs(Way.turn) <= Kink)
+	{
+		auto const lateral{cross(Way.tangent, Way.offset)};
+		Link.after = glm::dot(Way.tangent, Way.offset);
+		if (std::abs(lateral) >= 0.005)
+			return reverseLink(Link, Arcs, Way, Insert);
+		return true;
+	}
+	auto const determinant{cross(Way.tangent, Way.into)};
+	auto const reach{cross(Way.offset, Way.into) / determinant};
+	auto const tangentlength{Radius * std::tan(std::abs(Way.turn) * 0.5)};
+	Link.before = reach - tangentlength;
+	Link.after = cross(Way.tangent, Way.offset) / determinant - tangentlength;
+	if (reach > 0.0 && Link.before >= -0.01)
+	{
+		Link.before = std::max(0.0, Link.before);
+		Arcs = {{std::abs(Way.turn), Way.turn > 0.0 ? 1 : -1}};
+		Link.radius = Radius;
+		return true;
+	}
+	if (reverseLink(Link, Arcs, Way, Insert))
+		return true;
+	Link.radius = Radius;
+	Link.shortfall = std::max(0.01, -Link.before);
+	return false;
+}
+
+segment_data flatLine(glm::dvec2 const &A, glm::dvec2 const &B)
+{
+	segment_data path;
+	path.points[segment_data::point::start] = {A.x, 0.0, A.y};
+	path.points[segment_data::point::end] = {B.x, 0.0, B.y};
+	return path;
+}
+
+// the pieces of the link laid one after another from Start to Target, level
+void layLink(editor_track::branch_link &Link, LinkArcs const &Arcs, glm::dvec2 const &Start, glm::dvec2 const &Tangent, glm::dvec2 const &Target)
+{
+	auto cursor{Start};
+	auto heading{Tangent};
+	if (Link.before >= 0.01)
+	{
+		Link.pieces.push_back(flatLine(cursor, cursor + Tangent * Link.before));
+		cursor += Tangent * Link.before;
+	}
+	for (std::size_t i = 0; i < Arcs.size(); ++i)
+	{
+		auto const [angle, side]{Arcs[i]};
+		if (i > 0 && Link.insert >= 0.01)
+		{
+			Link.pieces.push_back(flatLine(cursor, cursor + heading * Link.insert));
+			cursor += heading * Link.insert;
+		}
+		auto const pieces{arc_pieces({cursor.x, 0.0, cursor.y}, heading, 0.0, Link.radius, angle, side)};
+		Link.pieces.insert(Link.pieces.end(), pieces.begin(), pieces.end());
+		cursor = plan_of(pieces.back().points[segment_data::point::end]);
+		heading = turned(heading, side * angle);
+	}
+	if (Link.after >= 0.01)
+		Link.pieces.push_back(flatLine(cursor, Target));
+	else if (Link.trim == 0.0 && false == Link.pieces.empty())
+		Link.pieces.back().points[segment_data::point::end] = {Target.x, 0.0, Target.y};
+}
+
+// the heights and the rolls of the pieces led from one end of the link to the other
+void liftLink(editor_track::branch_link &Link, editor_track::branch_end const &From, editor_track::branch_end const &To)
+{
+	auto const height1{To.position.y + To.grade * Link.trim};
+	ground_follow::follow(Link.pieces, {From.position.y, From.grade, height1, To.grade}, [](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &) { return std::vector<double>(Points.size(), std::numeric_limits<double>::quiet_NaN()); });
+	std::vector<double> lengths;
+	double total{0.0};
+	for (auto const &piece : Link.pieces)
+		total += lengths.emplace_back(bezier{piece}.plan_length());
+	double chainage{0.0};
+	for (std::size_t i = 0; i < Link.pieces.size(); ++i)
+	{
+		auto const from{From.roll + (To.roll - From.roll) * chainage / std::max(total, 1e-6)};
+		chainage += lengths[i];
+		auto const to{From.roll + (To.roll - From.roll) * chainage / std::max(total, 1e-6)};
+		Link.pieces[i].rolls = {static_cast<float>(from), static_cast<float>(to)};
+	}
+}
+
+segment_data const &endPiece(segment_data const &Path, bool const Atend)
+{
+	if (Path.pieces.empty())
+		return Path;
+	return Atend ? Path.pieces.back() : Path.pieces.front();
+}
+
+// the curvature and the roll the path ends with, as it goes on beyond its end
+std::optional<editor_track::bend> endBend(segment_data const &Path, bool const Atend)
+{
+	editor_track::bend result;
+	auto const sign{Atend ? 1.0 : -1.0};
+	result.roll = Atend ? static_cast<double>(Path.rolls[1]) : -static_cast<double>(Path.rolls[0]);
+	if (false == has_controls(Path))
+	{
+		auto const chord{plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
+		if (glm::length(chord) < 1e-9)
+			return std::nullopt;
+		result.direction = glm::normalize(chord) * sign;
+		return result;
+	}
+	// on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends, R 300.9 at
+	// the end of the diverging track of a switch of R 300
+	bezier const curve{endPiece(Path, Atend)};
+	auto const first{curve.first(Atend ? 1.0 : 0.0)};
+	auto const second{curve.second(Atend ? 1.0 : 0.0)};
+	auto const speed{std::hypot(first.x, first.z)};
+	if (speed < 1e-9)
+		return std::nullopt;
+	result.curvature = sign * (first.x * second.z - first.z * second.x) / (speed * speed * speed);
+	result.direction = {sign * first.x / speed, sign * first.z / speed};
+	return result;
+}
+
 } // namespace
 
 std::optional<double> editor_track::branch_shift(branch_end const &From, glm::dvec2 const &Slide, double const Radius, branch_end const &To, double const Kink)
@@ -527,106 +679,19 @@ editor_track::branch_link editor_track::link_branch(branch_end const &From, doub
 	auto const turn{signed_angle(tangent, into)};
 	auto const start{plan_of(From.position)};
 	auto const target{plan_of(To.position)};
-	auto const offset{target - start};
 	if (std::abs(turn) > glm::radians(170.0))
 		return result;
-	std::vector<std::pair<double, int>> arcs;
-	auto const reverse = [&]() {
-		auto fit{fit_reverse(offset, tangent, turn, 0.0)};
-		if (false == fit.has_value() || 2.0 / fit->radius > 1.0 / kReverseNoInsert)
-		{
-			fit = fit_reverse(offset, tangent, turn, Insert);
-			result.insert = Insert;
-		}
-		if (false == fit.has_value())
-			return false;
-		result.reverse = true;
-		result.radius = fit->radius;
-		result.before = 0.0;
-		result.after = 0.0;
-		result.shortfall = 0.0;
-		arcs = {{std::abs(fit->first), fit->first > 0.0 ? 1 : -1}, {std::abs(fit->second), fit->second > 0.0 ? 1 : -1}};
-		return true;
-	};
-	if (std::abs(turn) <= Kink)
-	{
-		auto const lateral{cross(tangent, offset)};
-		result.after = glm::dot(tangent, offset);
-		if (std::abs(lateral) >= 0.005 && false == reverse())
-			return result;
-	}
-	else
-	{
-		auto const determinant{cross(tangent, into)};
-		auto const reach{cross(offset, into) / determinant};
-		auto const tangentlength{Radius * std::tan(std::abs(turn) * 0.5)};
-		result.before = reach - tangentlength;
-		result.after = cross(tangent, offset) / determinant - tangentlength;
-		if (reach > 0.0 && result.before >= -0.01)
-		{
-			result.before = std::max(0.0, result.before);
-			arcs = {{std::abs(turn), turn > 0.0 ? 1 : -1}};
-			result.radius = Radius;
-		}
-		else if (false == reverse())
-		{
-			result.radius = Radius;
-			result.shortfall = std::max(0.01, -result.before);
-			return result;
-		}
-	}
+	LinkArcs arcs;
+	if (false == planLink(result, arcs, {tangent, into, turn, target - start}, Radius, Kink, Insert))
+		return result;
 	if (result.after < -0.01 || (Stretch && result.after >= 0.01))
 	{
 		result.trim = -result.after;
 		result.after = 0.0;
 	}
-	auto const line = [](glm::dvec2 const &A, glm::dvec2 const &B) {
-		segment_data path;
-		path.points[segment_data::point::start] = {A.x, 0.0, A.y};
-		path.points[segment_data::point::end] = {B.x, 0.0, B.y};
-		return path;
-	};
-	auto cursor{start};
-	auto heading{tangent};
-	if (result.before >= 0.01)
-	{
-		result.pieces.push_back(line(cursor, cursor + tangent * result.before));
-		cursor += tangent * result.before;
-	}
-	for (std::size_t i = 0; i < arcs.size(); ++i)
-	{
-		auto const [angle, side]{arcs[i]};
-		if (i > 0 && result.insert >= 0.01)
-		{
-			result.pieces.push_back(line(cursor, cursor + heading * result.insert));
-			cursor += heading * result.insert;
-		}
-		auto const pieces{arc_pieces({cursor.x, 0.0, cursor.y}, heading, 0.0, result.radius, angle, side)};
-		result.pieces.insert(result.pieces.end(), pieces.begin(), pieces.end());
-		cursor = plan_of(pieces.back().points[segment_data::point::end]);
-		heading = turned(heading, side * angle);
-	}
-	if (result.after >= 0.01)
-		result.pieces.push_back(line(cursor, target));
-	else if (result.trim == 0.0 && false == result.pieces.empty())
-		result.pieces.back().points[segment_data::point::end] = {target.x, 0.0, target.y};
+	layLink(result, arcs, start, tangent, target);
 	if (false == result.pieces.empty())
-	{
-		auto const height1{To.position.y + To.grade * result.trim};
-		ground_follow::follow(result.pieces, {From.position.y, From.grade, height1, To.grade}, [](std::vector<glm::dvec3> const &Points, std::vector<glm::dvec2> const &) { return std::vector<double>(Points.size(), std::numeric_limits<double>::quiet_NaN()); });
-		std::vector<double> lengths;
-		double total{0.0};
-		for (auto const &piece : result.pieces)
-			total += lengths.emplace_back(bezier{piece}.plan_length());
-		double chainage{0.0};
-		for (std::size_t i = 0; i < result.pieces.size(); ++i)
-		{
-			auto const from{From.roll + (To.roll - From.roll) * chainage / std::max(total, 1e-6)};
-			chainage += lengths[i];
-			auto const to{From.roll + (To.roll - From.roll) * chainage / std::max(total, 1e-6)};
-			result.pieces[i].rolls = {static_cast<float>(from), static_cast<float>(to)};
-		}
-	}
+		liftLink(result, From, To);
 	result.landing = result.pieces.empty() ? From.position : result.pieces.back().points[segment_data::point::end];
 	result.valid = true;
 	return result;
@@ -668,28 +733,7 @@ std::optional<editor_track::bend> editor_track::bend_at(TTrack const &Neighbour,
 		{
 			if (glm::distance(path.points[atend ? segment_data::point::end : segment_data::point::start], Joint) > 0.05)
 				continue;
-			bend result;
-			auto const sign{atend ? 1.0 : -1.0};
-			result.roll = atend ? static_cast<double>(path.rolls[1]) : -static_cast<double>(path.rolls[0]);
-			if (false == has_controls(path))
-			{
-				auto const chord{plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start])};
-				if (glm::length(chord) < 1e-9)
-					return std::nullopt;
-				result.direction = glm::normalize(chord) * sign;
-				return result;
-			}
-			// on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends, R 300.9 at
-			// the end of the diverging track of a switch of R 300
-			bezier const curve{path.pieces.empty() ? path : atend ? path.pieces.back() : path.pieces.front()};
-			auto const first{curve.first(atend ? 1.0 : 0.0)};
-			auto const second{curve.second(atend ? 1.0 : 0.0)};
-			auto const speed{std::hypot(first.x, first.z)};
-			if (speed < 1e-9)
-				return std::nullopt;
-			result.curvature = sign * (first.x * second.z - first.z * second.x) / (speed * speed * speed);
-			result.direction = {sign * first.x / speed, sign * first.z / speed};
-			return result;
+			return endBend(path, atend);
 		}
 	return std::nullopt;
 }
