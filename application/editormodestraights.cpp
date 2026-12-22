@@ -249,6 +249,33 @@ void editor_mode::draw_straights_overlay() const
 	}
 }
 
+namespace
+{
+
+// the straights running beside the line whose tracks are among these paths, each once
+void neighbours_in(std::vector<TTrack *> const &paths, editor_track::straight const &line, glm::dvec2 const &normal, editor_track::straight_tolerance const &tolerance, std::vector<TTrack const *> &visited, std::vector<editor_track::straight> &neighbours)
+{
+	for (auto *track : paths)
+	{
+		if (std::find(visited.begin(), visited.end(), track) != visited.end() || false == editor_track::is_straight(*track, tolerance))
+			continue;
+		auto other{editor_track::find_straight(*track, tolerance)};
+		visited.insert(visited.end(), other.tracks.begin(), other.tracks.end());
+		if (other.tracks.empty() || std::abs(line.direction.x * other.direction.y - line.direction.y * other.direction.x) > std::sin(glm::radians(kParallelFindAngle)))
+			continue;
+		auto const offset{glm::dvec2{(other.start + other.end).x * 0.5 - line.start.x, (other.start + other.end).z * 0.5 - line.start.z}};
+		if (std::abs(glm::dot(offset, normal)) > 60.0)
+			continue;
+		auto const a0{line.along(other.start)};
+		auto const a1{line.along(other.end)};
+		if (std::max(a0, a1) <= 0.0 || std::min(a0, a1) >= line.length)
+			continue;
+		neighbours.push_back(std::move(other));
+	}
+}
+
+} // namespace
+
 void editor_mode::find_neighbour_straights()
 {
 	auto &state{m_straights};
@@ -264,23 +291,7 @@ void editor_mode::find_neighbour_straights()
 	{
 		for (auto const &cell : section->m_cells)
 		{
-			for (auto *track : cell.m_paths)
-			{
-				if (std::find(visited.begin(), visited.end(), track) != visited.end() || false == editor_track::is_straight(*track, state.tolerance))
-					continue;
-				auto other{editor_track::find_straight(*track, state.tolerance)};
-				visited.insert(visited.end(), other.tracks.begin(), other.tracks.end());
-				if (other.tracks.empty() || std::abs(line.direction.x * other.direction.y - line.direction.y * other.direction.x) > std::sin(glm::radians(kParallelFindAngle)))
-					continue;
-				auto const offset{glm::dvec2{(other.start + other.end).x * 0.5 - line.start.x, (other.start + other.end).z * 0.5 - line.start.z}};
-				if (std::abs(glm::dot(offset, normal)) > 60.0)
-					continue;
-				auto const a0{line.along(other.start)};
-				auto const a1{line.along(other.end)};
-				if (std::max(a0, a1) <= 0.0 || std::min(a0, a1) >= line.length)
-					continue;
-				state.neighbours.push_back(std::move(other));
-			}
+			neighbours_in(cell.m_paths, line, normal, state.tolerance, visited, state.neighbours);
 		}
 	}
 }
