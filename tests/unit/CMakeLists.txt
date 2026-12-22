@@ -167,6 +167,8 @@ add_executable(${UNIT_TESTS_NAME}
 
 # the core library brings the game's build settings along
 target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_core)
+# the document, the command line and the window of eu07-package (test_package_tool.cpp)
+target_link_libraries(${UNIT_TESTS_NAME} PRIVATE eu07_package_tool)
 # eu07_core is compiled for link-time optimization with USE_LTO (CMakeLists.txt): without it here MSVC meets those objects in
 # a link without /LTCG and restarts the link with it, after a warning
 if(USE_LTO)

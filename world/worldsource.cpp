@@ -1192,6 +1192,8 @@ std::string remove_others(std::filesystem::path const &Folder, std::set<std::fil
 struct package_lines {
 	int version{0};
 	std::uint64_t source{0};
+	// the count of the runs, which the files of the regions hold
+	std::uint64_t runs{0};
 	std::vector<std::string> files;
 	std::vector<world_logic_cache::file_stamp> stamps;
 	std::vector<std::string> regions;
@@ -1251,6 +1253,8 @@ void read_package_line(std::string_view const Line, package_lines &Lines) {
 		std::from_chars(value.data(), value.data() + value.size(), Lines.version);
 	else if (key == "source")
 		std::from_chars(value.data(), value.data() + value.size(), Lines.source, 16);
+	else if (key == "runs")
+		std::from_chars(value.data(), value.data() + value.size(), Lines.runs);
 	else if (key == "file")
 		Lines.files.emplace_back(value);
 	else if (key == "stamp")
@@ -1328,8 +1332,7 @@ std::string readPackageFields(std::string_view const Bytes, package_lines &Lines
 	Lines.binary = true;
 	Lines.version = static_cast<int>(fileVersion);
 	Lines.source = fields.U64();
-	// the count of the runs, which the files of the regions hold
-	static_cast<void>(fields.U64());
+	Lines.runs = fields.U64();
 	Lines.rotation = readFloats(fields);
 	auto const hasOrigin{fields.U8() != 0};
 	std::array<double, 3> origin{};
@@ -1361,18 +1364,11 @@ std::string readPackageFields(std::string_view const Bytes, package_lines &Lines
 	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-bool read_package_file(std::string const &Folder, package_lines &Lines) {
-	std::string bytes;
-	if (false == read_file(std::filesystem::path{Folder} / package_file, bytes))
-		return false;
-	if (world_source_binary::IsBinary(bytes)) {
-		// a package of a newer version, or a broken one, is a fault: with the files of its map gone it is their only source
-		if (auto const failure{readPackageFields(bytes, Lines)}; false == failure.empty()) {
-			ErrorLog(std::format(R"(Bad world source: the package file of "{}" can't be read: {})", Folder, failure));
-			return false;
-		}
-		return true;
-	}
+// the package file of either form read from its bytes into the lines. returns the empty string on success, the reason why it can't be
+// read otherwise
+std::string parsePackageFile(std::string_view const bytes, package_lines &Lines) {
+	if (world_source_binary::IsBinary(bytes))
+		return readPackageFields(bytes, Lines);
 	std::size_t start{0};
 	while (start < bytes.size()) {
 		auto end{bytes.find('\n', start)};
@@ -1384,17 +1380,28 @@ bool read_package_file(std::string const &Folder, package_lines &Lines) {
 			line.remove_suffix(1);
 		read_package_line(line, Lines);
 	}
-	return (Lines.version == package_version || Lines.version == moved_package_version) && Lines.rotation.has_value();
+	if (Lines.version > moved_package_version)
+		return std::format("of the version {}, newer than this form of the package has ({})", Lines.version, moved_package_version);
+	if ((Lines.version == package_version || Lines.version == moved_package_version) && Lines.rotation.has_value())
+		return {};
+	return "not a package file of a version this build reads";
 }
 
-// the header of the package in the folder, from its package file (whose lines go to Lines) and the text it stands for
-bool read_header_lines(std::string const &Folder, package &Header, package_lines &Lines) {
-	if (false == read_package_file(Folder, Lines))
+bool read_package_file(std::string const &Folder, package_lines &Lines) {
+	std::string bytes;
+	if (false == read_file(std::filesystem::path{Folder} / package_file, bytes))
 		return false;
+	auto const failure{parsePackageFile(bytes, Lines)};
+	// a package of a newer version, or a broken one, is a fault: with the files of its map gone it is their only source
+	if (false == failure.empty() && world_source_binary::IsBinary(bytes))
+		ErrorLog(std::format(R"(Bad world source: the package file of "{}" can't be read: {})", Folder, failure));
+	return failure.empty();
+}
+
+// the header of the package of the lines, but for the text it stands for, which is a file of its own in the text form
+void headerOf(package_lines const &Lines, package &Header) {
 	if (Lines.binary)
 		Header.stands_for = Lines.standsFor;
-	else if (false == read_file(std::filesystem::path{Folder} / stands_for_file, Header.stands_for))
-		return false;
 	Header.binary = Lines.binary;
 	Header.files = Lines.files;
 	Header.stamps = Lines.stamps;
@@ -1404,6 +1411,15 @@ bool read_header_lines(std::string const &Folder, package &Header, package_lines
 	Header.scale = Lines.scale;
 	Header.key = Lines.key;
 	Header.layers = Lines.layers;
+}
+
+// the header of the package in the folder, from its package file (whose lines go to Lines) and the text it stands for
+bool read_header_lines(std::string const &Folder, package &Header, package_lines &Lines) {
+	if (false == read_package_file(Folder, Lines))
+		return false;
+	if (false == Lines.binary && false == read_file(std::filesystem::path{Folder} / stands_for_file, Header.stands_for))
+		return false;
+	headerOf(Lines, Header);
 	return true;
 }
 
@@ -1580,6 +1596,21 @@ std::string StorePacked(std::string const &path, std::string_view const packed, 
 	if (error || false == put_file(std::filesystem::path{path}, {packed}, files, counts))
 		return std::format("the file \"{}\" can't be written", path);
 	return {};
+}
+
+std::string UnpackStoredFile(std::string_view const packed, std::string &name, std::string &bytes) {
+	std::string fields;
+	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields)};
+	world_source_binary::FieldReader reader{fields};
+	auto const stored{reader.Text()};
+	auto const content{reader.Text()};
+	if (failure.empty() && false == reader.Done())
+		failure = "its fields are broken";
+	if (failure.empty()) {
+		name.assign(stored);
+		bytes.assign(content);
+	}
+	return failure;
 }
 
 bool ReadBytes(std::string const &path, std::string &bytes) {
@@ -2292,6 +2323,45 @@ world_logic_cache::load_settings MapSettings() {
 
 bool Standalone(package const &header) {
 	return false == header.layers.empty() && std::ranges::none_of(header.layers, there);
+}
+
+bool HoldsRunMark(std::string_view const text) {
+	return holds_run_mark(text);
+}
+
+std::string ReadPackageFile(std::string_view const bytes, PackageFile &result) {
+	package_lines lines;
+	if (auto const failure{parsePackageFile(bytes, lines)}; false == failure.empty())
+		return failure;
+	result = {};
+	headerOf(lines, result.header);
+	result.version = lines.version;
+	result.runs = lines.runs;
+	result.regions = lines.regions;
+	return {};
+}
+
+std::string ReadRegionFile(std::string bytes, RegionFile &result) {
+	std::map<std::size_t, marked_run> runs;
+	std::pair where{result.surroundings, result.region};
+	auto const binary{world_source_binary::IsBinary(bytes)};
+	if (auto const failure{fileRuns(bytes, binary, runs, where)}; false == failure.empty())
+		return failure;
+	result.surroundings = where.first;
+	result.region = where.second;
+	result.runs.clear();
+	for (auto const &[index, marked] : runs)
+		result.runs.emplace_back(index, std::string{marked.layer}, std::string{marked.text});
+	return {};
+}
+
+std::string RegionFileText(std::vector<RegionRun> const &runs) {
+	std::string text;
+	for (auto const &part : runs) {
+		text += mark_line(part.index, part.layer);
+		text += part.text;
+	}
+	return text;
 }
 
 namespace {
