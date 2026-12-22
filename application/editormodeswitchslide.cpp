@@ -519,8 +519,7 @@ void editor_mode::follow_switch_branch(switch_branch const &Branch, std::size_t 
 		design.end_direction = -outward;
 		design.end_grade = -Branch.laid.start_grade;
 	}
-	auto const &corners{record.result.vertices};
-	if (vertices.size() >= 2 && corners.size() == vertices.size() && false == move_corner(corners, Branch.laid, atstart, k, vertices))
+	if (auto const &corners{record.result.vertices}; vertices.size() >= 2 && corners.size() == vertices.size() && false == move_corner(corners, Branch.laid, atstart, k, vertices))
 		return;
 	shape_corner(Branch.laid.vertices.front(), Branch.factor, atstart, vertices[k]);
 	auto const result{alignment::compute(design)};

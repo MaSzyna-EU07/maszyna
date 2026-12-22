@@ -1588,8 +1588,7 @@ bool editor_mode::plan_double_slip(editor_track::straight const &Line, glm::dvec
 	}
 	auto const alongfirst{glm::dot(crossing - plan_of(Line.start), Line.direction)};
 	auto const alongsecond{glm::dot(crossing - plan_of(second.start), second.direction)};
-	auto const available{std::min({alongfirst, Line.length - alongfirst, alongsecond, second.length - alongsecond}) - 0.5};
-	if (false == shape_slip(Line, Shape, angle, available, Plan))
+	if (auto const available{std::min({alongfirst, Line.length - alongfirst, alongsecond, second.length - alongsecond}) - 0.5}; false == shape_slip(Line, Shape, angle, available, Plan))
 		return false;
 	auto const half{Plan.half};
 	auto const heightfirst = [&Line](double const Along) { return Line.start.y + Line.grade * Along; };

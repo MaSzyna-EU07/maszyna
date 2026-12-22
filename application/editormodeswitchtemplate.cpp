@@ -567,8 +567,7 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	auto &first{set.has_value() ? *set->first : Switch};
 	if (first.m_paths.size() < 2 || Shape.twofold() != set.has_value())
 		return false;
-	auto const &main{first.m_paths[0]};
-	if (set.has_value() || false == has_controls(main))
+	if (auto const &main{first.m_paths[0]}; set.has_value() || false == has_controls(main))
 	{
 		if (false == apply_template_straight(first, set, Shape, Flip, Notes))
 			return false;
@@ -764,8 +763,7 @@ void render_all_templates(std::vector<editor_track::switch_template> const &temp
 	if (all)
 	{
 		int rows{0};
-		auto const wholes{whole_groups(templates, Fits, rows)};
-		if (Popup || ImGui::BeginChild("##all", ImVec2(0.0f, list_height(rows, static_cast<int>(wholes.size()))), ImGuiChildFlags_Borders))
+		if (auto const wholes{whole_groups(templates, Fits, rows)}; Popup || ImGui::BeginChild("##all", ImVec2(0.0f, list_height(rows, static_cast<int>(wholes.size()))), ImGuiChildFlags_Borders))
 			render_whole_groups(wholes, templates, Fits, Chosen, picked);
 		if (false == Popup)
 			ImGui::EndChild();
