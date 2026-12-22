@@ -5408,140 +5408,171 @@ void editor_mode::nmt_share_grades()
 	share.commit_moves();
 }
 
+// the model offset by how far the tracks lie from it, lift; kept: the same of the tracks fitted already
+void editor_mode::nmt_auto_offset(double const lift, std::vector<double> &kept)
+{
+	auto &state{m_nmt_state};
+	if (state.unfitted && false == kept.empty())
+	{
+		// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
+		std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
+		auto const offset{-kept[kept.size() / 2]};
+		if (std::abs(offset - state.offset) > 0.05)
+			state.offset = offset;
+		WriteLog(format("Editor: NMT - the tracks fitted already lie on the terrain model offset %+.2f m, kept; the ones not fitted yet lie %+.2f m against it", state.offset, -lift - state.offset), logtype::generic);
+	}
+	else
+	{
+		// the offset of the run before kept where the tracks fitted to it lie within 5 cm of it: they don't creep a centimetre a run
+		auto const offset{std::abs(lift) > 0.05 ? -lift : 0.0};
+		if (std::abs(offset - state.offset) > 0.05)
+			state.offset = offset;
+		WriteLog(format("Editor: NMT - the terrain model offset %+.2f m to the scenery", state.offset), logtype::generic);
+	}
+}
+
+// the tracks the grade lines are to be fitted for lined up, the ones fitted before taken as they are
+void editor_mode::nmt_auto_queue()
+{
+	auto &state{m_nmt_state};
+	// the longest tracks first: the main lines lead, the sidings join them
+	state.left.clear();
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track) && track->eType != tt_Table && false == nmt_stays(*track))
+			state.left.push_back(track);
+	std::ranges::sort(state.left, [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
+	state.tracks = state.left.size();
+	state.split = 0;
+	state.done.clear();
+	// the tracks fitted before are lines fitted already: the new ones run up to them and meet them as they are
+	state.stayed.clear();
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track) && nmt_stays(*track))
+		{
+			state.done.push_back(track);
+			state.stayed.insert(track);
+		}
+	state.laid.clear();
+	state.bridged.clear();
+	state.on_hump.clear();
+	// every path sampled as laid, for the crossings of the lines
+	state.paths.clear();
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && rail(*track))
+			nmt_sample_paths(*track, state.paths);
+}
+
+// the model under the tracks waited for, then the offset told and the grade lines begun
+void editor_mode::nmt_auto_begin()
+{
+	auto &state{m_nmt_state};
+	bool all{true};
+	for (auto const &place : state.probes)
+		all = nmt_ready(glm::dvec2{place.position.x, place.position.z} - glm::dvec2{1.0}, glm::dvec2{place.position.x, place.position.z} + glm::dvec2{1.0}) && all;
+	auto const waiting{m_nmt.waiting()};
+	state.status = format(STR_P("Fetching the terrain model under the tracks: %zu square left", "Fetching the terrain model under the tracks: %zu squares left", waiting), waiting);
+	if (false == all)
+		return;
+	// the scenery stays at its own heights, the terrain model meets it: offset by how far the tracks lie from it, so the lines
+	// fitted one after another meet at heights near their own; the grade lines then follow the model so offset
+	// the places of the tracks fitted already, the last ones, apart
+	std::vector<double> differences;
+	std::vector<double> kept;
+	auto const first_kept{state.probes.size() - std::min(state.probes_kept, state.probes.size())};
+	for (std::size_t i = 0; i < state.probes.size(); ++i)
+		if (double height; m_nmt.height(state.probes[i].position.x, state.probes[i].position.z, height))
+			(i < first_kept ? differences : kept).push_back(height - state.probes[i].crown);
+	if (differences.empty())
+	{
+		state.stage = nmt_state::automatic::idle;
+		state.status = STR("The terrain model has no data under the tracks: is the scenery placed where it is?");
+		return;
+	}
+	std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
+	nmt_auto_offset(differences[differences.size() / 2], kept);
+	state.fitted = true;
+	nmt_join_ends();
+	state.levelled = nmt_level_turntables();
+	nmt_auto_queue();
+	state.stage = nmt_state::automatic::fitting;
+}
+
+// a path of the track leads into one fitted already
+bool editor_mode::nmt_touches(TTrack *Track, std::unordered_set<TTrack const *> const &fitted) const
+{
+	auto const &state{m_nmt_state};
+	for (int path = 0; path < static_cast<int>(Track->m_paths.size()); ++path)
+		for (auto const forward : {true, false})
+		{
+			auto const onward{editor_track::continuations({Track, path, forward})};
+			if (std::any_of(onward.begin(), onward.end(), [&](editor_track::continuation const &Next) { return fitted.contains(Next.span.track); }))
+				return true;
+			if (auto const loose{state.loose.find({Track, path, forward})}; loose != state.loose.end() && fitted.contains(std::get<0>(loose->second)))
+				return true;
+		}
+	return false;
+}
+
+// the next line of tracks fitted; false when the fitting is stopped
+bool editor_mode::nmt_auto_line()
+{
+	auto &state{m_nmt_state};
+	std::unordered_set<TTrack const *> const fitted(state.done.begin(), state.done.end());
+	auto const next{std::ranges::find_if(state.left, [this, &fitted](TTrack *Track) { return nmt_touches(Track, fitted); })};
+	if (next != state.left.end())
+		std::rotate(state.left.begin(), next, next + 1);
+	auto *track{state.left.front()};
+	auto const name{track->name()};
+	auto const known{simulation::Paths.sequence().size()};
+	if (nmt_fit_line(*track, [&fitted](TTrack const *Other) { return fitted.contains(Other); }, false))
+		++state.lines;
+	else
+		++state.refused;
+	// the tracks of the line are done, whether it went or not; so is every path made meanwhile, split off by the grade line or
+	// by the lines following it over the crossovers: the next line over them would lay them again, and split them again
+	std::set<TTrack const *> done{track};
+	state.done.push_back(track);
+	for (auto const &span : m_profile.route.spans)
+		if (done.insert(span.track).second)
+			state.done.push_back(span.track);
+	auto const &sequence{simulation::Paths.sequence()};
+	std::string made;
+	for (auto i{known}; i < sequence.size(); ++i)
+		if (auto *piece{sequence[i]}; piece != nullptr && done.insert(piece).second)
+		{
+			state.done.push_back(piece);
+			if (made.size() < 300)
+				made += ' ' + piece->name();
+		}
+	auto const added{sequence.size() - known};
+	state.split += added;
+	if (added > 20)
+		WriteLog(format("Editor: NMT line %s made %zu paths:%s", name.c_str(), added, made.c_str()), logtype::generic);
+	if (state.split > state.tracks / 2 + 200)
+	{
+		// something lays the same tracks over and over: stopped before it takes all the memory
+		state.left.clear();
+		state.error = format(STR_P("Stopped: the grade lines split off %zu path from %zu tracks, more than they should; Ctrl+Z takes the changes back", "Stopped: the grade lines split off %zu paths from %zu tracks, more than they should; Ctrl+Z takes the changes back", state.split), state.split, state.tracks);
+		WriteLog("Editor: NMT - " + state.error, logtype::generic);
+		return false;
+	}
+	std::erase_if(state.left, [&](TTrack *Track) { return done.contains(Track); });
+	return true;
+}
+
 void editor_mode::nmt_auto_step()
 {
 	auto &state{m_nmt_state};
 	if (state.stage == nmt_state::automatic::fetching)
 	{
-		bool all{true};
-		for (auto const &place : state.probes)
-			all = nmt_ready(glm::dvec2{place.position.x, place.position.z} - glm::dvec2{1.0}, glm::dvec2{place.position.x, place.position.z} + glm::dvec2{1.0}) && all;
-		auto const waiting{m_nmt.waiting()};
-		state.status = format(STR_P("Fetching the terrain model under the tracks: %zu square left", "Fetching the terrain model under the tracks: %zu squares left", waiting), waiting);
-		if (false == all)
-			return;
-		// the scenery stays at its own heights, the terrain model meets it: offset by how far the tracks lie from it, so the lines
-		// fitted one after another meet at heights near their own; the grade lines then follow the model so offset
-		// the places of the tracks fitted already, the last ones, apart
-		std::vector<double> differences;
-		std::vector<double> kept;
-		auto const first_kept{state.probes.size() - std::min(state.probes_kept, state.probes.size())};
-		for (std::size_t i = 0; i < state.probes.size(); ++i)
-			if (double height; m_nmt.height(state.probes[i].position.x, state.probes[i].position.z, height))
-				(i < first_kept ? differences : kept).push_back(height - state.probes[i].crown);
-		if (differences.empty())
-		{
-			state.stage = nmt_state::automatic::idle;
-			state.status = STR("The terrain model has no data under the tracks: is the scenery placed where it is?");
-			return;
-		}
-		std::ranges::nth_element(differences, differences.begin() + differences.size() / 2);
-		auto const lift{differences[differences.size() / 2]};
-		if (state.unfitted && false == kept.empty())
-		{
-			// the tracks fitted already stay where they are, and the model keeps the offset they were fitted to, told by them
-			std::ranges::nth_element(kept, kept.begin() + kept.size() / 2);
-			auto const offset{-kept[kept.size() / 2]};
-			if (std::abs(offset - state.offset) > 0.05)
-				state.offset = offset;
-			WriteLog(format("Editor: NMT - the tracks fitted already lie on the terrain model offset %+.2f m, kept; the ones not fitted yet lie %+.2f m against it", state.offset, -lift - state.offset), logtype::generic);
-		}
-		else
-		{
-			// the offset of the run before kept where the tracks fitted to it lie within 5 cm of it: they don't creep a centimetre a run
-			auto const offset{std::abs(lift) > 0.05 ? -lift : 0.0};
-			if (std::abs(offset - state.offset) > 0.05)
-				state.offset = offset;
-			WriteLog(format("Editor: NMT - the terrain model offset %+.2f m to the scenery", state.offset), logtype::generic);
-		}
-		state.fitted = true;
-		nmt_join_ends();
-		state.levelled = nmt_level_turntables();
-		// the longest tracks first: the main lines lead, the sidings join them
-		state.left.clear();
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && rail(*track) && track->eType != tt_Table && false == nmt_stays(*track))
-				state.left.push_back(track);
-		std::ranges::sort(state.left, [](TTrack *Left, TTrack *Right) { return Left->Length() > Right->Length(); });
-		state.tracks = state.left.size();
-		state.split = 0;
-		state.done.clear();
-		// the tracks fitted before are lines fitted already: the new ones run up to them and meet them as they are
-		state.stayed.clear();
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && rail(*track) && nmt_stays(*track))
-			{
-				state.done.push_back(track);
-				state.stayed.insert(track);
-			}
-		state.laid.clear();
-		state.bridged.clear();
-		state.on_hump.clear();
-		// every path sampled as laid, for the crossings of the lines
-		state.paths.clear();
-		for (auto *track : simulation::Paths.sequence())
-			if (track != nullptr && rail(*track))
-				nmt_sample_paths(*track, state.paths);
-		state.stage = nmt_state::automatic::fitting;
+		nmt_auto_begin();
 		return;
 	}
 	// a few lines a frame: the longest track next to the lines fitted already, so that a line meets the ones it leads into as
 	// it's fitted, not when the lines between them come; the longest of all where none is next to them
 	for (int line = 0; line < 2 && false == state.left.empty(); ++line)
-	{
-		std::unordered_set<TTrack const *> const fitted(state.done.begin(), state.done.end());
-		auto const touches = [&](TTrack *Track) {
-			for (int path = 0; path < static_cast<int>(Track->m_paths.size()); ++path)
-				for (auto const forward : {true, false})
-				{
-					auto const onward{editor_track::continuations({Track, path, forward})};
-					if (std::any_of(onward.begin(), onward.end(), [&](editor_track::continuation const &Next) { return fitted.contains(Next.span.track); }))
-						return true;
-					if (auto const loose{state.loose.find({Track, path, forward})}; loose != state.loose.end() && fitted.contains(std::get<0>(loose->second)))
-						return true;
-				}
-			return false;
-		};
-		auto const next{std::ranges::find_if(state.left, touches)};
-		if (next != state.left.end())
-			std::rotate(state.left.begin(), next, next + 1);
-		auto *track{state.left.front()};
-		auto const name{track->name()};
-		auto const known{simulation::Paths.sequence().size()};
-		if (nmt_fit_line(*track, [&](TTrack const *Other) { return fitted.contains(Other); }, false))
-			++state.lines;
-		else
-			++state.refused;
-		// the tracks of the line are done, whether it went or not; so is every path made meanwhile, split off by the grade line or
-		// by the lines following it over the crossovers: the next line over them would lay them again, and split them again
-		std::set<TTrack const *> done{track};
-		state.done.push_back(track);
-		for (auto const &span : m_profile.route.spans)
-			if (done.insert(span.track).second)
-				state.done.push_back(span.track);
-		auto const &sequence{simulation::Paths.sequence()};
-		std::string made;
-		for (auto i{known}; i < sequence.size(); ++i)
-			if (auto *piece{sequence[i]}; piece != nullptr && done.insert(piece).second)
-			{
-				state.done.push_back(piece);
-				if (made.size() < 300)
-					made += ' ' + piece->name();
-			}
-		auto const added{sequence.size() - known};
-		state.split += added;
-		if (added > 20)
-			WriteLog(format("Editor: NMT line %s made %zu paths:%s", name.c_str(), added, made.c_str()), logtype::generic);
-		if (state.split > state.tracks / 2 + 200)
-		{
-			// something lays the same tracks over and over: stopped before it takes all the memory
-			state.left.clear();
-			state.error = format(STR_P("Stopped: the grade lines split off %zu path from %zu tracks, more than they should; Ctrl+Z takes the changes back", "Stopped: the grade lines split off %zu paths from %zu tracks, more than they should; Ctrl+Z takes the changes back", state.split), state.split, state.tracks);
-			WriteLog("Editor: NMT - " + state.error, logtype::generic);
+		if (false == nmt_auto_line())
 			break;
-		}
-		std::erase_if(state.left, [&](TTrack *Track) { return done.contains(Track); });
-	}
 	state.status = format(STR_C("Terrain model offset %+.2f m to the scenery; grade lines fitted to the terrain: %zu, refused by the checks: %zu, tracks left: %zu"), state.offset, state.lines, state.refused, state.left.size());
 	if (state.departures > 0)
 		state.status += format(STR_P("\n%zu line parts from the terrain model by over 0.5 m: the model or the track is off there, the terrain follows the tracks (the log names it)", "\n%zu lines part from the terrain model by over 0.5 m: the model or the track is off there, the terrain follows the tracks (the log names them)", state.departures), state.departures);
