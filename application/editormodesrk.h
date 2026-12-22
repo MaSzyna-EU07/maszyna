@@ -406,6 +406,14 @@ class srk_tool final : public editor_tool
 	void number_switches();
 	// the station cut at the joints of its track circuits and the circuits named; one step of the history
 	void set_circuits();
+	// parts of set_circuits(): the joints changed by hand, what can't be cut or changed, the cuts, the names and the tracks of the circuits
+	void apply_hand_joints(std::vector<station::joint> &planned) const;
+	bool circuits_allowed(std::vector<station::joint> const &planned);
+	static void cut_joints(std::vector<station::joint> const &planned, std::vector<glm::dvec3> &points, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> &created);
+	static std::vector<std::string> names_held(std::vector<station::circuit> const &circuits, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken);
+	static void name_track(std::string &name, std::string number, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken);
+	static void put_in_circuit(std::vector<TTrack *> const &tracks, std::string const &name, std::unordered_set<TTrack const *> &captured, std::vector<std::pair<TTrack *, editor_track::state>> &before);
+	std::size_t name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> const &created) const;
 	// the track circuits as the tracks have them, for the schematic
 	void survey();
 	// parts of survey(): the circuits by their paths, their marks, the joints between them

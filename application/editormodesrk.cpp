@@ -2854,46 +2854,42 @@ void srk_tool::number_switches()
 		m_status += ", " + format(STR_P("%zu object of the scenery follows them", "%zu objects of the scenery follow them", followed), followed);
 }
 
-void srk_tool::set_circuits()
+// the joints changed by hand: the planned ones taken away left out, the ones put by hand on the plain tracks they stand on
+void srk_tool::apply_hand_joints(std::vector<station::joint> &planned) const
 {
-	begin_status();
-	auto const code{m_record >= 0 ? m_records[m_record].code : std::string{}};
-	if (code.empty())
+	auto const &hand{m_records[m_record]};
+	std::erase_if(planned, [&](station::joint const &Joint) {
+		return std::ranges::any_of(hand.joints_removed, [&](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
+	});
+	for (auto const &point : hand.joints_added)
 	{
-		refuse(STR_C("Give the station its code first: the track circuits are named after it"));
-		return;
+		std::string why;
+		if (auto const joint{hand_joint(point, why)}; joint.has_value() && std::none_of(planned.begin(), planned.end(), [&](station::joint const &Other) { return glm::distance(Other.point, joint->point) < 0.05; }))
+			planned.push_back(*joint);
 	}
-	auto const units{station::numbering(*m_layout, m_reversed)};
-	auto planned{station::joints(*m_layout, units)};
-	// the joints changed by hand: the planned ones taken away left out, the ones put by hand on the plain tracks they stand on
-	{
-		auto const &hand{m_records[m_record]};
-		std::erase_if(planned, [&](station::joint const &Joint) {
-			return std::ranges::any_of(hand.joints_removed, [&](glm::dvec3 const &Point) { return glm::distance(Point, Joint.point) < kJointSnap; });
-		});
-		for (auto const &point : hand.joints_added)
-		{
-			std::string why;
-			if (auto const joint{hand_joint(point, why)}; joint.has_value() && std::none_of(planned.begin(), planned.end(), [&](station::joint const &Other) { return glm::distance(Other.point, joint->point) < 0.05; }))
-				planned.push_back(*joint);
-		}
-	}
+}
+
+// the planned joints can be cut and the tracks of the station changed; false, told why, when not
+bool srk_tool::circuits_allowed(std::vector<station::joint> const &planned)
+{
 	for (auto const &entry : planned)
 		if (std::string reason; entry.track != nullptr && false == editor_track::can_edit_geometry(*entry.track, reason))
 		{
 			refuse(format(STR_C("%s can't be cut: %s"), name_of(*entry.track).c_str(), reason.c_str()));
-			return;
+			return false;
 		}
 	for (auto const &path : m_layout->paths)
 		if (std::string reason; false == path.approach && false == scene::Layers.editable(path.track, &reason))
 		{
 			refuse(format(STR_C("%s can't be changed: %s"), name_of(*path.track).c_str(), reason.c_str()));
-			return;
+			return false;
 		}
-	// the cuts: each track from its end back, so the pieces left to cut stay in the track
-	std::vector<std::pair<TTrack *, editor_track::state>> before;
-	std::vector<TTrack *> created;
-	std::vector<glm::dvec3> points;
+	return true;
+}
+
+// the cuts: each track from its end back, so the pieces left to cut stay in the track
+void srk_tool::cut_joints(std::vector<station::joint> const &planned, std::vector<glm::dvec3> &points, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> &created)
+{
 	std::vector<std::pair<TTrack *, std::vector<glm::dvec3>>> cuts;
 	for (auto const &entry : planned)
 	{
@@ -2914,7 +2910,66 @@ void srk_tool::set_circuits()
 			if (auto *cut{editor_track::split_path(*track, editor_track::nearest_parameter(*track, point))})
 				created.push_back(cut);
 	}
-	// the circuits of the station as cut
+}
+
+// the names of the circuits of the station tracks, empty where they need one, Taken: the ones they keep
+std::vector<std::string> srk_tool::names_held(std::vector<station::circuit> const &circuits, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken)
+{
+	// a station track keeps the name most of it has, given by hand or so far, unless another one has it too; the others take
+	// the numbers left on their side
+	std::vector<std::string> names(circuits.size());
+	std::map<std::string, std::size_t, std::less<>> held;
+	for (std::size_t index = 0; index < circuits.size(); ++index)
+	{
+		auto const &circuit{circuits[index]};
+		if (circuit.unit >= 0)
+			continue;
+		std::map<std::string, std::size_t, std::less<>> counts;
+		for (auto const *track : circuit.tracks)
+			if (track->Isolated.size() == 1 && false == track_of(track->Isolated.front()->asName, stem).empty())
+				++counts[track->Isolated.front()->asName];
+		if (auto const most{std::max_element(counts.begin(), counts.end(), [](auto const &A, auto const &B) { return A.second < B.second; })}; most != counts.end())
+			++held[names[index] = most->first];
+	}
+	for (auto &name : names)
+		if (false == name.empty() && held[name] > 1)
+			name.clear();
+		else if (false == name.empty())
+			taken.insert(name);
+	return names;
+}
+
+// the circuit of a station track named after the number, or the next one free on its side
+void srk_tool::name_track(std::string &name, std::string number, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken)
+{
+	while (taken.count(stem + "it" + number) > 0)
+	{
+		std::size_t digits{0};
+		while (digits < number.size() && std::isdigit(static_cast<unsigned char>(number[digits])))
+			++digits;
+		if (digits == 0)
+			break;
+		number = std::format("{}{}", std::stoi(number.substr(0, digits)) + 2, number.substr(digits));
+	}
+	taken.insert(name = stem + "it" + number);
+}
+
+// the tracks of a circuit put in it alone
+void srk_tool::put_in_circuit(std::vector<TTrack *> const &tracks, std::string const &name, std::unordered_set<TTrack const *> &captured, std::vector<std::pair<TTrack *, editor_track::state>> &before)
+{
+	for (auto *track : tracks)
+	{
+		if (track->Isolated.size() == 1 && track->Isolated.front()->asName == name)
+			continue;
+		if (captured.insert(track).second)
+			before.emplace_back(track, editor_track::capture(*track));
+		editor_track::isolated(*track, {name});
+	}
+}
+
+// the circuits of the station as cut
+std::size_t srk_tool::name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> const &created) const
+{
 	std::size_t count{0};
 	if (auto const found{station::find(*m_anchor)})
 	{
@@ -2924,28 +2979,8 @@ void srk_tool::set_circuits()
 		std::unordered_set<TTrack const *> captured(created.begin(), created.end());
 		for (auto const &[track, state] : before)
 			captured.insert(track);
-		// a station track keeps the name most of it has, given by hand or so far, unless another one has it too; the others take
-		// the numbers left on their side
-		std::vector<std::string> names(circuits.size());
-		std::map<std::string, std::size_t, std::less<>> held;
-		for (std::size_t index = 0; index < circuits.size(); ++index)
-		{
-			auto const &circuit{circuits[index]};
-			if (circuit.unit >= 0)
-				continue;
-			std::map<std::string, std::size_t, std::less<>> counts;
-			for (auto const *track : circuit.tracks)
-				if (track->Isolated.size() == 1 && false == track_of(track->Isolated.front()->asName, stem).empty())
-					++counts[track->Isolated.front()->asName];
-			if (auto const most{std::max_element(counts.begin(), counts.end(), [](auto const &A, auto const &B) { return A.second < B.second; })}; most != counts.end())
-				++held[names[index] = most->first];
-		}
 		std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> taken;
-		for (auto &name : names)
-			if (false == name.empty() && held[name] > 1)
-				name.clear();
-			else if (false == name.empty())
-				taken.insert(name);
+		auto names{names_held(circuits, stem, taken)};
 		for (std::size_t index = 0; index < circuits.size(); ++index)
 		{
 			auto const &circuit{circuits[index]};
@@ -2953,30 +2988,35 @@ void srk_tool::set_circuits()
 			if (circuit.unit >= 0)
 				name = stem + "iz" + unit_number(units[circuit.unit], stem, circuit.unit);
 			else if (name.empty())
-			{
-				auto number{numbers[index]};
-				while (taken.count(stem + "it" + number) > 0)
-				{
-					std::size_t digits{0};
-					while (digits < number.size() && std::isdigit(static_cast<unsigned char>(number[digits])))
-						++digits;
-					if (digits == 0)
-						break;
-					number = std::format("{}{}", std::stoi(number.substr(0, digits)) + 2, number.substr(digits));
-				}
-				taken.insert(name = stem + "it" + number);
-			}
-			for (auto *track : circuit.tracks)
-			{
-				if (track->Isolated.size() == 1 && track->Isolated.front()->asName == name)
-					continue;
-				if (captured.insert(track).second)
-					before.emplace_back(track, editor_track::capture(*track));
-				editor_track::isolated(*track, {name});
-			}
+				name_track(name, numbers[index], stem, taken);
+			put_in_circuit(circuit.tracks, name, captured, before);
 		}
 		count = circuits.size();
 	}
+	return count;
+}
+
+void srk_tool::set_circuits()
+{
+	begin_status();
+	auto const code{m_record >= 0 ? m_records[m_record].code : std::string{}};
+	if (code.empty())
+	{
+		refuse(STR_C("Give the station its code first: the track circuits are named after it"));
+		return;
+	}
+	auto const units{station::numbering(*m_layout, m_reversed)};
+	auto planned{station::joints(*m_layout, units)};
+	apply_hand_joints(planned);
+	if (false == circuits_allowed(planned))
+		return;
+	// the cuts: each track from its end back, so the pieces left to cut stay in the track
+	std::vector<std::pair<TTrack *, editor_track::state>> before;
+	std::vector<TTrack *> created;
+	std::vector<glm::dvec3> points;
+	cut_joints(planned, points, before, created);
+	// the circuits of the station as cut
+	auto const count{name_circuits(units, points, code, before, created)};
 	if (before.empty() && created.empty())
 	{
 		m_status = STR_C("The track circuits are set already");
