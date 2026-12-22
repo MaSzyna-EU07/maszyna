@@ -109,10 +109,10 @@ definition chart_wagon(double const Mass, double const Turning) {
 	    .set("Dimensions", "Rb", wagonRb);
 }
 
-// the BR 285 with wagons of the charts' resistance behind it, Tonnes of them in wagons of 80 t at most
-void make_train(test::consist &Train, double const Tonnes, double const Turning) {
+// the BR 285 with wagons of the charts' resistance behind it, Tonnes of them in wagons of WagonTonnes at most
+void make_train(test::consist &Train, double const Tonnes, double const Turning, double const WagonTonnes) {
 	Train.add(definition::source(br285_fiz), 1);
-	auto const wagons{static_cast<int>(std::ceil(Tonnes / 80.0))};
+	auto const wagons{static_cast<int>(std::ceil(Tonnes / WagonTonnes))};
 	for (int i = 0; i < wagons; ++i) {
 		// the brake pipe of each held full, as that of a train long since charged
 		Train.add(chart_wagon(1000.0 * Tonnes / wagons, Turning)).hold_brake_pipe(5.0);
@@ -814,7 +814,9 @@ TEST_CASE("br285: balancing speeds") {
 	air_temperature const air{20.f};
 	for (auto const &each : charts) {
 		test::consist train;
-		make_train(train, each.tonnes, 0.0);
+		// a few wagons of 1000 t: the resistance goes by the weight, so they keep the speed that many of 80 t do, in a
+		// fraction of the steps
+		make_train(train, each.tonnes, 0.0, 1000.0);
 		auto const driven{test::driving(train)};
 		// a track going up has its gradient under 0
 		test::track const track{0.15, -each.gradient / 1000.0};
@@ -851,7 +853,7 @@ TEST_CASE("br285: balancing speeds on a gradient with wagons whose wheelsets cou
 	air_temperature const air{20.f};
 	for (auto const &each : charts) {
 		test::consist train;
-		make_train(train, each.tonnes, 0.04);
+		make_train(train, each.tonnes, 0.04, 1000.0);
 		auto const driven{test::driving(train)};
 		test::track const track{0.15, -each.gradient / 1000.0};
 		make_train_ready(train, driven, track);
@@ -888,7 +890,8 @@ train_start start_train(test::track const &Track) {
 	constexpr std::array<double, 4> speeds{40.0, 60.0, 80.0, 100.0};
 	air_temperature const air{20.f};
 	test::consist train;
-	make_train(train, 1000.0, 0.04);
+	// wagons of 80 t: the times of the start are held with these (with one wagon of 1000 t it reaches 40 km/h 3 s later)
+	make_train(train, 1000.0, 0.04, 80.0);
 	auto const driven{test::driving(train)};
 	make_train_ready(train, driven, Track);
 	full_effort(driven);
