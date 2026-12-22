@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/br285/enginecooling.h"
 
 #include "physics/components/fizvalues.h"
+#include "physics/components/heatexchange.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 
@@ -23,45 +24,11 @@ namespace physics::br285
 namespace
 {
 
-constexpr double waterHeat{4190.0}; // [J/(kg K)]
-constexpr double oilHeat{2000.0}; // [J/(kg K)]
-constexpr double airHeat{1.15 * 1005.0}; // of a cubic metre [J/(m3 K)]
-
-// the effectiveness of a cross flow exchanger, both fluids unmixed
-double crossFlow(double const Ntu, double const Ratio)
-{
-	if (Ntu <= 0.0)
-	{
-		return 0.0;
-	}
-	return 1.0 - std::exp(std::pow(Ntu, 0.22) / std::max(Ratio, 1e-6) * (std::exp(-Ratio * std::pow(Ntu, 0.78)) - 1.0));
-}
-
-// the effectiveness of a counter flow exchanger
-double counterFlow(double const Ntu, double const Ratio)
-{
-	if (Ratio >= 0.999)
-	{
-		return Ntu / (1.0 + Ntu);
-	}
-	auto const e{std::exp(-Ntu * (1.0 - Ratio))};
-	return (1.0 - e) / (1.0 - Ratio * e);
-}
-
-// the heat a radiator gives the air [W]: its conductance and the air through it as the shutters are, the water by its
-// pump, from the water at the temperature
-double radiatorHeat(double const Conductance, double const Water, bool const Open, double const AirCapacity, double const WaterCapacity, double const Ambient)
-{
-	auto const airSide{AirCapacity * (Open ? 1.0 : 0.08)};
-	auto const least{std::min(airSide, WaterCapacity)};
-	if (least <= 0.0 || Conductance <= 0.0)
-	{
-		// no air through it (the fan stopped, NaturalFlow=0, the vehicle standing) or no radiator: it gives no heat
-		return 0.0;
-	}
-	auto const most{std::max(airSide, WaterCapacity)};
-	return crossFlow(Conductance * (Open ? 1.0 : 0.15) / least, least / most) * least * (Water - Ambient);
-}
+using heatexchange::airHeat;
+using heatexchange::CounterFlow;
+using heatexchange::oilHeat;
+using heatexchange::RadiatorHeat;
+using heatexchange::waterHeat;
 
 } // namespace
 
@@ -142,13 +109,13 @@ void EngineCooling::Update(Inputs const &In)
 	// with a block of its own the metal loses the heat to the engine room, else the water with the metal in it
 	auto const hasBlock{c.blockCapacity > 0.0};
 	auto const metal{hasBlock ? block : engineWater};
-	auto const toEngineRadiator{radiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity * thermostat, In.ambient) +
+	auto const toEngineRadiator{RadiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity * thermostat, In.ambient) +
 	                            (hasBlock ? 0.0 : c.engineLoss * (engineWater - In.ambient))};
-	auto const toOilRadiator{radiatorHeat(c.oilRadiator, oilWater, oilShutters, airCapacity, waterCapacity, In.ambient)};
+	auto const toOilRadiator{RadiatorHeat(c.oilRadiator, oilWater, oilShutters, airCapacity, waterCapacity, In.ambient)};
 	auto const oilCapacityFlow{c.oilFlow * pumps * oilHeat};
 	auto const least{std::min(waterCapacity, oilCapacityFlow)};
 	auto const most{std::max(waterCapacity, oilCapacityFlow)};
-	auto const toExchanger{least > 0.0 ? counterFlow(c.exchanger / least, least / most) * least * (oil - oilWater) : 0.0};
+	auto const toExchanger{least > 0.0 ? CounterFlow(c.exchanger / least, least / most) * least * (oil - oilWater) : 0.0};
 	auto const toOil{c.blockOilConductance * (metal - oil)};
 	auto const toBlock{hasBlock ? c.blockConductance * (engineWater - block) : 0.0};
 	// the heat of the fuel the engine doesn't turn into work
