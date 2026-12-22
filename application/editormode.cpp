@@ -8239,7 +8239,7 @@ bool editor_mode::gizmo_shown() const
 	return ui()->mode() == nodebank_panel::TRACK ? m_track_gizmo_on : m_gizmo_enabled;
 }
 
-void editor_mode::render_gizmo_options()
+void editor_mode::render_ortho_options()
 {
     if (ImGui::Button(Global.EditorOrtho ? ui::with_key(STR_C("3D view"), editor_commands::command::top_view) : ui::with_key(STR_C("Top view, orthographic"), editor_commands::command::top_view)))
         toggle_ortho();
@@ -8255,6 +8255,47 @@ void editor_mode::render_gizmo_options()
         ImGui::SameLine();
         render_top_tracks_choice(true);
     }
+}
+
+void editor_mode::render_gizmo_settings()
+{
+    if (m_gizmo_op != gizmo_operation::scale) // ImGuizmo always scales in local space
+    {
+        ImGui::Checkbox(ui::with_key(STR_C("Local space"), editor_commands::command::gizmo_local), &m_gizmo_local);
+        item_tooltip("The axes of the gizmo along the model turned, or along the axes of the world.");
+    }
+    if (m_gizmo_op == gizmo_operation::translate)
+    {
+        ImGui::SetNextItemWidth(120.0f);
+        ImGui::InputFloat(STR_C("Snap (hold Ctrl)"), &m_gizmo_snap);
+        item_tooltip("While Ctrl is held the gizmo moves the selection in steps of this many metres; 0 moves it freely");
+        if (m_gizmo_snap < 0.0f)
+            m_gizmo_snap = 0.0f;
+    }
+}
+
+void editor_mode::render_gizmo_target() const
+{
+    if (m_instance == 0)
+    {
+        if (!m_node && ui()->mode() != nodebank_panel::TRACK)
+            ImGui::TextDisabled("%s", STR_C("No node selected"));
+        return;
+    }
+    auto const located = editor_includes::parameter_with_role(m_include.info, "pos.x") != 0 || editor_includes::parameter_with_role(m_include.info, "pos.y") != 0 ||
+                         editor_includes::parameter_with_role(m_include.info, "pos.z") != 0;
+    if (false == located)
+    {
+        ImGui::TextDisabled("%s", STR_C("Include selected, no position parameters described"));
+        return;
+    }
+    ImGui::TextDisabled("%s", false == m_include.placement ? STR_C("Include selected, no gizmo under rotate or scale") :
+                                                             STR_C("Include selected, axes as its template allows"));
+}
+
+void editor_mode::render_gizmo_options()
+{
+    render_ortho_options();
     if (ui()->mode() == nodebank_panel::TRACK && m_track_tab != track_tab::path && m_track_tab != track_tab::turnout && m_track_tab != track_tab::turntable && m_track_tab != track_tab::signals &&
         m_track_tab != track_tab::lineside)
         return;
@@ -8278,29 +8319,8 @@ void editor_mode::render_gizmo_options()
         return;
     }
 
-    if (m_gizmo_op != gizmo_operation::scale) // ImGuizmo always scales in local space
-    {
-        ImGui::Checkbox(ui::with_key(STR_C("Local space"), editor_commands::command::gizmo_local), &m_gizmo_local);
-        item_tooltip("The axes of the gizmo along the model turned, or along the axes of the world.");
-    }
-    if (m_gizmo_op == gizmo_operation::translate)
-    {
-        ImGui::SetNextItemWidth(120.0f);
-        ImGui::InputFloat(STR_C("Snap (hold Ctrl)"), &m_gizmo_snap);
-        item_tooltip("While Ctrl is held the gizmo moves the selection in steps of this many metres; 0 moves it freely");
-        if (m_gizmo_snap < 0.0f)
-            m_gizmo_snap = 0.0f;
-    }
-    if (m_instance != 0)
-    {
-        auto const located = editor_includes::parameter_with_role(m_include.info, "pos.x") != 0 || editor_includes::parameter_with_role(m_include.info, "pos.y") != 0 ||
-                             editor_includes::parameter_with_role(m_include.info, "pos.z") != 0;
-        ImGui::TextDisabled("%s", false == located             ? STR_C("Include selected, no position parameters described") :
-                                  false == m_include.placement ? STR_C("Include selected, no gizmo under rotate or scale") :
-                                                                 STR_C("Include selected, axes as its template allows"));
-    }
-    else if (!m_node && ui()->mode() != nodebank_panel::TRACK)
-        ImGui::TextDisabled("%s", STR_C("No node selected"));
+    render_gizmo_settings();
+    render_gizmo_target();
 }
 
 void editor_mode::render_gizmo()
