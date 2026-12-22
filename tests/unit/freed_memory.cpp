@@ -42,7 +42,7 @@ void *operator new(std::size_t const Size) {
 	}
 }
 
-void operator delete(void *Block) noexcept {
+void operator delete(void *Block) noexcept { // NOSONAR(cpp:S1265) the sized one is right below
 	std::free(Block);
 }
 
