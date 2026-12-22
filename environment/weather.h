@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "environment/liveweather.h"
 #include "environment/railsurface.h"
 #include "environment/snowcover.h"
+#include "environment/waterfog.h"
 #include "environment/waterice.h"
 
 class cParser;
@@ -239,6 +240,15 @@ class world_weather
 	{
 		return m_water;
 	}
+	// the fog over the water of the scenery and in its valleys, apart from the fog of the weather
+	water_fog const &water_fog_state() const
+	{
+		return m_waterfog;
+	}
+	water_fog &water_fog_state()
+	{
+		return m_waterfog;
+	}
 	// the mean wind at the ground the weather describes, world x and z of where it blows to, m/s; without a described wind the one
 	// the clouds go with, slowed down as it is near the ground
 	glm::vec2 ground_wind() const;
@@ -284,6 +294,8 @@ class world_weather
 	// the ice the days given left (the live weather has the ones before today at the place); none of them: the ice left as it is
 	void settle_water(std::span<water_ice::day const> const Days);
 	void update_water(double const Deltatime, snow_weather const &Weather);
+	// the air the fog over the water goes by
+	water_fog::air water_air() const;
 	// the live weather: a fetch started when it's due, a report taken in when it comes (weather.mode live)
 	void update_live(glm::dvec3 const &Camera, bool Running);
 	// where the live weather is fetched for: the vehicle driven, else the camera, on a scenery laid on the map; nullopt off it
@@ -305,6 +317,7 @@ class world_weather
 	rail_surface m_rails;
 	water_ice m_water;
 	int m_wateryearday{0}; // the day of the year the ice was last moved on at, 0: not yet
+	water_fog m_waterfog;
 	live_weather m_live;
 	live_weather::schedule m_liveschedule; // when the next fetch is due, by the real time
 	bool m_liveapplied{false}; // the first report came and was applied with the snow it gives

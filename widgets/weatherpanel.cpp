@@ -169,6 +169,7 @@ bool ui::weather_controls(world_weather &Weather)
 	}
 	snow_controls(Weather.snow(), Weather.ground_wind());
 	ice_controls(Weather.water());
+	water_fog_readout(Weather.water_fog_state());
 	return changed;
 }
 
@@ -218,4 +219,17 @@ void ui::ice_controls(water_ice &Water)
 	ImGui::Text("still %.1f cm, water %.1f C; slowly flowing %.1f cm, %.1f C; fast flowing %.1f cm, %.1f C", still.thickness * 100.f, still.temperature, slow.thickness * 100.f,
 	            slow.temperature, fast.thickness * 100.f, fast.temperature);
 	ImGui::Text("slush %.0f%% / %.0f%% / %.0f%%; water on the ice %.0f%%", still.slush * 100.f, slow.slush * 100.f, fast.slush * 100.f, still.melt * 100.f);
+}
+
+void ui::water_fog_readout(water_fog const &Fog)
+{
+	ImGui::Separator();
+	ImGui::TextUnformatted("fog over the water");
+	auto const still{Fog.steam(water_ice::water_kind::still)};
+	auto const slow{Fog.steam(water_ice::water_kind::slow)};
+	auto const fast{Fog.steam(water_ice::water_kind::fast)};
+	ImGui::Text("steam fog %.0f%% / %.0f%% / %.0f%% (still, slowly flowing, fast flowing); on flowing water %.1f m deep, %.0f m seen", still.strength * 100.f, slow.strength * 100.f,
+	            fast.strength * 100.f, slow.thickness, slow.visibility);
+	auto const valley{Fog.radiation()};
+	ImGui::Text("fog of the valleys %.0f%%, %.0f m deep, %.0f m seen", valley.strength * 100.f, valley.thickness, valley.visibility);
 }

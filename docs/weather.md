@@ -273,6 +273,23 @@ machine: it changes nothing in the simulation.
 A test run (`--test`) turns the same settings off, so the `eu07.ini` of whoever runs a scenario test doesn't decide its result:
 the live weather would put the date and the clock of the system in place of the scenario's, a random preset would change the run,
 the weather in the physics the braking and the adhesion the test checks.
+## Fog over the water
+
+Apart from the fog of the weather, the simulation keeps the fog which rises over the rivers, the ponds and the lakes
+(`environment/waterfog.h`), from the air of the weather and the temperature of the water (`environment/waterice.h`: the water
+follows the air of the days before, a pond over about two days, a river over about five). Nothing draws it yet and nothing in
+the vehicles or the drivers reads it; the **Weather** window shows it.
+
+- The steam fog comes over water warmer than the air, where the air saturated at the water, mixed with the colder air over it,
+  holds more vapour than it can: over any warmer water in saturated air, and in drier air only over water warm enough (about
+  4.5 degrees warmer than air of 2 degrees at a humidity of 95%, 6 at 90%, 8.5 at 80%, 10 at 70%). It is the fog of the autumn
+  dawns over a river still warm, and of a frost coming over open water. A strong wind leaves less of it, the ice none.
+- The fog of the valleys comes in a clear night with little wind (up to about 2.5 m/s, none of it left at 5 m/s), as the air cools
+  past the dew point it had, and goes with the wind, under the clouds, in the rain and as the day warms the air up. It needs the
+  moisture of the air described (a dew point, a humidity, a report with one, the climate, the live weather): without it the air
+  is never taken past its dew point, and only a mist comes.
+
+The numbers of the two fogs (how thick, how deep, how fast they come and go) are starting values.
 
 ## Changing the weather while the simulation runs
 

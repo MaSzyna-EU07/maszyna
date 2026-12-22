@@ -1262,6 +1262,7 @@ void world_weather::reset()
 	m_rails.reset();
 	m_water.reset();
 	m_wateryearday = 0;
+	m_waterfog.reset();
 	m_live.reset();
 	m_liveschedule.reset();
 	m_liveapplied = false;
@@ -1377,6 +1378,8 @@ void world_weather::init()
 	// the ice the winter so far left on the water, unless the description says what there is
 	settle_water();
 	apply_ice();
+	// and the fog the air of the start makes over the water
+	m_waterfog.settle(water_air(), m_water);
 	WriteLog("Weather: " + to_metar(m_current) + (m_scenery ? " (described)" : " (from the overcast and the fog range)"));
 }
 
@@ -1690,6 +1693,9 @@ void world_weather::settle_water()
 	std::ranges::transform(station.months, months.begin(), [](climate::month const &Month) { return water_ice::day{Month.temperature_min, Month.temperature_max}; });
 	m_wateryearday = simulation::Time.year_day();
 	auto days{water_ice::season_days(months, m_wateryearday)};
+	// the warm months leave no ice, but the water is as warm as their last weeks made it
+	if (days.empty())
+		days = water_ice::last_days(months, m_wateryearday);
 	// the last days were as today is: a frost colder than the normals, a thaw milder
 	auto today{water_ice::day{Global.AirTemperature, Global.AirTemperature}};
 	if (m_current.temperature_min && m_current.temperature_max)
@@ -1720,6 +1726,20 @@ void world_weather::update_water(double const Deltatime, snow_weather const &Wea
 	}
 	m_water.time_scale = m_snow.time_scale;
 	m_water.update(Deltatime, Weather, rails_daylight());
+	m_waterfog.time_scale = m_snow.time_scale;
+	m_waterfog.update(Deltatime, water_air(), m_water);
+}
+
+water_fog::air world_weather::water_air() const
+{
+	water_fog::air air;
+	air.temperature = Global.AirTemperature;
+	// the dew point the weather describes, though the night cooled the air past it; without one the likely one of the weather
+	air.dew_point = m_current.dew_point.value_or(dew_point());
+	air.wind = glm::length(m_surfacewind);
+	air.cloudiness = std::clamp(m_current.overcast(), 0.f, 1.f);
+	air.precipitation = std::clamp(Global.Overcast - 1.f, 0.f, 1.f);
+	return air;
 }
 
 std::optional<glm::dvec2> world_weather::live_place(glm::dvec3 const &Camera)

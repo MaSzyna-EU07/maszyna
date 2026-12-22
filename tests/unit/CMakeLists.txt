@@ -55,6 +55,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/environment/railsurface.cpp"
 	# and the ice on the water, as the frost of the weeks before makes it
 	"${CMAKE_SOURCE_DIR}/environment/waterice.cpp"
+	# and the fog over the water, as the air and the water make it
+	"${CMAKE_SOURCE_DIR}/environment/waterfog.cpp"
 	# the scenarios as the built-in launcher reads them, beside their index (test_scenario_index.cpp)
 	"${CMAKE_SOURCE_DIR}/launcher/scenery_scanner.cpp"
 	# the answer of the live weather read into a report
