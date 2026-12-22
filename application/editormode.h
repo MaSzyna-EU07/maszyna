@@ -516,8 +516,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		static int constexpr grade_line_steep{-2};
 		static int constexpr grade_line_off{-3}; // taken off a grade line by hand, stays on its own when the lines are worked out again
 		static int constexpr grade_line_off_number{-10}; // this and below: taken off the grade line of this number less this
-		std::map<std::string, int> grade_lines; // of each track the number of the grade line it shares, or one of those above
-		std::set<std::string> grade_lines_hand; // the tracks put on their grade line by hand: they stay on it when the lines are worked out again
+		std::map<std::string, int, std::less<>> grade_lines; // of each track the number of the grade line it shares, or one of those above
+		std::set<std::string, std::less<>> grade_lines_hand; // the tracks put on their grade line by hand: they stay on it when the lines are worked out again
 		bool grade_lines_loaded{false};
 		bool grade_lines_dirty{false}; // the edits of the tracks carried their lines on: stored once, with the next frame
 		std::unordered_map<TTrack const *, std::string> grade_line_keys; // of the tracks changed, the key each had last, to carry its line on to the next

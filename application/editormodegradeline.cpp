@@ -613,8 +613,8 @@ struct editor_mode::grade_line_carrier
 	bool take_between(TTrack *&track);
 
 	nmt_state &state;
-	std::map<std::string, int> &lines;
-	std::set<std::string> &hand;
+	std::map<std::string, int, std::less<>> &lines;
+	std::set<std::string, std::less<>> &hand;
 	bool changed{false};
 	std::vector<TTrack *> fresh; // the tracks never changed before, null once they have their line
 };
