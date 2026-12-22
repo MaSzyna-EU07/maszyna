@@ -2460,8 +2460,8 @@ void scene_walk::Render_text(TSubModel *Submodel)
 	for (auto *p : Submodel->text_letters(*TSubModel::pasText))
 	{
 		Render(p);
-		if (p->fMatrix)
-			::glMultMatrixf(p->fMatrix->readArray()); // move on to the place of the next character
+		if (p->iFlags & 0x8000)
+			::glMultMatrixf(glm::value_ptr(p->fMatrix)); // move on to the place of the next character
 	}
 	::glPopMatrix();
 }
@@ -2546,8 +2546,8 @@ void scene_walk::Render(TSubModel *Submodel)
 		if (Submodel->iFlags & 0xC000)
 		{
 			::glPushMatrix();
-			if (Submodel->fMatrix)
-				::glMultMatrixf(Submodel->fMatrix->readArray());
+			if (Submodel->iFlags & 0x8000)
+				::glMultMatrixf(glm::value_ptr(Submodel->fMatrix));
 			if (Submodel->b_aAnim != TAnimType::at_None)
 			{
 				Submodel->RaAnimation(Submodel->b_aAnim);
@@ -3717,8 +3717,8 @@ void scene_walk::Render_Alpha_text(TSubModel *Submodel)
 	for (auto *p : Submodel->text_letters(*TSubModel::pasText))
 	{ // translucent only, for the time being
 		Render_Alpha(p);
-		if (p->fMatrix)
-			::glMultMatrixf(p->fMatrix->readArray()); // move on to the place of the next character
+		if (p->iFlags & 0x8000)
+			::glMultMatrixf(glm::value_ptr(p->fMatrix)); // move on to the place of the next character
 	}
 }
 
@@ -3732,8 +3732,8 @@ void scene_walk::Render_Alpha(TSubModel *Submodel)
 		if (Submodel->iFlags & 0xC000)
 		{
 			::glPushMatrix();
-			if (Submodel->fMatrix)
-				::glMultMatrixf(Submodel->fMatrix->readArray());
+			if (Submodel->iFlags & 0x8000)
+				::glMultMatrixf(glm::value_ptr(Submodel->fMatrix));
 			if (Submodel->b_aAnim != TAnimType::at_None)
 			{
 				Submodel->RaAnimation(Submodel->b_aAnim);

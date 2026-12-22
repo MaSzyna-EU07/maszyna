@@ -49,9 +49,7 @@ void part_poses::Apply()
 	std::scoped_lock const held{lock};
 	for (auto const &posed : entries)
 	{
-		auto const *matrix{posed.part->GetMatrix()};
-		glm::mat4 const own{matrix != nullptr ? glm::make_mat4(matrix->readArray()) : glm::mat4{1.f}};
-		posed.part->SetClipTransform(own * posed.pose);
+		posed.part->SetClipTransform(posed.part->fMatrix * posed.pose);
 	}
 	// a part at rest stays there, with nothing more set on it, till its own animation sets it again
 	std::erase_if(entries, [](entry const &Posed) { return Posed.pose == glm::mat4{1.f}; });

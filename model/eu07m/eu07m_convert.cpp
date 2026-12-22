@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <tuple>
 #include <unordered_map>
+#include <glm/gtx/component_wise.hpp>
 
 namespace eu07m {
 
@@ -134,12 +135,12 @@ void converter::node(TSubModel &Submodel, std::int32_t const Parent) {
 }
 
 void converter::transform(TSubModel const &Submodel, std::uint32_t const Node) {
-	auto const *matrix{Submodel.GetMatrix()};
-	if (matrix == nullptr) {
+	if (!(Submodel.iFlags & 0x8000))
+	{
 		m_model.nodes[Node].flags |= node_flags::no_transform;
 		return;
 	}
-	auto const transform{glm::make_mat4(matrix->readArray())};
+	auto const transform{Submodel.fMatrix};
 	if (set_transform(m_model.nodes[Node], transform))
 		return;
 	m_model.nodes[Node].flags |= node_flags::matrix;
@@ -409,11 +410,14 @@ void model_diff::fields(TSubModel const &Left, TSubModel const &Right) {
 	check(Left, "colours", std::tie(Left.f4Ambient, Left.f4Diffuse, Left.f4Specular, Left.f4Emision), std::tie(Right.f4Ambient, Right.f4Diffuse, Right.f4Specular, Right.f4Emision));
 	check(Left, "ranges", std::tie(Left.fSquareMinDist, Left.fSquareMaxDist), std::tie(Right.fSquareMinDist, Right.fSquareMaxDist));
 	check(Left, "normalisation", Left.m_normalizenormals, Right.m_normalizenormals);
-	check(Left, "matrix present", Left.GetMatrix() == nullptr, Right.GetMatrix() == nullptr);
-	if (Left.GetMatrix() != nullptr && Right.GetMatrix() != nullptr) {
-		for (int idx = 0; idx < 16; ++idx)
-			matrix = std::max(matrix, std::abs(Left.GetMatrix()->e[idx] - Right.GetMatrix()->e[idx]));
-	}
+	check(Left, "matrix present", !(Left.iFlags & 0x8000), !(Right.iFlags & 0x8000));
+	matrix = glm::compMax(glm::max(
+		glm::abs(Left.fMatrix[0] - Right.fMatrix[0]),
+	    glm::max(
+			glm::abs(Left.fMatrix[1] - Right.fMatrix[1]),
+			glm::max(glm::abs(Left.fMatrix[2] - Right.fMatrix[2]), glm::abs(Left.fMatrix[3] - Right.fMatrix[3]))
+		)
+	));
 	if (Left.eType == TP_FREESPOTLIGHT)
 		light(Left, Right);
 	geometry(Left, Right);

@@ -28,6 +28,8 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "simulation/simulationtime.h"
 #include "world/mtable.h"
 #include "scene/sn_utils.h"
+#include "utilities/serialize.h"
+#include "utilities/glmHelpers.h"
 #include "utilities/wholefile.h"
 
 #include <bit>
@@ -74,7 +76,6 @@ TSubModel::~TSubModel()
 	{ // wczytany z pliku tekstowego musi sam posprzątać
 		SafeDelete(Next);
 		SafeDelete(Child);
-		delete fMatrix; // własny transform trzeba usunąć (zawsze jeden)
 	}
 };
 
@@ -250,12 +251,12 @@ inline void readColor(cParser &parser, glm::vec4 &color)
 	color /= 255.0f;
 };
 
-inline void readMatrix(cParser &parser, float4x4 &matrix)
+inline void readMatrix(cParser &parser, glm::mat4 &matrix)
 { // Ra: wczytanie transforma
 	parser.getTokens(16, false);
-	for (int x = 0; x <= 3; ++x) // wiersze
-		for (int y = 0; y <= 3; ++y) // kolumny
-			parser >> matrix(x)[y];
+	for (int x = 0; x <= 3; ++x) // kolumny
+		for (int y = 0; y <= 3; ++y) // wiersze
+			parser >> matrix[x][y];
 };
 
 // flags of the optional parameters of a light point in its submodel record of an e3d file, after its radius
@@ -539,16 +540,15 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	fSquareMinDist *= fSquareMinDist;
 
 	// transformation matrix
-	fMatrix = new float4x4();
-	readMatrix(parser, *fMatrix); // wczytanie transform
+	fMatrix =glm::mat4();
+	readMatrix(parser, fMatrix); // wczytanie transform
 	if (Parent != nullptr)
 		transformscalestack = Parent->transformscalestack;
-	if (!fMatrix->IdentityIs())
+	if (fMatrix != glm::mat4(1.0f))
 	{
 		iFlags |= 0x8000; // transform niejedynkowy - trzeba go przechować
 		// check the scaling
-		auto const matrix = glm::make_mat4(fMatrix->readArray());
-		glm::vec3 const scale{glm::length(glm::vec3(glm::column(matrix, 0))), glm::length(glm::vec3(glm::column(matrix, 1))), glm::length(glm::vec3(glm::column(matrix, 2)))};
+		glm::vec3 const scale{glm::length(glm::vec3(fMatrix[0])), glm::length(glm::vec3(fMatrix[1])), glm::length(glm::vec3(fMatrix[2]))};
 		if (std::abs(scale.x - 1.0f) > 0.01 || std::abs(scale.y - 1.0f) > 0.01 || std::abs(scale.z - 1.0f) > 0.01)
 		{
 			ErrorLog("Bad model: transformation matrix for sub-model \"" + pName + "\" imposes geometry scaling (factors: " + to_string(scale) + ")", logtype::model);
@@ -791,15 +791,9 @@ void TSubModel::InitialRotate(bool doit)
 		if (doit)
 		{
 			// obrót lewostronny
-			if (!fMatrix)
-			{
-				// macierzy może nie być w dodanym "bananie"
-				fMatrix = new float4x4(); // tworzy macierz o przypadkowej zawartości
-				fMatrix->Identity(); // a zaczynamy obracanie od jednostkowej
-			}
 			iFlags |= 0x8000; // po obróceniu będzie raczej niejedynkowy matrix
-			fMatrix->InitialRotate(); // zmiana znaku X oraz zamiana Y i Z
-			if (fMatrix->IdentityIs())
+			InitialRotateMatrix(fMatrix); // zmiana znaku X oraz zamiana Y i Z
+			if (fMatrix == glm::mat4(1.0f))
 				iFlags &= ~0x8000; // jednak jednostkowa po obróceniu
 		}
 		if (Child)
@@ -813,28 +807,25 @@ void TSubModel::InitialRotate(bool doit)
 			if ((iFlags & 0xC000) == 0x8000 // o ile nie ma animacji
 			    && false == is_emitter()) // don't optimize smoke emitter attachment points
 			{ // jak nie ma potomnych, można wymnożyć przez transform i wyjedynkować go
-				float4x4 *mat = GetMatrix(); // transform submodelu
 				if (false == Vertices.empty())
 				{
 					for (auto &vertex : Vertices)
 					{
-						vertex.position = *mat * vertex.position;
+						vertex.position = glm::vec3(fMatrix * glm::vec4(vertex.position, 1.0f));
 					}
 					// zerujemy przesunięcie przed obracaniem normalnych
-					(*mat)(3)[2] = 0.0;
-					(*mat)(3)[1] = (*mat)(3)[2];
-					(*mat)(3)[0] = (*mat)(3)[1];
+					fMatrix[3][0] = fMatrix[3][1] = fMatrix[3][2] = 0.0f;
 					if (eType != TP_STARS)
 					{
 						// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
 						for (auto &vertex : Vertices)
 						{
-							vertex.normal = *mat * vertex.normal;
-							vertex.tangent.xyz = *mat * vertex.tangent.xyz;
+							vertex.normal = glm::vec3(fMatrix * glm::vec4(vertex.normal, 0.0f));
+							vertex.tangent.xyz = glm::vec3(fMatrix * glm::vec4(vertex.tangent.xyz, 0.0f));
 						}
 					}
 				}
-				mat->Identity(); // jedynkowanie transformu po przeliczeniu wierzchołków
+				fMatrix = glm::mat4(1.0f); // jedynkowanie transformu po przeliczeniu wierzchołków
 				iFlags &= ~0x8000; // transform jedynkowy
 			}
 		}
@@ -1083,7 +1074,7 @@ uint32_t TSubModel::FlagsCheck()
 	return iFlags;
 };
 
-void TSubModel::SetRotate(float3 vNewRotateAxis, float fNewAngle)
+void TSubModel::SetRotate(glm::vec3 vNewRotateAxis, float fNewAngle)
 { // obrócenie submodelu wg podanej
   // osi (np. wskazówki w kabinie)
 	v_RotateAxis = vNewRotateAxis;
@@ -1096,7 +1087,7 @@ void TSubModel::SetRotate(float3 vNewRotateAxis, float fNewAngle)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateXYZ(float3 vNewAngles)
+void TSubModel::SetRotateXYZ(glm::vec3 vNewAngles)
 { // obrócenie submodelu o
   // podane kąty wokół osi
   // lokalnego układu
@@ -1106,31 +1097,9 @@ void TSubModel::SetRotateXYZ(float3 vNewAngles)
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
 }
 
-void TSubModel::SetRotateXYZ(glm::vec3 vNewAngles)
-{ // obrócenie submodelu o
-  // podane kąty wokół osi
-  // lokalnego układu
-	v_Angles.x = vNewAngles.x;
-	v_Angles.y = vNewAngles.y;
-	v_Angles.z = vNewAngles.z;
-	b_Anim = TAnimType::at_RotateXYZ;
-	b_aAnim = TAnimType::at_RotateXYZ;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
-void TSubModel::SetTranslate(float3 vNewTransVector)
-{ // przesunięcie submodelu (np. w kabinie)
-	v_TransVector = vNewTransVector;
-	b_Anim = TAnimType::at_Translate;
-	b_aAnim = TAnimType::at_Translate;
-	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
-}
-
 void TSubModel::SetTranslate(glm::vec3 vNewTransVector)
 { // przesunięcie submodelu (np. w kabinie)
-	v_TransVector.x = vNewTransVector.x;
-	v_TransVector.y = vNewTransVector.y;
-	v_TransVector.z = vNewTransVector.z;
+	v_TransVector = vNewTransVector;
 	b_Anim = TAnimType::at_Translate;
 	b_aAnim = TAnimType::at_Translate;
 	iAnimOwner = iInstance; // zapamiętanie czyja jest animacja
@@ -1227,7 +1196,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	case TAnimType::at_Billboard: // obrót w pionie do kamery
 	{
 		glm::mat4 mat = glm::make_mat4(OpenGLMatrices.data_array(GL_MODELVIEW));
-		auto gdzie = float3(mat[3][0], mat[3][1], mat[3][2]); // początek układu współrzędnych submodelu względem kamery
+		glm::vec3 gdzie = glm::vec3(mat[3]); // początek układu współrzędnych submodelu względem kamery
 		m = glm::mat4(1.0f);
 		m = glm::translate(m, glm::vec3(gdzie.x, gdzie.y, gdzie.z)); // początek układu zostaje bez zmian
 		m = glm::rotate(m, (float)atan2(gdzie.x, gdzie.z), glm::vec3(0.0f, 1.0f, 0.0f)); // jedynie obracamy w pionie o kąt
@@ -1256,7 +1225,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 				if (sm->pName[0] >= '0' && sm->pName[0] <= '5')
 				{
 					// zegarek ma 6 cyfr maksymalnie
-					sm->SetRotate(float3(0, 1, 0), -Global.fClockAngleDeg[sm->pName[0] - '0']);
+					sm->SetRotate(glm::vec3(0.0f, 1.0f, 0.0f), -Global.fClockAngleDeg[sm->pName[0] - '0']);
 				}
 			}
 			sm = sm->NextGet();
@@ -1268,7 +1237,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 	}
 	if (mAnimMatrix) // można by to dać np. do at_Translate
 	{
-		m *= glm::make_mat4(mAnimMatrix->e);
+		m *= *mAnimMatrix;
 		mAnimMatrix.reset(); // jak animator będzie potrzebował, to ustawi ponownie
 	}
 };
@@ -1276,8 +1245,7 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 void TSubModel::SetClipTransform(glm::mat4 const &Local)
 {
 	// the walk applies the matrix of the submodel and then the animation: the clip replaces both
-	glm::mat4 const own{fMatrix ? glm::make_mat4(fMatrix->readArray()) : glm::mat4{1.f}};
-	m_clipanimation = glm::inverse(own) * Local;
+	m_clipanimation = glm::inverse(fMatrix) * Local;
 	b_aAnim = TAnimType::at_Clip;
 	iAnimOwner = iInstance;
 }
@@ -1291,11 +1259,9 @@ glm::mat4 TSubModel::posed_transform()
 		{
 			continue;
 		}
-		glm::mat4 local{1.f};
-		if (submodel->fMatrix)
-		{
-			local = glm::make_mat4(submodel->fMatrix->readArray());
-		}
+
+		glm::mat4 local{submodel->fMatrix};
+
 		// a billboard turns by the modelview of the draw, which there's none of here
 		if ((submodel->b_aAnim != TAnimType::at_None) && (submodel->b_aAnim != TAnimType::at_Billboard))
 		{
@@ -1501,27 +1467,23 @@ bool TSubModel::is_emitter() const
 }
 
 // pobranie transformacji względem wstawienia modelu
-void TSubModel::ParentMatrix(float4x4 *m) const
+void TSubModel::ParentMatrix(glm::mat4 *m) const
 {
 
-	m->Identity();
+	*m = glm::mat4(1.0f);
 
-	float4x4 submodelmatrix;
+	glm::mat4 submodelmatrix;
 	auto *submodel = this;
 	do
 	{
 		// for given step in hierarchy there can be custom transformation matrix, or no transformation
 		// retrieve it...
-		submodelmatrix.Identity();
-		if (submodel->GetMatrix())
-		{
-			submodelmatrix = float4x4(*submodel->GetMatrix());
-		}
+		submodelmatrix = submodel->fMatrix;
 		// ...potentially adjust transformations of the root matrix if the model wasn't yet initialized...
 		if (submodel->Parent == nullptr && false == submodel->m_rotation_init_done)
 		{
 			// dla ostatniego może być potrzebny dodatkowy obrót, jeśli wczytano z T3D, a nie obrócono jeszcze
-			submodelmatrix.InitialRotate();
+			InitialRotateMatrix(submodelmatrix);
 		}
 		// ...combine the transformations...
 		*m = submodelmatrix * *m;
@@ -1531,20 +1493,13 @@ void TSubModel::ParentMatrix(float4x4 *m) const
 	} while (submodel != nullptr);
 };
 
-void TSubModel::ReplaceMatrix(const glm::mat4 &mat)
-{
-	for (int column = 0; column < 4; ++column)
-		for (int row = 0; row < 4; ++row)
-			fMatrix->e[column * 4 + row] = mat[column][row];
-}
-
 void TSubModel::ReplaceMaterial(const std::string &name)
 {
 	m_material = GfxRenderer->Fetch_Material(name);
 }
 
 // obliczenie maksymalnej wysokości, na początek ślizgu w pantografie
-float TSubModel::MaxY(float4x4 const &m) const
+float TSubModel::MaxY(glm::mat4 const &m) const
 {
 	// tylko dla trójkątów liczymy
 	if (eType != GL_TRIANGLES)
@@ -1707,10 +1662,10 @@ nameoffset_sequence const &TModel3d::find_smoke_sources()
 glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 {
 
-	float4x4 parentmatrix;
+	glm::mat4 parentmatrix;
 	ParentMatrix(&parentmatrix);
 
-	auto offset{glm::vec3{glm::make_mat4(parentmatrix.readArray()) * glm::vec4{0, 0, 0, 1}}};
+	auto offset{glm::vec3{parentmatrix[3]}};
 
 	if (glm::length(offset) < Geometrytestoffsetthreshold)
 	{
@@ -1737,10 +1692,9 @@ glm::vec3 TSubModel::offset(float const Geometrytestoffsetthreshold) const
 			// so we pass the vertex positions through it rather than just grab them directly
 			offset = glm::vec3();
 			auto const vertexfactor{1.f / positions.size()};
-			auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
 			for (auto const &position : positions)
 			{
-				offset += glm::vec3{transformationmatrix * glm::vec4{position, 1}} * vertexfactor;
+				offset += glm::vec3{parentmatrix * glm::vec4{position, 1}} * vertexfactor;
 			}
 		}
 	}
@@ -1966,7 +1920,7 @@ template <typename L, typename T> size_t get_container_pos(L &list, T o)
 // m7todo: za dużo argumentów, może przenieść do osobnej
 // klasy serializera mającej własny stan, albo zrobić
 // strukturę TModel3d::SerializerContext?
-void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std::vector<std::string> &names, std::vector<std::string> &textures, std::vector<float4x4> &transforms)
+void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std::vector<std::string> &names, std::vector<std::string> &textures, std::vector<glm::mat4> &transforms)
 {
 	size_t end = (size_t)s.tellp() + 256;
 
@@ -1990,12 +1944,7 @@ void TSubModel::serialize(std::ostream &s, std::vector<TSubModel *> &models, std
 	if (m_material > 0 && Global.iConvertModels & 16)
 		flags &= ~0x30; // don't save phase information, will be guessed on binary load from material
 	sn_utils::ls_uint32(s, flags);
-	// a submodel whose definition broke off before its transform (see Load()) has no matrix. -1 is what the binary
-	// loader reads back as no matrix
-	if (fMatrix != nullptr)
-		sn_utils::ls_int32(s, (int32_t)get_container_pos(transforms, *fMatrix));
-	else
-		sn_utils::ls_int32(s, -1);
+	sn_utils::ls_int32(s, (int32_t)get_container_pos(transforms, fMatrix));
 
 	sn_utils::ls_int32(s, m_geometry.vertex_count);
 	sn_utils::ls_int32(s, m_geometry.vertex_offset);
@@ -2058,7 +2007,7 @@ bool TModel3d::SaveToBinFile(std::string const &FileName)
 	std::vector<std::string> names;
 	std::vector<std::string> textures;
 	textures.push_back("");
-	std::vector<float4x4> transforms;
+	std::vector<glm::mat4> transforms;
 
 	std::ofstream s(FileName, std::ios::binary);
 
@@ -2082,7 +2031,7 @@ bool TModel3d::SaveToBinFile(std::string const &FileName)
 	sn_utils::ls_uint32(s, MAKE_ID4('T', 'R', 'A', '0'));
 	sn_utils::ls_uint32(s, 8 + (uint32_t)transforms.size() * 64);
 	for (size_t i = 0; i < transforms.size(); i++)
-		transforms[i].serialize_float32(s);
+		serialize_float32(s, transforms[i]);
 
 	if (auto const isindexed{m_indexcount > 0}; isindexed)
 	{
@@ -2358,6 +2307,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 	bool hastangents{false};
 	bool hasuserdata{false};
 
+	std::vector<glm::mat4> Matrices; // submodel matrices
 	// a read past the end of the file (one cut short) fails the stream, and its position can't be told any more
 	while (s && s.tellg() < end)
 	{
@@ -2674,7 +2624,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
-				Matrices[i].deserialize_float32(s);
+				deserialize_float32(s, Matrices[i]);
 		}
 		else if (type == MAKE_ID4('T', 'R', 'A', '1'))
 		{
@@ -2684,7 +2634,7 @@ void TModel3d::deserialize(std::istream &s, size_t size, bool dynamic)
 
 			Matrices.resize(t_cnt);
 			for (size_t i = 0; i < t_cnt; ++i)
-				Matrices[i].deserialize_float64(s);
+				deserialize_float64(s, Matrices[i]);
 		}
 		else if (type == MAKE_ID4('T', 'E', 'X', '0'))
 		{
@@ -2721,7 +2671,7 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 {
 	for (size_t i = 0; (int)i < iSubModelsCount; ++i)
 	{
-		Root[i].BinInit(Root, iSubModelsCount, Matrices.data(), Matrices.size(), &Textures, &Names, dynamic);
+		Root[i].BinInit(Root, Matrices, &Textures, &Names, dynamic);
 
 		if (Root[i].ChildGet())
 			Root[i].ChildGet()->Parent = &Root[i];
@@ -2774,13 +2724,15 @@ void TModel3d::finish_binary(bool const dynamic, bool const hastangents)
 	}
 }
 
-void TSubModel::BinInit(TSubModel *s, int const Count, float4x4 *m, std::size_t const MatrixCount, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic)
+void TSubModel::BinInit(TSubModel *s, std::vector<glm::mat4> &m, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic)
 { // ustawienie wskaźników w submodelu
 	// m7todo: brzydko
 	iVisible = 1; // tymczasowo używane
-	Child = (iChild > 0) && (iChild < Count) ? s + iChild : nullptr; // zerowy nie może być potomnym
-	Next = (iNext > 0) && (iNext < Count) ? s + iNext : nullptr; // zerowy nie może być następnym
-	fMatrix = (iMatrix >= 0) && (static_cast<std::size_t>(iMatrix) < MatrixCount) && m ? m + iMatrix : nullptr;
+	Child = iChild > 0 ? s + iChild : nullptr; // zerowy nie może być potomnym
+	Next = iNext > 0 ? s + iNext : nullptr; // zerowy nie może być następnym
+
+	if (m.size() > iMatrix)
+		fMatrix = m[iMatrix];
 
 	if ((iName >= 0) && (static_cast<std::size_t>(iName) < n->size()))
 	{
@@ -2887,15 +2839,11 @@ void TSubModel::BinInit(TSubModel *s, int const Count, float4x4 *m, std::size_t 
 
 	iFlags &= ~0x0200; // wczytano z pliku binarnego (nie jest właścicielem tablic)
 
-	if (fMatrix != nullptr)
+	glm::vec3 const scale{glm::length(glm::vec3(fMatrix[0])), glm::length(glm::vec3(fMatrix[1])), glm::length(glm::vec3(fMatrix[2]))};
+	if (std::abs(scale.x - 1.0f) > 0.01 || std::abs(scale.y - 1.0f) > 0.01 || std::abs(scale.z - 1.0f) > 0.01)
 	{
-		auto const matrix = glm::make_mat4(fMatrix->readArray());
-		glm::vec3 const scale{glm::length(glm::vec3(glm::column(matrix, 0))), glm::length(glm::vec3(glm::column(matrix, 1))), glm::length(glm::vec3(glm::column(matrix, 2)))};
-		if (std::abs(scale.x - 1.0f) > 0.01 || std::abs(scale.y - 1.0f) > 0.01 || std::abs(scale.z - 1.0f) > 0.01)
-		{
-			ErrorLog("Bad model: transformation matrix for sub-model \"" + pName + "\" imposes geometry scaling (factors: " + to_string(scale) + ")", logtype::model);
-			m_normalizenormals = std::abs(scale.x - scale.y) < 0.01f && std::abs(scale.y - scale.z) < 0.01f ? rescale : normalize;
-		}
+		ErrorLog("Bad model: transformation matrix for sub-model \"" + pName + "\" imposes geometry scaling (factors: " + to_string(scale) + ")", logtype::model);
+		m_normalizenormals = std::abs(scale.x - scale.y) < 0.01f && std::abs(scale.y - scale.z) < 0.01f ? rescale : normalize;
 	}
 }
 
@@ -3018,8 +2966,7 @@ TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std:
 	sm->eType = GL_TRIANGLES;
 	sm->pName = name;
 	sm->m_material = GfxRenderer->Fetch_Material("colored");
-	sm->fMatrix = new float4x4();
-	sm->fMatrix->Identity();
+	sm->fMatrix = glm::mat4(1.0f);
 	sm->iFlags |= 0x10;
 	sm->iFlags |= 0x8000;
 	sm->WillBeAnimated();
@@ -3190,15 +3137,14 @@ void mark_variant_group(TSubModel *Submodel, int const Group, bool const Include
 // the corners of the bounds of the node of a submodel of a streamed model, in the space of the model
 std::array<glm::vec3, 8> model_corners(TSubModel const &Submodel)
 {
-	float4x4 parentmatrix;
+	glm::mat4 parentmatrix;
 	Submodel.ParentMatrix(&parentmatrix);
-	auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
 	auto const &bounds{*Submodel.m_nodebounds};
 	std::array<glm::vec3, 8> corners;
 	for (std::size_t idx = 0; idx < corners.size(); ++idx)
 	{
 		glm::vec3 const corner{bounds[idx & 1].x, bounds[(idx >> 1) & 1].y, bounds[(idx >> 2) & 1].z};
-		corners[idx] = glm::vec3{transformationmatrix * glm::vec4{corner, 1.f}};
+		corners[idx] = glm::vec3{parentmatrix * glm::vec4{corner, 1.f}};
 	}
 	return corners;
 }
@@ -3223,12 +3169,11 @@ void accumulate_mesh_bounds(TSubModel const *Submodel, glm::vec3 &Minimum, glm::
 		{
 			// the transformation chain can still hold a rotation, so the vertices go through it
 			// rather than get taken at their face value
-			float4x4 parentmatrix;
+			glm::mat4 parentmatrix;
 			Submodel->ParentMatrix(&parentmatrix);
-			auto const transformationmatrix{glm::make_mat4(parentmatrix.readArray())};
 			for (auto const &vertex : vertices)
 			{
-				auto const position{glm::vec3{transformationmatrix * glm::vec4{vertex.position, 1}}};
+				auto const position{glm::vec3{parentmatrix * glm::vec4{vertex.position, 1}}};
 				Minimum = glm::min(Minimum, position);
 				Maximum = glm::max(Maximum, position);
 			}

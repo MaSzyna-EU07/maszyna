@@ -345,9 +345,9 @@ std::optional<box> node_box(eu07m::model const &Model, std::uint32_t const Node)
 // the space of the submodel in the space of the model, as it stands in the file (not as an animation turned it)
 glm::dmat4 model_space(TSubModel const &Submodel)
 {
-	float4x4 matrix;
+	glm::mat4 matrix;
 	Submodel.ParentMatrix(&matrix);
-	return glm::dmat4{glm::make_mat4(matrix.readArray())};
+	return glm::dmat4{matrix}; // TODO: Why double?
 }
 
 glm::dvec3 point_of(glm::dmat4 const &Matrix, glm::dvec3 const &Point)

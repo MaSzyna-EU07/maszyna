@@ -321,9 +321,9 @@ void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_dat
 		if (std::find(Lit.begin(), Lit.end(), submodel) != Lit.end())
 			continue;
 		auto transform{Transform};
-		if ((submodel->iFlags & 0xC000) != 0 && submodel->GetMatrix() != nullptr)
+		if ((submodel->iFlags & 0xC000) != 0 && (submodel->iFlags & 0x8000))
 		{
-			transform = Transform * glm::dmat4(glm::make_mat4(submodel->GetMatrix()->readArray()));
+			transform = Transform * glm::dmat4(submodel->fMatrix);
 		}
 		if (has_triangles(*submodel))
 		{

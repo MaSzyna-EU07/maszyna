@@ -10,7 +10,6 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "utilities/Classes.h"
-#include "utilities/Float3d.h"
 #include "rendering/geometrybank.h"
 #include "model/material.h"
 #include "model/skinning.h"
@@ -20,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string_view>
 #include <vector>
+#include <limits>
 
 #define EU07_USE_GEOMETRYINDEXING
 
@@ -129,11 +129,8 @@ public:
 	// told by the model on load (trees::two_sided_submodel()), never by the file, which has no mark for it
 	bool m_twosided{false};
 	bool two_sided() const { return m_twosided; }
-	union
-	{ // transform, nie każdy submodel musi mieć
-		float4x4 *fMatrix = nullptr; // pojedyncza precyzja wystarcza
-		int iMatrix; // w pliku binarnym jest numer matrycy
-	};
+    glm::mat4 fMatrix{ 1.0f }; // pojedyncza precyzja wystarcza
+    size_t iMatrix{ std::numeric_limits<size_t>::max() }; // w pliku binarnym jest numer matrycy
 	float transformscalestack { 1.0f }; // tolerancescale used in calculate_indices for whole matrix chain
     int iTexture { 0 }; // numer nazwy tekstury, -1 wymienna, 0 brak
     float fLight { -1.0f }; // próg jasności światła do zadziałania selfillum
@@ -177,11 +174,11 @@ public:
     bool bWire { false }; // nie używane, ale wczytywane
     float Opacity { 1.0f };
     float f_Angle { 0.0f };
-    float3 v_RotateAxis { 0.0f, 0.0f, 0.0f };
-	float3 v_Angles { 0.0f, 0.0f, 0.0f };
+	glm::vec3 v_RotateAxis{0.0f};
+	glm::vec3 v_Angles{0.0f};
 
 public: // chwilowo
-    float3 v_TransVector { 0.0f, 0.0f, 0.0f };
+	glm::vec3 v_TransVector{0.0f};
     geometry_data m_geometry { /*this,*/ { 0, 0 }, 0, 0, 0, 0 };
     gfx::vertex_array Vertices;
 	gfx::userdata_array Userdata;
@@ -199,7 +196,7 @@ public: // chwilowo
     std::array<glm::vec3, 2> const *m_nodebounds { nullptr };
     std::uintptr_t iAnimOwner{ 0 }; // roboczy numer egzemplarza, który ustawił animację
     TAnimType b_aAnim{ TAnimType::at_None }; // kody animacji oddzielnie, bo zerowane
-	std::shared_ptr<float4x4> mAnimMatrix; // macierz do animacji kwaternionowych
+	std::shared_ptr<glm::mat4> mAnimMatrix; // macierz do animacji kwaternionowych
     // text display (TP_TEXT) data, filled on first use
     std::unordered_map<char32_t, TSubModel *> m_letters; // sub-models of the available characters, by unicode code point
     bool m_lettersready { false }; // whether the character lookup was built yet
@@ -254,16 +251,12 @@ public:
 #ifndef EU07_USE_GEOMETRYINDEXING
 	int TriangleAdd(TModel3d *m, material_handle tex, int tri);
 #endif
-	void SetRotate(float3 vNewRotateAxis, float fNewAngle);
+	void SetRotate(glm::vec3 vNewRotateAxis, float fNewAngle);
 	void SetRotateXYZ(glm::vec3 vNewAngles);
-	void SetRotateXYZ(float3 vNewAngles);
 	void SetTranslate(glm::vec3 vNewTransVector);
-	void SetTranslate(float3 vNewTransVector);
 	TSubModel * GetFromName( std::string const &search, bool i = true );
     // text display (TP_TEXT): returns sub-models of the characters to draw for provided text, in drawing order
     std::vector<TSubModel *> const & text_letters( std::string const &Text );
-	inline float4x4 * GetMatrix() { return fMatrix; };
-    inline float4x4 const * GetMatrix() const { return fMatrix; };
     // returns offset vector from root
     glm::vec3 offset( float const Geometrytestoffsetthreshold = 0.f ) const;
     inline void Hide() { iVisible = 0; };
@@ -273,9 +266,9 @@ public:
 	void WillBeAnimated() {
         iFlags |= 0x4000; };
 	void InitialRotate(bool doit);
-	// the indices the submodel read from its file are tied to the Count submodels from s and the MatrixCount transforms from m; one
-	// past them (a damaged file) ties to none
-	void BinInit(TSubModel *s, int Count, float4x4 *m, std::size_t MatrixCount, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic);
+    // the indices the submodel read from its file are tied to the Count submodels from s and the MatrixCount transforms from m; one
+    // past them (a damaged file) ties to none
+    void BinInit(TSubModel *s, std::vector<glm::mat4>& m, std::vector<std::string> *t, std::vector<std::string> *n, bool dynamic);
 	static void ReplacableSet(material_handle const *r, int a) {
 		ReplacableSkinId = r;
 		iAlpha = a; };
@@ -300,16 +293,15 @@ public:
     void SetLightLevel( glm::vec4 const &Level, bool const Includechildren = false, bool const Includesiblings = false );
     // sets activation threshold of self-illumination to specitied value
     void SetSelfIllum( float const Threshold, bool const Includechildren = false, bool const Includesiblings = false );
-	inline float3 Translation1Get() {
-		return fMatrix ? *fMatrix->TranslationGet() + v_TransVector : v_TransVector; }
-	inline float3 Translation2Get() {
-		return *fMatrix->TranslationGet() + Child->Translation1Get(); }
+	inline glm::vec3 Translation1Get() {
+		return iFlags & 0x8000 ? glm::vec3(fMatrix[3]) + v_TransVector : v_TransVector; }
+	inline glm::vec3 Translation2Get() {
+		return glm::vec3(fMatrix[3]) + Child->Translation1Get(); }
     material_handle GetMaterial() const {
 		return m_material; }
-	void ParentMatrix(float4x4 *m) const;
-    void ReplaceMatrix(const glm::mat4 &mat);
+	void ParentMatrix(glm::mat4 *m) const;
     void ReplaceMaterial(const std::string &name);
-	float MaxY( float4x4 const &m ) const;
+	float MaxY(glm::mat4 const &m) const;
     std::shared_ptr<std::vector<glm::vec2>> screen_touch_list; // for python screen touching
     glm::mat4 future_transform;
 
@@ -318,7 +310,7 @@ public:
 		std::vector<TSubModel*>&,
 		std::vector<std::string>&,
 		std::vector<std::string>&,
-		std::vector<float4x4>&);
+		std::vector<glm::mat4>&);
     void serialize_geometry( std::ostream &Output, bool const Packed, bool const Indexed, bool const UserData ) const;
     int index_size() const;
     void serialize_indices( std::ostream &Output, int const Size ) const;
@@ -336,7 +328,7 @@ public:
         std::array<TSubModel *, 8> lights_off {}; // Light_Off00 - Light_Off07
         std::array<TSubModel *, 4> variants {}; // winter_variant, spring_variant, summer_variant, autumn_variant
     };
-    TSubModel *Root { nullptr }; // drzewo submodeli
+    TSubModel *Root { nullptr }; // drzewo submodeli TODO: Fix missing delete for this array (or use vector from std)
     uint32_t iFlags { 0 }; // Ra: czy submodele mają przezroczyste tekstury
 public: // Ra: tymczasowo
     gfx::geometrybank_handle m_geometrybank;
@@ -346,7 +338,7 @@ private:
 	void dropBinary();
 	std::vector<std::string> Textures; // nazwy tekstur
 	std::vector<std::string> Names; // nazwy submodeli
-    std::vector<float4x4> Matrices; // submodel matrices
+	std::vector<glm::mat4> Matrices; // submodel matrices TODO: Remove it - now it is duplicated with fMatrix
     int iSubModelsCount { 0 }; // Ra: używane do tworzenia binarnych
 	std::string asBinary; // nazwa pod którą zapisać model binarny
     std::string m_filename;
@@ -373,7 +365,6 @@ private:
     // the flags of the submodel tree worked out again after the editor changed it, and the renderer told
     void submodels_changed();
     std::vector<std::unique_ptr<TSubModel>> m_editorsubmodels; // added by the editor, linked into the tree
-    std::vector<std::unique_ptr<float4x4>> m_editormatrices; // given by the editor to submodels which had none
     float m_swayreach { 0.f }; // see sway_reach()
     bool m_layoutonly { false }; // read without the geometry, see LoadFromBinFile()
 

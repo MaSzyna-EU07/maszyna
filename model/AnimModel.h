@@ -18,7 +18,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include <vector>
 #include "utilities/Classes.h"
-#include "utilities/Float3d.h"
 #include "model/Model3d.h"
 #include "model/materialdata.h"
 #include "model/partposes.h"
@@ -45,8 +44,7 @@ class TAnimVocaloidFrame
   public:
     char cBone[15]; // nazwa kości, może być po japońsku
     int iFrame; // numer ramki
-    float3 f3Vector; // przemieszczenie
-    float4 qAngle; // kwaternion obrotu
+	glm::vec3 f3Vector; // przemieszczenie
     char cBezier[64]; // krzywe Béziera do interpolacji dla x,y,z i obrotu
 };
 
@@ -57,22 +55,22 @@ class TAnimContainer : public std::enable_shared_from_this<TAnimContainer>
     friend TAnimModel;
 
   private:
-	glm::vec3 vRotateAngles{0.0f, 0.0f, 0.0f}; // dla obrotów Eulera
-	glm::vec3 vDesiredAngles{0.0f, 0.0f, 0.0f};
-    double fRotateSpeed{0.0};
-	glm::dvec3 vTranslation{0.0, 0.0, 0.0};
-	glm::dvec3 vTranslateTo{0.0, 0.0, 0.0};
-    double fTranslateSpeed{0.0}; // może tu dać wektor?
-    float4 qCurrent; // aktualny interpolowany
-    float4 qStart; // pozycja początkowa (0 dla interpolacji)
-    float4 qDesired; // pozycja końcowa (1 dla interpolacji)
+    glm::vec3 vRotateAngles{ 0.0f, 0.0f, 0.0f }; // dla obrotów Eulera
+    glm::vec3 vDesiredAngles{ 0.0f, 0.0f, 0.0f };
+    double fRotateSpeed{ 0.0 };
+    glm::dvec3 vTranslation{ 0.0, 0.0, 0.0 };
+    glm::dvec3 vTranslateTo{ 0.0, 0.0, 0.0 };
+    double fTranslateSpeed{ 0.0 }; // może tu dać wektor?
+    glm::quat qCurrent; // aktualny interpolowany
+    glm::quat qStart; // pozycja początkowa (0 dla interpolacji)
+    glm::quat qDesired; // pozycja końcowa (1 dla interpolacji)
     float fAngleCurrent; // parametr interpolacyjny: 0=start, 1=docelowy
     float fAngleSpeed{0.0f}; // zmiana parametru interpolacji w sekundach
   public:
     TSubModel *pSubModel{nullptr};
 
   private:
-	std::shared_ptr<float4x4> mAnim; // macierz do animacji kwaternionowych
+	std::shared_ptr<glm::mat4> mAnim; // macierz do animacji kwaternionowych
     // dla kinematyki odwróconej używane są kwaterniony
     float fLength; // długość kości dla IK
     int iAnim{0}; // animacja: +1-obrót Eulera, +2-przesuw, +4-obrót kwaternionem, +8-IK

@@ -50,9 +50,8 @@ submodel_triangles( TSubModel const &Submodel ) {
     if( Submodel.m_geometry.handle == null_handle ) { return result; }
     auto const &vertices { GfxRenderer->Vertices( Submodel.m_geometry.handle ) };
     auto const &indices { GfxRenderer->Indices( Submodel.m_geometry.handle ) };
-    float4x4 parent;
-    Submodel.ParentMatrix( &parent );
-    auto const matrix { glm::make_mat4( parent.readArray() ) };
+	glm::mat4 matrix;
+    Submodel.ParentMatrix( &matrix );
     auto const rotation { glm::mat3( matrix ) };
     auto const place = [ &matrix, &rotation ]( gfx::basic_vertex Vertex ) {
         Vertex.position = glm::vec3( matrix * glm::vec4( Vertex.position, 1.f ) );

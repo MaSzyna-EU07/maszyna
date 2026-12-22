@@ -122,7 +122,7 @@ constexpr unsigned parallel_thread_limit{8};
 // fills the submodels from the nodes of the model
 class submodel_builder {
   public:
-	submodel_builder(std::string_view FileName, eu07m::model const &Model, std::vector<std::string> &Textures, std::vector<std::string> &Names, std::vector<float4x4> &Matrices)
+	submodel_builder(std::string_view FileName, eu07m::model const &Model, std::vector<std::string> &Textures, std::vector<std::string> &Names, std::vector<glm::mat4> &Matrices)
 	    : m_filename(FileName), m_model(Model), m_textures(Textures), m_names(Names), m_matrices(Matrices), m_transforms(eu07m::local_transforms(Model)),
 	      m_meshesreported(Model.meshes.size(), false) {
 		// texture 0 is "none" in the submodels
@@ -150,7 +150,7 @@ class submodel_builder {
 	eu07m::model const &m_model;
 	std::vector<std::string> &m_textures;
 	std::vector<std::string> &m_names;
-	std::vector<float4x4> &m_matrices;
+	std::vector<glm::mat4> &m_matrices;
 	std::vector<glm::mat4> m_transforms;
 	std::vector<geometry_job> m_jobs;
 	std::vector<bool> m_meshesreported; // the meshes reportUndrawnPrimitives() told of
@@ -217,7 +217,7 @@ void submodel_builder::transform(std::uint32_t const Index, TSubModel &Submodel)
 		return;
 	}
 	Submodel.iMatrix = static_cast<int>(m_matrices.size());
-	m_matrices.emplace_back(glm::value_ptr(m_transforms[Index]));
+	m_matrices.emplace_back(m_transforms[Index]);
 }
 
 void submodel_builder::reportUndrawnPrimitives(std::uint32_t const Index) {
@@ -829,7 +829,7 @@ TSubModel &TModel3d::AddEditorCopy(TSubModel &Parent, TSubModel const &Source, s
 	// kept by the model: it doesn't free the submodels linked to it nor its matrix (0x200), and has its own place in the tree
 	submodel.iFlags &= ~0x0200u;
 	submodel.Child = nullptr;
-	submodel.fMatrix = nullptr;
+	submodel.fMatrix = glm::mat4(1.f);
 	submodel.mAnimMatrix.reset();
 	submodel.m_letters.clear();
 	submodel.m_lettersready = false;
@@ -850,9 +850,7 @@ TSubModel &TModel3d::AddEditorCopy(TSubModel &Parent, TSubModel const &Source, s
 }
 
 void TModel3d::SetEditorTransform(TSubModel &Submodel, glm::mat4 const &Local) {
-	if (Submodel.fMatrix == nullptr)
-		Submodel.fMatrix = m_editormatrices.emplace_back(std::make_unique<float4x4>()).get();
-	*Submodel.fMatrix = float4x4(glm::value_ptr(Local));
+	Submodel.fMatrix = Local;
 	Submodel.iFlags |= 0x8000;
 	submodels_changed();
 }
@@ -927,7 +925,7 @@ void TModel3d::SetEditorLook(TSubModel &Submodel, t3d_edit::Look const &Look, bo
 		}
 		else {
 			Submodel.iFlags |= 0x4000;
-			if (Submodel.fMatrix == nullptr)
+			if (Submodel.fMatrix == glm::mat4{1.f}) // TODO: Probably it shouldn't be made like that
 				SetEditorTransform(Submodel, glm::mat4{1.f});
 		}
 	}

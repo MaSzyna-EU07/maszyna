@@ -395,7 +395,7 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
         if (iAnimType[ANIM_LEVERS])
             for (int i = 0; i < 4; ++i)
                 if (smWahacze[i])
-                    smWahacze[i]->SetRotate(float3(1, 0, 0),
+                    smWahacze[i]->SetRotate(glm::vec3(1, 0, 0),
                                             static_cast<float>( fWahaczeAmp * cos(physics->eAngle()) ));
 
         // cooling shutters
