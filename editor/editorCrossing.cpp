@@ -795,7 +795,7 @@ class maker
 	// where the face over the opening changes, across the road
 	std::vector<double> frontCorners(double const Ends) const
 	{
-		std::vector<double> xs{-Ends, -half};
+		std::vector xs{-Ends, -half};
 		for (int i = 0; i < spans; ++i)
 		{
 			int const parts{k == kind::arch ? 16 : 1};

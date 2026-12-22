@@ -291,7 +291,7 @@ catenary_file@my_line.scn wires|of|mine.scm
 TEST_CASE("switch design: the catalogue is whole")
 {
 	auto const all{switch_design::catalogue()};
-	std::vector<double> values{static_cast<double>(all.size()), 0.0, 0.0, 0.0, 0.0};
+	std::vector values{static_cast<double>(all.size()), 0.0, 0.0, 0.0, 0.0};
 	for (auto const &design : all)
 	{
 		CAPTURE(design.name);
@@ -362,7 +362,7 @@ TEST_CASE("switch design: a switch read from the points clicked on it")
 		geometry::bezier const branch{built.paths[1]};
 		auto const plan = [](glm::dvec3 const &Point) { return glm::dvec2{100.0 + Point.z, 50.0 - Point.x}; };
 		auto const end{branch.point(1.0)};
-		std::vector<glm::dvec2> clicks{plan(main.point(0.0)), plan(main.point(1.0)), plan(end), plan(end + glm::normalize(branch.first(1.0)) * 12.0)};
+		std::vector clicks{plan(main.point(0.0)), plan(main.point(1.0)), plan(end), plan(end + glm::normalize(branch.first(1.0)) * 12.0)};
 		for (auto const t : {0.3, 0.45, 0.6, 0.75, 0.9})
 			clicks.push_back(plan(branch.point(t)));
 		switch_design::design fitted;
