@@ -1517,6 +1517,27 @@ void editor_mode::route_show_curve(double const From, double const To)
 	fly_to((low + high) * 0.5, look, std::clamp(extent * 1.2, 60.0, 3000.0));
 }
 
+// the element i, of the curve in focus as the ones in own are, added to found when it's of the part in focus
+void editor_mode::route_take_focused(alignment::element const &element, std::vector<double> const &radii, std::vector<std::size_t> const &own, std::size_t const i, std::vector<std::size_t> &found) const
+{
+	using part = route_design::curve_focus::part;
+	auto const &focus{m_route.focus};
+	auto const same = [](double const A, double const B) { return std::abs(A - B) <= 1e-6 * std::max(std::abs(A), std::abs(B)) + 1e-12; };
+	auto const [start, end] {alignment::end_curvatures(element)};
+	auto const arc{static_cast<std::size_t>(focus.arc)};
+	switch (focus.what)
+	{
+	case part::entry: if (i == own.front() && start == 0.0 && end > 0.0) found.push_back(i); break;
+	case part::exit: if (i == own.back() && end == 0.0 && start > 0.0) found.push_back(i); break;
+	case part::arc: if (arc < radii.size() && radii[arc] > 0.0 && same(start, 1.0 / radii[arc]) && same(end, start)) found.push_back(i); break;
+	case part::between:
+		if (arc >= 1 && arc < radii.size() && radii[arc] > 0.0 && radii[arc - 1] > 0.0 && same(start, 1.0 / radii[arc - 1]) && same(end, 1.0 / radii[arc]))
+			found.push_back(i);
+		break;
+	default: break;
+	}
+}
+
 std::vector<std::size_t> editor_mode::route_focused() const
 {
 	using part = route_design::curve_focus::part;
@@ -1531,28 +1552,13 @@ std::vector<std::size_t> editor_mode::route_focused() const
 	if (own.empty() || focus.what == part::whole)
 		return own;
 	// the arcs of a compound curve found by the curvature at the start and at the end of each element and their radii
-	auto const same = [](double const A, double const B) { return std::abs(A - B) <= 1e-6 * std::max(std::abs(A), std::abs(B)) + 1e-12; };
 	std::vector<double> radii;
 	for (auto const &curve : result.curves)
 		if (curve.vertex == focus.vertex)
 			radii = curve.radii.size() > 1 ? curve.radii : std::vector<double>{curve.radius};
 	std::vector<std::size_t> found;
 	for (auto const i : own)
-	{
-		auto const [start, end] {alignment::end_curvatures(result.elements[i])};
-		auto const arc{static_cast<std::size_t>(focus.arc)};
-		switch (focus.what)
-		{
-		case part::entry: if (i == own.front() && start == 0.0 && end > 0.0) found.push_back(i); break;
-		case part::exit: if (i == own.back() && end == 0.0 && start > 0.0) found.push_back(i); break;
-		case part::arc: if (arc < radii.size() && radii[arc] > 0.0 && same(start, 1.0 / radii[arc]) && same(end, start)) found.push_back(i); break;
-		case part::between:
-			if (arc >= 1 && arc < radii.size() && radii[arc] > 0.0 && radii[arc - 1] > 0.0 && same(start, 1.0 / radii[arc - 1]) && same(end, 1.0 / radii[arc]))
-				found.push_back(i);
-			break;
-		default: break;
-		}
-	}
+		route_take_focused(result.elements[i], radii, own, i, found);
 	// a part of no length, the arc of two transition curves meeting say, shows the whole curve
 	return found.empty() ? own : found;
 }

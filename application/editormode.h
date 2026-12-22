@@ -1996,6 +1996,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool digitize_vertices(editor_track::chain const &Chain, alignment::design &design, std::string *Reason, TTrack **Culprit) const;
 	bool digitize_fit(editor_track::chain const &Chain, alignment::design &design, alignment::result &result, double &fit, std::string *Reason, TTrack **Culprit) const;
 	bool route_goes_on(bool const Atend) const;
+	void route_take_focused(alignment::element const &element, std::vector<double> const &radii, std::vector<std::size_t> const &own, std::size_t const i, std::vector<std::size_t> &found) const;
 
 	struct straights_state
 	{
