@@ -785,28 +785,52 @@ std::string editor_mode::design_speed_of(TTrack const *From, TTrack const *To) c
 	return format(STR_C("design speed %.0f km/h, set for the laying"), speed);
 }
 
-std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, glm::dvec3 const &Start, TTrack const *To, glm::dvec3 const &End, std::vector<segment_data> const &Pieces) const
+namespace
 {
-	auto const *switched{From != nullptr && From->eType == tt_Switch ? From : To != nullptr && To->eType == tt_Switch ? To : nullptr};
-	if (switched == nullptr || Pieces.empty())
-		return {};
-	auto const &joint{switched == From ? Start : End};
-	// 1/m, positive to the left, as the piece runs
-	auto const curvature_at = [](segment_data const &Piece, double const T) { return bezier{Piece}.plan_curvature(T); };
-	// the path of the switch ending at the joint, its pieces from the joint back into the switch, each with its curvature at its ends as
-	// the line runs on beyond the joint
+// 1/m, positive to the left, as the piece runs
+double piece_curvature(segment_data const &Piece, double const T)
+{
+	return bezier{Piece}.plan_curvature(T);
+}
+
+// the pieces of a path of a switch from an end of it back into the switch, each with its curvature at its ends as the line runs on beyond
+// that end
+void add_pieces_back(segment_data const &path, bool const atend, std::vector<std::array<double, 3>> &back)
+{
+	std::vector<segment_data> pieces{path.pieces.empty() ? std::vector<segment_data>{path} : path.pieces};
+	if (atend)
+		std::ranges::reverse(pieces);
+	for (auto const &piece : pieces)
+		back.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), atend ? piece_curvature(piece, 1.0) : -piece_curvature(piece, 0.0), atend ? piece_curvature(piece, 0.0) : -piece_curvature(piece, 1.0)});
+}
+
+// the path of the switch ending at the joint, its pieces from the joint back into the switch, each with its curvature at its ends as
+// the line runs on beyond the joint
+std::vector<std::array<double, 3>> pieces_back(TTrack const &switched, glm::dvec3 const &joint)
+{
 	std::vector<std::array<double, 3>> back;
-	for (auto const &path : switched->m_paths)
+	for (auto const &path : switched.m_paths)
 		for (auto const atend : {false, true})
 		{
 			if (false == back.empty() || glm::distance(path.points[atend ? segment_data::point::end : segment_data::point::start], joint) > 0.05)
 				continue;
-			std::vector<segment_data> pieces{path.pieces.empty() ? std::vector<segment_data>{path} : path.pieces};
-			if (atend)
-				std::ranges::reverse(pieces);
-			for (auto const &piece : pieces)
-				back.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), atend ? curvature_at(piece, 1.0) : -curvature_at(piece, 0.0), atend ? curvature_at(piece, 0.0) : -curvature_at(piece, 1.0)});
+			add_pieces_back(path, atend, back);
 		}
+	return back;
+}
+} // namespace
+
+std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, glm::dvec3 const &Start, TTrack const *To, glm::dvec3 const &End, std::vector<segment_data> const &Pieces) const
+{
+	TTrack const *switched{nullptr};
+	if (From != nullptr && From->eType == tt_Switch)
+		switched = From;
+	else if (To != nullptr && To->eType == tt_Switch)
+		switched = To;
+	if (switched == nullptr || Pieces.empty())
+		return {};
+	auto const &joint{switched == From ? Start : End};
+	auto const back{pieces_back(*switched, joint)};
 	// the curve the switch ends with, and the straight of a straight frog after it
 	double straight{0.0};
 	std::optional<double> curvature;
@@ -825,10 +849,10 @@ std::vector<std::string> editor_mode::switch_exit_warnings(TTrack const *From, g
 	std::vector<std::array<double, 3>> line;
 	if (switched == From)
 		for (auto const &piece : Pieces)
-			line.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), curvature_at(piece, 0.0), curvature_at(piece, 1.0)});
+			line.emplace_back(std::array<double, 3>{bezier{piece}.plan_length(), piece_curvature(piece, 0.0), piece_curvature(piece, 1.0)});
 	else
 		for (auto piece{Pieces.rbegin()}; piece != Pieces.rend(); ++piece)
-			line.emplace_back(std::array<double, 3>{bezier{*piece}.plan_length(), -curvature_at(*piece, 1.0), -curvature_at(*piece, 0.0)});
+			line.emplace_back(std::array<double, 3>{bezier{*piece}.plan_length(), -piece_curvature(*piece, 1.0), -piece_curvature(*piece, 0.0)});
 	// no faster than the diverging track of the switch lets
 	auto const speed{std::min(design_speed(From, To), editor_track::diverging_speed(1.0 / std::abs(*curvature)))};
 	return switch_curve::check_exit(*curvature, straight, line, speed, laying_norms().gauge).warnings;
