@@ -118,6 +118,7 @@ class MainCircuit final : public DieselElectricMainCircuit
 	int BrakingResistorFanStage() const override { return static_cast<int>(resistor.FanState()); }
 	double BlendedBrakeForce() const override { return controller.BlendedBrakeForce(); }
 	bool BrakesForOverspeed() const override { return overspeedBraking; }
+	bool IsTractionHeldByBrakeHandle() const override { return controller.IsHandleLocked(); }
 	// the water of the engine over LoadSheddingWaterTemperature idles it (A)
 	bool GuardsEngine() const override { return true; }
 	// the control of the slip asks for sand

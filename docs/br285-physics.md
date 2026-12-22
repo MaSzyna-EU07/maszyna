@@ -161,7 +161,9 @@ No tractive force (the dynamic brake stays):
 - from the handle of the train brake set off running (B-, const, B+, SOS) until it is back at running (5 bar) or at the
   filling stroke with the controller at 0, which acknowledges it (the operating manual of the E186 D-A-PL 4.3, 9.3.1),
   and with the train brake applied over 3 km/h (`BrakedTractionSpeed`); up to it, the handle at running, the
-  locomotive may pull against its brake still releasing to start on a gradient;
+  locomotive may pull against its brake still releasing to start on a gradient. The AI starts uphill that way: it
+  releases the train brake first, keeps the controller at 0 until the interlock lets go, and then puts the power on
+  (`TController::control_uphill_start()`);
 - with the spring brake applied (the existing cut-off of the drive), and driven over 5 km/h with it applied the
   locomotive brakes by itself (`Cntrl. SpringBrakeDriveEmergencyVel=5`, S1 9-4).
 
@@ -488,7 +490,7 @@ The physics model and its numbers:
 - `SpringBrake: MaxSP=6.0`, the pressure the cylinders of the spring brake are filled to, is over the 4.8 bar of the
   papers so that they reach it: the springs are wholly released at 4.8 bar (`MinFP`), 28 s after they are let go
   (S1 4-2: up to about 30 s).
-- - Not modelled: the traction cut-off at 1.02 times the motors' greatest revolutions, the cab lamps of a bogie off, a
+- Not modelled: the traction cut-off at 1.02 times the motors' greatest revolutions, the cab lamps of a bogie off, a
   fuel tank and `fuel_level_*`, `tractionacmotor:` and `inverter:` sounds for a diesel-electric, a second sound of the
   resistor's fan.
 - The `.fiz` is 7-bit ASCII (and so Windows-1250), as every file under `docs/`, with comments on lines of their own.

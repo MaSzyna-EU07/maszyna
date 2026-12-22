@@ -169,6 +169,11 @@ TEST_CASE("uphill start: the train brake is released once the power holds the tr
 		now.velocity = 1.2;
 		CHECK(uphill_start::power_holds(now, 10.0));
 	}
+	SUBCASE("or the locomotive holds its traction off with the brake applied: the release comes first") {
+		now.tractive_force = 0.0;
+		now.traction_held = true;
+		CHECK(uphill_start::power_holds(now, 0.0));
+	}
 	SUBCASE("or a locomotive that can't hold the train has had its time") {
 		now.tractive_force = 0.5 * grade;
 		CHECK_FALSE(uphill_start::power_holds(now, uphill_start::hold_time - 1.0));

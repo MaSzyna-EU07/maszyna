@@ -789,6 +789,9 @@ class Vehicle
 	// controller (EIMCtrlType) takes them, unless the circuit is one driven by the effort that controller sets
 	// (DieselElectricMainCircuit::TakesEffort())
 	bool DieselCircuitInCharge() const;
+	// a main circuit in charge holds the tractive force off by the handle of the train brake
+	// (DieselElectricMainCircuit::IsTractionHeldByBrakeHandle()); no other does
+	bool TractionHeldByBrakeHandle() const { return DieselCircuitInCharge() && dieselMainCircuit->IsTractionHeldByBrakeHandle(); }
 	// what the screens of the cab show of a main circuit in charge which has indications of its own
 	// (DieselElectricMainCircuit::Indications()): those, and with them its engine's NT water t_nt and charge air
 	// t_charge_air [deg C] by CoolingModel=HeatBalance, and the fuel it burns fuel_rate_lh [l/h]; none for any other
