@@ -20,7 +20,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
+
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 // the binary terrain files (scene/sceneterrain.cpp): what is written of a text, what is read of the file for the triangles alone, what
 // goes into the sections of the scene, and what becomes of the damaged ones. kept as it was before write(), read_binary_triangles()
@@ -33,7 +40,36 @@ using test::number;
 // the text of a file with nothing missing
 std::string const plain{"node -1 0 none triangles grass 10 1 20 0 1 0 0 0 end 60 1 20 0 1 0 1 0 end 10 2 80 0 1 0 0 1 endtri\n"};
 
-std::string const folder{EU07_WORLD_TESTS_SCRATCH "/terrain/"};
+int process_number()
+{
+#ifdef _WIN32
+	return _getpid();
+#else
+	return static_cast<int>(getpid());
+#endif
+}
+
+// the build runs the tests in several processes at once (tests/unit/run_tests.cmake), so each has a folder of its own, removed at its end
+class ProcessFolder
+{
+  public:
+	ProcessFolder() = default;
+	~ProcessFolder()
+	{
+		std::error_code error;
+		std::filesystem::remove_all(m_path, error);
+	}
+	ProcessFolder(ProcessFolder const &) = delete;
+	ProcessFolder &operator=(ProcessFolder const &) = delete;
+
+	std::string const &path() const { return m_path; }
+
+  private:
+	std::string m_path{std::format("{}/terrain-{}/", EU07_WORLD_TESTS_SCRATCH, process_number())};
+};
+
+ProcessFolder const process_folder;
+std::string const folder{process_folder.path()};
 std::string const binaryfile{folder + "piece.btf"};
 
 // the messages with no folder of this machine in them
@@ -579,14 +615,18 @@ TEST_CASE("terrain file: a damaged file going into the sections")
 TEST_CASE("terrain file: files of random texts")
 {
 	start();
+	// what the first text finds in place of its file: the last of the damaged ones of the test above, which may run in another process
+	converted(two_sections());
+	auto const content{content_of(binaryfile)};
+	keep(binaryfile, patched(content, places_of(content, content.find("BTFS")).back(), 0xFFFFFFFFU));
 	std::string text;
 	test::Draw draw{20261222U};
 	for (auto run{0}; run < test::runs(6, 1500); ++run)
 	{
-		// one after another, as the compilers go through the arguments of a call each in its own order
-		auto const file{converted(random_text(draw))};
+		// the file of the text before is read first, then this one is written over it: the kept text was made in this order
+		auto const scene{loaded(false)};
 		auto const triangles{triangles_read(true)};
-		text += std::format("text {}\n{}{}{}", run, file, triangles, loaded(false));
+		text += std::format("text {}\n{}{}{}", run, converted(random_text(draw)), triangles, scene);
 		Global.CreateSwitchTrackbeds = draw.one_in(2);
 		text += loaded(draw.one_in(4));
 		Global.CreateSwitchTrackbeds = false;
