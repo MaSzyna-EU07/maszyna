@@ -880,6 +880,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_ground_materials();
 	void profile_ballast_formations(std::vector<std::pair<double, double>> &beds) const;
 	void profile_generate_chunk(heightmap::chunk_key const &key, std::vector<std::pair<double, double>> const &Beds, double const Reach, int &made, int &skipped);
+	void profile_resample_beds();
+	void profile_zone_switches();
+	void profile_zone_timbers();
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

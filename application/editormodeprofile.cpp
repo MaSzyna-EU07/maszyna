@@ -989,22 +989,11 @@ void editor_mode::profile_take(editor_track::route Route, TTrack *From, TTrack *
 	profile_fit_view();
 }
 
-void editor_mode::profile_resample()
+// the depth of the trackbed under the samples of the route
+void editor_mode::profile_resample_beds()
 {
 	auto &state{m_profile};
-	state.samples = editor_track::sample_route(state.route, 1.0);
 	auto const &samples{state.samples};
-	state.terrain.assign(samples.size(), std::numeric_limits<double>::quiet_NaN());
-	std::vector<glm::dvec3> points;
-	points.reserve(samples.size());
-	for (auto const &sample : samples)
-		points.push_back(sample.position);
-	std::vector<char> found;
-	auto const heights{ground_heights(points, true, &found)};
-	for (std::size_t i = 0; i < samples.size(); ++i)
-		if (found[i] != 0)
-			state.terrain[i] = heights[i];
-	profile_sample_model();
 	state.beds.assign(samples.size(), 0.0);
 	std::vector<char> bedless(samples.size(), 0);
 	std::vector<double> own;
@@ -1026,12 +1015,13 @@ void editor_mode::profile_resample()
 			if (bedless[i] != 0)
 				state.beds[i] = own[own.size() / 2];
 	}
+}
 
-	auto &context{state.context};
-	context = {};
-	context.length = state.route.length;
-	if (samples.empty())
-		return;
+// the switches on the route
+void editor_mode::profile_zone_switches()
+{
+	auto const &state{m_profile};
+	auto &context{m_profile.context};
 	std::optional<switch_store::record> open;
 	for (auto const &span : state.route.spans)
 	{
@@ -1052,46 +1042,84 @@ void editor_mode::profile_resample()
 			open.reset();
 		}
 	}
-	// where the rails of the route lie on timbers shared with another track, at a switch, a crossover, a crossing, the grade
-	// doesn't break nor does a vertical curve reach: the timbers carry both tracks in one plane
+}
+
+// where the rails of the route lie on timbers shared with another track, at a switch, a crossover, a crossing, the grade
+// doesn't break nor does a vertical curve reach: the timbers carry both tracks in one plane
+void editor_mode::profile_zone_timbers()
+{
+	auto const &state{m_profile};
+	auto &context{m_profile.context};
+	auto const before{context.switches.size()};
+	for (auto const &span : state.route.spans)
 	{
-		auto const before{context.switches.size()};
-		for (auto const &span : state.route.spans)
+		auto const length{span.track->eType == tt_Switch ? span.track->SwitchExtension->Segments[span.path]->GetLength() : span.track->Segment->GetLength()};
+		if (length < 1e-6)
+			continue;
+		auto const scale{(span.to - span.from) / length};
+		for (auto const &zone : track_sleepers::shared_zones(*span.track, span.path))
 		{
-			auto const length{span.track->eType == tt_Switch ? span.track->SwitchExtension->Segments[span.path]->GetLength() : span.track->Segment->GetLength()};
-			if (length < 1e-6)
-				continue;
-			auto const scale{(span.to - span.from) / length};
-			for (auto const &zone : track_sleepers::shared_zones(*span.track, span.path))
-			{
-				auto const a{span.forward ? span.from + zone.first * scale : span.to - zone.second * scale};
-				auto const b{span.forward ? span.from + zone.second * scale : span.to - zone.first * scale};
-				// the stretches of a switch on the route are its own zone already
-				auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
-				if (false == inside && b - a > 0.1)
-					context.switches.emplace_back(a, b, STR("shared timbers"));
-			}
+			auto const a{span.forward ? span.from + zone.first * scale : span.to - zone.second * scale};
+			auto const b{span.forward ? span.from + zone.second * scale : span.to - zone.first * scale};
+			// the stretches of a switch on the route are its own zone already
+			auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
+			if (false == inside && b - a > 0.1)
+				context.switches.emplace_back(a, b, STR("shared timbers"));
 		}
-		std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
 	}
+	std::ranges::sort(context.switches, [](auto const &Left, auto const &Right) { return Left.from < Right.from; });
+}
+
+namespace
+{
+
+// a joined end on a switch inherits its height and grade from the switch, which lies in one plane
+std::string inherited_line(bool const Joined, TTrack const *adjoining, int const path, bool const entered, double const Elevation, double const Grade)
+{
+	if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
+		return std::string{};
+	auto const switchRecord{switch_store::named(*adjoining)};
+	auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
+	return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
+}
+
+} // namespace
+
+void editor_mode::profile_resample()
+{
+	auto &state{m_profile};
+	state.samples = editor_track::sample_route(state.route, 1.0);
+	auto const &samples{state.samples};
+	state.terrain.assign(samples.size(), std::numeric_limits<double>::quiet_NaN());
+	std::vector<glm::dvec3> points;
+	points.reserve(samples.size());
+	for (auto const &sample : samples)
+		points.push_back(sample.position);
+	std::vector<char> found;
+	auto const heights{ground_heights(points, true, &found)};
+	for (std::size_t i = 0; i < samples.size(); ++i)
+		if (found[i] != 0)
+			state.terrain[i] = heights[i];
+	profile_sample_model();
+	profile_resample_beds();
+
+	auto &context{state.context};
+	context = {};
+	context.length = state.route.length;
+	if (samples.empty())
+		return;
+	profile_zone_switches();
+	profile_zone_timbers();
 	context.start_elevation = samples.front().position.y;
 	context.end_elevation = samples.back().position.y;
 	TTrack *adjoining{nullptr};
 	int path{0};
 	bool entered{false};
-	// a joined end on a switch inherits its height and grade from the switch, which lies in one plane
-	auto const inherits = [&](bool const Joined, double const Elevation, double const Grade) {
-		if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
-			return std::string{};
-		auto const switchRecord{switch_store::named(*adjoining)};
-		auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
-		return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
-	};
 	context.start_joined = editor_track::adjoining_grade(state.route, false, context.start_grade, &adjoining, &path, &entered);
-	state.start_inherits = inherits(context.start_joined, context.start_elevation, context.start_grade);
+	state.start_inherits = inherited_line(context.start_joined, adjoining, path, entered, context.start_elevation, context.start_grade);
 	adjoining = nullptr;
 	context.end_joined = editor_track::adjoining_grade(state.route, true, context.end_grade, &adjoining, &path, &entered);
-	state.end_inherits = inherits(context.end_joined, context.end_elevation, context.end_grade);
+	state.end_inherits = inherited_line(context.end_joined, adjoining, path, entered, context.end_elevation, context.end_grade);
 	profile_check();
 }
 
