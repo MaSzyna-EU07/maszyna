@@ -238,6 +238,34 @@ void editor_mode::profile_library_load()
 		WriteLog(std::format("Editor: {} vertical profile design(s) read from the scenery", m_profiles.size()), logtype::generic);
 }
 
+// the lines of the grade lines kept in the layer
+std::vector<std::string> editor_mode::profile_library_lines(scene::layer_handle const layer) const
+{
+	auto const &context{scene::Layers.layer(layer).context_insert()};
+	auto const local = [&context](glm::dvec3 const &Point) {
+		auto const point{context.to_local(Point)};
+		return format("%.4f %.4f %.4f", point.x, point.y, point.z);
+	};
+	std::vector<std::string> lines;
+	for (auto const &entry : m_profiles)
+	{
+		if (entry.layer != layer)
+			continue;
+		if (lines.empty())
+			lines.emplace_back("# vertical profiles (grade lines) designed in the track editor, the simulation skips these lines");
+		lines.push_back(format("profile %.4f ", entry.length) + local(entry.start) + ' ' + local(entry.end) + ' ' + local(entry.middle));
+		lines.push_back(format("speed %.1f origin %.4f join %d %d", entry.line.speed, entry.origin, entry.line.join_start ? 1 : 0, entry.line.join_end ? 1 : 0));
+		auto const &norms{entry.line.norms};
+		lines.push_back(format("norms %.4f %.4f %.4f %.1f %.4f %.2f %.4f", norms.grade_max, norms.grade_switch_max, norms.radius_factor, norms.radius_min, norms.curve_threshold, norms.element_min, norms.fixed_tolerance));
+		if (entry.departure >= 0.0)
+			lines.push_back(format("departure %.4f", entry.departure));
+		for (auto const &point : entry.line.points)
+			lines.push_back(format("point %.4f %.4f %.1f %d", point.chainage, context.to_local({0.0, point.elevation, 0.0}).y, point.radius, point.automatic ? 1 : 0));
+		lines.emplace_back("end");
+	}
+	return lines;
+}
+
 void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
 {
 	std::ranges::sort(Layers);
@@ -246,29 +274,7 @@ void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
 	{
 		if (false == scene::Layers.valid(layer))
 			continue;
-		auto const &context{scene::Layers.layer(layer).context_insert()};
-		auto const local = [&](glm::dvec3 const &Point) {
-			auto const point{context.to_local(Point)};
-			return format("%.4f %.4f %.4f", point.x, point.y, point.z);
-		};
-		std::vector<std::string> lines;
-		for (auto const &entry : m_profiles)
-		{
-			if (entry.layer != layer)
-				continue;
-			if (lines.empty())
-				lines.emplace_back("# vertical profiles (grade lines) designed in the track editor, the simulation skips these lines");
-			lines.push_back(format("profile %.4f ", entry.length) + local(entry.start) + ' ' + local(entry.end) + ' ' + local(entry.middle));
-			lines.push_back(format("speed %.1f origin %.4f join %d %d", entry.line.speed, entry.origin, entry.line.join_start ? 1 : 0, entry.line.join_end ? 1 : 0));
-			auto const &norms{entry.line.norms};
-			lines.push_back(format("norms %.4f %.4f %.4f %.1f %.4f %.2f %.4f", norms.grade_max, norms.grade_switch_max, norms.radius_factor, norms.radius_min, norms.curve_threshold, norms.element_min, norms.fixed_tolerance));
-			if (entry.departure >= 0.0)
-				lines.push_back(format("departure %.4f", entry.departure));
-			for (auto const &point : entry.line.points)
-				lines.push_back(format("point %.4f %.4f %.1f %d", point.chainage, context.to_local({0.0, point.elevation, 0.0}).y, point.radius, point.automatic ? 1 : 0));
-			lines.emplace_back("end");
-		}
-		scene::Layers.mark(layer, kProfileMark, std::move(lines));
+		scene::Layers.mark(layer, kProfileMark, profile_library_lines(layer));
 	}
 }
 
