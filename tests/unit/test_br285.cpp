@@ -295,7 +295,7 @@ TEST_CASE("br285: power and DC link at full load") {
 	// started at HT 60 and NT 45 deg C: 2042.84 kW at the rims, 1773.02 rpm still rising to the rated 1800, the DC link
 	// 1773.02 V, 2335.28 kW at the shaft, of which 2.38 kW of the fan of the cooling, which its NT water at 49.76 deg C
 	// (over the 48 deg C the fan begins at) asks for. the plan's bounds: n and U_dc 1773 to 1800, P_shaft 2335 to 2400.
-	// the lead's decision after step 6: n and U_dc within 0.1 % and P_shaft within 0.2 % of the reference model, a
+	// checked here: n and U_dc within 0.1 % and P_shaft within 0.2 % of the reference model, a
 	// departure from the plan's 1773 / 2335 recorded in docs/br285-physics.md. the reference model's NT water takes the heat of the oil at once, the game's through its oil, so
 	// that from the same start (the oil at 45 deg C) it is 0.7 K behind at 40 s and its fan at 0.14 kW: 1772.08 rpm and
 	// 2333.0 kW (measured), with the oil started at 60 deg C 1772.58 rpm and 2334.2 kW. only with both waters held at

@@ -100,9 +100,9 @@ class EngineCooling final : public physics::EngineCooling
 	Config config;
 
 	using Inputs = physics::EngineCooling::Inputs;
-	void Update(Inputs const &In) override;
+	void Update(Inputs const &in) override;
 	// all at the temperature
-	void Set(double Temperature) override;
+	void Set(double temperature) override;
 
 	double EngineWater() const override { return engineWater; }
 	double Oil() const override { return oil; }
@@ -132,13 +132,13 @@ class EngineCooling final : public physics::EngineCooling
 		double block{20.0};
 	};
 	State Save() const { return {engineWater, oil, oilWater, fanRpm, engineShutters, oilShutters, chargeAir, block}; }
-	void Restore(State const &Saved);
+	void Restore(State const &saved);
 
   private:
 	// what the coupling of the fan takes from the shaft at the speed of the fan [W]
-	double couplingPower(double Rpm) const;
+	double couplingPower(double rpm) const;
 	// the share of its full speed the drive lets the fan have, by the share of its rated revolutions the engine turns at
-	double fanDrive(double SpeedRatio) const;
+	double fanDrive(double speedRatio) const;
 
 	double engineWater{20.0};
 	double oil{20.0};

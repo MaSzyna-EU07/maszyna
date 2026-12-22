@@ -2046,6 +2046,8 @@ class Vehicle
 	// [bar], none for no force
 	double brakePressureForForce(double force) const;
 	void dieselCircuitWithoutDrive();
+	void dieselCircuitEffortInputs(DieselElectricMainCircuit::Inputs &inputs) const;
+	void dieselCircuitBrakeAndSand(DieselElectricMainCircuit const &circuit);
 	// the share of the tractive force each wheelset carries, by the moments of its motor in the main circuit; empty without it
 	std::span<double const> circuitForceShares() const;
 	struct snapshot_members; // what a snapshot keeps of the vehicle and of its parts, physics/components/snapshot.cpp

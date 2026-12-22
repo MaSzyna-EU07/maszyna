@@ -904,25 +904,8 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	    .emergencyExcitation = emergencyExcitation,
 	    .partMotors = motorDisconnector.IsOn(),
 	    .stage = scndCtrlPos,
-	    .effort = lineBreaker.IsClosed() && DirAbsolute != 0 ? eimicReal : 0.0,
-	    .speed = travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0),
-	    .radiatorFanPower = CoolingInUse() != nullptr ? CoolingInUse()->FanPower() : 0.0,
-	    .driveReady = lineBreaker.IsClosed() && DirAbsolute != 0,
-	    .rapidBrakeSetting = brakes.delaySetting == bdelay_R,
-	    .compressorShaftPower = 1000.0 * dieselCompressorLoad(),
-	    .mainAirPressure = air.MainReservoirPressure(),
-	    .engineWaterTemperature = CoolingInUse() != nullptr ? CoolingInUse()->EngineWater() : diesel.heat.Twy,
-	    .brakeHandleRunning = brakes.HandlePosition() < brakes.driverValve->GetPos(bh_RP) + 0.5,
-	    .chargeAirTemperature = CoolingInUse() != nullptr ? CoolingInUse()->ChargeAir() : 0.0,
-	    // no height in the sceneries yet: the gfx.atmosphere.altitude of eu07.ini is for the sky and would derate every
-	    // engine of a scenery which sets it
-	    .heightAboveSea = 0.0,
-	    .compressorWorking = air.compressor.IsRunning(),
-	    .engineLoadOff = loadShed,
-	    .edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this](int const button) {
-		    return brakes.universalButtonPressed[button] && (brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
-	    }),
 	};
+	dieselCircuitEffortInputs(inputs);
 	dieselCircuitMotorSpeeds(inputs.motorOmega);
 	auto const wasTripped{circuit.IsOvercurrentTripped()};
 	circuit.Update(inputs);
@@ -932,16 +915,7 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	EngineVoltage = circuit.Voltage();
 	if (circuit.TakesEffort())
 	{
-		// such a circuit brakes with its motors itself, by the train brake too: the distributor valve then gives the
-		// cylinders no more than the pressure of the force left to the friction brake
-		brakes.electrodynamic.on = circuit.IsDynamicBraking();
-		auto const left{circuit.BlendedBrakeForce()};
-		brakes.distributor->SetOwnPressureLimit(left < 0.0 ? -1.0 : brakePressureForForce(left));
-		// and its control of the slip sands as the automatic sanding of the vehicle, where that is allowed
-		if (auto const sand{circuit.SandRequested() && SandDoseAutoAllow && Sand > 0}; sand != SandDoseAuto)
-		{
-			SandboxAuto(sand, range_t::unit);
-		}
+		dieselCircuitBrakeAndSand(circuit);
 	}
 	// as the ST44's drive took it, by the current it gives the vehicle
 	EnginePower = circuit.InVehicleDrive() ? EngineVoltage * Im / 1000.0 : 0.001 * circuit.Voltage() * circuit.Current();
@@ -987,6 +961,50 @@ void physics::Vehicle::DieselElectricCircuitStep(double const dt)
 	Fw = ft / nPoweredAxles;
 	Mw = Fw * wheelDiameter / 2.0;
 	motorMoment = Mw / Transmision.Ratio;
+}
+
+// what a main circuit which takes the effort set is given besides: the effort and the speed along the reverser, the
+// cooling, the air, the brake handle and the button of the priority of the dynamic brake
+void physics::Vehicle::dieselCircuitEffortInputs(DieselElectricMainCircuit::Inputs &inputs) const
+{
+	auto const driveReady{lineBreaker.IsClosed() && DirAbsolute != 0};
+	auto const *const cooling{CoolingInUse()};
+	inputs.effort = driveReady ? eimicReal : 0.0;
+	inputs.speed = travelSpeed * (DirAbsolute != 0 ? static_cast<double>(DirAbsolute) : 1.0);
+	inputs.driveReady = driveReady;
+	inputs.rapidBrakeSetting = brakes.delaySetting == bdelay_R;
+	inputs.compressorShaftPower = 1000.0 * dieselCompressorLoad();
+	inputs.mainAirPressure = air.MainReservoirPressure();
+	inputs.brakeHandleRunning = brakes.HandlePosition() < brakes.driverValve->GetPos(bh_RP) + 0.5;
+	// no height in the sceneries yet: the gfx.atmosphere.altitude of eu07.ini is for the sky and would derate every
+	// engine of a scenery which sets it
+	inputs.heightAboveSea = 0.0;
+	inputs.compressorWorking = air.compressor.IsRunning();
+	inputs.engineLoadOff = loadShed;
+	inputs.edPriorityButton = std::ranges::any_of(std::array<int, 3>{0, 1, 2}, [this](int const button) {
+		return brakes.universalButtonPressed[button] && (brakes.config.universalButtonActions[button] & TUniversalBrake::ub_EDPriority) != 0 && (lowVoltage.Is24vAvailable() || lowVoltage.Is110vAvailable());
+	});
+	inputs.engineWaterTemperature = diesel.heat.Twy;
+	if (cooling != nullptr)
+	{
+		inputs.radiatorFanPower = cooling->FanPower();
+		inputs.engineWaterTemperature = cooling->EngineWater();
+		inputs.chargeAirTemperature = cooling->ChargeAir();
+	}
+}
+
+// a main circuit which takes the effort set brakes with its motors itself, by the train brake too: the distributor
+// valve then gives the cylinders no more than the pressure of the force left to the friction brake; and its control of
+// the slip sands as the automatic sanding of the vehicle, where that is allowed
+void physics::Vehicle::dieselCircuitBrakeAndSand(DieselElectricMainCircuit const &circuit)
+{
+	brakes.electrodynamic.on = circuit.IsDynamicBraking();
+	auto const left{circuit.BlendedBrakeForce()};
+	brakes.distributor->SetOwnPressureLimit(left < 0.0 ? -1.0 : brakePressureForForce(left));
+	if (auto const sand{circuit.SandRequested() && SandDoseAutoAllow && Sand > 0}; sand != SandDoseAuto)
+	{
+		SandboxAuto(sand, range_t::unit);
+	}
 }
 
 // a main circuit which takes the effort set gives none: no current, no voltage, no force

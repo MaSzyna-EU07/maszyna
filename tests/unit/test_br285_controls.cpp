@@ -786,7 +786,7 @@ TEST_CASE("independent brake watch: the brake computer of the TRAXX over its ind
 	}
 	SUBCASE("under 60 km/h after 700 m, the warning after 500 m") {
 		auto const metres{[&watch](double const Distance) {
-			for (auto run = 0.0; run < Distance - 1.0e-6; run += 10.0) {
+			for (int step = 0; step < static_cast<int>(std::lround(Distance / 10.0)); ++step) {
 				watch.Update(true, 10.0, 1.0);
 			}
 		}};

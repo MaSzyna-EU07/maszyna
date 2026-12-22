@@ -32,37 +32,37 @@ using heatexchange::waterHeat;
 
 } // namespace
 
-double EngineCooling::couplingPower(double const Rpm) const
+double EngineCooling::couplingPower(double const rpm) const
 {
 	// the coupling slips 5 %
-	return config.fanRpm > 0.0 ? 1000.0 * config.fanPower * std::pow(Rpm / config.fanRpm, 3.0) / 0.95 : 0.0;
+	return config.fanRpm > 0.0 ? 1000.0 * config.fanPower * std::pow(rpm / config.fanRpm, 3.0) / 0.95 : 0.0;
 }
 
-double EngineCooling::fanDrive(double const SpeedRatio) const
+double EngineCooling::fanDrive(double const speedRatio) const
 {
 	if (false == config.hydrostaticFan)
 	{
-		return SpeedRatio;
+		return speedRatio;
 	}
-	return SpeedRatio > 0.0 ? 1.0 : 0.0;
+	return speedRatio > 0.0 ? 1.0 : 0.0;
 }
 
-void EngineCooling::Set(double const Temperature)
+void EngineCooling::Set(double const temperature)
 {
-	engineWater = Temperature;
-	oil = Temperature;
-	oilWater = Temperature;
-	chargeAir = Temperature;
-	block = Temperature;
+	engineWater = temperature;
+	oil = temperature;
+	oilWater = temperature;
+	chargeAir = temperature;
+	block = temperature;
 	fanRpm = 0.0;
 	fanPower = 0.0;
 	engineShutters = false;
 	oilShutters = false;
 }
 
-void EngineCooling::Update(Inputs const &In)
+void EngineCooling::Update(Inputs const &in)
 {
-	if (In.dt <= 0.0)
+	if (in.dt <= 0.0)
 	{
 		return;
 	}
@@ -70,7 +70,7 @@ void EngineCooling::Update(Inputs const &In)
 	// the thermostats: the shutters open at their temperature and close a hysteresis under it; the hydraulic coupling of
 	// the fan fills between the opening of the shutters and the full temperatures. by hand, the switches of the desk
 	auto fill{0.0};
-	if (In.automatic)
+	if (in.automatic)
 	{
 		engineShutters = engineWater >= c.waterShutterTemperature || (engineShutters && engineWater > c.waterShutterTemperature - c.shutterHysteresis);
 		// the thermostat of the second circuit on the oil, or on that circuit's own water
@@ -82,23 +82,23 @@ void EngineCooling::Update(Inputs const &In)
 	}
 	else
 	{
-		engineShutters = In.waterShutters;
-		oilShutters = In.oilShutters;
-		fill = In.fan ? 1.0 : 0.0;
+		engineShutters = in.waterShutters;
+		oilShutters = in.oilShutters;
+		fill = in.fan ? 1.0 : 0.0;
 	}
-	if (false == In.air)
+	if (false == in.air)
 	{
 		// the cylinders of the shutters and of the coupling without their air: the shutters fall shut, the coupling empties
 		engineShutters = false;
 		oilShutters = false;
 		fill = 0.0;
 	}
-	auto const speedRatio{c.ratedRpm > 0.0 ? std::max(In.engineRpm, 0.0) / c.ratedRpm : 0.0};
+	auto const speedRatio{c.ratedRpm > 0.0 ? std::max(in.engineRpm, 0.0) / c.ratedRpm : 0.0};
 	auto const target{fill * c.fanRpm * fanDrive(speedRatio)};
-	fanRpm += (target - fanRpm) * std::min(1.0, In.dt / std::max(c.fanTime, In.dt));
+	fanRpm = std::lerp(fanRpm, target, std::min(1.0, in.dt / std::max(c.fanTime, in.dt)));
 	fanPower = couplingPower(fanRpm);
 	// the air: half of it through each radiator; the water and the oil by the pumps driven from the engine
-	auto const air{(c.fanRpm > 0.0 ? c.fanFlow * fanRpm / c.fanRpm : 0.0) + c.naturalFlow + c.ramFlow * std::abs(In.speed)};
+	auto const air{(c.fanRpm > 0.0 ? c.fanFlow * fanRpm / c.fanRpm : 0.0) + c.naturalFlow + c.ramFlow * std::abs(in.speed)};
 	auto const airCapacity{0.5 * air * airHeat};
 	auto const pumps{std::max(speedRatio, c.standingFlow)};
 	auto const waterCapacity{c.waterFlow * pumps * waterHeat};
@@ -109,9 +109,9 @@ void EngineCooling::Update(Inputs const &In)
 	// with a block of its own the metal loses the heat to the engine room, else the water with the metal in it
 	auto const hasBlock{c.blockCapacity > 0.0};
 	auto const metal{hasBlock ? block : engineWater};
-	auto const toEngineRadiator{RadiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity * thermostat, In.ambient) +
-	                            (hasBlock ? 0.0 : c.engineLoss * (engineWater - In.ambient))};
-	auto const toOilRadiator{RadiatorHeat(c.oilRadiator, oilWater, oilShutters, airCapacity, waterCapacity, In.ambient)};
+	auto const toEngineRadiator{RadiatorHeat(c.engineRadiator, engineWater, engineShutters, airCapacity, waterCapacity * thermostat, in.ambient) +
+	                            (hasBlock ? 0.0 : c.engineLoss * (engineWater - in.ambient))};
+	auto const toOilRadiator{RadiatorHeat(c.oilRadiator, oilWater, oilShutters, airCapacity, waterCapacity, in.ambient)};
 	auto const oilCapacityFlow{c.oilFlow * pumps * oilHeat};
 	auto const least{std::min(waterCapacity, oilCapacityFlow)};
 	auto const most{std::max(waterCapacity, oilCapacityFlow)};
@@ -119,39 +119,39 @@ void EngineCooling::Update(Inputs const &In)
 	auto const toOil{c.blockOilConductance * (metal - oil)};
 	auto const toBlock{hasBlock ? c.blockConductance * (engineWater - block) : 0.0};
 	// the heat of the fuel the engine doesn't turn into work
-	auto const lost{std::max(In.fuel * c.fuelHeat - std::max(In.shaftPower, 0.0), 0.0)};
-	auto const heaterPower{In.heater ? 1000.0 * c.heaterPower : 0.0};
+	auto const lost{std::max(in.fuel * c.fuelHeat - std::max(in.shaftPower, 0.0), 0.0)};
+	auto const heaterPower{in.heater ? 1000.0 * c.heaterPower : 0.0};
 	if (hasBlock)
 	{
 		// the heater warms the water going round, which warms the metal, which warms the oil
-		block += (toBlock - toOil - c.engineLoss * (block - In.ambient)) / c.blockCapacity * In.dt;
-		engineWater += (c.waterShare * lost - toEngineRadiator - toBlock + heaterPower) / c.engineCapacity * In.dt;
-		oil += (c.oilShare * lost - toExchanger + toOil - c.oilLoss * (oil - In.ambient)) / c.oilCapacity * In.dt;
+		block += (toBlock - toOil - c.engineLoss * (block - in.ambient)) / c.blockCapacity * in.dt;
+		engineWater += (c.waterShare * lost - toEngineRadiator - toBlock + heaterPower) / c.engineCapacity * in.dt;
+		oil += (c.oilShare * lost - toExchanger + toOil - c.oilLoss * (oil - in.ambient)) / c.oilCapacity * in.dt;
 	}
 	else
 	{
 		// the heater warms the water and, through the block, the oil alike: each by its share of the heat capacity
 		auto const heater{heaterPower / (c.engineCapacity + c.oilCapacity)};
-		engineWater += ((c.waterShare * lost - toEngineRadiator - toOil) / c.engineCapacity + heater) * In.dt;
-		oil += ((c.oilShare * lost - toExchanger + toOil - c.oilLoss * (oil - In.ambient)) / c.oilCapacity + heater) * In.dt;
+		engineWater += ((c.waterShare * lost - toEngineRadiator - toOil) / c.engineCapacity + heater) * in.dt;
+		oil += ((c.oilShare * lost - toExchanger + toOil - c.oilLoss * (oil - in.ambient)) / c.oilCapacity + heater) * in.dt;
 	}
-	oilWater += (toExchanger - toOilRadiator) / c.oilWaterCapacity * In.dt;
+	oilWater += (toExchanger - toOilRadiator) / c.oilWaterCapacity * in.dt;
 	// the charge air leaves its cooler warmer than the water of the second circuit by the share of the rated power
-	chargeAir = oilWater + (In.ratedShaftPower > 0.0 ? c.chargeAirRise * std::max(In.shaftPower, 0.0) / In.ratedShaftPower : 0.0);
+	chargeAir = oilWater + (in.ratedShaftPower > 0.0 ? c.chargeAirRise * std::max(in.shaftPower, 0.0) / in.ratedShaftPower : 0.0);
 }
 
-void EngineCooling::Restore(State const &Saved)
+void EngineCooling::Restore(State const &saved)
 {
-	engineWater = Saved.engineWater;
-	oil = Saved.oil;
-	oilWater = Saved.oilWater;
-	chargeAir = Saved.chargeAir;
-	block = Saved.block;
-	fanRpm = Saved.fanRpm;
+	engineWater = saved.engineWater;
+	oil = saved.oil;
+	oilWater = saved.oilWater;
+	chargeAir = saved.chargeAir;
+	block = saved.block;
+	fanRpm = saved.fanRpm;
 	// the fan's load on the engine, which the governor's next step goes by, as it was
 	fanPower = couplingPower(fanRpm);
-	engineShutters = Saved.engineShutters;
-	oilShutters = Saved.oilShutters;
+	engineShutters = saved.engineShutters;
+	oilShutters = saved.oilShutters;
 }
 
 // TraxxCooling: the keys of the shared Cooling: of the time (dieselcooling.h) and the MTU 4000's own: OilThermostat=Water,

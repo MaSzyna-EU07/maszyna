@@ -662,7 +662,7 @@ void TTrain::noteHeldControls(command_data const &Command)
 	case mastercontrollerdecrease:
 	case mastercontrollerdecreasefast:
 	case mastercontrollerset:
-		m_mastercontrollerheld = held;
+		masterControllerHeld = held;
 		break;
 	case trainbrakeincrease:
 	case trainbrakedecrease:
@@ -674,14 +674,14 @@ void TTrain::noteHeldControls(command_data const &Command)
 	case trainbrakefullservice:
 	case trainbrakehandleoff:
 	case trainbrakeemergency:
-		m_trainbrakeheld = held;
+		trainBrakeHeld = held;
 		break;
 	case independentbrakeincrease:
 	case independentbrakeincreasefast:
 	case independentbrakedecrease:
 	case independentbrakedecreasefast:
 	case independentbrakeset:
-		m_independentbrakeheld = held;
+		independentBrakeHeld = held;
 		break;
 	default:
 		break;
@@ -693,14 +693,14 @@ void TTrain::noteHeldControls(command_data const &Command)
 // AI drives, which sets them as it needs
 void TTrain::returnSprungControls(double const Deltatime)
 {
-	m_mastercontrollerrelease.Update(m_mastercontrollerheld, Deltatime);
-	m_trainbrakerelease.Update(m_trainbrakeheld, Deltatime);
-	m_independentbrakerelease.Update(m_independentbrakeheld, Deltatime);
+	masterControllerRelease.Update(masterControllerHeld, Deltatime);
+	trainBrakeRelease.Update(trainBrakeHeld, Deltatime);
+	independentBrakeRelease.Update(independentBrakeHeld, Deltatime);
 	if (DynamicObject->Mechanik == nullptr || DynamicObject->Mechanik->AIControllFlag())
 	{
 		return;
 	}
-	if (m_mastercontrollerrelease.Due())
+	if (masterControllerRelease.Due())
 	{
 		if (auto const position{controlled->MainCtrlReturnPos()}; position != controlled->MainCtrlPos())
 		{
@@ -708,7 +708,7 @@ void TTrain::returnSprungControls(double const Deltatime)
 		}
 	}
 	auto &brakes{occupied->brakes};
-	if (brakes.config.driverValveSprings && brakes.driverValve && m_trainbrakerelease.Due())
+	if (brakes.config.driverValveSprings && brakes.driverValve && trainBrakeRelease.Due())
 	{
 		auto const now{brakes.HandlePositionSmooth()};
 		if (auto const position{physics::springs::TrainBrakeHandle(*brakes.driverValve, now)}; position != now)
@@ -716,7 +716,7 @@ void TTrain::returnSprungControls(double const Deltatime)
 			set_train_brake(position);
 		}
 	}
-	if (brakes.config.independentSprings && m_independentbrakerelease.Due())
+	if (brakes.config.independentSprings && independentBrakeRelease.Due())
 	{
 		auto const now{brakes.IndependentPosition()};
 		if (auto const position{physics::springs::IndependentBrake(now)}; position != now)

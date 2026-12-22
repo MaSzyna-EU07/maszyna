@@ -34,7 +34,7 @@ class IndependentBrakeWatch
 	static constexpr double standing{0.1 / 3.6};
 
 	// a step: the independent brake applied, the speed of the vehicle [m/s] either way
-	void Update(bool Applied, double Speed, double Dt);
+	void Update(bool applied, double signedSpeed, double dt);
 	// the automatic braking asked for
 	bool IsBraking() const { return braking; }
 	// the warning before the distance
@@ -42,7 +42,7 @@ class IndependentBrakeWatch
 	// a step of the traction held by the brake applied, with or without the watch: the controller moved from 0 into
 	// traction acknowledges the brake, and the traction is let have for AckTime [s] (LocalBrakeTraxxAck; 0, never).
 	// true while the traction asked for is held off
-	bool UpdateTractionAck(bool Applied, bool TractionAsked, double AckTime, double Dt);
+	bool UpdateTractionAck(bool applied, bool asked, double ackTime, double dt);
 
 	struct State
 	{
@@ -53,7 +53,7 @@ class IndependentBrakeWatch
 		bool tractionAsked{false};
 	};
 	State Save() const { return {time, distance, braking, ackLeft, tractionAsked}; }
-	void Restore(State const &Saved);
+	void Restore(State const &saved);
 
   private:
 	double time{0.0}; // applied over the speed [s]

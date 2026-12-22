@@ -96,6 +96,8 @@ class DiscHeat
 	void SetTemperatureForTest(double surfaceValue, double coreValue);
 
   private:
+	// the most steps the conduction of a step of the game is taken in
+	static constexpr double maxSteps{1000.0};
 	// a step of the heat no longer than the time the layer takes to pass a tenth of its heat to the core
 	void step(Inputs const &in, double dt);
 

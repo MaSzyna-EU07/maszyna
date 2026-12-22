@@ -73,6 +73,7 @@ class EngineDerating
 	{
 		double fullHeight{0.0}; // DerateAlt [m]
 		double fullTemperature{0.0}; // DerateTemp [deg C]
+		bool hasFullTemperature{false}; // DerateTemp is given, 0 deg C and under too
 		double heightForTemperature{0.0}; // DerateSlope [m/K]
 		double lossPer100m{0.0}; // DeratePer100m, of the rated power
 		double leastShare{0.0}; // DerateLeast, of the rated power

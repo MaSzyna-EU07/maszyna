@@ -166,9 +166,9 @@ TEST_CASE("br285: disc temperature after two stops from 140 km/h") {
 	auto core{0.0};
 	auto surface{0.0};
 	auto share{1.0};
-	auto const follow{[&run, &core, &surface, &share]() {
+	auto const &discs{run.circuit().DiscsHeat()};
+	auto const follow{[&run, &discs, &core, &surface, &share]() {
 		run.driven.run(test::heldStep, test::heldTrack);
-		auto const &discs{run.circuit().DiscsHeat()};
 		core = std::max(core, discs.CoreTemperature());
 		surface = std::max(surface, discs.SurfaceTemperature());
 		share = std::min(share, discs.FrictionShare());

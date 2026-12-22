@@ -24,20 +24,20 @@ inline constexpr double returnDelay{0.5};
 
 // the driver's brake valve (Cntrl. BrakeHandleSprings=Yes): the filling stroke back to running, the positions between
 // running and the lap (B-) and between the lap and the emergency one (B+) back to the lap; the rest stay
-double TrainBrakeHandle(TDriverHandle &Valve, double Position);
+double TrainBrakeHandle(TDriverHandle &valve, double position);
 
 // the independent brake of the TRAXX kind (Cntrl. LocBrakeHandleSprings=Yes), positions 0 to 1: released (0), less
 // (S), held (1/2), more (S), applied (1). the two which spring back go to held, the others are taken to their own
-double IndependentBrake(double Position);
+double IndependentBrake(double position);
 // a step of its handle from the position by a key: the next of the five
-double IndependentBrakeStep(double Position, bool Increase);
+double IndependentBrakeStep(double position, bool increase);
 
 // the time a control has been let go
 class Release
 {
   public:
 	// the control held at the step or not
-	void Update(bool Held, double Dt);
+	void Update(bool isHeld, double dt);
 	// let go long enough to spring back
 	bool Due() const { return false == held && since >= returnDelay; }
 

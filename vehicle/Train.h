@@ -1073,12 +1073,12 @@ private:
     bool m_mastercontrollerinuse { false };
     float m_mastercontrollerreturndelay { 0.f };
     // held by a command of their own: the master controller, the driver's brake valve, the independent brake
-    bool m_mastercontrollerheld { false };
-    bool m_trainbrakeheld { false };
-    bool m_independentbrakeheld { false };
-    physics::springs::Release m_mastercontrollerrelease;
-    physics::springs::Release m_trainbrakerelease;
-    physics::springs::Release m_independentbrakerelease;
+    bool masterControllerHeld { false };
+    bool trainBrakeHeld { false };
+    bool independentBrakeHeld { false };
+    physics::springs::Release masterControllerRelease;
+    physics::springs::Release trainBrakeRelease;
+    physics::springs::Release independentBrakeRelease;
 	screenentry_sequence m_screens;
 	std::vector<script_screen_entry> m_scriptscreens;
 	uint16_t vid { 0 }; // train network recipient id

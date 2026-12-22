@@ -270,7 +270,7 @@ void physics::br285::TractionController::Update(Inputs const &in)
 	// turns the precedence of the dynamic brake off, the controller at 0, and a press again turns it on
 	if (in.edPriorityButton && false == edPriorityButton)
 	{
-		edPriorityOff = edPriorityOff ? false : in.effort == 0.0;
+		edPriorityOff = false == edPriorityOff && in.effort == 0.0;
 	}
 	edPriorityButton = in.edPriorityButton;
 	// up to the speed of the interlock the locomotive may pull against the train brake, to start on a gradient: the

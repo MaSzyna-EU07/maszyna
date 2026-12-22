@@ -15,13 +15,13 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 
-double physics::springs::TrainBrakeHandle(TDriverHandle &Valve, double const Position)
+double physics::springs::TrainBrakeHandle(TDriverHandle &valve, double const position)
 {
-	auto const filling{Valve.GetPos(bh_FS)};
-	auto const running{Valve.GetPos(bh_RP)};
-	auto const lap{Valve.GetPos(bh_NP)};
-	auto const emergency{Valve.GetPos(bh_EB)};
-	auto const at{std::round(Position)};
+	auto const filling{valve.GetPos(bh_FS)};
+	auto const running{valve.GetPos(bh_RP)};
+	auto const lap{valve.GetPos(bh_NP)};
+	auto const emergency{valve.GetPos(bh_EB)};
+	auto const at{std::round(position)};
 	if (filling < running && at <= filling)
 	{
 		return running;
@@ -30,32 +30,32 @@ double physics::springs::TrainBrakeHandle(TDriverHandle &Valve, double const Pos
 	{
 		return lap;
 	}
-	return Position;
+	return position;
 }
 
-double physics::springs::IndependentBrake(double const Position)
+double physics::springs::IndependentBrake(double const position)
 {
 	// a fifth of the travel either side of a position is that position
-	if (Position <= 0.125)
+	if (position <= 0.125)
 	{
 		return 0.0;
 	}
-	if (Position >= 0.875)
+	if (position >= 0.875)
 	{
 		return 1.0;
 	}
 	return 0.5;
 }
 
-double physics::springs::IndependentBrakeStep(double const Position, bool const Increase)
+double physics::springs::IndependentBrakeStep(double const position, bool const increase)
 {
-	auto const quarters{Position * 4.0};
-	auto const next{Increase ? std::floor(quarters + 1.0e-6) + 1.0 : std::ceil(quarters - 1.0e-6) - 1.0};
+	auto const quarters{position * 4.0};
+	auto const next{increase ? std::floor(quarters + 1.0e-6) + 1.0 : std::ceil(quarters - 1.0e-6) - 1.0};
 	return std::clamp(next, 0.0, 4.0) / 4.0;
 }
 
-void physics::springs::Release::Update(bool const Held, double const Dt)
+void physics::springs::Release::Update(bool const isHeld, double const dt)
 {
-	since = Held ? 0.0 : since + Dt;
-	held = Held;
+	since = isHeld ? 0.0 : since + dt;
+	held = isHeld;
 }

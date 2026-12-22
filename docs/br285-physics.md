@@ -329,7 +329,7 @@ LocalBrakeTraxxAck`, `UCList: ReturnPositions, LocalBrakeED`.
 
 All in air of 20 deg C unless said, the speed held as on a roller rig where a speed is given.
 
-T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the file within 0.01 %):
+T1, full effort, the adhesion taken out (the envelope of S3, `w1_F_v.csv`; the numbers of the file give it within 0.01 %, the test checks the game within 1 % of it):
 
 | v [km/h] | 0.5 | 5 | 10 | 20 | 27 | 30 | 40 | 60 | 80 | 100 | 120 | 140 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|

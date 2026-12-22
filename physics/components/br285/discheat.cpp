@@ -78,7 +78,8 @@ void physics::br285::DiscHeat::Update(Inputs const &in)
 		warmed = true;
 	}
 	auto const longest{0.1 * config.LayerMass() * config.specificHeat / config.Conductance()};
-	auto const steps{std::max(1, static_cast<int>(std::ceil(in.dt / longest)))};
+	// no more than maxSteps of them: a step of the game far longer than any it makes is taken in steps too long to be exact
+	auto const steps{static_cast<int>(std::clamp(std::ceil(in.dt / longest), 1.0, maxSteps))};
 	for (int each = 0; each < steps; ++each)
 	{
 		step(in, in.dt / steps);

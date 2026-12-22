@@ -63,8 +63,10 @@ double rail_force(vehicle &Loco) {
 // the most the law gives a wheelset on the rail at the speed [m/s]: the greatest coefficient of all the slips
 double peak_coefficient(physics::polach::Parameters const &Rail, double const Speed, double const ReferenceCreep) {
 	auto best{0.0};
-	for (auto slip{1e-3}; slip < 10.0; slip *= 1.002) {
+	auto slip{1e-3};
+	while (slip < 10.0) {
 		best = std::max(best, physics::polach::Coefficient(Rail, slip / std::max(std::abs(Speed), physics::WheelsetAdhesion::minCreepSpeed), slip, ReferenceCreep));
+		slip *= 1.002;
 	}
 	return best;
 }
@@ -223,11 +225,13 @@ TEST_CASE("br285: the file reads its adhesion and its control of the slip") {
 		auto const peak{peak_coefficient(rail, speed * kmh, adhesion.referenceCreep)};
 		auto best{0.0};
 		auto bestSlip{0.0};
-		for (auto each{1e-3}; each < 10.0; each *= 1.001) {
+		auto each{1e-3};
+		while (each < 10.0) {
 			if (auto const value{physics::polach::Coefficient(rail, each / std::max(speed * kmh, physics::WheelsetAdhesion::minCreepSpeed), each, adhesion.referenceCreep)}; value > best) {
 				best = value;
 				bestSlip = each;
 			}
+			each *= 1.001;
 		}
 		CHECK(best == doctest::Approx(peak).epsilon(0.001));
 		CHECK(bestSlip == doctest::Approx(dryOptimum * kmh).epsilon(0.03));

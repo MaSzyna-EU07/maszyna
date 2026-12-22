@@ -263,7 +263,7 @@ void physics::br285::MainCircuit::ReadSection(std::string const &line)
 	extract_value(emergencyStartTemperature, "EmergencyStartTemp", line, "");
 	auto &derating{drive.derating.config};
 	ReadNotNegative(derating.fullHeight, "DerateAlt", line);
-	extract_value(derating.fullTemperature, "DerateTemp", line, "");
+	derating.hasFullTemperature = extract_value(derating.fullTemperature, "DerateTemp", line, "") || derating.hasFullTemperature;
 	ReadNotNegative(derating.heightForTemperature, "DerateSlope", line);
 	ReadShare(derating.lossPer100m, "DeratePer100m", line, false);
 	ReadShare(derating.leastShare, "DerateLeast", line, false);
@@ -488,7 +488,7 @@ void physics::br285::MainCircuit::Complete(Definition const &vehicle)
 		need(drive.chargeAirLimit <= 0.0 || drive.chargeAirReset > 0.0, "ChargeAirReset of TraxxDrive: with ChargeAirLimit");
 		std::array const derating{
 		    NeededKey{"DerateAlt", drive.derating.config.fullHeight},
-		    NeededKey{"DerateTemp", drive.derating.config.fullTemperature},
+		    NeededKey{"DerateTemp", drive.derating.config.hasFullTemperature ? 1.0 : 0.0},
 		};
 		auto const derateKeys{missingKeys(derating)};
 		need(drive.derating.config.lossPer100m <= 0.0 || derateKeys.empty(), std::format("{} of TraxxDrive: with DeratePer100m", derateKeys));

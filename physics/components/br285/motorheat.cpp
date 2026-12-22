@@ -63,7 +63,7 @@ void physics::br285::MotorHeat::Update(Inputs const &in)
 	}
 	auto const cooling{in.fansFast ? 1.0 : config.lowFanCooling};
 	auto const steady{in.ambient + SteadyRise(in.force, in.speed, in.fansFast)};
-	temperature += (steady - temperature) * std::min(1.0, in.dt * cooling / config.heatTime);
+	temperature = std::lerp(temperature, steady, std::min(1.0, in.dt * cooling / config.heatTime));
 }
 
 void physics::br285::MotorHeat::Restore(State const &saved)

@@ -13,9 +13,9 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 
-void physics::IndependentBrakeWatch::Update(bool const Applied, double const Speed, double const Dt)
+void physics::IndependentBrakeWatch::Update(bool const applied, double const signedSpeed, double const dt)
 {
-	auto const speed{std::abs(Speed)};
+	auto const speed{std::abs(signedSpeed)};
 	if (false == config.IsEnabled() || (braking && speed < standing))
 	{
 		// no watch; or the vehicle braked by itself to a stand: the watch starts again
@@ -28,34 +28,34 @@ void physics::IndependentBrakeWatch::Update(bool const Applied, double const Spe
 	{
 		return;
 	}
-	if (false == Applied)
+	if (false == applied)
 	{
 		time = 0.0;
 		distance = 0.0;
 		return;
 	}
-	time = 3.6 * speed > config.speed ? time + Dt : 0.0;
-	distance += speed * Dt;
+	time = 3.6 * speed > config.speed ? time + dt : 0.0;
+	distance += speed * dt;
 	braking = (config.time > 0.0 && time >= config.time) || (config.distance > 0.0 && distance >= config.distance);
 }
 
-bool physics::IndependentBrakeWatch::UpdateTractionAck(bool const Applied, bool const TractionAsked, double const AckTime, double const Dt)
+bool physics::IndependentBrakeWatch::UpdateTractionAck(bool const applied, bool const asked, double const ackTime, double const dt)
 {
-	if (Applied && TractionAsked && false == tractionAsked && AckTime > 0.0)
+	if (applied && asked && false == tractionAsked && ackTime > 0.0)
 	{
-		ackLeft = AckTime;
+		ackLeft = ackTime;
 	}
-	tractionAsked = TractionAsked;
-	auto const held{Applied && TractionAsked && ackLeft <= 0.0};
-	ackLeft = std::max(0.0, ackLeft - Dt);
+	tractionAsked = asked;
+	auto const held{applied && asked && ackLeft <= 0.0};
+	ackLeft = std::max(0.0, ackLeft - dt);
 	return held;
 }
 
-void physics::IndependentBrakeWatch::Restore(State const &Saved)
+void physics::IndependentBrakeWatch::Restore(State const &saved)
 {
-	time = Saved.time;
-	distance = Saved.distance;
-	braking = Saved.braking;
-	ackLeft = Saved.ackLeft;
-	tractionAsked = Saved.tractionAsked;
+	time = saved.time;
+	distance = saved.distance;
+	braking = saved.braking;
+	ackLeft = saved.ackLeft;
+	tractionAsked = saved.tractionAsked;
 }
