@@ -5669,7 +5669,7 @@ set_pulloff_length( scene_chain const &Chain, pulloff_length const &Length, std:
 // lina nośna w miejscu odciągów: na wysokości z całej rozpiętości między podwieszeniami (odciąg nie niesie sieci; Głowacki 13.6 - zwis
 // liczony dla odległości między podwieszeniami). Zapisuje ją w punkcie "rope" odciągu; zwraca numery podwieszeń, którym się zmieniła
 std::vector<std::size_t>
-pulloff_ropes( scene_chain &Chain ) {
+pulloff_ropes( scene_chain const &Chain ) {
     std::vector<std::size_t> changed;
     auto const *definition { Chain.data.type.empty() ? nullptr : catenary::types().find( Chain.data.type ) };
     auto const points { chain_points( Chain ) };
