@@ -1458,7 +1458,7 @@ bool editor_mode::signal_indicators_down(std::vector<standing_template const *> 
 {
 	std::string reason;
 	for (auto i = Place; i < Heads.size(); ++i)
-	if (false == scene::Layers.tracked(Heads[i]->instance) || false == scene::Layers.removable(Heads[i]->instance, &reason))
+		if (false == scene::Layers.tracked(Heads[i]->instance) || false == scene::Layers.removable(Heads[i]->instance, &reason))
 		{
 			m_signal.status = refused(format(STR_C("The indicator can't be moved: %s"), reason.c_str()));
 			return false;
