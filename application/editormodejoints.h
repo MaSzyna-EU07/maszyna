@@ -95,6 +95,8 @@ class joints_tool final : public editor_tool
 	void joint_check(TTrack &Track, editor_track::point_ref const &point, glm::dvec3 const &position, std::pair<TTrack *, editor_track::point_ref> const &connection, std::vector<joint_issue> &Issues, std::set<std::pair<end_key, end_key>> &Seen) const;
 	// the paths lying off the terrain model by more than the threshold. returns: false while the model under them is coming
 	bool joints_model();
+	bool joints_model_arrived();
+	double joints_model_differences(std::vector<double> &differences) const;
 	void joints_focus(int const Index);
 	bool joint_fix(joint_issue &Issue, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Changed) const;
 	void joints_fix(std::vector<int> const &Indices);

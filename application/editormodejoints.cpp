@@ -193,43 +193,89 @@ void joints_tool::joints_start()
 	state.model_waiting = false == state.places.empty();
 }
 
-bool joints_tool::joints_model()
+namespace
+{
+
+using routes_by_track = std::map<TTrack const *, std::pair<std::vector<editor_track::route_sample>, std::vector<profile::departure>>>;
+
+// the plan the places of the run take, with the reach of the bridges around them
+void run_box(std::vector<nmt_place> const &places, std::pair<std::size_t, std::size_t> const &Run, glm::dvec2 &Min, glm::dvec2 &Max)
+{
+	Min = glm::dvec2{std::numeric_limits<double>::max()};
+	Max = glm::dvec2{std::numeric_limits<double>::lowest()};
+	for (auto i = Run.first; i < Run.second; ++i)
+	{
+		glm::dvec2 const at{places[i].position.x, places[i].position.z};
+		Min = glm::min(Min, at - kBridgeReach);
+		Max = glm::max(Max, at + kBridgeReach);
+	}
+}
+
+// a place on a bridge or a viaduct the model leaves out isn't off it: the route through its track sampled both ways, the
+// stretches over the model as on a bridge found along it
+bool on_bridge(editor_ground &terrain, nmt_place const &Place, double const shift, routes_by_track &routes)
+{
+	auto found{routes.find(Place.track)};
+	if (found == routes.end())
+	{
+		auto route{editor_track::run_route(*Place.track, kBridgeReach)};
+		auto samples{editor_track::sample_route(route, 1.0)};
+		std::vector<double> chainages;
+		std::vector<double> heights;
+		std::vector<double> ground;
+		for (auto const &sample : samples)
+		{
+			chainages.push_back(sample.chainage);
+			heights.push_back(sample.position.y - route.spans[sample.span].track->rail_height());
+			double height;
+			ground.push_back(terrain.terrain_model().height(sample.position.x, sample.position.z, height) ? height + terrain.terrain_model_offset() + shift : std::numeric_limits<double>::quiet_NaN());
+		}
+		auto spans{profile::bridged(chainages, heights, ground, kBridgeDepth, kAbutment)};
+		found = routes.emplace(Place.track, std::make_pair(std::move(samples), std::move(spans))).first;
+	}
+	auto const &[samples, spans]{found->second};
+	auto nearest{std::numeric_limits<double>::max()};
+	double at{0.0};
+	for (auto const &sample : samples)
+		if (auto const distance{geometry::plan_distance(sample.position, Place.position)}; distance < nearest)
+		{
+			nearest = distance;
+			at = sample.chainage;
+		}
+	return nearest <= 1.0 && std::any_of(spans.begin(), spans.end(), [&at](profile::departure const &Span) { return at >= Span.from - kModelStep && at <= Span.to + kModelStep; });
+}
+
+} // namespace
+
+// all of it asked for once, then the runs looked over in turn as their squares come
+bool joints_tool::joints_model_arrived()
 {
 	auto &state{m_joints};
-	auto const now{ImGui::GetTime()};
-	if (state.model_asked && now - state.model_polled < kModelPoll)
-		return false;
-	state.model_polled = now;
-	auto const box = [&](std::pair<std::size_t, std::size_t> const &Run, glm::dvec2 &Min, glm::dvec2 &Max) {
-		Min = glm::dvec2{std::numeric_limits<double>::max()};
-		Max = glm::dvec2{std::numeric_limits<double>::lowest()};
-		for (auto i = Run.first; i < Run.second; ++i)
-		{
-			glm::dvec2 const at{state.places[i].position.x, state.places[i].position.z};
-			Min = glm::min(Min, at - kBridgeReach);
-			Max = glm::max(Max, at + kBridgeReach);
-		}
-	};
 	glm::dvec2 low;
 	glm::dvec2 high;
-	// all of it asked for once, then the runs looked over in turn as their squares come
 	if (false == state.model_asked)
 	{
 		for (auto const &run : state.runs)
 		{
-			box(run, low, high);
+			run_box(state.places, run, low, high);
 			m_ground.terrain_model().request(low, high);
 		}
 		state.model_asked = true;
 	}
 	while (state.run_next < state.runs.size())
 	{
-		box(state.runs[state.run_next], low, high);
+		run_box(state.places, state.runs[state.run_next], low, high);
 		if (false == m_ground.terrain_model().request(low, high))
 			return false;
 		++state.run_next;
 	}
-	std::vector differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
+	return true;
+}
+
+// the heights of the places over the model. returns: how far the scenery as a whole lies from the model, when it isn't fitted to it
+double joints_tool::joints_model_differences(std::vector<double> &differences) const
+{
+	auto const &state{m_joints};
 	std::vector<double> known;
 	for (std::size_t i = 0; i < state.places.size(); ++i)
 		if (double height; m_ground.terrain_model().height(state.places[i].position.x, state.places[i].position.z, height))
@@ -244,39 +290,21 @@ bool joints_tool::joints_model()
 		if (std::abs(known[known.size() / 2]) > kUnfitted)
 			shift = known[known.size() / 2];
 	}
-	// a place on a bridge or a viaduct the model leaves out isn't off it: the route through its track sampled both ways, the
-	// stretches over the model as on a bridge found along it
-	std::map<TTrack const *, std::pair<std::vector<editor_track::route_sample>, std::vector<profile::departure>>> routes;
-	auto const on_bridge = [&](nmt_place const &Place) {
-		auto found{routes.find(Place.track)};
-		if (found == routes.end())
-		{
-			auto route{editor_track::run_route(*Place.track, kBridgeReach)};
-			auto samples{editor_track::sample_route(route, 1.0)};
-			std::vector<double> chainages;
-			std::vector<double> heights;
-			std::vector<double> ground;
-			for (auto const &sample : samples)
-			{
-				chainages.push_back(sample.chainage);
-				heights.push_back(sample.position.y - route.spans[sample.span].track->rail_height());
-				double height;
-				ground.push_back(m_ground.terrain_model().height(sample.position.x, sample.position.z, height) ? height + m_ground.terrain_model_offset() + shift : std::numeric_limits<double>::quiet_NaN());
-			}
-			auto spans{profile::bridged(chainages, heights, ground, kBridgeDepth, kAbutment)};
-			found = routes.emplace(Place.track, std::make_pair(std::move(samples), std::move(spans))).first;
-		}
-		auto const &[samples, spans]{found->second};
-		auto nearest{std::numeric_limits<double>::max()};
-		double at{0.0};
-		for (auto const &sample : samples)
-			if (auto const distance{geometry::plan_distance(sample.position, Place.position)}; distance < nearest)
-			{
-				nearest = distance;
-				at = sample.chainage;
-			}
-		return nearest <= 1.0 && std::any_of(spans.begin(), spans.end(), [&](profile::departure const &Span) { return at >= Span.from - kModelStep && at <= Span.to + kModelStep; });
-	};
+	return shift;
+}
+
+bool joints_tool::joints_model()
+{
+	auto &state{m_joints};
+	auto const now{ImGui::GetTime()};
+	if (state.model_asked && now - state.model_polled < kModelPoll)
+		return false;
+	state.model_polled = now;
+	if (false == joints_model_arrived())
+		return false;
+	std::vector differences(state.places.size(), std::numeric_limits<double>::quiet_NaN());
+	auto const shift{joints_model_differences(differences)};
+	routes_by_track routes;
 	// the place of each path the farthest from the model
 	std::map<std::pair<TTrack *, int>, std::size_t> worst;
 	for (std::size_t i = 0; i < state.places.size(); ++i)
@@ -284,7 +312,7 @@ bool joints_tool::joints_model()
 		if (false == std::isfinite(differences[i]))
 			continue;
 		differences[i] -= shift;
-		if (std::abs(differences[i]) <= state.model || (differences[i] > 0.0 && on_bridge(state.places[i])))
+		if (std::abs(differences[i]) <= state.model || (differences[i] > 0.0 && on_bridge(m_ground, state.places[i], shift, routes)))
 			continue;
 		auto const key{std::make_pair(state.places[i].track, state.places[i].path)};
 		auto const found{worst.find(key)};
