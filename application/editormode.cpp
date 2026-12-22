@@ -4680,12 +4680,9 @@ bool editor_mode::terrain_cursor(glm::dvec3 &World) const
     return m_streamer.raycast(GfxRenderer->Camera_Position() + point(0.0f) - along * back, along, 5000.0 + back, World);
 }
 
-void editor_mode::render_grass_ui()
+void editor_mode::render_grass_kinds()
 {
     auto const &kinds = m_streamer.grass_kinds();
-    if (kinds.empty())
-        ImGui::TextWrapped("%s", STR_C("No kinds of grass yet. Add one of the presets below; the first stroke of the brush adds a meadow."));
-    m_grass_kind = std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(kinds.size()) - 1));
     for (std::size_t i = 0; i < kinds.size(); ++i)
     {
         ImGui::PushID(static_cast<int>(i));
@@ -4702,73 +4699,86 @@ void editor_mode::render_grass_ui()
         item_tooltip("Chooses the kind the brush grows: its height and its blades on a square metre; it's changed below");
         ImGui::PopID();
     }
-    if (false == kinds.empty())
+}
+
+void editor_mode::render_grass_kind_edit()
+{
+    auto const &kinds = m_streamer.grass_kinds();
+    // the chosen kind, given to the palette once a field is left
+    if (m_grass_edit_of != m_grass_kind || false == m_grass_edit_active)
     {
-        // the chosen kind, given to the palette once a field is left
-        if (m_grass_edit_of != m_grass_kind || false == m_grass_edit_active)
-        {
-            m_grass_edit = kinds[m_grass_kind];
-            m_grass_edit_of = m_grass_kind;
-        }
-        auto &kind = m_grass_edit;
-        bool changed = false;
-        bool active = false;
-        auto const field = [&](bool const Edited) {
-            changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
-            active |= ImGui::IsItemActive();
-        };
-        char name[64];
-        std::snprintf(name, sizeof(name), "%s", kind.name.c_str());
-        ImGui::SetNextItemWidth(160.0f);
-        if (ImGui::InputText(STR_C("Name##grass"), name, sizeof(name)))
-            kind.name = name;
-        field(false);
-        item_tooltip("The name of the chosen kind, as the lists show it");
-        ImGui::SetNextItemWidth(200.0f);
-        field(ImGui::ColorEdit3(STR_C("Root colour"), &kind.base.r, ImGuiColorEditFlags_NoInputs));
-        item_tooltip("Colour of the blades at the root; they pass into the tip colour towards the top");
-        ImGui::SameLine();
-        field(ImGui::ColorEdit3(STR_C("Tip colour"), &kind.tip.r, ImGuiColorEditFlags_NoInputs));
-        item_tooltip("Colour of the tips of the blades, fresh; dried out they take the colour of Dried out");
-        ImGui::SetNextItemWidth(120.0f);
-        field(ImGui::DragFloat(STR_C("Height (m)##grass"), &kind.height, 0.005f, 0.02f, 2.0f, "%.2f"));
-        item_tooltip("Height of an average blade in metres, 0.02 to 2");
-        ImGui::SetNextItemWidth(120.0f);
-        field(ImGui::SliderFloat(STR_C("Height varies by"), &kind.variation, 0.0f, 1.0f, "%.2f"));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Share of the height the blades differ by, either way"));
-        ImGui::SetNextItemWidth(120.0f);
-        field(ImGui::DragFloat(STR_C("Blade width (m)"), &kind.width, 0.0002f, 0.002f, 0.05f, "%.3f m"));
-        item_tooltip("Width of a blade at its root in metres, 0.002 to 0.05 (2 mm to 5 cm)");
-        ImGui::SetNextItemWidth(120.0f);
-        field(ImGui::DragFloat(STR_C("Density (blades/m2)"), &kind.density, 0.5f, 1.0f, 300.0f, "%.0f"));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Blades on a square metre painted fully. The renderer draws fewer further away, and wider;\n"
-                                          "gfx.grass.distance, gfx.grass.fadedistance and gfx.grass.density in eu07.ini set how far and how many"));
-        ImGui::SetNextItemWidth(120.0f);
-        field(ImGui::SliderFloat(STR_C("Lean"), &kind.bend, 0.0f, 1.0f, "%.2f"));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("How far the tips of the blades lean over, share of their height; the wind adds to it"));
-        ImGui::SetNextItemWidth(200.0f);
-        field(ImGui::ColorEdit3(STR_C("Dried out"), &kind.dry.r, ImGuiColorEditFlags_NoInputs));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("Colour the tips take as the grass dries out, in late summer, autumn and winter"));
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(120.0f);
-        field(ImGui::SliderFloat(STR_C("Follows the seasons"), &kind.seasonal, 0.0f, 1.0f, "%.2f"));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", STR_C("How much the colour and the height change through the year with the date of the scenario:\n"
-                                          "dry and low in winter, greening up in spring, fresh in May, drying out from August.\n"
-                                          "0: the same all year (e.g. a watered lawn), 1: fully"));
-        m_grass_edit_active = active;
-        if (changed)
-        {
-            kind.height = std::max(0.02f, kind.height);
-            kind.width = std::max(0.002f, kind.width);
-            kind.density = std::max(1.0f, kind.density);
-            m_streamer.grass_kind(static_cast<std::uint16_t>(m_grass_kind), kind);
-        }
+        m_grass_edit = kinds[m_grass_kind];
+        m_grass_edit_of = m_grass_kind;
     }
+    auto &kind = m_grass_edit;
+    bool changed = false;
+    bool active = false;
+    auto const field = [&changed, &active](bool const Edited) {
+        changed |= ImGui::IsItemDeactivatedAfterEdit() || (Edited && false == ImGui::IsItemActive());
+        active |= ImGui::IsItemActive();
+    };
+    char name[64];
+    std::snprintf(name, sizeof(name), "%s", kind.name.c_str());
+    ImGui::SetNextItemWidth(160.0f);
+    if (ImGui::InputText(STR_C("Name##grass"), name, sizeof(name)))
+        kind.name = name;
+    field(false);
+    item_tooltip("The name of the chosen kind, as the lists show it");
+    ImGui::SetNextItemWidth(200.0f);
+    field(ImGui::ColorEdit3(STR_C("Root colour"), &kind.base.r, ImGuiColorEditFlags_NoInputs));
+    item_tooltip("Colour of the blades at the root; they pass into the tip colour towards the top");
+    ImGui::SameLine();
+    field(ImGui::ColorEdit3(STR_C("Tip colour"), &kind.tip.r, ImGuiColorEditFlags_NoInputs));
+    item_tooltip("Colour of the tips of the blades, fresh; dried out they take the colour of Dried out");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Height (m)##grass"), &kind.height, 0.005f, 0.02f, 2.0f, "%.2f"));
+    item_tooltip("Height of an average blade in metres, 0.02 to 2");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::SliderFloat(STR_C("Height varies by"), &kind.variation, 0.0f, 1.0f, "%.2f"));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Share of the height the blades differ by, either way"));
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Blade width (m)"), &kind.width, 0.0002f, 0.002f, 0.05f, "%.3f m"));
+    item_tooltip("Width of a blade at its root in metres, 0.002 to 0.05 (2 mm to 5 cm)");
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::DragFloat(STR_C("Density (blades/m2)"), &kind.density, 0.5f, 1.0f, 300.0f, "%.0f"));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Blades on a square metre painted fully. The renderer draws fewer further away, and wider;\n"
+                                      "gfx.grass.distance, gfx.grass.fadedistance and gfx.grass.density in eu07.ini set how far and how many"));
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::SliderFloat(STR_C("Lean"), &kind.bend, 0.0f, 1.0f, "%.2f"));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("How far the tips of the blades lean over, share of their height; the wind adds to it"));
+    ImGui::SetNextItemWidth(200.0f);
+    field(ImGui::ColorEdit3(STR_C("Dried out"), &kind.dry.r, ImGuiColorEditFlags_NoInputs));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("Colour the tips take as the grass dries out, in late summer, autumn and winter"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(120.0f);
+    field(ImGui::SliderFloat(STR_C("Follows the seasons"), &kind.seasonal, 0.0f, 1.0f, "%.2f"));
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", STR_C("How much the colour and the height change through the year with the date of the scenario:\n"
+                                      "dry and low in winter, greening up in spring, fresh in May, drying out from August.\n"
+                                      "0: the same all year (e.g. a watered lawn), 1: fully"));
+    m_grass_edit_active = active;
+    if (changed)
+    {
+        kind.height = std::max(0.02f, kind.height);
+        kind.width = std::max(0.002f, kind.width);
+        kind.density = std::max(1.0f, kind.density);
+        m_streamer.grass_kind(static_cast<std::uint16_t>(m_grass_kind), kind);
+    }
+}
+
+void editor_mode::render_grass_ui()
+{
+    auto const &kinds = m_streamer.grass_kinds();
+    if (kinds.empty())
+        ImGui::TextWrapped("%s", STR_C("No kinds of grass yet. Add one of the presets below; the first stroke of the brush adds a meadow."));
+    m_grass_kind = std::clamp(m_grass_kind, 0, std::max(0, static_cast<int>(kinds.size()) - 1));
+    render_grass_kinds();
+    if (false == kinds.empty())
+        render_grass_kind_edit();
     // the presets, added to the palette
     ImGui::TextUnformatted(STR_C("Add:"));
     for (auto const &preset : heightmap::grass_presets())

@@ -3824,6 +3824,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool include_values_fit();
 	void follow_signal_plate(std::string const &before);
 	changed_signal signal_change(std::string const &before);
+	void render_grass_kinds();
+	void render_grass_kind_edit();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
