@@ -1999,6 +1999,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void route_take_focused(alignment::element const &element, std::vector<double> const &radii, std::vector<std::size_t> const &own, std::size_t const i, std::vector<std::size_t> &found) const;
 	void route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure);
 	struct grade_line_carrier;
+	int grade_line_of(TTrack const &Of) const;
+	std::size_t grade_line_put_off(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
+	int grade_line_make(std::unordered_set<TTrack const *> const &route);
+	std::size_t grade_line_put_on(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number);
 
 	struct straights_state
 	{

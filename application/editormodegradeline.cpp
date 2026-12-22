@@ -441,13 +441,68 @@ std::vector<TTrack *> editor_mode::grade_line_run(TTrack &Track, bool const Alon
 	return run;
 }
 
+int editor_mode::grade_line_of(TTrack const &Of) const
+{
+	auto const &lines{m_nmt_state.grade_lines};
+	auto const found{lines.find(grade_line_key(Of))};
+	return found != lines.end() ? found->second : nmt_state::grade_line_own;
+}
+
+// the tracks of the run on the line of the route taken off it. returns: how many
+std::size_t editor_mode::grade_line_put_off(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number)
+{
+	auto &lines{m_nmt_state.grade_lines};
+	auto &hand{m_nmt_state.grade_lines_hand};
+	std::size_t changed{0};
+	for (auto const *track : run)
+		if (grade_line_of(*track) == number && false == route.contains(track))
+		{
+			auto const key{grade_line_key(*track)};
+			lines[key] = nmt_state::grade_line_off_number - number;
+			hand.erase(key);
+			++changed;
+		}
+	return changed;
+}
+
+// a new one, by a number no other line has, nor one a track taken off keeps
+int editor_mode::grade_line_make(std::unordered_set<TTrack const *> const &route)
+{
+	auto &lines{m_nmt_state.grade_lines};
+	auto &hand{m_nmt_state.grade_lines_hand};
+	int number{0};
+	for (auto const &[key, line] : lines)
+		number = std::max(number, line >= 0 ? line + 1 : line <= nmt_state::grade_line_off_number ? nmt_state::grade_line_off_number - line + 1 : 0);
+	for (auto const *track : route)
+	{
+		auto const key{grade_line_key(*track)};
+		lines[key] = number;
+		hand.insert(key);
+	}
+	return number;
+}
+
+std::size_t editor_mode::grade_line_put_on(std::vector<TTrack *> const &run, std::unordered_set<TTrack const *> const &route, int const number)
+{
+	auto &lines{m_nmt_state.grade_lines};
+	auto &hand{m_nmt_state.grade_lines_hand};
+	std::size_t changed{0};
+	for (auto const *track : run)
+		if (false == route.contains(track))
+		{
+			auto const key{grade_line_key(*track)};
+			lines[key] = number;
+			hand.insert(key);
+			++changed;
+		}
+	return changed;
+}
+
 // put on by hand, or taken off, the tracks stay so when the lines are worked out again: a map of fiction has no terrain model to tell
 // them by
 void editor_mode::grade_line_pick(TTrack &Track, bool const Alone)
 {
 	auto &state{m_profile};
-	auto &lines{m_nmt_state.grade_lines};
-	auto &hand{m_nmt_state.grade_lines_hand};
 	grade_lines_load();
 	std::unordered_set<TTrack const *> route;
 	for (auto const &span : state.route.spans)
@@ -457,49 +512,19 @@ void editor_mode::grade_line_pick(TTrack &Track, bool const Alone)
 		state.status = STR("This is the route itself: the button above takes it off the common grade line");
 		return;
 	}
-	auto const line_of = [&](TTrack const &Of) {
-		auto const found{lines.find(grade_line_key(Of))};
-		return found != lines.end() ? found->second : nmt_state::grade_line_own;
-	};
 	auto number{route_grade_line()};
 	auto const run{grade_line_run(Track, Alone)};
-	std::size_t changed{0};
-	if (number >= 0 && line_of(Track) == number)
+	if (number >= 0 && grade_line_of(Track) == number)
 	{
-		for (auto const *track : run)
-			if (line_of(*track) == number && false == route.contains(track))
-			{
-				auto const key{grade_line_key(*track)};
-				lines[key] = nmt_state::grade_line_off_number - number;
-				hand.erase(key);
-				++changed;
-			}
+		auto const changed{grade_line_put_off(run, route, number)};
 		state.status = format(STR_P("%zu track taken off the common grade line of the route", "%zu tracks taken off the common grade line of the route", changed), changed);
 	}
 	else
 	{
 		auto const made{number < 0};
 		if (made)
-		{
-			// a new one, by a number no other line has, nor one a track taken off keeps
-			number = 0;
-			for (auto const &[key, line] : lines)
-				number = std::max(number, line >= 0 ? line + 1 : line <= nmt_state::grade_line_off_number ? nmt_state::grade_line_off_number - line + 1 : 0);
-			for (auto const *track : route)
-			{
-				auto const key{grade_line_key(*track)};
-				lines[key] = number;
-				hand.insert(key);
-			}
-		}
-		for (auto const *track : run)
-			if (false == route.contains(track))
-			{
-				auto const key{grade_line_key(*track)};
-				lines[key] = number;
-				hand.insert(key);
-				++changed;
-			}
+			number = grade_line_make(route);
+		auto const changed{grade_line_put_on(run, route, number)};
 		state.status = format(made ? STR_P("A common grade line made of the route and %zu track", "A common grade line made of the route and %zu tracks", changed)
 		                           : STR_P("%zu track put on the common grade line of the route", "%zu tracks put on the common grade line of the route", changed),
 		                      changed);
