@@ -273,6 +273,30 @@ std::string loaded(bool const Deferred)
 	return text;
 }
 
+std::size_t vertices_of(std::vector<scene::shape_node> const &Shapes)
+{
+	std::size_t count{0};
+	for (auto const &shape : Shapes)
+	{
+		count += shape.data().vertices.size();
+	}
+	return count;
+}
+
+std::size_t vertices_of(scene::basic_region const &Region)
+{
+	std::size_t count{0};
+	for (auto const &[key, section] : Region.all_sections())
+	{
+		count += vertices_of(section->m_shapes);
+		for (auto const &cell : section->m_cells)
+		{
+			count += vertices_of(cell.m_shapesopaque) + vertices_of(cell.m_shapestranslucent);
+		}
+	}
+	return count;
+}
+
 // keeps the outcomes of a series of tries, one line for those in a row which came out the same
 class Series
 {
@@ -543,25 +567,7 @@ TEST_CASE("terrain file: a damaged file going into the sections")
 			keep(binaryfile, patched(content, place, value));
 			scene::basic_region region;
 			scene::terrain_file::attach(binaryfile, region, false);
-			std::size_t vertices{0};
-			for (auto const &[key, section] : region.all_sections())
-			{
-				for (auto const &shape : section->m_shapes)
-				{
-					vertices += shape.data().vertices.size();
-				}
-				for (auto const &cell : section->m_cells)
-				{
-					for (auto const *shapes : {&cell.m_shapesopaque, &cell.m_shapestranslucent})
-					{
-						for (auto const &shape : *shapes)
-						{
-							vertices += shape.data().vertices.size();
-						}
-					}
-				}
-			}
-			wrong.add(place, std::format("{} vertices\n", vertices) + placeless(test::take_journal()));
+			wrong.add(place, std::format("{} vertices\n", vertices_of(region)) + placeless(test::take_journal()));
 		}
 		text += std::format("with {:x} in it\n", value) + wrong.text();
 	}
