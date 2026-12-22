@@ -2224,6 +2224,27 @@ void editor_mode::render_profile_source()
 	}
 }
 
+// how many errors and warnings the grade line has, and how far it's from the track
+void editor_mode::render_profile_findings() const
+{
+	auto const &state{m_profile};
+	auto const errors{std::ranges::count_if(state.issues, [](profile::issue const &Issue) { return Issue.error; })};
+	auto const warnings{static_cast<std::ptrdiff_t>(state.issues.size()) - errors};
+	ImGui::PushTextWrapPos(0.0f);
+	auto const good{IM_COL32(100, 230, 100, 255)};
+	ImGui::BeginGroup();
+	metric_tiles({{format("%d", static_cast<int>(errors)), STR_C("errors"), errors > 0 ? IM_COL32(255, 100, 80, 255) : good},
+	              {format("%d", static_cast<int>(warnings)), STR_C("warnings"), warnings > 0 ? IM_COL32(255, 200, 80, 255) : good},
+	              {format("%.3f m", state.departure), STR_C("off the track"), ImGui::GetColorU32(ImGuiCol_Text)}});
+	ImGui::EndGroup();
+	item_tooltip("From the track, To the ground and Apply to the scenery are over the plot of the strip");
+	if (errors + warnings > 0)
+		ImGui::TextDisabled("%s", STR_C("The list of them: Remarks in the strip under the view"));
+	else
+		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
+	ImGui::PopTextWrapPos();
+}
+
 bool editor_mode::render_profile_parameters()
 {
 	auto &state{m_profile};
@@ -2302,21 +2323,7 @@ bool editor_mode::render_profile_parameters()
 		ImGui::TextDisabled(STR_C("Required R for %.0f km/h: %.0f m"), line.speed, profile::required_radius(line));
 		ImGui::TreePop();
 	}
-	auto const errors{std::ranges::count_if(state.issues, [](profile::issue const &Issue) { return Issue.error; })};
-	auto const warnings{static_cast<std::ptrdiff_t>(state.issues.size()) - errors};
-	ImGui::PushTextWrapPos(0.0f);
-	auto const good{IM_COL32(100, 230, 100, 255)};
-	ImGui::BeginGroup();
-	metric_tiles({{format("%d", static_cast<int>(errors)), STR_C("errors"), errors > 0 ? IM_COL32(255, 100, 80, 255) : good},
-	              {format("%d", static_cast<int>(warnings)), STR_C("warnings"), warnings > 0 ? IM_COL32(255, 200, 80, 255) : good},
-	              {format("%.3f m", state.departure), STR_C("off the track"), ImGui::GetColorU32(ImGuiCol_Text)}});
-	ImGui::EndGroup();
-	item_tooltip("From the track, To the ground and Apply to the scenery are over the plot of the strip");
-	if (errors + warnings > 0)
-		ImGui::TextDisabled("%s", STR_C("The list of them: Remarks in the strip under the view"));
-	else
-		ImGui::TextColored(ImVec4(0.4f, 0.9f, 0.4f, 1.0f), "%s", STR_C("The grade line meets the limits"));
-	ImGui::PopTextWrapPos();
+	render_profile_findings();
 	return changed;
 }
 
