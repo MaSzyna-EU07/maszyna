@@ -3693,6 +3693,19 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::string straight_drag_readout() const;
 	std::string control_gizmo_readout(TTrack const &Track) const;
 	std::string track_gizmo_readout(TTrack const &Track) const;
+	void lay_key_hints(std::vector<key_hint> &hints) const;
+	void extend_key_hints(std::vector<key_hint> &hints) const;
+	void switch_placing_key_hints(std::vector<key_hint> &hints) const;
+	bool turnout_key_hints(std::vector<key_hint> &hints) const;
+	void profile_key_hints(std::vector<key_hint> &hints) const;
+	void signal_key_hints(std::vector<key_hint> &hints) const;
+	void turntable_key_hints(std::vector<key_hint> &hints) const;
+	bool window_key_hints(std::vector<key_hint> &hints) const;
+	void straight_key_hints(std::vector<key_hint> &hints) const;
+	bool plan_key_hints(std::vector<key_hint> &hints) const;
+	char const *point_gizmo_action(TTrack const *selected) const;
+	bool selection_key_hints(std::vector<key_hint> &hints) const;
+	static void hidden_gizmo_key_hints(std::vector<key_hint> &hints);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

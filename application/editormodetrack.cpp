@@ -1972,68 +1972,68 @@ void editor_mode::delete_selected_track()
 	straight_refresh();
 }
 
-std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) const
+// the track being laid
+void editor_mode::lay_key_hints(std::vector<key_hint> &hints) const
 {
-	std::vector<key_hint> hints;
-	bool gizmo{false};
-	auto const *selected{selected_track()};
-	if (m_lay.active)
+	bool const curve{m_lay.mode == lay_mode::curve};
+	auto const *tab{curve ? "back to the bends of straights" : "trace a curve on the photo"};
+	if (m_lay.points.empty())
+		hints = {{"LMB", "start, on the ground or at a free end"}, {"Tab", tab}, {"Drag from a free end", "lays the shape to the cursor"}, {"Shift+click a straight", std::format("{} ({})", STR_C("a parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel))}, {"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"}, {"Esc", "stop laying"}};
+	else if (m_lay.points.size() > 1)
 	{
-		bool const curve{m_lay.mode == lay_mode::curve};
-		auto const *tab{curve ? "back to the bends of straights" : "trace a curve on the photo"};
-		if (m_lay.points.empty())
-			hints = {{"LMB", "start, on the ground or at a free end"}, {"Tab", tab}, {"Drag from a free end", "lays the shape to the cursor"}, {"Shift+click a straight", std::format("{} ({})", STR_C("a parallel track"), editor_commands::key_text(editor_commands::command::tracks_parallel))}, {"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"}, {"Esc", "stop laying"}};
-		else if (m_lay.points.size() > 1)
-		{
-			// the points clicked are no track until Enter: it comes right after the click, where the bar at the bottom shows it
-			hints = {{"LMB", curve ? "a point along the middle of the curve, which ends at the last one" : "a bend of the straights, eased with a large curve"}, {"Enter", "lay the points clicked"},
-			         {"Backspace", "take back the point"}, {"LMB on a free end", "join and lay"}, {"Tab", tab}, {"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"},
-			         {"Esc", "twice: drop the points not laid"}};
-		}
-		else
-		{
-			hints = {{"LMB", curve ? "a point along the middle of the curve, which ends at the last one" : "a bend of the straights, eased with a large curve"}, {"LMB on a free end", "join and lay"}, {"Tab", tab}};
-			if (m_lay.mouse_snap.track != nullptr && m_lay.start.track != nullptr)
-				hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
-			else if (m_lay.mouse_snap.track != nullptr && curve)
-				hints.emplace_back("Ctrl+wheel", "radius");
-			hints.insert(hints.end(), {{"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"}, {"Enter", "stop laying"},
-			                           {"Backspace", "take back the point"}, {"Esc", "stop laying"}});
-		}
+		// the points clicked are no track until Enter: it comes right after the click, where the bar at the bottom shows it
+		hints = {{"LMB", curve ? "a point along the middle of the curve, which ends at the last one" : "a bend of the straights, eased with a large curve"}, {"Enter", "lay the points clicked"},
+		         {"Backspace", "take back the point"}, {"LMB on a free end", "join and lay"}, {"Tab", tab}, {"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"},
+		         {"Esc", "twice: drop the points not laid"}};
 	}
-	else if (false == m_straights.detour.empty())
+	else
 	{
-		std::array const steps = {"leave the axis", "shifted", "start back", "back on the axis"};
-		auto const step{std::min<std::size_t>(m_straights.detour.size(), 3)};
-		hints = {{m_straights.tool == 2 ? "LMB" : "Shift+click", format(STR_C("point %zu of 4: %s"), step + 1, STR_C(steps[step]))}, {"Esc", "cancel"}};
-	}
-	else if (m_extend.active)
-	{
-		hints = {{"Drag", "lays the shape to the cursor, to a free end: joins it"}};
-		if (editor_track::snap_target target; extend_snap(target))
+		hints = {{"LMB", curve ? "a point along the middle of the curve, which ends at the last one" : "a bend of the straights, eased with a large curve"}, {"LMB on a free end", "join and lay"}, {"Tab", tab}};
+		if (m_lay.mouse_snap.track != nullptr && m_lay.start.track != nullptr)
 			hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
-		else if (m_track_layout != track_layout::straight)
+		else if (m_lay.mouse_snap.track != nullptr && curve)
 			hints.emplace_back("Ctrl+wheel", "radius");
-		hints.insert(hints.end(), {{"Release", "build"}, {"Esc", "cancel"}});
+		hints.insert(hints.end(), {{"Alt", "the direction in steps of 15 degrees, or 1:9, 1:6.6... to a straight track"}, {"Enter", "stop laying"},
+		                           {"Backspace", "take back the point"}, {"Esc", "stop laying"}});
 	}
-	else if (m_switch.placing && m_switch.free)
+}
+
+// the track dragged out of a free end
+void editor_mode::extend_key_hints(std::vector<key_hint> &hints) const
+{
+	hints = {{"Drag", "lays the shape to the cursor, to a free end: joins it"}};
+	if (editor_track::snap_target target; extend_snap(target))
+		hints.insert(hints.end(), {{"Ctrl+wheel", "radius"}, {"Shift+wheel", "another shape"}});
+	else if (m_track_layout != track_layout::straight)
+		hints.emplace_back("Ctrl+wheel", "radius");
+	hints.insert(hints.end(), {{"Release", "build"}, {"Esc", "cancel"}});
+}
+
+// the switch, the slip or the connection being placed
+void editor_mode::switch_placing_key_hints(std::vector<key_hint> &hints) const
+{
+	if (m_switch.free)
 		hints = m_switch.free_end.track != nullptr ? std::vector<key_hint>{{"Drag sideways", "side of the diverging track"},
 		                                                                   {"Drag on past its end", "bends the main track toward the cursor"},
 		                                                                   {"Tab", "the diverging track the other way or the same way"},
 		                                                                   {"At a free end", "the main track leads into it, with Shift the diverging one"},
 		                                                                   {"Esc", "cancel"}}
 		                                           : std::vector<key_hint>{{"Drag along", "the direction of the main track, held from 4 m on"}, {"Drag sideways", "side of the diverging track"}, {"Back to the start", "the direction free again"}, {"Esc", "cancel"}};
-	else if (m_switch.placing && m_switch.curved && current_switch_kind() == switch_kind::slip)
+	else if (m_switch.curved && current_switch_kind() == switch_kind::slip)
 		hints = {{"Drag", "the crossing track ahead through the quarter of the cursor, the slip curve of a single slip on its side"}, {"Esc", "cancel"}};
-	else if (m_switch.placing)
-		hints = m_switch.connection >= 0 && m_switch.recognised ?
-		            std::vector<key_hint>{{"Let go", connection_name(m_switch.connection)}, {"Ctrl+wheel", "R of the aligning curve"}, {"Esc", "cancel"}} :
-		        m_switch.connection >= 0 && false == m_switch.curved ?
-		            std::vector<key_hint>{{"Drag onto the other track", "the connection there"}, {"Shift+wheel", "another kind"}, {"Ctrl+wheel", "R of the aligning curve"}, {"Alt+wheel", "where a double crossover meets"}, {"Esc", "cancel"}} :
-		            std::vector<key_hint>{{"Drag along", "direction of the switch"}, {"Drag sideways", "side of the diverging track"}, {"Drag onto the track beside", "a crossover there"}, {"Esc", "cancel"}};
-	else if (m_track_tab == track_tab::lay)
-		hints = {{"LMB", "start, on the ground or at a free end"}};
-	else if (m_track_tab == track_tab::turnout && (selected_track() == nullptr || selected_track()->eType == tt_Switch))
+	else if (m_switch.connection >= 0 && m_switch.recognised)
+		hints = std::vector<key_hint>{{"Let go", connection_name(m_switch.connection)}, {"Ctrl+wheel", "R of the aligning curve"}, {"Esc", "cancel"}};
+	else if (m_switch.connection >= 0 && false == m_switch.curved)
+		hints = std::vector<key_hint>{{"Drag onto the other track", "the connection there"}, {"Shift+wheel", "another kind"}, {"Ctrl+wheel", "R of the aligning curve"}, {"Alt+wheel", "where a double crossover meets"}, {"Esc", "cancel"}};
+	else
+		hints = std::vector<key_hint>{{"Drag along", "direction of the switch"}, {"Drag sideways", "side of the diverging track"}, {"Drag onto the track beside", "a crossover there"}, {"Esc", "cancel"}};
+}
+
+// the switch tool with nothing being placed; true where the selected switch has the gizmo
+bool editor_mode::turnout_key_hints(std::vector<key_hint> &hints) const
+{
+	auto const *selected{selected_track()};
+	if (selected == nullptr || selected->eType == tt_Switch)
 	{
 		switch (current_switch_kind())
 		{
@@ -2052,32 +2052,35 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		{
 			hints.emplace_back("Gizmo", "move the selected switch");
 			hints.emplace_back("Del", "remove the switch, its main track stays");
-			gizmo = true;
+			return true;
 		}
 	}
-	else if (m_track_tab == track_tab::turnout && m_switch.armed < 0)
+	else if (m_switch.armed < 0)
 		hints = {{"List in the panel", "the type of the switch"}, {"LMB on a track", "another track"}};
-	else if (m_track_tab == track_tab::turnout && current_switch_kind() == switch_kind::slip)
+	else if (current_switch_kind() == switch_kind::slip)
 		hints = {{"Press+drag on a straight", "the slip with its crossing track, through the quarter of the cursor"}, {"Press+drag at a crossing", "of two straights at the skos of the slip"}, {"Press+drag on a curve", "the slip bent into it, in a side track only (11.4 pkt 4b)"}};
-	else if (m_track_tab == track_tab::turnout)
+	else
 		hints = {{"Press+drag on the track", "along: direction, sideways: side"}, {"List in the panel", "the type of the switch"}, {"Press+drag on another track", "a switch on it"}};
-	else if (m_track_tab == track_tab::profile && m_profile.route.spans.empty())
+	return false;
+}
+
+void editor_mode::profile_key_hints(std::vector<key_hint> &hints) const
+{
+	if (m_profile.route.spans.empty())
 		hints = {{"LMB on a track", "the grade line of its whole line"}, {"Shift+LMB on more tracks", "the route between the outermost ones"}, {"Shift+drag a box", "the route over the tracks in it"}};
-	else if (m_track_tab == track_tab::profile && m_profile.picking)
+	else if (m_profile.picking)
 		hints = {{"LMB on a track", "the stretch from switch to switch onto the common grade line"}, {"LMB on a blue one", "off it"}, {"Shift+LMB", "the track only"}, {"Esc", "done"}};
-	else if (m_track_tab == track_tab::profile)
+	else
 		hints = {{"Drag a point", "changes the grade"}, {"Double click", "adds a point"}, {"LMB on another track", "its whole line"}, {"Shift+LMB on more tracks", "the route between the outermost ones"}, {"Shift+drag a box", "the route over the tracks in it"}, {"Apply", "writes the heights into the tracks"}};
-	else if (m_track_window_open && m_track_tab == track_tab::speed)
-		hints = {{"LMB on a row", "show the path"}};
-	else if (m_track_window_open && m_track_tab == track_tab::lineside)
-		hints = {{"LMB on a track", "the line the posts go along"}};
-	else if (m_track_window_open && m_track_tab == track_tab::parallel)
-		hints = {{"LMB on a track", "the new track goes beside it"}, {"Click on a side in the panel", "the side of the new track"}};
-	else if (m_track_window_open && m_track_tab == track_tab::signals && m_signal.moving)
+}
+
+void editor_mode::signal_key_hints(std::vector<key_hint> &hints) const
+{
+	if (m_signal.moving)
 		hints = {{"Drag along", "moves the signal along the track"}, {"Drag over the track", "to the other side"}, {"Release", "done"}, {"Esc", "cancel"}};
-	else if (m_track_window_open && m_track_tab == track_tab::signals && m_signal.placing)
+	else if (m_signal.placing)
 		hints = {{"Drag along", "the trains it faces run that way"}, {"Release", "done"}, {"Esc", "cancel"}};
-	else if (m_track_window_open && m_track_tab == track_tab::signals)
+	else
 	{
 		if (signal_armed() != nullptr)
 			hints = {{"LMB by a track", "places the signal on that side"}, {"Press+drag along", "the trains it faces run that way"}, {"Esc", "stops placing"}};
@@ -2086,35 +2089,61 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		if (m_signal.selected != 0 && m_signal.selected == m_instance)
 			hints.emplace_back("Del", "removes the selected signal with its event");
 	}
-	else if (m_track_window_open && m_track_tab == track_tab::turntable && m_turntable.placing)
+}
+
+void editor_mode::turntable_key_hints(std::vector<key_hint> &hints) const
+{
+	if (m_turntable.placing)
 		hints = {{"Drag", "turns the bridge"}, {"Release", "places the turntable"}, {"Esc", "cancel"}};
-	else if (m_track_window_open && m_track_tab == track_tab::turntable && m_turntable.table != nullptr)
+	else if (m_turntable.table != nullptr)
 		hints = {{"LMB around it", "leads a track out"}, {"LMB on a free end", "fits that track to the turntable"}};
-	else if (m_track_window_open && m_track_tab == track_tab::turntable)
+	else
 		hints = {{"LMB", "places a new turntable"}};
-	else if (m_track_window_open && m_track_tab == track_tab::catenary)
-	{
+}
+
+// the modes told of only while the window of the tracks is open; false: the mode has no hints of its own
+bool editor_mode::window_key_hints(std::vector<key_hint> &hints) const
+{
+	if (false == m_track_window_open)
+		return false;
+	if (m_track_tab == track_tab::speed)
+		hints = {{"LMB on a row", "show the path"}};
+	else if (m_track_tab == track_tab::lineside)
+		hints = {{"LMB on a track", "the line the posts go along"}};
+	else if (m_track_tab == track_tab::parallel)
+		hints = {{"LMB on a track", "the new track goes beside it"}, {"Click on a side in the panel", "the side of the new track"}};
+	else if (m_track_tab == track_tab::signals)
+		signal_key_hints(hints);
+	else if (m_track_tab == track_tab::turntable)
+		turntable_key_hints(hints);
+	else if (m_track_tab == track_tab::catenary)
 		catenary_key_hints(hints);
-	}
-	else if (m_track_window_open && m_track_tab == track_tab::station && m_srk.editing_joints())
+	else if (m_track_tab == track_tab::station && m_srk.editing_joints())
 		hints = {{"LMB on a track", "a joint of the track circuits there"}, {"LMB on a joint", "takes it: then on a track moves it, on it again away"}};
-	else if (m_track_window_open && srk_tab() && false == m_srk.drawing())
+	else if (srk_tab() && false == m_srk.drawing())
 		hints = {{"LMB on a switch", "opens its station"}};
-	else if (m_track_window_open && m_track_tab == track_tab::line_block)
+	else if (m_track_tab == track_tab::line_block)
 		hints = {{"LMB on a track of a line", "a block boundary there, or on one: away"}};
-	else if (m_track_window_open && m_track_tab == track_tab::kilometrage)
+	else if (m_track_tab == track_tab::kilometrage)
 		hints = {{"LMB on a track", "a point of the km there"}, {"Mouse over a track", "its km by the cursor"}};
-	else if (m_track_window_open && m_track_tab == track_tab::atp)
+	else if (m_track_tab == track_tab::atp)
 		hints = {{"LMB on a track", "an SHP point there"}, {"LMB on a point", "selects it"}, {"Drag a point", "to another place on the tracks"}};
-	else if (m_track_window_open && m_track_tab == track_tab::joints)
+	else if (m_track_tab == track_tab::joints)
 		hints = {{"LMB on a row", "show the place"}, {"Fix", "joins the ends, aligns them"}};
-	else if (m_track_window_open && m_track_tab == track_tab::infra)
+	else if (m_track_tab == track_tab::infra)
 		hints = {{"LMB", "select a path"}};
-	else if (m_track_tab == track_tab::straights && m_straights.tool == 1)
+	else
+		return false;
+	return true;
+}
+
+void editor_mode::straight_key_hints(std::vector<key_hint> &hints) const
+{
+	if (m_straights.tool == 1)
 		hints = {{"Press+drag on the straight", "breaks it there and turns the rest"}, {"Esc", "cancel"}};
-	else if (m_track_tab == track_tab::straights && m_straights.tool == 2)
+	else if (m_straights.tool == 2)
 		hints = {{"LMB on the straight", "point 1 of 4: leave the axis"}, {"Esc", "cancel"}};
-	else if (m_track_tab == track_tab::straights && m_straights.dragging && m_straights.handle == 2)
+	else if (m_straights.dragging && m_straights.handle == 2)
 	{
 		auto const offer{straight_parallel_offer(m_straights.drag_line, m_straights.preview_start - m_straights.drag_line.start)};
 		if (offer.snaps)
@@ -2124,63 +2153,123 @@ std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) 
 		else
 			hints = {{"Close to another straight", "snaps parallel at 4.00 / 4.50 / 4.75 m"}, {"Esc", "cancel"}};
 	}
-	else if (m_track_tab == track_tab::straights && m_straights.current.tracks.empty())
+	else if (m_straights.current.tracks.empty())
 		hints = {{"LMB on a straight", "its ends and the middle to drag"}, {"LMB on a curve", "its vertex and radius to drag"}};
-	else if (m_track_tab == track_tab::straights)
+	else
 	{
 		hints = {{"Drag an end", "the curves at it follow"}, {"Drag the middle", "shifts sideways, snaps parallel"}, {"Ctrl+drag", "breaks the straight"}, {"Shift+click x4", "shifts a piece around an obstacle"}, {"Alt+click", "adds another straight to move together"}};
 	}
+}
+
+// the plan of the line, its straights or its curve; false in another mode
+bool editor_mode::plan_key_hints(std::vector<key_hint> &hints) const
+{
+	if (m_track_tab == track_tab::straights)
+		straight_key_hints(hints);
 	else if (m_track_tab == track_tab::route && m_route.chain.tracks.empty())
 		hints = {{"LMB on a straight", "its ends and the middle to drag"}, {"LMB on a curve", "its vertex and radius to drag"}};
 	else if (m_track_tab == track_tab::route)
 		hints = {{"Drag a vertex", "the curve follows"}, {"Drag the radius grip", "changes the radius"}, {"Drag in the curvature band", "R up and down, transitions sideways"}, {"Apply", "writes the design into the tracks"}, {"Esc", "release the vertex"}};
-	else if (selected == nullptr)
+	else
+		return false;
+	return true;
+}
+
+// what the gizmo does with the point of the selected track
+char const *editor_mode::point_gizmo_action(TTrack const *selected) const
+{
+	if (false == editor_track::is_end(m_track_point.kind))
+	{
+		if (m_gizmo_op == gizmo_operation::rotate)
+			return "turns the control vector sideways or up, cant at its end, the joined track keeps the tangent";
+		return m_gizmo_op == gizmo_operation::scale ? "length of the control vector" : "moves the control point, the joined track keeps the tangent";
+	}
+	if (m_gizmo_op == gizmo_operation::rotate)
+		return "rings about the point: direction, grade, cant; the joined tracks follow";
+	if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, true) == gizmo_operation::scale)
+		return "lengthens the track at this end, the curve keeps its radius";
+	return "moves the point along the axes";
+}
+
+// what's selected, in the select tool; true where it has the gizmo
+bool editor_mode::selection_key_hints(std::vector<key_hint> &hints) const
+{
+	auto const *selected{selected_track()};
+	if (selected == nullptr)
+	{
 		hints = {{"LMB on a track", "selects it"}, {"Drag on the ground", "selects the tracks in a box"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {"RMB on a track", "what can be done with it"}, {editor_commands::key_text(editor_commands::command::tracks_lay), "lay a new track"}};
-	else if (m_track_tab == track_tab::path && m_track_set.size() >= 2 && in_track_set(selected))
+		return false;
+	}
+	if (m_track_tab == track_tab::path && m_track_set.size() >= 2 && in_track_set(selected))
 	{
 		hints = {{"Inspector", "the properties of all of them at once"}, {"Gizmo", "moves them together"}, {"Shift+LMB", "adds or takes out a track"}, {editor_commands::key_text(editor_commands::command::tracks_paste_properties), "sets what's ticked of the track taken"}, {"Esc", "deselects"}, {"Del", "deletes them"}};
-		gizmo = true;
+		return true;
 	}
-	else if (m_point_drag.moved)
+	if (m_point_drag.moved)
+	{
 		hints = {{"Drag", "moves the point, level"}, {"Over a free end", "the end joins it"}, {"Release", "done"}, {"Esc", "cancel"}};
-	else if (m_track_point.valid())
+		return false;
+	}
+	if (m_track_point.valid())
 	{
-		char const *action{"moves the point along the axes"};
-		if (false == editor_track::is_end(m_track_point.kind))
-			action = m_gizmo_op == gizmo_operation::rotate ? "turns the control vector sideways or up, cant at its end, the joined track keeps the tangent" : m_gizmo_op == gizmo_operation::scale ? "length of the control vector" : "moves the control point, the joined track keeps the tangent";
-		else if (m_gizmo_op == gizmo_operation::rotate)
-			action = "rings about the point: direction, grade, cant; the joined tracks follow";
-		else if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, true) == gizmo_operation::scale)
-			action = "lengthens the track at this end, the curve keeps its radius";
+		char const *action{point_gizmo_action(selected)};
 		hints = {{"Drag a point", "moves it, an end onto the ground (Shift: keeps its height), dropped on a free end joins it"}, {"Gizmo", action}, {gizmo_keys(), "gizmo: move, turn, lengthen"}, {"Esc", "releases the point"}};
-		gizmo = true;
+		return true;
 	}
-	else
+	char const *action{"moves the whole track"};
+	if (m_gizmo_op == gizmo_operation::rotate)
+		action = "rings: direction, grade, cant; the joined tracks follow";
+	else if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, false) == gizmo_operation::scale)
+		action = "lengthens the track at its free end, the curve keeps its radius";
+	hints = {{"Drag a point", "moves it, an end dropped on a free end joins it"}, {"Gizmo", action}, {gizmo_keys(), "gizmo: move, turn, lengthen"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {editor_commands::key_text(editor_commands::command::tracks_lay), "new track, also from a free end"}, {"Esc", "deselects"}, {"Del", "deletes the track"}};
+	return true;
+}
+
+// the gizmo hidden has no handles to drag: its keys bring it out
+void editor_mode::hidden_gizmo_key_hints(std::vector<key_hint> &hints)
+{
+	auto const named = [](char const *Key) { return [Key](key_hint const &Hint) { return std::string_view{Hint.key} == Key; }; };
+	auto const handles{std::ranges::find_if(hints, named("Gizmo"))};
+	if (auto const keys{std::find_if(hints.begin(), hints.end(), named(gizmo_keys()))}; keys != hints.end())
 	{
-		char const *action{"moves the whole track"};
-		if (m_gizmo_op == gizmo_operation::rotate)
-			action = "rings: direction, grade, cant; the joined tracks follow";
-		else if (m_gizmo_op == gizmo_operation::scale && selected != nullptr && track_gizmo_operation(*selected, false) == gizmo_operation::scale)
-			action = "lengthens the track at its free end, the curve keeps its radius";
-		hints = {{"Drag a point", "moves it, an end dropped on a free end joins it"}, {"Gizmo", action}, {gizmo_keys(), "gizmo: move, turn, lengthen"}, {"Shift+LMB", "adds a track to the selection, drag: a box"}, {editor_commands::key_text(editor_commands::command::tracks_lay), "new track, also from a free end"}, {"Esc", "deselects"}, {"Del", "deletes the track"}};
-		gizmo = true;
+		keys->action = "bring out the gizmo: move, turn, lengthen, bend by the control vectors";
+		if (handles != hints.end())
+			hints.erase(handles);
 	}
-	// the gizmo hidden has no handles to drag: its keys bring it out
+	else if (handles != hints.end())
+		*handles = {gizmo_keys(), "bring out the gizmo: move, turn, lengthen, bend by the control vectors"};
+	// with it hidden only the ends of the track are there to drag, the control vectors come out with it
+	if (auto const points{std::find_if(hints.begin(), hints.end(), named("Drag a point"))}; points != hints.end())
+		*points = {"Drag an end", "a joint: the neighbours follow; a free end: a new track out of it, with Ctrl it moves"};
+}
+
+std::vector<editor_mode::key_hint> editor_mode::track_key_hints(bool const All) const
+{
+	std::vector<key_hint> hints;
+	bool gizmo{false};
+	if (m_lay.active)
+		lay_key_hints(hints);
+	else if (false == m_straights.detour.empty())
+	{
+		std::array const steps = {"leave the axis", "shifted", "start back", "back on the axis"};
+		auto const step{std::min<std::size_t>(m_straights.detour.size(), 3)};
+		hints = {{m_straights.tool == 2 ? "LMB" : "Shift+click", format(STR_C("point %zu of 4: %s"), step + 1, STR_C(steps[step]))}, {"Esc", "cancel"}};
+	}
+	else if (m_extend.active)
+		extend_key_hints(hints);
+	else if (m_switch.placing)
+		switch_placing_key_hints(hints);
+	else if (m_track_tab == track_tab::lay)
+		hints = {{"LMB", "start, on the ground or at a free end"}};
+	else if (m_track_tab == track_tab::turnout)
+		gizmo = turnout_key_hints(hints);
+	else if (m_track_tab == track_tab::profile)
+		profile_key_hints(hints);
+	else if (false == window_key_hints(hints) && false == plan_key_hints(hints))
+		gizmo = selection_key_hints(hints);
 	if (gizmo && false == m_track_gizmo_on)
 	{
-		auto const named = [](char const *Key) { return [Key](key_hint const &Hint) { return std::string_view{Hint.key} == Key; }; };
-		auto const handles{std::ranges::find_if(hints, named("Gizmo"))};
-		if (auto const keys{std::find_if(hints.begin(), hints.end(), named(gizmo_keys()))}; keys != hints.end())
-		{
-			keys->action = "bring out the gizmo: move, turn, lengthen, bend by the control vectors";
-			if (handles != hints.end())
-				hints.erase(handles);
-		}
-		else if (handles != hints.end())
-			*handles = {gizmo_keys(), "bring out the gizmo: move, turn, lengthen, bend by the control vectors"};
-		// with it hidden only the ends of the track are there to drag, the control vectors come out with it
-		if (auto const points{std::find_if(hints.begin(), hints.end(), named("Drag a point"))}; points != hints.end())
-			*points = {"Drag an end", "a joint: the neighbours follow; a free end: a new track out of it, with Ctrl it moves"};
+		hidden_gizmo_key_hints(hints);
 		gizmo = false;
 	}
 	if (auto const *meaning{typed_meaning()}; meaning != nullptr)
