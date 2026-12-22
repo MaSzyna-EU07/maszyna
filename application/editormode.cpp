@@ -8323,18 +8323,31 @@ void editor_mode::render_gizmo_options()
     render_gizmo_target();
 }
 
-void editor_mode::render_gizmo()
+namespace
+{
+    // optional snapping while Ctrl is held (metres / degrees / scale factor depending on mode)
+    glm::vec3 gizmo_snap(ImGuizmo::OPERATION const operation, float const Metres)
+    {
+        if (operation == ImGuizmo::TRANSLATE)
+            return glm::vec3(Metres);
+        if (operation == ImGuizmo::ROTATE)
+            return glm::vec3(5.0f);
+        return glm::vec3(0.1f);
+    }
+} // namespace
+
+bool editor_mode::render_tool_gizmo()
 {
     if (straights_active())
     {
         render_straight_gizmo();
-        return;
+        return true;
     }
 
     if (route_active())
     {
         render_route_gizmo();
-        return;
+        return true;
     }
 
     // the transform gizmo is suppressed while editing terrain, so the brush/chunk tool owns the mouse; the window of an EU07M
@@ -8343,19 +8356,19 @@ void editor_mode::render_gizmo()
     {
         m_gizmo_using = false;
         m_track_gizmo_using = false;
-        return;
+        return true;
     }
 
     if (ui()->mode() == nodebank_panel::TRACK && m_track_tab == track_tab::path && m_track_set.size() >= 2)
     {
         render_track_set_gizmo();
-        return;
+        return true;
     }
 
     if (!m_node && m_instance == 0)
     {
         m_gizmo_using = false;
-        return;
+        return true;
     }
 
     if (selected_track())
@@ -8365,32 +8378,47 @@ void editor_mode::render_gizmo()
             render_track_gizmo();
         else
             m_track_gizmo_using = false;
-        return;
+        return true;
     }
+    return false;
+}
 
-    ImGuizmo::BeginFrame();
-    ImGuizmo::SetOrthographic(Global.EditorOrtho);
+void editor_mode::apply_node_gizmo(int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos)
+{
+    auto *model = dynamic_cast<TAnimModel *>(m_node);
+    float newtranslation[3];
+    float newrotation[3];
+    float newscale[3];
+    ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
 
-    ImGuiIO const &io = ImGui::GetIO();
-    ImGuizmo::SetRect(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y);
-
-    // the view matrix comes from the most recent color pass and is camera-relative
-    // (rotation only), so the gizmo is positioned relative to the camera as well.
-    glm::mat4 const view = GfxRenderer->Camera_View_Matrix();
-    glm::dvec3 const camerapos = GfxRenderer->Camera_Position();
-
-    // the engine's own projection bakes in reverse-Z (and screen orientation), which ImGuizmo
-    // doesn't expect; rebuild a clean, standard perspective that matches the rendered view.
-    // for the main viewport the engine uses a symmetric frustum with this exact fov/aspect.
-    float const aspect = io.DisplaySize.y > 0.0f ? io.DisplaySize.x / io.DisplaySize.y : 1.0f;
-    glm::mat4 const projection = editor_mode::projection_matrix(aspect);
-
-    if (!m_node)
+    if (operation == ImGuizmo::ROTATE && model)
     {
-        render_include_gizmo(view, projection, camerapos);
-        return;
+        // the turn of this frame, small, so its angles decompose with no ambiguity
+        float deltatranslation[3];
+        float deltarotation[3];
+        float deltascale[3];
+        ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(delta), deltatranslation, deltarotation, deltascale);
+        auto const wrapped = [](float Angle) { return Angle - 360.0f * std::floor((Angle + 180.0f) / 360.0f); };
+        glm::vec3 const turned{wrapped(deltarotation[0]), wrapped(deltarotation[1]), wrapped(deltarotation[2])};
+        m_editor.rotate(model, turned, 0.0f);
+        selection_follow(glm::dvec3(0.0), turned, model->location());
     }
+    else if (operation == ImGuizmo::SCALE && model)
+    {
+        scene::basic_editor::scale(model, glm::vec3(newscale[0], newscale[1], newscale[2]));
+    }
+    else
+    {
+        glm::dvec3 const newworldpos = camerapos + glm::dvec3(newtranslation[0], newtranslation[1], newtranslation[2]);
+        // pass Snaptoground == true so the gizmo's Y component is applied (free 3D move)
+        auto const before{m_node->location()};
+        m_editor.translate(m_node, newworldpos, true);
+        selection_follow(m_node->location() - before, glm::vec3(0.0f), m_node->location());
+    }
+}
 
+void editor_mode::render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos)
+{
     // rotation/scale are only meaningful for instanced models; other node types translate only
     auto *model = dynamic_cast<TAnimModel *>(m_node);
 
@@ -8420,14 +8448,7 @@ void editor_mode::render_gizmo()
     }
     ImGuizmo::MODE const mode = m_gizmo_local ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
 
-    // optional snapping while Ctrl is held (metres / degrees / scale factor depending on mode)
-    glm::vec3 snapvalue(0.0f);
-    if (operation == ImGuizmo::TRANSLATE)
-        snapvalue = glm::vec3(m_gizmo_snap);
-    else if (operation == ImGuizmo::ROTATE)
-        snapvalue = glm::vec3(5.0f);
-    else
-        snapvalue = glm::vec3(0.1f);
+    glm::vec3 const snapvalue{gizmo_snap(operation, m_gizmo_snap)};
     float const *snap = Global.ctrlState && snapvalue.x > 0.0f ? glm::value_ptr(snapvalue) : nullptr;
 
     // the change of this frame alone: a turn is taken from it, not from the angles the whole matrix decomposes into,
@@ -8446,41 +8467,42 @@ void editor_mode::render_gizmo()
             selection_snapshots(action);
             m_gizmo_using = true;
         }
-
-        float newtranslation[3];
-        float newrotation[3];
-        float newscale[3];
-        ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(matrix), newtranslation, newrotation, newscale);
-
-        if (operation == ImGuizmo::ROTATE && model)
-        {
-            // the turn of this frame, small, so its angles decompose with no ambiguity
-            float deltatranslation[3];
-            float deltarotation[3];
-            float deltascale[3];
-            ImGuizmo::DecomposeMatrixToComponents(glm::value_ptr(delta), deltatranslation, deltarotation, deltascale);
-            auto const wrapped = [](float Angle) { return Angle - 360.0f * std::floor((Angle + 180.0f) / 360.0f); };
-            glm::vec3 const turned{wrapped(deltarotation[0]), wrapped(deltarotation[1]), wrapped(deltarotation[2])};
-            m_editor.rotate(model, turned, 0.0f);
-            selection_follow(glm::dvec3(0.0), turned, model->location());
-        }
-        else if (operation == ImGuizmo::SCALE && model)
-        {
-            scene::basic_editor::scale(model, glm::vec3(newscale[0], newscale[1], newscale[2]));
-        }
-        else
-        {
-            glm::dvec3 const newworldpos = camerapos + glm::dvec3(newtranslation[0], newtranslation[1], newtranslation[2]);
-            // pass Snaptoground == true so the gizmo's Y component is applied (free 3D move)
-            auto const before{m_node->location()};
-            m_editor.translate(m_node, newworldpos, true);
-            selection_follow(m_node->location() - before, glm::vec3(0.0f), m_node->location());
-        }
+        apply_node_gizmo(operation, matrix, delta, camerapos);
     }
     else
     {
         m_gizmo_using = false;
     }
+}
+
+void editor_mode::render_gizmo()
+{
+    if (render_tool_gizmo())
+        return;
+
+    ImGuizmo::BeginFrame();
+    ImGuizmo::SetOrthographic(Global.EditorOrtho);
+
+    ImGuiIO const &io = ImGui::GetIO();
+    ImGuizmo::SetRect(0.0f, 0.0f, io.DisplaySize.x, io.DisplaySize.y);
+
+    // the view matrix comes from the most recent color pass and is camera-relative
+    // (rotation only), so the gizmo is positioned relative to the camera as well.
+    glm::mat4 const view = GfxRenderer->Camera_View_Matrix();
+    glm::dvec3 const camerapos = GfxRenderer->Camera_Position();
+
+    // the engine's own projection bakes in reverse-Z (and screen orientation), which ImGuizmo
+    // doesn't expect; rebuild a clean, standard perspective that matches the rendered view.
+    // for the main viewport the engine uses a symmetric frustum with this exact fov/aspect.
+    float const aspect = io.DisplaySize.y > 0.0f ? io.DisplaySize.x / io.DisplaySize.y : 1.0f;
+    glm::mat4 const projection = editor_mode::projection_matrix(aspect);
+
+    if (!m_node)
+    {
+        render_include_gizmo(view, projection, camerapos);
+        return;
+    }
+    render_node_gizmo(view, projection, camerapos);
 }
 
 void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &Projection, glm::dvec3 const &Camerapos)

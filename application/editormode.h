@@ -3851,6 +3851,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_gizmo_settings();
 	// what the gizmo does with the include selected, or that nothing is
 	void render_gizmo_target() const;
+	// the gizmo of the tool or of the track, or none to be shown. returns: false when the gizmo of a node or of an include is
+	bool render_tool_gizmo();
+	void render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos);
+	// the node moved, turned or scaled by the gizmo as far as Matrix says, by Delta in this frame
+	void apply_node_gizmo(int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
