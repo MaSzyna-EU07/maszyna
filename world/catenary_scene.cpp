@@ -5961,7 +5961,8 @@ chain_centre( scene_chain const &Chain, std::size_t const Points ) {
     if( Chain.data.middle.empty() ) { return Points; }
     auto const &names { Chain.data.suspensions };
     auto const found { std::ranges::find( names, Chain.data.middle ) };
-    return found != names.end() ? static_cast<std::size_t>( found - names.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u ) : Points;
+    if( found == names.end() ) { return Points; }
+    return static_cast<std::size_t>( found - names.begin() ) + ( Chain.data.anchor_start.empty() ? 0u : 1u );
 }
 
 // kotwienie z niepełnym stosem ciężarów na końcu łańcucha; brak - nullptr
@@ -8608,7 +8609,8 @@ earthing_height( earthing_mount const &Mount ) {
     auto height { pole.mount_max > 0.0 ? pole.mount_max + kEarthingMargin : pole.top - 0.10 };
     if( Mount.line.feeder && arm != nullptr && pole.top > 0.0 ) { height = pole.top - arm->plate; }
     height += Mount.holder.raise;
-    return pole.top > 0.0 ? std::min( height, pole.top - ( arm != nullptr ? arm->plate : 0.02 ) ) : height;
+    if( false == ( pole.top > 0.0 ) ) { return height; }
+    return std::min( height, pole.top - ( arm != nullptr ? arm->plate : 0.02 ) );
 }
 
 // tekstura uszynienia (jak 6130)
