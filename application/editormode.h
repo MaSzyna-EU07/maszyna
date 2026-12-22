@@ -4361,7 +4361,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_bend_edited(sweep_node &Sweep);
 	void render_bend_source_track();
 	void render_bend_source_settings();
-	void render_bend_source(bend_source const &Source, void const *Key);
+	void render_bend_source(bend_source const &Source);
 	void render_bend_nearby(TTrack const *Track);
 	void render_bend_new(TTrack const *Track);
 	void bend_hover_handles(sweep_node const &Sweep);

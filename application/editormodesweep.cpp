@@ -2508,8 +2508,8 @@ void editor_mode::render_bend_source_settings()
 	ImGui::PopID();
 }
 
-// draws controls for the model selected in the scenery, which isn't bent yet. Key: what tells it from the other ones
-void editor_mode::render_bend_source(bend_source const &Source, void const *Key)
+// draws controls for the model selected in the scenery, which isn't bent yet, with the tracks by it found already
+void editor_mode::render_bend_source(bend_source const &Source)
 {
 	auto &tool{m_bend};
 	if (tool.tracks.empty())
@@ -2525,7 +2525,7 @@ void editor_mode::render_bend_source(bend_source const &Source, void const *Key)
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The model stays where it stands and bends with the track; Ctrl+Z gives it back"));
 	render_bend_source_settings();
-	auto const signature{format("%p %d %d %d %d %d %d %.4f %.4f %.4f %.3f", Key, tool.track, tool.axis, tool.turned ? 1 : 0, tool.along_anchor, tool.side_anchor, tool.height_anchor, tool.point.x, tool.point.y, tool.point.z, EditorSettings.platform_edge())};
+	auto const signature{format("%p %d %d %d %d %d %d %.4f %.4f %.4f %.3f", tool.tracks_for, tool.track, tool.axis, tool.turned ? 1 : 0, tool.along_anchor, tool.side_anchor, tool.height_anchor, tool.point.x, tool.point.y, tool.point.z, EditorSettings.platform_edge())};
 	if (signature != tool.signature)
 	{
 		tool.signature = signature;
@@ -2596,7 +2596,7 @@ void editor_mode::render_bend()
 			void const *key{source.model != nullptr ? static_cast<void const *>(source.model) : reinterpret_cast<void const *>(static_cast<std::uintptr_t>(source.instance))};
 			bend_find_tracks(glm::dvec3(source.transform[3]), key);
 			ImGui::Text("%s", source.file.c_str());
-			render_bend_source(source, key);
+			render_bend_source(source);
 		}
 		else
 		{
