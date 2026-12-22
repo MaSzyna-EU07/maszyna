@@ -31,6 +31,7 @@ inline constexpr std::uint32_t light_tag{world_cache::four_cc('L', 'G', 'H', 'T'
 inline constexpr std::uint32_t description_tag{world_cache::four_cc('D', 'E', 'S', 'C')};
 inline constexpr std::uint32_t test_tag{world_cache::four_cc('T', 'E', 'S', 'T')};
 inline constexpr std::uint32_t trainset_tag{world_cache::four_cc('T', 'R', 'N', 'S')};
+inline constexpr std::uint32_t trainset_end_tag{world_cache::four_cc('E', 'N', 'D', 'T')};
 inline constexpr std::uint32_t vehicle_tag{world_cache::four_cc('D', 'Y', 'N', 'C')};
 inline constexpr std::uint32_t include_tag{world_cache::four_cc('I', 'N', 'C', 'L')};
 
@@ -58,6 +59,8 @@ world_source_record::Type const &AtmoType();
 world_source_record::Type const &TimeType();
 world_source_record::Type const &SkyType();
 world_source_record::Type const &FirstInitType();
+// an endtrainset with no trainset of its own ahead of it, which the loader reads alone (state_serializer::deserialize_endtrainset())
+world_source_record::Type const &TrainsetEndType();
 world_source_record::Type const &LuaType();
 world_source_record::Type const &CameraType();
 world_source_record::Type const &LightType();

@@ -1260,8 +1260,9 @@ world_source_unwritten( deserializer_state const &Loading ) {
 }
 
 // writes the index of the scenario for the starters beside the packages of its maps (world/scenarioindex.h): its trainsets, those of the
-// files it includes with trainsets, whose text it keeps, and the files the packages hold. none of a scenario the launcher wrote ($ ahead
-// of its name), which no starter lists. a file the scenario includes which isn't there any more keeps its text from the index before.
+// files it includes with trainsets, and the files the packages hold. none of a scenario the launcher wrote ($ ahead of its name), which no
+// starter lists. a file the scenario includes is read from its stored file where it isn't there, and keeps its trainsets from the index
+// before where it has none.
 // Stored: the files it reads from their stored files, if they're all known
 void
 writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source::package> const &Packages, std::optional<std::vector<std::string>> Stored ) {
@@ -1277,7 +1278,7 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
     auto const file { FileOnDiskToWrite( scenario_index::FileName( Global.asCurrentSceneryPath, scenario ) ) };
     scenario_index::Index earlier;
     auto const hasearlier { scenario_index::Read( file, earlier ).empty() };
-    auto const reader { []( std::string const &Name, std::string &Bytes ) { return read_scenery_file( Global.asCurrentSceneryPath + Name, Bytes ); } };
+    auto const reader { scenario_index::SceneryFiles( Global.asCurrentSceneryPath, []( std::string const &Path ) { return FileOnDisk( Path ); } ) };
     scenario_index::Index index;
     if( auto const failure { scenario_index::Make( scenario, reader, std::move( held ), hasearlier ? &earlier : nullptr, index ) }; false == failure.empty() ) {
         ErrorLog( std::format( R"(Bad world source: the index of "{}" couldn't be made: {})", scenario, failure ) );
@@ -1288,7 +1289,7 @@ writeScenarioIndex( deserializer_state const &Loading, std::vector<world_source:
         ErrorLog( std::format( "Bad world source: the index of the scenario: {}", failure ) );
         return;
     }
-    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets, the text of {} files)", file, index.trainsets.size(), index.texts.size() ) );
+    WriteLog( std::format( R"(World source: the index of the scenario written: "{}", {} trainsets)", file, index.trainsets.size() ) );
 }
 
 // the files which go into their stored files with world.binary.standalone: those the packages and the scenario read as files (the
@@ -4642,7 +4643,8 @@ add_track_regions( std::vector<std::uint64_t> &Regions, TDynamicObject const &Ve
 
 } // namespace
 
-// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp
+// the checker of the records of its statement reads the same tokens: readTrainset() in world/worldsourcechecks.cpp, and
+// readTrainsetEnd() for an endtrainset alone
 void
 state_serializer::deserialize_endtrainset( cParser &Input, scene::scratch_data &Scratchpad ) {
 

@@ -258,7 +258,8 @@ int writeScenarioIndex(std::string_view const sceneryFolder, std::string_view co
 		fflush(stderr);
 		return 1;
 	}
-	auto const text{scenario_index::Text(index)};
+	// the statements of the scenario and the files of its trainsets put back from the files, or from their stored files
+	auto const text{scenario_index::StarterText(index, scenario_index::SceneryFiles(std::format("{}/", sceneryFolder), [](std::string const &path) { return path; }))};
 	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
 	auto const written{output.is_open() && output.write(text.data(), static_cast<std::streamsize>(text.size())).good()};
 	if (false == written)

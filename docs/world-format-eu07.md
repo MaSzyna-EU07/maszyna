@@ -1860,33 +1860,38 @@ includes as missing. The compile that writes the packages (`write_world_source()
 | `version` | the version of the format, 1. A reader refuses a newer one and passes over the keys it doesn't know; a later field of a line goes at its end |
 | `scenario` | the scenario file, relative to the folder of the sceneries |
 | `mark` | each line of the scenario file starting with `//$` (`//$i`, `//$n`, `//$d`, `//$l`, `//$f`, `//$o`, `//$a`, ...): its number and the text after `//$`, as written |
-| `statement` | each `time`, `atmo` and `config` statement of the scenario file, which hold what StarterNG reads of the time, the season (`movelight`), the temperature and the weather: its line and its tokens as written, split by spaces |
+| `statement` | each `time`, `atmo` and `config` statement of the scenario file, which hold what StarterNG reads of the time, the season (`movelight`), the temperature and the weather: its line and its tokens as written, split by spaces. Only in the text a starter gets, put back from the scenario file (see below) |
 | `held` | each file the packages of the maps of the scenario hold (their `file` lines), relative to the folder of the sceneries: a starter takes these as there |
 | `storedfiles` | with `world.binary.standalone`: the number of the `stored` lines after it. An index without it was written before they were listed |
 | `stored` | each file the scenario and its packages read from their stored files when they aren't there, relative to the folder of the sceneries (the stored files above) |
 | `trainset` | the file it is written in, its first and last line there, its name and track in lower case, offset, speed and `reversed` (0 or 1) |
 | `description` | the `//$o` of the trainset before it |
 | `vehicle` | a vehicle of the trainset before it: name, folder, skin, `.mmd`, offset, driver, couplings, the parameters after them (`3.<parameters>`), load count and load type |
-| `text` | a file the scenario includes without parameters (`include <file> end`) that holds a trainset, as the include names it, and the number of its bytes, which follow the line as the file has them, then a line end |
+| `text` | a file the scenario includes without parameters (`include <file> end`) that holds a trainset, as the include names it, and the number of its bytes, which follow the line as the file has them, then a line end. Only in the text a starter gets, put back from the file (see below) |
 
 These are the keys of the text form, which `eu07 -scenario-index` writes for a starter and which the index was written in before
-step 5 (see "The statements of a scenario" below); the file itself is of the binary form now.
+step 5 (see "The statements of a scenario" below); the file itself is of the binary form now, and holds fields only: no `statement`
+and no `text`. `eu07 -scenario-index` puts those back (`scenario_index::StarterText()`) from the scenario file and from the files of
+the trainsets, each from the disk or, where it isn't there, from its stored file or stored scenario, which hold them as records
+(`scenario_index::SceneryFiles()`, `world_source::ScenarioText()`); a file it can't read gets no `text`. A reader of the text form
+passes over the two keys, and eu07-package shows and edits the fields without them.
 
 The trainsets are those of the scenario file, then those of each `text` file in the order of the includes, read as the built-in
 launcher reads a scenario file: `scenario_index::ReadText()`, which `launcher/scenery_scanner.cpp` now reads with too, so the two
 can't differ. A float is written in the shortest form that reads back as the same float. A file included again is listed once.
-When the index is written again and a file it keeps can't be read (its map gone, stage E3), its text is taken from the index
-written before. A scenario whose name starts with `$` (a copy written by a starter for one start) gets none. The game doesn't read
+The files are read from the disk, or from their stored files where they aren't there. When the index is written again and a file
+can't be read either way, its trainsets are taken from the index written before. A scenario whose name starts with `$` (a copy written by a starter for one start) gets none. The game doesn't read
 the index, and the built-in launcher lists what it listed: it reads only the scenario file. StarterNG reads the index where there
 is one: a file the scenario includes that isn't there is read from its `text`, and an include of a file the index holds isn't
-reported as missing; a file that is there wins, as it may have been edited since. The text kept of these files is small (72
+reported as missing; a file that is there wins, as it may have been edited since. The text of these files is small (72
 scenarios of pctga include such files, of 0.5 to 59 KB). Step 3, which puts the scenario file into the package, adds what is left
 of it to the index with a new version.
 
 Check: unit tests (`test_scenario_index.cpp`) on a scenario with a trainset of its own and a file of consists included twice, with
 both kinds of line ends, a loose vehicle and vehicles with a load and parameters: the index lists exactly what `scenery_scanner`
-reads of the scenario file and of the file of consists, read back from its text it is the same, a file gone keeps its text from
-the index before, and a newer version is refused.
+reads of the scenario file and of the file of consists, read back from its text it is the same, the text a starter gets holds the
+statements and the file of consists as written, a file gone keeps its trainsets from the index before, and a newer version is
+refused.
 
 **Records** (version 7 of the package, 22.12.2026). The target of E3 is a world format with no text in it: every statement the game
 reads is kept as typed fields, not as the words of its statement. A package of version 6 still holds most of a run as text, and
@@ -1970,16 +1975,20 @@ records of these types, each made only where the game reads its statement made a
 | `time` | `TIME` | the hour and the minute (`08:05` and `8:05` read the same, the record writes `8:05`), the sunrise and the sunset of old as written |
 | `sky` | `SKYM` | the model; the words after it are left out |
 | `FirstInit` | `FINI` | none |
+| `endtrainset` with no trainset of its own ahead of it (`calkowo_v2/v2_dekoracje.scm`) | `ENDT` | none |
 | `lua` | `LUAS` | the file of the script |
 | `camera` | `CAMR` | the place in m, the pitch, heading and roll in degrees, the number (optional, -1 to 9) |
 | `light`, `description`, `test` | `LGHT`, `DESC`, `TEST` | the words, which the game reads past |
-| `include` | `INCL` | the file and the parameters of a template, `(p1)` on; a directive which doesn't end with `end` as written, or names a list of files (`[...]`), stays text |
+| `include` | `INCL` | the file and the parameters of a template, `(p1)` on; a directive which doesn't end with `end` as written, or names a list of files (`[...]`), stays text, but for the last one of a file which the end of the file ends (`baltyk_km.scn`): the parser reads its parameters to the end of the file as to `end` (`cParser::readParameters()`), so it is a record written with `end` |
 | vehicle (`node dynamic` alone) | `DYNC` | the ranges, the name, the folder, the skin, the `.mmd`, the track, the offset in m, the driver, the speed in km/h, the load count, the load type (optional), the destination (optional) |
 | `trainset` | `TRNS` | the name, the track, the offset in m, the speed in km/h, whether it is `reversed`, its vehicles (a list of groups: what is ahead of the vehicle as written, the ranges, the name, the folder, the skin, the `.mmd`, the offset, the driver, the couplings, the parameters after them, the load count, the load type, the destination), the assignment (optional: the language and the text) and what is ahead of `endtrainset` |
 
 No field of these types has a hard range: the loader reads the values as they are, so a value past the usual one is a record too, and
 the usual ranges are in the help of the fields. The scan takes an `endtrainset` alone as a statement and reads past a word no statement
-of the loader begins with (a mark written `/$n`), as the loader does, rather than leaving the rest of the file text.
+of the loader begins with (a mark written `/$n`), as the loader does, rather than leaving the rest of the file text. Where such words
+are alone on their line (`/$n Bałtyk`, the first line of `baltyk_euro2012.scn`), the stored scenario and the stored files keep them as
+a comment, `// ` put ahead of the first (`world_source_record::RecordPieces()`): the loader passes over them with an error in the log
+each, and over the comment without one. Where a statement shares their line, they stay text, so that it is read.
 
 A trainset keeps its lines: the marks of the starters (`//$o`), the vehicles commented out and the line ends between its vehicles
 are in what is ahead of each vehicle, given back as written (the fields kept as written, `Field::verbatim`, are only these: `lead`
@@ -1991,6 +2000,13 @@ it. Of the other types, a statement over several lines keeps its line ends (the 
 in the stored scenario beside the record), so the line of each statement after it is where it was; a comment on a line of the words
 of such a statement keeps it text, as there is no line end to move it to.
 
+- **What text a stored scenario can still hold.** Every statement of the scenario file is of a type of records, but the text between
+  the records stays a part of the kind 0 where it isn't the lead of the record after it: the comments and white space after the last
+  record, which hold no word the game reads. Words the game reads are left only in these cases, which `eu07-package census` counts:
+  a statement of a type of another step that isn't a record yet (the tracks, models and the rest of the steps 2 and 3, written in the
+  scenario file itself), a statement whose record isn't made (the census gives the reason: a value the game reads otherwise, an include
+  inside it, a comment on a line of its words), the words the loader passes over that share their line with a statement, and the rest
+  of a file after what the scan doesn't know (`cond ... endcond` of `ruch2011.ctr`, which step 1 is to take).
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
@@ -2000,12 +2016,18 @@ of such a statement keeps it text, as there is no line end to move it to.
   (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the
   records after them: a uint32 count, then each record. Otherwise the text stays where it was.
 - **The index of a scenario** is a file of the binary form of the kind `ESIX` (`scenario_index::Bytes()`), with a version of its
-  layout of its own (1): the scenario, the marks (line and text), the statements (line and words), the held files, whether the stored
-  files are listed and which, the trainsets with their vehicles, and the texts of the files of consists; each list with a uint32
-  count ahead, the numbers of the launcher as float32. A file of the text form, written before, is read too
+  layout of its own (1): the scenario, the marks (line and text: the `//$` lines, marks of the editor and the starters), the held
+  files, whether the stored files are listed and which, and the trainsets with their vehicles; each list with a uint32 count ahead,
+  the numbers of the launcher as float32. It holds no statement and no text of a file: the stored scenario and the stored files
+  hold those as records, and `eu07 -scenario-index` puts them back into the text a starter reads. A file of the text form, written before, is read too
   (`scenario_index::Decode()`). A starter gets the text form from `eu07 -scenario-index <scenery folder> <scenario> <file>`; StarterNG
   asks for it only when an include of a scenery isn't there, so the C# needs neither zstd nor a second reader of the layout.
 - **eu07-package** opens an index of either form, shows and edits its text form and writes it in the binary form.
+- **The check of the text left.** `eu07-package census <folder>` reads each file of the sceneries of the folder and its folders that
+  holds statements (`.scn`, `.scm`, `.ctr`, `.inc`, `.txtf`) into its pieces as its stored file is made, and writes for each kind the
+  files, the records, the words the parser reads in the pieces of text, the files whose lines differ, and the statements those words
+  are in, the commonest first; its exit code is 0 only where no word is left. Run over the `scenery` folder of pctga, it is the
+  measure of the target of E3: all of it binary records, no word left as text.
 
 **The types of records, and who makes them.** Everything the game reads goes to records, in this order; the framework, the events
 and the memory cells first, the others in parallel after it, each with its own gate on pctga. The `.mat`, `.fiz` and `.mmd` files
@@ -2101,7 +2123,8 @@ it reads and writes exactly what the game does. It is built with the game on Win
   game writes). Their folder out is a new or an empty one, as the writer removes what else it finds in `logic/` and `surroundings/`
   there; `--force` takes one which isn't, copied first to `<out>.previous` with its package file as `package.eu07.bak` (not
   `<out>.bak`, the name of the editor's copy of a package file), and removes the key of its run kept apart. For git, `*.eu07 diff=eu07` in `.gitattributes` and `git config diff.eu07.textconv "eu07-package cat"`; for the SVN,
-  a `--diff-cmd` script which runs `eu07-package cat` on both files and compares the texts. On Windows the program is one of the
+  a `--diff-cmd` script which runs `eu07-package cat` on both files and compares the texts. `eu07-package census <folder>` counts
+  what the records leave as text (section 13, "The check of the text left"). On Windows the program is one of the
   window, so in a console its output goes to the console it was started from, which doesn't wait for it: a pipe
   (`eu07-package info <file> | more`) does.
 - **The association** of `.eu07` with the program, for the user and with no administrator: `eu07-package --register` writes

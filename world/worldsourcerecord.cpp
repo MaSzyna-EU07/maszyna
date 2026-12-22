@@ -611,6 +611,17 @@ struct Found {
 	// event, or node <type>, for the census
 	std::string kind;
 	Type const *type{nullptr};
+	// a word no statement begins with, which the loader passes over
+	bool passedOver{false};
+	// an include directive the end of the file ends, without its end word
+	bool unended{false};
+};
+
+// what a scan of RecordPieces() does beyond that of the runs (Pieces()): the words the loader passes over into comments and, at the end
+// of a file, an include directive without its end word taken
+struct ScanOptions {
+	bool comments{false};
+	bool fileEnd{false};
 };
 
 // a word the loader begins a statement with (the table of state_serializer::deserialize_statement() and the words it reads apart), or
@@ -623,8 +634,24 @@ bool loaderReads(std::string_view const keyword) {
 	return std::ranges::find(words, keyword) != words.end() || keyword == "endcond";
 }
 
+// the include directive at whose keyword the tokens stand, up to its end word; at the end of a file the end of its last word, where
+// the parser ends its parameters too (cParser::readParameters())
+bool scanInclude(Tokens &tokens, Found &found, bool const fileEnd) {
+	auto last{tokens.End()};
+	while (tokens.Next()) {
+		if (tokens.Lower() == "end") {
+			found.end = tokens.End();
+			return true;
+		}
+		last = tokens.End();
+	}
+	found.end = last;
+	found.unended = true;
+	return fileEnd && last > found.begin + std::string_view{"include"}.size();
+}
+
 // the statement starting at the keyword read; false where the text holds something the scan doesn't know (the rest of it then text)
-bool scanStatement(Tokens &tokens, Found &found) {
+bool scanStatement(Tokens &tokens, Found &found, bool const fileEnd) {
 	auto const keyword{tokens.Lower()};
 	found.begin = tokens.Begin();
 	found.kind = keyword;
@@ -645,12 +672,8 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		found.end = tokens.End();
 		return true;
 	}
-	if (keyword == "include") {
-		if (false == tokens.SkipUntil("end"))
-			return false;
-		found.end = tokens.End();
-		return true;
-	}
+	if (keyword == "include")
+		return scanInclude(tokens, found, fileEnd);
 	if (keyword == "node") {
 		std::string type;
 		for (auto word = 0; word < 4; ++word) {
@@ -671,6 +694,7 @@ bool scanStatement(Tokens &tokens, Found &found) {
 		// a word no statement begins with: the loader logs it and goes on from the next word (state_serializer::deserialize_statement()),
 		// and so does the scan (baltyk_euro2012.scn begins with "/$n")
 		found.kind = "a word no statement begins with";
+		found.passedOver = true;
 		found.end = tokens.End();
 		return true;
 	}
@@ -696,54 +720,144 @@ void countUntyped(std::string_view const kind) {
 	++census().untyped[std::string{kind}];
 }
 
-// the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
-void recordPieces(std::string_view const text, std::vector<Piece> &pieces) {
-	Tokens tokens{text};
-	// where the text not yet in a piece begins, and where the last statement ended
-	std::size_t from{0};
-	std::size_t last{0};
-	auto const addText{[&pieces, text](std::size_t const begin, std::size_t const end) {
+// whether the text from the place to the line end before it is white space only
+bool firstOnLine(std::string_view const text, std::size_t const place) {
+	auto const line{text.rfind('\n', place == 0 ? 0 : place - 1)};
+	auto const from{line == std::string_view::npos || place == 0 ? 0 : line + 1};
+	return text.substr(from, place - from).find_first_not_of(" \t\r") == std::string_view::npos;
+}
+
+// whether a line end is between the two places
+bool lineEndBetween(std::string_view const text, std::size_t const from, std::size_t const to) {
+	return text.substr(from, to - from).find('\n') != std::string_view::npos;
+}
+
+// the scan of a text into its pieces (recordPieces()): where the text not yet in a piece begins, where the last statement ended, and
+// the words the loader passes over that go into comments, each run of them on a line its first word, where "// " goes in
+class PieceScan {
+public:
+	PieceScan(std::string_view const text, std::vector<Piece> &pieces, ScanOptions const options) : m_text{text}, m_pieces{pieces}, m_options{options} {}
+
+	void Run() {
+		Tokens tokens{m_text};
+		while (tokens.Next()) {
+			Found found;
+			if (false == scanStatement(tokens, found, m_options.fileEnd)) {
+				countUntyped(std::format("{} (the rest of its run, which the scan doesn't know)", found.kind));
+				closeRun(found.begin);
+				break;
+			}
+			if (found.passedOver && passOver(found))
+				continue;
+			closeRun(found.begin);
+			if (found.type == nullptr) {
+				countUntyped(found.kind);
+				m_last = found.end;
+				continue;
+			}
+			addRecord(found);
+		}
+		addText(m_from, m_text.size());
+	}
+
+private:
+	std::string_view m_text;
+	std::vector<Piece> &m_pieces;
+	ScanOptions m_options;
+	std::size_t m_from{0};
+	std::size_t m_last{0};
+	// the places where "// " goes in, and the end of the last word of the run of words passed over that is open: its line may still
+	// turn out to hold a statement after it
+	std::vector<std::size_t> m_comments;
+	std::size_t m_runEnd{std::string_view::npos};
+	std::size_t m_runWords{0};
+
+	// the text, with "// " ahead of the words passed over
+	std::string passage(std::size_t const begin, std::size_t const end) const {
+		std::string result;
+		auto at{begin};
+		for (auto const place : m_comments) {
+			if (place < begin || place >= end)
+				continue;
+			result += m_text.substr(at, place - at);
+			result += "// ";
+			at = place;
+		}
+		result += m_text.substr(at, end - at);
+		return result;
+	}
+
+	void addText(std::size_t const begin, std::size_t const end) {
 		if (end <= begin)
 			return;
-		if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value())
-			pieces.back().text += text.substr(begin, end - begin);
+		if (false == m_pieces.empty() && false == m_pieces.back().record.has_value() && false == m_pieces.back().instance.has_value())
+			m_pieces.back().text += passage(begin, end);
 		else
-			pieces.push_back({std::string{text.substr(begin, end - begin)}, std::nullopt, std::nullopt});
-	}};
-	while (tokens.Next()) {
-		Found found;
-		if (false == scanStatement(tokens, found)) {
-			countUntyped(std::format("{} (the rest of its run, which the scan doesn't know)", found.kind));
-			break;
+			m_pieces.push_back({passage(begin, end), std::nullopt, std::nullopt});
+	}
+
+	// a word the loader passes over goes into a comment where it is the first on its line, or follows another such word there: true then
+	bool passOver(Found const &found) {
+		if (false == m_options.comments)
+			return false;
+		// the run of a line before, which no statement followed on its line, stays a comment
+		if (m_runEnd != std::string_view::npos && lineEndBetween(m_text, m_runEnd, found.begin))
+			m_runEnd = std::string_view::npos;
+		if (m_runEnd == std::string_view::npos) {
+			if (false == firstOnLine(m_text, found.begin))
+				return false;
+			m_comments.push_back(found.begin);
+			m_runWords = 0;
 		}
-		if (found.type == nullptr) {
-			countUntyped(found.kind);
-			last = found.end;
-			continue;
+		m_runEnd = found.end;
+		++m_runWords;
+		return true;
+	}
+
+	// the run of words passed over ends ahead of the statement at the place: on its line, the words stay text
+	void closeRun(std::size_t const place) {
+		if (m_runEnd == std::string_view::npos)
+			return;
+		if (false == lineEndBetween(m_text, m_runEnd, place)) {
+			m_comments.pop_back();
+			m_last = m_runEnd;
+			for (std::size_t word = 0; word < m_runWords; ++word)
+				countUntyped("a word no statement begins with");
 		}
+		m_runEnd = std::string_view::npos;
+	}
+
+	void addRecord(Found const &found) {
 		Record record;
 		std::size_t moved{0};
 		std::vector<std::uint32_t> lineEnds;
-		auto const lead{text.substr(last, found.begin - last)};
-		if (auto const failure{Make(*found.type, text.substr(found.begin, found.end - found.begin), lead, record, &moved, &lineEnds)}; false == failure.empty()) {
+		auto const lead{passage(m_last, found.begin)};
+		std::string statement{m_text.substr(found.begin, found.end - found.begin)};
+		if (found.unended)
+			statement += " end";
+		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &lineEnds)}; false == failure.empty()) {
 			countKept(found.type->name, failure);
-			last = found.end;
-			continue;
+			m_last = found.end;
+			return;
 		}
 		countRecord(found.type->name, moved);
-		addText(from, last);
-		pieces.push_back({{}, std::nullopt, std::move(record), std::move(lineEnds)});
-		from = found.end;
-		last = found.end;
+		addText(m_from, m_last);
+		m_pieces.push_back({{}, std::nullopt, std::move(record), std::move(lineEnds)});
+		m_from = found.end;
+		m_last = found.end;
 	}
-	addText(from, text.size());
+};
+
+// the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
+void recordPieces(std::string_view const text, std::vector<Piece> &pieces, ScanOptions const options = {}) {
+	PieceScan{text, pieces, options}.Run();
 }
 
 } // namespace
 
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
-	static std::array<Type const *, 15> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 16> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
 	                                                &ConfigType(),
 	                                                &AtmoType(),
@@ -756,6 +870,7 @@ std::span<Type const *const> Types() {
 	                                                &DescriptionType(),
 	                                                &TestType(),
 	                                                &TrainsetType(),
+	                                                &TrainsetEndType(),
 	                                                &VehicleType(),
 	                                                &IncludeType()};
 	return types;
@@ -1010,9 +1125,9 @@ std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 	return reader.Done() ? std::string{} : std::format("the fields of a record of the type {} are broken", type->name);
 }
 
-std::vector<Piece> RecordPieces(std::string_view const text) {
+std::vector<Piece> RecordPieces(std::string_view const text, TextEnd const end) {
 	std::vector<Piece> pieces;
-	recordPieces(text, pieces);
+	recordPieces(text, pieces, {true, end == TextEnd::file});
 	if (pieces.empty())
 		pieces.emplace_back();
 	return pieces;

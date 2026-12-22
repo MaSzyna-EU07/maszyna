@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -92,6 +93,7 @@ TEST_CASE("each statement of a scenario becomes a record, which gives back a sta
 	static_cast<void>(made(TimeType(), "time 8:05 0:00 0:00 endtime"));
 	static_cast<void>(made(SkyType(), "sky cumulus endsky"));
 	static_cast<void>(made(FirstInitType(), "FirstInit"));
+	static_cast<void>(made(TrainsetEndType(), "endtrainset"));
 	static_cast<void>(made(LuaType(), "lua scripts/Main.lua"));
 	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 endcamera"));
 	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 4 endcamera"));
@@ -188,16 +190,58 @@ TEST_CASE("what pctga writes oddly still makes records: a coupling with an empty
 	static_cast<void>(made(TimeType(), "time 25:70 0:00 0:00 endtime"));
 	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 12 endcamera"));
 	static_cast<void>(made(VehicleType(), "node -1 0 A dynamic f s m Tor 5 nobody 0 -1 coal enddynamic"));
-	// the statements after an endtrainset without its trainset, and after words no statement begins with (a mark written "/$n"), which
-	// the loader reads past, are scanned on
+	// an endtrainset without its trainset is a record of its own; the words no statement begins with (a mark written "/$n"), which the
+	// loader passes over, go into a comment ahead of the record after them, where they are alone on their line, and the scan goes on
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
 	auto const pieces{world_source_record::RecordPieces("endtrainset\n/$n The name\nsky cumulus endsky\n")};
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
 	CHECK(census.records.contains("sky"));
-	CHECK(world_source_record::Text(pieces) == "endtrainset\n/$n The name\nsky cumulus endsky\n");
-	CHECK(std::ranges::any_of(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }));
+	CHECK(census.records.contains("endtrainset"));
+	CHECK(world_source_record::Text(pieces) == "endtrainset\n// /$n The name\nsky cumulus endsky\n");
+	CHECK(std::ranges::all_of(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }));
+}
+
+TEST_CASE("what the loader passes over goes into a comment, and an include the file ends is a record with its end word") {
+	world_source_checks::Register();
+	auto const piecesOf{[](std::string_view const text, world_source_record::TextEnd const end) {
+		world_source_record::MakeRecords(true);
+		auto pieces{world_source_record::RecordPieces(text, end)};
+		world_source_record::MakeRecords(false);
+		static_cast<void>(world_source_record::TakeCensus());
+		return pieces;
+	}};
+	auto const texts{[](std::vector<world_source_record::Piece> const &pieces) {
+		return std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return false == Piece.record.has_value(); });
+	}};
+	// words passed over at the end of the text: a piece of text which is a comment only
+	auto pieces{piecesOf("time 8:05 0:00 0:00 endtime\r\n/$n Odd /$d words\r\n", world_source_record::TextEnd::part)};
+	CHECK(world_source_record::Text(pieces) == "time 8:05 0:00 0:00 endtime\r\n// /$n Odd /$d words\r\n");
+	// a statement on their line after them: they stay as they are, so that it is read
+	pieces = piecesOf("/$n Odd sky cumulus endsky\n", world_source_record::TextEnd::part);
+	CHECK(world_source_record::Text(pieces) == "/$n Odd sky cumulus endsky\n");
+	// after a statement on their line: so too
+	pieces = piecesOf("sky cumulus endsky /$n Odd\nFirstInit\n", world_source_record::TextEnd::part);
+	CHECK(world_source_record::Text(pieces) == "sky cumulus endsky /$n Odd\nFirstInit\n");
+	CHECK(texts(pieces) == 1);
+
+	// the last include of a file without its end word (baltyk_km.scn), which the parser reads to the end of the file: at the end of a
+	// file a record, written with its end word, the comment after it kept; in a part of a file, which more of it follows, text
+	std::string_view const unended{"FirstInit\r\ninclude a/b.scm //the decorations"};
+	pieces = piecesOf(unended, world_source_record::TextEnd::file);
+	CHECK(world_source_record::Text(pieces) == "FirstInit\r\ninclude a/b.scm end //the decorations");
+	CHECK(texts(pieces) == 1);
+	CHECK(pieces.back().text == " //the decorations");
+	pieces = piecesOf(unended, world_source_record::TextEnd::part);
+	CHECK(world_source_record::Text(pieces) == unended);
+	CHECK_FALSE(pieces.back().record.has_value());
+	// with its parameters, which the parser reads to the end of the file too
+	pieces = piecesOf("include tpl/a.inc 1 2", world_source_record::TextEnd::file);
+	CHECK(world_source_record::Text(pieces) == "include tpl/a.inc 1 2 end");
+	// the word include alone isn't
+	pieces = piecesOf("include", world_source_record::TextEnd::file);
+	CHECK_FALSE(pieces.back().record.has_value());
 }
 
 TEST_CASE("a comment glued to a word of a trainset is kept: ahead of the next vehicle, or after the end of the trainset") {
@@ -318,12 +362,11 @@ TEST_CASE("the text a package stands for is kept as the records of its include d
 	CHECK(fields.find("include map") == std::string::npos);
 }
 
-TEST_CASE("the index of a scenario is a file of the binary form, read back the same, and the one of the text form is read too") {
+TEST_CASE("the index of a scenario is a file of the binary form of fields, read back the same, and the one of the text form is read too") {
 	test::scratch_folder const folder{"scenario_index_binary"};
 	scenario_index::Index index;
 	index.scenario = "main.scn";
 	index.marks = {{1, "n The test"}, {14, "o A train"}};
-	index.statements = {{2, "config movelight 200 endconfig"}, {5, "time 8:05 0:00 0:00 endtime"}};
 	index.held = {"map/a.scm"};
 	index.stored = std::vector<std::string>{"tpl/pole.inc"};
 	auto &trainset{index.trainsets.emplace_back()};
@@ -341,7 +384,12 @@ TEST_CASE("the index of a scenario is a file of the binary form, read back the s
 	vehicle.parameters = "a=1";
 	vehicle.loadCount = 40;
 	vehicle.loadType = "coal";
-	index.texts = {{"sklady.scm", "trainset a b 0 0\r\nendtrainset\r\n"}};
+	auto &stored{index.trainsets.emplace_back()};
+	stored.file = "sklady.scm";
+	stored.firstLine = 1;
+	stored.lastLine = 2;
+	stored.name = "a";
+	stored.track = "b";
 	auto const path{folder.path("source/main.scenario.eu07")};
 	REQUIRE(scenario_index::Write(path, index).empty());
 	auto const bytes{bytes_of(path)};
@@ -349,10 +397,27 @@ TEST_CASE("the index of a scenario is a file of the binary form, read back the s
 	scenario_index::Index read;
 	REQUIRE(scenario_index::Read(path, read).empty());
 	CHECK(read == index);
-	// the text form, of the indexes written before, and as eu07 -scenario-index gives it to a starter
+	// the text form, of the indexes written before
 	folder.write("source/main.scenario.eu07", scenario_index::Text(index));
 	REQUIRE(scenario_index::Read(path, read).empty());
 	CHECK(read == index);
+
+	// as eu07 -scenario-index gives it to a starter: the statements of the scenario and the file of its trainsets put back from the
+	// files, here the scenario from the disk and the file of consists from its stored file
+	std::string const consists{"trainset a b 0 0\r\nendtrainset\r\n"};
+	folder.write("main.scn", "//$n The test\nconfig movelight 200 endconfig\n\n\ntime 8:05 0:00 0:00 endtime\n");
+	world_source::write_counts counts;
+	REQUIRE(world_source::StoreFile(world_source::StoredFileName(folder.path(), folder.path("sklady.scm")), "sklady.scm", consists, counts).empty());
+	auto const starter{scenario_index::StarterText(index, scenario_index::SceneryFiles(folder.path(), [](std::string const &file) { return file; }))};
+	CHECK(starter.find("statement\t2\tconfig movelight 200 endconfig\nstatement\t5\ttime 8:05 0:00 0:00 endtime\n") != std::string::npos);
+	CHECK(starter.ends_with(std::format("text\tsklady.scm\t{}\n{}\n", consists.size(), consists)));
+	REQUIRE(scenario_index::Parse(starter, read).empty());
+	CHECK(read == index);
+	// the file of the index holds none of these texts
+	std::string fields;
+	REQUIRE(world_source_binary::Unpack(bytes, world_source_binary::index_type, fields).empty());
+	CHECK(fields.find("endtrainset") == std::string::npos);
+	CHECK(fields.find("movelight") == std::string::npos);
 	// a newer layout is refused
 	world_source_binary::FieldWriter newer;
 	newer.U32(scenario_index::layoutVersion + 1);

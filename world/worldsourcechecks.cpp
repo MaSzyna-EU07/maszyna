@@ -133,6 +133,12 @@ bool readFirstInit(cParser &parser) {
 	return atEnd(parser);
 }
 
+// as state_serializer::deserialize_endtrainset() reads it alone: the word, and nothing after it
+bool readTrainsetEnd(cParser &parser) {
+	readKeyword(parser);
+	return atEnd(parser);
+}
+
 // as state_serializer::deserialize_lua() reads it: the file in its case
 bool readLua(cParser &parser) {
 	readKeyword(parser);
@@ -232,6 +238,7 @@ void Register() {
 	world_source_record::SetChecker(time_tag, &readTime);
 	world_source_record::SetChecker(sky_tag, &readSky);
 	world_source_record::SetChecker(first_init_tag, &readFirstInit);
+	world_source_record::SetChecker(trainset_end_tag, &readTrainsetEnd);
 	world_source_record::SetChecker(lua_tag, &readLua);
 	world_source_record::SetChecker(camera_tag, &readCamera);
 	world_source_record::SetChecker(light_tag, &readSection<light_end>);

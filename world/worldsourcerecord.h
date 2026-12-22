@@ -287,9 +287,15 @@ struct Piece {
 // the pieces of the text of a run: the include directives of the templates as instance records (where the definitions are made,
 // world_source_prefab::Maker()), the statements of the types of records as records (Making()), the rest as text. counted into the census
 std::vector<Piece> Pieces(std::string_view text);
+// how far a text given to RecordPieces() reaches: a part of its file, which more of it follows (a text between the packages of a stored
+// scenario), or to the end of its file, where an include directive may end without its end word, which the parser reads to the end of
+// the file (cParser::readParameters()): it is made a record with its end word
+enum class TextEnd : std::uint8_t { part, file };
 // the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
-// a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. counted into the census
-std::vector<Piece> RecordPieces(std::string_view text);
+// a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. the words no statement begins with,
+// which the loader passes over (state_serializer::deserialize_statement()), alone on their line go into a comment ahead of the record
+// after them, "// " put ahead of the first. counted into the census
+std::vector<Piece> RecordPieces(std::string_view text, TextEnd end = TextEnd::part);
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 

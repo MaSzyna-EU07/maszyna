@@ -1755,12 +1755,12 @@ struct scenario_parts {
 		fields.Text(value);
 		++count;
 	}
-	void AddText(std::string_view const text) {
+	void AddText(std::string_view const text, world_source_record::TextEnd const end) {
 		if (false == making) {
 			Add(stored_part::text, text);
 			return;
 		}
-		for (auto const &piece : world_source_record::RecordPieces(text)) {
+		for (auto const &piece : world_source_record::RecordPieces(text, end)) {
 			if (false == piece.record.has_value()) {
 				Add(stored_part::text, piece.text);
 				continue;
@@ -1788,11 +1788,11 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	parts.making = records == StoredRecords::always || world_source_record::Making();
 	std::size_t from{0};
 	for (auto const &run : place_runs(text, texts)) {
-		parts.AddText(std::string_view{text}.substr(from, run.at - from));
+		parts.AddText(std::string_view{text}.substr(from, run.at - from), world_source_record::TextEnd::part);
 		parts.Add(stored_part::package, runs[run.run].folder);
 		from = run.at + run.length;
 	}
-	parts.AddText(std::string_view{text}.substr(from));
+	parts.AddText(std::string_view{text}.substr(from), world_source_record::TextEnd::file);
 	world_source_binary::FieldWriter head;
 	head.Text(name);
 	head.U64(parts.count);

@@ -249,6 +249,22 @@ std::vector<std::string> firstInitWords(Record const &) {
 	return {"FirstInit"};
 }
 
+// endtrainset alone: the loader ends a trainset open, or logs that none is (calkowo_v2/v2_dekoracje.scm has one after its trainsets)
+constexpr std::array<Field, 0> trainset_end_fields{};
+constexpr std::array trainset_end_forms{Form{"endtrainset", trainset_end_fields}};
+
+std::string readTrainsetEnd(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
+	if (words.size() != 1)
+		return "not the word endtrainset alone";
+	record.form = 0;
+	record.values.clear();
+	return {};
+}
+
+std::vector<std::string> trainsetEndWords(Record const &) {
+	return {"endtrainset"};
+}
+
 // lua <file> (state_serializer::deserialize_lua()): a script run at the load
 constexpr std::array lua_fields{Naming("file", "file", "the script, relative to the folder of the sceneries")};
 constexpr std::array lua_forms{Form{"lua", lua_fields}};
@@ -661,6 +677,11 @@ world_source_record::Type const &SkyType() {
 
 world_source_record::Type const &FirstInitType() {
 	static world_source_record::Type const type{first_init_tag, 1, "FirstInit", "firstinit", {}, first_init_forms, &readFirstInit, &firstInitWords, nullptr};
+	return type;
+}
+
+world_source_record::Type const &TrainsetEndType() {
+	static world_source_record::Type const type{trainset_end_tag, 1, "endtrainset", "endtrainset", {}, trainset_end_forms, &readTrainsetEnd, &trainsetEndWords, nullptr};
 	return type;
 }
 
