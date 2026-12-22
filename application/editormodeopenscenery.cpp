@@ -25,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/translation.h"
 #include "utilities/utilities.h"
 #include "world/catenary_scene.h"
+#include "world/worldsource.h"
+#include "world/worldsourceeditor.h"
 #include "world/worldsourcepatch.h"
 
 #include "imgui/imgui.h"
@@ -37,7 +39,6 @@ http://mozilla.org/MPL/2.0/.
 #include <ctime>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <string_view>
 #include <thread>
@@ -417,6 +418,11 @@ scenery_files::Tracked editor_mode::trackedFiles() const
 	// the controls are made only for a scenery with turntables or with movable noses
 	for (auto &file : filesBesideLayers())
 		files.emplace_back(std::move(file));
+	auto const onDisk{[](std::string const &path) { return FileOnDiskQuiet(path); }};
+	// a scenario stored only is kept in its stored scenario and its index
+	if (false == scene::Layers.empty())
+		for (auto &file : world_source_editor::StoredScenarioFiles(Global.asCurrentSceneryPath, scene::Layers.layer(scene::layer_handle{1}).name, onDisk))
+			files.emplace_back(std::move(file));
 	std::erase_if(files, [](std::string const &file) {
 		std::error_code error;
 		return false == fs::is_regular_file(FileOnDiskQuiet(Global.asCurrentSceneryPath + file), error);
@@ -428,8 +434,9 @@ scenery_files::Tracked editor_mode::trackedFiles() const
 	// it is migrated (world/worldsourcepatch.h): whole folders, as the terrain
 	if (false == scene::Layers.empty())
 	{
-		std::ifstream input{FileOnDiskQuiet(Global.asCurrentSceneryPath + scene::Layers.layer(scene::layer_handle{1}).name), std::ios::binary};
-		std::string const scenario{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
+		// the text of the scenario file, or of its stored scenario where it isn't there
+		std::string scenario;
+		world_source::ScenarioText(Global.asCurrentSceneryPath, scene::Layers.layer(scene::layer_handle{1}).name, onDisk, scenario);
 		std::string error;
 		for (auto &folder : world_source_patch::ScenarioPackages(Global.asCurrentSceneryPath, scenario, error))
 			folders.emplace_back(std::move(folder));
