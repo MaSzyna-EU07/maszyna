@@ -232,7 +232,7 @@ span ln_2 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span ln_3 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span ln_4 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span ln_5 # # | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
-steel # at # # # :: 5 17928 9.277 28.527 642.546
+steel # at # # # :: 5 17928 9.283 28.521 642.306
 suspension # m0 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 0 27 0 0 0 -1 0 1 2 4
 suspension # m1 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 1 27 0 1 0 -1 0 1 2
 suspension # m2 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 2 27 0 2 0 -1 0 1 2
@@ -359,7 +359,7 @@ node # # none model # # # # slupy/1492-01.t3d none angles # # # endmodel rail # 
 node # # none model # # # # slupy/1665-01.t3d etg_dwuteo_pal angles # # # endmodel rail # :: 15 15000 0 0 0 0 0 -2.5 1265.051 0 0
 part of # # # :: 755 1795 5617 84
 shape # # # :: 12 34.761 60.885 1235.278
-steel # at # # # :: 5 17928 9.367 28.542 642.281
+steel # at # # # :: 5 17928 9.371 28.538 642.037
 suspension # m0 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 0 16 18.781 0 2 -1 0 1 2 4
 suspension # m3 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 3 29 0 3 0 -1 0 1 2 4
 kinds of lines gone 9
@@ -393,7 +393,7 @@ span l1_6 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l1_7 # # linked | zz # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l3_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l3_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
-steel # at # # # :: 6 20232 9.543 34.774 667.782
+steel # at # # # :: 6 20232 9.547 34.769 667.538
 kinds of lines gone 10
 ==== anchors changed
 log Bad scenario: anchor "k2" uses device "nodevice" which isn't in traction_tensioners.txt
@@ -422,7 +422,7 @@ node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmodel rail # :: 8 8000 0 0 0 0 0 -5 546.192 -0.981 0
 part of # # # :: 786 1993 5617 118
 shape # # # :: 12 34.715 61.781 1235.17
-steel # at # # # :: 6 20232 9.539 34.777 667.719
+steel # at # # # :: 6 20232 9.543 34.773 667.475
 kinds of lines gone 4
 ==== warmer
 log Bad scenario: chain "l6" has a middle anchor to a gantry beam (0416) at "m2", which doesn't hang on a drop of a gantry; anchored to the poles next to it instead (0406)
@@ -511,7 +511,7 @@ node # # none model # # # # components/7150-01.t3d siec_new angles # # # endmode
 node # # none model # # # # components/7500-02.t3d siec_new angles # # # endmodel :: 1 1000 0 0 0 0 0 0 -89.946 0
 part of # # # :: 778 1945 5585 114
 shape # # # :: 12 34.877 54.642 1235.457
-steel # at # # # :: 6 20232 9.558 34.759 668.031
+steel # at # # # :: 6 20232 9.562 34.754 667.787
 suspension # m1 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 1 27 -0.498 1 0 -1 0 1 2
 kinds of lines gone 2
 ==== earthings changed
@@ -601,7 +601,7 @@ span l4_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l5_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l6_1 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
 span l6_2 # # linked | zas1 # # # cu # # :: 1 -1 0 3000 2500 0.01 3 0
-steel # at # # # :: 5 20016 5.961 32.499 568.245
+steel # at # # # :: 5 20016 5.965 32.495 568.002
 suspension # m0 parts # swing # owner # dismantled # second false net chain # earthings guys :: 1 20 16 33.533 20 2 -1
 suspension # m0_2 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 0 18 28.185 0 2 -1 0 1 2 4
 kinds of lines gone 38
@@ -673,7 +673,7 @@ span l1_6 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 span l1_7 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 span l3_1 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
 span l3_2 # # linked | none # # # cu # # :: 1 -1 0 0 0 0.01 3 0
-steel # at # # # :: 4 19224 5.933 21.246 544.952
+steel # at # # # :: 4 19224 5.937 21.241 544.709
 suspension # m1 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 1 18 -58.113 1 1 -1 0 1 2
 suspension # m2 parts # swing # owner # dismantled # second false net chain # earthings # # # guys :: 1 2 18 32.586 2 1 -1 0 1 2
 suspension # m3 parts # swing # owner # dismantled # second false net chain # earthings # # # # guys :: 1 3 20 21.484 3 1 -1 0 1 2 4
