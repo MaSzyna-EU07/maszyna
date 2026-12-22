@@ -243,6 +243,7 @@ public:
 public:
 // methods
     void RaPrepare(); // ustawienie animacji egzemplarza na wzorcu
+    void prepareLight( int const Light ) const;
     // RaPrepare() for the instanced draws of a model with lights (gfx.instancedlights): both parts of every light shown, the
     // shaders hide what each instance doesn't show by instance_light_bits()
     void RaPrepareInstanced();

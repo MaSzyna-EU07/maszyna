@@ -779,6 +779,67 @@ void TAnimModel::on_season_update() {
 		this->sm_autumn_variant->SetVisibilityLevel(Global.SeasonShown() == "autumn:" ? 1 : 0, true, false);
 }
 
+namespace {
+
+// whether it's dark enough for a light of a threshold mode, with the threshold in the fraction of its state
+bool darkEnough( float const State, TLightState const Mode ) {
+
+    auto const base { static_cast<float>( Mode ) };
+    return Global.fLuminance - std::max( 0.f, Global.Overcast - 1.f ) <= ( State == base ? DefaultDarkThresholdLevel : State - base );
+}
+
+// shows the lit and the dark part of a light faded to its opacity, those there are
+void showFaded( TSubModel *Lit, TSubModel *Dark, float const Opacity ) {
+
+    if( Lit != nullptr ) {
+        Lit->iVisible = Opacity > 0.f;
+        Lit->SetVisibilityLevel( Opacity, true, false );
+    }
+    if( Dark != nullptr ) {
+        Dark->iVisible = Opacity < 1.f;
+        Dark->SetVisibilityLevel( 1.f, true, false );
+    }
+}
+
+} // namespace
+
+// shows the parts of a light in the state it's in
+void TAnimModel::prepareLight( int const Light ) const {
+
+    auto *const lit { LightsOn[ Light ] };
+    auto *const dark { LightsOff[ Light ] };
+    auto const lightmode { static_cast<int>( std::abs( lsLights[ Light ] ) ) };
+    if( lightmode < ls_Dark ) {
+        showFaded( lit, dark, m_lightopacities[ Light ] );
+    }
+    else {
+        bool state { false }; // stan światła
+        if( lightmode == ls_Dark ) {
+            // zapalone, gdy ciemno
+            state = darkEnough( lsLights[ Light ], ls_Dark );
+        }
+        else if( lightmode == ls_Home ) {
+            // like ls_dark but off late at night
+            // force the lights off between 1-5am
+            auto const simulationhour { simulation::Time.data().wHour };
+            state = darkEnough( lsLights[ Light ], ls_Home ) && ( simulationhour < 1 || simulationhour >= 5 );
+        }
+        // crude as hell but for test will do :x
+        if( lit != nullptr ) {
+            lit->iVisible = state;
+            // TODO: set visibility for the entire submodel's children as well
+            lit->fVisible = m_lightopacities[ Light ];
+        }
+        if( dark != nullptr ) {
+            dark->iVisible = !state;
+        }
+    }
+    // potentially modify freespot colors
+    if( lit != nullptr ) {
+        lit->SetDiffuseOverride( m_lightcolors[ Light ], true );
+    }
+}
+
 void TAnimModel::RaPrepare()
 { // ustawia światła i animacje we wzorcu modelu przed renderowaniem egzemplarza
 	if ((pModel != nullptr) && ((iNumLights > 0) || (false == m_animlist.empty()) || (false == editorPoses.Empty())))
@@ -790,55 +851,7 @@ void TAnimModel::RaPrepare()
 	    on_season_update();
     for (int i = 0; i < iNumLights; ++i)
     {
-        bool state{ false }; // stan światła
-        auto const lightmode { static_cast<int>( std::abs( lsLights[ i ] ) ) };
-        switch( lightmode ) {
-            case ls_On:
-            case ls_Off:
-            case ls_Blink: {
-                if (LightsOn[i]) {
-                    LightsOn[i]->iVisible = m_lightopacities[i] > 0.f;
-                    LightsOn[i]->SetVisibilityLevel( m_lightopacities[i], true, false );
-                }
-                if (LightsOff[i]) {
-                    LightsOff[i]->iVisible = m_lightopacities[i] < 1.f;
-                    LightsOff[i]->SetVisibilityLevel( 1.f, true, false );
-                }
-                break;
-            }
-            case ls_Dark: {
-                // zapalone, gdy ciemno
-                state =
-			        Global.fLuminance - std::max(0.f, Global.Overcast - 1.f) <= (lsLights[i] == static_cast<float>(ls_Dark) ? DefaultDarkThresholdLevel : lsLights[i] - static_cast<float>(ls_Dark));
-                break;
-            }
-            case ls_Home: {
-                // like ls_dark but off late at night
-                auto const simulationhour { simulation::Time.data().wHour };
-                state =
-			        Global.fLuminance - std::max(0.f, Global.Overcast - 1.f) <= (lsLights[i] == static_cast<float>(ls_Home) ? DefaultDarkThresholdLevel : lsLights[i] - static_cast<float>(ls_Home));
-                // force the lights off between 1-5am
-                state = state && (simulationhour < 1 || simulationhour >= 5);
-                break;
-            }
-            default: {
-                break;
-            }
-        }
-        if( lightmode >= ls_Dark ) {
-            // crude as hell but for test will do :x
-            if (LightsOn[i]) {
-                LightsOn[i]->iVisible = state;
-                // TODO: set visibility for the entire submodel's children as well
-                LightsOn[i]->fVisible = m_lightopacities[i];
-            }
-            if (LightsOff[i])
-                LightsOff[i]->iVisible = !state;
-        }
-        // potentially modify freespot colors
-        if( LightsOn[i] ) {
-            LightsOn[i]->SetDiffuseOverride( m_lightcolors[i], true);
-        }
+        prepareLight( i );
     }
     TSubModel::iInstance = reinterpret_cast<std::uintptr_t>( this ); //żeby nie robić cudzych animacji
     // NOTE: scenery models don't pick texture variants of their own, so we clear the seed left by the
