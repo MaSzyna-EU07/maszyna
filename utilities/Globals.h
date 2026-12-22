@@ -829,6 +829,10 @@ struct global_settings {
     // lamp) drawn instead of made by the copy commands: a workaround for drivers which spoil a depth image written by a copy, off
     // by default
     bool gfx_vulkan_depthcopydraw { false };
+    // (vulkan) a frame is submitted to the gpu once it's done with the frame before. the cpu still records the frame while the gpu
+    // works on the earlier one (unlike with gfx.vulkan.framesinflight 1), but the gpu never has two frames to work on: for telling
+    // which of the two makes a fault. off by default
+    bool gfx_vulkan_submitwait { false };
     // threads recording the command buffers of the vulkan renderer; 0: the cores less two, 1: one thread records them all
     int gfx_threads { 0 };
     // (vulkan) the pipelines and the textures a draw needs first made by the background threads, the draw left out till then (the

@@ -649,6 +649,7 @@ same either way.
 |---|---|---|
 | `gfx.bufferstreaming yes/no` | `yes` | `yes`: the data of the draws is written to persistently mapped buffers. `no`: as before (`glBufferSubData`), for comparison or when a driver misbehaves. Read at the start |
 | `gfx.vulkan.depthcopydraw yes/no` | `no` | Vulkan renderer: `yes` draws the copies of a depth to another one (the depth of the scene the contact shadows, the screen space reflections, the ambient occlusion in the light, the soft particles, the water, the wet windscreen and the fit of the sun shadows read, and the scenery part of the shadow map of a lamp) instead of making them with the copy commands. The values are the same. Meant for GeForce cards of the GTX 10 series and older on which the image flickers: their drivers (the 580 branch) don't have the fix of the corruption of a depth image written by a copy (NVIDIA Vulkan driver 597.11), which may be what spoils the image there. `no`: as before. Read at the start |
+| `gfx.vulkan.submitwait yes/no` | `no` | Vulkan renderer, a diagnostic: `yes` submits a frame to the GPU once it's done with the frame before. The CPU still records the frame while the GPU works on the earlier one, unlike with `gfx.vulkan.framesinflight 1`, but the GPU never has two frames to work on. Where the image flickers with two frames in flight and not with one, it tells which of the two makes it: the flicker gone with `yes` points to the GPU working on two frames at once, the flicker left points to what the CPU does while the GPU draws. Slower. `no`: as before |
 
 ### Changed option
 

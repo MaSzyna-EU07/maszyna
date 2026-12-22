@@ -316,6 +316,13 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	{
 		return skip_frame(Job, false, "recording a frame", Failure);
 	}
+	// the frame is recorded while the gpu worked on the one before; it's submitted once the gpu is done with that one
+	// (gfx.vulkan.submitwait)
+	if (Global.gfx_vulkan_submitwait && (Job.value > 1) && (false == wait(Job.value - 1)))
+	{
+		Failure = "waiting for the frame before";
+		return false;
+	}
 	std::vector<VkSemaphoreSubmitInfo> waits;
 	if (Job.async)
 	{
