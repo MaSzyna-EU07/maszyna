@@ -829,6 +829,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_area_squares();
 	void render_area_progress(editor_orthophoto::statistics const &Stats);
 	double nmt_pending_level(glm::dvec2 const &camera) const;
+	static void render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked);
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

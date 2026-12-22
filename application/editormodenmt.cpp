@@ -1836,13 +1836,44 @@ void editor_mode::nmt_show(nmt_state::finding const &Finding, bool const Profile
 		profile_open_run(*track);
 }
 
+// a place found: its buttons, what's wrong there and its line; clicked: shown, with its profile or without
+void editor_mode::render_nmt_finding(nmt_state::finding const &finding, std::size_t const index, std::optional<std::pair<std::size_t, bool>> &clicked)
+{
+	using kind = nmt_state::finding::kind;
+	ImVec4 const bad{1.0f, 0.45f, 0.35f, 1.0f};
+	ImVec4 const doubt{1.0f, 0.75f, 0.3f, 1.0f};
+	auto const show{STR_C("Show")};
+	auto const profile{STR_C("Profile")};
+	ImGui::PushID(static_cast<int>(index));
+	// the buttons first, where the long names of the tracks don't push them out of the panel
+	if (ImGui::SmallButton(show))
+		clicked = {index, false};
+	item_tooltip("The place in the 3d view, the track there selected");
+	ImGui::SameLine();
+	if (ImGui::SmallButton(profile))
+		clicked = {index, true};
+	item_tooltip("The profile of the line opened: its grade line, the terrain model under it and what the checks say");
+	ImGui::SameLine();
+	auto const colour{finding.what == kind::refused ? bad : doubt};
+	auto const *label{finding.what == kind::refused ? STR_C("refused") : finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
+	ImGui::TextColored(colour, "%s", label);
+	ImGui::SameLine();
+	ImGui::TextUnformatted(finding.text.c_str());
+	if (ImGui::IsItemHovered() && false == finding.text.empty())
+		ImGui::SetTooltip("%s", finding.text.c_str());
+	auto const alive = [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; };
+	auto const ends{alive(finding.from) && alive(finding.to) ? (finding.from == finding.to ? finding.from->name() : finding.from->name() + " .. " + finding.to->name()) : std::string{}};
+	ImGui::TextDisabled("%s", format(STR_C("the line %s, %.0f m"), ends.c_str(), finding.length).c_str());
+	ImGui::PopID();
+}
+
 void editor_mode::render_nmt_result()
 {
 	auto &state{m_nmt_state};
 	if (false == state.result || nmt_busy())
 		return;
 	using kind = nmt_state::finding::kind;
-	auto const count = [&](kind const What) { return static_cast<std::size_t>(std::ranges::count_if(state.findings, [&](nmt_state::finding const &Finding) { return Finding.what == What; })); };
+	auto const count = [&state](kind const What) { return static_cast<std::size_t>(std::ranges::count_if(state.findings, [&](nmt_state::finding const &Finding) { return Finding.what == What; })); };
 	ImVec4 const good{0.45f, 0.85f, 0.45f, 1.0f};
 	ImVec4 const bad{1.0f, 0.45f, 0.35f, 1.0f};
 	ImVec4 const doubt{1.0f, 0.75f, 0.3f, 1.0f};
@@ -1876,37 +1907,12 @@ void editor_mode::render_nmt_result()
 	auto const row{ImGui::GetTextLineHeightWithSpacing() * 2.0f};
 	ImGui::TextDisabled("%s", STR_C("To look at, each with its place and its profile:"));
 	ImGui::BeginChild("##nmtfindings", ImVec2(0.0f, std::round(row * rows + ImGui::GetStyle().WindowPadding.y * 2.0f)), true);
-	auto const show{STR_C("Show")};
-	auto const profile{STR_C("Profile")};
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(order.size()), row);
 	std::optional<std::pair<std::size_t, bool>> clicked;
 	while (clipper.Step())
 		for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-		{
-			auto const &finding{state.findings[order[i]]};
-			ImGui::PushID(static_cast<int>(order[i]));
-			// the buttons first, where the long names of the tracks don't push them out of the panel
-			if (ImGui::SmallButton(show))
-				clicked = {order[i], false};
-			item_tooltip("The place in the 3d view, the track there selected");
-			ImGui::SameLine();
-			if (ImGui::SmallButton(profile))
-				clicked = {order[i], true};
-			item_tooltip("The profile of the line opened: its grade line, the terrain model under it and what the checks say");
-			ImGui::SameLine();
-			auto const colour{finding.what == kind::refused ? bad : doubt};
-			auto const *label{finding.what == kind::refused ? STR_C("refused") : finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
-			ImGui::TextColored(colour, "%s", label);
-			ImGui::SameLine();
-			ImGui::TextUnformatted(finding.text.c_str());
-			if (ImGui::IsItemHovered() && false == finding.text.empty())
-				ImGui::SetTooltip("%s", finding.text.c_str());
-			auto const alive = [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; };
-			auto const ends{alive(finding.from) && alive(finding.to) ? (finding.from == finding.to ? finding.from->name() : finding.from->name() + " .. " + finding.to->name()) : std::string{}};
-			ImGui::TextDisabled("%s", format(STR_C("the line %s, %.0f m"), ends.c_str(), finding.length).c_str());
-			ImGui::PopID();
-		}
+			render_nmt_finding(state.findings[order[i]], order[i], clicked);
 	ImGui::EndChild();
 	if (clicked)
 		nmt_show(state.findings[clicked->first], clicked->second);
