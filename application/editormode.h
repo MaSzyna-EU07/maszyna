@@ -3876,7 +3876,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	selftest m_selftest;
 	using selftest_result = editor_selftest_result;
-	// selftest helpers (scene, switch, join, terrain)
+	// what the selftests of the scene, the switches, the joins and the terrain are made of
 	selftest_result selftest_scene_camera(std::string const &command, std::istringstream &words);
 	selftest_result selftest_scene_tracks(std::string const &command, std::istringstream &words);
 	selftest_result selftest_scene_measure(std::string const &command, std::istringstream &words);
