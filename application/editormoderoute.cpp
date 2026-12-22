@@ -2621,119 +2621,175 @@ bool editor_mode::render_route_vertices()
 	return changed;
 }
 
-bool editor_mode::render_route_vertex(int const Index)
+// the fields of one curve in the panel, drawn in this frame
+struct editor_mode::route_vertex_fields
 {
-	auto &route{m_route};
-	auto &design{route.design};
-	auto &vertex{design.vertices[Index]};
+	using part = route_design::curve_focus::part;
+
+	explicit route_vertex_fields(editor_mode &Mode, int const Index) : mode{Mode}, route{Mode.m_route}, design{Mode.m_route.design}, vertex{Mode.m_route.design.vertices[Index]}, index{Index} {}
+	void mark(part const What, int const Arc) const;
+	void render_heading() const;
+	void render_fit_button(std::size_t const clicked);
+	void render_clicked();
+	bool field(char const *Id, double &Value, float const Speed, char const *Format, ImU32 const Colour, char const *Tooltip, part const What);
+	void render_adjoining();
+	void render_sizes();
+	void render_kinds();
+	double percent(double const Share) const;
+	bool arc_cant(int const Arc, double &Cant);
+	bool render_arc(int const k);
+	void render_compound();
+	void render_recommended();
+	void render_ramp(std::vector<alignment::result::cant_ramp> const &ramps, char const *Id, char const *Label, double &Offset, double &Length, std::size_t const Which, part const What);
+	void render_ramps();
+	void render_details();
+	// the transitions follow the radii, which follow the points clicked: a few rounds settle them
+	void reshape(auto const &Shape)
+	{
+		for (int pass = 0; pass < 3; ++pass)
+		{
+			Shape();
+			if (false == route.hold || false == mode.route_hold_clicks(index))
+				break;
+		}
+		changed = true;
+	}
+
+	editor_mode &mode;
+	route_design &route;
+	alignment::design &design;
+	alignment::vertex &vertex;
+	int const index;
 	bool changed{false};
 	// a transition or a cant changed, the edit done: the curve fitted to the points clicked again, its radii given by them
 	bool settled{false};
-	using part = route_design::curve_focus::part;
-	// the field just drawn shows its part of the curve in the view while the mouse is over it or it's being edited
-	auto const mark = [&](part const What, int const Arc) {
-		if (ImGui::IsItemActive())
-			route.focus = {Index, What, Arc, true};
-		else if (false == route.focus.held && ImGui::IsItemHovered())
-			route.focus = {Index, What, Arc, false};
-	};
-	ImGui::BeginGroup();
-	// named as the vertex is in the view, W1, W2..., with where it lies along the line
+	float half{0.0f}; // width of one of two fields in a row
+	double total{0.0}; // of the shares of the arcs
+	std::vector<double> cants; // of the arcs, as they were before the fields
+};
+
+// the field just drawn shows its part of the curve in the view while the mouse is over it or it's being edited
+void editor_mode::route_vertex_fields::mark(part const What, int const Arc) const
+{
+	if (ImGui::IsItemActive())
+		route.focus = {index, What, Arc, true};
+	else if (false == route.focus.held && ImGui::IsItemHovered())
+		route.focus = {index, What, Arc, false};
+}
+
+// named as the vertex is in the view, W1, W2..., with where it lies along the line
+void editor_mode::route_vertex_fields::render_heading() const
+{
+	auto from{-1.0};
+	auto to{-1.0};
+	for (auto const &e : route.result.elements)
+		if (e.vertex == index)
+		{
+			from = from < 0.0 ? e.chainage : from;
+			to = e.chainage + e.length;
+		}
+	auto title{format(STR_C("Curve W%d"), index + 1)};
+	if (from >= 0.0)
+		title += format("   km %s - %s", profile::format_chainage(route.origin + from).c_str(), profile::format_chainage(route.origin + to).c_str());
+	// the vertex picked in the view stands out
+	auto const picked{route.vertex == index || route.grip == index};
+	if (picked)
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
+	ImGui::SeparatorText(title.c_str());
+	if (picked)
+		ImGui::PopStyleColor();
+	mark(part::whole, 0);
+	if (from >= 0.0)
 	{
-		auto from{-1.0};
-		auto to{-1.0};
-		for (auto const &e : route.result.elements)
-			if (e.vertex == Index)
-			{
-				from = from < 0.0 ? e.chainage : from;
-				to = e.chainage + e.length;
-			}
-		auto title{format(STR_C("Curve W%d"), Index + 1)};
-		if (from >= 0.0)
-			title += format("   km %s - %s", profile::format_chainage(route.origin + from).c_str(), profile::format_chainage(route.origin + to).c_str());
-		// the vertex picked in the view stands out
-		auto const picked{route.vertex == Index || route.grip == Index};
-		if (picked)
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
-		ImGui::SeparatorText(title.c_str());
-		if (picked)
-			ImGui::PopStyleColor();
+		if (ImGui::SmallButton(STR_C("Show in the view")))
+			mode.route_show_curve(from, to);
+		item_tooltip("The camera flies over the curve, which is lit up in the view while the mouse is over its fields");
 		mark(part::whole, 0);
-		if (from >= 0.0)
-		{
-			if (ImGui::SmallButton(STR_C("Show in the view")))
-				route_show_curve(from, to);
-			item_tooltip("The camera flies over the curve, which is lit up in the view while the mouse is over its fields");
-			mark(part::whole, 0);
-		}
-		// how far the curve is from the points clicked along it when it was laid
-		std::size_t clicked{0};
-		double sum{0.0};
-		double worst{0.0};
-		for (auto const &state : route.click_states)
-			if (state.vertex == Index && false == state.corner && std::abs(state.offset) <= 3.0)
-			{
-				++clicked;
-				sum += state.offset * state.offset;
-				worst = std::max(worst, std::abs(state.offset));
-			}
-		if (clicked > 0)
-		{
-			ImGui::SameLine();
-			auto const colour{worst <= 0.1 ? ImVec4(0.35f, 0.86f, 0.43f, 1.0f) : worst <= 0.3 ? ImVec4(1.0f, 0.78f, 0.24f, 1.0f) : ImVec4(1.0f, 0.35f, 0.27f, 1.0f)};
-			auto const average{std::sqrt(sum / static_cast<double>(clicked)) * 100.0};
-			// with no points clicked kept, the points are the ones of the old track
-			if (false == route.clicks.empty())
-			{
-				ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
-				item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
-			}
-			else
-			{
-				ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
-				item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
-			}
-			mark(part::whole, 0);
-			if (clicked >= 3)
-			{
-				ImGui::SameLine();
-				if (ImGui::SmallButton(route.clicks.empty() ? STR_C("Fit to it") : STR_C("Fit to them")))
-					changed |= route_hold_clicks(Index);
-				if (route.clicks.empty())
-					item_tooltip("The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are");
-				else
-					item_tooltip("The radii of the curve and their shares fitted again to the points clicked, the transitions and the cants as they are");
-			}
-		}
 	}
-	// two fields in a row, the name and the unit inside them, a bar in the colour of the element in the band and in the view
-	auto const half{std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f)};
-	auto const field = [&](char const *Id, double &Value, float const Speed, char const *Format, ImU32 const Colour, char const *Tooltip, part const What) {
-		ImGui::SetNextItemWidth(half);
-		auto const edited{ImGui::DragScalar(Id, ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
-		// the radius is the user's own, the curve no longer fitted after it
-		settled |= What != part::arc && ImGui::IsItemDeactivatedAfterEdit();
-		mark(What, 0);
-		auto const low{ImGui::GetItemRectMin()};
-		auto const high{ImGui::GetItemRectMax()};
-		ImGui::GetWindowDrawList()->AddRectFilled(low, ImVec2(low.x + 3.0f, high.y), Colour, 2.0f, ImDrawFlags_RoundCornersLeft);
-		item_tooltip(Tooltip);
-		return edited;
-	};
-	ImU32 const transition{IM_COL32(255, 140, 30, 255)};
-	// the first curve, or the last one, may go on from the curve of the track adjoining at that end: it begins right there, its radius
-	// the one which begins it there, its entry, or exit, the transition between the two curves
+}
+
+void editor_mode::route_vertex_fields::render_fit_button(std::size_t const clicked)
+{
+	if (clicked >= 3)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(route.clicks.empty() ? STR_C("Fit to it") : STR_C("Fit to them")))
+			changed |= mode.route_hold_clicks(index);
+		if (route.clicks.empty())
+			item_tooltip("The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are");
+		else
+			item_tooltip("The radii of the curve and their shares fitted again to the points clicked, the transitions and the cants as they are");
+	}
+}
+
+// how far the curve is from the points clicked along it when it was laid
+void editor_mode::route_vertex_fields::render_clicked()
+{
+	std::size_t clicked{0};
+	double sum{0.0};
+	double worst{0.0};
+	for (auto const &state : route.click_states)
+		if (state.vertex == index && false == state.corner && std::abs(state.offset) <= 3.0)
+		{
+			++clicked;
+			sum += state.offset * state.offset;
+			worst = std::max(worst, std::abs(state.offset));
+		}
+	if (clicked > 0)
+	{
+		ImGui::SameLine();
+		auto const colour{worst <= 0.1 ? ImVec4(0.35f, 0.86f, 0.43f, 1.0f) : worst <= 0.3 ? ImVec4(1.0f, 0.78f, 0.24f, 1.0f) : ImVec4(1.0f, 0.35f, 0.27f, 1.0f)};
+		auto const average{std::sqrt(sum / static_cast<double>(clicked)) * 100.0};
+		// with no points clicked kept, the points are the ones of the old track
+		if (false == route.clicks.empty())
+		{
+			ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
+			item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
+		}
+		else
+		{
+			ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
+			item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
+		}
+		mark(part::whole, 0);
+		render_fit_button(clicked);
+	}
+}
+
+bool editor_mode::route_vertex_fields::field(char const *Id, double &Value, float const Speed, char const *Format, ImU32 const Colour, char const *Tooltip, part const What)
+{
+	ImGui::SetNextItemWidth(half);
+	auto const edited{ImGui::DragScalar(Id, ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
+	// the radius is the user's own, the curve no longer fitted after it
+	settled |= What != part::arc && ImGui::IsItemDeactivatedAfterEdit();
+	mark(What, 0);
+	auto const low{ImGui::GetItemRectMin()};
+	auto const high{ImGui::GetItemRectMax()};
+	ImGui::GetWindowDrawList()->AddRectFilled(low, ImVec2(low.x + 3.0f, high.y), Colour, 2.0f, ImDrawFlags_RoundCornersLeft);
+	item_tooltip(Tooltip);
+	return edited;
+}
+
+// the first curve, or the last one, may go on from the curve of the track adjoining at that end: it begins right there, its radius
+// the one which begins it there, its entry, or exit, the transition between the two curves
+void editor_mode::route_vertex_fields::render_adjoining()
+{
 	auto const count{static_cast<int>(design.vertices.size())};
 	for (auto const atend : {false, true})
 	{
 		auto const radius{atend ? design.end_radius : design.start_radius};
-		if ((atend ? Index + 1 != count : Index != 0) || radius <= 0.0 || radius >= 10000.0 || (atend && count == 1 && design.start_curved))
+		if ((atend ? index + 1 != count : index != 0) || radius <= 0.0 || radius >= 10000.0 || (atend && count == 1 && design.start_curved))
 			continue;
 		auto &curved{atend ? design.end_curved : design.start_curved};
 		changed |= ImGui::Checkbox((format(atend ? STR_C("Goes into the curve of the track at the end (R %.0f m)") : STR_C("Goes on from the curve of the track at the start (R %.0f m)"), radius) + (atend ? "##curvedend" : "##curvedstart")).c_str(), &curved);
 		item_tooltip("The curve begins right at the end of the fragment, at the curvature of the track adjoining there, where it turns the same way; its radius is the one "
 		             "which begins it there, the transition at that end goes between the two curves");
 	}
+}
+
+void editor_mode::route_vertex_fields::render_sizes()
+{
+	ImU32 const transition{IM_COL32(255, 140, 30, 255)};
 	changed |= field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::arc);
 	ImGui::SameLine();
 	changed |= field("##cant", vertex.cant, 1.0f, STR_C("cant %.0f mm"), IM_COL32(240, 170, 60, 255),
@@ -2743,7 +2799,10 @@ bool editor_mode::render_route_vertex(int const Index)
 	changed |= field("##entry", vertex.transition_in, 1.0f, STR_C("entry %.0f m"), transition, "Length of the transition curve leading into the arc", part::entry);
 	ImGui::SameLine();
 	changed |= field("##exit", vertex.transition_out, 1.0f, STR_C("exit %.0f m"), transition, "Length of the transition curve leading out of the arc", part::exit);
-	ImGui::PushItemWidth(110.0f);
+}
+
+void editor_mode::route_vertex_fields::render_kinds()
+{
 	if (ImGui::Checkbox(STR_C("Two transition curves, no arc"), &vertex.spirals))
 	{
 		changed = true;
@@ -2759,120 +2818,155 @@ bool editor_mode::render_route_vertex(int const Index)
 	}
 	if (false == vertex.spirals)
 		item_tooltip("Curve made of arcs of different radii, each one its own path, joined with transitions");
-	if (vertex.compound)
+}
+
+double editor_mode::route_vertex_fields::percent(double const Share) const
+{
+	return total > 0.0 ? 100.0 * std::max(0.0, Share) / total : 0.0;
+}
+
+// the cant of one arc: the one in proportion to the curvature until it's given its own
+bool editor_mode::route_vertex_fields::arc_cant(int const Arc, double &Cant)
+{
+	auto value{static_cast<std::size_t>(Arc) < cants.size() ? cants[Arc] : std::max(0.0, Cant)};
+	auto edited{ImGui::DragScalar(format(STR_C("Cant of R%d (mm)"), Arc + 1).c_str(), ImGuiDataType_Double, &value, 1.0f, nullptr, nullptr, "%.0f")};
+	settled |= ImGui::IsItemDeactivatedAfterEdit();
+	mark(part::arc, Arc);
+	if (edited)
+		Cant = std::max(0.0, value);
+	item_tooltip("The cant of this arc, ramped along the transition curves to the arcs either side of it; until it's set here, the cant of the curve in proportion to the curvature of the arc");
+	ImGui::SameLine();
+	if (Cant < 0.0)
+		ImGui::TextDisabled("%s", STR_C("auto"));
+	else if (ImGui::SmallButton(STR_C("auto")))
 	{
-		auto total{std::max(0.0, vertex.share)};
-		for (auto const &arc : vertex.arcs)
-			total += std::max(0.0, arc.share);
-		auto const percent = [&](double const Share) { return total > 0.0 ? 100.0 * std::max(0.0, Share) / total : 0.0; };
-		auto const cants{alignment::compound_cants(vertex)};
-		// the cant of one arc: the one in proportion to the curvature until it's given its own
-		auto const arc_cant = [&](int const Arc, double &Cant) {
-			auto value{static_cast<std::size_t>(Arc) < cants.size() ? cants[Arc] : std::max(0.0, Cant)};
-			auto edited{ImGui::DragScalar(format(STR_C("Cant of R%d (mm)"), Arc + 1).c_str(), ImGuiDataType_Double, &value, 1.0f, nullptr, nullptr, "%.0f")};
-			settled |= ImGui::IsItemDeactivatedAfterEdit();
-			mark(part::arc, Arc);
-			if (edited)
-				Cant = std::max(0.0, value);
-			item_tooltip("The cant of this arc, ramped along the transition curves to the arcs either side of it; until it's set here, the cant of the curve in proportion to the curvature of the arc");
-			ImGui::SameLine();
-			if (Cant < 0.0)
-				ImGui::TextDisabled("%s", STR_C("auto"));
-			else if (ImGui::SmallButton(STR_C("auto")))
-			{
-				Cant = -1.0;
-				edited = true;
-				settled = true;
-			}
-			item_tooltip("The cant of the arc in proportion to its curvature again");
-			return edited;
-		};
-		changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), 1).c_str(), ImGuiDataType_Double, &vertex.share, 0.01f, nullptr, nullptr, "%.2f");
-		item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
-		mark(part::arc, 0);
+		Cant = -1.0;
+		edited = true;
+		settled = true;
+	}
+	item_tooltip("The cant of the arc in proportion to its curvature again");
+	return edited;
+}
+
+// one of the arcs after the first one. returns: true when it's to be taken out
+bool editor_mode::route_vertex_fields::render_arc(int const k)
+{
+	auto &arc{vertex.arcs[k]};
+	ImGui::PushID(k);
+	ImGui::Separator();
+	changed |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
+	item_tooltip("Radius of this arc of the compound curve, in m");
+	mark(part::arc, k + 1);
+	ImGui::SameLine();
+	auto const removed{ImGui::SmallButton("x")};
+	item_tooltip("Takes this radius out of the curve");
+	mark(part::arc, k + 1);
+	changed |= ImGui::DragScalar(format(STR_C("Transition R%d-R%d (m)"), k + 1, k + 2).c_str(), ImGuiDataType_Double, &arc.transition, 1.0f, nullptr, nullptr, "%.0f");
+	item_tooltip("Length in m of the transition curve between this arc and the one before it; 0: they meet directly");
+	settled |= ImGui::IsItemDeactivatedAfterEdit();
+	mark(part::between, k + 1);
+	changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), k + 2).c_str(), ImGuiDataType_Double, &arc.share, 0.01f, nullptr, nullptr, "%.2f");
+	item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
+	mark(part::arc, k + 1);
+	ImGui::SameLine();
+	ImGui::TextDisabled("%.0f%%", percent(arc.share));
+	changed |= arc_cant(k + 1, arc.cant);
+	arc.radius = std::max(1.0, arc.radius);
+	arc.transition = std::max(0.0, arc.transition);
+	arc.share = std::max(0.0, arc.share);
+	ImGui::PopID();
+	return removed;
+}
+
+void editor_mode::route_vertex_fields::render_compound()
+{
+	total = std::max(0.0, vertex.share);
+	for (auto const &arc : vertex.arcs)
+		total += std::max(0.0, arc.share);
+	cants = alignment::compound_cants(vertex);
+	changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), 1).c_str(), ImGuiDataType_Double, &vertex.share, 0.01f, nullptr, nullptr, "%.2f");
+	item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
+	mark(part::arc, 0);
+	ImGui::SameLine();
+	ImGui::TextDisabled("%.0f%%", percent(vertex.share));
+	changed |= arc_cant(0, vertex.first_cant);
+	int removed{-1};
+	for (int k = 0; k < static_cast<int>(vertex.arcs.size()); ++k)
+		if (render_arc(k))
+			removed = k;
+	vertex.share = std::max(0.0, vertex.share);
+	if (removed >= 0)
+	{
+		vertex.arcs.erase(vertex.arcs.begin() + removed);
+		if (vertex.arcs.empty())
+			vertex.compound = false;
+		changed = true;
+	}
+	if (ImGui::SmallButton(STR_C("Add a radius")))
+	{
+		auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
+		vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
+		changed = true;
+	}
+	item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
+	ImGui::Separator();
+}
+
+void editor_mode::route_vertex_fields::render_recommended()
+{
+	if (ImGui::SmallButton(STR_C("Apply recommended for V")))
+		reshape([this] { mode.route_recommend(vertex); });
+	if (ImGui::IsItemHovered())
+	{
+		auto const recommended{alignment::recommend(design.speed, vertex.radius, design.norms)};
+		ImGui::SetTooltip("%s\n%s", STR_C("Cant and transitions recommended for the design speed and the radius"),
+		                  format(STR_C("For %.0f km/h: R min %.0f m, cant %.0f mm (equilibrium %.0f, min %.0f), transition %.0f m"), design.speed, recommended.radius_min, recommended.cant, recommended.cant_equilibrium, recommended.cant_min, recommended.transition).c_str());
+	}
+	if (false == vertex.spirals)
+	{
 		ImGui::SameLine();
-		ImGui::TextDisabled("%.0f%%", percent(vertex.share));
-		changed |= arc_cant(0, vertex.first_cant);
-		int removed{-1};
-		for (int k = 0; k < static_cast<int>(vertex.arcs.size()); ++k)
-		{
-			auto &arc{vertex.arcs[k]};
-			ImGui::PushID(k);
-			ImGui::Separator();
-			changed |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
-			item_tooltip("Radius of this arc of the compound curve, in m");
-			mark(part::arc, k + 1);
-			ImGui::SameLine();
-			if (ImGui::SmallButton("x"))
-				removed = k;
-			item_tooltip("Takes this radius out of the curve");
-			mark(part::arc, k + 1);
-			changed |= ImGui::DragScalar(format(STR_C("Transition R%d-R%d (m)"), k + 1, k + 2).c_str(), ImGuiDataType_Double, &arc.transition, 1.0f, nullptr, nullptr, "%.0f");
-			item_tooltip("Length in m of the transition curve between this arc and the one before it; 0: they meet directly");
-			settled |= ImGui::IsItemDeactivatedAfterEdit();
-			mark(part::between, k + 1);
-			changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), k + 2).c_str(), ImGuiDataType_Double, &arc.share, 0.01f, nullptr, nullptr, "%.2f");
-			item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
-			mark(part::arc, k + 1);
-			ImGui::SameLine();
-			ImGui::TextDisabled("%.0f%%", percent(arc.share));
-			changed |= arc_cant(k + 1, arc.cant);
-			arc.radius = std::max(1.0, arc.radius);
-			arc.transition = std::max(0.0, arc.transition);
-			arc.share = std::max(0.0, arc.share);
-			ImGui::PopID();
-		}
-		vertex.share = std::max(0.0, vertex.share);
-		if (removed >= 0)
-		{
-			vertex.arcs.erase(vertex.arcs.begin() + removed);
-			if (vertex.arcs.empty())
-				vertex.compound = false;
-			changed = true;
-		}
-		if (ImGui::SmallButton(STR_C("Add a radius")))
-		{
-			auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
-			vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
-			changed = true;
-		}
-		item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
-		ImGui::Separator();
+		if (ImGui::SmallButton(STR_C("Transitions for these cants")))
+			reshape([this] { alignment::norm_transitions(vertex, design.speed, design.norms); });
+		item_tooltip("The transition curves as long as the norms ask for at these radii and cants, the cants staying: a cant lowered asks for longer ones");
+		mark(part::whole, 0);
 	}
-	ImGui::PopItemWidth();
-	vertex.radius = std::max(1.0, vertex.radius);
-	vertex.transition_in = std::max(0.0, vertex.transition_in);
-	vertex.transition_out = std::max(0.0, vertex.transition_out);
-	vertex.cant = std::max(0.0, vertex.cant);
+}
+
+void editor_mode::route_vertex_fields::render_ramp(std::vector<alignment::result::cant_ramp> const &ramps, char const *Id, char const *Label, double &Offset, double &Length, std::size_t const Which, part const What)
+{
+	ImGui::PushID(Id);
+	auto along{Length < 0.0};
+	if (ImGui::Checkbox(Label, &along))
 	{
-		// the transitions follow the radii, which follow the points clicked: a few rounds settle them
-		auto const reshape = [&](auto const &Shape) {
-			for (int pass = 0; pass < 3; ++pass)
-			{
-				Shape();
-				if (false == route.hold || false == route_hold_clicks(Index))
-					break;
-			}
-			changed = true;
-		};
-		if (ImGui::SmallButton(STR_C("Apply recommended for V")))
-			reshape([this, &vertex] { route_recommend(vertex); });
-		if (ImGui::IsItemHovered())
-		{
-			auto const recommended{alignment::recommend(design.speed, vertex.radius, design.norms)};
-			ImGui::SetTooltip("%s\n%s", STR_C("Cant and transitions recommended for the design speed and the radius"),
-			                  format(STR_C("For %.0f km/h: R min %.0f m, cant %.0f mm (equilibrium %.0f, min %.0f), transition %.0f m"), design.speed, recommended.radius_min, recommended.cant, recommended.cant_equilibrium, recommended.cant_min, recommended.transition).c_str());
-		}
-		if (false == vertex.spirals)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton(STR_C("Transitions for these cants")))
-				reshape([&vertex, &design] { alignment::norm_transitions(vertex, design.speed, design.norms); });
-			item_tooltip("The transition curves as long as the norms ask for at these radii and cants, the cants staying: a cant lowered asks for longer ones");
-			mark(part::whole, 0);
-		}
+		// let go of the transition where it lay along it, to be moved from there
+		Length = along ? -1.0 : Which < ramps.size() ? ramps[Which].to - ramps[Which].from : 0.0;
+		Offset = 0.0;
+		changed = true;
 	}
-	// the cant ramps at the ends of the curve: along its transitions, or where they're put, off a switch laid on a transition say
+	mark(What, 0);
+	item_tooltip("The norms recommend the cant ramp along the transition curve; off it, it may lie on the straight before the curve or on the arc, a switch on the transition keeping the same cant all along");
+	if (false == along)
+	{
+		ImGui::SetNextItemWidth(half);
+		changed |= ImGui::DragScalar("##offset", ImGuiDataType_Double, &Offset, 0.5f, nullptr, nullptr, STR_C("into the curve %.1f m"));
+		mark(What, 0);
+		item_tooltip("How far, in m, the outer end of the ramp lies into the curve from its end; below 0 out along the straight next to it");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(half);
+		changed |= ImGui::DragScalar("##length", ImGuiDataType_Double, &Length, 0.5f, nullptr, nullptr, STR_C("length %.1f m"));
+		mark(What, 0);
+		item_tooltip("The length of the ramp, the cant rising evenly along it");
+		Length = std::max(0.0, Length);
+	}
+	if (Which < ramps.size() && ramps[Which].to > ramps[Which].from)
+		ImGui::TextDisabled(STR_C("km %s - %s, %.2f mm/m"), profile::format_chainage(route.origin + ramps[Which].from).c_str(), profile::format_chainage(route.origin + ramps[Which].to).c_str(),
+		                    ramps[Which].cant / (ramps[Which].to - ramps[Which].from));
+	ImGui::PopID();
+}
+
+// the cant ramps at the ends of the curve: along its transitions, or where they're put, off a switch laid on a transition say
+void editor_mode::route_vertex_fields::render_ramps()
+{
 	auto const ramps_open{false == vertex.spirals && ImGui::TreeNode(STR_C("Cant ramps"))};
 	if (false == vertex.spirals)
 		item_tooltip("Where the cant rises at the ends of the curve: along its transition curves, or moved off them");
@@ -2880,49 +2974,23 @@ bool editor_mode::render_route_vertex(int const Index)
 	{
 		std::vector<alignment::result::cant_ramp> ramps;
 		for (auto const &ramp : route.result.ramps)
-			if (ramp.vertex == Index)
+			if (ramp.vertex == index)
 				ramps.push_back(ramp);
-		auto const ramp = [&](char const *Id, char const *Label, double &Offset, double &Length, std::size_t const Which, part const What) {
-			ImGui::PushID(Id);
-			auto along{Length < 0.0};
-			if (ImGui::Checkbox(Label, &along))
-			{
-				// let go of the transition where it lay along it, to be moved from there
-				Length = along ? -1.0 : Which < ramps.size() ? ramps[Which].to - ramps[Which].from : 0.0;
-				Offset = 0.0;
-				changed = true;
-			}
-			mark(What, 0);
-			item_tooltip("The norms recommend the cant ramp along the transition curve; off it, it may lie on the straight before the curve or on the arc, a switch on the transition keeping the same cant all along");
-			if (false == along)
-			{
-				ImGui::SetNextItemWidth(half);
-				changed |= ImGui::DragScalar("##offset", ImGuiDataType_Double, &Offset, 0.5f, nullptr, nullptr, STR_C("into the curve %.1f m"));
-				mark(What, 0);
-				item_tooltip("How far, in m, the outer end of the ramp lies into the curve from its end; below 0 out along the straight next to it");
-				ImGui::SameLine();
-				ImGui::SetNextItemWidth(half);
-				changed |= ImGui::DragScalar("##length", ImGuiDataType_Double, &Length, 0.5f, nullptr, nullptr, STR_C("length %.1f m"));
-				mark(What, 0);
-				item_tooltip("The length of the ramp, the cant rising evenly along it");
-				Length = std::max(0.0, Length);
-			}
-			if (Which < ramps.size() && ramps[Which].to > ramps[Which].from)
-				ImGui::TextDisabled(STR_C("km %s - %s, %.2f mm/m"), profile::format_chainage(route.origin + ramps[Which].from).c_str(), profile::format_chainage(route.origin + ramps[Which].to).c_str(),
-				                    ramps[Which].cant / (ramps[Which].to - ramps[Which].from));
-			ImGui::PopID();
-		};
-		ramp("in", STR_C("Ramp in along the transition curve"), vertex.ramp_in_offset, vertex.ramp_in_length, 0, part::entry);
-		ramp("out", STR_C("Ramp out along the transition curve"), vertex.ramp_out_offset, vertex.ramp_out_length, 1, part::exit);
+		render_ramp(ramps, "in", STR_C("Ramp in along the transition curve"), vertex.ramp_in_offset, vertex.ramp_in_length, 0, part::entry);
+		render_ramp(ramps, "out", STR_C("Ramp out along the transition curve"), vertex.ramp_out_offset, vertex.ramp_out_length, 1, part::exit);
 		ImGui::TreePop();
 	}
+}
+
+void editor_mode::route_vertex_fields::render_details()
+{
 	auto const details{ImGui::TreeNode(STR_C("Details"))};
 	item_tooltip("The deflection, the tangents and the arc of the curve, what it gives at the design speed, and the turn the longer way");
 	if (details)
 	{
 		for (auto const &curve : route.result.curves)
 		{
-			if (curve.vertex != Index)
+			if (curve.vertex != index)
 				continue;
 			ImGui::Text(STR_C("Deflection %.4f deg, tangents %.2f / %.2f m, arc %.2f m"), glm::degrees(curve.deflection), curve.tangent_in, curve.tangent_out, curve.arc_length);
 			ImGui::Text(STR_C("Unbalanced acc. %.3f m/s2, cant rate %.1f / %.1f mm/s, acc. rate %.3f / %.3f m/s3"), curve.unbalanced, curve.cant_rate_in, curve.cant_rate_out, curve.jerk_in, curve.jerk_out);
@@ -2931,12 +2999,39 @@ bool editor_mode::render_route_vertex(int const Index)
 		item_tooltip("For the loops: the curve turns by more than a half circle");
 		ImGui::TreePop();
 	}
+}
+
+bool editor_mode::render_route_vertex(int const Index)
+{
+	auto &route{m_route};
+	using part = route_design::curve_focus::part;
+	auto &vertex{route.design.vertices[Index]};
+	route_vertex_fields fields{*this, Index};
+	ImGui::BeginGroup();
+	fields.render_heading();
+	fields.render_clicked();
+	// two fields in a row, the name and the unit inside them, a bar in the colour of the element in the band and in the view
+	fields.half = std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
+	fields.render_adjoining();
+	fields.render_sizes();
+	ImGui::PushItemWidth(110.0f);
+	fields.render_kinds();
+	if (vertex.compound)
+		fields.render_compound();
+	ImGui::PopItemWidth();
+	vertex.radius = std::max(1.0, vertex.radius);
+	vertex.transition_in = std::max(0.0, vertex.transition_in);
+	vertex.transition_out = std::max(0.0, vertex.transition_out);
+	vertex.cant = std::max(0.0, vertex.cant);
+	fields.render_recommended();
+	fields.render_ramps();
+	fields.render_details();
 	ImGui::EndGroup();
 	if (route.focus.vertex != Index && false == route.focus.held && ImGui::IsItemHovered())
 		route.focus = {Index, part::whole, 0, false};
-	if (settled && route.hold)
-		changed |= route_hold_clicks(Index);
-	return changed;
+	if (fields.settled && route.hold)
+		fields.changed |= route_hold_clicks(Index);
+	return fields.changed;
 }
 
 void editor_mode::render_route_result()
