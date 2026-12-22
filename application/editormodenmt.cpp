@@ -2945,6 +2945,52 @@ std::vector<editor_mode::nmt_state::turntable> editor_mode::nmt_turntables() con
 	return result;
 }
 
+// the heights of the tracks running up to the turntable: of the ones fitted already and of the model beside its rim
+void editor_mode::nmt_rim_heights(nmt_state::turntable const &table, std::vector<double> &fitted, std::vector<double> &model)
+{
+	auto const &state{m_nmt_state};
+	for (auto const &[track, path, atend] : table.ends)
+	{
+		auto const end{end_of(*track, path, atend)};
+		if (nmt_stays(*track))
+			fitted.push_back(end.point.y);
+		auto const away{geometry::plan_of(end.point - table.centre) / std::max(1e-6, geometry::plan_distance(end.point, table.centre))};
+		for (int metre = 0; metre <= 6; ++metre)
+			if (double height; m_nmt.height(end.point.x + away.x * (kPitWall + metre), end.point.z + away.y * (kPitWall + metre), height))
+				model.push_back(height + state.offset + track->rail_height());
+	}
+}
+
+// the includes of the turntable to be moved with it
+std::set<scene::instance_handle> editor_mode::nmt_table_includes(nmt_state::turntable const &table, double const rise, std::vector<standing_template> const &standing, std::vector<std::pair<standing_template, template_item>> &moves)
+{
+	std::set<scene::instance_handle> included;
+	for (auto const &item : standing)
+		if (false == item.values.empty() && ToLower(item.values.front()) == table.table->name() && geometry::plan_distance(item.location, table.centre) <= 1.0)
+		{
+			template_item moved;
+			moved.file = item.file;
+			moved.location = item.location + glm::dvec3{0.0, rise, 0.0};
+			moved.yaw = item.yaw;
+			moves.emplace_back(item, moved);
+			included.insert(item.instance);
+		}
+	return included;
+}
+
+// the includes and the models of the turntables moved with them, in the step of the history of their tracks
+void editor_mode::nmt_move_with_tables(std::vector<std::pair<standing_template, template_item>> const &moves, std::vector<std::pair<TAnimModel *, double>> const &models)
+{
+	if (move_templates(moves) > 0 && m_history.size() >= 2)
+		m_history.back().joined = true;
+	for (auto const &[model, rise] : models)
+	{
+		push_snapshot(model, EditorSnapshot::Action::Move);
+		m_history.back().joined = true;
+		m_editor.translate(model, model->location() + glm::dvec3{0.0, rise, 0.0}, true);
+	}
+}
+
 std::size_t editor_mode::nmt_level_turntables()
 {
 	auto &state{m_nmt_state};
@@ -2962,16 +3008,7 @@ std::size_t editor_mode::nmt_level_turntables()
 		// the rim past the wall of the pit, out along each of them
 		std::vector<double> fitted;
 		std::vector<double> model;
-		for (auto const &[track, path, atend] : table.ends)
-		{
-			auto const end{end_of(*track, path, atend)};
-			if (nmt_stays(*track))
-				fitted.push_back(end.point.y);
-			auto const away{geometry::plan_of(end.point - table.centre) / std::max(1e-6, geometry::plan_distance(end.point, table.centre))};
-			for (int metre = 0; metre <= 6; ++metre)
-				if (double height; m_nmt.height(end.point.x + away.x * (kPitWall + metre), end.point.z + away.y * (kPitWall + metre), height))
-					model.push_back(height + state.offset + track->rail_height());
-		}
+		nmt_rim_heights(table, fitted, model);
 		auto &heights{fitted.empty() ? model : fitted};
 		if (heights.empty())
 		{
@@ -2996,17 +3033,7 @@ std::size_t editor_mode::nmt_level_turntables()
 		table.table->m_paths.front().pieces.clear();
 		changed.push_back(table.table);
 		// its include, the pit and the bridge, by the name of the table in its parameters; a model of its name standing apart
-		std::set<scene::instance_handle> included;
-		for (auto const &item : standing)
-			if (false == item.values.empty() && ToLower(item.values.front()) == table.table->name() && geometry::plan_distance(item.location, table.centre) <= 1.0)
-			{
-				template_item moved;
-				moved.file = item.file;
-				moved.location = item.location + glm::dvec3{0.0, rise, 0.0};
-				moved.yaw = item.yaw;
-				moves.emplace_back(item, moved);
-				included.insert(item.instance);
-			}
+		auto const included{nmt_table_includes(table, rise, standing, moves)};
 		auto const apart{models.size()};
 		if (auto *model{simulation::Instances.find(table.table->name())}; model != nullptr && false == included.contains(model->m_instance) && geometry::plan_distance(model->location(), table.centre) <= table.rim)
 			models.emplace_back(model, rise);
@@ -3016,14 +3043,7 @@ std::size_t editor_mode::nmt_level_turntables()
 		return 0;
 	editor_track::commit(changed);
 	push_track_snapshot(std::move(states));
-	if (move_templates(moves) > 0 && m_history.size() >= 2)
-		m_history.back().joined = true;
-	for (auto const &[model, rise] : models)
-	{
-		push_snapshot(model, EditorSnapshot::Action::Move);
-		m_history.back().joined = true;
-		m_editor.translate(model, model->location() + glm::dvec3{0.0, rise, 0.0}, true);
-	}
+	nmt_move_with_tables(moves, models);
 	return changed.size();
 }
 
