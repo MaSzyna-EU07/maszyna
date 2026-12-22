@@ -1595,189 +1595,264 @@ void editor_mode::road_lift_finish()
 	road_point_heights(heights);
 }
 
-void editor_mode::road_click()
+// a point where pieces meet or end was clicked with the select tool
+void editor_mode::road_click_joint(glm::dvec3 const &Joint)
 {
 	auto &tool{m_roadtool};
-	glm::dvec3 const camera{Global.pCamera.Pos};
-	glm::dvec3 const ground{camera + GfxRenderer->Mouse_Position()};
-	if (glm::distance(ground, camera) > kReach)
+	// a point where pieces meet or end. with Shift it's added to the selected ones, or taken out of them
+	auto const listed{std::ranges::find_if(tool.points, [&Joint](glm::dvec3 const &Point) { return glm::distance(Point, Joint) < 0.25; })};
+	if (false == Global.shiftState)
 	{
-		tool.status = STR_C("The click didn't land on anything near enough");
-		return;
-	}
-	tool.mouse = ground;
-	if (tool.tool == 2)
-	{
-		roadpoint_place();
-		return;
-	}
-	if (tool.tool == 0)
-	{
-		if (auto *marker{editor_road::nearest_point(ground, kMarkerRadius)}; marker != nullptr)
+		tool.points.assign(1, Joint);
+		// held down it's dragged to another place; an arm of a junction stays where the junction has it
+		if (tool.held && tool.dragpoints)
 		{
-			// a level crossing or a traffic point
-			tool.points.clear();
-			tool.junction = nullptr;
-			road_select(nullptr);
-			roadpoint_select(marker);
-			return;
-		}
-		tool.marker = nullptr;
-		glm::dvec3 joint;
-		// the point by the ground clicked first, then the piece or the junction under the cursor; the point nearest on the screen
-		// only when there's none of them (a point under the terrain, in a cutting, can't be got near by the ground clicked)
-		auto *under{editor_road::nearest(ground, 1.5)};
-		auto *junction_under{under == nullptr ? editor_road::nearest_junction(ground) : nullptr};
-		if (editor_road::nearest_joint(ground, kPointRadius, joint) || (under == nullptr && junction_under == nullptr && road_joint_on_screen(joint)))
-		{
-			// a point where pieces meet or end. with Shift it's added to the selected ones, or taken out of them
-			auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
-			if (false == Global.shiftState)
+			if (editor_road::arms_at(Joint).empty())
 			{
-				tool.points.assign(1, joint);
-				// held down it's dragged to another place; an arm of a junction stays where the junction has it
-				if (tool.held && tool.dragpoints)
-				{
-					if (editor_road::arms_at(joint).empty())
-					{
-						tool.dragging = true;
-						tool.dragfrom = joint;
-					}
-					else
-					{
-						tool.selected = nullptr;
-						tool.junction = nullptr;
-						tool.status = STR_C("An arm of a junction can't be dragged, move the junction instead");
-						return;
-					}
-				}
+				tool.dragging = true;
+				tool.dragfrom = Joint;
 			}
-			else if (listed != tool.points.end())
-				tool.points.erase(listed);
 			else
-				tool.points.emplace_back(joint);
-			tool.selected = nullptr;
-			tool.junction = nullptr;
-			tool.status = format(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
-			return;
-		}
-		tool.points.clear();
-		if (under == nullptr && junction_under == nullptr)
-			tool.status = STR_C("No road here");
-		road_select(under);
-		junction_select(junction_under);
-		return;
-	}
-
-	std::string reason;
-	if (false == editor_road::available(&reason))
-	{
-		tool.status = STR(reason);
-		return;
-	}
-	if (tool.ring)
-	{
-		road_roundabout(ground);
-		return;
-	}
-	if (false == tool.chain)
-	{
-		// first click sets where the road starts
-		tool.branchroad = nullptr;
-		tool.branchjunction = nullptr;
-		tool.selected = nullptr;
-		tool.junction = nullptr;
-		tool.points.clear();
-		auto const end{editor_road::find_end(ground, kSnapRadius)};
-		glm::dvec2 const outwards{end.outwards.x, end.outwards.z};
-		if (end.valid() && glm::length(outwards) > 1e-6)
-		{
-			// started from a loose end of a road it carries that road on, started from an arm of a junction it's the road the junction is made for there
-			if (false == editor_road::can_join(end, &reason))
 			{
-				tool.status = format(STR_C("Can't build from here: %s"), STR(reason).c_str());
+				tool.selected = nullptr;
+				tool.junction = nullptr;
+				tool.status = STR_C("An arm of a junction can't be dragged, move the junction instead");
 				return;
 			}
-			tool.point = end.position;
-			tool.direction = glm::normalize(outwards);
-			tool.hasdirection = true;
-			tool.grade = end.outwards.y / glm::length(outwards);
-			tool.hasgrade = true;
-			if (end.road != nullptr && end.half == 0)
-			{
-				// carried on from its start the road keeps the direction of its axis, so the lanes stay what they were
-				tool.reversed = (false == end.atend);
-				// with the lanes it has at that end
-				tool.settings = end.road->definition().section(end.atend ? 1 : 0);
-				// and it stays as wide as it is at that end, with its directions as far apart
-				auto const scale{tool.settings.taper[end.atend ? 1 : 0]};
-				tool.settings.taper = {scale, scale};
-				auto const gap{tool.settings.median.width[end.atend ? 1 : 0]};
-				tool.settings.median.width = {gap, gap};
-				// the banks were made for the ground where they are
-				tool.settings.banks = {};
-				tool.status = format(STR_C("Carrying on \"%s\" with its layout"), end.road->name().c_str());
-			}
-			else
-			{
-				tool.reversed = false;
-				if (end.road != nullptr)
-				{
-					// one of the roadways of a road which keeps its directions apart is carried on as a road of its own, which looks like the road it leaves
-					tool.settings = end.road->definition();
-					tool.settings.sides[end.half > 0 ? 0 : 1] = road_node::side_data{};
-					tool.settings.banks = {};
-					tool.settings.missing = {};
-				}
-				tool.settings.forward = end.forward;
-				tool.settings.backward = end.backward;
-				tool.settings.lanewidth = end.width;
-				tool.settings.taper = {1.f, 1.f};
-				tool.settings.median.width = {0.f, 0.f};
-				tool.settings.lanes.clear();
-				tool.settings.changes.clear();
-				tool.settings.normalize();
-				tool.status = (end.junction != nullptr ? format(STR_C("Leading a road out of \"%s\", with the lanes the junction has there"), end.junction->name().c_str()) :
-				                                         format(STR_C("Carrying on one of the roadways of \"%s\" as a one-way road"), end.road->name().c_str()));
-			}
-			road_select(nullptr);
 		}
-		else
-		{
-			tool.hasdirection = false;
-			tool.hasgrade = false;
-			tool.reversed = false;
-			tool.settings.taper = {1.f, 1.f};
-			if (auto *road{editor_road::nearest(ground, kSideMargin)}; road != nullptr)
-			{
-				// started from the side of a road it leaves that road at a junction, made along with its first piece
-				tool.branchroad = road;
-				tool.branchat = editor_road::nearest_parameter(road->definition(), ground);
-				tool.point = road->definition().point(tool.branchat);
-				tool.status = format(STR_C("Leading a road out of the side of \"%s\": click where it goes"), road->name().c_str());
-			}
-			else if (auto *junction{editor_road::nearest_junction(ground)}; junction != nullptr)
-			{
-				// started from a junction it's another road of that junction
-				if (junction->definition().arms.size() >= 4)
-				{
-					tool.status = format(STR_C("\"%s\" has four roads already"), junction->name().c_str());
-					return;
-				}
-				tool.branchjunction = junction;
-				tool.point = junction->definition().centre;
-				tool.status = format(STR_C("Leading another road out of \"%s\": click where it goes"), junction->name().c_str());
-			}
-			else
-			{
-				tool.point = ground + glm::dvec3{0.0, tool.offset, 0.0};
-				tool.status = STR_C("Start set: click the next points, Esc finishes");
-			}
-		}
-		tool.chain = true;
+	}
+	else if (listed != tool.points.end())
+		tool.points.erase(listed);
+	else
+		tool.points.emplace_back(Joint);
+	tool.selected = nullptr;
+	tool.junction = nullptr;
+	tool.status = format(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
+}
+
+// a click of the select tool
+void editor_mode::road_click_select(glm::dvec3 const &Ground)
+{
+	auto &tool{m_roadtool};
+	if (auto *marker{editor_road::nearest_point(Ground, kMarkerRadius)}; marker != nullptr)
+	{
+		// a level crossing or a traffic point
+		tool.points.clear();
+		tool.junction = nullptr;
+		road_select(nullptr);
+		roadpoint_select(marker);
 		return;
 	}
+	tool.marker = nullptr;
+	glm::dvec3 joint;
+	// the point by the ground clicked first, then the piece or the junction under the cursor; the point nearest on the screen
+	// only when there's none of them (a point under the terrain, in a cutting, can't be got near by the ground clicked)
+	auto *under{editor_road::nearest(Ground, 1.5)};
+	auto *junction_under{under == nullptr ? editor_road::nearest_junction(Ground) : nullptr};
+	if (editor_road::nearest_joint(Ground, kPointRadius, joint) || (under == nullptr && junction_under == nullptr && road_joint_on_screen(joint)))
+	{
+		road_click_joint(joint);
+		return;
+	}
+	tool.points.clear();
+	if (under == nullptr && junction_under == nullptr)
+		tool.status = STR_C("No road here");
+	road_select(under);
+	junction_select(junction_under);
+}
 
+// a road is started from a loose end of a road or from an arm of a junction, with the lanes these have. returns: false if it can't be
+bool editor_mode::road_carry_on(editor_road::loose_end const &End, glm::dvec2 const &Outwards)
+{
+	auto &tool{m_roadtool};
+	std::string reason;
+	// started from a loose end of a road it carries that road on, started from an arm of a junction it's the road the junction is made for there
+	if (false == editor_road::can_join(End, &reason))
+	{
+		tool.status = format(STR_C("Can't build from here: %s"), STR(reason).c_str());
+		return false;
+	}
+	tool.point = End.position;
+	tool.direction = glm::normalize(Outwards);
+	tool.hasdirection = true;
+	tool.grade = End.outwards.y / glm::length(Outwards);
+	tool.hasgrade = true;
+	if (End.road != nullptr && End.half == 0)
+	{
+		// carried on from its start the road keeps the direction of its axis, so the lanes stay what they were
+		tool.reversed = (false == End.atend);
+		// with the lanes it has at that end
+		tool.settings = End.road->definition().section(End.atend ? 1 : 0);
+		// and it stays as wide as it is at that end, with its directions as far apart
+		auto const scale{tool.settings.taper[End.atend ? 1 : 0]};
+		tool.settings.taper = {scale, scale};
+		auto const gap{tool.settings.median.width[End.atend ? 1 : 0]};
+		tool.settings.median.width = {gap, gap};
+		// the banks were made for the ground where they are
+		tool.settings.banks = {};
+		tool.status = format(STR_C("Carrying on \"%s\" with its layout"), End.road->name().c_str());
+	}
+	else
+	{
+		tool.reversed = false;
+		if (End.road != nullptr)
+		{
+			// one of the roadways of a road which keeps its directions apart is carried on as a road of its own, which looks like the road it leaves
+			tool.settings = End.road->definition();
+			tool.settings.sides[End.half > 0 ? 0 : 1] = road_node::side_data{};
+			tool.settings.banks = {};
+			tool.settings.missing = {};
+		}
+		tool.settings.forward = End.forward;
+		tool.settings.backward = End.backward;
+		tool.settings.lanewidth = End.width;
+		tool.settings.taper = {1.f, 1.f};
+		tool.settings.median.width = {0.f, 0.f};
+		tool.settings.lanes.clear();
+		tool.settings.changes.clear();
+		tool.settings.normalize();
+		tool.status = (End.junction != nullptr ? format(STR_C("Leading a road out of \"%s\", with the lanes the junction has there"), End.junction->name().c_str()) :
+		                                         format(STR_C("Carrying on one of the roadways of \"%s\" as a one-way road"), End.road->name().c_str()));
+	}
+	road_select(nullptr);
+	return true;
+}
+
+// a road is started from the side of a road, from a junction, or from the ground. returns: false if it can't be
+bool editor_mode::road_start_off(glm::dvec3 const &Ground)
+{
+	auto &tool{m_roadtool};
+	tool.hasdirection = false;
+	tool.hasgrade = false;
+	tool.reversed = false;
+	tool.settings.taper = {1.f, 1.f};
+	if (auto *road{editor_road::nearest(Ground, kSideMargin)}; road != nullptr)
+	{
+		// started from the side of a road it leaves that road at a junction, made along with its first piece
+		tool.branchroad = road;
+		tool.branchat = editor_road::nearest_parameter(road->definition(), Ground);
+		tool.point = road->definition().point(tool.branchat);
+		tool.status = format(STR_C("Leading a road out of the side of \"%s\": click where it goes"), road->name().c_str());
+	}
+	else if (auto *junction{editor_road::nearest_junction(Ground)}; junction != nullptr)
+	{
+		// started from a junction it's another road of that junction
+		if (junction->definition().arms.size() >= 4)
+		{
+			tool.status = format(STR_C("\"%s\" has four roads already"), junction->name().c_str());
+			return false;
+		}
+		tool.branchjunction = junction;
+		tool.point = junction->definition().centre;
+		tool.status = format(STR_C("Leading another road out of \"%s\": click where it goes"), junction->name().c_str());
+	}
+	else
+	{
+		tool.point = Ground + glm::dvec3{0.0, tool.offset, 0.0};
+		tool.status = STR_C("Start set: click the next points, Esc finishes");
+	}
+	return true;
+}
+
+// first click sets where the road starts
+void editor_mode::road_click_start(glm::dvec3 const &Ground)
+{
+	auto &tool{m_roadtool};
+	tool.branchroad = nullptr;
+	tool.branchjunction = nullptr;
+	tool.selected = nullptr;
+	tool.junction = nullptr;
+	tool.points.clear();
+	auto const end{editor_road::find_end(Ground, kSnapRadius)};
+	glm::dvec2 const outwards{end.outwards.x, end.outwards.z};
+	if (end.valid() && glm::length(outwards) > 1e-6)
+	{
+		if (false == road_carry_on(end, outwards))
+			return;
+	}
+	else if (false == road_start_off(Ground))
+	{
+		return;
+	}
+	tool.chain = true;
+}
+
+namespace
+{
+
+// lays the pieces of a road the other way round
+void turn_round(std::vector<segment_data> &Pieces)
+{
+	for (auto &piece : Pieces)
+	{
+		std::swap(piece.points[segment_data::point::start], piece.points[segment_data::point::end]);
+		std::swap(piece.points[segment_data::point::control1], piece.points[segment_data::point::control2]);
+	}
+	std::ranges::reverse(Pieces);
+}
+
+// makes the junction a road starts or ends with, with specified speed limit if it's a new one
+void make_junction(editor_road::branch &Branch, float const Speed, editor_road::record &Record)
+{
+	if (Branch.junction == nullptr)
+		Branch.layout.velocity = Speed;
+	editor_road::carry_out(Branch, Record);
+}
+
+// definitions of the pieces about to be built with specified layout
+std::vector<road_node::state> spread_layout(std::span<segment_data const> Pieces, road_node::state const &Settings)
+{
+	std::vector<road_node::state> states;
+	// what changes from the start of a piece to its end is spread over the whole stretch being built,
+	// so the pieces don't each go through all of it
+	std::vector stations{0.0};
+	for (auto const &piece : Pieces)
+		stations.emplace_back(stations.back() + editor_road::planar_length(piece));
+	auto const along = [&stations](std::size_t const Index) {
+		auto const fraction{stations.back() > 0.0 ? stations[Index] / stations.back() : 0.0};
+		return static_cast<float>(fraction * fraction * (3.0 - 2.0 * fraction));
+	};
+	for (std::size_t index = 0; index < Pieces.size(); ++index)
+	{
+		auto state{Settings};
+		state.axis = Pieces[index];
+		state.missing = {};
+		// barriers are put along a road which is there; the ones of the piece the layout was taken from stay with that piece
+		state.barriers.clear();
+		auto const from{along(index)};
+		auto const to{along(index + 1)};
+		auto const &median{Settings.median};
+		state.median.width = {glm::mix(median.width[0], median.width[1], from), glm::mix(median.width[0], median.width[1], to)};
+		// an island is rounded where the stretch starts and ends
+		state.median.round = {index == 0 ? median.round[0] : 0.f, index + 1 == Pieces.size() ? median.round[1] : 0.f};
+		for (std::size_t side = 0; side < state.banks.size(); ++side)
+		{
+			auto const &bank{Settings.banks[side]};
+			state.banks[side].width = {glm::mix(bank.width[0], bank.width[1], from), glm::mix(bank.width[0], bank.width[1], to)};
+			state.banks[side].drop = {glm::mix(bank.drop[0], bank.drop[1], from), glm::mix(bank.drop[0], bank.drop[1], to)};
+		}
+		states.emplace_back(state);
+	}
+	return states;
+}
+
+// what's told about a road led to a loose end, or into the side of a road or a junction
+std::string joined_status(editor_road::loose_end const &Snap, editor_road::branch const &End)
+{
+	if (Snap.valid())
+		return format(STR_C("Joined with \"%s\", Ctrl+Z takes it back"), (Snap.road != nullptr ? Snap.road->name() : Snap.junction->name()).c_str());
+	if (End.junction != nullptr)
+		return format(STR_C("Led into \"%s\" as another of its roads, Ctrl+Z takes it back"), End.junction->name().c_str());
+	return std::string{STR_C("Led into the side of the road, with a junction made there, Ctrl+Z takes it back")};
+}
+
+}
+
+// a click which leads the road being built to the cursor
+void editor_mode::road_click_build()
+{
+	auto &tool{m_roadtool};
+	std::string reason;
 	auto plan{road_preview(true)};
 	if (plan.pieces.empty())
 	{
@@ -1796,60 +1871,14 @@ void editor_mode::road_click()
 	auto const tangent{last.points[segment_data::point::control2] != glm::dvec3{0.0} ? -last.points[segment_data::point::control2] : last.points[segment_data::point::end] - last.points[segment_data::point::start]};
 	auto const grade{editor_road::end_grade(last)};
 	if (tool.reversed)
-	{
-		for (auto &piece : pieces)
-		{
-			std::swap(piece.points[segment_data::point::start], piece.points[segment_data::point::end]);
-			std::swap(piece.points[segment_data::point::control1], piece.points[segment_data::point::control2]);
-		}
-		std::ranges::reverse(pieces);
-	}
+		turn_round(pieces);
 	// the junctions the road starts or ends with are made first, so the road finds them when it's made
 	editor_road::record record;
 	if (plan.hasstart)
-	{
-		if (plan.start.junction == nullptr)
-			plan.start.layout.velocity = tool.crossingspeed;
-		editor_road::carry_out(plan.start, record);
-	}
+		make_junction(plan.start, tool.crossingspeed, record);
 	if (plan.hasend)
-	{
-		if (plan.end.junction == nullptr)
-			plan.end.layout.velocity = tool.crossingspeed;
-		editor_road::carry_out(plan.end, record);
-	}
-	std::vector<road_node::state> states;
-	// what changes from the start of a piece to its end is spread over the whole stretch being built,
-	// so the pieces don't each go through all of it
-	std::vector stations{0.0};
-	for (auto const &piece : pieces)
-		stations.emplace_back(stations.back() + editor_road::planar_length(piece));
-	auto const along = [&stations](std::size_t const Index) {
-		auto const fraction{stations.back() > 0.0 ? stations[Index] / stations.back() : 0.0};
-		return static_cast<float>(fraction * fraction * (3.0 - 2.0 * fraction));
-	};
-	for (std::size_t index = 0; index < pieces.size(); ++index)
-	{
-		auto state{tool.settings};
-		state.axis = pieces[index];
-		state.missing = {};
-		// barriers are put along a road which is there; the ones of the piece the layout was taken from stay with that piece
-		state.barriers.clear();
-		auto const from{along(index)};
-		auto const to{along(index + 1)};
-		auto const &median{tool.settings.median};
-		state.median.width = {glm::mix(median.width[0], median.width[1], from), glm::mix(median.width[0], median.width[1], to)};
-		// an island is rounded where the stretch starts and ends
-		state.median.round = {index == 0 ? median.round[0] : 0.f, index + 1 == pieces.size() ? median.round[1] : 0.f};
-		for (std::size_t side = 0; side < state.banks.size(); ++side)
-		{
-			auto const &bank{tool.settings.banks[side]};
-			state.banks[side].width = {glm::mix(bank.width[0], bank.width[1], from), glm::mix(bank.width[0], bank.width[1], to)};
-			state.banks[side].drop = {glm::mix(bank.drop[0], bank.drop[1], from), glm::mix(bank.drop[0], bank.drop[1], to)};
-		}
-		states.emplace_back(state);
-	}
-	auto const created{editor_road::create(states)};
+		make_junction(plan.end, tool.crossingspeed, record);
+	auto const created{editor_road::create(spread_layout(pieces, tool.settings))};
 	record.roads_created.insert(record.roads_created.end(), created.begin(), created.end());
 	push_road_snapshot(std::move(record));
 	tool.branchroad = nullptr;
@@ -1863,9 +1892,7 @@ void editor_mode::road_click()
 	if (plan.snap.valid() || plan.hasend)
 	{
 		tool.chain = false;
-		tool.status = (plan.snap.valid() ? format(STR_C("Joined with \"%s\", Ctrl+Z takes it back"), (plan.snap.road != nullptr ? plan.snap.road->name() : plan.snap.junction->name()).c_str()) :
-		               plan.end.junction != nullptr ? format(STR_C("Led into \"%s\" as another of its roads, Ctrl+Z takes it back"), plan.end.junction->name().c_str()) :
-		                                              std::string{STR_C("Led into the side of the road, with a junction made there, Ctrl+Z takes it back")});
+		tool.status = joined_status(plan.snap, plan.end);
 		return;
 	}
 	glm::dvec2 const planar{tangent.x, tangent.z};
@@ -1881,6 +1908,47 @@ void editor_mode::road_click()
 	if (plan.hasstart)
 		tool.status += (plan.start.junction != nullptr ? STR_C(", as another road of the junction") : STR_C(", with a junction where the road leaves"));
 	tool.status += STR_C(", Ctrl+Z takes them back");
+}
+
+void editor_mode::road_click()
+{
+	auto &tool{m_roadtool};
+	glm::dvec3 const camera{Global.pCamera.Pos};
+	glm::dvec3 const ground{camera + GfxRenderer->Mouse_Position()};
+	if (glm::distance(ground, camera) > kReach)
+	{
+		tool.status = STR_C("The click didn't land on anything near enough");
+		return;
+	}
+	tool.mouse = ground;
+	if (tool.tool == 2)
+	{
+		roadpoint_place();
+		return;
+	}
+	if (tool.tool == 0)
+	{
+		road_click_select(ground);
+		return;
+	}
+
+	std::string reason;
+	if (false == editor_road::available(&reason))
+	{
+		tool.status = STR(reason);
+		return;
+	}
+	if (tool.ring)
+	{
+		road_roundabout(ground);
+		return;
+	}
+	if (false == tool.chain)
+	{
+		road_click_start(ground);
+		return;
+	}
+	road_click_build();
 }
 
 void editor_mode::road_apply()
