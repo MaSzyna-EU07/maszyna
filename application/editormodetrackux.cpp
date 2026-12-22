@@ -638,6 +638,481 @@ bool editor_mode::track_gesture_on() const
 	       m_point_drag.active || m_handle_drag.active || m_sweep.dragging || m_turntable.placing || m_signal.placing || m_signal.moving || m_switch.slide.active || catenary_dragging() || m_atp.Grabbing() || ImGuizmo::IsUsing();
 }
 
+// what a click would do and the text which tells it; true, for the helpers below to end with
+bool editor_mode::offer_click(track_intent &intent, track_intent::kind const What, char const *Action)
+{
+	intent.what = What;
+	intent.action = Action != nullptr ? STR(Action) : std::string{};
+	return true;
+}
+
+// the same with the key of a command of the table in place of the %s of the text
+bool editor_mode::offer_click_keyed(track_intent &intent, track_intent::kind const What, char const *Action, editor_commands::command const Key)
+{
+	intent.what = What;
+	intent.action = format(STR_C(Action), editor_commands::key_text(Key));
+	return true;
+}
+
+// the helpers of track_intent_at() below: true once a click is known to belong to them
+bool editor_mode::tape_intent(track_intent &intent) const
+{
+	using kind = track_intent::kind;
+	intent.position = m_tape.mouse;
+	if (m_tape.points.size() == 1)
+		return offer_click(intent, kind::measure, "Click: the end of the measure");
+	return offer_click_keyed(intent, kind::measure, "Click: the start of the measure. %s or Esc: done", editor_commands::command::tracks_tape);
+}
+
+bool editor_mode::lay_intent(track_intent &intent, bool const shift) const
+{
+	using kind = track_intent::kind;
+	auto const &lay{m_lay};
+	if (lay.mouse_snap.track != nullptr && (lay.points.empty() || glm::distance(lay.mouse_snap.position, lay.points.front()) > 1.0))
+	{
+		intent.snap = lay.mouse_snap;
+		intent.track = lay.mouse_snap.track;
+		intent.position = lay.mouse_snap.position;
+		auto const diverging{lay.mouse_snap.track->eType == tt_Switch && lay.mouse_snap.point == editor_track::point_ref{1, editor_track::point_kind::end}};
+		if (lay.points.empty() && diverging && m_track_layout != track_layout::straight)
+			return offer_click(intent, kind::lay_end, "Click: start from this free end, drag: the curve of the switch goes on");
+		return offer_click(intent, kind::lay_end, lay.points.empty() ? "Click: start from this free end, drag: lead a track out of it" : "Click: join this end and lay");
+	}
+	intent.position = lay.mouse;
+	if (lay.points.empty())
+		if (auto const under{track_under_cursor()}; under.track != nullptr)
+		{
+			intent.track = under.track;
+			intent.path = under.path;
+			if (shift)
+				return offer_click_keyed(intent, kind::select, "Click: the Parallel tool (%s) with this track", editor_commands::command::tracks_parallel);
+			return offer_click_keyed(intent, kind::lay, "Click: start on the ground beside this track. Shift+click: a parallel track to it, %s: a switch into it", editor_commands::command::tracks_switch);
+		}
+	return offer_click(intent, kind::lay, lay.points.empty() ? "Click: start of the new track" : "Click: lay the track to here");
+}
+
+// the tools which take every click while they are on
+bool editor_mode::tool_intent(track_intent &intent, glm::dvec3 const &ground, bool const shift)
+{
+	if (m_tape.active)
+		return tape_intent(intent);
+	if (m_lay.active)
+		return lay_intent(intent, shift);
+	if (m_track_tab == track_tab::turntable)
+	{
+		intent = turntable_intent(ground, shift);
+		return true;
+	}
+	if (m_track_tab == track_tab::catenary)
+	{
+		catenary_intent(intent);
+		return true;
+	}
+	return false;
+}
+
+// the tabs of the station and of the line block
+bool editor_mode::srk_intent(track_intent &intent, glm::dvec3 const &ground)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab == track_tab::line_block && m_srk.drawing())
+	{
+		bool valid{false};
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
+		intent.action = m_srk.boundary_hover(intent.position, valid);
+		intent.what = kind::srk_boundary;
+		return true;
+	}
+	if (m_track_tab == track_tab::station && m_srk.editing_joints())
+	{
+		bool valid{false};
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
+		intent.action = m_srk.joint_hover(intent.position, valid);
+		intent.what = kind::srk_joint;
+		return true;
+	}
+	// a tool of the station: a track selected opens its station
+	if (srk_tab() && m_hover.track != nullptr)
+	{
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.point;
+		return offer_click(intent, kind::select, m_hover.track->eType != tt_Normal ? "Click: the station of this switch" : "Click: the station of the switch nearest along this track");
+	}
+	return false;
+}
+
+// the path to read the selected signal picked
+bool editor_mode::signal_read_intent(track_intent &intent, bool const shift)
+{
+	using kind = track_intent::kind;
+	if (signal_standing_of(m_signal.selected) == nullptr)
+	{
+		m_signal.picking_read = false;
+		return false;
+	}
+	intent.track = m_hover.track;
+	intent.path = m_hover.path;
+	intent.index = shift ? 1 : 0;
+	if (m_hover.track == nullptr)
+		return offer_click(intent, kind::signal_read, "Click a track to read the signal, Esc: done");
+	intent.position = m_hover.point;
+	intent.action = signal_read_label(*m_hover.track, m_hover.path, shift);
+	intent.what = kind::signal_read;
+	return true;
+}
+
+bool editor_mode::signals_intent(track_intent &intent, bool const shift)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab != track_tab::signals)
+		return false;
+	if (m_signal.picking_read && signal_read_intent(intent, shift))
+		return true;
+	if (auto const hit{signal_hit()}; hit >= 0)
+	{
+		auto const &standing{m_signal.standing[hit]};
+		intent.index = hit;
+		intent.position = standing.include.location;
+		intent.action = format(STR_C("Click: select the signal %s, drag: move it along the track"), standing.name.c_str());
+		intent.what = kind::signal_move;
+		return true;
+	}
+	if (auto const *armed{signal_armed()}; armed != nullptr)
+	{
+		signal_spot spot;
+		if (m_hover.track != nullptr && signal_spot_at(*m_hover.track, m_hover.path, m_hover.point, cursor_level(m_hover.point.y), 0, 0, *armed, spot))
+		{
+			signal_snap(spot, *armed);
+			intent.track = m_hover.track;
+			intent.path = m_hover.path;
+			intent.position = spot.position;
+			intent.action = signal_intent_label(*armed, spot);
+			intent.what = kind::signal_place;
+		}
+		return true;
+	}
+	if (m_hover.track != nullptr)
+	{
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.point;
+		return offer_click(intent, kind::select, "Click: select");
+	}
+	return true;
+}
+
+// the clicks which mark a point of a path or take the properties of a track: the ATP, the kilometrage, the style
+bool editor_mode::marking_intent(track_intent &intent, glm::dvec3 const &ground)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab == track_tab::atp)
+	{
+		bool valid{false};
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
+		intent.action = m_atp.Hover(m_hover.track, intent.position, valid);
+		intent.what = valid ? kind::atp : kind::none;
+		return true;
+	}
+	if (m_track_tab == track_tab::kilometrage && m_hover.track != nullptr)
+	{
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.point;
+		offer_click(intent, kind::kilometrage, "Click: a point of the km here");
+		if (auto const km{m_km.readout(m_hover.point)}; false == km.empty())
+			intent.action = km + "\n" + intent.action;
+		return true;
+	}
+	if (m_track_style.picking && (m_track_tab == track_tab::path || m_track_tab == track_tab::turnout))
+	{
+		intent.track = m_hover.track;
+		if (m_hover.track != nullptr)
+			intent.position = m_hover.point;
+		return offer_click(intent, kind::pick_style, m_hover.track != nullptr ? "Click: take the properties of this track" : "Click a track to take its properties, Esc: cancel");
+	}
+	return false;
+}
+
+// a point of the selected track under the cursor: dragged, or a new track led out of a free end
+bool editor_mode::point_intent(track_intent &intent, TTrack *selected, editor_track::point_ref const &hit, bool const control) const
+{
+	using kind = track_intent::kind;
+	std::string reason;
+	if (false == editor_track::can_edit_geometry(*selected, reason))
+		return false;
+	intent.track = selected;
+	intent.point = hit;
+	intent.position = editor_track::point_position(*selected, hit);
+	if (false == editor_track::is_end(hit.kind))
+		return offer_click(intent, kind::point, "Drag: the control vector, the curve follows");
+	if (editor_track::is_connected(*selected, hit))
+		return offer_click(intent, kind::point, "Drag: the joint, the neighbours follow");
+	if (control)
+		return offer_click(intent, kind::point, "Drag: the end, dropped on a free end it joins it");
+	intent.snap.track = selected;
+	intent.snap.point = hit;
+	intent.snap.position = intent.position;
+	auto const diverging{selected->eType == tt_Switch && hit == editor_track::point_ref{1, editor_track::point_kind::end} && m_track_layout != track_layout::straight};
+	return offer_click(intent, kind::extend_end, diverging ? "Drag: the curve of the switch goes on; Ctrl+drag: move the end" : "Drag: a new track out of this end, as in laying; Ctrl+drag: move the end");
+}
+
+bool editor_mode::path_intent(track_intent &intent, TTrack *selected, bool const shift, bool const control, bool const alt) const
+{
+	using kind = track_intent::kind;
+	if (m_track_tab != track_tab::path)
+		return false;
+	if (shift && control && m_hover.track != nullptr && rail(*m_hover.track))
+	{
+		intent.track = m_hover.track;
+		intent.position = m_hover.point;
+		auto const &preview{track_spread_preview(*m_hover.track)};
+		intent.action = format(in_track_set(m_hover.track) ? STR_C("Click: take out the %zu joined paths, %.0f m") : STR_C("Click: add the %zu joined paths, %.0f m"), preview.size(), m_spread.length);
+		intent.what = kind::spread;
+		return true;
+	}
+	if (shift && false == gizmo_frame::over())
+	{
+		intent.track = m_hover.track;
+		if (m_hover.track == nullptr)
+			return offer_click(intent, kind::box, "Drag: the tracks in a box join the selection");
+		return offer_click(intent, kind::box, track_selected(m_hover.track) ? "Click: take out of the selection, drag: a box" : "Click: add to the selection, drag: a box");
+	}
+	if (auto const hit{track_handle_hit()}; hit.valid() && selected != nullptr && point_intent(intent, selected, hit, control))
+		return true;
+	if (control && false == alt && m_hover.track != nullptr && false == gizmo_frame::over())
+	{
+		intent.track = m_hover.track;
+		return offer_click(intent, kind::box, track_selected(m_hover.track) ? "Click: take out of the selection" : "Click: add to the selection");
+	}
+	return false;
+}
+
+// a track, or its stretch, onto the common grade line of the route or off it
+bool editor_mode::grade_line_intent(track_intent &intent, bool const shift)
+{
+	using kind = track_intent::kind;
+	intent.track = m_hover.track;
+	intent.index = shift ? 1 : 0;
+	if (m_hover.track == nullptr)
+		return offer_click(intent, kind::grade_line_pick, "Click a track: onto the common grade line of the route or off it; Esc: done");
+	intent.position = m_hover.point;
+	auto const number{route_grade_line()};
+	auto const found{m_nmt_state.grade_lines.find(grade_line_key(*m_hover.track))};
+	auto const on{number >= 0 && found != m_nmt_state.grade_lines.end() && found->second == number};
+	if (shift)
+		return offer_click(intent, kind::grade_line_pick, on ? "Click: this track off the common grade line" : "Click: this track onto the common grade line");
+	return offer_click(intent, kind::grade_line_pick, on ? "Click: the stretch from switch to switch off the common grade line, Shift: the track only"
+	                                                     : "Click: the stretch from switch to switch onto the common grade line, Shift: the track only");
+}
+
+bool editor_mode::profile_intent(track_intent &intent, bool const shift)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab == track_tab::profile && m_profile.picking && false == m_profile.route.spans.empty())
+		return grade_line_intent(intent, shift);
+	if (m_track_tab == track_tab::profile && shift && false == gizmo_frame::over())
+	{
+		// a box from the empty ground is the route by itself, a click on a track adds it to the route or takes it out
+		intent.track = m_hover.track;
+		intent.index = m_hover.track == nullptr ? 1 : 0;
+		if (m_hover.track == nullptr)
+			return offer_click(intent, kind::box, "Drag: the route over the tracks in a box");
+		return offer_click(intent, kind::box, track_selected(m_hover.track) ? "Click: take it out of the route, drag: a box" : "Click: add it to the route, drag: a box");
+	}
+	return false;
+}
+
+// an end or the middle of the straight under the cursor, the hit one of the handles
+bool editor_mode::straight_handle_intent(track_intent &intent, int const hit)
+{
+	using kind = track_intent::kind;
+	auto const &line{current_straight()};
+	std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
+	intent.index = hit;
+	intent.position = handles[hit];
+	if (hit == 2)
+	{
+		auto const offer{straight_parallel_offer(line, {})};
+		if (offer.nearby)
+		{
+			intent.action = format(offer.snaps ? STR_C("Drag: shift the straight sideways — snaps parallel at %.2f m") : STR_C("Drag: shift the straight sideways — close: %.2f m  %.1f°"), offer.spacing, offer.angle);
+			intent.what = kind::straight_handle;
+			return true;
+		}
+	}
+	return offer_click(intent, kind::straight_handle, hit == 2 ? "Drag: shift the straight sideways" : "Drag: move this end, the curves at it follow");
+}
+
+bool editor_mode::straights_intent(track_intent &intent, bool const shift, bool const control, bool const alt)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab != track_tab::straights)
+		return false;
+	auto const &line{current_straight()};
+	if (alt)
+	{
+		intent.track = m_hover.track;
+		if (m_hover.track != nullptr)
+			offer_click(intent, kind::straight_set, "Click: move this straight together with the others");
+		return true;
+	}
+	if (control && false == line.tracks.empty())
+		return offer_click(intent, kind::straight_break, "Press: break the straight here, drag to turn the rest");
+	if (shift && false == line.tracks.empty())
+		return offer_click(intent, kind::detour, "Click: next point of the shift around an obstacle");
+	if (m_straights.tool == 0)
+		if (auto const hit{straight_handle_hit()}; hit >= 0)
+			return straight_handle_intent(intent, hit);
+	return false;
+}
+
+// the trace of the route on the photo, then its vertices and the grips of its curves
+bool editor_mode::route_intent(track_intent &intent, bool const control) const
+{
+	using kind = track_intent::kind;
+	if (m_route.trace.active && route_active())
+	{
+		intent.index = route_trace_hit();
+		if (control && intent.index >= 0)
+		{
+			intent.position = m_route.trace.points[intent.index];
+			return offer_click(intent, kind::route_trace, "Click: take this point out");
+		}
+		intent.index = -1;
+		intent.position = route_trace_cursor();
+		return offer_click(intent, kind::route_trace, m_route.trace.points.empty() ? "Click: a point in the middle of the track on the photo. Enter: apply, Esc: drop" : "Click: one more point, the curve follows. Ctrl+click: take a point out");
+	}
+	if (int vertex, grip; route_hit(vertex, grip))
+	{
+		intent.index = vertex >= 0 ? vertex : grip;
+		intent.position = vertex >= 0 ? route_vertex_position(vertex) : alignment::evaluate(m_route.result, m_route.result.vertex_chainages[grip]).position;
+		return offer_click(intent, vertex >= 0 ? kind::route_vertex : kind::route_grip, vertex >= 0 ? "Drag: move this vertex, the curve follows" : "Drag: the radius of this curve");
+	}
+	return false;
+}
+
+// a tool of the straights armed: the break of the straight or the start of the shift
+bool editor_mode::straight_tool_intent(track_intent &intent, glm::dvec3 const &ground)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab == track_tab::straights)
+	{
+		auto const &line{current_straight()};
+		if (m_straights.tool != 0 && false == line.tracks.empty())
+		{
+			intent.position = line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * std::clamp(line.along(ground), 0.0, line.length);
+			return offer_click(intent, kind::straight_tool, m_straights.tool == 1 ? "Press: break the straight here, drag to turn the rest" : "Click: start of the shift");
+		}
+	}
+	return false;
+}
+
+// a switch under the cursor, slid along its track
+bool editor_mode::switch_slide_intent(track_intent &intent) const
+{
+	using kind = track_intent::kind;
+	if ((m_track_tab == track_tab::turnout || m_track_tab == track_tab::path) && m_hover.track != nullptr && switch_slides(*m_hover.track))
+	{
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.point;
+		// one bent into a curve slides along the curve
+		auto const bent{m_hover.track->eType == tt_Switch && m_hover.track->m_paths.size() == 2 && geometry::has_controls(m_hover.track->m_paths.front())};
+		if (bent)
+			return offer_click(intent, kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the curve" : "Click: edit this switch, drag: slide it along the curve");
+		return offer_click(intent, kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the straight" : "Click: edit this switch, drag: slide it along the straight");
+	}
+	return false;
+}
+
+// a switch placed: going on from an end of another one, on a track or by a free end
+bool editor_mode::switch_intent(track_intent &intent, glm::dvec3 const &ground, TTrack *selected)
+{
+	using kind = track_intent::kind;
+	// a switch armed, at a free end of a switch, P4 of its diverging track or the end of its main one: the switch goes on from there at
+	// once, as from the free end of a plain track
+	if (m_track_tab == track_tab::turnout && m_hover.track != nullptr && m_hover.track->eType == tt_Switch && free_switch_offered())
+		if (auto const end{free_switch_end(ground)}; end.track == m_hover.track && geometry::plan_distance(end.position, ground) <= 3.0)
+		{
+			intent.position = end.position;
+			return offer_click(intent, kind::switch_free, "Press and drag: a switch going on from this end of the switch, sideways its side");
+		}
+	if (switch_slide_intent(intent))
+		return true;
+	if (selected != nullptr && false == selected->m_paths.empty())
+	{
+		glm::dvec3 point;
+		if (switch_reach(cursor_level(selected->m_paths.front().points[segment_data::point::start].y), point))
+		{
+			intent.track = selected;
+			intent.position = point;
+			return offer_click(intent, kind::switch_at, "Press and drag: a switch here, along sets its direction, sideways its side");
+		}
+	}
+	// a press on another plain track takes it for the switch at once, with no click to select it first; a click only selects it
+	if (m_track_tab == track_tab::turnout && m_switch.armed >= 0 && m_hover.track != nullptr && m_hover.track != selected && m_hover.track->eType == tt_Normal &&
+	    false == m_hover.track->m_paths.empty())
+	{
+		intent.track = m_hover.track;
+		intent.path = m_hover.path;
+		intent.position = m_hover.point;
+		return offer_click(intent, kind::switch_at, "Press and drag: a switch on this track, along sets its direction, sideways its side. Click: select the track");
+	}
+	// a press on the ground by a free end within reach lays a switch going on from it; with no track near, none
+	if (m_hover.track == nullptr && free_switch_offered())
+		if (auto const end{free_switch_end(ground)}; end.track != nullptr)
+		{
+			intent.position = end.position;
+			return offer_click(intent, kind::switch_free, "Press and drag: a switch going on from this free end, sideways its side");
+		}
+	return false;
+}
+
+bool editor_mode::fouling_intent(track_intent &intent)
+{
+	using kind = track_intent::kind;
+	if (m_track_tab == track_tab::lineside && m_fouling.tab().open)
+		if (auto const hit{m_fouling.hit()}; hit.has_value())
+		{
+			intent.index = hit->first;
+			intent.path = hit->second ? 1 : 0;
+			intent.position = m_fouling.position_of(*hit);
+			return offer_click(intent, kind::fouling, hit->second ? "Click: move this W17 to its place" : "Click: put the W17 here");
+		}
+	return false;
+}
+
+// the track under the cursor selected for the tool of the tab
+bool editor_mode::hover_intent(track_intent &intent) const
+{
+	using kind = track_intent::kind;
+	if (m_hover.track == nullptr)
+		return false;
+	intent.track = m_hover.track;
+	intent.path = m_hover.path;
+	intent.position = m_hover.point;
+	switch (m_track_tab)
+	{
+	case track_tab::straights:
+	case track_tab::route: return offer_click(intent, kind::select, m_hover.track->eType != tt_Switch && editor_track::is_straight(*m_hover.track, m_straights.tolerance) ? "Click: the whole straight through this track" : "Click: the curve of this track with its straights");
+	case track_tab::turnout:
+		if (m_hover.track->eType == tt_Switch)
+			return offer_click(intent, kind::select, "Click: edit this switch");
+		return offer_click(intent, kind::select, m_switch.armed < 0 ? "Click: choose this track, then the type of the switch" : "Click: choose this track, then press and drag on it for the switch");
+	case track_tab::profile: return offer_click(intent, kind::select, "Click: the grade line of the whole line through this track; Shift: the route between the tracks");
+	case track_tab::lineside: return offer_click(intent, kind::select, "Click: the line the posts go along");
+	case track_tab::parallel: return offer_click(intent, kind::select, "Click: the straight the new track goes beside");
+	default: return offer_click(intent, kind::select, "Click: select");
+	}
+}
+
 editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 {
 	using kind = track_intent::kind;
@@ -650,362 +1125,19 @@ editor_mode::track_intent editor_mode::track_intent_at(int const Mods)
 	bool const shift{(Mods & GLFW_MOD_SHIFT) != 0};
 	bool const control{(Mods & GLFW_MOD_CONTROL) != 0};
 	bool const alt{(Mods & GLFW_MOD_ALT) != 0};
-	auto const make = [&](kind const What, char const *Action) {
-		intent.what = What;
-		intent.action = Action != nullptr ? STR(Action) : std::string{};
-		return intent;
-	};
-	// the same with the key of a command of the table in place of the %s of the text
-	auto const make_keyed = [&intent](kind const What, char const *Action, editor_commands::command const Key) {
-		intent.what = What;
-		intent.action = format(STR_C(Action), editor_commands::key_text(Key));
-		return intent;
-	};
 	auto *selected{selected_track()};
 
-	if (m_tape.active)
-	{
-		intent.position = m_tape.mouse;
-		if (m_tape.points.size() == 1)
-			return make(kind::measure, "Click: the end of the measure");
-		return make_keyed(kind::measure, "Click: the start of the measure. %s or Esc: done", editor_commands::command::tracks_tape);
-	}
-	if (m_lay.active)
-	{
-		auto const &lay{m_lay};
-		if (lay.mouse_snap.track != nullptr && (lay.points.empty() || glm::distance(lay.mouse_snap.position, lay.points.front()) > 1.0))
-		{
-			intent.snap = lay.mouse_snap;
-			intent.track = lay.mouse_snap.track;
-			intent.position = lay.mouse_snap.position;
-			auto const diverging{lay.mouse_snap.track->eType == tt_Switch && lay.mouse_snap.point == editor_track::point_ref{1, editor_track::point_kind::end}};
-			if (lay.points.empty() && diverging && m_track_layout != track_layout::straight)
-				return make(kind::lay_end, "Click: start from this free end, drag: the curve of the switch goes on");
-			return make(kind::lay_end, lay.points.empty() ? "Click: start from this free end, drag: lead a track out of it" : "Click: join this end and lay");
-		}
-		intent.position = lay.mouse;
-		if (lay.points.empty())
-			if (auto const under{track_under_cursor()}; under.track != nullptr)
-			{
-				intent.track = under.track;
-				intent.path = under.path;
-				if (shift)
-					return make_keyed(kind::select, "Click: the Parallel tool (%s) with this track", editor_commands::command::tracks_parallel);
-				return make_keyed(kind::lay, "Click: start on the ground beside this track. Shift+click: a parallel track to it, %s: a switch into it", editor_commands::command::tracks_switch);
-			}
-		return make(kind::lay, lay.points.empty() ? "Click: start of the new track" : "Click: lay the track to here");
-	}
-	if (m_track_tab == track_tab::turntable)
-		return turntable_intent(ground, shift);
-	if (m_track_tab == track_tab::catenary)
-	{
-		catenary_intent(intent);
+	// the first of them which the click belongs to
+	if (tool_intent(intent, ground, shift) || srk_intent(intent, ground) || signals_intent(intent, shift) || marking_intent(intent, ground) ||
+	    path_intent(intent, selected, shift, control, alt) || profile_intent(intent, shift) || straights_intent(intent, shift, control, alt) || route_intent(intent, control))
 		return intent;
-	}
-	if (m_track_tab == track_tab::line_block && m_srk.drawing())
-	{
-		bool valid{false};
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
-		intent.action = m_srk.boundary_hover(intent.position, valid);
-		intent.what = kind::srk_boundary;
-		return intent;
-	}
-	if (m_track_tab == track_tab::station && m_srk.editing_joints())
-	{
-		bool valid{false};
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
-		intent.action = m_srk.joint_hover(intent.position, valid);
-		intent.what = kind::srk_joint;
-		return intent;
-	}
-	// a tool of the station: a track selected opens its station
-	if (srk_tab() && m_hover.track != nullptr)
-	{
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.point;
-		return make(kind::select, m_hover.track->eType != tt_Normal ? "Click: the station of this switch" : "Click: the station of the switch nearest along this track");
-	}
-	if (m_track_tab == track_tab::signals)
-	{
-		// the path to read the selected signal picked
-		if (m_signal.picking_read)
-		{
-			if (signal_standing_of(m_signal.selected) == nullptr)
-				m_signal.picking_read = false;
-			else
-			{
-				intent.track = m_hover.track;
-				intent.path = m_hover.path;
-				intent.index = shift ? 1 : 0;
-				if (m_hover.track == nullptr)
-					return make(kind::signal_read, "Click a track to read the signal, Esc: done");
-				intent.position = m_hover.point;
-				intent.action = signal_read_label(*m_hover.track, m_hover.path, shift);
-				intent.what = kind::signal_read;
-				return intent;
-			}
-		}
-		if (auto const hit{signal_hit()}; hit >= 0)
-		{
-			auto const &standing{m_signal.standing[hit]};
-			intent.index = hit;
-			intent.position = standing.include.location;
-			intent.action = format(STR_C("Click: select the signal %s, drag: move it along the track"), standing.name.c_str());
-			intent.what = kind::signal_move;
-			return intent;
-		}
-		if (auto const *armed{signal_armed()}; armed != nullptr)
-		{
-			signal_spot spot;
-			if (m_hover.track != nullptr && signal_spot_at(*m_hover.track, m_hover.path, m_hover.point, cursor_level(m_hover.point.y), 0, 0, *armed, spot))
-			{
-				signal_snap(spot, *armed);
-				intent.track = m_hover.track;
-				intent.path = m_hover.path;
-				intent.position = spot.position;
-				intent.action = signal_intent_label(*armed, spot);
-				intent.what = kind::signal_place;
-			}
-			return intent;
-		}
-		if (m_hover.track != nullptr)
-		{
-			intent.track = m_hover.track;
-			intent.path = m_hover.path;
-			intent.position = m_hover.point;
-			return make(kind::select, "Click: select");
-		}
-		return intent;
-	}
-	if (m_track_tab == track_tab::atp)
-	{
-		bool valid{false};
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.track != nullptr ? m_hover.point : ground;
-		intent.action = m_atp.Hover(m_hover.track, intent.position, valid);
-		intent.what = valid ? kind::atp : kind::none;
-		return intent;
-	}
-	if (m_track_tab == track_tab::kilometrage && m_hover.track != nullptr)
-	{
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.point;
-		make(kind::kilometrage, "Click: a point of the km here");
-		if (auto const km{m_km.readout(m_hover.point)}; false == km.empty())
-			intent.action = km + "\n" + intent.action;
-		return intent;
-	}
-	if (m_track_style.picking && (m_track_tab == track_tab::path || m_track_tab == track_tab::turnout))
-	{
-		intent.track = m_hover.track;
-		if (m_hover.track != nullptr)
-			intent.position = m_hover.point;
-		return make(kind::pick_style, m_hover.track != nullptr ? "Click: take the properties of this track" : "Click a track to take its properties, Esc: cancel");
-	}
-	if (m_track_tab == track_tab::path)
-	{
-		if (shift && control && m_hover.track != nullptr && rail(*m_hover.track))
-		{
-			intent.track = m_hover.track;
-			intent.position = m_hover.point;
-			auto const &preview{track_spread_preview(*m_hover.track)};
-			intent.action = format(in_track_set(m_hover.track) ? STR_C("Click: take out the %zu joined paths, %.0f m") : STR_C("Click: add the %zu joined paths, %.0f m"), preview.size(), m_spread.length);
-			intent.what = kind::spread;
-			return intent;
-		}
-		if (shift && false == gizmo_frame::over())
-		{
-			intent.track = m_hover.track;
-			return make(kind::box, m_hover.track == nullptr ? "Drag: the tracks in a box join the selection" : track_selected(m_hover.track) ? "Click: take out of the selection, drag: a box" : "Click: add to the selection, drag: a box");
-		}
-		if (auto const hit{track_handle_hit()}; hit.valid() && selected != nullptr)
-		{
-			std::string reason;
-			if (editor_track::can_edit_geometry(*selected, reason))
-			{
-				intent.track = selected;
-				intent.point = hit;
-				intent.position = editor_track::point_position(*selected, hit);
-				if (false == editor_track::is_end(hit.kind))
-					return make(kind::point, "Drag: the control vector, the curve follows");
-				if (editor_track::is_connected(*selected, hit))
-					return make(kind::point, "Drag: the joint, the neighbours follow");
-				if (control)
-					return make(kind::point, "Drag: the end, dropped on a free end it joins it");
-				intent.snap.track = selected;
-				intent.snap.point = hit;
-				intent.snap.position = intent.position;
-				auto const diverging{selected->eType == tt_Switch && hit == editor_track::point_ref{1, editor_track::point_kind::end} && m_track_layout != track_layout::straight};
-				return make(kind::extend_end, diverging ? "Drag: the curve of the switch goes on; Ctrl+drag: move the end" : "Drag: a new track out of this end, as in laying; Ctrl+drag: move the end");
-			}
-		}
-		if (control && false == alt && m_hover.track != nullptr && false == gizmo_frame::over())
-		{
-			intent.track = m_hover.track;
-			return make(kind::box, track_selected(m_hover.track) ? "Click: take out of the selection" : "Click: add to the selection");
-		}
-	}
-	if (m_track_tab == track_tab::profile && m_profile.picking && false == m_profile.route.spans.empty())
-	{
-		intent.track = m_hover.track;
-		intent.index = shift ? 1 : 0;
-		if (m_hover.track == nullptr)
-			return make(kind::grade_line_pick, "Click a track: onto the common grade line of the route or off it; Esc: done");
-		intent.position = m_hover.point;
-		auto const number{route_grade_line()};
-		auto const found{m_nmt_state.grade_lines.find(grade_line_key(*m_hover.track))};
-		auto const on{number >= 0 && found != m_nmt_state.grade_lines.end() && found->second == number};
-		if (shift)
-			return make(kind::grade_line_pick, on ? "Click: this track off the common grade line" : "Click: this track onto the common grade line");
-		return make(kind::grade_line_pick, on ? "Click: the stretch from switch to switch off the common grade line, Shift: the track only"
-		                                      : "Click: the stretch from switch to switch onto the common grade line, Shift: the track only");
-	}
-	if (m_track_tab == track_tab::profile && shift && false == gizmo_frame::over())
-	{
-		// a box from the empty ground is the route by itself, a click on a track adds it to the route or takes it out
-		intent.track = m_hover.track;
-		intent.index = m_hover.track == nullptr ? 1 : 0;
-		return make(kind::box, m_hover.track == nullptr ? "Drag: the route over the tracks in a box" : track_selected(m_hover.track) ? "Click: take it out of the route, drag: a box" : "Click: add it to the route, drag: a box");
-	}
-	if (m_track_tab == track_tab::straights)
-	{
-		auto const &line{current_straight()};
-		if (alt)
-		{
-			intent.track = m_hover.track;
-			return m_hover.track != nullptr ? make(kind::straight_set, "Click: move this straight together with the others") : intent;
-		}
-		if (control && false == line.tracks.empty())
-			return make(kind::straight_break, "Press: break the straight here, drag to turn the rest");
-		if (shift && false == line.tracks.empty())
-			return make(kind::detour, "Click: next point of the shift around an obstacle");
-	}
-	if (m_track_tab == track_tab::straights && m_straights.tool == 0)
-	{
-		if (auto const hit{straight_handle_hit()}; hit >= 0)
-		{
-			auto const &line{current_straight()};
-			std::array const handles = {line.start, line.end, (line.start + line.end) * 0.5};
-			intent.index = hit;
-			intent.position = handles[hit];
-			if (hit == 2)
-			{
-				auto const offer{straight_parallel_offer(line, {})};
-				if (offer.nearby)
-				{
-					intent.action = format(offer.snaps ? STR_C("Drag: shift the straight sideways — snaps parallel at %.2f m") : STR_C("Drag: shift the straight sideways — close: %.2f m  %.1f°"), offer.spacing, offer.angle);
-					intent.what = kind::straight_handle;
-					return intent;
-				}
-			}
-			return make(kind::straight_handle, hit == 2 ? "Drag: shift the straight sideways" : "Drag: move this end, the curves at it follow");
-		}
-	}
-	if (m_route.trace.active && route_active())
-	{
-		intent.index = route_trace_hit();
-		if (control && intent.index >= 0)
-		{
-			intent.position = m_route.trace.points[intent.index];
-			return make(kind::route_trace, "Click: take this point out");
-		}
-		intent.index = -1;
-		intent.position = route_trace_cursor();
-		return make(kind::route_trace, m_route.trace.points.empty() ? "Click: a point in the middle of the track on the photo. Enter: apply, Esc: drop" : "Click: one more point, the curve follows. Ctrl+click: take a point out");
-	}
-	if (int vertex, grip; route_hit(vertex, grip))
-	{
-		intent.index = vertex >= 0 ? vertex : grip;
-		intent.position = vertex >= 0 ? route_vertex_position(vertex) : alignment::evaluate(m_route.result, m_route.result.vertex_chainages[grip]).position;
-		return make(vertex >= 0 ? kind::route_vertex : kind::route_grip, vertex >= 0 ? "Drag: move this vertex, the curve follows" : "Drag: the radius of this curve");
-	}
 	if (gizmo_frame::over())
-		return make(kind::gizmo, nullptr);
-	if (m_track_tab == track_tab::straights)
 	{
-		auto const &line{current_straight()};
-		if (m_straights.tool != 0 && false == line.tracks.empty())
-		{
-			intent.position = line.start + glm::dvec3{line.direction.x, line.grade, line.direction.y} * std::clamp(line.along(ground), 0.0, line.length);
-			return make(kind::straight_tool, m_straights.tool == 1 ? "Press: break the straight here, drag to turn the rest" : "Click: start of the shift");
-		}
+		offer_click(intent, kind::gizmo, nullptr);
+		return intent;
 	}
-	// a switch armed, at a free end of a switch, P4 of its diverging track or the end of its main one: the switch goes on from there at
-	// once, as from the free end of a plain track
-	if (m_track_tab == track_tab::turnout && m_hover.track != nullptr && m_hover.track->eType == tt_Switch && free_switch_offered())
-		if (auto const end{free_switch_end(ground)}; end.track == m_hover.track && geometry::plan_distance(end.position, ground) <= 3.0)
-		{
-			intent.position = end.position;
-			return make(kind::switch_free, "Press and drag: a switch going on from this end of the switch, sideways its side");
-		}
-	if ((m_track_tab == track_tab::turnout || m_track_tab == track_tab::path) && m_hover.track != nullptr && switch_slides(*m_hover.track))
-	{
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.point;
-		// one bent into a curve slides along the curve
-		auto const bent{m_hover.track->eType == tt_Switch && m_hover.track->m_paths.size() == 2 && geometry::has_controls(m_hover.track->m_paths.front())};
-		if (bent)
-			return make(kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the curve" : "Click: edit this switch, drag: slide it along the curve");
-		return make(kind::switch_slide, m_track_tab == track_tab::path ? "Click: select this switch, drag: slide it along the straight" : "Click: edit this switch, drag: slide it along the straight");
-	}
-	if (selected != nullptr && false == selected->m_paths.empty())
-	{
-		glm::dvec3 point;
-		if (switch_reach(cursor_level(selected->m_paths.front().points[segment_data::point::start].y), point))
-		{
-			intent.track = selected;
-			intent.position = point;
-			return make(kind::switch_at, "Press and drag: a switch here, along sets its direction, sideways its side");
-		}
-	}
-	// a press on another plain track takes it for the switch at once, with no click to select it first; a click only selects it
-	if (m_track_tab == track_tab::turnout && m_switch.armed >= 0 && m_hover.track != nullptr && m_hover.track != selected && m_hover.track->eType == tt_Normal &&
-	    false == m_hover.track->m_paths.empty())
-	{
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.point;
-		return make(kind::switch_at, "Press and drag: a switch on this track, along sets its direction, sideways its side. Click: select the track");
-	}
-	// a press on the ground by a free end within reach lays a switch going on from it; with no track near, none
-	if (m_hover.track == nullptr && free_switch_offered())
-		if (auto const end{free_switch_end(ground)}; end.track != nullptr)
-		{
-			intent.position = end.position;
-			return make(kind::switch_free, "Press and drag: a switch going on from this free end, sideways its side");
-		}
-	if (m_track_tab == track_tab::lineside && m_fouling.tab().open)
-		if (auto const hit{m_fouling.hit()}; hit.has_value())
-		{
-			intent.index = hit->first;
-			intent.path = hit->second ? 1 : 0;
-			intent.position = m_fouling.position_of(*hit);
-			return make(kind::fouling, hit->second ? "Click: move this W17 to its place" : "Click: put the W17 here");
-		}
-	if (m_hover.track != nullptr)
-	{
-		intent.track = m_hover.track;
-		intent.path = m_hover.path;
-		intent.position = m_hover.point;
-		switch (m_track_tab)
-		{
-		case track_tab::straights:
-		case track_tab::route: return make(kind::select, m_hover.track->eType != tt_Switch && editor_track::is_straight(*m_hover.track, m_straights.tolerance) ? "Click: the whole straight through this track" : "Click: the curve of this track with its straights");
-		case track_tab::turnout: return make(kind::select, m_hover.track->eType == tt_Switch ? "Click: edit this switch" : m_switch.armed < 0 ? "Click: choose this track, then the type of the switch" : "Click: choose this track, then press and drag on it for the switch");
-		case track_tab::profile: return make(kind::select, "Click: the grade line of the whole line through this track; Shift: the route between the tracks");
-		case track_tab::lineside: return make(kind::select, "Click: the line the posts go along");
-		case track_tab::parallel: return make(kind::select, "Click: the straight the new track goes beside");
-		default: return make(kind::select, "Click: select");
-		}
-	}
+	if (straight_tool_intent(intent, ground) || switch_intent(intent, ground, selected) || fouling_intent(intent) || hover_intent(intent))
+		return intent;
 	// a drag on the empty ground selects the tracks in a box, a click there clears the selection
 	if (m_track_tab == track_tab::path && false == alt)
 	{

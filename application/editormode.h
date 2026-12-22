@@ -3785,6 +3785,27 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void press_switch_at(track_intent const &Intent);
 	void press_switch_slide(track_intent const &Intent);
 	void press_fouling(track_intent const &Intent);
+	static bool offer_click(track_intent &intent, track_intent::kind const What, char const *Action);
+	static bool offer_click_keyed(track_intent &intent, track_intent::kind const What, char const *Action, editor_commands::command const Key);
+	bool tape_intent(track_intent &intent) const;
+	bool lay_intent(track_intent &intent, bool const shift) const;
+	bool tool_intent(track_intent &intent, glm::dvec3 const &ground, bool const shift);
+	bool srk_intent(track_intent &intent, glm::dvec3 const &ground);
+	bool signal_read_intent(track_intent &intent, bool const shift);
+	bool signals_intent(track_intent &intent, bool const shift);
+	bool marking_intent(track_intent &intent, glm::dvec3 const &ground);
+	bool point_intent(track_intent &intent, TTrack *selected, editor_track::point_ref const &hit, bool const control) const;
+	bool path_intent(track_intent &intent, TTrack *selected, bool const shift, bool const control, bool const alt) const;
+	bool grade_line_intent(track_intent &intent, bool const shift);
+	bool profile_intent(track_intent &intent, bool const shift);
+	bool straight_handle_intent(track_intent &intent, int const hit);
+	bool straights_intent(track_intent &intent, bool const shift, bool const control, bool const alt);
+	bool route_intent(track_intent &intent, bool const control) const;
+	bool straight_tool_intent(track_intent &intent, glm::dvec3 const &ground);
+	bool switch_slide_intent(track_intent &intent) const;
+	bool switch_intent(track_intent &intent, glm::dvec3 const &ground, TTrack *selected);
+	bool fouling_intent(track_intent &intent);
+	bool hover_intent(track_intent &intent) const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
