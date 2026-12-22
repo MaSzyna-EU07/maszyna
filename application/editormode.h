@@ -3740,6 +3740,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the signal placed, dragged, or placed by a click at the cursor
 	void draw_signal_placing(signal_pen const &Pen) const;
 	void draw_signal_gauge(signal_pen const &Pen) const;
+	// the step taken back, or made again unless Undone, when it takes one call and stays as it is for the other way. returns: false for
+	// a step of the tracks, the roads and the nodes, its includes restored already
+	bool restore_whole_step(EditorSnapshot &snap, bool const Undone);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

@@ -1144,6 +1144,66 @@ void editor_mode::drop_step(std::size_t const Step)
         g_redo.erase(g_redo.begin() + redo, g_redo.end());
 }
 
+bool editor_mode::restore_whole_step(EditorSnapshot &snap, bool const Undone)
+{
+    using enum EditorSnapshot::Action;
+    if (snap.action == Terrain)
+    {
+        restore_terrain(snap);
+        return true;
+    }
+
+    if (snap.action == Kilometrage)
+    {
+        restore_kilometrage(snap);
+        return true;
+    }
+
+    if (snap.action == Fill)
+    {
+        restore_fill(snap, Undone);
+        return true;
+    }
+
+    if (snap.action == Lamps)
+    {
+        swapLamps(snap);
+        return true;
+    }
+
+    if (snap.action == TrackPoints)
+    {
+        restore_trackpoints(snap, Undone);
+        return true;
+    }
+
+    if (snap.action == Bend)
+    {
+        restore_bend(snap, Undone);
+        return true;
+    }
+
+    if (false == snap.sweeps.empty() || false == snap.sweeps_toggled.empty())
+    {
+        restore_sweeps(snap);
+        return true;
+    }
+
+    if (false == snap.instances.empty() || false == snap.directives.empty())
+    {
+        restore_includes(snap);
+        if (snap.action != TrackEdit)
+            return true;
+    }
+
+    if (snap.instance != 0)
+    {
+        restore_include(snap);
+        return true;
+    }
+    return false;
+}
+
 void editor_mode::undo_one()
 {
     if (m_history.empty())
@@ -1161,68 +1221,8 @@ void editor_mode::undo_one()
     if (snap.action != EditorSnapshot::Action::TrackPoints && false == snap.trackpoints.empty())
         restore_trackpoints(snap, true);
 
-    if (snap.action == EditorSnapshot::Action::Terrain)
+    if (restore_whole_step(snap, true))
     {
-        restore_terrain(snap);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Kilometrage)
-    {
-        restore_kilometrage(snap);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Fill)
-    {
-        restore_fill(snap, true);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Lamps)
-    {
-        swapLamps(snap);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::TrackPoints)
-    {
-        restore_trackpoints(snap, true);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Bend)
-    {
-        restore_bend(snap, true);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (false == snap.sweeps.empty() || false == snap.sweeps_toggled.empty())
-    {
-        restore_sweeps(snap);
-        g_redo.push_back(std::move(snap));
-        return;
-    }
-
-    if (false == snap.instances.empty() || false == snap.directives.empty())
-    {
-        restore_includes(snap);
-        if (snap.action != EditorSnapshot::Action::TrackEdit)
-        {
-            g_redo.push_back(std::move(snap));
-            return;
-        }
-    }
-
-    if (snap.instance != 0)
-    {
-        restore_include(snap);
         g_redo.push_back(std::move(snap));
         return;
     }
