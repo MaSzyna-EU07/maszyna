@@ -371,36 +371,69 @@ std::optional<alignment::vertex> read_vertex(std::istringstream &Line, scene::la
 	return vertex;
 }
 
-void read_part(record &Entry, std::string const &Keyword, std::istringstream &Line, scene::layer_context const &Context)
+void read_source(record &Entry, std::istringstream &Line)
 {
 	auto &design{Entry.design};
 	std::string word;
-	if (Keyword == "source")
+	std::string shape;
+	Line >> Entry.source >> word >> Entry.origin >> word >> shape >> word >> design.speed;
+	design.shape = shape == "clothoid" ? alignment::transition_shape::clothoid : alignment::transition_shape::cubic_parabola;
+	if (Line >> word && word == "fit")
+		Line >> Entry.fit;
+}
+
+void read_ends(alignment::design &Design, std::istringstream &Line, scene::layer_context const &Context)
+{
+	glm::dvec2 startdirection;
+	glm::dvec2 enddirection;
+	Line >> startdirection.x >> startdirection.y >> enddirection.x >> enddirection.y >> Design.start_grade >> Design.end_grade >> Design.start_radius >> Design.end_radius;
+	Design.start_direction = world_direction(Context, Context.to_local(Design.start), startdirection);
+	Design.end_direction = world_direction(Context, Context.to_local(Design.end), enddirection);
+	for (std::string key; Line >> key;)
 	{
-		std::string shape;
-		Line >> Entry.source >> word >> Entry.origin >> word >> shape >> word >> design.speed;
-		design.shape = shape == "clothoid" ? alignment::transition_shape::clothoid : alignment::transition_shape::cubic_parabola;
-		if (Line >> word && word == "fit")
-			Line >> Entry.fit;
-	}
-	else if (Keyword == "ends")
-	{
-		glm::dvec2 startdirection;
-		glm::dvec2 enddirection;
-		Line >> startdirection.x >> startdirection.y >> enddirection.x >> enddirection.y >> design.start_grade >> design.end_grade >> design.start_radius >> design.end_radius;
-		design.start_direction = world_direction(Context, Context.to_local(design.start), startdirection);
-		design.end_direction = world_direction(Context, Context.to_local(design.end), enddirection);
-		for (std::string key; Line >> key;)
+		if (key == "turns")
+			Line >> Design.start_turn >> Design.end_turn;
+		if (int start{0}, end{0}; key == "curved" && Line >> start >> end >> Design.start_cant >> Design.end_cant)
 		{
-			if (key == "turns")
-				Line >> design.start_turn >> design.end_turn;
-			if (int start{0}, end{0}; key == "curved" && Line >> start >> end >> design.start_cant >> design.end_cant)
-			{
-				design.start_curved = (start != 0);
-				design.end_curved = (end != 0);
-			}
+			Design.start_curved = (start != 0);
+			Design.end_curved = (end != 0);
 		}
 	}
+}
+
+void read_element(record &Entry, std::istringstream &Line)
+{
+	stored_element e;
+	Line >> e.kind >> e.vertex >> e.chainage >> e.length >> e.radius_start >> e.radius_end >> e.cant;
+	if (false == Line.fail())
+		Entry.elements.push_back(e);
+}
+
+void read_click(record &Entry, std::istringstream &Line, scene::layer_context const &Context)
+{
+	glm::dvec3 point;
+	if (Line >> point.x >> point.y >> point.z)
+		Entry.clicks.push_back(Context.to_world(point));
+}
+
+void read_kept(record &Entry, std::istringstream &Line)
+{
+	double from;
+	double to;
+	if (Line >> from >> to && to > from)
+	{
+		Entry.from = std::max(0.0, from);
+		Entry.to = to;
+	}
+}
+
+void read_part(record &Entry, std::string const &Keyword, std::istringstream &Line, scene::layer_context const &Context)
+{
+	auto &design{Entry.design};
+	if (Keyword == "source")
+		read_source(Entry, Line);
+	else if (Keyword == "ends")
+		read_ends(design, Line, Context);
 	else if (Keyword == "norms")
 	{
 		auto &norms{design.norms};
@@ -414,28 +447,11 @@ void read_part(record &Entry, std::string const &Keyword, std::istringstream &Li
 			design.vertices.push_back(*vertex);
 	}
 	else if (Keyword == "element")
-	{
-		stored_element e;
-		Line >> e.kind >> e.vertex >> e.chainage >> e.length >> e.radius_start >> e.radius_end >> e.cant;
-		if (false == Line.fail())
-			Entry.elements.push_back(e);
-	}
+		read_element(Entry, Line);
 	else if (Keyword == "click")
-	{
-		glm::dvec3 point;
-		if (Line >> point.x >> point.y >> point.z)
-			Entry.clicks.push_back(Context.to_world(point));
-	}
+		read_click(Entry, Line, Context);
 	else if (Keyword == "kept")
-	{
-		double from;
-		double to;
-		if (Line >> from >> to && to > from)
-		{
-			Entry.from = std::max(0.0, from);
-			Entry.to = to;
-		}
-	}
+		read_kept(Entry, Line);
 }
 
 void close_record(record &Entry, std::string const &Layer)
