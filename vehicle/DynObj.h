@@ -321,6 +321,13 @@ public:
     std::vector<vehicle_section> Sections; // table of recognized vehicle sections
     bool SectionLightsActive { false }; // flag indicating whether section lights were set.
     std::vector<vehicle_section *> SectionLoadOrder; // helper, activation/deactivation load chunk sequence
+    // a piece of a load lying on a row of wagons, such as long rails (continuousload.h)
+    struct ContinuousLoadPart {
+        TSubModel *submodel { nullptr };
+        glm::mat4 parents { 1.f }; // the transforms of the submodels above it, from the root of the load model down
+    };
+    std::vector<ContinuousLoadPart> continuousLoadPieces;
+    std::vector<ContinuousLoadPart> continuousLoadFarPieces; // their versions seen from afar, one for each piece, null where there's none
 
 private:
     // zmienne i metody do animacji submodeli; Ra: sprzatam animacje w pojeździe
@@ -858,6 +865,12 @@ private:
     void LoadUpdate();
     void update_load_sections();
     void update_load_visibility();
+    // the coupled wagons carrying the same load lying on more than one of them, this one among them, in the order they are coupled
+    std::vector<TDynamicObject *> continuousLoadRow();
+    // sets the pieces of such a load this wagon draws along the row, before the load is drawn
+    void updateContinuousLoad();
+    void findContinuousLoadPieces();
+    bool continuousLoadShort { false }; // the load model has too few pieces for the wagon, said in the log
     void update_load_offset();
     void shuffle_load_order();
     void update_destinations();

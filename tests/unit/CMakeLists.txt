@@ -131,6 +131,8 @@ add_executable(${UNIT_TESTS_NAME}
 	"${CMAKE_SOURCE_DIR}/editor/editorSwitchDrives.cpp"
 	# the camera, for the order of its rotations (test_camera.cpp)
 	"${CMAKE_SOURCE_DIR}/vehicle/Camera.cpp"
+	# the long rails lying on a row of wagons (test_continuous_load.cpp)
+	"${CMAKE_SOURCE_DIR}/vehicle/continuousload.cpp"
 	# the tiles of the surroundings the chunks of the scenery keep (test_scenery_chunks.cpp)
 	"${CMAKE_SOURCE_DIR}/scene/scenerychunks.cpp"
 	# the model instances read from the text of a scenery by several threads (test_scenemodelentries_characterisation.cpp)
