@@ -248,23 +248,21 @@ bool editor_mode::switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec
 	return true;
 }
 
-std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const
+namespace
 {
-	auto *first{Joint.other};
-	if (first == nullptr || first->eType != tt_Normal || first->m_paths.empty())
-		return std::nullopt;
+
+// the tracks from the switch on: a straight up to the curve maybe, the curve, the straight past it, from the index straight on. false
+// where there's no straight past a curve
+bool branch_run(TTrack *first, bool atstart, editor_track::straight_tolerance const &tolerance, std::vector<TTrack *> &run, std::size_t &straight)
+{
 	auto const category{first->iCategoryFlag & 15};
-	auto const regular = [&](TTrack const *Other) { return Other != nullptr && Other->eType == tt_Normal && false == Other->m_editorremoved && editor_track::is_supported(*Other) && (Other->iCategoryFlag & 15) == category; };
-	// from the switch on: a straight up to the curve maybe, the curve, the straight past it
-	std::vector<TTrack *> run;
+	auto const regular = [category](TTrack const *Other) { return Other != nullptr && Other->eType == tt_Normal && false == Other->m_editorremoved && editor_track::is_supported(*Other) && (Other->iCategoryFlag & 15) == category; };
 	auto *current{first};
-	auto atstart{Joint.theirs.kind == editor_track::point_kind::start};
 	int phase{0};
-	std::size_t straight{0};
 	double past{0.0};
 	while (regular(current) && std::find(run.begin(), run.end(), current) == run.end() && past < kBranchStraight)
 	{
-		auto const plain{editor_track::is_straight(*current, m_straights.tolerance)};
+		auto const plain{editor_track::is_straight(*current, tolerance)};
 		if (false == plain && phase == 2)
 			break;
 		if (false == plain)
@@ -283,7 +281,19 @@ std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack
 		atstart = next->trPrev == current;
 		current = next;
 	}
-	if (phase != 2)
+	return phase == 2;
+}
+
+} // namespace
+
+std::optional<editor_mode::switch_branch> editor_mode::take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const
+{
+	auto *first{Joint.other};
+	if (first == nullptr || first->eType != tt_Normal || first->m_paths.empty())
+		return std::nullopt;
+	std::vector<TTrack *> run;
+	std::size_t straight{0};
+	if (false == branch_run(first, Joint.theirs.kind == editor_track::point_kind::start, m_straights.tolerance, run, straight))
 		return std::nullopt;
 	switch_branch branch;
 	branch.joint = Index;
