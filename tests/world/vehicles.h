@@ -41,4 +41,9 @@ void uncouple_all();
 // the way across a crossroads the driver of the vehicle asks for, 0 where it has none
 void wish_way(Car const &Vehicle, int Way);
 
+// lets go of what the vehicles made by the game with TDynamicObject::Init() had: their physics, their drivers, their models. for the
+// type "missing" it makes none, and for "broken" one which is on its track and is no good all the same; "smoky" has a chimney and
+// "driverless" goes by itself
+void release_made_vehicles();
+
 } // namespace test

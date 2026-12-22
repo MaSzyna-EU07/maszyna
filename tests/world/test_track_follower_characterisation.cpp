@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include "draw.h"
 #include "engine.h"
 #include "golden_text.h"
 #include "tracks.h"
@@ -164,22 +165,6 @@ struct Crossing
 	std::vector<TTrack *> roads;
 };
 
-// numbers of its own, the same with every compiler
-class Draw
-{
-  public:
-	explicit Draw(std::uint32_t const Seed) : state{Seed} {}
-	int below(int const Limit)
-	{
-		state = state * 1664525U + 1013904223U;
-		return static_cast<int>((state >> 8U) % static_cast<std::uint32_t>(Limit));
-	}
-	double between(double const From, double const To) { return From + (To - From) * below(1000003) / 1000003.0; }
-
-  private:
-	std::uint32_t state;
-};
-
 struct EventCase
 {
 	bool moving;
@@ -287,7 +272,7 @@ struct Yard
 std::string yard_run(std::uint32_t const Seed, int const Steps)
 {
 	test::reset_engine();
-	Draw draw{Seed};
+	test::Draw draw{Seed};
 	Yard yard;
 	Car car{"car", 1};
 	Car other{"other"};
@@ -312,7 +297,8 @@ std::string yard_run(std::uint32_t const Seed, int const Steps)
 	{
 		if (draw.below(4) == 0)
 		{
-			test::set_switch(draw.below(2) == 0 ? *yard.entry : *yard.exit, draw.below(2));
+			auto &track{draw.below(2) == 0 ? *yard.entry : *yard.exit};
+			test::set_switch(track, draw.below(2));
 		}
 		test::wish_way(car, draw.below(13) - 6);
 		test::wish_way(other, draw.below(13) - 6);

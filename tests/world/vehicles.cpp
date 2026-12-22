@@ -4,13 +4,16 @@
 #include "stdafx.h"
 #include "vehicles.h"
 #include "engine.h"
+#include "golden_text.h"
 #include "tracks.h"
 
+#include "model/Model3d.h"
 #include "world/mtable.h"
 
 #include <cmath>
 #include <format>
 #include <map>
+#include <vector>
 
 namespace {
 
@@ -39,6 +42,28 @@ int &direction_of_next_driver()
 	return direction;
 }
 
+// what the vehicles the game makes are made of
+struct MadeVehicles
+{
+	std::vector<std::unique_ptr<physics::Vehicle>> physics;
+	std::vector<std::unique_ptr<TController>> drivers;
+	std::vector<std::unique_ptr<TModel3d>> models;
+};
+
+MadeVehicles &made_vehicles()
+{
+	static MadeVehicles made;
+	return made;
+}
+
+// the place at the Distance along a path, taken for a straight one
+glm::dvec3 place_on(TTrack const &Track, double const Distance)
+{
+	auto const &points{Track.m_paths.front().points};
+	auto const &from{points[segment_data::point::start]};
+	return from + glm::normalize(points[segment_data::point::end] - from) * Distance;
+}
+
 } // namespace
 
 // the vehicles -------------------------------------------------------------------------------------------------------------
@@ -52,6 +77,54 @@ int TDynamicObject::RouteWish(TTrack *tr)
 {
 	test::note(std::format("{} asked for its way across {}", name(), tr->name()));
 	return wishes()[this];
+}
+
+bool TDynamicObject::bDynamicRemove{false}; // NOSONAR(cpp:S5421) a member of the class of the game, set by the code tested
+
+double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name, TTrack *Track, double fDist, std::string DriverType, double fVel,
+                            std::string const &TrainName, float Load, std::string const &LoadType, bool Reversed, std::string)
+{
+	test::note(std::format("made {}: {} {} {} on {} at {} with {} at {} km/h, train \"{}\", {} of \"{}\"{}", Name, BaseDir, asReplacableSkin, Type_Name, test::name_of(Track), test::number(fDist), DriverType,
+	                       fVel, TrainName, Load, LoadType, Reversed ? ", turned" : ""));
+	asName = Name;
+	if (Type_Name == "missing")
+	{
+		return 0.0;
+	}
+	auto &made{made_vehicles()};
+	physics = made.physics.emplace_back(std::make_unique<physics::Vehicle>(fVel / 3.6, Type_Name, Name, 0)).get();
+	physics->Dim.L = 4.0;
+	Track->AddDynamicObject(this);
+	vPosition = place_on(*Track, fDist);
+	if (Type_Name == "broken")
+	{
+		return 0.0;
+	}
+	if (Type_Name == "smoky")
+	{
+		mdModel = made.models.emplace_back(std::make_unique<TModel3d>()).get();
+		mdModel->find_smoke_sources();
+	}
+	if (Type_Name != "driverless")
+	{
+		Mechanik = made.drivers.emplace_back(std::make_unique<TController>(true, this, false, true)).get();
+	}
+	return physics->Dim.L;
+}
+
+void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
+{
+	test::note(std::format("{} placed on {} at {}{}", name(), test::name_of(Track), test::number(fDist), Reversed ? ", turned" : ""));
+	Track->AddDynamicObject(this);
+	vPosition = place_on(*Track, fDist);
+}
+
+TSubModel::~TSubModel() = default;
+TModel3d::~TModel3d() = default;
+nameoffset_sequence const &TModel3d::find_smoke_sources()
+{
+	m_smokesources = {{"exhaust", {0.5f, 3.f, 1.f}}, {"fan", {0.f, 3.5f, 0.f}}};
+	return m_smokesources;
 }
 
 // the parts of the vehicles, which do nothing here
@@ -70,6 +143,11 @@ TController::TController(bool const, TDynamicObject *NewControll, bool const, bo
 	iDirection = direction_of_next_driver();
 }
 TController::~TController() = default;
+bool TController::PutCommand(std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason)
+{
+	test::note(std::format("driver of {} told {} {} {}{}", pVehicle->name(), NewCommand, NewValue1, NewValue2, NewLocation != nullptr ? " somewhere" : ""));
+	return true;
+}
 Mtable::TTrainParameters::TTrainParameters(std::string const &) {}
 
 // the vehicles of a test ---------------------------------------------------------------------------------------------------
@@ -120,4 +198,9 @@ void test::uncouple_all()
 void test::wish_way(Car const &Vehicle, int const Way)
 {
 	wishes()[&Vehicle.object()] = Way;
+}
+
+void test::release_made_vehicles()
+{
+	made_vehicles() = {};
 }
