@@ -132,82 +132,91 @@ void adjoining_curve(editor_track::snap_target const &End, bool const Atend, boo
 
 } // namespace
 
-void editor_mode::update_build_tools()
+// how long the steps of a preview of a line took, ms
+struct editor_mode::lay_watch
 {
-	glm::dvec3 const ground{cursor_ground()};
-	auto const &io{ImGui::GetIO()};
-	glm::vec2 const cursor{io.MousePos.x, io.MousePos.y};
-	m_straights.detour_mouse = ground;
-	auto const joining = [&](editor_track::snap_target const &Target) {
-		if (Target.track == m_join_track && Target.point == m_join_point)
-			return;
-		m_join_track = Target.track;
-		m_join_point = Target.point;
-		m_join_radius = 0.0;
-		m_join_variant = 0;
-	};
-	bool const pointing{m_cursor_override.has_value() || ImGui::IsMousePosValid()};
-	if (m_extend.active)
+	double oncursor{0.0};
+	double snapping{0.0};
+	double bedding{0.0};
+	double planning{0.0};
+	std::chrono::steady_clock::time_point stamp{std::chrono::steady_clock::now()};
+
+	double lap()
 	{
-		if (pointing)
-			m_extend.mouse = cursor_terrain(m_extend.point.y);
-		m_extend.snap = m_extend.track != nullptr ? snap_free_end(m_extend.mouse, cursor, m_extend.track, m_extend.track->iCategoryFlag & 15, {m_extend.track}) : editor_track::snap_target{};
-		if (m_extend.snap.track == nullptr)
-			m_extend.mouse.y = EditorSettings.heights() == editorSettings::lay_heights::level ? m_extend.point.y : bed_height(m_extend.mouse, plan_of(m_extend.mouse - m_extend.point), m_extend.track);
-		joining(m_extend.snap);
-	}
-	if (m_switch.placing)
-	{
-		m_switch.mouse = cursor_level(m_switch.point.y);
-		recognise_connection();
-		// a switch with no track takes the direction of its main track once the drag is long enough, dragged sideways after that it
-		// takes the side; back by its start the direction is free again
-		if (auto &tool{m_switch}; tool.free && tool.free_end.track == nullptr)
-		{
-			auto const offset{plan_of(tool.mouse - tool.point)};
-			if (glm::length(offset) < kFreeSwitchRelease)
-				tool.free_heading.reset();
-			else if (false == tool.free_heading.has_value() && glm::length(offset) >= kFreeSwitchLock)
-				tool.free_heading = glm::normalize(offset);
-		}
-	}
-	auto &lay{m_lay};
-	lay.preview.clear();
-	lay.preview_error.clear();
-	lay.preview_length = 0.0;
-	if (false == lay.active)
-		return;
-	// a slow preview tells in the log where the time went: the cursor on the ground, the snap, the height, the plan of the line
-	auto stamp{std::chrono::steady_clock::now()};
-	auto const lap = [&]() {
 		auto const now{std::chrono::steady_clock::now()};
 		auto const time{std::chrono::duration<double, std::milli>(now - stamp).count()};
 		stamp = now;
 		return time;
-	};
+	}
+};
+
+// another free end to join: the radius and the shape of the join chosen for the one before let go
+void editor_mode::join_target(editor_track::snap_target const &Target)
+{
+	if (Target.track == m_join_track && Target.point == m_join_point)
+		return;
+	m_join_track = Target.track;
+	m_join_point = Target.point;
+	m_join_radius = 0.0;
+	m_join_variant = 0;
+}
+
+void editor_mode::update_extend_tool(glm::vec2 const &cursor, bool const pointing)
+{
+	if (pointing)
+		m_extend.mouse = cursor_terrain(m_extend.point.y);
+	m_extend.snap = m_extend.track != nullptr ? snap_free_end(m_extend.mouse, cursor, m_extend.track, m_extend.track->iCategoryFlag & 15, {m_extend.track}) : editor_track::snap_target{};
+	if (m_extend.snap.track == nullptr)
+		m_extend.mouse.y = EditorSettings.heights() == editorSettings::lay_heights::level ? m_extend.point.y : bed_height(m_extend.mouse, plan_of(m_extend.mouse - m_extend.point), m_extend.track);
+	join_target(m_extend.snap);
+}
+
+void editor_mode::update_switch_tool()
+{
+	m_switch.mouse = cursor_level(m_switch.point.y);
+	recognise_connection();
+	// a switch with no track takes the direction of its main track once the drag is long enough, dragged sideways after that it
+	// takes the side; back by its start the direction is free again
+	if (auto &tool{m_switch}; tool.free && tool.free_end.track == nullptr)
+	{
+		auto const offset{plan_of(tool.mouse - tool.point)};
+		if (glm::length(offset) < kFreeSwitchRelease)
+			tool.free_heading.reset();
+		else if (false == tool.free_heading.has_value() && glm::length(offset) >= kFreeSwitchLock)
+			tool.free_heading = glm::normalize(offset);
+	}
+}
+
+// the cursor of the laying: on the ground, turned by Alt, on a free end or on the height the track goes at
+void editor_mode::update_lay_cursor(glm::dvec3 const &ground, glm::vec2 const &cursor, bool const pointing, lay_watch &watch)
+{
+	auto &lay{m_lay};
 	// geometric ray, same as extend: Mouse_Position() is a delayed depth pick and lags the cursor
-	double const height{false == lay.points.empty() ? lay.points.back().y : lay.start.track != nullptr ? lay.start.position.y : ground.y};
+	double height{ground.y};
+	if (false == lay.points.empty())
+		height = lay.points.back().y;
+	else if (lay.start.track != nullptr)
+		height = lay.start.position.y;
 	if (pointing)
 		lay.mouse = typed_lay(cursor_terrain(height));
-	auto const oncursor{lap()};
+	watch.oncursor = watch.lap();
 	lay.skew.clear();
 	if (pointing && ImGui::GetIO().KeyAlt && m_typed.empty() && false == lay.points.empty())
 		lay.mouse = lay_angle_snap(lay.mouse, lay.skew);
 	lay.mouse_snap = m_typed.empty() ? snap_free_end(lay.mouse, cursor, nullptr, kRailCategory, {}) : editor_track::find_free_end(nullptr, kRailCategory, lay.mouse, kLaySnapRadius, {});
-	auto const snapping{lap()};
+	watch.snapping = watch.lap();
 	if (lay.mouse_snap.track == nullptr)
 		lay.mouse = lay_bed(lay.mouse);
-	auto const bedding{lap()};
+	watch.bedding = watch.lap();
 	if (false == m_extend.active)
-		joining(lay.points.empty() ? editor_track::snap_target{} : lay.mouse_snap);
+		join_target(lay.points.empty() ? editor_track::snap_target{} : lay.mouse_snap);
 	lay_trim();
-	lay.plan = {};
-	if (lay.points.empty())
-	{
-		lay.shown.reset();
-		lay.settling.reset();
-		return;
-	}
+}
+
+// the cursor the line is worked out for, and the line shown meanwhile, let go where they're no longer of the points clicked
+void editor_mode::settle_lay_cursor()
+{
+	auto &lay{m_lay};
 	// the line worked out last stays shown as long as the points clicked go on from its ones; one through a point taken back doesn't
 	if (lay.shown.has_value() && (lay.shown->points.size() > lay.points.size() || false == std::equal(lay.shown->points.begin(), lay.shown->points.end(), lay.points.begin())))
 		lay.shown.reset();
@@ -218,6 +227,28 @@ void editor_mode::update_build_tools()
 		lay.settling.reset();
 	if (false == lay.settling.has_value())
 		lay.settling = lay_tool::settling_cursor{lay.mouse, lay.mouse_snap, lay.points, lay.modes, lay.mode, m_track_edits};
+}
+
+// a slow preview tells in the log where the time went: the cursor on the ground, the snap, the height, the plan of the line
+void editor_mode::log_slow_lay(std::vector<lay_mode> const &modes, bool const joined, lay_watch const &watch) const
+{
+	auto const &lay{m_lay};
+	if (watch.oncursor + watch.snapping + watch.bedding + watch.planning > 30.0)
+	{
+		std::string kinds;
+		for (auto const mode : modes)
+			kinds += mode == lay_mode::curve ? 'c' : 's';
+		WriteLog(format("Editor: slow lay preview: cursor on the ground %.0f ms, snap %.0f ms, height %.0f ms, plan %.0f ms; points %s, from a free end %d, to one %d, %zu pieces, L %.0f m%s", watch.oncursor, watch.snapping, watch.bedding,
+		                watch.planning, kinds.c_str(), lay.start.track != nullptr ? 1 : 0, joined ? 1 : 0, lay.preview.size(), lay.preview_length,
+		                lay.preview_error.empty() ? "" : (", " + lay.preview_error).c_str()),
+		         logtype::generic);
+	}
+}
+
+// the line through the points clicked and the cursor, or the one worked out last while its fits are done
+void editor_mode::update_lay_line(lay_watch &watch)
+{
+	auto &lay{m_lay};
 	auto const &mouse{lay.settling->mouse};
 	// the cursor is the next point, in the mode it would be clicked in
 	auto points{lay.points};
@@ -257,17 +288,38 @@ void editor_mode::update_build_tools()
 		m_eased_last = shown.eased;
 		m_join_last = shown.join;
 	}
-	auto const planning{lap()};
-	if (oncursor + snapping + bedding + planning > 30.0)
+	watch.planning = watch.lap();
+	log_slow_lay(modes, end.track != nullptr, watch);
+}
+
+void editor_mode::update_build_tools()
+{
+	glm::dvec3 const ground{cursor_ground()};
+	auto const &io{ImGui::GetIO()};
+	glm::vec2 const cursor{io.MousePos.x, io.MousePos.y};
+	m_straights.detour_mouse = ground;
+	bool const pointing{m_cursor_override.has_value() || ImGui::IsMousePosValid()};
+	if (m_extend.active)
+		update_extend_tool(cursor, pointing);
+	if (m_switch.placing)
+		update_switch_tool();
+	auto &lay{m_lay};
+	lay.preview.clear();
+	lay.preview_error.clear();
+	lay.preview_length = 0.0;
+	if (false == lay.active)
+		return;
+	lay_watch watch;
+	update_lay_cursor(ground, cursor, pointing, watch);
+	lay.plan = {};
+	if (lay.points.empty())
 	{
-		std::string kinds;
-		for (auto const mode : modes)
-			kinds += mode == lay_mode::curve ? 'c' : 's';
-		WriteLog(format("Editor: slow lay preview: cursor on the ground %.0f ms, snap %.0f ms, height %.0f ms, plan %.0f ms; points %s, from a free end %d, to one %d, %zu pieces, L %.0f m%s", oncursor, snapping, bedding,
-		                planning, kinds.c_str(), lay.start.track != nullptr ? 1 : 0, end.track != nullptr ? 1 : 0, lay.preview.size(), lay.preview_length,
-		                lay.preview_error.empty() ? "" : (", " + lay.preview_error).c_str()),
-		         logtype::generic);
+		lay.shown.reset();
+		lay.settling.reset();
+		return;
 	}
+	settle_lay_cursor();
+	update_lay_line(watch);
 }
 
 bool editor_mode::free_end(TTrack &Track, int const Path, bool const Atend, extend_tool &Tool)
