@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -439,7 +440,7 @@ class srk_tool final : public editor_tool
 	static std::vector<std::string> names_held(std::vector<station::circuit> const &circuits, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken);
 	static void name_track(std::string &name, std::string number, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken);
 	static void put_in_circuit(std::vector<TTrack *> const &tracks, std::string const &name, std::unordered_set<TTrack const *> &captured, std::vector<std::pair<TTrack *, editor_track::state>> &before);
-	std::size_t name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> const &created) const;
+	std::size_t name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::span<TTrack *const> const created) const;
 	// the track circuits as the tracks have them, for the schematic
 	void survey();
 	// parts of survey(): the circuits by their paths, their marks, the joints between them

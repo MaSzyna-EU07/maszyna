@@ -3230,7 +3230,7 @@ void srk_tool::put_in_circuit(std::vector<TTrack *> const &tracks, std::string c
 }
 
 // the circuits of the station as cut
-std::size_t srk_tool::name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::vector<TTrack *> const &created) const
+std::size_t srk_tool::name_circuits(std::vector<station::unit> const &units, std::vector<glm::dvec3> const &points, std::string const &code, std::vector<std::pair<TTrack *, editor_track::state>> &before, std::span<TTrack *const> const created) const
 {
 	std::size_t count{0};
 	if (auto const found{station::find(*m_anchor)})
