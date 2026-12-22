@@ -434,7 +434,7 @@ applyIndependentBrake( CueContext const &cue, float ) {
 float
 appliedIndependentBrakePosition( CueContext const &cue, float ) {
 
-    return static_cast<float>( ( LocalBrakePosNo - ( cue.occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo );
+    return static_cast<float>( LocalBrakePosNo - ( cue.occupied->EIMCtrlEmergency() ? 1 : 0 ) ) / LocalBrakePosNo;
 }
 
 // doors

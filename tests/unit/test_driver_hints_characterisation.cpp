@@ -1033,3 +1033,19 @@ TEST_CASE("driver hints: a lower force is waited for until it is lower by 5%") {
 	REQUIRE(panel.waiting() == 1);
 	CHECK(panel.parameterWaiting() == 0.f);
 }
+
+TEST_CASE("driver hints: the independent brake is waited for with an emergency position of the controller too") {
+	settingsKept const settings;
+	bench panel{trainSetups().back()};
+	auto &cab{*panel.object(0)->physics};
+	REQUIRE(cab.EIMCtrlEmergency());
+	panel.base(true);
+	panel.cue(driver_hint::independentbrakeapply, 0.f);
+	REQUIRE(panel.waiting() == 1);
+	cab.brakes.SetIndependentPosition(0.8);
+	panel.update();
+	CHECK(panel.waiting() == 1);
+	cab.brakes.SetIndependentPosition(0.9); // where the ai puts it
+	panel.update();
+	CHECK(panel.waiting() == 0);
+}
