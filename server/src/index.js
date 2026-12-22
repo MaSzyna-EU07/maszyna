@@ -1,25 +1,45 @@
+import fs from 'node:fs';
 import { AccountStore } from './accounts.js';
 import { AdminStore } from './admins.js';
 import { RoomManager } from './rooms.js';
 import { createWsServer } from './wsServer.js';
 import { createAdminServer } from './adminServer.js';
+import { ensureAssetDirs } from './assets.js';
 
 const WS_PORT = Number(process.env.WS_PORT || 42400);
+const WS_HOST = process.env.WS_HOST || '0.0.0.0';
 const ADMIN_PORT = Number(process.env.ADMIN_PORT || 5000);
+const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
 
+let tlsOptions = null;
+if (process.env.TLS_CERT && process.env.TLS_KEY) {
+  tlsOptions = {
+    cert: fs.readFileSync(process.env.TLS_CERT),
+    key: fs.readFileSync(process.env.TLS_KEY),
+  };
+} else {
+  console.warn('[srv] TLS_CERT / TLS_KEY not set — running without TLS (use a reverse proxy or set TLS_CERT & TLS_KEY for production).');
+}
+
+ensureAssetDirs();
 const startedAt = Date.now();
 const accounts = new AccountStore();
 const admins = new AdminStore();
+await admins.ensureInitialAdmin();
 const rooms = new RoomManager();
 
 const wss = createWsServer({
   port: WS_PORT,
+  host: WS_HOST,
+  tlsOptions,
   accounts,
   rooms,
 });
 
 const adminServer = createAdminServer({
   port: ADMIN_PORT,
+  host: ADMIN_HOST,
+  tlsOptions,
   wsPort: WS_PORT,
   accounts,
   admins,

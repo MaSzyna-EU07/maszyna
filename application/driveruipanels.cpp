@@ -225,7 +225,7 @@ drivingaid_panel::render_contents() {
 
     ImGui::SameLine();
 
-    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && !Global.multiplayer.enabled && (false == Global.RealisticControlMode || DebugModeFlag)) {
+    if (auto const *driver = (simulation::Train && simulation::Train->Dynamic()) ? simulation::Train->Dynamic()->Mechanik : nullptr; driver && !network::mp_client::instance().is_passenger() && (false == Global.RealisticControlMode || DebugModeFlag)) {
         bool autopilot = driver->AIControllFlag();
         if (ImGui::Checkbox(STR_C("autopilot"), &autopilot)) {
             command_relay commandrelay;

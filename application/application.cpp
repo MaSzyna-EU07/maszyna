@@ -1724,11 +1724,52 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 		{
 			if (i + 1 >= Argc)
 			{
-				std::cerr << "--host requires a server IP or domain" << std::endl;
+				std::cerr << "--host requires a server IP, domain, or ws:// / wss:// URL" << std::endl;
 				return -1;
 			}
-			Global.multiplayer.host = Argv[++i];
+			std::string raw_host = Argv[++i];
+			bool scheme_explicit = false;
+			if (raw_host.rfind("wss://", 0) == 0)
+			{
+				Global.multiplayer.use_tls = true;
+				scheme_explicit = true;
+				raw_host.erase(0, 6);
+			}
+			else if (raw_host.rfind("ws://", 0) == 0)
+			{
+				Global.multiplayer.use_tls = false;
+				scheme_explicit = true;
+				raw_host.erase(0, 5);
+			}
+			auto const slash_pos = raw_host.find('/');
+			if (slash_pos != std::string::npos)
+			{
+				raw_host.resize(slash_pos);
+			}
+			auto const colon_pos = raw_host.rfind(':');
+			if (colon_pos != std::string::npos && raw_host.find(']') == std::string::npos)
+			{
+				try
+				{
+					int const parsedport{std::stoi(raw_host.substr(colon_pos + 1))};
+					if (parsedport >= 1 && parsedport <= 65535)
+					{
+						Global.multiplayer.port = static_cast<uint16_t>(parsedport);
+						raw_host.resize(colon_pos);
+					}
+				}
+				catch (...) {}
+			}
+			if (!scheme_explicit && (raw_host == "127.0.0.1" || raw_host == "localhost" || raw_host == "::1"))
+			{
+				Global.multiplayer.use_tls = false;
+			}
+			Global.multiplayer.host = std::move(raw_host);
 			Global.multiplayer.enabled = !Global.multiplayer.host.empty();
+		}
+		else if (token == "--insecure-ws")
+		{
+			Global.multiplayer.use_tls = false;
 		}
 		else if (token == "--port")
 		{
@@ -1762,14 +1803,14 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			}
 			Global.multiplayer.login = Argv[++i];
 		}
-		else if (token == "--pass")
+		else if (token == "--pass-file")
 		{
 			if (i + 1 >= Argc)
 			{
-				std::cerr << "--pass requires a password" << std::endl;
+				std::cerr << "--pass-file requires a file path" << std::endl;
 				return -1;
 			}
-			Global.multiplayer.password = Argv[++i];
+			Global.multiplayer.pass_file = Argv[++i];
 		}
 		else
 		{
@@ -1779,7 +1820,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			          << " [-edit [sceneryfilepath]]"
 			          << " [-seed number|word]"
 			          << " [-ini settingsfile]"
-			          << " [--host ip_or_domain [--port port] --login \"nick\" --pass \"password\"]"
+			          << " [--host wss://host[:port] [--port port] --login \"nick\" [--pass-file path] [--insecure-ws]]"
 			          << " [-crashtest av|cpp|abort|stack|fastfail [startup|afterload]]"
 			          << " [--test [--test-timeout seconds] [--test-wall-timeout seconds] [--test-no-assets]]"
 			          << " [--load-snapshot file [--load-snapshot-force]] [--snapshot-at seconds file]"
@@ -1790,9 +1831,29 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	}
 	if (Global.multiplayer.enabled)
 	{
-		if (Global.multiplayer.login.empty() || Global.multiplayer.password.empty())
+		if (!Global.multiplayer.pass_file.empty())
 		{
-			std::cerr << "--host requires both --login \"nick\" and --pass \"password\"" << std::endl;
+			std::ifstream pf(Global.multiplayer.pass_file);
+			if (!pf)
+			{
+				std::cerr << "cannot open --pass-file: " << Global.multiplayer.pass_file << std::endl;
+				return -1;
+			}
+			std::string line;
+			std::getline(pf, line);
+			while (!line.empty() && (line.back() == '\r' || line.back() == '\n'))
+			{
+				line.pop_back();
+			}
+			Global.multiplayer.password = std::move(line);
+		}
+		else if (char const *env_pass = std::getenv("EU07_MP_PASS"); env_pass != nullptr && env_pass[0] != '\0')
+		{
+			Global.multiplayer.password = env_pass;
+		}
+		if (Global.multiplayer.login.empty())
+		{
+			std::cerr << "--host requires --login \"nick\" (password can be given via --pass-file, EU07_MP_PASS, or in-game)" << std::endl;
 			return -1;
 		}
 	}

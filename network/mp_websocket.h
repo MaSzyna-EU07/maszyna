@@ -27,6 +27,9 @@ struct ws_event
 	uint16_t close_code{0};
 };
 
+std::string compute_ws_accept_key(std::string_view client_key);
+bool verify_ws_handshake_response(std::string_view response_header, std::string_view expected_accept);
+
 class mp_websocket
 {
 public:
@@ -36,7 +39,7 @@ public:
 	mp_websocket(mp_websocket const &) = delete;
 	mp_websocket &operator=(mp_websocket const &) = delete;
 
-	void connect(std::string host, uint16_t port);
+	void connect(std::string host, uint16_t port, bool use_tls = true);
 	void disconnect();
 	void send_text(std::string text);
 	std::vector<ws_event> poll_events();

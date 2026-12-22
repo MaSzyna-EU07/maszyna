@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/components/airsupply.h"
 #include "physics/components/devices.h"
 #include "physics/components/pantographs.h"
+#include "physics/components/remotestate.h"
 #include "physics/components/maincircuit.h"
 #include "physics/components/lowvoltage.h"
 #include "physics/components/dieselgovernor.h"
@@ -2014,7 +2015,8 @@ class Vehicle
 	void SnapshotLoad(simulation::snapshot::record const &Entry);
 
 	// the vehicle of another player of a multiplayer session, whose physics doesn't run here (physics/components/remote.cpp):
-	// the low voltage and the air its horns and pantographs need are kept up
+	// it moves and works as its player sent, the low voltage and the air its horns and pantographs need are kept up
+	void FollowRemote(RemoteState const &State);
 	void KeepRemoteSupplied();
 
   private:

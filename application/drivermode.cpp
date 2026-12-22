@@ -512,7 +512,9 @@ void driver_mode::enter()
 	set_picking(!Global.captureonstart);
 
 	m_editorpending = Global.editor_session;
-	network::mp_client::instance().start();
+	if (!network::mp_client::instance().is_active()) {
+		network::mp_client::instance().start();
+	}
 }
 
 // maintenance method, called when the mode is deactivated
@@ -1260,12 +1262,12 @@ void driver_mode::OnKeyDown(int cKey)
 			// only available in free fly mode
 			break;
 
-		TDynamicObject const *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
+		TDynamicObject *dynamic = std::get<TDynamicObject *>(simulation::Region->find_vehicle(Global.pCamera.Pos, 50, false, false));
 		if (dynamic)
 		{
 			auto &mp = network::mp_client::instance();
 			bool const remote_driven = mp.is_active() && mp.is_vehicle_driven_by_remote(dynamic);
-			bool const no_cab = (dynamic->MoverParameters == nullptr || !dynamic->MoverParameters->HasDriverCab());
+			bool const no_cab = (dynamic->physics == nullptr || !dynamic->physics->HasDriverCab());
 			if (mp.is_active() && (remote_driven || no_cab))
 			{
 				mp.set_passenger_mode(true, dynamic);

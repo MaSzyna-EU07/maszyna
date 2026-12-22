@@ -1292,3 +1292,13 @@ sound_source::sound( sound_handle const Sound ) const {
 
     return (Sound & sound_id::chunk) == sound_id::chunk ? m_soundchunks[Sound ^ sound_id::chunk].first : m_sounds[Sound];
 }
+
+std::string
+sound_source::primary_sound_file() const {
+
+    auto const buf = m_sounds[ sound_id::main ].buffer;
+    if( buf == null_handle ) {
+        return {};
+    }
+    return audio::renderer.buffer( buf ).name;
+}

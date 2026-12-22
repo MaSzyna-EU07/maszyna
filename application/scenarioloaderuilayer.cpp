@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "application/scenarioloaderuilayer.h"
+#include "network/mp_client.h"
 
 #include "utilities/Globals.h"
 #include "rendering/renderer.h"
@@ -296,6 +297,28 @@ void scenarioloader_ui::render_()
 	draw_list->AddRectFilled(p1, p2, ImColor(40, 210, 60, 255));
 	ImGui::PopFont();
 	ImGui::End();
+
+	auto &mp = network::mp_client::instance();
+	if (mp.needs_password())
+	{
+		ImGui::SetNextWindowSize(ImVec2(380, 140), ImGuiCond_Appearing);
+		if (ImGui::Begin("Logowanie Multiplayer###mp_loader_pass", nullptr, ImGuiWindowFlags_NoCollapse))
+		{
+			ImGui::Text("Podaj haslo dla konta: %s", Global.multiplayer.login.c_str());
+			ImGui::SetNextItemWidth(-1.0f);
+			bool const enter = ImGui::InputText(
+			    "##mp_loader_pass_input",
+			    m_mp_password_input.data(),
+			    m_mp_password_input.size(),
+			    ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
+			if ((enter || ImGui::Button("Polacz")) && m_mp_password_input[0] != '\0')
+			{
+				mp.submit_password(std::string(m_mp_password_input.data()));
+				std::ranges::fill(m_mp_password_input, '\0');
+			}
+		}
+		ImGui::End();
+	}
 }
 
 // the notice centred at the top of the screen on a dark plate, so it reads on any background. the bottom of the screen

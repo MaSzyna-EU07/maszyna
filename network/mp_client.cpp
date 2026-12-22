@@ -1,12 +1,17 @@
 #include "stdafx.h"
 #include "network/mp_client.h"
+#include "network/mp_asset_cache.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <limits>
 #include <ranges>
+#include <thread>
 #include <nlohmann/json.hpp>
 #include "scene/scene.h"
 #include "simulation/simulation.h"
@@ -17,6 +22,7 @@
 #include "vehicle/Driver.h"
 #include "vehicle/DynObj.h"
 #include "vehicle/Train.h"
+#include "physics/vehicle.h"
 #include "world/Track.h"
 
 namespace network
@@ -29,107 +35,68 @@ constexpr double SEND_INTERVAL = 0.05; // 20 Hz
 constexpr double PING_INTERVAL = 10.0;
 constexpr double RECONNECT_INTERVAL = 5.0;
 
-glm::dvec3 parse_dvec3(nlohmann::json const &arr, glm::dvec3 const &fallback)
+std::string dump_json_safe(nlohmann::json const &j)
 {
-	if (!arr.is_array() || arr.size() < 3)
-	{
-		return fallback;
-	}
-	return glm::dvec3(
-	    arr[0].is_number() ? arr[0].get<double>() : fallback.x,
-	    arr[1].is_number() ? arr[1].get<double>() : fallback.y,
-	    arr[2].is_number() ? arr[2].get<double>() : fallback.z);
+	return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
 }
 
-std::vector<remote_vehicle_desc> parse_consist_json(nlohmann::json const &arr)
+bool vehicle_assets_exist(std::string_view basedir, std::string_view type_name)
 {
-	std::vector<remote_vehicle_desc> out;
-	if (!arr.is_array())
+	if (!is_safe_relative_path(basedir) || !is_safe_relative_path(type_name))
 	{
-		return out;
+		return false;
 	}
-	for (auto const &item : arr)
+	std::string const rel_fiz = std::format("dynamic/{}/{}.fiz", basedir, type_name);
+	std::string const rel_mmd = std::format("dynamic/{}/{}.mmd", basedir, type_name);
+	if (mp_asset_cache::instance().has(rel_fiz) || mp_asset_cache::instance().has(rel_mmd))
 	{
-		if (!item.is_object())
-		{
-			continue;
-		}
-		remote_vehicle_desc desc;
-		desc.name = item.value("name", std::string{});
-		desc.basedir = item.value("basedir", std::string{});
-		desc.skin = item.value("skin", std::string{});
-		desc.type_name = item.value("typename", std::string{});
-		desc.reversed = item.value("reversed", false);
-		desc.length = item.value("length", 0.0);
-		if (!desc.basedir.empty() && !desc.type_name.empty())
-		{
-			out.push_back(std::move(desc));
-		}
+		return true;
 	}
-	return out;
+	std::error_code ec;
+	std::filesystem::path const disk_fiz = std::filesystem::path(paths::dynamic) / std::string(basedir) / (std::string(type_name) + ".fiz");
+	std::filesystem::path const disk_mmd = std::filesystem::path(paths::dynamic) / std::string(basedir) / (std::string(type_name) + ".mmd");
+	return std::filesystem::exists(disk_fiz, ec) || std::filesystem::exists(disk_mmd, ec);
 }
 
-std::vector<remote_vehicle_state> parse_states_json(nlohmann::json const &arr)
+bool sound_file_exists(std::string_view snd)
 {
-	std::vector<remote_vehicle_state> out;
-	if (!arr.is_array())
+	if (!is_safe_relative_path(snd))
 	{
-		return out;
+		return false;
 	}
-	for (auto const &item : arr)
+	std::string const rel = std::format("sounds/{}", snd);
+	if (mp_asset_cache::instance().has(rel))
 	{
-		if (!item.is_object())
-		{
-			continue;
-		}
-		remote_vehicle_state st;
-		if (item.contains("pos")) st.pos = parse_dvec3(item["pos"], st.pos);
-		if (item.contains("front")) st.front = parse_dvec3(item["front"], st.front);
-		if (item.contains("up")) st.up = parse_dvec3(item["up"], st.up);
-		if (item.contains("left")) st.left = parse_dvec3(item["left"], st.left);
-		st.vel = item.value("vel", 0.0);
-		st.pant_front = item.value("pant_front", false);
-		st.pant_rear = item.value("pant_rear", false);
-		st.lights_front = item.value("lights_front", 0);
-		st.lights_rear = item.value("lights_rear", 0);
-		st.high_beam = item.value("high_beam", false);
-		st.dim_headlights = item.value("dim_headlights", false);
-		st.headlights_a_off = item.value("headlights_a_off", false);
-		st.headlights_b_off = item.value("headlights_b_off", false);
-		st.cab_active = item.value("cab_active", 0);
-		st.interior_light = item.value("interior_light", 0.0f);
-		st.compartment_lights = item.value("compartment_lights", false);
-		st.door_left = item.value("door_left", 0.0f);
-		st.door_right = item.value("door_right", 0.0f);
-		st.door_left_opening = item.value("door_left_opening", false);
-		st.door_left_closing = item.value("door_left_closing", false);
-		st.door_right_opening = item.value("door_right_opening", false);
-		st.door_right_closing = item.value("door_right_closing", false);
-		st.door_locked = item.value("door_locked", false);
-		st.horn = item.value("horn", 0);
-		st.converter = item.value("converter", false);
-		st.compressor = item.value("compressor", false);
-		st.pant_comp = item.value("pant_comp", false);
-		st.br_vent = item.value("br_vent", false);
-		out.push_back(st);
+		return true;
 	}
-	return out;
-}
-
-TTrack *find_any_valid_track()
-{
-	for (TTrack *track : simulation::Paths.sequence())
+	std::error_code ec;
+	std::filesystem::path const base = std::filesystem::path(paths::sounds) / std::string(snd);
+	if (std::filesystem::exists(base, ec))
 	{
-		if (track != nullptr)
+		return true;
+	}
+	if (!base.has_extension())
+	{
+		static constexpr std::array<char const *, 3> exts{".wav", ".ogg", ".flac"};
+		for (char const *ext : exts)
 		{
-			return track;
+			std::filesystem::path p = base;
+			p.replace_extension(ext);
+			if (std::filesystem::exists(p, ec))
+			{
+				return true;
+			}
 		}
 	}
-	return nullptr;
+	return false;
 }
 
 TTrack *find_nearest_track(glm::dvec3 const &pos)
 {
+	if (!is_finite_vec3(pos))
+	{
+		return nullptr;
+	}
 	if (simulation::Region != nullptr && simulation::Region->point_inside(pos))
 	{
 		auto &cell = simulation::Region->section(pos).cell(pos);
@@ -176,7 +143,7 @@ TTrack *find_nearest_track(glm::dvec3 const &pos)
 
 void attach_vehicle_to_track(TDynamicObject *v, glm::dvec3 const &pos)
 {
-	if (!v)
+	if (!v || !is_finite_vec3(pos))
 	{
 		return;
 	}
@@ -187,34 +154,7 @@ void attach_vehicle_to_track(TDynamicObject *v, glm::dvec3 const &pos)
 		{
 			return;
 		}
-		TTrack *best = nullptr;
-		double best_d2 = std::numeric_limits<double>::max();
-		for (TTrack *t : cell.m_paths)
-		{
-			if (!t || (t->iCategoryFlag & 0x100) != 0)
-			{
-				continue;
-			}
-			glm::dvec3 const diff = t->location() - pos;
-			double const d2 = glm::dot(diff, diff);
-			if (d2 < best_d2)
-			{
-				best_d2 = d2;
-				best = t;
-			}
-		}
-		if (best != nullptr && best != v->MyTrack)
-		{
-			if (v->MyTrack != nullptr && v->MyTrack->CheckDynamicObject(v))
-			{
-				v->MyTrack->RemoveDynamicObject(v);
-			}
-			v->MyTrack = nullptr;
-			best->AddDynamicObject(v);
-			return;
-		}
 	}
-
 	if (v->MyTrack != nullptr)
 	{
 		glm::dvec3 const diff = v->MyTrack->location() - pos;
@@ -228,12 +168,39 @@ void attach_vehicle_to_track(TDynamicObject *v, glm::dvec3 const &pos)
 	{
 		return;
 	}
-	if (v->MyTrack != nullptr && v->MyTrack->CheckDynamicObject(v))
+	v->update_remote_track(target);
+}
+
+remote_vehicle_state const *find_state_for_vehicle(
+    std::vector<remote_vehicle_state> const &states,
+    std::string_view veh_name,
+    size_t fallback_idx)
+{
+	if (!veh_name.empty())
 	{
-		v->MyTrack->RemoveDynamicObject(v);
+		for (auto const &st : states)
+		{
+			if (st.name == veh_name)
+			{
+				return &st;
+			}
+		}
 	}
-	v->MyTrack = nullptr;
-	target->AddDynamicObject(v);
+	if (fallback_idx < states.size())
+	{
+		return &states[fallback_idx];
+	}
+	return nullptr;
+}
+
+void append_chat_entry(std::vector<chat_message> &log, chat_message cm, bool &scroll_flag)
+{
+	log.push_back(std::move(cm));
+	if (log.size() > 200)
+	{
+		log.erase(log.begin());
+	}
+	scroll_flag = true;
 }
 
 } // namespace
@@ -255,7 +222,13 @@ void mp_client::start()
 	{
 		return;
 	}
+	if (Global.iMultiplayer != 0)
+	{
+		ErrorLog("Multiplayer: legacy lockstep network (network.server/network.client) is active; disabling mp_client to avoid conflict.");
+		return;
+	}
 	stop();
+	m_thread = std::this_thread::get_id();
 	m_running = true;
 	m_authenticated = false;
 	m_rejected = false;
@@ -268,15 +241,52 @@ void mp_client::start()
 	m_dispatcher_count = 0;
 	m_role = "driver";
 	m_chat_messages.clear();
+	m_pending_chunks.clear();
 	m_reconnect_timer = 0.0;
 	m_send_timer = 0.0;
 	m_ping_timer = 0.0;
 	m_last_consist_ptrs.clear();
-	m_status_text = std::format("Laczenie z {}:{}...", Global.multiplayer.host, Global.multiplayer.port);
+	mp_asset_cache::instance().set_fetch_callback([this](std::string_view p) {
+		return fetch_asset_blocking(p);
+	});
 
-	WriteLog(std::format("Multiplayer: connecting to {}:{} as \"{}\" on scenery \"{}\"",
-	    Global.multiplayer.host, Global.multiplayer.port, Global.multiplayer.login, Global.SceneryFile));
-	m_ws.connect(Global.multiplayer.host, Global.multiplayer.port);
+	if (Global.multiplayer.password.empty())
+	{
+		m_waiting_password = true;
+		m_status_text = "Wymagane haslo...";
+		WriteLog("Multiplayer: waiting for in-game password entry");
+		return;
+	}
+	m_waiting_password = false;
+	connect_ws();
+}
+
+void mp_client::connect_ws()
+{
+	m_status_text = std::format("Laczenie z {}:{}...", Global.multiplayer.host, Global.multiplayer.port);
+	WriteLog(std::format("Multiplayer: connecting to {}://{}:{} as \"{}\" on scenery \"{}\"",
+	    Global.multiplayer.use_tls ? "wss" : "ws",
+	    Global.multiplayer.host,
+	    Global.multiplayer.port,
+	    ensure_utf8(Global.multiplayer.login),
+	    ensure_utf8(Global.SceneryFile)));
+	m_ws.connect(Global.multiplayer.host, Global.multiplayer.port, Global.multiplayer.use_tls);
+}
+
+void mp_client::submit_password(std::string password)
+{
+	Global.multiplayer.password = std::move(password);
+	m_waiting_password = false;
+	m_rejected = false;
+	if (m_running && !m_ws.is_connected())
+	{
+		connect_ws();
+	}
+}
+
+bool mp_client::needs_password() const noexcept
+{
+	return m_running && m_waiting_password;
 }
 
 void mp_client::stop()
@@ -286,14 +296,20 @@ void mp_client::stop()
 		despawn_remote_consist(rp);
 	}
 	m_remote_players.clear();
+	m_pending_chunks.clear();
+	mp_asset_cache::instance().clear();
 	m_ws.disconnect();
 	m_running = false;
 	m_authenticated = false;
+	m_waiting_password = false;
 	m_admin_stopped = false;
 	m_is_passenger = false;
 	m_passenger_vehicle = nullptr;
 	m_status_text = "Rozlaczono";
 	m_last_consist_ptrs.clear();
+	mp_asset_cache::instance().set_fetch_callback([this](std::string_view p) {
+		return fetch_asset_blocking(p);
+	});
 }
 
 void mp_client::update(double dt)
@@ -309,14 +325,14 @@ void mp_client::update(double dt)
 		handle_ws_event(ev);
 	}
 
-	if (!m_ws.is_connected() && !m_rejected)
+	if (!m_ws.is_connected() && !m_rejected && !m_waiting_password)
 	{
 		m_reconnect_timer += dt;
 		if (m_reconnect_timer >= RECONNECT_INTERVAL)
 		{
 			m_reconnect_timer = 0.0;
 			WriteLog("Multiplayer: reconnecting...");
-			m_ws.connect(Global.multiplayer.host, Global.multiplayer.port);
+			connect_ws();
 		}
 	}
 
@@ -335,7 +351,11 @@ void mp_client::update(double dt)
 		if (m_send_timer >= SEND_INTERVAL)
 		{
 			m_send_timer = 0.0;
-			send_local_consist_if_changed();
+			if (simulation::Train != nullptr && simulation::Train->Dynamic() != nullptr && simulation::Train->Dynamic()->Mechanik != nullptr)
+	{
+		simulation::Train->Dynamic()->Mechanik->TakeControl(false);
+	}
+	send_local_consist_if_changed();
 			send_local_state();
 		}
 
@@ -346,7 +366,7 @@ void mp_client::update(double dt)
 			auto const now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
 			    std::chrono::steady_clock::now().time_since_epoch()).count();
 			nlohmann::json ping_msg{{"type", "ping"}, {"t", now_ms}};
-			m_ws.send_text(ping_msg.dump());
+			m_ws.send_text(dump_json_safe(ping_msg));
 		}
 	}
 
@@ -368,7 +388,11 @@ void mp_client::handle_ws_event(ws_event const &ev)
 	else if (ev.kind == ws_event::kind_t::disconnected)
 	{
 		m_authenticated = false;
+		m_admin_stopped = false;
 		m_last_consist_ptrs.clear();
+	mp_asset_cache::instance().set_fetch_callback([this](std::string_view p) {
+		return fetch_asset_blocking(p);
+	});
 		for (auto &[id, rp] : m_remote_players)
 		{
 			despawn_remote_consist(rp);
@@ -391,126 +415,39 @@ void mp_client::handle_ws_event(ws_event const &ev)
 
 void mp_client::handle_json_message(std::string const &text)
 {
-	nlohmann::json msg;
-	try
-	{
-		msg = nlohmann::json::parse(text);
-	}
-	catch (...)
+	auto const parsed = parse_server_message(text);
+	if (!parsed.has_value())
 	{
 		return;
 	}
-	if (!msg.is_object() || !msg.contains("type") || !msg["type"].is_string())
+	mp_server_message const &msg = *parsed;
+
+	if (msg.type == "auth_ok")
 	{
-		return;
+		handle_auth_ok(msg);
 	}
-
-	std::string const type = msg["type"].get<std::string>();
-
-	if (type == "auth_ok")
-	{
-		m_authenticated = true;
-		m_muted = msg.value("muted", false);
-		m_role = msg.value("role", std::string{"driver"});
-		m_dispatcher_count = msg.value("dispatcherCount", 0);
-		m_need_track_map = msg.value("needTrackMap", false);
-		m_track_map_sent = false;
-		m_chat_messages.clear();
-		m_player_id = msg.value("playerId", std::string{});
-		m_status_text = std::format("Polaczono ({})", msg.value("scenery", Global.SceneryFile));
-
-		if (msg.contains("syncedEvents") && msg["syncedEvents"].is_array())
-		{
-			command_relay relay;
-			for (auto const &ev : msg["syncedEvents"])
-			{
-				if (ev.is_string())
-				{
-					std::string const ev_name = ev.get<std::string>();
-					relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &ev_name);
-				}
-			}
-		}
-		if (msg.contains("syncedLights") && msg["syncedLights"].is_object())
-		{
-			command_relay relay;
-			for (auto const &[model_name, indices] : msg["syncedLights"].items())
-			{
-				if (!indices.is_object()) continue;
-				for (auto const &[idx_str, lvl] : indices.items())
-				{
-					try
-					{
-						int const idx = std::stoi(idx_str);
-						float const level = lvl.get<float>();
-						relay.post(user_command::setlight, static_cast<double>(idx), level, GLFW_PRESS, 0, glm::vec3(0.0f), &model_name);
-					}
-					catch (...) {}
-				}
-			}
-		}
-		WriteLog(std::format("Multiplayer: authenticated as \"{}\" in scenery \"{}\"",
-		    msg.value("login", Global.multiplayer.login), msg.value("scenery", Global.SceneryFile)));
-
-		if (msg.contains("players") && msg["players"].is_array())
-		{
-			for (auto const &p : msg["players"])
-			{
-				std::string pid = p.value("playerId", std::string{});
-				if (pid.empty() || pid == m_player_id)
-				{
-					continue;
-				}
-				remote_player &rp = m_remote_players[pid];
-				rp.id = pid;
-				rp.login = p.value("login", std::string{});
-				if (p.contains("consist"))
-				{
-					rp.consist = parse_consist_json(p["consist"]);
-					if (!rp.consist.empty() && simulation::is_ready)
-					{
-						spawn_remote_consist(rp);
-					}
-				}
-				if (p.contains("state"))
-				{
-					auto states = parse_states_json(p["state"]);
-					if (!states.empty())
-					{
-						rp.prev_state = states;
-						rp.target_state = std::move(states);
-						rp.has_state = true;
-						rp.interp_elapsed = rp.interp_duration;
-					}
-				}
-			}
-		}
-		send_local_consist_if_changed();
-		send_local_state();
-	}
-	else if (type == "auth_error" || type == "kicked")
+	else if (msg.type == "auth_error" || msg.type == "kicked")
 	{
 		m_rejected = true;
 		m_authenticated = false;
-		std::string const reason = msg.value("reason", std::string{"disconnected"});
+		m_admin_stopped = false;
+		std::string const reason = msg.reason.empty() ? "disconnected" : msg.reason;
 		m_status_text = std::format("Blad: {}", reason);
-		ErrorLog(std::format("Multiplayer {}: {}", type, reason));
+		ErrorLog(std::format("Multiplayer {}: {}", msg.type, reason));
 	}
-	else if (type == "player_joined")
+	else if (msg.type == "player_joined")
 	{
-		std::string pid = msg.value("playerId", std::string{});
-		if (!pid.empty() && pid != m_player_id)
+		if (msg.player_id != m_player_id)
 		{
-			remote_player &rp = m_remote_players[pid];
-			rp.id = pid;
-			rp.login = msg.value("login", std::string{});
+			remote_player &rp = m_remote_players[msg.player_id];
+			rp.id = msg.player_id;
+			rp.login = msg.login;
 			WriteLog(std::format("Multiplayer: {} joined the scenery", rp.login));
 		}
 	}
-	else if (type == "player_left")
+	else if (msg.type == "player_left")
 	{
-		std::string pid = msg.value("playerId", std::string{});
-		auto it = m_remote_players.find(pid);
+		auto it = m_remote_players.find(msg.player_id);
 		if (it != m_remote_players.end())
 		{
 			WriteLog(std::format("Multiplayer: {} left the scenery", it->second.login));
@@ -518,166 +455,100 @@ void mp_client::handle_json_message(std::string const &text)
 			m_remote_players.erase(it);
 		}
 	}
-	else if (type == "player_consist")
+	else if (msg.type == "player_consist")
 	{
-		std::string pid = msg.value("playerId", std::string{});
-		if (pid.empty() || pid == m_player_id)
+		if (msg.player_id != m_player_id)
 		{
-			return;
-		}
-		remote_player &rp = m_remote_players[pid];
-		rp.id = pid;
-		if (msg.contains("login"))
-		{
-			rp.login = msg["login"].get<std::string>();
-		}
-		if (msg.contains("vehicles"))
-		{
-			rp.consist = parse_consist_json(msg["vehicles"]);
-			if (simulation::is_ready)
+			remote_player &rp = m_remote_players[msg.player_id];
+			rp.id = msg.player_id;
+			if (!msg.login.empty())
 			{
-				spawn_remote_consist(rp);
+				rp.login = msg.login;
 			}
+			rp.consist = msg.consist;
+			rp.consist_dirty = true;
 		}
 	}
-	else if (type == "player_state")
+	else if (msg.type == "player_state")
 	{
-		std::string pid = msg.value("playerId", std::string{});
-		if (pid.empty() || pid == m_player_id || !msg.contains("vehicles"))
-		{
-			return;
-		}
-		auto it = m_remote_players.find(pid);
-		if (it == m_remote_players.end())
-		{
-			return;
-		}
-		remote_player &rp = it->second;
-		auto new_states = parse_states_json(msg["vehicles"]);
-		if (new_states.empty())
-		{
-			return;
-		}
-		if (rp.has_state && rp.target_state.size() == new_states.size())
-		{
-			rp.prev_state = rp.target_state;
-			rp.interp_duration = std::clamp(rp.time_since_packet, 0.03, 0.25);
-			rp.interp_elapsed = 0.0;
-		}
-		else
-		{
-			rp.prev_state = new_states;
-			rp.interp_elapsed = rp.interp_duration;
-			rp.has_state = true;
-		}
-		rp.target_state = std::move(new_states);
-		rp.time_since_packet = 0.0;
+		handle_player_state(msg);
 	}
-	else if (type == "chat")
+	else if (msg.type == "chat")
 	{
 		chat_message cm;
-		cm.login = msg.value("login", std::string{"?"});
-		cm.role = msg.value("role", std::string{"driver"});
-		cm.text = msg.value("text", std::string{});
-		std::string iso = msg.value("time", std::string{});
-		if (iso.size() >= 19 && iso[10] == 'T')
+		cm.login = msg.login.empty() ? "?" : msg.login;
+		cm.role = msg.role.empty() ? "driver" : msg.role;
+		cm.text = msg.text;
+		if (msg.time.size() >= 19 && msg.time[10] == 'T')
 		{
-			cm.time = iso.substr(11, 8);
+			cm.time = msg.time.substr(11, 8);
 		}
 		if (!cm.text.empty())
 		{
-			m_chat_messages.push_back(std::move(cm));
-			if (m_chat_messages.size() > 200)
-			{
-				m_chat_messages.erase(m_chat_messages.begin());
-			}
-			m_chat_scroll = true;
+			append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 		}
 	}
-	else if (type == "chat_error")
+	else if (msg.type == "chat_error")
 	{
 		chat_message cm;
 		cm.login = "SYSTEM";
-		cm.text = msg.value("reason", std::string{"Nie mozna wyslac wiadomosci."});
+		cm.text = msg.reason.empty() ? "Nie mozna wyslac wiadomosci." : msg.reason;
 		cm.is_system = true;
-		m_chat_messages.push_back(std::move(cm));
-		if (m_chat_messages.size() > 200)
-		{
-			m_chat_messages.erase(m_chat_messages.begin());
-		}
-		m_chat_scroll = true;
+		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 	}
-	else if (type == "mute_status")
+	else if (msg.type == "mute_status")
 	{
-		m_muted = msg.value("muted", false);
+		m_muted = msg.muted;
 		chat_message cm;
 		cm.login = "SYSTEM";
 		cm.text = m_muted
 		    ? "Twoje konto zostalo wyciszone (mute) przez administratora."
 		    : "Wyciszenie (mute) zostalo zdjete przez administratora.";
 		cm.is_system = true;
-		m_chat_messages.push_back(std::move(cm));
-		if (m_chat_messages.size() > 200)
-		{
-			m_chat_messages.erase(m_chat_messages.begin());
-		}
-		m_chat_scroll = true;
+		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 	}
-	else if (type == "role_status")
+	else if (msg.type == "role_status")
 	{
-		m_role = msg.value("role", std::string{"driver"});
+		m_role = msg.role.empty() ? "driver" : msg.role;
 		chat_message cm;
 		cm.login = "SYSTEM";
 		cm.text = (m_role == "dispatcher")
 		    ? "Nadano Ci range: Dyzurny ruchu."
 		    : "Zmieniono Twoja range na: Maszynista.";
 		cm.is_system = true;
-		m_chat_messages.push_back(std::move(cm));
-		m_chat_scroll = true;
+		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 	}
-	else if (type == "dispatcher_presence")
+	else if (msg.type == "dispatcher_presence")
 	{
-		m_dispatcher_count = msg.value("count", 0);
+		m_dispatcher_count = msg.dispatcher_count;
 	}
-	else if (type == "admin_stop")
+	else if (msg.type == "admin_stop")
 	{
-		m_admin_stopped = msg.value("active", false);
+		m_admin_stopped = msg.active;
 		ui::Transcripts.AddLine(
 		    m_admin_stopped ? "!! ZATRZYMANO PRZEZ ADMINISTRATORA !!" : "Blokada zatrzymania zdjeta przez administratora.",
 		    0.0, 10.0, false);
 	}
-	else if (type == "dispatcher_event")
+	else if (msg.type == "dispatcher_event")
 	{
-		std::string const ev_name = msg.value("event", std::string{});
-		if (!ev_name.empty())
-		{
-			command_relay relay;
-			relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &ev_name);
-		}
+		command_relay relay;
+		relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &msg.event_name);
 	}
-	else if (type == "dispatcher_light")
+	else if (msg.type == "dispatcher_light")
 	{
-		std::string const model_name = msg.value("model", std::string{});
-		int const idx = msg.value("index", 0);
-		float const level = msg.value("level", 0.0f);
-		if (!model_name.empty())
-		{
-			command_relay relay;
-			relay.post(user_command::setlight, static_cast<double>(idx), level, GLFW_PRESS, 0, glm::vec3(0.0f), &model_name);
-		}
+		command_relay relay;
+		relay.post(user_command::setlight, static_cast<double>(msg.index), msg.level, GLFW_PRESS, 0, glm::vec3(0.0f), &msg.model);
 	}
-	else if (type == "radio_call")
+	else if (msg.type == "radio_call")
 	{
 		if (simulation::Train != nullptr && simulation::Train->Occupied() != nullptr && simulation::Train->Occupied()->RadioPowered())
 		{
-			int const ch = msg.value("channel", 1);
-			glm::dvec3 const pos = msg.contains("pos") ? parse_dvec3(msg["pos"], glm::dvec3(0.0)) : glm::dvec3(0.0);
-			double const dist = glm::distance(simulation::Train->Dynamic()->GetPosition(), pos);
-			if (simulation::Train->RadioChannel() == ch && dist <= 10000.0)
+			double const dist = glm::distance(simulation::Train->Dynamic()->GetPosition(), msg.pos);
+			if (simulation::Train->RadioChannel() == msg.channel && dist <= 10000.0)
 			{
-				int const call_num = msg.value("call", 3);
-				std::string const sender = msg.value("login", std::string{"?"});
-				ui::Transcripts.AddLine(std::format("[Radio K{}] Zew{} od {}", ch, call_num, sender), 0.0, 6.0, false);
+				std::string const sender = msg.login.empty() ? "?" : msg.login;
+				ui::Transcripts.AddLine(std::format("[Radio K{}] Zew{} od {}", msg.channel, msg.call, sender), 0.0, 6.0, false);
+				simulation::Events.queue_receivers(msg.call == 1 ? radio_message::call1 : radio_message::call3, msg.pos);
 				if (simulation::Train->m_radiostop)
 				{
 					simulation::Train->m_radiostop->play(sound_flags::exclusive);
@@ -685,48 +556,314 @@ void mp_client::handle_json_message(std::string const &text)
 			}
 		}
 	}
-	else if (type == "radio_stop")
+	else if (msg.type == "radio_stop")
 	{
-		if (simulation::Train != nullptr && simulation::Train->Occupied() != nullptr && simulation::Train->Occupied()->RadioPowered())
+		if (simulation::Train != nullptr && simulation::Train->Occupied() != nullptr &&
+		    simulation::Train->Occupied()->RadioPowered() && simulation::Train->RadioChannel() != 10 &&
+		    simulation::Train->RadioChannel() == msg.channel)
 		{
-			int const ch = msg.value("channel", 1);
-			glm::dvec3 const pos = msg.contains("pos") ? parse_dvec3(msg["pos"], glm::dvec3(0.0)) : glm::dvec3(0.0);
-			double const dist = glm::distance(simulation::Train->Dynamic()->GetPosition(), pos);
-			if (simulation::Train->RadioChannel() == ch && dist <= 10000.0)
+			double const dist = glm::distance(simulation::Train->Dynamic()->GetPosition(), msg.pos);
+			if (dist <= 10000.0)
 			{
-				simulation::Train->Dynamic()->RadioStop();
-			}
-		}
-	}
-	else if (type == "radio_msg")
-	{
-		if (simulation::Train != nullptr && simulation::Train->Occupied() != nullptr && simulation::Train->Occupied()->RadioPowered())
-		{
-			int const ch = msg.value("channel", 1);
-			glm::dvec3 const pos = msg.contains("pos") ? parse_dvec3(msg["pos"], glm::dvec3(0.0)) : glm::dvec3(0.0);
-			double const dist = glm::distance(simulation::Train->Dynamic()->GetPosition(), pos);
-			if (simulation::Train->RadioChannel() == ch && dist <= 10000.0)
-			{
-				std::string const snd = msg.value("sound", std::string{});
-				if (!snd.empty())
+				for (TDynamicObject *v : collect_local_consist())
 				{
-					sound_source src(sound_placement::internal, 100.0f);
-					src.deserialize(snd, sound_type::single);
-					simulation::Train->radio_message(&src, ch);
+					if (v != nullptr)
+					{
+						v->RadioStop();
+					}
 				}
 			}
 		}
 	}
+	else if (msg.type == "radio_msg")
+	{
+		if (simulation::Train != nullptr && simulation::Train->Occupied() != nullptr && simulation::Train->Occupied()->RadioPowered())
+		{
+			double const dist = glm::distance(simulation::Train->Dynamic()->GetPosition(), msg.pos);
+			if (simulation::Train->RadioChannel() == msg.channel && dist <= 10000.0 && sound_file_exists(msg.sound))
+			{
+				sound_source src(sound_placement::internal, 100.0f);
+				src.deserialize(msg.sound, sound_type::single);
+				simulation::Train->radio_message(&src, msg.channel);
+			}
+		}
+	}
+	else if (msg.type == "asset_chunk")
+	{
+		handle_asset_chunk(msg);
+	}
+	else if (msg.type == "asset_error")
+	{
+		if (!msg.asset_path.empty())
+		{
+			mp_asset_cache::instance().mark_missing(msg.asset_path);
+		}
+	}
+	else if (msg.type == "asset_request")
+	{
+		handle_asset_request(msg);
+	}
+}
+
+void mp_client::handle_auth_ok(mp_server_message const &msg)
+{
+	m_authenticated = true;
+	m_admin_stopped = false;
+	m_muted = msg.muted;
+	m_role = msg.role.empty() ? "driver" : msg.role;
+	m_dispatcher_count = msg.dispatcher_count;
+	m_need_track_map = msg.need_track_map;
+	m_track_map_sent = false;
+	m_chat_messages.clear();
+	m_player_id = msg.player_id;
+	std::string const scenery_label = msg.scenery.empty() ? Global.SceneryFile : msg.scenery;
+	m_status_text = std::format("Polaczono ({})", scenery_label);
+
+	if (!msg.synced_events.empty() || !msg.synced_lights.empty())
+	{
+		command_relay relay;
+		for (auto const &ev_name : msg.synced_events)
+		{
+			relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &ev_name);
+		}
+		for (auto const &le : msg.synced_lights)
+		{
+			relay.post(user_command::setlight, static_cast<double>(le.index), le.level, GLFW_PRESS, 0, glm::vec3(0.0f), &le.model);
+		}
+	}
+
+	WriteLog(std::format("Multiplayer: authenticated as \"{}\" in scenery \"{}\"",
+	    msg.login.empty() ? ensure_utf8(Global.multiplayer.login) : msg.login,
+	    scenery_label));
+
+	for (auto const &p : msg.players)
+	{
+		if (p.player_id == m_player_id)
+		{
+			continue;
+		}
+		remote_player &rp = m_remote_players[p.player_id];
+		rp.id = p.player_id;
+		rp.login = p.login;
+		rp.consist = p.consist;
+		rp.consist_dirty = !rp.consist.empty();
+		if (!p.state.empty())
+		{
+			rp.prev_state = p.state;
+			rp.target_state = p.state;
+			rp.has_state = true;
+			rp.interp_elapsed = rp.interp_duration;
+		}
+	}
+	if (simulation::Train != nullptr && simulation::Train->Dynamic() != nullptr && simulation::Train->Dynamic()->Mechanik != nullptr)
+	{
+		simulation::Train->Dynamic()->Mechanik->TakeControl(false);
+	}
+	send_local_consist_if_changed();
+	send_local_state();
+}
+
+void mp_client::handle_player_state(mp_server_message const &msg)
+{
+	if (msg.player_id == m_player_id || msg.states.empty())
+	{
+		return;
+	}
+	auto it = m_remote_players.find(msg.player_id);
+	if (it == m_remote_players.end())
+	{
+		return;
+	}
+	remote_player &rp = it->second;
+	if (rp.has_state && rp.target_state.size() == msg.states.size())
+	{
+		rp.prev_state = (rp.rendered_state.size() == msg.states.size()) ? rp.rendered_state : rp.target_state;
+		double const sample_dt = std::clamp(rp.time_since_packet, 0.04, 0.20);
+		rp.interp_duration = std::clamp(std::lerp(rp.interp_duration, sample_dt, 0.25), 0.04, 0.20);
+		rp.interp_elapsed = 0.0;
+	}
+	else
+	{
+		rp.prev_state = msg.states;
+		rp.rendered_state = msg.states;
+		rp.interp_elapsed = rp.interp_duration;
+		rp.has_state = true;
+	}
+	rp.target_state = msg.states;
+	rp.time_since_packet = 0.0;
+}
+
+void mp_client::handle_asset_chunk(mp_server_message const &msg)
+{
+	if (!mp_asset_cache::is_allowed_asset_extension(msg.asset_path) || msg.total_chunks <= 0 || msg.total_chunks > 256)
+	{
+		return;
+	}
+	if (msg.chunk_index < 0 || msg.chunk_index >= msg.total_chunks)
+	{
+		return;
+	}
+	auto const decoded = mp_asset_cache::base64_decode(msg.asset_data_b64);
+	if (!decoded.has_value())
+	{
+		return;
+	}
+	std::string const key = mp_asset_cache::normalize_key(msg.asset_path);
+	auto &chunks = m_pending_chunks[key];
+	if (chunks.size() != static_cast<size_t>(msg.total_chunks))
+	{
+		chunks.assign(static_cast<size_t>(msg.total_chunks), {});
+	}
+	chunks[static_cast<size_t>(msg.chunk_index)] = *decoded;
+
+	bool complete = true;
+	size_t total_size = 0;
+	for (auto const &c : chunks)
+	{
+		if (c.empty())
+		{
+			complete = false;
+			break;
+		}
+		total_size += c.size();
+	}
+	if (complete && total_size <= 32 * 1024 * 1024)
+	{
+		std::string full;
+		full.reserve(total_size);
+		for (auto const &c : chunks)
+		{
+			full.append(c);
+		}
+		mp_asset_cache::instance().store(key, std::move(full));
+		m_pending_chunks.erase(key);
+	}
+}
+
+void mp_client::handle_asset_request(mp_server_message const &msg)
+{
+	if (!m_authenticated || !m_ws.is_connected())
+	{
+		return;
+	}
+	if (!is_safe_relative_path(msg.asset_path) || !mp_asset_cache::is_allowed_asset_extension(msg.asset_path))
+	{
+		return;
+	}
+	std::string const norm = mp_asset_cache::normalize_key(msg.asset_path);
+	if (norm.rfind("dynamic/", 0) != 0)
+	{
+		return;
+	}
+
+	std::filesystem::path const disk_path = std::filesystem::path(paths::dynamic) / norm.substr(8);
+	std::error_code ec;
+	if (!std::filesystem::is_regular_file(disk_path, ec))
+	{
+		return;
+	}
+	auto const fsize = std::filesystem::file_size(disk_path, ec);
+	if (ec || fsize == 0 || fsize > 16 * 1024 * 1024)
+	{
+		return;
+	}
+	std::ifstream file(disk_path, std::ios::binary);
+	if (!file)
+	{
+		return;
+	}
+	std::string content(static_cast<size_t>(fsize), '\0');
+	file.read(content.data(), static_cast<std::streamsize>(fsize));
+	if (!file)
+	{
+		return;
+	}
+
+	constexpr size_t CHUNK_SIZE = 192 * 1024;
+	int const total = static_cast<int>((content.size() + CHUNK_SIZE - 1) / CHUNK_SIZE);
+	for (int idx = 0; idx < total; ++idx)
+	{
+		size_t const off = static_cast<size_t>(idx) * CHUNK_SIZE;
+		size_t const len = std::min(CHUNK_SIZE, content.size() - off);
+		nlohmann::json resp{
+		    {"type", "asset_upload"},
+		    {"requestId", msg.request_id},
+		    {"path", norm},
+		    {"chunk", idx},
+		    {"total", total},
+		    {"data", mp_asset_cache::base64_encode(std::string_view(content.data() + off, len))}};
+		m_ws.send_text(dump_json_safe(resp));
+	}
+}
+
+void mp_client::request_asset(std::string_view virtual_path)
+{
+	if (!m_authenticated || !m_ws.is_connected())
+	{
+		return;
+	}
+	if (!is_safe_relative_path(virtual_path) || !mp_asset_cache::is_allowed_asset_extension(virtual_path))
+	{
+		return;
+	}
+	if (mp_asset_cache::instance().has(virtual_path) || mp_asset_cache::instance().is_known_missing(virtual_path))
+	{
+		return;
+	}
+	nlohmann::json req{
+	    {"type", "asset_get"},
+	    {"path", mp_asset_cache::normalize_key(virtual_path)}};
+	m_ws.send_text(dump_json_safe(req));
+}
+
+bool mp_client::fetch_asset_blocking(std::string_view virtual_path, int timeout_ms)
+{
+	if (!is_safe_relative_path(virtual_path) || !mp_asset_cache::is_allowed_asset_extension(virtual_path))
+	{
+		return false;
+	}
+	if (mp_asset_cache::instance().has(virtual_path))
+	{
+		return true;
+	}
+	// the files are read on other threads too (the models ahead of the load), while the messages are handled on the client's own
+	if (std::this_thread::get_id() != m_thread)
+	{
+		return false;
+	}
+	if (mp_asset_cache::instance().is_known_missing(virtual_path) || !m_authenticated || !m_ws.is_connected())
+	{
+		return false;
+	}
+	request_asset(virtual_path);
+	auto const deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+	while (std::chrono::steady_clock::now() < deadline && m_ws.is_connected())
+	{
+		for (auto const &ev : m_ws.poll_events())
+		{
+			handle_ws_event(ev);
+		}
+		if (mp_asset_cache::instance().has(virtual_path))
+		{
+			return true;
+		}
+		if (mp_asset_cache::instance().is_known_missing(virtual_path))
+		{
+			return false;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
+	}
+	return mp_asset_cache::instance().has(virtual_path);
 }
 
 void mp_client::send_auth()
 {
 	nlohmann::json msg{
 	    {"type", "auth"},
-	    {"login", Global.multiplayer.login},
-	    {"password", Global.multiplayer.password},
-	    {"scenery", Global.SceneryFile}};
-	m_ws.send_text(msg.dump());
+	    {"login", ensure_utf8(Global.multiplayer.login)},
+	    {"password", ensure_utf8(Global.multiplayer.password)},
+	    {"scenery", ensure_utf8(Global.SceneryFile)}};
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 std::vector<TDynamicObject *> mp_client::collect_local_consist() const
@@ -745,7 +882,6 @@ std::vector<TDynamicObject *> mp_client::collect_local_consist() const
 		return {};
 	}
 
-	// Walk to the front-most connected vehicle
 	TDynamicObject *front = lead;
 	std::vector<TDynamicObject *> visited;
 	while (front->PrevConnected() != nullptr)
@@ -791,10 +927,10 @@ void mp_client::send_local_consist_if_changed()
 	for (TDynamicObject const *v : consist)
 	{
 		vehicles_json.push_back({
-		    {"name", v->name()},
-		    {"basedir", v->mp_basedir},
-		    {"skin", v->mp_skin},
-		    {"typename", v->type_name()},
+		    {"name", ensure_utf8(v->name())},
+		    {"basedir", ensure_utf8(v->mp_basedir)},
+		    {"skin", ensure_utf8(v->mp_skin)},
+		    {"typename", ensure_utf8(v->type_name())},
 		    {"reversed", v->iDirection == 0},
 		    {"length", v->GetLength()}});
 	}
@@ -802,7 +938,7 @@ void mp_client::send_local_consist_if_changed()
 	nlohmann::json msg{
 	    {"type", "consist"},
 	    {"vehicles", std::move(vehicles_json)}};
-	m_ws.send_text(msg.dump());
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::send_local_state()
@@ -820,7 +956,7 @@ void mp_client::send_local_state()
 		auto const front = v->VectorFront();
 		auto const up = v->VectorUp();
 		auto const left = v->VectorLeft();
-		auto const *m = v->MoverParameters;
+		auto const *m = v->physics;
 
 		double vel = 0.0;
 		bool pant_front = false;
@@ -844,28 +980,29 @@ void mp_client::send_local_state()
 
 		if (m != nullptr)
 		{
-			vel = m->Vel;
-			pant_front = m->Pantographs[end::front].is_active;
-			pant_rear = m->Pantographs[end::rear].is_active;
-			lights_front = m->iLights[end::front];
-			lights_rear = m->iLights[end::rear];
+			vel = m->V() * 3.6 * (v->iDirection ? 1.0 : -1.0);
+			pant_front = m->pantographs[VehicleEnd::front].is_active;
+			pant_rear = m->pantographs[VehicleEnd::rear].is_active;
+			lights_front = m->LitLights()[VehicleEnd::front];
+			lights_rear = m->LitLights()[VehicleEnd::rear];
 			cab_active = m->CabActive;
 			comp_lights = m->CompartmentLights.is_active;
-			door_left = m->Doors.instances[side::left].position;
-			door_right = m->Doors.instances[side::right].position;
-			dl_open = m->Doors.instances[side::left].is_opening;
-			dl_close = m->Doors.instances[side::left].is_closing;
-			dr_open = m->Doors.instances[side::right].is_opening;
-			dr_close = m->Doors.instances[side::right].is_closing;
+			door_left = m->Doors.instances[VehicleSide::left].position;
+			door_right = m->Doors.instances[VehicleSide::right].position;
+			dl_open = m->Doors.instances[VehicleSide::left].is_opening;
+			dl_close = m->Doors.instances[VehicleSide::left].is_closing;
+			dr_open = m->Doors.instances[VehicleSide::right].is_opening;
+			dr_close = m->Doors.instances[VehicleSide::right].is_closing;
 			d_locked = m->Doors.is_locked;
-			horn = m->SoundingHorns(m->WarningSignal);
-			converter = m->ConverterFlag;
-			compressor = m->CompressorFlag;
-			pant_comp = m->PantCompFlag;
-			br_vent = m->BRVentilators;
+			horn = m->SoundingHorns(m->WarningSignal());
+			converter = m->converter.IsRunning();
+			compressor = m->air.compressor.IsRunning();
+			pant_comp = m->pantographAir.IsCompressorRunning();
+			br_vent = m->brakes.electrodynamic.resistorFansRunning;
 		}
 
 		vehicles_json.push_back({
+		    {"name", ensure_utf8(v->name())},
 		    {"pos", {pos.x, pos.y, pos.z}},
 		    {"front", {front.x, front.y, front.z}},
 		    {"up", {up.x, up.y, up.z}},
@@ -903,17 +1040,17 @@ void mp_client::send_local_state()
 	    {"type", "state"},
 	    {"t", now_ms},
 	    {"vehicles", std::move(vehicles_json)}};
-	m_ws.send_text(msg.dump());
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::spawn_remote_consist(remote_player &rp)
 {
-	despawn_remote_consist(rp);
-	TTrack *track = find_any_valid_track();
-	if (!track || rp.consist.empty())
+	if (!rp.has_state || rp.target_state.empty() || rp.consist.empty())
 	{
 		return;
 	}
+	despawn_remote_consist(rp);
+	rp.consist_dirty = false;
 
 	auto const local_consist = collect_local_consist();
 	for (auto const &desc : rp.consist)
@@ -926,9 +1063,27 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 		{
 			if (!scn_v->is_remote_mp && std::ranges::find(local_consist, scn_v) == local_consist.end())
 			{
+				bool const was_ai = (scn_v->Mechanik != nullptr && scn_v->Mechanik->AIControllFlag());
+				if (was_ai)
+				{
+					scn_v->Mechanik->TakeControl(false);
+				}
 				scn_v->stop_remote_sounds();
+				TTrack *orig_track = scn_v->MyTrack;
+				if (orig_track != nullptr && orig_track->CheckDynamicObject(scn_v))
+				{
+					orig_track->RemoveDynamicObject(scn_v);
+				}
 				scn_v->bEnabled = false;
-				TDynamicObject::bDynamicRemove = true;
+				if (was_ai)
+				{
+					scn_v->reset_remote_axles();
+					TDynamicObject::bDynamicRemove = true;
+				}
+				else
+				{
+					rp.shadowed_scenery.push_back({scn_v, orig_track});
+				}
 			}
 		}
 	}
@@ -936,6 +1091,20 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 	for (size_t i = 0; i < rp.consist.size(); ++i)
 	{
 		auto const &desc = rp.consist[i];
+		if (!vehicle_assets_exist(desc.basedir, desc.type_name))
+		{
+			request_asset(std::format("dynamic/{}/{}.fiz", desc.basedir, desc.type_name));
+			request_asset(std::format("dynamic/{}/{}.mmd", desc.basedir, desc.type_name));
+			continue;
+		}
+
+		remote_vehicle_state const *st = find_state_for_vehicle(rp.target_state, desc.name, i);
+		TTrack *track = st ? find_nearest_track(st->pos) : nullptr;
+		if (!track)
+		{
+			continue;
+		}
+
 		auto *vehicle = new TDynamicObject();
 		std::string const unique_name = std::format("mp_{}_{}", rp.id, i);
 		double const len = vehicle->Init(
@@ -954,24 +1123,20 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 		    "");
 		if (len == 0.0)
 		{
-			if (vehicle->MyTrack != nullptr)
-			{
-				vehicle->MyTrack->RemoveDynamicObject(vehicle);
-				vehicle->MyTrack = nullptr;
-			}
+			vehicle->reset_remote_axles();
 			delete vehicle;
 			continue;
 		}
 		vehicle->is_remote_mp = true;
 		simulation::Vehicles.insert(vehicle);
 		rp.vehicles.push_back(vehicle);
+		rp.vehicle_names.push_back(desc.name);
 
-		if (rp.has_state && i < rp.target_state.size())
+		if (st != nullptr)
 		{
-			auto const &st = rp.target_state[i];
-			vehicle->set_remote_transform(st.pos, st.front, st.up, st.left);
-			attach_vehicle_to_track(vehicle, st.pos);
-			apply_vehicle_state(vehicle, st);
+			vehicle->set_remote_transform(st->pos, st->front, st->up, st->left);
+			attach_vehicle_to_track(vehicle, st->pos);
+			vehicle->apply_remote_state(*st);
 		}
 	}
 }
@@ -990,50 +1155,25 @@ void mp_client::despawn_remote_consist(remote_player &rp)
 			m_is_passenger = false;
 		}
 		v->stop_remote_sounds();
-		if (v->MyTrack != nullptr && v->MyTrack->CheckDynamicObject(v))
-		{
-			v->MyTrack->RemoveDynamicObject(v);
-			v->MyTrack = nullptr;
-		}
+		v->reset_remote_axles();
 		v->bEnabled = false;
 		TDynamicObject::bDynamicRemove = true;
 	}
 	rp.vehicles.clear();
-}
+	rp.vehicle_names.clear();
 
-void mp_client::apply_vehicle_state(TDynamicObject *v, remote_vehicle_state const &st) const
-{
-	if (!v || !v->MoverParameters)
+	for (auto const &entry : rp.shadowed_scenery)
 	{
-		return;
+		if (entry.vehicle != nullptr)
+		{
+			entry.vehicle->bEnabled = true;
+			if (entry.original_track != nullptr && !entry.original_track->CheckDynamicObject(entry.vehicle))
+			{
+				entry.original_track->AddDynamicObject(entry.vehicle);
+			}
+		}
 	}
-	auto *m = v->MoverParameters;
-	m->Vel = st.vel;
-	m->Pantographs[end::front].is_active = st.pant_front;
-	m->Pantographs[end::rear].is_active = st.pant_rear;
-	m->iLights[end::front] = st.lights_front;
-	m->iLights[end::rear] = st.lights_rear;
-	v->HighBeamLights = st.high_beam;
-	v->DimHeadlights = st.dim_headlights;
-	v->HeadlightsAoff = st.headlights_a_off;
-	v->HeadlightsBoff = st.headlights_b_off;
-	m->CabActive = st.cab_active;
-	v->set_interior_light_level(st.interior_light);
-	m->CompartmentLights.is_active = st.compartment_lights;
-
-	m->Doors.instances[side::left].position = st.door_left;
-	m->Doors.instances[side::right].position = st.door_right;
-	m->Doors.instances[side::left].is_opening = st.door_left_opening;
-	m->Doors.instances[side::left].is_closing = st.door_left_closing;
-	m->Doors.instances[side::right].is_opening = st.door_right_opening;
-	m->Doors.instances[side::right].is_closing = st.door_right_closing;
-	m->Doors.is_locked = st.door_locked;
-
-	m->WarningSignal = st.horn;
-	m->ConverterFlag = st.converter;
-	m->CompressorFlag = st.compressor;
-	m->PantCompFlag = st.pant_comp;
-	m->BRVentilators = st.br_vent;
+	rp.shadowed_scenery.clear();
 }
 
 void mp_client::update_remote_players(double dt)
@@ -1045,11 +1185,15 @@ void mp_client::update_remote_players(double dt)
 
 	for (auto &[id, rp] : m_remote_players)
 	{
-		if (rp.vehicles.empty() && !rp.consist.empty())
+		if (!rp.has_state || rp.consist.empty())
+		{
+			continue;
+		}
+		if (rp.consist_dirty || rp.vehicles.empty())
 		{
 			spawn_remote_consist(rp);
 		}
-		if (!rp.has_state || rp.vehicles.empty())
+		if (rp.vehicles.empty())
 		{
 			continue;
 		}
@@ -1061,31 +1205,47 @@ void mp_client::update_remote_players(double dt)
 		    : 1.0;
 		double const extrap_dt = std::clamp(rp.interp_elapsed - rp.interp_duration, 0.0, 0.2);
 
-		size_t const count = std::min(rp.vehicles.size(), rp.target_state.size());
-		for (size_t i = 0; i < count; ++i)
+		if (rp.rendered_state.size() != rp.vehicles.size())
+		{
+			rp.rendered_state.resize(rp.vehicles.size());
+		}
+
+		for (size_t i = 0; i < rp.vehicles.size(); ++i)
 		{
 			TDynamicObject *v = rp.vehicles[i];
 			if (!v || !v->bEnabled)
 			{
 				continue;
 			}
-			remote_vehicle_state const &dst = rp.target_state[i];
-			remote_vehicle_state const &src = (i < rp.prev_state.size()) ? rp.prev_state[i] : dst;
-
-			glm::dvec3 pos = glm::mix(src.pos, dst.pos, t);
-			glm::dvec3 front = glm::mix(src.front, dst.front, t);
-			glm::dvec3 up = glm::mix(src.up, dst.up, t);
-			glm::dvec3 left = glm::mix(src.left, dst.left, t);
-
-			if (extrap_dt > 0.0 && std::abs(dst.vel) > 0.1)
+			std::string_view const vname = (i < rp.vehicle_names.size()) ? std::string_view(rp.vehicle_names[i]) : std::string_view{};
+			remote_vehicle_state const *dst = find_state_for_vehicle(rp.target_state, vname, i);
+			if (!dst)
 			{
-				double const v_ms = (dst.vel / 3.6) * (v->iDirection ? 1.0 : -1.0);
-				pos += glm::normalize(front) * (v_ms * extrap_dt);
+				continue;
 			}
+			remote_vehicle_state const *src = find_state_for_vehicle(rp.prev_state, vname, i);
+			if (!src)
+			{
+				src = dst;
+			}
+
+			glm::dvec3 pos = glm::mix(src->pos, dst->pos, t);
+			glm::dvec3 front = glm::mix(src->front, dst->front, t);
+			glm::dvec3 up = glm::mix(src->up, dst->up, t);
+			glm::dvec3 left = glm::mix(src->left, dst->left, t);
+
+			pos = extrapolate_position(pos, front, dst->vel, extrap_dt);
+			orthonormalize_basis(front, up, left);
+
+			rp.rendered_state[i] = *dst;
+			rp.rendered_state[i].pos = pos;
+			rp.rendered_state[i].front = front;
+			rp.rendered_state[i].up = up;
+			rp.rendered_state[i].left = left;
 
 			v->set_remote_transform(pos, front, up, left);
 			attach_vehicle_to_track(v, pos);
-			apply_vehicle_state(v, dst);
+			v->apply_remote_state(*dst);
 			v->update_remote(dt);
 		}
 	}
@@ -1111,9 +1271,9 @@ std::vector<remote_player_summary> mp_client::remote_players_summary() const
 		{
 			s.position = rp.vehicles[0]->GetPosition();
 			s.has_position = true;
-			if (rp.vehicles[0]->MoverParameters != nullptr)
+			if (rp.vehicles[0]->physics != nullptr)
 			{
-				s.speed_kmh = rp.vehicles[0]->MoverParameters->Vel;
+				s.speed_kmh = rp.vehicles[0]->physics->Vel;
 			}
 		}
 		else if (rp.has_state && !rp.target_state.empty())
@@ -1136,7 +1296,7 @@ void mp_client::send_chat(std::string const &text)
 	{
 		return;
 	}
-	std::string clean = text;
+	std::string clean = ensure_utf8(text);
 	std::ranges::replace(clean, '\r', ' ');
 	std::ranges::replace(clean, '\n', ' ');
 	if (clean.empty())
@@ -1150,7 +1310,7 @@ void mp_client::send_chat(std::string const &text)
 	nlohmann::json msg{
 	    {"type", "chat"},
 	    {"text", clean}};
-	m_ws.send_text(msg.dump());
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 bool mp_client::consume_chat_scroll() noexcept
@@ -1195,8 +1355,8 @@ void mp_client::send_dispatcher_event(std::string const &event_name)
 	{
 		return;
 	}
-	nlohmann::json msg{{"type", "dispatcher_event"}, {"event", event_name}};
-	m_ws.send_text(msg.dump());
+	nlohmann::json msg{{"type", "dispatcher_event"}, {"event", ensure_utf8(event_name)}};
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::send_dispatcher_light(std::string const &model_name, int index, float level)
@@ -1205,8 +1365,8 @@ void mp_client::send_dispatcher_light(std::string const &model_name, int index, 
 	{
 		return;
 	}
-	nlohmann::json msg{{"type", "dispatcher_light"}, {"model", model_name}, {"index", index}, {"level", level}};
-	m_ws.send_text(msg.dump());
+	nlohmann::json msg{{"type", "dispatcher_light"}, {"model", ensure_utf8(model_name)}, {"index", index}, {"level", level}};
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::send_radio_call(int call_num, int channel, glm::dvec3 const &pos)
@@ -1216,7 +1376,7 @@ void mp_client::send_radio_call(int call_num, int channel, glm::dvec3 const &pos
 		return;
 	}
 	nlohmann::json msg{{"type", "radio_call"}, {"call", call_num}, {"channel", channel}, {"pos", {pos.x, pos.y, pos.z}}};
-	m_ws.send_text(msg.dump());
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::send_radio_stop(int channel, glm::dvec3 const &pos)
@@ -1226,7 +1386,7 @@ void mp_client::send_radio_stop(int channel, glm::dvec3 const &pos)
 		return;
 	}
 	nlohmann::json msg{{"type", "radio_stop"}, {"channel", channel}, {"pos", {pos.x, pos.y, pos.z}}};
-	m_ws.send_text(msg.dump());
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::send_radio_msg(std::string const &sound_name, int channel, glm::dvec3 const &pos)
@@ -1235,8 +1395,8 @@ void mp_client::send_radio_msg(std::string const &sound_name, int channel, glm::
 	{
 		return;
 	}
-	nlohmann::json msg{{"type", "radio_msg"}, {"sound", sound_name}, {"channel", channel}, {"pos", {pos.x, pos.y, pos.z}}};
-	m_ws.send_text(msg.dump());
+	nlohmann::json msg{{"type", "radio_msg"}, {"sound", ensure_utf8(sound_name)}, {"channel", channel}, {"pos", {pos.x, pos.y, pos.z}}};
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 void mp_client::send_track_map_if_needed()
@@ -1271,7 +1431,7 @@ void mp_client::send_track_map_if_needed()
 		}
 	}
 	nlohmann::json msg{{"type", "track_map"}, {"segments", std::move(segments)}};
-	m_ws.send_text(msg.dump());
+	m_ws.send_text(dump_json_safe(msg));
 }
 
 } // namespace network

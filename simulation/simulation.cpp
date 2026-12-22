@@ -449,8 +449,8 @@ void state_manager::process_commands() {
 
 			if (Global.multiplayer.enabled &&
 			    (network::mp_client::instance().is_vehicle_driven_by_remote(targetvehicle) ||
-			     targetvehicle->MoverParameters == nullptr ||
-			     !targetvehicle->MoverParameters->HasDriverCab()))
+			     targetvehicle->physics == nullptr ||
+			     !targetvehicle->physics->HasDriverCab()))
 			{
 				continue;
 			}
@@ -808,8 +808,11 @@ radio_message( sound_source *Message, int const Channel ) {
 
     if( Train != nullptr ) {
         Train->radio_message( Message, Channel );
-        if (Global.multiplayer.enabled && Message != nullptr && !Message->name().empty()) {
-            network::mp_client::instance().send_radio_msg(Message->name(), Channel, Train->Dynamic()->GetPosition());
+        if (Global.multiplayer.enabled && Message != nullptr) {
+            std::string const snd_file = Message->primary_sound_file();
+            if (!snd_file.empty()) {
+                network::mp_client::instance().send_radio_msg(snd_file, Channel, Train->Dynamic()->GetPosition());
+            }
         }
     }
 }

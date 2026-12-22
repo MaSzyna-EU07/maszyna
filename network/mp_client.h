@@ -3,55 +3,23 @@
 #include <glm/glm.hpp>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
+#include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
 
 class TDynamicObject;
+class TTrack;
 
 namespace network
 {
 
-struct remote_vehicle_desc
+struct shadowed_vehicle_entry
 {
-	std::string name;
-	std::string basedir;
-	std::string skin;
-	std::string type_name;
-	bool reversed{false};
-	double length{0.0};
-};
-
-struct remote_vehicle_state
-{
-	glm::dvec3 pos{0.0, 0.0, 0.0};
-	glm::dvec3 front{0.0, 0.0, 1.0};
-	glm::dvec3 up{0.0, 1.0, 0.0};
-	glm::dvec3 left{1.0, 0.0, 0.0};
-	double vel{0.0};
-	bool pant_front{false};
-	bool pant_rear{false};
-	int lights_front{0};
-	int lights_rear{0};
-	bool high_beam{false};
-	bool dim_headlights{false};
-	bool headlights_a_off{false};
-	bool headlights_b_off{false};
-	int cab_active{0};
-	float interior_light{0.0f};
-	bool compartment_lights{false};
-	float door_left{0.0f};
-	float door_right{0.0f};
-	bool door_left_opening{false};
-	bool door_left_closing{false};
-	bool door_right_opening{false};
-	bool door_right_closing{false};
-	bool door_locked{false};
-	int horn{0};
-	bool converter{false};
-	bool compressor{false};
-	bool pant_comp{false};
-	bool br_vent{false};
+	TDynamicObject *vehicle{nullptr};
+	TTrack *original_track{nullptr};
 };
 
 struct remote_player
@@ -60,12 +28,16 @@ struct remote_player
 	std::string login;
 	std::vector<remote_vehicle_desc> consist;
 	std::vector<TDynamicObject *> vehicles;
+	std::vector<std::string> vehicle_names;
+	std::vector<shadowed_vehicle_entry> shadowed_scenery;
 	std::vector<remote_vehicle_state> prev_state;
 	std::vector<remote_vehicle_state> target_state;
+	std::vector<remote_vehicle_state> rendered_state;
 	double interp_elapsed{0.0};
 	double interp_duration{0.05};
 	double time_since_packet{0.0};
 	bool has_state{false};
+	bool consist_dirty{false};
 };
 
 struct remote_player_summary
@@ -94,9 +66,12 @@ public:
 	void start();
 	void stop();
 	void update(double dt);
+	void submit_password(std::string password);
+	bool needs_password() const noexcept;
 
 	bool is_active() const noexcept { return m_running; }
 	bool is_authenticated() const noexcept { return m_authenticated; }
+	bool is_rejected() const noexcept { return m_rejected; }
 	bool is_muted() const noexcept { return m_muted; }
 	bool is_dispatcher() const noexcept { return m_role == "dispatcher"; }
 	bool has_dispatchers() const noexcept { return m_dispatcher_count > 0; }
@@ -115,6 +90,8 @@ public:
 	void send_radio_call(int call_num, int channel, glm::dvec3 const &pos);
 	void send_radio_stop(int channel, glm::dvec3 const &pos);
 	void send_radio_msg(std::string const &sound_name, int channel, glm::dvec3 const &pos);
+	void request_asset(std::string_view virtual_path);
+	bool fetch_asset_blocking(std::string_view virtual_path, int timeout_ms = 5000);
 	std::vector<chat_message> const &chat_messages() const noexcept { return m_chat_messages; }
 	bool consume_chat_scroll() noexcept;
 
@@ -122,8 +99,13 @@ private:
 	mp_client() = default;
 	~mp_client();
 
+	void connect_ws();
 	void handle_ws_event(ws_event const &ev);
 	void handle_json_message(std::string const &text);
+	void handle_auth_ok(mp_server_message const &msg);
+	void handle_player_state(mp_server_message const &msg);
+	void handle_asset_chunk(mp_server_message const &msg);
+	void handle_asset_request(mp_server_message const &msg);
 	void send_auth();
 	void send_local_consist_if_changed();
 	void send_local_state();
@@ -133,9 +115,9 @@ private:
 	void spawn_remote_consist(remote_player &rp);
 	void despawn_remote_consist(remote_player &rp);
 	void update_remote_players(double dt);
-	void apply_vehicle_state(TDynamicObject *v, remote_vehicle_state const &st) const;
 
 	mp_websocket m_ws;
+	std::thread::id m_thread; // the one the client runs on
 	bool m_running{false};
 	bool m_authenticated{false};
 	bool m_rejected{false};
@@ -145,6 +127,7 @@ private:
 	bool m_need_track_map{false};
 	bool m_track_map_sent{false};
 	bool m_chat_scroll{false};
+	bool m_waiting_password{false};
 	int m_dispatcher_count{0};
 	std::string m_role{"driver"};
 	TDynamicObject *m_passenger_vehicle{nullptr};
@@ -156,6 +139,7 @@ private:
 	std::string m_status_text{"Rozlaczono"};
 	std::vector<TDynamicObject const *> m_last_consist_ptrs;
 	std::unordered_map<std::string, remote_player> m_remote_players;
+	std::unordered_map<std::string, std::vector<std::string>> m_pending_chunks;
 	std::vector<chat_message> m_chat_messages;
 };
 

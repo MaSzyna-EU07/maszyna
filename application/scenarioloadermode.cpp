@@ -33,6 +33,8 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scene.h"
 #include "simulation/simulationtestrules.h"
 #include "utilities/utilities.h"
+#include "network/mp_client.h"
+#include "utilities/Timer.h"
 
 #include <filesystem>
 #include <format>
@@ -96,6 +98,22 @@ bool scenarioloader_mode::init() {
 
 // mode-specific update of simulation data. returns: false on error, true otherwise
 bool scenarioloader_mode::update() {
+	if (Global.multiplayer.enabled) {
+		auto &mp = network::mp_client::instance();
+		mp.update(Timer::GetDeltaRenderTime());
+		if (mp.is_rejected()) {
+			ErrorLog("Multiplayer: connection rejected before loading scenery: " + mp.status_text());
+			Global.SceneryFile.clear();
+			Application.pop_mode();
+			Application.push_mode(eu07_application::mode::launcher);
+			return true;
+		}
+		if (!mp.is_authenticated()) {
+			m_userinterface->set_progress(mp.status_text());
+			return true;
+		}
+	}
+
 	if (!Global.ready_to_load)
 		// waiting for network connection
 		return true;
@@ -289,6 +307,9 @@ void scenarioloader_mode::enter() {
 	m_userinterface->set_progress(STR("Loading scenery"));
 	// the notice of a load before is gone
 	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
+	if (Global.multiplayer.enabled && !network::mp_client::instance().is_active()) {
+		network::mp_client::instance().start();
+	}
 }
 
 // maintenance method, called when the mode is deactivated

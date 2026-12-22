@@ -300,6 +300,26 @@ void driver_ui::render_()
 	}
 
 	auto &mp = network::mp_client::instance();
+	if (mp.needs_password())
+	{
+		ImGui::SetNextWindowSize(ImVec2(380, 140), ImGuiCond_Appearing);
+		if (ImGui::Begin("Logowanie Multiplayer###mp_pass_prompt", nullptr, ImGuiWindowFlags_NoCollapse))
+		{
+			ImGui::Text("Podaj haslo dla konta: %s", Global.multiplayer.login.c_str());
+			ImGui::SetNextItemWidth(-1.0f);
+			bool const enter = ImGui::InputText(
+			    "##mp_pass_input",
+			    m_mp_password_input.data(),
+			    m_mp_password_input.size(),
+			    ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
+			if ((enter || ImGui::Button("Polacz")) && m_mp_password_input[0] != '\0')
+			{
+				mp.submit_password(std::string(m_mp_password_input.data()));
+				std::ranges::fill(m_mp_password_input, '\0');
+			}
+		}
+		ImGui::End();
+	}
 	if (mp.is_active() && m_chat_open)
 	{
 		ImGui::SetNextWindowSize(ImVec2(440, 280), ImGuiCond_FirstUseEver);

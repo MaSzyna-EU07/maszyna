@@ -68,6 +68,7 @@ private:
     bool m_chat_open { false };
     bool m_chat_focus_input { false };
     std::array<char, 301> m_chat_input {};
+    std::array<char, 129> m_mp_password_input {};
 
 	command_relay m_relay;
 	ui::vehiclelist_panel m_vehiclelist { ui::vehiclelist_panel(*this) };

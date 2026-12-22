@@ -238,6 +238,8 @@ inline bool KinematicLateStop( bool const Latched, double const Distance, double
 }
 
 // parameters for the material object, as currently used by various simulator models
+namespace network { struct remote_vehicle_state; }
+
 class TDynamicObject { // klasa pojazdu
 
     friend opengl46_renderer;
@@ -1118,6 +1120,9 @@ private:
 public:
     // the vehicle of another player of a multiplayer session (vehicle/dynamic/remote.cpp)
     void set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left);
+    void apply_remote_state(network::remote_vehicle_state const &st);
+    void update_remote_track(TTrack *target_track);
+    void reset_remote_axles();
     void update_remote(double dt);
     void stop_remote_sounds();
 private:
@@ -1243,7 +1248,7 @@ public:
     int uncouple( VehicleEnd const Side );
     bool attach_coupler_adapter( VehicleEnd const Side, bool const Enforce = false );
     bool remove_coupler_adapter( VehicleEnd const Side );
-    void RadioStop();
+    void RadioStop( int const Channel = 0 );
 	void Damage(char flag);
 	void pants_up();
     void SetLights();

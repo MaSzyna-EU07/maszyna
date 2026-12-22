@@ -432,7 +432,7 @@ public:
     void RaAnimListAdd(TTrack *t) const;
     TTrack * RaAnimate();
 
-    void RadioStop() const;
+    void RadioStop( int const Channel = 0 ) const;
     void AxleCounter(int i, TDynamicObject *o) {
         for (TIsolated *iso : Isolated)
             iso->Modify(i, o); }; // dodanie lub odjęcie osi

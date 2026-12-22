@@ -215,7 +215,7 @@ public:
         update_sounds() const;
     // legacy method, triggers radio-stop procedure for all vehicles located on paths in the cell
     void
-        radio_stop() const;
+        radio_stop( int const Channel = 0 ) const;
     // legacy method, adds specified path to the list of pieces undergoing state change
     bool
         RaTrackAnimAdd( TTrack *Track );
@@ -509,7 +509,7 @@ public:
         update_sounds( glm::dvec3 const &Location, float const Radius );
     // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
     void
-        radio_stop( glm::dvec3 const &Location, float const Radius );
+        radio_stop( glm::dvec3 const &Location, float const Radius, int const Channel = 0 );
     // sends content of the class to provided stream
     void
         serialize( std::ostream &Output ) const;
@@ -835,7 +835,7 @@ public:
         TrackJoin( TTrack *Track );
     // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
     void
-        RadioStop( glm::dvec3 const &Location );
+        RadioStop( glm::dvec3 const &Location, int const Channel = 0 );
     // inserts provided shape in the region
     void
         insert( shape_node Shape, scratch_data &Scratchpad, bool const Transform );

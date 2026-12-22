@@ -12,8 +12,41 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "physics/vehicle.h"
 
+#include <cmath>
+
 namespace physics
 {
+
+void Vehicle::FollowRemote(RemoteState const &State)
+{
+	SetV(State.speed);
+	Vel = std::abs(State.speed) * 3.6;
+	for (auto const end : VehicleEnds)
+	{
+		pantographs[end].is_active = State.pantographs[end];
+		SetLitLights(end, State.lights[end]);
+	}
+	CabActive = State.activeCab;
+	CompartmentLights.is_active = State.compartmentLights;
+	for (auto const side : {VehicleSide::left, VehicleSide::right})
+	{
+		auto &door{Doors.instances[side]};
+		door.position = State.doors[side].position;
+		door.fold.begun = false;
+		door.is_opening = State.doors[side].opening;
+		door.is_closing = State.doors[side].closing;
+	}
+	Doors.is_locked = State.doorsLocked;
+	SetWarningSignal(State.horns);
+	auto converterState{converter.TakeSnapshot()};
+	converterState.running = State.converter;
+	converter.RestoreSnapshot(converterState);
+	auto compressorState{air.compressor.TakeSnapshot()};
+	compressorState.running = State.compressor;
+	air.compressor.RestoreSnapshot(compressorState);
+	pantographAir.SwitchCompressor(State.pantographCompressor);
+	brakes.electrodynamic.resistorFansRunning = State.resistorFans;
+}
 
 void Vehicle::KeepRemoteSupplied()
 {
@@ -24,9 +57,9 @@ void Vehicle::KeepRemoteSupplied()
 	reservoir.mainReservoirPressure = airPressure;
 	air.RestoreSnapshot(reservoir);
 	mainPipe.SetPressure(airPressure);
-	auto pantographs_air{pantographAir.TakeSnapshot()};
-	pantographs_air.pressure = pantographPressure;
-	pantographAir.RestoreSnapshot(pantographs_air);
+	auto pantographsAir{pantographAir.TakeSnapshot()};
+	pantographsAir.pressure = pantographPressure;
+	pantographAir.RestoreSnapshot(pantographsAir);
 }
 
 } // namespace physics

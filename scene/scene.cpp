@@ -289,10 +289,10 @@ basic_cell::update_sounds() const {
 
 // legacy method, triggers radio-stop procedure for all vehicles located on paths in the cell
 void
-basic_cell::radio_stop() const {
+basic_cell::radio_stop( int const Channel ) const {
 
     for( auto *path : m_paths ) {
-        path->RadioStop();
+        path->RadioStop( Channel );
     }
 }
 
@@ -1109,13 +1109,13 @@ basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) {
 
 // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
 void
-basic_section::radio_stop( glm::dvec3 const &Location, float const Radius ) {
+basic_section::radio_stop( glm::dvec3 const &Location, float const Radius, int const Channel ) {
 
     for( auto &cell : m_cells ) {
 
         if( glm::length2( cell.area().center - Location ) < sq(cell.area().radius + Radius) ) {
             // we reject cells which aren't within our area of interest
-            cell.radio_stop();
+            cell.radio_stop( Channel );
         }
     }
 }
@@ -3384,12 +3384,12 @@ basic_region::TrackJoin( TTrack *Track ) {
 
 // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
 void
-basic_region::RadioStop( glm::dvec3 const &Location ) {
+basic_region::RadioStop( glm::dvec3 const &Location, int const Channel ) {
 
     auto const soundRange = 2000.f;
     auto const &sectionlist = sections( Location, soundRange );
     for( auto *section : sectionlist ) {
-        section->radio_stop( Location, soundRange );
+        section->radio_stop( Location, soundRange, Channel );
     }
 }
 

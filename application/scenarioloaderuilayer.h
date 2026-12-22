@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include "application/uilayer.h"
 #include "launcher/deferred_image.h"
 
@@ -43,4 +44,5 @@ private:
 	/// Scenery name for eligable trivias
 	/// </summary>
 	std::string sceneryName;
+	std::array<char, 129> m_mp_password_input{};
 };

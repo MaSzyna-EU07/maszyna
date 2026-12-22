@@ -119,6 +119,9 @@ public:
         name( std::string const &Name );
     std::string const &
         name() const;
+    // primary sound file name (or empty if none)
+    std::string
+        primary_sound_file() const;
     // playback starting point shift setter/getter
     void
         start( float const Offset );

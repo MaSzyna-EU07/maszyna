@@ -1,11 +1,15 @@
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { listAvailableAssets } from './assets.js';
 
 const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
 const SESSION_COOKIE = 'eu07_admin_session';
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const CSP_HEADER =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
 
 function sendJson(res, status, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
@@ -13,6 +17,7 @@ function sendJson(res, status, data, extraHeaders = {}) {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
     ...extraHeaders,
   });
   res.end(body);
@@ -34,20 +39,34 @@ async function readJsonBody(req) {
 
 function parseCookies(req) {
   const header = req.headers.cookie || '';
-  const cookies = {};
+  const cookies = Object.create(null);
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx > 0) {
       const k = part.slice(0, idx).trim();
       const v = part.slice(idx + 1).trim();
-      cookies[k] = decodeURIComponent(v);
+      if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') {
+        cookies[k] = decodeURIComponent(v);
+      }
     }
   }
   return cookies;
 }
 
-export function createAdminServer({ port, wsPort, accounts, admins, rooms, startedAt }) {
-  const sessions = new Map(); // token -> { adminId, login, expiresAt }
+export function createAdminServer({ port, host = '127.0.0.1', tlsOptions = null, wsPort, accounts, admins, rooms, startedAt }) {
+  const sessions = new Map();
+  const loginAttempts = new Map();
+
+  function checkLoginRateLimit(ip) {
+    const now = Date.now();
+    let entry = loginAttempts.get(ip);
+    if (!entry || now > entry.resetAt) {
+      entry = { count: 0, resetAt: now + 60000 };
+      loginAttempts.set(ip, entry);
+    }
+    entry.count++;
+    return entry.count <= 15;
+  }
 
   function getSession(req) {
     const cookies = parseCookies(req);
@@ -62,26 +81,46 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
     return { token, ...sess };
   }
 
-  const server = http.createServer(async (req, res) => {
+  const handler = async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+      const proto = tlsOptions ? 'https' : 'http';
+      const url = new URL(req.url ?? '/', `${proto}://${req.headers.host ?? 'localhost'}`);
       const pathname = url.pathname;
+      const cookieFlags = `HttpOnly; SameSite=Strict; Path=/${tlsOptions ? '; Secure' : ''}`;
 
       if (req.method === 'GET' && pathname === '/') {
-        const htmlPath = path.join(PUBLIC_DIR, 'index.html');
-        const html = fs.readFileSync(htmlPath, 'utf8');
+        const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': Buffer.byteLength(html),
           'Cache-Control': 'no-store',
+          'Content-Security-Policy': CSP_HEADER,
+          'X-Content-Type-Options': 'nosniff',
         });
         res.end(html);
         return;
       }
 
+      if (req.method === 'GET' && pathname === '/app.js') {
+        const js = fs.readFileSync(path.join(PUBLIC_DIR, 'app.js'), 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Content-Length': Buffer.byteLength(js),
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        res.end(js);
+        return;
+      }
+
       if (req.method === 'POST' && pathname === '/api/admin/login') {
+        const ip = req.socket?.remoteAddress || 'unknown';
+        if (!checkLoginRateLimit(ip)) {
+          sendJson(res, 429, { ok: false, error: 'Zbyt wiele prób logowania.' });
+          return;
+        }
         const body = await readJsonBody(req);
-        const verified = admins.verify(body.login, body.password);
+        const verified = await admins.verify(body.login, body.password);
         if (!verified) {
           sendJson(res, 401, { ok: false, error: 'Nieprawidłowy login lub hasło administratora.' });
           return;
@@ -96,26 +135,23 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
           res,
           200,
           { ok: true, admin: verified },
-          { 'Set-Cookie': `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=86400` }
+          { 'Set-Cookie': `${SESSION_COOKIE}=${token}; ${cookieFlags}; Max-Age=86400` }
         );
         return;
       }
 
       if (req.method === 'POST' && pathname === '/api/admin/logout') {
         const sess = getSession(req);
-        if (sess) {
-          sessions.delete(sess.token);
-        }
+        if (sess) sessions.delete(sess.token);
         sendJson(
           res,
           200,
           { ok: true },
-          { 'Set-Cookie': `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0` }
+          { 'Set-Cookie': `${SESSION_COOKIE}=; ${cookieFlags}; Max-Age=0` }
         );
         return;
       }
 
-      // All endpoints below require a valid admin session
       const session = getSession(req);
       if (!session) {
         sendJson(res, 401, { ok: false, error: 'Wymagane logowanie administratora.' });
@@ -127,6 +163,13 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
         return;
       }
 
+      if (req.method === 'PATCH' && pathname === '/api/admin/password') {
+        const body = await readJsonBody(req);
+        await admins.updatePassword(session.adminId, body.currentPassword, body.newPassword);
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/admins') {
         sendJson(res, 200, { ok: true, admins: admins.list() });
         return;
@@ -134,7 +177,7 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
 
       if (req.method === 'POST' && pathname === '/api/admins') {
         const body = await readJsonBody(req);
-        const created = admins.create({ login: body.login, password: body.password });
+        const created = await admins.create({ login: body.login, password: body.password });
         sendJson(res, 201, { ok: true, admin: created });
         return;
       }
@@ -152,11 +195,14 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
           return;
         }
         for (const [tok, s] of sessions.entries()) {
-          if (s.adminId === id) {
-            sessions.delete(tok);
-          }
+          if (s.adminId === id) sessions.delete(tok);
         }
         sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/api/assets') {
+        sendJson(res, 200, { ok: true, ...listAvailableAssets() });
         return;
       }
 
@@ -181,7 +227,7 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
 
       if (req.method === 'POST' && pathname === '/api/accounts') {
         const body = await readJsonBody(req);
-        const created = accounts.create({
+        const created = await accounts.create({
           email: body.email,
           login: body.login,
           password: body.password,
@@ -195,7 +241,7 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
       if (req.method === 'PATCH' && editAccMatch) {
         const id = decodeURIComponent(editAccMatch[1]);
         const body = await readJsonBody(req);
-        const updated = accounts.update(id, {
+        const updated = await accounts.update(id, {
           email: body.email,
           login: body.login,
           password: body.password,
@@ -250,14 +296,14 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
         const playerId = decodeURIComponent(stopMatch[1]);
         const body = await readJsonBody(req).catch(() => ({}));
         const active = body.active !== undefined ? Boolean(body.active) : true;
-        const session = rooms.players.get(playerId);
-        if (!session) {
+        const sessionObj = rooms.players.get(playerId);
+        if (!sessionObj) {
           sendJson(res, 404, { ok: false, error: 'Gracz nie jest połączony.' });
           return;
         }
-        session.adminStopped = active;
-        if (session.ws.readyState === 1) {
-          session.ws.send(JSON.stringify({ type: 'admin_stop', active }));
+        sessionObj.adminStopped = active;
+        if (sessionObj.ws.readyState === 1) {
+          sessionObj.ws.send(JSON.stringify({ type: 'admin_stop', active }));
         }
         sendJson(res, 200, { ok: true, active });
         return;
@@ -292,7 +338,7 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
             reason = body.reason.trim();
           }
         } catch {
-          // ignore empty/invalid body
+          // ignore
         }
         const kicked = rooms.kickPlayer(playerId, reason);
         if (!kicked) {
@@ -307,10 +353,13 @@ export function createAdminServer({ port, wsPort, accounts, admins, rooms, start
     } catch (err) {
       sendJson(res, 400, { ok: false, error: err.message || 'Bad request' });
     }
-  });
+  };
 
-  server.listen(port, () => {
-    console.log(`[admin] Admin panel listening on http://0.0.0.0:${port}`);
+  const server = tlsOptions ? https.createServer(tlsOptions, handler) : http.createServer(handler);
+
+  server.listen(port, host, () => {
+    const proto = tlsOptions ? 'https' : 'http';
+    console.log(`[admin] Admin panel listening on ${proto}://${host}:${port}`);
   });
 
   return server;

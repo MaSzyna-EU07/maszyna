@@ -8,34 +8,36 @@ const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 
 export class AccountStore {
   constructor() {
-    this.accounts = new Map(); // id -> account
+    this.accounts = new Map();
     this.load();
   }
 
   load() {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (!fs.existsSync(ACCOUNTS_FILE)) {
+      this.save();
+      return;
+    }
+    const raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8');
+    let parsed;
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-      }
-      if (!fs.existsSync(ACCOUNTS_FILE)) {
-        this.save();
-        return;
-      }
-      const raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        for (const acc of parsed) {
-          if (acc && acc.id && acc.login && acc.passwordHash) {
-            this.accounts.set(acc.id, {
-              ...acc,
-              muted: Boolean(acc.muted),
-              role: acc.role === 'dispatcher' ? 'dispatcher' : 'driver',
-            });
-          }
-        }
-      }
+      parsed = JSON.parse(raw);
     } catch (err) {
-      console.error('[accounts] Failed to load accounts:', err);
+      throw new Error(`[accounts] Damaged accounts.json (${err.message}). Refusing to overwrite.`);
+    }
+    if (!Array.isArray(parsed)) {
+      throw new Error('[accounts] Invalid accounts.json format (expected array). Refusing to overwrite.');
+    }
+    for (const acc of parsed) {
+      if (acc && acc.id && acc.login && acc.passwordHash) {
+        this.accounts.set(acc.id, {
+          ...acc,
+          muted: Boolean(acc.muted),
+          role: acc.role === 'dispatcher' ? 'dispatcher' : 'driver',
+        });
+      }
     }
   }
 
@@ -74,7 +76,7 @@ export class AccountStore {
     return null;
   }
 
-  create({ email, login, password, role }) {
+  async create({ email, login, password, role }) {
     const cleanEmail = String(email ?? '').trim().toLowerCase();
     const cleanLogin = String(login ?? '').trim();
     const rawPassword = String(password ?? '');
@@ -103,7 +105,7 @@ export class AccountStore {
       id: crypto.randomUUID(),
       email: cleanEmail,
       login: cleanLogin,
-      passwordHash: hashPassword(rawPassword),
+      passwordHash: await hashPassword(rawPassword),
       muted: false,
       role: cleanRole,
       createdAt: new Date().toISOString(),
@@ -120,7 +122,7 @@ export class AccountStore {
     };
   }
 
-  update(id, { email, login, password, muted, role }) {
+  async update(id, { email, login, password, muted, role }) {
     const acc = this.accounts.get(id);
     if (!acc) return null;
 
@@ -155,7 +157,7 @@ export class AccountStore {
       if (rawPassword.length < 4) {
         throw new Error('Hasło musi mieć co najmniej 4 znaki.');
       }
-      acc.passwordHash = hashPassword(rawPassword);
+      acc.passwordHash = await hashPassword(rawPassword);
     }
 
     if (muted !== undefined) {
@@ -185,10 +187,11 @@ export class AccountStore {
     return acc;
   }
 
-  verify(login, password) {
+  async verify(login, password) {
     const acc = this.findByLogin(login);
     if (!acc) return null;
-    if (!verifyPassword(String(password ?? ''), acc.passwordHash)) {
+    const ok = await verifyPassword(String(password ?? ''), acc.passwordHash);
+    if (!ok) {
       return null;
     }
     return {

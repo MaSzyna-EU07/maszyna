@@ -536,7 +536,6 @@ set(SOURCES
 "network/message.cpp"
 "network/manager.cpp"
 "network/backend/asio.cpp"
-"network/mp_websocket.cpp"
 "network/mp_client.cpp"
 
 "widgets/vehiclelist.cpp"
@@ -1238,6 +1237,9 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/indexgenerator.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vcacheoptimizer.cpp"
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
+"network/mp_websocket.cpp"
+"network/mp_protocol.cpp"
+"network/mp_asset_cache.cpp"
 )
 # the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
 # and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in
@@ -1530,6 +1532,11 @@ endif()
 if (WIN32)
 	target_link_libraries(eu07_settings INTERFACE winhttp)
 else()
+	find_package(OpenSSL QUIET)
+	if (OPENSSL_FOUND)
+		target_link_libraries(eu07_settings INTERFACE OpenSSL::SSL OpenSSL::Crypto)
+		target_compile_definitions(eu07_settings INTERFACE EU07_WITH_OPENSSL)
+	endif()
 	find_package(CURL QUIET)
 	if (CURL_FOUND)
 		target_include_directories(eu07_settings INTERFACE $<TARGET_PROPERTY:CURL::libcurl,INTERFACE_INCLUDE_DIRECTORIES>)

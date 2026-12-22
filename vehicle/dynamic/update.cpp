@@ -1321,9 +1321,12 @@ void TDynamicObject::TurnOff()
 };
 
 //---------------------------------------------------------------------------
-void TDynamicObject::RadioStop()
+void TDynamicObject::RadioStop( int const Channel )
 { // zatrzymanie pojazdu
     if( Mechanik ) {
+        if( Channel > 0 && Mechanik->RadioChannel() != Channel ) {
+            return;
+        }
         // o ile ktoś go prowadzi
 		if( physics->SecuritySystem.radiostop_available()
          && physics->Radio()

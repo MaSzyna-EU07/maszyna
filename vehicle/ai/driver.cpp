@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/Driver.h"
+#include "network/mp_client.h"
 #include "physics/vehicle.h"
 #include "utilities/Globals.h"
 #include "utilities/translation.h"
@@ -55,7 +56,7 @@ bool WriteLogFlag = false;
 //---------------------------------------------------------------------------
 
 TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche*/, bool Primary) :// czy ma aktywnie prowadzić?
-              aiControlled( Global.multiplayer.enabled ? false : AI ),     pVehicle( NewControll )
+              aiControlled( AI ),     pVehicle( NewControll )
 {
     if( pVehicle != nullptr ) {
         using enum VehicleEnd;
@@ -370,7 +371,7 @@ TController::Update( double const Timedelta ) {
 
 void TController::TakeControl( bool const Aidriver, bool const Forcevehiclecheck )
 { // przejęcie kontroli przez AI albo oddanie
-    if (Global.multiplayer.enabled && Aidriver)
+    if (Global.multiplayer.enabled && Aidriver && network::mp_client::instance().is_vehicle_driven_by_remote(pVehicle))
         return;
     if (aiControlled == Aidriver && !Forcevehiclecheck)
         return; // już jest jak ma być

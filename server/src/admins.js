@@ -8,35 +8,44 @@ const ADMINS_FILE = path.join(DATA_DIR, 'admins.json');
 
 export class AdminStore {
   constructor() {
-    this.admins = new Map(); // id -> admin
-    this.load();
+    this.admins = new Map();
+    this.loadSync();
   }
 
-  load() {
-    try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+  loadSync() {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    if (fs.existsSync(ADMINS_FILE)) {
+      const raw = fs.readFileSync(ADMINS_FILE, 'utf8');
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (err) {
+        throw new Error(`[admins] Damaged admins.json (${err.message}). Refusing to start.`);
       }
-      if (fs.existsSync(ADMINS_FILE)) {
-        const raw = fs.readFileSync(ADMINS_FILE, 'utf8');
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          for (const adm of parsed) {
-            if (adm && adm.id && adm.login && adm.passwordHash) {
-              this.admins.set(adm.id, adm);
-            }
-          }
+      if (!Array.isArray(parsed)) {
+        throw new Error('[admins] Invalid admins.json format (expected array).');
+      }
+      for (const adm of parsed) {
+        if (adm && adm.id && adm.login && adm.passwordHash) {
+          this.admins.set(adm.id, adm);
         }
       }
-      if (this.admins.size === 0) {
-        const defaultLogin = (process.env.ADMIN_LOGIN || 'admin').trim();
-        const defaultPass = process.env.ADMIN_PASS || 'admin123';
-        const created = this.create({ login: defaultLogin, password: defaultPass });
-        console.log(`[admin] Utworzono domyślne konto administratora: login="${created.login}", hasło="${defaultPass}" (zmień hasło lub dodaj własne konto w panelu)`);
-      }
-    } catch (err) {
-      console.error('[admins] Failed to load admins:', err);
     }
+  }
+
+  async ensureInitialAdmin() {
+    if (this.admins.size > 0) return;
+    const defaultLogin = (process.env.ADMIN_LOGIN || 'admin').trim();
+    const envPass = process.env.ADMIN_PASS || '';
+    if (!envPass || envPass.length < 8) {
+      throw new Error(
+        '[admins] No admin accounts exist. Set ADMIN_PASS (min 8 chars) in environment before starting.'
+      );
+    }
+    await this.create({ login: defaultLogin, password: envPass });
+    console.log(`[admin] Initialized admin account "${defaultLogin}" from ADMIN_PASS.`);
   }
 
   save() {
@@ -57,15 +66,15 @@ export class AdminStore {
     }));
   }
 
-  create({ login, password }) {
+  async create({ login, password }) {
     const cleanLogin = String(login ?? '').trim();
     const rawPassword = String(password ?? '');
 
     if (!cleanLogin || cleanLogin.length < 2 || cleanLogin.length > 64) {
       throw new Error('Login administratora musi mieć od 2 do 64 znaków.');
     }
-    if (!rawPassword || rawPassword.length < 6) {
-      throw new Error('Hasło administratora musi mieć co najmniej 6 znaków.');
+    if (!rawPassword || rawPassword.length < 8) {
+      throw new Error('Hasło administratora musi mieć co najmniej 8 znaków.');
     }
     for (const adm of this.admins.values()) {
       if (adm.login.toLowerCase() === cleanLogin.toLowerCase()) {
@@ -76,7 +85,7 @@ export class AdminStore {
     const admin = {
       id: crypto.randomUUID(),
       login: cleanLogin,
-      passwordHash: hashPassword(rawPassword),
+      passwordHash: await hashPassword(rawPassword),
       createdAt: new Date().toISOString(),
     };
     this.admins.set(admin.id, admin);
@@ -86,6 +95,19 @@ export class AdminStore {
       login: admin.login,
       createdAt: admin.createdAt,
     };
+  }
+
+  async updatePassword(id, currentPassword, newPassword) {
+    const adm = this.admins.get(id);
+    if (!adm) throw new Error('Nie znaleziono konta administratora.');
+    const ok = await verifyPassword(String(currentPassword ?? ''), adm.passwordHash);
+    if (!ok) throw new Error('Obecne hasło jest nieprawidłowe.');
+    const rawNew = String(newPassword ?? '');
+    if (rawNew.length < 8) {
+      throw new Error('Nowe hasło musi mieć co najmniej 8 znaków.');
+    }
+    adm.passwordHash = await hashPassword(rawNew);
+    this.save();
   }
 
   delete(id) {
@@ -99,11 +121,11 @@ export class AdminStore {
     return adm;
   }
 
-  verify(login, password) {
+  async verify(login, password) {
     const needle = String(login ?? '').trim().toLowerCase();
     for (const adm of this.admins.values()) {
       if (adm.login.toLowerCase() === needle) {
-        if (verifyPassword(String(password ?? ''), adm.passwordHash)) {
+        if (await verifyPassword(String(password ?? ''), adm.passwordHash)) {
           return { id: adm.id, login: adm.login };
         }
         return null;

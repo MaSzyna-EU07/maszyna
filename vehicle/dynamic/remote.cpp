@@ -12,7 +12,9 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "vehicle/DynObj.h"
+#include "network/mp_protocol.h"
 #include "physics/vehicle.h"
+#include "utilities/glmHelpers.h"
 #include "utilities/utilities.h"
 #include "world/Track.h"
 
@@ -20,14 +22,21 @@ http://mozilla.org/MPL/2.0/.
 
 void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 const &up, glm::dvec3 const &left)
 {
+    if (!network::is_finite_vec3(pos))
+    {
+        return;
+    }
+    glm::dvec3 f = front;
+    glm::dvec3 u = up;
+    glm::dvec3 l = left;
+    if (!network::orthonormalize_basis(f, u, l))
+    {
+        return;
+    }
     vPosition = pos;
-    auto const safe_norm = [](glm::dvec3 const &v, glm::dvec3 const &fallback) {
-        double const len = glm::length(v);
-        return (len > 1e-6) ? (v / len) : fallback;
-    };
-    vFront = safe_norm(front, glm::dvec3(0.0, 0.0, 1.0));
-    vUp = safe_norm(up, glm::dvec3(0.0, 1.0, 0.0));
-    vLeft = safe_norm(left, glm::dvec3(1.0, 0.0, 0.0));
+    vFront = f;
+    vUp = u;
+    vLeft = l;
 
     mMatrix = BasisChange(vLeft, vUp, vFront);
     mMatrix = glm::inverse(mMatrix);
@@ -38,6 +47,78 @@ void TDynamicObject::set_remote_transform(glm::dvec3 const &pos, glm::dvec3 cons
     double const half_axle = fAxleDist * 0.5;
     Axle0.pPosition = vPosition + vFront * half_axle;
     Axle1.pPosition = vPosition - vFront * half_axle;
+}
+
+void TDynamicObject::apply_remote_state(network::remote_vehicle_state const &st)
+{
+    if (!physics)
+    {
+        return;
+    }
+    physics::RemoteState state;
+    state.speed = st.vel / 3.6;
+    state.pantographs[VehicleEnd::front] = st.pant_front;
+    state.pantographs[VehicleEnd::rear] = st.pant_rear;
+    state.lights[VehicleEnd::front] = st.lights_front;
+    state.lights[VehicleEnd::rear] = st.lights_rear;
+    state.activeCab = st.cab_active;
+    state.compartmentLights = st.compartment_lights;
+    state.doors[VehicleSide::left] = {st.door_left, st.door_left_opening, st.door_left_closing};
+    state.doors[VehicleSide::right] = {st.door_right, st.door_right_opening, st.door_right_closing};
+    state.doorsLocked = st.door_locked;
+    state.horns = st.horn;
+    state.converter = st.converter;
+    state.compressor = st.compressor;
+    state.pantographCompressor = st.pant_comp;
+    state.resistorFans = st.br_vent;
+    physics->FollowRemote(state);
+
+    HighBeamLights = st.high_beam;
+    DimHeadlights = st.dim_headlights;
+    HeadlightsAoff = st.headlights_a_off;
+    HeadlightsBoff = st.headlights_b_off;
+    set_interior_light_level(st.interior_light);
+}
+
+void TDynamicObject::update_remote_track(TTrack *target_track)
+{
+    if (!target_track || target_track == MyTrack)
+    {
+        return;
+    }
+    if (MyTrack != nullptr && MyTrack->CheckDynamicObject(this))
+    {
+        MyTrack->RemoveDynamicObject(this);
+    }
+    MyTrack = nullptr;
+    target_track->AddDynamicObject(this);
+    if (Axle0.GetTrack() != target_track)
+    {
+        Axle0.SetCurrentTrack(target_track, 0);
+    }
+    if (Axle1.GetTrack() != target_track)
+    {
+        Axle1.SetCurrentTrack(target_track, 0);
+    }
+}
+
+void TDynamicObject::reset_remote_axles()
+{
+    if (TTrack *t0 = Axle0.GetTrack(); t0 != nullptr)
+    {
+        t0->AxleCounter(-1, this);
+    }
+    if (TTrack *t1 = Axle1.GetTrack(); t1 != nullptr)
+    {
+        t1->AxleCounter(-1, this);
+    }
+    Axle0.Reset();
+    Axle1.Reset();
+    if (MyTrack != nullptr && MyTrack->CheckDynamicObject(this))
+    {
+        MyTrack->RemoveDynamicObject(this);
+    }
+    MyTrack = nullptr;
 }
 
 // the arms of the pantograph of another player's vehicle, up or down as it was sent, and the sound when that changes
@@ -87,7 +168,7 @@ void TDynamicObject::update_remote(double dt)
 
     if (dt > 0.0)
     {
-        double const v_ms = (physics->Vel / 3.6) * (iDirection ? 1.0 : -1.0);
+        double const v_ms = physics->V();
         double const deg_per_m_l = 114.59155902616464 / std::max(0.1, static_cast<double>(physics->WheelDiameterL));
         double const deg_per_m_t = 114.59155902616464 / std::max(0.1, static_cast<double>(physics->WheelDiameterT));
         dWheelAngle[0] = clamp_circular(dWheelAngle[0] + deg_per_m_l * v_ms * dt);

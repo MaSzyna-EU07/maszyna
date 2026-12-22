@@ -43,3 +43,13 @@ __pycache__/
 # Git Bash / MSYS crash dumps, alternative build directories (build-noavx2/ ...)
 *.stackdump
 build-*/
+
+# Multiplayer server runtime & user assets
+server/node_modules/
+server/data/*.json
+server/data/*.tmp
+server/certs/
+server/scenery/*
+!server/scenery/.gitkeep
+server/dynamic/*
+!server/dynamic/.gitkeep

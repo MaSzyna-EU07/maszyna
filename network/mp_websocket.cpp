@@ -7,6 +7,15 @@
 
 #define ASIO_DISABLE_VISIBILITY
 #include <asio.hpp>
+#if defined(EU07_WITH_OPENSSL)
+#include <asio/ssl.hpp>
+#include <openssl/ssl.h>
+#endif
+
+#ifdef _WIN32
+#include <windows.h>
+#include <winhttp.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -21,6 +30,107 @@ namespace network
 namespace
 {
 
+constexpr size_t MAX_WS_FRAME_SIZE = 4 * 1024 * 1024;
+constexpr size_t MAX_WS_MESSAGE_SIZE = 16 * 1024 * 1024;
+
+uint32_t rol32(uint32_t v, int bits) noexcept
+{
+	return (v << bits) | (v >> (32 - bits));
+}
+
+std::array<uint8_t, 20> sha1_digest(std::string_view input)
+{
+	uint32_t h0 = 0x67452301u;
+	uint32_t h1 = 0xEFCDAB89u;
+	uint32_t h2 = 0x98BADCFEu;
+	uint32_t h3 = 0x10325476u;
+	uint32_t h4 = 0xC3D2E1F0u;
+
+	std::vector<uint8_t> msg(input.begin(), input.end());
+	uint64_t const bit_len = static_cast<uint64_t>(msg.size()) * 8ULL;
+	msg.push_back(0x80u);
+	while ((msg.size() % 64) != 56)
+	{
+		msg.push_back(0x00u);
+	}
+	for (int shift = 56; shift >= 0; shift -= 8)
+	{
+		msg.push_back(static_cast<uint8_t>((bit_len >> shift) & 0xFFu));
+	}
+
+	std::array<uint32_t, 80> w{};
+	for (size_t offset = 0; offset < msg.size(); offset += 64)
+	{
+		for (size_t i = 0; i < 16; ++i)
+		{
+			size_t const j = offset + i * 4;
+			w[i] = (static_cast<uint32_t>(msg[j]) << 24) |
+			       (static_cast<uint32_t>(msg[j + 1]) << 16) |
+			       (static_cast<uint32_t>(msg[j + 2]) << 8) |
+			       static_cast<uint32_t>(msg[j + 3]);
+		}
+		for (size_t i = 16; i < 80; ++i)
+		{
+			w[i] = rol32(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+		}
+
+		uint32_t a = h0;
+		uint32_t b = h1;
+		uint32_t c = h2;
+		uint32_t d = h3;
+		uint32_t e = h4;
+
+		for (size_t i = 0; i < 80; ++i)
+		{
+			uint32_t f = 0;
+			uint32_t k = 0;
+			if (i < 20)
+			{
+				f = (b & c) | ((~b) & d);
+				k = 0x5A827999u;
+			}
+			else if (i < 40)
+			{
+				f = b ^ c ^ d;
+				k = 0x6ED9EBA1u;
+			}
+			else if (i < 60)
+			{
+				f = (b & c) | (b & d) | (c & d);
+				k = 0x8F1BBCDCu;
+			}
+			else
+			{
+				f = b ^ c ^ d;
+				k = 0xCA62C1D6u;
+			}
+			uint32_t const temp = rol32(a, 5) + f + e + k + w[i];
+			e = d;
+			d = c;
+			c = rol32(b, 30);
+			b = a;
+			a = temp;
+		}
+
+		h0 += a;
+		h1 += b;
+		h2 += c;
+		h3 += d;
+		h4 += e;
+	}
+
+	std::array<uint8_t, 20> digest{};
+	std::array<uint32_t, 5> const hs{h0, h1, h2, h3, h4};
+	for (size_t i = 0; i < 5; ++i)
+	{
+		digest[i * 4] = static_cast<uint8_t>((hs[i] >> 24) & 0xFFu);
+		digest[i * 4 + 1] = static_cast<uint8_t>((hs[i] >> 16) & 0xFFu);
+		digest[i * 4 + 2] = static_cast<uint8_t>((hs[i] >> 8) & 0xFFu);
+		digest[i * 4 + 3] = static_cast<uint8_t>(hs[i] & 0xFFu);
+	}
+	return digest;
+}
+
 std::string base64_encode(std::span<uint8_t const> data)
 {
 	static constexpr char table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -28,10 +138,10 @@ std::string base64_encode(std::span<uint8_t const> data)
 	out.reserve(((data.size() + 2) / 3) * 4);
 	for (size_t i = 0; i < data.size(); i += 3)
 	{
-		uint32_t octet_a = data[i];
-		uint32_t octet_b = (i + 1 < data.size()) ? data[i + 1] : 0;
-		uint32_t octet_c = (i + 2 < data.size()) ? data[i + 2] : 0;
-		uint32_t triple = (octet_a << 16) | (octet_b << 8) | octet_c;
+		uint32_t const octet_a = data[i];
+		uint32_t const octet_b = (i + 1 < data.size()) ? data[i + 1] : 0;
+		uint32_t const octet_c = (i + 2 < data.size()) ? data[i + 2] : 0;
+		uint32_t const triple = (octet_a << 16) | (octet_b << 8) | octet_c;
 
 		out.push_back(table[(triple >> 18) & 0x3F]);
 		out.push_back(table[(triple >> 12) & 0x3F]);
@@ -58,11 +168,11 @@ std::vector<uint8_t> build_ws_frame(uint8_t opcode, std::string_view payload)
 	size_t const len = payload.size();
 	frame.reserve(14 + len);
 
-	frame.push_back(static_cast<uint8_t>(0x80 | (opcode & 0x0F))); // FIN=1
+	frame.push_back(static_cast<uint8_t>(0x80 | (opcode & 0x0F)));
 
 	if (len <= 125)
 	{
-		frame.push_back(static_cast<uint8_t>(0x80 | len)); // MASK=1
+		frame.push_back(static_cast<uint8_t>(0x80 | len));
 	}
 	else if (len <= 65535)
 	{
@@ -81,7 +191,7 @@ std::vector<uint8_t> build_ws_frame(uint8_t opcode, std::string_view payload)
 
 	thread_local std::mt19937 rng{std::random_device{}()};
 	uint32_t const mask_val = rng();
-	std::array<uint8_t, 4> mask{
+	std::array<uint8_t, 4> const mask{
 	    static_cast<uint8_t>((mask_val >> 24) & 0xFF),
 	    static_cast<uint8_t>((mask_val >> 16) & 0xFF),
 	    static_cast<uint8_t>((mask_val >> 8) & 0xFF),
@@ -95,22 +205,102 @@ std::vector<uint8_t> build_ws_frame(uint8_t opcode, std::string_view payload)
 	return frame;
 }
 
-bool contains_101_switching(std::string_view header)
+std::string to_lower_ascii(std::string_view s)
 {
-	auto const line_end = header.find("\r\n");
-	auto const first_line = (line_end == std::string_view::npos) ? header : header.substr(0, line_end);
-	return first_line.find("101") != std::string_view::npos;
+	std::string out;
+	out.reserve(s.size());
+	for (unsigned char const c : s)
+	{
+		out.push_back(static_cast<char>(std::tolower(c)));
+	}
+	return out;
+}
+
+std::string_view trim_ascii(std::string_view s)
+{
+	while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n'))
+	{
+		s.remove_prefix(1);
+	}
+	while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n'))
+	{
+		s.remove_suffix(1);
+	}
+	return s;
 }
 
 } // namespace
+
+std::string compute_ws_accept_key(std::string_view client_key)
+{
+	std::string combined;
+	combined.reserve(client_key.size() + 36);
+	combined.append(client_key);
+	combined.append("258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+	auto const digest = sha1_digest(combined);
+	return base64_encode(digest);
+}
+
+bool verify_ws_handshake_response(std::string_view response_header, std::string_view expected_accept)
+{
+	auto const line_end = response_header.find("\r\n");
+	if (line_end == std::string_view::npos)
+	{
+		return false;
+	}
+	auto const status_line = response_header.substr(0, line_end);
+	if (status_line.find(" 101 ") == std::string_view::npos && !status_line.ends_with(" 101"))
+	{
+		return false;
+	}
+
+	size_t pos = line_end + 2;
+	while (pos < response_header.size())
+	{
+		auto next = response_header.find("\r\n", pos);
+		if (next == std::string_view::npos)
+		{
+			next = response_header.size();
+		}
+		auto const line = response_header.substr(pos, next - pos);
+		pos = next + 2;
+		if (line.empty())
+		{
+			break;
+		}
+		auto const colon = line.find(':');
+		if (colon == std::string_view::npos)
+		{
+			continue;
+		}
+		if (to_lower_ascii(trim_ascii(line.substr(0, colon))) == "sec-websocket-accept")
+		{
+			return trim_ascii(line.substr(colon + 1)) == expected_accept;
+		}
+	}
+	return false;
+}
 
 struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 {
 	asio::io_context io;
 	asio::ip::tcp::resolver resolver{io};
 	asio::ip::tcp::socket socket{io};
+#if defined(EU07_WITH_OPENSSL)
+	asio::ssl::context ssl_ctx{asio::ssl::context::tlsv12_client};
+	std::unique_ptr<asio::ssl::stream<asio::ip::tcp::socket &>> tls_stream;
+#endif
+	bool use_tls{false};
 	std::atomic<bool> &connected_flag;
 	std::atomic<bool> closing{false};
+
+#ifdef _WIN32
+	HINTERNET winhttp_session{nullptr};
+	HINTERNET winhttp_connect{nullptr};
+	HINTERNET winhttp_request{nullptr};
+	HINTERNET winhttp_ws{nullptr};
+	std::mutex winhttp_write_mutex;
+#endif
 
 	std::mutex events_mutex;
 	std::vector<ws_event> events;
@@ -120,6 +310,10 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	bool write_in_progress{false};
 
 	asio::streambuf handshake_buf;
+	std::string expected_accept;
+	std::vector<uint8_t> rx_pending;
+	size_t rx_pending_offset{0};
+
 	std::array<uint8_t, 2> frame_hdr{};
 	std::array<uint8_t, 8> ext_len_buf{};
 	std::array<uint8_t, 4> mask_buf{};
@@ -140,6 +334,36 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		events.push_back(std::move(ev));
 	}
 
+	void close_transport()
+	{
+		asio::error_code ec;
+		socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
+		socket.close(ec);
+#ifdef _WIN32
+		if (winhttp_ws != nullptr)
+		{
+			WinHttpWebSocketClose(winhttp_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+			WinHttpCloseHandle(winhttp_ws);
+			winhttp_ws = nullptr;
+		}
+		if (winhttp_request != nullptr)
+		{
+			WinHttpCloseHandle(winhttp_request);
+			winhttp_request = nullptr;
+		}
+		if (winhttp_connect != nullptr)
+		{
+			WinHttpCloseHandle(winhttp_connect);
+			winhttp_connect = nullptr;
+		}
+		if (winhttp_session != nullptr)
+		{
+			WinHttpCloseHandle(winhttp_session);
+			winhttp_session = nullptr;
+		}
+#endif
+	}
+
 	void fail_and_close(uint16_t code, std::string reason)
 	{
 		if (closing.exchange(true))
@@ -147,15 +371,91 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			return;
 		}
 		connected_flag.store(false, std::memory_order_relaxed);
-		asio::error_code ec;
-		socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
-		socket.close(ec);
+		close_transport();
 		push_event(ws_event{ws_event::kind_t::disconnected, std::move(reason), code});
 		io.stop();
 	}
 
-	void start_connect(std::string const &host, uint16_t port)
+	template <typename Callback>
+	void async_read_exact(void *dst, size_t n, Callback &&cb)
 	{
+		size_t const avail = rx_pending.size() - rx_pending_offset;
+		if (avail >= n)
+		{
+			std::memcpy(dst, rx_pending.data() + rx_pending_offset, n);
+			rx_pending_offset += n;
+			if (rx_pending_offset == rx_pending.size())
+			{
+				rx_pending.clear();
+				rx_pending_offset = 0;
+			}
+			cb(asio::error_code{}, n);
+			return;
+		}
+
+		size_t copied = 0;
+		if (avail > 0)
+		{
+			std::memcpy(dst, rx_pending.data() + rx_pending_offset, avail);
+			rx_pending.clear();
+			rx_pending_offset = 0;
+			copied = avail;
+		}
+
+		auto buf = asio::buffer(static_cast<uint8_t *>(dst) + copied, n - copied);
+#if defined(EU07_WITH_OPENSSL)
+		if (use_tls && tls_stream)
+		{
+			asio::async_read(*tls_stream, buf, std::forward<Callback>(cb));
+			return;
+		}
+#endif
+		asio::async_read(socket, buf, std::forward<Callback>(cb));
+	}
+
+	template <typename Callback>
+	void async_write_buf(asio::const_buffer buf, Callback &&cb)
+	{
+#if defined(EU07_WITH_OPENSSL)
+		if (use_tls && tls_stream)
+		{
+			asio::async_write(*tls_stream, buf, std::forward<Callback>(cb));
+			return;
+		}
+#endif
+		asio::async_write(socket, buf, std::forward<Callback>(cb));
+	}
+
+	template <typename Callback>
+	void async_read_handshake(Callback &&cb)
+	{
+#if defined(EU07_WITH_OPENSSL)
+		if (use_tls && tls_stream)
+		{
+			asio::async_read_until(*tls_stream, handshake_buf, "\r\n\r\n", std::forward<Callback>(cb));
+			return;
+		}
+#endif
+		asio::async_read_until(socket, handshake_buf, "\r\n\r\n", std::forward<Callback>(cb));
+	}
+
+	void start_connect(std::string const &host, uint16_t port, bool tls)
+	{
+		use_tls = tls;
+#ifdef _WIN32
+		if (use_tls)
+		{
+			run_winhttp_wss(host, port);
+			return;
+		}
+#elif !defined(EU07_WITH_OPENSSL)
+		if (use_tls)
+		{
+			fail_and_close(1006, "TLS (wss://) requires OpenSSL support in this build");
+			return;
+		}
+#endif
+
 		auto self = shared_from_this();
 		std::string const port_str = std::to_string(port);
 		resolver.async_resolve(host, port_str, [self, host, port](asio::error_code const &ec, asio::ip::tcp::resolver::results_type results) {
@@ -172,30 +472,147 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				}
 				asio::error_code nodelay_ec;
 				self->socket.set_option(asio::ip::tcp::no_delay(true), nodelay_ec);
+#if defined(EU07_WITH_OPENSSL)
+				if (self->use_tls)
+				{
+					asio::error_code ssl_ec;
+					self->ssl_ctx.set_default_verify_paths(ssl_ec);
+					if (ssl_ec)
+					{
+						self->fail_and_close(1006, ssl_ec.message());
+						return;
+					}
+					self->tls_stream = std::make_unique<asio::ssl::stream<asio::ip::tcp::socket &>>(self->socket, self->ssl_ctx);
+					self->tls_stream->set_verify_mode(asio::ssl::verify_peer);
+					self->tls_stream->set_verify_callback(asio::ssl::host_name_verification(host));
+					SSL_set_tlsext_host_name(self->tls_stream->native_handle(), host.c_str());
+					self->tls_stream->async_handshake(asio::ssl::stream_base::client, [self, host, port](asio::error_code const &hs_ec) {
+						if (hs_ec || self->closing.load())
+						{
+							self->fail_and_close(1006, hs_ec ? hs_ec.message() : "TLS handshake failed");
+							return;
+						}
+						self->send_handshake(host, port);
+					});
+					return;
+				}
+#endif
 				self->send_handshake(host, port);
 			});
 		});
 	}
 
+#ifdef _WIN32
+	void run_winhttp_wss(std::string const &host, uint16_t port)
+	{
+		int const wlen = MultiByteToWideChar(CP_UTF8, 0, host.data(), static_cast<int>(host.size()), nullptr, 0);
+		std::wstring whost(static_cast<size_t>(std::max(0, wlen)), L'\0');
+		if (wlen > 0)
+		{
+			MultiByteToWideChar(CP_UTF8, 0, host.data(), static_cast<int>(host.size()), whost.data(), wlen);
+		}
+		winhttp_session = WinHttpOpen(L"MaSzyna-MP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+		if (!winhttp_session)
+		{
+			fail_and_close(1006, "WinHttpOpen failed");
+			return;
+		}
+		winhttp_connect = WinHttpConnect(winhttp_session, whost.c_str(), port, 0);
+		if (!winhttp_connect)
+		{
+			fail_and_close(1006, "WinHttpConnect failed");
+			return;
+		}
+		winhttp_request = WinHttpOpenRequest(winhttp_connect, L"GET", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+		if (!winhttp_request)
+		{
+			fail_and_close(1006, "WinHttpOpenRequest failed");
+			return;
+		}
+		if (!WinHttpSetOption(winhttp_request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0))
+		{
+			fail_and_close(1006, "WinHttpSetOption upgrade failed");
+			return;
+		}
+		if (!WinHttpSendRequest(winhttp_request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+		    !WinHttpReceiveResponse(winhttp_request, nullptr))
+		{
+			fail_and_close(1006, "TLS WebSocket request failed");
+			return;
+		}
+		winhttp_ws = WinHttpWebSocketCompleteUpgrade(winhttp_request, 0);
+		WinHttpCloseHandle(winhttp_request);
+		winhttp_request = nullptr;
+		if (!winhttp_ws)
+		{
+			fail_and_close(1002, "WebSocket upgrade failed");
+			return;
+		}
+
+		connected_flag.store(true, std::memory_order_relaxed);
+		push_event(ws_event{ws_event::kind_t::connected, {}, 0});
+
+		std::vector<uint8_t> chunk(65536);
+		std::string msg_buf;
+		while (!closing.load())
+		{
+			DWORD bytes_read = 0;
+			WINHTTP_WEB_SOCKET_BUFFER_TYPE buf_type{};
+			DWORD const err = WinHttpWebSocketReceive(winhttp_ws, chunk.data(), static_cast<DWORD>(chunk.size()), &bytes_read, &buf_type);
+			if (err != NO_ERROR)
+			{
+				fail_and_close(1006, "WebSocket receive error");
+				return;
+			}
+			if (buf_type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
+			{
+				USHORT status = 1000;
+				DWORD reason_len = 0;
+				std::array<char, 256> reason_buf{};
+				WinHttpWebSocketQueryCloseStatus(winhttp_ws, &status, reason_buf.data(), static_cast<DWORD>(reason_buf.size()), &reason_len);
+				fail_and_close(status, std::string(reason_buf.data(), reason_len));
+				return;
+			}
+			if (msg_buf.size() + bytes_read > MAX_WS_MESSAGE_SIZE)
+			{
+				fail_and_close(1009, "Message too large");
+				return;
+			}
+			msg_buf.append(reinterpret_cast<char const *>(chunk.data()), bytes_read);
+			if (buf_type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
+			{
+				push_event(ws_event{ws_event::kind_t::message, std::move(msg_buf), 0});
+				msg_buf.clear();
+			}
+			else if (buf_type == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE)
+			{
+				msg_buf.clear();
+			}
+		}
+	}
+#endif
+
 	void send_handshake(std::string const &host, uint16_t port)
 	{
 		auto self = shared_from_this();
+		std::string const ws_key = generate_ws_key();
+		expected_accept = compute_ws_accept_key(ws_key);
 		std::string const req =
 		    "GET / HTTP/1.1\r\n"
 		    "Host: " + host + ":" + std::to_string(port) + "\r\n"
 		    "Upgrade: websocket\r\n"
 		    "Connection: Upgrade\r\n"
-		    "Sec-WebSocket-Key: " + generate_ws_key() + "\r\n"
+		    "Sec-WebSocket-Key: " + ws_key + "\r\n"
 		    "Sec-WebSocket-Version: 13\r\n\r\n";
 
 		auto buf = std::make_shared<std::string>(req);
-		asio::async_write(socket, asio::buffer(*buf), [self, buf](asio::error_code const &ec, size_t) {
+		async_write_buf(asio::buffer(*buf), [self, buf](asio::error_code const &ec, size_t) {
 			if (ec || self->closing.load())
 			{
 				self->fail_and_close(1006, ec ? ec.message() : "Handshake write failed");
 				return;
 			}
-			asio::async_read_until(self->socket, self->handshake_buf, "\r\n\r\n", [self](asio::error_code const &read_ec, size_t bytes_transferred) {
+			self->async_read_handshake([self](asio::error_code const &read_ec, size_t bytes_transferred) {
 				if (read_ec || self->closing.load())
 				{
 					self->fail_and_close(1006, read_ec ? read_ec.message() : "Handshake read failed");
@@ -203,7 +620,15 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				}
 				std::string header(asio::buffers_begin(self->handshake_buf.data()), asio::buffers_begin(self->handshake_buf.data()) + bytes_transferred);
 				self->handshake_buf.consume(bytes_transferred);
-				if (!contains_101_switching(header))
+				if (self->handshake_buf.size() > 0)
+				{
+					self->rx_pending.assign(
+					    asio::buffers_begin(self->handshake_buf.data()),
+					    asio::buffers_end(self->handshake_buf.data()));
+					self->rx_pending_offset = 0;
+					self->handshake_buf.consume(self->handshake_buf.size());
+				}
+				if (!verify_ws_handshake_response(header, self->expected_accept))
 				{
 					self->fail_and_close(1002, "Invalid WebSocket handshake response");
 					return;
@@ -240,7 +665,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	void do_write()
 	{
 		auto self = shared_from_this();
-		asio::async_write(socket, asio::buffer(write_queue.front()), [self](asio::error_code const &ec, size_t) {
+		async_write_buf(asio::buffer(write_queue.front()), [self](asio::error_code const &ec, size_t) {
 			if (ec)
 			{
 				self->fail_and_close(1006, ec.message());
@@ -262,7 +687,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	void read_frame_header()
 	{
 		auto self = shared_from_this();
-		asio::async_read(socket, asio::buffer(frame_hdr), [self](asio::error_code const &ec, size_t) {
+		async_read_exact(frame_hdr.data(), frame_hdr.size(), [self](asio::error_code const &ec, size_t) {
 			if (ec || self->closing.load())
 			{
 				self->fail_and_close(1006, ec ? ec.message() : "Closed");
@@ -282,7 +707,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			}
 			else if (len7 == 126)
 			{
-				asio::async_read(self->socket, asio::buffer(self->ext_len_buf.data(), 2), [self](asio::error_code const &e2, size_t) {
+				self->async_read_exact(self->ext_len_buf.data(), 2, [self](asio::error_code const &e2, size_t) {
 					if (e2)
 					{
 						self->fail_and_close(1006, e2.message());
@@ -294,7 +719,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			}
 			else
 			{
-				asio::async_read(self->socket, asio::buffer(self->ext_len_buf.data(), 8), [self](asio::error_code const &e8, size_t) {
+				self->async_read_exact(self->ext_len_buf.data(), 8, [self](asio::error_code const &e8, size_t) {
 					if (e8)
 					{
 						self->fail_and_close(1006, e8.message());
@@ -314,7 +739,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 
 	void read_mask_if_needed()
 	{
-		if (cur_len > 4 * 1024 * 1024)
+		if (cur_len > MAX_WS_FRAME_SIZE)
 		{
 			fail_and_close(1009, "Frame too large");
 			return;
@@ -322,7 +747,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		if (cur_masked)
 		{
 			auto self = shared_from_this();
-			asio::async_read(socket, asio::buffer(mask_buf), [self](asio::error_code const &ec, size_t) {
+			async_read_exact(mask_buf.data(), mask_buf.size(), [self](asio::error_code const &ec, size_t) {
 				if (ec)
 				{
 					self->fail_and_close(1006, ec.message());
@@ -346,7 +771,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			return;
 		}
 		auto self = shared_from_this();
-		asio::async_read(socket, asio::buffer(payload_buf), [self](asio::error_code const &ec, size_t) {
+		async_read_exact(payload_buf.data(), payload_buf.size(), [self](asio::error_code const &ec, size_t) {
 			if (ec)
 			{
 				self->fail_and_close(1006, ec.message());
@@ -365,7 +790,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 
 	void handle_frame()
 	{
-		if (cur_opcode == 0x8) // Close
+		if (cur_opcode == 0x8)
 		{
 			uint16_t code = 1000;
 			std::string reason;
@@ -380,7 +805,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			fail_and_close(code, std::move(reason));
 			return;
 		}
-		if (cur_opcode == 0x9) // Ping -> Pong
+		if (cur_opcode == 0x9)
 		{
 			std::string_view p(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
 			enqueue_frame(build_ws_frame(0xA, p));
@@ -391,6 +816,11 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			{
 				fragment_opcode = cur_opcode;
 				fragment_buf.clear();
+			}
+			if (fragment_buf.size() + payload_buf.size() > MAX_WS_MESSAGE_SIZE)
+			{
+				fail_and_close(1009, "Message too large");
+				return;
 			}
 			fragment_buf.append(reinterpret_cast<char const *>(payload_buf.data()), payload_buf.size());
 			if (cur_fin && fragment_opcode == 0x1)
@@ -412,14 +842,14 @@ mp_websocket::~mp_websocket()
 	disconnect();
 }
 
-void mp_websocket::connect(std::string host, uint16_t port)
+void mp_websocket::connect(std::string host, uint16_t port, bool use_tls)
 {
 	disconnect();
 	m_connected.store(false, std::memory_order_relaxed);
 	m_impl = std::make_shared<impl>(m_connected);
 	auto impl_ptr = m_impl;
-	m_thread = std::jthread([impl_ptr, host = std::move(host), port]() {
-		impl_ptr->start_connect(host, port);
+	m_thread = std::jthread([impl_ptr, host = std::move(host), port, use_tls]() {
+		impl_ptr->start_connect(host, port, use_tls);
 		impl_ptr->io.run();
 	});
 }
@@ -431,9 +861,7 @@ void mp_websocket::disconnect()
 		m_impl->closing.store(true);
 		m_connected.store(false, std::memory_order_relaxed);
 		asio::post(m_impl->io, [impl_ptr = m_impl]() {
-			asio::error_code ec;
-			impl_ptr->socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
-			impl_ptr->socket.close(ec);
+			impl_ptr->close_transport();
 			impl_ptr->io.stop();
 		});
 	}
@@ -446,10 +874,23 @@ void mp_websocket::disconnect()
 
 void mp_websocket::send_text(std::string text)
 {
-	if (m_impl && m_connected.load(std::memory_order_relaxed))
+	if (!m_impl || !m_connected.load(std::memory_order_relaxed))
 	{
-		m_impl->enqueue_frame(build_ws_frame(0x1, text));
+		return;
 	}
+#ifdef _WIN32
+	if (m_impl->use_tls && m_impl->winhttp_ws != nullptr)
+	{
+		std::scoped_lock lock(m_impl->winhttp_write_mutex);
+		WinHttpWebSocketSend(
+		    m_impl->winhttp_ws,
+		    WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+		    text.data(),
+		    static_cast<DWORD>(text.size()));
+		return;
+	}
+#endif
+	m_impl->enqueue_frame(build_ws_frame(0x1, text));
 }
 
 std::vector<ws_event> mp_websocket::poll_events()
