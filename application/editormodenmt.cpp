@@ -315,28 +315,62 @@ bool on_rim(loose_end const &End, glm::dvec3 const &Centre, double const Rim)
 	       glm::dot(outward, inward) >= kRimFacing * glm::length(outward) * glm::length(inward);
 }
 
+using loose_cells = std::map<std::pair<int, int>, std::vector<loose_end>>;
+
+bool end_linked(TTrack const &Track, int const Path, bool const Atend)
+{
+	if (Track.eType == tt_Switch && Track.SwitchExtension)
+		return (Atend ? Track.SwitchExtension->pNexts[Path & 1] : Track.SwitchExtension->pPrevs[Path & 1]) != nullptr;
+	return (Atend ? Track.trNext : Track.trPrev) != nullptr;
+}
+
+void add_loose_ends(TTrack *track, loose_cells &cells)
+{
+	for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
+		for (auto const atend : {false, true})
+			if (false == end_linked(*track, i, atend))
+			{
+				auto const end{end_of(*track, i, atend)};
+				cells[{static_cast<int>(std::floor(end.point.x)), static_cast<int>(std::floor(end.point.z))}].push_back(end);
+			}
+}
+
+// the end among those which meets this one, not taken yet
+loose_end const *meeting_end(std::vector<loose_end> const &those, loose_end const &a, std::set<std::tuple<TTrack const *, int, bool>> const &taken)
+{
+	double constexpr kLevel{2.0}; // m
+	auto const outward{geometry::plan_of(a.outward)};
+	for (auto const &b : those)
+		if (b.track != a.track && false == taken.contains({b.track, b.path, b.atend}) && geometry::plan_distance(a.point, b.point) <= geometry::same_point &&
+		    std::abs(a.point.y - b.point.y) <= kLevel && glm::dot(outward, geometry::plan_of(b.outward)) < -0.5 * glm::length(outward) * glm::length(geometry::plan_of(b.outward)))
+			return &b;
+	return nullptr;
+}
+
+loose_end const *meeting_end(loose_cells const &cells, std::pair<int, int> const &cell, loose_end const &a, std::set<std::tuple<TTrack const *, int, bool>> const &taken)
+{
+	loose_end const *match{nullptr};
+	for (int dx = -1; dx <= 1 && match == nullptr; ++dx)
+		for (int dz = -1; dz <= 1 && match == nullptr; ++dz)
+		{
+			auto const found{cells.find({cell.first + dx, cell.second + dz})};
+			if (found == cells.end())
+				continue;
+			match = meeting_end(found->second, a, taken);
+		}
+	return match;
+}
+
 // ends which meet in the plan facing each other, laid apart in height by hand, so the game doesn't join them; farther apart
 // than a track over another can be, they lie on two levels
 std::vector<std::pair<loose_end, loose_end>> loose_pairs()
 {
-	double constexpr kLevel{2.0}; // m
-	auto const linked = [](TTrack const &Track, int const Path, bool const Atend) {
-		if (Track.eType == tt_Switch && Track.SwitchExtension)
-			return (Atend ? Track.SwitchExtension->pNexts[Path & 1] : Track.SwitchExtension->pPrevs[Path & 1]) != nullptr;
-		return (Atend ? Track.trNext : Track.trPrev) != nullptr;
-	};
-	std::map<std::pair<int, int>, std::vector<loose_end>> cells;
+	loose_cells cells;
 	for (auto *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track) || track->Length() < 0.01)
 			continue;
-		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
-			for (auto const atend : {false, true})
-				if (false == linked(*track, i, atend))
-				{
-					auto const end{end_of(*track, i, atend)};
-					cells[{static_cast<int>(std::floor(end.point.x)), static_cast<int>(std::floor(end.point.z))}].push_back(end);
-				}
+		add_loose_ends(track, cells);
 	}
 	std::vector<std::pair<loose_end, loose_end>> result;
 	std::set<std::tuple<TTrack const *, int, bool>> taken;
@@ -345,22 +379,7 @@ std::vector<std::pair<loose_end, loose_end>> loose_pairs()
 		{
 			if (taken.contains({a.track, a.path, a.atend}))
 				continue;
-			loose_end const *match{nullptr};
-			for (int dx = -1; dx <= 1 && match == nullptr; ++dx)
-				for (int dz = -1; dz <= 1 && match == nullptr; ++dz)
-				{
-					auto const found{cells.find({cell.first + dx, cell.second + dz})};
-					if (found == cells.end())
-						continue;
-					auto const outward{geometry::plan_of(a.outward)};
-					for (auto const &b : found->second)
-						if (b.track != a.track && false == taken.contains({b.track, b.path, b.atend}) && geometry::plan_distance(a.point, b.point) <= geometry::same_point &&
-						    std::abs(a.point.y - b.point.y) <= kLevel && glm::dot(outward, geometry::plan_of(b.outward)) < -0.5 * glm::length(outward) * glm::length(geometry::plan_of(b.outward)))
-						{
-							match = &b;
-							break;
-						}
-				}
+			auto const *match{meeting_end(cells, cell, a, taken)};
 			if (match == nullptr)
 				continue;
 			taken.insert({a.track, a.path, a.atend});
