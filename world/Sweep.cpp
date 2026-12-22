@@ -32,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <string_view>
 
 namespace
 {
@@ -642,6 +643,237 @@ void place_copy(sweep_node const &Sweep, laid_model const &Model, copy_place con
 	}
 }
 
+// the properties given by their names alone, in the order they're written, with the value they give
+struct flag_property
+{
+	std::string_view name;
+	bool sweep_node::state::*member;
+	bool value;
+};
+constexpr std::array<flag_property, 6> flag_properties{{
+    {"flip", &sweep_node::state::flip, true},
+    {"mirror", &sweep_node::state::mirror, true},
+    {"tilt", &sweep_node::state::tilt, true},
+    {"noface", &sweep_node::state::face, false},
+    {"widen", &sweep_node::state::widen, true},
+    {"platform", &sweep_node::state::platform, true},
+}};
+
+// the names of the anchors, in the order of their numbers
+constexpr std::array<std::string_view, 5> side_anchors{"origin", "near", "far", "centre", "point"};
+constexpr std::array<std::string_view, 5> height_anchors{"origin", "bottom", "top", "edge", "point"};
+
+// the number of the anchor, the origin for a name there isn't
+int anchor_number(std::array<std::string_view, 5> const &Names, std::string_view const Name)
+{
+	auto const found{std::ranges::find(Names, Name)};
+	return found != Names.end() ? static_cast<int>(found - Names.begin()) : 0;
+}
+
+// returns: whether the property is one of those given by their names alone
+bool import_flag(std::string_view const Property, sweep_node::state &State)
+{
+	auto const found{std::ranges::find(flag_properties, Property, &flag_property::name)};
+	if (found == flag_properties.end())
+		return false;
+	State.*(found->member) = found->value;
+	return true;
+}
+
+void import_parameters(cParser &Input, std::vector<std::string> &Parameters)
+{
+	int count{0};
+	Input.getTokens();
+	Input >> count;
+	Parameters.clear();
+	for (int i = 0; i < count; ++i)
+		Parameters.push_back(Input.getToken<std::string>(false));
+}
+
+// returns: whether the property is one of those of the model: how it's laid, turned and sized
+bool import_model_property(cParser &Input, std::string_view const Property, sweep_node::state &State)
+{
+	if (Property == "mode")
+	{
+		State.bend = Input.getToken<std::string>() != "repeat";
+	}
+	else if (Property == "axis")
+	{
+		State.along_x = Input.getToken<std::string>() == "x";
+	}
+	else if (Property == "parameters")
+	{
+		import_parameters(Input, State.parameters);
+	}
+	else if (Property == "anchor")
+	{
+		State.side_anchor = anchor_number(side_anchors, Input.getToken<std::string>());
+		State.height_anchor = anchor_number(height_anchors, Input.getToken<std::string>());
+	}
+	else if (Property == "point")
+	{
+		Input.getTokens(3);
+		Input >> State.point.x >> State.point.y >> State.point.z;
+	}
+	else if (Property == "scale")
+	{
+		Input.getTokens(3);
+		Input >> State.scale.x >> State.scale.y >> State.scale.z;
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+// returns: whether the property is one of those of the place of the copies: the curve and where along and by it they go
+bool import_place_property(cParser &Input, std::string_view const Property, glm::dvec3 const &Offset, sweep_node::state &State)
+{
+	if (Property == "step")
+	{
+		Input.getTokens();
+		Input >> State.step;
+	}
+	else if (Property == "range")
+	{
+		Input.getTokens(2);
+		Input >> State.from >> State.to;
+	}
+	else if (Property == "offset")
+	{
+		Input.getTokens(2);
+		Input >> State.lateral >> State.height;
+	}
+	else if (Property == "piece")
+	{
+		segment_data piece;
+		piece.deserialize(Input, Offset);
+		State.pieces.push_back(piece);
+	}
+	else
+	{
+		return false;
+	}
+	return true;
+}
+
+void export_place(std::ostream &Output, sweep_node::state const &State)
+{
+	if (State.step > 0.0)
+	{
+		Output << "step " << State.step << ' ';
+	}
+	if (State.from != 0.0 || State.to >= 0.0)
+	{
+		Output << "range " << State.from << ' ' << State.to << ' ';
+	}
+	if (State.lateral != 0.0 || State.height != 0.0)
+	{
+		Output << "offset " << State.lateral << ' ' << State.height << ' ';
+	}
+}
+
+void export_anchors(std::ostream &Output, sweep_node::state const &State)
+{
+	if (State.side_anchor != 0 || State.height_anchor != 0)
+	{
+		Output << "anchor " << side_anchors[std::clamp(State.side_anchor, 0, 4)] << ' ' << height_anchors[std::clamp(State.height_anchor, 0, 4)] << ' ';
+	}
+	if (State.side_anchor == 4 || State.height_anchor == 4)
+	{
+		Output << "point " << State.point.x << ' ' << State.point.y << ' ' << State.point.z << ' ';
+	}
+}
+
+// the statements of a template which place its models, with the origins and the turns they are in
+class template_reader
+{
+  public:
+	explicit template_reader(cParser &Input) : m_input{Input} {}
+
+	void read(std::vector<sweep_node::item> &Items)
+	{
+		auto token{m_input.getToken<std::string>()};
+		while (false == token.empty())
+		{
+			if (token == "origin")
+			{
+				glm::dvec3 offset;
+				m_input.getTokens(3);
+				m_input >> offset.x >> offset.y >> offset.z;
+				m_offsets.push_back(m_offsets.back() + offset);
+			}
+			else if (token == "endorigin")
+			{
+				if (m_offsets.size() > 1)
+					m_offsets.pop_back();
+			}
+			else if (token == "rotate")
+			{
+				m_input.getTokens(3);
+				m_input >> m_rotation.x >> m_rotation.y >> m_rotation.z;
+			}
+			else if (token == "node")
+			{
+				read_node(Items);
+			}
+			token = m_input.getToken<std::string>();
+		}
+	}
+
+  private:
+	void read_node(std::vector<sweep_node::item> &Items)
+	{
+		double rangemax;
+		double rangemin;
+		std::string nodename;
+		std::string type;
+		m_input.getTokens(4);
+		m_input >> rangemax >> rangemin >> nodename >> type;
+		if (type == "model")
+		{
+			auto const entry{read_model()};
+			if (entry.model != nullptr && rangemin >= 0.0)
+				Items.push_back(entry);
+			return;
+		}
+		// whatever else the template defines isn't laid along the curve
+		auto rest{m_input.getToken<std::string>()};
+		while (false == rest.empty() && rest != "end" + type && rest != "end" && rest != "endtri" && rest != "endline")
+			rest = m_input.getToken<std::string>();
+	}
+
+	sweep_node::item read_model()
+	{
+		glm::dvec3 location;
+		double yaw;
+		m_input.getTokens(4);
+		m_input >> location.x >> location.y >> location.z >> yaw;
+		auto const model{m_input.getToken<std::string>()};
+		auto const skin{m_input.getToken<std::string>()};
+		auto rest{m_input.getToken<std::string>()};
+		while (false == rest.empty() && rest != "endmodel")
+			rest = m_input.getToken<std::string>();
+		sweep_node::item entry;
+		entry.model = TModelsManager::GetModel(model, false, false);
+		if (skin != "none" && false == skin.empty() && skin.front() != '*')
+			entry.skins.assign(skin);
+		// placed the way the scenery places a model in an origin turned by a rotate statement
+		auto const place{glm::rotateY(location, glm::radians(m_rotation.y)) + m_offsets.back()};
+		glm::dmat4 transform{glm::translate(glm::dmat4(1.0), place)};
+		transform = glm::rotate(transform, glm::radians(m_rotation.y + yaw), glm::dvec3{0.0, 1.0, 0.0});
+		transform = glm::rotate(transform, glm::radians(m_rotation.x), glm::dvec3{1.0, 0.0, 0.0});
+		transform = glm::rotate(transform, glm::radians(m_rotation.z), glm::dvec3{0.0, 0.0, 1.0});
+		entry.transform = transform;
+		return entry;
+	}
+
+	cParser &m_input;
+	std::vector<glm::dvec3> m_offsets{glm::dvec3{0.0}};
+	glm::dvec3 m_rotation{0.0};
+};
+
 } // namespace
 
 // height of the head of the rail on the side of the offset over the points of the track, less the height of the rail; 0 for no side
@@ -681,86 +913,7 @@ void sweep_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 	auto token{Input.getToken<std::string>()};
 	while (false == token.empty() && token != "endsweep")
 	{
-		if (token == "mode")
-		{
-			m_state.bend = Input.getToken<std::string>() != "repeat";
-		}
-		else if (token == "step")
-		{
-			Input.getTokens();
-			Input >> m_state.step;
-		}
-		else if (token == "range")
-		{
-			Input.getTokens(2);
-			Input >> m_state.from >> m_state.to;
-		}
-		else if (token == "offset")
-		{
-			Input.getTokens(2);
-			Input >> m_state.lateral >> m_state.height;
-		}
-		else if (token == "axis")
-		{
-			m_state.along_x = Input.getToken<std::string>() == "x";
-		}
-		else if (token == "flip")
-		{
-			m_state.flip = true;
-		}
-		else if (token == "mirror")
-		{
-			m_state.mirror = true;
-		}
-		else if (token == "tilt")
-		{
-			m_state.tilt = true;
-		}
-		else if (token == "widen")
-		{
-			m_state.widen = true;
-		}
-		else if (token == "platform")
-		{
-			m_state.platform = true;
-		}
-		else if (token == "noface")
-		{
-			m_state.face = false;
-		}
-		else if (token == "parameters")
-		{
-			int count{0};
-			Input.getTokens();
-			Input >> count;
-			m_state.parameters.clear();
-			for (int i = 0; i < count; ++i)
-				m_state.parameters.push_back(Input.getToken<std::string>(false));
-		}
-		else if (token == "anchor")
-		{
-			auto const side{Input.getToken<std::string>()};
-			auto const height{Input.getToken<std::string>()};
-			m_state.side_anchor = side == "near" ? 1 : side == "far" ? 2 : side == "centre" ? 3 : side == "point" ? 4 : 0;
-			m_state.height_anchor = height == "bottom" ? 1 : height == "top" ? 2 : height == "edge" ? 3 : height == "point" ? 4 : 0;
-		}
-		else if (token == "point")
-		{
-			Input.getTokens(3);
-			Input >> m_state.point.x >> m_state.point.y >> m_state.point.z;
-		}
-		else if (token == "scale")
-		{
-			Input.getTokens(3);
-			Input >> m_state.scale.x >> m_state.scale.y >> m_state.scale.z;
-		}
-		else if (token == "piece")
-		{
-			segment_data piece;
-			piece.deserialize(Input, Offset);
-			m_state.pieces.push_back(piece);
-		}
-		else
+		if (false == import_flag(token, m_state) && false == import_model_property(Input, token, m_state) && false == import_place_property(Input, token, Offset, m_state))
 		{
 			ErrorLog("Bad sweep: unknown property \"" + token + "\" of \"" + m_name + "\" in file \"" + Input.Name() + "\"");
 		}
@@ -1249,71 +1402,7 @@ std::vector<sweep_node::item> sweep_node::items() const
 		return result;
 	}
 	cParser parser(definition.model, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction, definition.parameters);
-	std::vector offsets{glm::dvec3{0.0}};
-	glm::dvec3 rotation{0.0};
-	auto token{parser.getToken<std::string>()};
-	while (false == token.empty())
-	{
-		if (token == "origin")
-		{
-			glm::dvec3 offset;
-			parser.getTokens(3);
-			parser >> offset.x >> offset.y >> offset.z;
-			offsets.push_back(offsets.back() + offset);
-		}
-		else if (token == "endorigin")
-		{
-			if (offsets.size() > 1)
-				offsets.pop_back();
-		}
-		else if (token == "rotate")
-		{
-			parser.getTokens(3);
-			parser >> rotation.x >> rotation.y >> rotation.z;
-		}
-		else if (token == "node")
-		{
-			double rangemax;
-			double rangemin;
-			std::string nodename;
-			std::string type;
-			parser.getTokens(4);
-			parser >> rangemax >> rangemin >> nodename >> type;
-			if (type == "model")
-			{
-				glm::dvec3 location;
-				double yaw;
-				parser.getTokens(4);
-				parser >> location.x >> location.y >> location.z >> yaw;
-				auto const model{parser.getToken<std::string>()};
-				auto const skin{parser.getToken<std::string>()};
-				auto rest{parser.getToken<std::string>()};
-				while (false == rest.empty() && rest != "endmodel")
-					rest = parser.getToken<std::string>();
-				item entry;
-				entry.model = TModelsManager::GetModel(model, false, false);
-				if (skin != "none" && false == skin.empty() && skin.front() != '*')
-					entry.skins.assign(skin);
-				// placed the way the scenery places a model in an origin turned by a rotate statement
-				auto const place{glm::rotateY(location, glm::radians(rotation.y)) + offsets.back()};
-				glm::dmat4 transform{glm::translate(glm::dmat4(1.0), place)};
-				transform = glm::rotate(transform, glm::radians(rotation.y + yaw), glm::dvec3{0.0, 1.0, 0.0});
-				transform = glm::rotate(transform, glm::radians(rotation.x), glm::dvec3{1.0, 0.0, 0.0});
-				transform = glm::rotate(transform, glm::radians(rotation.z), glm::dvec3{0.0, 0.0, 1.0});
-				entry.transform = transform;
-				if (entry.model != nullptr && rangemin >= 0.0)
-					result.push_back(entry);
-			}
-			else
-			{
-				// whatever else the template defines isn't laid along the curve
-				auto rest{parser.getToken<std::string>()};
-				while (false == rest.empty() && rest != "end" + type && rest != "end" && rest != "endtri" && rest != "endline")
-					rest = parser.getToken<std::string>();
-			}
-		}
-		token = parser.getToken<std::string>();
-	}
+	template_reader{parser}.read(result);
 	return result;
 }
 
@@ -1446,45 +1535,15 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 	auto const &sweep{m_state};
 	Output << "sweep " << sweep.model << ' ' << (sweep.skin.empty() ? std::string{"none"} : sweep.skin) << ' ';
 	Output << "mode " << (sweep.bend ? "bend" : "repeat") << ' ';
-	if (sweep.step > 0.0)
-	{
-		Output << "step " << sweep.step << ' ';
-	}
-	if (sweep.from != 0.0 || sweep.to >= 0.0)
-	{
-		Output << "range " << sweep.from << ' ' << sweep.to << ' ';
-	}
-	if (sweep.lateral != 0.0 || sweep.height != 0.0)
-	{
-		Output << "offset " << sweep.lateral << ' ' << sweep.height << ' ';
-	}
+	export_place(Output, sweep);
 	if (sweep.along_x)
 	{
 		Output << "axis x ";
 	}
-	if (sweep.flip)
+	for (auto const &property : flag_properties)
 	{
-		Output << "flip ";
-	}
-	if (sweep.mirror)
-	{
-		Output << "mirror ";
-	}
-	if (sweep.tilt)
-	{
-		Output << "tilt ";
-	}
-	if (false == sweep.face)
-	{
-		Output << "noface ";
-	}
-	if (sweep.widen)
-	{
-		Output << "widen ";
-	}
-	if (sweep.platform)
-	{
-		Output << "platform ";
+		if (sweep.*(property.member) == property.value)
+			Output << property.name << ' ';
 	}
 	if (false == sweep.parameters.empty())
 	{
@@ -1492,16 +1551,7 @@ void sweep_node::export_as_text_(std::ostream &Output) const
 		for (auto const &parameter : sweep.parameters)
 			Output << (parameter.empty() ? std::string{"none"} : parameter) << ' ';
 	}
-	if (sweep.side_anchor != 0 || sweep.height_anchor != 0)
-	{
-		std::array<char const *, 5> sides = {"origin", "near", "far", "centre", "point"};
-		std::array<char const *, 5> heights = {"origin", "bottom", "top", "edge", "point"};
-		Output << "anchor " << sides[std::clamp(sweep.side_anchor, 0, 4)] << ' ' << heights[std::clamp(sweep.height_anchor, 0, 4)] << ' ';
-	}
-	if (sweep.side_anchor == 4 || sweep.height_anchor == 4)
-	{
-		Output << "point " << sweep.point.x << ' ' << sweep.point.y << ' ' << sweep.point.z << ' ';
-	}
+	export_anchors(Output, sweep);
 	if (sweep.scale != glm::dvec3{1.0})
 	{
 		Output << "scale " << sweep.scale.x << ' ' << sweep.scale.y << ' ' << sweep.scale.z << ' ';
