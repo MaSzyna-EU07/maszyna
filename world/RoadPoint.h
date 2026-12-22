@@ -221,6 +221,7 @@ class roadpoint_node : public scene::basic_node
 	void bind_crosswalk();
 	void bind_despawn();
 	void bind_memcell();
+	void make_vehicle(std::string const &Basename, vehicle_data const &Definition);
 	void update_crossing(double const Deltatime);
 	void scanRails();
 	void update_spawn(double const Deltatime);

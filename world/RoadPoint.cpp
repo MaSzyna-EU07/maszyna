@@ -1035,47 +1035,52 @@ void roadpoint_node::prepare()
 	auto const start{kinds > 0 ? std::min(kinds - 1, static_cast<std::size_t>(LocalRandom(0.0, static_cast<double>(kinds)))) : 0};
 	for (int index = 0; index < m_state.count && kinds > 0; ++index)
 	{
-		auto const &definition{m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]};
-		// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
-		auto *vehicle{new TDynamicObject()};
-		if (auto const length{vehicle->Init(basename + ":" + std::to_string(++m_made), definition.folder, definition.skin, definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
-		                                m_state.velocity, "", static_cast<float>(definition.load), definition.loadtype, false, "")}; length == 0.0)
-		{
-			ErrorLog("Bad road point: vehicle \"" + definition.folder + "/" + definition.type + "\" of spawn \"" + m_name + "\" couldn't be made");
-			if (vehicle->MyTrack != nullptr)
-			{
-				vehicle->MyTrack->RemoveDynamicObject(vehicle);
-			}
-			delete vehicle;
-			continue;
-		}
-		if (vehicle->mdModel != nullptr)
-		{
-			for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
-			{
-				simulation::Particles.insert(sourcename, vehicle, offset);
-			}
-		}
-		if (false == simulation::Vehicles.insert(vehicle))
-		{
-			ErrorLog("Bad road point: vehicle name \"" + vehicle->name() + "\" made for spawn \"" + m_name + "\" is taken already");
-		}
-		pooled_vehicle entry;
-		entry.vehicle = vehicle;
-		entry.velocity = vehicle->physics->V();
-		m_pool.emplace_back(entry);
-		// ...which is taken off the road right away, the way the vehicles leaving the scenery are, to wait for its turn
-		if (vehicle->MyTrack != nullptr)
-		{
-			vehicle->MyTrack->RemoveDynamicObject(vehicle);
-			vehicle->MyTrack = nullptr;
-		}
-		vehicle->bEnabled = false;
+		make_vehicle(basename, m_state.vehicles[(start + static_cast<std::size_t>(index)) % kinds]);
 	}
 	if (m_pool.empty())
 	{
 		ErrorLog("Bad road point: spawn \"" + m_name + "\" has no vehicles to put on the road");
 	}
+}
+
+// makes the next vehicle of a spawn point, named after the Basename
+void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data const &Definition)
+{
+	// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
+	auto *vehicle{new TDynamicObject()};
+	if (auto const length{vehicle->Init(Basename + ":" + std::to_string(++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
+	                                m_state.velocity, "", static_cast<float>(Definition.load), Definition.loadtype, false, "")}; length == 0.0)
+	{
+		ErrorLog("Bad road point: vehicle \"" + Definition.folder + "/" + Definition.type + "\" of spawn \"" + m_name + "\" couldn't be made");
+		if (vehicle->MyTrack != nullptr)
+		{
+			vehicle->MyTrack->RemoveDynamicObject(vehicle);
+		}
+		delete vehicle;
+		return;
+	}
+	if (vehicle->mdModel != nullptr)
+	{
+		for (auto const &[sourcename, offset] : vehicle->mdModel->smoke_sources())
+		{
+			simulation::Particles.insert(sourcename, vehicle, offset);
+		}
+	}
+	if (false == simulation::Vehicles.insert(vehicle))
+	{
+		ErrorLog("Bad road point: vehicle name \"" + vehicle->name() + "\" made for spawn \"" + m_name + "\" is taken already");
+	}
+	pooled_vehicle entry;
+	entry.vehicle = vehicle;
+	entry.velocity = vehicle->physics->V();
+	m_pool.emplace_back(entry);
+	// ...which is taken off the road right away, the way the vehicles leaving the scenery are, to wait for its turn
+	if (vehicle->MyTrack != nullptr)
+	{
+		vehicle->MyTrack->RemoveDynamicObject(vehicle);
+		vehicle->MyTrack = nullptr;
+	}
+	vehicle->bEnabled = false;
 }
 
 // true if specified vehicle stands in the line of vehicles held by the crossing
