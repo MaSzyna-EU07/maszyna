@@ -1870,6 +1870,18 @@ it reads and writes exactly what the game does. It is built with the game on Win
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
+- **The events** (the box Events of the window, for a package or a region file): every event statement of the runs, with its
+  name, type and run, read by the game's own parser of the events (`make_event()` and `basic_event::deserialize()` of
+  `world/Event.cpp`, linked into the program with stand-ins of what the events reach when they run, `tools/package/eventstubs.cpp`).
+  A filter by the name, the type or a name an event refers to (its targets, the events a multiple sets off, the cell a copyvalues
+  copies from), and for the event selected what names it: the multiples that set it off and the nodes with its name among their
+  words (a track's `event1`, a launcher, a cell). An event is edited as its statement (`event ... endevent`), added or deleted; the
+  statement is taken only when the parser takes it: one statement alone, a type the game knows, no error the parser logs. A name it
+  refers to that no event or node of the package has is a warning, not a refusal, as it may be in another package. A new event goes
+  into the run of the first node it names, or into the last run of the logic of the package, as the editor puts a new node at the
+  end of a map file; a deleted one takes its line with it. Each is an edit of its run, saved as any (above). A scenario of the
+  binary form, once there is one, gives its texts to the same index (`package_tool::EventIndex`). `eu07-package events <file>
+  [<text>]` lists them on the command line.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
   package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;
   no path in it, so that two versions of a file compare), `eu07-package unpack <package folder> <out folder>` (the package in the

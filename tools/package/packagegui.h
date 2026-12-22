@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <vector>
 
 #include "tools/package/packagedocument.h"
+#include "tools/package/packageeventview.h"
 
 // the window of eu07-package, drawn with Dear ImGui over the whole viewport: the tree of the file on the left, the text of what is
 // selected in it on the right, with a search; the texts the document lets edit are edited there and saved with Ctrl+S. it draws only
@@ -47,6 +48,11 @@ public:
 	void Search(std::string_view text);
 	// begins editing the node selected, if it can be edited
 	void BeginEdit();
+	// the view of the events of a package in place of the tree and the text
+	void ShowEvents(bool show);
+	EventView &Events() { return m_eventView; }
+	// what an action of the view of the events did, for the status line
+	void Report(std::optional<ViewStatus> const &status);
 
 private:
 	void drawToolbar();
@@ -92,6 +98,9 @@ private:
 	bool m_scrollTreeToSelected{false};
 	// where the panes end on the screen, above the status line
 	float m_panesBottom{0.f};
+
+	bool m_showEvents{false};
+	EventView m_eventView;
 
 	bool m_askClose{false};
 	// the file to open once the question about the edits not saved is answered

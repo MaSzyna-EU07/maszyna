@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 
 #include "imgui/imgui.h"
+#include "tools/package/imguitext.h"
 
 namespace package_tool {
 
@@ -30,23 +31,6 @@ constexpr ImU32 matchColour{IM_COL32(200, 160, 40, 90)};
 constexpr ImVec4 errorColour{1.f, .45f, .4f, 1.f};
 constexpr ImVec4 quietColour{.65f, .65f, .65f, 1.f};
 
-int resizeText(ImGuiInputTextCallbackData *data) {
-	if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-		auto *const text{static_cast<std::string *>(data->UserData)};
-		text->resize(static_cast<std::size_t>(data->BufTextLen));
-		data->Buf = text->data();
-	}
-	return 0;
-}
-
-bool inputText(char const *label, std::string &text, ImGuiInputTextFlags const flags) {
-	return ImGui::InputText(label, text.data(), text.capacity() + 1, flags | ImGuiInputTextFlags_CallbackResize, resizeText, &text);
-}
-
-bool inputMultiline(char const *label, std::string &text, ImVec2 const size, ImGuiInputTextFlags const flags) {
-	return ImGui::InputTextMultiline(label, text.data(), text.capacity() + 1, size, flags | ImGuiInputTextFlags_CallbackResize, resizeText, &text);
-}
-
 char lower(char const letter) {
 	return static_cast<char>(std::tolower(static_cast<unsigned char>(letter)));
 }
@@ -56,6 +40,11 @@ std::string_view foldMark(Node const &node, bool const expanded) {
 	if (node.type != NodeType::regionFile)
 		return {};
 	return expanded ? "- " : "+ ";
+}
+
+// the files whose events the view of the events shows: a package, a region file
+bool holdsEvents(Document const &document) {
+	return document.Kind() == FileKind::package || document.Kind() == FileKind::region;
 }
 
 } // namespace
@@ -70,6 +59,8 @@ void Window::Open(std::filesystem::path const &path) {
 	m_document = std::move(next);
 	m_opened = true;
 	m_editing = false;
+	m_showEvents = false;
+	m_eventView.Reset();
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	for (std::size_t node = 0; node < m_document.Nodes().size(); ++node) {
 		if (auto const &item{m_document.Nodes()[node]}; item.type == NodeType::regionFile)
@@ -78,6 +69,16 @@ void Window::Open(std::filesystem::path const &path) {
 	refreshVisible();
 	setStatus(m_document.ReadOnly().empty() ? std::string{"Opened."} : std::format("Read only: {}", m_document.ReadOnly()), false);
 	Select(m_document.FirstNode());
+}
+
+void Window::ShowEvents(bool const show) {
+	m_showEvents = show && holdsEvents(m_document);
+	m_editing = false;
+}
+
+void Window::Report(std::optional<ViewStatus> const &status) {
+	if (status.has_value())
+		setStatus(status->text, status->error);
 }
 
 void Window::setStatus(std::string text, bool const error) {
@@ -189,6 +190,7 @@ void Window::save() {
 	auto const expanded{m_expanded};
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	std::copy_n(expanded.begin(), std::min(expanded.size(), m_expanded.size()), m_expanded.begin());
+	m_eventView.Reset();
 	if (m_document.Nodes().empty()) {
 		m_opened = false;
 		setStatus("Saved, but the file can't be shown again.", true);
@@ -244,7 +246,12 @@ void Window::Draw() {
 		auto const statusHeight{ImGui::GetFrameHeightWithSpacing()};
 		// the panes end above the status line: a child in a cell of a table would take the height of the window
 		m_panesBottom = ImGui::GetCursorScreenPos().y + ImGui::GetContentRegionAvail().y - statusHeight;
-		if (ImGui::BeginTable("panes", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2{0.f, -statusHeight})) {
+		if (m_showEvents) {
+			ImGui::BeginChild("eventsview", ImVec2{0.f, -statusHeight});
+			Report(m_eventView.Draw(m_document, m_panesBottom));
+			ImGui::EndChild();
+		}
+		else if (ImGui::BeginTable("panes", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2{0.f, -statusHeight})) {
 			ImGui::TableSetupColumn("tree", ImGuiTableColumnFlags_WidthStretch, .34f);
 			ImGui::TableSetupColumn("text", ImGuiTableColumnFlags_WidthStretch, .66f);
 			ImGui::TableNextRow();
@@ -272,12 +279,19 @@ void Window::drawToolbar() {
 	ImGui::SameLine();
 	if (ImGui::Button("Revert")) {
 		m_document.Revert();
+		m_eventView.Reset();
 		m_editing = false;
 		refreshText();
 		setStatus("The edits are dropped.", false);
 	}
 	ImGui::EndDisabled();
 	ImGui::SameLine();
+	if (m_opened && holdsEvents(m_document)) {
+		auto show{m_showEvents};
+		if (ImGui::Checkbox("Events", &show))
+			ShowEvents(show);
+		ImGui::SameLine();
+	}
 	if (m_opened)
 		ImGui::TextUnformatted(PathText(m_document.Path()).c_str());
 	ImGui::Separator();
@@ -346,7 +360,7 @@ void Window::drawTextPane() {
 		ImGui::SetKeyboardFocusHere();
 		m_focusSearch = false;
 	}
-	if (inputText("##search", m_query, ImGuiInputTextFlags_EnterReturnsTrue))
+	if (InputText("##search", m_query, ImGuiInputTextFlags_EnterReturnsTrue))
 		goToMatch(m_match + 1);
 	if (ImGui::IsItemEdited())
 		Search(m_query);
@@ -370,7 +384,7 @@ void Window::drawTextPane() {
 }
 
 void Window::drawEditor() {
-	if (inputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput)) {
+	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput)) {
 		if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
 			setStatus(std::format("The edit isn't taken: {}", failure), true);
 		else

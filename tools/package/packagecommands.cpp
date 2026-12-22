@@ -122,6 +122,24 @@ int show(std::vector<std::string> const &arguments, bool const cat, std::ostream
 	return 0;
 }
 
+// the events of a package, one a line: name, type, where, and why the game's parser doesn't take one; those of a filter only, if given
+int listEvents(std::vector<std::string> const &arguments, std::ostream &out, std::ostream &errors) {
+	if (arguments.size() != 2 && arguments.size() != 3)
+		return usage(errors);
+	Document document;
+	if (auto const failure{document.Open(PathOf(arguments[1]))}; false == failure.empty())
+		return fail(errors, failure);
+	auto const &index{document.Events()};
+	for (auto const event : index.Filter(arguments.size() == 3 ? arguments[2] : std::string{})) {
+		auto const &entry{index.Events()[event]};
+		out << std::format("{}\t{}\t{}", entry.statement.name, entry.statement.type, document.RunLabel(entry.source));
+		if (false == entry.check.refusal.empty())
+			out << std::format("\tnot taken: {}", entry.check.refusal);
+		out << '\n';
+	}
+	return 0;
+}
+
 int convertCommand(std::vector<std::string> arguments, bool const binary, std::ostream &out, std::ostream &errors) {
 	auto const force{std::erase(arguments, std::string{"--force"}) > 0};
 	if (arguments.size() != 3)
@@ -158,10 +176,13 @@ std::string HelpText() {
 	return "eu07-package: shows and edits the files of the source of the world format of MaSzyna (.eu07; docs/world-format-eu07.md, section 13)\n"
 	       "\n"
 	       "  eu07-package [<file>]              the window: the tree of the file and its texts, a search, the runs of a package, a stored file\n"
-	       "                                     and the index of a scenario edited and saved (Ctrl+S) with the game's writer\n"
+	       "                                     and the index of a scenario edited and saved (Ctrl+S) with the game's writer; the events of\n"
+	       "                                     a package listed, edited, added and deleted, each read by the game's parser of the events\n"
 	       "  eu07-package info <file>           what the file is and holds: its kind, the header of the binary form, what a package file says\n"
 	       "  eu07-package cat <file>            its text: of a package file what it says and the text it stands for, of a region file its runs\n"
 	       "                                     with their marks, of a stored file its bytes; for diffs (git: diff.eu07.textconv)\n"
+	       "  eu07-package events <file> [<text>]  the events of a package (or of a region file): name, type, run, and why the game's parser\n"
+	       "                                     doesn't take one; with a text, those whose name, type or a name they refer to holds it\n"
 	       "  eu07-package unpack <package> <out>  the package (its folder) in the text form (versions 3 and 4) into the folder out, a new or\n"
 	       "                                     an empty one (--force: one which isn't, copied to <out>.bak first)\n"
 	       "  eu07-package pack <text> <out>     a package of the text form in the binary form (version 5): unpacked and packed, the same bytes\n"
@@ -186,6 +207,8 @@ std::optional<int> RunCommand(std::vector<std::string> const &arguments, fs::pat
 	}
 	if (command == "info" || command == "cat")
 		return show(arguments, command == "cat", out, errors);
+	if (command == "events")
+		return listEvents(arguments, out, errors);
 	if (command == "unpack" || command == "pack")
 		return convertCommand(arguments, command == "pack", out, errors);
 	if (command == "--register" || command == "--unregister") {

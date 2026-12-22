@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <utility>
 #include <vector>
 
+#include "tools/package/packageevents.h"
 #include "world/worldsource.h"
 
 // a file of the source of the world format opened by eu07-package (docs/world-format-eu07.md, section 13): what it holds, as the tree
@@ -139,6 +140,21 @@ public:
 	// whether the files of the map of the package are there, from which a compile of the scenario makes the package anew
 	bool MapFilesThere() const;
 
+	// the events of a package, in the texts of its runs as edited (none of another file), read by the game's parser of the events
+	EventIndex const &Events() const;
+	// where the run is: its number and its file (of a region, of a tile of the surroundings)
+	std::string RunLabel(std::size_t run) const;
+	// the statement of the event as the window shows it (UTF-8)
+	std::string EventText(std::size_t event) const;
+	// the statement of the event replaced, a new one added, the event taken away: an edit of the run the event is in, saved as any.
+	// a statement is taken only when the game's parser takes it (CheckEvent()); a name it refers to that no event or node of the
+	// package has gives a warning, as it may be in another package. a new event goes into the run of the first node it names, or
+	// into the last run of the logic of the package, as the scenery editor puts a new node at the end of a map file. return the empty
+	// string on success, the reason why nothing changed otherwise
+	std::string EditEvent(std::size_t event, std::string_view statement, std::vector<std::string> &warnings);
+	std::string AddEvent(std::string_view statement, std::vector<std::string> &warnings);
+	std::string DeleteEvent(std::size_t event);
+
 	// the description of the file: its kind, the header of the binary form, what the package file says
 	std::string Describe() const;
 	// the text of the file for a diff: the description and the text a package stands for, the runs of a region with their marks, the
@@ -165,7 +181,13 @@ private:
 	std::string saveIndex();
 	std::string describePackage() const;
 	std::string describeOpenedRegion() const;
-	std::string runText(std::size_t index) const;
+	std::string const &runText(std::size_t index) const;
+	// the reason why the run can't take an edit, empty if it can
+	std::string runEditRefusal(std::size_t run) const;
+	// the run edited to the text (the edit dropped when it is the original)
+	void setRun(std::size_t run, std::string text);
+	// the statement in the encoding of the run, checked; the reason why it isn't taken otherwise
+	std::string checkedStatement(std::size_t run, std::string_view statement, std::string &bytes, std::vector<std::string> &warnings) const;
 
 	FileKind m_kind{FileKind::text};
 	std::filesystem::path m_path;
@@ -200,6 +222,8 @@ private:
 	std::string m_refusedEdit;
 	// the files whose first copy of the session was made
 	std::set<std::filesystem::path> m_backedUp;
+	// the events of the runs as edited, made when asked after an edit
+	mutable std::optional<EventIndex> m_events;
 };
 
 } // namespace package_tool

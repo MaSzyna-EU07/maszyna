@@ -241,6 +241,14 @@ basic_event::deserialize( cParser &Input, scene::scratch_data &Scratchpad ) {
 }
 
 void
+basic_event::collect_names( std::vector<std::string> &Names ) const {
+
+    for( auto const &target : m_targets ) {
+        Names.push_back( std::get<std::string>( target ) );
+    }
+}
+
+void
 basic_event::deserialize_targets( std::string const &Input ) {
 
     cParser targetparser { Input };
@@ -826,6 +834,15 @@ copyvalues_event::type() const {
 
 // deserialize() subclass details
 void
+copyvalues_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    if( auto const &source { std::get<std::string>( m_input.data_source ) }; false == source.empty() ) {
+        Names.push_back( source );
+    }
+}
+
+void
 copyvalues_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
 
     m_input.flags = flags::text | flags::value1 | flags::value2; // normalnie trzy
@@ -1320,6 +1337,15 @@ texture_event::collect_references( references &References ) const {
     if( auto const *source { std::get<scene::basic_node *>( m_input.data_source ) }; source != nullptr ) {
         References.nodes.push_back( source );
         References.names.push_back( source->name() );
+    }
+}
+
+void
+multi_event::collect_names( std::vector<std::string> &Names ) const {
+
+    basic_event::collect_names( Names );
+    for( auto const &child : m_children ) {
+        Names.push_back( std::get<std::string>( child ) );
     }
 }
 

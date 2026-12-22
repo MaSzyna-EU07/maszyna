@@ -567,7 +567,7 @@ std::string const &Document::originalRun(std::size_t const index) const {
 	return m_kind == FileKind::region ? m_regionFile.runs[index].text : m_package.runs[index].text;
 }
 
-std::string Document::runText(std::size_t const index) const {
+std::string const &Document::runText(std::size_t const index) const {
 	if (auto const edit{m_runEdits.find(index)}; edit != m_runEdits.end())
 		return edit->second;
 	return originalRun(index);
@@ -663,10 +663,7 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	}
 	m_refusedEdit.clear();
 	if (node.type == NodeType::run) {
-		if (bytes == original)
-			m_runEdits.erase(node.index);
-		else
-			m_runEdits[node.index] = std::move(bytes);
+		setRun(node.index, std::move(bytes));
 		return {};
 	}
 	if (bytes == original)
@@ -693,6 +690,7 @@ std::string Document::editedBytes(std::string_view const original, std::string_v
 
 void Document::Revert() {
 	m_runEdits.clear();
+	m_events.reset();
 	m_fileEdit.reset();
 	m_refusedEdit.clear();
 }

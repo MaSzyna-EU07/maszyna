@@ -16,6 +16,16 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "scene/scenelayers.h"
 #include "scene/scenenodegroups.h"
+#include "tools/package/packageevents.h"
+#include "audio/sound.h"
+#include "input/command.h"
+#include "rendering/renderer.h"
+#include "simulation/simulation.h"
+#include "simulation/simulationtime.h"
+#include "utilities/Timer.h"
+#include "world/Traction.h"
+#include "world/TractionPower.h"
+#include "world/catenary_suspension.h"
 
 #include <iostream>
 
@@ -30,7 +40,11 @@ global_settings &global_settings_detail::make() {
 
 // the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
 void WriteLog(const char *str, logtype const, bool const isError) {
-	if (isError && str != nullptr)
+	if (str == nullptr)
+		return;
+	// the parser of the events says here what it makes of a statement (package_tool::CheckEvent())
+	package_tool::NoteLogLine(str, isError);
+	if (isError)
 		std::cerr << str << '\n';
 }
 
@@ -75,3 +89,29 @@ float basic_node::radius_() const {
 }
 
 } // namespace scene
+
+// what the events reach which the unit tests have of the game's own (tools/package/eventstubs.cpp has the rest)
+namespace Timer {
+subsystem_stopwatches subsystem; // NOSONAR the engine's extern global, utilities/Timer.h
+} // namespace Timer
+
+char const *catenary::disconnector_state_name(int) {
+	return "";
+}
+
+namespace simulation {
+scenario_time Time;              // NOSONAR the engine's extern global, simulation/simulation.h
+traction_table Traction;         // NOSONAR the engine's extern global, simulation/simulation.h
+powergridsource_table Powergrid; // NOSONAR the engine's extern global, simulation/simulation.h
+} // namespace simulation
+
+std::unique_ptr<gfx_renderer> GfxRenderer; // NOSONAR the engine's extern global, rendering/renderer.h
+
+sound_source::sound_source(sound_placement const, float const) {
+	// no sound without the simulation
+}
+sound_source::~sound_source() = default;
+
+void command_relay::post(user_command const, double const, double const, int const, uint16_t, glm::vec3, const std::string *) const {
+	// no commands without the simulation
+}

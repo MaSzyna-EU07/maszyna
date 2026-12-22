@@ -1,0 +1,167 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+// the events of a package in eu07-package's document (tools/package/packagedocument.h): each an edit of the run it is in
+
+#include "stdafx.h"
+#include "tools/package/packagedocument.h"
+
+#include <algorithm>
+#include <format>
+#include <optional>
+#include <utility>
+
+#include "utilities/utilities.h"
+
+namespace package_tool {
+
+namespace {
+
+bool blank(char const letter) {
+	return letter == ' ' || letter == '\t';
+}
+
+// the bytes a statement takes away from its run: with the blanks ahead of it on its line, and the rest of its line, when the line holds
+// nothing else
+std::pair<std::size_t, std::size_t> lineOf(std::string_view const text, std::size_t begin, std::size_t end) {
+	auto start{begin};
+	while (start > 0 && blank(text[start - 1]))
+		--start;
+	auto stop{end};
+	while (stop < text.size() && blank(text[stop]))
+		++stop;
+	if (stop < text.size() && text[stop] == '\r')
+		++stop;
+	if (stop < text.size() && text[stop] == '\n')
+		++stop;
+	auto const ownLine{(start == 0 || text[start - 1] == '\n') && (stop == text.size() || text[stop - 1] == '\n')};
+	if (ownLine) {
+		begin = start;
+		end = stop;
+	}
+	return {begin, end};
+}
+
+} // namespace
+
+EventIndex const &Document::Events() const {
+	if (m_events.has_value())
+		return *m_events;
+	std::vector<EventSource> sources;
+	std::size_t runs{0};
+	if (m_kind == FileKind::package)
+		runs = m_package.runs.size();
+	else if (m_kind == FileKind::region)
+		runs = m_regionFile.runs.size();
+	for (std::size_t run = 0; run < runs; ++run)
+		sources.emplace_back(run, runText(run));
+	return m_events.emplace(sources);
+}
+
+std::string Document::RunLabel(std::size_t const run) const {
+	if (m_kind == FileKind::region)
+		return std::format("run {}", m_regionFile.runs[run].index);
+	auto const region{std::ranges::find_if(m_regions, [run](RegionEntry const &entry) { return std::ranges::find(entry.runs, run) != entry.runs.end(); })};
+	return region == m_regions.end() ? std::format("run {}", run) : std::format("run {}, {}", run, region->name);
+}
+
+std::string Document::EventText(std::size_t const event) const {
+	auto const &entry{Events().Events()[event]};
+	auto const text{std::string_view{runText(entry.source)}.substr(entry.statement.begin, entry.statement.end - entry.statement.begin)};
+	return IsUtf8(text) ? std::string{text} : Cp1250ToUtf8(text);
+}
+
+std::string Document::runEditRefusal(std::size_t const run) const {
+	if (false == m_readOnly.empty())
+		return m_readOnly;
+	return runReadOnly(run);
+}
+
+void Document::setRun(std::size_t const run, std::string text) {
+	if (text == originalRun(run))
+		m_runEdits.erase(run);
+	else
+		m_runEdits[run] = std::move(text);
+	m_events.reset();
+}
+
+std::string Document::checkedStatement(std::size_t const run, std::string_view const statement, std::string &bytes, std::vector<std::string> &warnings) const {
+	if (auto const failure{editedBytes(runText(run), statement, bytes)}; false == failure.empty())
+		return failure;
+	if (world_source::HoldsRunMark(bytes))
+		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
+	auto const check{CheckEvent(bytes)};
+	if (false == check.refusal.empty())
+		return std::format("the game's parser of the events doesn't take it: {}", check.refusal);
+	for (auto const &name : check.names) {
+		if (name != "none" && false == Events().Knows(name))
+			warnings.push_back(std::format("\"{}\" is no event or node of this package (it may be in another one)", name));
+	}
+	return {};
+}
+
+std::string Document::EditEvent(std::size_t const event, std::string_view const statement, std::vector<std::string> &warnings) {
+	auto const entry{Events().Events()[event]};
+	if (auto const refusal{runEditRefusal(entry.source)}; false == refusal.empty())
+		return refusal;
+	std::string bytes;
+	if (auto const failure{checkedStatement(entry.source, statement, bytes, warnings)}; false == failure.empty())
+		return failure;
+	auto text{runText(entry.source)};
+	text.replace(entry.statement.begin, entry.statement.end - entry.statement.begin, bytes);
+	setRun(entry.source, std::move(text));
+	return {};
+}
+
+std::string Document::AddEvent(std::string_view const statement, std::vector<std::string> &warnings) {
+	if (m_kind != FileKind::package)
+		return "events are added to a package";
+	// first the run of the first node the statement names, then the last run of the logic
+	auto const check{CheckEvent(statement)};
+	std::optional<std::size_t> run;
+	for (auto const &name : check.names) {
+		if (std::size_t source{0}; Events().NodeSource(name, source)) {
+			run = source;
+			break;
+		}
+	}
+	if (false == run.has_value()) {
+		auto const logic{std::ranges::find_if(m_package.runs.rbegin(), m_package.runs.rend(), [](world_source::run const &part) { return false == part.surroundings; })};
+		if (logic == m_package.runs.rend())
+			return "the package has no run of the logic to put an event in";
+		run = static_cast<std::size_t>(m_package.runs.rend() - logic) - 1;
+	}
+	if (auto const refusal{runEditRefusal(*run)}; false == refusal.empty())
+		return refusal;
+	std::string bytes;
+	if (auto const failure{checkedStatement(*run, statement, bytes, warnings)}; false == failure.empty())
+		return failure;
+	if (auto const &events{Events().Events()}; std::ranges::any_of(events, [&check](EventEntry const &entry) { return entry.statement.name == check.name; }))
+		warnings.push_back(std::format("an event \"{}\" is there already: the events of a repeated name run one after another", check.name));
+	auto text{runText(*run)};
+	if (false == text.empty() && false == text.ends_with('\n'))
+		text += '\n';
+	text += bytes;
+	text += '\n';
+	setRun(*run, std::move(text));
+	return {};
+}
+
+std::string Document::DeleteEvent(std::size_t const event) {
+	auto const entry{Events().Events()[event]};
+	if (auto const refusal{runEditRefusal(entry.source)}; false == refusal.empty())
+		return refusal;
+	auto text{runText(entry.source)};
+	auto const [begin, end]{lineOf(text, entry.statement.begin, entry.statement.end)};
+	text.erase(begin, end - begin);
+	setRun(entry.source, std::move(text));
+	return {};
+}
+
+} // namespace package_tool

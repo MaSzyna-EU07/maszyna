@@ -1826,6 +1826,12 @@ add_library(eu07_package_tool STATIC
 	"tools/package/packagecommands.cpp"
 	"tools/package/packageassociation.cpp"
 	"tools/package/packagegui.cpp"
+	# the events of a package, read by the game's own parser of the events, with stand-ins of what they reach when they run
+	"tools/package/packageevents.cpp"
+	"tools/package/packagedocumentevents.cpp"
+	"tools/package/packageeventview.cpp"
+	"tools/package/eventstubs.cpp"
+	"world/Event.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_draw.cpp" "${CMAKE_SOURCE_DIR}/imgui/imgui_widgets.cpp"
 	"${CMAKE_SOURCE_DIR}/imgui/imgui_tables.cpp")
 target_link_libraries(eu07_package_tool PUBLIC eu07_core)
