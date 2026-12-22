@@ -849,6 +849,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static double nmt_usual_bed();
 	static void nmt_path_places(TTrack *track, std::size_t const path, double const Step, double const usual, double const shallower, double const shoulder, std::vector<nmt_place> &result);
 	void nmt_mark_over(std::vector<nmt_place> &result) const;
+	std::vector<std::size_t> infra_along() const;
+	void render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const;
 	// the tool of the terrain the left mouse button works
 	enum class terrain_tool
 	{

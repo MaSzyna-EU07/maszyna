@@ -1866,18 +1866,39 @@ void editor_mode::render_infra_candidates()
 	ImGui::EndChild();
 }
 
+// the objects bound to the paths of the scope
+std::vector<std::size_t> editor_mode::infra_along() const
+{
+	auto const scope{infra_scope()};
+	std::unordered_set<TTrack const *> const tracks(scope.begin(), scope.end());
+	std::vector<std::size_t> along;
+	for (std::size_t i = 0; i < m_bindings.size(); ++i)
+		if (false == m_bindings[i].adopted && std::any_of(m_bindings[i].anchors.begin(), m_bindings[i].anchors.end(), [&](infra::anchor const &Anchor) { return tracks.count(Anchor.at.track) > 0; }))
+			along.push_back(i);
+	return along;
+}
+
+void editor_mode::render_infra_bound_row(std::size_t const index, std::optional<std::size_t> &unbind) const
+{
+	auto const &binding{m_bindings[index]};
+	ImGui::PushID(static_cast<int>(index));
+	if (ImGui::SmallButton(STR_C("unbind")))
+		unbind = index;
+	item_tooltip("This object stops following the track; it stays where it stands");
+	ImGui::SameLine();
+	ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group)));
+	ImGui::Text("%s%s", binding.label.c_str(), binding.lost ? STR_C("  (no path to follow)") : "");
+	ImGui::PopStyleColor();
+	ImGui::PopID();
+}
+
 void editor_mode::render_infra_bound()
 {
 	auto const open{ImGui::TreeNode(STR_C("Bound objects along the scope"))};
 	item_tooltip("The objects bound to the paths of the scope, to be unbound");
 	if (open)
 	{
-		auto const scope{infra_scope()};
-		std::unordered_set<TTrack const *> const tracks(scope.begin(), scope.end());
-		std::vector<std::size_t> along;
-		for (std::size_t i = 0; i < m_bindings.size(); ++i)
-			if (false == m_bindings[i].adopted && std::any_of(m_bindings[i].anchors.begin(), m_bindings[i].anchors.end(), [&](infra::anchor const &Anchor) { return tracks.count(Anchor.at.track) > 0; }))
-				along.push_back(i);
+		auto along{infra_along()};
 		ImGui::Text(STR_C("%d of %d"), static_cast<int>(along.size()), infra_bound_count());
 		if (false == along.empty())
 		{
@@ -1896,19 +1917,7 @@ void editor_mode::render_infra_bound()
 		while (clipper.Step())
 		{
 			for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-			{
-				auto const index{along[row]};
-				auto const &binding{m_bindings[index]};
-				ImGui::PushID(static_cast<int>(index));
-				if (ImGui::SmallButton(STR_C("unbind")))
-					unbind = index;
-				item_tooltip("This object stops following the track; it stays where it stands");
-				ImGui::SameLine();
-				ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(binding.lost ? IM_COL32(255, 80, 70, 255) : colour(binding.group)));
-				ImGui::Text("%s%s", binding.label.c_str(), binding.lost ? STR_C("  (no path to follow)") : "");
-				ImGui::PopStyleColor();
-				ImGui::PopID();
-			}
+				render_infra_bound_row(along[row], unbind);
 		}
 		ImGui::EndChild();
 		if (unbind)
