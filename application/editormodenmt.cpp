@@ -1912,6 +1912,121 @@ void editor_mode::render_nmt_result()
 		nmt_show(state.findings[clicked->first], clicked->second);
 }
 
+// what draw_nmt_pending() draws with
+struct editor_mode::pending_sketch
+{
+	editor_mode const &mode;
+	double const fallback;
+	screen_projection const projection{};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList()};
+	double const time{ImGui::GetTime()};
+	float const pulse{static_cast<float>(0.5 + 0.5 * std::sin(time * 4.0))};
+	std::string const dots{std::string(static_cast<std::size_t>(time * 3.0) % 4, '.')};
+
+	bool height(double const X, double const Z, double &Height) const;
+	static glm::dvec2 edge_point(glm::dvec2 const &Low, glm::dvec2 const &High, int const side, double const along);
+	void square(glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) const;
+};
+
+namespace
+{
+
+// the height of the nearest track
+double nearest_track_level(glm::dvec2 const &camera)
+{
+	double fallback{0.0};
+	auto nearest{std::numeric_limits<double>::max()};
+	for (auto const *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_paths.empty())
+			if (auto const &point{track->m_paths.front().points[segment_data::point::start]}; glm::distance(geometry::plan_of(point), camera) < nearest)
+			{
+				nearest = glm::distance(geometry::plan_of(point), camera);
+				fallback = point.y;
+			}
+	return fallback;
+}
+
+} // namespace
+
+// level with the nearest chunk there is, or the nearest track
+double editor_mode::nmt_pending_level(glm::dvec2 const &camera) const
+{
+	double fallback{0.0};
+	auto nearest{std::numeric_limits<double>::max()};
+	std::vector<editor_terrain *> chunks;
+	m_streamer.collect(chunks);
+	for (auto const *chunk : chunks)
+		if (auto const middle{chunk->centre()}; glm::distance(glm::dvec2{middle.x, middle.z}, camera) < nearest)
+		{
+			nearest = glm::distance(glm::dvec2{middle.x, middle.z}, camera);
+			fallback = middle.y;
+		}
+	if (chunks.empty())
+		fallback = nearest_track_level(camera);
+	return fallback;
+}
+
+bool editor_mode::pending_sketch::height(double const X, double const Z, double &Height) const
+{
+	if (mode.m_streamer.height_at(X, Z, Height) || mode.nmt_ground(X, Z, Height))
+		return true;
+	Height = fallback;
+	return true;
+}
+
+// a point of a side of the square, so far along it
+glm::dvec2 editor_mode::pending_sketch::edge_point(glm::dvec2 const &Low, glm::dvec2 const &High, int const side, double const along)
+{
+	auto const size{High - Low};
+	return side == 0 ? Low + glm::dvec2{size.x * along, 0.0} : side == 1 ? Low + glm::dvec2{size.x, size.y * along} : side == 2 ? High - glm::dvec2{size.x * along, 0.0} : High - glm::dvec2{size.x, size.y * along};
+}
+
+void editor_mode::pending_sketch::square(glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) const
+{
+	int constexpr steps{8}; // points along each edge, the outline following the ground
+	std::vector<ImVec2> outline;
+	for (int side = 0; side < 4; ++side)
+		for (int i = 0; i < steps; ++i)
+		{
+			auto const along{static_cast<double>(i) / steps};
+			auto const point{edge_point(Low, High, side, along)};
+			double y;
+			ImVec2 screen;
+			if (false == height(point.x, point.y, y) || false == projection.project({point.x, y + 0.5, point.y}, screen))
+				return;
+			outline.push_back(screen);
+		}
+	auto const edge{IM_COL32(Red, Green, Blue, static_cast<int>(140.0f + 100.0f * pulse))};
+	drawlist->AddConvexPolyFilled(outline.data(), static_cast<int>(outline.size()), IM_COL32(Red, Green, Blue, static_cast<int>(10.0f + 15.0f * pulse)));
+	drawlist->AddPolyline(outline.data(), static_cast<int>(outline.size()), edge, ImDrawFlags_Closed, 2.0f);
+	// named where the name fits in
+	auto const middle{(Low + High) * 0.5};
+	auto const text{Label + dots};
+	auto const extent{ImGui::CalcTextSize(text.c_str())};
+	auto const [left, right]{std::ranges::minmax_element(outline, [](ImVec2 const &A, ImVec2 const &B) { return A.x < B.x; })};
+	double y;
+	ImVec2 label;
+	if (right->x - left->x > extent.x * 1.1f && height(middle.x, middle.y, y) && projection.project({middle.x, y + 0.5, middle.y}, label))
+		drawlist->AddText({label.x - extent.x * 0.5f, label.y - extent.y * 0.5f}, edge, text.c_str());
+}
+
+namespace
+{
+
+// the nearest first, as many as can be drawn without the frame feeling it
+std::vector<std::pair<glm::dvec2, glm::dvec2>> nearest_areas(std::vector<std::pair<glm::dvec2, glm::dvec2>> Areas, glm::dvec2 const &camera, std::size_t const Most)
+{
+	auto const away = [&camera](std::pair<glm::dvec2, glm::dvec2> const &Area) { return glm::distance((Area.first + Area.second) * 0.5, camera); };
+	if (Areas.size() > Most)
+	{
+		std::ranges::nth_element(Areas, Areas.begin() + Most, [&](auto const &A, auto const &B) { return away(A) < away(B); });
+		Areas.resize(Most);
+	}
+	return Areas;
+}
+
+} // namespace
+
 void editor_mode::draw_nmt_pending() const
 {
 	auto const &state{m_nmt_state};
@@ -1921,82 +2036,14 @@ void editor_mode::draw_nmt_pending() const
 	// where the ground will be: by the terrain there or beside it, else the model with the offset of the scenery, else level
 	// with the nearest chunk there is, or the nearest track
 	glm::dvec2 const camera{Camera.Pos.x, Camera.Pos.z};
-	double fallback{0.0};
-	{
-		auto nearest{std::numeric_limits<double>::max()};
-		std::vector<editor_terrain *> chunks;
-		m_streamer.collect(chunks);
-		for (auto const *chunk : chunks)
-			if (auto const middle{chunk->centre()}; glm::distance(glm::dvec2{middle.x, middle.z}, camera) < nearest)
-			{
-				nearest = glm::distance(glm::dvec2{middle.x, middle.z}, camera);
-				fallback = middle.y;
-			}
-		if (chunks.empty())
-			for (auto const *track : simulation::Paths.sequence())
-				if (track != nullptr && false == track->m_paths.empty())
-					if (auto const &point{track->m_paths.front().points[segment_data::point::start]}; glm::distance(geometry::plan_of(point), camera) < nearest)
-					{
-						nearest = glm::distance(geometry::plan_of(point), camera);
-						fallback = point.y;
-					}
-	}
-	auto const height = [&](double const X, double const Z, double &Height) {
-		if (m_streamer.height_at(X, Z, Height) || nmt_ground(X, Z, Height))
-			return true;
-		Height = fallback;
-		return true;
-	};
-	screen_projection const projection;
-	auto *drawlist{ImGui::GetBackgroundDrawList()};
-	auto const time{ImGui::GetTime()};
-	auto const pulse{static_cast<float>(0.5 + 0.5 * std::sin(time * 4.0))};
-	auto const dots{std::string(static_cast<std::size_t>(time * 3.0) % 4, '.')};
-	int constexpr steps{8}; // points along each edge, the outline following the ground
-	auto const square = [&](glm::dvec2 const &Low, glm::dvec2 const &High, int const Red, int const Green, int const Blue, std::string const &Label) {
-		auto const size{High - Low};
-		std::vector<ImVec2> outline;
-		for (int side = 0; side < 4; ++side)
-			for (int i = 0; i < steps; ++i)
-			{
-				auto const along{static_cast<double>(i) / steps};
-				glm::dvec2 const point{side == 0 ? Low + glm::dvec2{size.x * along, 0.0} : side == 1 ? Low + glm::dvec2{size.x, size.y * along} : side == 2 ? High - glm::dvec2{size.x * along, 0.0} : High - glm::dvec2{size.x, size.y * along}};
-				double y;
-				ImVec2 screen;
-				if (false == height(point.x, point.y, y) || false == projection.project({point.x, y + 0.5, point.y}, screen))
-					return;
-				outline.push_back(screen);
-			}
-		auto const edge{IM_COL32(Red, Green, Blue, static_cast<int>(140.0f + 100.0f * pulse))};
-		drawlist->AddConvexPolyFilled(outline.data(), static_cast<int>(outline.size()), IM_COL32(Red, Green, Blue, static_cast<int>(10.0f + 15.0f * pulse)));
-		drawlist->AddPolyline(outline.data(), static_cast<int>(outline.size()), edge, ImDrawFlags_Closed, 2.0f);
-		// named where the name fits in
-		auto const middle{(Low + High) * 0.5};
-		auto const text{Label + dots};
-		auto const extent{ImGui::CalcTextSize(text.c_str())};
-		auto const [left, right]{std::ranges::minmax_element(outline, [](ImVec2 const &A, ImVec2 const &B) { return A.x < B.x; })};
-		double y;
-		ImVec2 label;
-		if (right->x - left->x > extent.x * 1.1f && height(middle.x, middle.y, y) && projection.project({middle.x, y + 0.5, middle.y}, label))
-			drawlist->AddText({label.x - extent.x * 0.5f, label.y - extent.y * 0.5f}, edge, text.c_str());
-	};
-	// the nearest first, as many as can be drawn without the frame feeling it
-	auto const nearest = [&](std::vector<std::pair<glm::dvec2, glm::dvec2>> Areas, std::size_t const Most) {
-		auto const away = [&](std::pair<glm::dvec2, glm::dvec2> const &Area) { return glm::distance((Area.first + Area.second) * 0.5, camera); };
-		if (Areas.size() > Most)
-		{
-			std::ranges::nth_element(Areas, Areas.begin() + Most, [&](auto const &A, auto const &B) { return away(A) < away(B); });
-			Areas.resize(Most);
-		}
-		return Areas;
-	};
-	for (auto const &[low, high] : nearest(imagery, 64))
-		square(low, high, 255, 190, 70, STR("Orthophoto loading"));
+	pending_sketch const sketch{*this, nmt_pending_level(camera)};
+	for (auto const &[low, high] : nearest_areas(imagery, camera, 64))
+		sketch.square(low, high, 255, 190, 70, STR("Orthophoto loading"));
 	std::vector<std::pair<glm::dvec2, glm::dvec2>> chunks;
 	for (auto const &key : state.pending)
 		chunks.emplace_back(heightmap::chunk_corner(key), heightmap::chunk_corner(key) + glm::dvec2{heightmap::chunk_size});
-	for (auto const &[low, high] : nearest(chunks, 64))
-		square(low, high, 90, 170, 255, STR("Terrain model loading"));
+	for (auto const &[low, high] : nearest_areas(chunks, camera, 64))
+		sketch.square(low, high, 90, 170, 255, STR("Terrain model loading"));
 }
 
 // ---------------------------------------------------------------------------------------------
