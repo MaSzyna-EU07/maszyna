@@ -714,13 +714,14 @@ texture_source::load() {
     if( ( data_state == resource_state::good )
      || ( ( data_state == resource_state::loading ) && ( request != nullptr ) ) ) {
 
-        // verify texture size
+        // verify texture size. the textures the engine makes itself are only stubs here, their size is no fault of the data
+        auto const enginemade { type == "internalsrc:" };
         if( clamp_power_of_two(data_width) != data_width || clamp_power_of_two(data_height) != data_height ) {
-            if( name != "logo" ) {
+            if( name != "logo" && false == enginemade ) {
                 WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't powers of 2", logtype::texture );
             }
         }
-        if( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) {
+        if( false == enginemade && ( quantize(data_width, 4u) != data_width || quantize(data_height, 4u) != data_height ) ) {
             WriteLog( "Warning: dimensions of texture \"" + name + "\" aren't multiples of 4", logtype::texture );
         }
 
