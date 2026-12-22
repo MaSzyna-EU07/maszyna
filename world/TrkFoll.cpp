@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <cstdlib>
+#include <optional>
 #include "physics/vehicle.h"
 #include "world/worldgeometry.h"
 
@@ -48,6 +49,57 @@ bool cross_start( TTrack const &Cross, int const Code, glm::dvec3 &Point, glm::d
     Point = ( Code > 0 ? segment->FastGetPoint_0() : segment->FastGetPoint_1() );
     Direction = ( Code > 0 ? segment->FastGetPoint( 0.05 ) : segment->FastGetPoint( 0.95 ) ) - Point;
     return true;
+}
+
+// whether the way of specified code starts where an axle gets on the crossroads, at the Joint
+bool cross_starts_at( TTrack const &Cross, int const Code, glm::dvec3 const &Joint ) {
+
+    glm::dvec3 point;
+    glm::dvec3 direction;
+    return cross_start( Cross, Code, point, direction ) && glm::distance( point, Joint ) < cross_reach;
+}
+
+// how far from the Joint the nearest of the ways starts, cross_reach if it's farther than that
+double cross_nearest( TTrack const &Cross, glm::dvec3 const &Joint ) {
+
+    auto nearest { cross_reach };
+    for( int way = 1; way <= cross_count( Cross ); ++way ) {
+        for( auto const code : { way, -way } ) {
+            glm::dvec3 point;
+            glm::dvec3 direction;
+            if( cross_start( Cross, code, point, direction ) ) {
+                nearest = std::min( nearest, glm::distance( point, Joint ) );
+            }
+        }
+    }
+    return nearest;
+}
+
+// the code of the way leading the most straight on for an axle which gets on at the Joint going the Incoming way, of the ways
+// which start there, about as close to it as the Nearest one
+std::optional<int> cross_straightest( TTrack const &Cross, glm::dvec3 const &Joint, glm::dvec3 const &Incoming, double const Nearest ) {
+
+    std::optional<int> result;
+    auto straightest { -2.0 };
+    for( int way = 1; way <= cross_count( Cross ); ++way ) {
+        for( auto const code : { way, -way } ) {
+            glm::dvec3 point;
+            glm::dvec3 direction;
+            if( false == cross_start( Cross, code, point, direction )
+             || glm::distance( point, Joint ) > Nearest + 0.05 ) {
+                continue;
+            }
+            auto const straight {
+                glm::length2( Incoming ) > 0.0 && glm::length2( direction ) > 0.0 ?
+                    glm::dot( glm::normalize( Incoming ), glm::normalize( direction ) ) :
+                    -1.0 };
+            if( straight > straightest ) {
+                straightest = straight;
+                result = code;
+            }
+        }
+    }
+    return result;
 }
 
 } // namespace
@@ -203,6 +255,22 @@ TTrack * TTrackFollower::SetCurrentTrack(TTrack *pTrack, int end)
     return pCurrentTrack;
 };
 
+// the way (its code) another axle of the vehicle, or of a vehicle coupled to it, took across the crossroads (Cross), if it starts
+// where the axle gets on it, at the Joint; 0 if there's none
+int TTrackFollower::CrossingWay( TTrack const &Cross, glm::dvec3 const &Joint ) const {
+
+    for( auto const *vehicle : { Owner, Owner->Prev(), Owner->Next() } ) {
+        if( vehicle == nullptr ) { continue; }
+        for( auto const *axle : { &vehicle->Axle0, &vehicle->Axle1 } ) {
+            if( axle == this || axle->pCurrentTrack != &Cross || axle->iSegment == 0 ) { continue; }
+            if( cross_starts_at( Cross, axle->iSegment, Joint ) ) { return axle->iSegment; }
+            // a vehicle going back over the crossroads gets on the way at its other end
+            if( cross_starts_at( Cross, -axle->iSegment, Joint ) ) { return -axle->iSegment; }
+        }
+    }
+    return 0;
+}
+
 // picks the way across the crossroads (Cross) for the axle which gets on it by specified end of the path it's on. it's the way
 // taken by another axle of the vehicle, or of a vehicle coupled to it, which is on the crossroads already; or the one the driver
 // picked (Wish); or, if neither starts where the axle gets on, the one leading the most straight on of the ways which start there
@@ -211,60 +279,19 @@ int TTrackFollower::CrossEntry( TTrack const &Cross, int const Wish, int const E
     if( pCurrentSegment == nullptr || Cross.SwitchExtension == nullptr ) { return Wish; }
 
     auto const joint { End ? pCurrentSegment->FastGetPoint_1() : pCurrentSegment->FastGetPoint_0() };
-    auto const starts_here = [&]( int const Code ) {
-        glm::dvec3 point;
-        glm::dvec3 direction;
-        return cross_start( Cross, Code, point, direction ) && glm::distance( point, joint ) < cross_reach; };
 
     if( Owner != nullptr ) {
-        for( auto const *vehicle : { Owner, Owner->Prev(), Owner->Next() } ) {
-            if( vehicle == nullptr ) { continue; }
-            for( auto const *axle : { &vehicle->Axle0, &vehicle->Axle1 } ) {
-                if( axle == this || axle->pCurrentTrack != &Cross || axle->iSegment == 0 ) { continue; }
-                if( starts_here( axle->iSegment ) ) { return axle->iSegment; }
-                // a vehicle going back over the crossroads gets on the way at its other end
-                if( starts_here( -axle->iSegment ) ) { return -axle->iSegment; }
-            }
-        }
+        if( auto const way { CrossingWay( Cross, joint ) }; way != 0 ) { return way; }
     }
-    if( starts_here( Wish ) ) { return Wish; }
+    if( cross_starts_at( Cross, Wish, joint ) ) { return Wish; }
 
     auto const incoming { joint - ( End ? pCurrentSegment->FastGetPoint( 0.95 ) : pCurrentSegment->FastGetPoint( 0.05 ) ) };
-    auto nearest { cross_reach };
-    for( int way = 1; way <= cross_count( Cross ); ++way ) {
-        for( auto const code : { way, -way } ) {
-            glm::dvec3 point;
-            glm::dvec3 direction;
-            if( cross_start( Cross, code, point, direction ) ) {
-                nearest = std::min( nearest, glm::distance( point, joint ) );
-            }
-        }
-    }
+    auto const nearest { cross_nearest( Cross, joint ) };
     if( nearest >= cross_reach ) {
         // no way starts there, the crossroads isn't joined with the path; it's left the way it was
         return Wish;
     }
-    auto result { Wish };
-    auto straightest { -2.0 };
-    for( int way = 1; way <= cross_count( Cross ); ++way ) {
-        for( auto const code : { way, -way } ) {
-            glm::dvec3 point;
-            glm::dvec3 direction;
-            if( false == cross_start( Cross, code, point, direction )
-             || glm::distance( point, joint ) > nearest + 0.05 ) {
-                continue;
-            }
-            auto const straight {
-                glm::length2( incoming ) > 0.0 && glm::length2( direction ) > 0.0 ?
-                    glm::dot( glm::normalize( incoming ), glm::normalize( direction ) ) :
-                    -1.0 };
-            if( straight > straightest ) {
-                straightest = straight;
-                result = code;
-            }
-        }
-    }
-    return result;
+    return cross_straightest( Cross, joint, incoming, nearest ).value_or( Wish );
 }
 
 bool TTrackFollower::Move(double fDistance, bool bPrimary)

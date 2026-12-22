@@ -128,6 +128,7 @@ public:
     // the way to leave the current switch by, -1 as it is set (switch_fork::leaving_path())
     int LeavingPath() const;
     int CrossEntry( TTrack const &Cross, int const Wish, int const End ) const;
+    int CrossingWay( TTrack const &Cross, glm::dvec3 const &Joint ) const;
 // members
     TTrack *pCurrentTrack = nullptr; // na którym torze siê znajduje
 	std::shared_ptr<TSegment> pCurrentSegment; // zwrotnice mog¹ mieæ dwa segmenty
