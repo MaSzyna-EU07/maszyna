@@ -234,7 +234,7 @@ std::string crossing_report(std::string const &What, roadpoint_node &Crossing)
 	return What + ": " + ties_of(Crossing) + orders() + reach_of(Crossing);
 }
 
-std::string crossing_with(std::string const &What, double const Clearance, double const Warning, std::function<void()> const &Lay)
+template <typename Lay_> std::string crossing_with(std::string const &What, double const Clearance, double const Warning, Lay_ const &Lay)
 {
 	reset();
 	Lay();
