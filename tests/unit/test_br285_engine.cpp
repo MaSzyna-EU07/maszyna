@@ -484,13 +484,13 @@ TEST_CASE("br285: the engine started cold") {
 TEST_CASE("br285: the Webasto warms the standing engine") {
 	// A (S1 3.3.7, 6-1): with a circulation pump of its own, between its switching points, Z 40 and 45 deg C; Z 35 kW.
 	// A (S1 6-1): the water warms by about 10 deg C in 10 min, up to over 40 deg C, which the start needs; the metal of
-	// the engine (BlockCapacity) and its oil warm behind it. the heat to the air goes by the air of the scenery
+	// the engine (BlockCapacity) and its oil warm behind it. the heat to the air goes by the air of the scenery. the
+	// steps of 0.1 s, as in the case below
 	std::string measured;
 	for (auto const [ambient, least, most] : {std::tuple{10.0, 20.0, 40.0}, std::tuple{-20.0, 45.0, 80.0}}) {
 		CAPTURE(ambient);
 		air_temperature const air{static_cast<float>(ambient)};
 		vehicle loco{definition::source(br285_fiz), 0.0, "br285", 1};
-		auto const driven{test::driving(loco)};
 		test::br285::set_cooling(loco, ambient, ambient, ambient);
 		loco->BatterySwitch(true);
 		loco->WaterHeaterBreakerSwitch(true);
@@ -498,7 +498,7 @@ TEST_CASE("br285: the Webasto warms the standing engine") {
 		REQUIRE_FALSE(loco->WaterPump.is_active);
 		auto seconds{0.0};
 		while (test::br285::cooling_of(loco).EngineWater() < 40.0 && seconds < 3.0 * 3600.0) {
-			driven.run(10.0, test::heldTrack);
+			loco.run(10.0, test::heldTrack, 0.1);
 			seconds += 10.0;
 		}
 		CHECK_FALSE(loco->WaterHeater.is_damaged);
@@ -511,7 +511,7 @@ TEST_CASE("br285: the Webasto warms the standing engine") {
 		auto lowest{100.0};
 		auto highest{0.0};
 		for (int i = 0; i < 720; ++i) {
-			driven.run(10.0, test::heldTrack);
+			loco.run(10.0, test::heldTrack, 0.1);
 			lowest = std::min(lowest, test::br285::cooling_of(loco).EngineWater());
 			highest = std::max(highest, test::br285::cooling_of(loco).EngineWater());
 		}
