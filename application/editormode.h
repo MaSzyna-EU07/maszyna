@@ -3743,6 +3743,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the step taken back, or made again unless Undone, when it takes one call and stays as it is for the other way. returns: false for
 	// a step of the tracks, the roads and the nodes, its includes restored already
 	bool restore_whole_step(EditorSnapshot &snap, bool const Undone);
+	void redo_delete(EditorSnapshot const &snap);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

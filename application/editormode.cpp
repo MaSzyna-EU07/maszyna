@@ -1351,6 +1351,31 @@ void editor_mode::redo_last()
     }
 }
 
+void editor_mode::redo_delete(EditorSnapshot const &snap)
+{
+    EditorSnapshot hist;
+    hist.action = snap.action;
+    hist.node_name = snap.node_name;
+    hist.serialized = snap.serialized;
+    hist.position = snap.position;
+    hist.uuid = snap.uuid;
+    hist.layer = snap.layer;
+    hist.joined = snap.joined;
+    m_history.push_back(std::move(hist));
+
+    // NOTE: located the way other steps do it, as the name alone doesn't lead to a node which has none
+    scene::basic_node *target = find_node_by_any(snap.node_ptr, snap.uuid.to_string(), snap.node_name);
+    if (target)
+    {
+        if (auto *model = dynamic_cast<TAnimModel *>(target))
+        {
+            erase_model(model);
+            m_node = nullptr;
+            ui()->set_node(nullptr);
+        }
+    }
+}
+
 void editor_mode::redo_one()
 {
     if (g_redo.empty())
@@ -1367,68 +1392,8 @@ void editor_mode::redo_one()
     if (snap.action != EditorSnapshot::Action::TrackPoints && false == snap.trackpoints.empty())
         restore_trackpoints(snap, false);
 
-    if (snap.action == EditorSnapshot::Action::Terrain)
+    if (restore_whole_step(snap, false))
     {
-        restore_terrain(snap);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Kilometrage)
-    {
-        restore_kilometrage(snap);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Fill)
-    {
-        restore_fill(snap, false);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Lamps)
-    {
-        swapLamps(snap);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::TrackPoints)
-    {
-        restore_trackpoints(snap, false);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (snap.action == EditorSnapshot::Action::Bend)
-    {
-        restore_bend(snap, false);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (false == snap.sweeps.empty() || false == snap.sweeps_toggled.empty())
-    {
-        restore_sweeps(snap);
-        m_history.push_back(std::move(snap));
-        return;
-    }
-
-    if (false == snap.instances.empty() || false == snap.directives.empty())
-    {
-        restore_includes(snap);
-        if (snap.action != EditorSnapshot::Action::TrackEdit)
-        {
-            m_history.push_back(std::move(snap));
-            return;
-        }
-    }
-
-    if (snap.instance != 0)
-    {
-        restore_include(snap);
         m_history.push_back(std::move(snap));
         return;
     }
@@ -1454,27 +1419,7 @@ void editor_mode::redo_one()
     // handle delete redo (re-delete) separately
     if (snap.action == EditorSnapshot::Action::Delete)
     {
-        EditorSnapshot hist;
-        hist.action = snap.action;
-        hist.node_name = snap.node_name;
-        hist.serialized = snap.serialized;
-        hist.position = snap.position;
-        hist.uuid = snap.uuid;
-        hist.layer = snap.layer;
-        hist.joined = snap.joined;
-        m_history.push_back(std::move(hist));
-
-        // NOTE: located the way other steps do it, as the name alone doesn't lead to a node which has none
-        scene::basic_node *target = find_node_by_any(snap.node_ptr, snap.uuid.to_string(), snap.node_name);
-        if (target)
-        {
-            if (auto *model = dynamic_cast<TAnimModel *>(target))
-            {
-                erase_model(model);
-                m_node = nullptr;
-                ui()->set_node(nullptr);
-            }
-        }
+        redo_delete(snap);
         return;
     }
 
