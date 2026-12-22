@@ -662,27 +662,9 @@ struct bindable_objects
 	}
 };
 
-// format of the lines, coordinates in the space of the file:
-//   <kind> <category> <x y z of the object> <file or name, - if none> <turns 0/1> <anchor count> { <path> <start x y z> <end x y z> }
-// the object is the model, the include (position from its parameters), the traction piece (its first point), the memory
-// cell or the event launcher found at the location; the anchors name the paths by their ends
-std::optional<infra::binding> read_binding(std::string const &Text, scene::layer_context const &Context, bindable_objects const &Objects)
+// the object of the kind named found at the location, into the binding; false when there's none
+bool find_object(std::string const &kindname, glm::dvec3 const &location, std::string const &key, double const tolerance, bindable_objects const &Objects, infra::binding &binding)
 {
-	double const tolerance{0.05};
-	std::istringstream line{Text};
-	std::string kindname;
-	std::string key;
-	int group{0};
-	int turns{0};
-	int count{0};
-	glm::dvec3 location;
-	line >> kindname >> group >> location.x >> location.y >> location.z >> key >> turns >> count;
-	if (line.fail() || count < 1 || count > 4)
-		return std::nullopt;
-	location = Context.to_world(location);
-	infra::binding binding;
-	binding.group = static_cast<infra::category>(std::clamp(group, 0, static_cast<int>(infra::category::environment)));
-	binding.turns = (turns != 0);
 	auto found{false};
 	if (kindname == infra::name(infra::kind::model))
 	{
@@ -715,30 +697,59 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 		if ((found = node.has_value()))
 			binding.node = *node;
 	}
+	return found;
+}
+
+// an anchor of the binding read from its line; false when no path has its ends there
+bool read_anchor(std::istringstream &line, scene::layer_context const &Context, bindable_objects const &Objects, double const tolerance, std::vector<glm::dvec3> const &points, int const i, infra::binding &binding)
+{
+	int path{0};
+	glm::dvec3 start;
+	glm::dvec3 end;
+	line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
+	start = Context.to_world(start);
+	end = Context.to_world(end);
+	auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
+		return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
+		       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
+		       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;
+	})};
+	if (line.fail() || false == track.has_value())
+		return false;
+	auto const &point{points[std::min<std::size_t>(i, points.size() - 1)]};
+	binding.anchors.push_back(infra::make_anchor(*track, path, point));
+	return true;
+}
+
+// format of the lines, coordinates in the space of the file:
+//   <kind> <category> <x y z of the object> <file or name, - if none> <turns 0/1> <anchor count> { <path> <start x y z> <end x y z> }
+// the object is the model, the include (position from its parameters), the traction piece (its first point), the memory
+// cell or the event launcher found at the location; the anchors name the paths by their ends
+std::optional<infra::binding> read_binding(std::string const &Text, scene::layer_context const &Context, bindable_objects const &Objects)
+{
+	double const tolerance{0.05};
+	std::istringstream line{Text};
+	std::string kindname;
+	std::string key;
+	int group{0};
+	int turns{0};
+	int count{0};
+	glm::dvec3 location;
+	line >> kindname >> group >> location.x >> location.y >> location.z >> key >> turns >> count;
+	if (line.fail() || count < 1 || count > 4)
+		return std::nullopt;
+	location = Context.to_world(location);
+	infra::binding binding;
+	binding.group = static_cast<infra::category>(std::clamp(group, 0, static_cast<int>(infra::category::environment)));
+	binding.turns = (turns != 0);
+	auto found{find_object(kindname, location, key, tolerance, Objects, binding)};
 	std::vector<glm::dvec3> points;
 	std::optional<double> yaw;
 	if (false == found || false == object_points(binding, points, yaw))
 		return std::nullopt;
 	for (int i = 0; i < count && found; ++i)
 	{
-		int path{0};
-		glm::dvec3 start;
-		glm::dvec3 end;
-		line >> path >> start.x >> start.y >> start.z >> end.x >> end.y >> end.z;
-		start = Context.to_world(start);
-		end = Context.to_world(end);
-		auto const track{Objects.paths.find(start, tolerance, [&path, &start, &tolerance, &end](TTrack *Track) {
-			return path >= 0 && path < static_cast<int>(Track->m_paths.size()) &&
-			       glm::distance(Track->m_paths[path].points[segment_data::point::start], start) <= tolerance &&
-			       glm::distance(Track->m_paths[path].points[segment_data::point::end], end) <= tolerance;
-		})};
-		if (line.fail() || false == track.has_value())
-		{
-			found = false;
-			break;
-		}
-		auto const &point{points[std::min<std::size_t>(i, points.size() - 1)]};
-		binding.anchors.push_back(infra::make_anchor(*track, path, point));
+		found = read_anchor(line, Context, Objects, tolerance, points, i, binding);
 	}
 	if (false == found || binding.anchors.size() != points.size())
 		return std::nullopt;
