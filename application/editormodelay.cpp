@@ -1064,32 +1064,88 @@ int editor_mode::wheel_step(double const Offset, bool const Gesture)
 	return step;
 }
 
+// the wheel over a connection a switch dragged makes: its radius, its kind or whether both its ends move together
+void editor_mode::connection_wheel(int const step)
+{
+	auto const &io{ImGui::GetIO()};
+	auto &tool{m_switch};
+	// the kind of a connection a switch dragged makes comes from where it's let go
+	if (io.KeyShift)
+	{
+		if (false == tool.recognised)
+			tool.connection = (tool.connection + step + connection::kind_count) % connection::kind_count;
+	}
+	else if (io.KeyCtrl)
+	{
+		static std::array const radii{0.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0};
+		int index{0};
+		for (int i = 0; i < static_cast<int>(std::size(radii)); ++i)
+			if (radii[i] <= tool.connection_radius + 1e-6)
+				index = i;
+		tool.connection_radius = radii[std::clamp(index + step, 0, static_cast<int>(std::size(radii)) - 1)];
+	}
+	else if (false == tool.recognised)
+		tool.connection_together = false == tool.connection_together;
+}
+
+namespace
+{
+// the radii the wheel goes through as a track is laid, m
+constexpr std::array kWheelRadii{100.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0, 4000.0, 6000.0};
+
+// the radius after the one there is, the way of the step
+double next_wheel_radius(double const Current, int const step)
+{
+	if (step > 0)
+	{
+		for (auto const radius : kWheelRadii)
+			if (radius > Current * 1.001)
+				return radius;
+		return std::end(kWheelRadii)[-1];
+	}
+	for (auto radius{std::rbegin(kWheelRadii)}; radius != std::rend(kWheelRadii); ++radius)
+		if (*radius < Current * 0.999)
+			return *radius;
+	return kWheelRadii[0];
+}
+} // namespace
+
+// the design speed of the laying a step on
+void editor_mode::speed_wheel(int const step)
+{
+	static std::array const speeds{20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 120.0, 140.0, 160.0, 200.0, 250.0};
+	auto const [from, to]{laying_ends()};
+	auto const current{design_speed(from, to)};
+	int index{0};
+	for (int i = 0; i < static_cast<int>(std::size(speeds)); ++i)
+		if (speeds[i] <= current + 1e-6)
+			index = i;
+	if (step < 0 && speeds[index] < current - 1e-6)
+		++index;
+	m_lay.style.velocity = speeds[std::clamp(index + step, 0, static_cast<int>(std::size(speeds)) - 1)];
+	m_lay.own_speed = true;
+}
+
+// the radius of the curve laid, or of the join, a step on; past the largest one the join finds its radius itself again
+void editor_mode::radius_wheel(int const step, bool const joined)
+{
+	if (false == joined)
+		m_lay.radius = next_wheel_radius(m_lay.radius, step);
+	else if (m_join_radius <= 0.0)
+		m_join_radius = next_wheel_radius(m_join_last.radius > 0.0 ? m_join_last.radius : 500.0, step);
+	else if (step > 0 && m_join_radius >= std::end(kWheelRadii)[-1])
+		m_join_radius = 0.0;
+	else
+		m_join_radius = next_wheel_radius(m_join_radius, step);
+}
+
 bool editor_mode::track_wheel(double const Offset)
 {
 	auto const &io{ImGui::GetIO()};
 	if (m_switch.placing && m_switch.connection >= 0 && Offset != 0.0 && (io.KeyCtrl || io.KeyShift || io.KeyAlt))
 	{
-		auto &tool{m_switch};
-		int const step{wheel_step(Offset, false == io.KeyCtrl)};
-		if (step == 0)
-			return true;
-		// the kind of a connection a switch dragged makes comes from where it's let go
-		if (io.KeyShift)
-		{
-			if (false == tool.recognised)
-				tool.connection = (tool.connection + step + connection::kind_count) % connection::kind_count;
-		}
-		else if (io.KeyCtrl)
-		{
-			static std::array const radii{0.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0};
-			int index{0};
-			for (int i = 0; i < static_cast<int>(std::size(radii)); ++i)
-				if (radii[i] <= tool.connection_radius + 1e-6)
-					index = i;
-			tool.connection_radius = radii[std::clamp(index + step, 0, static_cast<int>(std::size(radii)) - 1)];
-		}
-		else if (false == tool.recognised)
-			tool.connection_together = false == tool.connection_together;
+		if (int const step{wheel_step(Offset, false == io.KeyCtrl)}; step != 0)
+			connection_wheel(step);
 		return true;
 	}
 	if ((false == io.KeyCtrl && false == io.KeyShift) || Offset == 0.0)
@@ -1102,49 +1158,12 @@ bool editor_mode::track_wheel(double const Offset)
 		return true;
 	editor_track::snap_target target;
 	bool const joined{m_extend.active ? extend_snap(target) : m_lay.mouse_snap.track != nullptr && m_lay.start.track != nullptr};
-	static std::array const radii{100.0, 150.0, 190.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0, 1200.0, 1500.0, 2000.0, 3000.0, 4000.0, 6000.0};
-	auto const next_radius = [&](double const Current) {
-		if (step > 0)
-		{
-			for (auto const radius : radii)
-				if (radius > Current * 1.001)
-					return radius;
-			return std::end(radii)[-1];
-		}
-		for (auto radius{std::rbegin(radii)}; radius != std::rend(radii); ++radius)
-			if (*radius < Current * 0.999)
-				return *radius;
-		return radii[0];
-	};
 	first_step_done(io.KeyCtrl ? first_step::wheel : first_step::shape);
 	if (io.KeyCtrl && io.KeyShift)
-	{
-		static std::array const speeds{20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0, 100.0, 120.0, 140.0, 160.0, 200.0, 250.0};
-		auto const [from, to]{laying_ends()};
-		auto const current{design_speed(from, to)};
-		int index{0};
-		for (int i = 0; i < static_cast<int>(std::size(speeds)); ++i)
-			if (speeds[i] <= current + 1e-6)
-				index = i;
-		if (step < 0 && speeds[index] < current - 1e-6)
-			++index;
-		m_lay.style.velocity = speeds[std::clamp(index + step, 0, static_cast<int>(std::size(speeds)) - 1)];
-		m_lay.own_speed = true;
-		return true;
-	}
-	if (io.KeyCtrl)
-	{
-		if (false == joined)
-			m_lay.radius = next_radius(m_lay.radius);
-		else if (m_join_radius <= 0.0)
-			m_join_radius = next_radius(m_join_last.radius > 0.0 ? m_join_last.radius : 500.0);
-		else if (step > 0 && m_join_radius >= std::end(radii)[-1])
-			m_join_radius = 0.0;
-		else
-			m_join_radius = next_radius(m_join_radius);
-		return true;
-	}
-	if (joined)
+		speed_wheel(step);
+	else if (io.KeyCtrl)
+		radius_wheel(step, joined);
+	else if (joined)
 		m_join_variant += step;
 	return true;
 }

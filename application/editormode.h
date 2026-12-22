@@ -3755,6 +3755,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::size_t lay_piece_count(alignment::result const &Shape, alignment::design const &Design) const;
 	std::vector<segment_data> lay_between_eases(lay_line_plan &plan, editor_track::snap_target const &End, editor_track::easing const &in, editor_track::easing const &out, double &Length, std::string &Error) const;
 	void lay_line_heights(std::vector<segment_data> &pieces, std::vector<glm::dvec3> const &Points, editor_track::snap_target const &End, lay_line_plan const &plan) const;
+	void connection_wheel(int const step);
+	void speed_wheel(int const step);
+	void radius_wheel(int const step, bool const joined);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
