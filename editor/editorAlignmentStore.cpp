@@ -222,6 +222,50 @@ void add_clicks(std::vector<glm::dvec3> &To, std::vector<glm::dvec3> const &From
 			To.push_back(click);
 }
 
+// a run of the vertices of a stored alignment, forwards or backwards
+struct VertexRun
+{
+	std::size_t first;
+	std::size_t count;
+	bool backwards;
+
+	std::size_t at(std::size_t const K) const { return backwards ? first + count - 1 - K : first + K; }
+};
+
+bool sameVertices(std::vector<glm::dvec2> const &Vertices, std::vector<glm::dvec2> const &Others, VertexRun const &Run)
+{
+	for (std::size_t k = 0; k < Vertices.size(); ++k)
+		if (false == (glm::distance(Vertices[k], Others[Run.at(k)]) <= 0.1))
+			return false;
+	return true;
+}
+
+// the stored alignment with the curves of the design in place of its own along the run; false when they don't make a line
+bool takeCurves(record &Stored, record const &Entry, VertexRun const &Run)
+{
+	auto merged{Stored};
+	add_clicks(merged.clicks, Entry.clicks);
+	for (std::size_t k = 0; k < Run.count; ++k)
+	{
+		auto const shape{Run.backwards ? reversed_vertex(Entry.design.vertices[k]) : Entry.design.vertices[k]};
+		auto &target{merged.design.vertices[Run.at(k)]};
+		auto const position{target.position};
+		auto const offset{target.offset};
+		target = shape;
+		target.position = position;
+		target.offset = offset;
+	}
+	finish(merged);
+	if (false == merged.result.valid)
+		return false;
+	merged.elements.clear();
+	for (auto const &e : merged.result.elements)
+		merged.elements.push_back(describe(e));
+	merged.consistent = true;
+	Stored = std::move(merged);
+	return true;
+}
+
 // the curves of a design whose vertices are vertices of a stored alignment are taken into that alignment, in place of its own
 int merge(record const &Entry)
 {
@@ -236,33 +280,9 @@ int merge(record const &Entry)
 		for (auto const backwards : {false, true})
 			for (std::size_t first = 0; first + vertices.size() <= others.size(); ++first)
 			{
-				auto const other = [&](std::size_t const K) { return backwards ? first + vertices.size() - 1 - K : first + K; };
-				bool same{true};
-				for (std::size_t k = 0; k < vertices.size() && same; ++k)
-					same = glm::distance(vertices[k], others[other(k)]) <= 0.1;
-				if (false == same)
-					continue;
-				auto merged{g_records[r]};
-				add_clicks(merged.clicks, Entry.clicks);
-				for (std::size_t k = 0; k < vertices.size(); ++k)
-				{
-					auto const shape{backwards ? reversed_vertex(Entry.design.vertices[k]) : Entry.design.vertices[k]};
-					auto &target{merged.design.vertices[other(k)]};
-					auto const position{target.position};
-					auto const offset{target.offset};
-					target = shape;
-					target.position = position;
-					target.offset = offset;
-				}
-				finish(merged);
-				if (false == merged.result.valid)
-					return -1;
-				merged.elements.clear();
-				for (auto const &e : merged.result.elements)
-					merged.elements.push_back(describe(e));
-				merged.consistent = true;
-				g_records[r] = std::move(merged);
-				return static_cast<int>(r);
+				VertexRun const run{first, vertices.size(), backwards};
+				if (sameVertices(vertices, others, run))
+					return takeCurves(g_records[r], Entry, run) ? static_cast<int>(r) : -1;
 			}
 	}
 	return -1;
