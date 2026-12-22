@@ -3681,6 +3681,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void draw_lay_points(screen_projection const &projection, ImDrawList *drawlist) const;
 	void draw_lay_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
 	void draw_detour_overlay(screen_projection const &projection, ImDrawList *drawlist) const;
+	track_tab shown_track_tab() const;
+	void draw_cursor_readout() const;
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

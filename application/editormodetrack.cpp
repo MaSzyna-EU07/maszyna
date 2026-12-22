@@ -2510,6 +2510,49 @@ void editor_mode::draw_empty_scenery_hint()
 	}
 }
 
+namespace
+{
+// the room the drawn gesture of a hint takes before its text
+float picture_width(std::vector<gesture_word> const &words, float const picture)
+{
+	return words.empty() ? 0.0f : gesture_width(picture, words) + 5.0f;
+}
+} // namespace
+
+// the button of the tools whose mode is on
+editor_mode::track_tab editor_mode::shown_track_tab() const
+{
+	if (false == m_track_window_open)
+		return track_tab::path;
+	return m_track_tab == track_tab::route ? track_tab::straights : m_track_tab;
+}
+
+// the values of the change in progress and the number typed, by the cursor
+void editor_mode::draw_cursor_readout() const
+{
+	ImGuiIO const &io = ImGui::GetIO();
+	auto readout{track_readout()};
+	if (auto const *meaning{typed_meaning()}; meaning != nullptr && false == m_typed.empty())
+		readout += (readout.empty() ? "" : "\n") + std::string{"= "} + m_typed + "_   " + STR(meaning);
+	if (readout.empty() || ImGui::GetIO().WantCaptureMouse)
+		return;
+	auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
+	auto const size{ImGui::CalcTextSize(readout.c_str())};
+	// right below the cursor, or on its other side where the view ends: it doesn't cover the panels by the view
+	auto const low{editor_ui::view_min()};
+	auto const high{editor_ui::view_max()};
+	ImVec2 at{io.MousePos.x + 20.0f, io.MousePos.y + 20.0f};
+	if (at.x + size.x + 10.0f > high.x)
+		at.x = io.MousePos.x - 20.0f - size.x;
+	if (at.y + size.y + 10.0f > high.y)
+		at.y = io.MousePos.y - 20.0f - size.y;
+	at.x = std::max(at.x, low.x + 10.0f);
+	at.y = std::max(at.y, low.y + 10.0f);
+	foreground->AddRectFilled(ImVec2(at.x - 6.0f, at.y - 4.0f), ImVec2(at.x + size.x + 6.0f, at.y + size.y + 4.0f), IM_COL32(0, 0, 0, 190), 4.0f);
+	foreground->AddRect(ImVec2(at.x - 6.0f, at.y - 4.0f), ImVec2(at.x + size.x + 6.0f, at.y + size.y + 4.0f), overlay_color::marked, 4.0f);
+	foreground->AddText(at, IM_COL32(255, 255, 255, 255), readout.c_str());
+}
+
 void editor_mode::draw_track_hints()
 {
 	ImGuiIO const &io = ImGui::GetIO();
@@ -2517,7 +2560,7 @@ void editor_mode::draw_track_hints()
 	float const margin{12.0f};
 	float const gap{14.0f};
 	float const pad{4.0f};
-	auto const chip = [&](ImVec2 const At, char const *Text, ImU32 const Background, ImU32 const Foreground) {
+	auto const chip = [drawlist, pad](ImVec2 const At, char const *Text, ImU32 const Background, ImU32 const Foreground) {
 		auto const size{ImGui::CalcTextSize(Text)};
 		drawlist->AddRectFilled(ImVec2(At.x, At.y - 2.0f), ImVec2(At.x + size.x + 2.0f * pad, At.y + size.y + 2.0f), Background, 3.0f);
 		drawlist->AddText(ImVec2(At.x + pad, At.y), Foreground, Text);
@@ -2528,10 +2571,9 @@ void editor_mode::draw_track_hints()
 	std::vector<std::vector<gesture_word>> pictures;
 	for (auto const &hint : hints)
 		pictures.push_back(gesture_picture(hint.raw != nullptr ? hint.raw : hint.key));
-	auto const picture_width = [&](std::size_t const Index) { return pictures[Index].empty() ? 0.0f : gesture_width(picture, pictures[Index]) + 5.0f; };
-	auto const width_of = [&](std::size_t const Index) {
+	auto const width_of = [&hints, &pictures, picture, pad](std::size_t const Index) {
 		auto const chip_width{hints[Index].raw != nullptr && gesture_keys_only(hints[Index].raw) ? 0.0f : ImGui::CalcTextSize(hints[Index].key).x + 2.0f * pad + 5.0f};
-		return picture_width(Index) + chip_width + ImGui::CalcTextSize(hints[Index].action.c_str()).x;
+		return picture_width(pictures[Index], picture) + chip_width + ImGui::CalcTextSize(hints[Index].action.c_str()).x;
 	};
 
 	auto const mode{track_mode_name()};
@@ -2557,8 +2599,8 @@ void editor_mode::draw_track_hints()
 	editor_ui::bottom_taken(from.y);
 	auto x{left};
 	auto const &modes{track_modes()};
-	auto const tab{false == m_track_window_open ? track_tab::path : m_track_tab == track_tab::route ? track_tab::straights : m_track_tab};
-	auto const found{std::ranges::find_if(modes, [&](track_mode const &Mode) { return Mode.tab == tab; })};
+	auto const tab{shown_track_tab()};
+	auto const found{std::ranges::find_if(modes, [tab](track_mode const &Mode) { return Mode.tab == tab; })};
 	auto const family{(family_colour(found != modes.end() ? found->family : 0) & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 235)};
 	x += chip(ImVec2(x, y), mode.c_str(), fade(family), fade(IM_COL32(255, 255, 255, 255)));
 	for (std::size_t i = 0; i < shown; ++i)
@@ -2572,26 +2614,7 @@ void editor_mode::draw_track_hints()
 		x += ImGui::CalcTextSize(hints[i].action.c_str()).x;
 	}
 
-	auto readout{track_readout()};
-	if (auto const *meaning{typed_meaning()}; meaning != nullptr && false == m_typed.empty())
-		readout += (readout.empty() ? "" : "\n") + std::string{"= "} + m_typed + "_   " + STR(meaning);
-	if (readout.empty() || ImGui::GetIO().WantCaptureMouse)
-		return;
-	auto *foreground{ImGui::GetForegroundDrawList(ImGui::GetMainViewport())};
-	auto const size{ImGui::CalcTextSize(readout.c_str())};
-	// right below the cursor, or on its other side where the view ends: it doesn't cover the panels by the view
-	auto const low{editor_ui::view_min()};
-	auto const high{editor_ui::view_max()};
-	ImVec2 at{io.MousePos.x + 20.0f, io.MousePos.y + 20.0f};
-	if (at.x + size.x + 10.0f > high.x)
-		at.x = io.MousePos.x - 20.0f - size.x;
-	if (at.y + size.y + 10.0f > high.y)
-		at.y = io.MousePos.y - 20.0f - size.y;
-	at.x = std::max(at.x, low.x + 10.0f);
-	at.y = std::max(at.y, low.y + 10.0f);
-	foreground->AddRectFilled(ImVec2(at.x - 6.0f, at.y - 4.0f), ImVec2(at.x + size.x + 6.0f, at.y + size.y + 4.0f), IM_COL32(0, 0, 0, 190), 4.0f);
-	foreground->AddRect(ImVec2(at.x - 6.0f, at.y - 4.0f), ImVec2(at.x + size.x + 6.0f, at.y + size.y + 4.0f), overlay_color::marked, 4.0f);
-	foreground->AddText(at, IM_COL32(255, 255, 255, 255), readout.c_str());
+	draw_cursor_readout();
 }
 
 void editor_mode::draw_blade_tips() const
