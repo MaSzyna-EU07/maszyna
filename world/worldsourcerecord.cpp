@@ -79,6 +79,15 @@ struct Written {
 	bool odd{false};
 };
 
+// the length of the word's own text at the start of the text of its token, quoted or plain; the whole token where it can't be told
+std::size_t ownLength(std::string_view const raw, std::string_view const word) {
+	if (raw.starts_with(word))
+		return word.size();
+	if (raw.size() >= word.size() + 2 && raw.front() == '"' && raw.substr(1, word.size()) == word && raw[word.size() + 1] == '"')
+		return word.size() + 2;
+	return raw.size();
+}
+
 // the breaks of the words, by default those of the parser; without ';' for a statement whose reader takes a word with ';' in it whole
 Written writtenWords(std::string_view const statement, char const *const breaks = "\n\r\t ;") {
 	Written result;
@@ -87,8 +96,18 @@ Written writtenWords(std::string_view const statement, char const *const breaks 
 	std::size_t previous{0};
 	for (auto word{parser.getToken<std::string>(false, breaks)}; false == word.empty(); word = parser.getToken<std::string>(false, breaks)) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
-		auto const end{static_cast<std::size_t>(parser.TokenEnd())};
-		if (begin < previous || end > statement.size()) {
+		auto end{static_cast<std::size_t>(parser.TokenEnd())};
+		if (begin < previous || end > statement.size() || end < begin) {
+			result.odd = true;
+			return result;
+		}
+		// a comment glued to the word (40// speed limit) the parser counts as a part of its token, up to its line end: it goes into the
+		// next gap. where the word's own text can't be told (a quote inside a quoted word), a comment in the token keeps it text
+		auto const raw{statement.substr(begin, end - begin)};
+		auto const own{ownLength(raw, word)};
+		if (auto const rest{raw.substr(own)}; rest.starts_with("//") || rest.starts_with("/*"))
+			end = begin + own;
+		else if (rest.find("//") != std::string_view::npos || rest.find("/*") != std::string_view::npos) {
 			result.odd = true;
 			return result;
 		}
@@ -292,8 +311,10 @@ double readNumber(world_source_binary::FieldReader &fields) {
 	auto const zigzag{readVarint(fields)};
 	auto const exponent{(zigzag & 1) != 0 ? -static_cast<std::int64_t>((zigzag + 1) / 2) : static_cast<std::int64_t>(zigzag / 2)};
 	auto const text{std::format("{}{}e{}", (digits & 1) != 0 ? "-" : "", digits / 2, exponent)};
+	// a form out of the range of the doubles (made by no writer) is no number, which the check of the fields refuses
 	double value{0.};
-	std::from_chars(text.data(), text.data() + text.size(), value);
+	if (auto const [end, error]{std::from_chars(text.data(), text.data() + text.size(), value)}; error != std::errc{} || end != text.data() + text.size())
+		return std::numeric_limits<double>::quiet_NaN();
 	return value;
 }
 
@@ -506,6 +527,8 @@ std::string checkFields(Record const &record) {
 		if (auto failure{checkValue(form->fields[index], record.values[index])}; false == failure.empty())
 			return failure;
 	}
+	if (auto const *type{FindType(record.type)}; type != nullptr && type->Consistent != nullptr)
+		return type->Consistent(record);
 	return {};
 }
 
@@ -647,9 +670,28 @@ void countRecord(std::string_view const name, std::size_t const moved) {
 	census().moved += moved;
 }
 
-void countKept(std::string_view const name, std::string_view const reason) {
+void countKept(std::string_view const name, std::string_view const reason, std::string note) {
 	std::scoped_lock const lock{censusLock()};
 	++census().kept[std::format("{}: {}", name, reason)];
+	census().notes.push_back(std::move(note));
+}
+
+void noteDropped(std::vector<std::string> notes) {
+	if (notes.empty())
+		return;
+	std::scoped_lock const lock{censusLock()};
+	census().dropped += notes.size();
+	std::ranges::move(notes, std::back_inserter(census().notes));
+}
+
+// the statement by its keyword and its name, as the census names it: event <name>, node <name> (<type>)
+std::string statementName(std::string_view const statement) {
+	auto const words{writtenWords(statement).words};
+	if (words.size() > 4 && lowered(words[0]) == "node")
+		return std::format("node \"{}\" ({})", words[3], words[4]);
+	if (words.size() > 1)
+		return std::format("{} \"{}\"", words[0], words[1]);
+	return "a statement";
 }
 
 void countUntyped(std::string_view const kind) {
@@ -658,7 +700,7 @@ void countUntyped(std::string_view const kind) {
 }
 
 // the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
-void recordPieces(std::string_view const text, std::vector<Piece> &pieces) {
+void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces) {
 	Tokens tokens{text};
 	// where the text not yet in a piece begins, and where the last statement ended
 	std::size_t from{0};
@@ -684,13 +726,20 @@ void recordPieces(std::string_view const text, std::vector<Piece> &pieces) {
 		}
 		Record record;
 		std::size_t moved{0};
+		std::vector<std::string> dropped;
 		auto const lead{text.substr(last, found.begin - last)};
-		if (auto const failure{Make(*found.type, text.substr(found.begin, found.end - found.begin), lead, record, &moved)}; false == failure.empty()) {
-			countKept(found.type->name, failure);
+		auto const statement{text.substr(found.begin, found.end - found.begin)};
+		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &dropped)}; false == failure.empty()) {
+			countKept(found.type->name, failure, std::format("{} in \"{}\" stays text, {}", statementName(statement), file, failure));
 			last = found.end;
 			continue;
 		}
 		countRecord(found.type->name, moved);
+		std::vector<std::string> notes;
+		for (auto const &word : dropped)
+			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
+			                            statementName(statement), file, word));
+		noteDropped(std::move(notes));
 		addText(from, last);
 		pieces.push_back({{}, std::nullopt, std::move(record)});
 		from = found.end;
@@ -801,7 +850,8 @@ std::string Statement(Record const &record) {
 	return record.lead + statementWords(record);
 }
 
-std::string Make(Type const &type, std::string_view const statement, std::string_view const lead, Record &record, std::size_t *moved) {
+std::string Make(Type const &type, std::string_view const statement, std::string_view const lead, Record &record, std::size_t *moved,
+                 std::vector<std::string> *droppedWords) {
 	auto const checker{checkerOf(type.tag)};
 	if (checker == nullptr || type.Read == nullptr || type.Words == nullptr)
 		return "the game's reading of the type isn't in this build";
@@ -849,6 +899,15 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		return "the statement of its fields reads otherwise";
 	if (moved != nullptr)
 		*moved = written.comments.size();
+	// the words the game passes over stay visible to the author, as a comment ahead of the statement
+	std::string passed;
+	for (auto const place : dropped) {
+		passed += std::format("{}{}", passed.empty() ? "" : " ", written.words[place]);
+		if (droppedWords != nullptr)
+			droppedWords->push_back(written.words[place]);
+	}
+	if (false == passed.empty())
+		record.lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", passed);
 	return {};
 }
 
@@ -912,10 +971,15 @@ std::string Read(world_source_binary::FieldReader &fields, Record &record) {
 		if (false == readValue(reader, form->fields[index], record.values[index]))
 			return std::format("the fields of a record of the type {} are broken", type->name);
 	}
-	return reader.Done() ? std::string{} : std::format("the fields of a record of the type {} are broken", type->name);
+	if (false == reader.Done())
+		return std::format("the fields of a record of the type {} are broken", type->name);
+	// values a writer of this build doesn't make (a file of another tool, or a faulty one): the statement isn't made of them
+	if (auto failure{checkFields(record)}; false == failure.empty())
+		return std::format("a record of the type {} whose fields are wrong: {}", type->name, failure);
+	return {};
 }
 
-std::vector<Piece> Pieces(std::string_view const text) {
+std::vector<Piece> Pieces(std::string_view const text, std::string_view const file) {
 	std::vector<Piece> pieces;
 	std::vector<world_source_prefab::Piece> parts;
 	if (world_source_prefab::Maker() != nullptr)
@@ -926,7 +990,7 @@ std::vector<Piece> Pieces(std::string_view const text) {
 		if (part.instance.has_value())
 			pieces.push_back({{}, std::move(part.instance), std::nullopt});
 		else if (Making())
-			recordPieces(part.text, pieces);
+			recordPieces(part.text, file, pieces);
 		else if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value())
 			pieces.back().text += part.text;
 		else
@@ -937,9 +1001,9 @@ std::vector<Piece> Pieces(std::string_view const text) {
 	return pieces;
 }
 
-std::vector<Piece> RecordPieces(std::string_view const text) {
+std::vector<Piece> RecordPieces(std::string_view const text, std::string_view const file) {
 	std::vector<Piece> pieces;
-	recordPieces(text, pieces);
+	recordPieces(text, file, pieces);
 	if (pieces.empty())
 		pieces.emplace_back();
 	return pieces;

@@ -1905,14 +1905,14 @@ std::string piecedRegionFields(package const &Package, std::vector<std::size_t> 
 }
 
 // the pieces of text among the pieces as records where they hold statements of the types of records, the others as they are
-std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces) {
+std::vector<world_source_record::Piece> recordsOfText(std::vector<world_source_record::Piece> pieces, std::string_view const file) {
 	std::vector<world_source_record::Piece> result;
 	for (auto &piece : pieces) {
 		if (piece.instance.has_value() || piece.record.has_value()) {
 			result.push_back(std::move(piece));
 			continue;
 		}
-		std::ranges::move(world_source_record::RecordPieces(piece.text), std::back_inserter(result));
+		std::ranges::move(world_source_record::RecordPieces(piece.text, file), std::back_inserter(result));
 	}
 	return result;
 }
@@ -1939,9 +1939,10 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 		auto instances{false};
 		auto records{false};
 		for (std::size_t run = 0; run < indices.size(); ++run) {
-			pieces[run] = world_source_record::Pieces(Package.runs[indices[run]].text);
+			auto const &part{Package.runs[indices[run]]};
+			pieces[run] = world_source_record::Pieces(part.text, part.layer);
 			if (keepRecords)
-				pieces[run] = recordsOfText(std::move(pieces[run]));
+				pieces[run] = recordsOfText(std::move(pieces[run]), part.layer);
 			instances = instances || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.instance.has_value(); });
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}

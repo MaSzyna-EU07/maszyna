@@ -1154,6 +1154,12 @@ log_record_census() {
     if( census.moved > 0 ) {
         WriteLog( std::format( "World source: the records: {} comments inside their statements moved ahead of them", census.moved ) );
     }
+    if( census.dropped > 0 ) {
+        WriteLog( std::format( "World source: the records: {} words the game reads to no effect left out of their records, written in a comment ahead of them", census.dropped ) );
+    }
+    for( auto const &note : census.notes ) {
+        WriteLog( std::format( "World source: the records: {}", note ) );
+    }
 }
 
 // the hash of the settings in force at an include directive which decide the tokens of its files: those of the load, with what the
