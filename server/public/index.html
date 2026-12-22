@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MaSzyna EU07 Multiplayer — Panel Administratora</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --danger: #ef4444;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: rgba(34, 197, 94, 0.15);
+      color: var(--success);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+    main {
+      max-width: 1200px;
+      margin: 24px auto;
+      padding: 0 20px;
+      display: grid;
+      gap: 24px;
+    }
+    .login-wrap {
+      max-width: 400px;
+      margin: 80px auto;
+      padding: 0 20px;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+    }
+    .stat-label {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .stat-value {
+      font-size: 1.6rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+    @media (max-width: 900px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    h2 {
+      margin: 0 0 14px 0;
+      font-size: 1.05rem;
+      color: #f8fafc;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input, select {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      margin-bottom: 12px;
+      font-size: 0.92rem;
+    }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 6px;
+      padding: 9px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      transition: background 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #082f49;
+      width: 100%;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      background: #334155;
+      color: var(--text);
+      padding: 6px 12px;
+      font-size: 0.82rem;
+    }
+    .btn-secondary:hover { background: #475569; }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+    .btn-danger:hover {
+      background: var(--danger);
+      color: #fff;
+    }
+    .btn-warn {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 5px 10px;
+      font-size: 0.8rem;
+    }
+    .btn-warn:hover {
+      background: #d97706;
+      color: #fff;
+    }
+    .badge-muted {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: rgba(239, 68, 68, 0.15);
+      color: #fca5a5;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+    }
+    .badge-ok {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: rgba(34, 197, 94, 0.15);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+    .chat-log {
+      margin-top: 12px;
+      background: #060b16;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      max-height: 220px;
+      overflow-y: auto;
+      font-size: 0.84rem;
+    }
+    .chat-line { margin-bottom: 4px; }
+    .chat-time { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; margin-right: 6px; }
+    .badge-disp {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: rgba(56, 189, 248, 0.15);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+    }
+    .map-canvas {
+      width: 100%;
+      height: 360px;
+      background: #050a14;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: grab;
+      display: block;
+      margin-top: 10px;
+    }
+    .map-canvas:active { cursor: grabbing; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 8px;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .checkbox-row input {
+      width: auto;
+      margin: 0;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.78rem;
+      text-transform: uppercase;
+    }
+    .room-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+    .room-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .room-title {
+      font-weight: 700;
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .alert {
+      padding: 10px 12px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .alert.ok {
+      display: block;
+      background: rgba(34, 197, 94, 0.15);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #86efac;
+    }
+    .alert.err {
+      display: block;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="loginView" class="login-wrap">
+    <div class="card">
+      <h2>Panel Administratora — Logowanie</h2>
+      <div id="loginAlert" class="alert"></div>
+      <form id="loginForm">
+        <label for="adminLogin">Login administratora</label>
+        <input id="adminLogin" type="text" required autocomplete="username" placeholder="admin" />
+        <label for="adminPass">Hasło</label>
+        <input id="adminPass" type="password" required autocomplete="current-password" placeholder="••••••••" />
+        <button type="submit" class="btn-primary">Zaloguj się</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appView" class="hidden">
+    <header>
+      <h1>MaSzyna EU07 Multiplayer <span class="badge" id="statusBadge">ONLINE</span></h1>
+      <div class="header-right">
+        <div class="muted">WS Port: <strong id="wsPort">-</strong> | Panel Port: <strong id="adminPort">-</strong></div>
+        <div class="muted">Admin: <strong id="currentAdminLogin">-</strong></div>
+        <button id="logoutBtn" class="btn-secondary">Wyloguj</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="stats">
+        <div class="card">
+          <div class="stat-label">Aktywni gracze</div>
+          <div class="stat-value" id="statPlayers">0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Aktywne scenerie (pokoje)</div>
+          <div class="stat-value" id="statRooms">0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Zarejestrowane konta</div>
+          <div class="stat-value" id="statAccounts">0</div>
+        </div>
+        <div class="card">
+          <div class="stat-label">Czas pracy serwera</div>
+          <div class="stat-value" id="statUptime">0s</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Aktywne scenerie i gracze</h2>
+        <div id="roomsContainer"><p class="muted">Brak połączonych graczy.</p></div>
+      </section>
+
+      <section class="grid-2">
+        <div class="card">
+          <h2>Utwórz nowe konto gracza</h2>
+          <div id="formAlert" class="alert"></div>
+          <form id="createAccountForm">
+            <label for="email">Adres e-mail</label>
+            <input id="email" type="email" required placeholder="maszynista@example.com" />
+
+            <label for="login">Login (nick)</label>
+            <input id="login" type="text" required placeholder="Jan Kowalski" />
+
+            <label for="password">Hasło</label>
+            <input id="password" type="password" required minlength="4" placeholder="••••••••" />
+
+            <label for="role">Ranga</label>
+            <select id="role">
+              <option value="driver">Maszynista</option>
+              <option value="dispatcher">Dyżurny ruchu</option>
+            </select>
+
+            <button type="submit" class="btn-primary">Utwórz konto</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Konta graczy</h2>
+          <div id="accountsContainer"><p class="muted">Ładowanie...</p></div>
+        </div>
+      </section>
+
+      <section class="grid-2">
+        <div class="card">
+          <h2>Dodaj konto administratora</h2>
+          <div id="adminFormAlert" class="alert"></div>
+          <form id="createAdminForm">
+            <label for="newAdminLogin">Login administratora</label>
+            <input id="newAdminLogin" type="text" required minlength="2" placeholder="admin2" />
+
+            <label for="newAdminPass">Hasło (min. 6 znaków)</label>
+            <input id="newAdminPass" type="password" required minlength="6" placeholder="••••••••" />
+
+            <button type="submit" class="btn-primary">Dodaj administratora</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h2>Konta administratorów</h2>
+          <div id="adminsContainer"><p class="muted">Ładowanie...</p></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="editModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Edytuj konto gracza</h2>
+      <div id="editFormAlert" class="alert"></div>
+      <form id="editAccountForm">
+        <input id="editId" type="hidden" />
+        <label for="editEmail">Adres e-mail</label>
+        <input id="editEmail" type="email" required />
+
+        <label for="editLogin">Login (nick)</label>
+        <input id="editLogin" type="text" required minlength="2" maxlength="64" />
+
+        <label for="editPassword">Nowe hasło (zostaw puste, aby nie zmieniać)</label>
+        <input id="editPassword" type="password" minlength="4" placeholder="Bez zmian" />
+
+        <label for="editRole">Ranga</label>
+        <select id="editRole">
+          <option value="driver">Maszynista</option>
+          <option value="dispatcher">Dyżurny ruchu</option>
+        </select>
+
+        <div class="checkbox-row">
+          <input id="editMuted" type="checkbox" />
+          <label for="editMuted" style="margin:0;color:var(--text);">Wyciszony na czacie (Mute)</label>
+        </div>
+
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary">Zapisz zmiany</button>
+          <button type="button" class="btn-secondary" onclick="closeEditModal()">Anuluj</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let currentAdmin = null;
+    let pollTimer = null;
+    let cachedAccounts = [];
+    const roomMaps = {}; // scenery -> { segments, players, camX, camZ, zoom, dragging, lastX, lastY }
+    let activeMapScenery = null;
+
+    function fmtUptime(sec) {
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${h}h ${m}m ${s}s`;
+      if (m > 0) return `${m}m ${s}s`;
+      return `${s}s`;
+    }
+
+    function esc(str) {
+      const div = document.createElement('div');
+      div.textContent = str ?? '';
+      return div.innerHTML;
+    }
+
+    function showAlert(elId, msg, isError) {
+      const el = document.getElementById(elId);
+      el.textContent = msg;
+      el.className = 'alert ' + (isError ? 'err' : 'ok');
+    }
+
+    function showLoginView() {
+      currentAdmin = null;
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+    }
+
+    function showAppView(admin) {
+      currentAdmin = admin;
+      document.getElementById('currentAdminLogin').textContent = admin.login;
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('appView').classList.remove('hidden');
+      loadStatus();
+      loadAccounts();
+      loadAdmins();
+      if (!pollTimer) {
+        pollTimer = setInterval(loadStatus, 2000);
+      }
+    }
+
+    async function apiFetch(url, opts) {
+      const res = await fetch(url, opts);
+      if (res.status === 401 && url !== '/api/admin/login') {
+        showLoginView();
+        throw new Error('Unauthorized');
+      }
+      return res;
+    }
+
+    async function checkAuth() {
+      try {
+        const res = await fetch('/api/admin/me');
+        if (!res.ok) {
+          showLoginView();
+          return;
+        }
+        const data = await res.json();
+        showAppView(data.admin);
+      } catch {
+        showLoginView();
+      }
+    }
+
+    async function loadStatus() {
+      try {
+        const res = await apiFetch('/api/status');
+        const data = await res.json();
+        document.getElementById('wsPort').textContent = data.wsPort;
+        document.getElementById('adminPort').textContent = data.adminPort;
+        document.getElementById('statPlayers').textContent = data.totalPlayers;
+        document.getElementById('statRooms').textContent = data.totalRooms;
+        document.getElementById('statAccounts').textContent = data.accountCount;
+        document.getElementById('statUptime').textContent = fmtUptime(data.uptimeSeconds);
+
+        const container = document.getElementById('roomsContainer');
+        if (!data.rooms || data.rooms.length === 0) {
+          container.innerHTML = '<p class="muted">Brak aktywnych scenerii / połączonych graczy.</p>';
+          return;
+        }
+
+        container.innerHTML = data.rooms.map(room => `
+          <div class="room-box">
+            <div class="room-header">
+              <div>
+                <span class="room-title">${esc(room.scenery)}</span>
+                <span class="muted" style="margin-left:10px;">Dyżurnych: <strong>${room.dispatcherCount || 0}</strong></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span class="muted">Graczy: <strong>${room.playerCount}</strong></span>
+                <button class="btn-secondary" onclick="toggleRoomMap('${esc(room.scenery)}')">${activeMapScenery === room.scenery ? 'Ukryj mapę' : 'Mapa torów'}</button>
+              </div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Login</th>
+                  <th>Ranga</th>
+                  <th>Skład</th>
+                  <th>Prędkość</th>
+                  <th>Pozycja</th>
+                  <th>IP</th>
+                  <th>Akcje</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${room.players.map(p => `
+                  <tr>
+                    <td><strong>${esc(p.login)}</strong>${p.adminStopped ? ' <span class="badge-muted">STOP</span>' : ''}</td>
+                    <td>${p.role === 'dispatcher' ? '<span class="badge-disp">Dyżurny</span>' : '<span class="muted">Maszynista</span>'}</td>
+                    <td class="mono">${esc(p.consist || '-')}</td>
+                    <td>${p.speedKmh} km/h</td>
+                    <td class="mono">${p.pos ? p.pos.map(n => Number(n).toFixed(1)).join(', ') : '-'}</td>
+                    <td class="mono">${esc(p.ip)}</td>
+                    <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button class="btn-warn" onclick="toggleStopPlayer('${esc(p.id)}', ${!p.adminStopped})">${p.adminStopped ? 'Zwolnij' : 'Zatrzymaj'}</button>
+                      <button class="btn-danger" onclick="kickPlayer('${esc(p.id)}', '${esc(p.login)}')">Wyrzuć</button>
+                    </td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+            ${activeMapScenery === room.scenery ? `<canvas id="mapCanvas" class="map-canvas"></canvas>` : ''}
+            <div class="chat-log">
+              <div class="muted" style="margin-bottom:6px;">Log czatu pokoju (${(room.chatLog || []).length}):</div>
+              ${(room.chatLog && room.chatLog.length > 0)
+                ? room.chatLog.map(m => `<div class="chat-line"><span class="chat-time">[${new Date(m.time).toLocaleTimeString('pl-PL')}]</span>${m.role === 'dispatcher' ? '<span class="badge-disp" style="margin-right:4px;">Dyżurny</span>' : ''}<strong>${esc(m.login)}:</strong> ${esc(m.text)}</div>`).join('')
+                : '<div class="muted">Brak wiadomości w tym pokoju.</div>'}
+            </div>
+          </div>
+        `).join('');
+
+        if (activeMapScenery) {
+          await refreshActiveMap();
+        }
+      } catch (e) {
+        if (e.message !== 'Unauthorized') console.error(e);
+      }
+    }
+
+    async function loadAccounts() {
+      try {
+        const res = await apiFetch('/api/accounts');
+        const data = await res.json();
+        cachedAccounts = data.accounts || [];
+        const container = document.getElementById('accountsContainer');
+        if (cachedAccounts.length === 0) {
+          container.innerHTML = '<p class="muted">Brak utworzonych kont. Utwórz pierwsze konto po lewej stronie.</p>';
+          return;
+        }
+        container.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Login</th>
+                <th>Ranga</th>
+                <th>E-mail</th>
+                <th>Czat</th>
+                <th>Utworzono</th>
+                <th>Akcje</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cachedAccounts.map(acc => `
+                <tr>
+                  <td><strong>${esc(acc.login)}</strong></td>
+                  <td>${acc.role === 'dispatcher' ? '<span class="badge-disp">Dyżurny</span>' : '<span class="muted">Maszynista</span>'}</td>
+                  <td>${esc(acc.email)}</td>
+                  <td>${acc.muted ? '<span class="badge-muted">MUTE</span>' : '<span class="badge-ok">Aktywny</span>'}</td>
+                  <td class="muted">${new Date(acc.createdAt).toLocaleString('pl-PL')}</td>
+                  <td style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn-secondary" onclick="openEditModal('${esc(acc.id)}')">Edytuj</button>
+                    <button class="btn-warn" onclick="toggleMute('${esc(acc.id)}', ${!acc.muted})">${acc.muted ? 'Odmutuj' : 'Mute'}</button>
+                    <button class="btn-danger" onclick="deleteAccount('${esc(acc.id)}', '${esc(acc.login)}')">Usuń</button>
+                  </td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      } catch (e) {
+        if (e.message !== 'Unauthorized') console.error(e);
+      }
+    }
+
+    async function loadAdmins() {
+      try {
+        const res = await apiFetch('/api/admins');
+        const data = await res.json();
+        const container = document.getElementById('adminsContainer');
+        container.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Login administratora</th>
+                <th>Utworzono</th>
+                <th>Akcja</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.admins.map(adm => `
+                <tr>
+                  <td><strong>${esc(adm.login)}</strong> ${currentAdmin && adm.id === currentAdmin.id ? '<span class="muted">(Ty)</span>' : ''}</td>
+                  <td class="muted">${new Date(adm.createdAt).toLocaleString('pl-PL')}</td>
+                  <td>${currentAdmin && adm.id === currentAdmin.id
+                    ? '<span class="muted">-</span>'
+                    : `<button class="btn-danger" onclick="deleteAdmin('${esc(adm.id)}', '${esc(adm.login)}')">Usuń</button>`}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+      } catch (e) {
+        if (e.message !== 'Unauthorized') console.error(e);
+      }
+    }
+
+    function openEditModal(id) {
+      const acc = cachedAccounts.find(a => a.id === id);
+      if (!acc) return;
+      document.getElementById('editId').value = acc.id;
+      document.getElementById('editEmail').value = acc.email;
+      document.getElementById('editLogin').value = acc.login;
+      document.getElementById('editPassword').value = '';
+      document.getElementById('editRole').value = acc.role === 'dispatcher' ? 'dispatcher' : 'driver';
+      document.getElementById('editMuted').checked = Boolean(acc.muted);
+      document.getElementById('editFormAlert').className = 'alert';
+      document.getElementById('editModal').classList.remove('hidden');
+    }
+
+    function closeEditModal() {
+      document.getElementById('editModal').classList.add('hidden');
+    }
+
+    async function toggleMute(id, muted) {
+      const res = await apiFetch(`/api/accounts/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ muted }),
+      });
+      if (res.ok) await loadAccounts();
+    }
+
+    document.getElementById('editAccountForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('editId').value;
+      const email = document.getElementById('editEmail').value.trim();
+      const login = document.getElementById('editLogin').value.trim();
+      const password = document.getElementById('editPassword').value;
+      const role = document.getElementById('editRole').value;
+      const muted = document.getElementById('editMuted').checked;
+
+      const payload = { email, login, role, muted };
+      if (password.length > 0) payload.password = password;
+
+      const res = await apiFetch(`/api/accounts/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert('editFormAlert', data.error || 'Błąd edycji konta.', true);
+        return;
+      }
+      closeEditModal();
+      await Promise.all([loadAccounts(), loadStatus()]);
+    });
+
+    async function toggleStopPlayer(id, active) {
+      const res = await apiFetch(`/api/players/${encodeURIComponent(id)}/stop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active }),
+      });
+      if (res.ok) await loadStatus();
+    }
+
+    function toggleRoomMap(scenery) {
+      activeMapScenery = activeMapScenery === scenery ? null : scenery;
+      loadStatus();
+    }
+
+    async function refreshActiveMap() {
+      if (!activeMapScenery) return;
+      const canvas = document.getElementById('mapCanvas');
+      if (!canvas) return;
+      const res = await apiFetch(`/api/rooms/${encodeURIComponent(activeMapScenery)}/map`);
+      if (!res.ok) return;
+      const data = await res.json();
+      let st = roomMaps[activeMapScenery];
+      if (!st) {
+        st = { segments: [], players: [], camX: 0, camZ: 0, zoom: 0.15, initialized: false, dragging: false, lastX: 0, lastY: 0 };
+        roomMaps[activeMapScenery] = st;
+      }
+      if (Array.isArray(data.segments) && data.segments.length > 0) {
+        st.segments = data.segments;
+        if (!st.initialized) {
+          let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+          for (const s of st.segments) {
+            minX = Math.min(minX, s[0], s[2]); maxX = Math.max(maxX, s[0], s[2]);
+            minZ = Math.min(minZ, s[1], s[3]); maxZ = Math.max(maxZ, s[1], s[3]);
+          }
+          st.camX = (minX + maxX) / 2;
+          st.camZ = (minZ + maxZ) / 2;
+          const span = Math.max(maxX - minX, maxZ - minZ, 200);
+          st.zoom = Math.min(canvas.clientWidth, 360) / span * 0.85;
+          st.initialized = true;
+        }
+      }
+      st.players = data.players || [];
+      bindMapEvents(canvas, st);
+      drawRoomMap(canvas, st);
+    }
+
+    function bindMapEvents(canvas, st) {
+      if (canvas.dataset.bound) return;
+      canvas.dataset.bound = '1';
+      canvas.addEventListener('mousedown', (e) => {
+        st.dragging = true; st.lastX = e.clientX; st.lastY = e.clientY;
+      });
+      window.addEventListener('mouseup', () => { st.dragging = false; });
+      window.addEventListener('mousemove', (e) => {
+        if (!st.dragging) return;
+        const dx = e.clientX - st.lastX;
+        const dy = e.clientY - st.lastY;
+        st.lastX = e.clientX; st.lastY = e.clientY;
+        st.camX -= dx / st.zoom;
+        st.camZ -= dy / st.zoom;
+        drawRoomMap(canvas, st);
+      });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.18 : 0.85;
+        st.zoom = Math.max(0.005, Math.min(10, st.zoom * factor));
+        drawRoomMap(canvas, st);
+      }, { passive: false });
+    }
+
+    function drawRoomMap(canvas, st) {
+      const w = canvas.clientWidth || 800;
+      const h = canvas.clientHeight || 360;
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#050a14';
+      ctx.fillRect(0, 0, w, h);
+
+      const toScreen = (wx, wz) => [
+        w / 2 + (wx - st.camX) * st.zoom,
+        h / 2 + (wz - st.camZ) * st.zoom,
+      ];
+
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (const s of st.segments) {
+        const [x1, y1] = toScreen(s[0], s[1]);
+        const [x2, y2] = toScreen(s[2], s[3]);
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+      }
+      ctx.stroke();
+
+      if (st.segments.length === 0) {
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '13px sans-serif';
+        ctx.fillText('Oczekiwanie na schemat torów od pierwszego gracza...', 16, 28);
+      }
+
+      for (const p of st.players) {
+        if (Array.isArray(p.vehicles) && p.vehicles.length > 0) {
+          ctx.fillStyle = '#38bdf8';
+          for (const vp of p.vehicles) {
+            const [vx, vy] = toScreen(vp[0], vp[2]);
+            ctx.beginPath();
+            ctx.arc(vx, vy, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (p.pos) {
+          const [px, py] = toScreen(p.pos[0], p.pos[2]);
+          ctx.fillStyle = p.role === 'dispatcher' ? '#f59e0b' : '#22c55e';
+          ctx.beginPath();
+          ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = 'bold 12px sans-serif';
+          ctx.fillText(`${p.login} (${p.speedKmh} km/h)`, px + 8, py + 4);
+        }
+      }
+    }
+
+    async function kickPlayer(id, login) {
+      if (!confirm(`Czy na pewno wyrzucić gracza "${login}" z serwera?`)) return;
+      const res = await apiFetch(`/api/players/${encodeURIComponent(id)}/kick`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Wyrzucony przez administratora.' }),
+      });
+      if (res.ok) await loadStatus();
+    }
+
+    async function deleteAccount(id, login) {
+      if (!confirm(`Czy na pewno usunąć konto "${login}"? Aktywna sesja zostanie rozłączona.`)) return;
+      const res = await apiFetch(`/api/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) await Promise.all([loadAccounts(), loadStatus()]);
+    }
+
+    async function deleteAdmin(id, login) {
+      if (!confirm(`Czy na pewno usunąć administratora "${login}"?`)) return;
+      const res = await apiFetch(`/api/admins/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert('adminFormAlert', data.error || 'Błąd usuwania administratora.', true);
+        return;
+      }
+      await loadAdmins();
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const login = document.getElementById('adminLogin').value.trim();
+      const password = document.getElementById('adminPass').value;
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert('loginAlert', data.error || 'Błąd logowania.', true);
+        return;
+      }
+      document.getElementById('loginAlert').className = 'alert';
+      e.target.reset();
+      showAppView(data.admin);
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      showLoginView();
+    });
+
+    document.getElementById('createAccountForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('email').value.trim();
+      const login = document.getElementById('login').value.trim();
+      const password = document.getElementById('password').value;
+      const role = document.getElementById('role').value;
+
+      const res = await apiFetch('/api/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, login, password, role }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert('formAlert', data.error || 'Błąd tworzenia konta.', true);
+        return;
+      }
+      showAlert('formAlert', `Konto "${data.account.login}" zostało utworzone.`, false);
+      e.target.reset();
+      await Promise.all([loadAccounts(), loadStatus()]);
+    });
+
+    document.getElementById('createAdminForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const login = document.getElementById('newAdminLogin').value.trim();
+      const password = document.getElementById('newAdminPass').value;
+
+      const res = await apiFetch('/api/admins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showAlert('adminFormAlert', data.error || 'Błąd tworzenia administratora.', true);
+        return;
+      }
+      showAlert('adminFormAlert', `Administrator "${data.admin.login}" został dodany.`, false);
+      e.target.reset();
+      await loadAdmins();
+    });
+
+    checkAuth();
+  </script>
+</body>
+</html>
