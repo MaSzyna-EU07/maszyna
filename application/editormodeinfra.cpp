@@ -1154,7 +1154,7 @@ void editor_mode::infra_recognition::add_logic(scope_paths &paths, event_links c
 		binding.type = infra::kind::memcell;
 		binding.node = memcell;
 		binding.group = infra::category::logic;
-		auto const named{false == memcell->asTrackName.empty() && paths.names.count(memcell->asTrackName) > 0};
+		auto const named{false == memcell->asTrackName.empty() && paths.names.contains(memcell->asTrackName)};
 		add(paths, links, binding, named ? format(STR_C("names the path %s"), memcell->asTrackName.c_str()) : STR("nearby"), named ? std::max(corridor, 50.0) : corridor);
 	}
 	for (auto *launcher : simulation::Events.launchers())
