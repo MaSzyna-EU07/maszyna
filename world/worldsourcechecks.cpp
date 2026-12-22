@@ -17,7 +17,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
 #include "world/Event.h"
-#include "world/MemCell.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 
@@ -57,7 +56,9 @@ bool readEvent(cParser &parser) {
 }
 
 // a memory cell as state_serializer::deserialize_node() and deserialize_memorycell() read it: the header as written, its four words,
-// then the cell, which reads up to its endmemcell
+// then the words TMemCell::Load() reads, in the same calls of the parser (the cell itself isn't made: its file reaches into the whole
+// of the simulation, which eu07-package and the unit tests don't link). a cell whose last word isn't endmemcell isn't one the loader
+// reads to its end
 bool readCell(cParser &parser) {
 	QuietLog const quiet;
 	readKeyword(parser);
@@ -67,9 +68,18 @@ bool readCell(cParser &parser) {
 	parser >> nodedata.range_max >> nodedata.range_min >> nodedata.name >> nodedata.type;
 	if (nodedata.type != "memcell")
 		return false;
-	TMemCell cell{nodedata};
-	cell.Load(&parser);
-	return parser.getToken<std::string>().empty();
+	glm::dvec3 place;
+	std::string text;
+	double value1{0.0};
+	double value2{0.0};
+	parser.getTokens(6, false);
+	parser >> place.x >> place.y >> place.z >> text >> value1 >> value2;
+	std::string token;
+	parser.getTokens();
+	parser >> token;
+	parser.getTokens();
+	parser >> token;
+	return token == "endmemcell" && parser.getToken<std::string>().empty();
 }
 
 } // namespace

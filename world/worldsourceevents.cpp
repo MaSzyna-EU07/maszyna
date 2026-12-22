@@ -33,45 +33,13 @@ using world_source_record::Record;
 using world_source_record::Scalar;
 using world_source_record::Value;
 
-// the fields, made the way their arrays below list them: every field of an event and a cell may be a parameter of a prefab, as a
-// template writes them
-constexpr Field field(std::string_view const name, FieldKind const kind, std::string_view const help) {
-	Field made{};
-	made.name = name;
-	made.kind = kind;
-	made.slots = true;
-	made.help = help;
-	return made;
-}
-constexpr Field optional(Field made) {
-	made.optional = true;
-	return made;
-}
-constexpr Field listed(Field made) {
-	made.list = true;
-	return made;
-}
-constexpr Field measured(Field made, std::string_view const unit) {
-	made.unit = unit;
-	return made;
-}
-constexpr Field naming(std::string_view const name, std::string_view const refers, std::string_view const help) {
-	auto made{field(name, FieldKind::name, help)};
-	made.refers = refers;
-	return made;
-}
-template <std::size_t Count> constexpr Field choosing(std::string_view const name, std::array<std::string_view, Count> const &choices, std::string_view const help) {
-	auto made{field(name, FieldKind::choice, help)};
-	made.choices = choices;
-	return made;
-}
-template <std::size_t Count> constexpr Field grouping(std::string_view const name, std::array<Field, Count> const &members, std::string_view const help) {
-	auto made{field(name, FieldKind::group, help)};
-	made.slots = false;
-	made.members = members.data();
-	made.memberCount = Count;
-	return made;
-}
+using world_source_record::Choosing;
+using world_source_record::Grouping;
+using world_source_record::Listed;
+using world_source_record::MakeField;
+using world_source_record::Measured;
+using world_source_record::Naming;
+using world_source_record::Optional;
 
 // the words the loop of the events stops at (basic_event::is_keyword())
 bool keyword(std::string_view const word) {
@@ -81,121 +49,121 @@ bool keyword(std::string_view const word) {
 
 // what goes after the fields of an event: randomdelay and departuredelay, each with its value, in the order written
 constexpr std::array<std::string_view, 2> option_words{"randomdelay", "departuredelay"};
-constexpr std::array option_members{choosing("option", option_words, "randomdelay: a delay drawn up to the value; departuredelay: a delay to the departure"),
-                                    measured(field("value", FieldKind::real, "the value of the option"), "s")};
-constexpr auto options{listed(grouping("options", option_members, "the delays after the fields, in their order"))};
+constexpr std::array option_members{Choosing("option", option_words, "randomdelay: a delay drawn up to the value; departuredelay: a delay to the departure"),
+                                    Measured(MakeField("value", FieldKind::real, "the value of the option"), "s")};
+constexpr auto options{Listed(Grouping("options", option_members, "the delays after the fields, in their order"))};
 
 // the conditions of updatevalues, addvalues and multiple (basic_event::event_conditions::deserialize()), each test in its order
 constexpr std::array<std::string_view, 6> test_words{"trackoccupied", "trackfree", "probability", "propability", "memcompare", "memcompareex"};
 enum test : std::int64_t { trackOccupied, trackFree, probability, propability, memCompare, memCompareEx };
 constexpr std::array condition_members{
-    choosing("test", test_words, "what is tested"),
-    optional(field("probability", FieldKind::real, "of probability: the chance the event runs")),
-    optional(field("pass", FieldKind::text, "of memcompareex: how the three comparisons go together")),
-    optional(field("text", FieldKind::text, "of memcompare(ex): the text the cell's is compared to; none for *")),
-    optional(field("text operator", FieldKind::text, "of memcompareex: the operator of the text")),
-    optional(field("value 1", FieldKind::real, "of memcompare(ex): the first value the cell's is compared to; none for *")),
-    optional(field("value 1 operator", FieldKind::text, "of memcompareex: the operator of the first value")),
-    optional(field("value 2", FieldKind::real, "of memcompare(ex): the second value; none for *")),
-    optional(field("value 2 operator", FieldKind::text, "of memcompareex: the operator of the second value"))};
-constexpr auto conditions{optional(listed(grouping("conditions", condition_members, "the tests after the word condition; none without the word")))};
+    Choosing("test", test_words, "what is tested"),
+    Optional(MakeField("probability", FieldKind::real, "of probability: the chance the event runs")),
+    Optional(MakeField("pass", FieldKind::text, "of memcompareex: how the three comparisons go together")),
+    Optional(MakeField("text", FieldKind::text, "of memcompare(ex): the text the cell's is compared to; none for *")),
+    Optional(MakeField("text operator", FieldKind::text, "of memcompareex: the operator of the text")),
+    Optional(MakeField("value 1", FieldKind::real, "of memcompare(ex): the first value the cell's is compared to; none for *")),
+    Optional(MakeField("value 1 operator", FieldKind::text, "of memcompareex: the operator of the first value")),
+    Optional(MakeField("value 2", FieldKind::real, "of memcompare(ex): the second value; none for *")),
+    Optional(MakeField("value 2 operator", FieldKind::text, "of memcompareex: the operator of the second value"))};
+constexpr auto conditions{Optional(Listed(Grouping("conditions", condition_members, "the tests after the word condition; none without the word")))};
 
-constexpr auto event_name{field("name", FieldKind::text, "the name of the event")};
-constexpr auto event_delay{measured(field("delay", FieldKind::real, "the delay from the event's launch to its run"), "s")};
+constexpr auto event_name{MakeField("name", FieldKind::text, "the name of the event")};
+constexpr auto event_delay{Measured(MakeField("delay", FieldKind::real, "the delay from the event's launch to its run"), "s")};
 constexpr Field targets(std::string_view const refers) {
-	return listed(naming("targets", refers, "what the event acts on; none for an empty list"));
+	return Listed(Naming("targets", refers, "what the event acts on; none for an empty list"));
 }
 
 constexpr std::array cell_events{event_name, event_delay, targets("memory cell"), options};
 constexpr std::array update_values{event_name,
                                    event_delay,
                                    targets("memory cell"),
-                                   optional(field("text", FieldKind::text, "the text written into the cells; none for *")),
-                                   optional(field("value 1", FieldKind::real, "the first value; none for *")),
-                                   optional(field("value 2", FieldKind::real, "the second value; none for *")),
+                                   Optional(MakeField("text", FieldKind::text, "the text written into the cells; none for *")),
+                                   Optional(MakeField("value 1", FieldKind::real, "the first value; none for *")),
+                                   Optional(MakeField("value 2", FieldKind::real, "the second value; none for *")),
                                    conditions,
                                    options};
 constexpr std::array copy_values{event_name,
                                  event_delay,
                                  targets("memory cell"),
-                                 optional(naming("source", "memory cell", "the cell the values are copied from")),
-                                 optional(field("mask", FieldKind::integer, "which of the text and the values are copied: 1 the text, 2 the first, 4 the second")),
+                                 Optional(Naming("source", "memory cell", "the cell the values are copied from")),
+                                 Optional(MakeField("mask", FieldKind::integer, "which of the text and the values are copied: 1 the text, 2 the first, 4 the second")),
                                  options};
 constexpr std::array put_values{event_name,
                                 event_delay,
                                 targets(""),
-                                measured(field("x", FieldKind::real, "where the command is sent from"), "m"),
-                                measured(field("y", FieldKind::real, "where the command is sent from"), "m"),
-                                measured(field("z", FieldKind::real, "where the command is sent from"), "m"),
-                                field("command", FieldKind::text, "the command, as written"),
-                                optional(field("value 1", FieldKind::real, "the first value; none for none")),
-                                optional(field("value 2", FieldKind::real, "the second value; none for none")),
+                                Measured(MakeField("x", FieldKind::real, "where the command is sent from"), "m"),
+                                Measured(MakeField("y", FieldKind::real, "where the command is sent from"), "m"),
+                                Measured(MakeField("z", FieldKind::real, "where the command is sent from"), "m"),
+                                MakeField("command", FieldKind::text, "the command, as written"),
+                                Optional(MakeField("value 1", FieldKind::real, "the first value; none for none")),
+                                Optional(MakeField("value 2", FieldKind::real, "the second value; none for none")),
                                 options};
 constexpr std::array whois_fields{event_name, event_delay, targets("memory cell"),
-                                  optional(field("mask", FieldKind::integer, "which of the text and the values are written")), options};
-constexpr std::array child_members{naming("event", "event", "an event set off"),
-                                   field("otherwise", FieldKind::flag, "set off when the conditions fail (after else)")};
-constexpr std::array multiple_fields{event_name, event_delay, targets("memory cell"), listed(grouping("events", child_members, "the events set off, in their order")),
+                                  Optional(MakeField("mask", FieldKind::integer, "which of the text and the values are written")), options};
+constexpr std::array child_members{Naming("event", "event", "an event set off"),
+                                   MakeField("otherwise", FieldKind::flag, "set off when the conditions fail (after else)")};
+constexpr std::array multiple_fields{event_name, event_delay, targets("memory cell"), Listed(Grouping("events", child_members, "the events set off, in their order")),
                                      conditions, options};
 constexpr std::array switch_fields{event_name,
                                    event_delay,
                                    targets("track"),
-                                   field("state", FieldKind::integer, "the position the switch is set to"),
-                                   optional(field("rate", FieldKind::real, "how fast the blades move")),
-                                   optional(measured(field("move delay", FieldKind::real, "the delay ahead of the move; only with a rate"), "s")),
+                                   MakeField("state", FieldKind::integer, "the position the switch is set to"),
+                                   Optional(MakeField("rate", FieldKind::real, "how fast the blades move")),
+                                   Optional(Measured(MakeField("move delay", FieldKind::real, "the delay ahead of the move; only with a rate"), "s")),
                                    options};
-constexpr std::array track_velocity{event_name, event_delay, targets("track"), measured(field("velocity", FieldKind::real, "the speed limit set"), "km/h"), options};
+constexpr std::array track_velocity{event_name, event_delay, targets("track"), Measured(MakeField("velocity", FieldKind::real, "the speed limit set"), "km/h"), options};
 constexpr std::array track_buckle{event_name,
                                   event_delay,
                                   targets("track"),
-                                  measured(field("amplitude", FieldKind::real, "how far the track buckles"), "mm"),
-                                  optional(measured(field("length", FieldKind::real, "the length of the buckle"), "m")),
-                                  optional(measured(field("centre", FieldKind::real, "where its middle is; only with a length"), "m")),
-                                  optional(field("side", FieldKind::real, "the side it buckles to, by its sign; only with a centre")),
+                                  Measured(MakeField("amplitude", FieldKind::real, "how far the track buckles"), "mm"),
+                                  Optional(Measured(MakeField("length", FieldKind::real, "the length of the buckle"), "m")),
+                                  Optional(Measured(MakeField("centre", FieldKind::real, "where its middle is; only with a length"), "m")),
+                                  Optional(MakeField("side", FieldKind::real, "the side it buckles to, by its sign; only with a centre")),
                                   options};
 constexpr std::array<std::string_view, 3> disconnector_states{"closed", "open", "earthed"};
-constexpr std::array disconnector_fields{event_name, event_delay, targets("disconnector"), choosing("state", disconnector_states, "the state the disconnector is set to"),
+constexpr std::array disconnector_fields{event_name, event_delay, targets("disconnector"), Choosing("state", disconnector_states, "the state the disconnector is set to"),
                                          options};
 constexpr std::array sound_fields{event_name,
                                   event_delay,
                                   targets("sound"),
-                                  field("mode", FieldKind::integer, "0 stops the sound, 1 plays it, -1 plays it in a loop"),
-                                  optional(field("channel", FieldKind::integer, "the radio channel")),
+                                  MakeField("mode", FieldKind::integer, "0 stops the sound, 1 plays it, -1 plays it in a loop"),
+                                  Optional(MakeField("channel", FieldKind::integer, "the radio channel")),
                                   options};
 constexpr std::array texture_fields{event_name,
                                     event_delay,
                                     targets("model"),
-                                    field("skin index", FieldKind::integer, "the replaceable skin changed, 1 to 4"),
-                                    field("skin", FieldKind::text, "the texture put on"),
-                                    optional(naming("cell", "memory cell", "the cell the texture is read from; none for none")),
+                                    MakeField("skin index", FieldKind::integer, "the replaceable skin changed, 1 to 4"),
+                                    MakeField("skin", FieldKind::text, "the texture put on"),
+                                    Optional(Naming("cell", "memory cell", "the cell the texture is read from; none for none")),
                                     options};
-constexpr auto submodel{field("submodel", FieldKind::text, "the submodel animated")};
+constexpr auto submodel{MakeField("submodel", FieldKind::text, "the submodel animated")};
 constexpr std::array animation_fields{event_name,
                                       event_delay,
                                       targets("model"),
                                       submodel,
-                                      field("parameter 1", FieldKind::real, "the first of the four values of the animation"),
-                                      field("parameter 2", FieldKind::real, "the second value"),
-                                      field("parameter 3", FieldKind::real, "the third value"),
-                                      field("parameter 4", FieldKind::real, "the fourth value"),
+                                      MakeField("parameter 1", FieldKind::real, "the first of the four values of the animation"),
+                                      MakeField("parameter 2", FieldKind::real, "the second value"),
+                                      MakeField("parameter 3", FieldKind::real, "the third value"),
+                                      MakeField("parameter 4", FieldKind::real, "the fourth value"),
                                       options};
-constexpr std::array animation_play{event_name, event_delay, targets("model"), field("submodel", FieldKind::text, "the clip or the channel, as written"),
-                                    optional(field("value", FieldKind::real, "the pace of the clip, or the value of the channel")), options};
+constexpr std::array animation_play{event_name, event_delay, targets("model"), MakeField("submodel", FieldKind::text, "the clip or the channel, as written"),
+                                    Optional(MakeField("value", FieldKind::real, "the pace of the clip, or the value of the channel")), options};
 constexpr std::array animation_file{event_name,
                                     event_delay,
                                     targets("model"),
-                                    field("file", FieldKind::text, "the animation file (.vmd), in the folder of the models"),
+                                    MakeField("file", FieldKind::text, "the animation file (.vmd), in the folder of the models"),
                                     submodel,
-                                    field("parameter 1", FieldKind::real, "the first of the four values of the animation"),
-                                    field("parameter 2", FieldKind::real, "the second value"),
-                                    field("parameter 3", FieldKind::real, "the third value"),
-                                    field("parameter 4", FieldKind::real, "the fourth value"),
+                                    MakeField("parameter 1", FieldKind::real, "the first of the four values of the animation"),
+                                    MakeField("parameter 2", FieldKind::real, "the second value"),
+                                    MakeField("parameter 3", FieldKind::real, "the third value"),
+                                    MakeField("parameter 4", FieldKind::real, "the fourth value"),
                                     options};
-constexpr std::array lights_fields{event_name, event_delay, targets("model"), listed(field("states", FieldKind::real, "the state of each light, up to 8")), options};
-constexpr std::array voltage_fields{event_name, event_delay, targets("power source"), measured(field("voltage", FieldKind::real, "the voltage set"), "V"), options};
-constexpr std::array visible_fields{event_name, event_delay, targets("node"), field("visible", FieldKind::flag, "whether the targets are shown"), options};
-constexpr std::array friction_fields{event_name, event_delay, targets(""), field("friction", FieldKind::real, "the friction set"), options};
-constexpr std::array message_fields{event_name, event_delay, targets(""), listed(field("words", FieldKind::text, "the words of the message")), options};
+constexpr std::array lights_fields{event_name, event_delay, targets("model"), Listed(MakeField("states", FieldKind::real, "the state of each light, up to 8")), options};
+constexpr std::array voltage_fields{event_name, event_delay, targets("power source"), Measured(MakeField("voltage", FieldKind::real, "the voltage set"), "V"), options};
+constexpr std::array visible_fields{event_name, event_delay, targets("node"), MakeField("visible", FieldKind::flag, "whether the targets are shown"), options};
+constexpr std::array friction_fields{event_name, event_delay, targets(""), MakeField("friction", FieldKind::real, "the friction set"), options};
+constexpr std::array message_fields{event_name, event_delay, targets(""), Listed(MakeField("words", FieldKind::text, "the words of the message")), options};
 
 constexpr std::array event_forms{Form{"updatevalues", update_values},        Form{"addvalues", update_values},
                                  Form{"copyvalues", copy_values},            Form{"getvalues", cell_events},
@@ -234,34 +202,29 @@ private:
 	std::vector<std::size_t> &m_dropped;
 };
 
-Value text(std::string word) {
-	return Value{true, {Scalar{std::move(word)}}, {}};
-}
+using world_source_record::AbsentValue;
+using world_source_record::TextValue;
+using world_source_record::WholeValue;
+
 Value real(std::string_view const word) {
-	return Value{true, {Scalar{world_source_record::ReadReal(word)}}, {}};
+	return world_source_record::RealValue(world_source_record::ReadReal(word));
 }
 Value integer(std::string_view const word) {
-	return Value{true, {Scalar{world_source_record::ReadInteger(word)}}, {}};
-}
-Value whole(std::int64_t const number) {
-	return Value{true, {Scalar{number}}, {}};
-}
-Value absent() {
-	return Value{false, {}, {}};
+	return WholeValue(world_source_record::ReadInteger(word));
 }
 // a value which is absent where the word is the one given (* or none), in the case the game compares it in
 Value unlessWord(std::string const &word, std::string_view const none, bool const lowerCompared, bool const isReal) {
 	auto const compared{lowerCompared ? world_source_record::Lowered(word) : word};
 	if (compared == none)
-		return absent();
-	return isReal ? real(word) : text(word);
+		return AbsentValue();
+	return isReal ? real(word) : TextValue(word);
 }
 
 std::string const missing{"a value is missing"};
 
 // the conditions after the word condition, up to a keyword
 void readConditions(Words &words, Value &result) {
-	result = Value{true, {}, {}};
+	result = Value{true, {}, {}, {}};
 	std::string word;
 	while (false == words.AtKeyword()) {
 		auto const test{words.Lower()};
@@ -272,8 +235,8 @@ void readConditions(Words &words, Value &result) {
 			continue;
 		}
 		words.Take(word);
-		Group group(condition_members.size(), absent());
-		group[0] = whole(found - test_words.begin());
+		Group group(condition_members.size(), AbsentValue());
+		group[0] = WholeValue(found - test_words.begin());
 		auto const value{[&words, &word](Value &into, bool const isReal, std::string_view const none, bool const lowerCompared) {
 			if (false == words.Take(word))
 				return false;
@@ -288,7 +251,7 @@ void readConditions(Words &words, Value &result) {
 				return true;
 			}
 			words.Take(word);
-			operation = text(word);
+			operation = TextValue(word);
 			return value(into, isReal, {}, false);
 		}};
 		auto read{true};
@@ -302,7 +265,7 @@ void readConditions(Words &words, Value &result) {
 			break;
 		case memCompareEx:
 			read = words.Take(word);
-			group[2] = text(word);
+			group[2] = TextValue(word);
 			read = read && pair(group[4], group[3], false) && pair(group[6], group[5], true) && pair(group[8], group[7], true);
 			break;
 		default:
@@ -348,7 +311,7 @@ void conditionWords(Value const &conditions, std::vector<std::string> &words) {
 
 // the words of the targets: the names split by | and , as the game splits them, none left out
 Value targetValue(std::string_view const word) {
-	Value value{true, {}, {}};
+	Value value{true, {}, {}, {}};
 	std::size_t position{0};
 	while (position <= word.size()) {
 		auto const end{std::min(word.find_first_of("|,", position), word.size())};
@@ -376,7 +339,7 @@ Value valueOf(char const kind, std::string const &word) {
 		return real(word);
 	if (kind == 'i')
 		return integer(word);
-	return text(word);
+	return TextValue(word);
 }
 
 // the fields of the form, after the name, the delay and the targets; false where a value is missing. the order of the values is that
@@ -402,7 +365,7 @@ std::string readUpdate(Words &words, std::vector<Value> &values) {
 			return missing;
 		values.push_back(unlessWord(word, "*", false, true));
 	}
-	Value found{absent()};
+	Value found{AbsentValue()};
 	while (false == words.AtKeyword()) {
 		if (words.Lower() != "condition" || found.present) {
 			words.Drop();
@@ -426,9 +389,9 @@ void readParameters(Words &words, std::vector<Value> &values, std::size_t const 
 		}
 		words.Take(word);
 		auto const mask{sourceFirst == false || false == read.empty()};
-		read.push_back(mask ? whole(stol_def(word, 7)) : text(word));
+		read.push_back(mask ? WholeValue(stol_def(word, 7)) : TextValue(word));
 	}
-	read.resize(count, absent());
+	read.resize(count, AbsentValue());
 	std::ranges::move(read, std::back_inserter(values));
 }
 
@@ -445,9 +408,9 @@ std::string readPut(Words &words, std::vector<Value> &values) {
 }
 
 std::string readMultiple(Words &words, std::vector<Value> &values) {
-	Value children{true, {}, {}};
+	Value children{true, {}, {}, {}};
 	auto otherwise{false};
-	Value found{absent()};
+	Value found{AbsentValue()};
 	std::string word;
 	while (false == words.AtKeyword()) {
 		words.Take(word);
@@ -460,7 +423,7 @@ std::string readMultiple(Words &words, std::vector<Value> &values) {
 			otherwise = !otherwise;
 			continue;
 		}
-		children.groups.push_back(Group{text(word), whole(otherwise ? 1 : 0)});
+		children.groups.push_back(Group{TextValue(word), WholeValue(otherwise ? 1 : 0)});
 	}
 	values.push_back(std::move(children));
 	values.push_back(std::move(found));
@@ -472,7 +435,7 @@ void readWhileValues(Words &words, std::vector<Value> &values, std::size_t const
 	std::string word;
 	for (std::size_t number = 0; number < count; ++number) {
 		if (words.AtKeyword()) {
-			values.push_back(absent());
+			values.push_back(AbsentValue());
 			continue;
 		}
 		words.Take(word);
@@ -490,9 +453,9 @@ std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &f
 		std::string word;
 		if (false == words.Take(word))
 			return missing;
-		values.push_back(text(word));
+		values.push_back(TextValue(word));
 		if (words.AtKeyword()) {
-			values.push_back(absent());
+			values.push_back(AbsentValue());
 			return {};
 		}
 		words.Take(word);
@@ -507,7 +470,7 @@ std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &f
 		form = EventForm::animationDigital;
 	else if (lower.ends_with(".vmd")) {
 		form = EventForm::animationFile;
-		values.push_back(text(mode));
+		values.push_back(TextValue(mode));
 	}
 	else
 		return std::format("an animation of the kind \"{}\", which the game doesn't know", mode);
@@ -515,7 +478,7 @@ std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &f
 }
 
 std::string readLights(Words &words, std::vector<Value> &values) {
-	Value states{true, {}, {}};
+	Value states{true, {}, {}, {}};
 	std::string word;
 	while (false == words.AtKeyword()) {
 		if (states.items.size() == 8)
@@ -528,7 +491,7 @@ std::string readLights(Words &words, std::vector<Value> &values) {
 }
 
 std::string readMessage(Words &words, std::vector<Value> &values) {
-	Value message{true, {}, {}};
+	Value message{true, {}, {}, {}};
 	std::string word;
 	while (false == words.AtKeyword()) {
 		words.Take(word);
@@ -545,7 +508,7 @@ std::string readDisconnector(Words &words, std::vector<Value> &values) {
 	auto const found{std::ranges::find(disconnector_states, world_source_record::Lowered(word))};
 	if (found == disconnector_states.end())
 		return std::format("a disconnector state \"{}\" the game doesn't know", word);
-	values.push_back(whole(found - disconnector_states.begin()));
+	values.push_back(WholeValue(found - disconnector_states.begin()));
 	return {};
 }
 
@@ -607,7 +570,7 @@ std::string readForm(EventForm &form, Words &words, std::vector<Value> &values) 
 		if (false == words.Take(word))
 			return missing;
 		auto const lower{world_source_record::Lowered(word)};
-		values.push_back(whole(lower == "true" || lower == "yes" || lower == "1" ? 1 : 0));
+		values.push_back(WholeValue(lower == "true" || lower == "yes" || lower == "1" ? 1 : 0));
 		return {};
 	}
 	default:
@@ -637,13 +600,13 @@ std::string readEvent(std::vector<std::string> const &words, Record &record, std
 	EventForm form{};
 	if (false == formOf(words[2], form))
 		return std::format("an event of the type \"{}\", which the game doesn't know", words[2]);
-	record.values = {text(words[1]), real(words[3]), targetValue(words[4])};
+	record.values = {TextValue(words[1]), real(words[3]), targetValue(words[4])};
 	Words rest{words, 5, dropped};
 	if (auto failure{readForm(form, rest, record.values)}; false == failure.empty())
 		return failure;
 	record.form = static_cast<std::uint32_t>(form);
 	// the options after the fields, and the words the game passes over between them
-	Value found{true, {}, {}};
+	Value found{true, {}, {}, {}};
 	std::string word;
 	while (rest.More()) {
 		auto const option{std::ranges::find(option_words, rest.Lower())};
@@ -654,7 +617,7 @@ std::string readEvent(std::vector<std::string> const &words, Record &record, std
 		rest.Take(word);
 		if (false == rest.Take(word))
 			return missing;
-		found.groups.push_back(Group{whole(option - option_words.begin()), real(word)});
+		found.groups.push_back(Group{WholeValue(option - option_words.begin()), real(word)});
 	}
 	record.values.push_back(std::move(found));
 	return {};
@@ -787,16 +750,16 @@ std::string eventCanonical(Record const &record, std::size_t const place, std::s
 	return std::string{word};
 }
 
-constexpr std::array cell_fields{measured(field("range max", FieldKind::real, "the range the cell is seen from at most"), "m"),
-                                 measured(field("range min", FieldKind::real, "the range the cell is seen from at least"), "m"),
-                                 field("name", FieldKind::text, "the name of the cell"),
-                                 measured(field("x", FieldKind::real, "where the cell is"), "m"),
-                                 measured(field("y", FieldKind::real, "where the cell is"), "m"),
-                                 measured(field("z", FieldKind::real, "where the cell is"), "m"),
-                                 field("text", FieldKind::text, "the text it holds at the start"),
-                                 field("value 1", FieldKind::real, "the first value it holds at the start"),
-                                 field("value 2", FieldKind::real, "the second value it holds at the start"),
-                                 optional(naming("track", "track", "the track whose vehicles get its command; none for none"))};
+constexpr std::array cell_fields{Measured(MakeField("range max", FieldKind::real, "the range the cell is seen from at most"), "m"),
+                                 Measured(MakeField("range min", FieldKind::real, "the range the cell is seen from at least"), "m"),
+                                 MakeField("name", FieldKind::text, "the name of the cell"),
+                                 Measured(MakeField("x", FieldKind::real, "where the cell is"), "m"),
+                                 Measured(MakeField("y", FieldKind::real, "where the cell is"), "m"),
+                                 Measured(MakeField("z", FieldKind::real, "where the cell is"), "m"),
+                                 MakeField("text", FieldKind::text, "the text it holds at the start"),
+                                 MakeField("value 1", FieldKind::real, "the first value it holds at the start"),
+                                 MakeField("value 2", FieldKind::real, "the second value it holds at the start"),
+                                 Optional(Naming("track", "track", "the track whose vehicles get its command; none for none"))};
 constexpr std::array cell_forms{Form{"memcell", cell_fields}};
 
 std::string readCell(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &) {
@@ -804,8 +767,8 @@ std::string readCell(std::vector<std::string> const &words, Record &record, std:
 	    || world_source_record::Lowered(words[12]) != "endmemcell")
 		return "not a memory cell of thirteen words";
 	record.form = 0;
-	record.values = {real(words[1]), real(words[2]),  text(words[3]),  real(words[5]),  real(words[6]),
-	                 real(words[7]), text(words[8]), real(words[9]), real(words[10]), unlessWord(words[11], "none", true, false)};
+	record.values = {real(words[1]), real(words[2]),  TextValue(words[3]),  real(words[5]),  real(words[6]),
+	                 real(words[7]), TextValue(words[8]), real(words[9]), real(words[10]), unlessWord(words[11], "none", true, false)};
 	return {};
 }
 

@@ -1,0 +1,32 @@
+==== arcs not asked for
+moths given 0 lights in frame 1
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== arcs
+moths given 2 lights in frame 2
+light ( 10 6 0 ) to ( 0 -1 0 ) color ( 44 52 80 ) cone -1 -1 range 40 radius 0.0500000007 soft 1 shadows 0 0 of none none
+light ( 40 6 0 ) to ( 0 -1 0 ) color ( 0.5 0.599999964 1 ) cone -1 -1 range 10 radius 0.0500000007 soft 1 shadows 0 0 of none none
+local lights: 2 (scenery 0, vehicles 0, compartments 0)
+==== arcs by day
+moths given 2 lights in frame 3
+light ( 10 6 0 ) to ( 0 -1 0 ) color ( 44 52 80 ) cone -1 -1 range 40 radius 0.0500000007 soft 1 shadows 0 0 of none none
+light ( 40 6 0 ) to ( 0 -1 0 ) color ( 0.5 0.599999964 1 ) cone -1 -1 range 10 radius 0.0500000007 soft 1 shadows 0 0 of none none
+local lights: 2 (scenery 0, vehicles 0, compartments 0)
+==== arcs without a range
+moths given 0 lights in frame 4
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== arcs at the pantographs not asked for
+moths given 0 lights in frame 1
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
+==== arcs at the pantographs
+moths given 2 lights in frame 2
+light ( 21 5.5 0 ) to ( 0 -1 0 ) color flickering cone -1 -1 range 60 radius 0.0500000007 soft 1 shadows 0 0 of none none
+light ( 60 5.5 0 ) to ( 0 -1 0 ) color flickering cone -1 -1 range 60 radius 0.0500000007 soft 1 shadows 0 0 of none none
+local lights: 2 (scenery 0, vehicles 2, compartments 0)
+==== arcs at the pantographs by day
+moths given 2 lights in frame 3
+light ( 21 5.5 0 ) to ( 0 -1 0 ) color flickering cone -1 -1 range 60 radius 0.0500000007 soft 1 shadows 0 0 of none none
+light ( 60 5.5 0 ) to ( 0 -1 0 ) color flickering cone -1 -1 range 60 radius 0.0500000007 soft 1 shadows 0 0 of none none
+local lights: 2 (scenery 0, vehicles 2, compartments 0)
+==== arcs at the pantographs without a range
+moths given 0 lights in frame 4
+local lights: 0 (scenery 0, vehicles 0, compartments 0)
