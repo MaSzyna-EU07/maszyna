@@ -36,6 +36,8 @@ enum class FileKind {
 	stored,
 	// the index of a scenario (*.scenario.eu07)
 	scenarioIndex,
+	// a definition of a prefab (ESPF) in the store of the prefabs, source/prefabs/<name>.eu07: shown, the load of the game writes it
+	prefab,
 	// a file of the binary form of another kind, or of a newer version this build can't read
 	otherBinary,
 	// any other text
@@ -147,6 +149,7 @@ private:
 	std::string open(std::filesystem::path const &path);
 	std::string openPackage(std::filesystem::path const &folder, std::filesystem::path const &packageFile, std::filesystem::path const &selected);
 	std::string openBinary(std::string const &bytes);
+	void openPrefab(std::string const &bytes);
 	void addRunNodes(std::size_t region);
 	std::string const &originalRun(std::size_t index) const;
 	std::string runReadOnly(std::size_t index) const;
@@ -183,7 +186,9 @@ private:
 	// the edited texts of the runs, by their places in the order of the package (or among the runs of a region opened alone)
 	std::map<std::size_t, std::string> m_runEdits;
 
-	// of a stored file: its name and bytes; of the index and a text: its bytes
+	// of a definition of a prefab: what it is made of, as the description lists it
+	std::string m_prefabFacts;
+	// of a stored file: its name and bytes; of a definition of a prefab: its template; of the index and a text: its bytes
 	std::string m_storedName;
 	std::string m_bytes;
 	std::optional<std::string> m_fileEdit;

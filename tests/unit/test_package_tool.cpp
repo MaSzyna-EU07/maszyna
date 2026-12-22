@@ -1,11 +1,13 @@
 #include "stdafx.h"
 #include "doctest.h"
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <optional>
+#include <cstdint>
 #include <sstream>
 #include <functional>
 #include <map>
@@ -19,6 +21,7 @@
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourceprefab.h"
 
 // eu07-package (tools/package): the files of the source of the world format shown, unpacked to the text form and packed back to the
 // same bytes, their runs edited and saved through the game's writer with the untouched files left as they were, and the edits that
@@ -244,13 +247,71 @@ TEST_CASE("a package of a newer version is shown read only") {
 	Scratch scratch{"newer"};
 	auto const folder{writePackage(scratch.path, false)};
 	auto bytes{bytesOf(folder / "package.eu07")};
-	bytes[8] = 6;
+	bytes[8] = static_cast<char>(world_source_binary::version + 1);
 	std::ofstream{folder / "package.eu07", std::ios_base::binary | std::ios_base::trunc} << bytes;
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
-	CHECK(document.ReadOnly().find("of the version 6, newer than this build reads (5)") != std::string::npos);
-	CHECK(document.Describe().find("binary header: magic EU07, kind ESPK, version 6") != std::string::npos);
+	CHECK(document.ReadOnly().find(std::format("of the version {}, newer than this build reads ({})", world_source_binary::version + 1, world_source_binary::version)) != std::string::npos);
+	CHECK(document.Describe().find(std::format("binary header: magic EU07, kind ESPK, version {}", world_source_binary::version + 1)) != std::string::npos);
 	CHECK(document.Edit(document.Nodes()[0], "x") != "");
+}
+
+TEST_CASE("a package with instance records of prefabs is shown read only, the records as their directives, and a definition is shown") {
+	Scratch scratch{"prefabs"};
+	std::string const pole{"node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n"};
+	auto const maker{[](std::string const &file) -> std::optional<std::uint64_t> {
+		world_source_prefab::Definition definition;
+		if (file != "tpl/pole.inc" || false == world_source_prefab::MakeDefinition("node 300 0 (p1) model (p2) 0 0 Pole.dds 1 (p3)\n", nullptr, definition).empty())
+			return std::nullopt;
+		return world_source_prefab::Name(definition);
+	}};
+	auto package{samplePackage(false)};
+	std::string const directive{"//$o a pole\ninclude tpl/pole.inc Pole_1 12.5 endmodel end\n"};
+	package.runs[1].text += directive;
+	auto const folder{scratch.path / "map.0a0b0c0d.eu07"};
+	world_source_prefab::MakeDefinitions(maker);
+	auto const written{world_source::write(folder.string(), package)};
+	world_source_prefab::MakeDefinitions(nullptr);
+	static_cast<void>(world_source_prefab::TakeCensus());
+	REQUIRE(written.empty());
+	auto const regionFile{folder / world_source::region_file_name(logicRegion, true)};
+	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+
+	package_tool::Document document;
+	REQUIRE(document.Open(folder / "package.eu07") == "");
+	CHECK(document.ReadOnly().find("instance records of prefabs (version 6)") != std::string::npos);
+	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
+	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
+		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
+	}));
+	CHECK(document.Edit(document.Nodes().back(), "x") != "");
+	package_tool::Document alone;
+	REQUIRE(alone.Open(regionFile) == "");
+	CHECK(alone.Cat().find(directive) != std::string::npos);
+	// unpacked, the directive is text; packed again, the package is of version 5, as a load without the definitions writes it
+	REQUIRE(package_tool::UnpackPackage(folder, scratch.path / "text") == "");
+	CHECK(bytesOf(scratch.path / "text" / world_source::region_file_name(logicRegion, false)).find(directive) != std::string::npos);
+	REQUIRE(package_tool::PackPackage(scratch.path / "text", scratch.path / "packed") == "");
+	CHECK(bytesOf(scratch.path / "packed" / "package.eu07")[8] == static_cast<char>(world_source_binary::first_version));
+
+	// a definition in the store of the prefabs: its template and what it is made of, read only; under another name it isn't read
+	world_source_prefab::Definition definition;
+	REQUIRE(world_source_prefab::MakeDefinition(pole, nullptr, definition).empty());
+	auto const name{world_source_prefab::Name(definition)};
+	fs::create_directories(scratch.path / "prefabs");
+	auto const stored{scratch.path / "prefabs" / std::format("{:016x}.eu07", name)};
+	std::ofstream{stored, std::ios_base::binary} << world_source_prefab::Pack(definition);
+	package_tool::Document prefab;
+	REQUIRE(prefab.Open(stored) == "");
+	CHECK(prefab.Kind() == package_tool::FileKind::prefab);
+	CHECK(prefab.Cat() == pole);
+	CHECK(prefab.Describe().find("parameters: 3, in 3 places") != std::string::npos);
+	CHECK(prefab.Edit(prefab.Nodes().back(), "x") != "");
+	auto const renamed{scratch.path / "prefabs" / std::format("{:016x}.eu07", name + 1)};
+	fs::copy_file(stored, renamed);
+	package_tool::Document misnamed;
+	REQUIRE(misnamed.Open(renamed) == "");
+	CHECK(misnamed.Describe().find("its bytes aren't those of its name") != std::string::npos);
 }
 
 TEST_CASE("a run edited and saved changes its region file and the package file only") {

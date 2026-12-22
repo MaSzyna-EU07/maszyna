@@ -12,6 +12,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <exception>
 #include <format>
 #include <fstream>
@@ -25,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourceprefab.h"
 
 namespace package_tool {
 
@@ -436,10 +438,43 @@ std::string Document::openBinary(std::string const &bytes) {
 			m_readOnly = "the stored file isn't as the writer of this build writes it, so a save would change more than the edit";
 		return {};
 	}
+	if (type == world_source_prefab::definition_type) {
+		openPrefab(bytes);
+		return {};
+	}
 	m_kind = FileKind::otherBinary;
 	m_readOnly = "a file of the binary form of a kind this tool doesn't show";
 	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
 	return {};
+}
+
+void Document::openPrefab(std::string const &bytes) {
+	m_kind = FileKind::prefab;
+	m_readOnly = "a definition of a prefab is made by the load of the game from its template, and named by its bytes";
+	m_nodes.emplace_back(NodeType::header, 0, PathText(m_path.filename()), 0);
+	// its name is the one its file has in the store, which the bytes are checked against
+	std::uint64_t name{0};
+	auto const stem{PathText(m_path.stem())};
+	if (auto const [end, error]{std::from_chars(stem.data(), stem.data() + stem.size(), name, 16)}; error != std::errc{} || end != stem.data() + stem.size() || stem.size() != 16) {
+		m_problem = "the name of the file isn't that of a definition (16 hexadecimal digits), which its bytes are checked against";
+		return;
+	}
+	world_source_prefab::Definition definition;
+	if (auto const failure{world_source_prefab::Unpack(bytes, name, definition)}; false == failure.empty()) {
+		m_problem = std::format("the definition can't be read: {}", failure);
+		return;
+	}
+	m_bytes = std::move(definition.bytes);
+	m_nodes.emplace_back(NodeType::file, 1, "the template", 0);
+	m_firstNode = 1;
+	m_prefabFacts = std::format("parameters: {}, in {} places\nstatements: {}\n", definition.parameters, definition.places.size(), definition.statements.size());
+	for (auto const &statement : definition.statements)
+		m_prefabFacts += std::format("  {}  {}\n", shown(statement.keyword), shown(statement.name));
+	m_prefabFacts += std::format("nested templates: {}\n", definition.nested.size());
+	for (auto const &nested : definition.nested)
+		m_prefabFacts += std::format("  {}  {:016x}\n", shown(nested.file), nested.definition);
+	if (definition.leavesRotation)
+		m_prefabFacts += "its last rotate carries over to what follows its instances\n";
 }
 
 std::string Document::openPackage(fs::path const &folder, fs::path const &packageFile, fs::path const &selected) {
@@ -508,6 +543,10 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == samePackageFile(bytes, written))
 		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
+	// the instance records of prefabs (version 6) come back from the reader as the directives they were made of; this tool has no
+	// definitions to make of them, so a save would write the edited regions with the directives as text
+	else if (m_packageFile.version >= static_cast<int>(world_source_binary::prefab_version))
+		m_readOnly = "the package holds instance records of prefabs (version 6), shown as their include directives: only a load of the game writes them";
 	return {};
 }
 
@@ -866,6 +905,9 @@ std::string Document::Describe() const {
 	case FileKind::stored:
 		text += std::format("kind: stored file\nname: {}\nsize: {} bytes, {} lines\n", shown(m_storedName), m_bytes.size(), lineCount(m_bytes));
 		break;
+	case FileKind::prefab:
+		text += std::format("kind: definition of a prefab\n{}size of the template: {} bytes, {} lines\n", m_prefabFacts, m_bytes.size(), lineCount(m_bytes));
+		break;
 	case FileKind::scenarioIndex:
 		text += std::format("kind: index of a scenario\nsize: {} bytes, {} lines\n", m_bytes.size(), lineCount(m_bytes));
 		break;
@@ -893,6 +935,7 @@ std::string Document::Cat() const {
 	case region:
 		return world_source::RegionFileText(m_regionFile.runs);
 	case stored:
+	case prefab:
 	case scenarioIndex:
 	case text:
 		return m_bytes;

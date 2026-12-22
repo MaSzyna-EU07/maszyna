@@ -1846,7 +1846,9 @@ it reads and writes exactly what the game does. It is built with the game on Win
   header of the binary form, the body, the source hash, the runs, the transformations ahead, the key, the files with their stamps,
   the files of the map and the regions; the text it stands for; each region file with its runs, by their numbers and the files of
   the map they were read from), a region file (it opens its package with it selected, or alone, read only, away from one), a stored
-  file (its name and text), the index of a scenario, a package of the text form. The tree of the file on the left, the text of
+  file (its name and text), a definition of a prefab in `source/prefabs` (its template, its parameters, statements and nested
+  templates, read only), the index of a scenario, a package of the text form. A region file of version 6 shows its instance records
+  as the include directives the game's reader gives back for them. The tree of the file on the left, the text of
   what is selected on the right, with a search (Ctrl+F, F3). A text that isn't UTF-8 is shown as Windows-1250 and saved in it.
 - **Editing**: the text of a run, of a stored file and of the index, saved with Ctrl+S through the game's writer: a package by
   `world_source::write()` with the files of the regions edited only, the package file with no key, as the editor's patch leaves it,
@@ -1862,7 +1864,9 @@ it reads and writes exactly what the game does. It is built with the game on Win
   `//$x`, which would start a run; the line end at the end of a run taken away). It doesn't check that a node stays in its region or
   tile, as the editor's patch does. Read only, with the reason: a package or an index of a newer version than the build reads, a
   file that can't be read whole, a file the writer of the build doesn't write to the same content (the key and the line ends of the
-  text a package stands for aside, which the writer no longer keeps), a region file away from its package, what the package file
+  text a package stands for aside, which the writer no longer keeps), a package of version 6 (its instance records: the tool has no
+  templates to make their definitions of, so a save would leave the directives of the edited regions as text; `pack` writes
+  version 5 for the same reason, as a load without `world.binary.standalone` does), a region file away from its package, what the package file
   says and the text a package stands for (a package is found by that text). Where the files of the map are there, a compile of the
   scenario makes the package anew from them, without the edit; the status line says so after a save. Opening another file (dropped
   on the window) with edits not saved asks first, as closing does.
