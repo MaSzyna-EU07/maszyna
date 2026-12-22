@@ -1227,6 +1227,34 @@ class maker
 		out.raise.push_back({{f.place(-x, f.s_at(-x, d0)), f.place(x, f.s_at(x, d0)), f.place(x, f.s_at(x, d1)), f.place(-x, f.s_at(-x, d1))}, top + 0.1});
 	}
 
+	// the slope at the end of a pipe: how far from the axis of the track the ground comes down to the crown and to the road
+	void pipeEnd(int const Sign, double const Crown_top, double &Crown, double &Foot) const
+	{
+		auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope};
+		Crown = f.c.half_width + std::max(0.0, f.c.formation - Crown_top) * f.c.slope;
+		Foot = toe;
+		bool crown_found{false};
+		auto const from{std::max(0.5, f.c.half_width - 1.0)};
+		int const steps{static_cast<int>((toe + 6.0 - from) / 0.25)};
+		for (int step = 0; step < steps; ++step)
+		{
+			auto const d{from + 0.25 * step};
+			double ground{0.0};
+			if (false == f.ground(f.place(0.0, f.s_at(0.0, Sign * d)), ground))
+				return;
+			if (false == crown_found && ground < Crown_top)
+			{
+				Crown = d;
+				crown_found = true;
+			}
+			if (ground <= f.road(f.s_at(0.0, Sign * d)) + 0.3)
+			{
+				Foot = d;
+				return;
+			}
+		}
+	}
+
 	// a pipe of corrugated steel through the embankment, its ends cut along the slopes, a ring of concrete round them
 	void pipe()
 	{
@@ -1239,29 +1267,9 @@ class maker
 		auto const crown_top{soffit + 0.08};
 		for (int sign : {-1, 1})
 		{
-			auto const toe{f.c.half_width + std::max(0.0, f.c.formation - f.c.at.y) * f.c.slope};
-			double crown_d{f.c.half_width + std::max(0.0, f.c.formation - crown_top) * f.c.slope};
-			double foot_d{toe};
-			bool crown_found{false};
-			auto const from{std::max(0.5, f.c.half_width - 1.0)};
-			int const steps{static_cast<int>((toe + 6.0 - from) / 0.25)};
-			for (int step = 0; step < steps; ++step)
-			{
-				auto const d{from + 0.25 * step};
-				double ground{0.0};
-				if (false == f.ground(f.place(0.0, f.s_at(0.0, sign * d)), ground))
-					break;
-				if (false == crown_found && ground < crown_top)
-				{
-					crown_d = d;
-					crown_found = true;
-				}
-				if (ground <= f.road(f.s_at(0.0, sign * d)) + 0.3)
-				{
-					foot_d = d;
-					break;
-				}
-			}
+			double crown_d{0.0};
+			double foot_d{0.0};
+			pipeEnd(sign, crown_top, crown_d, foot_d);
 			crown_at[side_index(sign)] = crown_d;
 			foot_at[side_index(sign)] = std::max(foot_d, crown_d + 0.5);
 		}
