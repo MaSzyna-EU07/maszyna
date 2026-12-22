@@ -529,7 +529,7 @@ std::vector<std::vector<post>> post_runs_kept(std::vector<std::vector<post>> &Ru
 	for (auto const &run : kept)
 		(run_sign(run) > 0 ? rising : falling) += run.size();
 	Growth = rising >= falling ? 1 : -1;
-	std::erase_if(kept, [&](std::vector<post> const &Run) {
+	std::erase_if(kept, [&Growth, &Stray](std::vector<post> const &Run) {
 		if (run_sign(Run) == Growth)
 			return false;
 		Stray += Run.size();
