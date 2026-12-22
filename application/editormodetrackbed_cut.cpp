@@ -89,7 +89,7 @@ class SlopeFinder
 {
   public:
 	SlopeFinder(terrain_streamer &streamer, track_bed::Axis const &line, heightmap::modifier const &modifier, BedOptions const &options)
-	    : m_streamer{streamer}, m_line{line}, m_modifier{modifier}, m_options{options}
+	    : m_streamer{streamer}, m_line{line}, m_modifier{modifier}, m_shape{modifier}, m_options{options}
 	{
 	}
 
@@ -117,6 +117,25 @@ class SlopeFinder
   private:
 	bool height(glm::dvec2 const &at, double &result) { return m_streamer.height_at(at.x, at.y, result, true); }
 
+	// the grid points the ground at a probe is read from, so the slope is judged as the grid shows it; the probe itself where the
+	// modifier doesn't reach one of them (past its open end)
+	std::vector<heightmap::SlopeCorner> cornersOf(glm::dvec2 const &at, double const offset) const
+	{
+		std::vector<heightmap::SlopeCorner> const itself{{offset, at, 1.0}};
+		auto const *chunk{m_streamer.terrain_at(at.x, at.y)};
+		if (chunk == nullptr)
+			return itself;
+		std::vector<heightmap::SlopeCorner> corners;
+		for (auto const &point : chunk->data().TriangleAt(at.x, at.y))
+		{
+			auto const shaped{m_shape.evaluate(point.at.x, point.at.y, 0.0)};
+			if (false == shaped.has_value())
+				return itself;
+			corners.emplace_back(shaped->outside, point.at, point.weight);
+		}
+		return corners;
+	}
+
 	// the kind from the rise of the ground 1-3 m out of the edge, then along the ray as long as the ground keeps to the slope
 	void findAt(std::size_t const k, int const side, double const limit, track_bed::SideProfile &profile)
 	{
@@ -137,11 +156,10 @@ class SlopeFinder
 			return; // the ground at the level of the formation: no slope
 		auto const fill{rise < 0.0};
 		auto const farthest{static_cast<int>(std::floor(std::min(m_options.reach, limit - halfWidth) / 0.5))};
-		// with the place of each probe, so a natural shape is judged by its own noise there
 		auto const probeAt = [this, k, side, halfWidth](double const Offset) -> std::optional<heightmap::SlopeProbe> {
 			auto const at{m_line.Aside(k, side, halfWidth + Offset)};
 			if (double ground{0.0}; height(at, ground))
-				return heightmap::SlopeProbe{ground, at};
+				return heightmap::SlopeProbe{ground, cornersOf(at, Offset)};
 			return std::nullopt;
 		};
 		auto end{heightmap::SlopeKeptAlong(m_modifier, form, fill, m_options.tolerance, farthest, 0.5, probeAt)};
@@ -155,6 +173,7 @@ class SlopeFinder
 	terrain_streamer &m_streamer;
 	track_bed::Axis const &m_line;
 	heightmap::modifier const &m_modifier;
+	heightmap::modifier_shape m_shape;
 	BedOptions m_options;
 };
 
