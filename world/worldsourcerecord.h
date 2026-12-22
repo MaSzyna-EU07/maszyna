@@ -240,6 +240,11 @@ std::string Make(Type const &type, std::string_view statement, std::string_view 
 std::string Check(Record const &record);
 // the check of one field of a record or of a group, as Check() makes it: for an editor which shows the fault at its field
 std::string CheckField(Field const &field, Value const &value);
+// whether a group takes a member of it: some go with a choice of the group alone (the chance with a condition of probability, the values
+// of an attribute of a track), and are left out of the statement with another one. for an editor of the fields: it shows those taken,
+// and gives the needed ones a value
+enum class MemberUse : std::uint8_t { unused, optional, needed };
+MemberUse UseOf(Field const &group, Group const &values, std::size_t member);
 // the names a record refers to, each with what it names (Field::refers)
 std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
 

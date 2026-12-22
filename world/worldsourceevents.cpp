@@ -788,6 +788,34 @@ std::vector<std::string> cellWords(Record const &record) {
 
 } // namespace
 
+std::optional<world_source_record::MemberUse> MemberUse(Field const &group, Group const &values, std::size_t const member) {
+	using enum world_source_record::MemberUse;
+	if (group.members != condition_members.data() || values.empty() || values.front().items.empty())
+		return std::nullopt;
+	auto const *const chosen{std::get_if<std::int64_t>(&values.front().items.front())};
+	if (chosen == nullptr || member == 0)
+		return std::nullopt;
+	// as conditionWords() writes them
+	switch (*chosen) {
+	case probability:
+	case propability:
+		return member == 1 ? needed : unused;
+	case memCompare:
+		return member == 3 || member == 5 || member == 7 ? optional : unused;
+	case memCompareEx:
+		if (member == 1)
+			return unused;
+		if (member == 2)
+			return needed;
+		// a value, or the operator after it, which goes with it alone
+		if (member % 2 == 1)
+			return optional;
+		return member - 1 < values.size() && values[member - 1].present ? needed : unused;
+	default:
+		return unused;
+	}
+}
+
 world_source_record::Type const &EventType() {
 	static world_source_record::Type const type{event_tag, 1, "event", "event", {}, event_forms, &readEvent, &eventWords, &eventCanonical};
 	return type;
