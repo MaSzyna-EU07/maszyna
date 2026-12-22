@@ -42,6 +42,13 @@ void setVariable(char const *Name, std::string const &Value)
 #endif
 }
 
+// that of a variable, nothing when there is none
+std::string variable(char const *Name)
+{
+	auto const *const value{std::getenv(Name)};
+	return value != nullptr ? value : "";
+}
+
 // the script of a file, a step at a time
 std::string stepped(std::string_view const Script, int const Steps)
 {
@@ -123,7 +130,7 @@ TEST_CASE("scripted input: a script")
 	                        "quit\n"
 	                        "log never\n",
 	                        60)};
-	CHECK(std::string_view{std::getenv("EU07_EDITOR_SELFTEST")} == "other.txt");
+	CHECK(variable("EU07_EDITOR_SELFTEST") == "other.txt");
 	setVariable("EU07_EDITOR_SELFTEST", "");
 	test::checkKept("scripted_script", text);
 }
