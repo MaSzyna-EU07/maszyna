@@ -981,11 +981,13 @@ constexpr auto cues { std::to_array<HintCue>( {
     // TODO: run also for potential settings-based virtual assistant
     { .hint = couplingadapterattach,
       .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->attach_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
-      .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; } },
+      .isMet = []( CueContext const &cue, float const end ) { return frontVehicleCoupler( cue, end ).type() == TCouplerType::Automatic; },
+      .parameter = sameParameter },
     { .hint = couplingadapterremove,
       .act = []( CueContext const &cue, float const end ) { cue.driver.Vehicle( VehicleEnd::front )->remove_coupler_adapter( EndOf( static_cast<int>( end ) ) ); },
       .isTakenOverFromHuman = []( CueContext const & ) { return Global.AITrainman; },
-      .isMet = []( CueContext const &cue, float const end ) { return false == frontVehicleCoupler( cue, end ).has_adapter(); } },
+      .isMet = []( CueContext const &cue, float const end ) { return false == frontVehicleCoupler( cue, end ).has_adapter(); },
+      .parameter = sameParameter },
     // lights
     { .hint = headcodepc1,
       .act = []( CueContext const &cue, float ) {
