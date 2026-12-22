@@ -726,10 +726,10 @@ namespace
 
 // what the names of the textures in the scenery have in the place of the parameter of a template. Word: the name in the template,
 // Open and Close: the brackets of the parameter in it
-std::set<std::string, std::less<>> texture_variants(std::string const &Word, std::size_t const Open, std::size_t const Close)
+std::set<std::string, std::less<>> texture_variants(std::string_view const Word, std::size_t const Open, std::size_t const Close)
 {
-	auto const prefix{ToLower(Word.substr(0, Open))};
-	auto suffix{Word.substr(Close + 1)};
+	auto const prefix{ToLower(std::string{Word.substr(0, Open)})};
+	std::string suffix{Word.substr(Close + 1)};
 	suffix = suffix.substr(0, suffix.find(':'));
 	auto const slash{prefix.rfind('/')};
 	auto const folder{std::string{"textures/"} + prefix.substr(0, slash)};

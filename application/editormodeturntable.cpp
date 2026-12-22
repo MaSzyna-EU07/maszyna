@@ -1366,7 +1366,7 @@ bool controllable(TTrack const *Table)
 
 // the text of the template of a turntable with the name of its track put in, in small letters and with spaces for all the blanks.
 // Track: the number of the parameter with the name
-std::string template_text(std::string const &File, int const Track, std::string const &Name)
+std::string template_text(std::string const &File, int const Track, std::string_view const Name)
 {
 	std::ifstream input{Global.asCurrentSceneryPath + File, std::ios_base::binary};
 	std::string events;
@@ -1394,7 +1394,7 @@ std::vector<int> set_positions(std::vector<std::string> const &Values, int const
 }
 
 // the positions of a turntable which have an event. Slots: those it can have, all there may be with none given; Events: the text of its template
-std::vector<int> turned_positions(std::string const &Name, std::vector<int> Slots, std::string const &Events)
+std::vector<int> turned_positions(std::string const &Name, std::vector<int> Slots, std::string_view const Events)
 {
 	if (Slots.empty())
 		for (int position = 1; position <= 64; ++position)
