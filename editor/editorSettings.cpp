@@ -445,7 +445,7 @@ void editorSettings::writeSceneries(std::ostream &Stream) const
 	}
 }
 
-bool editorSettings::save()
+bool editorSettings::save() const
 {
 	const fs::path path = settings_path();
 	std::error_code ec;

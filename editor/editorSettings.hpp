@@ -22,7 +22,7 @@ public:
 	editorSettings() = default;
 
 	bool load();
-	bool save();
+	bool save() const;
 
 	movement_scheme movement() const { return m_movement; }
 	void movement(movement_scheme scheme) { m_movement = scheme; }
