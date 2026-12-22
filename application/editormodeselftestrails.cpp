@@ -1310,6 +1310,114 @@ void guards_command(std::istringstream &words)
 	WriteLog(format("SELFTEST guards: %d guard rails, %d faults", tally.count, tally.faults));
 }
 
+void railtime_command()
+{
+	track_rails::forget();
+	auto const started{std::chrono::steady_clock::now()};
+	int tracks{0};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
+			continue;
+		track->rail_crossings(false);
+		++tracks;
+	}
+	auto const crossed{std::chrono::steady_clock::now()};
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
+			continue;
+		track->plan_rails(true);
+	}
+	auto const finished{std::chrono::steady_clock::now()};
+	auto const crossings{std::chrono::duration<double, std::milli>(crossed - started).count()};
+	auto const elapsed{std::chrono::duration<double, std::milli>(finished - started).count()};
+	WriteLog(format("SELFTEST railtime: the rails of %d tracks laid out in %.1f ms, of which their crossings %.1f ms", tracks, elapsed, crossings));
+}
+
+struct crossing_tally
+{
+	int found{0};
+	int acutes{0};
+	int middles{0};
+	int mismatched{0};
+};
+
+// where the crossing lies on the running edge of the rail of the track
+glm::dvec3 crossing_point(TTrack const *Track, track_rails::rail_crossing const &Crossing)
+{
+	auto const &segment{Track->eType == tt_Switch ? *Track->SwitchExtension->Segments[Crossing.path] : *Track->Segment};
+	glm::dvec3 point;
+	glm::dvec3 across;
+	segment.plan_frame(Crossing.at, point, across);
+	return point + across * (Crossing.side * 0.5 * std::abs(Track->fTrackWidth));
+}
+
+char const *crossing_kind(track_rails::rail_crossing const &crossing, bool const middle)
+{
+	if (crossing.angle > track_rails::wide_angle)
+		return "wide";
+	if (crossing.facing < 0.0)
+		return middle ? "middle acute" : "acute";
+	return middle ? "middle obtuse" : "obtuse";
+}
+
+void crossing_report(TTrack const *track, track_rails::rail_crossing const &crossing, crossing_tally &tally)
+{
+	++tally.found;
+	auto const middle{crossing.angle > track_rails::middle_angle && crossing.angle <= track_rails::wide_angle};
+	tally.middles += middle ? 1 : 0;
+	auto const kind{crossing_kind(crossing, middle)};
+	auto const where{crossing_point(track, crossing)};
+	WriteLog(format("SELFTEST crossing %s path %d side %d at %.3f m: %s with %s, 1:%.2f, into %.3f, facing %.3f, nose %d, plan %.2f %.2f", track->name().c_str(), crossing.path, crossing.side, crossing.at, kind,
+	    crossing.track->name().c_str(), 1.0 / std::tan(crossing.angle), crossing.into, crossing.facing, crossing.nose ? 1 : 0, where.x, where.z));
+}
+
+// an acute crossing has to have one partner on the other track, and one nose of the two
+void acute_report(TTrack const *track, track_rails::rail_crossing const &crossing, crossing_tally &tally)
+{
+	if (crossing.angle > track_rails::wide_angle || crossing.facing >= 0.0)
+		return;
+	++tally.acutes;
+	auto const here{crossing_point(track, crossing)};
+	auto partners{0};
+	auto noses{crossing.nose ? 1 : 0};
+	for (auto const &other : crossing.track->rail_crossings(false))
+	{
+		if (other.track != track || other.angle > track_rails::wide_angle || other.facing >= 0.0)
+			continue;
+		auto const there{crossing_point(crossing.track, other)};
+		if (glm::length(glm::dvec2{there.x - here.x, there.z - here.z}) > 0.05)
+			continue;
+		++partners;
+		noses += other.nose ? 1 : 0;
+	}
+	if (partners != 1 || noses != 1)
+		++tally.mismatched;
+	WriteLog(format("SELFTEST acute %s %s path %d side %d at %.3f m with %s (%.2f %.2f %.2f): partners %d, noses %d", partners != 1 || noses != 1 ? "mismatch" : "ok", track->name().c_str(), crossing.path, crossing.side, crossing.at, crossing.track->name().c_str(), here.x, here.y, here.z, partners, noses));
+}
+
+void crossings_command(std::istringstream &words)
+{
+	std::string name;
+	words >> name;
+	auto const started{std::chrono::steady_clock::now()};
+	int tracks{0};
+	crossing_tally tally;
+	for (auto *track : simulation::Paths.sequence())
+	{
+		if (false == rail_track_named(track, name))
+			continue;
+		++tracks;
+		for (auto const &crossing : track->rail_crossings())
+			crossing_report(track, crossing, tally);
+		for (auto const &crossing : track->rail_crossings(false))
+			acute_report(track, crossing, tally);
+	}
+	auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()};
+	WriteLog(format("SELFTEST crossings: %d rail crossings on %d tracks, %d of them middle, %d acute, %d mismatched, %.1f ms", tally.found, tracks, tally.middles, tally.acutes, tally.mismatched, elapsed));
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -1414,88 +1522,12 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "railtime")
 	{
-		track_rails::forget();
-		auto const started{std::chrono::steady_clock::now()};
-		int tracks{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
-				continue;
-			track->rail_crossings(false);
-			++tracks;
-		}
-		auto const crossed{std::chrono::steady_clock::now()};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
-				continue;
-			track->plan_rails(true);
-		}
-		auto const finished{std::chrono::steady_clock::now()};
-		auto const crossings{std::chrono::duration<double, std::milli>(crossed - started).count()};
-		auto const elapsed{std::chrono::duration<double, std::milli>(finished - started).count()};
-		WriteLog(format("SELFTEST railtime: the rails of %d tracks laid out in %.1f ms, of which their crossings %.1f ms", tracks, elapsed, crossings));
+		railtime_command();
 		return selftest_result::handled;
 	}
 	if (command == "crossings")
 	{
-		std::string name;
-		words >> name;
-		auto const started{std::chrono::steady_clock::now()};
-		int tracks{0};
-		int found{0};
-		int acutes{0};
-		int middles{0};
-		int mismatched{0};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
-				continue;
-			if (false == name.empty() && track->name() != name)
-				continue;
-			++tracks;
-			auto const gauge = [](TTrack const *Track, track_rails::rail_crossing const &Crossing) {
-				auto const &segment{Track->eType == tt_Switch ? *Track->SwitchExtension->Segments[Crossing.path] : *Track->Segment};
-				glm::dvec3 point;
-				glm::dvec3 across;
-				segment.plan_frame(Crossing.at, point, across);
-				return point + across * (Crossing.side * 0.5 * std::abs(Track->fTrackWidth));
-			};
-			for (auto const &crossing : track->rail_crossings())
-			{
-				++found;
-				auto const middle{crossing.angle > track_rails::middle_angle && crossing.angle <= track_rails::wide_angle};
-				middles += middle ? 1 : 0;
-				auto const kind{crossing.angle > track_rails::wide_angle ? "wide" : crossing.facing < 0.0 ? (middle ? "middle acute" : "acute") : (middle ? "middle obtuse" : "obtuse")};
-				auto const where{gauge(track, crossing)};
-				WriteLog(format("SELFTEST crossing %s path %d side %d at %.3f m: %s with %s, 1:%.2f, into %.3f, facing %.3f, nose %d, plan %.2f %.2f", track->name().c_str(), crossing.path, crossing.side, crossing.at, kind,
-				    crossing.track->name().c_str(), 1.0 / std::tan(crossing.angle), crossing.into, crossing.facing, crossing.nose ? 1 : 0, where.x, where.z));
-			}
-			for (auto const &crossing : track->rail_crossings(false))
-			{
-				if (crossing.angle > track_rails::wide_angle || crossing.facing >= 0.0)
-					continue;
-				++acutes;
-				auto const here{gauge(track, crossing)};
-				auto partners{0};
-				auto noses{crossing.nose ? 1 : 0};
-				for (auto const &other : crossing.track->rail_crossings(false))
-				{
-					if (other.track != track || other.angle > track_rails::wide_angle || other.facing >= 0.0)
-						continue;
-					auto const there{gauge(crossing.track, other)};
-					if (glm::length(glm::dvec2{there.x - here.x, there.z - here.z}) > 0.05)
-						continue;
-					++partners;
-					noses += other.nose ? 1 : 0;
-				}
-				if (partners != 1 || noses != 1)
-					++mismatched;
-				WriteLog(format("SELFTEST acute %s %s path %d side %d at %.3f m with %s (%.2f %.2f %.2f): partners %d, noses %d", partners != 1 || noses != 1 ? "mismatch" : "ok", track->name().c_str(), crossing.path, crossing.side, crossing.at, crossing.track->name().c_str(), here.x, here.y, here.z, partners, noses));
-			}
-		}
-		auto const elapsed{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()};
-		WriteLog(format("SELFTEST crossings: %d rail crossings on %d tracks, %d of them middle, %d acute, %d mismatched, %.1f ms", found, tracks, middles, acutes, mismatched, elapsed));
+		crossings_command(words);
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
