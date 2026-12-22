@@ -1187,6 +1187,8 @@ set(CORE_SOURCES
 # and the records of its statements, fields typed by a schema of each type, and their first types: the events and the memory cells
 "world/worldsourcerecord.cpp"
 "world/worldsourceevents.cpp"
+# the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
+"world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew
 "world/worldsourcepatch.cpp"
 # and the editor on the packages of a migrated scenery: its maps read and saved through them, and exported as text
