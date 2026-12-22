@@ -45,7 +45,7 @@
 // editor changes them, and saved. everything the save leaves behind goes into one text: its result, the log, every file of the
 // folder byte for byte, and what the layers know about their files afterwards. the text is compared with the one kept in
 // data/scenelayers/<name>.txt; a run with EU07_UNIT_TESTS_UPDATE_SCENELAYERS=1 on the code before a change writes these anew.
-// the nodes are those of the game's headers made simple (scenery_stubs.cpp)
+// the nodes are those of the game's headers made simple (scenery_stubs.cpp, light_stubs.cpp), the event launchers those of the game
 
 void unit_tests_log_capture(bool Enabled); // engine_stubs.cpp
 std::vector<std::string> unit_tests_logged_lines(); // engine_stubs.cpp
@@ -188,6 +188,26 @@ class TestLine : public powerline_entry
 			Output << std::format(" {:.3f} {:.3f} {:.3f}", local.x, local.y, local.z);
 		}
 		Output << " endpowerline\n";
+	}
+};
+
+// a sweep of the game (world/Sweep.cpp), written in the short form the other nodes have (scenery_stubs.cpp)
+class TestSweep : public sweep_node
+{
+  public:
+	using sweep_node::sweep_node;
+
+  private:
+	void export_as_text_(std::ostream &Output) const override
+	{
+		Output << "sweep";
+		for (auto const &piece : definition().pieces)
+		{
+			auto const &start{piece.points[segment_data::point::start]};
+			auto const &end{piece.points[segment_data::point::end]};
+			Output << std::format(" piece {:.3f} {:.3f} {:.3f} {:.3f} {:.3f} {:.3f}", start.x, start.y, start.z, end.x, end.y, end.z);
+		}
+		Output << " endsweep\n";
 	}
 };
 
@@ -397,7 +417,7 @@ class SceneryReader
 			piece.points[segment_data::point::end] = pointAt(first + 3) + context.offset;
 			state.pieces.push_back(piece);
 		}
-		makeAt<sweep_node>(simulation::Sweeps, pointAt(1) + context.offset)->define(state);
+		makeAt<TestSweep>(simulation::Sweeps, pointAt(1) + context.offset)->define(state);
 	}
 	void makeJunction()
 	{
@@ -999,7 +1019,7 @@ std::vector<NodeKind> writtenKinds()
 	kinds.emplace_back("sweep", [](double const x) { return std::format("sweep piece {} 0 1 {} 0 11 piece {} 0 11 {} 0 21 endsweep", x, x, x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { redefine<sweep_node>(node, [&by](sweep_node::state &state) { state.pieces.back().translate(by); }); }, markRemoved<sweep_node>,
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
-		                 auto *sweep{newItem<sweep_node>(data, place)};
+		                 auto *sweep{newItem<TestSweep>(data, place)};
 		                 redefine<sweep_node>(*sweep, [&place](sweep_node::state &state) { state.pieces.push_back(straight(place)); });
 		                 simulation::Sweeps.insert(sweep);
 	                 },
