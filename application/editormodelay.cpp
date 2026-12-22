@@ -2267,6 +2267,33 @@ glm::dvec3 editor_mode::lay_angle_snap(glm::dvec3 const &Mouse, std::string &Lab
 	return {last.x + heading.x, Mouse.y, last.z + heading.y};
 }
 
+namespace
+{
+// how far the axis of a straight track is from where a straight laid begins, no farther than Reach, or how far along the straight it
+// crosses it; leg: the way of the straight laid, of the length; none for a track too short to have a direction
+std::optional<double> skew_distance(TTrack const &Track, glm::dvec2 const &from, glm::dvec2 const &leg, double const length, double const Reach)
+{
+	auto const &path{Track.m_paths.front()};
+	auto const a{plan_of(path.points[segment_data::point::start])};
+	auto const axis{plan_of(path.points[segment_data::point::end]) - a};
+	auto const span{glm::length(axis)};
+	if (span < 1.0)
+		return std::nullopt;
+	auto const along{std::clamp(glm::dot(from - a, axis) / span, 0.0, span)};
+	auto distance{glm::distance(from, a + axis / span * along)};
+	if (distance > Reach)
+		distance = std::numeric_limits<double>::max();
+	if (auto const determinant{cross(leg, axis)}; length > 1.0 && std::abs(determinant) > 1e-9)
+	{
+		auto const t{cross(a - from, axis) / determinant};
+		auto const u{cross(a - from, leg) / determinant};
+		if (t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0)
+			distance = std::min(distance, t * length);
+	}
+	return distance;
+}
+} // namespace
+
 TTrack const *editor_mode::skew_reference(glm::dvec3 const &From, glm::dvec3 const &To, double const Reach) const
 {
 	auto const from{plan_of(From)};
@@ -2274,36 +2301,20 @@ TTrack const *editor_mode::skew_reference(glm::dvec3 const &From, glm::dvec3 con
 	auto const length{glm::length(leg)};
 	TTrack const *nearest{nullptr};
 	auto best{std::numeric_limits<double>::max()};
+	auto const consider = [this, &nearest, &best, &from, &leg, length, Reach](TTrack const *track) {
+		if (track == nullptr || track->eType != tt_Normal || track->m_editorremoved || (track->iCategoryFlag & 15) != kRailCategory || track->m_paths.size() != 1 ||
+		    false == editor_track::is_straight(*track, m_straights.tolerance))
+			return;
+		if (auto const distance{skew_distance(*track, from, leg, length, Reach)}; distance.has_value() && *distance < best)
+		{
+			best = *distance;
+			nearest = track;
+		}
+	};
 	for (auto *section : simulation::Region->sections((From + To) * 0.5, static_cast<float>(std::min(0.5 * length + Reach, 2000.0))))
 		for (auto const &cell : section->m_cells)
 			for (auto *track : cell.m_directories.paths)
-			{
-				if (track == nullptr || track->eType != tt_Normal || track->m_editorremoved || (track->iCategoryFlag & 15) != kRailCategory || track->m_paths.size() != 1 ||
-				    false == editor_track::is_straight(*track, m_straights.tolerance))
-					continue;
-				auto const &path{track->m_paths.front()};
-				auto const a{plan_of(path.points[segment_data::point::start])};
-				auto const axis{plan_of(path.points[segment_data::point::end]) - a};
-				auto const span{glm::length(axis)};
-				if (span < 1.0)
-					continue;
-				auto const along{std::clamp(glm::dot(from - a, axis) / span, 0.0, span)};
-				auto distance{glm::distance(from, a + axis / span * along)};
-				if (distance > Reach)
-					distance = std::numeric_limits<double>::max();
-				if (auto const determinant{cross(leg, axis)}; length > 1.0 && std::abs(determinant) > 1e-9)
-				{
-					auto const t{cross(a - from, axis) / determinant};
-					auto const u{cross(a - from, leg) / determinant};
-					if (t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0)
-						distance = std::min(distance, t * length);
-				}
-				if (distance < best)
-				{
-					best = distance;
-					nearest = track;
-				}
-			}
+				consider(track);
 	return nearest;
 }
 
