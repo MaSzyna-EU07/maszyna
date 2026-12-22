@@ -806,6 +806,367 @@ void wings_command(std::istringstream &words)
 	WriteLog(format("SELFTEST wings: %d bent parts, %d faults", test.result().count, test.result().faults));
 }
 
+// a part of a rail between two cuts of it
+struct space_piece
+{
+	double from{-1e9};
+	double to{1e9};
+	track_rails::rail_cut const *before{nullptr};
+	track_rails::rail_cut const *after{nullptr};
+};
+
+struct space_rail
+{
+	TTrack *track{nullptr};
+	int path{0};
+	int side{0};
+	double length{0.0};
+	double laidfrom{0.0};
+	double heel{0.0};
+	track_rails::rail_size size;
+	track_rails::gauge_line const *line{nullptr};
+	std::vector<space_piece> pieces;
+};
+
+struct space_lines
+{
+	knots::line const *offsets;
+	knots::line const *extents;
+	knots::line const *inner;
+};
+
+// how far out from its gauge line the rail is, and its head
+struct space_head
+{
+	double offset{0.0};
+	double low{0.0};
+	double high{0.0};
+};
+
+// the faults of a part by their kind, the first of each
+struct space_faults
+{
+	std::array<bool, 5> found{};
+	std::array<std::string, 5> where;
+
+	void add(int const Kind, std::string_view const What)
+	{
+		if (found[Kind])
+			return;
+		found[Kind] = true;
+		where[Kind] = What;
+	}
+};
+
+// the line of a part with no cut by it
+knots::line const no_line{};
+
+std::vector<space_piece> pieces_between(track_rails::rail_plan const &Plan)
+{
+	std::vector<space_piece> pieces;
+	std::vector<track_rails::rail_cut const *> cuts;
+	for (auto const &cut : Plan.cuts)
+		cuts.push_back(&cut);
+	std::ranges::stable_sort(cuts, [](track_rails::rail_cut const *A, track_rails::rail_cut const *B) { return A->at < B->at; });
+	for (std::size_t j = 0; j <= cuts.size(); ++j)
+	{
+		space_piece part;
+		part.before = (j > 0 ? cuts[j - 1] : nullptr);
+		part.after = (j < cuts.size() ? cuts[j] : nullptr);
+		if (part.before != nullptr)
+			part.from = part.before->start;
+		if (part.after != nullptr)
+			part.to = part.after->end;
+		pieces.push_back(part);
+	}
+	return pieces;
+}
+
+space_rail make_space_rail(TTrack *Track, track_rails::rail_layout const &layout, int const path, int const right, double const heel)
+{
+	space_rail each;
+	each.track = Track;
+	each.path = path;
+	each.side = (right ? 1 : -1);
+	each.length = track_rails::path_segment(*Track, path).GetLength();
+	each.laidfrom = (Track->eType == tt_Switch && each.side == (Track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1) ? track_rails::blade_length(*Track, path) : 0.0);
+	each.heel = heel;
+	each.size = Track->rail_dimensions();
+	each.line = &track_rails::rail_line(*Track, path, right, false);
+	each.pieces = pieces_between(layout.plans[path][right]);
+	return each;
+}
+
+// the lines of the part from the nearer of its cuts
+space_lines lines_at(space_piece const &Part, double const S)
+{
+	auto const before{Part.before != nullptr && (Part.after == nullptr || std::abs(S - Part.before->at) <= std::abs(S - Part.after->at))};
+	if (before)
+		return {&Part.before->starting.offsets, &Part.before->starting.extents, &Part.before->starting.inner};
+	if (Part.after != nullptr)
+		return {&Part.after->ending.offsets, &Part.after->ending.extents, &Part.after->ending.inner};
+	return {&no_line, &no_line, &no_line};
+}
+
+space_head head_at(space_rail const &Rail, space_piece const &Part, double const S)
+{
+	auto const l{lines_at(Part, S)};
+	auto const offset{knots::sample(*l.offsets, S, 0.0)};
+	return {offset, offset + std::max(0.0, knots::sample(*l.inner, S, 0.0)), offset + std::min(Rail.size.head, knots::sample(*l.extents, S, Rail.size.head))};
+}
+
+// whether the head of a rail covers a point out from its gauge line, past its rounded shoulder and the tolerance
+bool covers(space_rail const &Rail, double const D, double const L, double const tolerance)
+{
+	for (auto const &part : Rail.pieces)
+	{
+		if (D < part.from || D > part.to)
+			continue;
+		auto const head{head_at(Rail, part, D)};
+		if (L > head.low + tolerance && L < std::min(head.high, head.offset + Rail.size.head - Rail.size.shoulder) - tolerance)
+			return true;
+	}
+	return false;
+}
+
+// the parts near an obtuse crossing of either rail are designed to meet
+bool obtuse_near(space_piece const &Part, double const S)
+{
+	for (auto const *cut : {Part.before, Part.after})
+		if (cut != nullptr && cut->obtuse && std::abs(S - cut->at) < 0.3)
+			return true;
+	return false;
+}
+
+bool obtuse_at(space_rail const &Rail, double const D)
+{
+	return std::ranges::any_of(Rail.pieces, [D](space_piece const &Part) { return D >= Part.from && D <= Part.to && obtuse_near(Part, D); });
+}
+
+bool throwable(space_piece const &Part)
+{
+	return Part.before != nullptr && Part.before->throwable;
+}
+
+// a line of a part planing on past its last knot; the lines have knots every 2 cm at most
+void check_line(knots::line const &line, bool const outer, double const s, double const head, space_faults &faults)
+{
+	if (line.empty())
+		return;
+	auto const value{knots::sample(line, s, 0.0)};
+	auto const planing{outer ? value < head - 1e-4 : value > 1e-4};
+	if (planing && (s > line.back().x + 0.025 || s < line.front().x - 0.025))
+		faults.add(2, format("%s at %.2f m, past its knots %.2f-%.2f m", outer ? "extents" : "inner", s, line.front().x, line.back().x));
+}
+
+// past the last knots of its lines, the lines planing on as they end
+void check_knots(space_rail const &ours, space_piece const &part, double const from, double const to, space_faults &faults)
+{
+	for (int k = 0; from + k * 0.02 <= to + 1e-9; ++k)
+	{
+		auto const s{from + k * 0.02};
+		auto const l{lines_at(part, s)};
+		check_line(*l.extents, true, s, ours.size.head, faults);
+		check_line(*l.inner, false, s, ours.size.head, faults);
+	}
+}
+
+// where a part starting sharp has a head to look at, past Start
+double sharp_start(space_rail const &ours, space_piece const &part, double const from, double const to, double const start)
+{
+	for (int k = 0; from + k * 0.02 < to; ++k)
+	{
+		auto const s{from + k * 0.02};
+		auto const head{head_at(ours, part, s)};
+		if (head.high - head.low >= 0.001)
+			return std::max(start, s + 0.04);
+	}
+	return start;
+}
+
+// along the part: nothing of the head left, the head jumping in width
+void check_widths(space_rail const &ours, space_piece const &part, double const from, double const to, space_faults &faults)
+{
+	auto start{from + 0.05};
+	auto const end{to - 0.05};
+	if (part.before != nullptr && part.before->starting.kind == track_rails::rail_end::sharp)
+		start = sharp_start(ours, part, from, to, start);
+	std::vector<double> stations;
+	std::vector<double> widths;
+	auto const first{std::ceil(start / 0.02) * 0.02};
+	for (int k = 0; first + k * 0.02 <= end; ++k)
+	{
+		auto const s{first + k * 0.02};
+		auto const head{head_at(ours, part, s)};
+		auto const width{std::max(0.0, head.high - head.low)};
+		if (width < 0.001 && false == obtuse_near(part, s))
+			faults.add(4, format("at %.2f m, %.1f mm left", s, width * 1000.0));
+		stations.push_back(s);
+		widths.push_back(width);
+	}
+	// a step in width well past those around it: a head tapering off steeply at a wide angle aside
+	for (std::size_t i = 1; i < widths.size(); ++i)
+	{
+		auto const step{std::abs(widths[i] - widths[i - 1])};
+		auto const around{std::max(i > 1 ? std::abs(widths[i - 1] - widths[i - 2]) : 0.0, i + 1 < widths.size() ? std::abs(widths[i + 1] - widths[i]) : 0.0)};
+		if (step > 0.003 && step > 2.0 * around + 0.001 && false == obtuse_near(part, stations[i]))
+			faults.add(3, format("at %.2f m, %.1f to %.1f mm", stations[i], widths[i - 1] * 1000.0, widths[i] * 1000.0));
+	}
+}
+
+// a part of a rail against another rail beside it
+class space_beside
+{
+  public:
+	space_beside(space_rail const &Ours, space_piece const &Part, space_rail const &Theirs, double const Tolerance, space_faults &Faults) : ours{Ours}, part{Part}, theirs{Theirs}, tolerance{Tolerance}, faults{Faults} {}
+	void check(double const from, double const to)
+	{
+		auto const first{std::ceil(from / 0.02) * 0.02};
+		for (int k = 0; first + k * 0.02 <= to; ++k)
+			check_at(first + k * 0.02);
+	}
+
+  private:
+	space_rail const &ours;
+	space_piece const &part;
+	space_rail const &theirs;
+	double tolerance;
+	space_faults &faults;
+	double distance{-1e9}; // along the other rail, where the place looked at last was
+
+	void check_at(double const s)
+	{
+		auto const &low{theirs.line->low};
+		auto const &high{theirs.line->high};
+		auto const head{head_at(ours, part, s)};
+		if (head.high - head.low < 2.0 * tolerance)
+			return;
+		auto const centre{track_rails::rail_point(*ours.track, ours.path, ours.side, s, head.offset + 0.5 * ours.size.head)};
+		if (centre.x < low.x - 0.5 || centre.x > high.x + 0.5 || centre.z < low.y - 0.5 || centre.z > high.y + 0.5)
+			return;
+		if (distance < -1e8)
+			distance = track_rails::nearest_distance(*theirs.line, centre);
+		auto const across{track_rails::lateral(*theirs.line, theirs.side, centre, distance)};
+		if (distance < 0.0 || distance > theirs.length || std::abs(across) > 0.3)
+			return;
+		if (theirs.track == ours.track && (theirs.side == ours.side && distance < theirs.heel + 0.1 || throwable(part)))
+			return;
+		// the same rail going on past a joint
+		{
+			auto d{distance};
+			if (std::abs(track_rails::lateral(*theirs.line, theirs.side, track_rails::rail_point(*ours.track, ours.path, ours.side, s, 0.0), d)) < 0.002)
+				return;
+		}
+		// the head of ours keeps out of the flangeways, the top of it out from under other heads: their rounded shoulders lie under
+		// it, ours under theirs
+		auto const outer{head.high - tolerance};
+		auto const crown{std::min(head.high, head.offset + ours.size.head - ours.size.shoulder) - tolerance};
+		for (auto const lateral : {head.low + tolerance, 0.5 * (head.low + crown), crown, outer})
+			check_point(s, lateral, lateral <= crown + 1e-9);
+	}
+	void check_point(double const s, double const lateral, bool const top)
+	{
+		auto const point{track_rails::rail_point(*ours.track, ours.path, ours.side, s, lateral)};
+		auto d{distance};
+		auto const l{track_rails::lateral(*theirs.line, theirs.side, point, d)};
+		// rails meeting end on at joints aside
+		if (d < 0.05 || d > theirs.length - 0.05 || s < 0.05 || s > ours.length - 0.05)
+			return;
+		if (l > -track_rails::flangeway + tolerance && l < -tolerance)
+			faults.add(0, format("at %.2f m, %.1f mm into the flangeway of %s/%d%+d at %.2f m", s, (-l) * 1000.0, theirs.track->name().c_str(), theirs.path, theirs.side, d));
+		if (top && false == obtuse_near(part, s) && covers(theirs, d, l, tolerance) && false == obtuse_at(theirs, d))
+			faults.add(1, format("at %.2f m, over the head of %s/%d%+d at %.2f m, %.1f mm in", s, theirs.track->name().c_str(), theirs.path, theirs.side, d, l * 1000.0));
+	}
+};
+
+// the rails as laid out against each other, those of each track worked out once
+class space_test
+{
+  public:
+	space_test(bool const All, double const Tolerance) : all{All}, tolerance{Tolerance} {}
+	void check_track(TTrack *track, std::string const &name)
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty() || false == track_rails::cut_rails(*track) || track->rail_dimensions().grooved)
+			return;
+		if (false == all && track->name() != name)
+			return;
+		auto const others{rail_tracks_around(track, [](TTrack const &Other) { return false == Other.m_paths.empty() && track_rails::cut_rails(Other) && false == Other.rail_dimensions().grooved; })};
+		for (auto const &ours : rails_of(track))
+			for (auto const &part : ours.pieces)
+				check_part(ours, part, others);
+	}
+	void report() const
+	{
+		WriteLog(format("SELFTEST space: %d parts, F %d, O %d, C %d, J %d, V %d", parts, counts[0], counts[1], counts[2], counts[3], counts[4]));
+	}
+
+  private:
+	bool all;
+	double tolerance;
+	std::map<TTrack const *, track_rails::rail_layout> layouts;
+	std::map<TTrack const *, std::vector<space_rail>> rails;
+	std::array<int, 5> counts{};
+	int parts{0};
+
+	std::vector<space_rail> &rails_of(TTrack *Track)
+	{
+		auto found{rails.find(Track)};
+		if (found != rails.end())
+			return found->second;
+		auto &result{rails[Track]};
+		auto const &layout{layouts.try_emplace(Track, Track->plan_rails(true)).first->second};
+		auto const heel{Track->eType == tt_Switch ? std::max(track_rails::blade_length(*Track, 0), track_rails::blade_length(*Track, 1)) : 0.0};
+		for (int path = 0; path < track_rails::path_count(*Track); ++path)
+			for (int right = 0; right < 2; ++right)
+				result.push_back(make_space_rail(Track, layout, path, right, heel));
+		return result;
+	}
+	void check_part(space_rail const &ours, space_piece const &part, std::vector<TTrack *> const &others)
+	{
+		auto const from{std::max({part.from, ours.laidfrom, 0.0})};
+		auto const to{std::min(part.to, ours.length)};
+		if (to - from < 0.04)
+			return;
+		++parts;
+		space_faults faults;
+		check_knots(ours, part, from, to, faults);
+		check_widths(ours, part, from, to, faults);
+		// against the rails around
+		for (auto *other : others)
+			for (auto const &theirs : rails_of(other))
+				if (theirs.track != ours.track || theirs.path != ours.path)
+					space_beside{ours, part, theirs, tolerance, faults}.check(from, to);
+		report_faults(ours, from, to, faults);
+	}
+	void report_faults(space_rail const &ours, double const from, double const to, space_faults const &faults)
+	{
+		constexpr std::string_view kinds{"FOCJV"};
+		for (int kind = 0; kind < 5; ++kind)
+			if (faults.found[kind])
+			{
+				++counts[kind];
+				WriteLog(format("SELFTEST space %c %s/%d%+d part %.3f-%.3f m: %s", kinds[kind], ours.track->name().c_str(), ours.path, ours.side, from, to, faults.where[kind].c_str()));
+			}
+	}
+};
+
+void space_command(std::istringstream &words)
+{
+	// the rails as laid out, every 2 cm along their parts: a head in the flangeway of another rail where its wheels run (F), over the head of
+	// another rail past its shoulder (O), a line of a part planing on past its last knot (C), the head jumping in width (J), nothing left of the
+	// head inside a part (V)
+	std::string name;
+	double tolerance{0.5};
+	words >> name >> tolerance;
+	if (name.empty())
+		name = "all";
+	tolerance *= 0.001;
+	space_test test{name == "all", tolerance};
+	for (auto *track : simulation::Paths.sequence())
+		test.check_track(track, name);
+	test.report();
+}
+
 } // namespace
 
 void editor_mode::selftest_frogkey(std::istringstream &words)
@@ -895,277 +1256,7 @@ editor_mode::selftest_result editor_mode::selftest_rails(std::string const &comm
 	}
 	if (command == "space")
 	{
-		// the rails as laid out, every 2 cm along their parts: a head in the flangeway of another rail where its wheels run (F), over the head of
-		// another rail past its shoulder (O), a line of a part planing on past its last knot (C), the head jumping in width (J), nothing left of the
-		// head inside a part (V)
-		std::string name;
-		double tolerance{0.5};
-		words >> name >> tolerance;
-		if (name.empty())
-			name = "all";
-		tolerance *= 0.001;
-		struct piece
-		{
-			double from{-1e9};
-			double to{1e9};
-			track_rails::rail_cut const *before{nullptr};
-			track_rails::rail_cut const *after{nullptr};
-		};
-		struct rail
-		{
-			TTrack *track{nullptr};
-			int path{0};
-			int side{0};
-			double length{0.0};
-			double laidfrom{0.0};
-			double heel{0.0};
-			track_rails::rail_size size;
-			track_rails::gauge_line const *line{nullptr};
-			std::vector<piece> pieces;
-		};
-		std::map<TTrack const *, track_rails::rail_layout> layouts;
-		std::map<TTrack const *, std::vector<rail>> rails;
-		auto const rails_of = [&](TTrack *Track) -> std::vector<rail> & {
-			auto found{rails.find(Track)};
-			if (found != rails.end())
-				return found->second;
-			auto &result{rails[Track]};
-			auto const &layout{layouts.try_emplace(Track, Track->plan_rails(true)).first->second};
-			auto const heel{Track->eType == tt_Switch ? std::max(track_rails::blade_length(*Track, 0), track_rails::blade_length(*Track, 1)) : 0.0};
-			for (int path = 0; path < track_rails::path_count(*Track); ++path)
-				for (int right = 0; right < 2; ++right)
-				{
-					rail each;
-					each.track = Track;
-					each.path = path;
-					each.side = (right ? 1 : -1);
-					each.length = track_rails::path_segment(*Track, path).GetLength();
-					each.laidfrom = (Track->eType == tt_Switch && each.side == (Track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1) ? track_rails::blade_length(*Track, path) : 0.0);
-					each.heel = heel;
-					each.size = Track->rail_dimensions();
-					each.line = &track_rails::rail_line(*Track, path, right, false);
-					std::vector<track_rails::rail_cut const *> cuts;
-					for (auto const &cut : layout.plans[path][right].cuts)
-						cuts.push_back(&cut);
-					std::ranges::stable_sort(cuts, [](track_rails::rail_cut const *A, track_rails::rail_cut const *B) { return A->at < B->at; });
-					for (std::size_t j = 0; j <= cuts.size(); ++j)
-					{
-						piece part;
-						part.before = (j > 0 ? cuts[j - 1] : nullptr);
-						part.after = (j < cuts.size() ? cuts[j] : nullptr);
-						if (part.before != nullptr)
-							part.from = part.before->start;
-						if (part.after != nullptr)
-							part.to = part.after->end;
-						each.pieces.push_back(part);
-					}
-					result.push_back(each);
-				}
-			return result;
-		};
-		knots::line const none;
-		struct lines
-		{
-			knots::line const *offsets;
-			knots::line const *extents;
-			knots::line const *inner;
-		};
-		// the lines of the part from the nearer of its cuts
-		auto const lines_at = [&](piece const &Part, double const S) -> lines {
-			auto const before{Part.before != nullptr && (Part.after == nullptr || std::abs(S - Part.before->at) <= std::abs(S - Part.after->at))};
-			if (before)
-				return {&Part.before->starting.offsets, &Part.before->starting.extents, &Part.before->starting.inner};
-			if (Part.after != nullptr)
-				return {&Part.after->ending.offsets, &Part.after->ending.extents, &Part.after->ending.inner};
-			return {&none, &none, &none};
-		};
-		auto const head_of = [&](rail const &Rail, piece const &Part, double const S, double &Offset, double &Low, double &High) {
-			auto const l{lines_at(Part, S)};
-			Offset = knots::sample(*l.offsets, S, 0.0);
-			Low = Offset + std::max(0.0, knots::sample(*l.inner, S, 0.0));
-			High = Offset + std::min(Rail.size.head, knots::sample(*l.extents, S, Rail.size.head));
-		};
-		// whether the head of a rail covers a point out from its gauge line, past its rounded shoulder and Tolerance
-		auto const covers = [&](rail const &Rail, double const D, double const L) {
-			for (auto const &part : Rail.pieces)
-			{
-				if (D < part.from || D > part.to)
-					continue;
-				double offset;
-				double low;
-				double high;
-				head_of(Rail, part, D, offset, low, high);
-				if (L > low + tolerance && L < std::min(high, offset + Rail.size.head - Rail.size.shoulder) - tolerance)
-					return true;
-			}
-			return false;
-		};
-		// the parts near an obtuse crossing of either rail are designed to meet
-		auto const obtuse_near = [](piece const &Part, double const S) {
-			for (auto const *cut : {Part.before, Part.after})
-				if (cut != nullptr && cut->obtuse && std::abs(S - cut->at) < 0.3)
-					return true;
-			return false;
-		};
-		auto const throwable = [](piece const &Part) { return Part.before != nullptr && Part.before->throwable; };
-		std::array<int, 5> counts{};
-		int parts{0};
-		char const kinds[]{"FOCJV"};
-		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty() || false == track_rails::cut_rails(*track) || track->rail_dimensions().grooved)
-				continue;
-			if (name != "all" && track->name() != name)
-				continue;
-			std::vector<TTrack *> others;
-			for (auto *other : simulation::Paths.sequence())
-				if (other != nullptr && false == other->m_editorremoved && (other->iCategoryFlag & 15) == 1 && false == other->m_paths.empty() && track_rails::cut_rails(*other) && false == other->rail_dimensions().grooved &&
-				    glm::length(other->location() - track->location()) < other->radius() + track->radius() + 1.0)
-					others.push_back(other);
-			for (auto const &ours : rails_of(track))
-				for (auto const &part : ours.pieces)
-				{
-					auto const from{std::max({part.from, ours.laidfrom, 0.0})};
-					auto const to{std::min(part.to, ours.length)};
-					if (to - from < 0.04)
-						continue;
-					++parts;
-					std::array<bool, 5> found{};
-					std::array<std::string, 5> where;
-					auto const fault = [&](int const Kind, std::string_view const What) {
-						if (false == found[Kind])
-						{
-							found[Kind] = true;
-							where[Kind] = What;
-						} };
-					// past the last knots of its lines, the lines planing on as they end
-					for (int k = 0; from + k * 0.02 <= to + 1e-9; ++k)
-					{
-						auto const s{from + k * 0.02};
-						auto const l{lines_at(part, s)};
-						for (auto const *line : {l.extents, l.inner})
-						{
-							if (line->empty())
-								continue;
-							auto const value{knots::sample(*line, s, 0.0)};
-							auto const planing{line == l.extents ? value < ours.size.head - 1e-4 : value > 1e-4};
-							// the lines have knots every 2 cm at most
-							if (planing && (s > line->back().x + 0.025 || s < line->front().x - 0.025))
-								fault(2, format("%s at %.2f m, past its knots %.2f-%.2f m", line == l.extents ? "extents" : "inner", s, line->front().x, line->back().x));
-						}
-					}
-					// along the part: nothing of the head left, the head jumping in width
-					auto start{from + 0.05};
-					auto end{to - 0.05};
-					if (part.before != nullptr && part.before->starting.kind == track_rails::rail_end::sharp)
-						for (int k = 0; from + k * 0.02 < to; ++k)
-						{
-							auto const s{from + k * 0.02};
-							double offset;
-							double low;
-							double high;
-							head_of(ours, part, s, offset, low, high);
-							if (high - low >= 0.001)
-							{
-								start = std::max(start, s + 0.04);
-								break;
-							}
-						}
-					std::vector<double> stations;
-					std::vector<double> widths;
-					auto const first{std::ceil(start / 0.02) * 0.02};
-					for (int k = 0; first + k * 0.02 <= end; ++k)
-					{
-						auto const s{first + k * 0.02};
-						double offset;
-						double low;
-						double high;
-						head_of(ours, part, s, offset, low, high);
-						auto const width{std::max(0.0, high - low)};
-						if (width < 0.001 && false == obtuse_near(part, s))
-							fault(4, format("at %.2f m, %.1f mm left", s, width * 1000.0));
-						stations.push_back(s);
-						widths.push_back(width);
-					}
-					// a step in width well past those around it: a head tapering off steeply at a wide angle aside
-					for (std::size_t i = 1; i < widths.size(); ++i)
-					{
-						auto const step{std::abs(widths[i] - widths[i - 1])};
-						auto const around{std::max(i > 1 ? std::abs(widths[i - 1] - widths[i - 2]) : 0.0, i + 1 < widths.size() ? std::abs(widths[i + 1] - widths[i]) : 0.0)};
-						if (step > 0.003 && step > 2.0 * around + 0.001 && false == obtuse_near(part, stations[i]))
-							fault(3, format("at %.2f m, %.1f to %.1f mm", stations[i], widths[i - 1] * 1000.0, widths[i] * 1000.0));
-					}
-					// against the rails around
-					for (auto *other : others)
-						for (auto const &theirs : rails_of(other))
-						{
-							if (theirs.track == ours.track && theirs.path == ours.path)
-								continue;
-							auto const &low{theirs.line->low};
-							auto const &high{theirs.line->high};
-							auto distance{-1e9};
-							auto const innerFirst{std::ceil(from / 0.02) * 0.02};
-							for (int k = 0; innerFirst + k * 0.02 <= to; ++k)
-							{
-								auto const s{innerFirst + k * 0.02};
-								double offset;
-								double lo;
-								double hi;
-								head_of(ours, part, s, offset, lo, hi);
-								if (hi - lo < 2.0 * tolerance)
-									continue;
-								auto const centre{track_rails::rail_point(*ours.track, ours.path, ours.side, s, offset + 0.5 * ours.size.head)};
-								if (centre.x < low.x - 0.5 || centre.x > high.x + 0.5 || centre.z < low.y - 0.5 || centre.z > high.y + 0.5)
-									continue;
-								if (distance < -1e8)
-									distance = track_rails::nearest_distance(*theirs.line, centre);
-								auto const across{track_rails::lateral(*theirs.line, theirs.side, centre, distance)};
-								if (distance < 0.0 || distance > theirs.length || std::abs(across) > 0.3)
-									continue;
-								if (theirs.track == ours.track && (theirs.side == ours.side && distance < theirs.heel + 0.1 || throwable(part)))
-									continue;
-								// the same rail going on past a joint
-								{
-									auto d{distance};
-									if (std::abs(track_rails::lateral(*theirs.line, theirs.side, track_rails::rail_point(*ours.track, ours.path, ours.side, s, 0.0), d)) < 0.002)
-										continue;
-								}
-								// the head of ours keeps out of the flangeways, the top of it out from under other heads: their rounded shoulders lie under
-								// it, ours under theirs
-								auto const outer{hi - tolerance};
-								auto const crown{std::min(hi, offset + ours.size.head - ours.size.shoulder) - tolerance};
-								for (auto const lateral : {lo + tolerance, 0.5 * (lo + crown), crown, outer})
-								{
-									auto const top{lateral <= crown + 1e-9};
-									auto const point{track_rails::rail_point(*ours.track, ours.path, ours.side, s, lateral)};
-									auto d{distance};
-									auto const l{track_rails::lateral(*theirs.line, theirs.side, point, d)};
-									// rails meeting end on at joints aside
-									if (d < 0.05 || d > theirs.length - 0.05 || s < 0.05 || s > ours.length - 0.05)
-										continue;
-									if (l > -track_rails::flangeway + tolerance && l < -tolerance)
-										fault(0, format("at %.2f m, %.1f mm into the flangeway of %s/%d%+d at %.2f m", s, (-l) * 1000.0, theirs.track->name().c_str(), theirs.path, theirs.side, d));
-									if (top && false == obtuse_near(part, s) && covers(theirs, d, l))
-									{
-										auto inobtuse{false};
-										for (auto const &their : theirs.pieces)
-											if (d >= their.from && d <= their.to && obtuse_near(their, d))
-												inobtuse = true;
-										if (false == inobtuse)
-											fault(1, format("at %.2f m, over the head of %s/%d%+d at %.2f m, %.1f mm in", s, theirs.track->name().c_str(), theirs.path, theirs.side, d, l * 1000.0));
-									}
-								}
-							}
-						}
-					for (int kind = 0; kind < 5; ++kind)
-						if (found[kind])
-						{
-							++counts[kind];
-							WriteLog(format("SELFTEST space %c %s/%d%+d part %.3f-%.3f m: %s", kinds[kind], ours.track->name().c_str(), ours.path, ours.side, from, to, where[kind].c_str()));
-						}
-				}
-		}
-		WriteLog(format("SELFTEST space: %d parts, F %d, O %d, C %d, J %d, V %d", parts, counts[0], counts[1], counts[2], counts[3], counts[4]));
+		space_command(words);
 		return selftest_result::handled;
 	}
 	if (command == "guards")
