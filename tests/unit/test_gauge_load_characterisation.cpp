@@ -258,7 +258,9 @@ TEST_CASE("gauge: a control set up by the code") {
 		TGauge gauge;
 		text += "==== " + Name + "\n";
 		gauge.Init(Submodel != nullptr ? &cab.find(Submodel) : nullptr, Submodelon != nullptr ? &cab.find(Submodelon) : nullptr, Type, 2.f, 0.5f, 0.f, 1.f);
-		text += "at " + test::number(gauge.GetValue()) + "\n" + moved(gauge, cab);
+		// moved first: the kept texts have the value the control ends at
+		auto const movement{moved(gauge, cab)};
+		text += "at " + test::number(gauge.GetValue()) + "\n" + movement;
 	};
 	using enum TGaugeAnimation;
 	set("rotated", "lever", "lever_on", gt_Rotate);
