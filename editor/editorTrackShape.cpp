@@ -604,6 +604,40 @@ void liftLink(editor_track::branch_link &Link, editor_track::branch_end const &F
 	}
 }
 
+segment_data const &endPiece(segment_data const &Path, bool const Atend)
+{
+	if (Path.pieces.empty())
+		return Path;
+	return Atend ? Path.pieces.back() : Path.pieces.front();
+}
+
+// the curvature and the roll the path ends with, as it goes on beyond its end
+std::optional<editor_track::bend> endBend(segment_data const &Path, bool const Atend)
+{
+	editor_track::bend result;
+	auto const sign{Atend ? 1.0 : -1.0};
+	result.roll = Atend ? static_cast<double>(Path.rolls[1]) : -static_cast<double>(Path.rolls[0]);
+	if (false == has_controls(Path))
+	{
+		auto const chord{plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
+		if (glm::length(chord) < 1e-9)
+			return std::nullopt;
+		result.direction = glm::normalize(chord) * sign;
+		return result;
+	}
+	// on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends, R 300.9 at
+	// the end of the diverging track of a switch of R 300
+	bezier const curve{endPiece(Path, Atend)};
+	auto const first{curve.first(Atend ? 1.0 : 0.0)};
+	auto const second{curve.second(Atend ? 1.0 : 0.0)};
+	auto const speed{std::hypot(first.x, first.z)};
+	if (speed < 1e-9)
+		return std::nullopt;
+	result.curvature = sign * (first.x * second.z - first.z * second.x) / (speed * speed * speed);
+	result.direction = {sign * first.x / speed, sign * first.z / speed};
+	return result;
+}
+
 } // namespace
 
 std::optional<double> editor_track::branch_shift(branch_end const &From, glm::dvec2 const &Slide, double const Radius, branch_end const &To, double const Kink)
@@ -699,28 +733,7 @@ std::optional<editor_track::bend> editor_track::bend_at(TTrack const &Neighbour,
 		{
 			if (glm::distance(path.points[atend ? segment_data::point::end : segment_data::point::start], Joint) > 0.05)
 				continue;
-			bend result;
-			auto const sign{atend ? 1.0 : -1.0};
-			result.roll = atend ? static_cast<double>(path.rolls[1]) : -static_cast<double>(path.rolls[0]);
-			if (false == has_controls(path))
-			{
-				auto const chord{plan_of(path.points[segment_data::point::end] - path.points[segment_data::point::start])};
-				if (glm::length(chord) < 1e-9)
-					return std::nullopt;
-				result.direction = glm::normalize(chord) * sign;
-				return result;
-			}
-			// on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends, R 300.9 at
-			// the end of the diverging track of a switch of R 300
-			bezier const curve{path.pieces.empty() ? path : atend ? path.pieces.back() : path.pieces.front()};
-			auto const first{curve.first(atend ? 1.0 : 0.0)};
-			auto const second{curve.second(atend ? 1.0 : 0.0)};
-			auto const speed{std::hypot(first.x, first.z)};
-			if (speed < 1e-9)
-				return std::nullopt;
-			result.curvature = sign * (first.x * second.z - first.z * second.x) / (speed * speed * speed);
-			result.direction = {sign * first.x / speed, sign * first.z / speed};
-			return result;
+			return endBend(path, atend);
 		}
 	return std::nullopt;
 }
