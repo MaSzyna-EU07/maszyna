@@ -4135,92 +4135,121 @@ void editor_mode::nmt_sample_paths(TTrack const &Track, std::map<std::pair<int, 
 	}
 }
 
+namespace
+{
+
+// the way a path leaves its start
+glm::dvec2 laid_direction(segment_data const &Path)
+{
+	auto const control{geometry::plan_of(Path.points[segment_data::point::control1])};
+	auto const chord{geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
+	auto const along{glm::length(control) > 1e-6 ? control : chord};
+	return along / std::max(1e-12, glm::length(along));
+}
+
+bool path_straight(segment_data const &Path)
+{
+	if (std::abs(Path.radius) > 1e-3f)
+		return false;
+	auto const along{laid_direction(Path)};
+	return std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start]))) < 1e-3
+	    && std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::control2]))) < 1e-3;
+}
+
+struct path_circle
+{
+	glm::dvec2 centre{0.0};
+	double radius{0.0};
+	int side{0};
+	double angle{0.0};
+};
+
+std::optional<path_circle> path_arc(segment_data const &Path)
+{
+	auto const radius{std::abs(static_cast<double>(Path.radius))};
+	if (radius < 1e-3 || glm::length(geometry::plan_of(Path.points[segment_data::point::control1])) < 1e-6)
+		return std::nullopt;
+	auto const start{geometry::plan_of(Path.points[segment_data::point::start])};
+	auto const end{geometry::plan_of(Path.points[segment_data::point::end])};
+	auto const along{laid_direction(Path)};
+	auto const side{geometry::cross(along, end - start) > 0.0 ? 1 : -1};
+	path_circle result{start + glm::dvec2{-along.y, along.x} * (side * radius), radius, side, 0.0};
+	if (std::abs(glm::distance(result.centre, end) - radius) > 0.01)
+		return std::nullopt;
+	result.angle = std::abs(geometry::signed_angle(start - result.centre, end - result.centre));
+	return result;
+}
+
+bool laid_alike(TTrack const &A, TTrack const &B)
+{
+	return editor_track::velocity(A) == editor_track::velocity(B) && A.eEnvironment == B.eEnvironment && A.iCategoryFlag == B.iCategoryFlag && A.iDamageFlag == B.iDamageFlag;
+}
+
+// the two paths one after the other as one, both on one straight or one arc; none otherwise
+std::optional<segment_data> merged_path(segment_data const &first, segment_data const &second)
+{
+	auto path{first};
+	path.pieces.clear();
+	if (path_straight(first) && path_straight(second) && std::abs(geometry::cross(laid_direction(first), laid_direction(second))) < 1e-5 && glm::dot(laid_direction(first), laid_direction(second)) > 0.0)
+	{
+		path.points[segment_data::point::control1] = {};
+		path.points[segment_data::point::control2] = {};
+		path.radius = 0.f;
+	}
+	else if (auto const a{path_arc(first)}, b{path_arc(second)};
+	         a && b && a->side == b->side && std::abs(a->radius - b->radius) < 1e-3 * a->radius && glm::distance(a->centre, b->centre) < 0.01 && a->angle + b->angle <= glm::radians(90.0))
+	{
+		auto const pieces{geometry::arc_pieces(first.points[segment_data::point::start], laid_direction(first), 0.0, a->radius, a->angle + b->angle, a->side)};
+		if (pieces.size() != 1)
+			return std::nullopt;
+		path.points[segment_data::point::control1] = pieces.front().points[segment_data::point::control1];
+		path.points[segment_data::point::control2] = pieces.front().points[segment_data::point::control2];
+	}
+	else
+		return std::nullopt;
+	path.points[segment_data::point::end] = second.points[segment_data::point::end];
+	path.rolls[1] = second.rolls[1];
+	return path;
+}
+
+// the track made one with the one after it, when they can be
+bool merge_with_next(TTrack *track, std::unordered_set<TTrack const *> &Laid, editor_track::edit &edit)
+{
+	if (track == nullptr || track->m_editorremoved || false == Laid.contains(track) || track->eType != tt_Normal || track->m_paths.size() != 1)
+		return false;
+	auto *next{track->trNext};
+	if (next == nullptr || next == track || next->m_editorremoved || false == Laid.contains(next) || next->eType != tt_Normal || next->m_paths.size() != 1 || next->trPrev != track || false == laid_alike(*track, *next))
+		return false;
+	auto const &first{track->m_paths.front()};
+	auto const &second{next->m_paths.front()};
+	if (glm::distance(first.points[segment_data::point::end], second.points[segment_data::point::start]) > 1e-3)
+		return false;
+	auto const length{geometry::bezier(first).plan_length() + geometry::bezier(second).plan_length()};
+	if (length > geometry::longest_path)
+		return false;
+	auto const path{merged_path(first, second)};
+	if (false == path.has_value())
+		return false;
+	edit.capture(*track);
+	editor_track::retire(*next);
+	Laid.erase(next);
+	edit.removed.push_back(next);
+	track->m_paths.front() = *path;
+	editor_track::commit({track});
+	return true;
+}
+
+} // namespace
+
 void editor_mode::nmt_merge_laid(std::unordered_set<TTrack const *> &Laid)
 {
-	auto const direction = [](segment_data const &Path) {
-		auto const control{geometry::plan_of(Path.points[segment_data::point::control1])};
-		auto const chord{geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start])};
-		auto const along{glm::length(control) > 1e-6 ? control : chord};
-		return along / std::max(1e-12, glm::length(along));
-	};
-	auto const straight = [&](segment_data const &Path) {
-		if (std::abs(Path.radius) > 1e-3f)
-			return false;
-		auto const along{direction(Path)};
-		return std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::end] - Path.points[segment_data::point::start]))) < 1e-3
-		    && std::abs(geometry::cross(along, geometry::plan_of(Path.points[segment_data::point::control2]))) < 1e-3;
-	};
-	struct circle
-	{
-		glm::dvec2 centre{0.0};
-		double radius{0.0};
-		int side{0};
-		double angle{0.0};
-	};
-	auto const arc = [&](segment_data const &Path) -> std::optional<circle> {
-		auto const radius{std::abs(static_cast<double>(Path.radius))};
-		if (radius < 1e-3 || glm::length(geometry::plan_of(Path.points[segment_data::point::control1])) < 1e-6)
-			return std::nullopt;
-		auto const start{geometry::plan_of(Path.points[segment_data::point::start])};
-		auto const end{geometry::plan_of(Path.points[segment_data::point::end])};
-		auto const along{direction(Path)};
-		auto const side{geometry::cross(along, end - start) > 0.0 ? 1 : -1};
-		circle result{start + glm::dvec2{-along.y, along.x} * (side * radius), radius, side, 0.0};
-		if (std::abs(glm::distance(result.centre, end) - radius) > 0.01)
-			return std::nullopt;
-		result.angle = std::abs(geometry::signed_angle(start - result.centre, end - result.centre));
-		return result;
-	};
-	auto const alike = [](TTrack const &A, TTrack const &B) {
-		return editor_track::velocity(A) == editor_track::velocity(B) && A.eEnvironment == B.eEnvironment && A.iCategoryFlag == B.iCategoryFlag && A.iDamageFlag == B.iDamageFlag;
-	};
 	editor_track::edit edit;
 	for (bool merged{true}; merged;)
 	{
 		merged = false;
 		for (auto *track : simulation::Paths.sequence())
-		{
-			if (track == nullptr || track->m_editorremoved || false == Laid.contains(track) || track->eType != tt_Normal || track->m_paths.size() != 1)
-				continue;
-			auto *next{track->trNext};
-			if (next == nullptr || next == track || next->m_editorremoved || false == Laid.contains(next) || next->eType != tt_Normal || next->m_paths.size() != 1 || next->trPrev != track || false == alike(*track, *next))
-				continue;
-			auto const &first{track->m_paths.front()};
-			auto const &second{next->m_paths.front()};
-			if (glm::distance(first.points[segment_data::point::end], second.points[segment_data::point::start]) > 1e-3)
-				continue;
-			auto const length{geometry::bezier(first).plan_length() + geometry::bezier(second).plan_length()};
-			if (length > geometry::longest_path)
-				continue;
-			auto path{first};
-			path.pieces.clear();
-			if (straight(first) && straight(second) && std::abs(geometry::cross(direction(first), direction(second))) < 1e-5 && glm::dot(direction(first), direction(second)) > 0.0)
-			{
-				path.points[segment_data::point::control1] = {};
-				path.points[segment_data::point::control2] = {};
-				path.radius = 0.f;
-			}
-			else if (auto const a{arc(first)}, b{arc(second)};
-			         a && b && a->side == b->side && std::abs(a->radius - b->radius) < 1e-3 * a->radius && glm::distance(a->centre, b->centre) < 0.01 && a->angle + b->angle <= glm::radians(90.0))
-			{
-				auto const pieces{geometry::arc_pieces(first.points[segment_data::point::start], direction(first), 0.0, a->radius, a->angle + b->angle, a->side)};
-				if (pieces.size() != 1)
-					continue;
-				path.points[segment_data::point::control1] = pieces.front().points[segment_data::point::control1];
-				path.points[segment_data::point::control2] = pieces.front().points[segment_data::point::control2];
-			}
-			else
-				continue;
-			path.points[segment_data::point::end] = second.points[segment_data::point::end];
-			path.rolls[1] = second.rolls[1];
-			edit.capture(*track);
-			editor_track::retire(*next);
-			Laid.erase(next);
-			edit.removed.push_back(next);
-			track->m_paths.front() = path;
-			editor_track::commit({track});
-			merged = true;
-		}
+			if (merge_with_next(track, Laid, edit))
+				merged = true;
 	}
 	if (false == edit.removed.empty())
 		push_track_snapshot(std::move(edit.states), {}, std::move(edit.removed));
