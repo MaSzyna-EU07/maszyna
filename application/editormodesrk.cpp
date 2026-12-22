@@ -701,6 +701,22 @@ int resonator_at(std::vector<station::approach_point> const &Way, double const W
 	return best;
 }
 
+// the block signal standing of the template Like, empty for the one chosen in the Templates of the tool; none without it
+signal_head const *block_like(std::vector<signal_head> const &Heads, std::string const &Like)
+{
+	signal_head const *like{nullptr};
+	for (auto const &head : Heads)
+		if (head.kind == "block" && (Like.empty() ? head.chosen : head.file == Like))
+			like = &head;
+	return like;
+}
+
+// how far the template is from the one alike: of another mount, not its counterpart, with other lights
+int block_apart(signal_head const &head, signal_head const *like, std::string const &counterpart)
+{
+	return like == nullptr ? 0 : (head.mount != like->mount ? 4 : 0) + (head.name != counterpart ? 2 : 0) + (head.lamps != like->lamps ? 1 : 0);
+}
+
 // the template of a block signal of the aspects wanted, Like: the one standing, empty for the one chosen in the Templates of the tool, taken
 // where it has them, else the one of their mount with them, its counterpart by the name first, then of its lights; not the first of
 // a line, whose events tell a station signal; Wrong: of a wrong-track one, standing on the left, its head leaning right where one
@@ -709,10 +725,7 @@ std::string block_template(std::vector<signal_head> const &Heads, std::string co
 {
 	auto const leans = [&Wrong](signal_head const &Head) { return (Head.lean == "right") == Wrong; };
 	auto const any_leans{std::any_of(Heads.begin(), Heads.end(), [&](signal_head const &Head) { return Head.kind == "block" && Head.aspects == Aspects && leans(Head); })};
-	signal_head const *like{nullptr};
-	for (auto const &head : Heads)
-		if (head.kind == "block" && (Like.empty() ? head.chosen : head.file == Like))
-			like = &head;
+	auto const *like{block_like(Heads, Like)};
 	if (like != nullptr && like->aspects == Aspects && (leans(*like) || false == any_leans))
 		return like->file;
 	auto counterpart{like != nullptr ? like->name : std::string{}};
@@ -724,7 +737,7 @@ std::string block_template(std::vector<signal_head> const &Heads, std::string co
 	{
 		if (head.kind != "block" || head.aspects != Aspects || ToLower(head.name).find("pierwszy") != std::string::npos || (any_leans && false == leans(head)))
 			continue;
-		auto const score{std::make_pair(like == nullptr ? 0 : (head.mount != like->mount ? 4 : 0) + (head.name != counterpart ? 2 : 0) + (head.lamps != like->lamps ? 1 : 0), head.file.size())};
+		auto const score{std::make_pair(block_apart(head, like, counterpart), head.file.size())};
 		if (score < rank)
 		{
 			rank = score;
