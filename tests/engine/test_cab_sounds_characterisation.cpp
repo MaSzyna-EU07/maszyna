@@ -298,7 +298,7 @@ class Chance
 	}
 
   private:
-	std::mt19937 m_random{20261222};
+	std::mt19937 m_random{20261222}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 };
 
 // a cab with some of the sounds, and with one of the driver's brake valves

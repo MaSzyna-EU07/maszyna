@@ -320,7 +320,7 @@ TEST_CASE("uart: with a pause between its polls it waits, and looks for the port
 
 TEST_CASE("uart: packets and states at random")
 {
-	std::mt19937 random{20261222};
+	std::mt19937 random{20261222}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	std::string text;
 	for (auto run{test::runs(6, 1500)}; run > 0; --run)
 	{

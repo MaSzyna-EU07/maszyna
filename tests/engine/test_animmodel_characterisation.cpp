@@ -194,7 +194,7 @@ TEST_CASE("model instance: a part without its submodel stays")
 
 TEST_CASE("model instance: parts moved at random")
 {
-	std::mt19937 random{20261222};
+	std::mt19937 random{20261222}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	auto const angle{[&random] { return static_cast<float>(static_cast<int>(random() % 1601) - 800) / 2.f; }};
 	auto const shift{[&random] { return static_cast<float>(static_cast<int>(random() % 401) - 200) / 64.f; }};
 	std::string text;
@@ -271,7 +271,7 @@ TEST_CASE("model instance: the lamps of a frame drawn already stay, and the part
 
 TEST_CASE("model instance: the lamps at random")
 {
-	std::mt19937 random{20261223};
+	std::mt19937 random{20261223}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	std::string text;
 	for (auto run{test::runs(6, 6000)}; run > 0; --run)
 	{

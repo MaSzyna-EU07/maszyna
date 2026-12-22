@@ -86,13 +86,13 @@ std::string tried(Gamepad &Pad, std::vector<std::size_t> const &Modes)
 	return text;
 }
 
-std::string_view picked(std::vector<std::string_view> const &Words, std::mt19937 &Random)
+std::string_view picked(std::vector<std::string_view> const &Words, std::mt19937 &Random) // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 {
 	return Words[Random() % Words.size()];
 }
 
 // a line of the settings put together of words which belong there and of some which don't
-std::string randomLine(std::mt19937 &Random)
+std::string randomLine(std::mt19937 &Random) // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 {
 	static std::vector<std::string_view> const points{"axis0", "axis1", "axis2", "axis3", "axis7", "axis", "button0", "button1", "button2", "button5", "button9", "lever1", "// axis1"};
 	static std::vector<std::string_view> const words{"value", "value_invert", "3state", "mode", "mode0", "mode1", "mode2", "x", "y", "1", "2", "viewturn", "movehorizontal", "movevertical", "mastercontrollerset",
@@ -184,7 +184,7 @@ TEST_CASE("gamepad: pulled out, it keeps the state it had")
 
 TEST_CASE("gamepad: settings put together at random")
 {
-	std::mt19937 random{20261222};
+	std::mt19937 random{20261222}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	std::string text;
 	for (auto run{test::runs(12, 4000)}; run > 0; --run)
 	{

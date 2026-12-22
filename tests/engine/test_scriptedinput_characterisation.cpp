@@ -98,7 +98,7 @@ TEST_CASE("scripted input: commands at random")
 {
 	static std::vector<std::string> const lines{"mouse 1 2",    "leave",       "button right press", "button left release", "wheel 1",   "press ctrl", "release ctrl", "tap ctrl", "press shift",
 	                                            "release shift", "press alt", "release alt",       "tap b",               "tap enter", "press del",  "type xyz",     "tap what", "softcursor 0"};
-	std::mt19937 random{20261222};
+	std::mt19937 random{20261222}; // NOSONAR(cpp:S2245) seeded on purpose, the same draws in every run; nothing secret
 	std::string text;
 	for (auto run{test::runs(3, 3000)}; run > 0; --run)
 	{
