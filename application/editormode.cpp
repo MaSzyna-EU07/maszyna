@@ -4411,7 +4411,7 @@ void editor_mode::follow_signal_plate(std::string const &before)
     if (false == editor_includes::parse_directive(before, file, previous) || previous.size() < 6 || m_include.values.size() < 6)
         return;
     auto const look{signal_plate_style(previous[5])};
-    auto const carried = [look](std::string const &Name) { return Name != "none" && signal_plate_drawn(signal_plate(Name, look)); };
+    auto const carried = [&look](std::string const &Name) { return Name != "none" && signal_plate_drawn(signal_plate(Name, look)); };
     if (previous[0] != m_include.values[0] && m_include.values[5] == previous[5] && carried(m_include.values[0])
      && (previous[5] == signal_plate(previous[0], look) || (false == carried(previous[0]) && signal_plate_drawn(previous[5])) || signal_plate_blank(previous[0], previous[5])))
         m_include.values[5] = signal_plate(m_include.values[0], look);
