@@ -151,7 +151,7 @@ std::vector<world_source::package> build(test::scratch_folder const &folder) {
 	return result.packages;
 }
 
-// the bytes of each file of the package written into the folder, by its name in the folder; the line of the key left out
+// the bytes of each file of the package written into the folder, by its name in the folder
 std::map<std::string, std::string> written(std::string const &folder, world_source::package const &package) {
 	std::filesystem::remove_all(folder);
 	REQUIRE(world_source::write(folder, package).empty());
@@ -161,8 +161,6 @@ std::map<std::string, std::string> written(std::string const &folder, world_sour
 			continue;
 		std::string bytes;
 		REQUIRE(readFile(entry.path().string(), bytes));
-		if (auto const key{bytes.find("\nkey ")}; key != std::string::npos)
-			bytes.erase(key + 1, bytes.find('\n', key + 1) - key);
 		result.emplace(std::filesystem::relative(entry.path(), folder).generic_string(), std::move(bytes));
 	}
 	return result;
@@ -304,12 +302,12 @@ std::string patchAll(std::vector<world_source::package> &packages, EditMaker con
 	return {};
 }
 
-// the packages patched are those a full build of the edited text writes, file for file, byte for byte, the key aside
+// the packages patched are those a full build of the edited text writes, file for file, byte for byte
 void checkSame(test::scratch_folder const &folder, std::vector<world_source::package> const &patched, std::vector<world_source::package> const &full) {
 	REQUIRE(patched.size() == full.size());
 	for (std::size_t index = 0; index < full.size(); ++index) {
 		CHECK(full[index].key != 0);
-		CHECK(patched[index].stands_for == full[index].stands_for);
+		CHECK(world_source::LfLineEnds(patched[index].stands_for) == world_source::LfLineEnds(full[index].stands_for));
 		CHECK(patched[index].stamps == full[index].stamps);
 		CHECK(patched[index].source == full[index].source);
 		auto const left{written(folder.path("patched/" + std::to_string(index)), patched[index])};
@@ -347,8 +345,8 @@ struct Fixture {
 		int changed{0};
 		REQUIRE(patchAll(earlier, edits, folder, changed) == "");
 		CHECK(changed == expectChanged);
-		// a package patched has no key, one left as it was keeps its own
-		CHECK((earlier.front().key == 0) == (expectChanged == 1));
+		// no package holds the key of its run (world_source::KeyFile()), patched or not
+		CHECK(earlier.front().key == 0);
 		checkSame(folder, earlier, build(folder));
 	}
 	// refused with a reason which says so
@@ -370,11 +368,12 @@ TEST_CASE("a package read back from its files is the package written") {
 	auto const read{readBack(folder, packages)};
 	auto const &left{packages.front()};
 	auto const &right{read.front()};
-	CHECK(right.stands_for == left.stands_for);
+	CHECK(right.stands_for == world_source::LfLineEnds(left.stands_for));
 	CHECK(right.files == left.files);
 	CHECK(right.stamps == left.stamps);
 	CHECK(right.source == left.source);
-	CHECK(right.key == left.key);
+	// the key of the run isn't in the package (world_source::KeyFile())
+	CHECK(right.key == 0);
 	CHECK(right.rotation == left.rotation);
 	REQUIRE(right.runs.size() == left.runs.size());
 	for (std::size_t index = 0; index < left.runs.size(); ++index) {
@@ -633,7 +632,6 @@ TEST_CASE("the packages of a scenario patched in their folders after an edit are
 	CHECK(written(folder.path("patchedcopy"), patched) == written(folder.path("fullcopy"), full.front()));
 	world_source::package left;
 	REQUIRE(world_source::ReadPackage(otherfolder, left).empty());
-	CHECK(left.key == other.key);
 	CHECK(written(folder.path("othercopy"), left) == othertext);
 
 	SUBCASE("a refusal writes nothing") {

@@ -35,7 +35,7 @@ Assumptions:
   and needs no change in the SVN.
 
 Out of scope: the formats of models, textures and vehicles. `.eu07` refers to models by name. One thing streaming has to know
-about the models: with EU07M (`docs/eu07m-format.md` on `feat/eu07m-gref`, the drafts #535–#545, which go in instead of #521's
+about the models: with EU07M (`docs/eu07m-format.md`, merged in #596 and the PRs around it, which went in instead of #521's
 E3D1), a model is no longer always one self-contained file. Its `GREF` section can name geometry blocks kept in the store of its
 family, `geometry.ng3p` in the folder of the models, which other models share. Preloading a tile's models therefore includes
 the stores they read (section 11).
@@ -903,7 +903,12 @@ binary package is the source and `.scn` isn't shipped (section 10).
   same tape, so the package is what a compile with no earlier package writes, byte for byte. The log says `World source: "<folder>"
   taken over from the package written before, as it was`. `--build-caches` without the option, and a game load with
   `EU07_WORLD_SOURCE=write`, give every package its key but take none over, so one such run makes all the packages anew. A package
-  written before this change has no key and is made again once. Measured on calkowo_v2 (6 packages, 40 shared segments) and wrzosy
+  written before this change has no key and is made again once. Since 22.12.2026 the key is no longer in the package file but in
+  `logic/<hash of the package's folder>.key` of the folder of the sceneries, beside the shared segments, with the source hash of the
+  package it was written for: it depends on the scenario and the build which wrote the package, and the package's bytes mustn't (the
+  second full migration had two workers write the packages of calkowo_v2 in other orders, and equal tags differed by their `key`;
+  every new build would have changed it in every package of the SVN). A package file of before with a `key` line is still taken over
+  by it. Measured on calkowo_v2 (6 packages, 40 shared segments) and wrzosy
   (2 packages, 28 shared segments). After a model moved, the package that holds it (`v2_budynki`, `eic2620`) is made again and the
   others are taken over, `v2_dekoracje_osob1` too, though it is included after the line `//$c` the editor adds to the scenario. The
   editor, from the save to "made anew", runs in the order before, after, after, before, with 0.2–0.3 cores of other load and no
@@ -1181,8 +1186,10 @@ keeps it. Two stores of the same design would mean two hashes, two loaders and t
   instance's centre and joins identical ones. Parameters that change the geometry (length, texture) give separate prefabs, one per
   set of values.
 - **What EU07M would need:** a store that isn't tied to a vehicle family (it is only "the folder of the models", so that holds), and
-  names for generated models that don't clash with those made by hand. To be settled with the EU07M PRs; until EU07M is merged,
-  `.eu07` doesn't depend on it, as step 2 only counts the repeats.
+  names for generated models that don't clash with those made by hand. EU07M is merged (#596, December 2026), with the store of a
+  folder (`model/eu07m/eu07m_store.*`); what the measurement below settled for the cache of the shapes is its primitive blocks, not
+  generated models (the next paragraph), and the source packages keep the templates as definitions of their text (section 13,
+  "Prefabs in the packages"), from which those blocks are made.
 
 If a store of its own turns out to be needed after all (for instance for geometry in tile space rather than model space), the
 document will say why; nothing found so far needs it.
@@ -1514,7 +1521,8 @@ made:
   includes would leave the rest to their files. The line ends don't count: the tag is of the text with its line ends as `\n`, and
   the text compares with that of the scenario a line end of `\r\n` as one of `\n`, so the 107 scenarios of pctga with `\r\n`
   and the 17 with `\n` share the package of a map they include with the same directives (before, `calkowo_v2_ctl-wegiela` and
-  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` keeps the line ends of the scenario which wrote it first. What the
+  `calkowo_v2_ctl-wegielb` got one each). `stands_for.scm` holds the text with its line ends as `\n` (until 22.12.2026 it kept
+  those of the scenario which wrote it first, so its bytes depended on the order of the scenarios). What the
   package holds of the scenario itself (a template it includes between the maps, with the comments ahead of it) goes into the
   region files with its line ends as `\n`, so that the files are the same whichever of the scenarios wrote them (before, the full
   migration of 21.12.2026 had the second scenario of `calkowo_v2_cementa`/`cementb` and of `ctl-wegiela`/`ctl-wegielb` write 11
@@ -1522,14 +1530,17 @@ made:
   still read; the editor's compile makes them anew once, under the new tag. The editor's patch of a package after a save
   (`world_source_patch`) reads the scenario with its line ends as `\n` too, so it patches the package of a scenario with either.
   The package is apart from the files of the sceneries as the
-  caches are: `stands_for.scm`, the text of the directives it stands for, byte for byte; `package.eu07`, the version, the body, the
+  caches are: `stands_for.scm`, the text of the directives it stands for, with its line ends as `\n`; `package.eu07`, the version, the body, the
   hash of its sources (the files read through the run, and the default settings of the load, below) and the list of
   its region files; and `logic/<region>.scm`, one file per region of level 10 and one for the statements of the whole package. Each
   run of statements in a region file starts with a comment line `//$x <n>`, its place in the order of the package, so a whole load
   reads them in the order of the files; a load by regions follows #676. No other tool writes `//$x` (`//$r` is taken by the
   editor's switch store, Rainsted and the starters). A run whose copied text has a line starting with `//$x`, a comment of the map
   that looks like a mark, gets no package, and the log says so, as the reader would take that line for the start of a run.
-- **Reading it.** With `world.source` in `eu07.ini` (off by default) the scenario file is read as always, and at each of its
+- **Reading it.** With `world.source` in `eu07.ini` (off by default), and with `world.source.read` (on by default, 21.12.2026) for a
+  scenario one of whose include directives opens a file with a package it can read, current or standing alone
+(`world_source::IncludesPackages()`; not with `EU07_WORLD_SOURCE=write`, whose load records the packages anew), the scenario
+  file is read as always, and at each of its
   include directives the parser looks for the package of the file it includes. When the text from the directive on is the text the
   package stands for and the package is current, the package is read in place of those directives, which are passed over with
   their lines counted, so the lines of the scenario stay as they were. Otherwise the includes are read from their files. A run read
@@ -1596,8 +1607,8 @@ holds what the text form holds, so the parser gets the same text from it, byte f
   of 1 MiB of the fields, each frame with its checksum. Integers are little-endian, floats are written by their bits, a text is its
   length (uint64) and its bytes; everything is written byte by byte, never as a struct.
 - **The package file** holds the fields of the lines of the text form in their order: the body (0, the plane), the source hash, the
-  count of the runs, the rotation (3 × float32), a flag and the origin (3 × float64), a flag and the scale (3 × float32), the key, the
-  text it stands for, the files, the files of the map (`layer`), the regions (a flag of the surroundings and the region, uint64) and
+  count of the runs, the rotation (3 × float32), a flag and the origin (3 × float64), a flag and the scale (3 × float32), the key (0 since
+  22.12.2026: it is kept apart), the text it stands for (with its line ends as `\n`), the files, the files of the map (`layer`), the regions (a flag of the surroundings and the region, uint64) and
   the stamps (the size, the time and the hash of the text, 3 × uint64).
 - **A file of a region** holds the flag of the surroundings, the region and its runs, each with its number in the order of the
   package, the file of the map it was read from and its text. The text of a run is what follows its `//$x` line in the text form,
@@ -1607,8 +1618,9 @@ holds what the text form holds, so the parser gets the same text from it, byte f
   by the size of the fields, so the threads that pack a large file in slices don't change its bytes. An update of `ref/zstd` may pack
   the same fields into other bytes, which are read as before. The stamps hold the times of the files, as in the text form.
 - **Versions.** A reader reads every version up to its own, the text of versions 3 and 4 included, and refuses a newer one with the
-  log line `Bad world source: the package file of "<folder>" can't be read: of the version 6, newer than this build reads (5)`;
-  nothing is made again from text. A layout of records per object type (section 7) can come as a later version.
+  log line `Bad world source: the package file of "<folder>" can't be read: of the version 7, newer than this build reads (6)`;
+  nothing is made again from text. Version 6 adds the instance records of the templates ("Prefabs in the packages" below); a layout
+  of records per object type (section 7) can come as a later version.
 
 Check: unit tests (`test_world_source_binary.cpp`, `test_world_source.cpp`, `test_world_source_patch.cpp`): the fields
 little-endian whatever the machine; a package of a scenario with the editor's marks, a template with parameters, a model of the
@@ -1709,6 +1721,84 @@ the stored files no index lists are those pruned, whatever the case of their nam
 whose files no index holds, keeps them all.
 The editor self-test on a copy of a migrated scenery in a test game, and the physics logs of the export against the packages:
 see the PR of step 5.
+
+**Prefabs in the packages** (version 6 of the package, step 4 of E3, 21.12.2026). As the migration goes on, the prefabs take the
+place of the include directives of the templates in the packages: a template use in a run is an instance record, and the template
+is kept once, as a definition, in the store of the prefabs. The compiler writes them where it writes a package in the binary form
+(`world.binary.standalone`, as for version 5: a `--build-caches` load); they are read with `world.source` and
+`world.binary.standalone`; without the switches nothing changes, and a package without a template use is of version 5, byte for
+byte as before. `world/worldsourceprefab.h`.
+
+- **The instance record.** In a region file of version 6 a run is its number, its file of the map and its pieces, each text as it is
+  or a record of a directive `include <template> <parameters> end` at the level of the statements:
+
+  | Field | Type |
+  | --- | --- |
+  | definition | uint64, the name of its definition: the FNV-1a hash of the bytes of the template, then of the names of the definitions it includes, in their order |
+  | template | text, as the directive names it |
+  | parameters | uint32 count, then each a text, as written |
+  | marks | text: the editor's lines (`//$`) right ahead of the directive, with their line ends |
+  | flags | uint8: 1 what separates the words (white space, `;`) isn't one space each (then a text for each gap), 2 a template of the traction (`tr/`, `tra/`) |
+
+  The layer of a record is that of its run (the file of the map). It has no transformation: where it stands is what the text ahead
+  of it in its run and the package file say, as for the text. A record gives back its marks and its directive byte for byte;
+  the writer keeps a directive as text where it doesn't. The package file of a package with records is of version 6 too, with the
+  fields of version 5, so a build that reads up to 5 refuses the package as a whole.
+- **The definition.** `scenery/source/prefabs/<name>.eu07`, a file of the binary form of the kind `ESPF` (version 6): the places of
+  its parameters (the offset and the number of each `(pN)`, and the highest
+  number), its statements (their kind, geometry, logic, a transformation or an include, with the keyword or type of the node and its
+  name as the template builds it from the parameters), the templates it includes with their definitions, whether its last `rotate`
+  isn't `0 0 0`, and its bytes. It doesn't hold the name of a template: the records give it. Read, it is checked against its name,
+  the hash of its bytes and of the names of the definitions it includes, so a template including another which changed is another
+  definition too. A compile makes the definition of a template once, for all the packages it writes, and a save of the editor keeps
+  the one the records it read name, whether the template is there or not; a template that can't be read where it is to be made
+  gives an error in the log and its directives stay text. Where the records of the packages a load reads name more than one
+  definition of a template (written by compiles of different templates), the first one read is used for all of them and the log
+  says so, once for the template; a compile of the whole scenery makes them agree.
+- **Reading.** The reader of a region file of version 6 makes the text of each run of its pieces (the same text as version 5, so the
+  parser, the editor's patch, the editor of #1027 and "Export to `.scn`", which writes the include directive back with its
+  parameters, work on it as before) and notes the definition of each record. Where the file of a template isn't there, the parser
+  reads it from the definition a record named (`cParser::ReadStoredFiles()`, ahead of the stored file), and the templates a
+  definition includes from theirs. "Export to `.scn`" writes a template read from its definition as its text, as it does a stored
+  file. The parameters are put in as they are today: the expansion happens at load, through the same
+  parser, so the scene is the one of the text by construction. A file that is there wins, as it may have been edited since.
+- **What stays a directive, and the edge cases.** A random set (`include [ … ]`, `deserialize_random_set`) stays text; the parser
+  allows those in cab files only, and pctga has none. A file named by a parameter or with `$` stays text (there is no `$optional`
+  include in the parser or in pctga). A template that can't be read (a missing file, which today gives an error and nothing) stays
+  text and gives the same error. A directive with a comment or a quote among its words stays text. A template that includes another
+  by a name with a parameter in it, one including itself, or nested more than 16 deep has no definition, and its uses stay text.
+  The templates of the traction are records marked as such; with `loadtraction` off the parser leaves them out as it leaves out
+  the directive. A template which doesn't reset its `rotate` is a record like any other: the parser reads the same text, so the
+  rotation carries over to the next nodes as it does today, and the definition says so. A template including another is a record,
+  its definition naming the other's. Parameters which change the geometry need nothing: the template is expanded at load with the
+  values of each record. An include inside a statement isn't a record, and what the scan of the statements doesn't know (a keyword
+  it doesn't have) ends its records in that run; both only keep text, the load is the same.
+- **The census.** The compile logs `World source: the prefabs: <n> instance records of <n> templates, <n> sets of the values of their
+  parameters` and, for each reason, the directives kept as text.
+- **Deterministic.** The fields are written byte by byte, as in version 5; the same package gives the same bytes, and a unit test
+  pins the hash of the fields of a region file of version 6, so the same on Windows and Linux.
+- **The geometry, and EU07M.** The definitions keep the text of the templates: the scene is made of it by the loader, and the
+  parameters change the geometry of many templates (`tree.inc` writes its size into its vertices). The geometry of the prefabs goes
+  into EU07M primitive blocks where the doc measured it pays, the table `PFAB` of the cache of the shapes (section 11, "Prefabs in
+  the cache of the shapes"), made of the scene at load; not into generated EU07M models in a `geometry.ng3p`, which the
+  measurement of December 2026 found not to pay. What is left for later: the logic of a template made once at load from its
+  definition rather than parsed per instance (the statements of the definition are the place for it), and a record moved by the
+  editor without its text.
+
+Check: unit tests (`test_world_source_prefab.cpp`, `test_world_source.cpp`): the directives of a run become records which give the
+text back byte for byte, with the marks, other white space, the traction, and the refusals (a random set, a comment in a directive,
+a template not there, an include inside a statement); a record and a definition read back as written and a definition only by its
+own name, which changes with the definition it includes; a template a record names is read from its definition, its nested template
+too, the first of two definitions named for one template; a definition is made once for a compile; a package of
+a scenario with templates (marks, nested, a rotation not reset, the traction) written with the definitions is of version 6, the same
+bytes twice, the same runs and text as version 5, and with the files of the maps and all the templates gone loads to the same
+scenery from the definitions; without them it doesn't; the editor opens such a scenery with the templates gone, saves a region with
+its records and the definitions they named, both the editor and the game read it as edited, and "Export to `.scn`" writes a template
+from its definition; a newer version is refused. On the data (pctga, 22.12.2026): calkowo_wycieczka, linia61_pospieszny1
+and stary_jawor_eszelon, 198,080 records of 336, 460 and 290 templates (8 directives stay text: their templates aren't in the data), with
+the files of the maps the packages hold, the templates and the stored files of the templates with a definition gone, load from
+the packages with the physics logs and the black box of a 30 s test run the same as from the files. The stored file of a template
+stays beside its definition (the compile writes every file read as a file), for the uses of it that stay text.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its

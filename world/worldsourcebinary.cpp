@@ -96,7 +96,7 @@ bool IsBinary(std::string_view const bytes) {
 	return bytes.size() >= 4 && get(bytes, 0, 4) == file_magic;
 }
 
-std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &parts) {
+std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &parts, std::uint32_t const fileVersion) {
 	std::vector<std::size_t> starts;
 	std::size_t total{0};
 	for (auto const part : parts) {
@@ -106,7 +106,7 @@ std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &
 	std::string bytes;
 	put(bytes, file_magic, 4);
 	put(bytes, type, 4);
-	put(bytes, version, 4);
+	put(bytes, fileVersion, 4);
 	put(bytes, 0, 4);
 	put(bytes, total, 8);
 	auto const frames{(total + frame_size - 1) / frame_size};
@@ -139,13 +139,18 @@ std::string Pack(std::uint32_t const type, std::vector<std::string_view> const &
 	return bytes;
 }
 
-std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::string &fields) {
+std::string Unpack(std::string_view const bytes, std::uint32_t const type, std::string &fields, std::uint32_t *const fileVersion) {
 	if (bytes.size() < header_size || false == IsBinary(bytes))
 		return "not a file of the binary form";
 	if (get(bytes, 4, 4) != type)
 		return "a file of another kind";
-	if (auto const found{get(bytes, 8, 4)}; found != version)
-		return found > version ? std::format("of the version {}, newer than this build reads ({})", found, version) : std::format("of an unknown version {}", found);
+	auto const found{get(bytes, 8, 4)};
+	if (found > version)
+		return std::format("of the version {}, newer than this build reads ({})", found, version);
+	if (found < first_version)
+		return std::format("of an unknown version {}", found);
+	if (fileVersion != nullptr)
+		*fileVersion = static_cast<std::uint32_t>(found);
 	auto const size{get(bytes, 16, 8)};
 	auto const packed{bytes.substr(header_size)};
 	// no more than the frames can hold: a broken size isn't a reason to allocate it

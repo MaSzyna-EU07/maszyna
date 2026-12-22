@@ -12915,10 +12915,10 @@ catenary_file_text( scene_file const &File, std::size_t &Count ) {
 }
 
 // plik zapisany we wczytywanych (world source), gdy na dysku jest tylko on; pusty - zapis zwykły
-// only where the game reads the stored files (world.source and world.binary.standalone)
+// only where the editor reads the stored files (world.source and world.binary.standalone, or world.source.read)
 std::string
 stored_only_file( std::string const &Path ) {
-    if( false == Global.world_source || false == Global.world_binary_standalone ) { return {}; }
+    if( false == ( Global.world_source && Global.world_binary_standalone ) && false == Global.world_source_read ) { return {}; }
     auto stored { world_source::StoredFileName( Global.asCurrentSceneryPath, Path ) };
     if( stored.empty() ) { return {}; }
     std::error_code error;

@@ -165,8 +165,13 @@ std::string PackageFolder(std::string const &sceneryFolder, package const &heade
 // the folders there are of the packages of the maps whose first include opens the file: those named by PackageFolder(), in the order
 // of their names, then the one named by folder_name(), as packages were named before
 std::vector<std::string> PackageFolders(std::string const &sceneryFolder, std::string const &file);
+// the file of the key of the run of the package in the folder (package::key), kept beside the shared segments of the logic in the folder
+// logic/ of the sceneries rather than in the package: the key depends on the scenario and the build which made the package, the
+// package's bytes don't. WriteKey() writes it with the source hash of the package, which it holds for that package only
+std::string KeyFile(std::string const &sceneryFolder, std::string const &packageFolder);
+bool WriteKey(std::string const &File, package const &Package);
 // the headers of the packages written before of the maps whose first include opens the file, each in the folder of its name
-// (PackageFolder()), which split() can take over (earlier_package())
+// (PackageFolder()), which split() can take over (earlier_package()), with their keys kept (KeyFile())
 std::vector<package> EarlierPackages(std::string const &sceneryFolder, std::string const &file, world_logic_cache::load_settings const &settings);
 // the file of a region in the folder of the package; region 0 is the file of the statements of the whole package. .scm in the text
 // form, .eu07 in the binary one
@@ -222,6 +227,11 @@ std::string StoredFileName(std::string const &sceneryFolder, std::string const &
 std::string StoreFile(std::string const &path, std::string_view name, std::string_view bytes, write_counts &counts);
 // the bytes of the file its stored file (Path) holds; false if there's none, or it can't be read
 bool ReadStoredFile(std::string const &path, std::string &bytes);
+// writes the bytes of a file of the binary form (packed already) into the file of the path, unless it holds them already; counted into
+// Counts. returns the empty string on success, the reason of the failure otherwise
+std::string StorePacked(std::string const &path, std::string_view packed, write_counts &counts);
+// the bytes of the file; false if it can't be read
+bool ReadBytes(std::string const &path, std::string &bytes);
 
 // the text of the runs of one region (or of one tile of the surroundings), as its file holds them, and the runs back from such
 // texts, in their order
@@ -243,5 +253,11 @@ world_logic_cache::load_settings MapSettings();
 // their only source, read in place of them whatever its stamps (substitute()), and the compiler doesn't write it anew from a load
 // without them
 bool Standalone(package const &header);
+
+// whether one of the include directives of the scenario (its text, not that of the files it includes) opens a file of the folder of
+// the sceneries with a package (PackageFolders()) which can be read there: it stands for a part of the text of the scenario, and it is
+// current or its map files are gone (Standalone()). such a scenario is read from its packages with world.source.read; the memo of the
+// stamps (world_logic_cache::use_stamp_memo()) is to be set first
+bool IncludesPackages(std::string const &sceneryFolder, std::string const &scenarioText);
 
 } // namespace world_source
