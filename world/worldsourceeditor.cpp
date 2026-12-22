@@ -474,12 +474,15 @@ void MapStore::NoteStored(std::string const &name) {
 std::string MapStore::Export(std::filesystem::path const &scenario, std::filesystem::path const &target, std::size_t &files) const {
 	files = 0;
 	std::string bytes;
-	{
-		std::ifstream input{FileOnDisk(m_sceneryFolder + scenario.generic_string()), std::ios_base::binary};
+	// the scenario file, or its stored scenario where it isn't there (world_source::StoreScenario())
+	auto const name{m_sceneryFolder + scenario.generic_string()};
+	if (std::ifstream input{FileOnDisk(name), std::ios_base::binary}; input.is_open()) {
 		bytes.assign(std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{});
-		if (false == input.is_open() || input.bad())
+		if (input.bad())
 			return std::format(R"(the scenario file "{}" can't be read)", scenario.generic_string());
 	}
+	else if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, name)), bytes))
+		return std::format(R"(the scenario file "{}" can't be read)", scenario.generic_string());
 	if (auto const failure{writeText(target / scenario, bytes)}; false == failure.empty())
 		return failure;
 	++files;

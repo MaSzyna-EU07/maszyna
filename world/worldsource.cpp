@@ -1586,22 +1586,119 @@ bool ReadBytes(std::string const &path, std::string &bytes) {
 	return read_file(std::filesystem::path{path}, bytes);
 }
 
+namespace {
+
+// the parts of a stored scenario: a text, or the folder of a package whose text goes there
+enum class stored_part : std::uint8_t { text, package };
+
+// a place where the scenario has the text a package stands for: where, how long, and which of the runs
+struct placed_run {
+	std::size_t at{0};
+	std::size_t length{0};
+	std::size_t run{0};
+};
+
+// the places of the texts in the scenario, one after another: where two begin at once the longer, and none inside the one before
+std::vector<placed_run> place_runs(std::string_view const Text, std::vector<std::string> const &Texts) {
+	std::vector<placed_run> found;
+	for (std::size_t index = 0; index < Texts.size(); ++index) {
+		auto const &text{Texts[index]};
+		if (text.empty())
+			continue;
+		for (auto at{Text.find(text)}; at != std::string_view::npos; at = Text.find(text, at + 1))
+			found.push_back({at, text.size(), index});
+	}
+	std::ranges::sort(found, [](placed_run const &Left, placed_run const &Right) { return Left.at != Right.at ? Left.at < Right.at : Left.length > Right.length; });
+	std::vector<placed_run> placed;
+	std::size_t end{0};
+	for (auto const &run : found) {
+		if (run.at < end)
+			continue;
+		placed.push_back(run);
+		end = run.at + run.length;
+	}
+	return placed;
+}
+
+// the bytes of a stored file of a file
+std::string stored_file_text(std::string_view const Fields, std::string &Content) {
+	world_source_binary::FieldReader reader{Fields};
+	static_cast<void>(reader.Text());
+	Content.assign(reader.Text());
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+// the text of a stored scenario (Path: its stored file on the disk), the runs put back from the packages in the folder of the sceneries
+// the stored file is in
+std::string stored_scenario_text(std::string const &Path, std::string_view const Fields, std::string &Content) {
+	world_source_binary::FieldReader reader{Fields};
+	auto const name{reader.Text()};
+	auto path{Path};
+	std::ranges::replace(path, '\\', '/');
+	auto const where{std::format("source/files/{}{}", name, binary_extension)};
+	if (reader.Failed() || false == path.ends_with(where))
+		return "it isn't where its name puts it";
+	auto const folder{Path.substr(0, Path.size() - where.size())};
+	auto const count{reader.U64()};
+	for (std::uint64_t index = 0; index < count && false == reader.Failed(); ++index) {
+		auto const kind{static_cast<stored_part>(reader.U8())};
+		auto const value{reader.Text()};
+		if (kind == stored_part::text) {
+			Content.append(value);
+			continue;
+		}
+		if (package header; kind == stored_part::package && read_header(folder + std::string{value}, header)) {
+			Content += LfLineEnds(header.stands_for);
+			continue;
+		}
+		return std::format(R"(its package "{}" can't be read)", value);
+	}
+	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
+}
+
+} // namespace
+
+std::string StoreScenario(std::string const &path, std::string_view const name, std::string_view const bytes, std::vector<stored_run> const &runs, write_counts &counts) {
+	auto const text{LfLineEnds(bytes)};
+	std::vector<std::string> texts;
+	for (auto const &run : runs)
+		texts.push_back(LfLineEnds(run.standsFor));
+	world_source_binary::FieldWriter fields;
+	fields.Text(name);
+	auto const placed{place_runs(text, texts)};
+	fields.U64(placed.size() * 2 + 1);
+	std::size_t from{0};
+	for (auto const &run : placed) {
+		fields.U8(static_cast<std::uint8_t>(stored_part::text));
+		fields.Text(std::string_view{text}.substr(from, run.at - from));
+		fields.U8(static_cast<std::uint8_t>(stored_part::package));
+		fields.Text(runs[run.run].folder);
+		from = run.at + run.length;
+	}
+	fields.U8(static_cast<std::uint8_t>(stored_part::text));
+	fields.Text(std::string_view{text}.substr(from));
+	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {fields.Bytes()})};
+	if (packed.empty())
+		return std::format("the scenario \"{}\" can't be packed", path);
+	return StorePacked(path, packed, counts);
+}
+
 bool ReadStoredFile(std::string const &path, std::string &bytes) {
 	std::string packed;
 	if (false == read_file(std::filesystem::path{path}, packed))
 		return false;
 	std::string fields;
+	std::string content;
 	auto failure{world_source_binary::Unpack(packed, world_source_binary::file_type, fields)};
-	world_source_binary::FieldReader reader{fields};
-	static_cast<void>(reader.Text());
-	auto const content{reader.Text()};
-	if (failure.empty() && false == reader.Done())
-		failure = "its fields are broken";
+	if (failure.empty())
+		failure = stored_file_text(fields, content);
+	else if (world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields).empty())
+		failure = stored_scenario_text(path, fields, content);
 	if (false == failure.empty()) {
 		ErrorLog(std::format(R"(Bad world source: the stored file "{}" can't be read: {})", path, failure));
 		return false;
 	}
-	bytes.assign(content);
+	bytes = std::move(content);
 	return true;
 }
 

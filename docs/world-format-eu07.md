@@ -1636,7 +1636,7 @@ file beside the packages: `scenery/source/files/<file>.eu07`, the file named as 
 are, line ends included. One stored file stands for the file for every scenario which reads it, so the templates many sceneries use
 are kept once. With the same switches the parser reads a file of the scenery that isn't on the disk from its stored file
 (`cParser::ReadStoredFiles()`); a file that is there wins, as it may have been edited since. So a scenery loads with nothing of its
-text but the scenario file, which stays text (step 3).
+text but the scenario file, and that is stored as well since 22.12.2026 (the stored scenario, below).
 
 - **Which files.** The split notes, for each include of the tape, whether its file is copied into a package (its statements held) or
   read as a file: a template, a file given parameters or opened by another template, an include inside a statement, the include of
@@ -1796,6 +1796,35 @@ and stary_jawor_eszelon, 198,080 records of 336, 460 and 290 templates (8 direct
 the files of the maps the packages hold, the templates and the stored files of the templates with a definition gone, load from
 the packages with the physics logs and the black box of a 30 s test run the same as from the files. The stored file of a template
 stays beside its definition (the compile writes every file read as a file), for the uses of it that stay text.
+
+**The stored scenario** (22.12.2026). With the maps in the packages and the files read as files stored, the scenario file is the
+last text a scenery needs. With `world.source` and `world.binary.standalone` the compiler stores it too, so that the scenario loads
+with no text at all and the SVN needn't hold its text (stage E3, the target of section 10): `scenery/source/files/<scenario>.eu07`
+(`source/files/td.scn.eu07`), a file of the binary form of the kind `ESSC` (`world_source::StoreScenario()`): the name of the
+scenario, then its parts one after another, each a byte of its kind and a text: a text of the scenario as it is (its line ends `\n`),
+or the folder of a package relative to the folder of the sceneries, which stands where the scenario has the text that package stands
+for. The places are those of the texts of the packages the compile wrote or took over, found in the scenario, the earlier and the
+longer first; so the text of a map is in its package only, and what the scenario has itself (its marks, `config`, `atmo`, `time`,
+the trainsets, `FirstInit`, its own tracks, signals, events and cells, the include directives of the templates) is in the stored
+scenario, packed as the packages are.
+
+- **Read** as a stored file is (`world_source::ReadStoredFile()`): the parts joined, each package giving the text it stands for, so
+  the parser gets the text of the scenario file with its line ends `\n` and its lines where they were, and the packages stand for it
+  as they did. A package of it that is gone, or broken, leaves the scenario unread, with the reason in the log.
+- **Loaded** when the scenario file isn't there and its stored scenario is: then the scenario is read from the world source,
+  whatever `world.source` says, the packages whose map files aren't there as their source (as with `world.binary.standalone`) and the
+  other files that aren't there from their stored files. A scenario file that is there wins, as the stored files do, so nothing
+  changes for the sceneries as they are; such a scenario is new, and a release before this one doesn't read it.
+- **The built-in launcher** lists such a scenario (`launcher/scenery_scanner.cpp`, from `source/files/*.scn.eu07` whose scenario
+  isn't there) with its trainsets and marks read from that text, and starts it as any other; its choice of a trainset goes by the
+  line of the scenario (`trainset_overrides`), and the lines are those of the file.
+- **A starter** which writes a copy of the scenario with its choices (StarterNG: `$<scenario>`, the trainsets, the weather and the
+  time rewritten) gets the text from `eu07 -scenario-text <scenery folder> <scenario> <file>`, which writes the text of the scenario
+  file, or of its stored scenario where the file isn't there, and then writes its copy from it as it does now. The copy is a text
+  scenario file, read as one; where the scenario it was made of is stored only, the copy is read from the world source as that
+  scenario is, so the packages stand for its includes and the files that aren't there are read from their stored files. The index of the scenario still gives a starter the trainsets and the statements it shows without that text.
+- **The editor** opens such a scenario as one whose maps the packages hold (`world_source_editor::MapStore`), and "Export to .scn"
+  writes the text of the stored scenario as the scenario file.
 
 **The index of a scenario** (point (c) of section 10). The built-in launcher reads the trainsets of the scenario file only, which
 stays text until step 3, but StarterNG puts each file the scenario includes after `FirstInit` that holds trainsets in place of its
