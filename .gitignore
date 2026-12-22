@@ -44,12 +44,8 @@ __pycache__/
 *.stackdump
 build-*/
 
-# Multiplayer server runtime & user assets
+# Multiplayer server runtime & certs
 server/node_modules/
 server/data/*.json
 server/data/*.tmp
 server/certs/
-server/scenery/*
-!server/scenery/.gitkeep
-server/dynamic/*
-!server/dynamic/.gitkeep

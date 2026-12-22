@@ -9,7 +9,6 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "utilities/parser.h"
-#include "network/mp_asset_cache.h"
 #include "utilities/Logs.h"
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
@@ -188,15 +187,6 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 		{
 			// not on the disk: the file the store keeps of it, if it keeps one
 			mFailBit = false == stored(Path + Stream, mBuffer);
-		}
-		if (true == mFailBit && Global.multiplayer.enabled)
-		{
-			// nor in the store: the file the server or another player of the session sent, or sends now
-			if (auto cached{network::mp_asset_cache::instance().fetch_or_get(name.generic_string())}; cached.has_value())
-			{
-				mBuffer = std::move(*cached);
-				mFailBit = false;
-			}
 		}
 		if (false == mFailBit && load_cache::enabled())
 		{

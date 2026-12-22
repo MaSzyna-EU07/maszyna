@@ -4,13 +4,24 @@ import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { normalizeSceneryName } from './rooms.js';
 import { validateClientMessage } from './protocol.js';
-import { readServerAsset } from './assets.js';
 
 const MAX_AUTH_ATTEMPTS_PER_MIN = 10;
+const MAX_ACCOUNT_FAILS_PER_MIN = 5;
+const MAX_UNAUTH_CONNECTIONS = 64;
 const MAX_MESSAGES_PER_SEC = 80;
-const ASSET_CHUNK_BYTES = 192 * 1024;
+const TYPE_RATE_LIMITS = new Map([
+  ['state', 30],
+  ['chat', 5],
+  ['consist', 2],
+  ['radio_call', 5],
+  ['radio_stop', 5],
+  ['radio_msg', 5],
+  ['dispatcher_event', 20],
+  ['dispatcher_light', 20],
+  ['track_map_chunk', 60],
+]);
 
-export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, accounts, rooms }) {
+export function createWsServer({ port, host = '127.0.0.1', tlsOptions = null, accounts, rooms }) {
   const httpServer = tlsOptions
     ? https.createServer(tlsOptions, (_req, res) => {
         res.writeHead(426, { 'Content-Type': 'text/plain' });
@@ -26,40 +37,34 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
     maxPayload: 512 * 1024,
   });
 
-  const authAttempts = new Map(); // ip -> { count, resetAt }
-  const pendingAssetRelays = new Map(); // requestId -> { requesterId, expiresAt }
+  const authAttempts = new Map();
+  const accountFails = new Map();
+  let unauthConnections = 0;
 
-  function checkAuthRateLimit(ip) {
+  function checkRateBucket(map, key, limit) {
     const now = Date.now();
-    let entry = authAttempts.get(ip);
+    let entry = map.get(key);
     if (!entry || now > entry.resetAt) {
       entry = { count: 0, resetAt: now + 60000 };
-      authAttempts.set(ip, entry);
+      map.set(key, entry);
     }
     entry.count++;
-    if (authAttempts.size > 5000) {
-      for (const [k, v] of authAttempts.entries()) {
-        if (now > v.resetAt) authAttempts.delete(k);
+    if (map.size > 5000) {
+      for (const [k, v] of map.entries()) {
+        if (now > v.resetAt) map.delete(k);
       }
     }
-    return entry.count <= MAX_AUTH_ATTEMPTS_PER_MIN;
+    return entry.count <= limit;
   }
 
-  function sendChunksToWs(ws, virtualPath, buf) {
-    const total = Math.max(1, Math.ceil(buf.length / ASSET_CHUNK_BYTES));
-    for (let i = 0; i < total; i++) {
-      if (ws.readyState !== 1) break;
-      const slice = buf.subarray(i * ASSET_CHUNK_BYTES, (i + 1) * ASSET_CHUNK_BYTES);
-      ws.send(
-        JSON.stringify({
-          type: 'asset_chunk',
-          path: virtualPath,
-          chunk: i,
-          total,
-          data: slice.toString('base64'),
-        })
-      );
+  function isAccountLocked(loginKey) {
+    const entry = accountFails.get(loginKey);
+    if (!entry) return false;
+    if (Date.now() > entry.resetAt) {
+      accountFails.delete(loginKey);
+      return false;
     }
+    return entry.count >= MAX_ACCOUNT_FAILS_PER_MIN;
   }
 
   const heartbeatInterval = setInterval(() => {
@@ -78,6 +83,19 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
   });
 
   wss.on('connection', (ws, req) => {
+    if (unauthConnections >= MAX_UNAUTH_CONNECTIONS) {
+      ws.close(4008, 'Too many pending connections');
+      return;
+    }
+    unauthConnections++;
+    let countedAsUnauth = true;
+    const decUnauth = () => {
+      if (countedAsUnauth) {
+        countedAsUnauth = false;
+        unauthConnections = Math.max(0, unauthConnections - 1);
+      }
+    };
+
     ws.isAlive = true;
     ws.on('pong', () => {
       ws.isAlive = true;
@@ -85,8 +103,11 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
 
     const remoteIp = req.socket?.remoteAddress || 'unknown';
     let session = null;
+    let authInProgress = false;
     let msgWindowStart = Date.now();
     let msgCount = 0;
+    const typeCounts = new Map();
+    let pendingTrackChunks = null;
 
     const authTimeout = setTimeout(() => {
       if (!session) {
@@ -107,6 +128,7 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
         if (now - msgWindowStart >= 1000) {
           msgWindowStart = now;
           msgCount = 0;
+          typeCounts.clear();
         }
         msgCount++;
         if (msgCount > MAX_MESSAGES_PER_SEC) {
@@ -116,6 +138,15 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
 
         const msg = validateClientMessage(raw);
         if (!msg) return;
+
+        const typeLimit = TYPE_RATE_LIMITS.get(msg.type);
+        if (typeLimit !== undefined) {
+          const nextTypeCount = (typeCounts.get(msg.type) ?? 0) + 1;
+          typeCounts.set(msg.type, nextTypeCount);
+          if (nextTypeCount > typeLimit) {
+            return;
+          }
+        }
 
         if (msg.type === 'ping') {
           if (ws.readyState === 1) {
@@ -130,10 +161,23 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
             ws.close(4001, 'Unauthorized');
             return;
           }
+          if (authInProgress) {
+            ws.send(JSON.stringify({ type: 'auth_error', reason: 'Logowanie w toku.' }));
+            ws.close(4001, 'Duplicate auth');
+            return;
+          }
+          authInProgress = true;
 
-          if (!checkAuthRateLimit(remoteIp)) {
+          if (!checkRateBucket(authAttempts, remoteIp, MAX_AUTH_ATTEMPTS_PER_MIN)) {
             ws.send(JSON.stringify({ type: 'auth_error', reason: 'Zbyt wiele prób logowania. Spróbuj za minutę.' }));
             ws.close(4001, 'Rate limited');
+            return;
+          }
+
+          const loginKey = msg.login.toLowerCase();
+          if (isAccountLocked(loginKey)) {
+            ws.send(JSON.stringify({ type: 'auth_error', reason: 'Konto tymczasowo zablokowane po błędnych próbach.' }));
+            ws.close(4001, 'Account rate limited');
             return;
           }
 
@@ -144,9 +188,9 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
             return;
           }
 
-          const capacity = rooms.canJoin(scenery);
-          if (!capacity.ok) {
-            ws.send(JSON.stringify({ type: 'auth_error', reason: capacity.reason }));
+          const capacityBefore = rooms.canJoin(scenery);
+          if (!capacityBefore.ok) {
+            ws.send(JSON.stringify({ type: 'auth_error', reason: capacityBefore.reason }));
             ws.close(4002, 'Room limit reached');
             return;
           }
@@ -154,12 +198,22 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
           const verified = await accounts.verify(msg.login, msg.password);
           if (ws.readyState !== 1) return;
           if (!verified) {
+            checkRateBucket(accountFails, loginKey, MAX_ACCOUNT_FAILS_PER_MIN);
             ws.send(JSON.stringify({ type: 'auth_error', reason: 'Nieprawidłowy login lub hasło.' }));
             ws.close(4001, 'Invalid credentials');
             return;
           }
+          accountFails.delete(loginKey);
+
+          const capacityAfter = rooms.canJoin(scenery);
+          if (!capacityAfter.ok) {
+            ws.send(JSON.stringify({ type: 'auth_error', reason: capacityAfter.reason }));
+            ws.close(4002, 'Room limit reached');
+            return;
+          }
 
           clearTimeout(authTimeout);
+          decUnauth();
 
           for (const existing of rooms.findByLogin(verified.login)) {
             rooms.kickPlayer(existing.id, 'Zalogowano ponownie z innego połączenia.');
@@ -234,7 +288,17 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
         }
 
         if (msg.type === 'consist') {
-          session.consist = rooms.claimConsistVehicles(session.sceneryKey, session.id, msg.vehicles);
+          const { accepted, rejected } = rooms.claimConsistVehicles(session.sceneryKey, session.id, msg.vehicles);
+          session.consist = accepted;
+          if (rejected.length > 0 && ws.readyState === 1) {
+            ws.send(
+              JSON.stringify({
+                type: 'consist_rejected',
+                vehicles: rejected,
+                reason: `Pojazd zajęty przez innego gracza: ${rejected.join(', ')}`,
+              })
+            );
+          }
           rooms.broadcast(
             session.sceneryKey,
             {
@@ -292,6 +356,24 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
           });
         } else if (msg.type === 'track_map') {
           rooms.setTrackMap(session.sceneryKey, msg.segments);
+        } else if (msg.type === 'track_map_chunk') {
+          if (rooms.hasTrackMap(session.sceneryKey)) return;
+          if (!pendingTrackChunks || pendingTrackChunks.length !== msg.total) {
+            pendingTrackChunks = new Array(msg.total).fill(null);
+          }
+          pendingTrackChunks[msg.chunk] = msg.segments;
+          if (pendingTrackChunks.every((c) => c !== null)) {
+            const combined = [];
+            for (const part of pendingTrackChunks) {
+              for (const seg of part) {
+                combined.push(seg);
+                if (combined.length >= 50000) break;
+              }
+              if (combined.length >= 50000) break;
+            }
+            rooms.setTrackMap(session.sceneryKey, combined);
+            pendingTrackChunks = null;
+          }
         } else if (msg.type === 'dispatcher_event') {
           if (session.role !== 'dispatcher') return;
           rooms.recordDispatcherEvent(session.sceneryKey, msg.event);
@@ -356,46 +438,6 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
             },
             session.id
           );
-        } else if (msg.type === 'asset_get') {
-          const buf = readServerAsset(msg.path);
-          if (buf) {
-            sendChunksToWs(ws, msg.path, buf);
-            return;
-          }
-          const owner = rooms.findVehicleOwnerInRoom(session.sceneryKey, msg.path);
-          if (owner && owner.id !== session.id && owner.ws.readyState === 1) {
-            const requestId = crypto.randomUUID();
-            pendingAssetRelays.set(requestId, {
-              requesterId: session.id,
-              expiresAt: Date.now() + 15000,
-            });
-            owner.ws.send(JSON.stringify({ type: 'asset_request', requestId, path: msg.path }));
-            return;
-          }
-          if (ws.readyState === 1) {
-            ws.send(JSON.stringify({ type: 'asset_error', path: msg.path, reason: 'Asset not found' }));
-          }
-        } else if (msg.type === 'asset_upload') {
-          const relay = pendingAssetRelays.get(msg.requestId);
-          if (!relay || Date.now() > relay.expiresAt) {
-            pendingAssetRelays.delete(msg.requestId);
-            return;
-          }
-          const target = rooms.players.get(relay.requesterId);
-          if (target && target.ws.readyState === 1) {
-            target.ws.send(
-              JSON.stringify({
-                type: 'asset_chunk',
-                path: msg.path,
-                chunk: msg.chunk,
-                total: msg.total,
-                data: msg.data,
-              })
-            );
-          }
-          if (msg.chunk + 1 >= msg.total) {
-            pendingAssetRelays.delete(msg.requestId);
-          }
         }
       } catch (err) {
         console.error('[ws] Message handling error:', err.message);
@@ -404,6 +446,7 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
 
     ws.on('close', () => {
       clearTimeout(authTimeout);
+      decUnauth();
       if (session) {
         const removed = rooms.leave(session.id);
         if (removed) {
@@ -437,6 +480,7 @@ export function createWsServer({ port, host = '0.0.0.0', tlsOptions = null, acco
   });
 
   return {
+    port: () => httpServer.address()?.port ?? port,
     close: (cb) => {
       wss.close(() => {
         httpServer.close(cb);

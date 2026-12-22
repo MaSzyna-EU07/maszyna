@@ -311,7 +311,7 @@ void TTrain::OnCommand_radiostopsend(TTrain *Train, command_data const &Command)
 	{
 		if (Train->occupied->RadioPowered())
 		{
-			simulation::Region->RadioStop(Train->Dynamic()->GetPosition(), Train->RadioChannel());
+			simulation::Region->RadioStop(Train->Dynamic()->GetPosition(), Global.multiplayer.enabled ? Train->RadioChannel() : 0);
 			if (Global.multiplayer.enabled && Train == simulation::Train)
 			{
 				network::mp_client::instance().send_radio_stop(Train->RadioChannel(), Train->Dynamic()->GetPosition());
@@ -333,7 +333,7 @@ void TTrain::OnCommand_radiostopenable(TTrain *Train, command_data const &Comman
 	{
 		if (Train->occupied->RadioPowered())
 		{
-			simulation::Region->RadioStop(Train->Dynamic()->GetPosition(), Train->RadioChannel());
+			simulation::Region->RadioStop(Train->Dynamic()->GetPosition(), Global.multiplayer.enabled ? Train->RadioChannel() : 0);
 			if (Global.multiplayer.enabled && Train == simulation::Train)
 			{
 				network::mp_client::instance().send_radio_stop(Train->RadioChannel(), Train->Dynamic()->GetPosition());

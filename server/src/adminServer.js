@@ -3,9 +3,10 @@ import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { listAvailableAssets } from './assets.js';
+import { fileURLToPath } from 'node:url';
 
-const PUBLIC_DIR = path.resolve(process.cwd(), 'public');
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PUBLIC_DIR = path.join(SERVER_ROOT, 'public');
 const SESSION_COOKIE = 'eu07_admin_session';
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
 const CSP_HEADER =
@@ -166,6 +167,11 @@ export function createAdminServer({ port, host = '127.0.0.1', tlsOptions = null,
       if (req.method === 'PATCH' && pathname === '/api/admin/password') {
         const body = await readJsonBody(req);
         await admins.updatePassword(session.adminId, body.currentPassword, body.newPassword);
+        for (const [tok, s] of sessions.entries()) {
+          if (s.adminId === session.adminId && tok !== session.token) {
+            sessions.delete(tok);
+          }
+        }
         sendJson(res, 200, { ok: true });
         return;
       }
@@ -198,11 +204,6 @@ export function createAdminServer({ port, host = '127.0.0.1', tlsOptions = null,
           if (s.adminId === id) sessions.delete(tok);
         }
         sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/assets') {
-        sendJson(res, 200, { ok: true, ...listAvailableAssets() });
         return;
       }
 

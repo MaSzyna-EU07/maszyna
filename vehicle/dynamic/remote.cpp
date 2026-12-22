@@ -86,20 +86,19 @@ void TDynamicObject::update_remote_track(TTrack *target_track)
     {
         return;
     }
-    if (MyTrack != nullptr && MyTrack->CheckDynamicObject(this))
+    int const axles = std::max(2, iNumAxles);
+    // Increment new track first so shared isolated sections do not briefly drop to zero
+    target_track->AxleCounter(+axles, this);
+    if (MyTrack != nullptr)
     {
-        MyTrack->RemoveDynamicObject(this);
+        MyTrack->AxleCounter(-axles, this);
+        if (MyTrack->CheckDynamicObject(this))
+        {
+            MyTrack->RemoveDynamicObject(this);
+        }
     }
     MyTrack = nullptr;
     target_track->AddDynamicObject(this);
-    if (Axle0.GetTrack() != target_track)
-    {
-        Axle0.SetCurrentTrack(target_track, 0);
-    }
-    if (Axle1.GetTrack() != target_track)
-    {
-        Axle1.SetCurrentTrack(target_track, 0);
-    }
 }
 
 void TDynamicObject::reset_remote_axles()
@@ -114,11 +113,18 @@ void TDynamicObject::reset_remote_axles()
     }
     Axle0.Reset();
     Axle1.Reset();
-    if (MyTrack != nullptr && MyTrack->CheckDynamicObject(this))
+    if (MyTrack != nullptr)
     {
-        MyTrack->RemoveDynamicObject(this);
+        if (is_remote_mp)
+        {
+            MyTrack->AxleCounter(-std::max(2, iNumAxles), this);
+        }
+        if (MyTrack->CheckDynamicObject(this))
+        {
+            MyTrack->RemoveDynamicObject(this);
+        }
+        MyTrack = nullptr;
     }
-    MyTrack = nullptr;
 }
 
 // the arms of the pantograph of another player's vehicle, up or down as it was sent, and the sound when that changes

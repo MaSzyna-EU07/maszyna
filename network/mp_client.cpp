@@ -1,17 +1,15 @@
 #include "stdafx.h"
 #include "network/mp_client.h"
-#include "network/mp_asset_cache.h"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <limits>
 #include <ranges>
-#include <thread>
 #include <nlohmann/json.hpp>
 #include "scene/scene.h"
 #include "simulation/simulation.h"
@@ -46,16 +44,27 @@ bool vehicle_assets_exist(std::string_view basedir, std::string_view type_name)
 	{
 		return false;
 	}
-	std::string const rel_fiz = std::format("dynamic/{}/{}.fiz", basedir, type_name);
-	std::string const rel_mmd = std::format("dynamic/{}/{}.mmd", basedir, type_name);
-	if (mp_asset_cache::instance().has(rel_fiz) || mp_asset_cache::instance().has(rel_mmd))
-	{
-		return true;
-	}
 	std::error_code ec;
 	std::filesystem::path const disk_fiz = std::filesystem::path(paths::dynamic) / std::string(basedir) / (std::string(type_name) + ".fiz");
 	std::filesystem::path const disk_mmd = std::filesystem::path(paths::dynamic) / std::string(basedir) / (std::string(type_name) + ".mmd");
 	return std::filesystem::exists(disk_fiz, ec) || std::filesystem::exists(disk_mmd, ec);
+}
+
+std::string strip_sounds_prefix(std::string_view snd)
+{
+	auto starts_with_ci = [](std::string_view s, std::string_view prefix) {
+		if (s.size() < prefix.size()) return false;
+		for (size_t i = 0; i < prefix.size(); ++i)
+		{
+			if (std::tolower(static_cast<unsigned char>(s[i])) != prefix[i]) return false;
+		}
+		return true;
+	};
+	if (starts_with_ci(snd, "sounds/") || starts_with_ci(snd, "sounds\\"))
+	{
+		return std::string(snd.substr(7));
+	}
+	return std::string(snd);
 }
 
 bool sound_file_exists(std::string_view snd)
@@ -64,13 +73,9 @@ bool sound_file_exists(std::string_view snd)
 	{
 		return false;
 	}
-	std::string const rel = std::format("sounds/{}", snd);
-	if (mp_asset_cache::instance().has(rel))
-	{
-		return true;
-	}
+	std::string const rel = strip_sounds_prefix(snd);
 	std::error_code ec;
-	std::filesystem::path const base = std::filesystem::path(paths::sounds) / std::string(snd);
+	std::filesystem::path const base = std::filesystem::path(paths::sounds) / rel;
 	if (std::filesystem::exists(base, ec))
 	{
 		return true;
@@ -141,18 +146,36 @@ TTrack *find_nearest_track(glm::dvec3 const &pos)
 	return best;
 }
 
-void attach_vehicle_to_track(TDynamicObject *v, glm::dvec3 const &pos)
+TTrack *resolve_remote_track(std::string_view track_name, glm::dvec3 const &pos)
+{
+	if (!track_name.empty())
+	{
+		if (TTrack *named = simulation::Paths.find(std::string(track_name)))
+		{
+			if ((named->iCategoryFlag & 0x100) == 0)
+			{
+				return named;
+			}
+		}
+	}
+	return find_nearest_track(pos);
+}
+
+void attach_vehicle_to_track(TDynamicObject *v, std::string_view track_name, glm::dvec3 const &pos)
 {
 	if (!v || !is_finite_vec3(pos))
 	{
 		return;
 	}
-	if (simulation::Region != nullptr && simulation::Region->point_inside(pos))
+	if (!track_name.empty())
 	{
-		auto const &cell = simulation::Region->section(pos).cell(pos);
-		if (v->MyTrack != nullptr && std::ranges::find(cell.m_paths, v->MyTrack) != cell.m_paths.end())
+		if (TTrack *named = simulation::Paths.find(std::string(track_name)))
 		{
-			return;
+			if ((named->iCategoryFlag & 0x100) == 0)
+			{
+				v->update_remote_track(named);
+				return;
+			}
 		}
 	}
 	if (v->MyTrack != nullptr)
@@ -222,13 +245,12 @@ void mp_client::start()
 	{
 		return;
 	}
-	if (Global.iMultiplayer != 0)
+	if (!Global.network_servers.empty() || Global.network_client.has_value())
 	{
-		ErrorLog("Multiplayer: legacy lockstep network (network.server/network.client) is active; disabling mp_client to avoid conflict.");
+		ErrorLog("Multiplayer: legacy lockstep network (network.server/network.client) is active; disabling mp_client.");
 		return;
 	}
 	stop();
-	m_thread = std::this_thread::get_id();
 	m_running = true;
 	m_authenticated = false;
 	m_rejected = false;
@@ -241,14 +263,13 @@ void mp_client::start()
 	m_dispatcher_count = 0;
 	m_role = "driver";
 	m_chat_messages.clear();
-	m_pending_chunks.clear();
+	m_pending_synced_events.clear();
+	m_pending_synced_lights.clear();
+	m_applied_synced_events.clear();
 	m_reconnect_timer = 0.0;
 	m_send_timer = 0.0;
 	m_ping_timer = 0.0;
 	m_last_consist_ptrs.clear();
-	mp_asset_cache::instance().set_fetch_callback([this](std::string_view p) {
-		return fetch_asset_blocking(p);
-	});
 
 	if (Global.multiplayer.password.empty())
 	{
@@ -296,8 +317,9 @@ void mp_client::stop()
 		despawn_remote_consist(rp);
 	}
 	m_remote_players.clear();
-	m_pending_chunks.clear();
-	mp_asset_cache::instance().clear();
+	m_pending_synced_events.clear();
+	m_pending_synced_lights.clear();
+	m_applied_synced_events.clear();
 	m_ws.disconnect();
 	m_running = false;
 	m_authenticated = false;
@@ -307,9 +329,6 @@ void mp_client::stop()
 	m_passenger_vehicle = nullptr;
 	m_status_text = "Rozlaczono";
 	m_last_consist_ptrs.clear();
-	mp_asset_cache::instance().set_fetch_callback([this](std::string_view p) {
-		return fetch_asset_blocking(p);
-	});
 }
 
 void mp_client::update(double dt)
@@ -338,6 +357,7 @@ void mp_client::update(double dt)
 
 	if (m_authenticated && m_ws.is_connected() && simulation::is_ready)
 	{
+		flush_pending_dispatcher_state();
 		send_track_map_if_needed();
 
 		if (m_admin_stopped && simulation::Train != nullptr && simulation::Train->Occupied() != nullptr)
@@ -351,11 +371,7 @@ void mp_client::update(double dt)
 		if (m_send_timer >= SEND_INTERVAL)
 		{
 			m_send_timer = 0.0;
-			if (simulation::Train != nullptr && simulation::Train->Dynamic() != nullptr && simulation::Train->Dynamic()->Mechanik != nullptr)
-	{
-		simulation::Train->Dynamic()->Mechanik->TakeControl(false);
-	}
-	send_local_consist_if_changed();
+			send_local_consist_if_changed();
 			send_local_state();
 		}
 
@@ -390,9 +406,6 @@ void mp_client::handle_ws_event(ws_event const &ev)
 		m_authenticated = false;
 		m_admin_stopped = false;
 		m_last_consist_ptrs.clear();
-	mp_asset_cache::instance().set_fetch_callback([this](std::string_view p) {
-		return fetch_asset_blocking(p);
-	});
 		for (auto &[id, rp] : m_remote_players)
 		{
 			despawn_remote_consist(rp);
@@ -435,6 +448,16 @@ void mp_client::handle_json_message(std::string const &text)
 		m_status_text = std::format("Blad: {}", reason);
 		ErrorLog(std::format("Multiplayer {}: {}", msg.type, reason));
 	}
+	else if (msg.type == "consist_rejected")
+	{
+		std::string const reason = msg.reason.empty() ? "Wybrany pojazd jest juz zajety przez innego gracza." : msg.reason;
+		ui::Transcripts.AddLine(std::format("Multiplayer: {}", reason), 0.0, 8.0, false);
+		chat_message cm;
+		cm.login = "SYSTEM";
+		cm.text = reason;
+		cm.is_system = true;
+		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
+	}
 	else if (msg.type == "player_joined")
 	{
 		if (msg.player_id != m_player_id)
@@ -466,6 +489,7 @@ void mp_client::handle_json_message(std::string const &text)
 				rp.login = msg.login;
 			}
 			rp.consist = msg.consist;
+			rp.missing_vehicles.clear();
 			rp.consist_dirty = true;
 		}
 	}
@@ -531,6 +555,7 @@ void mp_client::handle_json_message(std::string const &text)
 	}
 	else if (msg.type == "dispatcher_event")
 	{
+		m_applied_synced_events.insert(msg.event_name);
 		command_relay relay;
 		relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &msg.event_name);
 	}
@@ -569,7 +594,7 @@ void mp_client::handle_json_message(std::string const &text)
 				{
 					if (v != nullptr)
 					{
-						v->RadioStop();
+						v->RadioStop(msg.channel);
 					}
 				}
 			}
@@ -583,25 +608,10 @@ void mp_client::handle_json_message(std::string const &text)
 			if (simulation::Train->RadioChannel() == msg.channel && dist <= 10000.0 && sound_file_exists(msg.sound))
 			{
 				sound_source src(sound_placement::internal, 100.0f);
-				src.deserialize(msg.sound, sound_type::single);
+				src.deserialize(strip_sounds_prefix(msg.sound), sound_type::single);
 				simulation::Train->radio_message(&src, msg.channel);
 			}
 		}
-	}
-	else if (msg.type == "asset_chunk")
-	{
-		handle_asset_chunk(msg);
-	}
-	else if (msg.type == "asset_error")
-	{
-		if (!msg.asset_path.empty())
-		{
-			mp_asset_cache::instance().mark_missing(msg.asset_path);
-		}
-	}
-	else if (msg.type == "asset_request")
-	{
-		handle_asset_request(msg);
 	}
 }
 
@@ -619,17 +629,11 @@ void mp_client::handle_auth_ok(mp_server_message const &msg)
 	std::string const scenery_label = msg.scenery.empty() ? Global.SceneryFile : msg.scenery;
 	m_status_text = std::format("Polaczono ({})", scenery_label);
 
-	if (!msg.synced_events.empty() || !msg.synced_lights.empty())
+	m_pending_synced_events = msg.synced_events;
+	m_pending_synced_lights = msg.synced_lights;
+	if (simulation::is_ready)
 	{
-		command_relay relay;
-		for (auto const &ev_name : msg.synced_events)
-		{
-			relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &ev_name);
-		}
-		for (auto const &le : msg.synced_lights)
-		{
-			relay.post(user_command::setlight, static_cast<double>(le.index), le.level, GLFW_PRESS, 0, glm::vec3(0.0f), &le.model);
-		}
+		flush_pending_dispatcher_state();
 	}
 
 	WriteLog(std::format("Multiplayer: authenticated as \"{}\" in scenery \"{}\"",
@@ -646,21 +650,44 @@ void mp_client::handle_auth_ok(mp_server_message const &msg)
 		rp.id = p.player_id;
 		rp.login = p.login;
 		rp.consist = p.consist;
+		rp.missing_vehicles.clear();
 		rp.consist_dirty = !rp.consist.empty();
 		if (!p.state.empty())
 		{
 			rp.prev_state = p.state;
 			rp.target_state = p.state;
+			rp.rendered_state = p.state;
 			rp.has_state = true;
 			rp.interp_elapsed = rp.interp_duration;
 		}
 	}
-	if (simulation::Train != nullptr && simulation::Train->Dynamic() != nullptr && simulation::Train->Dynamic()->Mechanik != nullptr)
+	if (simulation::is_ready)
 	{
-		simulation::Train->Dynamic()->Mechanik->TakeControl(false);
+		send_local_consist_if_changed();
+		send_local_state();
 	}
-	send_local_consist_if_changed();
-	send_local_state();
+}
+
+void mp_client::flush_pending_dispatcher_state()
+{
+	if (m_pending_synced_events.empty() && m_pending_synced_lights.empty())
+	{
+		return;
+	}
+	command_relay relay;
+	for (auto const &ev_name : m_pending_synced_events)
+	{
+		if (m_applied_synced_events.insert(ev_name).second)
+		{
+			relay.post(user_command::queueevent, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(0.0f), &ev_name);
+		}
+	}
+	for (auto const &le : m_pending_synced_lights)
+	{
+		relay.post(user_command::setlight, static_cast<double>(le.index), le.level, GLFW_PRESS, 0, glm::vec3(0.0f), &le.model);
+	}
+	m_pending_synced_events.clear();
+	m_pending_synced_lights.clear();
 }
 
 void mp_client::handle_player_state(mp_server_message const &msg)
@@ -691,169 +718,6 @@ void mp_client::handle_player_state(mp_server_message const &msg)
 	}
 	rp.target_state = msg.states;
 	rp.time_since_packet = 0.0;
-}
-
-void mp_client::handle_asset_chunk(mp_server_message const &msg)
-{
-	if (!mp_asset_cache::is_allowed_asset_extension(msg.asset_path) || msg.total_chunks <= 0 || msg.total_chunks > 256)
-	{
-		return;
-	}
-	if (msg.chunk_index < 0 || msg.chunk_index >= msg.total_chunks)
-	{
-		return;
-	}
-	auto const decoded = mp_asset_cache::base64_decode(msg.asset_data_b64);
-	if (!decoded.has_value())
-	{
-		return;
-	}
-	std::string const key = mp_asset_cache::normalize_key(msg.asset_path);
-	auto &chunks = m_pending_chunks[key];
-	if (chunks.size() != static_cast<size_t>(msg.total_chunks))
-	{
-		chunks.assign(static_cast<size_t>(msg.total_chunks), {});
-	}
-	chunks[static_cast<size_t>(msg.chunk_index)] = *decoded;
-
-	bool complete = true;
-	size_t total_size = 0;
-	for (auto const &c : chunks)
-	{
-		if (c.empty())
-		{
-			complete = false;
-			break;
-		}
-		total_size += c.size();
-	}
-	if (complete && total_size <= 32 * 1024 * 1024)
-	{
-		std::string full;
-		full.reserve(total_size);
-		for (auto const &c : chunks)
-		{
-			full.append(c);
-		}
-		mp_asset_cache::instance().store(key, std::move(full));
-		m_pending_chunks.erase(key);
-	}
-}
-
-void mp_client::handle_asset_request(mp_server_message const &msg)
-{
-	if (!m_authenticated || !m_ws.is_connected())
-	{
-		return;
-	}
-	if (!is_safe_relative_path(msg.asset_path) || !mp_asset_cache::is_allowed_asset_extension(msg.asset_path))
-	{
-		return;
-	}
-	std::string const norm = mp_asset_cache::normalize_key(msg.asset_path);
-	if (norm.rfind("dynamic/", 0) != 0)
-	{
-		return;
-	}
-
-	std::filesystem::path const disk_path = std::filesystem::path(paths::dynamic) / norm.substr(8);
-	std::error_code ec;
-	if (!std::filesystem::is_regular_file(disk_path, ec))
-	{
-		return;
-	}
-	auto const fsize = std::filesystem::file_size(disk_path, ec);
-	if (ec || fsize == 0 || fsize > 16 * 1024 * 1024)
-	{
-		return;
-	}
-	std::ifstream file(disk_path, std::ios::binary);
-	if (!file)
-	{
-		return;
-	}
-	std::string content(static_cast<size_t>(fsize), '\0');
-	file.read(content.data(), static_cast<std::streamsize>(fsize));
-	if (!file)
-	{
-		return;
-	}
-
-	constexpr size_t CHUNK_SIZE = 192 * 1024;
-	int const total = static_cast<int>((content.size() + CHUNK_SIZE - 1) / CHUNK_SIZE);
-	for (int idx = 0; idx < total; ++idx)
-	{
-		size_t const off = static_cast<size_t>(idx) * CHUNK_SIZE;
-		size_t const len = std::min(CHUNK_SIZE, content.size() - off);
-		nlohmann::json resp{
-		    {"type", "asset_upload"},
-		    {"requestId", msg.request_id},
-		    {"path", norm},
-		    {"chunk", idx},
-		    {"total", total},
-		    {"data", mp_asset_cache::base64_encode(std::string_view(content.data() + off, len))}};
-		m_ws.send_text(dump_json_safe(resp));
-	}
-}
-
-void mp_client::request_asset(std::string_view virtual_path)
-{
-	if (!m_authenticated || !m_ws.is_connected())
-	{
-		return;
-	}
-	if (!is_safe_relative_path(virtual_path) || !mp_asset_cache::is_allowed_asset_extension(virtual_path))
-	{
-		return;
-	}
-	if (mp_asset_cache::instance().has(virtual_path) || mp_asset_cache::instance().is_known_missing(virtual_path))
-	{
-		return;
-	}
-	nlohmann::json req{
-	    {"type", "asset_get"},
-	    {"path", mp_asset_cache::normalize_key(virtual_path)}};
-	m_ws.send_text(dump_json_safe(req));
-}
-
-bool mp_client::fetch_asset_blocking(std::string_view virtual_path, int timeout_ms)
-{
-	if (!is_safe_relative_path(virtual_path) || !mp_asset_cache::is_allowed_asset_extension(virtual_path))
-	{
-		return false;
-	}
-	if (mp_asset_cache::instance().has(virtual_path))
-	{
-		return true;
-	}
-	// the files are read on other threads too (the models ahead of the load), while the messages are handled on the client's own
-	if (std::this_thread::get_id() != m_thread)
-	{
-		return false;
-	}
-	if (mp_asset_cache::instance().is_known_missing(virtual_path) || !m_authenticated || !m_ws.is_connected())
-	{
-		return false;
-	}
-	request_asset(virtual_path);
-	auto const deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
-	while (std::chrono::steady_clock::now() < deadline && m_ws.is_connected())
-	{
-		for (auto const &ev : m_ws.poll_events())
-		{
-			handle_ws_event(ev);
-		}
-		if (mp_asset_cache::instance().has(virtual_path))
-		{
-			return true;
-		}
-		if (mp_asset_cache::instance().is_known_missing(virtual_path))
-		{
-			return false;
-		}
-		std::this_thread::sleep_for(std::chrono::milliseconds(10));
-	}
-	return mp_asset_cache::instance().has(virtual_path);
 }
 
 void mp_client::send_auth()
@@ -980,7 +844,7 @@ void mp_client::send_local_state()
 
 		if (m != nullptr)
 		{
-			vel = m->V() * 3.6 * (v->iDirection ? 1.0 : -1.0);
+			vel = m->V() * 3.6;
 			pant_front = m->pantographs[VehicleEnd::front].is_active;
 			pant_rear = m->pantographs[VehicleEnd::rear].is_active;
 			lights_front = m->LitLights()[VehicleEnd::front];
@@ -1001,8 +865,13 @@ void mp_client::send_local_state()
 			br_vent = m->brakes.electrodynamic.resistorFansRunning;
 		}
 
+		std::string const track_name = (v->MyTrack != nullptr && v->MyTrack->name() != "none")
+		    ? ensure_utf8(v->MyTrack->name())
+		    : std::string{};
+
 		vehicles_json.push_back({
 		    {"name", ensure_utf8(v->name())},
+		    {"track", track_name},
 		    {"pos", {pos.x, pos.y, pos.z}},
 		    {"front", {front.x, front.y, front.z}},
 		    {"up", {up.x, up.y, up.z}},
@@ -1051,6 +920,7 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 	}
 	despawn_remote_consist(rp);
 	rp.consist_dirty = false;
+	rp.missing_vehicles.clear();
 
 	auto const local_consist = collect_local_consist();
 	for (auto const &desc : rp.consist)
@@ -1070,14 +940,10 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 				}
 				scn_v->stop_remote_sounds();
 				TTrack *orig_track = scn_v->MyTrack;
-				if (orig_track != nullptr && orig_track->CheckDynamicObject(scn_v))
-				{
-					orig_track->RemoveDynamicObject(scn_v);
-				}
+				scn_v->reset_remote_axles();
 				scn_v->bEnabled = false;
 				if (was_ai)
 				{
-					scn_v->reset_remote_axles();
 					TDynamicObject::bDynamicRemove = true;
 				}
 				else
@@ -1093,13 +959,13 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 		auto const &desc = rp.consist[i];
 		if (!vehicle_assets_exist(desc.basedir, desc.type_name))
 		{
-			request_asset(std::format("dynamic/{}/{}.fiz", desc.basedir, desc.type_name));
-			request_asset(std::format("dynamic/{}/{}.mmd", desc.basedir, desc.type_name));
+			rp.missing_vehicles.push_back(std::format("{}/{}", desc.basedir, desc.type_name));
+			WriteLog(std::format("Multiplayer: missing local vehicle {}/{} for player {}", desc.basedir, desc.type_name, rp.login));
 			continue;
 		}
 
 		remote_vehicle_state const *st = find_state_for_vehicle(rp.target_state, desc.name, i);
-		TTrack *track = st ? find_nearest_track(st->pos) : nullptr;
+		TTrack *track = st ? resolve_remote_track(st->track, st->pos) : nullptr;
 		if (!track)
 		{
 			continue;
@@ -1125,6 +991,7 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 		{
 			vehicle->reset_remote_axles();
 			delete vehicle;
+			rp.missing_vehicles.push_back(std::format("{}/{}", desc.basedir, desc.type_name));
 			continue;
 		}
 		vehicle->is_remote_mp = true;
@@ -1135,7 +1002,7 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 		if (st != nullptr)
 		{
 			vehicle->set_remote_transform(st->pos, st->front, st->up, st->left);
-			attach_vehicle_to_track(vehicle, st->pos);
+			attach_vehicle_to_track(vehicle, st->track, st->pos);
 			vehicle->apply_remote_state(*st);
 		}
 	}
@@ -1167,9 +1034,9 @@ void mp_client::despawn_remote_consist(remote_player &rp)
 		if (entry.vehicle != nullptr)
 		{
 			entry.vehicle->bEnabled = true;
-			if (entry.original_track != nullptr && !entry.original_track->CheckDynamicObject(entry.vehicle))
+			if (entry.original_track != nullptr)
 			{
-				entry.original_track->AddDynamicObject(entry.vehicle);
+				entry.vehicle->update_remote_track(entry.original_track);
 			}
 		}
 	}
@@ -1189,7 +1056,7 @@ void mp_client::update_remote_players(double dt)
 		{
 			continue;
 		}
-		if (rp.consist_dirty || rp.vehicles.empty())
+		if (rp.consist_dirty)
 		{
 			spawn_remote_consist(rp);
 		}
@@ -1244,7 +1111,7 @@ void mp_client::update_remote_players(double dt)
 			rp.rendered_state[i].left = left;
 
 			v->set_remote_transform(pos, front, up, left);
-			attach_vehicle_to_track(v, pos);
+			attach_vehicle_to_track(v, dst->track, pos);
 			v->apply_remote_state(*dst);
 			v->update_remote(dt);
 		}
@@ -1259,6 +1126,7 @@ std::vector<remote_player_summary> mp_client::remote_players_summary() const
 	{
 		remote_player_summary s;
 		s.login = rp.login;
+		s.missing_vehicles = rp.missing_vehicles;
 		for (size_t i = 0; i < rp.consist.size(); ++i)
 		{
 			if (i > 0)
@@ -1406,7 +1274,7 @@ void mp_client::send_track_map_if_needed()
 		return;
 	}
 	m_track_map_sent = true;
-	nlohmann::json segments = nlohmann::json::array();
+	nlohmann::json all_segments = nlohmann::json::array();
 	for (TTrack const *t : simulation::Paths.sequence())
 	{
 		if (!t || (t->iCategoryFlag & 0x100) != 0)
@@ -1420,18 +1288,35 @@ void mp_client::send_track_map_if_needed()
 		}
 		glm::dvec3 const p0 = seg->FastGetPoint_0();
 		glm::dvec3 const p1 = seg->FastGetPoint_1();
-		segments.push_back({
+		all_segments.push_back({
 		    std::round(p0.x * 10.0) / 10.0,
 		    std::round(p0.z * 10.0) / 10.0,
 		    std::round(p1.x * 10.0) / 10.0,
 		    std::round(p1.z * 10.0) / 10.0});
-		if (segments.size() >= 45000)
+		if (all_segments.size() >= 45000)
 		{
 			break;
 		}
 	}
-	nlohmann::json msg{{"type", "track_map"}, {"segments", std::move(segments)}};
-	m_ws.send_text(dump_json_safe(msg));
+
+	constexpr size_t CHUNK_SEGMENTS = 1500;
+	int const total = std::max(1, static_cast<int>((all_segments.size() + CHUNK_SEGMENTS - 1) / CHUNK_SEGMENTS));
+	for (int idx = 0; idx < total; ++idx)
+	{
+		nlohmann::json chunk = nlohmann::json::array();
+		size_t const start = static_cast<size_t>(idx) * CHUNK_SEGMENTS;
+		size_t const end = std::min(all_segments.size(), start + CHUNK_SEGMENTS);
+		for (size_t i = start; i < end; ++i)
+		{
+			chunk.push_back(all_segments[i]);
+		}
+		nlohmann::json msg{
+		    {"type", "track_map_chunk"},
+		    {"chunk", idx},
+		    {"total", total},
+		    {"segments", std::move(chunk)}};
+		m_ws.send_text(dump_json_safe(msg));
+	}
 }
 
 } // namespace network

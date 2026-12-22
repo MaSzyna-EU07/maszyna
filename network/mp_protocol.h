@@ -5,8 +5,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
-#include <utility>
 #include <vector>
 
 namespace network
@@ -25,6 +23,7 @@ struct remote_vehicle_desc
 struct remote_vehicle_state
 {
 	std::string name;
+	std::string track;
 	glm::dvec3 pos{0.0, 0.0, 0.0};
 	glm::dvec3 front{0.0, 0.0, 1.0};
 	glm::dvec3 up{0.0, 1.0, 0.0};
@@ -84,9 +83,6 @@ struct mp_server_message
 	std::string event_name;
 	std::string model;
 	std::string sound;
-	std::string asset_path;
-	std::string asset_data_b64;
-	std::string request_id;
 	bool muted{false};
 	bool active{false};
 	bool need_track_map{false};
@@ -95,16 +91,13 @@ struct mp_server_message
 	float level{0.0f};
 	int call{3};
 	int channel{1};
-	int chunk_index{0};
-	int total_chunks{0};
 	glm::dvec3 pos{0.0, 0.0, 0.0};
 	std::vector<std::string> synced_events;
 	std::vector<mp_light_entry> synced_lights;
+	std::vector<std::string> rejected_vehicles;
 	std::vector<mp_player_snapshot> players;
 	std::vector<remote_vehicle_desc> consist;
 	std::vector<remote_vehicle_state> states;
-	std::vector<std::string> available_sceneries;
-	std::vector<std::string> available_dynamics;
 };
 
 std::string ensure_utf8(std::string_view input);

@@ -4,12 +4,16 @@ import { AdminStore } from './admins.js';
 import { RoomManager } from './rooms.js';
 import { createWsServer } from './wsServer.js';
 import { createAdminServer } from './adminServer.js';
-import { ensureAssetDirs } from './assets.js';
 
 const WS_PORT = Number(process.env.WS_PORT || 42400);
-const WS_HOST = process.env.WS_HOST || '0.0.0.0';
+const WS_HOST = process.env.WS_HOST || '127.0.0.1';
 const ADMIN_PORT = Number(process.env.ADMIN_PORT || 5000);
 const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
+const ALLOW_INSECURE_BIND = process.env.ALLOW_INSECURE_BIND === '1';
+
+function isLoopbackHost(h) {
+  return h === '127.0.0.1' || h === '::1' || h === 'localhost';
+}
 
 let tlsOptions = null;
 if (process.env.TLS_CERT && process.env.TLS_KEY) {
@@ -18,10 +22,14 @@ if (process.env.TLS_CERT && process.env.TLS_KEY) {
     key: fs.readFileSync(process.env.TLS_KEY),
   };
 } else {
-  console.warn('[srv] TLS_CERT / TLS_KEY not set — running without TLS (use a reverse proxy or set TLS_CERT & TLS_KEY for production).');
+  if ((!isLoopbackHost(WS_HOST) || !isLoopbackHost(ADMIN_HOST)) && !ALLOW_INSECURE_BIND) {
+    throw new Error(
+      '[srv] Refusing to bind outside 127.0.0.1/::1 without TLS_CERT & TLS_KEY (set ALLOW_INSECURE_BIND=1 only behind a trusted TLS proxy).'
+    );
+  }
+  console.warn('[srv] TLS_CERT / TLS_KEY not set — listening on loopback only.');
 }
 
-ensureAssetDirs();
 const startedAt = Date.now();
 const accounts = new AccountStore();
 const admins = new AdminStore();

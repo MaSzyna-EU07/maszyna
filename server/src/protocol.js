@@ -68,6 +68,7 @@ export function sanitizeState(vehicles) {
     if (!pos || !front || !up || !left) continue;
     out.push({
       name: cleanString(v.name, 256),
+      track: cleanString(v.track, 256),
       pos,
       front,
       up,
@@ -75,8 +76,8 @@ export function sanitizeState(vehicles) {
       vel: finiteNumber(v.vel, 0, -500, 500),
       pant_front: Boolean(v.pant_front),
       pant_rear: Boolean(v.pant_rear),
-      lights_front: Math.trunc(finiteNumber(v.lights_front, 0, 0, 255)),
-      lights_rear: Math.trunc(finiteNumber(v.lights_rear, 0, 0, 255)),
+      lights_front: Math.trunc(finiteNumber(v.lights_front, 0, 0, 65535)),
+      lights_rear: Math.trunc(finiteNumber(v.lights_rear, 0, 0, 65535)),
       high_beam: Boolean(v.high_beam),
       dim_headlights: Boolean(v.dim_headlights),
       headlights_a_off: Boolean(v.headlights_a_off),
@@ -84,8 +85,8 @@ export function sanitizeState(vehicles) {
       cab_active: Math.trunc(finiteNumber(v.cab_active, 0, -2, 2)),
       interior_light: finiteNumber(v.interior_light, 0, 0, 10),
       compartment_lights: Boolean(v.compartment_lights),
-      door_left: finiteNumber(v.door_left, 0, 0, 1),
-      door_right: finiteNumber(v.door_right, 0, 0, 1),
+      door_left: finiteNumber(v.door_left, 0, 0, 1000),
+      door_right: finiteNumber(v.door_right, 0, 0, 1000),
       door_left_opening: Boolean(v.door_left_opening),
       door_left_closing: Boolean(v.door_left_closing),
       door_right_opening: Boolean(v.door_right_opening),
@@ -99,6 +100,13 @@ export function sanitizeState(vehicles) {
     });
   }
   return out;
+}
+
+function sanitizeSegments(segments, maxCount) {
+  if (!Array.isArray(segments)) return null;
+  return segments
+    .slice(0, maxCount)
+    .filter((s) => Array.isArray(s) && s.length === 4 && s.every((n) => typeof n === 'number' && Number.isFinite(n)));
 }
 
 export function validateClientMessage(raw) {
@@ -137,14 +145,18 @@ export function validateClientMessage(raw) {
     case 'chat':
       if (typeof msg.text !== 'string') return null;
       return { type: 'chat', text: msg.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 300) };
-    case 'track_map':
-      if (!Array.isArray(msg.segments)) return null;
-      return {
-        type: 'track_map',
-        segments: msg.segments
-          .slice(0, 50000)
-          .filter((s) => Array.isArray(s) && s.length === 4 && s.every((n) => typeof n === 'number' && Number.isFinite(n))),
-      };
+    case 'track_map': {
+      const segments = sanitizeSegments(msg.segments, 50000);
+      if (!segments) return null;
+      return { type: 'track_map', segments };
+    }
+    case 'track_map_chunk': {
+      const segments = sanitizeSegments(msg.segments, 2000);
+      if (!segments) return null;
+      const total = Math.trunc(finiteNumber(msg.total, 1, 1, 64));
+      const chunk = Math.trunc(finiteNumber(msg.chunk, 0, 0, total - 1));
+      return { type: 'track_map_chunk', chunk, total, segments };
+    }
     case 'dispatcher_event':
       if (typeof msg.event !== 'string' || !msg.event || msg.event.length > 256) return null;
       return { type: 'dispatcher_event', event: msg.event };
@@ -185,26 +197,6 @@ export function validateClientMessage(raw) {
         pos,
       };
     }
-    case 'asset_get':
-      if (typeof msg.path !== 'string' || !isSafeRelativePath(msg.path)) return null;
-      return { type: 'asset_get', path: msg.path };
-    case 'asset_upload':
-      if (
-        typeof msg.path !== 'string' ||
-        !isSafeRelativePath(msg.path) ||
-        typeof msg.data !== 'string' ||
-        msg.data.length > 350000
-      ) {
-        return null;
-      }
-      return {
-        type: 'asset_upload',
-        requestId: cleanString(msg.requestId, 128),
-        path: msg.path,
-        chunk: Math.trunc(finiteNumber(msg.chunk, 0, 0, 255)),
-        total: Math.trunc(finiteNumber(msg.total, 1, 1, 256)),
-        data: msg.data,
-      };
     default:
       return null;
   }

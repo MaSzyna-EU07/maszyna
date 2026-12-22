@@ -4,8 +4,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
@@ -29,6 +29,7 @@ struct remote_player
 	std::vector<remote_vehicle_desc> consist;
 	std::vector<TDynamicObject *> vehicles;
 	std::vector<std::string> vehicle_names;
+	std::vector<std::string> missing_vehicles;
 	std::vector<shadowed_vehicle_entry> shadowed_scenery;
 	std::vector<remote_vehicle_state> prev_state;
 	std::vector<remote_vehicle_state> target_state;
@@ -44,6 +45,7 @@ struct remote_player_summary
 {
 	std::string login;
 	std::string consist_label;
+	std::vector<std::string> missing_vehicles;
 	double speed_kmh{0.0};
 	glm::dvec3 position{0.0, 0.0, 0.0};
 	bool has_position{false};
@@ -90,8 +92,6 @@ public:
 	void send_radio_call(int call_num, int channel, glm::dvec3 const &pos);
 	void send_radio_stop(int channel, glm::dvec3 const &pos);
 	void send_radio_msg(std::string const &sound_name, int channel, glm::dvec3 const &pos);
-	void request_asset(std::string_view virtual_path);
-	bool fetch_asset_blocking(std::string_view virtual_path, int timeout_ms = 5000);
 	std::vector<chat_message> const &chat_messages() const noexcept { return m_chat_messages; }
 	bool consume_chat_scroll() noexcept;
 
@@ -104,8 +104,7 @@ private:
 	void handle_json_message(std::string const &text);
 	void handle_auth_ok(mp_server_message const &msg);
 	void handle_player_state(mp_server_message const &msg);
-	void handle_asset_chunk(mp_server_message const &msg);
-	void handle_asset_request(mp_server_message const &msg);
+	void flush_pending_dispatcher_state();
 	void send_auth();
 	void send_local_consist_if_changed();
 	void send_local_state();
@@ -117,7 +116,6 @@ private:
 	void update_remote_players(double dt);
 
 	mp_websocket m_ws;
-	std::thread::id m_thread; // the one the client runs on
 	bool m_running{false};
 	bool m_authenticated{false};
 	bool m_rejected{false};
@@ -139,8 +137,10 @@ private:
 	std::string m_status_text{"Rozlaczono"};
 	std::vector<TDynamicObject const *> m_last_consist_ptrs;
 	std::unordered_map<std::string, remote_player> m_remote_players;
-	std::unordered_map<std::string, std::vector<std::string>> m_pending_chunks;
 	std::vector<chat_message> m_chat_messages;
+	std::vector<std::string> m_pending_synced_events;
+	std::vector<mp_light_entry> m_pending_synced_lights;
+	std::unordered_set<std::string> m_applied_synced_events;
 };
 
 } // namespace network

@@ -3,7 +3,6 @@
 #include <nlohmann/json.hpp>
 #include <cmath>
 #include <limits>
-#include "network/mp_asset_cache.h"
 #include "network/mp_protocol.h"
 #include "network/mp_websocket.h"
 
@@ -79,10 +78,11 @@ TEST_CASE("mp_protocol: parse_server_message drops malformed and unsafe messages
 	CHECK_FALSE(network::parse_server_message(R"({"type":"radio_msg","channel":1,"pos":[0,0,0],"sound":"../../secret.wav"})").has_value());
 
 	auto const ok_state = network::parse_server_message(
-	    R"({"type":"player_state","playerId":"p1","vehicles":[{"name":"EU07-1","pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],"vel":-45.5}]})");
+	    R"({"type":"player_state","playerId":"p1","vehicles":[{"name":"EU07-1","track":"t10","pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],"vel":-45.5}]})");
 	REQUIRE(ok_state.has_value());
 	REQUIRE(ok_state->states.size() == 1);
 	CHECK(ok_state->states[0].name == "EU07-1");
+	CHECK(ok_state->states[0].track == "t10");
 	CHECK(ok_state->states[0].vel == doctest::Approx(-45.5));
 
 	auto const ok_consist = network::parse_server_message(
@@ -90,6 +90,13 @@ TEST_CASE("mp_protocol: parse_server_message drops malformed and unsafe messages
 	REQUIRE(ok_consist.has_value());
 	REQUIRE(ok_consist->consist.size() == 1);
 	CHECK(ok_consist->consist[0].name == "EU07-2");
+
+	auto const rejected = network::parse_server_message(
+	    R"({"type":"consist_rejected","vehicles":["EU07-1"],"reason":"Taken"})");
+	REQUIRE(rejected.has_value());
+	REQUIRE(rejected->rejected_vehicles.size() == 1);
+	CHECK(rejected->rejected_vehicles[0] == "EU07-1");
+	CHECK(rejected->reason == "Taken");
 }
 
 TEST_CASE("mp_websocket: RFC 6455 Sec-WebSocket-Accept verification")
@@ -108,21 +115,4 @@ TEST_CASE("mp_websocket: RFC 6455 Sec-WebSocket-Accept verification")
 	    "HTTP/1.1 101 Switching Protocols\r\n"
 	    "Sec-WebSocket-Accept: wrong==\r\n\r\n";
 	CHECK_FALSE(network::verify_ws_handshake_response(bad_hdr, accept));
-}
-
-TEST_CASE("mp_asset_cache: stores in memory and round-trips base64")
-{
-	auto &cache = network::mp_asset_cache::instance();
-	cache.clear();
-	std::string const payload = "node 0 0 0 test\n";
-	std::string const b64 = network::mp_asset_cache::base64_encode(payload);
-	auto const decoded = network::mp_asset_cache::base64_decode(b64);
-	REQUIRE(decoded.has_value());
-	CHECK(*decoded == payload);
-
-	cache.store("scenery/Test.scn", payload);
-	CHECK(cache.has("scenery/test.scn"));
-	CHECK(cache.get("scenery/TEST.SCN") == payload);
-	cache.clear();
-	CHECK_FALSE(cache.has("scenery/test.scn"));
 }

@@ -2337,19 +2337,26 @@ int eu07_application::init_modes()
 
 bool eu07_application::init_network()
 {
-	if (!Global.network_servers.empty() || Global.network_client)
+	if (Global.multiplayer.enabled && (!Global.network_servers.empty() || Global.network_client))
+	{
+		ErrorLog("Multiplayer (--host) cannot run alongside network.server / network.client; disabling legacy network.");
+	}
+	else if (!Global.network_servers.empty() || Global.network_client)
 	{
 		// create network manager
 		m_network.emplace();
 	}
 
-	for (auto const &[pairFirst, pairSecond] : Global.network_servers)
+	if (m_network)
 	{
-		// create all servers
-		m_network->create_server(pairFirst, pairSecond);
+		for (auto const &[pairFirst, pairSecond] : Global.network_servers)
+		{
+			// create all servers
+			m_network->create_server(pairFirst, pairSecond);
+		}
 	}
 
-	if (Global.network_client)
+	if (m_network && Global.network_client)
 	{
 		// create client
 		m_network->connect(Global.network_client->first, Global.network_client->second);

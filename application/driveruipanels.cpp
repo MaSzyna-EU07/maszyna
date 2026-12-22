@@ -270,6 +270,9 @@ drivingaid_panel::render_contents() {
                     p.login.c_str(),
                     p.consist_label.empty() ? "-" : p.consist_label.c_str());
             }
+            if (!p.missing_vehicles.empty()) {
+                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "  Brak taboru lokalnie: %s", p.missing_vehicles.front().c_str());
+            }
         }
     }
 }

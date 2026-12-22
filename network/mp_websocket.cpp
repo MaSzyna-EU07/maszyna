@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <condition_variable>
 #include <cstring>
 #include <random>
 #include <span>
@@ -295,11 +296,14 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 	std::atomic<bool> closing{false};
 
 #ifdef _WIN32
+	std::mutex winhttp_handle_mutex;
 	HINTERNET winhttp_session{nullptr};
 	HINTERNET winhttp_connect{nullptr};
 	HINTERNET winhttp_request{nullptr};
 	HINTERNET winhttp_ws{nullptr};
 	std::mutex winhttp_write_mutex;
+	std::condition_variable winhttp_write_cv;
+	std::deque<std::string> winhttp_write_queue;
 #endif
 
 	std::mutex events_mutex;
@@ -339,10 +343,29 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		asio::error_code ec;
 		socket.shutdown(asio::ip::tcp::socket::shutdown_both, ec);
 		socket.close(ec);
+	}
+
 #ifdef _WIN32
+	void abort_winhttp()
+	{
+		std::scoped_lock lock(winhttp_handle_mutex);
 		if (winhttp_ws != nullptr)
 		{
-			WinHttpWebSocketClose(winhttp_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+			WinHttpWebSocketShutdown(winhttp_ws, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+		}
+		if (winhttp_request != nullptr)
+		{
+			WinHttpCloseHandle(winhttp_request);
+			winhttp_request = nullptr;
+		}
+		winhttp_write_cv.notify_all();
+	}
+
+	void close_winhttp_handles()
+	{
+		std::scoped_lock lock(winhttp_handle_mutex);
+		if (winhttp_ws != nullptr)
+		{
 			WinHttpCloseHandle(winhttp_ws);
 			winhttp_ws = nullptr;
 		}
@@ -361,8 +384,8 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			WinHttpCloseHandle(winhttp_session);
 			winhttp_session = nullptr;
 		}
-#endif
 	}
+#endif
 
 	void fail_and_close(uint16_t code, std::string reason)
 	{
@@ -511,46 +534,90 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 		{
 			MultiByteToWideChar(CP_UTF8, 0, host.data(), static_cast<int>(host.size()), whost.data(), wlen);
 		}
-		winhttp_session = WinHttpOpen(L"MaSzyna-MP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-		if (!winhttp_session)
 		{
-			fail_and_close(1006, "WinHttpOpen failed");
+			std::scoped_lock lock(winhttp_handle_mutex);
+			winhttp_session = WinHttpOpen(L"MaSzyna-MP/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+			if (winhttp_session != nullptr)
+			{
+				WinHttpSetTimeouts(winhttp_session, 5000, 5000, 5000, 30000);
+				winhttp_connect = WinHttpConnect(winhttp_session, whost.c_str(), port, 0);
+			}
+			if (winhttp_connect != nullptr)
+			{
+				winhttp_request = WinHttpOpenRequest(winhttp_connect, L"GET", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+			}
+		}
+		if (!winhttp_session || !winhttp_connect || !winhttp_request)
+		{
+			close_winhttp_handles();
+			fail_and_close(1006, "WinHTTP initialization failed");
 			return;
 		}
-		winhttp_connect = WinHttpConnect(winhttp_session, whost.c_str(), port, 0);
-		if (!winhttp_connect)
-		{
-			fail_and_close(1006, "WinHttpConnect failed");
-			return;
-		}
-		winhttp_request = WinHttpOpenRequest(winhttp_connect, L"GET", L"/", nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-		if (!winhttp_request)
-		{
-			fail_and_close(1006, "WinHttpOpenRequest failed");
-			return;
-		}
-		if (!WinHttpSetOption(winhttp_request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0))
-		{
-			fail_and_close(1006, "WinHttpSetOption upgrade failed");
-			return;
-		}
-		if (!WinHttpSendRequest(winhttp_request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+		if (!WinHttpSetOption(winhttp_request, WINHTTP_OPTION_UPGRADE_TO_WEB_SOCKET, nullptr, 0) ||
+		    !WinHttpSendRequest(winhttp_request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		    !WinHttpReceiveResponse(winhttp_request, nullptr))
 		{
+			close_winhttp_handles();
 			fail_and_close(1006, "TLS WebSocket request failed");
 			return;
 		}
-		winhttp_ws = WinHttpWebSocketCompleteUpgrade(winhttp_request, 0);
-		WinHttpCloseHandle(winhttp_request);
-		winhttp_request = nullptr;
+		{
+			std::scoped_lock lock(winhttp_handle_mutex);
+			if (winhttp_request != nullptr)
+			{
+				winhttp_ws = WinHttpWebSocketCompleteUpgrade(winhttp_request, 0);
+				WinHttpCloseHandle(winhttp_request);
+				winhttp_request = nullptr;
+			}
+		}
 		if (!winhttp_ws)
 		{
+			close_winhttp_handles();
 			fail_and_close(1002, "WebSocket upgrade failed");
 			return;
 		}
 
 		connected_flag.store(true, std::memory_order_relaxed);
 		push_event(ws_event{ws_event::kind_t::connected, {}, 0});
+
+		auto self = shared_from_this();
+		std::jthread writer([self]() {
+			while (!self->closing.load())
+			{
+				std::string msg;
+				{
+					std::unique_lock lock(self->winhttp_write_mutex);
+					self->winhttp_write_cv.wait(lock, [self]() {
+						return self->closing.load() || !self->winhttp_write_queue.empty();
+					});
+					if (self->closing.load())
+					{
+						break;
+					}
+					msg = std::move(self->winhttp_write_queue.front());
+					self->winhttp_write_queue.pop_front();
+				}
+				HINTERNET ws = nullptr;
+				{
+					std::scoped_lock lock(self->winhttp_handle_mutex);
+					ws = self->winhttp_ws;
+				}
+				if (ws == nullptr)
+				{
+					break;
+				}
+				DWORD const send_err = WinHttpWebSocketSend(
+				    ws,
+				    WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+				    msg.data(),
+				    static_cast<DWORD>(msg.size()));
+				if (send_err != NO_ERROR)
+				{
+					self->abort_winhttp();
+					break;
+				}
+			}
+		});
 
 		std::vector<uint8_t> chunk(65536);
 		std::string msg_buf;
@@ -561,8 +628,7 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 			DWORD const err = WinHttpWebSocketReceive(winhttp_ws, chunk.data(), static_cast<DWORD>(chunk.size()), &bytes_read, &buf_type);
 			if (err != NO_ERROR)
 			{
-				fail_and_close(1006, "WebSocket receive error");
-				return;
+				break;
 			}
 			if (buf_type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE)
 			{
@@ -570,13 +636,15 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				DWORD reason_len = 0;
 				std::array<char, 256> reason_buf{};
 				WinHttpWebSocketQueryCloseStatus(winhttp_ws, &status, reason_buf.data(), static_cast<DWORD>(reason_buf.size()), &reason_len);
-				fail_and_close(status, std::string(reason_buf.data(), reason_len));
-				return;
+				closing.store(true);
+				winhttp_write_cv.notify_all();
+				connected_flag.store(false, std::memory_order_relaxed);
+				push_event(ws_event{ws_event::kind_t::disconnected, std::string(reason_buf.data(), reason_len), status});
+				goto cleanup_winhttp;
 			}
 			if (msg_buf.size() + bytes_read > MAX_WS_MESSAGE_SIZE)
 			{
-				fail_and_close(1009, "Message too large");
-				return;
+				break;
 			}
 			msg_buf.append(reinterpret_cast<char const *>(chunk.data()), bytes_read);
 			if (buf_type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE)
@@ -589,6 +657,16 @@ struct mp_websocket::impl : std::enable_shared_from_this<mp_websocket::impl>
 				msg_buf.clear();
 			}
 		}
+
+		if (!closing.exchange(true))
+		{
+			connected_flag.store(false, std::memory_order_relaxed);
+			push_event(ws_event{ws_event::kind_t::disconnected, "WebSocket closed", 1006});
+		}
+cleanup_winhttp:
+		winhttp_write_cv.notify_all();
+		writer.join();
+		close_winhttp_handles();
 	}
 #endif
 
@@ -860,6 +938,12 @@ void mp_websocket::disconnect()
 	{
 		m_impl->closing.store(true);
 		m_connected.store(false, std::memory_order_relaxed);
+#ifdef _WIN32
+		if (m_impl->use_tls)
+		{
+			m_impl->abort_winhttp();
+		}
+#endif
 		asio::post(m_impl->io, [impl_ptr = m_impl]() {
 			impl_ptr->close_transport();
 			impl_ptr->io.stop();
@@ -879,14 +963,11 @@ void mp_websocket::send_text(std::string text)
 		return;
 	}
 #ifdef _WIN32
-	if (m_impl->use_tls && m_impl->winhttp_ws != nullptr)
+	if (m_impl->use_tls)
 	{
 		std::scoped_lock lock(m_impl->winhttp_write_mutex);
-		WinHttpWebSocketSend(
-		    m_impl->winhttp_ws,
-		    WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-		    text.data(),
-		    static_cast<DWORD>(text.size()));
+		m_impl->winhttp_write_queue.push_back(std::move(text));
+		m_impl->winhttp_write_cv.notify_one();
 		return;
 	}
 #endif

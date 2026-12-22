@@ -3,6 +3,8 @@ import path from 'node:path';
 export const MAX_ROOMS = 50;
 export const MAX_PLAYERS_PER_ROOM = 64;
 export const MAX_TOTAL_PLAYERS = 256;
+const MAX_LIGHT_MODELS_PER_ROOM = 1000;
+const MAX_LIGHT_INDICES_PER_MODEL = 64;
 const HIGH_WATERMARK_BYTES = 2 * 1024 * 1024;
 const CRITICAL_WATERMARK_BYTES = 8 * 1024 * 1024;
 
@@ -16,12 +18,12 @@ export function normalizeSceneryName(scenery) {
 
 export class RoomManager {
   constructor() {
-    this.rooms = new Map(); // sceneryKey -> Map<playerId, session>
-    this.players = new Map(); // playerId -> session
-    this.chatLogs = new Map(); // sceneryKey -> Array<{ time, login, role, text }>
-    this.trackMaps = new Map(); // sceneryKey -> Array<segment>
-    this.dispatcherState = new Map(); // sceneryKey -> { events: Array<string>, lights: Map<string, Map<string, number>> }
-    this.claimedVehicles = new Map(); // sceneryKey -> Map<vehicleName, playerId>
+    this.rooms = new Map();
+    this.players = new Map();
+    this.chatLogs = new Map();
+    this.trackMaps = new Map();
+    this.dispatcherState = new Map();
+    this.claimedVehicles = new Map();
   }
 
   canJoin(sceneryKey) {
@@ -80,20 +82,22 @@ export class RoomManager {
 
   claimConsistVehicles(sceneryKey, playerId, vehicles) {
     const claims = this.claimedVehicles.get(sceneryKey);
-    if (!claims) return vehicles;
+    if (!claims) return { accepted: vehicles, rejected: [] };
     this.releasePlayerVehicles(sceneryKey, playerId);
     const accepted = [];
+    const rejected = [];
     for (const v of vehicles) {
       if (v.name) {
         const owner = claims.get(v.name);
         if (owner && owner !== playerId) {
-          continue; // Owned by another player
+          rejected.push(v.name);
+          continue;
         }
         claims.set(v.name, playerId);
       }
       accepted.push(v);
     }
-    return accepted;
+    return { accepted, rejected };
   }
 
   releasePlayerVehicles(sceneryKey, playerId) {
@@ -132,10 +136,17 @@ export class RoomManager {
     if (!st || !modelName) return;
     let modelMap = st.lights.get(modelName);
     if (!modelMap) {
+      if (st.lights.size >= MAX_LIGHT_MODELS_PER_ROOM) {
+        return;
+      }
       modelMap = new Map();
       st.lights.set(modelName, modelMap);
     }
-    modelMap.set(String(lightIdx), Number(level));
+    const idxKey = String(lightIdx);
+    if (!modelMap.has(idxKey) && modelMap.size >= MAX_LIGHT_INDICES_PER_MODEL) {
+      return;
+    }
+    modelMap.set(idxKey, Number(level));
   }
 
   getDispatcherState(sceneryKey) {
@@ -185,21 +196,6 @@ export class RoomManager {
       }
     }
     return list;
-  }
-
-  findVehicleOwnerInRoom(sceneryKey, relDynamicPath) {
-    const room = this.rooms.get(sceneryKey);
-    if (!room) return null;
-    const norm = relDynamicPath.toLowerCase();
-    for (const session of room.values()) {
-      for (const v of session.consist ?? []) {
-        const prefix = `dynamic/${v.basedir}/`.toLowerCase();
-        if (norm.startsWith(prefix)) {
-          return session;
-        }
-      }
-    }
-    return null;
   }
 
   broadcast(sceneryKey, payload, excludePlayerId = null, { droppable = false } = {}) {

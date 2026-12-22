@@ -1239,7 +1239,6 @@ set(CORE_SOURCES
 "${DEPS_DIR}/meshoptimizer/src/vfetchoptimizer.cpp"
 "network/mp_websocket.cpp"
 "network/mp_protocol.cpp"
-"network/mp_asset_cache.cpp"
 )
 # the parts of each model of a vehicle which has its own (the main circuit of a diesel-electric, physics/components/st43/
 # and so on): a directory of its own, picked up on its own, so that a new model touches no list another one is in

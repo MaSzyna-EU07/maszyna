@@ -47,7 +47,6 @@ function showAppView(admin) {
   loadStatus();
   loadAccounts();
   loadAdmins();
-  loadAssets();
   if (!pollTimer) {
     pollTimer = setInterval(loadStatus, 2000);
   }
@@ -251,38 +250,6 @@ async function loadStatus() {
     renderRooms(data.rooms);
   } catch {
     // handled by apiFetch
-  }
-}
-
-async function loadAssets() {
-  try {
-    const res = await apiFetch('/api/assets');
-    const data = await res.json();
-    if (!data.ok) return;
-    const container = document.getElementById('assetsContainer');
-    container.replaceChildren();
-
-    container.appendChild(el('div', { className: 'muted', style: 'margin-bottom:6px;' }, `Scenerie (${data.sceneries.length}):`));
-    const scnList = el('div', { className: 'pill-list' });
-    if (data.sceneries.length === 0) {
-      scnList.appendChild(el('span', { className: 'muted' }, 'Brak plików .scn w server/scenery/'));
-    } else {
-      for (const s of data.sceneries) scnList.appendChild(el('span', { className: 'pill' }, s));
-    }
-    container.appendChild(scnList);
-
-    container.appendChild(el('div', { className: 'muted', style: 'margin-bottom:6px;' }, `Tabor (${data.dynamics.length} folderów):`));
-    const dynList = el('div', { className: 'pill-list' });
-    if (data.dynamics.length === 0) {
-      dynList.appendChild(el('span', { className: 'muted' }, 'Brak taboru w server/dynamic/'));
-    } else {
-      for (const d of data.dynamics) {
-        dynList.appendChild(el('span', { className: 'pill' }, `${d.folder}: ${d.types.join(', ')}`));
-      }
-    }
-    container.appendChild(dynList);
-  } catch {
-    // ignore
   }
 }
 

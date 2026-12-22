@@ -221,6 +221,7 @@ std::vector<remote_vehicle_state> parse_state_array(nlohmann::json const &arr)
 			continue;
 		}
 		read_string(item, "name", st.name, 256);
+		read_string(item, "track", st.track, 256);
 		read_double(item, "vel", st.vel);
 		st.vel = std::clamp(st.vel, -500.0, 500.0);
 		read_bool(item, "pant_front", st.pant_front);
@@ -571,24 +572,19 @@ std::optional<mp_server_message> parse_server_message(std::string_view text)
 		}
 		return out;
 	}
-	if (out.type == "asset_chunk")
+	if (out.type == "consist_rejected")
 	{
-		if (!read_string(msg, "path", out.asset_path, 256) || !is_safe_relative_path(out.asset_path)) return std::nullopt;
-		read_string(msg, "data", out.asset_data_b64, 4 * 1024 * 1024);
-		read_int(msg, "chunk", out.chunk_index);
-		read_int(msg, "total", out.total_chunks);
-		return out;
-	}
-	if (out.type == "asset_error")
-	{
-		read_string(msg, "path", out.asset_path, 256);
 		read_string(msg, "reason", out.reason, 512);
-		return out;
-	}
-	if (out.type == "asset_request")
-	{
-		if (!read_string(msg, "path", out.asset_path, 256) || !is_safe_relative_path(out.asset_path)) return std::nullopt;
-		read_string(msg, "requestId", out.request_id, 128);
+		if (auto const v_it = msg.find("vehicles"); v_it != msg.end() && v_it->is_array())
+		{
+			for (auto const &v : *v_it)
+			{
+				if (v.is_string() && v.get_ref<std::string const &>().size() <= 256)
+				{
+					out.rejected_vehicles.push_back(v.get<std::string>());
+				}
+			}
+		}
 		return out;
 	}
 	if (out.type == "pong")
