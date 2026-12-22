@@ -516,8 +516,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		static int constexpr grade_line_steep{-2};
 		static int constexpr grade_line_off{-3}; // taken off a grade line by hand, stays on its own when the lines are worked out again
 		static int constexpr grade_line_off_number{-10}; // this and below: taken off the grade line of this number less this
-		std::map<std::string, int> grade_lines; // of each track the number of the grade line it shares, or one of those above
-		std::set<std::string> grade_lines_hand; // the tracks put on their grade line by hand: they stay on it when the lines are worked out again
+		std::map<std::string, int, std::less<>> grade_lines; // of each track the number of the grade line it shares, or one of those above
+		std::set<std::string, std::less<>> grade_lines_hand; // the tracks put on their grade line by hand: they stay on it when the lines are worked out again
 		bool grade_lines_loaded{false};
 		bool grade_lines_dirty{false}; // the edits of the tracks carried their lines on: stored once, with the next frame
 		std::unordered_map<TTrack const *, std::string> grade_line_keys; // of the tracks changed, the key each had last, to carry its line on to the next
@@ -2071,6 +2071,44 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	glm::dvec3 route_vertex_position(int const Vertex) const;
 	bool route_active() const;
 	route_design m_route;
+	// route and geometry helpers (route, joints, gradeline, connection, speed, parallel)
+	struct route_band_view;
+	struct route_again; // a crossover of the line, to be laid again on it
+	struct route_relay;
+	bool route_ends_on_crossover(TTrack const &track, glm::dvec3 const &end);
+	std::vector<route_again> route_crossovers(std::span<TTrack *const> const switches);
+	void route_take_out_crossovers(std::span<TTrack *const> const switches);
+	void route_refresh_chain();
+	std::pair<std::string, std::string> route_put_crossovers_back(std::vector<route_again> const &crossovers);
+	bool route_lay_crossovers(editor_track::chain const &chain);
+	void route_cut_failed(editor_track::chain const &before, editor_track::chain const &chain, route_relay const &step, bool const found, double const startoff, double const endoff, std::string const &error);
+	bool route_cut_straights(editor_track::chain &chain, route_relay &step);
+	bool route_relay_paths(editor_track::chain const &chain, route_relay &step, std::vector<TTrack *> &relaid);
+	void route_take_ends(route_relay const &step);
+	void route_tell_laid(route_relay const &step, std::size_t const count, std::size_t const added, std::size_t const cleared);
+	void route_retry_crossovers();
+	struct route_pen;
+	struct route_vertex_fields;
+	bool digitize_vertices(editor_track::chain const &Chain, alignment::design &design, std::string *Reason, TTrack **Culprit) const;
+	bool digitize_fit(editor_track::chain const &Chain, alignment::design &design, alignment::result &result, double &fit, std::string *Reason, TTrack **Culprit) const;
+	bool route_goes_on(bool const Atend) const;
+	void route_take_focused(alignment::element const &element, std::vector<double> const &radii, std::vector<std::size_t> const &own, std::size_t const i, std::vector<std::size_t> &found) const;
+	void route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure);
+	struct grade_line_carrier;
+	int grade_line_of(TTrack const &Of) const;
+	std::size_t grade_line_put_off(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number);
+	int grade_line_make(std::unordered_set<TTrack const *> const &route);
+	std::size_t grade_line_put_on(std::span<TTrack *const> const run, std::unordered_set<TTrack const *> const &route, int const number);
+	void grade_line_add_surfaces(std::unordered_set<TTrack const *> const &route);
+	void mark_connection(connection::kind const Kind);
+	bool beside_curve(scene::basic_section const &section, glm::dvec3 const &mouse) const;
+	void recognise_curved_connection();
+	void recognise_crossover(TTrack *track, connection::line const &line, connection::line const &otherline, double const forward, double const press, double &nearest);
+	void recognise_crossovers(connection::line const &line, connection::line const &otherline);
+	struct connection_laying;
+	struct connection_fan;
+	void plan_connection_fan(connection::request &Request, connection::line const &target, glm::dvec2 const &travel, glm::dvec2 const &offset, std::vector<TTrack const *> const &exclude) const;
+	void track_gizmo_fix_end(bool const own, editor_track::point_ref const &end, TTrack const *other, editor_track::point_ref const &theirs);
 
 	struct straights_state
 	{
