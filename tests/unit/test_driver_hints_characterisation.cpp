@@ -38,7 +38,7 @@ using test::definition;
 
 constexpr std::array hintNames{
 #define DRIVER_HINT_DEF(a, b) std::string_view{#a},
-#include "application/driverhints_def.h"
+#include "application/driverhints_def.h" // NOSONAR(cpp:S954) the list of the hints, expanded in place by DRIVER_HINT_DEF
 #undef DRIVER_HINT_DEF
 };
 
