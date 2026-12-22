@@ -6200,6 +6200,46 @@ void editor_mode::undo_last_area_fill()
     }
 }
 
+namespace
+{
+    // the view the outlines of the areas are drawn in
+    struct outline_view
+    {
+        static float constexpr nearw = 0.1f;
+
+        ImGuiIO const &io;
+        glm::dvec3 camerapos;
+        glm::mat4 viewprojection;
+        ImDrawList *drawlist;
+
+        glm::vec4 to_clip(glm::dvec3 const &Point) const { return viewprojection * glm::vec4(glm::vec3(Point - camerapos), 1.0f); }
+        ImVec2 to_screen(glm::vec4 const &Clip) const
+        {
+            return ImVec2((Clip.x / Clip.w * 0.5f + 0.5f) * io.DisplaySize.x, (0.5f - Clip.y / Clip.w * 0.5f) * io.DisplaySize.y);
+        }
+        void draw_edges(std::vector<glm::dvec3> const &Points, bool const Open, ImU32 const Color, ImU32 const Closing, float const Thickness) const
+        {
+            std::size_t const count = Points.size();
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                bool const closing = (i + 1 == count);
+                if (closing && (count < 3 || (Open && Closing == 0)))
+                    break;
+                glm::vec4 a = to_clip(Points[i]);
+                glm::vec4 b = to_clip(Points[(i + 1) % count]);
+                // clip the edge against the near plane, so points behind the camera don't flip across the screen
+                if (a.w < nearw && b.w < nearw)
+                    continue;
+                if (a.w < nearw)
+                    a = glm::mix(a, b, (nearw - a.w) / (b.w - a.w));
+                else if (b.w < nearw)
+                    b = glm::mix(b, a, (nearw - b.w) / (a.w - b.w));
+                drawlist->AddLine(to_screen(a), to_screen(b), closing && Open ? Closing : Color, Thickness);
+            }
+        }
+    };
+} // namespace
+
 void editor_mode::draw_area_fill_outline() const
 {
     // same camera-relative view and clean perspective the transform gizmo uses
@@ -6209,32 +6249,7 @@ void editor_mode::draw_area_fill_outline() const
     float const aspect = io.DisplaySize.y > 0.0f ? io.DisplaySize.x / io.DisplaySize.y : 1.0f;
     glm::mat4 const viewprojection = editor_mode::projection_matrix(aspect) * view;
 
-    auto const to_clip = [&](glm::dvec3 const &Point) { return viewprojection * glm::vec4(glm::vec3(Point - camerapos), 1.0f); };
-    auto const to_screen = [&](glm::vec4 const &Clip) {
-        return ImVec2((Clip.x / Clip.w * 0.5f + 0.5f) * io.DisplaySize.x, (0.5f - Clip.y / Clip.w * 0.5f) * io.DisplaySize.y);
-    };
-    float constexpr nearw = 0.1f;
-
-    ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
-    auto const draw_edges = [&](std::vector<glm::dvec3> const &Points, bool const Open, ImU32 const Color, ImU32 const Closing, float const Thickness) {
-        std::size_t const count = Points.size();
-        for (std::size_t i = 0; i < count; ++i)
-        {
-            bool const closing = (i + 1 == count);
-            if (closing && (count < 3 || (Open && Closing == 0)))
-                break;
-            glm::vec4 a = to_clip(Points[i]);
-            glm::vec4 b = to_clip(Points[(i + 1) % count]);
-            // clip the edge against the near plane, so points behind the camera don't flip across the screen
-            if (a.w < nearw && b.w < nearw)
-                continue;
-            if (a.w < nearw)
-                a = glm::mix(a, b, (nearw - a.w) / (b.w - a.w));
-            else if (b.w < nearw)
-                b = glm::mix(b, a, (nearw - b.w) / (a.w - b.w));
-            drawlist->AddLine(to_screen(a), to_screen(b), closing && Open ? Closing : Color, Thickness);
-        }
-    };
+    outline_view const drawn{io, camerapos, viewprojection, ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
 
     // the areas on the list, the one under the cursor in the list brighter; the one being changed is drawn as the outline
     for (auto const &area : fill_store::areas())
@@ -6242,21 +6257,21 @@ void editor_mode::draw_area_fill_outline() const
         if (area.id == m_fill_editing)
             continue;
         auto const hovered{area.id == m_fill_hover};
-        draw_edges(area.outline, false, hovered ? IM_COL32(120, 230, 255, 255) : IM_COL32(120, 200, 255, 110), 0, hovered ? 3.0f : 1.5f);
+        drawn.draw_edges(area.outline, false, hovered ? IM_COL32(120, 230, 255, 255) : IM_COL32(120, 200, 255, 110), 0, hovered ? 3.0f : 1.5f);
     }
 
     if (m_fill_points.empty())
         return;
     ImU32 const edgecolor = IM_COL32(255, 200, 40, 230);
     ImU32 const closingcolor = IM_COL32(255, 200, 40, 110);
-    draw_edges(m_fill_points, true, edgecolor, closingcolor, 2.0f);
+    drawn.draw_edges(m_fill_points, true, edgecolor, closingcolor, 2.0f);
     std::size_t const count = m_fill_points.size();
     for (std::size_t i = 0; i < count; ++i)
     {
-        glm::vec4 const c = to_clip(m_fill_points[i]);
-        if (c.w < nearw)
+        glm::vec4 const c = drawn.to_clip(m_fill_points[i]);
+        if (c.w < outline_view::nearw)
             continue;
-        drawlist->AddCircleFilled(to_screen(c), i == 0 ? 6.0f : 4.0f, i == 0 ? IM_COL32(255, 90, 40, 255) : edgecolor);
+        drawn.drawlist->AddCircleFilled(drawn.to_screen(c), i == 0 ? 6.0f : 4.0f, i == 0 ? IM_COL32(255, 90, 40, 255) : edgecolor);
     }
 }
 
