@@ -294,6 +294,16 @@ class TTrain {
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
     void update_sounds( double const Deltatime );
+    void updateIndependentBrakeSounds( double const Deltatime );
+    void updateFv4aSounds();
+    void updateDriverValveSounds();
+    void updateBlocksSound();
+    void updateSpeedSounds();
+    void updateRainSound();
+    void updateHaslerSound();
+    void updatePoweredSounds();
+    void stopPoweredSounds();
+    void switchAlerterBuzzer( bool const State );
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
