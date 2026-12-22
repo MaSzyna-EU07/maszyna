@@ -221,12 +221,12 @@ std::vector<span> ViaRun::led(std::size_t const At) const
 			return {};
 		return from < to ? joined({head(from), part(*low, *high + 1), tail(to + 1)}) : joined({head(to), flipped(part(*low, *high + 1)), tail(from + 1)});
 	}
-	if (low)
+	if (low.has_value())
 	{
 		auto const from{on(*low)};
 		return run[*low].forward == route[from].forward ? joined({head(from), part(*low, run.size())}) : joined({flipped(part(*low, run.size())), tail(from + 1)});
 	}
-	if (high)
+	if (high.has_value())
 	{
 		auto const to{on(*high)};
 		return run[*high].forward == route[to].forward ? joined({part(0, *high + 1), tail(to + 1)}) : joined({head(to), flipped(part(0, *high + 1))});
