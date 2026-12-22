@@ -143,7 +143,7 @@ bool TController::is_emu() const {
 	return mvControlling->TrainType() == train_type::emu;
 }
 
-bool TController::CheckVehicles(DriverOrders) {
+bool TController::CheckVehicles(DriverOrders) { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note("CheckVehicles");
 	return true;
 }
@@ -171,7 +171,7 @@ bool TController::IncBrake() {
 	return bench::current->brakeStep("IncBrake");
 }
 
-bool TController::DecBrake() {
+bool TController::DecBrake() { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	return bench::current->brakeStep("DecBrake");
 }
 
@@ -180,32 +180,32 @@ bool TController::BrakeLevelAdd(double b) {
 	return bench::current->brakeStep(std::format("BrakeLevelAdd({})", b));
 }
 
-void TController::BrakeLevelSet(double b) {
+void TController::BrakeLevelSet(double b) { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note(std::format("BrakeLevelSet({})", b));
 }
 
-void TController::LapBrake() {
+void TController::LapBrake() { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note("LapBrake");
 }
 
-void TController::ZeroLocalBrake() {
+void TController::ZeroLocalBrake() { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note("ZeroLocalBrake");
 }
 
-void TController::DirectionChange() {
+void TController::DirectionChange() { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note("DirectionChange");
 }
 
-void TController::ZeroDirection() {
+void TController::ZeroDirection() { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note("ZeroDirection");
 }
 
-int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle) {
+int TController::OrderDirectionChange(int newdir, physics::Vehicle *Vehicle) { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note(std::format("OrderDirectionChange({},{})", newdir, Vehicle->Name));
 	return 0;
 }
 
-void TController::Lights(int head, int rear) {
+void TController::Lights(int head, int rear) { // NOSONAR(cpp:S5817) signature from vehicle/Driver.h
 	bench::current->note(std::format("Lights({},{})", head, rear));
 }
 
@@ -232,17 +232,17 @@ bool TDynamicObject::is_connected(TDynamicObject const *Vehicle, CouplingSet con
 	return bench::current->isConnected;
 }
 
-bool TDynamicObject::attach_coupler_adapter(VehicleEnd const Side, bool const Enforce) {
+bool TDynamicObject::attach_coupler_adapter(VehicleEnd const Side, bool const Enforce) { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 	bench::current->note(std::format("attach_coupler_adapter({},{},{})", bench::current->name(this), NumberOf(Side), Enforce));
 	return true;
 }
 
-bool TDynamicObject::remove_coupler_adapter(VehicleEnd const Side) {
+bool TDynamicObject::remove_coupler_adapter(VehicleEnd const Side) { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 	bench::current->note(std::format("remove_coupler_adapter({},{})", bench::current->name(this), NumberOf(Side)));
 	return true;
 }
 
-void TDynamicObject::RaLightsSet(int head, int rear) {
+void TDynamicObject::RaLightsSet(int head, int rear) { // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
 	bench::current->note(std::format("RaLightsSet({},{},{})", bench::current->name(this), head, rear));
 }
 
