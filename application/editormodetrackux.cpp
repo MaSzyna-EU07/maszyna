@@ -544,9 +544,7 @@ struct track_labeller
 		while (plain_track(current) && false == known(current) && false == labelled.contains(current))
 		{
 			auto const entersatstart{current->trPrev == previous};
-			if (false == entersatstart && current->trNext != previous)
-				break;
-			if (false == Belongs(*current, throughend == entersatstart))
+			if ((false == entersatstart && current->trNext != previous) || false == Belongs(*current, throughend == entersatstart))
 				break;
 			if (throughend)
 				run.emplace_back(current, entersatstart);
