@@ -2322,31 +2322,169 @@ alignment::limits editor_mode::laying_norms() const
 	return norms;
 }
 
+// the points clicked are no track until they're laid: said first, with the keys as buttons
+void editor_mode::render_lay_pending()
+{
+	auto &tool{m_lay};
+	auto const pending{lay_pending()};
+	ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", format(STR_P("Not laid yet: %zu point", "Not laid yet: %zu points", static_cast<long long>(pending)), pending).c_str());
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.22f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.56f, 0.28f, 1.0f));
+	auto const lay{ImGui::Button(STR_C("Lay  (Enter)"))};
+	item_tooltip("Lays the track through the points clicked, as in the preview");
+	if (lay)
+	{
+		// the cursor is over the panel: no free end under it to join
+		tool.mouse_snap = {};
+		lay_enter();
+	}
+	ImGui::PopStyleColor(2);
+	ImGui::SameLine();
+	if (ImGui::Button(STR_C("Drop the points")))
+		lay_cancel();
+	item_tooltip("Esc twice does the same");
+	ImGui::Separator();
+}
+
+namespace
+{
+// how close the line keeps to the points clicked, m: green, yellow or red
+ImU32 trace_colour(double const Departure)
+{
+	if (Departure <= 0.1)
+		return IM_COL32(90, 220, 110, 255);
+	return Departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255);
+}
+
+// what the norms say of the curve of the line
+std::string curve_notes(alignment::curve_report const &curve, std::vector<std::string> const &warnings)
+{
+	std::string notes;
+	auto const tag{format(STR_C("Vertex %zu"), static_cast<std::size_t>(curve.vertex + 1))};
+	for (auto const &warning : warnings)
+		if (warning.rfind(tag + ":", 0) == 0)
+			notes += (notes.empty() ? "" : "\n") + warning;
+	return notes;
+}
+} // namespace
+
+// the radii of a curve traced, and how far the points clicked are from it
+void editor_mode::render_lay_radii()
+{
+	auto &tool{m_lay};
+	segmented("layradii", tool.radii,
+	          {{0, STR_C("Auto"), "As few radii as follow the points, up to three"}, {1, STR_C("1 R"), "One radius"}, {2, STR_C("2 R"), "A compound curve of two radii"}, {3, STR_C("3 R"), "A compound curve of three radii"}});
+	ImGui::Checkbox(STR_C("Two curves with a straight between them, where the points show one"), &tool.straights_between);
+	item_tooltip("The points along the curve may make two curves, turning the same way or not, with a straight between them, where these follow the points much closer than one curve");
+	if (auto const &traces{tool.plan.traces}; false == traces.empty() && false == traces.back().offsets.empty())
+	{
+		auto const &trace{traces.back()};
+		metric_tiles({{format("%zu", trace.points.size()), STR_C("points"), ImGui::GetColorU32(ImGuiCol_Text)},
+		              {format("%.0f cm", trace.rms * 100.0), STR_C("departure"), trace_colour(trace.rms)},
+		              {format("%.0f cm", trace.worst * 100.0), STR_C("at most"), trace_colour(trace.worst)}});
+	}
+	else
+	{
+		ImGui::PushTextWrapPos(0.0f);
+		ImGui::TextDisabled("%s", STR_C("Click points along the middle of the track on the photo; the curve ends at the last one"));
+		ImGui::PopTextWrapPos();
+	}
+}
+
+// the curves of the line shown, those below the norms in the colour of a warning: they're laid all the same
+void editor_mode::render_lay_curves(lay_line_plan const &plan) const
+{
+	ImGui::SeparatorText(STR_C("Curves of the track laid"));
+	ImGui::TextDisabled("%s", STR_C("R: radius, L: transition curve (m), h: cant (mm)"));
+	for (auto const &curve : plan.shape.curves)
+	{
+		auto const meets{alignment::meets_norms(curve, plan.design)};
+		auto const text{format("%d. %s", curve.vertex + 1, curve_label(curve, laying_norms()).c_str())};
+		if (meets)
+			ImGui::TextUnformatted(text.c_str());
+		else
+			ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", text.c_str());
+		if (ImGui::IsItemHovered())
+		{
+			auto const notes{curve_notes(curve, plan.shape.warnings)};
+			ImGui::SetTooltip("%s", notes.empty() ? STR_C("Meets the norms for the speed") : notes.c_str());
+		}
+	}
+}
+
+// a texture of the new track: its picture, larger under the cursor, and the list to pick another one from
+void editor_mode::render_lay_texture(int const Kind, char const *Label, std::string &Value, float const column)
+{
+	ImGui::PushID(Kind);
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted(Label);
+	ImGui::SameLine(column);
+	auto const side{ImGui::GetFrameHeight()};
+	auto const corner{ImGui::GetCursorScreenPos()};
+	if (auto const image{Value.empty() || Value == "none" ? 0 : track_texture_image(Kind, Value)}; image != 0)
+	{
+		ImGui::Image(static_cast<ImTextureID>(image), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0));
+		if (ImGui::IsItemHovered())
+		{
+			auto const big{std::round(ImGui::GetFontSize() * 14.0f)};
+			ImGui::BeginTooltip();
+			ImGui::Image(static_cast<ImTextureID>(image), ImVec2(big, big), ImVec2(0, 1), ImVec2(1, 0));
+			ImGui::TextUnformatted(Value.c_str());
+			ImGui::EndTooltip();
+		}
+	}
+	else
+	{
+		ImGui::Dummy(ImVec2(side, side));
+		ImGui::GetWindowDrawList()->AddRect(corner, ImVec2(corner.x + side, corner.y + side), ImGui::GetColorU32(ImGuiCol_Border));
+	}
+	ImGui::SameLine(0.0f, 4.0f);
+	ImGui::SetNextItemWidth(-FLT_MIN);
+	ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 36.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+	auto const slash{Value.find_last_of('/')};
+	std::string preview{Value};
+	if (Value.empty() || Value == "none")
+		preview = STR_C("No texture");
+	else if (slash != std::string::npos)
+		preview = Value.substr(slash + 1);
+	if (ImGui::BeginCombo("##texture", preview.c_str(), ImGuiComboFlags_HeightLargest))
+	{
+		if (std::string chosen; track_texture_picker(Kind, Value, false, chosen))
+		{
+			Value = chosen;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndCombo();
+	}
+	item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
+	if (std::string dropped; material_drop(dropped))
+		Value = dropped;
+	ImGui::PopID();
+}
+
+// the look of the new track: textures chosen here, or the ones of the selected track
+void editor_mode::render_lay_look()
+{
+	auto &tool{m_lay};
+	ImGui::TextDisabled("%s", STR_C("Look of the new track"));
+	int source{tool.copy_selected ? 1 : 0};
+	if (segmented("laylook", source,
+	              {{0, STR_C("These textures"), "The rails and the trackbed chosen below.\nA track started or finished at a free end always takes them from the track it joins"},
+	               {1, STR_C("Like the selected one"), "Takes the textures and the other parameters from the selected track.\nA track started or finished at a free end always takes them from the track it joins"}}))
+		tool.copy_selected = source == 1;
+	if (false == tool.copy_selected)
+	{
+		auto const column{std::round(ImGui::GetCursorPosX() + std::max(ImGui::CalcTextSize(STR_C("Rails")).x, ImGui::CalcTextSize(STR_C("Trackbed")).x) + ImGui::GetStyle().ItemSpacing.x)};
+		render_lay_texture(0, STR_C("Rails"), tool.style.rail, column);
+		render_lay_texture(1, STR_C("Trackbed"), tool.style.ballast, column);
+	}
+}
+
 void editor_mode::render_lay_ui()
 {
 	auto &tool{m_lay};
-	// the points clicked are no track until they're laid: said first, with the keys as buttons
 	if (tool.points.size() > 1)
-	{
-		auto const pending{lay_pending()};
-		ImGui::TextColored(ImVec4(1.0f, 0.83f, 0.3f, 1.0f), "%s", format(STR_P("Not laid yet: %zu point", "Not laid yet: %zu points", static_cast<long long>(pending)), pending).c_str());
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.45f, 0.22f, 1.0f));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.24f, 0.56f, 0.28f, 1.0f));
-		auto const lay{ImGui::Button(STR_C("Lay  (Enter)"))};
-		item_tooltip("Lays the track through the points clicked, as in the preview");
-		if (lay)
-		{
-			// the cursor is over the panel: no free end under it to join
-			tool.mouse_snap = {};
-			lay_enter();
-		}
-		ImGui::PopStyleColor(2);
-		ImGui::SameLine();
-		if (ImGui::Button(STR_C("Drop the points")))
-			lay_cancel();
-		item_tooltip("Esc twice does the same");
-		ImGui::Separator();
-	}
+		render_lay_pending();
 	if (int mode{tool.mode == lay_mode::curve ? 1 : 0};
 	    segmented("laymode", mode,
 	              {{0, STR_C("Straights   Tab"), "Each point clicked is a bend of the straights: the bend eased with two transition curves meeting, with no cant, of a large radius; where they don't fit, an arc with the transitions and the cant of the norms, as large as fits"},
@@ -2371,24 +2509,7 @@ void editor_mode::render_lay_ui()
 	else
 	{
 		ImGui::PopItemWidth();
-		segmented("layradii", tool.radii,
-		          {{0, STR_C("Auto"), "As few radii as follow the points, up to three"}, {1, STR_C("1 R"), "One radius"}, {2, STR_C("2 R"), "A compound curve of two radii"}, {3, STR_C("3 R"), "A compound curve of three radii"}});
-		ImGui::Checkbox(STR_C("Two curves with a straight between them, where the points show one"), &tool.straights_between);
-		item_tooltip("The points along the curve may make two curves, turning the same way or not, with a straight between them, where these follow the points much closer than one curve");
-		if (auto const &traces{tool.plan.traces}; false == traces.empty() && false == traces.back().offsets.empty())
-		{
-			auto const &trace{traces.back()};
-			auto const colour = [](double const Departure) { return Departure <= 0.1 ? IM_COL32(90, 220, 110, 255) : Departure <= 0.3 ? IM_COL32(255, 200, 60, 255) : IM_COL32(255, 90, 70, 255); };
-			metric_tiles({{format("%zu", trace.points.size()), STR_C("points"), ImGui::GetColorU32(ImGuiCol_Text)},
-			              {format("%.0f cm", trace.rms * 100.0), STR_C("departure"), colour(trace.rms)},
-			              {format("%.0f cm", trace.worst * 100.0), STR_C("at most"), colour(trace.worst)}});
-		}
-		else
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextDisabled("%s", STR_C("Click points along the middle of the track on the photo; the curve ends at the last one"));
-			ImGui::PopTextWrapPos();
-		}
+		render_lay_radii();
 		ImGui::PushItemWidth(120.0f);
 	}
 	ImGui::DragScalar(STR_C("Speed (km/h)"), ImGuiDataType_Double, &tool.style.velocity, 1.0f, nullptr, nullptr, "%.0f");
@@ -2413,30 +2534,8 @@ void editor_mode::render_lay_ui()
 		EditorSettings.heights(static_cast<editorSettings::lay_heights>(heights));
 		EditorSettings.save();
 	}
-	// the curves of the line shown, those below the norms in the colour of a warning: they're laid all the same
 	if (auto const &plan{tool.plan}; tool.active && plan.shape.valid && false == plan.shape.curves.empty())
-	{
-		ImGui::SeparatorText(STR_C("Curves of the track laid"));
-		ImGui::TextDisabled("%s", STR_C("R: radius, L: transition curve (m), h: cant (mm)"));
-		for (auto const &curve : plan.shape.curves)
-		{
-			auto const meets{alignment::meets_norms(curve, plan.design)};
-			auto const text{format("%d. %s", curve.vertex + 1, curve_label(curve, laying_norms()).c_str())};
-			if (meets)
-				ImGui::TextUnformatted(text.c_str());
-			else
-				ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.15f, 1.0f), "%s", text.c_str());
-			if (ImGui::IsItemHovered())
-			{
-				std::string notes;
-				auto const tag{format(STR_C("Vertex %zu"), static_cast<std::size_t>(curve.vertex + 1))};
-				for (auto const &warning : plan.shape.warnings)
-					if (warning.rfind(tag + ":", 0) == 0)
-						notes += (notes.empty() ? "" : "\n") + warning;
-				ImGui::SetTooltip("%s", notes.empty() ? STR_C("Meets the norms for the speed") : notes.c_str());
-			}
-		}
-	}
+		render_lay_curves(plan);
 	if (auto *track{selected_track()}; track != nullptr)
 	{
 		std::string reason;
@@ -2464,61 +2563,7 @@ void editor_mode::render_lay_ui()
 	item_tooltip("A line laid longer than this is cut into paths no longer than this, from 5 to 1000 m");
 	tool.piece_length = std::clamp(tool.piece_length, 5.0, 1000.0);
 	ImGui::PopItemWidth();
-	ImGui::TextDisabled("%s", STR_C("Look of the new track"));
-	int source{tool.copy_selected ? 1 : 0};
-	if (segmented("laylook", source,
-	              {{0, STR_C("These textures"), "The rails and the trackbed chosen below.\nA track started or finished at a free end always takes them from the track it joins"},
-	               {1, STR_C("Like the selected one"), "Takes the textures and the other parameters from the selected track.\nA track started or finished at a free end always takes them from the track it joins"}}))
-		tool.copy_selected = source == 1;
-	if (false == tool.copy_selected)
-	{
-		auto const column{std::round(ImGui::GetCursorPosX() + std::max(ImGui::CalcTextSize(STR_C("Rails")).x, ImGui::CalcTextSize(STR_C("Trackbed")).x) + ImGui::GetStyle().ItemSpacing.x)};
-		auto const texture_row = [&](int const Kind, char const *Label, std::string &Value) {
-			ImGui::PushID(Kind);
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextUnformatted(Label);
-			ImGui::SameLine(column);
-			auto const side{ImGui::GetFrameHeight()};
-			auto const corner{ImGui::GetCursorScreenPos()};
-			if (auto const image{Value.empty() || Value == "none" ? 0 : track_texture_image(Kind, Value)}; image != 0)
-			{
-				ImGui::Image(static_cast<ImTextureID>(image), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0));
-				if (ImGui::IsItemHovered())
-				{
-					auto const big{std::round(ImGui::GetFontSize() * 14.0f)};
-					ImGui::BeginTooltip();
-					ImGui::Image(static_cast<ImTextureID>(image), ImVec2(big, big), ImVec2(0, 1), ImVec2(1, 0));
-					ImGui::TextUnformatted(Value.c_str());
-					ImGui::EndTooltip();
-				}
-			}
-			else
-			{
-				ImGui::Dummy(ImVec2(side, side));
-				ImGui::GetWindowDrawList()->AddRect(corner, ImVec2(corner.x + side, corner.y + side), ImGui::GetColorU32(ImGuiCol_Border));
-			}
-			ImGui::SameLine(0.0f, 4.0f);
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 36.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-			auto const slash{Value.find_last_of('/')};
-			auto const preview{Value.empty() || Value == "none" ? std::string{STR_C("No texture")} : slash == std::string::npos ? Value : Value.substr(slash + 1)};
-			if (ImGui::BeginCombo("##texture", preview.c_str(), ImGuiComboFlags_HeightLargest))
-			{
-				if (std::string chosen; track_texture_picker(Kind, Value, false, chosen))
-				{
-					Value = chosen;
-					ImGui::CloseCurrentPopup();
-				}
-				ImGui::EndCombo();
-			}
-			item_tooltip(Kind == 0 ? "Texture of the rails.\nA material dragged from the texture browser can be dropped here" : "Texture of the trackbed (ballast) under the rails.\nA material dragged from the texture browser can be dropped here");
-			if (std::string dropped; material_drop(dropped))
-				Value = dropped;
-			ImGui::PopID();
-		};
-		texture_row(0, STR_C("Rails"), tool.style.rail);
-		texture_row(1, STR_C("Trackbed"), tool.style.ballast);
-	}
+	render_lay_look();
 	ImGui::TreePop();
 	render_lay_status();
 }
