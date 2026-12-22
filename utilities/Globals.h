@@ -772,6 +772,10 @@ struct global_settings {
     // (opengl 4.6, vulkan 1.4) the blades of grass lit as blades: rounded across, the sun through them seen against it, a darker
     // root and the colour in patches a few metres across (grass_plant.glsl). false: lit as the ground under them, as before
     bool gfx_grass_light = false;
+    // (opengl 4.6, vulkan 1.4) the blades of grass lit as the ground under them (gfx.grass.light off) are shaded by the sward, the
+    // deeper down a blade and the lower the sun the more, their colour is brought down to what a leaf reflects and they have
+    // no highlight (grass_plant.glsl). false: the colours of the kinds as they are, with the highlight, as before
+    bool gfx_grass_shade = true;
     float gfx_grass_distance = 60.f;
     // (opengl 4.6) the grass thins out from gfx_grass_distance to here, where it ends
     float gfx_grass_fadedistance = 70.f;
