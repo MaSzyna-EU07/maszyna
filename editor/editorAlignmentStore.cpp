@@ -760,16 +760,44 @@ glm::dvec3 kept_end(record const &Record)
 	return alignment::evaluate(Record.result, Record.kept_to()).position;
 }
 
+namespace
+{
+
+// the records the tracks lay along
+std::set<std::size_t> alongRecords(std::vector<TTrack *> const &Tracks)
+{
+	std::set<std::size_t> touched;
+	for (auto const *track : Tracks)
+		if (track != nullptr)
+			for (std::size_t r = 0; r < g_records.size(); ++r)
+				if (std::ranges::any_of(track->m_paths, [r](segment_data const &Path) { return lies_along(g_records[r], Path); }))
+					touched.insert(r);
+	return touched;
+}
+
+// the stretch of the record from From to To with the points clicked along it, if it isn't too short for a track
+void keepStretch(std::vector<record> &Kept, record const &Entry, std::vector<alignment::plan_projection> const &Projections, double const From, double const To)
+{
+	if (To - From < 1.0)
+		return;
+	auto piece{Entry};
+	piece.from = From;
+	piece.to = To;
+	piece.clicks.clear();
+	for (std::size_t i = 0; i < Entry.clicks.size() && i < Projections.size(); ++i)
+		if (Projections[i].chainage >= From - 1.0 && Projections[i].chainage <= To + 1.0)
+			piece.clicks.push_back(Entry.clicks[i]);
+	sample(piece);
+	Kept.push_back(std::move(piece));
+}
+
+} // namespace
+
 std::size_t trim(std::vector<TTrack *> const &Removed)
 {
 	load();
 	// the records the tracks deleted lay along, the ones they lay along before they were retired
-	std::set<std::size_t> touched;
-	for (auto const *track : Removed)
-		if (track != nullptr)
-			for (std::size_t r = 0; r < g_records.size(); ++r)
-				if (std::any_of(track->m_paths.begin(), track->m_paths.end(), [&](segment_data const &Path) { return lies_along(g_records[r], Path); }))
-					touched.insert(r);
+	auto const touched{alongRecords(Removed)};
 	std::vector<record> kept;
 	std::set<scene::layer_handle> layers;
 	std::size_t cut{0};
@@ -788,25 +816,12 @@ std::size_t trim(std::vector<TTrack *> const &Removed)
 			plan.push_back(plan_of(click));
 		auto const projections{alignment::project(entry.result, plan)};
 		auto from{entry.from};
-		auto const keep = [&](double const To) {
-			if (To - from < 1.0)
-				return;
-			auto piece{entry};
-			piece.from = from;
-			piece.to = To;
-			piece.clicks.clear();
-			for (std::size_t i = 0; i < entry.clicks.size() && i < projections.size(); ++i)
-				if (projections[i].chainage >= from - 1.0 && projections[i].chainage <= To + 1.0)
-					piece.clicks.push_back(entry.clicks[i]);
-			sample(piece);
-			kept.push_back(std::move(piece));
-		};
 		for (auto const &[start, end] : gaps)
 		{
-			keep(start);
+			keepStretch(kept, entry, projections, from, start);
 			from = end;
 		}
-		keep(entry.kept_to());
+		keepStretch(kept, entry, projections, from, entry.kept_to());
 	}
 	if (cut == 0)
 		return 0;
