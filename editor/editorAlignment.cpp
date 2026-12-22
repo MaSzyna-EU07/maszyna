@@ -4435,114 +4435,142 @@ double curved_cant(double const Radius, double const Between, double const Out, 
 
 // the transitions of the curve of the vertex going on from the curve of the adjoining track at the start, or into the one at the end,
 // following the points best: its radius the one which begins it there, its cant that of the norms as far as the transitions ramp it
-void fit_curved(design &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, bool const Fromstart)
+class CurvedFitter
 {
-	auto const speed{std::max(1.0, Design.speed)};
-	auto const fromstart{Fromstart};
-	auto const adjoining{std::max(kTraceRadiusMin, fromstart ? Design.start_radius : Design.end_radius)};
-	auto const adjoiningcant{std::max(0.0, fromstart ? Design.start_cant : Design.end_cant)};
-	auto const longest{longest_transition(speed, adjoining, Design.norms)};
-	// the radius is sought from the one laid last, a step of the fit moving it little
-	auto radius{adjoining};
+  public:
+	CurvedFitter(design const &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, bool const Fromstart)
+	    : plan{Design}, own{Vertex}, points{Points}, fromstart{Fromstart}, speed{std::max(1.0, Design.speed)}, adjoining{std::max(kTraceRadiusMin, Fromstart ? Design.start_radius : Design.end_radius)},
+	      adjoiningcant{std::max(0.0, Fromstart ? Design.start_cant : Design.end_cant)}, longest{longest_transition(speed, adjoining, Design.norms)}, radius{adjoining}
+	{
+	}
+	CurvedFitter(CurvedFitter const &) = delete;
+	CurvedFitter &operator=(CurvedFitter const &) = delete;
+
+	std::optional<design> fitted()
+	{
+		// the transition between the curves short or none, as where the curve goes on at the radius of the adjoining one, or as long as the
+		// one to the straight; this one as long as the norms ask for at the radius of the adjoining curve. The square roots of the lengths,
+		// a length of nought holding the step at nought
+		auto const allowed{std::max(1.0, std::min(speed, speed_limit(adjoining, plan.norms)))};
+		auto const out{std::clamp(recommend(allowed, adjoining, plan.norms).transition, 10.0, 0.9 * longest)};
+		std::vector<double> best;
+		auto lowest{std::numeric_limits<double>::max()};
+		for (auto const between : {2.0, 0.5 * out})
+		{
+			radius = adjoining;
+			std::vector<double> parameters{parameterOf(between), parameterOf(out)};
+			if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
+			{
+				lowest = cost;
+				best = parameters;
+			}
+		}
+		if (std::vector<double> parameters{parameterOf(out)}; goesOnAlong(parameters, best.empty(), lowest))
+			best = parameters;
+		// a curve of another radius than the adjoining one, from too few points to show the transition between them: one as long as the
+		// norms ask for at the speed the sharper of them allows, rather than the curvature jumping at the joint
+		if (best.size() == 2 && points.size() <= 3)
+			for (int pass = 0; pass < 2; ++pass)
+				if (false == lengthenBetween(best))
+					break;
+		if (best.empty())
+			return std::nullopt;
+		return rounded(best);
+	}
+
+  private:
 	// the square roots of the lengths of the transitions, between the curves and to the straight, a 30th of them: the step the fit takes
 	// its derivatives with moving the curve more than the chords the points are measured against do; one parameter: none between them,
 	// the curve going on at the radius of the adjoining one
-	constexpr double kScale{30.0};
-	auto const length_of = [](double const Parameter) { return kScale * kScale * Parameter * Parameter; };
-	auto const parameter_of = [](double const Length) { return std::sqrt(Length) / kScale; };
-	auto const shaped = [&Design, &Vertex, &radius, &length_of, &longest, &fromstart](std::vector<double> const &Parameters, design &Trial) {
-		Trial = Design;
-		auto &curve{Trial.vertices[Vertex]};
+	static constexpr double kScale{30.0};
+	static double lengthOf(double const Parameter) { return kScale * kScale * Parameter * Parameter; }
+	static double parameterOf(double const Length) { return std::sqrt(Length) / kScale; }
+
+	design shaped(std::vector<double> const &Parameters) const
+	{
+		auto trial{plan};
+		auto &curve{trial.vertices[own]};
 		curve = {curve.position, curve.offset, radius};
-		auto const between{Parameters.size() > 1 ? std::min(length_of(Parameters[0]), longest) : 0.0};
-		auto const out{std::min(length_of(Parameters.back()), longest)};
+		auto const between{Parameters.size() > 1 ? std::min(lengthOf(Parameters[0]), longest) : 0.0};
+		auto const out{std::min(lengthOf(Parameters.back()), longest)};
 		curve.transition_in = fromstart ? between : out;
 		curve.transition_out = fromstart ? out : between;
 		curve.cant = 0.0;
-	};
-	auto const laid_with = [&Vertex, &radius](result const &Laid) {
-		for (auto const &curve : Laid.curves)
-			if (curve.vertex == static_cast<int>(Vertex))
-				radius = curve.radius;
-	};
-	residuals_of const residuals{[&shaped, &laid_with, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
-		design trial;
-		shaped(Parameters, trial);
-		trial.norms.checked = false;
-		auto const laid{compute(trial)};
-		laid_with(laid);
-		return laid_residuals(laid, Points, Residuals);
-	}};
-	// the transition between the curves short or none, as where the curve goes on at the radius of the adjoining one, or as long as the
-	// one to the straight; this one as long as the norms ask for at the radius of the adjoining curve. The square roots of the lengths,
-	// a length of nought holding the step at nought
-	auto const allowed{std::max(1.0, std::min(speed, speed_limit(adjoining, Design.norms)))};
-	auto const out{std::clamp(recommend(allowed, adjoining, Design.norms).transition, 10.0, 0.9 * longest)};
-	std::vector<double> best;
-	auto lowest{std::numeric_limits<double>::max()};
-	for (auto const between : {2.0, 0.5 * out})
+		return trial;
+	}
+	// the design laid, the radius the curve got kept
+	result lay(design const &Design)
 	{
-		radius = adjoining;
-		std::vector<double> parameters{parameter_of(between), parameter_of(out)};
-		if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
-		{
-			lowest = cost;
-			best = parameters;
-		}
+		auto laid{compute(Design)};
+		for (auto const &curve : laid.curves)
+			if (curve.vertex == static_cast<int>(own))
+				radius = curve.radius;
+		return laid;
+	}
+	result layUnchecked(std::vector<double> const &Parameters)
+	{
+		auto trial{shaped(Parameters)};
+		trial.norms.checked = false;
+		return lay(trial);
 	}
 	// the curve going on at the radius of the adjoining one, with no transition between them, where it keeps to the points about as well:
 	// a short transition the fit leaves only follows points clicked a little off
+	bool goesOnAlong(std::vector<double> &Parameters, bool const Only, double const Lowest)
 	{
 		radius = adjoining;
-		std::vector<double> parameters{parameter_of(out)};
-		auto const cost{least_squares(parameters, residuals)};
-		auto const points{static_cast<double>(std::max<std::size_t>(1, Points.size()))};
+		auto const cost{least_squares(Parameters, residuals)};
+		auto const count{static_cast<double>(std::max<std::size_t>(1, points.size()))};
 		// the radius it begins with the one of the adjoining curve, within 5 %, else the curvature would jump between them
-		design trial;
-		shaped(parameters, trial);
-		trial.norms.checked = false;
-		laid_with(compute(trial));
+		layUnchecked(Parameters);
 		auto const along{std::abs(radius - adjoining) <= 0.05 * adjoining};
-		if (along && cost < std::numeric_limits<double>::max() && (best.empty() || std::sqrt(cost / points) <= std::sqrt(lowest / points) + 0.01))
-		{
-			lowest = cost;
-			best = parameters;
-		}
+		return along && cost < std::numeric_limits<double>::max() && (Only || std::sqrt(cost / count) <= std::sqrt(Lowest / count) + 0.01);
 	}
-	// a curve of another radius than the adjoining one, from too few points to show the transition between them: one as long as the
-	// norms ask for at the speed the sharper of them allows, rather than the curvature jumping at the joint
-	if (best.size() == 2 && Points.size() <= 3)
-		for (int pass = 0; pass < 2; ++pass)
-		{
-			design trial;
-			shaped(best, trial);
-			trial.norms.checked = false;
-			laid_with(compute(trial));
-			auto const allowed{std::max(1.0, std::min(speed, speed_limit(std::min(radius, adjoining), Design.norms)))};
-			auto const needed{std::min(between_curves(allowed, 1.0 / adjoining, adjoiningcant, 1.0 / radius, 0.0, Design.norms), 0.9 * longest)};
-			if (length_of(best[0]) >= needed - 0.5)
-				break;
-			auto const between{parameter_of(needed)};
-			residuals_of const rest{[&residuals, &between](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return residuals({between, Parameters[0]}, Residuals); }};
-			std::vector<double> out{best[1]};
-			if (least_squares(out, rest) == std::numeric_limits<double>::max())
-				break;
-			best = {between, out[0]};
-		}
-	if (best.empty())
-		return;
-	design fitted;
-	shaped(best, fitted);
-	auto &curve{fitted.vertices[Vertex]};
-	curve.transition_in = std::round(curve.transition_in);
-	curve.transition_out = std::round(curve.transition_out);
-	auto const laid{compute(fitted)};
-	if (false == laid.valid)
-		return;
-	laid_with(laid);
-	curve.radius = radius;
-	curve.cant = fromstart ? curved_cant(radius, curve.transition_in, curve.transition_out, adjoiningcant, speed, fitted.norms) : curved_cant(radius, curve.transition_out, curve.transition_in, adjoiningcant, speed, fitted.norms);
-	Design = fitted;
+	// the transition between the curves as long as the norms ask for, the other one fitted again; false where it is or where it can't be
+	bool lengthenBetween(std::vector<double> &Best)
+	{
+		layUnchecked(Best);
+		auto const allowed{std::max(1.0, std::min(speed, speed_limit(std::min(radius, adjoining), plan.norms)))};
+		auto const needed{std::min(between_curves(allowed, 1.0 / adjoining, adjoiningcant, 1.0 / radius, 0.0, plan.norms), 0.9 * longest)};
+		if (lengthOf(Best[0]) >= needed - 0.5)
+			return false;
+		auto const between{parameterOf(needed)};
+		residuals_of const rest{[this, &between](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return residuals({between, Parameters[0]}, Residuals); }};
+		std::vector<double> out{Best[1]};
+		if (least_squares(out, rest) == std::numeric_limits<double>::max())
+			return false;
+		Best = {between, out[0]};
+		return true;
+	}
+	std::optional<design> rounded(std::vector<double> const &Parameters)
+	{
+		auto result{shaped(Parameters)};
+		auto &curve{result.vertices[own]};
+		curve.transition_in = std::round(curve.transition_in);
+		curve.transition_out = std::round(curve.transition_out);
+		if (false == lay(result).valid)
+			return std::nullopt;
+		curve.radius = radius;
+		curve.cant = fromstart ? curved_cant(radius, curve.transition_in, curve.transition_out, adjoiningcant, speed, result.norms) : curved_cant(radius, curve.transition_out, curve.transition_in, adjoiningcant, speed, result.norms);
+		return result;
+	}
+
+	design const &plan;
+	std::size_t own; // the vertex of the curve
+	std::vector<glm::dvec2> const &points;
+	bool fromstart;
+	double speed;
+	double adjoining;
+	double adjoiningcant;
+	double longest;
+	// the radius is sought from the one laid last, a step of the fit moving it little
+	double radius;
+	residuals_of residuals{[this](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return laid_residuals(layUnchecked(Parameters), points, Residuals); }};
+};
+
+void fit_curved(design &Design, std::size_t const Vertex, std::vector<glm::dvec2> const &Points, bool const Fromstart)
+{
+	if (auto const fitted{CurvedFitter{Design, Vertex, Points, Fromstart}.fitted()}; fitted.has_value())
+		Design = *fitted;
 }
 
 // the radius and the length of the transitions of the curve of the vertex following the points best, the rest of the design kept: the
