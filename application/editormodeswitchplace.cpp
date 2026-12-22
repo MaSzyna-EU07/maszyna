@@ -559,6 +559,39 @@ void editor_mode::insert_free_switch()
 	ui()->set_status(tool.status, false);
 }
 
+void editor_mode::twofold_placed(std::vector<TTrack *> const &Created, TTrack const &First)
+{
+	auto const known{switch_store::named(First)};
+	if (false == known.has_value() || (known->kind != "double" && known->kind != "slip"))
+		return;
+	std::vector<std::string> driven;
+	for (auto *track : Created)
+		if (track != nullptr && track->eType == tt_Switch && place_switch_drive(*track))
+		{
+			join_last_steps();
+			driven.push_back(track->name());
+		}
+	// a slip has a drive at each of its switches
+	if (known->kind == "slip")
+	{
+		if (false == driven.empty())
+		{
+			std::string names;
+			for (auto const &name : driven)
+				names += (names.empty() ? "" : ", ") + name;
+			m_switch.status = format(STR_C("Slip with drives at its switches %s: the events of the name of a switch with + and - switch it, also in the map"), names.c_str());
+			ui()->set_status(m_switch.status, false);
+		}
+		return;
+	}
+	if (driven.size() == 2)
+	{
+		m_switch.status = format(STR_C("Double switch %s + %s with drives: events %s+, %s- and %s+, %s- switch them, also in the map"), driven[0].c_str(), driven[1].c_str(), driven[0].c_str(), driven[0].c_str(), driven[1].c_str(), driven[1].c_str());
+		ui()->set_status(m_switch.status, false);
+	}
+	advance_switch_name();
+}
+
 void editor_mode::switch_placed(std::vector<TTrack *> const &Created)
 {
 	auto const found{std::find_if(Created.begin(), Created.end(), [](TTrack const *Track) { return Track != nullptr && Track->eType == tt_Switch; })};
@@ -572,35 +605,7 @@ void editor_mode::switch_placed(std::vector<TTrack *> const &Created)
 	ui()->set_node(m_node);
 	if (slip)
 	{
-		auto const known{switch_store::named(**found)};
-		if (false == known.has_value() || (known->kind != "double" && known->kind != "slip"))
-			return;
-		std::vector<std::string> driven;
-		for (auto *track : Created)
-			if (track != nullptr && track->eType == tt_Switch && place_switch_drive(*track))
-			{
-				join_last_steps();
-				driven.push_back(track->name());
-			}
-		// a slip has a drive at each of its switches
-		if (known->kind == "slip")
-		{
-			if (false == driven.empty())
-			{
-				std::string names;
-				for (auto const &name : driven)
-					names += (names.empty() ? "" : ", ") + name;
-				m_switch.status = format(STR_C("Slip with drives at its switches %s: the events of the name of a switch with + and - switch it, also in the map"), names.c_str());
-				ui()->set_status(m_switch.status, false);
-			}
-			return;
-		}
-		if (driven.size() == 2)
-		{
-			m_switch.status = format(STR_C("Double switch %s + %s with drives: events %s+, %s- and %s+, %s- switch them, also in the map"), driven[0].c_str(), driven[1].c_str(), driven[0].c_str(), driven[0].c_str(), driven[1].c_str(), driven[1].c_str());
-			ui()->set_status(m_switch.status, false);
-		}
-		advance_switch_name();
+		twofold_placed(Created, **found);
 		return;
 	}
 	if (place_switch_drive(**found))
