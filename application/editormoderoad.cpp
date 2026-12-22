@@ -846,267 +846,410 @@ void editor_mode::junction_apply(junction_node &Junction, junction_node::state c
 	tool.status = STR_C("Changed, Ctrl+Z takes it back");
 }
 
-// draws controls for what a junction is like, and makes the changes as they're made
-void editor_mode::render_junction_layout(junction_node &Junction)
+namespace
 {
-	auto &tool{m_roadtool};
-	auto state{Junction.definition()};
-	bool changed{false};
-	// typed values are taken when confirmed, so the junction isn't made anew with each digit
-	auto const number = [](char const *Label, float &Value, float const Step, char const *Format) {
-		ImGui::SetNextItemWidth(120.0f);
-		return ImGui::InputFloat(Label, &Value, Step, Step * 4.0f, Format, ImGuiInputTextFlags_EnterReturnsTrue);
-	};
 
+// what's chosen in the lists of the windows for a value of a layout, and the value for what's chosen
+int marking_choice(road_node::marking_colour const Markings)
+{
+	using enum road_node::marking_colour;
+	if (Markings == white)
+		return 1;
+	if (Markings == orange)
+		return 2;
+	return 0;
+}
+
+road_node::marking_colour marking_chosen(int const Choice)
+{
+	using enum road_node::marking_colour;
+	if (Choice == 1)
+		return white;
+	if (Choice == 2)
+		return orange;
+	return none;
+}
+
+int side_choice(road_node::side_type const Type)
+{
+	using enum road_node::side_type;
+	if (Type == shoulder)
+		return 1;
+	if (Type == sidewalk)
+		return 2;
+	return 0;
+}
+
+road_node::side_type side_chosen(int const Choice)
+{
+	using enum road_node::side_type;
+	if (Choice == 1)
+		return shoulder;
+	if (Choice == 2)
+		return sidewalk;
+	return none;
+}
+
+int median_choice(road_node::median_type const Type)
+{
+	using enum road_node::median_type;
+	if (Type == gap)
+		return 0;
+	if (Type == island)
+		return 2;
+	return 1;
+}
+
+road_node::median_type median_chosen(int const Choice)
+{
+	using enum road_node::median_type;
+	if (Choice == 0)
+		return gap;
+	if (Choice == 2)
+		return island;
+	return painted;
+}
+
+// the parts of the controls for what a junction is like. each returns: true if something was changed
+
+bool junction_speed_layout(junction_node::state &State)
+{
+	bool changed{false};
 	ImGui::SeparatorText(STR_C("Speed and height"));
-	auto limit{state.velocity > 0.f ? state.velocity : 0.f};
-	if (number(STR_C("Speed limit [km/h]"), limit, 5.0f, "%.0f"))
+	auto limit{State.velocity > 0.f ? State.velocity : 0.f};
+	if (number_field(STR_C("Speed limit [km/h]"), limit, 5.0f, "%.0f"))
 	{
-		state.velocity = (limit > 0.f ? limit : -1.f);
+		State.velocity = (limit > 0.f ? limit : -1.f);
 		changed = true;
 	}
 	item_tooltip("0: no limit");
-	auto centre{static_cast<float>(state.centre.y)};
-	if (number(STR_C("Height of the middle [m]"), centre, 0.1f, "%.2f"))
+	auto centre{static_cast<float>(State.centre.y)};
+	if (number_field(STR_C("Height of the middle [m]"), centre, 0.1f, "%.2f"))
 	{
-		state.centre.y = centre;
+		State.centre.y = centre;
 		changed = true;
 	}
 	item_tooltip("The surface is spanned between the ends of the roads and this point.\nThe ends of the roads are raised or lowered as points: select the white dot at the end of a road");
+	return changed;
+}
 
-	// appearance
+// what closes a sidewalk, or a shoulder, beside the corners
+bool junction_side_edge_layout(junction_node::state &State)
+{
+	bool changed{false};
+	if (State.side.type == road_node::side_type::sidewalk)
+	{
+		if (number_field(STR_C("Kerb height [m]"), State.kerbheight, 0.01f, "%.2f"))
+		{
+			State.kerbheight = std::clamp(State.kerbheight, 0.0f, 1.0f);
+			changed = true;
+		}
+		item_tooltip("How high the sidewalk and its kerb stand over the surface, in metres (0 to 1 m)");
+	}
+	else
+	{
+		if (number_field(STR_C("Bank width [m]"), State.slope.x, 0.25f, "%.2f"))
+		{
+			State.slope.x = std::clamp(State.slope.x, 0.0f, 20.0f);
+			changed = true;
+		}
+		item_tooltip("How far out from the edge of the shoulder the bank which closes it reaches, in metres (0 to 20 m)");
+		if (number_field(STR_C("Bank height [m]"), State.slope.y, 0.1f, "%.2f"))
+		{
+			State.slope.y = std::clamp(State.slope.y, 0.0f, 20.0f);
+			changed = true;
+		}
+		item_tooltip("How far below the edge of the shoulder the bank which closes it ends, in metres (0 to 20 m)");
+	}
+	return changed;
+}
+
+// the stop line and the pedestrian crossing at a road of a junction
+bool junction_arm_crossing_layout(junction_node::arm_data &Data)
+{
+	bool changed{false};
+	ImGui::SameLine();
+	if (ImGui::Checkbox(STR_C("Stop line"), &Data.stopline))
+		changed = true;
+	item_tooltip("A line is painted across the lanes of this road leading into the junction");
+	// stripes for the pedestrians, across the whole road where it meets the junction
+	ImGui::SameLine();
+	bool zebra{Data.crosswalk > 0.f};
+	if (ImGui::Checkbox(STR_C("Pedestrian crossing"), &zebra))
+	{
+		Data.crosswalk = (zebra ? 4.f : 0.f);
+		changed = true;
+	}
+	item_tooltip("Stripes across the whole road where it meets the junction, 4 m long to start with");
+	if (zebra)
+	{
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(90.0f);
+		if (ImGui::InputFloat("m##crosswalk", &Data.crosswalk, 0.5f, 1.0f, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue))
+		{
+			Data.crosswalk = std::clamp(Data.crosswalk, 1.0f, 20.0f);
+			changed = true;
+		}
+		item_tooltip("Length of the pedestrian crossing along the road");
+	}
+	return changed;
+}
+
+// the right of way of the traffic coming in from a road of a junction, and where its lanes go
+bool junction_arm_traffic_layout(junction_node::arm_data &Data)
+{
+	bool changed{false};
+	ImGui::Indent();
+	// the entries are in the order of the stored values
+	char const *priorities[]{STR_C("no sign: gives way to the right"), STR_C("has the right of way"), STR_C("gives way"), STR_C("stops, then gives way")};
+	int priority{static_cast<int>(Data.priority)};
+	ImGui::SetNextItemWidth(220.0f);
+	if (ImGui::Combo("##priority", &priority, priorities, 4))
+	{
+		Data.priority = static_cast<junction_node::right_of_way>(std::clamp(priority, 0, 3));
+		changed = true;
+	}
+	item_tooltip("Right of way of the traffic coming in from this road");
+	// ways each lane can be left by
+	char const *ways[]{STR_C("automatic"), STR_C("left"), STR_C("straight on"), STR_C("left, straight on"), STR_C("right"), STR_C("left, right"), STR_C("straight on, right"), STR_C("any way")};
+	for (int lane = 0; lane < Data.incoming; ++lane)
+	{
+		ImGui::PushID(100 + lane);
+		int turns{static_cast<std::size_t>(lane) < Data.turns.size() ? Data.turns[lane] & 7 : 0};
+		auto const label{format(STR_C("Lane %d goes"), lane + 1)};
+		ImGui::SetNextItemWidth(140.0f);
+		if (ImGui::Combo(label.c_str(), &turns, ways, 8))
+		{
+			Data.turns.resize(std::max(Data.turns.size(), static_cast<std::size_t>(lane) + 1), 0);
+			Data.turns[lane] = turns;
+			changed = true;
+		}
+		item_tooltip("The ways a vehicle in this lane may leave the junction by; lanes are counted from the middle of the road.\n"
+		             "Automatic: the inner lane turns left, the outer one right, all go straight on");
+		ImGui::PopID();
+	}
+	ImGui::Unindent();
+	return changed;
+}
+
+bool junction_arm_layout(junction_node::state &State, std::size_t const Arm)
+{
+	bool changed{false};
+	ImGui::PushID(static_cast<int>(Arm));
+	auto &data{State.arms[Arm]};
+	ImGui::Text(STR_C("%d: %d in, %d out, lanes %.2f m wide"), static_cast<int>(Arm) + 1, data.incoming, data.outgoing, data.width);
+	if (State.arms.size() > 2 && junction_arm_crossing_layout(data))
+		changed = true;
+	if (data.incoming > 0 && State.arms.size() > 2 && junction_arm_traffic_layout(data))
+		changed = true;
+	ImGui::PopID();
+	return changed;
+}
+
+bool junction_arms_layout(junction_node::state &State)
+{
+	auto const armsopen{ImGui::CollapsingHeader(STR_C("Roads of the junction##arms"), ImGuiTreeNodeFlags_DefaultOpen)};
+	item_tooltip("Each road which meets the junction, numbered as in the view: its stop line, its pedestrian crossing, its right of way and where its lanes go");
+	if (false == armsopen)
+		return false;
+	bool changed{false};
+	ImGui::TextDisabled("%s", STR_C("Lanes come from the roads: change them on the road"));
+	item_tooltip("The junction follows the roads. The roads are numbered in the view. Lanes are counted from the middle of the road;\n"
+	             "automatic: the inner lane turns left, the outer one right, all go straight on");
+	for (std::size_t arm = 0; arm < State.arms.size(); ++arm)
+	{
+		if (junction_arm_layout(State, arm))
+			changed = true;
+	}
+	return changed;
+}
+
+}
+
+bool editor_mode::render_junction_surface(junction_node::state &State)
+{
+	bool changed{false};
 	ImGui::SeparatorText(STR_C("Surface and markings"));
 	char const *colours[]{STR_C("no markings"), STR_C("white"), STR_C("orange")};
-	int colour{state.markings == road_node::marking_colour::white ? 1 : state.markings == road_node::marking_colour::orange ? 2 : 0};
+	int colour{marking_choice(State.markings)};
 	ImGui::SetNextItemWidth(120.0f);
 	if (ImGui::Combo(STR_C("Markings"), &colour, colours, 3))
 	{
-		state.markings = (colour == 1 ? road_node::marking_colour::white : colour == 2 ? road_node::marking_colour::orange : road_node::marking_colour::none);
+		State.markings = marking_chosen(colour);
 		changed = true;
 	}
 	item_tooltip("The colour of the lines painted on the junction, such as the edge lines carried around the corners; no markings: none are painted");
-	if (render_road_material("Surface", state.surface))
+	if (render_road_material("Surface", State.surface))
 		changed = true;
 	item_tooltip("The texture of the surface of the junction");
-	if (number(STR_C("Texture length [m]"), state.texturelength, 0.5f, "%.2f"))
+	if (number_field(STR_C("Texture length [m]"), State.texturelength, 0.5f, "%.2f"))
 	{
-		state.texturelength = std::max(0.1f, state.texturelength);
+		State.texturelength = std::max(0.1f, State.texturelength);
 		changed = true;
 	}
 	item_tooltip("How many metres of the surface one copy of the texture covers");
-	if (render_texture_angle(state.textureangle))
+	if (render_texture_angle(State.textureangle))
 		changed = true;
-	// what the corners between the roads are lined with
+	return changed;
+}
+
+bool editor_mode::render_junction_kerb(junction_node::state &State)
+{
+	bool changed{false};
 	ImGui::SeparatorText(STR_C("Corners"));
-	if (ImGui::Checkbox(STR_C("Kerb around the corners"), &state.kerbs))
+	if (ImGui::Checkbox(STR_C("Kerb around the corners"), &State.kerbs))
 		changed = true;
 	item_tooltip("A kerb runs around the corners between the roads, the way it runs along the edges of a road");
-	if (state.kerbs)
+	if (State.kerbs)
 	{
 		ImGui::Indent();
-		if (number(STR_C("Kerb width [m]"), state.kerbwidth, 0.05f, "%.2f"))
+		if (number_field(STR_C("Kerb width [m]"), State.kerbwidth, 0.05f, "%.2f"))
 		{
-			state.kerbwidth = std::clamp(state.kerbwidth, 0.05f, 2.0f);
+			State.kerbwidth = std::clamp(State.kerbwidth, 0.05f, 2.0f);
 			changed = true;
 		}
 		item_tooltip("Width of the kerb, in metres (0.05 to 2 m)");
-		if (render_road_material("Kerb material", state.kerbmaterial))
+		if (render_road_material("Kerb material", State.kerbmaterial))
 			changed = true;
 		item_tooltip("The texture of the kerb; no texture: the kerb isn't drawn");
-		if (state.side.type != road_node::side_type::sidewalk && number(STR_C("Kerb height [m]"), state.kerbheight, 0.01f, "%.2f"))
+		if (State.side.type != road_node::side_type::sidewalk && number_field(STR_C("Kerb height [m]"), State.kerbheight, 0.01f, "%.2f"))
 		{
-			state.kerbheight = std::clamp(state.kerbheight, 0.0f, 1.0f);
+			State.kerbheight = std::clamp(State.kerbheight, 0.0f, 1.0f);
 			changed = true;
 		}
-		if (state.side.type != road_node::side_type::sidewalk)
+		if (State.side.type != road_node::side_type::sidewalk)
 			item_tooltip("How high the kerb stands over the surface, in metres (0 to 1 m)");
 		ImGui::Unindent();
 	}
+	return changed;
+}
+
+bool editor_mode::render_junction_side(junction_node::state &State)
+{
+	bool changed{false};
 	char const *sidetypes[]{STR_C("no side"), STR_C("shoulder"), STR_C("sidewalk")};
-	int type{state.side.type == road_node::side_type::shoulder ? 1 : state.side.type == road_node::side_type::sidewalk ? 2 : 0};
+	int type{side_choice(State.side.type)};
 	ImGui::SetNextItemWidth(120.0f);
 	if (ImGui::Combo(STR_C("Beside the corners"), &type, sidetypes, 3))
 	{
-		state.side.type = (type == 1 ? road_node::side_type::shoulder : type == 2 ? road_node::side_type::sidewalk : road_node::side_type::none);
-		if (state.side.type != road_node::side_type::none && state.side.width <= 0.0f)
-			state.side.width = 1.5f;
+		State.side.type = side_chosen(type);
+		if (State.side.type != road_node::side_type::none && State.side.width <= 0.0f)
+			State.side.width = 1.5f;
 		changed = true;
 	}
 	item_tooltip("What lines the corners between the roads: a shoulder level with the surface and closed with a bank, or a sidewalk raised on a kerb");
-	if (state.side.type != road_node::side_type::none)
+	if (State.side.type != road_node::side_type::none)
 	{
 		ImGui::Indent();
-		if (number(STR_C("Width [m]"), state.side.width, 0.25f, "%.2f"))
+		if (number_field(STR_C("Width [m]"), State.side.width, 0.25f, "%.2f"))
 		{
-			state.side.width = std::clamp(state.side.width, 0.1f, 20.0f);
+			State.side.width = std::clamp(State.side.width, 0.1f, 20.0f);
 			changed = true;
 		}
 		item_tooltip("Width of the shoulder or of the sidewalk around the corners, in metres (0.1 to 20 m)");
-		if (render_road_material("Material", state.side.material))
+		if (render_road_material("Material", State.side.material))
 			changed = true;
 		item_tooltip("The texture of the shoulder or of the sidewalk; no texture: it isn't drawn");
-		if (state.side.material.empty() || state.side.material == "none")
+		if (State.side.material.empty() || State.side.material == "none")
 			ImGui::TextDisabled("%s", STR_C("Pick a material to have the sides drawn"));
-		if (state.side.type == road_node::side_type::sidewalk)
-		{
-			if (number(STR_C("Kerb height [m]"), state.kerbheight, 0.01f, "%.2f"))
-			{
-				state.kerbheight = std::clamp(state.kerbheight, 0.0f, 1.0f);
-				changed = true;
-			}
-			item_tooltip("How high the sidewalk and its kerb stand over the surface, in metres (0 to 1 m)");
-		}
-		else
-		{
-			if (number(STR_C("Bank width [m]"), state.slope.x, 0.25f, "%.2f"))
-			{
-				state.slope.x = std::clamp(state.slope.x, 0.0f, 20.0f);
-				changed = true;
-			}
-			item_tooltip("How far out from the edge of the shoulder the bank which closes it reaches, in metres (0 to 20 m)");
-			if (number(STR_C("Bank height [m]"), state.slope.y, 0.1f, "%.2f"))
-			{
-				state.slope.y = std::clamp(state.slope.y, 0.0f, 20.0f);
-				changed = true;
-			}
-			item_tooltip("How far below the edge of the shoulder the bank which closes it ends, in metres (0 to 20 m)");
-		}
+		if (junction_side_edge_layout(State))
+			changed = true;
 		ImGui::Unindent();
 	}
+	return changed;
+}
 
-	// banks leading from the corners to the ground
+// Changed: whether the layout shown was changed so far. returns: true if the banks were led to the ground, which takes the layout with it
+bool editor_mode::render_junction_banks(junction_node &Junction, junction_node::state &State, bool &Changed)
+{
+	auto &tool{m_roadtool};
 	auto const banksopen{ImGui::CollapsingHeader(STR_C("Banks to the ground##banks"))};
 	item_tooltip("Slopes from the corners of the junction to the ground, led there by the button inside");
-	if (banksopen)
+	if (false == banksopen)
+		return false;
+	if (render_road_material("Bank material", State.bankmaterial))
+		Changed = true;
+	item_tooltip("What the banks are covered with next to a sidewalk, a kerb or the bare edge.\nA bank of a shoulder is covered with the material of the shoulder");
+	ImGui::SetNextItemWidth(120.0f);
+	if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
+		tool.bankgrade = std::clamp(tool.bankgrade, 0.25f, 10.0f);
+	item_tooltip("n: metres across for a metre of height; 1.5 is a usual embankment");
+	if (ImGui::Button(STR_C("Lead the banks to the ground")))
 	{
-		if (render_road_material("Bank material", state.bankmaterial))
-			changed = true;
-		item_tooltip("What the banks are covered with next to a sidewalk, a kerb or the bare edge.\nA bank of a shoulder is covered with the material of the shoulder");
-		ImGui::SetNextItemWidth(120.0f);
-		if (ImGui::InputFloat(STR_C("Bank slope 1:n"), &tool.bankgrade, 0.25f, 0.5f, "%.2f"))
-			tool.bankgrade = std::clamp(tool.bankgrade, 0.25f, 10.0f);
-		item_tooltip("n: metres across for a metre of height; 1.5 is a usual embankment");
-		if (ImGui::Button(STR_C("Lead the banks to the ground")))
+		if (Changed)
+			junction_apply(Junction, State);
+		junction_bank_to_ground(Junction);
+		return true;
+	}
+	item_tooltip("Looks for the ground past each corner, at both roads the corner runs between,\n"
+	             "and sets the bank of the corner to reach it. Done for the roads too, the banks meet at the ends of the roads");
+	auto banked{false};
+	for (auto const &arm : State.arms)
+		banked = banked || arm.bank.set;
+	if (banked)
+	{
+		ImGui::SameLine();
+		auto const removed{ImGui::Button(STR_C("Remove the banks"))};
+		item_tooltip("Takes the banks of all the corners of the junction away; Ctrl+Z brings them back");
+		if (removed)
 		{
-			if (changed)
-				junction_apply(Junction, state);
-			junction_bank_to_ground(Junction);
-			return;
-		}
-		item_tooltip("Looks for the ground past each corner, at both roads the corner runs between,\n"
-		             "and sets the bank of the corner to reach it. Done for the roads too, the banks meet at the ends of the roads");
-		auto banked{false};
-		for (auto const &arm : state.arms)
-			banked = banked || arm.bank.set;
-		if (banked)
-		{
-			ImGui::SameLine();
-			auto const removed{ImGui::Button(STR_C("Remove the banks"))};
-			item_tooltip("Takes the banks of all the corners of the junction away; Ctrl+Z brings them back");
-			if (removed)
-			{
-				for (auto &arm : state.arms)
-					arm.bank = road_node::bank_data{};
-				changed = true;
-			}
+			for (auto &arm : State.arms)
+				arm.bank = road_node::bank_data{};
+			Changed = true;
 		}
 	}
-	if (state.arms.size() == 2)
+	return false;
+}
+
+// where a road changes its lanes: what's between its two directions, if the roads keep them apart
+bool editor_mode::render_junction_median(junction_node::state &State)
+{
+	bool changed{false};
+	ImGui::Separator();
+	char const *mediantypes[]{STR_C("nothing, the ground shows"), STR_C("surface closed to the traffic"), STR_C("island")};
+	int median{median_choice(State.median)};
+	ImGui::SetNextItemWidth(220.0f);
+	if (ImGui::Combo(STR_C("Between the directions"), &median, mediantypes, 3))
 	{
-		// where a road changes its lanes: what's between its two directions, if the roads keep them apart
-		ImGui::Separator();
-		char const *mediantypes[]{STR_C("nothing, the ground shows"), STR_C("surface closed to the traffic"), STR_C("island")};
-		int median{state.median == road_node::median_type::gap ? 0 : state.median == road_node::median_type::island ? 2 : 1};
-		ImGui::SetNextItemWidth(220.0f);
-		if (ImGui::Combo(STR_C("Between the directions"), &median, mediantypes, 3))
-		{
-			state.median = (median == 0 ? road_node::median_type::gap : median == 2 ? road_node::median_type::island : road_node::median_type::painted);
-			changed = true;
-		}
-		item_tooltip("Shows where a road which keeps its two directions apart meets this stretch:\n"
-		             "what's between the directions is led on to the other road, where it closes or carries on");
-		if (state.median == road_node::median_type::island && render_road_material("Island material", state.medianmaterial))
-			changed = true;
-		if (state.median == road_node::median_type::island)
-			item_tooltip("The texture the top of the island is covered with");
+		State.median = median_chosen(median);
+		changed = true;
 	}
+	item_tooltip("Shows where a road which keeps its two directions apart meets this stretch:\n"
+	             "what's between the directions is led on to the other road, where it closes or carries on");
+	if (State.median == road_node::median_type::island && render_road_material("Island material", State.medianmaterial))
+		changed = true;
+	if (State.median == road_node::median_type::island)
+		item_tooltip("The texture the top of the island is covered with");
+	return changed;
+}
+
+// draws controls for what a junction is like, and makes the changes as they're made
+void editor_mode::render_junction_layout(junction_node &Junction)
+{
+	auto state{Junction.definition()};
+	bool changed{false};
+
+	if (junction_speed_layout(state))
+		changed = true;
+
+	// appearance
+	if (render_junction_surface(state))
+		changed = true;
+	// what the corners between the roads are lined with
+	if (render_junction_kerb(state))
+		changed = true;
+	if (render_junction_side(state))
+		changed = true;
+
+	// banks leading from the corners to the ground
+	if (render_junction_banks(Junction, state, changed))
+		return;
+	if (state.arms.size() == 2 && render_junction_median(state))
+		changed = true;
 
 	// the roads
-	auto const armsopen{ImGui::CollapsingHeader(STR_C("Roads of the junction##arms"), ImGuiTreeNodeFlags_DefaultOpen)};
-	item_tooltip("Each road which meets the junction, numbered as in the view: its stop line, its pedestrian crossing, its right of way and where its lanes go");
-	if (armsopen)
-	{
-		ImGui::TextDisabled("%s", STR_C("Lanes come from the roads: change them on the road"));
-		item_tooltip("The junction follows the roads. The roads are numbered in the view. Lanes are counted from the middle of the road;\n"
-		             "automatic: the inner lane turns left, the outer one right, all go straight on");
-		for (std::size_t arm = 0; arm < state.arms.size(); ++arm)
-		{
-			ImGui::PushID(static_cast<int>(arm));
-			auto &data{state.arms[arm]};
-			ImGui::Text(STR_C("%d: %d in, %d out, lanes %.2f m wide"), static_cast<int>(arm) + 1, data.incoming, data.outgoing, data.width);
-			if (state.arms.size() > 2)
-			{
-				ImGui::SameLine();
-				if (ImGui::Checkbox(STR_C("Stop line"), &data.stopline))
-					changed = true;
-				item_tooltip("A line is painted across the lanes of this road leading into the junction");
-				// stripes for the pedestrians, across the whole road where it meets the junction
-				ImGui::SameLine();
-				bool zebra{data.crosswalk > 0.f};
-				if (ImGui::Checkbox(STR_C("Pedestrian crossing"), &zebra))
-				{
-					data.crosswalk = (zebra ? 4.f : 0.f);
-					changed = true;
-				}
-				item_tooltip("Stripes across the whole road where it meets the junction, 4 m long to start with");
-				if (zebra)
-				{
-					ImGui::SameLine();
-					ImGui::SetNextItemWidth(90.0f);
-					if (ImGui::InputFloat("m##crosswalk", &data.crosswalk, 0.5f, 1.0f, "%.1f", ImGuiInputTextFlags_EnterReturnsTrue))
-					{
-						data.crosswalk = std::clamp(data.crosswalk, 1.0f, 20.0f);
-						changed = true;
-					}
-					item_tooltip("Length of the pedestrian crossing along the road");
-				}
-			}
-			if (data.incoming > 0 && state.arms.size() > 2)
-			{
-				ImGui::Indent();
-				// the entries are in the order of the stored values
-				char const *priorities[]{STR_C("no sign: gives way to the right"), STR_C("has the right of way"), STR_C("gives way"), STR_C("stops, then gives way")};
-				int priority{static_cast<int>(data.priority)};
-				ImGui::SetNextItemWidth(220.0f);
-				if (ImGui::Combo("##priority", &priority, priorities, 4))
-				{
-					data.priority = static_cast<junction_node::right_of_way>(std::clamp(priority, 0, 3));
-					changed = true;
-				}
-				item_tooltip("Right of way of the traffic coming in from this road");
-				// ways each lane can be left by
-				char const *ways[]{STR_C("automatic"), STR_C("left"), STR_C("straight on"), STR_C("left, straight on"), STR_C("right"), STR_C("left, right"), STR_C("straight on, right"), STR_C("any way")};
-				for (int lane = 0; lane < data.incoming; ++lane)
-				{
-					ImGui::PushID(100 + lane);
-					int turns{static_cast<std::size_t>(lane) < data.turns.size() ? data.turns[lane] & 7 : 0};
-					auto const label{format(STR_C("Lane %d goes"), lane + 1)};
-					ImGui::SetNextItemWidth(140.0f);
-					if (ImGui::Combo(label.c_str(), &turns, ways, 8))
-					{
-						data.turns.resize(std::max(data.turns.size(), static_cast<std::size_t>(lane) + 1), 0);
-						data.turns[lane] = turns;
-						changed = true;
-					}
-					item_tooltip("The ways a vehicle in this lane may leave the junction by; lanes are counted from the middle of the road.\n"
-					             "Automatic: the inner lane turns left, the outer one right, all go straight on");
-					ImGui::PopID();
-				}
-				ImGui::Unindent();
-			}
-			ImGui::PopID();
-		}
-	}
+	if (junction_arms_layout(state))
+		changed = true;
 	if (changed)
 		junction_apply(Junction, state);
 }
