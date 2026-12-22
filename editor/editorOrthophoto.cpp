@@ -29,6 +29,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <climits>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -2192,10 +2193,10 @@ std::uint8_t beyondSides(glm::vec4 const &Position)
 // all the corners beyond one side of the view
 bool outsideView(std::array<glm::vec4, 8> const &Corners)
 {
-	std::uint8_t all{0xFF};
+	std::byte all{0xFF};
 	for (auto const &corner : Corners)
-		all &= beyondSides(corner);
-	return all != 0;
+		all &= std::byte{beyondSides(corner)};
+	return all != std::byte{0};
 }
 
 // the projection is linear before the divide, so clip positions interpolate exactly: c = c00 + du*u + dv*v + up*height
