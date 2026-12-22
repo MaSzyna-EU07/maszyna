@@ -1052,7 +1052,7 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 	if (auto const length{vehicle->Init(Basename + ":" + std::to_string(++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
 	                                m_state.velocity, "", static_cast<float>(Definition.load), Definition.loadtype, false, "")}; length == 0.0)
 	{
-		ErrorLog("Bad road point: vehicle \"" + Definition.folder + "/" + Definition.type + "\" of spawn \"" + m_name + "\" couldn't be made");
+		ErrorLog(std::format("Bad road point: vehicle \"{}/{}\" of spawn \"{}\" couldn't be made", Definition.folder, Definition.type, m_name));
 		if (vehicle->MyTrack != nullptr)
 		{
 			vehicle->MyTrack->RemoveDynamicObject(vehicle);
