@@ -11276,8 +11276,8 @@ catenary_scene_save( std::string &Message ) {
             text += catenary::write_substation( relative( item.data, &catenary::suspension_file::substations ) ) + "\r\n";
         }
         auto const path { Global.asCurrentSceneryPath + file.name };
-        // only where the game reads the stored files (world.source and world.binary.standalone)
-        if( auto stored { ( Global.world_source && Global.world_binary_standalone ) ? world_source::StoredFileName( Global.asCurrentSceneryPath, path ) : std::string {} }; false == stored.empty() ) {
+        // only where the editor reads the stored files (world.source and world.binary.standalone, or world.source.read)
+        if( auto stored { ( ( Global.world_source && Global.world_binary_standalone ) || Global.world_source_read ) ? world_source::StoredFileName( Global.asCurrentSceneryPath, path ) : std::string {} }; false == stored.empty() ) {
             std::error_code error;
             stored = FileOnDiskToWriteQuiet( stored );
             if( false == std::filesystem::exists( FileOnDiskToWriteQuiet( path ), error ) && std::filesystem::exists( stored, error ) ) {

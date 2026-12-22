@@ -147,6 +147,20 @@ existing data.
   of it while either moves. Rail vehicles are not affected. Notices: road traffic of every scenery keeps longer gaps and
   queues differently, with or without `physics.collisions.road`; on the Tomaszewo traffic scenery the rear-ends of a
   6000 s run went from 9 to none. Needs: nothing.
+- **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
+  (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
+  (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
+  at every look, whatever the current. With a heavy train under about 10 km/h the current of a high position goes on
+  rising for seconds as the engine runs up, a relay of the ST43 tripped at 1250 A, the AI took the controller to 0 and
+  began again: 25 coal wagons of 40 t restarted on 10 permille tripped the relays 33 times, the train rolled back up to
+  13 m and reached 10 km/h 158 to 332 s after the signal cleared. Now the AI takes no further position once the greatest
+  current of a group is at 0.88 of the setting of its relay (1100 A on the ST43, as `docs/st43-physics.md` tells a
+  driver) and goes a position back at 0.94 (1175 A). From 0.8 of the setting on it also reads the rise of the current
+  2 s ahead: no further up when that comes to 0.94, a position back when it comes to the setting. Notices: the ST43 with
+  that train restarts with no relay tripped and reaches 10 km/h in 75 s, and starts 40 wagons on the level with none
+  tripped instead of two; the SM41 holds a position where its current is over 0.88 of its 1350 A, two of its runs with
+  heavy trains on `td.scn` end 2 and 8 s earlier. The SP32 on those runs, never over 0.8 of its 1500 A, and vehicles
+  without such relays (the SM31, the ST44, every vehicle of the present data) are driven as before. Needs: nothing.
 
 ## Cab controls
 
@@ -415,6 +429,27 @@ existing data.
   packages in their binary form, version 5, which a build before it doesn't read (docs/world-format-eu07.md, section 13, "The
   binary form of a package"); the packages of the text form are read as before, and with `world.binary.standalone no` they are
   what it writes.
+- **The packages of the world source are read by default where a scenario has some** (`world.source.read`, on by default,
+  #1033): a scenario one of whose include directives opens a file with a package in `scenery/source/` that it can read (the
+  package stands for a part of its text, and it is current with the files of its map or none of them is there) is read as with
+  `world.source yes`: its maps from the packages which stand for its text and are current (the files of the maps out of date
+  against them are read instead, with the log line `World source: the package "<folder>" is out of date (...)`), and from a
+  package whose map files aren't there (stage E3, as with `world.binary.standalone`), and a template, catenary or other file it
+  reads as a file from its stored file in `scenery/source/files/` when that file isn't there (the log says `World source:
+  "<file>" isn't there, read from its stored file "<stored file>"` unless `world.binary.standalone` is on). The scenarios without
+  such a package (none, only those of other scenarios of the map, or only out of date ones), the editor, `--build-caches` and
+  `EU07_WORLD_SOURCE=write` load as before. Notices:
+  - Such a load uses no logic cache and no binary terrain file of the scenario (`.sbt`) and writes neither, and `world.terrain`,
+    `world.streaming` and `world.regions` have no effect on it; the log says so: `World source: "<scenario>" includes maps with
+    packages, read from them (world.source.read): ...`. It parses the scenario and the packages on every start, which costs
+    time against a start from a current logic cache (see the numbers of #1033).
+  - `world.source yes` alone now reads the packages whose map files are gone and the stored files too, which it did only with
+    `world.binary.standalone yes` before, and `world.source no` set explicitly no longer keeps the packages out: that takes
+    `world.source.read no`.
+  - The editor reads the maps whose files are gone from their packages and the stored files with `world.source.read` too, not
+    only with `world.source yes` and `world.binary.standalone yes`; with the files of the maps there nothing changes in it.
+  - Needs: the packages in `scenery/source/`; without them nothing changes. `world.source.read no` brings the old loading back:
+    packages only with `world.source yes`, and the editor as before.
 - **`world.binary` is on by default** (#735; `world.binary no` brings the old loading back): the logic of a scenery
   is kept in a cache file next to it, `<scenery>.logic.eu07` (the parts of the maps it shares with other scenarios in
   `logic/` beside it), and read back from it while its sources are unchanged. Notices:

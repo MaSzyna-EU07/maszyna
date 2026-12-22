@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/brakecharge.h"
 #include "vehicle/blackbox.h"
 #include "vehicle/aipower.h"
+#include "vehicle/ainotching.h"
 
 auto const EU07_AI_ACCELERATION = 0.05;
 auto const EU07_AI_NOACCELERATION = -0.05;
@@ -493,6 +494,7 @@ private:
     void control_field_shunting();
     void control_relays();
     void control_motor_connectors();
+    void control_motor_current();
     void control_tractive_force();
     void increase_tractive_force();
     bool is_too_fast_uphill() const;
@@ -564,6 +566,7 @@ private:
     BrakingShortfall brakingShortfall;
     uphill_start::Progress uphillStart; // a start uphill, the train brake holding the train until the power does
     SandedStart sandedStart;
+    ai_notching::ammeter motorAmmeter; // the current of the motor groups against the setting of their overcurrent relays
     bool IsConsistReleased = true; // the brakes of the consist are off, the hold of an uphill start not counted
     bool IsConsistCharged = true; // standing, the brake pipe and the auxiliary reservoirs are charged to start (or stopped charging)
     brake_charge::state BrakeCharge; // standing, how the charge of the brakes rose

@@ -15,7 +15,6 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <iterator>
-#include <fstream>
 #include <regex>
 #include <optional>
 #include <ranges>
@@ -38,6 +37,7 @@ extern char **environ;
 
 #include "application/application.h"
 #include "editor/editorGeoreference.hpp"
+#include "environment/georeference.h"
 #include "editor/editorKilometrage.hpp"
 #include "editor/editorSettings.hpp"
 #include "editor/editorForeign.hpp"
@@ -3928,12 +3928,18 @@ bool editor_mode::save()
     ui()->set_status(result.message, false == result.success);
     WriteLog("Editor: " + result.message, logtype::generic);
     WriteLog(std::format("Editor: the save took {:.0f} ms", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()), logtype::generic);
-    if (result.success && false == result.packages.empty() && false == Global.SceneryFile.empty())
+    // a scenario stored only loads from its packages and its stored scenario as saved, with no caches: nothing to compile
+    if (false == result.success || Global.SceneryFile.empty()
+        || world_source::StoredOnly(Global.asCurrentSceneryPath, Global.SceneryFile, [](std::string const &path) { return FileOnDisk(path); }))
+    {
+        return result.success;
+    }
+    if (false == result.packages.empty())
     {
         // the packages saved into hold the maps alone: the compiler makes the caches from them
         sourceCompile.Start(Global.SceneryFile);
     }
-    else if (result.success && Global.world_source && false == Global.SceneryFile.empty())
+    else if (Global.world_source)
     {
         // the caches patched from the edits of the save; the compiler makes them anew when the patch doesn't make them all
         auto const direct{editor_direct_cache::Run(result, sourceCompile.Running())};
@@ -4739,27 +4745,28 @@ void editor_mode::read_georeference()
     m_georeference = false;
     m_georeference_line.clear();
     // the scenery file first, then the files it includes near its top: a scenery made of an include (the IRT one) keeps its
-    // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name
-    std::vector<std::filesystem::path> files{FileOnDisk(Global.asCurrentSceneryPath + Global.SceneryFile)};
+    // origin in the included file. The name of the scenery is kept in lower case, the file may have capitals in its name; a scenario
+    // stored only is read from its stored scenario (georeference::SceneryStream())
+    std::vector files{Global.SceneryFile};
     for (std::size_t index = 0; index < files.size() && false == m_georeference; ++index)
         read_georeference(files, index);
 }
 
 // looks for the origin in the first lines of a file of the scenery; the files the scenery file itself includes are added
 // to the ones to look in (one level down only)
-void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, std::size_t const Index)
+void editor_mode::read_georeference(std::vector<std::string> &Files, std::size_t const Index)
 {
-    std::ifstream stream(Files[Index]);
+    auto const stream{georeference::SceneryStream(Files[Index])};
     georeference::IncludeScanner includes;
     std::string line;
-    for (int count = 0; count < 200 && std::getline(stream, line); ++count)
+    for (int count = 0; count < 200 && std::getline(*stream, line); ++count)
     {
         auto const name{includes.Take(line)};
         auto const mark = line.find("//$g");
         if (mark == std::string::npos)
         {
             if (Index == 0 && Files.size() < 8 && false == name.empty())
-                Files.emplace_back(FileOnDisk(Global.asCurrentSceneryPath + name));
+                Files.emplace_back(name);
             continue;
         }
         auto const origin{georeference_origin(line.substr(mark + 4))};
@@ -4771,7 +4778,7 @@ void editor_mode::read_georeference(std::vector<std::filesystem::path> &Files, s
             m_georeference_line.pop_back();
         // a line out of an included file names it, as the panels show it
         if (Index > 0)
-            m_georeference_line += " (" + Files[Index].filename().string() + ")";
+            m_georeference_line += " (" + std::filesystem::path{Files[Index]}.filename().string() + ")";
         m_georeference = true;
         return;
     }

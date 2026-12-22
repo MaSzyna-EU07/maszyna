@@ -16,12 +16,16 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <system_error>
 
+#include "utilities/Logs.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
+#include "world/worldsourcebinary.h"
 #include "world/worldsourcepatch.h"
+#include "world/worldsourceprefab.h"
 
 namespace world_source_editor {
 
@@ -170,6 +174,8 @@ std::string unlistedPackage(std::string const &sceneryFolder, Listing const &lis
 }
 
 constexpr std::string_view packageFile{"package.eu07"};
+// the place of a snapshot of no package (the stored scenario, MapStore::writeScenario())
+constexpr std::size_t noPackage{std::numeric_limits<std::size_t>::max()};
 
 // the copy of the package file of the package in the folder: beside the folder, outside of it (<folder>.bak), so that a repository
 // which keeps the folders of the packages whole doesn't take it along (File / Repository)
@@ -238,6 +244,14 @@ void placeAdded(world_source::package const &package, Group const &group, std::v
 	texts[logic - 1 - group.first] += std::format("{}{}", tail, added);
 }
 
+// a stored scenario (world_source::StoreScenario()) is the scenario itself, which no index lists among the files read: it isn't
+// unread, whatever the indexes say, those written before it too
+bool storedScenario(std::filesystem::path const &file) {
+	std::ifstream input{file, std::ios_base::binary};
+	std::string head(world_source_binary::header_size, '\0');
+	return input.read(head.data(), static_cast<std::streamsize>(head.size())).good() && world_source_binary::IsKind(head, world_source_binary::scenario_type);
+}
+
 } // namespace
 
 std::string LayerText(world_source::package const &package, std::string_view const layer) {
@@ -301,6 +315,8 @@ std::size_t MapStore::holder(std::string_view const name) const {
 
 std::string MapStore::Open(std::string const &sceneryFolder, std::string_view const scenarioText) {
 	m_sceneryFolder = sceneryFolder;
+	m_scenario.clear();
+	m_scenarioBackedUp = false;
 	m_packages.clear();
 	m_layers.clear();
 	m_repeated.clear();
@@ -339,7 +355,22 @@ std::string MapStore::Open(std::string const &sceneryFolder, std::string_view co
 	return std::format("{}{} packages hold {} files of maps whose files aren't there, {} of them included at more than one place", report, m_packages.size(), m_layers.size(), m_repeated.size());
 }
 
+std::string MapStore::OpenScenario(std::string const &scenario) {
+	std::string text;
+	if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + scenario)), text))
+		return std::format(R"(the stored scenario of "{}" can't be read)", scenario);
+	std::scoped_lock const lock{m_textsLock};
+	m_scenario = scenario;
+	m_scenarioBackedUp = false;
+	m_texts[scenario] = std::make_shared<std::string const>(std::move(text));
+	return {};
+}
+
 std::shared_ptr<std::string const> MapStore::Text(std::string const &name) const {
+	if (false == m_scenario.empty() && name == m_scenario) {
+		std::scoped_lock const lock{m_textsLock};
+		return m_texts[name];
+	}
 	auto const place{holder(name)};
 	if (place >= m_packages.size())
 		return nullptr;
@@ -356,7 +387,18 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 	// the packages with the texts taken, checked whole before any is written
 	std::map<std::size_t, std::pair<world_source::package, std::set<std::pair<bool, std::uint64_t>>>> edited;
 	std::vector<std::pair<std::string, std::string const *>> saved;
+	// the text of the scenario held, stored after the packages; nothing is written when it can't be
+	std::string const *scenario{nullptr};
+	if (false == m_scenario.empty() && std::ranges::any_of(texts, [this](auto const &entry) { return entry.first == m_scenario; })) {
+		if (auto const failure{scenarioOnDisk()}; false == failure.empty())
+			return failure;
+	}
 	for (auto const &[name, text] : texts) {
+		if (false == m_scenario.empty() && name == m_scenario) {
+			if (text != *Text(name))
+				scenario = &text;
+			continue;
+		}
 		auto const place{holder(name)};
 		if (place >= m_packages.size())
 			return std::format(R"(no package holds "{}")", name);
@@ -389,6 +431,14 @@ std::string MapStore::Write(std::vector<std::pair<std::string, std::string>> con
 			return failure;
 		}
 		written.push_back(m_packages[place].folder);
+	}
+	if (scenario != nullptr) {
+		if (auto const failure{writeScenario(*scenario, snapshots)}; false == failure.empty()) {
+			if (auto const restored{restore(snapshots)}; false == restored.empty())
+				return std::format("{}; {}", failure, restored);
+			return failure;
+		}
+		saved.emplace_back(m_scenario, scenario);
 	}
 	if (snapshots.empty())
 		return {};
@@ -439,6 +489,74 @@ std::string MapStore::writePackage(std::size_t const place, world_source::packag
 	return {};
 }
 
+std::string MapStore::scenarioOnDisk() const {
+	if (std::error_code error; std::filesystem::exists(FileOnDisk(m_sceneryFolder + m_scenario), error))
+		return std::format(R"(the scenario file "{}" is there again; open the scenery anew)", m_scenario);
+	std::string now;
+	if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario)), now)
+	    || world_source::LfLineEnds(now) != world_source::LfLineEnds(*Text(m_scenario)))
+		return std::format(R"(the stored scenario of "{}" was changed outside of the editor since the scenery was loaded)", m_scenario);
+	return {};
+}
+
+std::optional<std::vector<std::string>> MapStore::storedFiles(std::optional<std::vector<std::string>> const &earlier) const {
+	if (false == earlier.has_value())
+		return std::nullopt;
+	auto files{*earlier};
+	std::scoped_lock const lock{m_storedLock};
+	for (auto const &name : m_stored) {
+		if (std::ranges::none_of(files, [&name](std::string const &file) { return folded(file) == folded(name); }))
+			files.push_back(name);
+	}
+	return files;
+}
+
+std::string MapStore::writeScenario(std::string const &text, std::vector<Snapshot> &snapshots) {
+	auto const stored{FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + m_scenario))};
+	auto const indexFile{FileOnDisk(scenario_index::FileName(m_sceneryFolder, m_scenario))};
+	std::vector<world_source::stored_run> runs;
+	if (auto const failure{world_source::StoredScenarioRuns(stored, runs)}; false == failure.empty())
+		return failure;
+	// the index made of the new text, the files it includes as they are, or as the index before had them (the earlier index)
+	scenario_index::Index earlier;
+	scenario_index::Index index;
+	auto const unread{scenario_index::Read(indexFile, earlier)};
+	auto const indexed{unread.empty()};
+	if (false == indexed)
+		WriteLog(std::format(R"(World source: the index of "{}" stays as it was, it can't be read: {})", m_scenario, unread));
+	else {
+		auto const reader{[this, &text](std::string const &name, std::string &bytes) {
+			if (name == m_scenario) {
+				bytes = text;
+				return true;
+			}
+			return world_source::ScenarioText(m_sceneryFolder, name, [](std::string const &path) { return FileOnDisk(path); }, bytes);
+		}};
+		if (auto const failure{scenario_index::Make(m_scenario, reader, earlier.held, &earlier, index)}; false == failure.empty())
+			return std::format(R"(the index of "{}" can't be made: {})", m_scenario, failure);
+		index.stored = storedFiles(earlier.stored);
+	}
+	Snapshot snapshot{noPackage, {}, {}};
+	snapshot.files.emplace_back(stored, readBytes(stored));
+	snapshot.files.emplace_back(indexFile, readBytes(indexFile));
+	if (false == m_scenarioBackedUp) {
+		auto backup{stored};
+		backup += ".bak";
+		if (auto const &bytes{snapshot.files.front().second}; false == bytes.has_value() || false == WriteFileWhole(backup, *bytes))
+			return std::format(R"(the copy of the stored scenario of "{}" can't be made)", m_scenario);
+		m_scenarioBackedUp = true;
+	}
+	snapshots.push_back(std::move(snapshot));
+	world_source::write_counts counts;
+	if (auto const failure{world_source::StoreScenario(stored, m_scenario, text, runs, counts)}; false == failure.empty())
+		return failure;
+	if (indexed) {
+		if (auto const failure{scenario_index::Write(indexFile, index)}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
 std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 	std::string failures;
 	for (auto &[place, package, files] : snapshots) {
@@ -447,7 +565,8 @@ std::string MapStore::restore(std::vector<Snapshot> &snapshots) {
 			if (auto const failure{putBytes(file->first, file->second)}; false == failure.empty())
 				failures += failure + "; ";
 		}
-		m_packages[place].package = std::move(package);
+		if (place != noPackage)
+			m_packages[place].package = std::move(package);
 	}
 	snapshots.clear();
 	if (failures.empty())
@@ -473,12 +592,15 @@ void MapStore::NoteStored(std::string const &name) {
 std::string MapStore::Export(std::filesystem::path const &scenario, std::filesystem::path const &target, std::size_t &files) const {
 	files = 0;
 	std::string bytes;
-	{
-		std::ifstream input{FileOnDisk(m_sceneryFolder + scenario.generic_string()), std::ios_base::binary};
+	// the scenario file, or its stored scenario where it isn't there (world_source::StoreScenario())
+	auto const name{m_sceneryFolder + scenario.generic_string()};
+	if (std::ifstream input{FileOnDisk(name), std::ios_base::binary}; input.is_open()) {
 		bytes.assign(std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{});
-		if (false == input.is_open() || input.bad())
+		if (input.bad())
 			return std::format(R"(the scenario file "{}" can't be read)", scenario.generic_string());
 	}
+	else if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, name)), bytes))
+		return std::format(R"(the scenario file "{}" can't be read)", scenario.generic_string());
 	if (auto const failure{writeText(target / scenario, bytes)}; false == failure.empty())
 		return failure;
 	++files;
@@ -495,13 +617,22 @@ std::string MapStore::Export(std::filesystem::path const &scenario, std::filesys
 		stored = m_stored;
 	}
 	for (auto const &name : stored) {
-		if (false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
+		// as the load read it (read_stored_file()): a template a record named from its definition, the rest from its stored file
+		if (false == world_source_prefab::ReadNoted(m_sceneryFolder, m_sceneryFolder + name, [](std::string const &path) { return FileOnDisk(path); }, bytes)
+		    && false == world_source::ReadStoredFile(FileOnDisk(world_source::StoredFileName(m_sceneryFolder, m_sceneryFolder + name)), bytes))
 			return std::format(R"(the stored file of "{}" can't be read)", name);
 		if (auto const failure{writeText(target / relative(m_sceneryFolder, name), bytes)}; false == failure.empty())
 			return failure;
 		++files;
 	}
 	return {};
+}
+
+std::vector<std::string> StoredScenarioFiles(std::string const &sceneryFolder, std::string const &scenario, world_source::disk_path const &onDisk) {
+	// a starter's copy ($) is there as a file, though StoredOnly() takes it for its base scenario
+	if (std::error_code error; std::filesystem::exists(onDisk(sceneryFolder + scenario), error) || false == world_source::StoredOnly(sceneryFolder, scenario, onDisk))
+		return {};
+	return {relative(sceneryFolder, world_source::StoredFileName(sceneryFolder, sceneryFolder + scenario)), relative(sceneryFolder, scenario_index::FileName(sceneryFolder, scenario))};
 }
 
 std::string UnreadStoredFiles(std::string const &sceneryFolder, std::vector<std::filesystem::path> &unread) {
@@ -517,7 +648,7 @@ std::string UnreadStoredFiles(std::string const &sceneryFolder, std::vector<std:
 	std::error_code error;
 	std::filesystem::recursive_directory_iterator entry{files, error};
 	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}) {
-		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listing.stored.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))))
+		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listing.stored.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))) && false == storedScenario(entry->path()))
 			unread.push_back(entry->path());
 		entry.increment(error);
 	}
