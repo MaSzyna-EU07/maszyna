@@ -140,6 +140,49 @@ glm::dvec3 plan_direction(glm::dvec3 const &Vector)
 	return glm::length(flat) > 1e-9 ? glm::normalize(flat) : glm::dvec3{0.0, 0.0, 1.0};
 }
 
+// whether the path is one of those, whichever way it goes
+bool among(segment_data const &Path, std::vector<segment_data> const &Pieces)
+{
+	return std::ranges::any_of(Pieces, [&Path](segment_data const &Piece) { return same_points(Piece, Path) || same_points(turned_piece(Piece), Path); });
+}
+
+double straightness(segment_data const &Path)
+{
+	return glm::dot(plan_heading(Path, 0.0), plan_heading(Path, 1.0));
+}
+
+// takes the path into Next when it goes on from the end of Last and is straighter than the one there; not one of the pieces known
+void take_straighter(segment_data const &Candidate, segment_data const &Last, std::vector<segment_data> const &Own, std::vector<segment_data> const &Found, std::optional<segment_data> &Next)
+{
+	if (glm::distance(Candidate.points[segment_data::point::start], Last.points[segment_data::point::end]) > 0.01 || glm::dot(plan_heading(Last, 1.0), plan_heading(Candidate, 0.0)) < 0.9)
+		return;
+	if (among(Candidate, Own) || among(Candidate, Found))
+		return;
+	if (Next.has_value() && straightness(Candidate) <= straightness(*Next))
+		return;
+	Next = Candidate;
+}
+
+// the straightest of the paths going on from the end of the last of the pieces
+std::optional<segment_data> path_beyond(segment_data const &Last, std::vector<segment_data> const &Own, std::vector<segment_data> const &Found)
+{
+	std::optional<segment_data> next;
+	auto const &at{Last.points[segment_data::point::end]};
+	if (simulation::Region == nullptr || false == simulation::Region->point_inside(at))
+		return next;
+	for (auto const *track : simulation::Region->section(at).cell(at).m_directories.paths)
+	{
+		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
+			continue;
+		for (auto const &path : track->m_paths)
+		{
+			take_straighter(path, Last, Own, Found, next);
+			take_straighter(turned_piece(path), Last, Own, Found, next);
+		}
+	}
+	return next;
+}
+
 // paths going on from the end of the last of the pieces, each turned to lead away from it, up to the lead reach
 std::vector<segment_data> paths_beyond(segment_data Last, std::vector<segment_data> const &Own)
 {
@@ -147,30 +190,7 @@ std::vector<segment_data> paths_beyond(segment_data Last, std::vector<segment_da
 	double length{0.0};
 	while (length < lead_reach && result.size() < 16)
 	{
-		auto const at{Last.points[segment_data::point::end]};
-		if (simulation::Region == nullptr || false == simulation::Region->point_inside(at))
-			break;
-		auto const &paths{simulation::Region->section(at).cell(at).m_directories.paths};
-		std::optional<segment_data> next;
-		for (auto *track : paths)
-		{
-			if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 1) == 0)
-				continue;
-			for (auto const &path : track->m_paths)
-				for (auto const forward : {true, false})
-				{
-					auto const candidate{forward ? path : turned_piece(path)};
-					if (glm::distance(candidate.points[segment_data::point::start], at) > 0.01 || glm::dot(plan_heading(Last, 1.0), plan_heading(candidate, 0.0)) < 0.9)
-						continue;
-					auto const known = [&](segment_data const &Piece) { return same_points(Piece, candidate) || same_points(turned_piece(Piece), candidate); };
-					if (std::any_of(Own.begin(), Own.end(), known) || std::any_of(result.begin(), result.end(), known))
-						continue;
-					auto const straight{glm::dot(plan_heading(candidate, 0.0), plan_heading(candidate, 1.0))};
-					if (next.has_value() && straight <= glm::dot(plan_heading(*next, 0.0), plan_heading(*next, 1.0)))
-						continue;
-					next = candidate;
-				}
-		}
+		auto const next{path_beyond(Last, Own, result)};
 		if (false == next.has_value())
 			break;
 		cubic const curve{*next};
@@ -249,6 +269,49 @@ struct model_part
 	std::vector<world_vertex> vertices;
 };
 
+// the triangles of the submodel in the space of the model
+std::vector<world_vertex> triangles_of(TSubModel const &Submodel, glm::dmat4 const &Transform)
+{
+	auto const normals{glm::transpose(glm::inverse(glm::dmat3(Transform)))};
+	auto const &vertices{GfxRenderer->Vertices(Submodel.m_geometry.handle)};
+	auto const &indices{GfxRenderer->Indices(Submodel.m_geometry.handle)};
+	auto const indexed{false == indices.empty()};
+	auto const count{indexed ? indices.size() : vertices.size()};
+	std::vector<world_vertex> result;
+	for (std::size_t i = 0; i < count - count % 3; ++i)
+	{
+		auto vertex{vertices[indexed ? indices[i] : i].to_world()};
+		vertex.position = glm::dvec3(Transform * glm::dvec4(vertex.position, 1.0));
+		auto const normal{normals * glm::dvec3(vertex.normal)};
+		vertex.normal = glm::length(normal) > 1e-9 ? glm::vec3(glm::normalize(normal)) : vertex.normal;
+		result.push_back(vertex);
+	}
+	return result;
+}
+
+model_part part_of(TSubModel const &Submodel, glm::dmat4 const &Transform, material_data const &Skins)
+{
+	auto material{Submodel.m_material};
+	if (material < 0)
+	{
+		material = Skins.replacable_skins[std::clamp(-material, 1, 4)];
+	}
+	model_part part;
+	part.material = material;
+	part.lighting.ambient = Submodel.f4Ambient;
+	part.lighting.diffuse = Submodel.f4Diffuse;
+	part.lighting.specular = Submodel.f4Specular;
+	part.translucent = material != null_handle && GfxRenderer->Material(material)->get_or_guess_opacity() == 0.0f;
+	part.vertices = triangles_of(Submodel, Transform);
+	return part;
+}
+
+// the nearest level of detail only, the others would be drawn over it
+bool has_triangles(TSubModel const &Submodel)
+{
+	return Submodel.eType == GL_TRIANGLES && Submodel.fSquareMinDist <= 0.f && (Submodel.m_geometry.handle.bank != 0 || Submodel.m_geometry.handle.chunk != 0);
+}
+
 // without the parts lit at night (the glow, the pool of light on the ground), which the instances show only with the lights on
 void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_data const &Skins, std::array<TSubModel *, 8> const &Lit, std::vector<model_part> &Parts)
 {
@@ -261,49 +324,9 @@ void gather_parts(TSubModel *Submodel, glm::dmat4 const &Transform, material_dat
 		{
 			transform = Transform * glm::dmat4(glm::make_mat4(submodel->GetMatrix()->readArray()));
 		}
-		// the nearest level of detail only, the others would be drawn over it
-		if (submodel->eType == GL_TRIANGLES && submodel->fSquareMinDist <= 0.f && (submodel->m_geometry.handle.bank != 0 || submodel->m_geometry.handle.chunk != 0))
+		if (has_triangles(*submodel))
 		{
-			auto material{submodel->m_material};
-			if (material < 0)
-			{
-				material = Skins.replacable_skins[std::clamp(-material, 1, 4)];
-			}
-			model_part part;
-			part.material = material;
-			part.lighting.ambient = submodel->f4Ambient;
-			part.lighting.diffuse = submodel->f4Diffuse;
-			part.lighting.specular = submodel->f4Specular;
-			part.translucent = material != null_handle && GfxRenderer->Material(material)->get_or_guess_opacity() == 0.0f;
-			auto const normals{glm::transpose(glm::inverse(glm::dmat3(transform)))};
-			auto const &vertices{GfxRenderer->Vertices(submodel->m_geometry.handle)};
-			auto const &indices{GfxRenderer->Indices(submodel->m_geometry.handle)};
-			auto const take = [&](gfx::basic_vertex const &Vertex) {
-				auto vertex{Vertex.to_world()};
-				vertex.position = glm::dvec3(transform * glm::dvec4(vertex.position, 1.0));
-				auto const normal{normals * glm::dvec3(vertex.normal)};
-				vertex.normal = glm::length(normal) > 1e-9 ? glm::vec3(glm::normalize(normal)) : vertex.normal;
-				part.vertices.push_back(vertex);
-			};
-			if (false == indices.empty())
-			{
-				for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-				{
-					take(vertices[indices[i]]);
-					take(vertices[indices[i + 1]]);
-					take(vertices[indices[i + 2]]);
-				}
-			}
-			else
-			{
-				for (std::size_t i = 0; i + 2 < vertices.size(); i += 3)
-				{
-					take(vertices[i]);
-					take(vertices[i + 1]);
-					take(vertices[i + 2]);
-				}
-			}
-			if (false == part.vertices.empty())
+			if (auto part{part_of(*submodel, transform, Skins)}; false == part.vertices.empty())
 			{
 				Parts.push_back(std::move(part));
 			}
@@ -393,10 +416,10 @@ struct layout
 	bool edge_far{false};
 };
 
-bool lay_out(sweep_node const &Sweep, layout &Layout)
+// the models with anything to show, in the space of what's laid
+void gather_models(sweep_node const &Sweep, std::vector<laid_model> &Models)
 {
-	auto const &definition{Sweep.definition()};
-	auto const scaling{glm::scale(glm::dmat4(1.0), definition.scale)};
+	auto const scaling{glm::scale(glm::dmat4(1.0), Sweep.definition().scale)};
 	for (auto const &entry : Sweep.items())
 	{
 		laid_model model;
@@ -404,61 +427,100 @@ bool lay_out(sweep_node const &Sweep, layout &Layout)
 		gather_parts(entry.model->Root, transform, entry.skins, entry.model->instance_parts().lights_on, model.parts);
 		model.origin = glm::dvec3(transform[3]);
 		if (false == model.parts.empty())
-			Layout.models.push_back(std::move(model));
+			Models.push_back(std::move(model));
 	}
-	if (Layout.models.empty())
-		return false;
+}
+
+void measure(sweep_node const &Sweep, laid_model &Model)
+{
+	for (auto const &part : Model.parts)
+		for (auto const &vertex : part.vertices)
+		{
+			auto const local{Sweep.axes(vertex.position)};
+			Model.low = glm::min(Model.low, local);
+			Model.high = glm::max(Model.high, local);
+		}
+}
+
+// the bounds of what's laid: of the models which bend, the long ones; of all of them when none does
+void bound(bool const Bend, layout &Layout)
+{
 	auto &low{Layout.low};
 	auto &high{Layout.high};
-	for (auto &model : Layout.models)
+	for (auto const &model : Layout.models)
 	{
-		for (auto const &part : model.parts)
-			for (auto const &vertex : part.vertices)
-			{
-				auto const local{Sweep.axes(vertex.position)};
-				model.low = glm::min(model.low, local);
-				model.high = glm::max(model.high, local);
-			}
 		low = glm::min(low, model.low);
 		high = glm::max(high, model.high);
 	}
 	for (auto &model : Layout.models)
-		model.bent = definition.bend && (Layout.models.size() == 1 || model.high.x - model.low.x >= 0.5 * (high.x - low.x));
-	if (std::any_of(Layout.models.begin(), Layout.models.end(), [](laid_model const &Model) { return Model.bent; }))
-	{
-		low = glm::dvec3{std::numeric_limits<double>::max()};
-		high = glm::dvec3{-std::numeric_limits<double>::max()};
-		for (auto const &model : Layout.models)
-			if (model.bent)
-			{
-				low = glm::min(low, model.low);
-				high = glm::max(high, model.high);
-			}
-	}
-	auto const nearside{definition.lateral >= 0.0 ? low.y : high.y};
-	auto const farside{definition.lateral >= 0.0 ? high.y : low.y};
-	double edgetop{-std::numeric_limits<double>::max()};
+		model.bent = Bend && (Layout.models.size() == 1 || model.high.x - model.low.x >= 0.5 * (high.x - low.x));
+	if (std::ranges::none_of(Layout.models, &laid_model::bent))
+		return;
+	low = glm::dvec3{std::numeric_limits<double>::max()};
+	high = glm::dvec3{-std::numeric_limits<double>::max()};
+	for (auto const &model : Layout.models)
+		if (model.bent)
+		{
+			low = glm::min(low, model.low);
+			high = glm::max(high, model.high);
+		}
+}
+
+// the top of the edge at the side of the curve, and how low both sides reach
+struct side_edges
+{
+	double nearside{0.0};
+	double farside{0.0};
+	double top{-std::numeric_limits<double>::max()};
 	double nearbottom{std::numeric_limits<double>::max()};
 	double farbottom{std::numeric_limits<double>::max()};
+
+	void take(glm::dvec3 const &Local)
+	{
+		if (std::abs(Local.y - nearside) <= edge_band)
+			top = std::max(top, Local.z);
+		if (std::abs(Local.y - nearside) <= overhang_band)
+			nearbottom = std::min(nearbottom, Local.z);
+		if (std::abs(Local.y - farside) <= overhang_band)
+			farbottom = std::min(farbottom, Local.z);
+	}
+};
+
+side_edges edges_of(sweep_node const &Sweep, layout const &Layout)
+{
+	auto const &definition{Sweep.definition()};
+	side_edges edges;
+	edges.nearside = definition.lateral >= 0.0 ? Layout.low.y : Layout.high.y;
+	edges.farside = definition.lateral >= 0.0 ? Layout.high.y : Layout.low.y;
 	for (auto const &model : Layout.models)
-		if (model.bent || false == definition.bend)
-			for (auto const &part : model.parts)
-				for (auto const &vertex : part.vertices)
-				{
-					auto const local{Sweep.axes(vertex.position)};
-					if (std::abs(local.y - nearside) <= edge_band)
-						edgetop = std::max(edgetop, local.z);
-					if (std::abs(local.y - nearside) <= overhang_band)
-						nearbottom = std::min(nearbottom, local.z);
-					if (std::abs(local.y - farside) <= overhang_band)
-						farbottom = std::min(farbottom, local.z);
-				}
-	if (edgetop == -std::numeric_limits<double>::max())
-		edgetop = high.z;
-	Layout.edge_far = farbottom > nearbottom + overhang_depth;
+	{
+		if (false == model.bent && definition.bend)
+			continue;
+		for (auto const &part : model.parts)
+			for (auto const &vertex : part.vertices)
+				edges.take(Sweep.axes(vertex.position));
+	}
+	if (edges.top == -std::numeric_limits<double>::max())
+		edges.top = Layout.high.z;
+	return edges;
+}
+
+bool lay_out(sweep_node const &Sweep, layout &Layout)
+{
+	auto const &definition{Sweep.definition()};
+	gather_models(Sweep, Layout.models);
+	if (Layout.models.empty())
+		return false;
+	for (auto &model : Layout.models)
+		measure(Sweep, model);
+	bound(definition.bend, Layout);
+	auto const &low{Layout.low};
+	auto const &high{Layout.high};
+	auto const edges{edges_of(Sweep, Layout)};
+	Layout.edge_far = edges.farbottom > edges.nearbottom + overhang_depth;
 	auto const point{Sweep.axes(definition.scale * definition.point)};
-	std::array<double, 5> const sides {0.0, -nearside, -farside, -0.5 * (low.y + high.y), -point.y};
-	std::array<double, 5> const heights {0.0, -low.z, -high.z, -edgetop, -point.z};
+	std::array<double, 5> const sides {0.0, -edges.nearside, -edges.farside, -0.5 * (low.y + high.y), -point.y};
+	std::array<double, 5> const heights {0.0, -low.z, -high.z, -edges.top, -point.z};
 	Layout.shift = glm::dvec3{0.0, sides[std::clamp(definition.side_anchor, 0, 4)], heights[std::clamp(definition.height_anchor, 0, 4)]};
 	return true;
 }
