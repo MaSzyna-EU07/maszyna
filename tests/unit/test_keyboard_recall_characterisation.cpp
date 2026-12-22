@@ -86,7 +86,10 @@ std::string name_of(std::size_t const Command)
 // what a file makes of the bindings, from the code's defaults or from none
 std::string reading_of(std::string const &Text, bool const WithDefaults = false)
 {
-	ScratchFile const file{"keyboard_recall.ini"};
+	// a name of its own for each process: the cases of this file run in two processes at once when the ranges of the test run
+	// part between them, and with one name each read what the other was writing
+	static auto const name{std::format("keyboard_recall_{}.ini", std::random_device{}())};
+	ScratchFile const file{name};
 	file.write(Text);
 	RecallKeyboard keyboard;
 	return keyboard.read(file.path.string(), WithDefaults);
