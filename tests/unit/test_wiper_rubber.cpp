@@ -166,3 +166,29 @@ TEST_CASE("wiper rubber: a blade kept parallel by the arms goes round without tu
 		CHECK(gfx::wiper_rubber::Mask(rubber, over[16], rubber.axis) == 0.0);
 	}
 }
+
+TEST_CASE("wiper rubber: a rubber wipes only the glass it falls on, not the side glasses nor the glass of the other end")
+{
+	// one cab with wipers at both ends (SP32): the arm turns around the y of the model, the glass it sweeps 0.05 m before it, the
+	// glass of the other end 1.9 m behind, a side glass along y
+	auto const wiper{make_arm(glm::dvec3{0.9, 3.98, 2.65}, glm::rotate(glm::dmat4{1.0}, glm::radians(-90.0), glm::dvec3{1.0, 0.0, 0.0}))};
+	auto const rubber{gfx::wiper_rubber::Measure(wiper.rubber, wiper.transform, 72.0)};
+	REQUIRE(rubber.valid);
+	auto const points{turned(wiper, 36.0)};
+	auto const middle{(points[6] + points[7]) * 0.5};
+	auto const glassFront{middle - rubber.axis * 0.01};
+	auto const glassBack{middle - rubber.axis * 1.9};
+	glm::dvec3 const glassSide{1.45, 3.9, middle.z};
+	glm::dvec3 const side{1.0, 0.0, 0.0};
+	std::vector<gfx::wiper_rubber::GlassPoint> const places{{glassFront, rubber.axis, true}, {glassBack, -rubber.axis, true}, {glassSide, side, true}};
+	auto const claim{gfx::wiper_rubber::ClaimOf(rubber, places)};
+	REQUIRE(claim.any);
+	CHECK(gfx::wiper_rubber::Claims(claim, rubber, glassFront, rubber.axis));
+	CHECK_FALSE(gfx::wiper_rubber::Claims(claim, rubber, glassBack, -rubber.axis));
+	CHECK_FALSE(gfx::wiper_rubber::Claims(claim, rubber, glassSide, side));
+	// seen from the eye: the blade is past the glass, never behind the eye
+	auto const eye{glassFront - rubber.axis * 0.6 + glm::dvec3{0.1, 0.0, -0.1}};
+	CHECK(gfx::wiper_rubber::Mask(rubber, glassFront, glm::normalize(glassFront - eye), true) > 0.0);
+	auto const behind{eye - (glassFront - eye) * 0.5};
+	CHECK(gfx::wiper_rubber::Mask(rubber, behind, glm::normalize(behind - eye), true) == 0.0);
+}

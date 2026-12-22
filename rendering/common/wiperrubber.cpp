@@ -59,7 +59,7 @@ namespace
 
 // one triangle of a glass laid into the places of the texels of a mask (size x size, model space; w 1 inside a triangle, 0.5 a
 // texel past its edge)
-void layTriangle(std::array<glm::vec3, 3> const &position, std::array<glm::vec2, 3> uv, std::vector<glm::vec4> &places)
+void layTriangle(std::array<glm::vec3, 3> const &position, std::array<glm::vec2, 3> uv, std::vector<glm::vec4> &places, std::vector<glm::vec3> &normals)
 {
 	constexpr auto size{Masks::size};
 	glm::mat2 const uvedges{uv[1] - uv[0], uv[2] - uv[0]};
@@ -74,6 +74,10 @@ void layTriangle(std::array<glm::vec3, 3> const &position, std::array<glm::vec2,
 	auto const upper{glm::min(glm::ivec2{glm::ceil(glm::max(glm::max(uv[0], uv[1]), uv[2]) * static_cast<float>(size))} + 1, glm::ivec2{size - 1})};
 	auto const e1{position[1] - position[0]};
 	auto const e2{position[2] - position[0]};
+	auto const across{glm::cross(e1, e2)};
+	if (glm::length(across) < 1e-12f)
+		return;
+	auto const normal{glm::normalize(across)};
 	// the texels a little past the edges too (a texel out), so the filtering near them takes the glass along
 	auto const margin{1.5f / static_cast<float>(size) / std::max(std::min(glm::length(uv[1] - uv[0]), glm::length(uv[2] - uv[0])), 1e-6f)};
 	for (int y = lower.y; y <= upper.y; ++y)
@@ -84,12 +88,14 @@ void layTriangle(std::array<glm::vec3, 3> const &position, std::array<glm::vec2,
 			auto const weights{inverse * (point - uv[0])};
 			if ((weights.x < -margin) || (weights.y < -margin) || (weights.x + weights.y > 1.f + margin))
 				continue;
-			auto &place{places[static_cast<std::size_t>(y) * size + x]};
+			auto const index{static_cast<std::size_t>(y) * size + x};
+			auto &place{places[index]};
 			auto const inside{(weights.x >= 0.f) && (weights.y >= 0.f) && (weights.x + weights.y <= 1.f)};
 			// a texel inside the triangle wins over one past the edge of another
 			if ((place.w >= 1.f) && (false == inside))
 				continue;
 			place = glm::vec4{position[0] + e1 * weights.x + e2 * weights.y, inside ? 1.f : 0.5f};
+			normals[index] = normal;
 		}
 	}
 }
@@ -110,13 +116,14 @@ std::vector<Masks::Triangle> glassTriangles(TSubModel *root, std::size_t const m
 std::vector<Masks::Place> layPlaces(std::vector<Masks::Triangle> const &triangles)
 {
 	std::vector laid(static_cast<std::size_t>(Masks::size) * Masks::size, glm::vec4{0.f});
+	std::vector normals(laid.size(), glm::vec3{0.f});
 	for (auto const &triangle : triangles)
-		layTriangle(triangle.positions, triangle.uvs, laid);
+		layTriangle(triangle.positions, triangle.uvs, laid, normals);
 	std::vector<Masks::Place> places;
 	for (std::size_t texel = 0; texel < laid.size(); ++texel)
 	{
 		if (laid[texel].w > 0.f)
-			places.push_back(Masks::Place{static_cast<std::uint32_t>(texel), glm::vec3{laid[texel]}});
+			places.push_back(Masks::Place{static_cast<std::uint32_t>(texel), glm::vec3{laid[texel]}, normals[texel], laid[texel].w >= 1.f});
 	}
 	places.shrink_to_fit();
 	return places;
@@ -136,18 +143,23 @@ std::uint8_t encoded(double const value)
 std::vector<std::uint8_t> maskPixels(std::vector<Masks::Place> const &places, std::array<Shape, 4> const &rubbers, glm::dvec3 const &eye, bool const seen)
 {
 	std::vector<std::uint8_t> pixels(static_cast<std::size_t>(Masks::size) * Masks::size * 4, 0);
+	// each rubber wipes the glass it falls on, not the side glasses nor the glasses of the other end
+	std::array<Claim, 4> claimed{};
+	for (std::size_t channel = 0; channel < rubbers.size(); ++channel)
+		claimed[channel] = ClaimOf(rubbers[channel], places);
 	for (auto const &place : places)
 	{
 		glm::dvec3 const point{place.point};
+		glm::dvec3 const normal{place.normal};
 		for (std::size_t channel = 0; channel < rubbers.size(); ++channel)
 		{
 			auto const &rubber{rubbers[channel]};
-			if (false == rubber.valid)
+			if ((false == rubber.valid) || (false == Claims(claimed[channel], rubber, point, normal)))
 				continue;
 			auto const towards{seen ? point - eye : rubber.axis};
 			if (glm::length(towards) < 1e-6)
 				continue;
-			pixels[static_cast<std::size_t>(place.texel) * 4 + channel] = encoded(Mask(rubber, point, glm::normalize(towards)));
+			pixels[static_cast<std::size_t>(place.texel) * 4 + channel] = encoded(Mask(rubber, point, glm::normalize(towards), seen));
 		}
 	}
 	return pixels;

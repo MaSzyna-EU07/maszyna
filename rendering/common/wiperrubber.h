@@ -234,7 +234,9 @@ inline double TurnParallel(Shape const &rubber, glm::dvec2 const &flat)
 // the mask of the rubber at point (model space) seen along direction (a unit vector, from the eye through the point; the axis of
 // the arm for the glass as it is, without the eye): 0 where the rubber doesn't go, else the place of the blade when it went
 // over it, 0.004 .. 1 as the masks of the textures hold it
-inline double Mask(Shape const &rubber, glm::dvec3 const &point, glm::dvec3 const &direction)
+// beyond: the rubber is there only past the point along direction (seen from the eye: the glass between the eye and the blade),
+// not behind it
+inline double Mask(Shape const &rubber, glm::dvec3 const &point, glm::dvec3 const &direction, bool const beyond = false)
 {
 	if (false == rubber.valid)
 		return 0.0;
@@ -242,13 +244,72 @@ inline double Mask(Shape const &rubber, glm::dvec3 const &point, glm::dvec3 cons
 	if (std::abs(towards) < 1e-4)
 		return 0.0;
 	auto const plane{rubber.pivot + rubber.axis * rubber.depth};
-	auto const hit{point + direction * (glm::dot(plane - point, rubber.axis) / towards)};
+	auto const along{glm::dot(plane - point, rubber.axis) / towards};
+	// a few centimetres the other way: a glass of the cab a little outside the blade of the model
+	if (beyond && (along < -0.05))
+		return 0.0;
+	auto const hit{point + direction * along};
 	auto const local{hit - rubber.pivot};
 	glm::dvec2 const flat{glm::dot(local, rubber.e1), glm::dot(local, rubber.e2)};
 	auto const turn{rubber.parallel ? TurnParallel(rubber, flat) : TurnTurned(rubber, flat)};
 	if (turn < -1e8)
 		return 0.0;
 	return std::max(PlaceOfTurn(turn / rubber.angle), 0.004);
+}
+
+// the glass a rubber wipes: the glass the rubber falls on first when thrown straight along the axis of its arm (the glasses
+// facing that way, under 60 degrees from it; others, the side glasses, are never wiped by it). a place of the glasses belongs
+// to the rubber when the glass there faces the axis and lies about as far along it as that glass (the nearest along it of the
+// places the rubber covers when thrown straight; within claimDepth of it, for a glass curved under the blade): the glass of the
+// other end of a cab with wipers at both ends lies a metre or more further
+struct Claim
+{
+	bool any{false};
+	double nearest{0.0}; // how far along the axis from the plane of the sweep the glass the rubber falls on lies, metres
+};
+inline constexpr double claimDepth{0.15};
+
+// how far along the axis of the arm from the plane of the sweep a point lies, metres
+inline double FromSweep(Shape const &rubber, glm::dvec3 const &point)
+{
+	return glm::dot(point - (rubber.pivot + rubber.axis * rubber.depth), rubber.axis);
+}
+
+// whether a glass with the given unit normal faces the axis of the arm (under 60 degrees from it)
+inline bool Facing(Shape const &rubber, glm::dvec3 const &normal)
+{
+	return std::abs(glm::dot(normal, rubber.axis)) >= 0.5;
+}
+
+// a place of a glass to claim: where it lies, the unit normal of the glass there, and whether it is inside a triangle of the glass
+struct GlassPoint
+{
+	glm::dvec3 point{0.0};
+	glm::dvec3 normal{0.0};
+	bool inside{false};
+};
+
+template <typename Points> Claim ClaimOf(Shape const &rubber, Points const &points)
+{
+	Claim result;
+	if (false == rubber.valid)
+		return result;
+	for (auto const &item : points)
+	{
+		auto const place{static_cast<GlassPoint>(item)};
+		if ((false == place.inside) || (false == Facing(rubber, place.normal)) || (Mask(rubber, place.point, rubber.axis) <= 0.0))
+			continue;
+		auto const away{FromSweep(rubber, place.point)};
+		if ((false == result.any) || (std::abs(away) < std::abs(result.nearest)))
+			result.nearest = away;
+		result.any = true;
+	}
+	return result;
+}
+
+inline bool Claims(Claim const &claim, Shape const &rubber, glm::dvec3 const &point, glm::dvec3 const &normal)
+{
+	return claim.any && Facing(rubber, normal) && (std::abs(FromSweep(rubber, point) - claim.nearest) <= claimDepth);
 }
 
 // the rubber of wiper wiper of the vehicle, as its model has it at rest (not valid without one)
@@ -277,6 +338,9 @@ class Masks
 	{
 		std::uint32_t texel{0};
 		glm::vec3 point{0.f};
+		glm::vec3 normal{0.f}; // the unit normal of the glass there
+		bool inside{false}; // inside a triangle of the glass, not a texel past its edge
+		explicit operator GlassPoint() const { return GlassPoint{glm::dvec3{point}, glm::dvec3{normal}, inside}; }
 	};
 	// a triangle of a glass: its corners in the space of the model and their uvs
 	struct Triangle
