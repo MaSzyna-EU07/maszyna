@@ -158,6 +158,51 @@ char const *track_type_name(TTrack const &Track)
 	}
 }
 
+namespace
+{
+// how near to the cursor a path has to come [px2]: as told, any distance for the one track asked for
+double reach_at_first(TTrack const *Only, float const Pixels, float const hover)
+{
+	if (Pixels > 0.0f)
+		return Pixels * Pixels;
+	return Only != nullptr ? std::numeric_limits<double>::max() : hover * hover;
+}
+
+// the point of the path nearest to the mouse on the screen; true once it is nearer than the best so far [px2], which it then replaces
+bool nearest_on_path(screen_projection const &projection, bezier const &curve, glm::vec2 const &mouse, double &best, glm::dvec3 &nearest)
+{
+	// most paths of a big scenery are far from the cursor on the screen: told by the four control points, not dozens of points
+	if (false == screen_near(projection, curve, mouse, std::sqrt(best)))
+		return false;
+	bool found{false};
+	auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
+	auto previous{curve.point(0.0)};
+	ImVec2 from;
+	bool visible{projection.project(previous, from)};
+	for (int k = 1; k <= count; ++k)
+	{
+		auto const next{curve.point(static_cast<double>(k) / count)};
+		ImVec2 to;
+		bool const shown{projection.project(next, to)};
+		if (visible && shown)
+		{
+			double t;
+			auto const distance{segment_distance2(mouse, {from.x, from.y}, {to.x, to.y}, t)};
+			if (distance < best)
+			{
+				best = distance;
+				found = true;
+				nearest = glm::mix(previous, next, t);
+			}
+		}
+		previous = next;
+		from = to;
+		visible = shown;
+	}
+	return found;
+}
+} // namespace
+
 track_hover editor_mode::track_under_cursor(TTrack const *Only, float const Pixels) const
 {
 	track_hover result;
@@ -166,7 +211,7 @@ track_hover editor_mode::track_under_cursor(TTrack const *Only, float const Pixe
 	glm::vec2 const mouse{io.MousePos.x, io.MousePos.y};
 	auto const metres{ortho_metres_per_pixel()};
 	auto const hover{metres >= kLinesFrom ? kFarHoverPixels : kHoverPixels};
-	double best{Pixels > 0.0f ? Pixels * Pixels : Only != nullptr ? std::numeric_limits<double>::max() : hover * hover};
+	double best{reach_at_first(Only, Pixels, hover)};
 	glm::dvec3 origin;
 	glm::dvec3 direction;
 	projection.ray(io.MousePos, origin, direction);
@@ -183,33 +228,10 @@ track_hover editor_mode::track_under_cursor(TTrack const *Only, float const Pixe
 			if ((cull && false == plan_near(curve, plan_of(origin), reach)) ||
 			    (m_track_tab == track_tab::catenary && glm::distance(curve.point(0.5), glm::dvec3{Global.pCamera.Pos}) > curve.plan_length() * 0.5 + kCatenaryHoverRange))
 				continue;
-			// most paths of a big scenery are far from the cursor on the screen: told by the four control points, not dozens of points
-			if (false == screen_near(projection, curve, mouse, std::sqrt(best)))
-				continue;
-			auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
-			auto previous{curve.point(0.0)};
-			ImVec2 from;
-			bool visible{projection.project(previous, from)};
-			for (int k = 1; k <= count; ++k)
+			if (nearest_on_path(projection, curve, mouse, best, result.point))
 			{
-				auto const next{curve.point(static_cast<double>(k) / count)};
-				ImVec2 to;
-				bool const shown{projection.project(next, to)};
-				if (visible && shown)
-				{
-					double t;
-					auto const distance{segment_distance2(mouse, {from.x, from.y}, {to.x, to.y}, t)};
-					if (distance < best)
-					{
-						best = distance;
-						result.track = track;
-						result.path = i;
-						result.point = glm::mix(previous, next, t);
-					}
-				}
-				previous = next;
-				from = to;
-				visible = shown;
+				result.track = track;
+				result.path = i;
 			}
 		}
 	}
