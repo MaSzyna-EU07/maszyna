@@ -4962,23 +4962,10 @@ design settled_curves(design const &Design, double const Speed)
 	return rounded;
 }
 
-// a chain of curves the points show, two to four: a curve where they turn one way, the next where they turn the other way or after a
-// straight. The lines between the curves, the common tangents of two curves of a reverse curve, are fitted with the radii and the
-// transitions; two curves turning the other way may meet with no straight between them, their tangents filling the room between their
-// vertices. Two turning the same way are two curves only with a straight of shortest_between between them, else one compound curve, and
-// only with Straights
-std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec2> const &Points, double const Speed, bool const Straights)
+// the curvature the points show, of the circle through each point and its neighbours, a little smoothed
+std::vector<double> smoothedCurvature(std::vector<glm::dvec2> const &Points)
 {
 	auto const n{Points.size()};
-	if (n < 6)
-		return std::nullopt;
-	auto const start{plan_of(Base.start)};
-	auto const startdirection{glm::normalize(Base.start_direction)};
-	auto const end{plan_of(Base.end)};
-	auto const enddirection{glm::normalize(Base.end_direction)};
-	auto const travel{end - start};
-
-	// the curvature the points show, of the circle through each point and its neighbours, a little smoothed
 	std::vector bends(n, 0.0);
 	for (std::size_t i = 1; i + 1 < n; ++i)
 	{
@@ -4990,25 +4977,34 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 			bends[i] = 2.0 * cross(a, b) / lengths;
 	}
 	std::vector curvature(n, 0.0);
-	double peak{0.0};
 	for (std::size_t i = 1; i + 1 < n; ++i)
-	{
 		curvature[i] = (bends[i - 1] + 2.0 * bends[i] + bends[i + 1]) / ((i > 1 ? 1.0 : 0.0) + 2.0 + (i + 2 < n ? 1.0 : 0.0));
-		peak = std::max(peak, std::abs(curvature[i]));
-	}
-	if (peak < 1.0 / kTraceRadiusMax)
-		return std::nullopt;
-	// the parts turning one way, of two points at least, the ones turning hardly at all between them
-	struct part
+	return curvature;
+}
+
+// a part of the points turning one way
+struct TurningPart
+{
+	int side;
+	std::size_t first;
+	std::size_t last;
+};
+
+// the side a curvature of more than the Least turns to, nought where it hardly turns
+int turningSide(double const Curvature, double const Least)
+{
+	if (Curvature > Least)
+		return 1;
+	return Curvature < -Least ? -1 : 0;
+}
+
+// the parts turning one way, of two points at least, the ones turning hardly at all between them
+std::vector<TurningPart> turningParts(std::vector<double> const &Curvature, double const Peak)
+{
+	std::vector<TurningPart> parts;
+	for (std::size_t i = 1; i + 1 < Curvature.size(); ++i)
 	{
-		int side;
-		std::size_t first;
-		std::size_t last;
-	};
-	std::vector<part> parts;
-	for (std::size_t i = 1; i + 1 < n; ++i)
-	{
-		int const side{curvature[i] > 0.2 * peak ? 1 : curvature[i] < -0.2 * peak ? -1 : 0};
+		int const side{turningSide(Curvature[i], 0.2 * Peak)};
 		if (side == 0)
 			continue;
 		if (false == parts.empty() && parts.back().side == side && parts.back().last + 1 == i)
@@ -5016,7 +5012,7 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 		else
 			parts.emplace_back(side, i, i);
 	}
-	std::erase_if(parts, [](part const &Part) { return Part.last == Part.first; });
+	std::erase_if(parts, [](TurningPart const &Part) { return Part.last == Part.first; });
 	// the same way again right after, with nothing straight between, is the same curve
 	for (std::size_t i = 1; i < parts.size();)
 		if (parts[i].side == parts[i - 1].side && parts[i].first <= parts[i - 1].last + 1)
@@ -5026,89 +5022,171 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 		}
 		else
 			++i;
-	auto const count{parts.size()};
-	if (count < 2 || count > 4 || (false == Straights && std::any_of(parts.begin() + 1, parts.end(), [&](part const &Part) { return Part.side == (&Part - 1)->side; })))
-		return std::nullopt;
+	return parts;
+}
 
-	// the parameters: of each line between two curves its direction and its distance from the start across it, then the logarithms of the
-	// radii, then the square roots of the lengths of the transitions
-	auto const lines{count - 1};
-	auto const shaped = [&lines, &start, &startdirection, &end, &enddirection, &Base, &count, &Speed](std::vector<double> const &Parameters, design &Trial) {
-		std::vector<glm::dvec2> origins;
-		std::vector<glm::dvec2> directions;
-		for (std::size_t j = 0; j < lines; ++j)
-		{
-			glm::dvec2 const direction{std::cos(Parameters[2 * j]), std::sin(Parameters[2 * j])};
-			glm::dvec2 const across{-direction.y, direction.x};
-			directions.push_back(direction);
-			origins.push_back(start + across * Parameters[2 * j + 1]);
-		}
-		// where two lines cross: along the first one, along the second
+// a chain of curves laid from its parameters: of each line between two curves its direction and its distance from the start across it,
+// then the logarithms of the radii, then the square roots of the lengths of the transitions
+class ChainShape
+{
+  public:
+	ChainShape(design const &Base, std::size_t const Count, double const Speed)
+	    : base{Base}, count{Count}, speed{Speed}, start{plan_of(Base.start)}, startdirection{glm::normalize(Base.start_direction)}, end{plan_of(Base.end)}, enddirection{glm::normalize(Base.end_direction)}
+	{
+	}
+	// false where the lines don't cross one after another
+	bool shaped(std::vector<double> const &Parameters, design &Trial) const
+	{
+		auto const lines{linesOf(Parameters)};
 		std::vector<glm::dvec2> vertices;
 		double first;
-		double along;
-		if (false == geometry::lines_cross(start, startdirection, origins.front(), directions.front(), first, along) || first <= 0.0)
-			return false;
-		vertices.push_back(start + startdirection * first);
-		for (std::size_t j = 0; j + 1 < lines; ++j)
-		{
-			double a;
-			double b;
-			if (false == geometry::lines_cross(origins[j], directions[j], origins[j + 1], directions[j + 1], a, b))
-				return false;
-			vertices.push_back(origins[j] + directions[j] * a);
-		}
 		double last;
-		if (false == geometry::lines_cross(end, -enddirection, origins.back(), directions.back(), last, along) || last <= 0.0)
+		if (false == crossings(lines, vertices, first, last))
 			return false;
-		vertices.push_back(end - enddirection * last);
 		// each vertex on from the one before along the line between them
-		for (std::size_t j = 0; j < lines; ++j)
-			if (glm::dot(vertices[j + 1] - vertices[j], directions[j]) <= 0.0)
+		for (std::size_t j = 0; j < lines.size(); ++j)
+			if (glm::dot(vertices[j + 1] - vertices[j], lines[j].direction) <= 0.0)
 				return false;
-		Trial = Base;
+		Trial = base;
 		Trial.vertices.assign(count, vertex{});
 		Trial.vertices.front().offset = first;
 		Trial.vertices.back().offset = last;
 		for (std::size_t i = 1; i + 1 < count; ++i)
 			Trial.vertices[i].position = vertices[i];
+		auto const radii{2 * lines.size()};
 		for (std::size_t i = 0; i < count; ++i)
 		{
-			auto const radius{std::exp(std::clamp(Parameters[2 * lines + i], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)))};
-			auto const length{Parameters.size() > 2 * lines + count ? Parameters[2 * lines + count + i] * Parameters[2 * lines + count + i] : 0.0};
-			plain_curve(Trial.vertices[i], radius, std::min({length, radius * vertex_deflection(Trial, i), longest_transition(Speed, radius, Trial.norms)}), Speed, Trial.norms);
+			auto const radius{std::exp(std::clamp(Parameters[radii + i], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)))};
+			auto const length{Parameters.size() > radii + count ? Parameters[radii + count + i] * Parameters[radii + count + i] : 0.0};
+			plain_curve(Trial.vertices[i], radius, std::min({length, radius * vertex_deflection(Trial, i), longest_transition(speed, radius, Trial.norms)}), speed, Trial.norms);
 		}
 		return true;
+	}
+	// the parameters from the line through the points where the curvature changes, the ones hardly turning there or the two either side
+	std::optional<std::vector<double>> started(std::vector<TurningPart> const &Parts, std::vector<glm::dvec2> const &Points, std::vector<double> const &Curvature) const
+	{
+		std::vector<double> parameters;
+		auto const travel{end - start};
+		for (std::size_t j = 0; j + 1 < Parts.size(); ++j)
+		{
+			auto const from{Parts[j].last};
+			auto const to{Parts[j + 1].first};
+			auto direction{Points[to] - Points[from]};
+			if (glm::length(direction) < 1e-3)
+				return std::nullopt;
+			if (glm::dot(direction, travel) < 0.0)
+				direction = -direction;
+			auto const angle{std::atan2(direction.y, direction.x)};
+			glm::dvec2 const across{-std::sin(angle), std::cos(angle)};
+			parameters.push_back(angle);
+			parameters.push_back(glm::dot(across, 0.5 * (Points[from] + Points[to]) - start));
+		}
+		for (auto const &each : Parts)
+		{
+			double sum{0.0};
+			for (auto i{each.first}; i <= each.last; ++i)
+				sum += std::abs(Curvature[i]);
+			parameters.push_back(std::log(std::clamp(static_cast<double>(each.last - each.first + 1) / std::max(sum, 1e-9), kTraceRadiusMin, kTraceRadiusMax)));
+		}
+		return parameters;
+	}
+
+  private:
+	struct Line
+	{
+		glm::dvec2 origin;
+		glm::dvec2 direction;
 	};
-	residuals_of const residuals{[&shaped, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
+
+	std::vector<Line> linesOf(std::vector<double> const &Parameters) const
+	{
+		std::vector<Line> lines;
+		for (std::size_t j = 0; j + 1 < count; ++j)
+		{
+			glm::dvec2 const direction{std::cos(Parameters[2 * j]), std::sin(Parameters[2 * j])};
+			glm::dvec2 const across{-direction.y, direction.x};
+			lines.emplace_back(start + across * Parameters[2 * j + 1], direction);
+		}
+		return lines;
+	}
+	// where each two lines cross, the straights of the ends the first and the last one; how far from the ends the outer ones do
+	bool crossings(std::vector<Line> const &Lines, std::vector<glm::dvec2> &Vertices, double &First, double &Last) const
+	{
+		// along the first line, along the second
+		double along;
+		if (false == geometry::lines_cross(start, startdirection, Lines.front().origin, Lines.front().direction, First, along) || First <= 0.0)
+			return false;
+		Vertices.push_back(start + startdirection * First);
+		for (std::size_t j = 0; j + 1 < Lines.size(); ++j)
+		{
+			double a;
+			double b;
+			if (false == geometry::lines_cross(Lines[j].origin, Lines[j].direction, Lines[j + 1].origin, Lines[j + 1].direction, a, b))
+				return false;
+			Vertices.push_back(Lines[j].origin + Lines[j].direction * a);
+		}
+		if (false == geometry::lines_cross(end, -enddirection, Lines.back().origin, Lines.back().direction, Last, along) || Last <= 0.0)
+			return false;
+		Vertices.push_back(end - enddirection * Last);
+		return true;
+	}
+
+	design const &base;
+	std::size_t count;
+	double speed;
+	glm::dvec2 start;
+	glm::dvec2 startdirection;
+	glm::dvec2 end;
+	glm::dvec2 enddirection;
+};
+
+// the chain laid with all its curves, none of them too sharp, too flat or too slight to be one, with the straights a line keeps between
+// two curves turning the same way
+bool soundChain(result const &Laid, std::size_t const Count, double const Shortest)
+{
+	if (false == Laid.valid || Laid.curves.size() != Count || false == Laid.radius_warnings.empty())
+		return false;
+	if (std::ranges::any_of(Laid.curves, [](curve_report const &Curve) {
+		    return Curve.radius < 1.05 * kTraceRadiusMin || Curve.radius > 0.95 * kTraceRadiusMax || Curve.deflection < 0.25 * kPi / 180.0 || Curve.curvature_in > 0.0 || Curve.curvature_out > 0.0;
+	    }))
+		return false;
+	auto const curves{laid_curves(Laid)};
+	for (std::size_t i = 1; i < curves.size(); ++i)
+		if (curves[i].side == curves[i - 1].side && curves[i].from - curves[i - 1].to < Shortest)
+			return false;
+	return true;
+}
+
+// a chain of curves the points show, two to four: a curve where they turn one way, the next where they turn the other way or after a
+// straight. The lines between the curves, the common tangents of two curves of a reverse curve, are fitted with the radii and the
+// transitions; two curves turning the other way may meet with no straight between them, their tangents filling the room between their
+// vertices. Two turning the same way are two curves only with a straight of shortest_between between them, else one compound curve, and
+// only with Straights
+std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec2> const &Points, double const Speed, bool const Straights)
+{
+	if (Points.size() < 6)
+		return std::nullopt;
+	auto const curvature{smoothedCurvature(Points)};
+	double peak{0.0};
+	for (auto const value : curvature)
+		peak = std::max(peak, std::abs(value));
+	if (peak < 1.0 / kTraceRadiusMax)
+		return std::nullopt;
+	auto const parts{turningParts(curvature, peak)};
+	auto const count{parts.size()};
+	if (count < 2 || count > 4 || (false == Straights && std::ranges::adjacent_find(parts, {}, &TurningPart::side) != parts.end()))
+		return std::nullopt;
+
+	ChainShape const shape{Base, count, Speed};
+	residuals_of const residuals{[&shape, &Points](std::vector<double> const &Parameters, std::vector<double> &Residuals) {
 		design trial;
-		return shaped(Parameters, trial) && stretch_residuals(trial, Points, Residuals);
+		return shape.shaped(Parameters, trial) && stretch_residuals(trial, Points, Residuals);
 	}};
-	// started from the line through the points where the curvature changes, the ones hardly turning there or the two either side
-	std::vector<double> parameters;
-	for (std::size_t j = 0; j < lines; ++j)
-	{
-		auto const from{parts[j].last};
-		auto const to{parts[j + 1].first};
-		auto direction{Points[to] - Points[from]};
-		if (glm::length(direction) < 1e-3)
-			return std::nullopt;
-		if (glm::dot(direction, travel) < 0.0)
-			direction = -direction;
-		auto const angle{std::atan2(direction.y, direction.x)};
-		glm::dvec2 const across{-std::sin(angle), std::cos(angle)};
-		parameters.push_back(angle);
-		parameters.push_back(glm::dot(across, 0.5 * (Points[from] + Points[to]) - start));
-	}
-	for (auto const &each : parts)
-	{
-		double sum{0.0};
-		for (auto i{each.first}; i <= each.last; ++i)
-			sum += std::abs(curvature[i]);
-		parameters.push_back(std::log(std::clamp(static_cast<double>(each.last - each.first + 1) / std::max(sum, 1e-9), kTraceRadiusMin, kTraceRadiusMax)));
-	}
-	auto best{parameters};
-	auto lowest{least_squares(best, residuals)};
+	auto const parameters{shape.started(parts, Points, curvature)};
+	if (false == parameters.has_value())
+		return std::nullopt;
+	auto best{*parameters};
+	auto const lowest{least_squares(best, residuals)};
 	if (lowest == std::numeric_limits<double>::max())
 		return std::nullopt;
 	auto longer{best};
@@ -5117,22 +5195,14 @@ std::optional<trace_stretch> fit_chain(design const &Base, std::vector<glm::dvec
 	if (least_squares(longer, residuals) < lowest)
 		best = longer;
 	design chain;
-	if (false == shaped(best, chain))
+	if (false == shape.shaped(best, chain))
 		return std::nullopt;
 	if (auto const laid{compute(chain)}; false == laid.valid || laid.curves.size() != count)
 		return std::nullopt;
 	// where two curves of a reverse curve meet, filling the room between their vertices, as they were laid
 	chain = settled_curves(chain, Speed);
-	auto const again{compute(chain)};
-	if (false == again.valid || again.curves.size() != count || false == again.radius_warnings.empty())
+	if (false == soundChain(compute(chain), count, shortest_between(Base)))
 		return std::nullopt;
-	for (auto const &curve : again.curves)
-		if (curve.radius < 1.05 * kTraceRadiusMin || curve.radius > 0.95 * kTraceRadiusMax || curve.deflection < 0.25 * kPi / 180.0 || curve.curvature_in > 0.0 || curve.curvature_out > 0.0)
-			return std::nullopt;
-	auto const curves{laid_curves(again)};
-	for (std::size_t i = 1; i < curves.size(); ++i)
-		if (curves[i].side == curves[i - 1].side && curves[i].from - curves[i - 1].to < shortest_between(Base))
-			return std::nullopt;
 	return stretch_of(chain, Points);
 }
 
