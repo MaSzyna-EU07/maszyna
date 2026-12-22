@@ -214,6 +214,9 @@ class roadpoint_node : public scene::basic_node
 	bool importVehicle(cParser &Input, std::string const &Type, std::string const &Label);
 	void export_as_text_(std::ostream &Output) const override;
 	void bind_crossing();
+	void bind_spawn();
+	void bind_crosswalk();
+	void bind_despawn();
 	void bind_memcell();
 	void update_crossing(double const Deltatime);
 	void scanRails();

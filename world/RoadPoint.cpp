@@ -173,6 +173,19 @@ bool out_of_reach(segment_data const &Path, glm::dvec3 const &Point, double cons
 	return glm::distance(world_geometry::plan_xz(start), world_geometry::plan_xz(Point)) > span + Reach;
 }
 
+// true if the path comes within specified distance from specified point, about as high as it is
+bool passes_by(segment_data const &Path, glm::dvec3 const &Point, double const Reach)
+{
+	if (out_of_reach(Path, Point, Reach))
+	{
+		return false;
+	}
+	path_curve const curve{Path};
+	double distance{0.0};
+	auto const t{curve.nearest(Point, distance)};
+	return distance <= Reach && std::abs(height_over(curve.point(t), Point)) <= 3.0;
+}
+
 // an order for the drivers heading for a closed crossing
 using stop_event = road_order;
 
@@ -566,92 +579,88 @@ void roadpoint_node::bind()
 	}
 	switch (m_state.kind)
 	{
-	case kind_type::crossing:
+	using enum kind_type;
+	case crossing:
 	{
 		bind_memcell();
 		bind_crossing();
 		break;
 	}
-	case kind_type::spawn:
+	case spawn:
 	{
-		// the vehicles are put on the lane the point is on
-		double station{0.0};
-		auto *lane{nearest_lane(m_state.position, 3.0, station)};
-		if (lane != nullptr)
-		{
-			m_lanes.emplace_back(lane);
-			// at the very start of a lane which leads from nowhere the vehicle would hang over its end
-			m_offset = (lane->trPrev == nullptr ? std::max(station, 2.0 * front_room) : station);
-		}
+		bind_spawn();
 		break;
 	}
-	case kind_type::crosswalk:
+	case crosswalk:
 	{
-		// the stripes go across the road the point is on
-		double t{0.0};
-		auto const *road{road_under(m_state.position, t)};
-		if (road != nullptr)
-		{
-			auto const &layout{road->definition()};
-			path_curve const axis{layout.axis};
-			m_onroad = true;
-			m_along = axis.direction(t);
-			m_halfwidth = 0.5 * layout.span(t);
-			// the point itself may be off the axis, the stripes aren't
-			auto const centre{axis.point(t)};
-			m_state.position = centre;
-		}
+		bind_crosswalk();
 		break;
 	}
-	case kind_type::despawn:
+	case despawn:
 	{
-		// the vehicles are taken from every lane which passes close enough
-		for (auto const *road : simulation::Roads.sequence())
-		{
-			if (road == nullptr || road->m_editorremoved)
-			{
-				continue;
-			}
-			for (auto *lane : road->tracks())
-			{
-				if (lane == nullptr || lane->m_paths.empty() || out_of_reach(lane->m_paths.front(), m_state.position, m_state.radius))
-				{
-					continue;
-				}
-				path_curve const curve{lane->m_paths.front()};
-				double distance{0.0};
-				auto const t{curve.nearest(m_state.position, distance)};
-				if (distance <= m_state.radius && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
-				{
-					m_lanes.emplace_back(lane);
-				}
-			}
-			// and from the paths which lead the lanes of a piece which gains or loses them from one of its ends to the other
-			for (auto *link : road->links())
-			{
-				if (link == nullptr)
-				{
-					continue;
-				}
-				for (auto const &way : link->m_paths)
-				{
-					if (out_of_reach(way, m_state.position, m_state.radius))
-					{
-						continue;
-					}
-					path_curve const curve{way};
-					double distance{0.0};
-					auto const t{curve.nearest(m_state.position, distance)};
-					if (distance <= m_state.radius && std::abs(height_over(curve.point(t), m_state.position)) <= 3.0)
-					{
-						m_lanes.emplace_back(link);
-						break;
-					}
-				}
-			}
-		}
+		bind_despawn();
 		break;
 	}
+	}
+}
+
+// the vehicles are put on the lane the point is on
+void roadpoint_node::bind_spawn()
+{
+	double station{0.0};
+	auto *lane{nearest_lane(m_state.position, 3.0, station)};
+	if (lane != nullptr)
+	{
+		m_lanes.emplace_back(lane);
+		// at the very start of a lane which leads from nowhere the vehicle would hang over its end
+		m_offset = (lane->trPrev == nullptr ? std::max(station, 2.0 * front_room) : station);
+	}
+}
+
+// the stripes go across the road the point is on
+void roadpoint_node::bind_crosswalk()
+{
+	double t{0.0};
+	auto const *road{road_under(m_state.position, t)};
+	if (road == nullptr)
+	{
+		return;
+	}
+	auto const &layout{road->definition()};
+	path_curve const axis{layout.axis};
+	m_onroad = true;
+	m_along = axis.direction(t);
+	m_halfwidth = 0.5 * layout.span(t);
+	// the point itself may be off the axis, the stripes aren't
+	auto const centre{axis.point(t)};
+	m_state.position = centre;
+}
+
+// the vehicles are taken from every lane which passes close enough
+void roadpoint_node::bind_despawn()
+{
+	auto const passes = [this](segment_data const &Path) { return passes_by(Path, m_state.position, m_state.radius); };
+	for (auto const *road : simulation::Roads.sequence())
+	{
+		if (road == nullptr || road->m_editorremoved)
+		{
+			continue;
+		}
+		for (auto *lane : road->tracks())
+		{
+			if (lane != nullptr && false == lane->m_paths.empty() && passes(lane->m_paths.front()))
+			{
+				m_lanes.emplace_back(lane);
+			}
+		}
+		// and from the paths which lead the lanes of a piece which gains or loses them from one of its ends to the other
+		for (auto *link : road->links())
+		{
+			if (link != nullptr && std::ranges::any_of(link->m_paths, passes))
+			{
+				m_lanes.emplace_back(link);
+			}
+		}
 	}
 }
 
