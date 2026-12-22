@@ -1511,131 +1511,184 @@ bool editor_mode::route_hold_clicks(int const Vertex)
 	return true;
 }
 
-void editor_mode::draw_route_overlay() const
+// the overlay of the route in the view: what it's drawn of and with
+struct editor_mode::route_pen
 {
-	auto const &route{m_route};
-	auto const &design{route.design};
-	auto const &result{route.result};
-	screen_projection const projection;
-	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
-	auto const &start{result.valid ? result.start : design.start};
-	auto const &end{result.valid ? result.end : design.end};
+	explicit route_pen(editor_mode const &Mode) : mode{Mode}, route{Mode.m_route}, design{Mode.m_route.design}, result{Mode.m_route.result} {}
+	void draw_polygon(glm::dvec3 const &start, glm::dvec3 const &end) const;
+	void draw_elements() const;
+	void draw_hot() const;
+	void draw_ramps() const;
+	void draw_focused_elements(std::vector<std::size_t> const &focused) const;
+	std::string focus_name(alignment::curve_report const *report, alignment::element const &first, alignment::element const &last) const;
+	void draw_focus_name(std::string const &name, ImVec2 const &middle) const;
+	void draw_focus() const;
+	void draw_pointed() const;
+	void draw_ends(glm::dvec3 const &start, glm::dvec3 const &end) const;
+	void draw_grip(int const i, ImVec2 const &screen) const;
+	void draw_vertices() const;
+	void draw_kept_points() const;
+	void draw_trace() const;
 
+	editor_mode const &mode;
+	route_design const &route;
+	alignment::design const &design;
+	alignment::result const &result;
+	screen_projection const projection;
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+};
+
+void editor_mode::route_pen::draw_polygon(glm::dvec3 const &start, glm::dvec3 const &end) const
+{
 	std::vector<glm::dvec3> polygon{start};
 	for (int i = 0; i < static_cast<int>(design.vertices.size()); ++i)
-		polygon.push_back(route_vertex_position(i));
+		polygon.push_back(mode.route_vertex_position(i));
 	polygon.push_back(end);
 	for (std::size_t i = 0; i + 1 < polygon.size(); ++i)
 		projection.line(drawlist, polygon[i], polygon[i + 1], IM_COL32(255, 210, 60, 150), 1.5f);
+}
 
-	if (result.length > 0.0 && result.profile.size() >= 2)
+void editor_mode::route_pen::draw_elements() const
+{
+	for (auto const &e : result.elements)
 	{
-		for (auto const &e : result.elements)
+		ImU32 const color = e.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : e.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
+		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
+		auto previous{alignment::evaluate(result, e.chainage).position};
+		for (int j = 1; j <= steps; ++j)
 		{
-			ImU32 const color = e.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : e.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
-			int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
-			auto previous{alignment::evaluate(result, e.chainage).position};
-			for (int j = 1; j <= steps; ++j)
-			{
-				auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
-				projection.line(drawlist, previous, next, color, 3.0f);
-				previous = next;
-			}
-			ImVec2 screen;
-			if (projection.project(alignment::evaluate(result, e.chainage).position, screen))
-				drawlist->AddCircleFilled(screen, 3.5f, overlay_color::highlight);
+			auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
+			projection.line(drawlist, previous, next, color, 3.0f);
+			previous = next;
 		}
-		// what the mouse points at in the band of the curvature in the panel
-		if (route.band.hot >= 0 && route.band.hot < static_cast<int>(result.elements.size()))
+		ImVec2 screen;
+		if (projection.project(alignment::evaluate(result, e.chainage).position, screen))
+			drawlist->AddCircleFilled(screen, 3.5f, overlay_color::highlight);
+	}
+}
+
+// what the mouse points at in the band of the curvature in the panel
+void editor_mode::route_pen::draw_hot() const
+{
+	if (route.band.hot >= 0 && route.band.hot < static_cast<int>(result.elements.size()))
+	{
+		auto const &e{result.elements[route.band.hot]};
+		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
+		auto previous{alignment::evaluate(result, e.chainage).position};
+		for (int j = 1; j <= steps; ++j)
 		{
-			auto const &e{result.elements[route.band.hot]};
-			int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
-			auto previous{alignment::evaluate(result, e.chainage).position};
-			for (int j = 1; j <= steps; ++j)
-			{
-				auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
-				projection.line(drawlist, previous, next, IM_COL32(255, 255, 255, 110), 8.0f);
-				previous = next;
-			}
-		}
-		// the cant ramps: their ends across the track, the ones moved off the transitions brighter, with how the cant goes along them
-		for (auto const &ramp : result.ramps)
-		{
-			if (ramp.cant < 0.5)
-				continue;
-			auto const colour{ramp.own ? IM_COL32(255, 170, 40, 255) : IM_COL32(255, 170, 40, 120)};
-			for (auto const end : {ramp.from, ramp.to})
-			{
-				auto const station{alignment::evaluate(result, end)};
-				glm::dvec3 const across{-station.direction.z * 2.0, 0.0, station.direction.x * 2.0};
-				projection.line(drawlist, station.position - across, station.position + across, colour, 3.0f);
-			}
-			ImVec2 screen;
-			if (ramp.own && projection.project(alignment::evaluate(result, (ramp.from + ramp.to) * 0.5).position, screen))
-				drawlist->AddText({screen.x + 8.0f, screen.y + 6.0f}, colour, format(STR_C("ramp %.0f m, %.0f mm"), ramp.to - ramp.from, ramp.cant).c_str());
-		}
-		// the part of the curve whose fields are pointed at or edited in the panel, lit up and named
-		if (auto const focused{route_focused()}; false == focused.empty())
-		{
-			using part = route_design::curve_focus::part;
-			auto const &focus{route.focus};
-			for (auto const index : focused)
-			{
-				auto const &e{result.elements[index]};
-				int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
-				auto previous{alignment::evaluate(result, e.chainage).position};
-				for (int j = 1; j <= steps; ++j)
-				{
-					auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
-					projection.line(drawlist, previous, next, IM_COL32(60, 230, 255, 120), 11.0f);
-					projection.line(drawlist, previous, next, IM_COL32(200, 250, 255, 255), 3.0f);
-					previous = next;
-				}
-			}
-			auto const &first{result.elements[focused.front()]};
-			auto const &last{result.elements[focused.back()]};
-			alignment::curve_report const *report{nullptr};
-			for (auto const &curve : result.curves)
-				if (curve.vertex == focus.vertex)
-					report = &curve;
-			std::string name;
-			if (report != nullptr)
-			{
-				auto const compound{report->radii.size() > 1};
-				auto const arc{static_cast<std::size_t>(focus.arc)};
-				switch (focus.what)
-				{
-				case part::entry: name = format(STR_C("W%d  transition in %.0f m"), focus.vertex + 1, first.length); break;
-				case part::exit: name = format(STR_C("W%d  transition out %.0f m"), focus.vertex + 1, last.length); break;
-				case part::between: name = format(STR_C("W%d  transition R%d-R%d %.0f m"), focus.vertex + 1, focus.arc, focus.arc + 1, first.length); break;
-				case part::arc:
-					if (compound && arc < report->radii.size())
-						name = format(STR_C("W%d  R%d %.0f m  cant %.0f mm"), focus.vertex + 1, focus.arc + 1, report->radii[arc], arc < report->cants.size() ? report->cants[arc] : report->cant);
-					else
-						name = format(STR_C("W%d  R %.0f m  cant %.0f mm"), focus.vertex + 1, report->radius, report->cant);
-					break;
-				default: name = format("W%d  ", focus.vertex + 1) + curve_label(*report, design.norms); break;
-				}
-			}
-			ImVec2 middle;
-			if (false == name.empty() && projection.project(alignment::evaluate(result, (first.chainage + last.chainage + last.length) * 0.5).position, middle))
-			{
-				auto const size{ImGui::GetFontSize() * 1.25f};
-				auto const text{ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name.c_str())};
-				ImVec2 const corner{middle.x - text.x * 0.5f, middle.y - text.y - 22.0f};
-				drawlist->AddRectFilled(ImVec2(corner.x - 6.0f, corner.y - 3.0f), ImVec2(corner.x + text.x + 6.0f, corner.y + text.y + 3.0f), IM_COL32(10, 20, 30, 210), 4.0f);
-				drawlist->AddText(ImGui::GetFont(), size, corner, IM_COL32(200, 250, 255, 255), name.c_str());
-				drawlist->AddLine(ImVec2(middle.x, corner.y + text.y + 3.0f), middle, IM_COL32(200, 250, 255, 200), 1.5f);
-			}
-		}
-		ImVec2 pointed;
-		if (route.band.at >= 0.0 && projection.project(alignment::evaluate(result, std::min(route.band.at, result.length)).position, pointed))
-		{
-			drawlist->AddCircleFilled(pointed, 5.0f, overlay_color::highlight);
-			drawlist->AddCircle(pointed, 10.0f, overlay_color::highlight, 20, 2.0f);
+			auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
+			projection.line(drawlist, previous, next, IM_COL32(255, 255, 255, 110), 8.0f);
+			previous = next;
 		}
 	}
+}
 
+// the cant ramps: their ends across the track, the ones moved off the transitions brighter, with how the cant goes along them
+void editor_mode::route_pen::draw_ramps() const
+{
+	for (auto const &ramp : result.ramps)
+	{
+		if (ramp.cant < 0.5)
+			continue;
+		auto const colour{ramp.own ? IM_COL32(255, 170, 40, 255) : IM_COL32(255, 170, 40, 120)};
+		for (auto const end : {ramp.from, ramp.to})
+		{
+			auto const station{alignment::evaluate(result, end)};
+			glm::dvec3 const across{-station.direction.z * 2.0, 0.0, station.direction.x * 2.0};
+			projection.line(drawlist, station.position - across, station.position + across, colour, 3.0f);
+		}
+		ImVec2 screen;
+		if (ramp.own && projection.project(alignment::evaluate(result, (ramp.from + ramp.to) * 0.5).position, screen))
+			drawlist->AddText({screen.x + 8.0f, screen.y + 6.0f}, colour, format(STR_C("ramp %.0f m, %.0f mm"), ramp.to - ramp.from, ramp.cant).c_str());
+	}
+}
+
+void editor_mode::route_pen::draw_focused_elements(std::vector<std::size_t> const &focused) const
+{
+	for (auto const index : focused)
+	{
+		auto const &e{result.elements[index]};
+		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
+		auto previous{alignment::evaluate(result, e.chainage).position};
+		for (int j = 1; j <= steps; ++j)
+		{
+			auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
+			projection.line(drawlist, previous, next, IM_COL32(60, 230, 255, 120), 11.0f);
+			projection.line(drawlist, previous, next, IM_COL32(200, 250, 255, 255), 3.0f);
+			previous = next;
+		}
+	}
+}
+
+std::string editor_mode::route_pen::focus_name(alignment::curve_report const *report, alignment::element const &first, alignment::element const &last) const
+{
+	using part = route_design::curve_focus::part;
+	auto const &focus{route.focus};
+	std::string name;
+	if (report != nullptr)
+	{
+		auto const compound{report->radii.size() > 1};
+		auto const arc{static_cast<std::size_t>(focus.arc)};
+		switch (focus.what)
+		{
+		case part::entry: name = format(STR_C("W%d  transition in %.0f m"), focus.vertex + 1, first.length); break;
+		case part::exit: name = format(STR_C("W%d  transition out %.0f m"), focus.vertex + 1, last.length); break;
+		case part::between: name = format(STR_C("W%d  transition R%d-R%d %.0f m"), focus.vertex + 1, focus.arc, focus.arc + 1, first.length); break;
+		case part::arc:
+			if (compound && arc < report->radii.size())
+				name = format(STR_C("W%d  R%d %.0f m  cant %.0f mm"), focus.vertex + 1, focus.arc + 1, report->radii[arc], arc < report->cants.size() ? report->cants[arc] : report->cant);
+			else
+				name = format(STR_C("W%d  R %.0f m  cant %.0f mm"), focus.vertex + 1, report->radius, report->cant);
+			break;
+		default: name = format("W%d  ", focus.vertex + 1) + curve_label(*report, design.norms); break;
+		}
+	}
+	return name;
+}
+
+void editor_mode::route_pen::draw_focus_name(std::string const &name, ImVec2 const &middle) const
+{
+	auto const size{ImGui::GetFontSize() * 1.25f};
+	auto const text{ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name.c_str())};
+	ImVec2 const corner{middle.x - text.x * 0.5f, middle.y - text.y - 22.0f};
+	drawlist->AddRectFilled(ImVec2(corner.x - 6.0f, corner.y - 3.0f), ImVec2(corner.x + text.x + 6.0f, corner.y + text.y + 3.0f), IM_COL32(10, 20, 30, 210), 4.0f);
+	drawlist->AddText(ImGui::GetFont(), size, corner, IM_COL32(200, 250, 255, 255), name.c_str());
+	drawlist->AddLine(ImVec2(middle.x, corner.y + text.y + 3.0f), middle, IM_COL32(200, 250, 255, 200), 1.5f);
+}
+
+// the part of the curve whose fields are pointed at or edited in the panel, lit up and named
+void editor_mode::route_pen::draw_focus() const
+{
+	if (auto const focused{mode.route_focused()}; false == focused.empty())
+	{
+		auto const &focus{route.focus};
+		draw_focused_elements(focused);
+		auto const &first{result.elements[focused.front()]};
+		auto const &last{result.elements[focused.back()]};
+		alignment::curve_report const *report{nullptr};
+		for (auto const &curve : result.curves)
+			if (curve.vertex == focus.vertex)
+				report = &curve;
+		auto const name{focus_name(report, first, last)};
+		ImVec2 middle;
+		if (false == name.empty() && projection.project(alignment::evaluate(result, (first.chainage + last.chainage + last.length) * 0.5).position, middle))
+			draw_focus_name(name, middle);
+	}
+}
+
+void editor_mode::route_pen::draw_pointed() const
+{
+	ImVec2 pointed;
+	if (route.band.at >= 0.0 && projection.project(alignment::evaluate(result, std::min(route.band.at, result.length)).position, pointed))
+	{
+		drawlist->AddCircleFilled(pointed, 5.0f, overlay_color::highlight);
+		drawlist->AddCircle(pointed, 10.0f, overlay_color::highlight, 20, 2.0f);
+	}
+}
+
+void editor_mode::route_pen::draw_ends(glm::dvec3 const &start, glm::dvec3 const &end) const
+{
 	for (auto const atend : {false, true})
 	{
 		auto const &point{atend ? end : start};
@@ -1646,34 +1699,45 @@ void editor_mode::draw_route_overlay() const
 		auto const arrow{glm::dvec3{direction.x, 0.0, direction.y} * (atend ? 15.0 : -15.0)};
 		projection.line(drawlist, point, point + arrow, IM_COL32(70, 140, 255, 255), 2.0f);
 	}
+}
+
+void editor_mode::route_pen::draw_grip(int const i, ImVec2 const &screen) const
+{
+	drawlist->AddCircleFilled(screen, 6.0f, overlay_color::grip, 4);
+	if (i == route.grip)
+		drawlist->AddCircle(screen, 11.0f, overlay_color::highlight, 16, 2.5f);
+	auto const *report{i < static_cast<int>(result.curves.size()) ? &result.curves[i] : nullptr};
+	auto radius{format("R %.0f", report != nullptr ? report->radius : design.vertices[i].radius)};
+	if (report != nullptr && report->radii.size() >= 2)
+	{
+		radius = "R";
+		for (std::size_t k = 0; k < report->radii.size(); ++k)
+			radius += format(k == 0 ? " %.0f" : " / %.0f", report->radii[k]);
+	}
+	drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y + 4.0f), overlay_color::grip, radius.c_str());
+}
+
+void editor_mode::route_pen::draw_vertices() const
+{
 	for (int i = 0; i < static_cast<int>(design.vertices.size()); ++i)
 	{
 		ImVec2 screen;
-		if (false == projection.project(route_vertex_position(i), screen))
+		if (false == projection.project(mode.route_vertex_position(i), screen))
 			continue;
 		drawlist->AddCircleFilled(screen, 6.0f, overlay_color::marked);
 		if (i == route.vertex)
 			drawlist->AddCircle(screen, 11.0f, overlay_color::highlight, 16, 2.5f);
 		if (i < static_cast<int>(result.vertex_chainages.size()) && result.length > 0.0 && projection.project(alignment::evaluate(result, result.vertex_chainages[i]).position, screen))
-		{
-			drawlist->AddCircleFilled(screen, 6.0f, overlay_color::grip, 4);
-			if (i == route.grip)
-				drawlist->AddCircle(screen, 11.0f, overlay_color::highlight, 16, 2.5f);
-			auto const *report{i < static_cast<int>(result.curves.size()) ? &result.curves[i] : nullptr};
-			auto radius{format("R %.0f", report != nullptr ? report->radius : design.vertices[i].radius)};
-			if (report != nullptr && report->radii.size() >= 2)
-			{
-				radius = "R";
-				for (std::size_t k = 0; k < report->radii.size(); ++k)
-					radius += format(k == 0 ? " %.0f" : " / %.0f", report->radii[k]);
-			}
-			drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y + 4.0f), overlay_color::grip, radius.c_str());
-		}
+			draw_grip(i, screen);
 		drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y - 18.0f), overlay_color::marked, format("W%d", i + 1).c_str());
 	}
-	// the points clicked when the line was laid, or the old track, in the colours of their departure; how far each clicked one is, along
-	// the curve in focus
-	auto const &kept{route_kept_points()};
+}
+
+// the points clicked when the line was laid, or the old track, in the colours of their departure; how far each clicked one is, along
+// the curve in focus
+void editor_mode::route_pen::draw_kept_points() const
+{
+	auto const &kept{mode.route_kept_points()};
 	auto const clicked{false == route.clicks.empty()};
 	for (std::size_t i = 0; i < kept.size() && i < route.click_states.size(); ++i)
 	{
@@ -1688,13 +1752,17 @@ void editor_mode::draw_route_overlay() const
 		if (clicked && state.vertex == route.focus.vertex)
 			drawlist->AddText(ImVec2(screen.x + 7.0f, screen.y - 7.0f), colour, format("%.0f cm", departure * 100.0).c_str());
 	}
+}
+
+void editor_mode::route_pen::draw_trace() const
+{
 	if (route.trace.points.empty())
 		return;
 	std::vector<glm::dvec2> plan;
 	for (auto const &point : route.trace.points)
 		plan.push_back(plan_of(point));
 	auto const projections{alignment::project(result, plan)};
-	auto const hit{route_trace_hit()};
+	auto const hit{mode.route_trace_hit()};
 	for (std::size_t i = 0; i < route.trace.points.size(); ++i)
 	{
 		ImVec2 screen;
@@ -1709,6 +1777,32 @@ void editor_mode::draw_route_overlay() const
 		if (i < projections.size())
 			drawlist->AddText(ImVec2(screen.x + 8.0f, screen.y - 7.0f), colour, format("%.0f cm", departure * 100.0).c_str());
 	}
+}
+
+void editor_mode::draw_route_overlay() const
+{
+	auto const &route{m_route};
+	auto const &design{route.design};
+	auto const &result{route.result};
+	route_pen const pen{*this};
+	auto const &start{result.valid ? result.start : design.start};
+	auto const &end{result.valid ? result.end : design.end};
+
+	pen.draw_polygon(start, end);
+
+	if (result.length > 0.0 && result.profile.size() >= 2)
+	{
+		pen.draw_elements();
+		pen.draw_hot();
+		pen.draw_ramps();
+		pen.draw_focus();
+		pen.draw_pointed();
+	}
+
+	pen.draw_ends(start, end);
+	pen.draw_vertices();
+	pen.draw_kept_points();
+	pen.draw_trace();
 }
 
 void editor_mode::render_route_trace()

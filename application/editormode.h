@@ -1991,6 +1991,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void route_take_ends(route_relay const &step);
 	void route_tell_laid(route_relay const &step, std::size_t const count, std::size_t const added, std::size_t const cleared);
 	void route_retry_crossovers();
+	struct route_pen;
 
 	struct straights_state
 	{
