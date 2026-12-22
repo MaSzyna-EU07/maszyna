@@ -928,6 +928,71 @@ bool read_text_triangles(std::string const &Text, terrain_reference const &Refer
 	return true;
 }
 
+// names of the materials, following the fixed part of the header. returns: true on success, false if there are fewer than there should be
+bool read_materials(std::istream &Input, std::uint32_t const Count, std::vector<std::string> &Materials)
+{
+	for (std::uint32_t index{0}; index < Count; ++index)
+	{
+		std::string name;
+		if (false == static_cast<bool>(std::getline(Input, name, '\0')))
+		{
+			return false;
+		}
+		Materials.emplace_back(std::move(name));
+	}
+	return true;
+}
+
+// goes through the triangles of a single shape. returns: true on success, false if the data is damaged
+bool visit_shape(data_reader &Reader, std::vector<std::string> const &Materials, glm::dvec3 const &Centre, terrain_file::triangle_visitor const &Visit, std::size_t &Count)
+{
+	auto const materialindex{Reader.get<std::uint32_t>()};
+	// cell, ranges, colours, centre and radius
+	Reader.skip(sizeof(std::uint32_t) + 2 * sizeof(double) + 12 * sizeof(float) + 3 * sizeof(double) + sizeof(float));
+	auto const vertexcount{Reader.get<std::uint32_t>()};
+	if (false == Reader.good() || false == Reader.has(static_cast<std::size_t>(vertexcount) * EU07_TERRAINVERTEXSIZE) || materialindex >= Materials.size())
+	{
+		return false;
+	}
+	std::array<glm::dvec3, 3> triangle;
+	for (std::uint32_t vertex{0}; vertex < vertexcount; ++vertex)
+	{
+		std::array<float, 8> values;
+		Reader.get(values.data(), 8);
+		triangle[vertex % 3] = Centre + glm::dvec3{values[0], values[1], values[2]};
+		if (vertex % 3 == 2)
+		{
+			Visit(Materials[materialindex], triangle);
+			++Count;
+		}
+	}
+	return true;
+}
+
+// goes through the triangles of the section with specified index. returns: true on success, false if the data is damaged
+bool visit_section(data_reader Reader, std::uint32_t const Sectionindex, std::vector<std::string> const &Materials, terrain_file::triangle_visitor const &Visit, std::size_t &Count)
+{
+	// the vertices are relative to the centre of their section, see attach()
+	auto const column{static_cast<int>(Sectionindex % EU07_REGIONSIDESECTIONCOUNT)};
+	auto const row{static_cast<int>(Sectionindex / EU07_REGIONSIDESECTIONCOUNT)};
+	auto const centeroffset{-(EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE) + EU07_SECTIONSIZE / 2};
+	glm::dvec3 const centre{static_cast<double>(centeroffset + column * EU07_SECTIONSIZE), 0.0, static_cast<double>(centeroffset + row * EU07_SECTIONSIZE)};
+	if (Reader.get<std::uint32_t>() != EU07_TERRAINBLOCK)
+	{
+		return false;
+	}
+	Reader.get<std::uint32_t>(); // section index
+	auto shapecount{Reader.get<std::uint32_t>()};
+	while (shapecount-- > 0 && Reader.good())
+	{
+		if (false == visit_shape(Reader, Materials, centre, Visit, Count))
+		{
+			return false;
+		}
+	}
+	return Reader.good();
+}
+
 bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle_visitor const &Visit, std::string &Message)
 {
 	std::string content;
@@ -944,15 +1009,10 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 		return false;
 	}
 	std::vector<std::string> materials;
-	for (std::uint32_t index{0}; index < header.materialcount; ++index)
+	if (false == read_materials(stream, header.materialcount, materials))
 	{
-		std::string name;
-		if (false == static_cast<bool>(std::getline(stream, name, '\0')))
-		{
-			Message = "the file is damaged";
-			return false;
-		}
-		materials.emplace_back(std::move(name));
+		Message = "the file is damaged";
+		return false;
 	}
 	auto const directorystart{static_cast<std::size_t>(stream.tellg())};
 	std::size_t const entrysize{sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)};
@@ -969,49 +1029,8 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 		auto const offset{directory.get<std::uint64_t>()};
 		auto const size{directory.get<std::uint32_t>()};
 		directory.get<float>();
-		if (false == directory.good() || offset > content.size() || content.size() - offset < size)
-		{
-			Message = "the file is damaged";
-			return false;
-		}
-		// the vertices are relative to the centre of their section, see attach()
-		auto const column{static_cast<int>(sectionindex % EU07_REGIONSIDESECTIONCOUNT)};
-		auto const row{static_cast<int>(sectionindex / EU07_REGIONSIDESECTIONCOUNT)};
-		auto const centeroffset{-(EU07_REGIONSIDESECTIONCOUNT / 2 * EU07_SECTIONSIZE) + EU07_SECTIONSIZE / 2};
-		glm::dvec3 const centre{static_cast<double>(centeroffset + column * EU07_SECTIONSIZE), 0.0, static_cast<double>(centeroffset + row * EU07_SECTIONSIZE)};
-		data_reader reader{content.data() + offset, size};
-		if (reader.get<std::uint32_t>() != EU07_TERRAINBLOCK)
-		{
-			Message = "the file is damaged";
-			return false;
-		}
-		reader.get<std::uint32_t>(); // section index
-		auto shapecount{reader.get<std::uint32_t>()};
-		while (shapecount-- > 0 && reader.good())
-		{
-			auto const materialindex{reader.get<std::uint32_t>()};
-			// cell, ranges, colours, centre and radius
-			reader.skip(sizeof(std::uint32_t) + 2 * sizeof(double) + 12 * sizeof(float) + 3 * sizeof(double) + sizeof(float));
-			auto const vertexcount{reader.get<std::uint32_t>()};
-			if (false == reader.good() || false == reader.has(static_cast<std::size_t>(vertexcount) * EU07_TERRAINVERTEXSIZE) || materialindex >= materials.size())
-			{
-				Message = "the file is damaged";
-				return false;
-			}
-			std::array<glm::dvec3, 3> triangle;
-			for (std::uint32_t vertex{0}; vertex < vertexcount; ++vertex)
-			{
-				std::array<float, 8> values;
-				reader.get(values.data(), 8);
-				triangle[vertex % 3] = centre + glm::dvec3{values[0], values[1], values[2]};
-				if (vertex % 3 == 2)
-				{
-					Visit(materials[materialindex], triangle);
-					++count;
-				}
-			}
-		}
-		if (false == reader.good())
+		if (false == directory.good() || offset > content.size() || content.size() - offset < size ||
+		    false == visit_section(data_reader{content.data() + offset, size}, sectionindex, materials, Visit, count))
 		{
 			Message = "the file is damaged";
 			return false;
