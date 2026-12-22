@@ -22,7 +22,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -33,7 +35,6 @@
 #include <regex>
 #include <set>
 #include <sstream>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,7 +54,7 @@ namespace
 {
 
 namespace fs = std::filesystem;
-using FileTexts = std::map<std::string, std::string>;
+using FileTexts = std::map<std::string, std::string, std::less<>>;
 using Statements = std::vector<std::string>;
 using scene::Layers;
 using scene::layer_handle;
@@ -70,6 +71,20 @@ void writeFile(fs::path const &path, std::string const &text)
 {
 	fs::create_directories(path.parent_path());
 	std::ofstream{path, std::ios::binary | std::ios::trunc} << text;
+}
+
+// the text with one piece of it replaced everywhere
+std::string replaced(std::string_view text, std::string_view const what, std::string_view const with)
+{
+	std::string result;
+	for (auto at{text.find(what)}; at != std::string_view::npos; at = text.find(what))
+	{
+		result += text.substr(0, at);
+		result += with;
+		text.remove_prefix(at + what.size());
+	}
+	result += text;
+	return result;
 }
 
 // the text with its line ends in sight: ^M for a carriage return, $ at each line end
@@ -101,12 +116,7 @@ std::string shown(std::string_view const text)
 // the same on a single line
 std::string oneLine(std::string_view const text)
 {
-	auto result{shown(text)};
-	for (auto at{result.find("$\n    ")}; at != std::string::npos; at = result.find("$\n    ", at))
-	{
-		result.replace(at, 6, "$");
-	}
-	return '"' + result + '"';
+	return '"' + replaced(shown(text), "$\n    ", "$") + '"';
 }
 
 // the files of the layers held by the packages of the world source, with the faults the save has to live with
@@ -121,6 +131,7 @@ class PackageStore : public scene::LayerStore
 	std::function<void()> onCheck{[]() { /* nothing happens */ }}; // what happens to the files of the disk as the save is about to write
 	std::function<void()> onWrite{[]() { /* nothing happens */ }}; // and after the temporary files are written
 	std::string calls;
+	FileTexts previous; // the texts before the last write
 
 	bool Holds(std::string const &name) const override { return texts.contains(name); }
 	std::shared_ptr<std::string const> Text(std::string const &name) const override
@@ -156,9 +167,6 @@ class PackageStore : public scene::LayerStore
 		onCheck();
 		return text.empty() ? "empty scenario" : scenarioFailure;
 	}
-
-  private:
-	FileTexts previous;
 };
 
 // a line of a power line: its points, written from the offset of the file
@@ -273,7 +281,7 @@ class SceneryReader
 		context.scale = glm::vec3{1.f};
 		sync();
 	}
-	void initialize() { Layers.initialization({input.TokenBegin(), input.TokenEnd()}, input.InLayerFile()); }
+	void initialize() { Layers.initialization({input.TokenBegin(), input.TokenEnd()}, input.InLayerFile()); } // NOSONAR(cpp:S5817) in the table of the statements, whose functions change the reader
 
 	void readNode()
 	{
@@ -470,15 +478,17 @@ std::vector<scene::basic_node *> sceneNodes()
 template <typename Node_>
 Node_ &nodeNamed(std::string_view const name)
 {
+	Node_ *result{nullptr};
 	for (auto *node : sceneNodes())
 	{
-		if (auto *found{dynamic_cast<Node_ *>(node)}; found != nullptr && node->name() == name)
+		if (auto *found{dynamic_cast<Node_ *>(node)}; result == nullptr && found != nullptr && node->name() == name)
 		{
-			return *found;
+			result = found;
 		}
 	}
-	FAIL("no node named " << std::string{name});
-	throw std::logic_error("no such node");
+	INFO("node ", std::string{name});
+	REQUIRE(result != nullptr);
+	return *result;
 }
 
 TAnimModel &model(std::string_view const name) { return nodeNamed<TAnimModel>(name); }
@@ -496,7 +506,7 @@ layer_handle layerNamed(std::string_view const name)
 	return null_handle;
 }
 
-scene::node_data newNode(std::string const &name, layer_handle const layer)
+scene::node_data newNode(std::string_view const name, layer_handle const layer)
 {
 	scene::node_data data;
 	data.range_max = -1.0;
@@ -545,7 +555,7 @@ class Scenery
 {
   public:
 	Scenery(Record &record, std::string const &title, FileTexts const &files, std::string const &root = "root.scn", std::shared_ptr<PackageStore> packages = nullptr)
-	    : record{record}, store{std::move(packages)}, previousPath{Global.asCurrentSceneryPath}, folder{fs::path{EU07_UNIT_TESTS_SCRATCH} / ("scenelayers_save_" + record.name)}
+	    : record{record}, store{std::move(packages)}, folder{fs::path{EU07_UNIT_TESTS_SCRATCH} / ("scenelayers_save_" + record.name)}
 	{
 		record.text += "==== " + title + "\n";
 		fs::remove_all(folder);
@@ -566,10 +576,17 @@ class Scenery
 	}
 	~Scenery()
 	{
-		emptyScene();
-		Global.asCurrentSceneryPath = previousPath;
-		std::error_code error;
-		fs::remove_all(folder, error);
+		try
+		{
+			Global.asCurrentSceneryPath = previousPath;
+			emptyScene();
+			std::error_code error;
+			fs::remove_all(folder, error);
+		}
+		catch (std::exception const &error)
+		{
+			std::fputs(error.what(), stderr); // the next scenery starts with an empty scene and folder anyway
+		}
 	}
 	Scenery(Scenery const &) = delete;
 	Scenery &operator=(Scenery const &) = delete;
@@ -680,46 +697,85 @@ class Scenery
 		std::string text;
 		for (std::size_t idx = 1; idx <= Layers.size(); ++idx)
 		{
-			auto const handle{static_cast<layer_handle>(idx)};
-			auto const &layer{Layers.layer(handle)};
-			std::error_code error;
-			auto const size{fs::file_size(folder / layer.name, error)};
-			text += std::format("  layer {} {}: in {}{}{}{}, merged with {}, anchor {}, size {}\n", idx, layer.name, layer.parent, layer.created ? ", created" : "", layer.removed ? ", removed" : "", layer.dead ? ", dead" : "",
-			                    layer.merged, layer.anchor, layer.filesize == 0 ? "none" : (false == static_cast<bool>(error) && size == layer.filesize ? "of the file" : "another"));
-			for (auto const &site : layer.sites)
-			{
-				text += std::format("    included in {} by {}\n", site.parent, spanText(site.parent, site.span));
-			}
-			if (layer.init.valid())
-			{
-				text += std::format("    initialized by {} at {} {} {}\n", spanText(handle, layer.init), layer.context_init.offset.x, layer.context_init.offset.y, layer.context_init.offset.z);
-			}
-			for (auto const *mark : {"//$p", "//$c", "//$z"})
-			{
-				for (auto const &line : Layers.marked(handle, mark))
-				{
-					text += std::format("    marked {} {}\n", mark, oneLine(line));
-				}
-			}
+			text += layerText(static_cast<layer_handle>(idx));
 		}
 		for (std::size_t idx = 1; idx <= Layers.instance_count(); ++idx)
 		{
-			auto const handle{static_cast<scene::instance_handle>(idx)};
-			auto const &instance{Layers.instance(handle)};
-			text += std::format("  include {} of {}: in {}{}{} at {}, directive {} read as {}\n", idx, *instance.file, instance.layer, instance.removed ? ", removed" : "", instance.dead ? ", dead" : "",
-			                    instance.dead ? "-" : spanText(instance.layer, instance.span), oneLine(instance.directive), instance.dead ? "-" : oneLine(Layers.directive(handle)));
+			text += instanceText(static_cast<scene::instance_handle>(idx));
 		}
 		for (auto const &shape : Layers.shapes())
 		{
 			text += std::format("  shape {} in {}{}\n", shape.material, shape.layer, shape.erased ? ", erased" : "");
 		}
-		text += "  sources: " + Layers.check_sources() + '\n';
+		text += "  sources: " + sourcesText() + '\n';
 		std::string changed;
 		for (auto const *node : sceneNodes())
 		{
 			changed += node->dirty() ? ' ' + oneLine(node->name()) : "";
 		}
 		return text + "  still changed:" + changed + '\n';
+	}
+	std::string layerText(layer_handle const handle) const
+	{
+		auto const &layer{Layers.layer(handle)};
+		std::string size{"none"};
+		if (std::error_code error; layer.filesize != 0)
+		{
+			size = fs::file_size(folder / layer.name, error) == layer.filesize && false == static_cast<bool>(error) ? "of the file" : "another";
+		}
+		auto text{std::format("  layer {} {}: in {}{}{}{}, merged with {}, anchor {}, size {}\n", handle, layer.name, layer.parent, layer.created ? ", created" : "", layer.removed ? ", removed" : "",
+		                      layer.dead ? ", dead" : "", layer.merged, layer.anchor, size)};
+		for (auto const &site : layer.sites)
+		{
+			text += std::format("    included in {} by {}\n", site.parent, spanText(site.parent, site.span));
+		}
+		if (layer.init.valid())
+		{
+			text += std::format("    initialized by {} at {} {} {}\n", spanText(handle, layer.init), layer.context_init.offset.x, layer.context_init.offset.y, layer.context_init.offset.z);
+		}
+		for (auto const *mark : {"//$p", "//$c", "//$z"})
+		{
+			for (auto const &line : Layers.marked(handle, mark))
+			{
+				text += std::format("    marked {} {}\n", mark, oneLine(line));
+			}
+		}
+		return text;
+	}
+	std::string instanceText(scene::instance_handle const handle) const
+	{
+		auto const &instance{Layers.instance(handle)};
+		return std::format("  include {} of {}: in {}{}{} at {}, directive {} read as {}\n", handle, *instance.file, instance.layer, instance.removed ? ", removed" : "", instance.dead ? ", dead" : "",
+		                   instance.dead ? "-" : spanText(instance.layer, instance.span), oneLine(instance.directive), instance.dead ? "-" : oneLine(Layers.directive(handle)));
+	}
+	// what check_sources() says of the definitions of the nodes. it goes through them in the order of a hash table of their
+	// addresses, so the ones it finds bad are put in order here. it stops naming them at five: no scenery here has that many
+	std::string sourcesText() const
+	{
+		for (std::size_t idx = 1; idx <= Layers.size(); ++idx)
+		{
+			if (fs::is_directory(folder / Layers.layer(static_cast<layer_handle>(idx)).name))
+			{
+				// Linux opens a folder as a file, of 2^63 - 1 bytes: read_whole_file() runs out of memory there
+				return "not read, a folder stands in place of a file";
+			}
+		}
+		auto const report{Layers.check_sources()};
+		std::string_view rest{report};
+		std::vector<std::string_view> bad;
+		for (auto at{rest.rfind(" [")}; at != std::string_view::npos; at = rest.rfind(" ["))
+		{
+			bad.push_back(rest.substr(at));
+			rest = rest.substr(0, at);
+		}
+		CHECK(bad.size() < 5);
+		std::ranges::sort(bad);
+		std::string text{rest};
+		for (auto const &definition : bad)
+		{
+			text += definition;
+		}
+		return text;
 	}
 
 	// the edits given make the new text of each file out of the one before
@@ -736,17 +792,13 @@ class Scenery
 	// what differs from a machine or a moment to another
 	std::string masked(std::string text) const
 	{
-		for (auto at{text.find(Global.asCurrentSceneryPath)}; at != std::string::npos; at = text.find(Global.asCurrentSceneryPath))
-		{
-			text.replace(at, Global.asCurrentSceneryPath.size(), "scenery/");
-		}
-		text = std::regex_replace(text, std::regex{"[0-9]{8}-[0-9]{6}"}, "<time>");
+		text = std::regex_replace(replaced(text, Global.asCurrentSceneryPath, "scenery/"), std::regex{"[0-9]{8}-[0-9]{6}"}, "<time>");
 		return std::regex_replace(text, std::regex{"(can't (?:make a backup of|replace) file \"[^\"]*\": )[^\n]*"}, "$1<cause>");
 	}
 
 	Record &record;
 	std::shared_ptr<PackageStore> store;
-	std::string previousPath;
+	std::string previousPath{Global.asCurrentSceneryPath};
 	fs::path folder;
 	FileTexts before;
 };
@@ -928,31 +980,31 @@ Node_ *newItem(scene::node_data const &data, glm::dvec3 const &place)
 std::vector<NodeKind> writtenKinds()
 {
 	std::vector<NodeKind> kinds;
-	kinds.push_back({"track", [](double const x) { return std::format("track normal {} 0 1 {} 0 11 endtrack", x, x); },
+	kinds.emplace_back("track", [](double const x) { return std::format("track normal {} 0 1 {} 0 11 endtrack", x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { dynamic_cast<TTrack &>(node).m_paths.front().translate(by); }, markRemoved<TTrack>,
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto *track{newItem<TTrack>(data, place)};
 		                 track->m_paths.push_back(straight(place));
 		                 simulation::Paths.insert(track);
 	                 },
-	                 [](scene::basic_node &node) { simulation::Paths.purge(&dynamic_cast<TTrack &>(node)); }});
-	kinds.push_back({"road", [](double const x) { return std::format("road {} 0 1 {} 0 11 endroad", x, x); },
+	                 [](scene::basic_node &node) { simulation::Paths.purge(&dynamic_cast<TTrack &>(node)); });
+	kinds.emplace_back("road", [](double const x) { return std::format("road {} 0 1 {} 0 11 endroad", x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { redefine<road_node>(node, [&by](road_node::state &state) { state.axis.translate(by); }); }, markRemoved<road_node>,
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto *road{newItem<road_node>(data, place)};
 		                 redefine<road_node>(*road, [&place](road_node::state &state) { state.axis = straight(place); });
 		                 simulation::Roads.insert(road);
 	                 },
-	                 [](scene::basic_node &node) { simulation::Roads.purge(&dynamic_cast<road_node &>(node)); }});
-	kinds.push_back({"sweep", [](double const x) { return std::format("sweep piece {} 0 1 {} 0 11 piece {} 0 11 {} 0 21 endsweep", x, x, x, x); },
+	                 [](scene::basic_node &node) { simulation::Roads.purge(&dynamic_cast<road_node &>(node)); });
+	kinds.emplace_back("sweep", [](double const x) { return std::format("sweep piece {} 0 1 {} 0 11 piece {} 0 11 {} 0 21 endsweep", x, x, x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { redefine<sweep_node>(node, [&by](sweep_node::state &state) { state.pieces.back().translate(by); }); }, markRemoved<sweep_node>,
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto *sweep{newItem<sweep_node>(data, place)};
 		                 redefine<sweep_node>(*sweep, [&place](sweep_node::state &state) { state.pieces.push_back(straight(place)); });
 		                 simulation::Sweeps.insert(sweep);
 	                 },
-	                 [](scene::basic_node &node) { simulation::Sweeps.purge(&dynamic_cast<sweep_node &>(node)); }});
-	kinds.push_back({"junction", [](double const x) { return std::format("junction {} 0 1 arm {} 0 2 arm {} 0 3 endjunction", x, x, x); },
+	                 [](scene::basic_node &node) { simulation::Sweeps.purge(&dynamic_cast<sweep_node &>(node)); });
+	kinds.emplace_back("junction", [](double const x) { return std::format("junction {} 0 1 arm {} 0 2 arm {} 0 3 endjunction", x, x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { redefine<junction_node>(node, [&by](junction_node::state &state) { state.arms.back().position += by; }); }, markRemoved<junction_node>,
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto *junction{newItem<junction_node>(data, place)};
@@ -962,29 +1014,29 @@ std::vector<NodeKind> writtenKinds()
 		                 });
 		                 simulation::Junctions.insert(junction);
 	                 },
-	                 [](scene::basic_node &node) { simulation::Junctions.purge(&dynamic_cast<junction_node &>(node)); }});
-	kinds.push_back({"crossing", [](double const x) { return std::format("crossing {} 0 1 endcrossing", x); },
+	                 [](scene::basic_node &node) { simulation::Junctions.purge(&dynamic_cast<junction_node &>(node)); });
+	kinds.emplace_back("crossing", [](double const x) { return std::format("crossing {} 0 1 endcrossing", x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { redefine<roadpoint_node>(node, [&by](roadpoint_node::state &state) { state.position += by; }); }, markRemoved<roadpoint_node>,
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto *point{newItem<roadpoint_node>(data, place)};
 		                 redefine<roadpoint_node>(*point, [&place](roadpoint_node::state &state) { state.position = place; });
 		                 simulation::Roadpoints.insert(point);
 	                 },
-	                 [](scene::basic_node &node) { simulation::Roadpoints.purge(&dynamic_cast<roadpoint_node &>(node)); }});
+	                 [](scene::basic_node &node) { simulation::Roadpoints.purge(&dynamic_cast<roadpoint_node &>(node)); });
 	auto const moveTrackPoint = [](scene::basic_node &node, glm::dvec3 const &by) {
 		auto &point{dynamic_cast<TrackPoint &>(node)};
 		auto definition{point.Definition()};
 		definition.position += by;
 		point.Define(definition);
 	};
-	kinds.push_back({"trackpoint", [](double const x) { return std::format("trackpoint {} 0 1 endtrackpoint", x); }, moveTrackPoint, markRemoved<TrackPoint>,
+	kinds.emplace_back("trackpoint", [](double const x) { return std::format("trackpoint {} 0 1 endtrackpoint", x); }, moveTrackPoint, markRemoved<TrackPoint>,
 	                 [moveTrackPoint](scene::node_data const &data, glm::dvec3 const &place) {
 		                 auto *point{newItem<TrackPoint>(data, place)};
 		                 moveTrackPoint(*point, place);
 		                 simulation::TrackPoints.insert(point);
 	                 },
-	                 [](scene::basic_node &node) { simulation::TrackPoints.purge(&dynamic_cast<TrackPoint &>(node)); }});
-	kinds.push_back({"powerline", [](double const x) { return std::format("powerline {} 9 1 {} 9 101 endpowerline", x, x); },
+	                 [](scene::basic_node &node) { simulation::TrackPoints.purge(&dynamic_cast<TrackPoint &>(node)); });
+	kinds.emplace_back("powerline", [](double const x) { return std::format("powerline {} 9 1 {} 9 101 endpowerline", x, x); },
 	                 [](scene::basic_node &node, glm::dvec3 const &by) { dynamic_cast<TestLine &>(node).points.back() += by; },
 	                 [](scene::basic_node &node) { dynamic_cast<TestLine &>(node).editorRemoved = true; },
 	                 [](scene::node_data const &data, glm::dvec3 const &place) {
@@ -995,7 +1047,7 @@ std::vector<NodeKind> writtenKinds()
 	                 },
 	                 [](scene::basic_node const &node) {
 		                 std::ranges::find_if(test::powerlineEntries(), [&node](std::unique_ptr<powerline_entry> const &entry) { return entry.get() == &node; })->reset();
-	                 }});
+	                 });
 	return kinds;
 }
 
@@ -1282,7 +1334,7 @@ TEST_CASE("scenery layers save: a definition taken out goes with its line, if it
 	Record record{"lines", {}};
 	auto const one{modelText("a")};
 	auto const two{modelText("b")};
-	std::vector<std::string> const texts{
+	std::vector const texts{
 	    one + "\n" + two + "\n",
 	    one + "\r\n" + two + "\r\n",
 	    "// before\n \t" + one + " \t\n" + two,
@@ -1580,7 +1632,7 @@ TEST_CASE("scenery layers save: what is added goes ahead of the scenario initial
 {
 	Record record{"initialization", {}};
 	auto const vehicles{std::string{"trainset none t 0 0\nendtrainset\n"}};
-	std::vector<std::string> const roots{modelText("m1") + "\nFirstInit\n" + vehicles, modelText("m1") + "\n \tFirstInit\n" + vehicles, "FirstInit\n" + modelText("m1") + "\n", modelText("m1") + " FirstInit\n" + vehicles, modelText("m1") + "\n"};
+	std::vector const roots{modelText("m1") + "\nFirstInit\n" + vehicles, modelText("m1") + "\n \tFirstInit\n" + vehicles, "FirstInit\n" + modelText("m1") + "\n", modelText("m1") + " FirstInit\n" + vehicles, modelText("m1") + "\n"};
 	for (auto const &root : roots)
 	{
 		Scenery scenery{record, "additions to " + oneLine(root), {{"root.scn", root}}};
@@ -1646,7 +1698,7 @@ TEST_CASE("scenery layers save: a file which loses its ground is kept beside the
 		auto withoutTerrain{files};
 		withoutTerrain.erase("root.sbt");
 		Scenery scenery{record, "ground of a scenery with no binary terrain", withoutTerrain};
-		std::set<layer_handle> const layers{layerNamed("sub.scm")};
+		std::set const layers{layerNamed("sub.scm")};
 		CHECK(Layers.erase_shapes({7}, &layers).first == 2);
 		scenery.save("erased");
 	}

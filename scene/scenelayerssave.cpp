@@ -479,8 +479,7 @@ struct node_layers::composition
 	// content of an included file follows, in place of its include directive
 	void inlined(composition &Included, std::string_view const Base, source_span const &Directive, std::string_view const Eol)
 	{
-		auto const next{static_cast<std::size_t>(Directive.end)};
-		if (next < Base.size() && (Base[next] == '\r' || Base[next] == '\n'))
+		if (auto const next{static_cast<std::size_t>(Directive.end)}; next < Base.size() && (Base[next] == '\r' || Base[next] == '\n'))
 		{
 			// the line break which followed the directive ends the included text now, a second one would leave a blank line
 			dropNewline(Included.text);
@@ -616,6 +615,21 @@ struct node_layers::save_state
 	class FileWriter;
 	class Bookkeeping;
 
+	// what is added to the files besides the new definitions, by target layer
+	struct Additions
+	{
+		layer_lines marks; // new comment lines with the data of the editor
+		layer_lines blocks; // new node definitions written as a whole
+		std::map<layer_handle, std::vector<instance_handle>> includes; // directives made in the editor
+	};
+	// layer changes
+	struct LayerMoves
+	{
+		std::map<layer_handle, std::vector<layer_handle>> appended; // merged layers placed at the end of their target
+		std::set<layer_handle> absorbed; // merged layers which cease to exist as files
+		std::set<layer_handle> detached; // layers whose include directives are replaced
+	};
+
 	explicit save_state(node_layers &Owner) : layers{Owner} {}
 
 	node_layers &layers;
@@ -635,19 +649,15 @@ struct node_layers::save_state
 	std::vector<basic_node *> saved; // nodes which have their changes in the files after the save
 	std::vector<basic_node const *> dropped; // nodes which are gone from the files after the save
 
-	layer_lines markedtext; // new comment lines with the data of the editor, by target layer
-	layer_lines blocktext; // new node definitions written as a whole, by target layer
-	std::map<layer_handle, std::vector<instance_handle>> placed; // directives made in the editor, by target layer
-
-	// layer changes
-	std::map<layer_handle, std::vector<layer_handle>> appended; // merged layers placed at the end of their target
-	std::set<layer_handle> absorbed; // merged layers which cease to exist as files
-	std::set<layer_handle> detached; // layers whose include directives are replaced
+	Additions additions;
+	LayerMoves moves;
 
 	std::vector<layer_handle> outputs; // files to write
 	std::vector<layer_handle> composed; // and the ones whose text ends up in them
 	std::map<layer_handle, composition> texts; // new texts of the files to write
 
+	// works out the new texts of the files. returns: false, with the error, if the scenery can't be saved
+	bool prepare(Statements const &Lines, node_blocks const *Blocks);
 	// loads text of specified layer file, if it wasn't loaded yet
 	bool load(layer_handle const Layer)
 	{
@@ -919,10 +929,13 @@ class node_layers::save_state::NodeChanges
 			return false;
 		}
 		auto text{original};
+		std::optional<glm::dvec3> location; // of a memory cell which was moved
+		if (Model == nullptr && changes.moved)
+		{
+			location = Source.context.to_local(Node.location());
+		}
 		std::string failure;
-		auto const patched{Model != nullptr ? patch_model(text, placementOf(*Model, Source, changes), failure) :
-		                                      patch_memcell(text, changes.moved ? std::optional<glm::dvec3>{Source.context.to_local(Node.location())} : std::nullopt, track, failure)};
-		if (false == patched)
+		if (auto const patched{Model != nullptr ? patch_model(text, placementOf(*Model, Source, changes), failure) : patch_memcell(text, location, track, failure)}; false == patched)
 		{
 			return badDefinition(Node, Source, failure);
 		}
@@ -987,16 +1000,11 @@ class node_layers::save_state::NodeChanges
 	// as one block between group and endgroup in the layer of its first model, a model of a dissolved group on its own
 	bool looseModels()
 	{
-		for (auto const *node : Groups.loose())
-		{
-			auto const target{layers.resolve(node->layer())};
-			auto const *model{groupedModel(node)};
-			if (model != nullptr && state.isOutput(target) && false == relocate(*model, target, state.created[target]))
-			{
-				return false;
-			}
-		}
-		return true;
+		return std::ranges::all_of(Groups.loose(), [this](basic_node const *Node) {
+			auto const target{layers.resolve(Node->layer())};
+			auto const *model{groupedModel(Node)};
+			return model == nullptr || false == state.isOutput(target) || relocate(*model, target, state.created[target]);
+		});
 	}
 	bool groups()
 	{
@@ -1225,11 +1233,11 @@ class node_layers::save_state::LineChanges
 			}
 			for (auto const &text : lines)
 			{
-				state.markedtext[target].push_back(mark + ' ' + text);
+				state.additions.marks[target].push_back(mark + ' ' + text);
 			}
 		}
 	}
-	void eraseMarks(layer_handle const Layer, std::string const &Mark)
+	void eraseMarks(layer_handle const Layer, std::string_view const Mark)
 	{
 		auto const lookup{layers.m_marked.find(Layer)};
 		if (lookup == layers.m_marked.end())
@@ -1259,7 +1267,7 @@ class node_layers::save_state::LineChanges
 				if (line.moved && false == layers.m_marking.contains({markedlayer, line.mark}))
 				{
 					state.pushEdit(markedlayer, line.span, {}, nullptr, SaveEditKind::mark);
-					state.markedtext[target].push_back(line.mark + ' ' + line.text);
+					state.additions.marks[target].push_back(line.mark + ' ' + line.text);
 				}
 			}
 		}
@@ -1283,7 +1291,7 @@ class node_layers::save_state::LineChanges
 			{
 				state.pushEdit(target, span, {}, nullptr);
 			}
-			auto &text{state.blocktext[target]};
+			auto &text{state.additions.blocks[target]};
 			text.insert(text.end(), lines.begin(), lines.end());
 		}
 		return true;
@@ -1337,7 +1345,7 @@ class node_layers::save_state::LineChanges
 			state.error = format(STR_C("include \"%s\" was placed for different origin, rotation or scale than its layer file receives it with"), Included.file->c_str());
 			return false;
 		}
-		state.placed[target].emplace_back(Handle);
+		state.additions.includes[target].emplace_back(Handle);
 		return true;
 	}
 
@@ -1392,16 +1400,16 @@ class node_layers::save_state::LayerChanges
 		auto const &site{Source.sites.front()};
 		state.pushEdit(site.parent, site.span, {}, nullptr, SaveEditKind::include);
 		state.patches[site.parent].edits.back().inlined = Inlined;
-		state.detached.emplace(Layer);
+		state.moves.detached.emplace(Layer);
 	}
 	void merged(layer_handle const Layer, basic_layer const &Source)
 	{
 		auto const target{layers.resolve(Layer)};
 		auto const inlined{hasSite(Source) && layers.resolve(Source.sites.front().parent) == target};
-		state.absorbed.emplace(Layer);
+		state.moves.absorbed.emplace(Layer);
 		if (false == inlined)
 		{
-			state.appended[target].emplace_back(Layer);
+			state.moves.appended[target].emplace_back(Layer);
 		}
 		if (hasSite(Source))
 		{
@@ -1489,15 +1497,15 @@ class node_layers::save_state::TextWriter
 		}
 		// text of the merged layers travels with the file they end up in, but changes made to it are still theirs
 		state.composed = state.outputs;
-		state.composed.insert(std::end(state.composed), std::begin(state.absorbed), std::end(state.absorbed));
+		state.composed.insert(std::end(state.composed), std::begin(state.moves.absorbed), std::end(state.moves.absorbed));
 	}
 	bool isChanged(layer_handle const Layer) const
 	{
-		return layers.layer(Layer).created || state.patches.contains(Layer) || state.appended.contains(Layer) || hasAdditions(Layer);
+		return layers.layer(Layer).created || state.patches.contains(Layer) || state.moves.appended.contains(Layer) || hasAdditions(Layer);
 	}
 	bool hasAdditions(layer_handle const Layer) const
 	{
-		return state.created.contains(Layer) || state.placed.contains(Layer) || state.markedtext.contains(Layer) || state.blocktext.contains(Layer) || statements.layers.contains(Layer) ||
+		return state.created.contains(Layer) || state.additions.includes.contains(Layer) || state.additions.marks.contains(Layer) || state.additions.blocks.contains(Layer) || statements.layers.contains(Layer) ||
 		       (Layer == rootLayer && (false == statements.root.empty() || false == statements.trailing.empty()));
 	}
 	// what is defined in these files and isn't rewritten moves along with the text
@@ -1514,7 +1522,7 @@ class node_layers::save_state::TextWriter
 		{
 			auto const candidate{static_cast<layer_handle>(idx + 1)};
 			auto const &included{layers.layer(candidate)};
-			if (included.dead || included.created || state.detached.contains(candidate) || included.sites.size() != 1 || included.sites.front().fixed || false == included.sites.front().span.valid())
+			if (included.dead || included.created || state.moves.detached.contains(candidate) || included.sites.size() != 1 || included.sites.front().fixed || false == included.sites.front().span.valid())
 			{
 				continue;
 			}
@@ -1569,8 +1577,8 @@ class node_layers::save_state::TextWriter
 	// what the editor adds to the file: the layers merged with it,
 	bool addMerged(layer_handle const Output, std::string const &Eol, composition &Added)
 	{
-		auto const lookup{state.appended.find(Output)};
-		if (lookup == state.appended.end())
+		auto const lookup{state.moves.appended.find(Output)};
+		if (lookup == state.moves.appended.end())
 		{
 			return true;
 		}
@@ -1601,7 +1609,7 @@ class node_layers::save_state::TextWriter
 				}
 			}
 		}
-		if (auto const lookup{state.placed.find(Output)}; lookup != state.placed.end())
+		if (auto const lookup{state.additions.includes.find(Output)}; lookup != state.additions.includes.end())
 		{
 			for (auto const included : lookup->second)
 			{
@@ -1612,7 +1620,7 @@ class node_layers::save_state::TextWriter
 	// and the lines given to the save
 	void addTexts(layer_handle const Output, std::string const &Eol, composition &Added) const
 	{
-		if (auto const lookup{state.markedtext.find(Output)}; lookup != state.markedtext.end())
+		if (auto const lookup{state.additions.marks.find(Output)}; lookup != state.additions.marks.end())
 		{
 			Added.addLines(lookup->second, Eol, SaveEditKind::mark);
 		}
@@ -1624,7 +1632,7 @@ class node_layers::save_state::TextWriter
 		{
 			Added.addLines(lookup->second, Eol, SaveEditKind::addition);
 		}
-		if (auto const lookup{state.blocktext.find(Output)}; lookup != state.blocktext.end())
+		if (auto const lookup{state.additions.blocks.find(Output)}; lookup != state.additions.blocks.end())
 		{
 			Added.addLines(lookup->second, Eol, SaveEditKind::node);
 		}
@@ -1755,8 +1763,8 @@ class node_layers::save_state::FileWriter
 		{
 			std::error_code failure;
 			auto const filepath{layers.path(output)};
-			bool const losesground{std::ranges::any_of(layers.m_shapes, [output](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
-			if (false == losesground || false == std::filesystem::exists(filepath, failure))
+			if (bool const losesground{std::ranges::any_of(layers.m_shapes, [output](shape_source const &Shape) { return Shape.erased && Shape.layer == output; })};
+			    false == losesground || false == std::filesystem::exists(filepath, failure))
 			{
 				continue;
 			}
@@ -1777,14 +1785,15 @@ class node_layers::save_state::FileWriter
 		for (auto const output : written)
 		{
 			std::error_code failure;
-			auto const filepath{layers.path(output)};
-			if (layers.layer(output).editormade || false == std::filesystem::exists(filepath, failure) || std::filesystem::exists(filepath + ".bak", failure))
+			std::filesystem::path const filepath{layers.path(output)};
+			auto const backup{std::filesystem::path{filepath}.concat(".bak")};
+			if (layers.layer(output).editormade || false == std::filesystem::exists(filepath, failure) || std::filesystem::exists(backup, failure))
 			{
 				continue;
 			}
-			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, filepath + ".bak", copyerror))
+			if (std::error_code copyerror; false == std::filesystem::copy_file(filepath, backup, copyerror))
 			{
-				std::filesystem::remove(filepath + ".bak", failure);
+				std::filesystem::remove(backup, failure);
 				return noBackup(output, copyerror);
 			}
 		}
@@ -2044,6 +2053,16 @@ class node_layers::save_state::Bookkeeping
 	node_layers &layers;
 };
 
+bool node_layers::save_state::prepare(Statements const &Lines, node_blocks const *Blocks)
+{
+	if (false == load(rootLayer))
+	{
+		return false;
+	}
+	eol = detect_eol(content[rootLayer], "\r\n");
+	return NodeChanges{*this}.collect() && LineChanges{*this}.collect(Blocks) && LayerChanges{*this}.collect() && TextWriter{*this, Lines}.compose();
+}
+
 // writes changes made in the editor to the scenery files
 save_result node_layers::save(std::vector<std::string> const &Rootstatements, std::vector<std::string> const &Trailingstatements, std::map<layer_handle, std::vector<std::string>> const &Layerstatements, node_blocks const *Blocks)
 {
@@ -2056,17 +2075,8 @@ save_result node_layers::save(std::vector<std::string> const &Rootstatements, st
 	save_state state{*this};
 	save_state::Statements const statements{Rootstatements, Trailingstatements, Layerstatements};
 	save_state::FileWriter files{state, result};
-	auto const prepare = [&state, &statements, Blocks]() {
-		if (false == state.load(rootLayer))
-		{
-			return false;
-		}
-		state.eol = detect_eol(state.content[rootLayer], "\r\n");
-		return save_state::NodeChanges{state}.collect() && save_state::LineChanges{state}.collect(Blocks) && save_state::LayerChanges{state}.collect() &&
-		       save_state::TextWriter{state, statements}.compose();
-	};
 	// with everything worked out it's safe to touch the files
-	if (false == (prepare() && files.write()))
+	if (false == (state.prepare(statements, Blocks) && files.write()))
 	{
 		result.message = format(STR_C("Scenery not saved: %s"), state.error.c_str());
 		ErrorLog(result.message);

@@ -212,9 +212,19 @@ std::vector<powerline_entry *> PowerlineEntries()
 
 namespace scene {
 
+namespace {
+
+class NoRegion : public std::logic_error
+{
+  public:
+	NoRegion() : std::logic_error{"no region in the unit tests"} {}
+};
+
+} // namespace
+
 bool basic_region::point_inside(glm::dvec3 const &) const { return false; }
-basic_section &basic_region::section(glm::dvec3 const &) { throw std::logic_error("no region in the unit tests"); }
-basic_cell &basic_section::cell(glm::dvec3 const &, glm::ivec2 const &) { throw std::logic_error("no region in the unit tests"); }
+basic_section &basic_region::section(glm::dvec3 const &) { throw NoRegion{}; } // NOSONAR signature from scene/scene.h
+basic_cell &basic_section::cell(glm::dvec3 const &, glm::ivec2 const &) { throw NoRegion{}; } // NOSONAR signature from scene/scene.h
 void basic_cell::erase(TAnimModel *) { /* not reached by these tests */ } // NOSONAR signature from scene/scene.h
 
 // the groups of nodes the editor makes and takes apart, as they stand in scene/scenenodegroups.cpp, which reaches for the map and

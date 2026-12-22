@@ -557,5 +557,5 @@ include params.scm ... model 1 2 3 0 a.t3d none endmo] [t2 9-119:  ... ] [t3 71-
   layer 5 dropped.scm: in 1, merged with 0, anchor 0, size of the file
     included in 1 by "include dropped.scm end"
     marked //$z "point 7 8"
-  sources: 5 good, 3 bad [t2 24-134:  ... ] [m2 135-181:  ... ] [t3 182-292:  ... ]
+  sources: 5 good, 3 bad [m2 135-181:  ... ] [t2 24-134:  ... ] [t3 182-292:  ... ]
   still changed:

@@ -265,7 +265,7 @@
     included in 1 by "include two.scm end"
   shape 7 in 1, erased
   shape 7 in 4, erased
-  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  sources: not read, a folder stands in place of a file
   still changed:
 ==== a file which can't be copied
 -- save: failed
@@ -297,7 +297,7 @@
     included in 1 by "include two.scm end"
   shape 7 in 1
   shape 7 in 4
-  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  sources: not read, a folder stands in place of a file
   still changed:
 ==== files taken away as they are written
 -- save: saved nevertheless
@@ -399,7 +399,7 @@
   layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
   shape 7 in 1
   shape 7 in 4
-  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  sources: not read, a folder stands in place of a file
   still changed:
 -- save: tried again
   saved: Saved: root.scn, one.scm, two.scm, new.scm, map.scm
@@ -498,7 +498,7 @@
   layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
   shape 7 in 1
   shape 7 in 4
-  sources: 2 good, 2 bad [p1 0-46: node -1 0 p1 model 2.000 2.000 3.000 0 a.t3d n ... el 2.000 2.000 3.000 0 a.t3d n] [b1 40-86:  ... ]
+  sources: not read, a folder stands in place of a file
   still changed:
 -- save: tried again
   failed: Scenery not saved: unexpected layout of model definition of "p1" in file "map.scm"
@@ -559,7 +559,7 @@
   layer 6 newer.scm: in 1, created, merged with 0, anchor 4, size none
   shape 7 in 1
   shape 7 in 4
-  sources: 4 good, 0 bad
+  sources: not read, a folder stands in place of a file
   still changed:
 ==== a file which can't be replaced, the packages not written
 -- save: failed
@@ -593,5 +593,5 @@
   layer 5 new.scm: in 3, created, merged with 0, anchor 0, size none
   shape 7 in 1
   shape 7 in 4
-  sources: 3 good, 1 bad [b1 40-86:  ... ]
+  sources: not read, a folder stands in place of a file
   still changed:
