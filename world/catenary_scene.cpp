@@ -3074,7 +3074,7 @@ put_parts( cantilever_job const &Job, cantilever_drawing const &Drawing, cantile
         if( model == nullptr ) { continue; }
         Suspension.parts.push_back( model );
         // część luźnego wysięgnika: kołysze się razem z nim
-        if( index < Swing.unswung.size() && false == swing_fixed( placement.role ) ) { Suspension.loose_parts.push_back( { model, Swing.unswung[ index ] } ); }
+        if( index < Swing.unswung.size() && false == swing_fixed( placement.role ) ) { Suspension.loose_parts.emplace_back( model, Swing.unswung[ index ] ); }
         if( Suspension.turnable && false == swing_fixed( placement.role ) ) { Suspension.turn_parts.push_back( { model, placement } ); }
         ++count;
     }
