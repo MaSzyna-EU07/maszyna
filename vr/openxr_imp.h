@@ -1,5 +1,6 @@
 #pragma once
 #include "vr_interface.h"
+#include "vr/cabbindings.h"
 #include "vr/cabhands.h"
 #include "vr/handmodel.h"
 #include "input/command.h"
@@ -23,7 +24,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -80,11 +80,6 @@ private:
         float trigger{0.f}; // how far it's pulled, from 0 to 1
         cab_hands::state atCab;
         std::unique_ptr<hand_model> model;
-    };
-    struct button_bindings
-    {
-        user_command primary;
-        user_command secondary;
     };
 
     // whether the call went well; what failed goes to the log
@@ -149,6 +144,5 @@ private:
     bool activePrimary{true};
     user_command activeCommand{user_command::none};
 
-    static std::unordered_map<std::string, button_bindings> const buttonBindings;
     static bool const registered;
 };

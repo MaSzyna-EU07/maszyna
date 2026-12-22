@@ -71,6 +71,7 @@ void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 	}
 
 	m_names.emplace(Label);
+	m_gauges.emplace_back(Label, &Gauge);
 }
 
 std::string control_mapper::find(TSubModel const *Control) const
