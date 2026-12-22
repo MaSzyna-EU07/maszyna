@@ -429,8 +429,10 @@ TEST_CASE("road point: a level crossing finds its stops, near and far back along
 		test::join_paths(way, *street.front()->lane_track(1, 0));
 		// and one which leads elsewhere, although the lane comes from it
 		auto const other{lay_street("other", 20.0, 1, 40.0)};
-		auto &lane{*street.front()->lane_track(0, 1)};
-		lane.trPrev = other.front()->lane_track(0, 0);
+		// the recorded text would show it, had the street no such lane
+		if (auto *lane{street.front()->lane_track(0, 1)}; lane != nullptr) {
+			lane->trPrev = other.front()->lane_track(0, 0);
+		}
 	});
 	text += crossing_with("lanes with nothing laid for them", 60.0, 100.0, [] {
 		auto const street{lay_street("street", -60.0, 3, 40.0)};
