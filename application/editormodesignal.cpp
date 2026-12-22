@@ -2975,19 +2975,54 @@ std::string editor_mode::signal_mount(std::string const &Kind, std::string const
 	return index >= 0 && index < static_cast<int>(m_signal.templates.size()) ? m_signal.templates[index].mount : std::string{};
 }
 
-std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created, std::string &Error)
+// the step of the history the batch makes: the tracks as they were in step, the includes changed with the directives they had, once each
+struct editor_mode::signal_batch_step
 {
-	signal_scan();
-	signal_refresh(true);
-	std::vector<template_item> items;
-	std::vector<std::pair<signal_spot, std::string>> reads;
-	for (auto const &order : Changes.placed)
+	EditorSnapshot step;
+	include_directives directives;
+	std::unordered_set<scene::instance_handle> changed;
+	std::unordered_set<TTrack const *> created; // the tracks made for the batch, in no need of being kept as they were
+
+	void record(scene::instance_handle const Instance, std::string const &Before)
+	{
+		if (changed.insert(Instance).second)
+			directives.emplace_back(Instance, Before);
+	}
+	bool keeps(TTrack const *Track) const
+	{
+		return created.contains(Track) || std::ranges::any_of(step.tracks, [Track](auto const &State) { return State.first == Track; });
+	}
+};
+
+namespace
+{
+
+// the value of the first parameter of the old template having the role, one told by it; empty for none
+std::string value_of_role(include_info &Had, std::string_view const Role, std::vector<std::string> const &Values)
+{
+	std::string value;
+	for (int old = 1; old <= static_cast<int>(Values.size()) && value.empty(); ++old)
+		if (Role != "free" && Role != "text" && Had.parameter(old).role == Role)
+			value = Values[old - 1];
+	return value;
+}
+
+std::string described_value(include_info &Info, int const Id)
+{
+	return Info.parameter(Id).value.empty() ? std::string{"none"} : Info.parameter(Id).value;
+}
+
+} // namespace
+
+void editor_mode::signal_batch_orders(std::vector<signal_order> const &Orders, std::vector<template_item> &Items, signal_read_orders &Reads, std::string &Error) const
+{
+	for (auto const &order : Orders)
 	{
 		auto const *item{signal_template_for(order)};
 		if (item == nullptr)
 		{
 			Error = no_template(order.kind);
-			break;
+			return;
 		}
 		signal_spot spot;
 		if (order.track == nullptr || false == signal_spot_at(*order.track, order.path, order.point, order.point, order.facing, order.side, *item, spot))
@@ -3006,9 +3041,216 @@ std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector
 			placing.values["#6"] = signal_plate(order.plate, set_plate_style());
 		if (variant->linked)
 			placing.values["#7"] = order.linked.empty() ? std::string{"none"} : order.linked;
-		items.push_back(std::move(placing));
-		reads.emplace_back(spot, variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, {order.name}));
+		Items.push_back(std::move(placing));
+		Reads.emplace_back(spot, variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, {order.name}));
 	}
+}
+
+void editor_mode::signal_rename_values(signal_template const &Item, signal_rename const &Rename, std::string const &Named, std::vector<std::string> &Values)
+{
+	// a plate picked by hand stays; the drawn one, none, or the texture named like the signal take the new name, in the look
+	// the plate had. A plate of no text asked for is one of a signal left for removal
+	// the station signalling looked the texture up by the end of the name, bpd_tm3 by tm3
+	if (Item.plate && Values.size() > 5 && false == Rename.plate.empty()
+	 && (signal_plate_drawn(Values[5]) || signal_plate_blank(Named, Values[5]) || ToLower(Values[5]) == ToLower(signal_plate_text(Named))))
+		Values[5] = Rename.plate == "0_nothing" ? Rename.plate : signal_plate(Rename.plate, signal_plate_style(Values[5]));
+	if (Item.linked && Values.size() > 6 && false == Rename.linked.empty())
+		Values[6] = Rename.linked;
+}
+
+void editor_mode::signal_batch_indicators(signal_standing const &Standing, std::string const &Name, signal_batch_step &Batch)
+{
+	for (auto const &mark : Standing.indicators)
+	{
+		auto const had{scene::Layers.directive(mark.instance)};
+		std::string own;
+		std::vector<std::string> placed;
+		if (false == scene::Layers.tracked(mark.instance) || false == scene::Layers.removable(mark.instance) || false == editor_includes::parse_directive(had, own, placed) || placed.empty())
+			continue;
+		placed[0] = Name;
+		Batch.record(mark.instance, had);
+		set_include_directive(mark.instance, editor_includes::compose_directive(own, placed));
+	}
+}
+
+void editor_mode::signal_batch_rename(signal_rename const &Rename, bool const Temporary, signal_batch_step &Batch)
+{
+	auto const *standing{signal_standing_of(Rename.instance)};
+	auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
+	auto const before{scene::Layers.directive(Rename.instance)};
+	std::string file;
+	std::vector<std::string> values;
+	if (item == nullptr || false == editor_includes::parse_directive(before, file, values) || values.empty())
+		return;
+	if (Temporary && ToLower(values[0]) == ToLower(Rename.name))
+		return;
+	auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
+	auto const named{ToLower(values[0])};
+	values[0] = Rename.name + (Temporary ? "~" : "");
+	signal_rename_values(*item, Rename, named, values);
+	auto const read_after{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
+	auto const directive{editor_includes::compose_directive(file, values)};
+	if (directive == before)
+		return;
+	Batch.record(Rename.instance, before);
+	set_include_directive(Rename.instance, directive);
+	if (read_before != read_after)
+		signal_renamed(read_before, read_after, Batch.step);
+	if (false == Temporary)
+		signal_batch_indicators(*standing, Rename.name, Batch);
+}
+
+void editor_mode::signal_batch_values(scene::instance_handle const Instance, std::vector<std::string> const &Values, signal_batch_step &Batch)
+{
+	auto const before{scene::Layers.directive(Instance)};
+	std::string file;
+	std::vector<std::string> standing;
+	if (false == editor_includes::parse_directive(before, file, standing))
+		return;
+	if (auto const directive{editor_includes::compose_directive(file, Values)}; directive != before)
+	{
+		Batch.record(Instance, before);
+		set_include_directive(Instance, directive);
+	}
+}
+
+std::vector<std::string> editor_mode::signal_values_for(signal_template const &Item, signal_template const &Variant, std::vector<std::string> const &Values, bool const Stood, signal_spot const &Spot) const
+{
+	include_info had;
+	include_info info;
+	std::string missing;
+	editor_includes::load(Item.file, had, missing);
+	editor_includes::load(Variant.file, info, missing);
+	std::vector<std::string> after(std::max(Variant.parameters, 1));
+	for (int id = 1; id <= static_cast<int>(after.size()); ++id)
+	{
+		auto &value{after[id - 1]};
+		auto const role{info.parameter(id).role};
+		value = value_of_role(had, role, Values);
+		if (id == 7 && Variant.linked)
+			value = Item.linked && Values.size() > 6 ? Values[6] : std::string{"none"};
+		if (value.empty() && id == 6 && Variant.plate)
+			value = signal_plate(signal_plate_text(Values[0]), set_plate_style());
+		if (value.empty())
+			value = described_value(info, id);
+		// as raised over where the template stands by default as it was over where the one it had does
+		if (role == "pos.y" && Stood)
+			value = editor_includes::number(std::atof(value.c_str()) + signal_default_change(Item, Variant, Spot.axis, Spot.position));
+	}
+	return after;
+}
+
+void editor_mode::signal_batch_file(scene::instance_handle const Instance, std::string const &Wanted, signal_batch_step &Batch)
+{
+	auto const *standing{signal_standing_of(Instance)};
+	auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
+	auto const *chosen{signal_template_of(Wanted)};
+	auto const before{scene::Layers.directive(Instance)};
+	std::string file;
+	std::vector<std::string> values;
+	if (item == nullptr || chosen == nullptr || chosen->kind != item->kind || false == editor_includes::parse_directive(before, file, values) || values.empty())
+		return;
+	signal_spot spot;
+	auto const stood{signal_standing_spot(*standing, spot)};
+	auto const *variant{stood ? signal_template_of(signal_variant(*chosen, spot)) : chosen};
+	if (variant == nullptr)
+		variant = chosen;
+	if (variant->file == item->file)
+		return;
+	auto const after{signal_values_for(*item, *variant, values, stood, spot)};
+	auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
+	auto const read_after{variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, after)};
+	Batch.record(Instance, before);
+	set_include_directive(Instance, editor_includes::compose_directive(variant->file, after));
+	if (false == read_before.empty() && false == read_after.empty() && ToLower(read_before) != ToLower(read_after))
+		signal_renamed(read_before, read_after, Batch.step);
+}
+
+void editor_mode::signal_batch_detach(scene::instance_handle const Instance, signal_template const &Item, signal_batch_step &Batch) const
+{
+	std::string file;
+	std::vector<std::string> values;
+	if (Item.read.empty() || false == editor_includes::parse_directive(scene::Layers.directive(Instance), file, values))
+		return;
+	track_states states;
+	signal_detach_events(editor_includes::substitute(Item.read, values), states);
+	for (auto &state : states)
+		if (false == Batch.keeps(state.first))
+			Batch.step.tracks.push_back(std::move(state));
+}
+
+void editor_mode::signal_batch_remove(scene::instance_handle const Instance, signal_batch_step &Batch, std::vector<scene::instance_handle> &Removed) const
+{
+	if (false == scene::Layers.tracked(Instance) || false == scene::Layers.removable(Instance) || scene::Layers.instance(Instance).removed)
+		return;
+	auto const *standing{signal_standing_of(Instance)};
+	auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
+	if (item != nullptr)
+		signal_batch_detach(Instance, *item, Batch);
+	scene::Layers.removed(Instance, true);
+	Removed.push_back(Instance);
+	if (standing != nullptr)
+		for (auto const &mark : standing->indicators)
+			if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance) && false == scene::Layers.instance(mark.instance).removed)
+			{
+				scene::Layers.removed(mark.instance, true);
+				Removed.push_back(mark.instance);
+			}
+}
+
+std::vector<scene::instance_handle> editor_mode::signal_batch_place(std::vector<template_item> const &Items, signal_read_orders &Reads, std::string &Error)
+{
+	std::vector<scene::instance_handle> instances;
+	if (Error.empty() && false == Items.empty())
+	{
+		if (place_templates(Items, Error, output_layer("srk")) == 0)
+			Reads.clear();
+		else
+		{
+			auto placed{std::move(m_history.back())};
+			m_history.pop_back();
+			instances = std::move(placed.instances);
+		}
+	}
+	else
+		Reads.clear();
+	return instances;
+}
+
+void editor_mode::signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch)
+{
+	if (Read.empty() || false == Spot.reader->Dynamics.empty() || false == scene::Layers.editable(Spot.reader))
+		return;
+	if (false == Batch.keeps(Spot.reader))
+		Batch.step.tracks.emplace_back(Spot.reader, editor_track::capture(*Spot.reader));
+	editor_track::events(*Spot.reader, Spot.reader_list).emplace_back(ToLower(Read), nullptr);
+	std::string missing;
+	editor_track::bind_events(*Spot.reader, missing);
+	Spot.reader->mark_dirty();
+}
+
+void editor_mode::signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created)
+{
+	if (Batch.step.tracks.empty() && Created.empty())
+	{
+		EditorSnapshot only;
+		auto const *file{scene::Layers.instance(Batch.directives.empty() ? Instances.front() : Batch.directives.front().first).file};
+		only.node_name = file != nullptr ? *file : std::string{};
+		trim_history();
+		m_history.push_back(std::move(only));
+		g_redo.clear();
+	}
+	else
+		push_track_snapshot(std::move(Batch.step.tracks), std::move(Created));
+}
+
+std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector<std::pair<TTrack *, editor_track::state>> States, std::vector<TTrack *> Created, std::string &Error)
+{
+	signal_scan();
+	signal_refresh(true);
+	std::vector<template_item> items;
+	signal_read_orders reads;
+	signal_batch_orders(Changes.placed, items, reads, Error);
 	if (false == Error.empty())
 	{
 		// nothing changed but the tracks cut for them, a step of undo
@@ -3018,191 +3260,30 @@ std::size_t editor_mode::signal_batch(signal_changes const &Changes, std::vector
 	}
 	// the names passed round among the signals go through ones of their own first, or a read event renamed would be renamed again
 	items.insert(items.end(), Changes.others.begin(), Changes.others.end());
-	EditorSnapshot step;
-	step.tracks = std::move(States);
-	std::vector<std::pair<scene::instance_handle, std::string>> directives;
-	std::unordered_set<scene::instance_handle> changed;
-	auto const record = [&](scene::instance_handle const Instance, std::string const &Before) {
-		if (changed.insert(Instance).second)
-			directives.emplace_back(Instance, Before);
-	};
+	signal_batch_step batch;
+	batch.step.tracks = std::move(States);
 	for (auto const temporary : {true, false})
 		for (auto const &rename : Changes.renamed)
-		{
-			auto const *standing{signal_standing_of(rename.instance)};
-			auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-			auto const before{scene::Layers.directive(rename.instance)};
-			std::string file;
-			std::vector<std::string> values;
-			if (item == nullptr || false == editor_includes::parse_directive(before, file, values) || values.empty())
-				continue;
-			if (temporary && ToLower(values[0]) == ToLower(rename.name))
-				continue;
-			auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
-			auto const named{ToLower(values[0])};
-			values[0] = rename.name + (temporary ? "~" : "");
-			// a plate picked by hand stays; the drawn one, none, or the texture named like the signal take the new name, in the look
-			// the plate had. A plate of no text asked for is one of a signal left for removal
-			// the station signalling looked the texture up by the end of the name, bpd_tm3 by tm3
-			if (item->plate && values.size() > 5 && false == rename.plate.empty()
-			 && (signal_plate_drawn(values[5]) || signal_plate_blank(named, values[5]) || ToLower(values[5]) == ToLower(signal_plate_text(named))))
-				values[5] = rename.plate == "0_nothing" ? rename.plate : signal_plate(rename.plate, signal_plate_style(values[5]));
-			if (item->linked && values.size() > 6 && false == rename.linked.empty())
-				values[6] = rename.linked;
-			auto const read_after{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
-			auto const directive{editor_includes::compose_directive(file, values)};
-			if (directive == before)
-				continue;
-			record(rename.instance, before);
-			set_include_directive(rename.instance, directive);
-			if (read_before != read_after)
-				signal_renamed(read_before, read_after, step);
-			if (temporary)
-				continue;
-			for (auto const &mark : standing->indicators)
-			{
-				auto const had{scene::Layers.directive(mark.instance)};
-				std::string own;
-				std::vector<std::string> placed;
-				if (false == scene::Layers.tracked(mark.instance) || false == scene::Layers.removable(mark.instance) || false == editor_includes::parse_directive(had, own, placed) || placed.empty())
-					continue;
-				placed[0] = rename.name;
-				record(mark.instance, had);
-				set_include_directive(mark.instance, editor_includes::compose_directive(own, placed));
-			}
-		}
+			signal_batch_rename(rename, temporary, batch);
 	for (auto const &[instance, values] : Changes.values)
-	{
-		auto const before{scene::Layers.directive(instance)};
-		std::string file;
-		std::vector<std::string> standing;
-		if (false == editor_includes::parse_directive(before, file, standing))
-			continue;
-		if (auto const directive{editor_includes::compose_directive(file, values)}; directive != before)
-		{
-			record(instance, before);
-			set_include_directive(instance, directive);
-		}
-	}
+		signal_batch_values(instance, values, batch);
 	for (auto const &[instance, wanted] : Changes.files)
-	{
-		auto const *standing{signal_standing_of(instance)};
-		auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-		auto const *chosen{signal_template_of(wanted)};
-		auto const before{scene::Layers.directive(instance)};
-		std::string file;
-		std::vector<std::string> values;
-		if (item == nullptr || chosen == nullptr || chosen->kind != item->kind || false == editor_includes::parse_directive(before, file, values) || values.empty())
-			continue;
-		signal_spot spot;
-		auto const stood{signal_standing_spot(*standing, spot)};
-		auto const *variant{stood ? signal_template_of(signal_variant(*chosen, spot)) : chosen};
-		if (variant == nullptr)
-			variant = chosen;
-		if (variant->file == item->file)
-			continue;
-		include_info had;
-		include_info info;
-		std::string missing;
-		editor_includes::load(item->file, had, missing);
-		editor_includes::load(variant->file, info, missing);
-		auto const role_of = [](include_info &Info, int const Id) { return Info.parameter(Id).role; };
-		std::vector<std::string> after(std::max(variant->parameters, 1));
-		for (int id = 1; id <= static_cast<int>(after.size()); ++id)
-		{
-			auto &value{after[id - 1]};
-			auto const role{role_of(info, id)};
-			for (int old = 1; old <= static_cast<int>(values.size()) && value.empty(); ++old)
-				if (role != "free" && role != "text" && role_of(had, old) == role)
-					value = values[old - 1];
-			if (id == 7 && variant->linked)
-				value = item->linked && values.size() > 6 ? values[6] : std::string{"none"};
-			if (value.empty() && id == 6 && variant->plate)
-				value = signal_plate(signal_plate_text(values[0]), set_plate_style());
-			if (value.empty())
-				value = info.parameter(id).value.empty() ? std::string{"none"} : info.parameter(id).value;
-			// as raised over where the template stands by default as it was over where the one it had does
-			if (role == "pos.y" && stood)
-				value = editor_includes::number(std::atof(value.c_str()) + signal_default_change(*item, *variant, spot.axis, spot.position));
-		}
-		auto const read_before{item->read.empty() ? std::string{} : editor_includes::substitute(item->read, values)};
-		auto const read_after{variant->read.empty() ? std::string{} : editor_includes::substitute(variant->read, after)};
-		record(instance, before);
-		set_include_directive(instance, editor_includes::compose_directive(variant->file, after));
-		if (false == read_before.empty() && false == read_after.empty() && ToLower(read_before) != ToLower(read_after))
-			signal_renamed(read_before, read_after, step);
-	}
-	std::unordered_set<TTrack const *> const created(Created.begin(), Created.end());
+		signal_batch_file(instance, wanted, batch);
+	batch.created.insert(Created.begin(), Created.end());
 	std::vector<scene::instance_handle> removed;
 	for (auto const instance : Changes.removed)
-	{
-		if (false == scene::Layers.tracked(instance) || false == scene::Layers.removable(instance) || scene::Layers.instance(instance).removed)
-			continue;
-		auto const *standing{signal_standing_of(instance)};
-		auto const *item{standing != nullptr ? signal_template_of(standing->include.file) : nullptr};
-		std::string file;
-		std::vector<std::string> values;
-		if (item != nullptr && false == item->read.empty() && editor_includes::parse_directive(scene::Layers.directive(instance), file, values))
-		{
-			std::vector<std::pair<TTrack *, editor_track::state>> states;
-			signal_detach_events(editor_includes::substitute(item->read, values), states);
-			for (auto &state : states)
-				if (created.count(state.first) == 0 && std::none_of(step.tracks.begin(), step.tracks.end(), [&](auto const &Taken) { return Taken.first == state.first; }))
-					step.tracks.push_back(std::move(state));
-		}
-		scene::Layers.removed(instance, true);
-		removed.push_back(instance);
-		if (standing != nullptr)
-			for (auto const &mark : standing->indicators)
-				if (scene::Layers.tracked(mark.instance) && scene::Layers.removable(mark.instance) && false == scene::Layers.instance(mark.instance).removed)
-				{
-					scene::Layers.removed(mark.instance, true);
-					removed.push_back(mark.instance);
-				}
-	}
-	std::vector<scene::instance_handle> instances;
-	if (Error.empty() && false == items.empty())
-	{
-		if (place_templates(items, Error, output_layer("srk")) == 0)
-			reads.clear();
-		else
-		{
-			auto placed{std::move(m_history.back())};
-			m_history.pop_back();
-			instances = std::move(placed.instances);
-		}
-	}
-	else
-		reads.clear();
+		signal_batch_remove(instance, batch, removed);
+	auto instances{signal_batch_place(items, reads, Error)};
 	for (auto const &[spot, read] : reads)
-	{
-		if (read.empty() || false == spot.reader->Dynamics.empty() || false == scene::Layers.editable(spot.reader))
-			continue;
-		if (created.count(spot.reader) == 0 && std::none_of(step.tracks.begin(), step.tracks.end(), [&](auto const &State) { return State.first == spot.reader; }))
-			step.tracks.emplace_back(spot.reader, editor_track::capture(*spot.reader));
-		editor_track::events(*spot.reader, spot.reader_list).emplace_back(ToLower(read), nullptr);
-		std::string missing;
-		editor_track::bind_events(*spot.reader, missing);
-		spot.reader->mark_dirty();
-	}
+		signal_batch_read(spot, read, batch);
 	auto const count{instances.size()};
 	instances.insert(instances.end(), removed.begin(), removed.end());
-	if (step.tracks.empty() && Created.empty() && instances.empty() && directives.empty())
+	if (batch.step.tracks.empty() && Created.empty() && instances.empty() && batch.directives.empty())
 		return 0;
-	if (step.tracks.empty() && Created.empty())
-	{
-		EditorSnapshot only;
-		auto const *file{scene::Layers.instance(directives.empty() ? instances.front() : directives.front().first).file};
-		only.node_name = file != nullptr ? *file : std::string{};
-		trim_history();
-		m_history.push_back(std::move(only));
-		g_redo.clear();
-	}
-	else
-		push_track_snapshot(std::move(step.tracks), std::move(Created));
+	signal_batch_push(batch, instances, std::move(Created));
 	auto &pushed{m_history.back()};
 	pushed.instances = std::move(instances);
-	pushed.directives.insert(pushed.directives.end(), directives.begin(), directives.end());
+	pushed.directives.insert(pushed.directives.end(), batch.directives.begin(), batch.directives.end());
 	signal_refresh(true);
 	return count;
 }

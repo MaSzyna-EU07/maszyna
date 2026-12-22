@@ -3683,6 +3683,28 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void orphan_events_taken(orphan_takeover &Takeover, orphan_record const &Record);
 	static void orphan_circuits_taken(orphan_takeover &Takeover, orphan_record &Record, std::vector<TTrack *> const &Created);
 	static std::string orphans_note(orphan_takeover const &Takeover, std::size_t const Deleted);
+	// the signals to place with the event each is read by, none for one not read
+	using signal_read_orders = std::vector<std::pair<signal_spot, std::string>>;
+	// the step signal_batch() makes, in editormodesignal.cpp
+	struct signal_batch_step;
+	// the signals ordered as templates to place; Error: the kind of the first one with no template, none after it
+	void signal_batch_orders(std::vector<signal_order> const &Orders, std::vector<template_item> &Items, signal_read_orders &Reads, std::string &Error) const;
+	// the plate and the link in Values changed with the name of the signal, Named: the one it had, in small letters
+	static void signal_rename_values(signal_template const &Item, signal_rename const &Rename, std::string const &Named, std::vector<std::string> &Values);
+	// Temporary: given a name of its own first, else the one it is to have, its indicators with it
+	void signal_batch_rename(signal_rename const &Rename, bool const Temporary, signal_batch_step &Batch);
+	void signal_batch_indicators(signal_standing const &Standing, std::string const &Name, signal_batch_step &Batch);
+	void signal_batch_values(scene::instance_handle const Instance, std::vector<std::string> const &Values, signal_batch_step &Batch);
+	void signal_batch_file(scene::instance_handle const Instance, std::string const &Wanted, signal_batch_step &Batch);
+	// the values of a signal of the template Item for the template Variant put in its place, Stood: it stands by a track at Spot
+	std::vector<std::string> signal_values_for(signal_template const &Item, signal_template const &Variant, std::vector<std::string> const &Values, bool const Stood, signal_spot const &Spot) const;
+	// the read of the signal of the include taken off the tracks
+	void signal_batch_detach(scene::instance_handle const Instance, signal_template const &Item, signal_batch_step &Batch) const;
+	void signal_batch_remove(scene::instance_handle const Instance, signal_batch_step &Batch, std::vector<scene::instance_handle> &Removed) const;
+	// the templates placed out of the history. returns: their includes, none if they can't be, the reads then gone too
+	std::vector<scene::instance_handle> signal_batch_place(std::vector<template_item> const &Items, signal_read_orders &Reads, std::string &Error);
+	static void signal_batch_read(signal_spot const &Spot, std::string const &Read, signal_batch_step &Batch);
+	void signal_batch_push(signal_batch_step &Batch, std::vector<scene::instance_handle> const &Instances, std::vector<TTrack *> Created);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
