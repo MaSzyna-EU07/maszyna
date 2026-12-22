@@ -27062,3 +27062,12 @@ msgstr "Zakotwiono pod innym kotwieniem tego słupa od tej samej strony, %.2f m 
 
 msgid "Click: another anchor on this anchor pole (from the same side under it, from the other side back to back)"
 msgstr "Klik: kolejne kotwienie na tym słupie kotwowym (od tej samej strony pod nim, od drugiej strony plecami do siebie)"
+
+msgid "Into the chain of this pole"
+msgstr "Do łańcucha tego słupa"
+
+msgid "The cantilevers of the pole are in chain %s"
+msgstr "Wysięgniki słupa są w łańcuchu %s"
+
+msgid "The cantilevers of this pole which are in no chain go into the one it has, in the order along the wires. Between pull-offs or steady arms a messenger only cantilever (1002-1015, 129x) holds the messenger and they hold the contact wires, by themselves"
+msgstr "Wysięgniki tego słupa, które nie są w żadnym łańcuchu, wchodzą do tego, w którym jest słup, w kolejności wzdłuż drutów. Między odciągami albo wysięgami pomocniczymi wysięgnik samej liny (1002-1015, 129x) sam trzyma linę nośną, a one przewody jezdne"

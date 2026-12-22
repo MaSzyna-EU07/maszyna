@@ -2353,12 +2353,13 @@ assemble( scene_suspension &Suspension, catenary::cantilever_catalog const &Cata
         // (podniesiony liczył przesunięcie drugi raz)
         auto const *arresterpole { Catalog.pole( data.pole_type ) };
         auto const *arm { arresterpole != nullptr && false == arresterpole->arrester.empty() ? Catalog.arrester( arresterpole->arrester ) : nullptr };
-        catenary::cantilever_placement const *standing { nullptr };
-        for( auto const &placement : result.parts ) { if( placement.role == "pole" ) { standing = &placement; break; } }
+        // kopia: części odgromnika dokładane do result.parts przenoszą ich tablicę w pamięci
+        std::optional<catenary::cantilever_placement> standing;
+        for( auto const &placement : result.parts ) { if( placement.role == "pole" ) { standing = placement; break; } }
         std::string problem;
         if( arresterpole == nullptr || arm == nullptr ) { problem = "pole " + data.pole_type + " takes no lightning arrester (\"arrester\" in traction_supports.txt)"; }
         else if( false == arresterpole->drop.empty() || arresterpole->gantry ) { problem = "lightning arresters on gantries (7310-04) aren't done yet"; }
-        else if( standing == nullptr ) { problem = "the pole of suspension \"" + data.name + "\" is put by another entry - the arrester goes on that one"; }
+        else if( false == standing.has_value() ) { problem = "the pole of suspension \"" + data.name + "\" is put by another entry - the arrester goes on that one"; }
         if( false == problem.empty() ) {
             if( Notes.insert( problem ).second ) { WriteLog( ( "Catenary: " + problem ).c_str() ); }
         }
@@ -4899,8 +4900,7 @@ pulloff_run( scene_chain const &Chain, std::size_t const Span, std::size_t &Firs
         std::array<double, 3> wire;
         std::array<double, 3> rope;
         bool anchored;
-        bool wireknown;
-        if( bool ropeknown; false == raw_point( Chain, point, wire.data(), rope.data(), anchored, wireknown, ropeknown ) ) { return false; }
+        if( false == chain_point( Chain, point, wire.data(), rope.data(), anchored ) ) { return false; }
         if( point > First ) { Full += std::hypot( wire[ 0 ] - previous[ 0 ], wire[ 2 ] - previous[ 2 ] ); }
         if( point == Span ) { Offset = Full; }
         std::copy( wire.data(), wire.data() + 3, previous.data() );
@@ -4979,6 +4979,65 @@ pulloff_ropes( scene_chain &Chain ) {
     return changed;
 }
 
+// wysięgnik samej liny nośnej (1002-1015, 1290-1297)
+bool
+messenger_only_entry( catenary::suspension const &Data ) {
+    auto const *catalog { cantilevers() };
+    auto const *scheme { catalog != nullptr ? catalog->scheme( Data.card, Data.execution ) : nullptr };
+    return scheme != nullptr && ( scheme->assembly == "messenger_only" || ( scheme->card >= 1002 && scheme->card <= 1015 ) );
+}
+
+// wysięgnik albo odciąg samych przewodów jezdnych: odciąg sieci (031x, 032x), wysięg pomocniczy bez ukośnika i odciągu (0167), 079x
+bool
+wires_only_entry( catenary::suspension const &Data ) {
+    auto const *catalog { cantilevers() };
+    auto const *scheme { catalog != nullptr ? catalog->scheme( Data.card, Data.execution ) : nullptr };
+    return scheme != nullptr && ( scheme->pulloff || scheme->assembly == "level_contact" || scheme->assembly == "aux_steady" );
+}
+
+// podwieszenie tego samego słupa co Position, stojące na liście łańcucha obok niego (bez przerwy), które spełnia Wanted - rozstawione
+// odciągi z wysięgnikiem samej liny w osi słupa (Jan 2026-12-22); nullptr, gdy nie ma. Druga sieć wysięgnika się nie liczy
+template <typename Wanted_>
+catenary::suspension const *
+pole_neighbour( scene_chain const &Chain, std::size_t const Position, Wanted_ const &Wanted ) {
+    auto const &names { Chain.data.suspensions };
+    auto const entry = [ &Chain, &names ]( std::size_t const K ) -> catenary::suspension const * {
+        auto const index { K < names.size() && false == second_net( Chain, K ) ? suspension_named( Chain.file, names[ K ] ) : Suspensions.size() };
+        return index < Suspensions.size() && Suspensions[ index ].data.has_pole ? &Suspensions[ index ].data : nullptr;
+    };
+    auto const *own { entry( Position ) };
+    if( own == nullptr ) { return nullptr; }
+    for( auto const step : { -1, 1 } ) {
+        auto k { static_cast<long>( Position ) + step };
+        auto const *other { k >= 0 ? entry( static_cast<std::size_t>( k ) ) : nullptr };
+        while( other != nullptr && std::hypot( other->pole[ 0 ] - own->pole[ 0 ], other->pole[ 2 ] - own->pole[ 2 ] ) < 0.05 ) {
+            if( Wanted( *other ) ) { return other; }
+            k += step;
+            other = ( k >= 0 ? entry( static_cast<std::size_t>( k ) ) : nullptr );
+        }
+    }
+    return nullptr;
+}
+
+// podwieszenie, które trzyma linę w miejscu Position listy: z wpisu messenger_from, a bez niego przy odciągu albo wysięgu samych
+// przewodów - wysięgnik samej liny stojący obok niego na liście na tym samym słupie
+std::string const &
+rope_holder( scene_chain const &Chain, std::size_t const Position ) {
+    auto const &name { Chain.data.suspensions[ Position ] };
+    auto const &holder { catenary::messenger_holder( Chain.data, name ) };
+    if( holder != name ) { return holder; }
+    auto const index { suspension_named( Chain.file, name ) };
+    if( index >= Suspensions.size() || false == wires_only_entry( Suspensions[ index ].data ) ) { return name; }
+    auto const *holding { pole_neighbour( Chain, Position, messenger_only_entry ) };
+    return holding != nullptr ? holding->name : name;
+}
+
+// przewody mijają wysięgnik samej liny: na tym słupie trzymają je inne wysięgniki łańcucha
+bool
+wires_pass( scene_chain const &Chain, std::size_t const Position, catenary::suspension const &Data ) {
+    return messenger_only_entry( Data ) && pole_neighbour( Chain, Position, []( catenary::suspension const &Other ) { return false == messenger_only_entry( Other ); } ) != nullptr;
+}
+
 // punkt łańcucha bez rozwiązywania przewodu i liny przechodzących swobodnie: WireKnown / RopeKnown - false, gdy w tym miejscu nic ich
 // nie trzyma (druga sieć wysięgnika bez tego uchwytu); Wire i Rope są wtedy przybliżone (w punkcie A wysięgnika)
 bool
@@ -5035,6 +5094,7 @@ raw_point( scene_chain const &Chain, std::size_t Point, double *Wire, double *Ro
             return false == C.removed && C.file == suspension.file && std::find( C.data.second_net.begin(), C.data.second_net.end(), suspension.data.name ) != C.data.second_net.end(); } ) };
         if( other != Chains.end() && single_contact( *other ) ) { std::copy( std::begin( suspension.wire_pair[ 0 ] ), std::end( suspension.wire_pair[ 0 ] ), Wire ); }
     }
+    if( wires_pass( Chain, Point, suspension.data ) ) { WireKnown = false; }
     // lina nośna z innego wysięgnika (rozstawione, sama lina): gdy go nie ma, z tego samego (obróconego z temperaturą)
     if( false == held_rope( Chain, Point, Rope ) ) {
         rope_of( suspension.data, Rope );
@@ -5057,6 +5117,45 @@ second_net( scene_chain const &Chain, std::size_t const Point ) {
     return Point < names.size() && std::ranges::find( Chain.data.second_net, names[ Point ] ) != Chain.data.second_net.end();
 }
 
+// lina w miejscu Position, gdy jej wysięgnik (numer Holder) stoi na liście obok (rozstawione odciągi, Jan 2026-12-22): na prostej od
+// niego do najbliższego punktu liny po tej samej stronie, za odciągami trzymanymi przez ten sam wysięgnik; false - nie stoi na liście
+// albo dalej nie ma punktu
+bool
+rope_beside_holder( scene_chain const &Chain, std::size_t const Position, std::size_t const Holder, double *Rope ) {
+    auto const &names { Chain.data.suspensions };
+    auto const &holding { Suspensions[ Holder ] };
+    auto const listed { std::ranges::find( names, holding.data.name ) };
+    if( listed == names.end() ) { return false; }
+    auto const step { listed - names.begin() > static_cast<std::ptrdiff_t>( Position ) ? -1 : 1 };
+    auto outer { static_cast<long>( Position ) + step };
+    while( outer >= 0 && outer < static_cast<long>( names.size() ) && rope_holder( Chain, static_cast<std::size_t>( outer ) ) == holding.data.name ) { outer += step; }
+    auto const point { outer + ( Chain.data.anchor_start.empty() ? 0 : 1 ) };
+    if( point < 0 || point >= static_cast<long>( chain_points( Chain ) ) ) { return false; }
+    std::array<double, 3> wire { 0.0, 0.0, 0.0 };
+    std::array<double, 3> far { 0.0, 0.0, 0.0 };
+    if( outer >= 0 && outer < static_cast<long>( names.size() ) ) {
+        // punkt liny jego wysięgnika wprost (nie przez raw_point: dwa takie słupy obok siebie pytałyby się nawzajem)
+        auto const index { suspension_named( Chain.file, rope_holder( Chain, static_cast<std::size_t>( outer ) ) ) };
+        if( index >= Suspensions.size() || false == Suspensions[ index ].data.has_at ) { return false; }
+        rope_of( Suspensions[ index ].data, far.data() );
+        std::ranges::copy( Suspensions[ index ].data.at, wire.begin() );
+    }
+    else {
+        bool anchored;
+        bool wireknown;
+        if( bool ropeknown; false == raw_point( Chain, static_cast<std::size_t>( point ), wire.data(), far.data(), anchored, wireknown, ropeknown ) ) { return false; }
+    }
+    early_messenger_point( Chain, static_cast<std::size_t>( point ), wire.data(), far.data() );
+    std::array<double, 3> near;
+    rope_of( holding.data, near.data() );
+    glm::dvec2 const way { far[ 0 ] - near[ 0 ], far[ 2 ] - near[ 2 ] };
+    auto const own { suspension_named( Chain.file, names[ Position ] ) };
+    auto const &at { Suspensions[ own ].data.at };
+    auto const t { std::clamp( glm::dot( glm::dvec2 { at[ 0 ] - near[ 0 ], at[ 2 ] - near[ 2 ] }, way ) / std::max( glm::dot( way, way ), 1e-9 ), 0.0, 1.0 ) };
+    for( std::size_t i = 0; i < 3; ++i ) { Rope[ i ] = near[ i ] + ( far[ i ] - near[ i ] ) * t; }
+    return true;
+}
+
 // lina nośna łańcucha w miejscu Position listy, gdy trzyma ją inny wysięgnik (messenger_from): punkt liny trzymającego,
 // przesunięty wzdłuż łańcucha do miejsca tego podwieszenia, na wysokości liny trzymającego (rozstawione wysięgi pomocnicze
 // 0167 i wysięgnik samej liny w osi słupa między nimi: lina idzie prosto przez siodło, linki obu wysięgów trafiają w nią).
@@ -5065,17 +5164,18 @@ bool
 held_rope( scene_chain const &Chain, std::size_t const Position, double *Rope ) {
     auto const &names { Chain.data.suspensions };
     if( Position >= names.size() ) { return false; }
-    auto const &holder { catenary::messenger_holder( Chain.data, names[ Position ] ) };
+    auto const &holder { rope_holder( Chain, Position ) };
     if( holder == names[ Position ] ) { return false; }
     auto const own { suspension_named( Chain.file, names[ Position ] ) };
     auto const other { suspension_named( Chain.file, holder ) };
     if( own >= Suspensions.size() || other >= Suspensions.size() || false == Suspensions[ other ].data.has_at ) { return false; }
     auto const &listed { Suspensions[ own ].data };
     auto const &holding { Suspensions[ other ].data };
+    if( rope_beside_holder( Chain, Position, other, Rope ) ) { return true; }
     rope_of( holding, Rope );
     // przesunięcie tylko, gdy ten sam wysięgnik trzyma linę także w sąsiednim punkcie listy (para wysięgów pomocniczych z
     // wysięgnikiem samej liny między nimi); sam jeden (rozstawione na konsoli) - lina łamie się w punkcie trzymającego
-    if( auto const sameholder = [ & ]( std::size_t const K ) { return K < names.size() && K != Position && catenary::messenger_holder( Chain.data, names[ K ] ) == holder; }; false == sameholder( Position + 1 ) && ( Position == 0 || false == sameholder( Position - 1 ) ) ) { return true; }
+    if( auto const sameholder = [ & ]( std::size_t const K ) { return K < names.size() && K != Position && rope_holder( Chain, K ) == holder; }; false == sameholder( Position + 1 ) && ( Position == 0 || false == sameholder( Position - 1 ) ) ) { return true; }
     // kierunek łańcucha w tym miejscu: od poprzedniego do następnego podwieszenia listy
     auto const at = [ & ]( std::size_t const K ) {
         auto const index { suspension_named( Chain.file, names[ K ] ) };

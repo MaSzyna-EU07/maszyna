@@ -288,7 +288,7 @@ std::vector<SpanCase> plainSpans() {
 		        points.messenger_start.y = 5.7;
 		        points.messenger_end.y = 5.75;
 	        }},
-	    {"too short", plainNet(), 0.5, {}, [](catenary::span_points &) { /* as they are */ }},
+	    {"too short", plainNet(), 0.04, {}, [](catenary::span_points &) { /* as they are */ }},
 	};
 }
 
@@ -515,7 +515,7 @@ std::string_view constexpr plainExpected{R"#(== one wire solved=true
   1 (35.62 5.7 39.34) (38.0125 5.7075 41.1625)
   1 (38.0125 5.7075 41.1625) (38.81 5.71 41.77)
   1 (38.81 5.71 41.77) (42 5.75 44.2)
-== too short solved=false span shorter than 1 m
+== too short solved=false span shorter than 5 cm
 )#"};
 
 std::string_view constexpr ropeExpected{R"#(== Y ropes solved=true

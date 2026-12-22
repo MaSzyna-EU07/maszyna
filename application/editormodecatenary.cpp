@@ -5301,7 +5301,85 @@ std::string free_spread_name(std::string const &Pole)
 	}
 	return name;
 }
+
+// a cantilever of the contact wires only: a pull-off or a spread steady arm, without a strut and a stay
+bool wires_only(catenary::suspension const &Data)
+{
+	auto const *catalog{catenary_scene_catalog()};
+	auto const *scheme{catalog != nullptr ? catalog->scheme(Data.card, Data.execution) : nullptr};
+	return scheme != nullptr && false == scheme->roles.contains("strut") && false == scheme->roles.contains("stay");
+}
 } // namespace
+
+std::vector<std::size_t> catenary_editor::catenary_pole_loose(std::size_t const Index, std::size_t &Chain) const
+{
+	auto const *own{catenary_scene_get(Index)};
+	if (own == nullptr || false == own->has_pole)
+		return {};
+	std::vector<std::size_t> loose;
+	Chain = catenary_chain_size();
+	for (auto const index : pole_sharers(Index))
+	{
+		auto const *data{catenary_scene_get(index)};
+		if (data == nullptr || data->name.empty() || catenary_scene_file_of(index) != catenary_scene_file_of(Index)
+		    || glm::dot(plan_of(wire_of(*data)) - plan_of(pole_of(*data)), plan_of(wire_of(*own)) - plan_of(pole_of(*own))) <= 0.0)
+			continue;
+		auto used{false};
+		for (std::size_t k = 0; k < catenary_chain_size(); ++k)
+		{
+			auto const *chain{catenary_chain_get(k)};
+			if (chain == nullptr || catenary_chain_file(k) != catenary_scene_file_of(index) || std::ranges::find(chain->suspensions, data->name) == chain->suspensions.end())
+				continue;
+			// the second network of a cantilever or a second chain there: which one isn't known
+			if (Chain != catenary_chain_size() && Chain != k)
+				return {};
+			used = true;
+			Chain = k;
+		}
+		if (false == used)
+			loose.push_back(index);
+	}
+	return Chain < catenary_chain_size() ? loose : std::vector<std::size_t>{};
+}
+
+bool catenary_editor::catenary_pole_into_chain(std::size_t const Index)
+{
+	auto &tool{m_catenary};
+	std::size_t chain{0};
+	auto const loose{catenary_pole_loose(Index, chain)};
+	if (loose.empty())
+		return false;
+	auto const members{catenary_chain_members(chain)};
+	auto const sharers{pole_sharers(Index)};
+	auto const onPole = [&sharers](std::size_t const Member) { return std::ranges::find(sharers, Member) != sharers.end(); };
+	auto const first{static_cast<std::size_t>(std::ranges::find_if(members, onPole) - members.begin())};
+	auto last{first};
+	while (last < members.size() && onPole(members[last]))
+		++last;
+	// the way of the chain past the pole: from the point before it to the one after it
+	auto const at = [](std::size_t const Member) {
+		auto const *data{catenary_scene_get(Member)};
+		return data != nullptr ? plan_of(wire_of(*data)) : glm::dvec2{0.0};
+	};
+	auto way{at(last < members.size() ? members[last] : members[last - 1]) - at(first > 0 ? members[first - 1] : members[first])};
+	if (first == 0 && last == members.size())
+		way = catenary_chain_way(chain, false).value_or(glm::dvec2{0.0});
+	if (glm::length(way) < 0.1)
+		return false;
+	std::vector<std::size_t> group{members.begin() + static_cast<std::ptrdiff_t>(first), members.begin() + static_cast<std::ptrdiff_t>(last)};
+	group.insert(group.end(), loose.begin(), loose.end());
+	std::ranges::stable_sort(group, [&at, &way](std::size_t const L, std::size_t const R) { return glm::dot(at(L), way) < glm::dot(at(R), way); });
+	auto changed{*catenary_chain_get(chain)};
+	auto const place{changed.suspensions.begin() + static_cast<std::ptrdiff_t>(first)};
+	changed.suspensions.erase(place, place + static_cast<std::ptrdiff_t>(last - first));
+	std::vector<std::string> names;
+	for (auto const member : group)
+		names.push_back(catenary_scene_get(member)->name);
+	changed.suspensions.insert(changed.suspensions.begin() + static_cast<std::ptrdiff_t>(first), names.begin(), names.end());
+	tool.undo.emplace_back(tool.group, true, chain, std::nullopt, *catenary_chain_get(chain), false);
+	catenary_chain_update(chain, changed);
+	return true;
+}
 
 void catenary_editor::catenary_spread_create(std::size_t const Index)
 {
@@ -5369,6 +5447,9 @@ void catenary_editor::catenary_spread_create(std::size_t const Index)
 	tool.spots[added] = spots[1];
 	tool.spots[added].data = second;
 	tool.undo.emplace_back(tool.group, false, added, std::nullopt, std::nullopt, false);
+	// a pair of pull-offs or steady arms holds the wires of one chain; whole cantilevers mostly hold two (a tension overlap)
+	if (wires_only(first))
+		catenary_pole_into_chain(added);
 	catenary_select(static_cast<int>(added));
 	tool.status = format(STR_C("Spread cantilevers %s on console %s: %s and %s, %.2f m apart; give each its chain, \"Messenger held by\" splits the messenger and the wires between them"),
 	                     name.c_str(), console->name.c_str(), first.name.c_str(), second.name.c_str(), console->console_x[0] - console->console_x[1]);
@@ -5414,6 +5495,8 @@ void catenary_editor::catenary_third_create(std::size_t const Index)
 	tool.spots[added] = spot;
 	tool.spots[added].data = data;
 	tool.undo.emplace_back(tool.group, false, added, std::nullopt, std::nullopt, false);
+	if (wires_only(sourcedata))
+		catenary_pole_into_chain(added);
 	catenary_select(static_cast<int>(added));
 	tool.status = format(STR_C("Cantilever %s in the axis of pole %s (card %d execution %d): set its card (a messenger only one: 1002-1015, 1290-1297), hang it in a chain, an umbrella to the other track can go on it too"),
 	                     data.name.c_str(), data.pole_type.c_str(), data.card, data.execution);
@@ -13297,6 +13380,17 @@ void catenary_editor::render_catenary_cantilever_ui()
 						catenary_select(static_cast<int>(index)); // the panel shows it from the next frame
 					ImGui::PopID();
 				}
+			}
+			// the ones in no chain into the chain the pole has (Jan 2026-12-22)
+			if (std::size_t chain{0}; false == catenary_pole_loose(selected, chain).empty())
+			{
+				if (ImGui::Button(STR_C("Into the chain of this pole")))
+				{
+					++tool.group;
+					if (catenary_pole_into_chain(selected))
+						tool.status = format(STR_C("The cantilevers of the pole are in chain %s"), catenary_chain_get(chain)->name.c_str());
+				}
+				item_tooltip("The cantilevers of this pole which are in no chain go into the one it has, in the order along the wires. Between pull-offs or steady arms a messenger only cantilever (1002-1015, 129x) holds the messenger and they hold the contact wires, by themselves");
 			}
 			// more of them
 			if (ImGui::Button(tool.umbrella_from >= 0 ? STR_C("Stop the umbrella") : STR_C("Umbrella: a cantilever to the other track")))

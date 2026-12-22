@@ -629,6 +629,11 @@ struct catenary_editor
 	int catenary_pair_group(bool Panel, bool &Record);
 	// a third cantilever on the pole of spread cantilevers, in the axis of the pole, to the same track (shared_pole)
 	void catenary_third_create(std::size_t Index);
+	// the cantilevers of the pole of Index on its side which are in no chain, and the chain (the only one) the others there are in;
+	// empty - none, or the pole has no chain or more than one there
+	std::vector<std::size_t> catenary_pole_loose(std::size_t Index, std::size_t &Chain) const;
+	// they go into that chain beside the ones of the pole, in the order along it; recorded into the current step of the undo
+	bool catenary_pole_into_chain(std::size_t Index);
 	// a cantilever nested inside this one on the same pole or drop (rare: one known pair, a drop at Wroclaw Brochow), to the same
 	// track, for another chain: its mounts between the mounts of this one (shared_pole)
 	void catenary_nested_create(std::size_t Index);
