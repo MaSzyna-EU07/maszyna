@@ -807,6 +807,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	struct nmt_grade_share; // what nmt_share_grades() does
 	struct area_sketch; // what draw_download_area() draws with
 	struct pending_sketch; // what draw_nmt_pending() draws with
+	struct infra_sketch; // what draw_infra_overlay() draws with
 	void nmt_auto_offset(double const lift, std::vector<double> &kept);
 	void nmt_auto_queue();
 	void nmt_auto_begin();

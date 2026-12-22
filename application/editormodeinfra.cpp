@@ -1917,82 +1917,111 @@ void editor_mode::render_infra_bound()
 	}
 }
 
+// what draw_infra_overlay() draws with
+struct editor_mode::infra_sketch
+{
+	infra_window const &state;
+	screen_projection const projection{};
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+	glm::dvec3 const camera{GfxRenderer->Camera_Position()};
+
+	void draw(infra::binding const &Binding, ImU32 const Colour, float const Size) const;
+	static glm::dvec3 object(infra_candidate const &Candidate);
+	void dashed(glm::dvec3 const &From, glm::dvec3 const &To, ImU32 const Colour) const;
+	void candidate_drawn(int const i) const;
+	void outline(TTrack const *Track, ImU32 const Colour, float const Width) const;
+	void hovered_drawn() const;
+};
+
+void editor_mode::infra_sketch::draw(infra::binding const &Binding, ImU32 const Colour, float const Size) const
+{
+	if (Binding.anchors.empty() || glm::distance(Binding.anchors.front().foot, camera) > 2000.0)
+		return;
+	std::vector<glm::dvec3> points;
+	std::optional<double> yaw;
+	if (false == alive(Binding) || false == object_points(Binding, points, yaw))
+		return;
+	for (std::size_t i = 0; i < points.size() && i < Binding.anchors.size(); ++i)
+	{
+		auto anchor{Binding.anchors[i]};
+		auto const foot{infra::frame_at(anchor.at).point};
+		projection.line(drawlist, foot, points[i], Colour, 1.5f);
+	}
+	ImVec2 screen;
+	if (projection.project(points.front(), screen))
+		drawlist->AddCircleFilled(screen, Size, Colour);
+}
+
+glm::dvec3 editor_mode::infra_sketch::object(infra_candidate const &Candidate)
+{
+	std::vector<glm::dvec3> points;
+	std::optional<double> yaw;
+	return object_points(Candidate.binding, points, yaw) ? points.front() : Candidate.binding.anchors.front().foot;
+}
+
+void editor_mode::infra_sketch::dashed(glm::dvec3 const &From, glm::dvec3 const &To, ImU32 const Colour) const
+{
+	auto const steps{std::clamp(static_cast<int>(glm::distance(From, To) / 0.5), 2, 40)};
+	for (int k = 0; k < steps; k += 2)
+		projection.line(drawlist, glm::mix(From, To, static_cast<double>(k) / steps), glm::mix(From, To, static_cast<double>(k + 1) / steps), Colour, 2.f);
+}
+
+void editor_mode::infra_sketch::candidate_drawn(int const i) const
+{
+	auto const &candidate{state.candidates[i]};
+	if (candidate.nearer != nullptr && alive(candidate.binding) && glm::distance(candidate.nearer_foot, camera) <= 2000.0)
+	{
+		auto const point{object(candidate)};
+		ImVec2 screen;
+		if (projection.project(point, screen))
+			drawlist->AddCircle(screen, i == state.hovered ? 13.f : 8.f, IM_COL32(255, 190, 70, 230), 16, 2.f);
+		if (i == state.hovered)
+			dashed(point, candidate.nearer_foot, IM_COL32(255, 190, 70, 230));
+	}
+	if (candidate.bound)
+		return;
+	draw(candidate.binding, colour(candidate.binding.group, candidate.chosen ? 255 : 110), i == state.hovered ? 9.f : (candidate.chosen ? 5.f : 3.f));
+}
+
+void editor_mode::infra_sketch::outline(TTrack const *Track, ImU32 const Colour, float const Width) const
+{
+	if (Track == nullptr || Track->m_editorremoved)
+		return;
+	for (auto const &path : Track->m_paths)
+	{
+		bezier const curve{path};
+		auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
+		auto previous{curve.point(0.0)};
+		for (int k = 1; k <= count; ++k)
+		{
+			auto const next{curve.point(static_cast<double>(k) / count)};
+			projection.line(drawlist, previous, next, Colour, Width);
+			previous = next;
+		}
+	}
+}
+
+// the paths of the candidate under the cursor: the one it's bound to and the one reading it
+void editor_mode::infra_sketch::hovered_drawn() const
+{
+	auto const &candidate{state.candidates[state.hovered]};
+	outline(candidate.binding.anchors.front().at.track, IM_COL32(255, 255, 255, 200), 3.f);
+	if (candidate.reader != candidate.binding.anchors.front().at.track)
+		outline(candidate.reader, IM_COL32(110, 215, 255, 220), 3.f);
+}
+
 void editor_mode::draw_infra_overlay() const
 {
 	auto const &state{m_infra};
 	if (false == state.open || false == state.show)
 		return;
 	Live.refresh();
-	screen_projection const projection;
-	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
-	auto const camera{GfxRenderer->Camera_Position()};
-	auto const draw = [&](infra::binding const &Binding, ImU32 const Colour, float const Size) {
-		if (Binding.anchors.empty() || glm::distance(Binding.anchors.front().foot, camera) > 2000.0)
-			return;
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		if (false == alive(Binding) || false == object_points(Binding, points, yaw))
-			return;
-		for (std::size_t i = 0; i < points.size() && i < Binding.anchors.size(); ++i)
-		{
-			auto anchor{Binding.anchors[i]};
-			auto const foot{infra::frame_at(anchor.at).point};
-			projection.line(drawlist, foot, points[i], Colour, 1.5f);
-		}
-		ImVec2 screen;
-		if (projection.project(points.front(), screen))
-			drawlist->AddCircleFilled(screen, Size, Colour);
-	};
+	infra_sketch const sketch{state};
 	for (auto const &binding : m_bindings)
 		if (false == binding.adopted)
-			draw(binding, binding.lost ? overlay_color::invalid : IM_COL32(90, 230, 110, 220), 3.5f);
-	auto const object = [&](infra_candidate const &Candidate) {
-		std::vector<glm::dvec3> points;
-		std::optional<double> yaw;
-		return object_points(Candidate.binding, points, yaw) ? points.front() : Candidate.binding.anchors.front().foot;
-	};
-	auto const dashed = [&](glm::dvec3 const &From, glm::dvec3 const &To, ImU32 const Colour) {
-		auto const steps{std::clamp(static_cast<int>(glm::distance(From, To) / 0.5), 2, 40)};
-		for (int k = 0; k < steps; k += 2)
-			projection.line(drawlist, glm::mix(From, To, static_cast<double>(k) / steps), glm::mix(From, To, static_cast<double>(k + 1) / steps), Colour, 2.f);
-	};
+			sketch.draw(binding, binding.lost ? overlay_color::invalid : IM_COL32(90, 230, 110, 220), 3.5f);
 	for (int i = 0; i < static_cast<int>(state.candidates.size()); ++i)
-	{
-		auto const &candidate{state.candidates[i]};
-		if (candidate.nearer != nullptr && alive(candidate.binding) && glm::distance(candidate.nearer_foot, camera) <= 2000.0)
-		{
-			auto const point{object(candidate)};
-			ImVec2 screen;
-			if (projection.project(point, screen))
-				drawlist->AddCircle(screen, i == state.hovered ? 13.f : 8.f, IM_COL32(255, 190, 70, 230), 16, 2.f);
-			if (i == state.hovered)
-				dashed(point, candidate.nearer_foot, IM_COL32(255, 190, 70, 230));
-		}
-		if (candidate.bound)
-			continue;
-		draw(candidate.binding, colour(candidate.binding.group, candidate.chosen ? 255 : 110), i == state.hovered ? 9.f : (candidate.chosen ? 5.f : 3.f));
-	}
+		sketch.candidate_drawn(i);
 	if (state.hovered >= 0 && state.hovered < static_cast<int>(state.candidates.size()))
-	{
-		auto const &candidate{state.candidates[state.hovered]};
-		auto const outline = [&](TTrack const *Track, ImU32 const Colour, float const Width) {
-			if (Track == nullptr || Track->m_editorremoved)
-				return;
-			for (auto const &path : Track->m_paths)
-			{
-				bezier const curve{path};
-				auto const count{std::clamp(static_cast<int>(curve.plan_length() / 3.0), 6, 64)};
-				auto previous{curve.point(0.0)};
-				for (int k = 1; k <= count; ++k)
-				{
-					auto const next{curve.point(static_cast<double>(k) / count)};
-					projection.line(drawlist, previous, next, Colour, Width);
-					previous = next;
-				}
-			}
-		};
-		outline(candidate.binding.anchors.front().at.track, IM_COL32(255, 255, 255, 200), 3.f);
-		if (candidate.reader != candidate.binding.anchors.front().at.track)
-			outline(candidate.reader, IM_COL32(110, 215, 255, 220), 3.f);
-	}
+		sketch.hovered_drawn();
 }
