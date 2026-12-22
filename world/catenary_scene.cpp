@@ -1392,10 +1392,12 @@ tie_steady( catenary::cantilever_result &Result ) {
     loop( path, glm::dvec3 { start.x, lift.foot.x, lift.foot.y } - axis * kTiedWrapAside, axis, beside, wrap, -0.02 );
     // koniec zwisa pionowo (Jan 2026-12-06: kutasika nie było widać)
     path.push_back( path.back() + glm::dvec3 { 0.0, 0.0, -std::max( kTiedTail, length - glm::length( tied - start ) - 3.0 * std::numbers::pi * wrap ) } );
+    // kopia: dokładanie części przenosi wektor, wskaźnik na linkę przestaje wtedy być ważny
+    auto slack { *line };
+    slack.role = "cord_slack";
     for( std::size_t k = 1; k < path.size(); ++k ) {
         if( glm::length( path[ k ] - path[ k - 1 ] ) < 1e-4 ) { continue; }
-        auto loose { *line };
-        loose.role = "cord_slack";
+        auto loose { slack };
         stretch_between( loose, path[ k - 1 ], path[ k ], cordpart->length );
         Result.parts.push_back( loose );
     }
@@ -2474,7 +2476,7 @@ standing_pole( catenary::cantilever_result const &Result ) {
 // słupa (tył regulowany po drugiej stronie, jak 6130-00), linka 9812-6 (4 m) łukiem do liny nośnej. Układ jak w mocowaniach: zero na
 // płaszczyźnie przylegania, słup w +Y; słup przechylony - odgromnik z nim (obrót części słupa)
 struct arrester_frame {
-    catenary::cantilever_placement const *standing;
+    catenary::cantilever_placement standing;    // kopia: odgromnik dokłada części do tego samego wektora
     catenary::earthing_arm const *arm;
     bool away;              // na drugiej stronie słupa
     double height;
@@ -2486,7 +2488,7 @@ struct arrester_frame {
 // punkt w układzie słupa (zero w osi na wysokości główki szyny, -Y do toru) do układu wysięgnika
 catenary::cantilever_placement
 arrester_local( arrester_frame const &Frame, double const X, double const Y, double const Z ) {
-    auto const &standing { *Frame.standing };
+    auto const &standing { Frame.standing };
     catenary::cantilever_placement placement;
     std::ranges::copy( standing.rotation, placement.rotation.begin() );
     // na drugiej stronie słupa: X i Y modelu odwrócone (obrót o 180° wokół osi słupa), punkty też
@@ -2581,7 +2583,7 @@ job_arrester( cantilever_job &Job, cantilever_drawing &Drawing ) {
     auto const *pole { entry_pole( Job.catalog, data.pole_type, pole_owner( Job.suspension ).pole_lift, liftedpole ) };
     auto const *arm { pole != nullptr && false == pole->arrester.empty() ? Job.catalog.arrester( pole->arrester ) : nullptr };
     auto const *standing { standing_pole( Job.result ) };
-    if( auto const problem { arrester_problem( data, pole, arm, standing ) }; false == problem.empty() ) {
+    if( auto const problem { arrester_problem( data, pole, arm, standing ) }; standing == nullptr || false == problem.empty() ) {
         note_once( problem );
         return;
     }
@@ -2593,7 +2595,7 @@ job_arrester( cantilever_job &Job, cantilever_drawing &Drawing ) {
         return;
     }
     auto const angle { arm->turn * std::numbers::pi / 180.0 };
-    put_arrester( Job, Drawing, { standing, arm, data.arrester_away, height, -0.5 * depth, std::sin( angle ), std::cos( angle ) }, mount, depth, pole->arrester_earth && data.arrester_earth );
+    put_arrester( Job, Drawing, { *standing, arm, data.arrester_away, height, -0.5 * depth, std::sin( angle ), std::cos( angle ) }, mount, depth, pole->arrester_earth && data.arrester_earth );
 }
 
 // odciągi słupa do ziemi (Jan 2026-12-01): przy wpisie, który stawia słup; bryły jak linki (rysuje je przęsło łańcucha)

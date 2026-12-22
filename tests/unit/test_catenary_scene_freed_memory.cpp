@@ -98,7 +98,7 @@ double sineOf(double const degrees) {
 
 } // namespace
 
-TEST_CASE("catenary scene: the slack of the cord of a tied up steady arm, with the parts moved in the memory" * doctest::should_fail()) {
+TEST_CASE("catenary scene: the slack of the cord of a tied up steady arm, with the parts moved in the memory") {
 	auto const scene{sceneOf("node 1000 0 t0 suspension scheme 1115 1 at 30 5.5 10 rope 30 7.2 10 pole 1701-01 33.1 0 10 dismantled construction endsuspension\n")};
 	CAPTURE(scene);
 	// the cord itself, a turn and a half round the tube in 12 pieces with one to it, and the end hanging down
@@ -108,7 +108,7 @@ TEST_CASE("catenary scene: the slack of the cord of a tied up steady arm, with t
 	CHECK(largestIn(scene) < 2000.0);
 }
 
-TEST_CASE("catenary scene: the back and the leads of a lightning arrester, with the parts moved in the memory" * doctest::should_fail()) {
+TEST_CASE("catenary scene: the back and the leads of a lightning arrester, with the parts moved in the memory") {
 	auto const scene{sceneOf("node 1000 0 t0 suspension scheme 1115 1 at 30 5.5 10 rope 30 7.2 10 pole 1701-01 33.1 0 10 arrester 0 arrester_earth_at 0.3 endsuspension\n"
 		"node 1000 0 t1 suspension scheme 1115 1 at 30 5.5 60 rope 30 7.2 60 pole 1701-01 33.1 0 60 arrester 0 endsuspension\n"
 		"node 1000 0 c chain power zas1 voltage 3000 current 2500 resistivity 0.01 material cu thickness 3 state 0 type YC120-2C suspensions t0 t1 endchain\n")};
