@@ -3823,6 +3823,21 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void render_preset_buttons(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width);
 	void render_preset_name(editor_track_preset const *&selected);
 	void render_preset_changes(std::vector<TTrack *> const &Tracks, editor_track_preset const *selected, float const width);
+	void gather_track_values(std::vector<TTrack *> const &Tracks, std::size_t const signature);
+	void update_track_notes(std::size_t const signature);
+	void property_row_help(std::vector<TTrack *> const &Tracks, std::size_t const Index) const;
+	void render_property_label(std::vector<TTrack *> const &Tracks, std::size_t const Index) const;
+	void render_property_text(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_slider(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_choice(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_check(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	void render_property_texture(std::vector<TTrack *> const &Tracks, std::size_t const Index);
+	bool any_property_in(int const Part, bool const More) const;
+	void render_property_notes(std::size_t const i) const;
+	void render_property_row(std::vector<TTrack *> const &Tracks, std::size_t const i);
+	void render_property_rows(std::vector<TTrack *> const &Tracks, int const Part, bool const More);
+	void render_more_properties(std::vector<TTrack *> const &Tracks, char const *Id, int const Part);
+	void render_look_properties(std::vector<TTrack *> const &Tracks);
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file
