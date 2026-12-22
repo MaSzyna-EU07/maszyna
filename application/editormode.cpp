@@ -8624,10 +8624,10 @@ void editor_mode::render_include_gizmo(glm::mat4 const &View, glm::mat4 const &P
     auto const &offset = scene::Layers.instance(m_instance).context.offset;
     auto const relativepos = glm::vec3(offset + glm::dvec3{axes.location[0], axes.location[1], axes.location[2]} - Camerapos);
     float const translation[3] = {relativepos.x, relativepos.y, relativepos.z};
-    float const rotationangles[3] = {static_cast<float>(axes.angles[0]), static_cast<float>(axes.angles[1]), static_cast<float>(axes.angles[2])};
+    std::array<float, 3> const rotationangles{static_cast<float>(axes.angles[0]), static_cast<float>(axes.angles[1]), static_cast<float>(axes.angles[2])};
     float const scale[3] = {1.0f, 1.0f, 1.0f};
     glm::mat4 matrix(1.0f);
-    ImGuizmo::RecomposeMatrixFromComponents(translation, rotationangles, scale, glm::value_ptr(matrix));
+    ImGuizmo::RecomposeMatrixFromComponents(translation, rotationangles.data(), scale, glm::value_ptr(matrix));
 
     // moving along the axes of the include would need all three of them
     ImGuizmo::MODE const mode = (m_gizmo_local && (false == translating || axes.positions == 3)) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
