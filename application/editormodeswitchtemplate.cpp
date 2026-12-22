@@ -417,6 +417,100 @@ bool editor_mode::change_slip_template(TTrack &Part, int const Index)
 	return true;
 }
 
+namespace
+{
+
+// the paths with no cant of their own take the one the double switch had
+void keep_double_cant(std::vector<segment_data> const &before, std::vector<segment_data> &paths)
+{
+	for (std::size_t i = 0; i < paths.size(); ++i)
+		if (paths[i].rolls[0] == 0.f && paths[i].rolls[1] == 0.f)
+			paths[i].rolls = before[i < 4 ? i & ~std::size_t{1} : 4].rolls;
+}
+
+// the paths with no cant of their own take the one the switch had
+void keep_switch_cant(TTrack const &first, std::vector<segment_data> &paths)
+{
+	for (int i = 0; i < 2; ++i)
+		if (paths[i].rolls[0] == 0.f && paths[i].rolls[1] == 0.f)
+			paths[i].rolls = first.m_paths[i].rolls;
+}
+
+// the blades and the frog of a template of the catalogue, as a switch laid of it has them
+void give_template_parts(TTrack &first, TTrack *second, editor_track::switch_template const &Shape)
+{
+	for (auto *track : {&first, second})
+	{
+		auto *extension{track != nullptr ? track->SwitchExtension.get() : nullptr};
+		if (extension == nullptr || (extension->m_movablenose == Shape.movable && extension->m_bladeheel == Shape.heel && extension->m_bladethrow == Shape.bladethrow))
+			continue;
+		extension->m_movablenose = Shape.movable;
+		extension->m_bladeheel = Shape.heel;
+		extension->m_bladethrow = Shape.bladethrow;
+		editor_track::commit_parameters(*track);
+	}
+}
+
+} // namespace
+
+// along the straight: the start and the direction of the switch kept
+bool editor_mode::apply_template_straight(TTrack &first, std::optional<double_switch> const &set, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes)
+{
+	auto const &main{first.m_paths[0]};
+	auto const &diverging{first.m_paths[1]};
+	auto const origin{main.points[segment_data::point::start]};
+	auto const chord{plan_of(main.points[segment_data::point::end] - origin)};
+	auto const length{glm::length(chord)};
+	if (length < 1e-3)
+		return false;
+	glm::dvec2 const axis{chord / length};
+	glm::dvec2 const normal{-axis.y, axis.x};
+	auto const side{(glm::dot(plan_of(diverging.points[segment_data::point::end] - origin), normal) > 0.0) != Flip ? 1 : -1};
+	auto paths{editor_track::place_switch(Shape, origin, axis, side, (main.points[segment_data::point::end].y - origin.y) / length)};
+	if (set.has_value())
+	{
+		if (paths.size() < 5)
+			return false;
+		auto const before{double_paths(*set)};
+		keep_double_cant(before, paths);
+		if (false == move_double_paths(*set, paths, Notes))
+			return false;
+	}
+	else
+	{
+		if (paths.size() < 2)
+			return false;
+		keep_switch_cant(first, paths);
+		if (false == move_switch_paths(first, paths, Notes))
+			return false;
+	}
+	return true;
+}
+
+// bent into a curve: bent into it again, the start kept where it is along the curve
+bool editor_mode::apply_template_bent(TTrack &first, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes)
+{
+	auto const &diverging{first.m_paths[1]};
+	std::vector<curve_sample> frame;
+	std::array<TTrack *, 2> sides;
+	double station{0.0};
+	if (false == bent_switch_frame(first, frame, sides, station))
+	{
+		Notes = STR_C("A switch bent into a curve takes another template where plain tracks go on from both ends of its main track");
+		return false;
+	}
+	auto const reach{std::abs(Shape.local[0].points[segment_data::point::end].z)};
+	if (auto const over{station + reach - frame.back().station}; over > 1e-3)
+	{
+		Notes = format(STR_C("The template is %.2f m longer than the curve the switch lies in gives it, past the track beyond the switch"), over);
+		return false;
+	}
+	auto const end{diverging.points[segment_data::point::end]};
+	auto const at{sample_at(frame, nearest_station(frame, end))};
+	auto const side{(glm::dot(plan_of(end) - plan_of(at.position), glm::dvec2{-at.tangent.y, at.tangent.x}) > 0.0) != Flip ? 1 : -1};
+	return lay_bent_switch(first, frame, sides, curved_switch_paths(Shape, frame, station, 1, side), Notes);
+}
+
 bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes)
 {
 	Notes.clear();
@@ -425,76 +519,18 @@ bool editor_mode::apply_switch_template(TTrack &Switch, editor_track::switch_tem
 	if (first.m_paths.size() < 2 || Shape.twofold() != set.has_value())
 		return false;
 	auto const &main{first.m_paths[0]};
-	auto const &diverging{first.m_paths[1]};
 	if (set.has_value() || false == has_controls(main))
 	{
-		// along the straight: the start and the direction of the switch kept
-		auto const origin{main.points[segment_data::point::start]};
-		auto const chord{plan_of(main.points[segment_data::point::end] - origin)};
-		auto const length{glm::length(chord)};
-		if (length < 1e-3)
+		if (false == apply_template_straight(first, set, Shape, Flip, Notes))
 			return false;
-		glm::dvec2 const axis{chord / length};
-		glm::dvec2 const normal{-axis.y, axis.x};
-		auto const side{(glm::dot(plan_of(diverging.points[segment_data::point::end] - origin), normal) > 0.0) != Flip ? 1 : -1};
-		auto paths{editor_track::place_switch(Shape, origin, axis, side, (main.points[segment_data::point::end].y - origin.y) / length)};
-		if (set.has_value())
-		{
-			if (paths.size() < 5)
-				return false;
-			auto const before{double_paths(*set)};
-			for (std::size_t i = 0; i < paths.size(); ++i)
-				if (paths[i].rolls[0] == 0.f && paths[i].rolls[1] == 0.f)
-					paths[i].rolls = before[i < 4 ? i & ~std::size_t{1} : 4].rolls;
-			if (false == move_double_paths(*set, paths, Notes))
-				return false;
-		}
-		else
-		{
-			if (paths.size() < 2)
-				return false;
-			for (int i = 0; i < 2; ++i)
-				if (paths[i].rolls[0] == 0.f && paths[i].rolls[1] == 0.f)
-					paths[i].rolls = first.m_paths[i].rolls;
-			if (false == move_switch_paths(first, paths, Notes))
-				return false;
-		}
 	}
 	else
 	{
-		// bent into a curve: bent into it again, the start kept where it is along the curve
-		std::vector<curve_sample> frame;
-		std::array<TTrack *, 2> sides;
-		double station{0.0};
-		if (false == bent_switch_frame(first, frame, sides, station))
-		{
-			Notes = STR_C("A switch bent into a curve takes another template where plain tracks go on from both ends of its main track");
-			return false;
-		}
-		auto const reach{std::abs(Shape.local[0].points[segment_data::point::end].z)};
-		if (auto const over{station + reach - frame.back().station}; over > 1e-3)
-		{
-			Notes = format(STR_C("The template is %.2f m longer than the curve the switch lies in gives it, past the track beyond the switch"), over);
-			return false;
-		}
-		auto const end{diverging.points[segment_data::point::end]};
-		auto const at{sample_at(frame, nearest_station(frame, end))};
-		auto const side{(glm::dot(plan_of(end) - plan_of(at.position), glm::dvec2{-at.tangent.y, at.tangent.x}) > 0.0) != Flip ? 1 : -1};
-		if (false == lay_bent_switch(first, frame, sides, curved_switch_paths(Shape, frame, station, 1, side), Notes))
+		if (false == apply_template_bent(first, Shape, Flip, Notes))
 			return false;
 	}
-	// the blades and the frog of a template of the catalogue, as a switch laid of it has them
 	if (Shape.source == nullptr)
-		for (auto *track : {&first, set.has_value() ? set->second : nullptr})
-		{
-			auto *extension{track != nullptr ? track->SwitchExtension.get() : nullptr};
-			if (extension == nullptr || (extension->m_movablenose == Shape.movable && extension->m_bladeheel == Shape.heel && extension->m_bladethrow == Shape.bladethrow))
-				continue;
-			extension->m_movablenose = Shape.movable;
-			extension->m_bladeheel = Shape.heel;
-			extension->m_bladethrow = Shape.bladethrow;
-			editor_track::commit_parameters(*track);
-		}
+		give_template_parts(first, set.has_value() ? set->second : nullptr, Shape);
 	if (set.has_value())
 		record_double(*set->first, *set->second, Shape);
 	else
