@@ -5180,45 +5180,45 @@ namespace
     void render_wms_row(int const i, std::vector<editorSettings::wms_layer> &stored, wms_list_change &Change)
     {
         auto &[moved, removed, save]{Change};
-    auto &entry{stored[static_cast<std::size_t>(i)]};
-    ImGui::PushID(i + 1);
-    save |= ImGui::Checkbox("##visible", &entry.visible);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("%s", STR_C("Show or hide the layer"));
-    ImGui::SameLine();
-    if (ImGui::TreeNode("##wms", "%s", entry.title.empty() ? entry.layers.c_str() : entry.title.c_str()))
-    {
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("%s", entry.url.c_str());
-        ImGui::TextDisabled(STR_C("Layers: %s"), entry.layers.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::SetNextItemWidth(160.0f);
-        ImGui::SliderFloat(STR_C("Opacity"), &entry.opacity, 0.0f, 1.0f, "%.2f");
-        save |= ImGui::IsItemDeactivatedAfterEdit();
-        if (false == entry.terms.empty())
+        auto &entry{stored[static_cast<std::size_t>(i)]};
+        ImGui::PushID(i + 1);
+        save |= ImGui::Checkbox("##visible", &entry.visible);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s", STR_C("Show or hide the layer"));
+        ImGui::SameLine();
+        if (ImGui::TreeNode("##wms", "%s", entry.title.empty() ? entry.layers.c_str() : entry.title.c_str()))
         {
-            ImGui::TextUnformatted(STR_C("Terms of the service:"));
             ImGui::PushTextWrapPos(0.0f);
-            ImGui::TextDisabled("%s", entry.terms.c_str());
+            ImGui::TextDisabled("%s", entry.url.c_str());
+            ImGui::TextDisabled(STR_C("Layers: %s"), entry.layers.c_str());
             ImGui::PopTextWrapPos();
+            ImGui::SetNextItemWidth(160.0f);
+            ImGui::SliderFloat(STR_C("Opacity"), &entry.opacity, 0.0f, 1.0f, "%.2f");
+            save |= ImGui::IsItemDeactivatedAfterEdit();
+            if (false == entry.terms.empty())
+            {
+                ImGui::TextUnformatted(STR_C("Terms of the service:"));
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextDisabled("%s", entry.terms.c_str());
+                ImGui::PopTextWrapPos();
+            }
+            if (i > 0)
+            {
+                if (ImGui::SmallButton(STR_C("Up")))
+                    moved = i - 1;
+                ImGui::SameLine();
+            }
+            if (i + 1 < static_cast<int>(stored.size()))
+            {
+                if (ImGui::SmallButton(STR_C("Down")))
+                    moved = i;
+                ImGui::SameLine();
+            }
+            if (ImGui::SmallButton(STR_C("Remove")))
+                removed = i;
+            ImGui::TreePop();
         }
-        if (i > 0)
-        {
-            if (ImGui::SmallButton(STR_C("Up")))
-                moved = i - 1;
-            ImGui::SameLine();
-        }
-        if (i + 1 < static_cast<int>(stored.size()))
-        {
-            if (ImGui::SmallButton(STR_C("Down")))
-                moved = i;
-            ImGui::SameLine();
-        }
-        if (ImGui::SmallButton(STR_C("Remove")))
-            removed = i;
-        ImGui::TreePop();
-    }
-    ImGui::PopID();
+        ImGui::PopID();
     }
 } // namespace
 
