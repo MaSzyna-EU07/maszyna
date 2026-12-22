@@ -976,11 +976,15 @@ TEST_CASE("driver hints: what every hint does, takes back and waits for") {
 	}
 	auto const expected{readLines(path)};
 	CHECK(lines.size() == expected.size());
+	auto const compared{std::min(lines.size(), expected.size())};
 	auto differences{0};
-	for (std::size_t index{0}; index < std::min(lines.size(), expected.size()) && differences < 20; ++index) {
+	for (std::size_t index{0}; index < compared; ++index) {
 		if (lines[index] != expected[index]) {
 			++differences;
 			FAIL_CHECK("line " << index + 1 << "\n  is  " << lines[index] << "\n  was " << expected[index]);
+		}
+		if (differences == 20) {
+			break;
 		}
 	}
 }
