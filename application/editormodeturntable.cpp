@@ -1341,122 +1341,131 @@ void editor_mode::draw_turntable_overlay() const
 		overlay.draw_placing();
 }
 
-bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
+namespace
+{
+
+// name of the file of the turntable controls of the scenery being edited; empty if it isn't known
+std::string controls_name()
 {
 	if (scene::Layers.empty())
-		return false;
+		return {};
 	std::string root{scene::Layers.layer(scene::layer_handle{1}).name};
 	if (auto const slash{root.find_last_of("/\\")}; slash != std::string::npos)
 		root.erase(0, slash + 1);
 	if (auto const dot{root.rfind('.')}; dot != std::string::npos)
 		root.erase(dot);
 	if (root.empty())
-		return false;
-	auto const file{root + "_obrotnice.scm"};
-	std::ostringstream text;
-	auto tables{0};
-	std::vector<glm::dvec3> centres;
-	for (auto const *table : simulation::Paths.sequence())
-		if (table != nullptr && table->eType == tt_Table && false == table->m_editorremoved && false == table->m_paths.empty() && false == table->name().empty())
-			centres.push_back(centre_of(*table));
-	for (auto const *table : simulation::Paths.sequence())
+		return {};
+	return root + "_obrotnice.scm";
+}
+
+// true if the track is a turntable which can be turned with a key
+bool controllable(TTrack const *Table)
+{
+	return Table != nullptr && Table->eType == tt_Table && false == Table->m_editorremoved && false == Table->m_paths.empty() && false == Table->name().empty();
+}
+
+// the text of the template of a turntable with the name of its track put in, in small letters and with spaces for all the blanks.
+// Track: the number of the parameter with the name
+std::string template_text(std::string const &File, int const Track, std::string const &Name)
+{
+	std::ifstream input{Global.asCurrentSceneryPath + File, std::ios_base::binary};
+	std::string events;
+	events.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
+	events = ToLower(events);
+	std::ranges::replace_if(events, [](char const Character) { return Character == '\t' || Character == '\r' || Character == '\n'; }, ' ');
+	auto const parameter{std::format("(p{})", Track)};
+	for (auto at{events.find(parameter)}; at != std::string::npos; at = events.find(parameter, at + Name.size()))
+		events.replace(at, parameter.size(), Name);
+	return events;
+}
+
+// the positions of a turntable set by the angles its include gives, each angle once. First: the index of the first of the Count angles
+std::vector<int> set_positions(std::vector<std::string> const &Values, int const First, int const Count)
+{
+	std::vector<int> slots;
+	std::vector<double> seen;
+	for (int i = 0; i < Count && First + i < static_cast<int>(Values.size()); ++i)
+		if (double angle; numeric(Values[First + i], angle) && std::ranges::none_of(seen, [&](double const Other) { return std::abs(circular(Other - angle)) < 0.01; }))
+		{
+			seen.push_back(angle);
+			slots.push_back(i + 1);
+		}
+	return slots;
+}
+
+// the positions of a turntable which have an event. Slots: those it can have, all there may be with none given; Events: the text of its template
+std::vector<int> turned_positions(std::string const &Name, std::vector<int> Slots, std::string const &Events)
+{
+	if (Slots.empty())
+		for (int position = 1; position <= 64; ++position)
+			Slots.push_back(position);
+	std::vector<int> positions;
+	for (auto const position : Slots)
 	{
-		if (table == nullptr || table->eType != tt_Table || table->m_editorremoved || table->m_paths.empty() || table->name().empty())
-			continue;
-		auto const &name{table->name()};
-		std::vector<int> slots;
-		std::string events;
-		scan_turntables();
-		for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count() && slots.empty(); ++handle)
-		{
-			if (false == scene::Layers.tracked(handle))
-				continue;
-			auto const &included{scene::Layers.instance(handle)};
-			if (included.removed || included.dead || included.file == nullptr)
-				continue;
-			auto const kind{std::ranges::find_if(m_turntable.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
-			if (kind == m_turntable.templates.end() || kind->angles == 0)
-				continue;
-			std::string target;
-			std::vector<std::string> values;
-			if (false == editor_includes::parse_directive(scene::Layers.directive(handle), target, values) || kind->track > static_cast<int>(values.size()) || ToLower(values[kind->track - 1]) != name)
-				continue;
-			{
-				std::ifstream input{Global.asCurrentSceneryPath + kind->file, std::ios_base::binary};
-				events.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-				events = ToLower(events);
-				std::replace_if(events.begin(), events.end(), [](char const Character) { return Character == '\t' || Character == '\r' || Character == '\n'; }, ' ');
-				auto const parameter{std::format("(p{})", kind->track)};
-				for (auto at{events.find(parameter)}; at != std::string::npos; at = events.find(parameter, at + name.size()))
-					events.replace(at, parameter.size(), name);
-			}
-			std::vector<double> seen;
-			for (int i = 0; i < kind->positions && kind->angles - 1 + i < static_cast<int>(values.size()); ++i)
-				if (double angle; numeric(values[kind->angles - 1 + i], angle) && std::none_of(seen.begin(), seen.end(), [&](double const Other) { return std::abs(circular(Other - angle)) < 0.01; }))
-				{
-					seen.push_back(angle);
-					slots.push_back(i + 1);
-				}
-		}
-		if (slots.empty())
-			for (int position = 1; position <= 64; ++position)
-				slots.push_back(position);
-		std::vector<int> positions;
-		for (auto const position : slots)
-		{
-			// the events of a turntable placed in this session get loaded only with the scenery loaded again
-			auto const event{std::format("{}_tor{}", name, position)};
-			if (events.find(" " + event + " ") != std::string::npos || simulation::Events.FindEvent(event) != nullptr)
-				positions.push_back(position);
-		}
-		if (positions.size() < 2)
-			continue;
-		++tables;
-		auto const count{positions.size()};
-		auto const centre{centre_of(*table)};
-		auto const at{format("%.3f %.3f %.3f", centre.x, centre.y, centre.z)};
-		text << "node -1 0 " << name << "_keylock memcell " << at << " none 0 0 none endmemcell\r\n";
-		text << "event " << name << "_lock updatevalues 0 " << name << "_keylock * 1 * endevent\r\n";
-		text << "event " << name << "_unlock updatevalues 1.5 " << name << "_keylock * 0 * endevent\r\n";
-		for (auto const forward : {true, false})
-		{
-			auto const step{std::string{forward ? "_next" : "_prev"}};
-			text << "event " << name << step << " multiple 0 " << name << "_keylock " << name << "_lock " << name << "_unlock " << name << step << '0';
-			for (auto const position : positions)
-				text << ' ' << name << step << position;
-			text << " condition memcompare * 0 * endevent\r\n";
-			// the turntable starts with no position set, the first step takes it to the first one
-			text << "event " << name << step << "0 multiple 0 " << name << ' ' << name << "_tor" << positions.front() << " condition memcompare * 0 * endevent\r\n";
-			for (std::size_t i = 0; i < count; ++i)
-			{
-				auto const target{positions[forward ? (i + 1) % count : (i + count - 1) % count]};
-				text << "event " << name << step << positions[i] << " multiple 0 " << name << ' ' << name << "_tor" << target << " condition memcompare * " << positions[i] << " * endevent\r\n";
-			}
-		}
-		auto reach{150.0};
-		for (auto const &other : centres)
-			if (auto const distance{glm::distance(other, centre)}; distance > 0.5)
-				reach = std::min(reach, distance * 0.5);
-		text << "node -1 0 " << name << "_key eventlauncher " << at << ' ' << format("%.1f", reach) << " t 0 " << name << "_next " << name << "_prev end\r\n";
+		// the events of a turntable placed in this session get loaded only with the scenery loaded again
+		auto const event{std::format("{}_tor{}", Name, position)};
+		if (Events.find(" " + event + " ") != std::string::npos || simulation::Events.FindEvent(event) != nullptr)
+			positions.push_back(position);
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
-	std::error_code error;
-	auto const exists{std::filesystem::exists(path, error)};
-	if (tables == 0 && false == exists)
-		return false;
-	auto const content{std::string{kControlsHeader} + "\r\n" + text.str()};
+	return positions;
+}
+
+// writes the events which turn a turntable to its next position, or to the previous one
+void write_steps(std::ostringstream &Text, std::string const &Name, std::vector<int> const &Positions, bool const Forward)
+{
+	auto const count{Positions.size()};
+	auto const step{std::string{Forward ? "_next" : "_prev"}};
+	Text << "event " << Name << step << " multiple 0 " << Name << "_keylock " << Name << "_lock " << Name << "_unlock " << Name << step << '0';
+	for (auto const position : Positions)
+		Text << ' ' << Name << step << position;
+	Text << " condition memcompare * 0 * endevent\r\n";
+	// the turntable starts with no position set, the first step takes it to the first one
+	Text << "event " << Name << step << "0 multiple 0 " << Name << ' ' << Name << "_tor" << Positions.front() << " condition memcompare * 0 * endevent\r\n";
+	for (std::size_t i = 0; i < count; ++i)
+	{
+		auto const target{Positions[Forward ? (i + 1) % count : (i + count - 1) % count]};
+		Text << "event " << Name << step << Positions[i] << " multiple 0 " << Name << ' ' << Name << "_tor" << target << " condition memcompare * " << Positions[i] << " * endevent\r\n";
+	}
+}
+
+// writes the controls of a turntable. Centres: of all the turntables
+void write_controls(std::ostringstream &Text, TTrack const &Table, std::vector<int> const &Positions, std::vector<glm::dvec3> const &Centres)
+{
+	auto const &name{Table.name()};
+	auto const centre{centre_of(Table)};
+	auto const at{format("%.3f %.3f %.3f", centre.x, centre.y, centre.z)};
+	Text << "node -1 0 " << name << "_keylock memcell " << at << " none 0 0 none endmemcell\r\n";
+	Text << "event " << name << "_lock updatevalues 0 " << name << "_keylock * 1 * endevent\r\n";
+	Text << "event " << name << "_unlock updatevalues 1.5 " << name << "_keylock * 0 * endevent\r\n";
+	for (auto const forward : {true, false})
+		write_steps(Text, name, Positions, forward);
+	auto reach{150.0};
+	for (auto const &other : Centres)
+		if (auto const distance{glm::distance(other, centre)}; distance > 0.5)
+			reach = std::min(reach, distance * 0.5);
+	Text << "node -1 0 " << name << "_key eventlauncher " << at << ' ' << format("%.1f", reach) << " t 0 " << name << "_next " << name << "_prev end\r\n";
+}
+
+// writes the file unless it holds the content already
+void store_controls(std::string const &Path, std::string const &Content)
+{
 	std::string current;
 	{
-		std::ifstream input{path, std::ios_base::binary};
+		std::ifstream input{Path, std::ios_base::binary};
 		current.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
 	}
-	if (current != content)
+	if (current != Content)
 	{
-		std::ofstream output{path, std::ios_base::binary | std::ios_base::trunc};
-		output << content;
+		std::ofstream output{Path, std::ios_base::binary | std::ios_base::trunc};
+		output << Content;
 	}
-	// the controls written for this scenery under another name, the file it was copied from, give way to these: with both
-	// included each turntable would have its events twice. their files stay on the disk, for the scenery they were made for
+}
+
+// the controls written for this scenery under another name, the file it was copied from, give way to these: with both
+// included each turntable would have its events twice. their files stay on the disk, for the scenery they were made for
+void drop_other_controls(std::string const &File)
+{
 	for (std::size_t handle = 1; handle <= scene::Layers.size(); ++handle)
 	{
 		auto const layer{static_cast<scene::layer_handle>(handle)};
@@ -1465,19 +1474,85 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		auto name{scene::Layers.layer(layer).name};
 		std::ranges::replace(name, '\\', '/');
 		auto const lower{ToLower(name)};
-		if (lower == ToLower(file) || lower.ends_with("/" + ToLower(file)) || false == lower.ends_with("_obrotnice.scm"))
+		if (lower == ToLower(File) || lower.ends_with("/" + ToLower(File)) || false == lower.ends_with("_obrotnice.scm"))
 			continue;
 		if (controls_file(Global.asCurrentSceneryPath + scene::Layers.layer(layer).name) && scene::Layers.remove(layer))
-			WriteLog("Editor: " + name + " left out of the scenery, the turntable controls are in " + file + " now");
+			WriteLog("Editor: " + name + " left out of the scenery, the turntable controls are in " + File + " now");
 	}
-	auto included{m_turntable_included};
+}
+
+// true if the scenery includes the file
+bool controls_included(std::string const &File)
+{
+	auto included{false};
 	for (std::size_t handle = 1; handle <= scene::Layers.size() && false == included; ++handle)
 	{
 		auto name{scene::Layers.layer(static_cast<scene::layer_handle>(handle)).name};
 		std::ranges::replace(name, '\\', '/');
-		included = ToLower(name) == ToLower(file) || ToLower(name).ends_with("/" + ToLower(file));
+		included = ToLower(name) == ToLower(File) || ToLower(name).ends_with("/" + ToLower(File));
 	}
-	if (included)
+	return included;
+}
+
+}
+
+// the positions of the turntable its include sets; empty if they're set by its template. Events: the text of the template, if it was found
+std::vector<int> editor_mode::turntable_slots(TTrack const &Table, std::string &Events)
+{
+	auto const &name{Table.name()};
+	std::vector<int> slots;
+	scan_turntables();
+	for (scene::instance_handle handle = 1; handle <= scene::Layers.instance_count() && slots.empty(); ++handle)
+	{
+		if (false == scene::Layers.tracked(handle))
+			continue;
+		auto const &included{scene::Layers.instance(handle)};
+		if (included.removed || included.dead || included.file == nullptr)
+			continue;
+		auto const kind{std::ranges::find_if(m_turntable.templates, [&](turntable_template const &Template) { return editor_includes::normalized(Template.file) == editor_includes::normalized(*included.file); })};
+		if (kind == m_turntable.templates.end() || kind->angles == 0)
+			continue;
+		std::string target;
+		std::vector<std::string> values;
+		if (false == editor_includes::parse_directive(scene::Layers.directive(handle), target, values) || kind->track > static_cast<int>(values.size()) || ToLower(values[kind->track - 1]) != name)
+			continue;
+		Events = template_text(kind->file, kind->track, name);
+		slots = set_positions(values, kind->angles - 1, kind->positions);
+	}
+	return slots;
+}
+
+bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
+{
+	auto const file{controls_name()};
+	if (file.empty())
+		return false;
+	std::ostringstream text;
+	auto tables{0};
+	std::vector<glm::dvec3> centres;
+	for (auto const *table : simulation::Paths.sequence())
+		if (controllable(table))
+			centres.push_back(centre_of(*table));
+	for (auto const *table : simulation::Paths.sequence())
+	{
+		if (false == controllable(table))
+			continue;
+		std::string events;
+		auto const slots{turntable_slots(*table, events)};
+		auto const positions{turned_positions(table->name(), slots, events)};
+		if (positions.size() < 2)
+			continue;
+		++tables;
+		write_controls(text, *table, positions, centres);
+	}
+	auto const path{Global.asCurrentSceneryPath + file};
+	std::error_code error;
+	auto const exists{std::filesystem::exists(path, error)};
+	if (tables == 0 && false == exists)
+		return false;
+	store_controls(path, std::string{kControlsHeader} + "\r\n" + text.str());
+	drop_other_controls(file);
+	if (m_turntable_included || controls_included(file))
 		return false;
 	Rootstatements.push_back("include " + file + " end");
 	return true;
