@@ -489,6 +489,10 @@ class srk_tool final : public editor_tool
 	std::vector<line_row const *> automatic_lines() const;
 	void render_line_ways(bool &changed);
 	void survey_problems(std::vector<standing_signal> const &Standing);
+	bool by_open(glm::dvec3 const &Point) const;
+	void check_line_end(line_row const &row, station::line const &line);
+	static void circuits_of(TTrack const &track, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &circuits);
+	static std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits_named();
 	void render_problems();
 	// the signals no track reads read by the tracks they stand by, the lines with tracks in no block section set again; a step of
 	// the history each

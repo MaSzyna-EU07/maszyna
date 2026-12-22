@@ -3732,22 +3732,65 @@ void srk_tool::survey_lines(std::vector<standing_signal> const &Standing)
 	}
 }
 
+// the point is by the open station or by a line out of it
+bool srk_tool::by_open(glm::dvec3 const &Point) const
+{
+	if (gap_to(*m_layout, Point) <= 8.0)
+		return true;
+	return std::ranges::any_of(m_line_ways, [&](station::line const &Line) {
+		double gap{0.0};
+		auto const distance{station::distance_on(Line, Point, gap)};
+		return gap <= 8.0 && distance > -50.0 && distance < Line.length() + 1.0;
+	});
+}
+
+// the tracks go on beyond a gap at the end of the line: one missing, deleted maybe
+void srk_tool::check_line_end(line_row const &row, station::line const &line)
+{
+	auto const plan = [](glm::dvec3 const &Point) { return glm::dvec2{Point.x, Point.z}; };
+	auto const end{line.points.back()};
+	auto const step{plan(line.points.back() - line.points[line.points.size() - 2])};
+	if (glm::length(step) > 1e-9)
+	{
+		auto const way{glm::normalize(step)};
+		std::vector<TTrack const *> own(line.tracks.begin(), line.tracks.end());
+		for (auto const &target : editor_track::free_ends(nullptr, 1, end, kGapReach, own))
+		{
+			auto const ahead{plan(target.position - end)};
+			auto const along{glm::dot(ahead, way)};
+			auto const direction{plan(target.direction)};
+			if (along < 5.0 || along < glm::length(ahead) * 0.8 || glm::length(direction) < 1e-9 || std::abs(glm::dot(glm::normalize(direction), way)) < 0.7)
+				continue;
+			m_problems.emplace_back(format(STR_C("The line out of %s breaks off %.0f m beyond it, the tracks go on %.0f m farther"), row.entry.c_str(), line.length(), glm::length(ahead)), end);
+			break;
+		}
+	}
+}
+
+// the names of the track circuits of the track, lowercase
+void srk_tool::circuits_of(TTrack const &track, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &circuits)
+{
+	for (auto const *isolated : track.Isolated)
+		if (isolated != nullptr)
+			circuits.insert(ToLower(isolated->asName));
+}
+
+// the names of the track circuits, lowercase
+std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> srk_tool::circuits_named()
+{
+	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved)
+			circuits_of(*track, circuits);
+	return circuits;
+}
+
 void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 {
 	m_problems.clear();
 	if (false == m_layout.has_value())
 		return;
 	auto const stem{stem_of_open()};
-	auto const plan = [](glm::dvec3 const &Point) { return glm::dvec2{Point.x, Point.z}; };
-	auto const by_open = [&](glm::dvec3 const &Point) {
-		if (gap_to(*m_layout, Point) <= 8.0)
-			return true;
-		return std::ranges::any_of(m_line_ways, [&](station::line const &Line) {
-			double gap{0.0};
-			auto const distance{station::distance_on(Line, Point, gap)};
-			return gap <= 8.0 && distance > -50.0 && distance < Line.length() + 1.0;
-		});
-	};
 	for (auto const &signal : Standing)
 		if (false == signal.read.empty() && signal.track == nullptr && by_open(signal.position))
 			m_problems.emplace_back(format(STR_C("Signal %s: no track reads it"), signal_shown(signal.name, stem).c_str()), signal.position, signal.instance);
@@ -3756,36 +3799,12 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 		auto const &row{m_lines[index]};
 		auto const &line{m_line_ways[index]};
 		if (false == row.station && line.points.size() > 1 && line.length() < kLineLimit - 50.0)
-		{
-			// the tracks go on beyond a gap: one missing, deleted maybe
-			auto const end{line.points.back()};
-			auto const step{plan(line.points.back() - line.points[line.points.size() - 2])};
-			if (glm::length(step) > 1e-9)
-			{
-				auto const way{glm::normalize(step)};
-				std::vector<TTrack const *> own(line.tracks.begin(), line.tracks.end());
-				for (auto const &target : editor_track::free_ends(nullptr, 1, end, kGapReach, own))
-				{
-					auto const ahead{plan(target.position - end)};
-					auto const along{glm::dot(ahead, way)};
-					auto const direction{plan(target.direction)};
-					if (along < 5.0 || along < glm::length(ahead) * 0.8 || glm::length(direction) < 1e-9 || std::abs(glm::dot(glm::normalize(direction), way)) < 0.7)
-						continue;
-					m_problems.emplace_back(format(STR_C("The line out of %s breaks off %.0f m beyond it, the tracks go on %.0f m farther"), row.entry.c_str(), line.length(), glm::length(ahead)), end);
-					break;
-				}
-			}
-		}
+			check_line_end(row, line);
 		for (auto const &bare : row.bare)
 			m_problems.emplace_back(format(STR_C("The line out of %s: %.0f m of tracks %.0f m beyond the signal are in no block section"), row.entry.c_str(), bare.second - bare.first, bare.first), station::point_on(line, (bare.first + bare.second) * 0.5).point, 0, true);
 	}
 	// the block sections their controls switch, the tracks gone
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> circuits;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved)
-			for (auto const *isolated : track->Isolated)
-				if (isolated != nullptr)
-					circuits.insert(ToLower(isolated->asName));
+	auto const circuits{circuits_named()};
 	for (auto const &control : m_templates.standing_templates([](std::string const &File) { return File == kControl; }))
 		if (false == control.values.empty() && circuits.count(ToLower(control.values[0])) == 0 && by_open(control.location))
 			m_problems.emplace_back(format(STR_C("Block section %s has no track"), control.values[0].c_str()), control.location);
