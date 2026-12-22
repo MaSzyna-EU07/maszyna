@@ -96,11 +96,7 @@ class kept_maps final : public gfx::sky_occlusion {
 					hash = (hash ^ bits) * 0x100000001b3ull;
 				}
 				if (x % 10 == 1 && z % 10 == 1 && texel != nothing) {
-					text += std::to_string(x) + " " + std::to_string(z) + " :";
-					for (std::size_t i = 0; i < (snow ? texel.size() : 8); ++i) {
-						text += (i % 4 == 0 && i > 0 ? " / " : " ") + test::number(texel[i]);
-					}
-					text += "\n";
+					text += text_of(x, z, texel);
 				}
 			}
 		}
@@ -134,6 +130,13 @@ class kept_maps final : public gfx::sky_occlusion {
 	using texel_values = std::array<float, 12>;
 	static constexpr texel_values nothing{-1.0e4f, 1.0e4f, 1.0e4f, -1.0e4f, 1.f, 1.f, 1.f, -1000.f, -1.0e4f, 1.0e4f, 1.0e4f, -1.f};
 
+	std::string text_of(int const X, int const Z, texel_values const &Texel) const {
+		auto text{std::to_string(X) + " " + std::to_string(Z) + " :"};
+		for (std::size_t i = 0; i < (snow ? Texel.size() : 8); ++i) {
+			text += (i % 4 == 0 && i > 0 ? " / " : " ") + test::number(Texel[i]);
+		}
+		return text + "\n";
+	}
 	void give_empty_job() {
 		std::scoped_lock const lock{mutex_of(*this)};
 		jobs_of(*this).emplace_back();
