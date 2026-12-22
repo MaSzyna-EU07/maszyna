@@ -3734,6 +3734,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void apply_track_name(TTrack &Track, std::string const &current);
 	void render_rename_button(TTrack &Track, std::string const &current, std::string const &typed);
 	void render_name_refused(std::string const &reason, TTrack *owner);
+	void open_track_tools();
+	void render_track_analysis();
+	void find_strip_top();
 
 	// catenary (sieć trakcyjna): the whole tool, its state and its workings are in application/editormodecatenary.h/.cpp;
 	// here only the fixed hooks the rest of the editor calls, so changes of the tool rebuild only its own file

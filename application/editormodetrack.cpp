@@ -775,14 +775,19 @@ std::string editor_mode::track_mode_name() const
 	}
 }
 
-void editor_mode::render_track_inspector()
+// the tools which have windows of their own told whether they are the ones shown
+void editor_mode::open_track_tools()
 {
-	auto const &io{ImGui::GetIO()};
 	m_profile.open = m_track_window_open && m_track_tab == track_tab::profile;
 	m_speed.set_open(m_track_window_open && m_track_tab == track_tab::speed);
 	m_infra.open = m_track_window_open && m_track_tab == track_tab::infra;
 	m_joints.set_open(m_track_window_open && m_track_tab == track_tab::joints);
-	m_srk.set_open(m_track_window_open && srk_tab(), m_track_tab == track_tab::station_signals ? srk_tool::part::signals : m_track_tab == track_tab::line_block ? srk_tool::part::lines : srk_tool::part::station);
+	auto part{srk_tool::part::station};
+	if (m_track_tab == track_tab::station_signals)
+		part = srk_tool::part::signals;
+	else if (m_track_tab == track_tab::line_block)
+		part = srk_tool::part::lines;
+	m_srk.set_open(m_track_window_open && srk_tab(), part);
 	m_km.set_open(m_track_window_open && m_track_tab == track_tab::kilometrage);
 	m_atp.SetOpen(m_track_window_open && m_track_tab == track_tab::atp);
 	if (false == m_track_window_open || m_track_tab != track_tab::lineside)
@@ -793,6 +798,56 @@ void editor_mode::render_track_inspector()
 		m_parallel.tab().open = false;
 		m_vehicle.tab().open = false;
 	}
+}
+
+// the window of a check: of the speed, of the joints or of the infrastructure
+void editor_mode::render_track_analysis()
+{
+	auto const &io{ImGui::GetIO()};
+	auto const *title{STR_C("Infrastructure")};
+	if (m_track_tab == track_tab::speed)
+		title = STR_C("Speed check");
+	else if (m_track_tab == track_tab::joints)
+		title = STR_C("Joints");
+	if (editor_ui::islands())
+	{
+		// along the bottom of the 3d view, as the vertical profile and the station schematic: the view stays seen above it
+		auto const low{editor_ui::view_min()};
+		auto const high{editor_ui::view_max()};
+		auto const height{std::clamp((high.y - low.y) * 0.4f, 220.0f, std::max(220.0f, high.y - low.y - 80.0f))};
+		ImGui::SetNextWindowPos(ImVec2(low.x, high.y - height), ImGuiCond_Appearing);
+		ImGui::SetNextWindowSize(ImVec2(std::max(480.0f, high.x - low.x), height), ImGuiCond_Appearing);
+	}
+	else
+		ImGui::SetNextWindowSize(ImVec2(600.0f, std::min(320.0f, io.DisplaySize.y - 80.0f)), ImGuiCond_FirstUseEver);
+	if (ImGui::Begin((std::string{title} + "###trackanalysis").c_str(), nullptr, ImGuiWindowFlags_NoCollapse))
+	{
+		switch (m_track_tab)
+		{
+		case track_tab::speed: m_speed.render_options(); break;
+		case track_tab::joints: m_joints.render_options(); break;
+		default: render_infra_body(); break;
+		}
+	}
+	ImGui::End();
+}
+
+// the hints and the captions of the view stand above the windows along its bottom, the checks and the station schematic too
+void editor_mode::find_strip_top()
+{
+	for (auto const *name : {"###trackanalysis", "###srkstrip"})
+	{
+		auto const *window{ImGui::FindWindowByName(name)};
+		if (window == nullptr || false == window->Active || window->DockIsActive)
+			continue;
+		auto const top{window->Pos.y};
+		m_profile.strip_top = m_profile.strip_top < 0.0f ? top : std::min(m_profile.strip_top, top);
+	}
+}
+
+void editor_mode::render_track_inspector()
+{
+	open_track_tools();
 	ui()->set_track(m_track_window_open);
 	ui()->set_track_title(m_track_tab == track_tab::catenary ? STR("Catenary") : std::string{});
 	if (false == m_track_window_open)
@@ -813,44 +868,13 @@ void editor_mode::render_track_inspector()
 	// the tools of the mode are drawn in the tool options window and the selected path in the inspector, see
 	// render_track_tool_options() and render_track_selection(); the checks list what they find in a window of their own
 	if (m_track_tab == track_tab::speed || m_track_tab == track_tab::joints || m_track_tab == track_tab::infra)
-	{
-		auto const *title{m_track_tab == track_tab::speed ? STR_C("Speed check") : m_track_tab == track_tab::joints ? STR_C("Joints") : STR_C("Infrastructure")};
-		if (editor_ui::islands())
-		{
-			// along the bottom of the 3d view, as the vertical profile and the station schematic: the view stays seen above it
-			auto const low{editor_ui::view_min()};
-			auto const high{editor_ui::view_max()};
-			auto const height{std::clamp((high.y - low.y) * 0.4f, 220.0f, std::max(220.0f, high.y - low.y - 80.0f))};
-			ImGui::SetNextWindowPos(ImVec2(low.x, high.y - height), ImGuiCond_Appearing);
-			ImGui::SetNextWindowSize(ImVec2(std::max(480.0f, high.x - low.x), height), ImGuiCond_Appearing);
-		}
-		else
-			ImGui::SetNextWindowSize(ImVec2(600.0f, std::min(320.0f, io.DisplaySize.y - 80.0f)), ImGuiCond_FirstUseEver);
-		if (ImGui::Begin((std::string{title} + "###trackanalysis").c_str(), nullptr, ImGuiWindowFlags_NoCollapse))
-		{
-			switch (m_track_tab)
-			{
-			case track_tab::speed: m_speed.render_options(); break;
-			case track_tab::joints: m_joints.render_options(); break;
-			default: render_infra_body(); break;
-			}
-		}
-		ImGui::End();
-	}
+		render_track_analysis();
 
 	m_profile.strip_top = -1.0f;
 	if (m_track_tab == track_tab::profile && m_track_window_open)
 		render_profile_strip();
 	m_srk.render_windows();
-	// the hints and the captions of the view stand above the windows along its bottom, the checks and the station schematic too
-	for (auto const *name : {"###trackanalysis", "###srkstrip"})
-	{
-		auto const *window{ImGui::FindWindowByName(name)};
-		if (window == nullptr || false == window->Active || window->DockIsActive)
-			continue;
-		auto const top{window->Pos.y};
-		m_profile.strip_top = m_profile.strip_top < 0.0f ? top : std::min(m_profile.strip_top, top);
-	}
+	find_strip_top();
 }
 
 void editor_mode::render_track_tool_options()
