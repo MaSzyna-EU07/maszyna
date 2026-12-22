@@ -3725,102 +3725,110 @@ void editor_mode::load_ground_files()
         conversion.chosen.insert(index);
 }
 
-std::string editor_mode::convert_ground()
+struct editor_mode::chosen_ground
 {
-    auto &conversion{m_ground_conversion};
-    if (simulation::Region == nullptr || conversion.chosen.empty())
-        return {};
-    if (false == ensure_terrain())
-        return STR_C("The heightmap terrain can't be opened");
-    double const size = heightmap::chunk_size;
-    int const cells = heightmap::cells_for(m_terrain_spacing);
-    double const cellsize = size / cells;
-
-    // the chosen triangles of the chosen files
     std::vector<world_triangle> triangles;
     std::vector<std::uint16_t> materials;
     std::set<std::uint16_t> files;
+};
+
+struct editor_mode::ground_palette
+{
+    terrain_streamer &streamer;
+    std::vector<std::string> const &names;
+    // palette entries of the materials, added as they're needed
+    std::map<std::uint16_t, std::uint16_t> palette{};
+
+    std::uint16_t layer_of(std::uint16_t const Material)
+    {
+        auto const found{palette.find(Material)};
+        if (found != palette.end())
+            return found->second;
+        auto const layer{streamer.layer(names[Material])};
+        palette.emplace(Material, layer);
+        return layer;
+    }
+};
+
+editor_mode::chosen_ground editor_mode::choose_ground(ground_conversion const &conversion)
+{
+    // the chosen triangles of the chosen files
+    chosen_ground chosen;
     for (auto const &source : conversion.files)
     {
         if (false == source.good || false == source.chosen)
             continue;
-        files.insert(source.reference);
+        chosen.files.insert(source.reference);
         for (auto index = source.first; index < source.first + source.count; ++index)
         {
-            if (conversion.chosen.count(conversion.materials[index]) == 0)
+            if (false == conversion.chosen.contains(conversion.materials[index]))
                 continue;
-            triangles.push_back(conversion.triangles[index]);
-            materials.push_back(conversion.materials[index]);
+            chosen.triangles.push_back(conversion.triangles[index]);
+            chosen.materials.push_back(conversion.materials[index]);
         }
     }
-    if (triangles.empty())
-        return STR_C("The chosen files and materials have no triangles");
+    return chosen;
+}
 
+namespace
+{
     // the triangles reaching each chunk
-    std::map<heightmap::chunk_key, std::vector<std::uint32_t>> buckets;
-    for (std::uint32_t i = 0; i < triangles.size(); ++i)
+    std::map<heightmap::chunk_key, std::vector<std::uint32_t>> chunk_buckets(std::span<world_triangle const> const triangles)
     {
-        auto const &t = triangles[i];
-        // a triangle which only touches the edge of a chunk gives it nothing but the edge, which the chunk on the other side has
-        auto const margin{1e-3};
-        auto const low{heightmap::chunk_at(std::min({t[0].x, t[1].x, t[2].x}) + margin, std::min({t[0].z, t[1].z, t[2].z}) + margin)};
-        auto const high{heightmap::chunk_at(std::max({t[0].x, t[1].x, t[2].x}) - margin, std::max({t[0].z, t[1].z, t[2].z}) - margin)};
-        for (int x = low.first; x <= high.first; ++x)
-            for (int z = low.second; z <= high.second; ++z)
-                buckets[{x, z}].push_back(i);
+        std::map<heightmap::chunk_key, std::vector<std::uint32_t>> buckets;
+        for (std::uint32_t i = 0; i < triangles.size(); ++i)
+        {
+            auto const &t = triangles[i];
+            // a triangle which only touches the edge of a chunk gives it nothing but the edge, which the chunk on the other side has
+            auto const margin{1e-3};
+            auto const low{heightmap::chunk_at(std::min({t[0].x, t[1].x, t[2].x}) + margin, std::min({t[0].z, t[1].z, t[2].z}) + margin)};
+            auto const high{heightmap::chunk_at(std::max({t[0].x, t[1].x, t[2].x}) - margin, std::max({t[0].z, t[1].z, t[2].z}) - margin)};
+            for (int x = low.first; x <= high.first; ++x)
+                for (int z = low.second; z <= high.second; ++z)
+                    buckets[{x, z}].push_back(i);
+        }
+        return buckets;
     }
 
-    // palette entries of the materials, added as they're needed
-    std::map<std::uint16_t, std::uint16_t> palette;
-    auto const layer_of = [&](std::uint16_t const Material) {
-        auto const found{palette.find(Material)};
-        if (found != palette.end())
-            return found->second;
-        auto const layer{m_streamer.layer(conversion.names[Material])};
-        palette.emplace(Material, layer);
-        return layer;
+    // the ground of one chunk, with the materials of its triangles
+    struct chunk_ground
+    {
+        triangle_grid ground;
+        std::vector<std::uint16_t> materials;
+        glm::dvec2 low;
     };
 
-    std::size_t made = 0;
-    std::size_t skipped = 0;
-    std::size_t const side = static_cast<std::size_t>(cells) + 1;
-    auto const samples{heightmap::default_paint_samples};
-    std::size_t const paintside = static_cast<std::size_t>(samples) + 1;
-    double const paintstep = size / samples;
-    for (auto const &bucket : buckets)
+    double constexpr no_ceiling{std::numeric_limits<double>::max()};
+
+    // heights of the grid points; where there's no ground they're taken from the nearest point which has some. returns: false with no ground
+    bool chunk_heights(chunk_ground const &Chunk, int const cells, std::vector<double> &heights)
     {
-        auto const &key = bucket.first;
-        if (m_streamer.exists(key))
-        {
-            ++skipped;
-            continue;
-        }
-        auto const low{heightmap::chunk_corner(key)};
-        std::vector<world_triangle> local;
-        std::vector<std::uint16_t> localmaterials;
-        for (auto const i : bucket.second)
-        {
-            local.push_back(triangles[i]);
-            localmaterials.push_back(materials[i]);
-        }
-        triangle_grid const ground(std::move(local), low - glm::dvec2{1.0}, low + glm::dvec2{size + 1.0});
-        auto const ceiling{std::numeric_limits<double>::max()};
-        // heights of the grid points; where there's no ground they're taken from the nearest point which has some
-        std::vector heights(side * side, 0.0);
+        double const cellsize = heightmap::chunk_size / cells;
+        std::size_t const side = static_cast<std::size_t>(cells) + 1;
+        heights.assign(side * side, 0.0);
         std::vector<char> found(side * side, 0);
         bool any = false;
         for (std::size_t iz = 0; iz < side; ++iz)
             for (std::size_t ix = 0; ix < side; ++ix)
             {
                 auto const index = iz * side + ix;
-                if (ground.height_at(low.x + ix * cellsize, low.y + iz * cellsize, ceiling, heights[index]))
-                    found[index] = 1, any = true;
+                if (Chunk.ground.height_at(Chunk.low.x + ix * cellsize, Chunk.low.y + iz * cellsize, no_ceiling, heights[index]))
+                {
+                    found[index] = 1;
+                    any = true;
+                }
             }
-        if (false == any)
-            continue;
-        fill_from_nearest(heights, found, side);
-        // the material on top at each paint sample
-        std::vector<std::uint16_t> paint(paintside * paintside, 0);
+        if (any)
+            fill_from_nearest(heights, found, side);
+        return any;
+    }
+
+    // the material on top at each paint sample. returns: the counts of the samples of the materials
+    std::map<std::uint16_t, std::size_t> chunk_paint(chunk_ground const &Chunk, int const samples, std::vector<std::uint16_t> &paint)
+    {
+        std::size_t const paintside = static_cast<std::size_t>(samples) + 1;
+        double const paintstep = heightmap::chunk_size / samples;
+        paint.assign(paintside * paintside, 0);
         std::vector<char> painted(paintside * paintside, 0);
         std::map<std::uint16_t, std::size_t> counts;
         for (std::size_t iz = 0; iz < paintside; ++iz)
@@ -3828,62 +3836,81 @@ std::string editor_mode::convert_ground()
             {
                 double height;
                 std::uint32_t triangle;
-                if (false == ground.height_at(low.x + ix * paintstep, low.y + iz * paintstep, ceiling, height, &triangle))
+                if (false == Chunk.ground.height_at(Chunk.low.x + ix * paintstep, Chunk.low.y + iz * paintstep, no_ceiling, height, &triangle))
                     continue;
                 auto const index = iz * paintside + ix;
-                paint[index] = localmaterials[triangle];
+                paint[index] = Chunk.materials[triangle];
                 painted[index] = 1;
                 ++counts[paint[index]];
             }
         if (counts.empty())
         {
             // the points of the grid hit the ground, the samples in between didn't; the nearest triangle covers the chunk
-            counts[localmaterials.front()] = 1;
-            std::ranges::fill(paint, localmaterials.front());
+            counts[Chunk.materials.front()] = 1;
+            std::ranges::fill(paint, Chunk.materials.front());
         }
         else
             fill_from_nearest(paint, painted, paintside);
-        // a chunk holds up to 8 materials, the ones covering the most; the rest is given to the one covering the most
+        return counts;
+    }
+
+    // a chunk holds up to 8 materials, the ones covering the most; the rest is given to the one covering the most
+    std::vector<std::pair<std::size_t, std::uint16_t>> chunk_ranking(std::map<std::uint16_t, std::size_t> const &counts)
+    {
         std::vector<std::pair<std::size_t, std::uint16_t>> ranking;
         for (auto const &count : counts)
             ranking.emplace_back(count.second, count.first);
         std::ranges::sort(ranking, [](auto const &A, auto const &B) { return A.first > B.first; });
         if (ranking.size() > heightmap::max_chunk_layers)
             ranking.resize(heightmap::max_chunk_layers);
-
-        auto data{heightmap::chunk_data::make_flat(key, m_terrain_spacing, 0.f)};
-        for (std::size_t index = 0; index < data->heights.size(); ++index)
-            data->heights[index] = static_cast<float>(heights[index]);
-        std::map<std::uint16_t, std::size_t> slots;
-        for (std::size_t slot = 0; slot < ranking.size(); ++slot)
-        {
-            data->layers[slot] = layer_of(ranking[slot].second);
-            slots.emplace(ranking[slot].second, slot);
-        }
-        if (ranking.size() > 1)
-        {
-            auto const plane{paintside * paintside};
-            data->paint = samples;
-            data->weights.assign(plane * ranking.size(), 0);
-            for (std::size_t index = 0; index < plane; ++index)
-            {
-                auto const slot{slots.find(paint[index])};
-                data->weights[(slot != slots.end() ? slot->second : 0) * plane + index] = 255;
-            }
-        }
-        if (m_streamer.add_chunk(std::move(data)))
-            ++made;
+        return ranking;
     }
-    forget_ground();
+} // namespace
 
-    // the converted ground goes from the scene, and from the text files on save
-    std::set<material_handle> handles;
-    for (auto const material : conversion.chosen)
-        if (material < conversion.names.size())
-            handles.insert(GfxRenderer->Fetch_Material(conversion.names[material]));
-    auto const dropped = drop_terrain_shapes(files, handles);
+bool editor_mode::convert_chunk(heightmap::chunk_key const &key, std::span<std::uint32_t const> const Indices, chosen_ground const &Chosen, ground_palette &Palette)
+{
+    auto const low{heightmap::chunk_corner(key)};
+    std::vector<world_triangle> local;
+    std::vector<std::uint16_t> localmaterials;
+    for (auto const i : Indices)
+    {
+        local.push_back(Chosen.triangles[i]);
+        localmaterials.push_back(Chosen.materials[i]);
+    }
+    chunk_ground const chunk{triangle_grid(std::move(local), low - glm::dvec2{1.0}, low + glm::dvec2{heightmap::chunk_size + 1.0}), std::move(localmaterials), low};
+    std::vector<double> heights;
+    if (false == chunk_heights(chunk, heightmap::cells_for(m_terrain_spacing), heights))
+        return false;
+    auto const samples{heightmap::default_paint_samples};
+    std::vector<std::uint16_t> paint;
+    auto const ranking{chunk_ranking(chunk_paint(chunk, samples, paint))};
+
+    auto data{heightmap::chunk_data::make_flat(key, m_terrain_spacing, 0.f)};
+    for (std::size_t index = 0; index < data->heights.size(); ++index)
+        data->heights[index] = static_cast<float>(heights[index]);
+    std::map<std::uint16_t, std::size_t> slots;
+    for (std::size_t slot = 0; slot < ranking.size(); ++slot)
+    {
+        data->layers[slot] = Palette.layer_of(ranking[slot].second);
+        slots.emplace(ranking[slot].second, slot);
+    }
+    if (ranking.size() > 1)
+    {
+        auto const plane{paint.size()};
+        data->paint = samples;
+        data->weights.assign(plane * ranking.size(), 0);
+        for (std::size_t index = 0; index < plane; ++index)
+        {
+            auto const slot{slots.find(paint[index])};
+            data->weights[(slot != slots.end() ? slot->second : 0) * plane + index] = 255;
+        }
+    }
+    return m_streamer.add_chunk(std::move(data));
+}
+
+std::set<scene::layer_handle> editor_mode::ground_layers(ground_conversion const &conversion, std::size_t &binary)
+{
     std::set<scene::layer_handle> layers;
-    std::size_t binary = 0;
     for (auto const &source : conversion.files)
     {
         if (false == source.good || false == source.chosen)
@@ -3902,6 +3929,44 @@ std::string editor_mode::convert_ground()
                 layers.insert(static_cast<scene::layer_handle>(layer));
         }
     }
+    return layers;
+}
+
+std::string editor_mode::convert_ground()
+{
+    auto const &conversion{m_ground_conversion};
+    if (simulation::Region == nullptr || conversion.chosen.empty())
+        return {};
+    if (false == ensure_terrain())
+        return STR_C("The heightmap terrain can't be opened");
+
+    auto const chosen{choose_ground(conversion)};
+    if (chosen.triangles.empty())
+        return STR_C("The chosen files and materials have no triangles");
+    auto const buckets{chunk_buckets(chosen.triangles)};
+    ground_palette palette{m_streamer, conversion.names};
+    std::size_t made = 0;
+    std::size_t skipped = 0;
+    for (auto const &[key, indices] : buckets)
+    {
+        if (m_streamer.exists(key))
+        {
+            ++skipped;
+            continue;
+        }
+        if (convert_chunk(key, indices, chosen, palette))
+            ++made;
+    }
+    forget_ground();
+
+    // the converted ground goes from the scene, and from the text files on save
+    std::set<material_handle> handles;
+    for (auto const material : conversion.chosen)
+        if (material < conversion.names.size())
+            handles.insert(GfxRenderer->Fetch_Material(conversion.names[material]));
+    auto const dropped = drop_terrain_shapes(chosen.files, handles);
+    std::size_t binary = 0;
+    auto const layers{ground_layers(conversion, binary)};
     auto const erased = scene::Layers.erase_shapes(handles, &layers);
     auto summary = format(STR_C("Ground converted: %zu chunks of heightmap terrain made, %zu shapes taken out of the scene, %zu triangle nodes go from the terrain files on save"), made, dropped, erased.first);
     if (skipped > 0)

@@ -3792,6 +3792,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void click_terrain_outline(glm::dvec3 const &world, bool const Shift);
 	void click_grass_path(glm::dvec3 const &world, bool const Shift);
 	void click_terrain_water(glm::dvec3 const &world, bool const Shift);
+	// the triangles of the ground chosen to be converted, and the palette of their materials, in editormode.cpp
+	struct chosen_ground;
+	struct ground_palette;
+	static chosen_ground choose_ground(ground_conversion const &conversion);
+	bool convert_chunk(heightmap::chunk_key const &key, std::span<std::uint32_t const> const Indices, chosen_ground const &Chosen, ground_palette &Palette);
+	// the layers of the scenery which hold the converted ground; counts the files read from their binary form
+	static std::set<scene::layer_handle> ground_layers(ground_conversion const &conversion, std::size_t &binary);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
