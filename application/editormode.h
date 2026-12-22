@@ -3659,7 +3659,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the signal and its indicators taken up by a track aren't its any more
 	void signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators);
 	// the move of the signal as one step of the history: its directive, the ones of its indicators and the tracks as they were
-	void signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string const &Node, track_states States);
+	void signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string_view const Node, track_states States);
 	// the place of an indicator to put under the lights of the signal of Models, the ones to stand under it moved down with the
 	// directives they had going to Moved. returns: false if it is refused, told in the status
 	bool signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved);
@@ -3694,7 +3694,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	static void signal_rename_values(signal_template const &Item, signal_rename const &Rename, std::string const &Named, std::vector<std::string> &Values);
 	// Temporary: given a name of its own first, else the one it is to have, its indicators with it
 	void signal_batch_rename(signal_rename const &Rename, bool const Temporary, signal_batch_step &Batch);
-	void signal_batch_indicators(signal_standing const &Standing, std::string const &Name, signal_batch_step &Batch);
+	void signal_batch_indicators(signal_standing const &Standing, std::string_view const Name, signal_batch_step &Batch);
 	void signal_batch_values(scene::instance_handle const Instance, std::vector<std::string> const &Values, signal_batch_step &Batch);
 	void signal_batch_file(scene::instance_handle const Instance, std::string const &Wanted, signal_batch_step &Batch);
 	// the values of a signal of the template Item for the template Variant put in its place, Stood: it stands by a track at Spot

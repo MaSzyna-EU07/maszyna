@@ -1285,7 +1285,7 @@ void editor_mode::signal_let_go(scene::instance_handle const Instance, std::vect
 	}
 }
 
-void editor_mode::signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string const &Node, track_states States)
+void editor_mode::signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string_view const Node, track_states States)
 {
 	if (States.empty())
 	{
@@ -3051,7 +3051,7 @@ void editor_mode::signal_rename_values(signal_template const &Item, signal_renam
 		Values[6] = Rename.linked;
 }
 
-void editor_mode::signal_batch_indicators(signal_standing const &Standing, std::string const &Name, signal_batch_step &Batch)
+void editor_mode::signal_batch_indicators(signal_standing const &Standing, std::string_view const Name, signal_batch_step &Batch)
 {
 	for (auto const &mark : Standing.indicators)
 	{
