@@ -1892,7 +1892,9 @@ region file as the fields of its form, which the schema of its type describes. T
 cells; the others follow in the order of the table below, each as its own pull request on the same framework. The compiler writes
 records where it writes the instance records (`world.binary.standalone`); they are read with `world.source` and
 `world.binary.standalone`; without the switches nothing changes, and a package with no statement of a type of records is of
-version 6 or 5, byte for byte as before. `world/worldsourcerecord.h`, the events and the cells in `world/worldsourceevents.h`.
+version 6 or 5, byte for byte as before. A save of the editor into a package of version 7 keeps its records whatever the settings
+say: `world.binary.standalone` only decides whether a compile makes binary files where there were none. `world/worldsourcerecord.h`,
+the events and the cells in `world/worldsourceevents.h`.
 
 - **The schema.** A type of records (`world_source_record::Type`) has a tag (a fourcc: `EVNT`, `MEMC`), the version of its layout,
   its name, the statements it takes (a keyword, or the type of a node) and its forms: the kinds of its statements with fields of
