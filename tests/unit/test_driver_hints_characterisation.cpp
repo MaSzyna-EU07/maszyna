@@ -628,7 +628,7 @@ std::vector<scenario_panel::state> const &scenario_panel::states() {
 	    engine("not sanding", [](vehicle &v) { put(v, "sanddose", false); }),
 	    engine("not slipping", [](vehicle &v) { put(v, "slipping", false); }),
 	    engine("no anti-slip brake", [](vehicle &v) { v.brakes.config.antiSlipType = 0; }),
-	    engine("anti-slip brake on", [](vehicle &v) { v.brakes.distributor->SetBrakeStatus(b_asb); }),
+	    engine("anti-slip brake on", [](vehicle const &v) { v.brakes.distributor->SetBrakeStatus(b_asb); }),
 	    cab("horn on", [](vehicle &v) { v.SetWarningSignal(2); }),
 	    cab("horn off", [](vehicle &v) { v.SetWarningSignal(0); }),
 	    own("horn long over", [](controller &c) { c.fWarningDuration = -4.96; }),
@@ -685,8 +685,8 @@ std::vector<scenario_panel::state> const &scenario_panel::states() {
 	    {"dark at the end alone", [](scenario_panel &p) { p.lamps = {{{p.vehicles.back()->Name, 1}, 0}}; }},
 	    {"dark, backward", [](scenario_panel &p) { p.driver->occupied->DirActive = -1; p.lamps = {{{p.vehicles.back()->Name, 0}, 0}, {{"v0", 1}, 0}}; }},
 	    // the releaser of the brakes
-	    cab("releaser on", [](vehicle &v) { v.brakes.distributor->Releaser(1); }),
-	    cab("releaser off", [](vehicle &v) { v.brakes.distributor->Releaser(0); }),
+	    cab("releaser on", [](vehicle const &v) { v.brakes.distributor->Releaser(1); }),
+	    cab("releaser off", [](vehicle const &v) { v.brakes.distributor->Releaser(0); }),
 	    // the virtual assistant
 	    {"trainman", [](scenario_panel &) { Global.AITrainman = true; }},
 	    {"trainman, train in control", [](scenario_panel &p) { Global.AITrainman = true; p.isConnected = true; }},
