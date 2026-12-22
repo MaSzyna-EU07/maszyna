@@ -3671,6 +3671,18 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::optional<std::size_t> render_signal_indicator_order(signal_standing const &Found, std::size_t const Index) const;
 	// the list of the indicators to put on a signal: the one picked, nullptr for none
 	indicator_template const *signal_indicator_combo() const;
+	// what a step takes over from the tracks deleted, in editormodesignal.cpp
+	struct orphan_record;
+	struct orphan_takeover;
+	// the signal reading the event of the name in small letters, nullptr if none; the signals are looked for once an event waits
+	signal_standing const *orphan_reader(orphan_takeover &Takeover, std::string const &Name);
+	// the list of Best the signal reads it from, Target if it can't stand by it; List: the one on the deleted track
+	int orphan_read_list(signal_standing const &Standing, TTrack &Best, int const Path, int const List, int const Target) const;
+	// the event of the deleted track Old given to the track lying in its place, Standing the signal reading it. returns: false if none lies there
+	bool orphan_event_taken(orphan_takeover &Takeover, TTrack const &Old, std::string const &Name, int const List, signal_standing const *Standing) const;
+	void orphan_events_taken(orphan_takeover &Takeover, orphan_record const &Record);
+	static void orphan_circuits_taken(orphan_takeover &Takeover, orphan_record &Record, std::vector<TTrack *> const &Created);
+	static std::string orphans_note(orphan_takeover const &Takeover, std::size_t const Deleted);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

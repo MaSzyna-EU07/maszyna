@@ -2471,50 +2471,234 @@ void editor_mode::orphans_register(std::vector<TTrack *> const &Removed, std::ve
 		m_orphans.erase(m_orphans.begin(), m_orphans.begin() + static_cast<std::ptrdiff_t>(m_orphans.size() - kOrphanRecords));
 }
 
-void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::vector<TTrack *> const &Changed)
+// what a step takes over from the tracks deleted, and what of theirs is left
+struct editor_mode::orphan_takeover
 {
-	// a record waits while its track stays deleted, so the step laying another one in its place, undone and laid again, gets it again
-	if (std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.track->m_editorremoved; }))
-		return;
+	struct parts
+	{
+		std::vector<std::string> signals; // whose reads they are, by name
+		std::size_t events{0}; // the others
+		std::vector<std::string> circuits;
+
+		std::string told() const
+		{
+			std::vector<std::string> part;
+			if (false == signals.empty())
+				part.push_back(format(STR_P("the read of signal %s", "the reads of signals %s", static_cast<long long>(signals.size())), listed(signals).c_str()));
+			if (events > 0)
+				part.push_back(format(STR_P("%zu event", "%zu events", static_cast<long long>(events)), events));
+			if (false == circuits.empty())
+				part.push_back(format(STR_P("the track circuit %s", "the track circuits %s", static_cast<long long>(circuits.size())), listed(circuits).c_str()));
+			return listed(part);
+		}
+	};
+
+	std::vector<TTrack *> candidates; // the tracks which may take something
+	text_set carried; // the events on the tracks
+	std::vector<signal_standing> signals;
+	std::unordered_map<std::string, signal_standing const *, transparent_string_hash, std::equal_to<>> readers; // of the signals, by the events
+	bool known{false}; // the signals were looked for
+	parts taken;
+	parts left;
+};
+
+namespace
+{
+
+// the tracks of a step which can take something over
+std::vector<TTrack *> tracks_taking(std::span<TTrack *const> const Created, std::span<TTrack *const> const Changed)
+{
 	std::vector<TTrack *> candidates;
 	for (auto const *tracks : {&Created, &Changed})
 		for (auto *track : *tracks)
 			if (track != nullptr && false == track->m_editorremoved && false == track->m_paths.empty() && track->Dynamics.empty() && editor_track::is_supported(*track) &&
 			    std::ranges::find(candidates, track) == candidates.end())
 				candidates.push_back(track);
-	if (candidates.empty() && std::none_of(m_orphans.begin(), m_orphans.end(), [](orphan_record const &Record) { return Record.fresh; }))
-		return;
-	std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> carried;
-	for (auto *track : simulation::Paths.sequence())
-		if (track != nullptr && false == track->m_editorremoved)
-			for (int list = 0; list < 6; ++list)
-				for (auto const &event : editor_track::events(*track, list))
-					carried.insert(ToLower(event.first));
-	// not the signals standing as last listed, nor the templates once found: the step taken may hold one of them; looked for once an event
-	// waits
-	std::vector<signal_standing> signals;
-	std::unordered_map<std::string, signal_standing const *, transparent_string_hash, std::equal_to<>> readers;
-	auto known{false};
-	auto const reader_of = [&](std::string const &Name) -> signal_standing const * {
-		if (false == known)
+	return candidates;
+}
+
+struct axis_place
+{
+	TTrack *track{nullptr};
+	int path{0};
+	double parameter{0.0};
+};
+
+// where a track laid in the place of a deleted one runs by the point of its axis, along Forward or against it; no track if none does
+axis_place place_of_orphan(std::span<TTrack *const> const Candidates, glm::dvec3 const &Anchor, glm::dvec2 const &Forward)
+{
+	axis_place best;
+	auto nearest{kOrphanReach};
+	for (auto *track : Candidates)
+	{
+		int path{0};
+		double parameter{0.0};
+		auto const gap{plan_gap(*track, Anchor, path, parameter)};
+		if (gap <= nearest && std::abs(glm::dot(forward_at(*track, path, parameter), Forward)) > 0.9)
 		{
-			known = true;
-			if (m_signal.templates.empty())
-				signal_scan(false);
-			signals = signal_standing_now();
-			for (auto const &standing : signals)
-				if (false == standing.read.empty())
-					readers.emplace(ToLower(standing.read), &standing);
+			nearest = gap;
+			best = {track, path, parameter};
 		}
-		auto const found{readers.find(Name)};
-		return found != readers.end() ? found->second : nullptr;
-	};
-	std::vector<std::string> taken;
-	std::vector<std::string> left;
-	std::size_t taken_events{0};
-	std::size_t left_events{0};
-	std::vector<std::string> taken_circuits;
-	std::vector<std::string> left_circuits;
+	}
+	return best;
+}
+
+// the track is in these circuits, in this order
+bool in_circuits(TTrack const &Track, std::span<std::string const> const Circuits)
+{
+	return Track.Isolated.size() == Circuits.size() && std::ranges::equal(Circuits, Track.Isolated, [](std::string const &Name, TIsolated const *Isolated) { return Isolated != nullptr && ToLower(Isolated->asName) == ToLower(Name); });
+}
+
+// at least a half of the track lies on the axes of the old one
+bool lies_along(TTrack const &Track, TTrack const &Old)
+{
+	std::size_t on{0};
+	std::size_t all{0};
+	for (auto const &path : Track.m_paths)
+	{
+		bezier const curve{path};
+		for (int k = 0; k <= 32; ++k)
+		{
+			int old_path{0};
+			double old_parameter{0.0};
+			++all;
+			if (plan_gap(Old, curve.point(k / 32.0), old_path, old_parameter) <= kOrphanReach)
+				++on;
+		}
+	}
+	return all > 0 && on * 2 >= all;
+}
+
+} // namespace
+
+editor_mode::signal_standing const *editor_mode::orphan_reader(orphan_takeover &Takeover, std::string const &Name)
+{
+	if (false == Takeover.known)
+	{
+		Takeover.known = true;
+		if (m_signal.templates.empty())
+			signal_scan(false);
+		Takeover.signals = signal_standing_now();
+		for (auto const &standing : Takeover.signals)
+			if (false == standing.read.empty())
+				Takeover.readers.emplace(ToLower(standing.read), &standing);
+	}
+	auto const found{Takeover.readers.find(Name)};
+	return found != Takeover.readers.end() ? found->second : nullptr;
+}
+
+int editor_mode::orphan_read_list(signal_standing const &Standing, TTrack &Best, int const Path, int const List, int const Target) const
+{
+	auto const &location{Standing.include.location};
+	auto const axis{bezier{Best.m_paths[Path]}.point(nearest_on(Best, Path, location))};
+	auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(Standing.include.yaw))) >= 0.0 ? 1 : -1};
+	signal_spot spot;
+	if (signal_drop_at(Standing, Best, Path, location, side, spot))
+		return spot.list + (List >= 3 ? 3 : 0);
+	return Target;
+}
+
+bool editor_mode::orphan_event_taken(orphan_takeover &Takeover, TTrack const &Old, std::string const &Name, int const List, signal_standing const *Standing) const
+{
+// the place on the old axis: by the signal reading it, else the middle of the track
+int old_path{0};
+double old_parameter{0.5};
+auto const by_signal{Standing != nullptr && plan_gap(Old, Standing->include.location, old_path, old_parameter) <= kSignalReach};
+if (false == by_signal)
+{
+	old_path = 0;
+	old_parameter = 0.5;
+}
+auto const anchor{bezier{Old.m_paths[old_path]}.point(old_parameter)};
+auto const old_forward{forward_at(Old, old_path, old_parameter)};
+	auto const best{place_of_orphan(Takeover.candidates, anchor, old_forward)};
+	if (best.track == nullptr)
+		return false;
+	// laid the other way round, the trains running towards its end read it at its start
+	auto const reversed{glm::dot(forward_at(*best.track, best.path, best.parameter), old_forward) < 0.0};
+	auto target{List};
+	if (reversed && List % 3 != 0)
+		target += List % 3 == 1 ? 1 : -1;
+	if (by_signal)
+		target = orphan_read_list(*Standing, *best.track, best.path, List, target);
+editor_track::events(*best.track, target).emplace_back(Name, nullptr);
+std::string missing;
+editor_track::bind_events(*best.track, missing);
+best.track->mark_dirty();
+Takeover.carried.insert(Name);
+	return true;
+}
+
+void editor_mode::orphan_events_taken(orphan_takeover &Takeover, orphan_record const &Record)
+{
+	for (auto const &[name, list] : Record.events)
+	{
+		if (Takeover.carried.contains(name))
+			continue;
+		auto const *standing{orphan_reader(Takeover, name)};
+		// an event no longer there, of a signal taken away, stays off the tracks
+		auto const got{false == Takeover.candidates.empty() && simulation::Events.FindEvent(name) != nullptr && orphan_event_taken(Takeover, *Record.track, name, list, standing)};
+		if (got)
+		{
+			if (standing != nullptr)
+				Takeover.taken.signals.push_back(standing->name);
+			else
+				++Takeover.taken.events;
+		}
+		else if (Record.fresh)
+		{
+			if (standing != nullptr)
+				Takeover.left.signals.push_back(standing->name);
+			else
+				++Takeover.left.events;
+		}
+	}
+}
+
+void editor_mode::orphan_circuits_taken(orphan_takeover &Takeover, orphan_record &Record, std::vector<TTrack *> const &Created)
+{
+	auto got{false};
+	// a track lying in the place of the old one for the most part: a new one, in the circuit of the track it was made from,
+	// or one without a circuit
+	for (auto *track : Takeover.candidates)
+	{
+		auto const made{std::ranges::find(Created, track) != Created.end()};
+		if ((false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, *Record.track, 2.0))
+			continue;
+		if (in_circuits(*track, Record.circuits) || false == lies_along(*track, *Record.track))
+			continue;
+		editor_track::isolated(*track, Record.circuits);
+		if (std::ranges::find(Record.given, track) == Record.given.end())
+			Record.given.push_back(track);
+		got = true;
+	}
+	if (got)
+		Takeover.taken.circuits.insert(Takeover.taken.circuits.end(), Record.circuits.begin(), Record.circuits.end());
+	else if (Record.fresh)
+		Takeover.left.circuits.insert(Takeover.left.circuits.end(), Record.circuits.begin(), Record.circuits.end());
+}
+
+std::string editor_mode::orphans_note(orphan_takeover const &Takeover, std::size_t const Deleted)
+{
+	std::string note;
+	if (auto const got{Takeover.taken.told()}; false == got.empty())
+		note = format(STR_C("Taken over from the deleted track: %s"), got.c_str());
+	if (auto const lost{Takeover.left.told()}; false == lost.empty())
+		note += (note.empty() ? "" : "\n") +
+		        format(STR_P("The deleted track carried %s: a track laid in its place takes it over, Ctrl+Z brings it back", "The deleted tracks carried %s: tracks laid in their place take it over, Ctrl+Z brings them back", static_cast<long long>(std::max<std::size_t>(Deleted, 1))), lost.c_str());
+	return note;
+}
+
+void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::vector<TTrack *> const &Changed)
+{
+	// a record waits while its track stays deleted, so the step laying another one in its place, undone and laid again, gets it again
+	if (std::ranges::none_of(m_orphans, [](orphan_record const &Record) { return Record.track->m_editorremoved; }))
+		return;
+	orphan_takeover takeover;
+	takeover.candidates = tracks_taking(Created, Changed);
+	if (takeover.candidates.empty() && std::ranges::none_of(m_orphans, [](orphan_record const &Record) { return Record.fresh; }))
+		return;
+	takeover.carried = events_on_tracks();
 	std::size_t deleted{0};
 	for (auto &record : m_orphans)
 	{
@@ -2523,141 +2707,15 @@ void editor_mode::orphans_take_over(std::vector<TTrack *> const &Created, std::v
 			record.fresh = false;
 			continue;
 		}
-		if (candidates.empty() && false == record.fresh)
+		if (takeover.candidates.empty() && false == record.fresh)
 			continue;
-		auto const &old{*record.track};
 		deleted += record.fresh ? 1 : 0;
-		for (auto const &[name, list] : record.events)
-		{
-			if (carried.count(name) > 0)
-				continue;
-			auto const *standing{reader_of(name)};
-			auto got{false};
-			// an event no longer there, of a signal taken away, stays off the tracks
-			if (false == candidates.empty() && simulation::Events.FindEvent(name) != nullptr)
-			{
-				// the place on the old axis: by the signal reading it, else the middle of the track
-				int old_path{0};
-				double old_parameter{0.5};
-				auto const by_signal{standing != nullptr && plan_gap(old, standing->include.location, old_path, old_parameter) <= kSignalReach};
-				if (false == by_signal)
-				{
-					old_path = 0;
-					old_parameter = 0.5;
-				}
-				auto const anchor{bezier{old.m_paths[old_path]}.point(old_parameter)};
-				auto const old_forward{forward_at(old, old_path, old_parameter)};
-				TTrack *best{nullptr};
-				int best_path{0};
-				double best_parameter{0.0};
-				auto nearest{kOrphanReach};
-				for (auto *track : candidates)
-				{
-					int path{0};
-					double parameter{0.0};
-					auto const gap{plan_gap(*track, anchor, path, parameter)};
-					if (gap <= nearest && std::abs(glm::dot(forward_at(*track, path, parameter), old_forward)) > 0.9)
-					{
-						nearest = gap;
-						best = track;
-						best_path = path;
-						best_parameter = parameter;
-					}
-				}
-				if (best != nullptr)
-				{
-					// laid the other way round, the trains running towards its end read it at its start
-					auto const reversed{glm::dot(forward_at(*best, best_path, best_parameter), old_forward) < 0.0};
-					auto target{reversed && list % 3 != 0 ? list + (list % 3 == 1 ? 1 : -1) : list};
-					if (by_signal)
-					{
-						auto const &location{standing->include.location};
-						auto const axis{bezier{best->m_paths[best_path]}.point(nearest_on(*best, best_path, location))};
-						auto const side{glm::dot(plan_of(location) - plan_of(axis), right_of(travel_of(standing->include.yaw))) >= 0.0 ? 1 : -1};
-						signal_spot spot;
-						if (signal_drop_at(*standing, *best, best_path, location, side, spot))
-							target = spot.list + (list >= 3 ? 3 : 0);
-					}
-					editor_track::events(*best, target).emplace_back(name, nullptr);
-					std::string missing;
-					editor_track::bind_events(*best, missing);
-					best->mark_dirty();
-					carried.insert(name);
-					got = true;
-				}
-			}
-			if (got)
-			{
-				if (standing != nullptr)
-					taken.push_back(standing->name);
-				else
-					++taken_events;
-			}
-			else if (record.fresh)
-			{
-				if (standing != nullptr)
-					left.push_back(standing->name);
-				else
-					++left_events;
-			}
-		}
-		if (false == record.circuits.empty() && std::all_of(record.given.begin(), record.given.end(), [](TTrack const *Track) { return Track->m_editorremoved; }))
-		{
-			auto got{false};
-			// a track lying in the place of the old one for the most part: a new one, in the circuit of the track it was made from,
-			// or one without a circuit
-			for (auto *track : candidates)
-			{
-				auto const made{std::ranges::find(Created, track) != Created.end()};
-				if ((false == made && false == track->Isolated.empty()) || false == plan_overlaps(*track, old, 2.0))
-					continue;
-				auto const same{track->Isolated.size() == record.circuits.size() && std::equal(record.circuits.begin(), record.circuits.end(), track->Isolated.begin(), [](std::string const &Name, TIsolated const *Isolated) { return Isolated != nullptr && ToLower(Isolated->asName) == ToLower(Name); })};
-				if (same)
-					continue;
-				std::size_t on{0};
-				std::size_t all{0};
-				for (auto const &path : track->m_paths)
-				{
-					bezier const curve{path};
-					for (int k = 0; k <= 32; ++k)
-					{
-						int old_path{0};
-						double old_parameter{0.0};
-						++all;
-						if (plan_gap(old, curve.point(k / 32.0), old_path, old_parameter) <= kOrphanReach)
-							++on;
-					}
-				}
-				if (all == 0 || on * 2 < all)
-					continue;
-				editor_track::isolated(*track, record.circuits);
-				if (std::find(record.given.begin(), record.given.end(), track) == record.given.end())
-					record.given.push_back(track);
-				got = true;
-			}
-			if (got)
-				taken_circuits.insert(taken_circuits.end(), record.circuits.begin(), record.circuits.end());
-			else if (record.fresh)
-				left_circuits.insert(left_circuits.end(), record.circuits.begin(), record.circuits.end());
-		}
+		orphan_events_taken(takeover, record);
+		if (false == record.circuits.empty() && std::ranges::all_of(record.given, [](TTrack const *Track) { return Track->m_editorremoved; }))
+			orphan_circuits_taken(takeover, record, Created);
 		record.fresh = false;
 	}
-	auto const parts = [](std::vector<std::string> const &Signals, std::size_t const Events, std::vector<std::string> const &Circuits) {
-		std::vector<std::string> part;
-		if (false == Signals.empty())
-			part.push_back(format(STR_P("the read of signal %s", "the reads of signals %s", static_cast<long long>(Signals.size())), listed(Signals).c_str()));
-		if (Events > 0)
-			part.push_back(format(STR_P("%zu event", "%zu events", static_cast<long long>(Events)), Events));
-		if (false == Circuits.empty())
-			part.push_back(format(STR_P("the track circuit %s", "the track circuits %s", static_cast<long long>(Circuits.size())), listed(Circuits).c_str()));
-		return listed(part);
-	};
-	std::string note;
-	if (auto const got{parts(taken, taken_events, taken_circuits)}; false == got.empty())
-		note = format(STR_C("Taken over from the deleted track: %s"), got.c_str());
-	if (auto const lost{parts(left, left_events, left_circuits)}; false == lost.empty())
-		note += (note.empty() ? "" : "\n") +
-		        format(STR_P("The deleted track carried %s: a track laid in its place takes it over, Ctrl+Z brings it back", "The deleted tracks carried %s: tracks laid in their place take it over, Ctrl+Z brings them back", static_cast<long long>(std::max<std::size_t>(deleted, 1))), lost.c_str());
+	auto const note{orphans_note(takeover, deleted)};
 	if (false == note.empty())
 		m_orphan_note += (m_orphan_note.empty() ? "" : "\n") + note;
 }
