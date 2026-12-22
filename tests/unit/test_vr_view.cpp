@@ -130,3 +130,38 @@ TEST_CASE("vr window: the view follows the head later, and stays in what the eye
 		CHECK(std::max(place.x, place.y) <= 1.f);
 	}
 }
+
+TEST_CASE("vr sky: both eyes see a far thing in the same direction")
+{
+	// an infinite projection with a reversed depth, as the renderers make it, for an eye beside the middle of the head and turned a
+	// little; the near plane is at 10 cm
+	auto const projection = [](glm::vec3 const &Eye, float const Turned) {
+		glm::mat4 const lens{glm::vec4{0.9f, 0.f, 0.f, 0.f}, glm::vec4{0.f, 0.8f, 0.f, 0.f}, glm::vec4{0.15f, -0.1f, 0.f, -1.f}, glm::vec4{0.f, 0.f, 0.1f, 0.f}};
+		return glm::translate(glm::rotate(lens, glm::radians(Turned), glm::vec3{0.f, 1.f, 0.f}), -Eye);
+	};
+	// the direction the sky is looked up along, through the near plane (sky_weather.frag)
+	auto const direction = [](glm::mat4 const &Projection, glm::vec2 const &Place) {
+		auto const near4{glm::inverse(Projection) * glm::vec4{Place, 1.f, 1.f}};
+		return glm::normalize(glm::vec3{near4} / near4.w);
+	};
+	for (auto const side : {-1.f, 1.f})
+	{
+		auto const eye{projection({0.032f * side, 0.01f, -0.02f}, 4.f * side)};
+		auto const fromEye{gfx::ProjectionFromEye(eye)};
+		// where a thing 100 km away is in the picture of the eye
+		auto const far4{eye * glm::vec4{glm::normalize(glm::vec3{0.2f, 0.3f, -1.f}) * 100000.f, 1.f}};
+		auto const place{glm::vec2{far4} / far4.w};
+		auto const wanted{glm::normalize(glm::vec3{0.2f, 0.3f, -1.f})};
+		CHECK(glm::distance(direction(fromEye, place), wanted) < 1e-4f);
+		// it isn't without this: some 18 degrees off
+		CHECK(glm::distance(direction(eye, place), wanted) > 0.2f);
+		// a star drawn a metre away is there too
+		auto const star{fromEye * glm::vec4{wanted, 1.f}};
+		CHECK(glm::distance(glm::vec2{star} / star.w, place) < 1e-4f);
+	}
+	// the view in a window and that of the editor without perspective stay as they are
+	auto const window{projection(glm::vec3{0.f}, 0.f)};
+	CHECK(gfx::ProjectionFromEye(window) == window);
+	auto const flat{glm::ortho(-10.f, 20.f, -5.f, 8.f, 0.1f, 100.f)};
+	CHECK(gfx::ProjectionFromEye(flat) == flat);
+}

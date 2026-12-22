@@ -1960,25 +1960,27 @@ void opengl46_renderer::Render_pass(viewport_config &vp, rendermode const Mode)
         gpupart("clouds, fog volume");
         {
             auto const fogtarget{ Global.gfx_skippipeline ? target_size : glm::ivec2{ vp.width, vp.height } };
-            if( vp.main ) {
+            if( vp.ownWeather() ) {
                 if( Global.gfx_shadowmap_enabled )
                     setup_shadow_bind_map();
                 m_weather.render_view(
                     OpenGLMatrices.data( GL_PROJECTION ), glm::mat4{ m_colorpass.pass_camera.modelview() }, m_colorpass.pass_camera.position(), fogtarget,
                     ( m_cablamplit && Global.gfx_lights_clustered && vp.clusters->valid() ) ? m_cablamps : 0 );
             }
-            m_weather.setup_pass( vp.main, fogtarget );
+            m_weather.setup_pass( vp.ownWeather(), fogtarget );
         }
 
 		glDebug("render environment");
 		gpupart("sky");
 
-		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
 		// back to the rotation of the camera after the faces of the environment map, which are drawn with their own
 		scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 		scene_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 		scene_ubo->update(scene_ubs);
 		Render(&simulation::Environment);
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+		scene_ubo->update(scene_ubs);
 
         if( Global.gfx_shadowmap_enabled )
             setup_shadow_bind_map();
@@ -3267,9 +3269,9 @@ bool opengl46_renderer::Render(world_environment const *Environment)
   	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in
 	// the other views and in the faces of the environment map
 	{
-		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main};
+		auto const mainViewNow{(m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->ownWeather()};
 		m_empty_vao->bind();
-		m_weather.draw_sky(OpenGLMatrices.data(GL_PROJECTION), modelview, mainViewNow);
+		m_weather.draw_sky(scene_ubs.projection, modelview, mainViewNow);
 	}
 
 	gl::program::unbind();

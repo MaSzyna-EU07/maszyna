@@ -1977,12 +1977,13 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 
 	// the sky
 	walk_blending(true);
-	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 	upload_scene_block();
 	render_environment(&simulation::Environment);
 
+	scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
 	setup_shadow_matrices();
 	upload_scene_block();
 
@@ -3264,7 +3265,7 @@ void vulkan14_renderer::render_environment(world_environment const *Environment)
 	}
 	// clouds of the weather and the fog over the sky: of the main view in its colour pass, of the panorama around the camera in the
 	// other views and in the faces of the environment map
-	render_sky_weather(OpenGLMatrices.data(GL_PROJECTION), mainview && screenEffectsView(*m_current_viewport));
+	render_sky_weather(scene_ubs.projection, mainview && screenEffectsView(*m_current_viewport));
 	::glPopMatrix();
 	model_ubs.fog_density = fogdensity;
 	m_sunlight.factor = 1.f;

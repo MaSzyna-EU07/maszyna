@@ -36,6 +36,11 @@ struct vr_pick_view
 // those of the camera, moved and turned to the controller
 vr_pick_view VrPickView(glm::mat4 const &Transform, glm::dvec3 &Position, glm::dmat4 &View);
 
+// a perspective projection as seen from its eye, for what is too far to look different from beside it: the sky. the projection of an
+// eye of a headset holds the place of the eye beside the middle of the head, some centimetres, which would turn a direction taken
+// through the near plane by many degrees, the other way for each eye. any other projection comes back as it is
+glm::mat4 ProjectionFromEye(glm::mat4 const &Projection);
+
 // the part of the picture of an eye shown in the window: the largest one of the proportions of the window (Aspect: its width over its
 // height) around where the eye looks straight ahead, without the area the headset hides. a perspective view as any other, not
 // stretched. Fov: the tangents of the angles the eye sees to the left, down, right and up (left and down negative); Hidden: the

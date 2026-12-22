@@ -10,6 +10,8 @@ http://mozilla.org/MPL/2.0/.
 #include "stdafx.h"
 #include "rendering/common/vrview.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -71,6 +73,20 @@ gfx::vr_pick_view gfx::VrPickView(glm::mat4 const &Transform, glm::dvec3 &Positi
 	pick.projection.pc = glm::vec3(-screen_h.x, screen_h.y, -dist);
 	pick.projection.pe = glm::vec3(0.0f, 0.0f, 0.0f);
 	return pick;
+}
+
+glm::mat4 gfx::ProjectionFromEye(glm::mat4 const &Projection)
+{
+	// the eye is where the lines through the picture meet: the first, the second and the fourth coordinate are 0 there
+	auto const row = [&Projection](glm::length_t const Row) { return glm::vec3{Projection[0][Row], Projection[1][Row], Projection[2][Row]}; };
+	auto const lines{glm::transpose(glm::mat3{row(0), row(1), row(3)})};
+	glm::vec3 const beside{Projection[3][0], Projection[3][1], Projection[3][3]};
+	// a view without perspective has no such place
+	if ((beside == glm::vec3{0.f}) || (row(3) == glm::vec3{0.f}))
+	{
+		return Projection;
+	}
+	return glm::translate(Projection, glm::inverse(lines) * -beside);
 }
 
 glm::vec4 gfx::VrWindowPart(glm::vec4 const &Fov, float const Aspect, std::span<glm::vec2 const> const Hidden)

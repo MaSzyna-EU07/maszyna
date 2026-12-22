@@ -295,6 +295,9 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
             vr_right
         };
         vp_type proj_type;
+        // the clouds and the fog volume of the view are worked out for it (opengl46_weather::render_view()): the main viewport, not an
+        // eye of the headset, whose other eye would be drawn without them
+        bool ownWeather() const { return main && (proj_type != vr_left); }
 		viewport_proj_config projection;
 
         // main msaa render target for pipeline mode
