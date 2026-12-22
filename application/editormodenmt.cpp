@@ -427,19 +427,16 @@ std::int64_t crossing_key(double const X, double const Z)
 bool passes_over(nmt_place const &place, std::vector<nmt_place> const &result, std::vector<std::size_t> const &those, double const slope)
 {
 	double constexpr clearance{3.0};
-	for (auto const j : those)
-	{
+	return std::ranges::any_of(those, [&](std::size_t const j) {
 		auto const &other{result[j]};
 		if (other.track == place.track)
-			continue;
+			return false;
 		auto const height{place.formation - other.crown};
 		if (height < clearance)
-			continue;
+			return false;
 		auto const distance{glm::distance(glm::dvec2{place.position.x, place.position.z}, glm::dvec2{other.position.x, other.position.z})};
-		if (distance <= place.half_width + other.half_width + slope * height)
-			return true;
-	}
-	return false;
+		return distance <= place.half_width + other.half_width + slope * height;
+	});
 }
 
 // the same of any place within the squares around
@@ -464,10 +461,9 @@ bool near_bridged(std::vector<glm::dvec3> const &points, nmt_place const &place)
 {
 	double constexpr bridged_near{1.0};
 	double constexpr bridged_level{1.0};
-	for (auto const &point : points)
-		if (glm::length(glm::dvec2{point.x - place.position.x, point.z - place.position.z}) <= bridged_near && std::abs(point.y - place.position.y) <= bridged_level)
-			return true;
-	return false;
+	return std::ranges::any_of(points, [&](glm::dvec3 const &Point) {
+		return glm::length(glm::dvec2{Point.x - place.position.x, Point.z - place.position.z}) <= bridged_near && std::abs(Point.y - place.position.y) <= bridged_level;
+	});
 }
 
 // no formation at the place when a point of the lines over a bridge is by it
@@ -3920,10 +3916,9 @@ std::array<std::pair<double, editor_mode::nmt_state::laid_point const *>, 2> edi
 
 bool editor_mode::nmt_line_fit::crossed_in(std::vector<laid_point> const &cell, editor_track::route_sample const &sample, glm::dvec2 const &along) const
 {
-	for (auto const &point : cell)
-		if (false == on_route(point.track) && glm::length(glm::dvec2{point.position.x - sample.position.x, point.position.z - sample.position.z}) < kCrossedNear && std::abs(along.x * glm::normalize(point.direction).y - along.y * glm::normalize(point.direction).x) > kCrossedSine)
-			return true;
-	return false;
+	return std::ranges::any_of(cell, [&](laid_point const &Point) {
+		return false == on_route(Point.track) && glm::length(glm::dvec2{Point.position.x - sample.position.x, Point.position.z - sample.position.z}) < kCrossedNear && std::abs(along.x * glm::normalize(Point.direction).y - along.y * glm::normalize(Point.direction).x) > kCrossedSine;
+	});
 }
 
 void editor_mode::nmt_line_fit::mark_crossed(std::size_t const i, std::vector<char> &crossed) const
