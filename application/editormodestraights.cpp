@@ -1330,6 +1330,57 @@ void editor_mode::add_detour_point()
 	}
 }
 
+namespace
+{
+
+// a track of a straight and where it lies along it
+struct detour_span
+{
+	TTrack *track;
+	double from;
+	double to;
+};
+
+std::vector<detour_span> detour_spans(editor_track::straight const &line)
+{
+	std::vector<detour_span> spans;
+	for (std::size_t i = 0; i < line.tracks.size(); ++i)
+	{
+		auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
+		auto const a{line.along(path.points[segment_data::point::start])};
+		auto const b{line.along(path.points[segment_data::point::end])};
+		spans.emplace_back(line.tracks[i], std::min(a, b), std::max(a, b));
+	}
+	std::ranges::sort(spans, [](detour_span const &A, detour_span const &B) { return A.from < B.from; });
+	return spans;
+}
+
+// the first and the last of the plain tracks between the distances, with nothing else between them up to the end of the S-curve
+std::pair<int, int> detour_reach(std::vector<detour_span> const &spans, double const from, double const to, double const finish)
+{
+	int first{-1};
+	int last{-1};
+	for (int i = 0; i < static_cast<int>(spans.size()); ++i)
+	{
+		if (spans[i].to > from && spans[i].from < to && spans[i].track->eType == tt_Normal)
+		{
+			if (first < 0)
+				first = i;
+			last = i;
+		}
+		else if (first >= 0 && spans[i].from < to)
+		{
+			if (spans[i].from > finish)
+				break;
+			first = -1;
+			last = -1;
+		}
+	}
+	return {first, last};
+}
+
+} // namespace
+
 void editor_mode::apply_detour()
 {
 	auto &state{m_straights};
@@ -1361,39 +1412,8 @@ void editor_mode::apply_detour()
 	auto const from{std::max(0.0, stations[0] - reach)};
 	auto const to{std::min(line.length, stations[3] + reach)};
 
-	struct span
-	{
-		TTrack *track;
-		double from;
-		double to;
-	};
-	std::vector<span> spans;
-	for (std::size_t i = 0; i < line.tracks.size(); ++i)
-	{
-		auto const &path{line.tracks[i]->m_paths[line.paths[i]]};
-		auto const a{line.along(path.points[segment_data::point::start])};
-		auto const b{line.along(path.points[segment_data::point::end])};
-		spans.emplace_back(line.tracks[i], std::min(a, b), std::max(a, b));
-	}
-	std::ranges::sort(spans, [](span const &A, span const &B) { return A.from < B.from; });
-	int first{-1};
-	int last{-1};
-	for (int i = 0; i < static_cast<int>(spans.size()); ++i)
-	{
-		if (spans[i].to > from && spans[i].from < to && spans[i].track->eType == tt_Normal)
-		{
-			if (first < 0)
-				first = i;
-			last = i;
-		}
-		else if (first >= 0 && spans[i].from < to)
-		{
-			if (spans[i].from > stations[3])
-				break;
-			first = -1;
-			last = -1;
-		}
-	}
+	auto const spans{detour_spans(line)};
+	auto const [first, last]{detour_reach(spans, from, to, stations[3])};
 	if (first < 0)
 		return;
 
@@ -1405,7 +1425,7 @@ void editor_mode::apply_detour()
 	auto &design{m_route.design};
 	auto const startalong{line.along(design.start)};
 	auto const endalong{line.along(design.end)};
-	auto const place = [&](double const Along, double const Lateral) {
+	auto const place = [&line, &normal](double const Along, double const Lateral) {
 		auto const planar{plan_of(line.start) + line.direction * Along + normal * Lateral};
 		return planar;
 	};
