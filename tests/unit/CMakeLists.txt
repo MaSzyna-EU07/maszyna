@@ -24,6 +24,7 @@ add_executable(${UNIT_TESTS_NAME}
 	editor_stubs.cpp
 	world_stubs.cpp
 	catenary_scene_world.cpp
+	freed_memory.cpp
 	# the messages of the network as they come from another machine (test_network_message.cpp)
 	"${CMAKE_SOURCE_DIR}/network/message.cpp"
 	# the geometry of the lines the track editor designs, standing on its own
