@@ -194,6 +194,33 @@ Rails lay_rails(std::string const &Name, double const X, double const Height = 0
 	return rails;
 }
 
+// a street with rails across it, and others: near and far, over it, removed, and what the ones across it lead to
+void lay_rails_leading_on()
+{
+	lay_street("street", -100.0, 2, 100.0);
+	auto const rails{lay_rails("rails", 0.0)};
+	lay_rails("second", 5.0);
+	lay_rails("aside", 50.0);
+	lay_rails("bridge", 1.0, 6.0);
+	lay_rails("removed", 2.0).across->m_editorremoved = true;
+	// a switch at the end of the rails, and one the rails go through
+	auto &points{test::lay_path("points", straight_path({0.0, 0.0, 900.0}, {0.0, 0.0, 930.0}), 1)};
+	points.m_paths.push_back(straight_path({0.0, 0.0, 900.0}, {4.0, 0.0, 960.0}));
+	points.eType = tt_Switch;
+	points.SwitchExtension = std::make_shared<TSwitchExtension>(&points, 2);
+	auto &main{test::lay_path("main", straight_path({0.0, 0.0, 930.0}, {0.0, 0.0, 990.0}), 1)};
+	auto &loop{test::lay_path("loop", straight_path({4.0, 0.0, 960.0}, {4.0, 0.0, 1990.0}), 1)};
+	auto &yard{test::lay_path("yard", straight_path({4.0, 0.0, 1990.0}, {4.0, 0.0, 2990.0}), 1)};
+	points.SwitchExtension->pNexts = {&main, &loop};
+	points.SwitchExtension->pPrevs = {rails.south, rails.south};
+	test::join_paths(*rails.south, points);
+	test::join_paths(loop, yard);
+	// the path of a road the rails lead to, and rails which lead back to the crossing
+	auto &tram{test::lay_path("tram", straight_path({0.0, 0.0, -540.0}, {0.0, 0.0, -500.0}), 2)};
+	test::join_paths(tram, *rails.north);
+	main.trNext = rails.across;
+}
+
 void reset()
 {
 	test::reset_engine();
@@ -434,30 +461,7 @@ TEST_CASE("road point: a level crossing finds the rails which close it, along th
 	std::string text;
 	for (auto const warning : {5.0, 40.0, 490.0, 520.0, 2000.0})
 	{
-		text += crossing_with(std::format("warning {}", number(warning)), 8.0, warning, [] {
-			lay_street("street", -100.0, 2, 100.0);
-			auto const rails{lay_rails("rails", 0.0)};
-			lay_rails("second", 5.0);
-			lay_rails("aside", 50.0);
-			lay_rails("bridge", 1.0, 6.0);
-			lay_rails("removed", 2.0).across->m_editorremoved = true;
-			// a switch at the end of the rails, and one the rails go through
-			auto &points{test::lay_path("points", straight_path({0.0, 0.0, 900.0}, {0.0, 0.0, 930.0}), 1)};
-			points.m_paths.push_back(straight_path({0.0, 0.0, 900.0}, {4.0, 0.0, 960.0}));
-			points.eType = tt_Switch;
-			points.SwitchExtension = std::make_shared<TSwitchExtension>(&points, 2);
-			auto &main{test::lay_path("main", straight_path({0.0, 0.0, 930.0}, {0.0, 0.0, 990.0}), 1)};
-			auto &loop{test::lay_path("loop", straight_path({4.0, 0.0, 960.0}, {4.0, 0.0, 1990.0}), 1)};
-			auto &yard{test::lay_path("yard", straight_path({4.0, 0.0, 1990.0}, {4.0, 0.0, 2990.0}), 1)};
-			points.SwitchExtension->pNexts = {&main, &loop};
-			points.SwitchExtension->pPrevs = {rails.south, rails.south};
-			test::join_paths(*rails.south, points);
-			test::join_paths(loop, yard);
-			// the path of a road the rails lead to, and rails which lead back to the crossing
-			auto &tram{test::lay_path("tram", straight_path({0.0, 0.0, -540.0}, {0.0, 0.0, -500.0}), 2)};
-			test::join_paths(tram, *rails.north);
-			main.trNext = rails.across;
-		});
+		text += crossing_with(std::format("warning {}", number(warning)), 8.0, warning, &lay_rails_leading_on);
 	}
 	test::check_golden_text("road_point_rails", text);
 }
