@@ -1232,6 +1232,82 @@ void editor_mode::signal_release()
 		signal_move_to(*found, tool.moved, STR_C("Signal %s moved, read by %s %s of %s, Ctrl+Z takes it back"), STR_C("Signal %s moved, Ctrl+Z takes it back"));
 }
 
+namespace
+{
+
+// the event given to the list of the track, once, the track as it was kept in States
+void add_read(TTrack *Track, int const List, std::string const &Read, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::string &Missing)
+{
+	if (std::ranges::none_of(States, [Track](auto const &State) { return State.first == Track; }))
+		States.emplace_back(Track, editor_track::capture(*Track));
+	auto &events{editor_track::events(*Track, List)};
+	if (std::ranges::none_of(events, [&Read](auto const &Event) { return ToLower(Event.first) == ToLower(Read); }))
+		events.emplace_back(ToLower(Read), nullptr);
+	editor_track::bind_events(*Track, Missing);
+	Track->mark_dirty();
+}
+
+} // namespace
+
+void editor_mode::signal_move_reads(signal_standing const &Standing, signal_spot const &Spot, signal_spot const *Before, std::string const &Read, track_states &States) const
+{
+	signal_detach_events(Standing.read, States);
+	if (std::ranges::none_of(States, [&Spot](auto const &State) { return State.first == Spot.reader; }))
+		States.emplace_back(Spot.reader, editor_track::capture(*Spot.reader));
+	editor_track::events(*Spot.reader, Spot.reader_list).emplace_back(ToLower(Read), nullptr);
+	std::string missing;
+	editor_track::bind_events(*Spot.reader, missing);
+	Spot.reader->mark_dirty();
+	// the reads picked by hand stay where they were, all but the one the signal got by the track it stood by, which goes with it;
+	// turned, the signal is read by the other list of each of them
+	auto const turned{glm::dot(travel_of(Standing.include.yaw), travel_of(Spot.yaw)) < 0.0};
+	for (std::size_t i = 0; i < Standing.reads.size(); ++i)
+	{
+		auto [track, list] = Standing.reads[i];
+		if (Before != nullptr ? track == Before->reader && list == Before->reader_list : i == 0)
+			continue;
+		if (turned && list % 3 != 0)
+			list = list % 3 == 1 ? list + 1 : list - 1;
+		add_read(track, list, Read, States, missing);
+	}
+}
+
+void editor_mode::signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators)
+{
+	// taken up by the track it stood by, it would be put back by it as that one changes: it is let go, for the track it stands by now
+	infra::binding bound;
+	bound.type = infra::kind::include;
+	bound.include = Instance;
+	if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
+		infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
+	for (auto const &mark : Indicators)
+	{
+		bound.include = mark.instance;
+		if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
+			infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
+	}
+}
+
+void editor_mode::signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string const &Node, track_states States)
+{
+	if (States.empty())
+	{
+		EditorSnapshot snap;
+		snap.directives.emplace_back(Instance, std::move(Directive));
+		snap.directives.insert(snap.directives.end(), Carried.begin(), Carried.end());
+		snap.node_name = Node;
+		trim_history();
+		m_history.push_back(std::move(snap));
+		g_redo.clear();
+	}
+	else
+	{
+		push_track_snapshot(std::move(States));
+		m_history.back().directives.emplace_back(Instance, std::move(Directive));
+		m_history.back().directives.insert(m_history.back().directives.end(), Carried.begin(), Carried.end());
+	}
+}
+
 bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot const &Spot, char const *Read, char const *Unread)
 {
 	auto &tool{m_signal};
@@ -1268,33 +1344,7 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 	auto directive{scene::Layers.directive(instance)};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	if (false == Standing.read.empty() && Spot.reader->Dynamics.empty())
-	{
-		signal_detach_events(Standing.read, states);
-		if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == Spot.reader; }))
-			states.emplace_back(Spot.reader, editor_track::capture(*Spot.reader));
-		editor_track::events(*Spot.reader, Spot.reader_list).emplace_back(ToLower(read), nullptr);
-		std::string missing;
-		editor_track::bind_events(*Spot.reader, missing);
-		Spot.reader->mark_dirty();
-		// the reads picked by hand stay where they were, all but the one the signal got by the track it stood by, which goes with it;
-		// turned, the signal is read by the other list of each of them
-		auto const turned{glm::dot(travel_of(Standing.include.yaw), travel_of(Spot.yaw)) < 0.0};
-		for (std::size_t i = 0; i < Standing.reads.size(); ++i)
-		{
-			auto [track, list] = Standing.reads[i];
-			if (stood ? track == before.reader && list == before.reader_list : i == 0)
-				continue;
-			if (turned && list % 3 != 0)
-				list = list % 3 == 1 ? list + 1 : list - 1;
-			if (std::none_of(states.begin(), states.end(), [&](auto const &State) { return State.first == track; }))
-				states.emplace_back(track, editor_track::capture(*track));
-			auto &events{editor_track::events(*track, list)};
-			if (std::none_of(events.begin(), events.end(), [&](auto const &Event) { return ToLower(Event.first) == ToLower(read); }))
-				events.emplace_back(ToLower(read), nullptr);
-			editor_track::bind_events(*track, missing);
-			track->mark_dirty();
-		}
-	}
+		signal_move_reads(Standing, Spot, stood ? &before : nullptr, read, states);
 	auto const name{Standing.name};
 	auto const node{Standing.include.file};
 	auto const signalled{atp_signal(Standing)};
@@ -1308,34 +1358,8 @@ bool editor_mode::signal_move_to(signal_standing const &Standing, signal_spot co
 		shift = signal_off_gauge(instance, file, values, local, hit);
 	std::vector<std::pair<scene::instance_handle, std::string>> carried;
 	signal_indicators_follow(Standing, held, carried);
-	// taken up by the track it stood by, it would be put back by it as that one changes: it is let go, for the track it stands by now
-	infra::binding bound;
-	bound.type = infra::kind::include;
-	bound.include = instance;
-	if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
-		infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
-	for (auto const &mark : Standing.indicators)
-	{
-		bound.include = mark.instance;
-		if (auto const *found{infra_find(bound)}; found != nullptr && found->adopted)
-			infra_unbind({static_cast<std::size_t>(found - m_bindings.data())});
-	}
-	if (states.empty())
-	{
-		EditorSnapshot snap;
-		snap.directives.emplace_back(instance, std::move(directive));
-		snap.directives.insert(snap.directives.end(), carried.begin(), carried.end());
-		snap.node_name = node;
-		trim_history();
-		m_history.push_back(std::move(snap));
-		g_redo.clear();
-	}
-	else
-	{
-		push_track_snapshot(std::move(states));
-		m_history.back().directives.emplace_back(instance, std::move(directive));
-		m_history.back().directives.insert(m_history.back().directives.end(), carried.begin(), carried.end());
-	}
+	signal_let_go(instance, Standing.indicators);
+	signal_move_step(instance, std::move(directive), carried, node, std::move(states));
 	signal_refresh(true);
 	signal_select(instance);
 	auto const *moved{signal_standing_of(instance)};

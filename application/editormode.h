@@ -3650,6 +3650,15 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_templates_read();
 	// of the templates of the kind: the one of the file, else one of the tile with the most variants; -1 for none
 	int signal_template_chosen(int const Kind, std::string const &File) const;
+	using track_states = std::vector<std::pair<TTrack *, editor_track::state>>;
+	using include_directives = std::vector<std::pair<scene::instance_handle, std::string>>;
+	// the event Read of the signal moved to Spot given to the path it stands by now, and in the paths picked by hand to read it; Before:
+	// where it stood, none if by no track. the tracks changed go to States as they were
+	void signal_move_reads(signal_standing const &Standing, signal_spot const &Spot, signal_spot const *Before, std::string const &Read, track_states &States) const;
+	// the signal and its indicators taken up by a track aren't its any more
+	void signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators);
+	// the move of the signal as one step of the history: its directive, the ones of its indicators and the tracks as they were
+	void signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string const &Node, track_states States);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
