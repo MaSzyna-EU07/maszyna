@@ -776,7 +776,7 @@ class Scenery
 		{
 			if (fs::is_directory(folder / Layers.layer(static_cast<layer_handle>(idx)).name))
 			{
-				// Linux opens a folder as a file, of 2^63 - 1 bytes: read_whole_file() runs out of memory there
+				// as the kept texts have it: they were made when read_whole_file() ran out of memory on a folder under Linux
 				return "not read, a folder stands in place of a file";
 			}
 		}
