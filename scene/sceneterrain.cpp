@@ -1136,6 +1136,93 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 	return true;
 }
 
+namespace
+{
+
+// loads specified piece of a binary terrain file into provided string. returns: true on success, false otherwise
+bool read_block(terrain_block const &Block, std::string &Data)
+{
+	std::ifstream input{Block.source->file, std::ios::binary};
+	input.seekg(static_cast<std::streamoff>(Block.offset));
+	input.read(Data.data(), static_cast<std::streamsize>(Data.size()));
+	return false == input.fail() && static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) == Data.size();
+}
+
+// visibility range, colours and bounding area of a shape
+void read_properties(data_reader &Reader, shape_node::shapenode_data &Data)
+{
+	Data.rangesquared_min = Reader.get<double>();
+	Data.rangesquared_max = Reader.get<double>();
+	for (auto *colour : {&Data.lighting.diffuse, &Data.lighting.ambient, &Data.lighting.specular})
+	{
+		colour->r = Reader.get<float>();
+		colour->g = Reader.get<float>();
+		colour->b = Reader.get<float>();
+		colour->a = Reader.get<float>();
+	}
+	Data.area.center.x = Reader.get<double>();
+	Data.area.center.y = Reader.get<double>();
+	Data.area.center.z = Reader.get<double>();
+	Data.area.radius = Reader.get<float>();
+}
+
+// vertices of a shape using specified material, relative to the centre of its section. NOTE: the caller is expected to make room for them
+void read_vertices(data_reader &Reader, terrain_source::material const &Material, glm::dvec3 const &Sectioncentre, std::vector<world_vertex> &Vertices)
+{
+	for (auto &vertex : Vertices)
+	{
+		std::array<float, 8> values;
+		Reader.get(values.data(), 8);
+		vertex.position = Sectioncentre + glm::dvec3{values[0], values[1], values[2]};
+		vertex.normal = glm::vec3{values[3], values[4], values[5]};
+		vertex.texture = glm::vec2{values[6], values[7]};
+		// clamp texture coordinates if texture wrapping is off
+		// NOTE: for the text this is done before a large triangle gets divided along the section borders, here it comes after.
+		// the coordinates of the vertices added by the division can thus differ, by the clamp margin for a texture mapped the way clamping expects
+		if (true == Material.clamps)
+		{
+			vertex.texture.s = std::clamp(vertex.texture.s, 0.001f, 0.999f);
+		}
+		if (true == Material.clampt)
+		{
+			vertex.texture.t = std::clamp(vertex.texture.t, 0.001f, 0.999f);
+		}
+	}
+}
+
+// adds the shape to specified list of the section or of its cell
+void place_shape(basic_section const &Section, shape_node &Shape, std::vector<shape_node> &Shapes, glm::dvec3 const &Origin)
+{
+	Shape.origin(Origin);
+	if (true == Section.m_geometrycreated)
+	{
+		// the section was put to use already, it won't prepare the geometry on its own
+		Shape.create_geometry(Section.ShapeBank());
+	}
+	Shapes.emplace_back(std::move(Shape));
+}
+
+// adds the shape to a cell of the section, which is made to reach as far as the shape does
+void place_in_cell(basic_section &Section, std::size_t const Cellindex, shape_node &Shape)
+{
+	auto const &shapedata{Shape.data()};
+	auto &cell{Section.m_cells[Cellindex]};
+	cell.m_active = true;
+	cell.m_area.radius = std::max<float>(cell.m_area.radius, static_cast<float>(glm::length(cell.m_area.center - shapedata.area.center) + shapedata.area.radius));
+	place_shape(Section, Shape, (shapedata.translucent ? cell.m_shapestranslucent : cell.m_shapesopaque), cell.m_area.center);
+}
+
+// makes the shape a part of the first of the shapes it can be merged with, or adds it to them if there's none
+void merge_shape(std::vector<shape_node> &Shapes, shape_node &Shape)
+{
+	if (std::ranges::none_of(Shapes, [&Shape](shape_node &Target) { return Target.merge(Shape); }))
+	{
+		Shapes.emplace_back(std::move(Shape));
+	}
+}
+
+} // namespace
+
 // loads specified piece of a binary terrain file into provided section
 void terrain_file::load(basic_section &Section, terrain_block const &Block)
 {
@@ -1146,15 +1233,10 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 	auto const &source{*Block.source};
 
 	std::string data(Block.size, '\0');
+	if (false == read_block(Block, data))
 	{
-		std::ifstream input{source.file, std::ios::binary};
-		input.seekg(static_cast<std::streamoff>(Block.offset));
-		input.read(data.data(), static_cast<std::streamsize>(data.size()));
-		if (input.fail() || static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) != data.size())
-		{
-			ErrorLog("Bad file: failed to load terrain section from \"" + source.file + "\"");
-			return;
-		}
+		ErrorLog("Bad file: failed to load terrain section from \"" + source.file + "\"");
+		return;
 	}
 	data_reader reader{data.data(), data.size()};
 	if (reader.get<std::uint32_t>() != EU07_TERRAINBLOCK)
@@ -1168,15 +1250,6 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 
 	// large pieces of opaque geometry are held by the section itself, merged by their appearance. see basic_section::insert()
 	std::vector<shape_node> sectionshapes;
-	auto const place = [&](shape_node &Shape, std::vector<shape_node> &Shapes, glm::dvec3 const &Origin) {
-		Shape.origin(Origin);
-		if (true == Section.m_geometrycreated)
-		{
-			// the section was put to use already, it won't prepare the geometry on its own
-			Shape.create_geometry(Section.ShapeBank());
-		}
-		Shapes.emplace_back(std::move(Shape));
-	};
 
 	while (shapecount-- > 0 && reader.good())
 	{
@@ -1184,19 +1257,7 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 		auto const cellindex{reader.get<std::uint32_t>()};
 		shape_node shape;
 		auto &shapedata{shape.m_data};
-		shapedata.rangesquared_min = reader.get<double>();
-		shapedata.rangesquared_max = reader.get<double>();
-		for (auto *colour : {&shapedata.lighting.diffuse, &shapedata.lighting.ambient, &shapedata.lighting.specular})
-		{
-			colour->r = reader.get<float>();
-			colour->g = reader.get<float>();
-			colour->b = reader.get<float>();
-			colour->a = reader.get<float>();
-		}
-		shapedata.area.center.x = reader.get<double>();
-		shapedata.area.center.y = reader.get<double>();
-		shapedata.area.center.z = reader.get<double>();
-		shapedata.area.radius = reader.get<float>();
+		read_properties(reader, shapedata);
 		auto const vertexcount{reader.get<std::uint32_t>()};
 		if (false == reader.good() || false == reader.has(static_cast<std::size_t>(vertexcount) * EU07_TERRAINVERTEXSIZE) || materialindex >= source.materials.size() ||
 		    cellindex >= Section.m_cells.size())
@@ -1214,56 +1275,23 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 		shapedata.translucent = material.translucent;
 		shapedata.terrainfile = source.reference;
 		shapedata.vertices.resize(vertexcount);
-		for (auto &vertex : shapedata.vertices)
-		{
-			std::array<float, 8> values;
-			reader.get(values.data(), 8);
-			vertex.position = Section.m_area.center + glm::dvec3{values[0], values[1], values[2]};
-			vertex.normal = glm::vec3{values[3], values[4], values[5]};
-			vertex.texture = glm::vec2{values[6], values[7]};
-			// clamp texture coordinates if texture wrapping is off
-			// NOTE: for the text this is done before a large triangle gets divided along the section borders, here it comes after.
-			// the coordinates of the vertices added by the division can thus differ, by the clamp margin for a texture mapped the way clamping expects
-			if (true == material.clamps)
-			{
-				vertex.texture.s = std::clamp(vertex.texture.s, 0.001f, 0.999f);
-			}
-			if (true == material.clampt)
-			{
-				vertex.texture.t = std::clamp(vertex.texture.t, 0.001f, 0.999f);
-			}
-		}
+		read_vertices(reader, material, Section.m_area.center, shapedata.vertices);
 		// a file written by an older build can hold the zero normals of its text
 		fill_missing_normals(shapedata.vertices);
 
 		if (true == shapedata.translucent || shapedata.rangesquared_max <= 90000.0 || shapedata.rangesquared_min > 0.0)
 		{
 			// small, translucent or not always visible shapes are placed in the sub-cells
-			auto &cell{Section.m_cells[cellindex]};
-			cell.m_active = true;
-			cell.m_area.radius = std::max<float>(cell.m_area.radius, static_cast<float>(glm::length(cell.m_area.center - shapedata.area.center) + shapedata.area.radius));
-			place(shape, (shapedata.translucent ? cell.m_shapestranslucent : cell.m_shapesopaque), cell.m_area.center);
+			place_in_cell(Section, cellindex, shape);
 		}
 		else
 		{
-			auto merged{false};
-			for (auto &target : sectionshapes)
-			{
-				if (true == target.merge(shape))
-				{
-					merged = true;
-					break;
-				}
-			}
-			if (false == merged)
-			{
-				sectionshapes.emplace_back(std::move(shape));
-			}
+			merge_shape(sectionshapes, shape);
 		}
 	}
 	for (auto &shape : sectionshapes)
 	{
-		place(shape, Section.m_shapes, Section.m_area.center);
+		place_shape(Section, shape, Section.m_shapes, Section.m_area.center);
 	}
 }
 
