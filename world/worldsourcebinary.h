@@ -42,6 +42,8 @@ inline constexpr std::size_t header_size{24};
 
 // whether the bytes start as a file of the binary form does, of either kind
 bool IsBinary(std::string_view bytes);
+// whether the bytes start as a file of the binary form of the kind does (its header, without the fields)
+bool IsKind(std::string_view bytes, std::uint32_t type);
 // the bytes of a file of the kind and the version holding the fields, which are the parts one after another (the text of a large
 // region isn't copied into one string first); empty if zstd failed
 std::string Pack(std::uint32_t type, std::vector<std::string_view> const &parts, std::uint32_t fileVersion = first_version);

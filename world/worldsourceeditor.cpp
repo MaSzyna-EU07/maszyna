@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
+#include "world/worldsourcebinary.h"
 #include "world/worldsourcepatch.h"
 #include "world/worldsourceprefab.h"
 
@@ -237,6 +238,14 @@ void placeAdded(world_source::package const &package, Group const &group, std::v
 		return;
 	last.resize(at + 1);
 	texts[logic - 1 - group.first] += std::format("{}{}", tail, added);
+}
+
+// a stored scenario (world_source::StoreScenario()) is the scenario itself, which no index lists among the files read: it isn't
+// unread, whatever the indexes say, those written before it too
+bool storedScenario(std::filesystem::path const &file) {
+	std::ifstream input{file, std::ios_base::binary};
+	std::string head(world_source_binary::header_size, '\0');
+	return input.read(head.data(), static_cast<std::streamsize>(head.size())).good() && world_source_binary::IsKind(head, world_source_binary::scenario_type);
 }
 
 } // namespace
@@ -523,7 +532,7 @@ std::string UnreadStoredFiles(std::string const &sceneryFolder, std::vector<std:
 	std::error_code error;
 	std::filesystem::recursive_directory_iterator entry{files, error};
 	while (false == static_cast<bool>(error) && entry != std::filesystem::recursive_directory_iterator{}) {
-		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listing.stored.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))))
+		if (auto const name{entry->path().lexically_relative(files).generic_string()}; name.ends_with(extension) && entry->is_regular_file(error) && false == listing.stored.contains(folded(std::string_view{name}.substr(0, name.size() - extension.size()))) && false == storedScenario(entry->path()))
 			unread.push_back(entry->path());
 		entry.increment(error);
 	}

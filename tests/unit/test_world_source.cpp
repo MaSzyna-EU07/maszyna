@@ -2631,4 +2631,19 @@ TEST_CASE("the stored scenario holds the scenario file without the runs of its p
 		std::filesystem::remove_all(world_source::PackageFolder(folder.path(), result.packages.front()));
 		CHECK_FALSE(world_source::ReadStoredFile(stored, text));
 	}
+	SUBCASE("the converter's prune leaves it, though no index lists it among the files read, and it's read after") {
+		scenario_index::Index index;
+		index.scenario = "main.scn";
+		index.stored = std::vector<std::string>{};
+		for (auto const &package : result.packages)
+			for (auto const &file : package.files)
+				index.held.push_back(file.substr(folder.path().size()));
+		REQUIRE(scenario_index::Write(scenario_index::FileName(folder.path(), "main.scn"), index).empty());
+		std::size_t removed{0};
+		auto const failure{world_source_editor::PruneStoredFiles(folder.path(), removed)};
+		INFO(failure);
+		REQUIRE(failure.empty());
+		CHECK(removed == 0);
+		CHECK(world_source::ReadStoredFile(stored, text));
+	}
 }

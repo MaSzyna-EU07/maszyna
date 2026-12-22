@@ -240,8 +240,15 @@ int writeScenarioText(std::string_view const sceneryFolder, std::string_view con
 	{
 		read = world_source::ReadStoredFile(stored, bytes);
 	}
+	if (false == read)
+	{
+		// the target is left as it was: an empty file there would win over the stored scenario
+		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be read", file).c_str());
+		fflush(stderr);
+		return 1;
+	}
 	std::ofstream output{std::string{target}, std::ios_base::binary | std::ios_base::trunc};
-	auto const written{read && output.is_open() && output.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).good()};
+	auto const written{output.is_open() && output.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).good()};
 	if (false == written)
 		std::fprintf(stderr, "%s\n", std::format("the text of the scenario \"{}\" can't be written to \"{}\"", file, target).c_str());
 	fflush(stderr);
