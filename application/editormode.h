@@ -3659,6 +3659,11 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void signal_let_go(scene::instance_handle const Instance, std::vector<standing_template> const &Indicators);
 	// the move of the signal as one step of the history: its directive, the ones of its indicators and the tracks as they were
 	void signal_move_step(scene::instance_handle const Instance, std::string Directive, include_directives const &Carried, std::string const &Node, track_states States);
+	// the place of an indicator to put under the lights of the signal of Models, the ones to stand under it moved down with the
+	// directives they had going to Moved. returns: false if it is refused, told in the status
+	bool signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved);
+	// the indicators under the lights from Place on, Heads the highest first, a place down each
+	bool signal_indicators_down(std::vector<standing_template const *> const &Heads, std::size_t const Place, glm::dmat3 const &Frame, include_directives &Moved);
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{

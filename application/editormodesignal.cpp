@@ -1435,6 +1435,86 @@ void editor_mode::signal_gauge_note(std::string &Status, double const Shift, gau
 	Status += (Status.empty() ? "" : " ") + note;
 }
 
+namespace
+{
+
+// the events both the signal and the indicator of the files define, as they are of the signal named Name, listed; empty for none
+std::string defined_twice(std::string const &Signal, std::string const &Indicator, std::string const &Name)
+{
+	std::vector<std::string> own;
+	std::vector<std::string> theirs;
+	std::string twice;
+	if (editor_includes::event_names(Signal, own) && editor_includes::event_names(Indicator, theirs))
+		for (auto const &event : theirs)
+			if (std::ranges::find(own, event) != own.end())
+				twice += (twice.empty() ? "" : ", ") + editor_includes::substitute(event, {Name});
+	return twice;
+}
+
+} // namespace
+
+bool editor_mode::signal_indicators_down(std::vector<standing_template const *> const &Heads, std::size_t const Place, glm::dmat3 const &Frame, include_directives &Moved)
+{
+	std::string reason;
+	for (auto i = Place; i < Heads.size(); ++i)
+	if (false == scene::Layers.tracked(Heads[i]->instance) || false == scene::Layers.removable(Heads[i]->instance, &reason))
+		{
+			m_signal.status = refused(format(STR_C("The indicator can't be moved: %s"), reason.c_str()));
+			return false;
+		}
+	for (auto i = Place; i < Heads.size(); ++i)
+	{
+		std::string file;
+		std::vector<std::string> values;
+		auto directive{scene::Layers.directive(Heads[i]->instance)};
+		if (false == editor_includes::parse_directive(directive, file, values) || values.size() < 5)
+			continue;
+		auto const local{Heads[i]->location + Frame * glm::dvec3{0.0, -kIndicatorStep, 0.0} - scene::Layers.instance(Heads[i]->instance).context.offset};
+		values[1] = editor_includes::number(local.x);
+		values[2] = editor_includes::number(local.y);
+		values[3] = editor_includes::number(local.z);
+		set_include_directive(Heads[i]->instance, editor_includes::compose_directive(file, values));
+		Moved.emplace_back(Heads[i]->instance, std::move(directive));
+	}
+	return true;
+}
+
+bool editor_mode::signal_indicator_place(signal_standing const &Standing, indicator_template const &Indicator, std::vector<TAnimModel *> const &Models, glm::dvec3 &Location, include_directives &Moved)
+{
+	if (auto const *item{signal_template_of(Standing.include.file)}; item != nullptr && item->mount == "dwarf")
+	{
+		m_signal.status = refused(STR_C("A dwarf signal has no mast for an indicator under its lights"));
+		return false;
+	}
+	// in its place by Ie-117 among the ones under the lights, from the top: under the last one it doesn't go above
+	std::vector<standing_template const *> heads;
+	for (auto const &mark : Standing.indicators)
+		if (auto const *other{indicator_template_of(mark.file)}; other != nullptr && other->place == "head")
+			heads.push_back(&mark);
+	std::ranges::sort(heads, [](standing_template const *A, standing_template const *B) { return A->location.y > B->location.y; });
+	auto const rank{indicator_rank(Indicator.sign)};
+	std::size_t place{0};
+	for (std::size_t i = 0; i < heads.size(); ++i)
+		if (auto const *other{indicator_template_of(heads[i]->file)}; other != nullptr && indicator_rank(other->sign) <= rank)
+			place = i + 1;
+	auto const frame{frame_of(Models)};
+	if (place < heads.size())
+	{
+		// where the first one under it stands; that one and the ones under it a place down
+		Location = heads[place]->location;
+		return signal_indicators_down(heads, place, frame, Moved);
+	}
+	if (false == heads.empty())
+		Location = heads.back()->location + frame * glm::dvec3{0.0, -kIndicatorStep, 0.0};
+	else
+	{
+		// under the lowest lamp
+		auto const lamp{lowest_lamp(Models) - Standing.include.location.y};
+		Location += frame * glm::dvec3{0.0, lamp > kIndicatorUnder + 1.0 && lamp < 50.0 ? lamp - kIndicatorUnder : kIndicatorHead, kIndicatorAhead};
+	}
+	return true;
+}
+
 bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicator_template const &Indicator)
 {
 	auto &tool{m_signal};
@@ -1448,7 +1528,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 		tool.status = refused(STR_C("A signal on a gantry takes no indicator from the list"));
 		return false;
 	}
-	if (std::any_of(Standing.indicators.begin(), Standing.indicators.end(), [&](standing_template const &Mark) { return ToLower(Mark.file) == ToLower(Indicator.file); }))
+	if (std::ranges::any_of(Standing.indicators, [&](standing_template const &Mark) { return ToLower(Mark.file) == ToLower(Indicator.file); }))
 	{
 		tool.status = refused(format(STR_C("Signal %s has the indicator %s already"), name.c_str(), Indicator.name.c_str()));
 		return false;
@@ -1456,60 +1536,8 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	glm::dvec3 location{Standing.include.location};
 	// the ones under the lights below the place of the new one, each a place down, with the directives they had
 	std::vector<std::pair<scene::instance_handle, std::string>> moved;
-	if (Indicator.place == "head")
-	{
-		if (auto const *item{signal_template_of(signal_file)}; item != nullptr && item->mount == "dwarf")
-		{
-			tool.status = refused(STR_C("A dwarf signal has no mast for an indicator under its lights"));
-			return false;
-		}
-		// in its place by Ie-117 among the ones under the lights, from the top: under the last one it doesn't go above
-		std::vector<standing_template const *> heads;
-		for (auto const &mark : Standing.indicators)
-			if (auto const *other{indicator_template_of(mark.file)}; other != nullptr && other->place == "head")
-				heads.push_back(&mark);
-		std::ranges::sort(heads, [](standing_template const *A, standing_template const *B) { return A->location.y > B->location.y; });
-		auto const rank{indicator_rank(Indicator.sign)};
-		std::size_t place{0};
-		for (std::size_t i = 0; i < heads.size(); ++i)
-			if (auto const *other{indicator_template_of(heads[i]->file)}; other != nullptr && indicator_rank(other->sign) <= rank)
-				place = i + 1;
-		auto const frame{frame_of(models)};
-		if (place < heads.size())
-		{
-			// where the first one under it stands; that one and the ones under it a place down
-			location = heads[place]->location;
-			std::string reason;
-			for (auto i = place; i < heads.size(); ++i)
-				if (false == scene::Layers.tracked(heads[i]->instance) || false == scene::Layers.removable(heads[i]->instance, &reason))
-				{
-					tool.status = refused(format(STR_C("The indicator can't be moved: %s"), reason.c_str()));
-					return false;
-				}
-			for (auto i = place; i < heads.size(); ++i)
-			{
-				std::string file;
-				std::vector<std::string> values;
-				auto directive{scene::Layers.directive(heads[i]->instance)};
-				if (false == editor_includes::parse_directive(directive, file, values) || values.size() < 5)
-					continue;
-				auto const local{heads[i]->location + frame * glm::dvec3{0.0, -kIndicatorStep, 0.0} - scene::Layers.instance(heads[i]->instance).context.offset};
-				values[1] = editor_includes::number(local.x);
-				values[2] = editor_includes::number(local.y);
-				values[3] = editor_includes::number(local.z);
-				set_include_directive(heads[i]->instance, editor_includes::compose_directive(file, values));
-				moved.emplace_back(heads[i]->instance, std::move(directive));
-			}
-		}
-		else if (false == heads.empty())
-			location = heads.back()->location + frame * glm::dvec3{0.0, -kIndicatorStep, 0.0};
-		else
-		{
-			// under the lowest lamp
-			auto const lamp{lowest_lamp(models) - Standing.include.location.y};
-			location += frame * glm::dvec3{0.0, lamp > kIndicatorUnder + 1.0 && lamp < 50.0 ? lamp - kIndicatorUnder : kIndicatorHead, kIndicatorAhead};
-		}
-	}
+	if (Indicator.place == "head" && false == signal_indicator_place(Standing, Indicator, models, location, moved))
+		return false;
 	template_item item;
 	item.file = Indicator.file;
 	item.location = location;
@@ -1528,13 +1556,7 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	history_add_directives(m_history.back(), moved);
 	tool.status = format(STR_C("Indicator %s put on signal %s, Ctrl+Z takes it back"), Indicator.name.c_str(), name.c_str());
 	// an event both define the scenery keeps once, the indicator's may be the one lost
-	std::vector<std::string> own;
-	std::vector<std::string> theirs;
-	std::string twice;
-	if (editor_includes::event_names(signal_file, own) && editor_includes::event_names(Indicator.file, theirs))
-		for (auto const &event : theirs)
-			if (std::find(own.begin(), own.end(), event) != own.end())
-				twice += (twice.empty() ? "" : ", ") + editor_includes::substitute(event, {name});
+	auto const twice{defined_twice(signal_file, Indicator.file, name)};
 	if (false == twice.empty())
 		tool.status += ". " + format(STR_C("Both the signal and the indicator define %s: the scenery keeps one of each, the indicator may not work"), twice.c_str());
 	signal_refresh(true);
