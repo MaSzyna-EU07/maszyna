@@ -2249,7 +2249,7 @@ struct TileHeights
 			return static_cast<double>(heights[static_cast<std::size_t>(J * stride) * (ground_grid + 1) + I * stride]) + base;
 		}
 		float const segmentsize = 1.0f / static_cast<float>(segments);
-		return sample_heights(heights, I * segmentsize, J * segmentsize) + base;
+		return sample_heights(heights, static_cast<float>(I) * segmentsize, static_cast<float>(J) * segmentsize) + base;
 	}
 };
 

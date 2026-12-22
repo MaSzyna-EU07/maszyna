@@ -343,7 +343,7 @@ std::optional<pairing> pairAt(editor_track::route_sample const &At, std::vector<
 		if (track == nullptr || Own.contains(track) || false == Tried.insert(track).second)
 			continue;
 		auto result{pair_with(Samples, *track, Vias)};
-		if (std::ranges::count_if(result.match, [](int const Match) { return Match >= 0; }) * kStep >= 100.0 && false == looped(result, Own))
+		if (static_cast<double>(std::ranges::count_if(result.match, [](int const Match) { return Match >= 0; })) * kStep >= 100.0 && false == looped(result, Own))
 			return result;
 	}
 	return std::nullopt;
