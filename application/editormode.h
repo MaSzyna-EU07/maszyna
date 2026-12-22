@@ -3872,6 +3872,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the axes the gizmo may move or turn, as ImGuizmo takes them
 	int include_gizmo_operation(include_axes const &Axes, bool const signal) const;
 	void write_include_axes(include_axes const &Axes, glm::mat4 const &matrix, glm::dvec3 const &Camerapos);
+	void render_terrain_material_rows();
+	void render_terrain_material_fields();
 	// what a deleted track carried and no other one took, its read events and track circuits, for a track laid in its place
 	struct orphan_record
 	{
