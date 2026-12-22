@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // what the points of the roads (world/RoadPoint.cpp) find under and around them: the lanes, the places to stop at ahead of a level
@@ -37,7 +38,7 @@ std::string point(glm::dvec3 const &Point)
 	return std::format("{} {} {}", number(Point.x), number(Point.y), number(Point.z));
 }
 
-roadpoint_node &put_point(std::string const &Name, kind_type const Kind, glm::dvec3 const &Position, std::function<void(roadpoint_node::state &)> const &Define = {})
+roadpoint_node &put_point(std::string_view const Name, kind_type const Kind, glm::dvec3 const &Position, std::function<void(roadpoint_node::state &)> const &Define = {})
 {
 	scene::node_data data;
 	data.name = Name;

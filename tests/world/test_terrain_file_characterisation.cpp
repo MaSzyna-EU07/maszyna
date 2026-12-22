@@ -52,7 +52,7 @@ std::string content_of(std::string const &File)
 	return std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}};
 }
 
-void keep(std::string const &File, std::string const &Content)
+void keep(std::string const &File, std::string_view const Content)
 {
 	std::ofstream output{File, std::ios::binary | std::ios::trunc};
 	output.write(Content.data(), static_cast<std::streamsize>(Content.size()));
@@ -323,7 +323,7 @@ std::string patched(std::string Content, std::size_t const Place, std::uint32_t 
 }
 
 // the sizes a file is cut short to: some of them, or every one to set two builds side by side
-std::vector<std::size_t> sizes_of(std::string const &Content)
+std::vector<std::size_t> sizes_of(std::string_view const Content)
 {
 	std::vector<std::size_t> sizes;
 	for (std::size_t size{0}; size < Content.size(); size += test::dumping() ? 1 : 60)
@@ -335,7 +335,7 @@ std::vector<std::size_t> sizes_of(std::string const &Content)
 }
 
 // the places from First on where a value of a file is made wrong: those the reading goes by, or every one to set two builds side by side
-std::vector<std::size_t> places_of(std::string const &Content, std::size_t const First)
+std::vector<std::size_t> places_of(std::string_view const Content, std::size_t const First)
 {
 	std::vector<std::size_t> places;
 	if (test::dumping())

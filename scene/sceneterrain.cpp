@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <sstream>
 #include <stack>
+#include <string_view>
 #include <unordered_map>
 #include <format>
 
@@ -413,7 +414,7 @@ struct conversion
 };
 
 // lines of the text holding data of the editor
-std::string editor_lines(std::string const &Text)
+std::string editor_lines(std::string_view const Text)
 {
 	std::string extra;
 	std::size_t begin{0};
@@ -424,7 +425,7 @@ std::string editor_lines(std::string const &Text)
 		auto const first{Text.find_first_not_of(" \t", begin)};
 		if (first < end && Text.compare(first, 3, "//$") == 0)
 		{
-			auto line{Text.substr(first, end - first)};
+			std::string line{Text.substr(first, end - first)};
 			while (false == line.empty() && (line.back() == '\n' || line.back() == '\r'))
 				line.pop_back();
 			extra += line + "\n";

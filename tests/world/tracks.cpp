@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <format>
+#include <string_view>
 
 namespace {
 
@@ -19,7 +20,7 @@ std::vector<std::unique_ptr<TTrack>> &made_tracks()
 	return tracks;
 }
 
-scene::node_data named(std::string const &Name)
+scene::node_data named(std::string_view const Name)
 {
 	scene::node_data data;
 	data.name = Name;

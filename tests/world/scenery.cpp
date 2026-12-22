@@ -217,7 +217,7 @@ segment_data test::straight_path(glm::dvec3 const &From, glm::dvec3 const &To)
 	return path;
 }
 
-TTrack &test::lay_path(std::string const &Name, segment_data const &Path, int const Category)
+TTrack &test::lay_path(std::string_view const Name, segment_data const &Path, int const Category)
 {
 	scene::node_data data;
 	data.name = Name;
