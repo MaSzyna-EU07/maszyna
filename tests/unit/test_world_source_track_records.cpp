@@ -6,6 +6,7 @@
 #include "world/TractionReading.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
+#include "world/worldsourceevents.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcetracks.h"
 
@@ -101,7 +102,6 @@ TEST_CASE("a track the game reads otherwise stays text") {
 	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " velocity endtrack").empty());
 	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis 0 0 0 endtrack").empty());
 	// the semicolons of uneven are one word to the game and three to the scan of the words
-	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " uneven 1;2;3 endtrack").empty());
 }
 
 TEST_CASE("the reading of a track stops at its endtrack, and says where the words end before it") {
@@ -137,6 +137,15 @@ TEST_CASE("a comment glued to the end word of a statement stays after its record
 	CHECK(pieces.front().record.has_value());
 	CHECK(pieces.back().text == "//tabor\n");
 	CHECK(world_source_record::Text(pieces).ends_with("velocity 50 endtrack//tabor\n"));
+}
+
+TEST_CASE("a value the track reads whole with ';' in it is a word of its record, and a statement split by ';' is read as before") {
+	auto const record{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " uneven 1;2;3 buckle 0.5;1 endtrack")};
+	CHECK(world_source_record::Statement(record).ends_with(R"(uneven "1;2;3" buckle "0.5;1" endtrack)"));
+	// where the game splits the words at ';', the record is the one of the words split by spaces
+	auto const split{made(world_source_events::EventType(), "event e1 multiple 0 none;ev1;ev2 endevent")};
+	auto const spaced{made(world_source_events::EventType(), "event e1 multiple 0 none ev1 ev2 endevent")};
+	CHECK(split == spaced);
 }
 
 TEST_CASE("a span of the catenary becomes a record, its entries in their order") {
