@@ -576,7 +576,9 @@ void gfx::local_lights::add_compartment(TDynamicObject const *Vehicle, TSubModel
 	compartmentlight.position = Vehicle->GetWorldPosition(glm::dvec3{data.center});
 	compartmentlight.color = to_linear(Vehicle->InteriorLight) * Brightness;
 	// the light goes out of the windows a little; there are no shadows to keep it in, so it doesn't reach far
-	compartmentlight.range = std::clamp(glm::length(data.extent) * 1.5f, 2.f, std::min(light_range(compartmentlight.color), 15.f));
+	// a faint light doesn't carry even the least of these distances
+	auto const farthest{std::min(light_range(compartmentlight.color), 15.f)};
+	compartmentlight.range = std::clamp(glm::length(data.extent) * 1.5f, std::min(2.f, farthest), farthest);
 	m_lights.emplace_back(compartmentlight);
 	++m_compartmentcount;
 }
