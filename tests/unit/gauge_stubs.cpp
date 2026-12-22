@@ -10,6 +10,7 @@
 #include "utilities/parser.h"
 
 #include <array>
+#include <format>
 
 namespace
 {
@@ -44,7 +45,7 @@ bool sound_source::empty() const { return name().empty(); }
 
 void sound_source::play(int const Flags)
 {
-	auto text{"play [" + name() + "] flags " + std::to_string(Flags) + " at " + text_of(offset()) + (owner() != nullptr ? " owned" : " not owned")};
+	auto text{std::format("play [{}] flags {} at {}{}", name(), Flags, text_of(offset()), owner() != nullptr ? " owned" : " not owned")};
 	if (soundproofing().has_value())
 	{
 		text += " proofed";

@@ -16,6 +16,7 @@
 #include "world/worldgeometry.h"
 
 #include <cmath>
+#include <format>
 
 std::vector<std::string> &test::light_calls()
 {
@@ -156,7 +157,7 @@ moths Moths; // NOSONAR(cpp:S5421) the engine's extern global, declared in the h
 void moths::reset() { test::light_calls().emplace_back("moths forgotten"); } // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 void moths::update(std::vector<local_lights::light> const &Lights, glm::dvec3 const &, unsigned int const Framestamp) // NOSONAR(cpp:S5817) signature from rendering/common/moths.h
 {
-	test::light_calls().push_back("moths given " + std::to_string(Lights.size()) + " lights in frame " + std::to_string(Framestamp));
+	test::light_calls().push_back(std::format("moths given {} lights in frame {}", Lights.size(), Framestamp));
 }
 
 } // namespace gfx

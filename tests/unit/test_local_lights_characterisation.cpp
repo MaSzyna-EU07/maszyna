@@ -20,6 +20,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <functional>
 #include <map>
 #include <memory>
@@ -186,9 +187,9 @@ class night {
 		return lookup != m_names.end() ? "[" + lookup->second + "]" : "another";
 	}
 	std::string written(gfx::local_lights::light const &Light) const {
-		return "light " + text_of(Light.position) + " to " + text_of(Light.direction) + " color " + color_of(Light) + " cone " + test::number(Light.cos_outer) + " " + test::number(Light.cos_inner) + " range " +
-		       test::number(Light.range) + " radius " + test::number(Light.radius) + " soft " + std::to_string(Light.soft_falloff) + " shadows " + std::to_string(Light.cast_shadows) + " " +
-		       std::to_string(Light.shade_self) + " of " + name_of(Light.owner) + " " + name_of(Light.part) + "\n";
+		return std::format("light {} to {} color {} cone {} {} range {} radius {} soft {:d} shadows {:d} {:d} of {} {}\n", text_of(Light.position), text_of(Light.direction), color_of(Light),
+		                   test::number(Light.cos_outer), test::number(Light.cos_inner), test::number(Light.range), test::number(Light.radius), Light.soft_falloff, Light.cast_shadows, Light.shade_self,
+		                   name_of(Light.owner), name_of(Light.part));
 	}
 	// an arc at a pantograph flickers by the address of its vehicle, so its colour is checked rather than written
 	std::string color_of(gfx::local_lights::light const &Light) const {

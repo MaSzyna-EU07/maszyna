@@ -22,6 +22,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
+#include <format>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -103,12 +104,12 @@ class kept_maps final : public gfx::sky_occlusion {
 				}
 			}
 		}
-		return text + "exact " + std::to_string(hash) + "\n";
+		return std::format("{}exact {}\n", text, hash);
 	}
 
   protected:
 	bool gpu_allocate(int const Side) override {
-		m_calls += "allocate " + std::to_string(Side) + "\n";
+		m_calls += std::format("allocate {}\n", Side);
 		m_texels.assign(static_cast<std::size_t>(Side) * Side, nothing);
 		return false == m_refused;
 	}
@@ -134,7 +135,7 @@ class kept_maps final : public gfx::sky_occlusion {
 	static constexpr texel_values nothing{-1.0e4f, 1.0e4f, 1.0e4f, -1.0e4f, 1.f, 1.f, 1.f, -1000.f, -1.0e4f, 1.0e4f, 1.0e4f, -1.f};
 
 	std::string text_of(int const X, int const Z, texel_values const &Texel) const {
-		auto text{std::to_string(X) + " " + std::to_string(Z) + " :"};
+		auto text{std::format("{} {} :", X, Z)};
 		for (std::size_t i = 0; i < (m_snow ? Texel.size() : 8); ++i) {
 			text += (i % 4 == 0 && i > 0 ? " / " : " ") + test::number(Texel[i]);
 		}
@@ -607,7 +608,7 @@ TEST_CASE("sky occlusion: the maps come and go") {
 	scene.maps->clear();
 	text += scene.seen("no textures", false) + lamp();
 	scene.frames(2);
-	text += scene.seen("no textures in the next frames", false) + lamp() + "level " + std::to_string(Global.gfx_skyvisibility) + "\n";
+	text += scene.seen("no textures in the next frames", false) + lamp() + std::format("level {}\n", Global.gfx_skyvisibility);
 	for (auto const &line : log.lines()) {
 		text += "log " + line + "\n";
 	}

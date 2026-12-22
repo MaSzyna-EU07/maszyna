@@ -155,8 +155,8 @@ TModel3d::instance_submodels const &TModel3d::instance_parts()
 {
 	for (std::size_t i = 0; i < m_instancesubmodels.lights_on.size(); ++i)
 	{
-		m_instancesubmodels.lights_on[i] = GetFromName("Light_On0" + std::to_string(i));
-		m_instancesubmodels.lights_off[i] = GetFromName("Light_Off0" + std::to_string(i));
+		m_instancesubmodels.lights_on[i] = GetFromName(std::format("Light_On0{}", i));
+		m_instancesubmodels.lights_off[i] = GetFromName(std::format("Light_Off0{}", i));
 	}
 	return m_instancesubmodels;
 }

@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cmath>
+#include <format>
 #include <initializer_list>
 #include <memory>
 #include <numbers>
@@ -286,7 +287,7 @@ TEST_CASE("sweep: the frames of the curve") {
 		state.height = variant % 3 == 0 ? 0.0 : 0.96;
 		sweep_node sweep{scene::node_data{}};
 		sweep.define(state);
-		text += "variant " + std::to_string(variant) + "\n" + curve_of(sweep, 9.1);
+		text += std::format("variant {}\n{}", variant, curve_of(sweep, 9.1));
 		auto const frame{sweep.frame_at(41.0)};
 		text += "frame " + text_of(frame.position) + " forward " + text_of(frame.forward) + " left " + text_of(frame.left) + " up " + text_of(frame.up) + " roll " + test::number(frame.roll) + "\n";
 		double lateral{0.0};
@@ -520,7 +521,7 @@ TEST_CASE("sweep: the gaps between the pieces filled with the tracks which join 
 		state.to = To;
 		sweep.define(state);
 		auto const changed{sweep.bridge()};
-		text += "==== " + Name + " range " + test::number(From) + " " + test::number(To) + "\nchanged " + std::to_string(static_cast<int>(changed)) + " length " + test::number(sweep.length()) + "\n" + text_of(sweep.definition()) + logged(log);
+		text += std::format("==== {} range {} {}\nchanged {:d} length {}\n{}{}", Name, test::number(From), test::number(To), changed, test::number(sweep.length()), text_of(sweep.definition()), logged(log));
 	};
 	{
 		test::scenery_scope const none;
@@ -579,7 +580,7 @@ TEST_CASE("sweep: the gaps between the pieces filled with the tracks which join 
 		for (int i = 0; i < 24; ++i) {
 			scenery.track({chain.go(1.0)});
 			if (i == 18 || i == 19 || i == 20) {
-				described(std::to_string(i + 1) + " tracks in the gap", {first, line{chain}.go(10.0)});
+				described(std::format("{} tracks in the gap", i + 1), {first, line{chain}.go(10.0)});
 			}
 		}
 	}
@@ -601,8 +602,8 @@ std::string laid_of(sweep_node const &Sweep) {
 	glm::dvec3 high;
 	glm::dvec3 shift;
 	auto const found{Sweep.bounds(low, high, shift)};
-	return "bounds " + std::to_string(static_cast<int>(found)) + (found ? " " + text_of(low) + " / " + text_of(high) + " / " + text_of(shift) : std::string{}) + " far " + std::to_string(static_cast<int>(Sweep.edge_far())) + " length " +
-	       test::number(Sweep.model_length()) + "\n";
+	auto const box{found ? std::format(" {} / {} / {}", text_of(low), text_of(high), text_of(shift)) : std::string{}};
+	return std::format("bounds {:d}{} far {:d} length {}\n", found, box, Sweep.edge_far(), test::number(Sweep.model_length()));
 }
 
 std::string laid_of(sweep_node::state const &State, bool const Shapes = true) {
@@ -760,7 +761,7 @@ TEST_CASE("sweep: the parts of the model and what is laid by") {
 			state.lateral = lateral;
 			state.side_anchor = variant % 7 - 1;
 			state.height_anchor = variant % 6;
-			text += "anchors " + std::to_string(variant) + " " + test::number(lateral) + " " + laid_of(state, false);
+			text += std::format("anchors {} {} {}", variant, test::number(lateral), laid_of(state, false));
 		}
 	}
 
@@ -779,7 +780,7 @@ TEST_CASE("sweep: the parts of the model and what is laid by") {
 			state.side_anchor = anchor;
 			state.height_anchor = 4 - anchor;
 			state.lateral = anchor % 2 == 0 ? 1.0 : -1.0;
-			text += model + " " + std::to_string(anchor) + " " + laid_of(state, false);
+			text += std::format("{} {} {}", model, anchor, laid_of(state, false));
 		}
 	}
 

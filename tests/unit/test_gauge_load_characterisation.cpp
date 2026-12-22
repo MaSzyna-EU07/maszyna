@@ -12,6 +12,7 @@
 
 #include <bit>
 #include <cstddef>
+#include <format>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -244,7 +245,7 @@ TEST_CASE("gauge: the copies of a control and the definitions given again") {
 				cab.dynamic().mdKabina = nullptr;
 			}
 			load(gauge, cab, "both rot 1 0 0 next");
-			text += "==== a cab without a model " + std::to_string(kept) + "\n" + moved(gauge, cab) + logged(log);
+			text += std::format("==== a cab without a model {}\n", kept) + moved(gauge, cab) + logged(log);
 		}
 	}
 	test::check_golden_text("gauge/copies", text);
