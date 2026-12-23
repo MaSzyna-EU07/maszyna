@@ -1094,7 +1094,7 @@ class node_layers::save_state::NodeChanges
 		}
 		if (false == layers.writable(source.layer))
 		{
-			state.unwritten.push_back(Node.name());
+			leftUnwritten(Node);
 			return true;
 		}
 		std::string text;
