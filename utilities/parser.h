@@ -153,6 +153,7 @@ class cParser //: public std::stringstream
             items.clear();
             head = 0; }
     };
+	bool includeAllowed(std::string_view includefile) const;
 	void startIncludeFromParser(cParser &srcParser, bool ToLower, std::string includefile);
 	scene::include_site include_site() const;
 	bool handleIncludeIfPresent(std::string &token, bool ToLower, const char *Break);
@@ -186,9 +187,6 @@ class cParser //: public std::stringstream
     std::streamoff mSize { 0 }; // size of open stream, for progress report.
     std::size_t mLine { 0 }; // currently processed line
     bool mIncFile { false }; // the parser is processing an *.inc file
-    // a text the loader put ahead of the next token (injectString()): its includes are made by the code, of names checked where
-    // they came from (the terrain files), and are opened as given
-    bool mInjected { false };
     bool mLayerFile { false }; // the parser is processing a file registered as scenery layer
     bool mInstanceFile { false }; // the parser is processing a template whose include is registered with the scenery layers
     std::streamoff mPosition { 0 }; // amount of bytes read from the stream so far

@@ -1317,8 +1317,7 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
 
     replace_slashes( File );
     erase_extension( File );
-    // the name comes from the data: a terrain file leading out of the folder of the simulator isn't read. the includes of its files
-    // which the loader puts ahead of the next token are opened as given
+    // the name comes from the data: a terrain file leading out of the folder of the simulator isn't read
     if( false == DataPathAllowed( Global.asCurrentSceneryPath, File ) ) {
         return;
     }

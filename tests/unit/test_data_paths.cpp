@@ -8,6 +8,7 @@
 #include "logcapture.h"
 #include "scratch.h"
 
+#include "utilities/Globals.h"
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 
@@ -110,6 +111,9 @@ TEST_CASE("data paths: a name looked for in a folder the code gives may step up 
 	CHECK_FALSE(data_path_safe("dynamic/pkp/ep07_v1/", "../../../../x"));
 	CHECK_FALSE(data_path_safe("scenery/", "c:/x.inc"));
 	CHECK_FALSE(data_path_safe("scenery/", ""));
+	// a folder made of a name of the data, which leads outside itself: nothing in it
+	CHECK_FALSE(data_path_safe("dynamic/../../", "x"));
+	CHECK_FALSE(data_path_safe("../", "x"));
 	// no folder: from the folder of the simulator
 	CHECK_FALSE(data_path_safe("", "/x.inc"));
 	CHECK_FALSE(data_path_safe("", "../x.inc"));
@@ -135,9 +139,11 @@ TEST_CASE("data paths: the files the data names are found inside the folder of t
 	// a step up which stays in the folder: found
 	CHECK(DataFileExists({"textures/../textures/tex"}, {".png"}).first == "textures/../textures/tex");
 	// out of the folder in every path: nothing looked for, and told once
-	CHECK(DataFileExists({"../eu07_unit_test_data_paths_files/textures/tex", "textures/../../eu07_unit_test_data_paths_files/textures/tex"}, {".png"}).first.empty());
-	CHECK(DataFileExists({"../eu07_unit_test_data_paths_files/textures/tex"}, {".png"}).first.empty());
-	CHECK(logged(log.lines(), "\"../eu07_unit_test_data_paths_files/textures/tex\" leads outside") == 1);
+	auto const outside{"../" + folder.root().filename().string() + "/textures/tex"};
+	REQUIRE(FileExists({outside}, {".png"}).first == outside);
+	CHECK(DataFileExists({outside, "textures/../" + outside}, {".png"}).first.empty());
+	CHECK(DataFileExists({outside}, {".png"}).first.empty());
+	CHECK(logged(log.lines(), "\"" + outside + "\" leads outside") == 1);
 }
 
 TEST_CASE("data paths: the traits of a texture and the textures made by scripts are nothing to tell of") {
@@ -184,4 +190,36 @@ TEST_CASE("data paths: a text with no folder includes from the folder of the sim
 	CHECK(rest(parser) == "a|b");
 	CHECK(logged(log.lines(), "\"//eu07-unit-test.invalid/share/y.inc\" leads outside") == 1);
 	CHECK(logged(log.lines(), "\"/eu07_unit_test_root.inc\" leads outside") == 1);
+}
+
+TEST_CASE("data paths: a refused include of a file read by its lines leaves the lines after it") {
+	// a .fiz is read so
+	test::scratch_folder const folder{"data_paths_lines"};
+	folder.write("game/dynamic/inner.inc", "inner");
+	folder.write("secret.inc", "secret");
+	current_folder const current{folder.root() / "game"};
+
+	cParser parser("first\ninclude ../../secret.inc 1 2 end\nsecond\ninclude inner.inc end\nthird\n", cParser::buffer_TEXT, "dynamic/");
+	std::vector<std::string> lines;
+	while (parser.ok()) {
+		if (auto line{parser.getToken<std::string>(false, "\n\r")}; false == line.empty())
+			lines.emplace_back(std::move(line));
+	}
+	CHECK(lines == std::vector<std::string>{"first", "second", "inner", "third"});
+}
+
+TEST_CASE("data paths: a text put ahead of the next token includes from the folder of the scenery, and nothing outside") {
+	test::scratch_folder const folder{"data_paths_injected"};
+	folder.write("scenery/terrain.txtf", "terrain");
+	folder.write("secret.inc", "secret");
+	auto const before{Global.asCurrentSceneryPath};
+	Global.asCurrentSceneryPath = folder.path() + "scenery/";
+	auto const &scenery{Global.asCurrentSceneryPath};
+	{
+		cParser parser("b", cParser::buffer_TEXT);
+		parser.injectString("include " + scenery + "terrain.txtf end include " + scenery + "../../../../../../../../../../../../../../../../x.inc end include " + folder.path() +
+		                    "secret.inc end include ../secret.inc end a");
+		CHECK(rest(parser) == "terrain|a|b");
+	}
+	Global.asCurrentSceneryPath = before;
 }

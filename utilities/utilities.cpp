@@ -783,8 +783,10 @@ bool data_path_safe(std::string_view const Folder, std::string_view const Name)
 		// from the folder of the simulator: a leading separator is the root of the drive, or a share of the network
 		return Name.front() != '/' && Name.front() != '\\' && path_depth(Name, 0).has_value();
 	}
-	// the folder is the code's: as deep as it goes, steps up included
-	return path_depth(Name, path_depth(Folder, 0).value_or(0)).has_value();
+	// as deep as the folder goes, steps up included. the caller may have made it of a name of the data: in one which leads
+	// outside itself nothing is looked for
+	auto const depth{path_depth(Folder, 0)};
+	return depth.has_value() && path_depth(Name, *depth).has_value();
 }
 
 bool data_path_safe(std::string_view const Path)
