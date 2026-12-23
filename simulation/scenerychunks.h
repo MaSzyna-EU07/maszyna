@@ -66,7 +66,8 @@ void finish_chunks( std::string const &File );
 // aren't needed for these tiles; world.chunks takes no instance into its tiles while they're streamed
 
 // whether the load leaves the tiles of the surroundings of the packages it makes from their records to the streaming: world.load.records
-// and world.load.tiles, and not the editor, which loads everything, nor a run which builds the caches
+// and world.load.tiles, and not the editor, which loads everything, nor a run which builds the caches, nor physics.bufferstops auto, whose
+// stops by the models at the ends of the tracks are looked for among all the models at the start
 bool stream_surroundings();
 // the tiles of the surroundings of a package made from its records: Package its folder, Files the names of their files in it
 void add_surroundings( std::string const &Package, std::vector<std::string> const &Files );

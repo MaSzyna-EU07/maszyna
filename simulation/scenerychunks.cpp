@@ -669,6 +669,8 @@ bool stream_surroundings() {
         && Global.world_load_tiles
         && false == Global.editor_session
         && false == Global.test.build_caches
+        // the buffer stops by the models at the free ends (physics.bufferstops auto) look for every model at the start
+        && Global.buffer_stops != global_settings::bufferstop_mode::automatic
         && ( false == world_geometry::current_body().curved() || world_geometry::session_scenery_placement() != nullptr );
 }
 
