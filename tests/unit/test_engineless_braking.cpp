@@ -7,23 +7,23 @@
 
 #include <cmath>
 
-// the AI driver of a road vehicle whose engine has stopped on the way (vehicle/enginelessbraking.h)
+// the AI driver of a vehicle whose engine has stopped on the way (vehicle/enginelessbraking.h)
 
 using test::definition;
 using test::track;
 using test::vehicle;
 
-TEST_CASE("engineless braking: the driver of a rolling road vehicle keeps to the brake pedal") {
+TEST_CASE("engineless braking: the driver of a rolling vehicle keeps to the brakes") {
 	CHECK(engineless_braking::DriverBrakes(true, true, false, 18.0));
 	CHECK(engineless_braking::DriverBrakes(true, true, false, 0.5));
 }
 
-TEST_CASE("engineless braking: a road vehicle standing keeps the brakes it stands on") {
+TEST_CASE("engineless braking: a vehicle standing keeps the brakes it stands on") {
 	CHECK_FALSE(engineless_braking::DriverBrakes(true, true, false, 0.0));
 	CHECK_FALSE(engineless_braking::DriverBrakes(true, true, false, 0.04));
 }
 
-TEST_CASE("engineless braking: rail vehicles, slipping wheels and human drivers are left as they were") {
+TEST_CASE("engineless braking: trains not driven yet, slipping wheels and human drivers are left as they were") {
 	CHECK_FALSE(engineless_braking::DriverBrakes(true, false, false, 60.0));
 	CHECK_FALSE(engineless_braking::DriverBrakes(true, true, true, 18.0));
 	CHECK_FALSE(engineless_braking::DriverBrakes(false, true, false, 18.0));
