@@ -4647,13 +4647,10 @@ TTrack *road_node::create_track(std::string const &Name, std::string const &Defi
 		track->Load(&parser, glm::dvec3{0.0});
 	}
 	track->m_road = this;
-	if (false == simulation::Paths.insert(track))
+	// NOTE: the table points the name at the newest path, which is what a road made anew in the editor needs
+	if (false == simulation::Paths.insert(track) && false == m_editorremoved && false == dirty())
 	{
-		// NOTE: the table points the name at the newest path, which is what a road made anew in the editor needs
-		if (false == m_editorremoved && false == dirty())
-		{
-			ErrorLog("Bad scenario: duplicate track name \"" + track->name() + "\" generated for a road");
-		}
+		ErrorLog("Bad scenario: duplicate track name \"" + track->name() + "\" generated for a road");
 	}
 	simulation::Region->insert_and_register(track);
 	return track;

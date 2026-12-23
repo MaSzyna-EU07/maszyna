@@ -427,15 +427,12 @@ void TTrack::ConnectPrevNext(TTrack *pTrack, int typ)
         iPrevDirection = typ | 1; // 1:zwykły lub pierwszy zwrotnicy, 3:drugi zwrotnicy
         pTrack->trNext = this;
         pTrack->iNextDirection = 0;
-        if (m_visible)
-            if (pTrack->m_visible)
-                if (eType == tt_Normal) // jeśli łączone są dwa normalne
-                    if (pTrack->eType == tt_Normal)
-                        if (fTrackWidth != pTrack->fTrackWidth // Ra: jeśli kolejny ma inne wymiary
-                            ||
-                            fTexHeight1 != pTrack->fTexHeight1 ||
-                            fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope)
-                            pTrack->iTrapezoid |= 2; // to rysujemy potworka
+        if (m_visible && pTrack->m_visible &&
+            eType == tt_Normal && pTrack->eType == tt_Normal && // jeśli łączone są dwa normalne
+            (fTrackWidth != pTrack->fTrackWidth || // Ra: jeśli kolejny ma inne wymiary
+             fTexHeight1 != pTrack->fTexHeight1 ||
+             fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope))
+            pTrack->iTrapezoid |= 2; // to rysujemy potworka
     }
 }
 void TTrack::ConnectNextPrev(TTrack *pTrack, int typ)
@@ -447,15 +444,12 @@ void TTrack::ConnectNextPrev(TTrack *pTrack, int typ)
         iNextDirection = pTrack->eType == tt_Switch ? 0 : typ & 2;
         pTrack->trPrev = this;
         pTrack->iPrevDirection = 1;
-        if (m_visible)
-            if (pTrack->m_visible)
-                if (eType == tt_Normal) // jeśli łączone są dwa normalne
-                    if (pTrack->eType == tt_Normal)
-                        if (fTrackWidth != pTrack->fTrackWidth // Ra: jeśli kolejny ma inne wymiary
-                            ||
-                            fTexHeight1 != pTrack->fTexHeight1 ||
-                            fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope)
-                            iTrapezoid |= 2; // to rysujemy potworka
+        if (m_visible && pTrack->m_visible &&
+            eType == tt_Normal && pTrack->eType == tt_Normal && // jeśli łączone są dwa normalne
+            (fTrackWidth != pTrack->fTrackWidth || // Ra: jeśli kolejny ma inne wymiary
+             fTexHeight1 != pTrack->fTexHeight1 ||
+             fTexWidth != pTrack->fTexWidth || fTexSlope != pTrack->fTexSlope))
+            iTrapezoid |= 2; // to rysujemy potworka
     }
 }
 void TTrack::ConnectNextNext(TTrack *pTrack, int typ)
@@ -489,13 +483,8 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         eType = tt_Switch;
         iCategoryFlag = 1;
     }
-    else if (str == "turn")
-    { // Ra: to jest obrotnica
-        eType = tt_Table;
-        iCategoryFlag = 1;
-    }
-    else if (str == "table")
-    { // Ra: obrotnica, przesuwnica albo wywrotnica
+    else if (str == "turn" || str == "table")
+    { // Ra: "turn" to jest obrotnica, "table" obrotnica, przesuwnica albo wywrotnica
         eType = tt_Table;
         iCategoryFlag = 1;
     }
@@ -618,10 +607,9 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
         else if (str == "velocity")
         {
             fVelocity = attribute.number; //*0.28; McZapkie-010602
-            if (SwitchExtension) // jeśli tor ruchomy
-                if (std::abs(fVelocity) >= 1.0) //żeby zero nie ograniczało dożywotnio
-                    // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
-                    SwitchExtension->fVelocity = static_cast<float>(fVelocity);
+            if (SwitchExtension && std::abs(fVelocity) >= 1.0) // jeśli tor ruchomy, żeby zero nie ograniczało dożywotnio
+                // zapamiętanie głównego ograniczenia; a np. -40 ogranicza tylko na bok
+                SwitchExtension->fVelocity = static_cast<float>(fVelocity);
         }
         else if (str == "velocitystraight")
         { // the limit of the main path of a switch, world/switchspeed.h
@@ -937,17 +925,15 @@ void TTrack::init_segments( bool const Initial ) {
         { // SwitchExtension=new TSwitchExtension(this,1); //dodatkowe zmienne dla obrotnicy
             SwitchExtension->Segments[0]->Init(p1, p2, segsize, r1, r2 ); // kopia oryginalnego toru
         }
-        else if (iCategoryFlag & 2)
-            if (m_material1 && fTexLength)
-            { // dla drogi trzeba ustalić proporcje boków nawierzchni
-                if( auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) }; texture1.get_height() > 0 ) {
-                    fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
-                }
-                auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( m_material2 )->GetTexture(0) ) };
-                if( texture2.get_height() > 0 ) {
-                    fTexRatio2 = static_cast<float>( texture2.get_width() ) / static_cast<float>( texture2.get_height() ); // proporcja boków
-                }
+        else if ((iCategoryFlag & 2) && m_material1 && fTexLength != 0.f)
+        { // dla drogi trzeba ustalić proporcje boków nawierzchni
+            if( auto const &texture1 { GfxRenderer->Texture( GfxRenderer->Material( m_material1 )->GetTexture(0) ) }; texture1.get_height() > 0 ) {
+                fTexRatio1 = static_cast<float>( texture1.get_width() ) / static_cast<float>( texture1.get_height() ); // proporcja boków
             }
+            if( auto const &texture2 { GfxRenderer->Texture( GfxRenderer->Material( m_material2 )->GetTexture(0) ) }; texture2.get_height() > 0 ) {
+                fTexRatio2 = static_cast<float>( texture2.get_width() ) / static_cast<float>( texture2.get_height() ); // proporcja boków
+            }
+        }
         break;
     }
     case tt_Cross: {
@@ -982,14 +968,12 @@ void TTrack::init_segments( bool const Initial ) {
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
-        if( eType != tt_Cross ) {
-            // dla skrzyżowań muszą być podane kontrolne
-			// length2 is better than length for comparing because it does not require sqrt function
-            if( straightened( p1, cp1, p2 ) ) {
-                // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-				cp2 = glm::dvec3(0, 0, 0);
-				cp1 = cp2;
-            }
+        // dla skrzyżowań muszą być podane kontrolne
+        // length2 is better than length for comparing because it does not require sqrt function
+        if( eType != tt_Cross && straightened( p1, cp1, p2 ) ) {
+            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
+            cp2 = glm::dvec3(0, 0, 0);
+            cp1 = cp2;
         }
 
         if( fRadiusTable[ 0 ] != 0 ) {
@@ -1047,14 +1031,12 @@ void TTrack::init_segments( bool const Initial ) {
             // na przechyłce doliczyć jeszcze pół przechyłki?
         }
 
-        if( eType != tt_Cross ) {
-            // dla skrzyżowań muszą być podane kontrolne
-			// length2 is better than length for comparing because it does not require sqrt function
-            if( straightened( p3, cp3, p4 ) ) {
-                // "prostowanie" prostych z kontrolnymi, dokładność 2cm
-				cp4 = glm::dvec3(0, 0, 0);
-				cp3 = cp4;
-            }
+        // dla skrzyżowań muszą być podane kontrolne
+        // length2 is better than length for comparing because it does not require sqrt function
+        if( eType != tt_Cross && straightened( p3, cp3, p4 ) ) {
+            // "prostowanie" prostych z kontrolnymi, dokładność 2cm
+            cp4 = glm::dvec3(0, 0, 0);
+            cp3 = cp4;
         }
 
         if( fRadiusTable[ 1 ] != 0 ) {
@@ -1245,15 +1227,11 @@ bool TTrack::AddDynamicObject(TDynamicObject *Dynamic)
         Dynamic->MyTrack = nullptr; // trzeba by to uzależnić od kierunku ruchu...
         return true;
     }
-    if( Global.iMultiplayer ) {
-        // jeśli multiplayer
-        if( true == Dynamics.empty() ) {
-            // pierwszy zajmujący
-            if( m_name != "none" ) {
-                // przekazanie informacji o zajętości toru
-                multiplayer::WyslijString( m_name, 8 );
-            }
-        }
+    if( Global.iMultiplayer // jeśli multiplayer
+     && true == Dynamics.empty() // pierwszy zajmujący
+     && m_name != "none" ) {
+        // przekazanie informacji o zajętości toru
+        multiplayer::WyslijString( m_name, 8 );
     }
     if( Dynamics.empty() ) {
         // a train comes onto the track, which can buckle under it in the heat
@@ -1305,15 +1283,11 @@ bool TTrack::RemoveDynamicObject(TDynamicObject *Dynamic)
         // the head of a train leaving the track the pass was drawn to buckle
         buckle_pass_leave();
     }
-    if( Global.iMultiplayer ) {
-        // jeśli multiplayer
-        if( true == Dynamics.empty() ) {
-            // jeśli już nie ma żadnego
-            if( m_name != "none" ) {
-                // przekazanie informacji o zwolnieniu toru
-                multiplayer::WyslijString( m_name, 9 );
-            }
-        }
+    if( Global.iMultiplayer // jeśli multiplayer
+     && true == Dynamics.empty() // jeśli już nie ma żadnego
+     && m_name != "none" ) {
+        // przekazanie informacji o zwolnieniu toru
+        multiplayer::WyslijString( m_name, 9 );
     }
     
     return result;
@@ -1325,18 +1299,17 @@ bool TTrack::InMovement() const
     {
         if (eType == tt_Switch)
             return SwitchExtension->bMovement; // ze zwrotnicą łatwiej
-        if (eType == tt_Table)
-            if (SwitchExtension->pModel)
-            {
-                if (!SwitchExtension->CurrentIndex)
-                    return false; // 0=zablokowana się nie animuje
-                // trzeba każdorazowo porównywać z kątem modelu
-				auto ac = SwitchExtension->pModel ? SwitchExtension->pModel->GetContainer() : nullptr;
-                return ac ?
-                           ac->AngleGet() != SwitchExtension->fOffset ||
-                               !(ac->TransGet() == SwitchExtension->vTrans) :
-                           false;
-            }
+        if (eType == tt_Table && SwitchExtension->pModel)
+        {
+            if (!SwitchExtension->CurrentIndex)
+                return false; // 0=zablokowana się nie animuje
+            // trzeba każdorazowo porównywać z kątem modelu
+            auto ac = SwitchExtension->pModel ? SwitchExtension->pModel->GetContainer() : nullptr;
+            return ac ?
+                       ac->AngleGet() != SwitchExtension->fOffset ||
+                           !(ac->TransGet() == SwitchExtension->vTrans) :
+                       false;
+        }
     }
     return false;
 };
@@ -2061,10 +2034,6 @@ bool TTrack::SetConnections(int i)
             SwitchExtension->pPrevs[i ^ 1] = trPrev;
             SwitchExtension->iPrevDirection[i ^ 1] = iPrevDirection;
         }
-        else if (eType == tt_Cross)
-            if (SwitchExtension->iRoads == 3)
-            {
-            }
         if (i)
             Switch(0); // po przypisaniu w punkcie 4 włączyć stan zasadniczy
         return true;
@@ -2568,35 +2537,34 @@ TTrack * TTrack::RaAnimate()
             // //pobranie kąta z modelu
 			auto ac = SwitchExtension->pModel ? SwitchExtension->pModel->GetContainer() : // pobranie głównego submodelu
 			                                    nullptr;
-            if( ac ) {
-                if( ac->AngleGet() != SwitchExtension->fOffset
-                || !( ac->TransGet() == SwitchExtension->vTrans ) ) { // czy przemieściło się od ostatniego sprawdzania
+            if( ac
+             && ( ac->AngleGet() != SwitchExtension->fOffset
+               || !( ac->TransGet() == SwitchExtension->vTrans ) ) ) { // czy przemieściło się od ostatniego sprawdzania
 
-                    double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
-                    SwitchExtension->fOffset =
-                        static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
-                        + ac->AngleGet() ); // pobranie kąta z submodelu
-                    double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
-                    double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
-                    SwitchExtension->vTrans = ac->TransGet();
-                    // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
-                    // out in the view there and taken back into the world, the new segment is made outside it
-                    std::array<glm::dvec3, 2> ends;
-                    {
-                        world_geometry::view_scope const view{location()};
-                        auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
-                        ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
-                        ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
-                    }
-                    Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
-                    for( auto dynamic : Dynamics ) {
-                        // minimalny ruch, aby przeliczyć pozycję
-                        dynamic->Move( 0.000001 );
-                    }
-                    // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
-                    create_geometry( {} );
-                } // animacja trwa nadal
-            }
+                double hlen = 0.5 * SwitchExtension->Segments[ 0 ]->GetLength(); // połowa długości
+                SwitchExtension->fOffset =
+                    static_cast<float>( SwitchExtension->pModel->Angles().y // take into account orientation of the model
+                    + ac->AngleGet() ); // pobranie kąta z submodelu
+                double sina = -hlen * std::sin( glm::radians( SwitchExtension->fOffset ) );
+                double cosa = -hlen * std::cos( glm::radians( SwitchExtension->fOffset ) );
+                SwitchExtension->vTrans = ac->TransGet();
+                // the angle and the shift of the model are in the local axes at the turntable: on a curved body the ends are worked
+                // out in the view there and taken back into the world, the new segment is made outside it
+                std::array<glm::dvec3, 2> ends;
+                {
+                    world_geometry::view_scope const view{location()};
+                    auto const middle{location() + SwitchExtension->vTrans}; // SwitchExtension->Segments[0]->FastGetPoint(0.5);
+                    ends[0] = world_geometry::world_point(middle + glm::dvec3(sina, 0.0, cosa));
+                    ends[1] = world_geometry::world_point(middle - glm::dvec3(sina, 0.0, cosa));
+                }
+                Segment->Init(ends[0], ends[1], 10.0); // nowy odcinek
+                for( auto dynamic : Dynamics ) {
+                    // minimalny ruch, aby przeliczyć pozycję
+                    dynamic->Move( 0.000001 );
+                }
+                // NOTE: passing empty handle is a bit of a hack here. could be refactored into something more elegant
+                create_geometry( {} );
+            } // animacja trwa nadal
         }
         else
             m = false; // koniec animacji albo w ogóle nie połączone z modelem
@@ -2613,10 +2581,10 @@ void TTrack::RadioStop() const
 
 double TTrack::WidthTotal() const
 { // szerokość z poboczem
-    if (iCategoryFlag & 2) // jesli droga
-        if (fTexHeight1 >= 0.0) // i ma boki zagięte w dół (chodnik jest w górę)
-            return 2.0 * fabs(fTexWidth) +
-                   0.5 * fabs(fTrackWidth + fTrackWidth2); // dodajemy pobocze
+    if ((iCategoryFlag & 2) // jesli droga
+        && fTexHeight1 >= 0.0) // i ma boki zagięte w dół (chodnik jest w górę)
+        return 2.0 * fabs(fTexWidth) +
+               0.5 * fabs(fTrackWidth + fTrackWidth2); // dodajemy pobocze
     return 0.5 * fabs(fTrackWidth + fTrackWidth2); // a tak tylko zwykła średnia szerokość
 };
 
@@ -2639,12 +2607,10 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
     switch (eType)
     {
     case tt_Normal: // zwykły odcinek
-        if (trPrev == nullptr)
-            if (Equal(Segment->FastGetPoint_0(), Point))
-                return 0;
-        if (trNext == nullptr)
-            if (Equal(Segment->FastGetPoint_1(), Point))
-                return 1;
+        if (trPrev == nullptr && Equal(Segment->FastGetPoint_0(), Point))
+            return 0;
+        if (trNext == nullptr && Equal(Segment->FastGetPoint_1(), Point))
+            return 1;
         break;
     case tt_Switch: // zwrotnica
     {
@@ -2652,35 +2618,29 @@ int TTrack::TestPoint(const glm::dvec3 *Point)
         // Ra: TODO: jak się zmieni na bezpośrednie odwołania do segmentow zwrotnicy,
         // to się wykoleja, ponieważ trNext zależy od przełożenia
         Switch(0);
-        if (trPrev == nullptr)
-            // if (Equal(SwitchExtension->Segments[0]->FastGetPoint_0(),Point))
-            if (Equal(Segment->FastGetPoint_0(), Point))
-            {
-                Switch(state);
-                return 2;
-            }
-        if (trNext == nullptr)
-            // if (Equal(SwitchExtension->Segments[0]->FastGetPoint_1(),Point))
-            if (Equal(Segment->FastGetPoint_1(), Point))
-            {
-                Switch(state);
-                return 3;
-            }
+        if (trPrev == nullptr && Equal(Segment->FastGetPoint_0(), Point))
+        {
+            Switch(state);
+            return 2;
+        }
+        if (trNext == nullptr && Equal(Segment->FastGetPoint_1(), Point))
+        {
+            Switch(state);
+            return 3;
+        }
         Switch(1); // można by się pozbyć tego przełączania
-        if (trPrev == nullptr) // Ra: z tym chyba nie potrzeba łączyć
-            // if (Equal(SwitchExtension->Segments[1]->FastGetPoint_0(),Point))
-            if (Equal(Segment->FastGetPoint_0(), Point))
-            {
-                Switch(state);
-                return 4;
-            }
-        if (trNext == nullptr) // TODO: to zależy od przełożenia zwrotnicy
-            // if (Equal(SwitchExtension->Segments[1]->FastGetPoint_1(),Point))
-            if (Equal(Segment->FastGetPoint_1(), Point))
-            {
-                Switch(state);
-                return 5;
-            }
+        // Ra: z tym chyba nie potrzeba łączyć
+        if (trPrev == nullptr && Equal(Segment->FastGetPoint_0(), Point))
+        {
+            Switch(state);
+            return 4;
+        }
+        // TODO: to zależy od przełożenia zwrotnicy
+        if (trNext == nullptr && Equal(Segment->FastGetPoint_1(), Point))
+        {
+            Switch(state);
+            return 5;
+        }
         Switch(state);
     }
     break;

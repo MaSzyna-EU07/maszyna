@@ -1448,16 +1448,14 @@ multi_event::run_() {
                 }
             }
         }
-        if( Global.iMultiplayer ) {
-            // dajemy znać do serwera o wykonaniu
-            if( false == m_conditions.has_else ) {
-                // jednoznaczne tylko, gdy nie było else
-                if( m_activator ) {
-                    multiplayer::WyslijEvent( m_name, m_activator->name() );
-                }
-                else {
-                    multiplayer::WyslijEvent( m_name, "" );
-                }
+        if( Global.iMultiplayer
+         && false == m_conditions.has_else ) {
+            // dajemy znać do serwera o wykonaniu, jednoznaczne tylko, gdy nie było else
+            if( m_activator ) {
+                multiplayer::WyslijEvent( m_name, m_activator->name() );
+            }
+            else {
+                multiplayer::WyslijEvent( m_name, "" );
             }
         }
     }
