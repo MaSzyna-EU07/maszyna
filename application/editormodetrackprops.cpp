@@ -1728,7 +1728,7 @@ void editor_mode::update_track_notes(std::size_t const signature)
 	}
 	auto const &outcome{m_track_outcome};
 	if (outcome.property >= 0 && (false == typing || outcome.property != edit.property) && outcome.signature == signature && outcome.history == m_history.size() && ImGui::GetTime() - outcome.time < kOutcomeSeconds)
-		m_track_notes.emplace_back(track_note{outcome.property, outcome.text, outcome.refused ? track_note::kind::refused : track_note::kind::done});
+		m_track_notes.emplace_back(outcome.property, outcome.text, outcome.refused ? track_note::kind::refused : track_note::kind::done);
 }
 
 // the tooltip of a row would cover the line under it
@@ -2104,7 +2104,7 @@ std::vector<editor_mode::track_style_line> editor_mode::track_style_lines(std::v
 				differ += static_cast<std::size_t>(count);
 		if (differ == 0)
 			continue;
-		lines.emplace_back(track_style_line{index, values.size() == 1 ? shown_value(property, values.front().first) : format(STR_C("different (%d)"), static_cast<int>(values.size())), shown_value(property, value), differ});
+		lines.emplace_back(index, values.size() == 1 ? shown_value(property, values.front().first) : format(STR_C("different (%d)"), static_cast<int>(values.size())), shown_value(property, value), differ);
 	}
 	return lines;
 }

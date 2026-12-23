@@ -2073,7 +2073,7 @@ bool editor_mode::line_curve::add_bends()
 		return false;
 	}
 	for (auto const &vertex : fit.vertices)
-		bends.emplace_back(bend{lifted(vertex.position, entry.y), vertex, false});
+		bends.emplace_back(lifted(vertex.position, entry.y), vertex, false);
 	if (fit.vertices.empty())
 	{
 		// a straight: the two lines are one
@@ -2162,7 +2162,7 @@ bool editor_mode::line_layout::follow_start_curve()
 			alignment::vertex curve;
 			curve.radius = radius;
 			curve.cant = design.start_cant;
-			bends.emplace_back(bend{lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false});
+			bends.emplace_back(lifted(from + *along * (radius * std::tan(0.5 * sweep)), anchor.y), curve, false);
 			anchor = lifted(centre + glm::normalize(outward) * radius, Points[1].y);
 			along = turned(*along, side * sweep);
 			return true;

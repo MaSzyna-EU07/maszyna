@@ -1786,7 +1786,7 @@ struct editor_mode::slip_relaying
 			if (straight == nullptr)
 				straight = &track->m_paths.front();
 			auto const start{straight->points[segment_data::point::start]};
-			ends.emplace_back(end{track, start, glm::normalize(plan_of(straight->points[segment_data::point::end] - start)), track->SwitchExtension->pPrevs[0]});
+			ends.emplace_back(track, start, glm::normalize(plan_of(straight->points[segment_data::point::end] - start)), track->SwitchExtension->pPrevs[0]);
 			for (int i = 0; i < 2; ++i)
 			{
 				auto *inner{track->SwitchExtension->pNexts[i]};

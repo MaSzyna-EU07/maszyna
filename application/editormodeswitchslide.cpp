@@ -60,7 +60,7 @@ std::optional<std::vector<switch_end_move>> switch_end_moves(TTrack const &Track
 			Status = STR_C("The switch would run into another switch or past the end of the straight");
 			return std::nullopt;
 		}
-		ends.emplace_back(switch_end_move{from, to, index == segment_data::point::start ? axis->along(from) - target : target - axis->along(from)});
+		ends.emplace_back(from, to, index == segment_data::point::start ? axis->along(from) - target : target - axis->along(from));
 	}
 	std::ranges::stable_sort(ends, [](switch_end_move const &A, switch_end_move const &B) { return A.shift > B.shift; });
 	return ends;
@@ -1267,7 +1267,7 @@ void editor_mode::start_bent_slide(TTrack &Track)
 	for (std::size_t i = 0; i < joints.size(); ++i)
 		if (joints[i].own.path == 1)
 			if (auto branch{take_switch_branch(Track, joints[i], i)})
-				slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joints[i], 1, std::move(*branch)});
+				slide.branches.emplace_back(joints[i], std::size_t{1}, std::move(*branch));
 }
 
 // the ends of the tracks on the straight of the switches, the slide draws to them
@@ -1303,7 +1303,7 @@ void editor_mode::collect_slide_branches(std::span<TTrack *const> members, std::
 		for (auto &branch : switch_branches(*member, joints, skip))
 		{
 			auto const &joint{joints[branch.joint]};
-			slide.branches.emplace_back(editor_mode::switch_tool::slide_state::branch_line{joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch)});
+			slide.branches.emplace_back(joint, offset + static_cast<std::size_t>(joint.own.path), std::move(branch));
 		}
 	}
 }

@@ -2259,7 +2259,7 @@ void editor_mode::signal_split(TTrack &Original, TTrack &Created)
 	std::unordered_map<std::string, glm::dvec3, transparent_string_hash, std::equal_to<>> standing;
 	for (auto const &signal : signal_standing_now())
 		if (false == signal.read.empty())
-			standing.emplace(ToLower(signal.read), signal.include.location);
+			standing.try_emplace(ToLower(signal.read), signal.include.location);
 	for (auto const index : {1, 2})
 		share_reads(Original, Created, index, standing);
 }
@@ -2899,7 +2899,7 @@ bool editor_mode::standing_signals(std::vector<standing_signal> &Signals, bool c
 		std::vector<std::string> values;
 		auto const *item{signal_template_of(standing.include.file)};
 		auto const linked{item != nullptr && item->linked && editor_includes::parse_directive(scene::Layers.directive(standing.include.instance), file, values) && values.size() > 6};
-		Signals.emplace_back(standing_signal{standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{}});
+		Signals.emplace_back(standing.include.instance, standing.name, kKinds[standing.kind], standing.include.location, standing.include.yaw, linked ? values[6] : std::string{});
 		auto &signal{Signals.back()};
 		signal.file = standing.include.file;
 		signal.track = standing.track;

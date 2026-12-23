@@ -204,12 +204,18 @@ namespace
         if (false == indices.empty())
         {
             for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                Out.emplace_back(world_triangle{to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])});
+            {
+                world_triangle const triangle{to_world(verts[indices[i]]), to_world(verts[indices[i + 1]]), to_world(verts[indices[i + 2]])};
+                Out.push_back(triangle);
+            }
         }
         else
         {
             for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                Out.emplace_back(world_triangle{to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])});
+            {
+                world_triangle const triangle{to_world(verts[i]), to_world(verts[i + 1]), to_world(verts[i + 2])};
+                Out.push_back(triangle);
+            }
         }
     }
 
@@ -419,12 +425,18 @@ namespace
         if (false == indices.empty())
         {
             for (std::size_t i = 0; i + 2 < indices.size(); i += 3)
-                triangles.emplace_back(ground_mesh::triangle{verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position});
+            {
+                ground_mesh::triangle const triangle{verts[indices[i]].position, verts[indices[i + 1]].position, verts[indices[i + 2]].position};
+                triangles.push_back(triangle);
+            }
         }
         else
         {
             for (std::size_t i = 0; i + 2 < verts.size(); i += 3)
-                triangles.emplace_back(ground_mesh::triangle{verts[i].position, verts[i + 1].position, verts[i + 2].position});
+            {
+                ground_mesh::triangle const triangle{verts[i].position, verts[i + 1].position, verts[i + 2].position};
+                triangles.push_back(triangle);
+            }
         }
         return triangles;
     }
@@ -461,7 +473,8 @@ namespace
         auto const add = [&Min, &Max, &Out](glm::dvec3 const &a, glm::dvec3 const &b, glm::dvec3 const &c) {
             if (std::max({a.x, b.x, c.x}) < Min.x || std::min({a.x, b.x, c.x}) > Max.x || std::max({a.z, b.z, c.z}) < Min.y || std::min({a.z, b.z, c.z}) > Max.y)
                 return;
-            Out.emplace_back(world_triangle{a, b, c});
+            world_triangle const triangle{a, b, c};
+            Out.push_back(triangle);
         };
 
         if (false == data.vertices.empty())
@@ -510,7 +523,10 @@ namespace
             std::vector<ground_mesh::triangle> triangles;
             triangles.reserve(modeltriangles.size());
             for (auto const &t : modeltriangles)
-                triangles.emplace_back(ground_mesh::triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)});
+            {
+                ground_mesh::triangle const triangle{glm::vec3(t[0] - origin), glm::vec3(t[1] - origin), glm::vec3(t[2] - origin)};
+                triangles.push_back(triangle);
+            }
             ground_held -= record.mesh.size();
             record.mesh.assign(std::move(triangles), origin);
             ground_held += record.mesh.size();
@@ -3723,7 +3739,7 @@ void editor_mode::load_ground_files()
                 auto found{lookup.find(Material)};
                 if (found == lookup.end())
                 {
-                    found = lookup.emplace(Material, static_cast<std::uint16_t>(conversion.names.size())).first;
+                    found = lookup.try_emplace(Material, static_cast<std::uint16_t>(conversion.names.size())).first;
                     conversion.names.push_back(Material);
                 }
                 conversion.triangles.push_back(Triangle);
