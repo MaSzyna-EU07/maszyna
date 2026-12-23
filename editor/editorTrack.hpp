@@ -37,7 +37,7 @@ class editor_track
 		int path{-1};
 		point_kind kind{point_kind::start};
 		bool valid() const { return path >= 0; }
-		bool operator==(point_ref const &Other) const { return path == Other.path && kind == Other.kind; }
+		bool operator==(point_ref const &Other) const = default;
 	};
 
 	struct state

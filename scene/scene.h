@@ -129,7 +129,8 @@ struct scratch_data {
         std::size_t geometry_skipped{ 0 }; // pieces of static geometry left out so far, as provided by binary terrain
         std::vector<std::string> terrain_textfiles; // terrain files (.txtf with binary .btf version) named by terrain directives so far
         std::vector<std::string> terrain_binaryfiles; // binary versions of these, to be put to use once the scenery is initialized
-    } binary;
+    };
+    binary_data binary;
 
     struct location_data {
 
@@ -140,7 +141,8 @@ struct scratch_data {
         // inner `scale 1.5 1.5 1.5` yields (3,3,3)). Empty stack means (1,1,1).
         std::stack<glm::vec3> scale;
         glm::vec3 rotation;
-    } location;
+    };
+    location_data location;
 
     struct trainset_data {
 
@@ -156,7 +158,8 @@ struct scratch_data {
         bool reversed { false };
         std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> assignment;
         int skipped { 0 }; // the road vehicles of the trainset left out (test.roadtraffic)
-    } trainset;
+    };
+    trainset_data trainset;
     std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
 
     std::string name;
@@ -351,9 +354,7 @@ public:
         // together with other instances of the model, as its submodel tree is prepared and walked for it alone
         TAnimModel const *instance { nullptr };
 
-        bool operator==( instance_bucket_key const &other ) const {
-            return pModel == other.pModel && skins == other.skins && instance == other.instance;
-        }
+        bool operator==( instance_bucket_key const &other ) const = default;
     };
     struct instance_bucket_key_hash {
         std::size_t operator()( instance_bucket_key const &k ) const {
@@ -468,7 +469,8 @@ public:
     struct lookup_data {
         path_sequence paths;
         traction_sequence traction;
-    } m_directories;
+    };
+    lookup_data m_directories;
     // how far the geometry of the cell is made (MakeGeometry())
     struct MadeState {
         // animation of owned items (legacy code, clean up along with track refactoring)
@@ -480,7 +482,7 @@ public:
     MadeState made;
 	unsigned int m_framestamp { 0 }; // id of last rendered gfx frame
     TTrack *tTrackAnim = nullptr; // obiekty do przeliczenia animacji
-	command_relay m_relay;
+	[[no_unique_address]] command_relay m_relay;
 };
 
 // basic scene partitioning structure, holds terrain geometry and collection of cells
@@ -749,7 +751,7 @@ public:
     void
         note_radius( float Radius );
 
-    const gfx::geometrybank_handle get_map_geometry() const
+    gfx::geometrybank_handle get_map_geometry() const
 	    { return m_map_geometryhandle;}
 	glm::vec3 find_nearest_track_point(const glm::dvec3 &point);
 
