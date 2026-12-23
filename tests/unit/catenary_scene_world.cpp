@@ -224,6 +224,9 @@ bool catenary_model_phases(std::string const &) {
 	return false;
 }
 
+// the settings of the catenary, defined in world/catenary_span.cpp
+catenary_settings CatenarySettings; // NOSONAR(cpp:S5421) the game's own global, stood in for
+
 void catenary_part_delete(TAnimModel *Model) { // NOSONAR(cpp:S995) signature from world/catenary_scene.cpp
 	auto &models{kept().models};
 	auto const found{std::ranges::find_if(models, [Model](placed_model const &item) { return item.model.get() == Model; })};
