@@ -38,7 +38,8 @@ double constexpr kTrough{0.06}; // m of the plate of a ballast trough under the 
 
 bool open_kind(kind const Kind)
 {
-	return Kind == kind::deck_girders || Kind == kind::through_girders || Kind == kind::truss;
+	using enum kind;
+	return Kind == deck_girders || Kind == through_girders || Kind == truss;
 }
 
 glm::dvec2 perpendicular(glm::dvec2 const &V)
@@ -204,48 +205,49 @@ struct dimensions
 dimensions dimensions_of(kind const Kind, double const Span)
 {
 	dimensions d;
+	using enum kind;
 	switch (Kind)
 	{
-	case kind::pipe:
+	case pipe:
 		d.wall = 0.0;
 		d.depth = 0.6; // the steel and the earth over the crown
 		break;
-	case kind::box:
+	case box:
 		d.wall = 0.8;
 		d.depth = 0.3 + 0.3 + 0.3; // the slab, the headwall over it, the earth over that
 		d.splay = glm::radians(30.0);
 		d.headwall = 0.4;
 		break;
-	case kind::arch:
+	case arch:
 		d.wall = 1.2;
 		d.depth = std::clamp(0.3 + Span / 25.0, 0.35, 0.8) + 0.5; // the ring at the crown and the masonry and the fill over it
 		d.pier = 1.2;
 		d.splay = glm::radians(15.0);
 		d.headwall = 0.9;
 		break;
-	case kind::frame:
+	case frame:
 		d.wall = 0.9;
 		d.depth = std::clamp(0.35 + Span / 20.0, 0.45, 1.0) + 0.02;
 		break;
-	case kind::slab:
+	case slab:
 		d.wall = 1.3;
 		d.splay = glm::radians(20.0);
 		d.depth = std::clamp(0.25 + Span / 16.0, 0.5, 1.2) + 0.02;
 		d.headwall = 0.5;
 		break;
-	case kind::deck_girders:
+	case deck_girders:
 		d.wall = 1.7;
 		d.depth = std::clamp(Span / 11.0, 0.8, 2.6) + kTrough;
 		break;
-	case kind::through_girders:
+	case through_girders:
 		d.wall = 1.7;
 		d.depth = 0.55;
 		break;
-	case kind::truss:
+	case truss:
 		d.wall = 1.7;
 		d.depth = 0.66;
 		break;
-	case kind::count:
+	case count:
 		break;
 	}
 	return d;

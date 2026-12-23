@@ -1495,6 +1495,7 @@ bool terrain_streamer::in_walk(chunk_key const &Key) const
 
 bool terrain_streamer::chunk_coming(chunk_key const &Key) const
 {
+	using enum pack_state::state;
 	if (m_chunks.contains(Key) || m_removed.contains(Key))
 		return false;
 	if (m_loading.contains(Key))
@@ -1504,9 +1505,9 @@ bool terrain_streamer::chunk_coming(chunk_key const &Key) const
 		return false;
 	// still to come while its pack isn't read yet, or it's in its pack; not there where the pack is read without it
 	auto const pack{m_packs.find(heightmap::pack_of(Key))};
-	if (pack == m_packs.end() || pack->second.status == pack_state::state::unknown || pack->second.status == pack_state::state::loading)
+	if (pack == m_packs.end() || pack->second.status == unknown || pack->second.status == loading)
 		return true;
-	return pack->second.status == pack_state::state::ready && pack->second.file->has(Key);
+	return pack->second.status == ready && pack->second.file->has(Key);
 }
 
 bool terrain_streamer::ground_coming(glm::dvec2 const &Low, glm::dvec2 const &High) const
