@@ -831,12 +831,12 @@ bool read_cloud_group(std::string const &Token, metar_reading &Reading)
 }
 
 // temperature and dew point. returns: true if the group was one
-bool read_temperature_group(std::string const &Token, weather_conditions &Conditions, metar_reading &Reading)
+bool read_temperature_group(std::string_view const Token, weather_conditions &Conditions, metar_reading &Reading)
 {
 	auto const slash = Token.find('/');
-	if (slash == std::string::npos || slash == 0)
+	if (slash == std::string_view::npos || slash == 0)
 		return false;
-	auto temperature{Token.substr(0, slash)};
+	std::string temperature{Token.substr(0, slash)};
 	auto const negative{temperature[0] == 'M'};
 	if (negative)
 		temperature.erase(0, 1);
@@ -845,7 +845,7 @@ bool read_temperature_group(std::string const &Token, weather_conditions &Condit
 	Conditions.temperature = static_cast<float>(std::stoi(temperature)) * (negative ? -1.f : 1.f);
 	Conditions.temperature_min.reset();
 	Conditions.temperature_max.reset();
-	auto dewpoint{Token.substr(slash + 1)};
+	std::string dewpoint{Token.substr(slash + 1)};
 	auto const below{(false == dewpoint.empty()) && (dewpoint[0] == 'M')};
 	if (below)
 		dewpoint.erase(0, 1);

@@ -400,11 +400,11 @@ bool load(std::string const &File, include_info &Info, std::string &Error)
 namespace
 {
 // the entry of the description is set to the value, or taken out if the value is empty
-void setOrRemove(YAML::Node &Document, char const *Key, std::string const &Value)
+void setOrRemove(YAML::Node &Document, char const *Key, std::string_view const Value)
 {
 	if (false == Value.empty())
 	{
-		Document[Key] = Value;
+		Document[Key] = std::string{Value};
 	}
 	else
 	{

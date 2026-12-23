@@ -833,16 +833,16 @@ std::string xml_text(std::string const &Text)
 }
 
 // the text of the first element of the tag between From and To, empty where there's none
-std::string xml_element(std::string const &Xml, std::string const &Tag, std::size_t const From, std::size_t const To)
+std::string xml_element(std::string_view const Xml, std::string_view const Tag, std::size_t const From, std::size_t const To)
 {
-	auto const open{"<" + Tag + ">"};
+	auto const open{std::format("<{}>", Tag)};
 	auto const start{Xml.find(open, From)};
 	if (start == std::string::npos || start >= To)
 		return {};
-	auto const end{Xml.find("</" + Tag + ">", start)};
+	auto const end{Xml.find(std::format("</{}>", Tag), start)};
 	if (end == std::string::npos || end > To)
 		return {};
-	return xml_text(Xml.substr(start + open.size(), end - start - open.size()));
+	return xml_text(std::string{Xml.substr(start + open.size(), end - start - open.size())});
 }
 // what the service asks for the use of it: its fees and access constraints, a line each
 std::string serviceTerms(std::string const &Xml, std::size_t const Service, std::size_t const Capability)

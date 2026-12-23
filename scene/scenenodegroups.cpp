@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "scene/sortednames.h"
 
+#include "utilities/transparenthash.h"
 #include "world/Event.h"
 #include "world/MemCell.h"
 
@@ -116,7 +117,7 @@ node_groups::update_map()
 {
 	map::Objects.entries.clear();
 
-    std::unordered_map<std::string, std::shared_ptr<map::track_switch>> last_switch_map;
+    std::unordered_map<std::string, std::shared_ptr<map::track_switch>, transparent_string_hash, std::equal_to<>> last_switch_map;
 
 	for (auto const &pair : m_groupmap) {
 		auto const &group = pair.second;

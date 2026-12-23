@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/transparenthash.h"
 #include "utilities/utilities.h"
 
 #include <bit>
@@ -313,7 +314,7 @@ class conversion_renderer : public null_renderer
   private:
 	std::vector<std::unique_ptr<opengl_material>> m_materials;
 	std::vector<std::string> m_names;
-	std::unordered_map<std::string, material_handle> m_lookup;
+	std::unordered_map<std::string, material_handle, transparent_string_hash, std::equal_to<>> m_lookup;
 };
 
 // puts the stand-in renderer in place of the real one for as long as the object lives.

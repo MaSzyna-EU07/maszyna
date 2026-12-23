@@ -188,7 +188,7 @@ namespace {
 
 // the colour of the material of a node a word of it sets: ambient:, diffuse: or specular:
 glm::vec4 *
-materialColour( lighting_data &lighting, std::string const &word ) {
+materialColour( lighting_data &lighting, std::string_view const word ) {
     if( word == "ambient:" ) { return &lighting.ambient; }
     if( word == "diffuse:" ) { return &lighting.diffuse; }
     if( word == "specular:" ) { return &lighting.specular; }

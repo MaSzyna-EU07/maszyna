@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/EvLaunch.h"
 #include "utilities/Timer.h"
 #include "utilities/Logs.h"
+#include "utilities/transparenthash.h"
 #include "utilities/utilities.h"
 #include "utilities/workerpool.h"
 #include "scene/sn_utils.h"
@@ -51,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include <iterator>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <set>
 
@@ -1562,10 +1564,10 @@ remove_damaged_region_file( std::string const &Filename ) {
 
 // the game's own region files found damaged at a section during the session. they're removed with the region, when no section
 // waits on them any more: removed at once, the sections still to load from the file would lose their geometry too
-std::set<std::string> &
+std::set<std::string, std::less<>> &
 damaged_region_files() {
 
-    static std::set<std::string> files;
+    static std::set<std::string, std::less<>> files;
     return files;
 }
 
@@ -2557,7 +2559,7 @@ namespace {
 // the names of the materials of the blocks of the cache of the shapes, each once
 struct MaterialNames {
     std::vector<std::string> names;
-    std::unordered_map<std::string, std::uint32_t> index;
+    std::unordered_map<std::string, std::uint32_t, transparent_string_hash, std::equal_to<>> index;
 
     std::uint32_t of( std::string const &Name ) {
         auto const [ entry, added ] { index.try_emplace( Name, static_cast<std::uint32_t>( names.size() ) ) };
@@ -2568,7 +2570,7 @@ struct MaterialNames {
 
 // the block of the shapes of a section, the meshes as create_geometry() makes them
 shape_blocks::SectionBlock
-makeShapeBlock( std::vector<shape_node *> const &Shapes, MaterialNames &Names, std::size_t &Welded ) {
+makeShapeBlock( std::span<shape_node *const> const Shapes, MaterialNames &Names, std::size_t &Welded ) {
 
     shape_blocks::SectionBlock block;
     for( auto const *shape : Shapes ) {
