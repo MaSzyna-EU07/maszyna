@@ -33,6 +33,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/workerpool.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenario.h"
 #include "world/worldtiles.h"
@@ -1605,23 +1606,76 @@ namespace {
 
 // the piece of a stored file of version 7 which is a record with the line ends inside its statement as it was written (Make()): its
 // fields, then their count and their places, as the record parts of a stored scenario have them. a record on one line is a
-// world_source_record::record_piece
+// world_source_record::record_piece. of version 8: an instance record of an include directive of a template with typed values, as a
+// stored scenario has it (stored_part::instance), whose directive it gives back byte for byte
 constexpr std::uint8_t record_lines_piece{3};
+constexpr std::uint8_t instance_piece{4};
+
+// the pieces of a stored file, and whether they need version 8: instance records, or the records of a template with its parameters as
+// slots
+struct stored_pieces {
+	std::vector<world_source_record::Piece> pieces;
+	bool newer{false};
+};
+
+// a template (its parameters (pN) in it) as the body of its definition: its statements of the types of records as records with the
+// parameters as slots, where the game reads them with any value as it reads the template, the rest text with its (pN). empty where its
+// definition can't be made (a template it includes has none) or the body holds no record
+std::vector<world_source_record::Piece> template_records(std::string const &text) {
+	if (text.find("(p") == std::string::npos)
+		return {};
+	world_source_prefab::Definition definition;
+	if (false == world_source_prefab::MakeDefinition(text, world_source_prefab::Maker(), definition).empty() || definition.parameters == 0)
+		return {};
+	auto body{world_source_prefab_records::MakeBody(definition)};
+	if (std::ranges::none_of(body.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
+		return {};
+	return std::move(body.pieces);
+}
+
+// the pieces of a text which isn't a template: where the definitions are made (world_source_prefab::Maker()), its include directives of
+// templates which their definitions give back byte for byte as instance records, as in a stored scenario; the rest as records
+void add_statement_pieces(std::string_view const name, std::string const &text, stored_pieces &stored) {
+	std::vector<world_source_prefab::Piece> parts;
+	if (world_source_prefab::Maker() != nullptr)
+		parts = world_source_prefab::Pieces(text);
+	if (std::ranges::none_of(parts, [](world_source_prefab::Piece const &part) { return part.instance.has_value(); })) {
+		stored.pieces = world_source_record::RecordPieces(text, name, world_source_record::TextEnd::file);
+		return;
+	}
+	for (std::size_t index = 0; index < parts.size(); ++index) {
+		auto &part{parts[index]};
+		if (part.instance.has_value()) {
+			stored.pieces.push_back({{}, std::move(part.instance), std::nullopt});
+			stored.newer = true;
+			continue;
+		}
+		auto const end{index + 1 == parts.size() ? world_source_record::TextEnd::file : world_source_record::TextEnd::part};
+		auto const start{index == 0 ? world_source_record::TextStart::file : world_source_record::TextStart::part};
+		std::ranges::move(world_source_record::RecordPieces(part.text, name, end, start), std::back_inserter(stored.pieces));
+	}
+}
 
 // the pieces of a file of statements (the files of the maps, the templates, the catenary and the terrain files) as records, its line
-// ends as "\n", where Records makes them: empty where it doesn't, or the file holds no statement of a
-// type of records
-std::vector<world_source_record::Piece> stored_records(std::string_view const name, std::string_view const bytes, StoredRecords const records) {
+// ends as "\n", where Records makes them: empty where it doesn't, or the file holds no statement of a type of records
+stored_pieces stored_records(std::string_view const name, std::string_view const bytes, StoredRecords const records) {
+	stored_pieces stored;
 	if (records == StoredRecords::none)
-		return {};
-	auto pieces{world_source_record::RecordPieces(LfLineEnds(bytes), name, world_source_record::TextEnd::file)};
-	if (std::ranges::any_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
-		return pieces;
-	pieces.clear();
+		return stored;
+	auto const text{LfLineEnds(bytes)};
+	if (auto pieces{template_records(text)}; false == pieces.empty()) {
+		stored.pieces = std::move(pieces);
+		stored.newer = true;
+		return stored;
+	}
+	add_statement_pieces(name, text, stored);
+	if (std::ranges::any_of(stored.pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value() || piece.instance.has_value(); }))
+		return stored;
+	stored = {};
 	// in the newest version all the same: its bytes as they are, one text
 	if (records == StoredRecords::newest)
-		pieces.emplace_back(std::string{bytes}, std::nullopt, std::nullopt);
-	return pieces;
+		stored.pieces.emplace_back(std::string{bytes}, std::nullopt, std::nullopt);
+	return stored;
 }
 
 // the text of the pieces of a stored file of version 7: each a text (0) or a record (world_source_record::record_piece, or
@@ -1632,6 +1686,15 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 		auto const kind{reader.U8()};
 		if (kind == 0) {
 			content += reader.Text();
+			continue;
+		}
+		if (kind == instance_piece) {
+			// the parser reads its template from the definition it names, as it does those of the packages
+			world_source_prefab::Instance instance;
+			if (false == world_source_prefab::Read(reader, instance, true))
+				return "an instance record of it can't be read";
+			world_source_prefab::Note(instance.file, instance.definition);
+			content += world_source_prefab::Directive(instance);
 			continue;
 		}
 		world_source_record::Record record;
@@ -1651,8 +1714,14 @@ std::string stored_pieces_text(world_source_binary::FieldReader &reader, std::st
 	return reader.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
-// a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement
+// a piece of a stored file of version 7: a text, a record, or a record with the line ends inside its statement; of version 8 an
+// instance record
 void write_stored_piece(world_source_binary::FieldWriter &head, world_source_record::Piece const &piece) {
+	if (piece.instance.has_value()) {
+		head.U8(instance_piece);
+		world_source_prefab::Write(head, *piece.instance, true);
+		return;
+	}
 	if (false == piece.record.has_value()) {
 		head.U8(0);
 		head.Text(piece.text);
@@ -1674,11 +1743,14 @@ std::string StoreFile(std::string const &path, std::string_view const name, std:
 	// pieces, the statements of the types of records as records
 	world_source_binary::FieldWriter head;
 	head.Text(name);
-	if (auto const pieces{stored_records(name, bytes, records)}; false == pieces.empty()) {
-		head.U64(pieces.size());
-		for (auto const &piece : pieces)
+	if (auto const stored{stored_records(name, bytes, records)}; false == stored.pieces.empty()) {
+		head.U64(stored.pieces.size());
+		for (auto const &piece : stored.pieces)
 			write_stored_piece(head, piece);
-		auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()}, world_source_binary::record_version)};
+		// version 8 where it holds what version 8 brought, or where the newest version is asked for; 7 otherwise
+		auto const newest{stored.newer || records == StoredRecords::newest};
+		auto const packed{world_source_binary::Pack(world_source_binary::file_type, {head.Bytes()},
+		                                            newest ? world_source_binary::NewestVersion(world_source_binary::file_type) : world_source_binary::record_version)};
 		if (packed.empty())
 			return std::format("the file \"{}\" can't be packed", path);
 		return StorePacked(path, packed, counts);

@@ -814,7 +814,17 @@ TEST_CASE("the scan finds the files of the binary form holding the text of a sta
 	CHECK(scan.found.front().kind == "ESFL v5");
 	CHECK(scan.found.front().word == "endevent");
 	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 1\n"));
+	CHECK(scan.includes.empty());
 	CHECK(run({"scan", path}) == 1);
+	// an include directive left as text, which ends with end: listed apart, not failing the scan
+	std::filesystem::remove(scratch.path / "files/maps/c.ctr.eu07");
+	write("files/maps/d.ctr.eu07", world_source_binary::file_type, "// include x.inc end\nInclude tpl/a.inc 1 end\n", 7);
+	scan = package_tool::FindStatementText(scratch.path);
+	CHECK(scan.found.empty());
+	REQUIRE(scan.includes.size() == 1);
+	CHECK(scan.includes.front().file.filename() == "d.ctr.eu07");
+	CHECK(package_tool::BinaryTextReport(scan).find("files holding an include directive as text: 1\n") != std::string::npos);
+	CHECK(run({"scan", path}) == 0);
 	CHECK(run({"scan", path + "/missing"}) == 1);
 	CHECK(run({"scan"}) == 2);
 }
