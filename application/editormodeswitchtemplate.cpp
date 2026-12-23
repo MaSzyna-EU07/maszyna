@@ -293,7 +293,7 @@ int editor_mode::switch_template_index(TTrack const &Switch) const
 	return matching_template(*known, known->kind != "connection", movable);
 }
 
-int editor_mode::slip_template_index(switch_store::record const &Record, std::string const &Rail) const
+int editor_mode::slip_template_index(switch_store::record const &Record, std::string_view const Rail) const
 {
 	auto const &templates{m_switch.templates};
 	int found{-1};

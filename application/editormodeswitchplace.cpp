@@ -2773,7 +2773,7 @@ segment_data editor_mode::bent_slip_path(curved_slip const &Plan, segment_data c
 	return result;
 }
 
-std::vector<segment_data> editor_mode::curved_slip_lines(curved_slip const &Plan, std::string const &Type) const
+std::vector<segment_data> editor_mode::curved_slip_lines(curved_slip const &Plan, std::string_view const Type) const
 {
 	auto const &[a, b, c, d]{Plan.points};
 	auto const side{cross(Plan.first, Plan.second) > 0.0 ? 1.0 : -1.0};

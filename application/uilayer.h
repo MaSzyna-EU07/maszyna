@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <string>
+#include <string_view>
 #include "model/Texture.h"
 #include "widgets/popup.h"
 
@@ -112,11 +113,11 @@ public:
 	static void draw_cursor( bool Draw );
 	static bool drawn_cursor() { return m_drawcursor; }
 	// loading
-	void set_progress(std::string const &Text);
+	void set_progress(std::string_view const Text);
 	void set_progress(float progress, float subtaskprogress);
 	// sets the ui background texture, if any
 	void set_background( std::string const &Filename = "" );
-    void set_tooltip( std::string const &Tooltip ) { m_tooltip = Tooltip; }
+    void set_tooltip( std::string_view const Tooltip ) { m_tooltip = Tooltip; }
     void clear_panels();
     void add_external_panel( ui_panel *Panel ) { m_panels.emplace_back( Panel ); }
 	void add_owned_panel( ui_panel *Panel );

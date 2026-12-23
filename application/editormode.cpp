@@ -981,7 +981,7 @@ scene::basic_node* editor_mode::find_node_by_any(scene::basic_node *node_ptr, co
     return nullptr;
 }
 
-void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action Action, std::string const &Serialized)
+void editor_mode::push_snapshot(scene::basic_node *node, EditorSnapshot::Action Action, std::string_view const Serialized)
 {
     if (!node)
         return;

@@ -1906,7 +1906,7 @@ void editor_ui::set_file_actions(std::function<void()> Save, std::function<void(
 	m_layerspanel.save = std::move(Save);
 }
 
-void editor_ui::set_status(std::string const &Status, bool const Error)
+void editor_ui::set_status(std::string_view const Status, bool const Error)
 {
 	m_layerspanel.status = Status;
 	m_layerspanel.status_error = Error;

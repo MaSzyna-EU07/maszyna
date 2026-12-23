@@ -17,6 +17,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace scene
@@ -321,7 +322,7 @@ class editor_ui : public ui_layer
 	bool window_command_on(editor_commands::command const Id) const;
 	bool window_command_enabled(editor_commands::command const Id) const;
 	// shows outcome of an operation in the layers window
-	void set_status(std::string const &Status, bool const Error = false);
+	void set_status(std::string_view const Status, bool const Error = false);
 	// a warning after an operation done: added to its status, shown by the cursor for a while
 	void set_notice(std::string const &Notice);
 	// the refusal or warning by the cursor taken away before its time, when what it tells of was taken back

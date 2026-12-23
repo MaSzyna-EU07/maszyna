@@ -1578,7 +1578,7 @@ std::vector<editor_mode::standing_template> editor_mode::signal_indicators_of(st
 	return marks;
 }
 
-void editor_mode::signal_indicators_renamed(std::string const &Before, std::string const &After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives)
+void editor_mode::signal_indicators_renamed(std::string const &Before, std::string_view const After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives)
 {
 	if (Before == After)
 		return;

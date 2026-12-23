@@ -2033,7 +2033,7 @@ void itemproperties_panel::render_include()
 	ImGui::PopStyleColor();
 }
 
-void layers_panel::report(std::string const &Status, bool const Error)
+void layers_panel::report(std::string_view const Status, bool const Error)
 {
 	status = Status;
 	status_error = Error;

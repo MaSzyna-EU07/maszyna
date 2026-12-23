@@ -1210,7 +1210,7 @@ std::size_t editor_mode::tracks_apply(std::vector<TTrack *> const &Tracks, std::
 	return changed.size();
 }
 
-int editor_mode::track_property_index(std::string const &Key) const
+int editor_mode::track_property_index(std::string_view const Key) const
 {
 	auto const &list{properties()};
 	for (std::size_t i = 0; i < list.size(); ++i)

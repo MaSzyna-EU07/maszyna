@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <array>
 #include <functional>
+#include <string_view>
 
 // include of a scenery template selected in the editor, with the values its directive passes to the template.
 // owned by the editor mode; the node properties let the user change the values
@@ -260,7 +261,7 @@ class layers_panel : public ui_panel
 	// methods
 	void render_list();
 	void render_popups();
-	void report(std::string const &Status, bool const Error = false);
+	void report(std::string_view const Status, bool const Error = false);
 	// members
 	scene::layer_handle m_selected{null_handle}; // layer the buttons act on
 	std::array<char, 128> m_newname{}; // file name of the layer being created

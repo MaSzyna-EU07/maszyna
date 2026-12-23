@@ -724,7 +724,7 @@ void editor_mode::render_open_scenery_popup()
 	ImGui::EndPopup();
 }
 
-void editor_mode::render_open_scenery_list(std::string const &Search, float const Height)
+void editor_mode::render_open_scenery_list(std::string_view const Search, float const Height)
 {
 	ImGui::BeginChild("##openlist", ImVec2(300.0f, Height), true);
 	for (auto const &name : m_openscenery_list)

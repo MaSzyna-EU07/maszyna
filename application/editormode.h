@@ -251,7 +251,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			return ++counter;
 		}
 	};
-	void push_snapshot(scene::basic_node *node, EditorSnapshot::Action Action = EditorSnapshot::Action::Move, std::string const &Serialized = std::string());
+	void push_snapshot(scene::basic_node *node, EditorSnapshot::Action Action = EditorSnapshot::Action::Move, std::string_view const Serialized = {});
 
 	std::vector<EditorSnapshot> m_history; // history of changes to nodes, used for undo functionality
 	std::vector<EditorSnapshot> g_redo;
@@ -1354,7 +1354,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void open_scenery_scan();
 	void open_scenery_read(std::string const &Name);
 	void open_scenery_chosen();
-	void render_open_scenery_list(std::string const &Search, float Height);
+	void render_open_scenery_list(std::string_view const Search, float Height);
 	void render_open_scenery_details(float Height);
 	void render_open_scenery_buttons();
 	void render_open_scenery_unsaved();
@@ -2038,7 +2038,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const &Style, std::string const &Name);
 	// with no Style, as the lay tool lays its tracks
 	std::vector<TTrack *> create_switch_set(editor_track::switch_template const &Shape, std::vector<segment_data> const &Paths, TTrack const *Style, std::string const &Name);
-	void record_slip(std::vector<TTrack *> const &Parts, std::string const &Kind, std::string const &Type, double const Radius, double const Angle, std::string const &Base, double const Middle = 0.0) const;
+	void record_slip(std::vector<TTrack *> const &Parts, std::string_view const Kind, std::string_view const Type, double const Radius, double const Angle, std::string_view const Base, double const Middle = 0.0) const;
 	void render_switch_record(TTrack const &Track) const;
 	void route_store();
 	bool digitize_drawn(std::vector<TTrack *> const &Created, bool const Alone = true) override;
@@ -2353,7 +2353,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// why the switch can't take another template here, empty when it can
 	std::string template_change_blocked(TTrack const &Switch) const;
 	// the template of the catalogue a slip or a crossing was laid of, of the rail before the others; -1 if none
-	int slip_template_index(switch_store::record const &Record, std::string const &Rail) const;
+	int slip_template_index(switch_store::record const &Record, std::string_view const Rail) const;
 	// the switch of the template of the index in place: its start and its side kept, the tracks it joins following; a switch of a
 	// crossover takes the crossover with it, laid again, a slip or a crossing is laid again where its tracks cross. One step of the
 	// history; the status says how it went
@@ -2845,7 +2845,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	segment_data bent_slip_path(curved_slip const &Plan, segment_data const &Path) const;
 	// the two tracks through the slip and its slip curves, each from end to end, bent: the first track, the slip curve leaving it at its
 	// start, the second track, the other slip curve of a double slip
-	std::vector<segment_data> curved_slip_lines(curved_slip const &Plan, std::string const &Type) const;
+	std::vector<segment_data> curved_slip_lines(curved_slip const &Plan, std::string_view const Type) const;
 	// the straights of both tracks from the ends of the slip out to the joints of the template, bent
 	std::vector<segment_data> curved_slip_reaches(curved_slip const &Plan) const;
 	switch_curve::slip_report curved_slip_report(curved_slip const &Plan, std::string const &Type) const;
@@ -3349,7 +3349,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the model of the timbers, with the fastenings where it has them, set on all the switches and crossings of the scenery, in one
 	// step of the undo; empty: the one of eu07.ini. returns: the tracks changed
 	std::size_t set_switch_timbers(std::string const &Model);
-	int track_property_index(std::string const &Key) const;
+	int track_property_index(std::string_view const Key) const;
 	std::size_t track_property_apply(int const Property, std::vector<TTrack *> const &Tracks, std::string const &Text);
 	void track_field_finish();
 	void track_field_settle();
@@ -3774,7 +3774,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the tool is kept up only while the tool is open
 	std::vector<standing_template> signal_indicators_of(std::string const &Name, glm::dvec3 const &Location) const;
 	// the indicators of the signal named Before at Location named After it, the directives they had going to Directives once each
-	void signal_indicators_renamed(std::string const &Before, std::string const &After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives);
+	void signal_indicators_renamed(std::string const &Before, std::string_view const After, glm::dvec3 const &Location, std::vector<std::pair<scene::instance_handle, std::string>> &Directives);
 	// the directives of more includes taken back by the step: one of a single include is made one of them
 	void history_add_directives(EditorSnapshot &Step, std::vector<std::pair<scene::instance_handle, std::string>> const &Directives) const;
 	// the signal of the selected include taken by the gizmo: its indicators go with it, and once it's let go it is moved as a drag of
