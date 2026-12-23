@@ -165,7 +165,7 @@ bool include_place_of(scene::instance_handle const Instance, include_place &Plac
 		std::string error;
 		editor_includes::load(*included.file, info, error);
 		editor_includes::suggest(*included.file, info);
-		found = descriptions.emplace(*included.file, std::move(info)).first;
+		found = descriptions.try_emplace(*included.file, std::move(info)).first;
 	}
 	auto const &info{found->second};
 	auto const index = [&](char const *Role) {
@@ -512,7 +512,7 @@ class event_links
 	{
 		for (auto *track : simulation::Paths.sequence())
 			if (track != nullptr && false == track->m_editorremoved && false == track->name().empty() && track->name() != "none")
-				named.emplace(track->name(), track);
+				named.try_emplace(track->name(), track);
 		for (auto *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved)
@@ -962,7 +962,7 @@ struct scope_paths
 		for (auto const &span : editor_track::run_route(*Reader, 250.0).spans)
 			if (scope.contains(span.track) && std::ranges::none_of(areas, [&](track_area const &Area) { return Area.track == span.track; }))
 				areas.push_back(area_of(*span.track));
-		return threads.emplace(Reader, std::move(areas)).first->second;
+		return threads.try_emplace(Reader, std::move(areas)).first->second;
 	}
 };
 
@@ -1317,7 +1317,7 @@ void add_event_readers(TTrack *track, event_reader_map &readers)
 	for (int list = 0; list < 6; ++list)
 		for (auto const &[name, event] : editor_track::events(*track, list))
 			if (false == name.empty())
-				readers.emplace(ToLower(name), track);
+				readers.try_emplace(ToLower(name), track);
 }
 
 } // namespace

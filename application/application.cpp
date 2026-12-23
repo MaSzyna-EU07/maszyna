@@ -564,7 +564,7 @@ int eu07_application::init(int Argc, char *Argv[])
 	Global.test.enabled = simulation::parse_test_command_line(std::vector<char const *>(Argv, Argv + Argc)).enabled;
 	// start logging service
 	std::thread sLoggingService(LogService);
-	Global.threads.emplace("LogService", std::move(sLoggingService));
+	Global.threads.try_emplace("LogService", std::move(sLoggingService));
 
 	init_debug();
 	result = init_settings(Argc, Argv);
@@ -712,7 +712,7 @@ int eu07_application::init(int Argc, char *Argv[])
 	if (false == Global.test.enabled)
 	{
 		std::thread sDiscordRPC(&eu07_application::DiscordRPCService, this);
-		Global.threads.emplace("DiscordRPC", std::move(sDiscordRPC));
+		Global.threads.try_emplace("DiscordRPC", std::move(sDiscordRPC));
 	}
 	#endif
 
@@ -2180,7 +2180,7 @@ int eu07_application::init_data()
 		std::pair<std::string, float> weightpair;
 		loadweights >> weightpair.first >> weightpair.second;
 		weightpair.first.erase(weightpair.first.end() - 1); // trim trailing ':' from the key
-		simulation::Weights.emplace(weightpair.first, weightpair.second);
+		simulation::Weights.try_emplace(weightpair.first, weightpair.second);
 	}
 	cParser override_parser("data/sound_overrides.txt", cParser::buffer_FILE);
 	deserialize_map(simulation::Sound_overrides, override_parser);
