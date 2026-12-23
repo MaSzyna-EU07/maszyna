@@ -206,13 +206,9 @@ Value TextValue(std::string word);
 Value RealValue(double number);
 Value WholeValue(std::int64_t number);
 Value AbsentValue();
-// whether the word is a number from its start to its end, as cParser::parseNumber() takes one for a double: an optional minus, a digit or
-// a point, then std::from_chars() to the end (an exponent, but no plus, no space, no inf or nan, nothing out of the range). the same
-// on every library: parseNumber() takes no double where the library doesn't declare std::from_chars() for floats (libc++ of macOS)
-bool ParserNumber(std::string_view word, double &value);
 // a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
 // which the game reads in a way of its own (a stream, atof()) and the types leave as text, and for a number past the range of the doubles
-// or a denormal one (ReadReal()). the same words on every library, those where parseNumber() takes no double too (libc++ of macOS)
+// or a denormal one (ReadReal())
 bool PlainNumber(std::string_view word, double &value);
 
 // the types of records this build knows, and the one of the tag (nullptr for none)

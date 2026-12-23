@@ -197,7 +197,7 @@ bool sameWord(std::string_view const left, std::string_view const right) {
 	if (left == right)
 		return true;
 	double number{0.};
-	if (false == ParserNumber(left, number) || false == ParserNumber(right, number))
+	if (false == cParser::parseNumber(left, number) || false == cParser::parseNumber(right, number))
 		return false;
 	return std::bit_cast<std::uint64_t>(gameNumber<double>(left)) == std::bit_cast<std::uint64_t>(gameNumber<double>(right))
 	       && std::bit_cast<std::uint32_t>(gameNumber<float>(left)) == std::bit_cast<std::uint32_t>(gameNumber<float>(right))
@@ -1018,22 +1018,9 @@ Value AbsentValue() {
 	return Value{false, {}, {}, {}};
 }
 
-bool ParserNumber(std::string_view const word, double &value) {
-	auto const *first{word.data()};
-	auto const *last{first + word.size()};
-	auto const *digits{(first != last && *first == '-') ? first + 1 : first};
-	if (digits == last || ((*digits < '0' || *digits > '9') && *digits != '.'))
-		return false;
-	double number{0.};
-	if (auto const [end, error]{std::from_chars(first, last, number)}; error != std::errc{} || end != last)
-		return false;
-	value = number;
-	return true;
-}
-
 bool PlainNumber(std::string_view const word, double &value) {
 	// past the range of the doubles or denormal it is no number, as ReadReal() reads it, alike with every library
-	return ParserNumber(word, value) && false == std::isnan(ReadReal(word));
+	return cParser::parseNumber(word, value) && false == std::isnan(ReadReal(word));
 }
 
 std::string NumberWord(Value const &value, std::size_t const index, std::size_t &slot) {

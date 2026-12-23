@@ -10,9 +10,10 @@
 #include "world/worldsourcerecord.h"
 
 #include <algorithm>
-#include <cmath>
+#include <bit>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -154,26 +155,30 @@ TEST_CASE("a statement the game wouldn't read the same from the fields stays tex
 	CHECK(world_source_record::ReadReal("2.2250738585072014e-308") == 2.2250738585072014e-308);
 }
 
-TEST_CASE("the words which are plain numbers are the same on every library, those cParser::parseNumber() takes for a double") {
+TEST_CASE("the words cParser::parseNumber() takes for a double or a float are the same on every library") {
 	struct Case {
 		std::string_view word;
-		bool number;
+		std::optional<double> number;
 	};
 	for (auto const &[word, number] : std::vector<Case>{
-	         {"0.5", true},  {"0.50", true},   {"-0.5", true},   {".5", true},     {"-.5", true},   {"5.", true},    {"7", true},
-	         {"-0", true},   {"1e5", true},    {"1E-3", true},   {"-7.62939e-005", true},             {"+1", false},   {"+.5", false},
-	         {" 1", false},  {"1 ", false},    {"", false},      {"-", false},     {".", false},    {"-.", false},   {"e5", false},
-	         {"inf", false}, {"-inf", false},  {"nan", false},   {"INF", false},   {"0x10", false}, {"1,5", false},  {"1.5.2", false},
-	         {"1e", false},  {"1e999", false}, {"-1e999", false}, {"undefined", false}}) {
+	         {"0.5", 0.5},         {"0.50", 0.5},       {"-0.5", -0.5},           {".5", 0.5},         {"-.5", -0.5},           {"5.", 5.},
+	         {"7", 7.},            {"-0", -0.},         {"1e5", 1e5},             {"1E-3", 1e-3},      {"-7.62939e-005", -7.62939e-005},
+	         {"+1", std::nullopt}, {"+.5", std::nullopt}, {" 1", std::nullopt},  {"1 ", std::nullopt}, {"", std::nullopt},     {"-", std::nullopt},
+	         {".", std::nullopt},  {"-.", std::nullopt}, {"e5", std::nullopt},   {"inf", std::nullopt}, {"-inf", std::nullopt}, {"nan", std::nullopt},
+	         {"INF", std::nullopt}, {"0x10", std::nullopt}, {"1,5", std::nullopt}, {"1.5.2", std::nullopt}, {"1e", std::nullopt}, {"1e999", std::nullopt},
+	         {"-1e999", std::nullopt}, {"undefined", std::nullopt}}) {
 		INFO(word);
 		double value{0.};
-		CHECK(world_source_record::ParserNumber(word, value) == number);
-		CHECK(world_source_record::PlainNumber(word, value) == number);
-#ifdef __cpp_lib_to_chars
-		// as the parser takes it, where the library has std::from_chars() for floats (GCC, MSVC)
-		double parsed{0.};
-		CHECK((cParser::parseNumber(word, parsed) && std::isfinite(parsed)) == number);
-#endif
+		CHECK(cParser::parseNumber(word, value) == number.has_value());
+		CHECK(world_source_record::PlainNumber(word, value) == number.has_value());
+		float single{0.f};
+		CHECK(cParser::parseNumber(word, single) == number.has_value());
+		if (false == number.has_value())
+			continue;
+		CHECK(cParser::parseNumber(word, value));
+		CHECK(std::bit_cast<std::uint64_t>(value) == std::bit_cast<std::uint64_t>(*number));
+		CHECK(cParser::parseNumber(word, single));
+		CHECK(std::bit_cast<std::uint32_t>(single) == std::bit_cast<std::uint32_t>(static_cast<float>(*number)));
 	}
 	// two writings of a number read to the same, so that a record is made of either
 	auto const record{made(EventType(), "event e1 updatevalues 0.50 c t 1 2 endevent")};
