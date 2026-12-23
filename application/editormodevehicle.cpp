@@ -28,6 +28,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <iterator>
 #include <limits>
 #include <format>
 #include <string_view>
@@ -189,7 +190,7 @@ template <typename Tool, typename Vehicles>
 void describe_placement(Tool &tool, std::string const &head, Vehicles const &vehicles, double const offset, bool const against, std::string const &nodes)
 {
 	auto const trackname{name_of(*tool.track)};
-	auto const behind{static_cast<int>(vehicles.size()) - 1};
+	auto const behind{static_cast<int>(std::size(vehicles)) - 1};
 	tool.status = placed_status(head, behind, trackname);
 	if (tool.write && tool.track->name().empty())
 		tool.status += ". " + std::string{STR_C("The track has no name, the trainset can't be written to the scenery")};
@@ -543,7 +544,7 @@ void vehicle_tool::render_trainsets()
 		ImGui::Text("%s  (%s)", tool.trainsets[i].head.c_str(), tool.trainsets[i].track.c_str());
 		ImGui::PopID();
 	}
-	if (drop)
+	if (drop.has_value())
 		tool.trainsets.erase(tool.trainsets.begin() + static_cast<std::ptrdiff_t>(*drop));
 }
 

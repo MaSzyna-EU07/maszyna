@@ -1541,8 +1541,8 @@ bool editor_mode::signal_indicator_add(signal_standing const &Standing, indicato
 	item.values["#1"] = name;
 	if (std::string error; place_templates({item}, error, output_layer("srk")) == 0)
 	{
-		for (auto const &[instance, directive] : moved)
-			set_include_directive(instance, directive);
+		for (auto const &[mark, directive] : moved)
+			set_include_directive(mark, directive);
 		tool.status = refused(STR_C("The indicator couldn't be placed: ") + error);
 		return false;
 	}

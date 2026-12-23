@@ -1129,7 +1129,7 @@ bool editor_mode::plan_switch_link(switch_link &Plan) const
 	auto const paths{place(snapped)};
 	if (paths.size() < 2)
 		return false;
-	if (auto const shift{editor_track::branch_shift(branch_start(paths[1]), line.direction * static_cast<double>(Plan.forward), editor_track::branch_radius(paths[1]), branch_target(Plan.target), kink)})
+	if (auto const shift{editor_track::branch_shift(branch_start(paths[1]), line.direction * static_cast<double>(Plan.forward), editor_track::branch_radius(paths[1]), branch_target(Plan.target), kink)}; shift.has_value())
 	{
 		auto const along{snapped + *shift * Plan.forward};
 		auto const begin{Plan.forward > 0 ? along : along - shape.length};

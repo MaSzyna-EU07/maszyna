@@ -2626,7 +2626,7 @@ void editor_mode::render_terrain_water_list()
     }
     if (m_water_selected >= 0 && m_water_selected < static_cast<int>(water.size()) && render_chosen_water())
         removed = static_cast<std::size_t>(m_water_selected);
-    if (removed)
+    if (removed.has_value())
     {
         auto changed{water};
         changed.erase(changed.begin() + *removed);
@@ -10328,7 +10328,7 @@ void editor_mode::orthophoto_hurry()
             direction = glm::normalize(direction);
             glm::dvec2 flat{direction.x, direction.z};
             auto distance{reach};
-            if (level && direction.y < -1e-6)
+            if (level.has_value() && direction.y < -1e-6)
                 distance = std::min(reach, (camera.y - *level) / -direction.y * glm::length(flat));
             if (glm::length(flat) < 1e-6)
                 continue;

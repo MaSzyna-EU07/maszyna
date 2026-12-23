@@ -988,11 +988,11 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 					if (neighbour == nullptr || neighbour->m_paths.empty() || std::ranges::find(moved, neighbour) != moved.end())
 						continue;
 					auto const &other{neighbour->m_paths.front()};
-					for (auto const kind : {editor_track::point_kind::start, editor_track::point_kind::end})
-						if (glm::distance(other.points[kind == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], end) < 0.01)
+					for (auto const which : {editor_track::point_kind::start, editor_track::point_kind::end})
+						if (glm::distance(other.points[which == editor_track::point_kind::start ? segment_data::point::start : segment_data::point::end], end) < 0.01)
 						{
 							states.emplace_back(neighbour, editor_track::capture(*neighbour));
-							editor_track::move_point(*neighbour, {0, kind}, end + offset);
+							editor_track::move_point(*neighbour, {0, which}, end + offset);
 							moved.push_back(neighbour);
 							break;
 						}
