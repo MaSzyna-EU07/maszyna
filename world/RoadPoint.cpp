@@ -396,36 +396,38 @@ void roadpoint_node::state::normalize()
 
 roadpoint_node::roadpoint_node(scene::node_data const &Nodedata) : basic_node(Nodedata)
 {
+	using enum kind_type;
 	if (Nodedata.type == "spawn")
 	{
-		m_state.kind = kind_type::spawn;
+		m_state.kind = spawn;
 	}
 	else if (Nodedata.type == "despawn")
 	{
-		m_state.kind = kind_type::despawn;
+		m_state.kind = despawn;
 	}
 	else if (Nodedata.type == "crosswalk")
 	{
-		m_state.kind = kind_type::crosswalk;
+		m_state.kind = crosswalk;
 	}
 	else
 	{
-		m_state.kind = kind_type::crossing;
+		m_state.kind = crossing;
 	}
 }
 
 // scenery keyword for specified kind of point
 std::string roadpoint_node::keyword(kind_type const Kind)
 {
-	if (Kind == kind_type::spawn)
+	using enum kind_type;
+	if (Kind == spawn)
 	{
 		return "spawn";
 	}
-	if (Kind == kind_type::despawn)
+	if (Kind == despawn)
 	{
 		return "despawn";
 	}
-	return Kind == kind_type::crosswalk ? "crosswalk" : "crossing";
+	return Kind == crosswalk ? "crosswalk" : "crossing";
 }
 
 bool roadpoint_node::is_keyword(std::string_view const Type)

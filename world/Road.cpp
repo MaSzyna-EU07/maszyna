@@ -30,6 +30,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cmath>
 #include <functional>
+#include <string_view>
 #include <type_traits>
 
 namespace
@@ -657,6 +658,97 @@ float texture_ratio(std::string const &Material)
 	return image.get_height() > 0 ? static_cast<float>(image.get_width()) / static_cast<float>(image.get_height()) : 1.f;
 }
 
+// the words of the scenery for the looks of a road and of a junction, both ways. a word which isn't known reads as none, for a
+// median as painted
+road_node::marking_colour marking_of(std::string_view const Word)
+{
+	using enum road_node::marking_colour;
+	if (Word == "white")
+	{
+		return white;
+	}
+	return Word == "orange" ? orange : none;
+}
+
+char const *marking_word(road_node::marking_colour const Colour)
+{
+	using enum road_node::marking_colour;
+	if (Colour == white)
+	{
+		return "white";
+	}
+	return Colour == orange ? "orange" : "none";
+}
+
+road_node::side_type side_of(std::string_view const Word)
+{
+	using enum road_node::side_type;
+	if (Word == "shoulder")
+	{
+		return shoulder;
+	}
+	return Word == "sidewalk" ? sidewalk : none;
+}
+
+road_node::median_type median_of(std::string_view const Word)
+{
+	using enum road_node::median_type;
+	if (Word == "gap")
+	{
+		return gap;
+	}
+	return Word == "island" ? island : painted;
+}
+
+char const *median_word(road_node::median_type const Type)
+{
+	using enum road_node::median_type;
+	if (Type == gap)
+	{
+		return "gap";
+	}
+	return Type == island ? "island" : "painted";
+}
+
+// permission to change the lane, one of road_node::lane_change
+char const *change_word(int const Change)
+{
+	switch (Change)
+	{
+	case road_node::change_both:
+		return "both";
+	case road_node::change_toright:
+		return "ab";
+	case road_node::change_toleft:
+		return "ba";
+	default:
+		return "none";
+	}
+}
+
+char const *kerbs_word(bool const Left, bool const Right)
+{
+	if (Left && Right)
+	{
+		return "both";
+	}
+	return Left ? "left" : "right";
+}
+
+junction_node::right_of_way right_of_way_of(std::string_view const Word)
+{
+	using enum junction_node::right_of_way;
+	if (Word == "main")
+	{
+		return priority;
+	}
+	if (Word == "yield")
+	{
+		return yield;
+	}
+	return Word == "stop" ? stop : none;
+}
+
 } // namespace
 
 // brings the content to a usable form: values within their limits, an entry for each lane and for each pair of neighbours
@@ -1170,7 +1262,7 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input >> side.width;
 			side.material = Input.getToken<std::string>();
 			replace_slashes(side.material);
-			side.type = (type == "shoulder" ? side_type::shoulder : type == "sidewalk" ? side_type::sidewalk : side_type::none);
+			side.type = side_of(type);
 			if (type != "shoulder" && type != "sidewalk" && type != "none")
 			{
 				ErrorLog("Bad road: unknown kind of side \"" + type + "\" defined for " + label);
@@ -1202,7 +1294,7 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		else if (token == "markings")
 		{
 			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = (colour == "white" ? marking_colour::white : colour == "orange" ? marking_colour::orange : marking_colour::none);
+			m_state.markings = marking_of(colour);
 			if (colour != "white" && colour != "orange" && colour != "none")
 			{
 				ErrorLog("Bad road: unknown colour of markings \"" + colour + "\" defined for " + label);
@@ -1226,7 +1318,7 @@ void road_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		{
 			// median <gap|painted|island> <width at the start> <width at the end> <material>
 			auto const type{Input.getToken<std::string>()};
-			m_state.median.type = (type == "gap" ? median_type::gap : type == "island" ? median_type::island : median_type::painted);
+			m_state.median.type = median_of(type);
 			if (type != "gap" && type != "island" && type != "painted")
 			{
 				ErrorLog("Bad road: unknown kind of median \"" + type + "\" defined for " + label);
@@ -1650,7 +1742,8 @@ void road_node::close_ends()
 			path.points[segment_data::point::control1] = outwards * std::max(turn_reach, 1.5 * span);
 			path.points[segment_data::point::control2] = outwards * std::max(turn_reach, 1.5 * span);
 			path.radius = static_cast<float>(std::max(2.0, 0.5 * span));
-			auto *turn{create_track(m_name.empty() ? std::string{} : m_name + ":" + (end == 1 ? "endturn" : "startturn") + std::to_string(pair), path, m_state.lanes[forward].width, turn_velocity)};
+			auto const *kind{end == 1 ? "endturn" : "startturn"};
+			auto *turn{create_track(m_name.empty() ? std::string{} : std::format("{}:{}{}", m_name, kind, pair), path, m_state.lanes[forward].width, turn_velocity)};
 			exit->ConnectNextPrev(turn, 0);
 			turn->ConnectNextPrev(entry, 0);
 			m_turns.emplace_back(turn);
@@ -1937,7 +2030,19 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 	// so what's laid along them is measured from them. elsewhere they keep their distance from the axis, and it's measured from the axis
 	auto const changing{road.changing()};
 	// distance of one of these lines from the axis, on a road as wide as its lanes say
-	auto const distance = [&](int const Line) { return Line == anchor_left ? halfwidth : Line == anchor_right ? -halfwidth : Line == anchor_middle ? divide : 0.0; };
+	auto const distance = [halfwidth, divide](int const Line) {
+		switch (Line)
+		{
+		case anchor_left:
+			return halfwidth;
+		case anchor_right:
+			return -halfwidth;
+		case anchor_middle:
+			return divide;
+		default:
+			return 0.0;
+		}
+	};
 	// where the line the directions meet at is, for specified distance from the start of the axis
 	auto const meeting = [changing, &road, length, divide](double const Station) {
 		return changing ? road.middle(Station / length) : divide * glm::mix(static_cast<double>(road.taper[0]), static_cast<double>(road.taper[1]), taper_progress(Station / length));
@@ -2081,11 +2186,12 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 		auto const sided{data.type != side_type::none && data.width > 0.f && usable(data.material)};
 		auto const kerbed{road.kerbs[side] && usable(road.kerbmaterial)};
 		// the profiles are given from the edge of the surface outwards, as distances from that edge
+		auto const edge{side == 0 ? anchor_left : anchor_right};
 		auto const emit = [&](std::string const &Material, std::vector<profile_point> Profile) {
 			for (auto &point : Profile)
 			{
 				point.offset = (changing ? 0.0 : direction * halfwidth);
-				point.anchor = (changing ? (side == 0 ? anchor_left : anchor_right) : anchor_axis);
+				point.anchor = (changing ? edge : anchor_axis);
 				point.spread = (divided ? direction * 0.5 : 0.0);
 				point.shift *= direction;
 				point.grow *= direction;
@@ -2275,7 +2381,8 @@ std::vector<scene::shape_node> road_node::create_shapes() const
 				solid(from, place, -inset, -0.5, paintfrom, paintto);
 				continue;
 			}
-			auto const spread{false == divided ? 0.0 : boundary + 1 < static_cast<std::size_t>(road.backward) ? 0.5 : -0.5};
+			auto const roadway{boundary + 1 < static_cast<std::size_t>(road.backward) ? 0.5 : -0.5}; // the one the line goes with
+			auto const spread{divided ? roadway : 0.0};
 			switch (road.changes[boundary])
 			{
 			case change_both:
@@ -2538,7 +2645,8 @@ double lane_grade(TTrack const &Lane, bool const Atend)
 	}
 	auto const &path{Lane.m_paths.front()};
 	auto const &control{path.points[Atend ? segment_data::point::control2 : segment_data::point::control1]};
-	auto const direction{control != glm::dvec3{0.0} ? (Atend ? -control : control) : path.points[segment_data::point::end] - path.points[segment_data::point::start]};
+	auto const outwards{Atend ? -control : control};
+	auto const direction{control != glm::dvec3{0.0} ? outwards : path.points[segment_data::point::end] - path.points[segment_data::point::start]};
 	// along the vertical at the end, which is the y of the world on the plane only
 	auto const &at{path.points[Atend ? segment_data::point::end : segment_data::point::start]};
 	auto const run{glm::length(world_geometry::level_vector(at, direction))};
@@ -2931,7 +3039,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		else if (token == "markings")
 		{
 			auto const colour{Input.getToken<std::string>()};
-			m_state.markings = (colour == "white" ? road_node::marking_colour::white : colour == "orange" ? road_node::marking_colour::orange : road_node::marking_colour::none);
+			m_state.markings = marking_of(colour);
 		}
 		else if (token == "side")
 		{
@@ -2941,7 +3049,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			Input >> m_state.side.width;
 			m_state.side.material = Input.getToken<std::string>();
 			replace_slashes(m_state.side.material);
-			m_state.side.type = (type == "shoulder" ? road_node::side_type::shoulder : type == "sidewalk" ? road_node::side_type::sidewalk : road_node::side_type::none);
+			m_state.side.type = side_of(type);
 			if (type != "shoulder" && type != "sidewalk" && type != "none")
 			{
 				ErrorLog("Bad junction: unknown kind of side \"" + type + "\" defined for " + label);
@@ -3011,7 +3119,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 		{
 			// median <gap|painted|island> <material>
 			auto const type{Input.getToken<std::string>()};
-			m_state.median = (type == "gap" ? road_node::median_type::gap : type == "island" ? road_node::median_type::island : road_node::median_type::painted);
+			m_state.median = median_of(type);
 			m_state.medianmaterial = Input.getToken<std::string>();
 			replace_slashes(m_state.medianmaterial);
 		}
@@ -3098,8 +3206,7 @@ void junction_node::import_from(cParser &Input, glm::dvec3 const &Offset)
 			ErrorLog(std::format("Bad junction: {} has no arm {} to set the right of way for", label, number));
 			continue;
 		}
-		auto &priority{m_state.arms[number - 1].priority};
-		priority = (ruling == "main" ? right_of_way::priority : ruling == "yield" ? right_of_way::yield : ruling == "stop" ? right_of_way::stop : right_of_way::none);
+		m_state.arms[number - 1].priority = right_of_way_of(ruling);
 		if (ruling != "main" && ruling != "yield" && ruling != "stop" && ruling != "none")
 		{
 			ErrorLog("Bad junction: unknown right of way \"" + ruling + "\" defined for " + label);
@@ -3223,12 +3330,13 @@ void junction_node::create_links()
 					continue;
 				}
 				lanes[arm].weight = layout.weight;
+				auto const end{atend ? 1 : 0};
 				// the lanes heading for this end of the road lead into the junction, the others lead out of it
 				for (int lane = 1; lane <= arms[arm].incoming; ++lane)
 				{
 					// the road may have other lanes at its other end; it's the ones it has here which count
 					auto const index{layout.lane_index((atend ? "f" : "b") + std::to_string(lane))};
-					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), atend ? 1 : 0) : nullptr};
+					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
 					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_1()}, m_state.lane_point(arm, true, lane)) < junction_fit)
 					{
 						lanes[arm].incoming[lane - 1] = track;
@@ -3237,7 +3345,7 @@ void junction_node::create_links()
 				for (int lane = 1; lane <= arms[arm].outgoing; ++lane)
 				{
 					auto const index{layout.lane_index((atend ? "b" : "f") + std::to_string(lane))};
-					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), atend ? 1 : 0) : nullptr};
+					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
 					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_0()}, m_state.lane_point(arm, false, lane)) < junction_fit)
 					{
 						lanes[arm].outgoing[lane - 1] = track;
@@ -3259,6 +3367,25 @@ void junction_node::create_links()
 		double turn;
 		way kind;
 		TTrack *track;
+	};
+	// the flag of a way (turn_flags) and the kind of a way which turns by so much, more than sideways or not
+	auto const flag_of = [](way const Kind) {
+		switch (Kind)
+		{
+		case way::left:
+			return turn_left;
+		case way::right:
+			return turn_right;
+		default:
+			return turn_straight;
+		}
+	};
+	auto const kind_of = [](double const Turn, double const Sideways) {
+		if (Turn > Sideways)
+		{
+			return way::left;
+		}
+		return Turn < -Sideways ? way::right : way::straight;
 	};
 	std::ostringstream text;
 	text.precision(std::numeric_limits<double>::digits10);
@@ -3288,7 +3415,7 @@ void junction_node::create_links()
 			auto const sideways{glm::radians(50.0)};
 			for (auto &exit : exits)
 			{
-				exit.kind = (exit.turn > sideways ? way::left : exit.turn < -sideways ? way::right : way::straight);
+				exit.kind = kind_of(exit.turn, sideways);
 			}
 			if (exits.size() == 2 && exits[0].kind == exits[1].kind)
 			{
@@ -3322,8 +3449,8 @@ void junction_node::create_links()
 			std::vector<exit_data> ways;
 			for (auto const &exit : exits)
 			{
-				auto const allowed{turns != 0 ? (turns & (exit.kind == way::left ? turn_left : exit.kind == way::right ? turn_right : turn_straight)) != 0 :
-				                                lanecount == 1 || exit.kind == way::straight || (exit.kind == way::left && lane == 1) || (exit.kind == way::right && lane == lanecount)};
+				auto const usual{lanecount == 1 || exit.kind == way::straight || (exit.kind == way::left && lane == 1) || (exit.kind == way::right && lane == lanecount)};
+				auto const allowed{turns != 0 ? (turns & flag_of(exit.kind)) != 0 : usual};
 				if (allowed)
 				{
 					ways.emplace_back(exit);
@@ -3412,8 +3539,15 @@ void junction_node::create_links()
 				m_movements.emplace_back(movement);
 				way_data route;
 				route.exit = ways[idx].arm;
-				route.kind = (ways[idx].kind == way::left ? turn_left : ways[idx].kind == way::right ? turn_right : turn_straight);
-				route.code = (ways.size() == 3 ? codes3[idx] : ways.size() == 2 ? codes2[idx] : 0);
+				route.kind = flag_of(ways[idx].kind);
+				if (ways.size() == 3)
+				{
+					route.code = codes3[idx];
+				}
+				else if (ways.size() == 2)
+				{
+					route.code = codes2[idx];
+				}
 				route.track = ways[idx].track;
 				route.path = movement;
 				gate.ways.emplace_back(route);
@@ -3754,7 +3888,14 @@ void junction_node::update(double const Deltatime)
 	m_quiet = false;
 
 	auto const &arms{m_state.arms};
-	auto const rank = [&arms](gate_data const &Gate) { return arms[Gate.arm].priority == right_of_way::priority ? 2 : arms[Gate.arm].priority == right_of_way::none ? 1 : 0; };
+	auto const rank = [&arms](gate_data const &Gate) {
+		auto const priority{arms[Gate.arm].priority};
+		if (priority == right_of_way::priority)
+		{
+			return 2;
+		}
+		return priority == right_of_way::none ? 1 : 0;
+	};
 	// true if any of the ways marked for one lane gets in the way of any marked for another
 	auto const clash = [this](std::size_t const Gate, unsigned const Ways, std::size_t const Other, unsigned const Otherways) {
 		auto const &gate{m_gates[Gate]};
@@ -4546,7 +4687,7 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	}
 	Output.precision(precision);
 	Output << "surface " << m_state.surface << ' ' << "texlength " << m_state.texturelength << ' ' << "markings "
-	       << (m_state.markings == road_node::marking_colour::white ? "white" : m_state.markings == road_node::marking_colour::orange ? "orange" : "none") << ' ';
+	       << marking_word(m_state.markings) << ' ';
 	if (m_state.textureangle)
 	{
 		Output << "texangle " << *m_state.textureangle << ' ';
@@ -4584,7 +4725,8 @@ void junction_node::export_as_text_(std::ostream &Output) const
 		}
 		if (auto const priority{m_state.arms[arm].priority}; priority != right_of_way::none)
 		{
-			Output << "priority " << arm + 1 << ' ' << (priority == right_of_way::priority ? "main" : priority == right_of_way::yield ? "yield" : "stop") << ' ';
+			auto const *otherword{priority == right_of_way::yield ? "yield" : "stop"};
+			Output << "priority " << arm + 1 << ' ' << (priority == right_of_way::priority ? "main" : otherword) << ' ';
 		}
 		for (std::size_t lane = 0; lane < m_state.arms[arm].turns.size(); ++lane)
 		{
@@ -4602,7 +4744,7 @@ void junction_node::export_as_text_(std::ostream &Output) const
 	}
 	if (m_state.arms.size() == 2 && (m_state.arms[0].median > 0.f || m_state.arms[1].median > 0.f))
 	{
-		Output << "median " << (m_state.median == road_node::median_type::gap ? "gap" : m_state.median == road_node::median_type::island ? "island" : "painted") << ' ';
+		Output << "median " << median_word(m_state.median) << ' ';
 		Output << m_state.medianmaterial << ' ';
 	}
 	Output << "velocity " << m_state.velocity << ' ' << "friction " << m_state.friction << ' ' << "environment " << m_state.environment << ' ';
@@ -4732,7 +4874,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 		{
 			continue;
 		}
-		Output << "change " << road.lane_id(boundary) << ' ' << road.lane_id(boundary + 1) << ' ' << (road.changes[boundary] == change_both ? "both" : road.changes[boundary] == change_toright ? "ab" : road.changes[boundary] == change_toleft ? "ba" : "none") << ' ';
+		Output << "change " << road.lane_id(boundary) << ' ' << road.lane_id(boundary + 1) << ' ' << change_word(road.changes[boundary]) << ' ';
 	}
 	// appearance
 	Output << "surface " << road.surface << ' ' << "texlength " << road.texturelength << ' ';
@@ -4751,7 +4893,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 		}
 		Output << "side " << sidenames[side] << ' ' << (data.type == side_type::shoulder ? "shoulder" : "sidewalk") << ' ' << data.width << ' ' << (data.material.empty() ? "none" : data.material) << ' ';
 	}
-	Output << "kerb " << road.kerbheight << ' ' << "slope " << road.slope.x << ' ' << road.slope.y << ' ' << "markings " << (road.markings == marking_colour::white ? "white" : road.markings == marking_colour::orange ? "orange" : "none") << ' ';
+	Output << "kerb " << road.kerbheight << ' ' << "slope " << road.slope.x << ' ' << road.slope.y << ' ' << "markings " << marking_word(road.markings) << ' ';
 	// properties passed on to the lanes
 	Output << "friction " << road.friction << ' ' << "environment " << road.environment << ' ';
 	if (road.weight != 100.f)
@@ -4760,7 +4902,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	if (road.median.width[0] > 0.f || road.median.width[1] > 0.f)
 	{
-		Output << "median " << (road.median.type == median_type::gap ? "gap" : road.median.type == median_type::island ? "island" : "painted") << ' ';
+		Output << "median " << median_word(road.median.type) << ' ';
 		Output << road.median.width[0] << ' ' << road.median.width[1] << ' ' << road.median.material << ' ';
 		if (road.median.round[0] > 0.f || road.median.round[1] > 0.f)
 		{
@@ -4769,7 +4911,7 @@ void road_node::export_as_text_(std::ostream &Output) const
 	}
 	if (road.kerbs[0] || road.kerbs[1])
 	{
-		Output << "kerbs " << (road.kerbs[0] && road.kerbs[1] ? "both" : road.kerbs[0] ? "left" : "right") << ' ' << road.kerbwidth << ' ' << road.kerbmaterial << ' ';
+		Output << "kerbs " << kerbs_word(road.kerbs[0], road.kerbs[1]) << ' ' << road.kerbwidth << ' ' << road.kerbmaterial << ' ';
 	}
 	for (int side = 0; side < 2; ++side)
 	{

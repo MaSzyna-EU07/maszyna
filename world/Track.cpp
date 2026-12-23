@@ -128,6 +128,20 @@ void chain_switch_pieces( TTrack &Track, std::size_t const Index ) {
     Track.SwitchExtension->Segments[ Index ]->InitChain( std::move( chain ) );
 }
 
+// the word of the scenery for the surroundings of a track
+char const *environment_word( TEnvironmentType const Environment ) {
+
+    switch( Environment ) {
+        case e_flat: return "flat";
+        case e_bridge: return "bridge";
+        case e_tunnel: return "tunnel";
+        case e_bank: return "bank";
+        case e_canyon: return "canyon";
+        case e_mountains: return "mountains";
+        default: return "none";
+    }
+}
+
 } // namespace
 
 TTrack::profiles_array TTrack::m_profiles;
@@ -1576,16 +1590,17 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
     track_blend::blending railsblend;
     track_blend::blending ballastblend;
     if( Bank != null_handle && false == movable ) {
+        using enum track_blend::kind;
         if( Geometry1.empty() ) {
-            railsblend = track_blend::setup( *this, track_blend::kind::rails );
+            railsblend = track_blend::setup( *this, rails );
             m_blendmaterial1 = railsblend.material;
         }
         if( eType == tt_Switch ) {
-            ballastblend = track_blend::setup( *this, track_blend::kind::ballast );
+            ballastblend = track_blend::setup( *this, ballast );
             m_blendmaterial3 = ballastblend.material;
         }
         else if( Geometry2.empty() ) {
-            ballastblend = track_blend::setup( *this, track_blend::kind::ballast );
+            ballastblend = track_blend::setup( *this, ballast );
             m_blendmaterial2 = ballastblend.material;
         }
     }
@@ -2792,15 +2807,7 @@ TTrack::export_as_text_( std::ostream &Output ) const {
         << iQualityFlag << ' '
         << iDamageFlag << ' ';
     // environment
-    Output << (
-            eEnvironment == e_flat ? "flat" :
-            eEnvironment == e_bridge ? "bridge" :
-            eEnvironment == e_tunnel ? "tunnel" :
-            eEnvironment == e_bank ? "bank" :
-            eEnvironment == e_canyon ? "canyon" :
-            eEnvironment == e_mountains ? "mountains" :
-            "none" )
-           << ' ';
+    Output << environment_word( eEnvironment ) << ' ';
     // visibility
     // NOTE: 'invis' would be less wrong than 'unvis', but potentially incompatible with old 3rd party tools
     Output << ( m_visible ? "vis" : "unvis" ) << ' ';
@@ -3478,7 +3485,11 @@ TTrack::create_track_blade_profile( gfx::vertex_array &Right, gfx::vertex_array 
 void
 TTrack::create_track_bed_profile( gfx::vertex_array &Output, TTrack const *Previous, TTrack const *Next ) {
     // geometry parameters
-    auto * profilesource = eType != tt_Switch ? this : Previous && Previous->eType != tt_Switch ? Previous : Next && Next->eType != tt_Switch ? Next : this;
+    TTrack const *profilesource { this };
+    if( eType == tt_Switch ) {
+        if( Previous && Previous->eType != tt_Switch ) { profilesource = Previous; }
+        else if( Next && Next->eType != tt_Switch ) { profilesource = Next; }
+    }
 
     auto const texheight1 { profilesource->fTexHeight1 };
     auto const texwidth { profilesource->fTexWidth };

@@ -163,6 +163,7 @@ void splitWords(std::string_view const text, std::vector<std::string> &words) {
 }
 
 GameReading readByGame(Checker const checker, std::string const &statement) {
+	using enum parser_tape::entry_kind;
 	GameReading reading;
 	parser_tape::writer tape;
 	{
@@ -172,10 +173,10 @@ GameReading readByGame(Checker const checker, std::string const &statement) {
 		reading.ended = checker(parser);
 	}
 	auto const bytes{tape.finish()};
-	for (parser_tape::reader reader{bytes}; reader.next_kind() != parser_tape::entry_kind::end; reader.pop()) {
-		if (reader.next_kind() == parser_tape::entry_kind::token)
+	for (parser_tape::reader reader{bytes}; reader.next_kind() != end; reader.pop()) {
+		if (reader.next_kind() == token)
 			reading.tokens.emplace_back(reader.next_text());
-		else if (reader.next_kind() == parser_tape::entry_kind::text)
+		else if (reader.next_kind() == text)
 			splitWords(reader.next_text(), reading.texts);
 	}
 	return reading;
@@ -309,15 +310,16 @@ void writeScalar(world_source_binary::FieldWriter &fields, Field const &field, S
 		return;
 	}
 	fields.U8(0);
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name:
+	case text:
+	case name:
 		fields.Text(std::holds_alternative<std::string>(value) ? std::get<std::string>(value) : std::string{});
 		break;
-	case FieldKind::real:
+	case real:
 		writeNumber(fields, std::holds_alternative<double>(value) ? std::get<double>(value) : 0.);
 		break;
-	case FieldKind::flag:
+	case flag:
 		fields.U8(std::holds_alternative<std::int64_t>(value) && std::get<std::int64_t>(value) != 0 ? 1 : 0);
 		break;
 	default:
@@ -493,15 +495,16 @@ bool readScalar(world_source_binary::FieldReader &fields, Field const &field, Sc
 	}
 	if (tag != 0)
 		return false;
+	using enum FieldKind;
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name:
+	case text:
+	case name:
 		value = std::string{fields.Text()};
 		break;
-	case FieldKind::real:
+	case real:
 		value = readNumber(fields);
 		break;
-	case FieldKind::flag:
+	case flag:
 		value = std::int64_t{fields.U8() != 0 ? 1 : 0};
 		break;
 	default:
@@ -538,18 +541,19 @@ bool readValue(world_source_binary::FieldReader &fields, Field const &field, Val
 // whether the value is one the field holds: its kind, a slot only where the field takes one, a number in its range, a choice among its
 // words. the empty string if it is, the fault otherwise
 std::string checkScalar(Field const &field, Scalar const &value) {
+	using enum FieldKind;
 	if (std::holds_alternative<Parameter>(value) || std::holds_alternative<TextTemplate>(value)) {
 		if (false == field.slots)
 			return std::format("the field {} can't hold a parameter", field.name);
 		// a number put together of a parameter and words (-(p6)) is read from its text as the parser reads it
-		if (std::holds_alternative<TextTemplate>(value) && field.kind != FieldKind::text && field.kind != FieldKind::name && field.kind != FieldKind::real
-		    && field.kind != FieldKind::integer)
+		if (std::holds_alternative<TextTemplate>(value) && field.kind != text && field.kind != name && field.kind != real
+		    && field.kind != integer)
 			return std::format("the field {} can't hold a text of parameters", field.name);
 		return {};
 	}
 	switch (field.kind) {
-	case FieldKind::text:
-	case FieldKind::name: {
+	case text:
+	case name: {
 		if (false == std::holds_alternative<std::string>(value))
 			return std::format("the field {} holds a word", field.name);
 		auto const &word{std::get<std::string>(value)};
@@ -559,7 +563,7 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 			return std::format("the field {} can't hold a quote", field.name);
 		return {};
 	}
-	case FieldKind::real: {
+	case real: {
 		if (false == std::holds_alternative<double>(value))
 			return std::format("the field {} holds a number", field.name);
 		auto const number{std::get<double>(value)};
@@ -573,9 +577,9 @@ std::string checkScalar(Field const &field, Scalar const &value) {
 		if (false == std::holds_alternative<std::int64_t>(value))
 			return std::format("the field {} holds a whole number", field.name);
 		auto const number{std::get<std::int64_t>(value)};
-		if (field.kind == FieldKind::choice && (number < 0 || static_cast<std::size_t>(number) >= field.choices.size()))
+		if (field.kind == choice && (number < 0 || static_cast<std::size_t>(number) >= field.choices.size()))
 			return std::format("the field {} holds none of its choices", field.name);
-		if (field.kind == FieldKind::integer && (static_cast<double>(number) < field.least || static_cast<double>(number) > field.most))
+		if (field.kind == integer && (static_cast<double>(number) < field.least || static_cast<double>(number) > field.most))
 			return std::format("the field {} is {}, out of {} to {}", field.name, number, Word(field.least), Word(field.most));
 		return {};
 	}

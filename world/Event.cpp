@@ -84,6 +84,22 @@ basic_event::event_conditions::collect_tracks( references &References ) const {
     }
 }
 
+namespace {
+
+// how the comparisons of a memory cell go together, for the log
+char const *combiner_of( comparison_pass const Pass ) {
+
+    using enum comparison_pass;
+    switch( Pass ) {
+        case all: return " && ";
+        case any: return " || ";
+        case none: return " !! ";
+        default: return " ?? ";
+    }
+}
+
+} // namespace
+
 bool
 basic_event::event_conditions::test() const {
 
@@ -163,11 +179,7 @@ basic_event::event_conditions::test() const {
                     memcompare_text_operator, memcompare_value1_operator, memcompare_value2_operator,
                     memcompare_pass );
 
-            auto const combiner { (
-                memcompare_pass == comparison_pass::all ? " && " :
-                memcompare_pass == comparison_pass::any ? " || " :
-                memcompare_pass == comparison_pass::none ? " !! " :
-                " ?? " ) };
+            auto const *combiner { combiner_of( memcompare_pass ) };
 
             std::string comparisonlog = "Test: MemCompare - " + cell->name() + " - ";
 

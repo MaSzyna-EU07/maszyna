@@ -265,15 +265,16 @@ std::string verdict_reason(test_verdict const &Verdict, test_progress const &Pro
 
 test_verdict cache_build_verdict(std::span<std::string const> const Written, std::span<std::string const> const Failures, std::string_view const Binaryterrain, bool const Terrainwritten)
 {
+	using enum test_result;
 	if (false == Failures.empty())
-		return test_verdict{test_result::error, std::format("the caches weren't built: {}", joined(Failures, "; "))};
+		return test_verdict{error, std::format("the caches weren't built: {}", joined(Failures, "; "))};
 	if (Terrainwritten)
-		return test_verdict{test_result::run_again, std::format("binary terrain file written: {}; the caches stand for a load with it, run --build-caches again with --keep-binary-terrain to build them", Binaryterrain)};
+		return test_verdict{run_again, std::format("binary terrain file written: {}; the caches stand for a load with it, run --build-caches again with --keep-binary-terrain to build them", Binaryterrain)};
 	if (Written.empty())
-		return test_verdict{test_result::error, "no cache was written"};
+		return test_verdict{error, "no cache was written"};
 	if (Binaryterrain.empty())
-		return test_verdict{test_result::pass, std::format("caches built: {}", joined(Written, ", "))};
-	return test_verdict{test_result::pass, std::format("caches built: {}; for a load with the binary terrain file {}, kept", joined(Written, ", "), Binaryterrain)};
+		return test_verdict{pass, std::format("caches built: {}", joined(Written, ", "))};
+	return test_verdict{pass, std::format("caches built: {}; for a load with the binary terrain file {}, kept", joined(Written, ", "), Binaryterrain)};
 }
 
 bool RemovesFoundBinaryTerrain(global_settings const &Settings)
@@ -284,11 +285,12 @@ bool RemovesFoundBinaryTerrain(global_settings const &Settings)
 
 CacheBuildNext NextCacheBuild(test_result const result, bool const again, bool const pending)
 {
+	using enum CacheBuildNext;
 	if (result == test_result::run_again && false == again)
-		return CacheBuildNext::runAgain;
+		return runAgain;
 	if (pending)
-		return CacheBuildNext::runPending;
-	return CacheBuildNext::done;
+		return runPending;
+	return done;
 }
 
 std::vector<std::string> cache_build_arguments(std::string_view const Scenario, std::span<std::string const> const Settingsfiles)

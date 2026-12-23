@@ -66,9 +66,10 @@ std::string text_of(std::string_view const Text) {
 }
 
 blackbox::driver driver_of(TDynamicObject const &Vehicle) {
+	using enum blackbox::driver;
 	if (Vehicle.Mechanik == nullptr)
-		return blackbox::driver::none;
-	return Vehicle.Mechanik->AIControllFlag() ? blackbox::driver::ai : blackbox::driver::human;
+		return none;
+	return Vehicle.Mechanik->AIControllFlag() ? ai : human;
 }
 
 // the switches of the user's train: those of its own vehicle, and those of the one with the motors it drives

@@ -487,7 +487,10 @@ std::string readMultiple(Words &words, std::vector<Value> &values) {
 	// event changes (written where it does)
 	auto const last{children.groups.empty() ? false : std::get<std::int64_t>(children.groups.back()[1].items.front()) != 0};
 	values.push_back(std::move(children));
-	values.push_back(otherwise != last ? WholeValue(otherwise ? 1 : 0) : AbsentValue());
+	if (otherwise != last)
+		values.push_back(WholeValue(otherwise ? 1 : 0));
+	else
+		values.push_back(AbsentValue());
 	values.push_back(std::move(found));
 	return {};
 }
@@ -506,12 +509,13 @@ void readWhileValues(Words &words, std::vector<Value> &values, std::size_t const
 }
 
 std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &form) {
+	using enum EventForm;
 	std::string mode;
 	if (false == words.Take(mode))
 		return missing;
 	auto const lower{world_source_record::Lowered(mode)};
 	if (lower == "clip" || lower == "channel") {
-		form = lower == "clip" ? EventForm::animationClip : EventForm::animationChannel;
+		form = lower == "clip" ? animationClip : animationChannel;
 		std::string word;
 		if (false == words.Take(word))
 			return missing;
@@ -525,13 +529,13 @@ std::string readAnimation(Words &words, std::vector<Value> &values, EventForm &f
 		return {};
 	}
 	if (lower == "rotate")
-		form = EventForm::animationRotate;
+		form = animationRotate;
 	else if (lower == "translate")
-		form = EventForm::animationTranslate;
+		form = animationTranslate;
 	else if (lower == "digital")
-		form = EventForm::animationDigital;
+		form = animationDigital;
 	else if (lower.ends_with(".vmd")) {
-		form = EventForm::animationFile;
+		form = animationFile;
 		values.push_back(TextValue(mode));
 	}
 	else
