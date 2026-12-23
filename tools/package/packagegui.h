@@ -111,6 +111,9 @@ private:
 	// what the window shows: the tree and the text, or a view of the package
 	enum class View { text, events, records, prefabs };
 	void showView(View view);
+	// another view asked for while a form isn't applied: the question whether to drop it
+	void requestView(View view);
+	void drawViewQuestion();
 	// the view whose edit isn't applied, empty if none is
 	std::string pendingView() const;
 	View m_view{View::text};
@@ -119,6 +122,8 @@ private:
 	PrefabView m_prefabView;
 
 	bool m_askClose{false};
+	std::optional<View> m_askedView;
+	bool m_askView{false};
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};

@@ -251,7 +251,7 @@ void Window::save() {
 }
 
 void Window::RequestOpen(std::filesystem::path const &path) {
-	if (false == m_document.Dirty()) {
+	if (false == m_document.Dirty() && pendingView().empty()) {
 		Open(path);
 		return;
 	}
@@ -260,7 +260,7 @@ void Window::RequestOpen(std::filesystem::path const &path) {
 }
 
 bool Window::RequestClose() {
-	if (m_closeConfirmed || false == m_document.Dirty())
+	if (m_closeConfirmed || (false == m_document.Dirty() && pendingView().empty()))
 		return true;
 	m_askClose = true;
 	return false;
@@ -316,6 +316,7 @@ void Window::Draw() {
 	}
 	drawStatus();
 	drawCloseQuestion();
+	drawViewQuestion();
 	ImGui::End();
 }
 
@@ -340,7 +341,7 @@ void Window::drawToolbar() {
 		constexpr std::array<char const *, 4> names{"Text", "Events", "Records", "Prefabs"};
 		for (std::size_t index = 0; index < names.size(); ++index) {
 			if (ImGui::RadioButton(names[index], &view, static_cast<int>(index)))
-				showView(static_cast<View>(view));
+				requestView(static_cast<View>(view));
 			ImGui::SameLine();
 		}
 	}
@@ -491,6 +492,8 @@ void Window::drawCloseQuestion() {
 	if (false == ImGui::BeginPopupModal("Edits not saved", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;
 	ImGui::TextUnformatted(m_pendingOpen.has_value() ? "The file has edits that aren't saved. Save them before another file opens?" : "The file has edits that aren't saved.");
+	if (auto const pending{pendingView()}; false == pending.empty())
+		ImGui::TextColored(errorColour, "Also %s: Save leaves it out, apply it first; Don't save drops it.", pending.c_str());
 	if (ImGui::Button("Save")) {
 		save();
 		answerQuestion(false == m_document.Dirty());
@@ -499,12 +502,48 @@ void Window::drawCloseQuestion() {
 	ImGui::SameLine();
 	if (ImGui::Button("Don't save")) {
 		m_document.Revert();
+		m_eventView.Reset();
+		m_recordView.Reset();
+		m_prefabView.Reset();
 		answerQuestion(true);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
 	if (ImGui::Button("Cancel")) {
 		m_pendingOpen.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
+}
+
+void Window::requestView(View const view) {
+	if (view == m_view)
+		return;
+	if (pendingView().empty()) {
+		showView(view);
+		return;
+	}
+	m_askedView = view;
+	m_askView = true;
+}
+
+void Window::drawViewQuestion() {
+	if (m_askView) {
+		ImGui::OpenPopup("Form not applied");
+		m_askView = false;
+	}
+	if (false == ImGui::BeginPopupModal("Form not applied", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::Text("%s. Drop it and change the view?", pendingView().c_str());
+	if (ImGui::Button("Drop it")) {
+		if (m_askedView.has_value())
+			showView(*m_askedView);
+		m_askedView.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Keep editing")) {
+		m_askedView.reset();
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::EndPopup();

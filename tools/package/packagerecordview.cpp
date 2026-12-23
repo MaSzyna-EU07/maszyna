@@ -181,9 +181,15 @@ bool drawSlot(Field const &field, Scalar &value) {
 	return changed;
 }
 
+// whether the form being drawn offers parameters in the fields which can hold them (DrawFields())
+bool &offeringSlots() {
+	static bool offering{false};
+	return offering;
+}
+
 bool drawScalar(Field const &field, Scalar &value) {
 	auto changed{false};
-	if (field.slots || slotMode(value) != SlotMode::value) {
+	if ((field.slots && offeringSlots()) || slotMode(value) != SlotMode::value) {
 		changed = drawSlotChoice(field, value);
 		ImGui::SameLine();
 	}
@@ -359,10 +365,11 @@ bool drawValue(Field const &field, Value &value) {
 
 } // namespace
 
-bool DrawFields(Record &record) {
+bool DrawFields(Record &record, bool const offerSlots) {
 	auto const *form{world_source_record::FormOf(record)};
 	if (form == nullptr)
 		return false;
+	offeringSlots() = offerSlots;
 	auto changed{false};
 	auto const fields{form->fields};
 	record.values.resize(fields.size());
@@ -463,7 +470,7 @@ std::optional<ViewStatus> RecordView::Delete(Document &document) {
 	if (auto const failure{document.DeleteRecord(*m_selected)}; false == failure.empty())
 		return ViewStatus{std::format("The record isn't deleted: {}", failure), true};
 	Reset();
-	return ViewStatus{"The record is deleted, not saved (Ctrl+S).", false};
+	return ViewStatus{"The record is deleted with the comments ahead of it, not saved (Ctrl+S).", false};
 }
 
 std::optional<ViewStatus> RecordView::Draw(Document &document, float const bottom) {
@@ -521,8 +528,33 @@ void RecordView::drawList(Document const &document, float const bottom) {
 		}
 	}
 	ImGui::EndChild();
-	if (clicked.has_value())
-		selectRecord(document, *clicked);
+	if (clicked.has_value() && clicked != m_selected) {
+		if (Pending()) {
+			m_askedRecord = clicked;
+			ImGui::OpenPopup("Record not applied");
+		}
+		else
+			selectRecord(document, *clicked);
+	}
+	drawSelectQuestion(document);
+}
+
+void RecordView::drawSelectQuestion(Document const &document) {
+	if (false == ImGui::BeginPopupModal("Record not applied", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted("The record in the form is changed and not applied. Drop the changes and select the other record?");
+	if (ImGui::Button("Drop them")) {
+		if (m_askedRecord.has_value() && *m_askedRecord < document.Records().Records().size())
+			selectRecord(document, *m_askedRecord);
+		m_askedRecord.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Keep editing")) {
+		m_askedRecord.reset();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 void RecordView::drawTypeFilter(std::vector<RecordEntry> const &records) {
