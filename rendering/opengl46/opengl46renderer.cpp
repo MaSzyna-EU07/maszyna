@@ -4961,8 +4961,8 @@ void opengl46_renderer::Setup_Contact_Shadows( viewport_config &Viewport )
 
 	// steps of the ray towards the sun, of the rays towards lamps and headlights, and how many of those a pixel traces
 	struct contact_level { float sunsteps; float lampsteps; float lamps; };
-	static contact_level const levels[] { { 8.f, 0.f, 0.f }, { 12.f, 8.f, 2.f }, { 16.f, 12.f, 4.f } };
-	auto const &level { levels[ std::clamp( Global.gfx_contactshadows, 1, 3 ) - 1 ] };
+	static constexpr std::array levels { contact_level{ 8.f, 0.f, 0.f }, contact_level{ 12.f, 8.f, 2.f }, contact_level{ 16.f, 12.f, 4.f } };
+	auto const &level { levels[ static_cast<std::size_t>( std::clamp( Global.gfx_contactshadows, 1, 3 ) - 1 ) ] };
 	scene_ubs.contact_shadow_params = glm::vec4{ Global.gfx_contactshadows_length, Global.gfx_contactshadows_range, level.sunsteps, level.lampsteps };
 	scene_ubs.contact_shadow_lamps = glm::vec4{ level.lamps, 0.f, 0.f, 0.f };
 	scene_ubo->update( scene_ubs );
@@ -5891,8 +5891,8 @@ void opengl46_renderer::Render_particles()
 
 opengl46_gpu_particles::view opengl46_renderer::Particles_View() const
 {
-	GLint viewport[4];
-	::glGetIntegerv(GL_VIEWPORT, viewport);
+	std::array<GLint, 4> viewport{};
+	::glGetIntegerv(GL_VIEWPORT, viewport.data());
 	opengl46_gpu_particles::view view;
 	view.modelview = OpenGLMatrices.data(GL_MODELVIEW);
 	view.projection = OpenGLMatrices.data(GL_PROJECTION);
@@ -6125,7 +6125,7 @@ void opengl46_renderer::Render_catenary_arcing()
 	}
 	// kolory z ustawień (data/traction_arcing.txt); w shaderze pow 2.2, ponad 1: jaśniej niż biel, do blooma
 	auto const &settings{catenary_arcing::parameters()};
-	glm::vec4 const colours[kHeats + 1]{settings.spark_color[0], settings.spark_color[1], settings.spark_color[2], settings.spark_color[3], settings.core_color};
+	std::array<glm::vec4, kHeats + 1> const colours{settings.spark_color[0], settings.spark_color[1], settings.spark_color[2], settings.spark_color[3], settings.core_color};
 	::glPushMatrix();
 	::glDisable(GL_CULL_FACE);
 	::glDepthMask(GL_FALSE);
@@ -6160,7 +6160,7 @@ void opengl46_renderer::Update_Pick_Control()
 {
 	if (!m_picking_pbo->is_busy())
 	{
-		if (unsigned char pickreadout[4]; m_picking_pbo->read_data(1, 1, pickreadout))
+		if (std::array<unsigned char, 4> pickreadout{}; m_picking_pbo->read_data(1, 1, pickreadout.data()))
 		{
 			auto const controlindex = pick_index(glm::ivec3{pickreadout[0], pickreadout[1], pickreadout[2]});
 			TSubModel const *control{nullptr};
@@ -6213,7 +6213,7 @@ void opengl46_renderer::Update_Pick_Node()
 {
 	if (!m_picking_node_pbo->is_busy())
 	{
-		if (unsigned char pickreadout[4]; m_picking_node_pbo->read_data(1, 1, pickreadout))
+		if (std::array<unsigned char, 4> pickreadout{}; m_picking_node_pbo->read_data(1, 1, pickreadout.data()))
 		{
 			auto const nodeindex = pick_index(glm::ivec3{pickreadout[0], pickreadout[1], pickreadout[2]});
 			scene::basic_node *node{nullptr};
@@ -6765,10 +6765,10 @@ bool opengl46_renderer::Render_Preview(TAnimModel *Instance, int const Size, int
 	// the image is drawn at double size and scaled down, for antialiased edges which blend with the white background
 	GLint maxtexturesize{0};
 	GLint maxrenderbuffersize{0};
-	GLint maxviewport[2]{0, 0};
+	std::array<GLint, 2> maxviewport{};
 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxtexturesize);
 	glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maxrenderbuffersize);
-	glGetIntegerv(GL_MAX_VIEWPORT_DIMS, maxviewport);
+	glGetIntegerv(GL_MAX_VIEWPORT_DIMS, maxviewport.data());
 	auto const maxsize{std::min({maxtexturesize, maxrenderbuffersize, maxviewport[0], maxviewport[1]})};
 	if (Size > maxsize)
 	{
