@@ -129,7 +129,7 @@ void ui::vehicleparams_panel::draw_infobutton(const char *str, ImVec2 position, 
 	ImGui::PopStyleColor(4);
 }
 
-void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics)
+void ui::vehicleparams_panel::draw_mini(const physics::Vehicle &physics) const
 {
 	if (vehicle_mini == null_handle)
 		return;

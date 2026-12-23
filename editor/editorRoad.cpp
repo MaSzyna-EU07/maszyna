@@ -1837,7 +1837,7 @@ std::vector<std::pair<junction_node *, std::size_t>> editor_road::arms_at(glm::d
 	return result;
 }
 
-void editor_road::settle(road_node &Road, record &Record, std::string &Notes)
+void editor_road::settle(road_node const &Road, record &Record, std::string &Notes)
 {
 	for (auto const atend : {false, true})
 	{

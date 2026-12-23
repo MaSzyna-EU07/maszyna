@@ -67,7 +67,7 @@ node_groups::close()
     return handle();
 }
 
-bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_name, std::string const &id, size_t idx) const
+bool node_groups::assign_cross_switch(map::track_switch& sw, std::string const &sw_name, std::string const &id, size_t idx) const
 {
     sw.action[idx] = simulation::Events.FindEvent(sw_name + ":" + id);
     if (!sw.action[idx])
@@ -113,7 +113,7 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_nam
 }
 
 void
-node_groups::update_map()
+node_groups::update_map() const
 {
 	map::Objects.entries.clear();
 

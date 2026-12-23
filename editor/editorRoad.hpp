@@ -147,7 +147,7 @@ class editor_road
 	// a junction gets its arm made for the lanes the piece has now, a neighbouring piece with the same lanes is made as wide
 	// as the piece where they meet, and one with other lanes is led to the lanes of the piece: its end, or the whole of it if it's short,
 	// becomes a piece which gains or loses lanes along the way. what gets done is added to Record, what couldn't be done to Notes
-	static void settle(road_node &Road, record &Record, std::string &Notes);
+	static void settle(road_node const &Road, record &Record, std::string &Notes);
 	// width shared by all lanes of the road at specified value of the curve parameter of its axis. returns: false if the lanes differ in width
 	static bool lane_width(road_node::state const &State, double const T, float &Width);
 	// lays out a junction for a road leaving the side of specified piece at specified value of the curve parameter of its axis.

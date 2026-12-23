@@ -151,7 +151,7 @@ read_region_section( std::istream &Input, std::uint32_t const Sectionlimit, std:
  
 // potentially activates event handler with the same name as provided node, and within handler activation range
 void
-basic_cell::on_click( TAnimModel const *Instance ) {
+basic_cell::on_click( TAnimModel const *Instance ) const {
 
     for( auto *launcher : m_eventlaunchers ) {
         if( launcher->name() == Instance->name()
@@ -164,7 +164,7 @@ basic_cell::on_click( TAnimModel const *Instance ) {
 
 // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
 void
-basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) {
+basic_cell::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const {
     // Winger 170204 - szukanie trakcji nad pantografami
 	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
 	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
@@ -250,7 +250,7 @@ basic_cell::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dv
 
 // legacy method, updates sounds and polls event launchers within radius around specified point
 void
-basic_cell::update_events() {
+basic_cell::update_events() const {
 
     // event launchers
     for( auto *launcher : m_eventlaunchers ) {
@@ -653,7 +653,7 @@ basic_cell::erase( TAnimModel *Instance ) {
 
 // removes provided memory cell from the cell
 void
-basic_cell::erase( TMemCell *Memorycell ) {
+basic_cell::erase( TMemCell const *Memorycell ) {
 
     std::erase( m_memorycells, Memorycell );
 }
@@ -1002,7 +1002,7 @@ basic_section::on_click( TAnimModel const *Instance ) {
 
 // legacy method, finds and assigns traction piece(s) to pantographs of provided vehicle
 void
-basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) {
+basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const {
 	auto const vFront = Vehicle->VectorFront(); // wektor normalny dla płaszczyzny ruchu pantografu
 	auto const vUp = Vehicle->VectorUp(); // wektor pionu pudła (pochylony od pionu na przechyłce)
 	auto const vLeft = Vehicle->VectorLeft(); // wektor odległości w bok (odchylony od poziomu na przechyłce)
@@ -1013,7 +1013,7 @@ basic_section::update_traction( TDynamicObject *Vehicle, int const Pantographind
 
     auto const radius { EU07_CELLSIZE * 0.5 }; // redius around point of interest
 
-    for( auto &cell : m_cells ) {
+    for( auto const &cell : m_cells ) {
         // we reject early cells which aren't within our area of interest
         if( glm::length2( cell.area().center - pantographposition ) < sq(cell.area().radius + radius) ) {
             cell.update_traction( Vehicle, Pantographindex );
@@ -1036,9 +1036,9 @@ basic_section::wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm:
 
 // legacy method, polls event launchers within radius around specified point
 void
-basic_section::update_events( glm::dvec3 const &Location, float const Radius ) {
+basic_section::update_events( glm::dvec3 const &Location, float const Radius ) const {
 
-    for( auto &cell : m_cells ) {
+    for( auto const &cell : m_cells ) {
 
         if( glm::length2( cell.area().center - Location ) < sq(cell.area().radius + Radius) ) {
             // we reject cells which aren't within our area of interest
@@ -1049,7 +1049,7 @@ basic_section::update_events( glm::dvec3 const &Location, float const Radius ) {
 
 // legacy method, updates sounds within radius around specified point
 void
-basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) {
+basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) const {
 
     for( auto const &cell : m_cells ) {
 
@@ -1062,7 +1062,7 @@ basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) {
 
 // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
 void
-basic_section::radio_stop( glm::dvec3 const &Location, float const Radius ) {
+basic_section::radio_stop( glm::dvec3 const &Location, float const Radius ) const {
 
     for( auto const &cell : m_cells ) {
 
@@ -1909,7 +1909,7 @@ basic_section::MakeShapesNow() {
 }
 
 std::size_t
-basic_section::MakeStreamedShapes( shape_blocks::SectionBlock &Block, gfx::bank_data &Meshes, bool const Read, std::string const &Reason ) {
+basic_section::MakeStreamedShapes( shape_blocks::SectionBlock const &Block, gfx::bank_data &Meshes, bool const Read, std::string const &Reason ) {
 
     auto &shapes { *streamedShapes };
     if( shapes.made.load() ) { return 0; }
@@ -2121,7 +2121,7 @@ void basic_section::create_map_geometry(const gfx::geometrybank_handle handle)
     m_map_geometryhandle = GfxRenderer->Insert(lines, userdata, handle, GL_LINES);
 }
 
-void basic_section::get_map_active_paths(map_colored_paths &handles)
+void basic_section::get_map_active_paths(map_colored_paths &handles) const
 {
 	for (auto const &cell : m_cells)
 		cell.get_map_active_paths(handles);
@@ -2351,7 +2351,7 @@ basic_region::update_events() {
     // render events and sounds from sectors near enough to the viewer
     auto const sectionRange = EU07_SECTIONSIZE; // arbitrary range
     auto const &sectionlist = sections( Global.pCamera.Pos, sectionRange );
-    for( auto *section : sectionlist ) {
+    for( auto const *section : sectionlist ) {
         section->update_events( Global.pCamera.Pos, sectionRange );
     }
 }
@@ -2362,7 +2362,7 @@ basic_region::update_sounds() {
     // render events and sounds from sectors near enough to the viewer
     auto const audibleRange = 2750.f; // audible range of 100 db sound
     auto const &sectionlist = sections( Global.pCamera.Pos, audibleRange );
-    for( auto *section : sectionlist ) {
+    for( auto const *section : sectionlist ) {
         section->update_sounds( Global.pCamera.Pos, audibleRange );
     }
 }
@@ -2381,7 +2381,7 @@ basic_region::update_traction( TDynamicObject *Vehicle, int const Pantographinde
     p->PantTraction = std::numeric_limits<double>::max(); // taka za duża wartość
 
     auto const &sectionlist = sections( pant0, EU07_CELLSIZE * 0.5 );
-    for( auto *section : sectionlist ) {
+    for( auto const *section : sectionlist ) {
         section->update_traction( Vehicle, Pantographindex );
     }
 }
@@ -3336,7 +3336,7 @@ basic_region::RadioStop( glm::dvec3 const &Location ) {
 
     auto const soundRange = 2000.f;
     auto const &sectionlist = sections( Location, soundRange );
-    for( auto *section : sectionlist ) {
+    for( auto const *section : sectionlist ) {
         section->radio_stop( Location, soundRange );
     }
 }

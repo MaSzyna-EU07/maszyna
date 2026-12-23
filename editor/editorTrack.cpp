@@ -1451,7 +1451,7 @@ void editor_track::store_switch_path(TTrack &Switch, int const Path)
 	}
 }
 
-bool editor_track::find_chain(TTrack *From, TTrack *To, chain &Chain, std::string &Error, bool const Switches)
+bool editor_track::find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches)
 {
 	Chain = {};
 	if (From == nullptr || To == nullptr)
@@ -2397,7 +2397,7 @@ std::vector<route_node> route_next(route_node const &Node)
 
 } // namespace
 
-bool editor_track::find_route(TTrack *From, TTrack *To, route &Route, std::string &Error)
+bool editor_track::find_route(TTrack *From, TTrack const *To, route &Route, std::string &Error)
 {
 	Route = {};
 	if (From == nullptr || To == nullptr || false == is_supported(*From) || false == is_supported(*To))
@@ -2453,7 +2453,7 @@ bool editor_track::find_route(TTrack *From, TTrack *To, route &Route, std::strin
 	return true;
 }
 
-bool editor_track::find_route_along(TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Middle, route &Route)
+bool editor_track::find_route_along(TTrack *From, TTrack const *To, double const Length, glm::dvec3 const &Middle, route &Route)
 {
 	Route = {};
 	if (From == nullptr || To == nullptr || From == To || false == is_supported(*From) || false == is_supported(*To))

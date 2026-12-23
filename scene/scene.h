@@ -201,17 +201,17 @@ public:
 // methods
     // potentially activates event handler with the same name as provided node, and within handler activation range
     void
-        on_click( TAnimModel const *Instance );
+        on_click( TAnimModel const *Instance ) const;
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex );
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
         wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const;
     // legacy method, polls event launchers within radius around specified point
     void
-        update_events();
+        update_events() const;
     // legacy method, updates sounds within radius around specified point
     void
         update_sounds() const;
@@ -283,7 +283,7 @@ public:
         erase( TAnimModel *Instance );
     // removes provided memory cell from the cell
     void
-        erase( TMemCell *Memorycell );
+        erase( TMemCell const *Memorycell );
     // removes provided traction piece from the cell
     void
         erase( TTraction *Traction );
@@ -498,20 +498,20 @@ public:
         on_click( TAnimModel const *Instance );
     // legacy method, finds and assigns traction piece to specified pantograph of provided vehicle
     void
-        update_traction( TDynamicObject *Vehicle, int const Pantographindex );
+        update_traction( TDynamicObject *Vehicle, int const Pantographindex ) const;
     // checks whether a wire, not broken, is within reach of a pantograph at specified point: the plane of the pantograph's
     // movement, normal to Front, crosses it over the slide of half width Halfwidth, between Minheight and Maxheight along Up
     bool
         wire_over( glm::dvec3 const &Point, glm::dvec3 const &Front, glm::dvec3 const &Up, glm::dvec3 const &Left, double const Halfwidth, double const Minheight, double const Maxheight ) const;
     // legacy method, updates sounds and polls event launchers within radius around specified point
     void
-        update_events( glm::dvec3 const &Location, float const Radius );
+        update_events( glm::dvec3 const &Location, float const Radius ) const;
     // legacy method, updates sounds and polls event launchers within radius around specified point
     void
-        update_sounds( glm::dvec3 const &Location, float const Radius );
+        update_sounds( glm::dvec3 const &Location, float const Radius ) const;
     // legacy method, triggers radio-stop procedure for all vehicles in 2km radius around specified location
     void
-        radio_stop( glm::dvec3 const &Location, float const Radius );
+        radio_stop( glm::dvec3 const &Location, float const Radius ) const;
     // sends content of the class to provided stream
     void
         serialize( std::ostream &Output ) const;
@@ -699,7 +699,7 @@ public:
     // the streaming shapes made of the block read (Read; the Reason when it couldn't be) and their meshes given to their bank, unless
     // they're made. the main thread. returns: the bytes of the meshes given
     std::size_t
-        MakeStreamedShapes( shape_blocks::SectionBlock &Block, gfx::bank_data &Meshes, bool Read, std::string const &Reason );
+        MakeStreamedShapes( shape_blocks::SectionBlock const &Block, gfx::bank_data &Meshes, bool Read, std::string const &Reason );
     // the shapes of the block placed ahead of those the section has, their geometry made of the meshes of the block, or empty chunks of
     // the bank of Streamed. returns: false, the section left without them and the file of the block noted as damaged, when the block
     // couldn't be read whole or places a shape outside the section
@@ -735,7 +735,7 @@ public:
 	void
 	    create_map_geometry(const gfx::geometrybank_handle handle);
 	void
-	    get_map_active_paths(map_colored_paths &handles);
+	    get_map_active_paths(map_colored_paths &handles) const;
     // provides access to bounding area data
     bounding_area const &
         area() const {

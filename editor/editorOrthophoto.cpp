@@ -1631,7 +1631,7 @@ void editor_orthophoto::borrow_heights(tile_key const &Key, glm::dvec2 const &Co
 		}
 }
 
-void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
+void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile) const
 {
 	Tile.grounded = true;
 	Tile.guessed = false;

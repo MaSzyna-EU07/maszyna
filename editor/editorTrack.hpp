@@ -302,7 +302,7 @@ class editor_track
 		std::vector<passage> switches;
 	};
 	// with Switches the chain may run through the switches along their main tracks; its ends are regular paths
-	static bool find_chain(TTrack *From, TTrack *To, chain &Chain, std::string &Error, bool const Switches = false);
+	static bool find_chain(TTrack *From, TTrack const *To, chain &Chain, std::string &Error, bool const Switches = false);
 	// the regular parts of a chain between its switches, empty ones skipped
 	static std::vector<chain> chain_parts(chain const &Chain);
 	// moves the track as a whole, From going to To, turned by Angle in the plan
@@ -393,10 +393,10 @@ class editor_track
 		std::vector<route_span> spans;
 		double length{0.0};
 	};
-	static bool find_route(TTrack *From, TTrack *To, route &Route, std::string &Error);
+	static bool find_route(TTrack *From, TTrack const *To, route &Route, std::string &Error);
 	// the route from one to the other as long as given, within a metre, passing the middle given: not the one of the fewest paths,
 	// which a route laid along the main tracks of a station needn't be
-	static bool find_route_along(TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Middle, route &Route);
+	static bool find_route_along(TTrack *From, TTrack const *To, double const Length, glm::dvec3 const &Middle, route &Route);
 	// continues both ways from the path, through switches along their path 0; Path: the path of the track to start along, -1 for its
 	// main one
 	static route run_route(TTrack &Track, double const Maximum, int const Path = -1);
