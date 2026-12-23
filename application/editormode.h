@@ -547,7 +547,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		{
 			idle,
 			fetching, // the model under the tracks
-			fitting // the grade lines, a few each frame
+			grading // the grade lines fitted, a few each frame
 		};
 		automatic stage{automatic::idle};
 		std::vector<nmt_place> probes; // places of the tracks whose model is waited for
@@ -1932,7 +1932,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 				whole,
 				entry,
 				exit,
-				arc, // of the radius `arc`, the first one 0
+				bend, // the arc of the radius `arc`, the first one 0
 				between // the transition leading into the arc of the radius `arc`
 			};
 			int vertex{-1};

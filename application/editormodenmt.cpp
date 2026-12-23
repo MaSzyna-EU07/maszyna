@@ -1700,7 +1700,7 @@ void editor_mode::nmt_stop()
 	auto &state{m_nmt_state};
 	if (false == nmt_busy())
 		return;
-	auto const lines{state.stage == nmt_state::automatic::fitting && state.lines > 0};
+	auto const lines{state.stage == nmt_state::automatic::grading && state.lines > 0};
 	m_nmt.cancel();
 	state.fitting = false;
 	state.fit.clear();
@@ -1740,7 +1740,7 @@ void editor_mode::render_nmt_progress(bool const Compact)
 		text = format(STR_P("Terrain model: %zu square left", "Terrain model: %zu squares left", waiting), waiting);
 		step = 1;
 	}
-	else if (state.stage == nmt_state::automatic::fitting && state.tracks > 0)
+	else if (state.stage == nmt_state::automatic::grading && state.tracks > 0)
 	{
 		fraction = 1.0f - static_cast<float>(state.left.size()) / static_cast<float>(std::max<std::size_t>(state.tracks, state.left.size()));
 		text = format(STR_P("Grade lines: %zu fitted, %zu track left", "Grade lines: %zu fitted, %zu tracks left", state.left.size()), state.lines, state.left.size());
@@ -2029,7 +2029,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 void editor_mode::nmt_note(nmt_state::finding::kind const What, TTrack *From, TTrack *To, double const Length, glm::dvec3 const &Where, std::string Text, double const Size)
 {
 	// only of the tracks put onto the terrain all together: a track laid onto it is told of as it's laid
-	if (m_nmt_state.stage != nmt_state::automatic::fitting)
+	if (m_nmt_state.stage != nmt_state::automatic::grading)
 		return;
 	m_nmt_state.findings.emplace_back(What, From, To, Length, Where, std::move(Text), Size);
 }
@@ -5945,7 +5945,7 @@ void editor_mode::nmt_auto_begin()
 	nmt_join_ends();
 	state.levelled = nmt_level_turntables();
 	nmt_auto_queue();
-	state.stage = nmt_state::automatic::fitting;
+	state.stage = nmt_state::automatic::grading;
 }
 
 // a path of the track leads into one fitted already
