@@ -344,39 +344,61 @@ bool HoldsStatements(std::string_view const name) {
 	return extension == ".scn" || extension == ".scm" || extension == ".ctr" || extension == ".inc";
 }
 
-std::string WithLineEndsOf(std::string_view const original, std::string_view const text) {
-	// the end of each line of the original by what the line holds: true for "\r\n"; one written with both has none
-	std::unordered_map<std::string_view, std::optional<bool>> ends;
-	std::size_t both{0};
-	std::size_t lines{0};
-	for (std::size_t begin = 0; begin < original.size();) {
-		auto const end{original.find('\n', begin)};
-		if (end == std::string_view::npos)
-			break;
-		auto const long_{end > begin && original[end - 1] == '\r'};
-		auto const [line, added]{ends.try_emplace(original.substr(begin, end - begin - (long_ ? 1 : 0)), long_)};
-		if (false == added && line->second != long_)
-			line->second.reset();
-		both += long_ ? 1 : 0;
-		++lines;
+namespace {
+
+// a line without its end, and whether it ends in "\r\n"
+struct EndedLine {
+	std::string_view text;
+	bool carriage{false};
+};
+
+// the lines of the text; the last one is what follows the last line end, and may be empty
+std::vector<EndedLine> endedLines(std::string_view const text) {
+	std::vector<EndedLine> lines;
+	std::size_t begin{0};
+	for (auto end{text.find('\n')}; end != std::string_view::npos; end = text.find('\n', begin)) {
+		auto const carriage{end > begin && text[end - 1] == '\r'};
+		lines.emplace_back(text.substr(begin, end - begin - (carriage ? 1 : 0)), carriage);
 		begin = end + 1;
 	}
+	lines.emplace_back(text.substr(begin), false);
+	return lines;
+}
+
+} // namespace
+
+std::string WithLineEndsOf(std::string_view const original, std::string_view const text) {
+	auto const before{endedLines(original)};
+	auto now{endedLines(text)};
+	auto const both{static_cast<std::size_t>(std::ranges::count(before, true, &EndedLine::carriage))};
 	if (both == 0)
 		return std::string{text};
-	auto const usual{both * 2 >= lines};
+	// the lines ahead of the edit and those after it are the ones which were there, one by one
+	auto const shorter{std::min(before.size(), now.size())};
+	std::size_t first{0};
+	for (; first < shorter && now[first].text == before[first].text; ++first)
+		now[first].carriage = before[first].carriage;
+	std::size_t last{0};
+	for (; last < shorter - first && now[now.size() - 1 - last].text == before[before.size() - 1 - last].text; ++last)
+		now[now.size() - 1 - last].carriage = before[before.size() - 1 - last].carriage;
+	// between them a line which was there gets the end it had, where all like it had the same
+	std::unordered_map<std::string_view, std::optional<bool>> ends;
+	for (auto index{first}; index + last < before.size(); ++index) {
+		auto const [line, added]{ends.try_emplace(before[index].text, before[index].carriage)};
+		if (false == added && line->second != before[index].carriage)
+			line->second.reset();
+	}
+	auto const usual{both * 2 >= before.size() - 1};
+	for (auto index{first}; index + last < now.size(); ++index) {
+		auto const known{ends.find(now[index].text)};
+		now[index].carriage = known == ends.end() ? usual : known->second.value_or(usual);
+	}
 	std::string result;
-	result.reserve(text.size() + lines);
-	for (std::size_t begin = 0; begin < text.size();) {
-		auto const end{text.find('\n', begin)};
-		if (end == std::string_view::npos) {
-			result += text.substr(begin);
-			break;
-		}
-		auto const line{text.substr(begin, end - begin)};
-		auto const known{ends.find(line)};
-		result += line;
-		result += (known == ends.end() ? usual : known->second.value_or(usual)) ? "\r\n" : "\n";
-		begin = end + 1;
+	result.reserve(text.size() + now.size());
+	for (std::size_t index = 0; index < now.size(); ++index) {
+		result += now[index].text;
+		if (index + 1 < now.size())
+			result += now[index].carriage ? "\r\n" : "\n";
 	}
 	return result;
 }
@@ -1245,11 +1267,12 @@ std::string Document::EditRegionScript(std::size_t const region, std::vector<std
 		if (node.type != NodeType::run || std::ranges::find(all, node.index) == all.end())
 			continue;
 		auto const &text{texts[run++]};
-		auto now{NodeText(node)};
-		std::erase(now, '\r');
-		if (now == text)
+		auto const now{NodeText(node)};
+		auto shown{now};
+		std::erase(shown, '\r');
+		if (shown == text)
 			continue;
-		if (auto failure{Edit(node, text)}; false == failure.empty())
+		if (auto failure{Edit(node, WithLineEndsOf(now, text))}; false == failure.empty())
 			return failure;
 	}
 	return {};

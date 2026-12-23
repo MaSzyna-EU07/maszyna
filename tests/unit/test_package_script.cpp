@@ -269,6 +269,8 @@ TEST_CASE("the lines of a text which weren't touched keep their line ends") {
 	CHECK(package_tool::WithLineEndsOf(original, "one\ntwo\nthree\nfour\n") == original);
 	CHECK(package_tool::WithLineEndsOf(original, "one\nnew\ntwo\nthree\nfour\nlast") == "one\r\nnew\r\ntwo\nthree\r\nfour\r\nlast");
 	CHECK(package_tool::WithLineEndsOf("a\nb\n", "a\nc\nb\n") == "a\nc\nb\n");
+	// lines alike with ends of either kind, away from the edit
+	CHECK(package_tool::WithLineEndsOf("\r\n\none\n\n\r\ntwo\r\n\n", "\n\nother\n\n\ntwo\n\n") == "\r\n\nother\n\n\r\ntwo\r\n\n");
 }
 
 TEST_CASE("a file of events on the disk is edited as a script and saved as the text it was") {
@@ -473,6 +475,39 @@ TEST_CASE("a search and a line gone to open what they are folded in, and a searc
 	view.GoToLine(4);
 	CHECK(view.Written().find("0.75") != std::string::npos);
 	CHECK(view.WrittenRuns() == std::vector{text});
+}
+
+TEST_CASE("an edit of a map in the script leaves the other lines of its run and the other runs as they were") {
+	ScriptScratch const folder{"map"};
+	world_source_checks::Register();
+	world_source::package package;
+	package.file = "map/map.scm";
+	package.stands_for = "include map/map.scm end\n";
+	std::string const run{"rotate 0 0 0\n// one\r\n\r\n//$r include map/other.scm end\nevent a multiple 0 none b endevent\r\n\n// two\r\nevent b multiple 0 none a endevent\n"};
+	package.runs.emplace_back(0, run, false, "scenery/map/map.scm");
+	package.runs.emplace_back(0, "// three\r\nevent c multiple 0 none a endevent\n", false, "scenery/map/map.scm");
+	auto const path{folder.path / "source" / "map" / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+	package_tool::Document document;
+	REQUIRE(document.Open(path / "package.eu07") == "");
+	auto const runs{document.RegionScript(0)};
+	REQUIRE(runs.size() == 2);
+	package_tool::ShownScript shown;
+	Script script;
+	script.SetText(shown.Show(runs));
+	REQUIRE(document.EditRegionScript(0, shown.Written(script)) == "");
+	CHECK_FALSE(document.Dirty());
+	auto const place{script.Text().find("multiple 0 none b")};
+	script.Replace(place, place + 10, "multiple 7");
+	REQUIRE(document.EditRegionScript(0, shown.Written(script)) == "");
+	REQUIRE(document.Save() == "");
+	world_source::package read;
+	REQUIRE(world_source::ReadPackage(path.string(), read).empty());
+	REQUIRE(read.runs.size() == 2);
+	auto expected{run};
+	expected.replace(expected.find("multiple 0 none b"), 10, "multiple 7");
+	CHECK(read.runs[0].text == expected);
+	CHECK(read.runs[1].text == package.runs[1].text);
 }
 
 TEST_CASE("the checker of the command line names each fault with its file, line and column") {
