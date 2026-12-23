@@ -455,7 +455,7 @@ std::string Document::openBinary(std::string const &bytes) {
 		m_firstNode = 1;
 		// the writer of this build stores the same name and bytes in the same fields; the records made by the game's own reading of
 		// their statements, as a load makes them
-		if (m_storedRecords)
+		if (m_storedRecords == world_source::StoredRecords::made)
 			world_source_checks::Register();
 		TemporaryFolder temporary;
 		if (temporary.Path().empty()) {

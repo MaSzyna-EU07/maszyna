@@ -11307,7 +11307,7 @@ catenary_scene_save( std::string &Message ) {
         if( item.stored.empty() ) {
             std::filesystem::rename( item.path + ".tmp", item.path, error );
         }
-        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts, world_source_record::Making() ).empty() ) {
+        else if( world_source::write_counts counts; false == world_source::StoreFile( item.stored, item.file->name, item.text, counts, world_source_record::Making() ? world_source::StoredRecords::made : world_source::StoredRecords::none ).empty() ) {
             error = std::make_error_code( std::errc::io_error );
         }
         if( error ) {

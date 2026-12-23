@@ -231,8 +231,9 @@ private:
 	// of a stored file: its name and bytes; of a definition of a prefab: its template; of the index and a text: its bytes
 	std::string m_storedName;
 	std::string m_bytes;
-	// of a stored file: whether it holds records (version 7, the files of the catenary), which a save makes again of the edited text
-	bool m_storedRecords{false};
+	// of a stored file: whether it holds records (version 7: the files of the catenary, the terrain files), which a save makes again of
+	// the edited text
+	world_source::StoredRecords m_storedRecords{world_source::StoredRecords::none};
 	std::optional<std::string> m_fileEdit;
 	// of a stored file and of the index: the bytes of the file as it was opened, which a save checks the disk against
 	std::string m_fileBytes;
@@ -243,7 +244,7 @@ private:
 	// the files whose first copy of the session was made
 	std::set<std::filesystem::path> m_backedUp;
 	// the events of the runs as edited, made when asked after an edit
-	mutable std::optional<EventIndex> m_events;
+	mutable std::optional<EventIndex> m_events; // NOSONAR(cpp:S8379): a document is used by one thread, of the window or of the command
 };
 
 } // namespace package_tool

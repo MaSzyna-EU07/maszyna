@@ -394,7 +394,7 @@ TEST_CASE("a file of the catenary is made of records, its stored file of version
 	test::scratch_folder const folder{"world_source_catenary_records"};
 	auto const stored{folder.path("source/files/tr/siec.txt.eu07")};
 	world_source::write_counts counts;
-	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, counts, true).empty());
+	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, counts, world_source::StoredRecords::made).empty());
 	std::string read;
 	REQUIRE(world_source::ReadStoredFile(stored, read));
 	CHECK(read == again);
@@ -406,14 +406,14 @@ TEST_CASE("a file of the catenary is made of records, its stored file of version
 	CHECK(version == world_source_binary::record_version);
 	std::string name;
 	std::string bytes;
-	bool records{false};
+	auto records{world_source::StoredRecords::none};
 	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes, &records).empty());
 	CHECK(name == "tr/siec.txt");
 	CHECK(bytes == again);
-	CHECK(records);
+	CHECK(records == world_source::StoredRecords::made);
 	// stored again: the same bytes, kept
 	world_source::write_counts kept;
-	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, kept, true).empty());
+	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, kept, world_source::StoredRecords::made).empty());
 	CHECK(kept.kept == 1);
 	// a template, or the same file where the writes make no records: its bytes as they are, version 5
 	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", text, counts).empty());
@@ -422,9 +422,9 @@ TEST_CASE("a file of the catenary is made of records, its stored file of version
 	CHECK(version == world_source_binary::first_version);
 	REQUIRE(world_source::UnpackStoredFile(packed, name, bytes, &records).empty());
 	CHECK(bytes == text);
-	CHECK(false == records);
+	CHECK(records == world_source::StoredRecords::none);
 	// a file with no record in it stays of version 5 with the records asked for
-	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", "// nothing\r\n", counts, true).empty());
+	REQUIRE(world_source::StoreFile(stored, "tr/siec.txt", "// nothing\r\n", counts, world_source::StoredRecords::made).empty());
 	REQUIRE(world_source::ReadBytes(stored, packed));
 	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::file_type, fields, &version).empty());
 	CHECK(version == world_source_binary::first_version);
