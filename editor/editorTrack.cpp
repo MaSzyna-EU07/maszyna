@@ -668,7 +668,7 @@ void editor_track::commit_parameters(TTrack &Track)
 	Track.fTrackWidth2 = Track.fTrackWidth;
 	Track.init_segments(false);
 
-	std::vector<TTrack *> affected{&Track};
+	std::vector affected{&Track};
 	for (auto *neighbour : neighbours(Track))
 		add_unique(affected, neighbour);
 	for (auto *track : affected)
@@ -2007,7 +2007,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 		if (auto const radius{1.0 / curvatures[i]}; false == arcs.empty() && std::abs(arcs.back().radius - radius) < 0.05 * radius)
 			arcs.back().turn += (lengths[i] + between) / radius;
 		else
-			arcs.push_back({radius, lengths[i] / radius, arcs.empty() ? 0.0 : between});
+			arcs.emplace_back(radius, lengths[i] / radius, arcs.empty() ? 0.0 : between);
 		between = 0.0;
 	}
 	if (arcs.size() >= 2 && Curve.reversals == 0)
@@ -2046,7 +2046,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 			if (auto const radius{2.0 / (piece.from + piece.to)}; false == designedarcs.empty() && innerBetween < 1e-6 && std::abs(designedarcs.back().radius - radius) <= 0.02 * radius)
 				designedarcs.back().turn += piece.length / radius;
 			else
-				designedarcs.push_back({radius, piece.length / radius, designedarcs.empty() ? 0.0 : innerBetween});
+				designedarcs.emplace_back(radius, piece.length / radius, designedarcs.empty() ? 0.0 : innerBetween);
 			innerBetween = 0.0;
 		}
 		if (false == designedarcs.empty() && false == inside)

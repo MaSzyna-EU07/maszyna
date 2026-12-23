@@ -188,10 +188,10 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 	gl::shader vert("map.vert");
 	gl::shader frag("map.frag");
 
-	m_track_shader = std::unique_ptr<gl::program>(new gl::program({vert, frag}));
+	m_track_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, frag});
 	gl::shader poi_frag("map_poi.frag");
 	gl::shader poi_geom("map_poi.geom");
-	m_poi_shader = std::unique_ptr<gl::program>(new gl::program({vert, poi_frag, poi_geom}));
+	m_poi_shader = std::make_unique<gl::program>(std::vector<std::reference_wrapper<const gl::shader>>{vert, poi_frag, poi_geom});
     m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
 
 	m_tex = std::make_unique<opengl_texture>();
@@ -650,7 +650,7 @@ void ui::map_panel::render_contents()
 					auto const nearestplan{glm::vec3(world_geometry::plan_point(glm::dvec3{nearest}))};
 					if (!glm::isnan(nearest.x)
 					        && glm::distance(glm::vec2(world_pos.x, world_pos.z), glm::vec2(nearestplan.x, nearestplan.z)) < 60.0f)
-						register_popup(std::make_unique<obstacle_insert_window>(*this, std::move(nearest)));
+						register_popup(std::make_unique<obstacle_insert_window>(*this, nearest));
 				}
 			}
 			else if (!objects.empty())
@@ -728,7 +728,7 @@ void ui::handle_map_object_hover(std::shared_ptr<map::map_object> &obj)
 	ImGui::EndTooltip();
 }
 
-ui::disambiguation_popup::disambiguation_popup(ui_panel &panel, map::sorted_object_list &&list) : popup(panel), m_list(list) {}
+ui::disambiguation_popup::disambiguation_popup(ui_panel &panel, map::sorted_object_list &&list) : popup(panel), m_list(std::move(list)) {}
 
 void ui::disambiguation_popup::render_content()
 {
@@ -743,7 +743,7 @@ void ui::disambiguation_popup::render_content()
 	}
 }
 
-ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> &&sem) : popup(panel), m_sem(sem) {}
+ui::semaphore_window::semaphore_window(ui_panel &panel, std::shared_ptr<map::semaphore> &&sem) : popup(panel), m_sem(std::move(sem)) {}
 
 void ui::semaphore_window::render_content()
 {
@@ -806,7 +806,7 @@ void ui::semaphore_window::render_content()
 	}
 }
 
-ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> &&sw) : popup(panel), m_switch(sw) {}
+ui::launcher_window::launcher_window(ui_panel &panel, std::shared_ptr<map::launcher> &&sw) : popup(panel), m_switch(std::move(sw)) {}
 
 void ui::launcher_window::render_content()
 {
@@ -833,7 +833,7 @@ void ui::launcher_window::render_content()
 	}
 }
 
-ui::track_switch_window::track_switch_window(ui_panel &panel, std::shared_ptr<map::track_switch> &&sw) : popup(panel), m_switch(sw) {}
+ui::track_switch_window::track_switch_window(ui_panel &panel, std::shared_ptr<map::track_switch> &&sw) : popup(panel), m_switch(std::move(sw)) {}
 
 bool ui::track_switch_window::render()
 {
@@ -914,7 +914,7 @@ void ui::obstacle_insert_window::render_content()
 			obstacle->model_name = name;
 
 			std::vector<gfx::basic_vertex> vertices;
-			vertices.emplace_back(std::move(obstacle->vertex()));
+			vertices.emplace_back(obstacle->vertex());
 			gfx::userdata_array userdata{};
 			GfxRenderer->Append(vertices, userdata, simulation::Region->get_map_poi_geometry(), GL_POINTS);
 
@@ -926,7 +926,7 @@ void ui::obstacle_insert_window::render_content()
 }
 
 ui::obstacle_remove_window::obstacle_remove_window(ui_panel &panel, std::shared_ptr<map::obstacle> &&obstacle)
-    : popup(panel), m_obstacle(obstacle) { }
+    : popup(panel), m_obstacle(std::move(obstacle)) { }
 
 void ui::obstacle_remove_window::render_content()
 {
@@ -947,7 +947,7 @@ void ui::obstacle_remove_window::render_content()
 }
 
 ui::vehicle_click_window::vehicle_click_window(ui_panel &panel, std::shared_ptr<map::vehicle> &&obstacle)
-    : popup(panel), m_vehicle(obstacle) { }
+    : popup(panel), m_vehicle(std::move(obstacle)) { }
 
 void ui::vehicle_click_window::render_content()
 {

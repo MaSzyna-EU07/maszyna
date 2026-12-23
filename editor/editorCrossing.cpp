@@ -623,7 +623,7 @@ class maker
 	void walls()
 	{
 		auto const body{mesh.build("przyczolki", true)};
-		std::vector<double> xs{-half};
+		std::vector xs{-half};
 		for (int i = 1; i < spans; ++i)
 			xs.insert(xs.end(), {span_start(i) - dim.pier, span_start(i)});
 		xs.push_back(half);
@@ -778,7 +778,7 @@ class maker
 		for (int i = 0; i < spans; ++i)
 		{
 			auto const a{span_start(i)};
-			std::vector<double> xs{a};
+			std::vector xs{a};
 			if (auto const haunch{haunch_size()}; haunch > 0.0)
 				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
 			else

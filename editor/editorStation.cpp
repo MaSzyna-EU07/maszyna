@@ -1263,7 +1263,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 				auto const after{std::min<std::size_t>(std::ranges::upper_bound(lengths, distance) - lengths.begin(), lengths.size() - 1)};
 				auto const before{after > 0 ? after - 1 : 0};
 				auto const span{lengths[after] - lengths[before]};
-				result.push_back({track, glm::mix(points[before], points[after], span > 1e-9 ? (distance - lengths[before]) / span : 0.0)});
+				result.emplace_back(track, glm::mix(points[before], points[after], span > 1e-9 ? (distance - lengths[before]) / span : 0.0));
 			}
 		}
 	return result;
@@ -2466,7 +2466,7 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 				continue;
 			auto const cosine{glm::dot(glm::normalize(glm::dvec2{signal.travel.x, signal.travel.z} + glm::dvec2{1e-12, 0.0}), tangent)};
 			if (std::abs(cosine) >= kFacing)
-				stops.push_back({along, cosine > 0.0 ? 1 : -1, signal.name});
+				stops.emplace_back(along, cosine > 0.0 ? 1 : -1, signal.name);
 		}
 		// each way the longest: from a signal facing the trains back to the end of its stretch behind them, else of the stretches
 		// between the fouling points
@@ -2690,7 +2690,7 @@ std::vector<std::vector<route>> routes(std::vector<post> const &Posts, std::vect
 						if (std::ranges::find(here.passed, std::make_pair(static_cast<TTrack const *>(next), other * 2 + (facing > 0 ? 1 : 0))) != here.passed.end())
 							continue;
 						auto const &entered{along_of(*next, other)};
-						stack.push_back({next, other, facing, end ? entered.distances.back() : 0.0, length, here.speed, here.warning, here.turnouts, here.passed});
+						stack.emplace_back(next, other, facing, end ? entered.distances.back() : 0.0, length, here.speed, here.warning, here.turnouts, here.passed);
 						went = true;
 					}
 			if (false == went)

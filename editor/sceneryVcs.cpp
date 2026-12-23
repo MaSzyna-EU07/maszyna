@@ -554,7 +554,7 @@ bool Repository::Pull(std::span<std::string const> const Paths, std::string &Err
 		if (resolved.ends_with('/'))
 			folders.emplace_back(withoutSlash(resolved));
 		else if (auto const parent{utf8Name(utf8Path(resolved).parent_path())}; parent.empty())
-			parents.insert(".");
+			parents.emplace(".");
 		else
 			parents.insert(parent);
 	}

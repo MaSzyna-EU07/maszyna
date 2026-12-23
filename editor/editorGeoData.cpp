@@ -229,7 +229,7 @@ bool shaped(Shape const Form, std::vector<std::vector<glm::dvec2>> &Parts)
 			auto const skip{false == joined.empty() && joined.back() == part.front() ? 1 : 0};
 			joined.insert(joined.end(), part.begin() + skip, part.end());
 		}
-		Parts.assign(1, std::move(joined));
+		Parts.assign(1, joined);
 		return Parts.front().size() >= 2;
 	}
 	for (auto &ring : Parts)

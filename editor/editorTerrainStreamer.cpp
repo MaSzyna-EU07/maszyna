@@ -514,7 +514,7 @@ void terrain_streamer::worker()
 	{
 		job task;
 		{
-			std::unique_lock<std::mutex> lock{m_mutex};
+			std::unique_lock lock{m_mutex};
 			m_wakeup.wait(lock, [this]() { return m_stop || false == m_jobs.empty(); });
 			if (m_stop)
 				return;
@@ -1466,8 +1466,10 @@ void terrain_streamer::gather_chunk_cells(chunk_key const &Key, editor_terrain c
 			auto const v10{point(ix + 1, iz)};
 			auto const v01{point(ix, iz + 1)};
 			auto const v11{point(ix + 1, iz + 1)};
-			Out.push_back({v00, v01, v10});
-			Out.push_back({v11, v10, v01});
+			std::array const upper{v00, v01, v10};
+			std::array const lower{v11, v10, v01};
+			Out.push_back(upper);
+			Out.push_back(lower);
 		}
 }
 
