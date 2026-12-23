@@ -1247,7 +1247,9 @@ std::string inherited_line(bool const Joined, TTrack const *adjoining, int const
 	if (false == Joined || adjoining == nullptr || adjoining->eType != tt_Switch)
 		return std::string{};
 	auto const switchRecord{switch_store::named(*adjoining)};
-	auto const point{entered ? "P1" : path == 0 ? "P2" : "P4"};
+	char const *point{path == 0 ? "P2" : "P4"};
+	if (entered)
+		point = "P1";
 	return format(STR_C("Grade line from the switch %s (%s): %.2f m, %+.2f per mille"), (switchRecord ? switch_store::label(*switchRecord) : adjoining->name()).c_str(), point, Elevation, Grade * 1000.0);
 }
 
@@ -2711,7 +2713,12 @@ void editor_mode::profile_point_fields::render()
 {
 	ImGui::Text(STR_C("Point %d"), index + 1);
 	ImGui::SameLine();
-	ImGui::TextDisabled(STR_C("km %s%s"), profile::format_chainage(point.chainage + state.origin).c_str(), locked ? STR_C(", joined to the adjoining track") : end ? STR_C(", end of the route") : "");
+	char const *kind{""};
+	if (locked)
+		kind = STR_C(", joined to the adjoining track");
+	else if (end)
+		kind = STR_C(", end of the route");
+	ImGui::TextDisabled(STR_C("km %s%s"), profile::format_chainage(point.chainage + state.origin).c_str(), kind);
 	if (begin_fields("##profilepoint", 0.45f))
 	{
 		place();
@@ -2900,7 +2907,14 @@ void editor_mode::render_profile_points()
 		ImGui::Text("%.3f", point.elevation);
 		ImGui::NextColumn();
 		if (point.radius > 0.0)
-			ImGui::Text("%.0f%s", point.radius, point.joint ? STR_C(" joint") : point.automatic ? STR_C(" auto") : "");
+		{
+			char const *kind{""};
+			if (point.joint)
+				kind = STR_C(" joint");
+			else if (point.automatic)
+				kind = STR_C(" auto");
+			ImGui::Text("%.0f%s", point.radius, kind);
+		}
 		else
 			ImGui::TextDisabled("-");
 		ImGui::NextColumn();

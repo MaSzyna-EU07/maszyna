@@ -325,7 +325,9 @@ void rounded_colors(bool const Dark, int const Accent)
 	tones const light{0x15181e, 0x8a93a2, 0xffffff, 0xffffff, 0xeff1f5, 0xe5e8ee, 0xdde1e8, 0xe3e6eb, 0xc9ced6, 0xaeb4be};
 	tones const dark{0xeef0f4, 0x747d8b, 0x1a1d23, 0x1d2026, 0x2a2e36, 0x333842, 0x3b414c, 0x2c3038, 0x3b414c, 0x4a515e};
 	auto const &t{Dark ? dark : light};
-	auto const accent{Accent >= 0 ? Accent : (Dark ? 0x5b82ff : 0x2a55e5)};
+	auto accent{Dark ? 0x5b82ff : 0x2a55e5};
+	if (Accent >= 0)
+		accent = Accent;
 	// the accent laid thinly over the panel: chosen rows, headers, tabs
 	auto const soft{mix(t.panel, accent, Dark ? 0.24f : 0.14f)};
 	auto const softer{mix(t.panel, accent, Dark ? 0.15f : 0.08f)};
@@ -635,7 +637,10 @@ bool ui_layer::init(GLFWwindow *Window)
 		imgui_create_window = platformio.Platform_CreateWindow;
 		platformio.Platform_CreateWindow = create_viewport_window;
 	}
-	WriteLog(std::string("ui: panels in separate windows ") + ((m_imguiio->ConfigFlags & ImGuiConfigFlags_ViewportsEnable) ? "enabled" : (viewportsupport ? "disabled in settings" : "not supported here")));
+	char const *viewports{viewportsupport ? "disabled in settings" : "not supported here"};
+	if (m_imguiio->ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+		viewports = "enabled";
+	WriteLog(std::string("ui: panels in separate windows ") + viewports);
 
     return true;
 }

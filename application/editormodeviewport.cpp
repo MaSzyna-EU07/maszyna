@@ -157,13 +157,17 @@ void icon_button(tool_button const &Button, ImVec2 const &Position, int const Id
 	auto *list{ImGui::GetWindowDrawList()};
 	ImVec2 const end{Position.x + side, Position.y + side};
 	auto const rounding{4.0f * scale()};
-	auto const background{Button.chosen                 ? ImGui::GetColorU32(ImGuiCol_ButtonActive) :
-	                      hovered && Button.enabled ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) :
-	                                                    IM_COL32(24, 26, 30, 200)};
+	auto background{IM_COL32(24, 26, 30, 200)};
+	if (Button.chosen)
+		background = ImGui::GetColorU32(ImGuiCol_ButtonActive);
+	else if (hovered && Button.enabled)
+		background = ImGui::GetColorU32(ImGuiCol_ButtonHovered);
 	list->AddRectFilled(Position, end, background, rounding);
 	if (Button.chosen)
 		list->AddRect(Position, end, ImGui::GetColorU32(ImGuiCol_CheckMark), rounding, 0, 1.5f * scale());
-	auto const color{Button.enabled ? (Button.chosen || hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(215, 220, 225, 235)) : IM_COL32(150, 150, 150, 110)};
+	auto color{IM_COL32(150, 150, 150, 110)};
+	if (Button.enabled)
+		color = Button.chosen || hovered ? IM_COL32(255, 255, 255, 255) : IM_COL32(215, 220, 225, 235);
 	icon_or_letters(list, Button, ImVec2(Position.x + side * 0.5f, Position.y + side * 0.5f), color);
 	if (hovered)
 		button_tooltip(Button);
@@ -571,7 +575,12 @@ void editor_mode::render_toolbar_tools()
 	auto const total = [&](names const Names) {
 		auto result{0.0f};
 		for (std::size_t index = 0; index < buttons.size(); ++index)
-			result += width(buttons[index], Names) + (index == 0 ? 0.0f : buttons[index].group ? groupgap : gap);
+		{
+			auto before{buttons[index].group ? groupgap : gap};
+			if (index == 0)
+				before = 0.0f;
+			result += width(buttons[index], Names) + before;
+		}
 		return result;
 	};
 	auto shown{names::none};
@@ -603,13 +612,18 @@ void editor_mode::render_toolbar_tools()
 		auto const hovered{ImGui::IsItemHovered()};
 		ImVec2 const end{position.x + size.x, position.y + size.y};
 		// the chosen one stands out as the chosen field of work does, the others as buttons
-		auto const background{button.chosen ? ImGui::GetColorU32(ImGuiCol_Header) : hovered && button.enabled ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : ImGui::GetColorU32(ImGuiCol_FrameBg)};
+		auto background{ImGui::GetColorU32(ImGuiCol_FrameBg)};
+		if (button.chosen)
+			background = ImGui::GetColorU32(ImGuiCol_Header);
+		else if (hovered && button.enabled)
+			background = ImGui::GetColorU32(ImGuiCol_HeaderHovered);
 		list->AddRectFilled(position, end, background, rounding);
 		if (button.chosen)
 			list->AddRectFilled(ImVec2(position.x, end.y - (button.accent != 0 ? 3.0f : 2.0f) * s), end, button.accent != 0 ? button.accent : ImGui::GetColorU32(ImGuiCol_CheckMark), rounding, ImDrawFlags_RoundCornersBottom);
 		else if (button.accent != 0)
 			list->AddRectFilled(ImVec2(position.x + rounding, end.y - 1.0f * s), ImVec2(end.x - rounding, end.y), (button.accent & ~IM_COL32_A_MASK) | (IM_COL32(0, 0, 0, hovered ? 200 : 90) & IM_COL32_A_MASK));
-		auto const color{button.enabled ? ImGui::GetColorU32(ImGuiCol_Text, button.chosen || hovered ? 1.0f : 0.85f) : ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+		auto const strength{button.chosen || hovered ? 1.0f : 0.85f};
+		auto const color{button.enabled ? ImGui::GetColorU32(ImGuiCol_Text, strength) : ImGui::GetColorU32(ImGuiCol_TextDisabled)};
 		auto const center{position.y + size.y * 0.5f};
 		if (named(button, shown))
 		{
@@ -646,7 +660,8 @@ void editor_mode::render_toolbar_tools()
 		ImGui::PopID();
 		auto const hovered{ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)};
 		list->AddRectFilled(position, end, hovered && enabled ? ImGui::GetColorU32(ImGuiCol_HeaderHovered) : ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
-		auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.85f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
+		auto const strength{hovered ? 1.0f : 0.85f};
+		auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, strength) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
 		// a hook of an arrow: back to the left for undo, on to the right for redo
 		draw_history_arrow(list, ImVec2(position.x + buttonheight * 0.5f, position.y + buttonheight * 0.5f), buttonheight * 0.22f, redo, colour);
 		if (hovered)
@@ -801,7 +816,8 @@ void editor_mode::render_history_button(bool const Redo, float const Side)
 	auto *list{ImGui::GetWindowDrawList()};
 	if (hovered && enabled)
 		list->AddRectFilled(position, ImVec2(position.x + Side, position.y + Side), ImGui::GetColorU32(ImGuiCol_FrameBg), 10.0f * scale());
-	auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.72f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
+	auto const strength{hovered ? 1.0f : 0.72f};
+	auto const colour{enabled ? ImGui::GetColorU32(ImGuiCol_Text, strength) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.6f)};
 	draw_history_arrow(list, ImVec2(position.x + Side * 0.5f, position.y + Side * 0.5f), Side * 0.2f, Redo, colour);
 	if (hovered)
 		ImGui::SetTooltip("%s", (Redo ? format(STR_C("Redo (Ctrl+Y): %zu steps"), steps) : format(STR_C("Undo (Ctrl+Z): %zu steps"), steps)).c_str());
@@ -850,7 +866,12 @@ void editor_mode::render_viewport_gizmo()
 	auto const pad{3.0f * scale()};
 	float width{0.0f};
 	for (auto const &button : buttons)
-		width += side + (&button == &buttons.front() ? 0.0f : button.group ? groupgap : gap);
+	{
+		auto before{button.group ? groupgap : gap};
+		if (&button == &buttons.front())
+			before = 0.0f;
+		width += side + before;
+	}
 	if (ImVec2 const origin{std::round((editor_ui::view_min().x + editor_ui::view_max().x - width) * 0.5f), editor_ui::view_min().y + margin}; begin_overlay("##viewportgizmo", ImVec2(origin.x - pad, origin.y - pad), ImVec2(width + 2.0f * pad, side + 2.0f * pad)))
 	{
 		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(origin.x - pad, origin.y - pad), ImVec2(origin.x + width + pad, origin.y + side + pad), IM_COL32(16, 18, 21, 140), 6.0f * scale());

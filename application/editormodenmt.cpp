@@ -198,7 +198,10 @@ bool way_card(char const *Id, char const *Title, char const *Text, way_sketch co
 	auto const green{IM_COL32(70, 170, 85, 255)};
 	auto const fill{card_fill(lit, held, hovered)};
 	list->AddRectFilled(top, bottom, fill, rounding);
-	list->AddRect(top, bottom, lit ? green : hovered ? family_colour(0) : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, lit || hovered ? 2.0f : 1.0f);
+	auto border{hovered ? family_colour(0) : ImGui::GetColorU32(ImGuiCol_Border)};
+	if (lit)
+		border = green;
+	list->AddRect(top, bottom, border, rounding, 0, lit || hovered ? 2.0f : 1.0f);
 	auto const alpha{Enabled ? 1.0f : 0.35f};
 	auto const tint = [alpha](ImU32 const Colour) { return (Colour & ~IM_COL32_A_MASK) | (static_cast<ImU32>(((Colour >> IM_COL32_A_SHIFT) & 0xFF) * alpha) << IM_COL32_A_SHIFT); };
 	ImVec2 const low{top.x + pad, top.y + (height - sketch.y) * 0.5f};
@@ -409,7 +412,10 @@ TTrack const *ballast_source(TTrack const *track, std::size_t const path)
 	{
 		auto const *previous{track->SwitchExtension->pPrevs[path]};
 		auto const *next{track->SwitchExtension->pNexts[path]};
-		source = previous != nullptr && previous->eType != tt_Switch ? previous : next != nullptr && next->eType != tt_Switch ? next : track;
+		if (previous != nullptr && previous->eType != tt_Switch)
+			source = previous;
+		else if (next != nullptr && next->eType != tt_Switch)
+			source = next;
 	}
 	return source;
 }
@@ -1756,7 +1762,9 @@ void editor_mode::render_nmt_progress(bool const Compact)
 	auto const stoppable{nmt_busy()};
 	auto const stop{STR_C("Stop")};
 	auto const button{ImGui::CalcTextSize(stop).x + ImGui::GetStyle().FramePadding.x * 2.0f};
-	auto const width{Compact ? std::round(ImGui::GetFontSize() * 16.0f) : stoppable ? -(button + ImGui::GetStyle().ItemSpacing.x) : -FLT_MIN};
+	auto width{stoppable ? -(button + ImGui::GetStyle().ItemSpacing.x) : -FLT_MIN};
+	if (Compact)
+		width = std::round(ImGui::GetFontSize() * 16.0f);
 	ImGui::ProgressBar(fraction, ImVec2(width, Compact ? 0.0f : tall_button_height()), text.c_str());
 	if (false == stoppable)
 		return;
@@ -1964,6 +1972,21 @@ void editor_mode::render_nmt_unfitted(std::size_t const unfitted, std::size_t co
 	}
 }
 
+namespace
+{
+
+// what the card of the tracks onto the terrain says: all of them go, those not fitted yet, or none
+std::string onto_terrain_text(std::size_t const unfitted, std::size_t const all)
+{
+	if (unfitted == all)
+		return STR_C("Recommended: the tracks go down or up onto the real terrain, each line on a grade line within its norms, with the formation and the slopes");
+	if (unfitted > 0)
+		return format(STR_C("The tracks laid or changed since the last time go onto the terrain model (%zu of %zu); the ones fitted stay as they are"), unfitted, all);
+	return STR_C("All the tracks are fitted to the terrain; a track changed since goes onto it again");
+}
+
+} // namespace
+
 void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 {
 	auto const busy{nmt_busy()};
@@ -1991,10 +2014,7 @@ void editor_mode::render_nmt_all_tracks(bool const Terrain_panel)
 	// three ways as cards, each with a sketch and the case it's for, the one to take first lit: what to click is seen at a glance.
 	// The tracks fitted already stay as they are: a track laid or changed since goes onto the model, all of them only when asked
 	auto const ready{false == busy && placed};
-	auto const onto_text{unfitted == all ? std::string{STR_C("Recommended: the tracks go down or up onto the real terrain, each line on a grade line within its norms, with the formation and the slopes")}
-	                     : unfitted > 0  ? format(STR_C("The tracks laid or changed since the last time go onto the terrain model (%zu of %zu); the ones fitted stay as they are"), unfitted, all)
-	                                     : std::string{STR_C("All the tracks are fitted to the terrain; a track changed since goes onto it again")}};
-	if (way_card("##nmtonto", STR_C("Tracks onto the terrain"), onto_text.c_str(), way_sketch::onto, true, ready && unfitted > 0))
+	if (way_card("##nmtonto", STR_C("Tracks onto the terrain"), onto_terrain_text(unfitted, all).c_str(), way_sketch::onto, true, ready && unfitted > 0))
 		nmt_auto_start(true);
 	item_tooltip("The terrain model is loaded along the tracks and the tracks go onto it, wherever the scenery was built: the top of the ballast at the height of the model, the grade line of every line fitted to it within the limits of the line, switches and the tracks beside them on one grade line, the formation and the slopes made along them. Where the model is off the tracks keep their line and it's reported. A turntable stays level in its pit at the height of the tracks running up to it, which reach it level. The tracks fitted already, by it or with the profile, and not changed since stay as they are, and the new lines meet them");
 	render_nmt_all_anew(unfitted, all, hand, ready);
@@ -2068,14 +2088,18 @@ void editor_mode::render_nmt_finding(nmt_state::finding const &finding, std::siz
 	item_tooltip("The profile of the line opened: its grade line, the terrain model under it and what the checks say");
 	ImGui::SameLine();
 	auto const colour{finding.what == kind::refused ? bad : doubt};
-	auto const *label{finding.what == kind::refused ? STR_C("refused") : finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
+	auto const *label{finding.what == kind::off ? STR_C("off the line") : STR_C("apart from the model")};
+	if (finding.what == kind::refused)
+		label = STR_C("refused");
 	ImGui::TextColored(colour, "%s", label);
 	ImGui::SameLine();
 	ImGui::TextUnformatted(finding.text.c_str());
 	if (ImGui::IsItemHovered() && false == finding.text.empty())
 		ImGui::SetTooltip("%s", finding.text.c_str());
 	auto const alive = [](TTrack const *Track) { return Track != nullptr && false == Track->m_editorremoved; };
-	auto const ends{alive(finding.from) && alive(finding.to) ? (finding.from == finding.to ? finding.from->name() : finding.from->name() + " .. " + finding.to->name()) : std::string{}};
+	std::string ends;
+	if (alive(finding.from) && alive(finding.to))
+		ends = finding.from == finding.to ? finding.from->name() : finding.from->name() + " .. " + finding.to->name();
 	ImGui::TextDisabled("%s", format(STR_C("the line %s, %.0f m"), ends.c_str(), finding.length).c_str());
 	ImGui::PopID();
 }
@@ -4299,7 +4323,9 @@ void editor_mode::nmt_line_fit::log_break() const
 	for (auto const &zone : profile.context.switches)
 		for (auto const at : breaks)
 		{
-			auto const gap{at >= zone.to ? at - zone.to : at <= zone.from ? zone.from - at : -1.0};
+			auto gap{at <= zone.from ? zone.from - at : -1.0};
+			if (at >= zone.to)
+				gap = at - zone.to;
 			if (gap >= 0.0 && gap < nearestDistance)
 			{
 				nearestDistance = gap;
@@ -5219,7 +5245,12 @@ void editor_mode::nmt_grade_share::keep_joints()
 {
 	nodes = static_cast<int>(links.size());
 	for (int i = 0; i < nodes; ++i)
-		terms.emplace_back(grade_term{{i, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0}, 0.0, fixed[i] != 0 ? 1e8 : links[i].size() == 1 ? 1.0 / (kDeadEnd * kDeadEnd) : 1.0 / (kKeep * kKeep)});
+	{
+		auto weight{links[i].size() == 1 ? 1.0 / (kDeadEnd * kDeadEnd) : 1.0 / (kKeep * kKeep)};
+		if (fixed[i] != 0)
+			weight = 1e8;
+		terms.emplace_back(grade_term{{i, -1, -1, -1}, {1.0, 0.0, 0.0, 0.0}, 0.0, weight});
+	}
 }
 
 void editor_mode::nmt_grade_share::even_joint(int const i)

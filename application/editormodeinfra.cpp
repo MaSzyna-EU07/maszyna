@@ -1178,7 +1178,12 @@ void editor_mode::infra_recognize()
 	state.tracks = infra_scope();
 	if (state.tracks.empty())
 	{
-		state.error = (state.scope == 2 ? STR_C("Open the vertical profile of a route first") : state.scope == 3 ? STR_C("The scenery has no paths the editor can handle") : STR_C("Select a path first"));
+		if (state.scope == 2)
+			state.error = STR_C("Open the vertical profile of a route first");
+		else if (state.scope == 3)
+			state.error = STR_C("The scenery has no paths the editor can handle");
+		else
+			state.error = STR_C("Select a path first");
 		return;
 	}
 	state.read = 0;
@@ -2269,7 +2274,10 @@ void editor_mode::infra_sketch::candidate_drawn(int const i) const
 	}
 	if (candidate.bound)
 		return;
-	draw(candidate.binding, colour(candidate.binding.group, candidate.chosen ? 255 : 110), i == state.hovered ? 9.f : (candidate.chosen ? 5.f : 3.f));
+	auto size{candidate.chosen ? 5.f : 3.f};
+	if (i == state.hovered)
+		size = 9.f;
+	draw(candidate.binding, colour(candidate.binding.group, candidate.chosen ? 255 : 110), size);
 }
 
 void editor_mode::infra_sketch::outline(TTrack const *Track, ImU32 const Colour, float const Width) const

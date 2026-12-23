@@ -134,7 +134,11 @@ void speed_tool::update()
 		return;
 	// the worst first: the violations, then the warnings, each by the largest excess of the speed set over the safe one
 	auto const excess = [&](speed_check::verdict const &Verdict) { return Verdict.set > 0.0 ? Verdict.set - Verdict.safe : state.options.top - Verdict.safe; };
-	auto const rank = [&](speed_check::verdict const &Verdict) { return Verdict.violated(state.options) ? 0 : Verdict.warned(state.options) ? 1 : 2; };
+	auto const rank = [&state](speed_check::verdict const &Verdict) {
+		if (Verdict.violated(state.options))
+			return 0;
+		return Verdict.warned(state.options) ? 1 : 2;
+	};
 	std::ranges::stable_sort(state.results, [&](auto const &A, auto const &B) {
 		auto const a{rank(A)};
 		if (auto const b{rank(B)}; a != b)
@@ -482,7 +486,9 @@ void speed_tool::draw_overlay() const
 		ImVec2 screen;
 		if (false == projection.project(verdict.position, screen))
 			continue;
-		auto const colour{i == state.selected ? IM_COL32(255, 255, 80, 255) : violated ? IM_COL32(255, 70, 60, 230) : IM_COL32(255, 180, 60, 200)};
+		auto colour{violated ? IM_COL32(255, 70, 60, 230) : IM_COL32(255, 180, 60, 200)};
+		if (i == state.selected)
+			colour = IM_COL32(255, 255, 80, 255);
 		drawlist->AddCircle(screen, 12.0f, colour, 16, 2.5f);
 		auto const text{format("%s > %.0f", speed_text(verdict.set).c_str(), verdict.safe)};
 		drawlist->AddText(ImVec2(screen.x + 14.0f, screen.y - 7.0f), colour, text.c_str());

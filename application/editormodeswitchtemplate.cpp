@@ -136,7 +136,12 @@ std::string template_tooltip(editor_track::switch_template const &Template)
 	if (Template.double_slip)
 	{
 		text += "\n";
-		text += Template.type == "Rkp" ? STR_C("Single slip (Rkp)") : Template.type == "Rkpd" ? STR_C("Double slip (Rkpd)") : STR_C("Crossing (Skrz)");
+		if (Template.type == "Rkp")
+			text += STR_C("Single slip (Rkp)");
+		else if (Template.type == "Rkpd")
+			text += STR_C("Double slip (Rkpd)");
+		else
+			text += STR_C("Crossing (Skrz)");
 		text += "\n" + format(STR_C("a %.3f m from the middle of the crossing to the joint"), Template.a) + "\n";
 		if (Template.type == "Skrz")
 			text += STR_C("Drag at a crossing of two straights");
@@ -159,7 +164,11 @@ void template_glyph(ImDrawList &Draw, ImVec2 const Low, ImVec2 const High, edito
 {
 	auto const line{ImGui::GetColorU32(ImGuiCol_TextDisabled)};
 	auto const made{Chosen ? IM_COL32(255, 255, 255, 255) : IM_COL32(120, 200, 255, 255)};
-	auto const ratio{Template.ratio > 0.0 ? Template.ratio : Template.radius > 0.0 && Template.length > 0.0 ? 2.0 * Template.radius / Template.length : 9.0};
+	auto ratio{9.0};
+	if (Template.ratio > 0.0)
+		ratio = Template.ratio;
+	else if (Template.radius > 0.0 && Template.length > 0.0)
+		ratio = 2.0 * Template.radius / Template.length;
 	auto const slope{static_cast<float>(std::min(0.9, 3.0 / ratio))};
 	auto const width{High.x - Low.x};
 	auto const middle{std::round((Low.y + High.y) * 0.5f)};
@@ -314,7 +323,10 @@ std::string editor_mode::template_change_blocked(TTrack const &Switch) const
 {
 	auto const slip{slip_of(Switch)};
 	if (auto const crossing{slip.has_value() ? std::nullopt : crossing_record(Switch)}; slip.has_value() || crossing.has_value())
-		return (slip.has_value() ? slip->record : *crossing).main_radius != 0.0 ? STR_C("A slip bent into a curve: delete it and lay it again of another template") : std::string{};
+	{
+		auto const &record{slip.has_value() ? slip->record : *crossing};
+		return record.main_radius != 0.0 ? STR_C("A slip bent into a curve: delete it and lay it again of another template") : std::string{};
+	}
 	if (Switch.eType != tt_Switch || Switch.m_paths.size() < 2 || Switch.m_editorremoved)
 		return STR_C("Not a switch");
 	if (false == switch_store::connections(Switch).empty() && false == crossover_of(Switch).has_value())
@@ -722,7 +734,11 @@ struct template_short_list
 // the part of the list of all the templates this one is in
 std::string whole_group(editor_track::switch_template const &Template)
 {
-	return Template.source != nullptr ? std::string{STR("From the scenery")} : Template.own ? std::string{STR("Own templates")} : "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);
+	if (Template.source != nullptr)
+		return STR("From the scenery");
+	if (Template.own)
+		return STR("Own templates");
+	return "PLK " + (Template.rail == "-" ? std::string{} : Template.rail);
 }
 
 // the parts of the list of all the templates which fit, and how many of those there are

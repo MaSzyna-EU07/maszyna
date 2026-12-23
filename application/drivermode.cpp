@@ -754,10 +754,13 @@ void driver_mode::update_simulation(double const deltatime)
 	{
 		// where the user looks from, for the black box
 		auto const &camera{DebugCameraFlag ? DebugCamera : Camera};
-		auto const mode{DebugCameraFlag      ? blackbox::camera_modes::debug :
-		                false == FreeFlyModeFlag ? blackbox::camera_modes::cab :
-		                m_externalview       ? blackbox::camera_modes::external :
-		                                       blackbox::camera_modes::free};
+		auto mode{blackbox::camera_modes::free};
+		if (DebugCameraFlag)
+			mode = blackbox::camera_modes::debug;
+		else if (false == FreeFlyModeFlag)
+			mode = blackbox::camera_modes::cab;
+		else if (m_externalview)
+			mode = blackbox::camera_modes::external;
 		simulation::Blackbox.camera(blackbox_camera(camera, mode, mode == blackbox::camera_modes::external ? m_externalviewmode : 0),
 		    DebugCameraFlag ? nullptr : camera.m_owner);
 	}

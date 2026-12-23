@@ -408,7 +408,8 @@ bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const
 	    std::ranges::any_of(Ends, [&](auto const &End) { return glm::distance(End.first, position) < geometry::same_point; }))
 		return true;
 	auto const &control{Path.points[AtEnd ? segment_data::point::control2 : segment_data::point::control1]};
-	auto const into{plan_of(control != glm::dvec3{} ? control : Path.points[AtEnd ? segment_data::point::start : segment_data::point::end] - position)};
+	auto const &other{Path.points[AtEnd ? segment_data::point::start : segment_data::point::end]};
+	auto const into{plan_of(control != glm::dvec3{} ? control : other - position)};
 	if (glm::length(into) < 1e-9)
 		return false;
 	Ends.emplace_back(position, glm::normalize(into));
