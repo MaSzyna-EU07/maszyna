@@ -44,6 +44,48 @@ char compressorMark(physics::Vehicle const &Physics)
 	return (compressor.IsAllowed() || compressor.config.start == start_t::automatic) ? 'c' : '.';
 }
 
+// the mark of a raised pantograph, with the voltage of the wire or without it
+char pantographMark(bool const Raised, double const Voltage, char const Live, char const Dead)
+{
+	if (false == Raised)
+		return '.';
+	return Voltage > 0.0 ? Live : Dead;
+}
+
+// the mark of the pressure switch of the pantographs
+char pressureSwitchMark(physics::Vehicle const &Physics)
+{
+	if (Physics.pantographAir.IsPressureLockActive())
+		return '!';
+	return Physics.pantographAir.IsPressureSwitchPrimed() ? '*' : '.';
+}
+
+// the mark of the water pump in the list of the devices
+char waterPumpMark(physics::Vehicle const &Physics)
+{
+	if (Physics.WaterPump.is_active)
+		return 'W';
+	if (false == Physics.WaterPump.breaker)
+		return '-';
+	return Physics.WaterPump.is_enabled ? 'w' : '.';
+}
+
+// the mark of the fuel or the oil pump
+char pumpMark(bool const Active, bool const Enabled, char const Running, char const Ready)
+{
+	if (Active)
+		return Running;
+	return Enabled ? Ready : '.';
+}
+
+// the cab the vehicle is driven from, its own or the one of the vehicle driven by its owner; 1 without either
+int activeCab(physics::Vehicle const &Physics, TDynamicObject const &Vehicle)
+{
+	if (Physics.CabActive != 0)
+		return Physics.CabActive;
+	return Vehicle.ctOwner != nullptr ? Vehicle.ctOwner->Controlling()->CabActive : 1;
+}
+
 } // namespace
 
 ui::vehicleparams_panel::vehicleparams_panel(const std::string &vehicle) : ui_panel(std::string(STR("Vehicle parameters")) + ": " + vehicle, false), m_vehicle_name(vehicle)
@@ -185,11 +227,11 @@ void ui::vehicleparams_panel::render_contents()
 
 	std::snprintf(buffer.data(), buffer.size(), STR_C("Devices: %c%c%c%c%c%c%c%c%c%c%c%c%c%c%s%s\nPower transfers: %.0f@%.0f%s%s%s%.0f@%.0f"),
 	              // devices
-	              (physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (physics.lineBreaker.IsClosed() ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), (physics.pantographs[VehicleEnd::rear].is_active ? (physics.pantographCircuit.RearVoltage() > 0.0 ? 'O' : 'o') : '.'),
-	              (physics.pantographs[VehicleEnd::front].is_active ? (physics.pantographCircuit.FrontVoltage() > 0.0 ? 'P' : 'p') : '.'), (physics.pantographAir.IsPressureLockActive() ? '!' : (physics.pantographAir.IsPressureSwitchPrimed() ? '*' : '.')),
-	              (physics.WaterPump.is_active ? 'W' : (false == physics.WaterPump.breaker ? '-' : (physics.WaterPump.is_enabled ? 'w' : '.'))),
+	              (physics.lowVoltage.IsBatteryOn() ? 'B' : '.'), (physics.lineBreaker.IsClosed() ? 'M' : '.'), (physics.FuseFlag ? '!' : '.'), pantographMark(physics.pantographs[VehicleEnd::rear].is_active, physics.pantographCircuit.RearVoltage(), 'O', 'o'),
+	              pantographMark(physics.pantographs[VehicleEnd::front].is_active, physics.pantographCircuit.FrontVoltage(), 'P', 'p'), pressureSwitchMark(physics),
+	              waterPumpMark(physics),
 	              waterHeaterMark(physics),
-	              (physics.FuelPump.is_active ? 'F' : (physics.FuelPump.is_enabled ? 'f' : '.')), (physics.OilPump.is_active ? 'O' : (physics.OilPump.is_enabled ? 'o' : '.')),
+	              pumpMark(physics.FuelPump.is_active, physics.FuelPump.is_enabled, 'F', 'f'), pumpMark(physics.OilPump.is_active, physics.OilPump.is_enabled, 'O', 'o'),
 	              converterMark(physics), (physics.converter.IsOverloaded() ? '!' : '.'),
 	              compressorMark(physics),
 	              (physics.air.compressor.IsGovernorLocked() ? '!' : '.'), "", std::string(isdieselenginepowered ? STR(" oil pressure: ") + to_string(physics.OilPump.pressure, 2) : "").c_str(),
@@ -258,10 +300,7 @@ void ui::vehicleparams_panel::render_contents()
 	              STR_C("Forces:\n tractive: %.1f, brake: %.1f, friction: %.2f%s\nAcceleration:\n tangential: %.2f, normal: %.2f (path radius: %s)\nVelocity: %.2f, distance traveled: %.2f\nPosition: "
 	                    "[%.2f, %.2f, %.2f]"),
 	              // forces
-	              physics.Ft() * 0.001f *
-	                      (physics.CabActive ? physics.CabActive :
-	                       vehicle.ctOwner ? vehicle.ctOwner->Controlling()->CabActive :
-	                                         1) +
+	              physics.Ft() * 0.001f * activeCab(physics, vehicle) +
 	                  0.001f,
 	              physics.Fb() * 0.001f, physics.Adhesive(physics.RunningTrack.friction), (physics.SlippingWheels() ? " (!)" : ""),
 	              // acceleration

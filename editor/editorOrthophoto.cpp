@@ -108,7 +108,7 @@ std::string time_parameter(int Year)
 
 std::string wms_url(tile_request const &Request, bool Hires, int Pixels, bool Png)
 {
-	std::string const service = Hires ? (Request.year ? "HighResolutionTime" : "HighResolution") : (Request.year ? "StandardResolutionTime" : "StandardResolution");
+	std::string const service = std::format("{}{}", Hires ? "HighResolution" : "StandardResolution", Request.year ? "Time" : "");
 	std::string const layer = (Hires && Request.year) ? "Image" : "Raster";
 	auto const size = static_cast<long long>(editor_orthophoto::tile_size);
 	long long const minn = Request.iy * size;
@@ -1411,7 +1411,12 @@ std::vector<editor_orthophoto::area_square> editor_orthophoto::area_squares() co
 	for (auto const &key : m_area_tiles)
 	{
 		glm::dvec2 const corner = tile_corner(key);
-		result.emplace_back(corner - glm::dvec2{tile_size}, corner, m_prefetch_cached.contains(key) ? 1 : m_prefetch_failed.contains(key) ? 2 : 0);
+		int state{0};
+		if (m_prefetch_cached.contains(key))
+			state = 1;
+		else if (m_prefetch_failed.contains(key))
+			state = 2;
+		result.emplace_back(corner - glm::dvec2{tile_size}, corner, state);
 	}
 	return result;
 }

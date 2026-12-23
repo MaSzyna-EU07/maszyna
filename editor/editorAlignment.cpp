@@ -51,6 +51,14 @@ struct local_point
 	double angle{0.0};
 };
 
+// the weight of a point of Simpson's rule
+double simpsonWeight(int const Point, int const Steps)
+{
+	if (Point == 0 || Point == Steps)
+		return 1.0;
+	return Point % 2 ? 4.0 : 2.0;
+}
+
 local_point transition_point(transition_shape const Shape, double const Length, double const Radius, double const Parameter)
 {
 	if (Length <= 0.0 || Radius <= 0.0)
@@ -69,7 +77,7 @@ local_point transition_point(transition_shape const Shape, double const Length, 
 	double y{0.0};
 	for (int i = 0; i <= steps; ++i)
 	{
-		double const weight = (i == 0 || i == steps) ? 1.0 : (i % 2 ? 4.0 : 2.0);
+		double const weight = simpsonWeight(i, steps);
 		auto const a{angle(i * h)};
 		x += weight * std::cos(a);
 		y += weight * std::sin(a);
@@ -96,7 +104,7 @@ local_point spiral_point(double const Start, double const End, double const Leng
 	double y{0.0};
 	for (int i = 0; i <= steps; ++i)
 	{
-		double const weight = (i == 0 || i == steps) ? 1.0 : (i % 2 ? 4.0 : 2.0);
+		double const weight = simpsonWeight(i, steps);
 		auto const a{heading(i * h)};
 		x += weight * std::cos(a);
 		y += weight * std::sin(a);
@@ -3961,7 +3969,9 @@ class BendEaser
 	{
 		if (false == ladders[K].empty())
 			return ladders[K][picks[K]].reach;
-		return corner(K) && fixed[K] == 0 ? 0.0 : kept[K][Out ? 1 : 0];
+		if (corner(K) && fixed[K] == 0)
+			return 0.0;
+		return kept[K][Out ? 1 : 0];
 	}
 	// the best shape reaching no further than the room, or the smallest one
 	std::size_t bestWithin(std::size_t const K, double const Room) const

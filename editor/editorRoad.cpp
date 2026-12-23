@@ -295,7 +295,10 @@ bool follow(road_node &Road, double const T, bool const Forward, double const Di
 		{
 			// the cut is put here; with nothing left to go the piece is kept whole
 			Cut.road = piece;
-			Cut.t = (remaining <= 0.0 ? from : parameter_at(lengths, forward ? here + remaining : here - remaining));
+			if (remaining <= 0.0)
+				Cut.t = from;
+			else
+				Cut.t = parameter_at(lengths, forward ? here + remaining : here - remaining);
 			Cut.keepstart = (false == forward);
 			if (state.changing() && Cut.t > 0.001 && Cut.t < 0.999)
 			{

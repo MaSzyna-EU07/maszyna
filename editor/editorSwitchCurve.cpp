@@ -147,6 +147,24 @@ void checkBent(switch_report &Report, CurvatureSpan const &Main, CurvatureSpan c
 		Report.warnings.emplace_back(format(STR_C("Bent up to the frog, as the DB bends the switches with a straight frog: both tracks keep straight over its last %.1f m, the curvature jumps there; table 11.9 lists no such bent switch"), Straight));
 }
 
+// mm of the cant deficiency the curvature may change by at once at the speed, table 9.15
+double allowedDeficiency(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 130.0;
+	if (Speed <= 100.0)
+		return 100.0;
+	return Speed <= 160.0 ? 80.0 : 60.0;
+}
+
+// the least length of an element of a track connection at the speed, table 9.16
+double leastElement(double const Speed)
+{
+	if (Speed <= 60.0)
+		return 6.0;
+	return Speed <= 100.0 ? 0.15 * Speed : 0.25 * Speed;
+}
+
 } // namespace
 
 double curvature_at(std::vector<track_point> const &Track, double const Station)
@@ -276,8 +294,8 @@ exit_report check_exit(double const Curvature, double const Straight, std::vecto
 {
 	exit_report report;
 	// table 9.15 and table 9.16, track connections
-	report.allowed = Speed <= 60.0 ? 130.0 : Speed <= 100.0 ? 100.0 : Speed <= 160.0 ? 80.0 : 60.0;
-	report.element = Speed <= 60.0 ? 6.0 : Speed <= 100.0 ? 0.15 * Speed : 0.25 * Speed;
+	report.allowed = allowedDeficiency(Speed);
+	report.element = leastElement(Speed);
 	// mm of the cant deficiency the change of the curvature makes at once: 11.8 V^2 / R at the standard gauge
 	auto const sudden = [&](double const Before, double const After) { return Gauge * Speed * Speed / (9.81 * 3.6 * 3.6) * std::abs(After - Before); };
 	// 1/m, a change of the curvature as large at once is a sudden one
