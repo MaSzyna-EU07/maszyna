@@ -158,8 +158,8 @@ constexpr std::array<entry, static_cast<std::size_t>(command::count)> table{{
     {command::catenary_swap, STRN("Swap the cantilevers"), STRN("The short and the long cantilever swapped: of the selected pole, the anchor, the gantry, or of the next pole."), icon::cantilever_swap, cs('X'), catenary, group::catenary_tools},
     {command::catenary_span_step, STRN("Next span"), STRN("Where the next pole goes, in turn: at the cursor, at the recommended span from the last one, at the span set in the panel, in m."), icon::span_step, cs('D'), catenary, group::catenary_tools},
     // the ride along a track
-    {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride},
-    {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride},
+    {command::ride_start, STRN("Ride along the track"), STRN("The camera rides along the track under the cursor, as a train would: W and S drive, A and D go to the track alongside. Press again to leave it."), icon::ride, cs('Y'), everywhere, group::ride_tools},
+    {command::ride_way, STRN("Choose the way at the switch"), STRN("Which way the ride goes at the next switch ahead."), icon::ride_way, cs('Z'), ride, group::ride_tools},
     // the power lines
     {command::power_pole, STRN("Pole"), STRN("LMB on the ground puts a pole of the low voltage line chosen in the tool options there; with the conductor carried on, the line runs on to it from the pole put down before."), icon::power_pole, cs('S'), power, group::power_tools},
     {command::power_wire, STRN("Conductor"), STRN("The poles clicked one after another with LMB get the conductor chosen in the tool options hung between them; Enter or Esc ends the line."), icon::power_wire, cs('P'), power, group::power_tools},

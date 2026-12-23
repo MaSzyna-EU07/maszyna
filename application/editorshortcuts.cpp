@@ -126,7 +126,7 @@ void command_shortcut_rows(std::string_view const Wanted, float const Picture)
 	                                     section{roads_tools, STRN("Roads")},
 	                                     section{catenary_tools, STRN("Catenary")},
 	                                     section{power_tools, STRN("Power lines")},
-	                                     section{ride, STRN("Ride along the track")}};
+	                                     section{ride_tools, STRN("Ride along the track")}};
 	// the tables apart from those of the mouse, which have some of the same titles
 	ImGui::PushID("##commands");
 	for (auto const &part : sections)

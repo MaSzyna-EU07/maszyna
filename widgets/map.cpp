@@ -811,11 +811,11 @@ void ui::launcher_window::render_content()
 	ImGui::TextUnformatted(m_switch->name.c_str());
 
 	const std::string &open_label =
-	        m_switch->type == map::launcher::track_switch
+	        m_switch->type == map::launcher::type_e::track_switch
 	        ? STR("Straight |") : STR("Open |");
 
 	const std::string &close_label =
-	        m_switch->type == map::launcher::track_switch
+	        m_switch->type == map::launcher::type_e::track_switch
 	        ? STR("Divert /") : STR("Close -");
 
 	if (ImGui::Button(open_label.c_str()))

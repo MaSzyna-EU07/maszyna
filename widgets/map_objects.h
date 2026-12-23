@@ -42,7 +42,7 @@ struct launcher : public map_object
 	basic_event *first_event = nullptr;
 	basic_event *second_event = nullptr;
 
-	enum type_e {
+	enum class type_e {
 		track_switch,
 		level_crossing
 	};
@@ -50,7 +50,7 @@ struct launcher : public map_object
 
 	gfx::basic_vertex vertex() override {
 		return gfx::basic_vertex(location, glm::vec3(),
-		    type == track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
+		    type == type_e::track_switch ? glm::vec2(0.4f, 0.6f) : glm::vec2(0.6f, 0.8f));
 	}
 };
 

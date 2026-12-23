@@ -376,7 +376,7 @@ public:
         float radius { 0.f };
         float rangesquaredmin { 0.f }; // visibility range of the instance
         float rangesquaredmax { 0.f };
-        std::uint32_t flags { 0 }; // instance_record_flags
+        std::uint32_t flags { 0 }; // instance_visible and the others below
         std::uint32_t pad { 0 }; // the copy of the gpu culling keeps there whether the instance was seen in the last frame
         // columns of rotation and scale of the instance; their w: the light state of a lit instance (gfx.instancedlights), and the
         // rails of the dust of a part of the catenary, 1 when known and their height above the origin of the instance
@@ -386,12 +386,11 @@ public:
     static_assert( offsetof( instance_record, radius ) == 12, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, flags ) == 24, "instance_record has to keep its std430 layout" );
     static_assert( offsetof( instance_record, rotationscale ) == 32, "instance_record has to keep its std430 layout" );
-    enum instance_record_flags : std::uint32_t {
-        instance_visible = 1 << 0,
-        instance_instanceable = 1 << 1, // false once an event gave the instance animations or a skin of its own
-        instance_lightpoints = 1 << 2, // the model has light points seen from afar (TModel3d::HasLightPoints())
-        instance_keep_small = 1 << 3, // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
-    };
+    // the flags of an instance_record, one bit each
+    static constexpr std::uint32_t instance_visible { 1 << 0 };
+    static constexpr std::uint32_t instance_instanceable { 1 << 1 }; // false once an event gave the instance animations or a skin of its own
+    static constexpr std::uint32_t instance_lightpoints { 1 << 2 }; // the model has light points seen from afar (TModel3d::HasLightPoints())
+    static constexpr std::uint32_t instance_keep_small { 1 << 3 }; // not left out for its small size on screen: a part of the catenary, which has lod ranges of its own
     // caches of a bucket owned by the renderer; emptied whenever the content of the bucket changes
     struct instance_bucket_cache {
         std::vector<instance_record> records; // copies for the instances, in the same order

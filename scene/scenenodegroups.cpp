@@ -241,9 +241,9 @@ node_groups::update_map() const
                         map_launcher->name = launcher->Event1->name();
 
                     if (launcher->Event1->name().find_first_of("-+:") != std::string::npos)
-                        map_launcher->type = map::launcher::track_switch;
+                        map_launcher->type = map::launcher::type_e::track_switch;
                     else
-                        map_launcher->type = map::launcher::level_crossing;
+                        map_launcher->type = map::launcher::type_e::level_crossing;
                 }
             }
 		}
