@@ -197,8 +197,8 @@ void opengl46_vaogeometrybank::setup_buffer()
     if( true == m_chunks.empty() ) { return; }
 
     // the compact layout when every chunk of the bank is of it (an EU07M model, the shapes of a section); otherwise its chunks go as
-    // basic_vertex
-    m_compact = CompactUsable() && std::ranges::all_of( m_chunks, []( geometry_chunk const &Chunk ) { return Chunk.compact(); } );
+    // basic_vertex. a chunk emptied (geometry_bank::erase(), the shapes of a tile let go of) is of either
+    m_compact = CompactUsable() && std::ranges::all_of( m_chunks, []( geometry_chunk const &Chunk ) { return Chunk.compact() || Chunk.vertices.empty(); } );
     if( false == m_compact ) {
         for( auto &chunk : m_chunks ) {
             make_plain( chunk );
