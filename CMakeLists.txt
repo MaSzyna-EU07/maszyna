@@ -1114,6 +1114,8 @@ set(CORE_SOURCES
 "scene/cachestamp.cpp"
 # the caches of the shapes and of the heights shared by the scenarios which make the same ones
 "scene/sharedcache.cpp"
+# the messages of the controlling program, read within what came (input/messaging.cpp has what they do)
+"input/commandframe.cpp"
 "utilities/inionlysettings.cpp"
 "utilities/crashsignals.cpp"
 "utilities/crashdump_format.cpp"
