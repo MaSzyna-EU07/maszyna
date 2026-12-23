@@ -2179,6 +2179,24 @@ of files of their own:
 - **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
   the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
   left out.
+- **A sweep** (`SWEP`, `node ... sweep ... endsweep`, `world/Sweep.h`): the head of the node, the model and its skin, and its
+  properties in their order as a list of groups, each a choice of the 16 words `sweep_node::import_from()` reads (`mode`, `axis`,
+  `parameters`, `anchor`, `point`, `scale`, `step`, `range`, `offset`, `piece` and the flags `flip`, `mirror`, `tilt`, `noface`,
+  `widen`, `platform`) with the values that word takes: a mode, an axis and the anchors as choices, the parameters of a template as a
+  list, a piece of the curve as the 15 numbers of a path of a track. A word of a choice the game reads as another (a mode other than
+  `repeat`, which it reads as `bend`; an anchor it doesn't know, as the origin) keeps the statement text. The loader and the check read
+  it through `sweep_reading::Read()` (`world/SweepReading.h`).
+- **A point of the train protection** (`TPNT`, `node ... trackpoint ... endtrackpoint`, `world/TrackPointDefinition.h`): the head,
+  the place, and its properties in their order (`track`, `facing`, `system`, `kind`, `memcell`, `signal`, `event`, `eventalong`,
+  `eventagainst`, `eventif`, `data`, `model`), the model its file, skin and its offset, rotation and scale in their order up to
+  `endmodel`; a name refers to a track, a memory cell or an event. A model without its `endmodel` (the point ended in it), and a
+  facing or a condition of the events the game doesn't know, keep the statement text. The loader and the check read it through
+  `ReadTrackPoint()`.
+- The scan knows `endsweep` and `endtrackpoint` (`world_source_prefab::NodeEnd()`), so the statements after a sweep or a point are
+  records too. A stored file of version 7 or 8 written by a build without these types holds them as text, which reads as it did; one
+  written with them is refused by such a build, as a record of a type it doesn't know. Of the kinds of the nodes the loader reads,
+  the roads, the junctions, the points of the roads (`crossing`, `spawn`, `despawn`, `crosswalk`), the power lines and their poles
+  have no type of records yet and stay text; a unit test lists them, and fails for any other kind without a type.
 - **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
   `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
   `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
@@ -2303,7 +2321,8 @@ word between two vertices of triangles but `endtri` is read as `end`, and named 
 vertices out of step, and the shape stays text (`pole2.inc`). A statement holding a word which begins a statement or ends one of another kind (`node`, `event`, `trainset`, `endtrainset`,
 `origin`, `endorigin`, `endscale`, `group`, `endgroup`, `firstinit`), past its head, misses its own end word: the game
 reads on through what follows (a sound to the next `endsound`, triangles and lines taking the words for numbers, a launcher to an
-`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A sound
+`endorigin`), and a record would hide those statements in its fields or a comment, so it stays text with that reason. A type takes
+only the words of these which are its own properties (`event` of a point of the train protection, `Type::innerWords`). A sound
 keeps a word between its file and `endsound` which may stand for a parameter (a number, `(pN)`) as text too. Triangles or lines without a vertex aren't a record: their statement
 would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
 wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 as records, as the

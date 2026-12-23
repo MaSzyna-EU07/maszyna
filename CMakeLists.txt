@@ -1209,6 +1209,8 @@ set(CORE_SOURCES
 # and the records of the tracks, the spans of the catenary and its power sources, with the reading of a track the loader shares
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
+# and the reading of a sweep, which the loader and the check of its records share
+"world/SweepReading.cpp"
 "world/RailProfileFile.cpp"
 # and the records of the entries of the catenary, compared by its reader of the suspensions, which the game shares
 "world/worldsourcecatenary.cpp"
