@@ -1544,13 +1544,15 @@ void add_bends(std::vector<heightmap::corridor_point> const &points, std::vector
 		auto const run{b.position - a.position};
 		auto const length{glm::length(run)};
 		bool straight{true};
-		for (auto i = anchor + 1; i < next && straight; ++i)
+		auto i{anchor + 1};
+		while (straight && i < next)
 		{
 			auto const t{length > 1e-9 ? glm::dot(points[i].position - a.position, run) / (length * length) : 0.0};
 			auto const offset{glm::length(points[i].position - (a.position + run * t))};
 			auto const formation{a.formation + (b.formation - a.formation) * t};
 			auto const width{a.half_width + (b.half_width - a.half_width) * t};
 			straight = offset <= tolerance && std::abs(points[i].formation - formation) <= tolerance && std::abs(points[i].half_width - width) <= tolerance;
+			++i;
 		}
 		if (false == straight)
 		{

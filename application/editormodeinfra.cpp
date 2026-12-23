@@ -788,9 +788,11 @@ std::optional<infra::binding> read_binding(std::string const &Text, scene::layer
 	std::optional<double> yaw;
 	if (false == found || false == object_points(binding, points, yaw))
 		return std::nullopt;
-	for (int i = 0; i < count && found; ++i)
+	int read{0};
+	while (found && read < count)
 	{
-		found = read_anchor(line, Context, Objects, tolerance, points, i, binding);
+		found = read_anchor(line, Context, Objects, tolerance, points, read, binding);
+		++read;
 	}
 	if (false == found || binding.anchors.size() != points.size())
 		return std::nullopt;
@@ -1554,8 +1556,12 @@ bool moved_away(infra::binding &binding, TTrack const &Track, std::vector<glm::d
 	auto away{false};
 	if (object_points(binding, points, yaw) && points.size() == binding.anchors.size())
 	{
-		for (std::size_t i = 0; i < points.size() && false == away; ++i)
+		std::size_t i{0};
+		while (false == away && i < points.size())
+		{
 			away = measured_away(binding, binding.anchors[i], Track, points[i], points.size() == 1);
+			++i;
+		}
 		if (false == away && binding.turns && yaw.has_value() && binding.anchors.front().at.track == &Track)
 			binding.yaw = turn_of(binding, *yaw);
 	}
@@ -2207,7 +2213,7 @@ void editor_mode::render_infra_bound()
 				render_infra_bound_row(along[row], unbind);
 		}
 		ImGui::EndChild();
-		if (unbind)
+		if (unbind.has_value())
 			infra_unbind({*unbind});
 		ImGui::TreePop();
 	}

@@ -393,10 +393,15 @@ void add_joined_inside(std::vector<TTrack *> &Parts, TTrack const &Part, glm::dv
 std::vector<TTrack *> slip_parts_of(std::vector<TTrack *> const &Switches, glm::dvec2 const &Crossing, double const Inside)
 {
 	auto parts{Switches};
-	for (std::size_t i = 0; i < parts.size(); ++i)
+	// the parts grow while they are gone through: those joined to the ones added are looked at too
+	std::size_t i{0};
+	while (i < parts.size())
+	{
 		for (auto const &path : parts[i]->m_paths)
 			for (auto const index : {segment_data::point::start, segment_data::point::end})
 				add_joined_inside(parts, *parts[i], path.points[index], Crossing, Inside);
+		++i;
+	}
 	return parts;
 }
 

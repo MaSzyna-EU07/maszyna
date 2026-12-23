@@ -364,16 +364,16 @@ loose_end const *meeting_end(std::vector<loose_end> const &those, loose_end cons
 
 loose_end const *meeting_end(loose_cells const &cells, std::pair<int, int> const &cell, loose_end const &a, std::set<std::tuple<TTrack const *, int, bool>> const &taken)
 {
-	loose_end const *match{nullptr};
-	for (int dx = -1; dx <= 1 && match == nullptr; ++dx)
-		for (int dz = -1; dz <= 1 && match == nullptr; ++dz)
+	for (int dx = -1; dx <= 1; ++dx)
+		for (int dz = -1; dz <= 1; ++dz)
 		{
 			auto const found{cells.find({cell.first + dx, cell.second + dz})};
 			if (found == cells.end())
 				continue;
-			match = meeting_end(found->second, a, taken);
+			if (auto const *match{meeting_end(found->second, a, taken)}; match != nullptr)
+				return match;
 		}
-	return match;
+	return nullptr;
 }
 
 // ends which meet in the plan facing each other, laid apart in height by hand, so the game doesn't join them; farther apart
@@ -2400,8 +2400,12 @@ void editor_mode::area_sketch::failed() const
 			std::array<ImVec2, 4> corners;
 			auto seen{true};
 			std::array<glm::dvec2, 4> const at{square.low, glm::dvec2{square.high.x, square.low.y}, square.high, glm::dvec2{square.low.x, square.high.y}};
-			for (int i = 0; i < 4 && seen; ++i)
+			std::size_t i{0};
+			while (seen && i < at.size())
+			{
 				seen = projection.project(mode.area_point(at[i]), corners[i]);
+				++i;
+			}
 			if (seen)
 				drawlist->AddQuadFilled(corners[0], corners[1], corners[2], corners[3], IM_COL32(240, 80, 70, 80));
 		}
@@ -4863,7 +4867,8 @@ std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const 
 		rho += residual[i] * direction[i];
 	}
 	auto const first_rho{std::max(rho, 1e-30)};
-	for (Iterations = 0; Iterations < 30000 && rho > 1e-14 * first_rho; ++Iterations)
+	Iterations = 0;
+	while (Iterations < 30000 && rho > 1e-14 * first_rho)
 	{
 		multiply(direction, product);
 		auto bottom{0.0};
@@ -4883,6 +4888,7 @@ std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const 
 		rho = next;
 		for (int i = 0; i < Unknowns; ++i)
 			direction[i] = residual[i] / diagonal[i] + beta * direction[i];
+		++Iterations;
 	}
 	return moves;
 }
@@ -5761,7 +5767,7 @@ void editor_mode::nmt_grade_share::curve_path(segment_data &path, std::optional<
 	else if (before)
 		last = 2.0 * chord - before->grade;
 	auto const least_bare = [&chord](double const Grade) { return Grade + std::clamp(chord - Grade, -kBare, kBare); };
-	if (blades)
+	if (blades.has_value())
 	{
 		// from the grade at the blades one bend reaches only so far by the far end
 		first = *blades;

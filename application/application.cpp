@@ -1606,7 +1606,8 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 	bool editwithoutscenery{false};
 	bool seedfromcommandline{false};
 	bool vehiclefromcommandline{false};
-	for (int i = 1; i < Argc; ++i)
+	int i{1};
+	while (i < Argc)
 	{
 
 		std::string token{Argv[i]};
@@ -1647,7 +1648,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			// too; an empty word gives none, as randomseed with nothing after it
 			if (i + 1 < Argc)
 			{
-				if (auto const seed{seed_given(Argv[++i])})
+				if (auto const seed{seed_given(Argv[++i])}; seed.has_value())
 				{
 					Global.random_seed = *seed;
 					Global.random_seed_given = true;
@@ -1729,6 +1730,7 @@ int eu07_application::init_settings(int Argc, char *Argv[])
 			simulation::test().conclude(simulation::test_result::error, std::format("unknown command line argument {}", token));
 			return -1;
 		}
+		++i;
 	}
 	if (editwithoutscenery && false == sceneryfromcommandline)
 		Global.SceneryFile.clear();

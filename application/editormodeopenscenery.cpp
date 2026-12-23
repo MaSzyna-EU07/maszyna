@@ -245,10 +245,14 @@ bool move_to_bin(std::vector<fs::path> const &Files, std::string &Error)
 	std::vector<std::pair<fs::path, fs::path>> moved;
 	for (auto const &file : Files)
 	{
-		auto const name{file.filename().string()};
+		auto const name{file.filename()};
 		auto target{trash / "files" / name};
-		for (int copy = 2; fs::exists(target, error); ++copy)
-			target = trash / "files" / std::format("{}.{}", name, copy);
+		int copy{2};
+		while (fs::exists(target, error))
+		{
+			target = trash / "files" / std::format("{}.{}", name.string(), copy);
+			++copy;
+		}
 		// the .trashinfo first, as the specification has it: it takes the name in the trash
 		auto const info{trash / "info" / (target.filename().string() + ".trashinfo")};
 		std::ofstream{info} << "[Trash Info]\nPath=" << trash_path(fs::absolute(file, error)) << "\nDeletionDate=" << stamp.data() << "\n";
