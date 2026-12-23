@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldload.h"
 #include "world/worldtiles.h"
 #include "utilities/workerpool.h"
+#include "simulation/keptmodels.h"
 
 #include <algorithm>
 #include <charconv>
@@ -41,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -175,6 +177,8 @@ struct stream_tile {
     std::vector<std::uint8_t> kinds;
     std::vector<TAnimModel *> made; // the instances let go of with the tile
     std::vector<TAnimModel *> kept; // the instances of the surroundings the statements made once made, which stay
+    // the named instances of the logic made with it (world_load::Streamed()), in simulation::Instances while they're made
+    std::vector<TAnimModel *> named;
     bool asked { false }; // its file is being read
     bool loaded { false }; // made, being made, or read to be made: what the camera asked for
     // a region of the logic, made with the scenery but for its statements that only show (world_load::Part::shows), which are made here:
@@ -393,7 +397,8 @@ void make_statement( surroundings_stream &Stream, stream_tile &Tile, world_load:
     }
     Tile.kinds[ Tile.counted ] = kind_each;
     Tile.made.insert( Tile.made.end(), made.models.begin(), made.models.end() );
-    Stream.madecount += made.models.size();
+    Tile.named.insert( Tile.named.end(), made.named.begin(), made.named.end() );
+    Stream.madecount += made.models.size() + made.named.size();
 }
 
 // makes the statements of the tile from where it stopped, till the time runs out (none: all of them). returns: whether all are made
@@ -449,11 +454,39 @@ void accept_read( surroundings_stream &Stream, std::size_t const Index, std::uni
     Stream.making.push_back( Index );
 }
 
-// takes the instances of the tile out of the scene, they're deleted some frames later, and lets go of what was read of it
+// whether a part of the instance is on the move: the animations keep its address till it stops
+bool moving( TAnimModel const &Instance ) {
+
+    return std::ranges::any_of( Instance.Animations(), []( auto const &Part ) { return Part->InMovement(); } );
+}
+
+// the named instances of the logic of the tile: their state kept by their names, out of the scene and of the table of the instances
+void drop_named( chunk_state &Chunks, stream_tile &Tile ) {
+
+    if( Tile.named.empty() ) { return; }
+    for( auto *instance : Tile.named ) {
+        kept_models::KeepModel( *instance );
+        if( GfxRenderer ) {
+            GfxRenderer->Forget_Node( instance );
+        }
+        Region->erase( instance );
+    }
+    std::unordered_set<TAnimModel const *> const named { Tile.named.begin(), Tile.named.end() };
+    for( auto *instance : Instances.take_out( [ &named ]( TAnimModel const *Instance ) { return named.contains( Instance ); } ) ) {
+        Chunks.retired.emplace_back( instance, retire_frames );
+    }
+    Chunks.stream.madecount -= Tile.named.size();
+    Tile.named.clear();
+}
+
+// takes the instances of the tile out of the scene, they're deleted some frames later, and lets go of what was read of it. a tile with a
+// named instance whose part is on the move stays till it stops
 void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
 
     auto &stream { Chunks.stream };
     auto &tile { stream.tiles[ Index ] };
+    if( std::ranges::any_of( tile.named, []( TAnimModel const *Instance ) { return moving( *Instance ); } ) ) { return; }
+    drop_named( Chunks, tile );
     tile.loaded = false;
     stream.loaded[ Index ] = false;
     if( false == tile.logic ) {
@@ -741,6 +774,7 @@ void clear_chunks() {
             }
             delete instance;
         }
+        // the named ones are deleted with the table of the instances
     }
     stream.tiles.clear();
     stream.middles.clear();

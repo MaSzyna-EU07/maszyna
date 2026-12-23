@@ -193,6 +193,8 @@ public:
     // in the scene was made (shapes, lines, 3d terrain, an instance of another kind)
     struct tile_made {
         std::vector<TAnimModel *> models;
+        // the named instances the streaming makes and lets go of (world_load::Streamed()): in the tables, as those of the scenery file
+        std::vector<TAnimModel *> named;
         bool stays { false };
     };
     // the statements made from now on note there what they make; nullptr: they don't any more

@@ -527,6 +527,24 @@ Census TakeCensus() {
 	return std::exchange(store.done, Census{});
 }
 
+namespace {
+
+std::vector<std::string> &streamedNames() {
+	static std::vector<std::string> names;
+	return names;
+}
+
+} // namespace
+
+void StreamNames(std::vector<std::string> Names) {
+	std::ranges::sort(Names);
+	streamedNames() = std::move(Names);
+}
+
+bool Streamed(std::string_view const Name) {
+	return std::ranges::binary_search(streamedNames(), Name, std::less<>{});
+}
+
 void Log(Census const &Done) {
 	std::size_t text{0};
 	for (auto const &[name, count] : Done.text)

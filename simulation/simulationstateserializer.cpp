@@ -1988,6 +1988,29 @@ state_serializer::logic_cache_settings( bool const Binaryterrain, bool const Ter
     return settings;
 }
 
+namespace {
+
+// with the streaming, the named model instances of the logic the index of the scenario marks as ones it may make later
+// (scenario_index::Name::streamed): their statements are left to it (world_load::Streamed()), and the events keep what they set of them
+// till they're made (kept_models::Expect()). none otherwise, nor with an index which doesn't mark them
+void stream_named_models( std::string const &Scenariofile ) {
+
+    std::vector<std::string> names;
+    scenario_index::Index index;
+    if( stream_surroundings()
+     && world_load::Enabled()
+     && scenario_index::Read( scenario_index::FileName( Global.asCurrentSceneryPath, Scenariofile ), index ).empty() ) {
+        for( auto const &name : index.names ) {
+            if( name.kind != scenario_index::NameKind::model || false == name.streamed ) { continue; }
+            kept_models::Expect( name.name );
+            names.push_back( name.name );
+        }
+    }
+    world_load::StreamNames( std::move( names ) );
+}
+
+} // namespace
+
 // the state of a scenery load: from the files, or with world.binary from the tape of the logic cache while it's current, recording
 // the tape anew when it isn't. not in the editor, which keeps track of the files of the nodes, nor for a Rainsted override
 std::shared_ptr<deserializer_state>
@@ -2008,6 +2031,7 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
         // open there), which the package has to have been made with (the state holds the parser)
         // with world.load.records the packages of the binary form are made from their records (make_packages()) rather than their text
         // the tiles of its surroundings are left to the streaming (simulation/scenerychunks.h), except in the editor
+        stream_named_models( Scenariofile );
         auto const records { [ packages = &state->recordpackages, streamed = stream_surroundings() ]( std::string const &Folder ) {
             if( false == world_load::Enabled() || false == world_load::PackageLoad::Takes( Folder ) ) {
                 return false;
@@ -2178,6 +2202,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     clear_chunks();
     // nor what the events set of the models of the old one the streaming made later
     kept_models::Clear();
+    world_load::StreamNames( {} );
 
     simulation::State.init_scripting_interface();
     // the weather section of the previous scenery doesn't carry over
@@ -4436,7 +4461,9 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
             m_statementmade.name = Instance->name();
         }
     }
-    if( m_tilemade != nullptr ) {
+    // a named instance of the logic the streaming makes: into the tables, with what the events set of it while it wasn't made
+    auto const streamednamed { m_tilemade != nullptr && false == Instance->name().empty() && world_load::Streamed( Instance->name() ) };
+    if( m_tilemade != nullptr && false == streamednamed ) {
         // a tile of the surroundings being made by the streaming: its instances go into the region alone, their names into no table, to be
         // let go of with it. an instance of another kind stays as one of the scenery file does
         if( true == tile_instance( *Instance ) ) {
@@ -4471,6 +4498,16 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, s
     // of instances it takes more time than everything else done for an instance put together
     if( true == Global.editor_session ) {
         scene::Hierarchy[ Instance->uuid.to_string() ] = Instance;
+    }
+    if( streamednamed ) {
+        kept_models::ApplyKeptModel( *Instance );
+        // smoke and platforms aren't let go of (plain_model())
+        if( true == plain_model( *Instance ) ) {
+            m_tilemade->named.push_back( Instance );
+        }
+        else {
+            m_tilemade->stays = true;
+        }
     }
     return true;
 }

@@ -262,6 +262,12 @@ void Count(std::uint32_t Tag, bool Loaded);
 Census TakeCensus();
 void Log(Census const &Done);
 
+// the names of the model instances of the logic the streaming makes only around the camera (scenario_index::Name::streamed): their
+// statements only show (Statement::Shows()), like those of the models nothing can name. the load of a scenario sets them, none when it
+// doesn't stream; on the main thread
+void StreamNames(std::vector<std::string> Names);
+bool Streamed(std::string_view Name);
+
 // the float the parser reads of the word written for the double (world_source_record::Word()): the float nearest to the double, but
 // where the double is right between two floats, the one the word reads as
 float FloatOf(double Value);

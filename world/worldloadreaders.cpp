@@ -99,7 +99,7 @@ public:
 	void Make(Context &Load) override {
 		Load.serializer.MakeModel(model, Load.scratchpad, [this]() { return Where().Text(); });
 	}
-	bool Shows() const override { return model.node.name.empty(); }
+	bool Shows() const override { return model.node.name.empty() || Streamed(model.node.name); }
 
 private:
 	simulation::state_serializer::model_record model;
