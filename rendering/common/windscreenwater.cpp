@@ -460,9 +460,8 @@ void windscreen_water::update(double const Seconds)
 		if (auto const state{(glass.baked ? 1 : 0) | (glass.snow ? 2 : 0) | (glass_kind(material) << 2) | (snowed ? 16 : 0)}; state != m_logged[slot])
 		{
 			m_logged[slot] = state;
-			WriteLog("windscreen water: glass " + std::to_string(slot + 1) + (glass.baked ? " baked" : " not baked yet (the mask of the wipers not loaded)") +
-			         (glass.snow ? ", built as a glass of the snow" : ", built as a glass of the water") + ", its material now " +
-			         std::to_string(glass_kind(material)) + " (0 none, 1 water, 2 snow)" + (snowed ? ", its snow simulated" : ""));
+			WriteLog(std::format("windscreen water: glass {}{}{}, its material now {} (0 none, 1 water, 2 snow){}", slot + 1, glass.baked ? " baked" : " not baked yet (the mask of the wipers not loaded)",
+			                     glass.snow ? ", built as a glass of the snow" : ", built as a glass of the water", glass_kind(material), snowed ? ", its snow simulated" : ""));
 		}
 		anysnow = anysnow || snowed;
 		auto const simulated{glass.baked && (false == glass.snow) && is_water_glass(material)};

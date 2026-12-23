@@ -16,6 +16,7 @@ http://mozilla.org/MPL/2.0/.
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <string_view>
 #include <unordered_set>
@@ -919,9 +920,8 @@ bool gfx::local_lights::cab_bounds(TModel3d *Cab, gfx::geometrybank_manager cons
 
 std::string gfx::local_lights::info() const
 {
-	return "local lights: " + std::to_string(m_lights.size()) + " (scenery " + std::to_string(m_scenerycount) + ", vehicles " + std::to_string(m_vehiclecount) + ", compartments " +
-	       std::to_string(m_compartmentcount) + ")" + (m_cablampon ? " + cab lights " + std::to_string(m_cablights.size()) : "") + ", placed " + std::to_string(m_placed) + ", over capacity " + std::to_string(m_dropped) +
-	       ", gather " + to_string(m_gathertime, 2) + " ms, moth swarms " + std::to_string(Moths.shown()) + "/" + std::to_string(Moths.count());
+	return std::format("local lights: {} (scenery {}, vehicles {}, compartments {}){}, placed {}, over capacity {}, gather {} ms, moth swarms {}/{}", m_lights.size(), m_scenerycount, m_vehiclecount,
+	                   m_compartmentcount, m_cablampon ? std::format(" + cab lights {}", m_cablights.size()) : std::string{}, m_placed, m_dropped, to_string(m_gathertime, 2), Moths.shown(), Moths.count());
 }
 
 void gfx::local_lights::draw_debug_ui() const
