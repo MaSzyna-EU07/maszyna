@@ -460,7 +460,7 @@ void editor_mode::selftest_log_drives()
 }
 
 // the blades and the drives, a switch dragged off a curved track
-editor_mode::selftest_result editor_mode::selftest_switch_blades(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_blades(std::string_view const command, std::istringstream &words)
 {
 	// each switch: the tips of its blades and its drive from the joint before them; drivetips moves the drives there first
 	if (command == "bladetips" || command == "drivetips")
@@ -506,7 +506,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_blades(std::string con
 }
 
 // the switch designer
-editor_mode::selftest_result editor_mode::selftest_switch_designer(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_designer(std::string_view const command, std::istringstream &words)
 {
 	if (command == "designer")
 	{
@@ -534,7 +534,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_designer(std::string c
 }
 
 // a template drawn by its points, the tool of the switches let go and its cursor
-editor_mode::selftest_result editor_mode::selftest_switch_drawn(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_drawn(std::string_view const command, std::istringstream &words)
 {
 	if (command == "designerpick")
 	{
@@ -575,7 +575,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_drawn(std::string cons
 }
 
 // the line being laid held under the cursor
-editor_mode::selftest_result editor_mode::selftest_switch_layhold(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_layhold(std::string_view const command, std::istringstream &words)
 {
 	if (command == "layhold")
 	{
@@ -693,7 +693,7 @@ editor_mode::selftest_result editor_mode::selftest_connection_plan(std::string_v
 }
 
 // connection, connectionplan, connectionhold <kind> <x> <z> <x> <z> <template> [template] [option value]...
-editor_mode::selftest_result editor_mode::selftest_connection(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_connection(std::string_view const command, std::istringstream &words)
 {
 	std::string kindword;
 	std::string label;
@@ -760,7 +760,7 @@ editor_mode::selftest_result editor_mode::selftest_connection(std::string const 
 }
 
 // what the switch tool places, the connections, the cone of a switch in a curve
-editor_mode::selftest_result editor_mode::selftest_switch_connections(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_connections(std::string_view const command, std::istringstream &words)
 {
 	if (command == "switchkind")
 	{
@@ -818,7 +818,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_connections(std::strin
 }
 
 // a walk along the tracks, the switches thrown by the key and their blades
-editor_mode::selftest_result editor_mode::selftest_switch_walk(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_walk(std::string_view const command, std::istringstream &words)
 {
 	// a walk along the tracks from the plain one nearest the point as an axle runs: along it (1) or against it (-1), on the path of a switch
 	// it's set to, or the one come onto from its end; each track, the path of a switch and the way, END where no track goes on
@@ -856,7 +856,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_walk(std::string const
 }
 
 // a switch thrown, the drive chosen for the switches and the ones standing
-editor_mode::selftest_result editor_mode::selftest_switch_throw(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_throw(std::string_view const command, std::istringstream &words)
 {
 	if (command == "throw")
 	{
@@ -914,7 +914,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_throw(std::string cons
 }
 
 // the drives with no switch, the drive of a switch turned over, put and replaced
-editor_mode::selftest_result editor_mode::selftest_switch_drives(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_drives(std::string_view const command, std::istringstream &words)
 {
 	if (command == "straydrives")
 	{
@@ -951,14 +951,14 @@ editor_mode::selftest_result editor_mode::selftest_switch_drives(std::string con
 		words >> name >> family;
 		auto *track{simulation::Paths.find(name)};
 		auto const done{track != nullptr && (command == "driveput" ? place_switch_drive(*track) : replace_switch_drive(*track, family, false))};
-		WriteLog("SELFTEST " + command + " " + name + ": " + (done ? "done " : "failed ") + m_switch.status);
+		WriteLog("SELFTEST " + std::string{command} + " " + name + ": " + (done ? "done " : "failed ") + m_switch.status);
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
 }
 
 // how a drive lies on the cant and the grade, a switch with no track
-editor_mode::selftest_result editor_mode::selftest_switch_free(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_free(std::string_view const command, std::istringstream &words)
 {
 	if (command == "drivetilt")
 	{
@@ -1099,7 +1099,7 @@ bool editor_mode::selftest_curve_place(TTrack *nearest, glm::dvec3 const &point,
 }
 
 // switchplace, switchcurve, slipplace <template> <x> <z> <direction> <side> [snap]
-editor_mode::selftest_result editor_mode::selftest_switch_place(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_place(std::string_view const command, std::istringstream &words)
 {
 	std::string label;
 	glm::dvec3 point{0.0};
@@ -1118,7 +1118,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_place(std::string cons
 	auto *nearest{nearest_plain_track(point, distance)};
 	if (tool.armed < 0 || nearest == nullptr)
 	{
-		WriteLog("SELFTEST " + command + ": no template " + label + " or no path");
+		WriteLog("SELFTEST " + std::string{command} + ": no template " + label + " or no path");
 		return selftest_result::handled;
 	}
 	tool.status.clear();
@@ -1139,12 +1139,12 @@ editor_mode::selftest_result editor_mode::selftest_switch_place(std::string cons
 		else
 			insert_switch(line, std::clamp(line.along(point), 0.0, line.length), direction, side);
 	}
-	WriteLog("SELFTEST " + command + ": " + tool.status + " " + m_straights.status);
+	WriteLog("SELFTEST " + std::string{command} + ": " + tool.status + " " + m_straights.status);
 	return selftest_result::handled;
 }
 
 // a switch dragged into what stands in its way, or put into a track
-editor_mode::selftest_result editor_mode::selftest_switch_placing(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_placing(std::string_view const command, std::istringstream &words)
 {
 	if (command == "switchproblem")
 	{
@@ -1325,7 +1325,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_replace(TTrack *track,
 }
 
 // a switch linked to another track, slid or replaced
-editor_mode::selftest_result editor_mode::selftest_switch_links(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_links(std::string_view const command, std::istringstream &words)
 {
 	if (command == "switchlink" || command == "branchlink")
 	{
@@ -1351,7 +1351,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_links(std::string cons
 		// a crossing is plain tracks
 		if (track == nullptr || (command == "switchslide" && (track->eType != tt_Switch || track->m_paths.size() < 2)))
 		{
-			WriteLog("SELFTEST " + command + ": no switch " + name);
+			WriteLog("SELFTEST " + std::string{command} + ": no switch " + name);
 			return selftest_result::handled;
 		}
 		if (command == "switchslide")
@@ -1362,7 +1362,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_links(std::string cons
 }
 
 // the pieces of the diverging paths and the tracks the switches join
-editor_mode::selftest_result editor_mode::selftest_switch_paths(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch_paths(std::string_view const command, std::istringstream &words)
 {
 	if (command == "switchpieces" || command == "switchbreak")
 	{
@@ -1390,7 +1390,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_paths(std::string cons
 }
 
 // the templates of the catalogue and the switches of the scenery
-editor_mode::selftest_result editor_mode::selftest_switch_catalogue(std::string const &command, std::istringstream & /*words*/)
+editor_mode::selftest_result editor_mode::selftest_switch_catalogue(std::string_view const command, std::istringstream & /*words*/)
 {
 	if (command == "switchtemplates")
 	{
@@ -1420,7 +1420,7 @@ editor_mode::selftest_result editor_mode::selftest_switch_catalogue(std::string 
 	return selftest_result::unhandled;
 }
 
-editor_mode::selftest_result editor_mode::selftest_switch(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_switch(std::string_view const command, std::istringstream &words)
 {
 	for (auto const group : {&editor_mode::selftest_switch_blades, &editor_mode::selftest_switch_designer, &editor_mode::selftest_switch_drawn, &editor_mode::selftest_switch_layhold, &editor_mode::selftest_switch_connections, &editor_mode::selftest_switch_walk, &editor_mode::selftest_switch_throw, &editor_mode::selftest_switch_drives, &editor_mode::selftest_switch_free, &editor_mode::selftest_switch_placing, &editor_mode::selftest_switch_links, &editor_mode::selftest_switch_paths, &editor_mode::selftest_switch_catalogue})
 		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)

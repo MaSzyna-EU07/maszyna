@@ -2928,7 +2928,7 @@ void editor_mode::selftest_trackfilter(std::istringstream &Words)
 	WriteLog(format("SELFTEST trackfilter: %zu of the selected tracks taken", tracks.size()));
 }
 
-editor_mode::selftest_result editor_mode::selftest_props(std::string const &Command, std::istringstream &Words)
+editor_mode::selftest_result editor_mode::selftest_props(std::string_view const Command, std::istringstream &Words)
 {
 	if (Command == "tracksel")
 	{

@@ -48,7 +48,7 @@ http://mozilla.org/MPL/2.0/.
 #include <sstream>
 #include "application/editormodeselftest.h"
 
-editor_mode::selftest_result editor_mode::selftest_track(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_track(std::string_view const command, std::istringstream &words)
 {
 	if (command == "probe")
 	{
@@ -292,7 +292,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		std::string errors;
 		for (auto const &error : m_route.result.errors)
 			errors += " " + error;
-		WriteLog(format("SELFTEST %s: valid %d, %zu elements, extension %.3f / %.3f", command.c_str(), m_route.result.valid ? 1 : 0, m_route.result.elements.size(), m_route.result.start_extension, m_route.result.end_extension) + errors);
+		WriteLog(format("SELFTEST %s: valid %d, %zu elements, extension %.3f / %.3f", std::string{command}.c_str(), m_route.result.valid ? 1 : 0, m_route.result.elements.size(), m_route.result.start_extension, m_route.result.end_extension) + errors);
 		return selftest_result::handled;
 	}
 	if (command == "routefit")
@@ -387,11 +387,11 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			track_press(intent);
 		}
 		auto const took{std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count()};
-		WriteLog(format("SELFTEST %s: %zu points, departure %.3f m, at most %.3f m, valid %d, %.0f ms", command.c_str(), m_route.trace.points.size(), m_route.trace.rms, m_route.trace.worst, m_route.result.valid ? 1 : 0, took));
+		WriteLog(format("SELFTEST %s: %zu points, departure %.3f m, at most %.3f m, valid %d, %.0f ms", std::string{command}.c_str(), m_route.trace.points.size(), m_route.trace.rms, m_route.trace.worst, m_route.result.valid ? 1 : 0, took));
 		for (std::size_t i = 0; i < m_route.design.vertices.size(); ++i)
 		{
 			auto const &v{m_route.design.vertices[i]};
-			auto text{format("SELFTEST %s vertex %zu: R %.0f L %.1f / %.1f compound %d share %.3f", command.c_str(), i, v.radius, v.transition_in, v.transition_out, v.compound ? 1 : 0, v.share)};
+			auto text{format("SELFTEST %s vertex %zu: R %.0f L %.1f / %.1f compound %d share %.3f", std::string{command}.c_str(), i, v.radius, v.transition_in, v.transition_out, v.compound ? 1 : 0, v.share)};
 			for (auto const &arc : v.arcs)
 				text += format(" [R %.0f L %.1f share %.3f]", arc.radius, arc.transition, arc.share);
 			WriteLog(text);
@@ -419,7 +419,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			route_apply();
 		else
 			route_take_stored(m_route.departed);
-		WriteLog("SELFTEST " + command + ": " + m_route.status + " " + m_route.error);
+		WriteLog("SELFTEST " + std::string{command} + ": " + m_route.status + " " + m_route.error);
 		return selftest_result::handled;
 	}
 	if (command == "digitizescenery")
@@ -633,7 +633,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 				at_high = sample.chainage;
 			}
 		}
-		WriteLog(format("SELFTEST %s: route %.1f m, %zu samples, track against the line %.3f at %.1f .. %+.3f at %.1f; points%s%s", command.c_str(), state.route.length, state.samples.size(), low, at_low, high, at_high, points.c_str(), issues.c_str()));
+		WriteLog(format("SELFTEST %s: route %.1f m, %zu samples, track against the line %.3f at %.1f .. %+.3f at %.1f; points%s%s", std::string{command}.c_str(), state.route.length, state.samples.size(), low, at_low, high, at_high, points.c_str(), issues.c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "vprofileapply")
@@ -717,14 +717,14 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 			}
 		if (chosen == nullptr || chosen->m_editorremoved)
 		{
-			WriteLog("SELFTEST " + command + ": no path " + name);
+			WriteLog("SELFTEST " + std::string{command} + ": no path " + name);
 			return selftest_result::handled;
 		}
 		m_node = chosen;
 		ui()->set_node(m_node);
 		auto const deleted{chosen->name()};
 		delete_selected_track();
-		WriteLog("SELFTEST " + command + ": " + deleted + " deleted");
+		WriteLog("SELFTEST " + std::string{command} + ": " + deleted + " deleted");
 		return selftest_result::handled;
 	}
 	if (command == "btfcheck")
@@ -966,7 +966,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		}
 		if (chosen == nullptr)
 		{
-			WriteLog("SELFTEST " + command + ": no path over " + kind);
+			WriteLog("SELFTEST " + std::string{command} + ": no path over " + kind);
 			return selftest_result::handled;
 		}
 		if (command == "splitkind")

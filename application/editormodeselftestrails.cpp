@@ -1435,7 +1435,7 @@ void editor_mode::selftest_frogkey(std::istringstream &words)
 	}
 }
 
-editor_mode::selftest_result editor_mode::selftest_rails(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_rails(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "blade")

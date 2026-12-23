@@ -315,7 +315,7 @@ void editor_mode::selftest_lineside(std::istringstream &words)
 		m_parallel.tab().expand = true;
 }
 
-editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_sweep(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "sweep")
@@ -345,7 +345,7 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	}
 	if (command == "bendretrack" ||command == "bendend" || command == "bendslide")
 	{
-		WriteLog("SELFTEST " + command + ": " + bend_selftest(command, words));
+		WriteLog("SELFTEST " + std::string{command} + ": " + bend_selftest(std::string{command}, words));
 		return handled;
 	}
 	if (command == "bendprobe")

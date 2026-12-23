@@ -564,7 +564,7 @@ void editor_mode::selftest_signal_run(std::string const &command, selftest_value
 		selftest_signal_probes(values);
 }
 
-editor_mode::selftest_result editor_mode::selftest_signal(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_signal(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "signaltemplates")
@@ -585,7 +585,7 @@ editor_mode::selftest_result editor_mode::selftest_signal(std::string const &com
 		show_track_tab(track_tab::signals);
 		signal_scan();
 		signal_refresh(true);
-		selftest_signal_run(command, values);
+		selftest_signal_run(std::string{command}, values);
 		return handled;
 	}
 	return unhandled;
