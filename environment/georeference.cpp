@@ -97,7 +97,8 @@ std::optional<glm::dvec2> origin_of_files()
 {
 	std::vector files{Global.SceneryFile};
 	std::string line;
-	for (std::size_t index = 0; index < files.size(); ++index)
+	std::size_t index{0};
+	while (index < files.size())
 	{
 		auto const stream{georeference::SceneryStream(files[index])};
 		int count{0};
@@ -112,6 +113,7 @@ std::optional<glm::dvec2> origin_of_files()
 			if (auto const name{included_name(line)})
 				files.emplace_back(*name);
 		}
+		++index;
 	}
 	return std::nullopt;
 }

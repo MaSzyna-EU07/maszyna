@@ -367,9 +367,10 @@ void editor_track::isolated(TTrack &Track, std::vector<std::string> const &Names
 	{
 		if (name.empty())
 			continue;
-		bool known{false};
-		for (auto *existing{TIsolated::Root()}; existing != nullptr && false == known; existing = existing->Next())
-			known = (existing->asName == name);
+		auto *existing{TIsolated::Root()};
+		while (existing != nullptr && existing->asName != name)
+			existing = existing->Next();
+		bool const known{existing != nullptr};
 		auto *isolated{TIsolated::Find(name)};
 		if (false == known)
 			isolated->AssignEvents();
@@ -2226,8 +2227,10 @@ std::vector<editor_track::line_vertex> editor_track::recognize_line(chain const 
 		auto start{first};
 		double turned{0.0};
 		double part{1.0};
-		for (auto k = first; k + 1 < i && part < parts; ++k)
+		for (auto k = first; k + 1 < i; ++k)
 		{
+			if (part >= parts)
+				break;
 			turned += std::abs(turns[k]);
 			if (turned >= total * part / parts)
 			{
@@ -2404,21 +2407,23 @@ bool editor_track::find_route(TTrack *From, TTrack *To, route &Route, std::strin
 			parents.push_back(-1);
 		}
 	int goal{-1};
-	for (std::size_t index = 0; index < nodes.size() && goal < 0 && nodes.size() < 200000; ++index)
+	std::size_t walked{0};
+	while (walked < nodes.size() && goal < 0 && nodes.size() < 200000)
 	{
-		for (auto const &next : route_next(nodes[index]))
+		for (auto const &next : route_next(nodes[walked]))
 		{
 			if (std::get<0>(next) == From || visited.contains(next))
 				continue;
 			visited.try_emplace(next, static_cast<int>(nodes.size()));
 			nodes.push_back(next);
-			parents.push_back(static_cast<int>(index));
+			parents.push_back(static_cast<int>(walked));
 			if (std::get<0>(next) == To)
 			{
 				goal = static_cast<int>(nodes.size()) - 1;
 				break;
 			}
 		}
+		++walked;
 	}
 	if (goal < 0)
 	{
@@ -4033,21 +4038,23 @@ std::string editor_track::switch_template::title() const
 	std::vector<std::string> all;
 	for (std::string word; words >> word;)
 		all.push_back(word);
-	for (std::size_t i = 0; i < all.size(); ++i)
+	auto const number = [](std::string const &Word) {
+		char *end{nullptr};
+		std::strtod(Word.c_str(), &end);
+		return end != Word.c_str() && *end == '\0';
+	};
+	std::size_t i{0};
+	while (i < all.size())
 	{
 		if (all[i].front() == '(')
 			break;
-		auto const number = [](std::string const &Word) {
-			char *end{nullptr};
-			std::strtod(Word.c_str(), &end);
-			return end != Word.c_str() && *end == '\0';
-		};
 		if ((all[i] == "a" || all[i] == "b") && i + 1 < all.size() && number(all[i + 1]))
 		{
-			++i;
+			i += 2;
 			continue;
 		}
 		kept.push_back(all[i]);
+		++i;
 	}
 	std::string result;
 	for (auto const &word : kept)

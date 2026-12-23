@@ -934,12 +934,11 @@ void ui::obstacle_remove_window::render_content()
 		m_relay.post(user_command::deletemodel, 0.0, 0.0, GLFW_PRESS, 0, glm::vec3(), &m_obstacle->model_name);
 
 		auto &entries = map::Objects.entries;
-		for (auto it = entries.rbegin(); it != entries.rend(); it++) {
-			if (*it == m_obstacle) {
-				entries.erase(std::next(it).base());
-				break;
-			}
-		}
+		auto it = entries.rbegin();
+		while (it != entries.rend() && *it != m_obstacle)
+			++it;
+		if (it != entries.rend())
+			entries.erase(std::next(it).base());
 
 		map::Objects.poi_dirty = true;
 

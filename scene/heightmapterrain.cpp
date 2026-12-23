@@ -1964,11 +1964,12 @@ bool isEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> co
 // clips the first ear off the ring into the result; false when there is none
 bool clipEar(std::vector<glm::dvec2> const &Outline, std::vector<std::uint32_t> &Ring, std::vector<std::uint32_t> &Result)
 {
-	for (std::size_t i = 0; i < Ring.size(); ++i)
+	auto const count{Ring.size()};
+	for (std::size_t i = 0; i < count; ++i)
 	{
-		auto const prev{Ring[(i + Ring.size() - 1) % Ring.size()]};
+		auto const prev{Ring[(i + count - 1) % count]};
 		auto const curr{Ring[i]};
-		auto const next{Ring[(i + 1) % Ring.size()]};
+		auto const next{Ring[(i + 1) % count]};
 		if (cross(Outline[prev], Outline[curr], Outline[next]) <= 1e-12)
 			continue; // reflex or degenerate corner
 		if (false == isEar(Outline, Ring, prev, curr, next))

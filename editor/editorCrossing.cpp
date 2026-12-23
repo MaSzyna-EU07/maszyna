@@ -165,8 +165,10 @@ std::vector<std::vector<glm::dvec2>> inside_of(std::vector<glm::dvec2> const &Po
 		area += Outline[i].x * Outline[(i + 1) % Outline.size()].y - Outline[(i + 1) % Outline.size()].x * Outline[i].y;
 	auto const keep{area >= 0.0 ? 1.0 : -1.0};
 	auto rest{Polygon};
-	for (std::size_t i = 0; i < Outline.size() && rest.size() >= 3; ++i)
+	for (std::size_t i = 0; i < Outline.size(); ++i)
 	{
+		if (rest.size() < 3)
+			break;
 		auto const &a{Outline[i]};
 		auto const &b{Outline[(i + 1) % Outline.size()]};
 		std::vector<glm::dvec2> next;
@@ -1471,8 +1473,10 @@ std::vector<flat_polygon> outside_of(flat_polygon const &Polygon, flat_polygon c
 	std::vector<flat_polygon> pieces;
 	auto const turn{area_of(Hole) >= 0.0 ? 1.0 : -1.0}; // the inside of the hole is to the left of its edges when it's counter-clockwise
 	auto rest{Polygon};
-	for (std::size_t i = 0; i < Hole.size() && rest.size() >= 3; ++i)
+	for (std::size_t i = 0; i < Hole.size(); ++i)
 	{
+		if (rest.size() < 3)
+			break;
 		auto const &a{Hole[i]};
 		auto const &b{Hole[(i + 1) % Hole.size()]};
 		if (glm::distance(a, b) < 1e-9)

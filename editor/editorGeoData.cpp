@@ -632,8 +632,10 @@ struct Header
 bool readParts(Reader &From, Feature &Out)
 {
 	auto const parts{From.u32()};
-	for (std::uint32_t i{0}; i < parts && From.good(); ++i)
+	for (std::uint32_t i{0}; i < parts; ++i)
 	{
+		if (false == From.good())
+			break;
 		auto const points{From.u32()};
 		if (points > From.left() / 16)
 			return false;
@@ -661,8 +663,10 @@ bool readRecord(Reader &From, Header const &Of, Record &Out)
 	Out.id = From.u32();
 	Out.kind = From.u32();
 	auto const details{From.u16()};
-	for (std::uint16_t i{0}; i < details && From.good(); ++i)
+	for (std::uint16_t i{0}; i < details; ++i)
 	{
+		if (false == From.good())
+			break;
 		auto const name{From.u16()};
 		auto value{From.text()};
 		if (name >= Of.details.size())
@@ -683,17 +687,25 @@ bool readHeaderBody(Reader &From, Header &Out)
 	Out.shape = static_cast<Shape>(shape);
 	Out.features = From.u32();
 	auto const kinds{From.u32()};
-	for (std::uint32_t i{0}; i < kinds && From.good(); ++i)
+	for (std::uint32_t i{0}; i < kinds; ++i)
 	{
+		if (false == From.good())
+			break;
 		auto name{From.text()};
 		Out.kinds.emplace_back(std::move(name), From.u32());
 	}
 	auto const details{From.u32()};
-	for (std::uint32_t i{0}; i < details && From.good(); ++i)
-		Out.details.push_back(From.text());
-	auto const tiles{From.u32()};
-	for (std::uint32_t i{0}; i < tiles && From.good(); ++i)
+	for (std::uint32_t i{0}; i < details; ++i)
 	{
+		if (false == From.good())
+			break;
+		Out.details.push_back(From.text());
+	}
+	auto const tiles{From.u32()};
+	for (std::uint32_t i{0}; i < tiles; ++i)
+	{
+		if (false == From.good())
+			break;
 		TileEntry tile;
 		tile.key.first = From.i32();
 		tile.key.second = From.i32();
@@ -1115,8 +1127,10 @@ bool ReadZip(std::span<std::uint8_t const> const Zip, std::function<bool(std::st
 		return false;
 	}
 	auto good{true};
-	for (std::uint16_t i{0}; i < count && good; ++i)
+	for (std::uint16_t i{0}; i < count; ++i)
 	{
+		if (false == good)
+			break;
 		ZipEntry entry;
 		good = entryAt(Zip, at, entry);
 		if (false == good)

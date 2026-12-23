@@ -199,15 +199,12 @@ double falloff(double const Distance, double const Radius)
 
 void erase_shape(std::vector<scene::shape_node> &Shapes, gfx::geometry_handle const &Geometry)
 {
-	for (auto it = Shapes.begin(); it != Shapes.end(); ++it)
-	{
-		auto const &geometry{it->data().geometry};
-		if (geometry.bank == Geometry.bank && geometry.chunk == Geometry.chunk)
-		{
-			Shapes.erase(it);
-			return;
-		}
-	}
+	auto const found{std::ranges::find_if(Shapes, [&Geometry](scene::shape_node const &Shape) {
+		auto const &geometry{Shape.data().geometry};
+		return geometry.bank == Geometry.bank && geometry.chunk == Geometry.chunk;
+	})};
+	if (found != Shapes.end())
+		Shapes.erase(found);
 }
 
 // the material of a patch: its own, else the first of the palette, else grass
@@ -3002,8 +2999,12 @@ std::vector<glm::dvec2> clip_to_triangle(std::vector<glm::dvec2> const &Outline,
 {
 	std::vector<glm::dvec2> polygon{Outline};
 	std::array const corners{A, B, C};
-	for (int side = 0; side < 3 && polygon.size() >= 3; ++side)
+	for (int side = 0; side < 3; ++side)
+	{
+		if (polygon.size() < 3)
+			break;
 		polygon = clip_to_side(polygon, corners[side], corners[(side + 1) % 3]);
+	}
 	std::vector<glm::dvec2> clean;
 	for (auto const &point : polygon)
 		if (clean.empty() || glm::distance(clean.back(), point) > 1e-3)

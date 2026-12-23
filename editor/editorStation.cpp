@@ -2399,18 +2399,18 @@ std::vector<lengths> track_lengths(layout const &Layout, std::vector<numbered> c
 		for (auto const &[from, to] : crossings_of(points, distances, roads))
 		{
 			auto const middle{(from + to) * 0.5};
-			for (std::size_t index = 0; index + 1 < bounds.size(); ++index)
-				if (middle > bounds[index].second.joint && middle < bounds[index + 1].first.joint)
-				{
-					bound before;
-					before.crossing = true;
-					before.joint = from;
-					bound after;
-					after.crossing = true;
-					after.joint = to;
-					bounds.emplace(bounds.begin() + index + 1, before, after);
-					break;
-				}
+			std::size_t index{0};
+			while (index + 1 < bounds.size() && false == (middle > bounds[index].second.joint && middle < bounds[index + 1].first.joint))
+				++index;
+			if (index + 1 >= bounds.size())
+				continue;
+			bound before;
+			before.crossing = true;
+			before.joint = from;
+			bound after;
+			after.crossing = true;
+			after.joint = to;
+			bounds.emplace(bounds.begin() + index + 1, before, after);
 		}
 		lengths entry;
 		entry.number = track.number;

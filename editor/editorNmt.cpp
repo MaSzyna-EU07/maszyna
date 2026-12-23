@@ -233,8 +233,9 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	}
 	// the zeros made holes for the other sources, remembered to be put back where none of them has a height, and never let
 	// below 0 (the world model has the sea bottom: a lagoon at sea level would sink)
-	std::vector<char> zero(filled->heights.size(), 0);
-	for (std::size_t i = 0; i < filled->heights.size(); ++i)
+	auto const count{filled->heights.size()};
+	std::vector<char> zero(count, 0);
+	for (std::size_t i = 0; i < count; ++i)
 		if (filled->heights[i] == 0.f)
 		{
 			zero[i] = 1;
@@ -244,7 +245,8 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	std::string error;
 	if (false == editor_foreign::terrain(client, filled->east, filled->north, filled->pixel, filled->width, filled->height, filled->heights, no_data, error, Stop))
 		WriteLog("Editor: NMT square at " + std::to_string(East) + "," + std::to_string(North) + ", the other sources: " + error, logtype::generic);
-	for (std::size_t i = 0; i < filled->heights.size(); ++i)
+	auto const filledCount{filled->heights.size()};
+	for (std::size_t i = 0; i < filledCount; ++i)
 		if (zero[i])
 			filled->heights[i] = valid(filled->heights[i]) ? std::max(filled->heights[i], 0.f) : 0.f;
 	if (std::ranges::none_of(filled->heights, valid))

@@ -358,7 +358,10 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 		own.insert(entry.track);
 	std::unordered_set<TTrack const *> tried;
 	auto const step{static_cast<std::size_t>(500.0 / kStep)};
-	for (std::size_t k = 0; k * step < Samples.size() && tried.size() < 4; ++k)
+	for (std::size_t k = 0; k * step < Samples.size(); ++k)
+	{
+		if (tried.size() >= 4)
+			break;
 		for (auto const way : {1, -1})
 		{
 			if (k == 0 && way < 0)
@@ -369,6 +372,7 @@ pairing pair_up(std::vector<editor_track::route_sample> const &Samples, editor_t
 			if (auto result{pairAt(Samples[static_cast<std::size_t>(index)], Samples, own, tried, Vias)})
 				return std::move(*result);
 		}
+	}
 	pairing none;
 	none.match.assign(Samples.size(), -1);
 	none.across.assign(Samples.size(), 0.0);
