@@ -405,7 +405,11 @@ class maker
 	{
 		if (open_kind(k))
 		{
-			auto const beside{k == kind::deck_girders ? 0.55 : k == kind::through_girders ? 0.95 : 1.15};
+			double beside{1.15};
+			if (k == kind::deck_girders)
+				beside = 0.55;
+			else if (k == kind::through_girders)
+				beside = 0.95;
 			reach = {0.0, 0.0};
 			for (auto const &one : decks)
 			{
@@ -588,7 +592,7 @@ class maker
 			}
 			return soffit - arch_rise();
 		}
-		auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0};
+		auto const haunch{haunch_size()};
 		for (int i = 0; i < spans; ++i)
 		{
 			auto const a{span_start(i)};
@@ -598,6 +602,14 @@ class maker
 			return soffit - std::max(0.0, haunch - edge);
 		}
 		return soffit - haunch;
+	}
+
+	// m of the haunches beside the walls: of a frame, of a box, none of the others
+	double haunch_size() const
+	{
+		if (k == kind::frame)
+			return 0.6;
+		return k == kind::box ? 0.25 : 0.0;
 	}
 
 	double arch_rise() const
@@ -665,7 +677,9 @@ class maker
 		case kind::truss:
 			return seat();
 		default:
-			return Outer ? opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3) : soffit - (k == kind::frame ? 0.6 : 0.0);
+			if (Outer)
+				return opening_at(X < 0.0 ? -half + 1e-3 : half - 1e-3);
+			return soffit - (k == kind::frame ? 0.6 : 0.0);
 		}
 	}
 
@@ -765,7 +779,7 @@ class maker
 		{
 			auto const a{span_start(i)};
 			std::vector<double> xs{a};
-			if (auto const haunch{k == kind::frame ? 0.6 : k == kind::box ? 0.25 : 0.0}; haunch > 0.0)
+			if (auto const haunch{haunch_size()}; haunch > 0.0)
 				xs.insert(xs.end(), {a + haunch, a + clear - haunch});
 			else
 				for (int j = 1; j < parts; ++j)

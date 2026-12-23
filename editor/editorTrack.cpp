@@ -164,15 +164,20 @@ bool adjoining_direction(TTrack const *Neighbour, glm::dvec3 const &Joint, bool 
 				continue;
 			// measured on the piece at the end where the path has them: the path only approximates them, its curvature off at its ends,
 			// R 300.9 at the end of the diverging track of a switch of R 300
-			auto const &end{path.pieces.empty() ? path : atend ? path.pieces.back() : path.pieces.front()};
-			auto const tangent{glm::normalize(path_tangent(end, atend))};
+			auto const *end{&path};
+			if (false == path.pieces.empty())
+				end = atend ? &path.pieces.back() : &path.pieces.front();
+			auto const tangent{glm::normalize(path_tangent(*end, atend))};
 			auto const along{Leaving != atend};
 			Direction = along ? tangent : -tangent;
-			Radius = path_radius(end, atend ? 1.0 : 0.0);
+			Radius = path_radius(*end, atend ? 1.0 : 0.0);
 			// the side it turns to as the chain runs, the path gone against its points turning the other way
 			Turn = 0;
 			if (Radius > 0.0)
-				Turn = (bezier{end}.plan_curvature(atend ? 1.0 : 0.0) > 0.0) == along ? 1 : -1;
+			{
+				auto const curvature{bezier{*end}.plan_curvature(atend ? 1.0 : 0.0)};
+				Turn = (curvature > 0.0) == along ? 1 : -1;
+			}
 			return true;
 		}
 	}
@@ -212,6 +217,14 @@ std::pair<double, double> element_curvatures(alignment::element const &Element)
 {
 	auto const [start, end]{alignment::end_curvatures(Element)};
 	return {std::abs(start), std::abs(end)};
+}
+
+// 1 for a turn to the one side, -1 to the other, 0 for none
+int turn_sign(double const Turn)
+{
+	if (Turn > 1e-9)
+		return 1;
+	return Turn < -1e-9 ? -1 : 0;
 }
 
 // the pieces of a curve along the run of its paths: of the elements of the stored design a path lies along, of the path itself where
@@ -802,7 +815,8 @@ glm::dvec2 editor_track::end_direction(segment_data const &Path, point_kind cons
 	bool const start{Kind == point_kind::start};
 	auto const &point{Path.points[start ? segment_data::point::start : segment_data::point::end]};
 	auto const &control{Path.points[start ? segment_data::point::control1 : segment_data::point::control2]};
-	auto const direction{plan_of(control != glm::dvec3{} ? control : Path.points[start ? segment_data::point::end : segment_data::point::start] - point)};
+	auto const &opposite{Path.points[start ? segment_data::point::end : segment_data::point::start]};
+	auto const direction{plan_of(control != glm::dvec3{} ? control : opposite - point)};
 	return glm::length(direction) > 1e-9 ? glm::normalize(direction) : glm::dvec2{0.0, 1.0};
 }
 
@@ -1402,11 +1416,9 @@ void editor_track::update_transition(TTrack &Track)
 	auto const *next{Track.trNext};
 	if (next == nullptr || Track.iNextDirection != 0)
 		return;
-	if (Track.m_visible && next->m_visible && Track.eType == tt_Normal && next->eType == tt_Normal)
-	{
-		if (Track.fTrackWidth != next->fTrackWidth || Track.fTexHeight1 != next->fTexHeight1 || Track.fTexWidth != next->fTexWidth || Track.fTexSlope != next->fTexSlope)
-			Track.iTrapezoid |= 2;
-	}
+	if (Track.m_visible && next->m_visible && Track.eType == tt_Normal && next->eType == tt_Normal &&
+	    (Track.fTrackWidth != next->fTrackWidth || Track.fTexHeight1 != next->fTexHeight1 || Track.fTexWidth != next->fTexWidth || Track.fTexSlope != next->fTexSlope))
+		Track.iTrapezoid |= 2;
 }
 
 void editor_track::bind_switch_path(TTrack &Switch, int const Path)
@@ -1966,7 +1978,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 	for (auto const turn : turns)
 	{
 		Curve.turn += turn;
-		int const current{turn > 1e-9 ? 1 : turn < -1e-9 ? -1 : 0};
+		int const current{turn_sign(turn)};
 		if (current != 0 && sign != 0 && current != sign)
 			++Curve.reversals;
 		if (current != 0)
@@ -2212,7 +2224,7 @@ std::vector<editor_track::line_vertex> editor_track::recognize_line(chain const 
 		int sign{0};
 		while (i < count && false == straight[i])
 		{
-			int const current{turns[i] > 1e-9 ? 1 : turns[i] < -1e-9 ? -1 : 0};
+			int const current{turn_sign(turns[i])};
 			// a reverse curve: the next one starts here
 			if (current != 0 && sign != 0 && current != sign)
 				break;
@@ -3433,7 +3445,9 @@ void write_ending(std::ostream &Text, TTrack const &Style, bool const Switch)
 
 material_handle ballast_of(TTrack const &Style)
 {
-	return Style.eType == tt_Switch ? (Style.SwitchExtension ? Style.SwitchExtension->m_material3 : null_handle) : Style.m_material2;
+	if (Style.eType != tt_Switch)
+		return Style.m_material2;
+	return Style.SwitchExtension ? Style.SwitchExtension->m_material3 : null_handle;
 }
 
 } // namespace
@@ -3780,7 +3794,12 @@ TTrack *editor_track::create_path(TTrack const &Style, segment_data const &Path,
 	auto const category{Style.iCategoryFlag & 15};
 	std::ostringstream text;
 	text.precision(std::numeric_limits<double>::digits10);
-	write_header(text, category == 2 ? "road" : category == 4 ? "river" : "normal", glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end]), Style.fSoundDistance, Style, ballast_of(Style));
+	char const *kind{"normal"};
+	if (category == 2)
+		kind = "road";
+	else if (category == 4)
+		kind = "river";
+	write_header(text, kind, glm::distance(Path.points[segment_data::point::start], Path.points[segment_data::point::end]), Style.fSoundDistance, Style, ballast_of(Style));
 	write_points(text, Path);
 	if (auto const speed{velocity(Style)}; speed > 0.0)
 		text << "velocity " << speed << ' ';
@@ -3949,7 +3968,11 @@ TTrack *editor_track::load_text(std::string const &Text, TTrack const *Template,
 	cParser parser(Text, cParser::buffer_TEXT);
 	scene::node_data data;
 	data.type = "track";
-	auto const base{false == Name.empty() ? Name : Template == nullptr || Template->name().empty() || Template->name() == "none" ? std::string{"editor_track"} : Template->name()};
+	std::string base{"editor_track"};
+	if (false == Name.empty())
+		base = Name;
+	else if (Template != nullptr && false == Template->name().empty() && Template->name() != "none")
+		base = Template->name();
 	data.name = Name;
 	data.layer = Template != nullptr ? Template->layer() : scene::Layers.active();
 	for (int i = 1; data.name.empty() || simulation::Paths.find(data.name) != nullptr; ++i)

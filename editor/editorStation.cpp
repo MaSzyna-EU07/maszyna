@@ -1450,7 +1450,9 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	for (auto *side : {&right, &left})
 	{
 		std::ranges::sort(*side, [&](auto const &A, auto const &B) { return std::abs(A.second) < std::abs(B.second); });
-		auto number{side == &right ? 3 : other.empty() ? 2 : 4};
+		auto number{3};
+		if (side == &left)
+			number = other.empty() ? 2 : 4;
 		for (auto &[members, offset] : *side)
 		{
 			tracks.emplace_back(std::move(members), number);
@@ -1773,7 +1775,9 @@ std::vector<signal> signals(layout const &Layout, std::vector<numbered> const &T
 			if (exit)
 			{
 				placed.kind = signal::role::exit;
-				placed.name = std::string(1, start ? (odd ? odd_start : even_start) : (odd ? odd_end : even_end)) + upper;
+				auto const startLetter{odd ? odd_start : even_start};
+				auto const endLetter{odd ? odd_end : even_end};
+				placed.name = std::string(1, start ? startLetter : endLetter) + upper;
 				result.push_back(std::move(placed));
 			}
 			else

@@ -3171,7 +3171,11 @@ void terrain_streamer::build_water_body(heightmap::water_body const &Body)
 		return;
 	auto const material{GfxRenderer->Fetch_Material(Body.material.empty() ? m_manifest.water_material : Body.material)};
 	auto const *materialdata{GfxRenderer->Material(material)};
-	auto const repeat{Body.size > 0.f ? static_cast<double>(Body.size) : (materialdata != nullptr && materialdata->GetSize().x > 0.f) ? static_cast<double>(materialdata->GetSize().x) : 8.0};
+	double repeat{8.0};
+	if (Body.size > 0.f)
+		repeat = static_cast<double>(Body.size);
+	else if (materialdata != nullptr && materialdata->GetSize().x > 0.f)
+		repeat = static_cast<double>(materialdata->GetSize().x);
 	glm::dvec3 const centre{centroid.x, Body.level, centroid.y};
 	auto const piece{piece_at(centre)};
 	auto const placed{piece.point(centre)};

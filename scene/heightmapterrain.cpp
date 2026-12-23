@@ -424,7 +424,9 @@ std::shared_ptr<chunk_data> chunk_data::resampled(float const Spacing, int const
 				std::size_t heaviest{0};
 				for (std::size_t slot = 0; slot < count; ++slot)
 				{
-					auto const weight{total > 0.0 ? static_cast<int>(values[slot] * 255.0 / total) : (slot == 0 ? 255 : 0)};
+					auto weight{slot == 0 ? 255 : 0};
+					if (total > 0.0)
+						weight = static_cast<int>(values[slot] * 255.0 / total);
 					chunk->weights[slot * newside * newside + iz * newside + ix] = static_cast<std::uint8_t>(weight);
 					sum += weight;
 					if (values[slot] > values[heaviest])

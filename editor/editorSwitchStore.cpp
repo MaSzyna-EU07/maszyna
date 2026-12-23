@@ -501,8 +501,12 @@ void classify(record &Entry, TTrack const &Switch)
 	auto const &diverging{Switch.m_paths[1]};
 	Entry.hand = geometry::cross(Entry.direction, geometry::plan_of(diverging.points[segment_data::point::end] - Entry.start)) > 0.0 ? 'R' : 'L';
 	Entry.main_radius = main_radius_of(Switch);
-	if (Entry.type == "Rz" || Entry.type == "Rlj" || Entry.type == "Rld")
-		Entry.type = Entry.main_radius == 0.0 ? "Rz" : (Entry.main_radius > 0.0) == (Entry.hand == 'R') ? "Rlj" : "Rld";
+	if (Entry.type != "Rz" && Entry.type != "Rlj" && Entry.type != "Rld")
+		return;
+	if (Entry.main_radius == 0.0)
+		Entry.type = "Rz";
+	else
+		Entry.type = (Entry.main_radius > 0.0) == (Entry.hand == 'R') ? "Rlj" : "Rld";
 }
 
 } // namespace switch_store
