@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 
 // the joints of a hand, in the order openxr gives them (XrHandJointEXT)
@@ -36,6 +37,11 @@ constexpr finger_bends fingerRadii{0.0105f, 0.0095f, 0.0095f, 0.009f, 0.008f};
 // a hand which holds a controller, in the axes of its grip (x out of the back of a right hand, -z from the little finger to the
 // thumb, -y along the open fingers)
 hand_joints PoseHand(bool Left, finger_bends const &Bends);
+// where the grip of a controller would be in a hand seen by the headset, in the axes PoseHand() has it in. nothing for joints which don't
+// make a hand: at one place, in one line, or not numbers
+std::optional<glm::mat4> GripPose(bool Left, hand_joints const &Joints);
+// the pose a finger points with, along -z, from its Knuckle to its Tip. Grip: that of the hand. nothing when the two are at one place
+std::optional<glm::mat4> PointerPose(glm::vec3 const &Knuckle, glm::vec3 const &Tip, glm::mat4 const &Grip);
 // how far the fingers of a hand seen by the headset are closed around something, from 0 to 1
 float HandClosed(hand_joints const &Joints);
 // how the fingers lie around a thing the hand holds: each closes till it touches it. ToThing: from the axes of the grip to the frame of

@@ -36,6 +36,9 @@ public:
     // the picture of the left eye as the window of the proportions Aspect shows it, once a frame (gfx::vr_window::View())
     virtual glm::mat3 WindowView(float Aspect) = 0;
     virtual void begin_frame() = 0;
+    // the headset shows the pictures of the eyes: from the start of its session till it ends or the headset is lost. the game goes on in
+    // the window otherwise, with the view of the window
+    virtual bool Running() const = 0;
     // the opengl renderer: the headset takes the images of the context current now, false when it can't; then the picture of an eye
     // in Framebuffer, of the target size
     virtual bool StartOpenGL() = 0;

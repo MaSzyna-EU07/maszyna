@@ -56,6 +56,18 @@ void control_mapper::clear()
 void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 {
 
+	insertNames(Gauge, Label);
+	m_names.emplace(Label);
+	// a control comes again with each definition of a duplicate of it. the duplicates aren't kept: they move in memory with the next one
+	if (std::ranges::find(m_gauges, &Gauge, &std::pair<std::string, TGauge const *>::second) == m_gauges.end())
+	{
+		m_gauges.emplace_back(Label, &Gauge);
+	}
+}
+
+void control_mapper::insertNames(TGauge const &Gauge, std::string const &Label)
+{
+
 	if (Gauge.SubModel != nullptr)
 	{
 		m_controlnames.try_emplace(Gauge.SubModel, Label);
@@ -67,11 +79,8 @@ void control_mapper::insert(TGauge const &Gauge, std::string const &Label)
 	// the duplicate submodels of a control (duplicate: yes) work the control as well (eu07/maszyna#527)
 	for (auto const &mirror : Gauge.mirrors())
 	{
-		insert(mirror, Label);
+		insertNames(mirror, Label);
 	}
-
-	m_names.emplace(Label);
-	m_gauges.emplace_back(Label, &Gauge);
 }
 
 std::string control_mapper::find(TSubModel const *Control) const

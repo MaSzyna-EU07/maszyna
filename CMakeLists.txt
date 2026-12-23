@@ -127,6 +127,10 @@ else()
 	set(EU07_OPENXR_DEFAULT ON)
 endif()
 option(WITH_OPENXR "Compile with VR through OpenXR (the argument -vr, or vr.enabled yes in eu07.ini); needs the submodule ref/OpenXR-SDK" ${EU07_OPENXR_DEFAULT})
+if (WITH_OPENXR AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/CMakeLists.txt")
+	message(WARNING "The build has no VR: WITH_OPENXR=ON needs the submodule ref/OpenXR-SDK (git submodule update --init ref/OpenXR-SDK)")
+	set(WITH_OPENXR OFF)
+endif()
 option(WITH_ZMQ "Compile with cppzmq" OFF)
 option(WITH_CRASHPAD "Compile with crashpad" OFF)
 option(WITH_DISCORD_RPC "Compile with DISCORD RICH PRESENCE" ON)
@@ -1415,9 +1419,6 @@ if (USE_LTO)
 endif()
 
 if (WITH_OPENXR)
-	if (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/CMakeLists.txt")
-		message(FATAL_ERROR "WITH_OPENXR=ON needs the submodule ref/OpenXR-SDK: git submodule update --init ref/OpenXR-SDK")
-	endif()
 	# the loader is linked in, so the program starts without any openxr runtime
 	set(DYNAMIC_LOADER OFF CACHE BOOL "" FORCE)
 	set(BUILD_WITH_SYSTEM_JSONCPP OFF CACHE BOOL "" FORCE)
@@ -1430,6 +1431,7 @@ if (WITH_OPENXR)
 	add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 		COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses"
 		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/OpenXR-SDK-LICENSE.txt"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/ref/OpenXR-SDK/src/external/jsoncpp/LICENSE" "$<TARGET_FILE_DIR:${PROJECT_NAME}>/licenses/jsoncpp-LICENSE.txt"
 		VERBATIM)
 endif()
 

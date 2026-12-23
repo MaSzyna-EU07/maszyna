@@ -5,7 +5,6 @@
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "vehicle/Train.h"
-#include "application/application.h"
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -31,10 +30,25 @@ glm::mat4 matrixOf(XrPosef const &Pose)
     return glm::translate(glm::mat4{1.f}, glm::vec3{Pose.position.x, Pose.position.y, Pose.position.z}) * rotation;
 }
 
-bool tracks(XrSpaceLocationFlags const Flags)
+bool finite(XrPosef const &Pose)
+{
+    auto const &[orientation, position]{Pose};
+    return std::isfinite(orientation.x + orientation.y + orientation.z + orientation.w + position.x + position.y + position.z);
+}
+
+// whether the runtime knows the place (XrSpaceLocation, XrHandJointLocationEXT)
+template <class Location> bool tracks(Location const &Place)
 {
     constexpr XrSpaceLocationFlags valid{XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT};
-    return (Flags & valid) == valid;
+    return ((Place.locationFlags & valid) == valid) && finite(Place.pose);
+}
+
+// whether a picture can be drawn for the view: the angles of a headset which isn't ready may be all 0
+bool sees(XrView const &View)
+{
+    auto const &fov{View.fov};
+    constexpr float widest{1.55f}; // rad, short of a right angle
+    return finite(View.pose) && (fov.angleRight > fov.angleLeft) && (fov.angleUp > fov.angleDown) && (std::max(fov.angleRight, fov.angleUp) < widest) && (std::min(fov.angleLeft, fov.angleDown) > -widest);
 }
 
 // the names of a list separated by spaces, ended with a zero, as the runtime gives the extensions of vulkan
@@ -529,8 +543,9 @@ void vr_openxr::changeState(XrSessionState const State)
         check(xrEndSession(session), "the end of the session");
         break;
     case XR_SESSION_STATE_EXITING:
+        // the drive, or what's edited, isn't lost with the headset
         running = false;
-        Application.queue_quit(true);
+        WriteLog("openxr: the headset ended the session, the game goes on in the window");
         break;
     case XR_SESSION_STATE_LOSS_PENDING:
         running = false;
@@ -579,7 +594,7 @@ void vr_openxr::locateViews()
     constexpr XrViewStateFlags valid{XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT};
     // without the tracking the views stay where they were
     if (XR_FAILED(xrLocateViews(session, &info, &state, 2, &count, located.data())) || ((state.viewStateFlags & valid) != valid) ||
-        XR_FAILED(xrLocateSpace(head, world, frame.predictedDisplayTime, &headlocation)) || (false == tracks(headlocation.locationFlags)))
+        XR_FAILED(xrLocateSpace(head, world, frame.predictedDisplayTime, &headlocation)) || (false == tracks(headlocation)) || (false == std::ranges::all_of(located, sees)))
         return;
     views = located;
     viewsLocated = true;
@@ -599,7 +614,7 @@ void vr_openxr::updateControllers()
     for (auto &controller : controllers)
     {
         XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
-        controller.tracked = (controller.aim != XR_NULL_HANDLE) && XR_SUCCEEDED(xrLocateSpace(controller.aim, world, frame.predictedDisplayTime, &location)) && tracks(location.locationFlags);
+        controller.tracked = (controller.aim != XR_NULL_HANDLE) && XR_SUCCEEDED(xrLocateSpace(controller.aim, world, frame.predictedDisplayTime, &location)) && tracks(location);
         if (false == controller.tracked)
             continue;
         controller.pose = matrixOf(location.pose);
@@ -661,7 +676,7 @@ bool vr_openxr::locateJoints(controller const &Controller, hand_joints &Joints, 
         located.next = &source;
     located.jointCount = static_cast<std::uint32_t>(places.size());
     located.jointLocations = places.data();
-    if (XR_FAILED(locateHandJoints(Controller.tracker, &info, &located)) || (located.isActive != XR_TRUE) || (false == std::ranges::all_of(places, tracks, &XrHandJointLocationEXT::locationFlags)))
+    if (XR_FAILED(locateHandJoints(Controller.tracker, &info, &located)) || (located.isActive != XR_TRUE) || (false == std::ranges::all_of(places, tracks<XrHandJointLocationEXT>)))
         return false;
     for (std::size_t i = 0; i < places.size(); ++i)
     {
@@ -678,12 +693,19 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
 {
     auto &hand{Controller.held};
     XrSpaceLocation location{XR_TYPE_SPACE_LOCATION};
-    auto const holds{(Controller.grip != XR_NULL_HANDLE) && XR_SUCCEEDED(xrLocateSpace(Controller.grip, world, frame.predictedDisplayTime, &location)) && tracks(location.locationFlags)};
+    auto const holds{(Controller.grip != XR_NULL_HANDLE) && XR_SUCCEEDED(xrLocateSpace(Controller.grip, world, frame.predictedDisplayTime, &location)) && tracks(location)};
     // a runtime which doesn't tell where the fingers are from: a hand without a controller is bare
     auto bare{false == holds};
     auto const seen{locateJoints(Controller, Joints, bare)};
     Controller.bare = seen && bare;
-    hand.tracked = holds || seen;
+    auto const left{&Controller == &controllers.front()};
+    if (holds && (false == Controller.bare))
+        hand.pose = matrixOf(location.pose);
+    auto const grip{(seen && (Controller.bare || (false == holds))) ? GripPose(left, Joints) : std::nullopt};
+    if (grip)
+        hand.pose = *grip;
+    // joints which don't make a hand are none
+    hand.tracked = grip || (holds && (false == Controller.bare));
     Controller.trigger = 0.f;
     if (false == hand.tracked)
     {
@@ -698,26 +720,8 @@ void vr_openxr::updateHand(controller &Controller, hand_joints &Joints) const
     auto const squeeze{squeezed(squeezeAction, Controller.hand, squeezes)};
     Controller.trigger = squeezed(triggerAction, Controller.hand, triggers);
     hand.closed = ((squeezes && (false == Controller.bare)) || (false == seen)) ? squeeze : HandClosed(Joints);
-    if (holds && (false == Controller.bare))
-    {
-        hand.pose = matrixOf(location.pose);
-    }
-    else
-    {
-        // the axes of a grip, from the joints: the fingers along -y, the thumb at -z
-        auto const palm{Joints[hand_joint::palm]};
-        auto const up{glm::normalize(Joints[hand_joint::wrist] - Joints[hand_joint::middleFinger + 1])};
-        auto const across{Joints[hand_joint::littleFinger + 1] - Joints[hand_joint::indexFinger + 1]};
-        auto const back{glm::normalize(across - up * glm::dot(across, up))};
-        hand.pose = glm::mat4{glm::mat3{glm::cross(up, back), up, back}};
-        // the middle of the closed hand is before the palm
-        constexpr float hollow{0.03f};
-        auto const inside{(&Controller == &controllers.front() ? 1.f : -1.f) * glm::vec3{hand.pose[0]}};
-        hand.pose[3] = glm::vec4{palm + hollow * inside, 1.f};
-    }
     // where the thumb and the index finger meet, and how far they did: a bare hand shows it, one on a controller holds as half closed
     // fingers would, and pinches with the trigger
-    auto const left{&Controller == &controllers.front()};
     if (Controller.bare)
     {
         auto const thumb{Joints[hand_joint::thumb + 3]};
@@ -762,9 +766,10 @@ void vr_openxr::updateGesture(controller &Controller, hand_joints const &Joints)
     Controller.aims = points && ((false == Controller.thumbDown) || Controller.clicks);
     auto const knuckle{Joints[hand_joint::indexFinger + 1]};
     auto const tip{Joints[hand_joint::fingers[1].tip]};
-    Controller.tracked = points && (glm::distance(knuckle, tip) > 0.01f);
-    if (Controller.tracked)
-        Controller.pose = glm::inverse(glm::lookAt(tip, tip + tip - knuckle, glm::vec3{Controller.held.pose[2]} * -1.f));
+    auto const pointer{points ? PointerPose(knuckle, tip, Controller.held.pose) : std::nullopt};
+    Controller.tracked = pointer.has_value();
+    if (pointer)
+        Controller.pose = *pointer;
 }
 
 // the fingers drawn around what the hand holds. they go there and back within a moment
@@ -905,26 +910,46 @@ void vr_openxr::pressButton(std::size_t const Hand, bool const Primary)
     activeHand = Hand;
     activePrimary = Primary;
     GfxRenderer->Pick_Control_Callback([this, Primary](TSubModel const *control, glm::vec2 const pos) {
-        if ((activeCommand != user_command::none) || (control == nullptr))
+        // the answer may come once the headset is off
+        if ((activeCommand != user_command::none) || (control == nullptr) || (false == running))
             return;
         if (control->screen_touch_list)
             control->screen_touch_list->emplace_back(pos);
-        auto const *bindings{CabBindings(simulation::Train->GetLabel(control))};
-        if (bindings == nullptr)
+        auto const bindings{CabBindings(simulation::Train->GetLabel(control))};
+        activeCommand = Primary ? bindings.primary : bindings.secondary;
+        if (activeCommand == user_command::none)
             return;
-        activeCommand = Primary ? bindings->primary : bindings->secondary;
         command_relay const relay;
         relay.post(activeCommand, 0, 0, GLFW_PRESS, 0);
     });
+}
+
+// the headset shows nothing any more: nothing stays pressed, and the view in the window isn't turned by it
+void vr_openxr::leaveHands()
+{
+    cabHands.Release();
+    if (activeCommand != user_command::none)
+    {
+        command_relay const relay;
+        relay.post(activeCommand, 0, 0, GLFW_RELEASE, 0);
+        activeCommand = user_command::none;
+    }
+    Global.viewport_move = glm::vec3{0.f};
+    Global.viewport_rotate = glm::mat3{1.f};
 }
 
 void vr_openxr::begin_frame()
 {
     // a frame which didn't get to its end
     finish_frame();
+    auto const ran{running};
     pollEvents();
     if (false == running)
+    {
+        if (ran)
+            leaveHands();
         return;
+    }
     frame = XrFrameState{XR_TYPE_FRAME_STATE};
     if (false == check(xrWaitFrame(session, nullptr, &frame), "waiting for a frame"))
         return;

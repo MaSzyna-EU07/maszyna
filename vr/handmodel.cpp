@@ -85,7 +85,7 @@ void hand_model::Place(hand_joints const &Joints)
     {
         auto const along{Joints[bone.to] - Joints[bone.from]};
         auto const length{glm::length(along)};
-        if (length < 1e-4f)
+        if ((false == std::isfinite(length)) || (length < 1e-4f))
             continue;
         glm::mat4 place{axesAlong(along / length)};
         // the hand of the player isn't of the size of this one

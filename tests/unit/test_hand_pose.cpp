@@ -101,3 +101,50 @@ TEST_CASE("hand pose: the thumb comes down on the fingers")
 	CHECK_FALSE(ThumbDown(hand, false));
 	CHECK(ThumbDown(hand, true));
 }
+
+TEST_CASE("hand pose: the grip and the pointer of a hand seen by the headset")
+{
+	for (auto const left : {false, true})
+	{
+		auto const joints{PoseHand(left, {0.f, 0.f, 1.f, 1.f, 1.f})};
+		auto const grip{GripPose(left, joints)};
+		REQUIRE(grip.has_value());
+		// the fingers along -y and the thumb at -z, as the joints were made
+		CHECK((*grip)[1].y > 0.8f);
+		CHECK((*grip)[2].z > 0.8f);
+		auto const &[first, tip]{hand_joint::fingers[1]};
+		auto const pointer{PointerPose(joints[first + 1], joints[tip], *grip)};
+		REQUIRE(pointer.has_value());
+		CHECK(glm::distance(-glm::vec3{(*pointer)[2]}, glm::normalize(joints[tip] - joints[first + 1])) < 1e-4f);
+	}
+}
+
+TEST_CASE("hand pose: joints which don't make a hand give no pose")
+{
+	auto const hand{PoseHand(false, {})};
+	CHECK_FALSE(GripPose(false, hand_joints{}).has_value());
+	// the knuckles in line with the wrist
+	auto line{hand};
+	line[hand_joint::wrist] = {0.f, 0.1f, 0.f};
+	line[hand_joint::middleFinger + 1] = glm::vec3{0.f};
+	line[hand_joint::indexFinger + 1] = {0.f, 0.02f, 0.f};
+	line[hand_joint::littleFinger + 1] = {0.f, -0.02f, 0.f};
+	CHECK_FALSE(GripPose(false, line).has_value());
+	auto broken{hand};
+	broken[hand_joint::palm].x = std::nanf("");
+	CHECK_FALSE(GripPose(false, broken).has_value());
+	broken = hand;
+	broken[hand_joint::wrist].y = std::nanf("");
+	CHECK_FALSE(GripPose(false, broken).has_value());
+
+	glm::mat4 const grip{1.f};
+	CHECK_FALSE(PointerPose(glm::vec3{0.1f}, glm::vec3{0.1f}, grip).has_value());
+	CHECK_FALSE(PointerPose(glm::vec3{std::nanf("")}, glm::vec3{0.1f}, grip).has_value());
+	// along the thumb the pose is still a pose
+	auto const along{PointerPose(glm::vec3{0.f}, {0.f, 0.f, -0.1f}, grip)};
+	REQUIRE(along.has_value());
+	for (auto axis{0}; axis < 3; ++axis)
+	{
+		CHECK(glm::length(glm::vec3{(*along)[axis]}) == doctest::Approx(1.f));
+	}
+}

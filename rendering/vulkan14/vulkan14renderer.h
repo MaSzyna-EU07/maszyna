@@ -302,6 +302,10 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	{
 		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && m_current_viewport->main;
 	}
+	bool walkSceneView() const override
+	{
+		return (m_renderpass.draw_mode == rendermode::color) && (m_current_viewport != nullptr) && sceneView(*m_current_viewport);
+	}
 	gfx::geometrybank_manager &walk_geometry() override;
 	bool walk_indirect_source(gfx::geometry_handle const &Geometry, gfx::indirect_source &Source) override;
 	// the walks of the groups of a culling split among the helpers (vulkan14walkers.cpp, the stage M3, gfx.vulkan.parallelmodels)
@@ -487,6 +491,13 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	// the area of an eye the headset doesn't show drawn over first, and the images of the eyes copied to those of the headset at the
 	// end of the frame
 	void startVr();
+	// the game goes on without the headset, with what it gave up for it
+	void dropVr();
+	// the headset shows the eyes; otherwise the window is drawn and worked as without it
+	bool headsetRuns() const
+	{
+		return vrBackend && vrBackend->Running();
+	}
 	void setupVrViewports();
 	// the projection of an eye from the headset, the camera kept level (as opengl46_renderer::setup_pass() does)
 	void setupVrEye(viewport_config &Viewport) const;
@@ -833,6 +844,14 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	viewport_config *m_current_viewport{nullptr};
 	// the vr headset (Global.vr): the backend, made before the vulkan instance for the extensions it needs
 	std::unique_ptr<vr_interface> vrBackend;
+	// the settings startVr() changed, as they were
+	struct settingsBeforeVr
+	{
+		bool renderthread;
+		global_settings::antialiasing_mode antialiasing;
+		bool shadergamma;
+	};
+	std::optional<settingsBeforeVr> beforeVr;
 	renderpass_config m_colorpass; // of the latest colour pass
 	std::array<renderpass_config, 3> m_shadowpass; // of the latest cascades of the sun shadows
 	sun_light m_sunlight;

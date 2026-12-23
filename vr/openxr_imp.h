@@ -49,6 +49,7 @@ public:
     glm::ivec2 get_target_size() override;
     glm::mat3 WindowView(float Aspect) override;
     void begin_frame() override;
+    bool Running() const override { return running; }
     void submit(eye_e, unsigned int Framebuffer) override;
     std::uint64_t VulkanTarget(eye_e Eye) override;
     std::vector<TModel3d *> get_render_models() override;
@@ -110,6 +111,7 @@ private:
     void updateControllers();
     void createTrackers();
     void updateHands();
+    void leaveHands();
     // the joints of the hand as the headset sees them, false when it doesn't
     bool locateJoints(controller const &Controller, hand_joints &Joints, bool &Bare) const;
     void updateHand(controller &Controller, hand_joints &Joints) const;

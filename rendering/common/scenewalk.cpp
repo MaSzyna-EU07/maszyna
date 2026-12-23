@@ -448,7 +448,7 @@ void scene_walk::Render(scene::basic_region *Region)
 		std::ranges::sort( m_cellqueue,
 			[]( distancecell_pair const &Left, distancecell_pair const &Right ) { return Left.first < Right.first; } );
 		Render(std::begin(m_cellqueue), std::end(m_cellqueue));
-		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkMainView())
+		if (scene::FarTerrain.Active() && false == scene::sections_on_tiles() && walkSceneView())
 		{
 			renderFarTerrain(*Region, section_range);
 		}

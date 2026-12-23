@@ -1117,7 +1117,15 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	auto ok{ctx.instance.create(config, reason)};
 	// the headset takes images only from the gpu its runtime names
 	VkPhysicalDevice const headsetdevice{(ok && vrBackend) ? vrBackend->VulkanDevice(ctx.instance.handle()) : VK_NULL_HANDLE};
-	ok = ok && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason, headsetdevice);
+	if (ok && (headsetdevice != VK_NULL_HANDLE) && (false == ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason, headsetdevice)))
+	{
+		vk14::log_info("vr: the renderer can't use the gpu of the headset: " + reason);
+		dropVr();
+	}
+	if ((!vrBackend) || (headsetdevice == VK_NULL_HANDLE))
+	{
+		ok = ok && ctx.device.select(ctx.instance.handle(), VK_NULL_HANDLE, Global.gfx_vulkan_device, false, reason);
+	}
 	std::vector<std::string> deviceextensions;
 	if (ok && Global.gfx_dlss() && (ctx.device.caps().vendor_id == nvidia_vendor_id))
 	{
@@ -1140,8 +1148,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	ok = ok && ctx.device.create(ctx.instance, reason, deviceextensions);
 	if (ok && vrBackend && (false == vrBackend->StartVulkan({ctx.instance.handle(), ctx.device.physical(), ctx.device.handle(), ctx.device.families().graphics})))
 	{
-		// the game goes on in the window alone
-		vrBackend.reset();
+		dropVr();
 	}
 	if (ok && Global.gfx_dlss())
 	{
@@ -1175,7 +1182,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	if (false == ok)
 	{
 		vk14::log_error("the renderer can't start: " + reason);
-		vrBackend.reset();
+		dropVr();
 		m_contextstore.reset();
 		m_context = nullptr;
 		return false;
@@ -1184,7 +1191,7 @@ bool vulkan14_renderer::Init(GLFWwindow *Window)
 	if (false == init_scene(reason))
 	{
 		vk14::log_error("the renderer can't start: " + reason);
-		vrBackend.reset();
+		dropVr();
 		destroy_scene();
 		m_contextstore.reset();
 		m_context = nullptr;

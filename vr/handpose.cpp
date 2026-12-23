@@ -2,6 +2,8 @@
 #include "vr/handpose.h"
 #include "vehicle/levergrip.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -71,6 +73,43 @@ hand_joints PoseHand(bool const Left, finger_bends const &Bends)
             joint.x = -joint.x;
     }
     return joints;
+}
+
+std::optional<glm::mat4> GripPose(bool const Left, hand_joints const &Joints)
+{
+    // the fingers along -y, the thumb at -z
+    auto const upwards{Joints[hand_joint::wrist] - Joints[hand_joint::middleFinger + 1]};
+    auto const across{Joints[hand_joint::littleFinger + 1] - Joints[hand_joint::indexFinger + 1]};
+    constexpr float shortest{0.005f}; // m
+    // written so that what isn't a number fails too
+    if (false == (glm::length(upwards) > shortest))
+        return std::nullopt;
+    auto const up{glm::normalize(upwards)};
+    auto const backwards{across - up * glm::dot(across, up)};
+    if (false == (glm::length(backwards) > shortest))
+        return std::nullopt;
+    auto const back{glm::normalize(backwards)};
+    glm::mat4 pose{glm::mat3{glm::cross(up, back), up, back}};
+    // the middle of the closed hand is before the palm
+    constexpr float hollow{0.03f};
+    auto const place{Joints[hand_joint::palm] + (Left ? hollow : -hollow) * glm::vec3{pose[0]}};
+    if (false == std::isfinite(place.x + place.y + place.z))
+        return std::nullopt;
+    pose[3] = glm::vec4{place, 1.f};
+    return pose;
+}
+
+std::optional<glm::mat4> PointerPose(glm::vec3 const &Knuckle, glm::vec3 const &Tip, glm::mat4 const &Grip)
+{
+    constexpr float shortest{0.01f}; // m
+    if (false == (glm::distance(Knuckle, Tip) > shortest))
+        return std::nullopt;
+    auto const ahead{glm::normalize(Tip - Knuckle)};
+    // the thumb is up, unless the finger points along it
+    constexpr float along{0.99f};
+    auto const thumb{-glm::vec3{Grip[2]}};
+    auto const up{std::abs(glm::dot(ahead, thumb)) < along ? thumb : glm::vec3{Grip[0]}};
+    return glm::inverse(glm::lookAt(Tip, Tip + ahead, up));
 }
 
 float HandClosed(hand_joints const &Joints)

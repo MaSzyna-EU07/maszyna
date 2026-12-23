@@ -43,3 +43,4 @@
 [submodule "ref/OpenXR-SDK"]
 	path = ref/OpenXR-SDK
 	url = https://github.com/KhronosGroup/OpenXR-SDK.git
+	shallow = true

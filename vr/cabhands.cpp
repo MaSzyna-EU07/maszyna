@@ -7,7 +7,6 @@
 #include "utilities/Timer.h"
 #include "utilities/utilities.h"
 #include "vehicle/Train.h"
-#include "vr/cabbindings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -150,7 +149,7 @@ bool cab_hands::enterCab()
         shapes.clear();
         screens.clear();
         screensListed = -1.0;
-        hands = {};
+        Release();
     }
     // the camera as the renderers draw the eyes with it: level, the headset turns the view
     auto camera{Global.pCamera};
@@ -171,30 +170,38 @@ void cab_hands::listControls()
     pushables.clear();
     for (auto const &lever : simulation::Train->Levers())
         graspables.emplace_back(lever, false);
-    auto const levers{graspables.size()};
     for (auto const &[label, gauge] : simulation::Train->Controls())
     {
-        auto const *binding{CabBindings(label)};
-        auto const islever{std::ranges::any_of(graspables.begin(), graspables.begin() + static_cast<std::ptrdiff_t>(levers), [gauge](graspable const &Entry) { return Entry.lever.gauge == gauge; })};
-        if ((binding == nullptr) || islever || (partOf(*gauge) == nullptr))
+        auto const binding{CabBindings(label)};
+        if (binding.primary == user_command::none)
             continue;
-        auto const &shape{shapeOf(*gauge)};
-        auto const frame{frameOf(*gauge)};
-        pushables.push_back(pushable{gauge, binding, frame, glm::vec3{frame * glm::vec4{shape.centre, 1.f}}, shape.radius * scaleOf(frame)});
-        if (gauge->is_push() || (false == (gauge->turns() || longSlide(*gauge))))
-            continue;
-        // a knob goes a position at a time, a switch or a blind there and back by the same command
-        auto const back{binding->secondary != user_command::none};
-        auto const value{gauge->GetDesiredValue()};
-        cab_lever knob;
-        knob.gauge = gauge;
-        knob.low = back ? value - 1.f : 0.f;
-        knob.high = back ? value + 1.f : 1.f;
-        knob.steps = true;
-        knob.up = binding->primary;
-        knob.down = back ? binding->secondary : binding->primary;
-        graspables.emplace_back(knob, true);
+        listControl(*gauge, binding);
+        for (auto const &mirror : gauge->mirrors())
+            listControl(mirror, binding);
     }
+}
+
+void cab_hands::listControl(TGauge const &Gauge, cab_binding const &Binding)
+{
+    auto const listed{std::ranges::any_of(graspables, [&Gauge](graspable const &Entry) { return Entry.lever.gauge == &Gauge; })};
+    if (listed || (partOf(Gauge) == nullptr))
+        return;
+    auto const &shape{shapeOf(Gauge)};
+    auto const frame{frameOf(Gauge)};
+    pushables.push_back(pushable{&Gauge, Binding, frame, glm::vec3{frame * glm::vec4{shape.centre, 1.f}}, shape.radius * scaleOf(frame)});
+    if (Gauge.is_push() || (false == (Gauge.turns() || longSlide(Gauge))))
+        return;
+    // a knob goes a position at a time, a switch or a blind there and back by the same command
+    auto const back{Binding.secondary != user_command::none};
+    auto const value{Gauge.GetDesiredValue()};
+    cab_lever knob;
+    knob.gauge = &Gauge;
+    knob.low = back ? value - 1.f : 0.f;
+    knob.high = back ? value + 1.f : 1.f;
+    knob.steps = true;
+    knob.up = Binding.primary;
+    knob.down = back ? Binding.secondary : Binding.primary;
+    graspables.emplace_back(knob, true);
 }
 
 // whether the control slides too far for a button: a blind, a window
@@ -541,16 +548,16 @@ void cab_hands::push(touch &Touch)
     if (Touch.way.Pushed() == 0)
         return;
     auto const *gauge{Touch.control.gauge};
-    auto const *binding{Touch.control.binding};
-    hand_push::control const control{gauge->is_push(), (gauge->is_push() && gauge->is_toggle()) || (binding->secondary != user_command::none), false == Touch.overs, gauge->GetDesiredValue() > 0.5f};
+    auto const &binding{Touch.control.binding};
+    hand_push::control const control{gauge->is_push(), (gauge->is_push() && gauge->is_toggle()) || (binding.secondary != user_command::none), false == Touch.overs, gauge->GetDesiredValue() > 0.5f};
     using enum hand_push::outcome;
     switch (hand_push::Push(control, Touch.grows == (Touch.way.Pushed() > 0)))
     {
     case first:
-        Touch.command = binding->primary;
+        Touch.command = binding.primary;
         break;
     case second:
-        Touch.command = binding->secondary;
+        Touch.command = binding.secondary;
         break;
     default:
         break;
@@ -688,13 +695,23 @@ void cab_hands::updatePush(hand_state &Hand, hand const &Input, state &Output)
     Output.shift = glm::inverse(glm::mat3{toCab}) * touch.way.Stop();
 }
 
+void cab_hands::Release()
+{
+    for (auto &hand : hands)
+    {
+        letGo(hand);
+        endPush(hand);
+        hand = {};
+    }
+}
+
 std::array<cab_hands::state, 2> cab_hands::Update(std::array<hand, 2> const &Hands)
 {
     std::array<state, 2> result;
     if (false == enterCab())
     {
-        // the controls went with the cab, there's nothing to let go of
-        hands = {};
+        // what works while it's held, such as the horn, would go on without the hand
+        Release();
         cab = nullptr;
         return result;
     }

@@ -331,8 +331,14 @@ class scene_walk
 	virtual void walk_region_begin() { /* nothing to do by default */ }
 	// the opaque ground of the colour pass is drawn, the editor takes the position of the cursor from the depth
 	virtual void walk_editor_cursor() { /* nothing to do by default */ }
-	// the pass is the colour pass of the main view, the only one the far terrain is drawn in (renderFarTerrain())
+	// the pass is the colour pass of the main view
 	virtual bool walkMainView() const
+	{
+		return false;
+	}
+	// the pass is the colour pass of the main view or of an eye of the vr headset, the only ones the far terrain is drawn in
+	// (renderFarTerrain())
+	virtual bool walkSceneView() const
 	{
 		return false;
 	}

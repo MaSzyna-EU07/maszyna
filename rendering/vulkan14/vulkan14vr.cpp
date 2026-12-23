@@ -34,6 +34,7 @@ void vulkan14_renderer::startVr()
 	{
 		return;
 	}
+	beforeVr = {Global.gfx_vulkan_renderthread, Global.gfx_antialiasing, Global.gfx_shadergamma};
 	// the runtime of the headset takes the graphics queue in the calls of the frame, on the main thread, where the render thread would
 	// take it at the same time
 	if (Global.gfx_vulkan_renderthread)
@@ -50,6 +51,23 @@ void vulkan14_renderer::startVr()
 	}
 	// the images of the headset are srgb, the pictures of the eyes are encoded by their format too
 	Global.gfx_shadergamma = false;
+}
+
+void vulkan14_renderer::dropVr()
+{
+	vrBackend.reset();
+	if (false == beforeVr.has_value())
+	{
+		return;
+	}
+	Global.gfx_vulkan_renderthread = beforeVr->renderthread;
+	Global.gfx_shadergamma = beforeVr->shadergamma;
+	using enum global_settings::antialiasing_mode;
+	// the instance and the device are made without what the upscalers need by now
+	auto const upscaled{(beforeVr->antialiasing != off) && (beforeVr->antialiasing != msaa) && (beforeVr->antialiasing != taa)};
+	Global.gfx_antialiasing = upscaled ? taa : beforeVr->antialiasing;
+	beforeVr.reset();
+	vk14::log_info("vr: the headset can't be used, the game goes on in the window");
 }
 
 void vulkan14_renderer::setupVrViewports()
@@ -78,7 +96,7 @@ void vulkan14_renderer::setupVrViewports()
 
 void vulkan14_renderer::setupVrEye(viewport_config &Viewport) const
 {
-	if ((!vrBackend) || (false == Viewport.eye()))
+	if ((false == headsetRuns()) || (false == Viewport.eye()))
 	{
 		return;
 	}
@@ -90,7 +108,7 @@ void vulkan14_renderer::setupVrEye(viewport_config &Viewport) const
 // the hidden area mesh (opengl46_renderer::Render_pass()): black, nearer than anything (the depth is reversed), without velocity
 void vulkan14_renderer::renderVrMask(viewport_config const &Viewport)
 {
-	if ((!vrBackend) || (false == Viewport.eye()))
+	if ((false == headsetRuns()) || (false == Viewport.eye()))
 	{
 		return;
 	}
@@ -137,7 +155,7 @@ void vulkan14_renderer::renderVrMask(viewport_config const &Viewport)
 
 bool vulkan14_renderer::vrWindowView(viewport_config const &Viewport, VkExtent2D const &Extent, vk14::draw_constants &Constants) const
 {
-	if ((!vrBackend) || (false == Viewport.eye()) || (Extent.height == 0))
+	if ((false == headsetRuns()) || (false == Viewport.eye()) || (Extent.height == 0))
 	{
 		return false;
 	}

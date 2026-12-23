@@ -3,6 +3,7 @@
 #include "vehicle/cablever.h"
 #include "vehicle/handpush.h"
 #include "vehicle/levergrip.h"
+#include "vr/cabbindings.h"
 #include "vr/handpose.h"
 
 #include <glm/glm.hpp>
@@ -17,7 +18,6 @@
 class TSubModel;
 class TModel3d;
 class TGauge;
-struct cab_binding;
 
 // the hands of the player at the controls of the cab (vr): a hand which closes at a lever takes it, the lever goes after it, through its
 // steps, till the hand opens. the buttons and the switches are worked by what touches them and goes on: a finger, a palm or a fist
@@ -46,6 +46,8 @@ public:
     };
 
     std::array<state, 2> Update(std::array<hand, 2> const &Hands);
+    // lets go of everything the hands hold and push
+    void Release();
 
 private:
     // a lever in the hand
@@ -78,7 +80,7 @@ private:
     struct pushable
     {
         TGauge const *gauge;
-        cab_binding const *binding;
+        cab_binding binding;
         // where it is in this frame, and the ball around it in the cab
         glm::mat4 frame{1.f};
         glm::vec3 centre{0.f};
@@ -134,6 +136,7 @@ private:
 
     bool enterCab();
     void listControls();
+    void listControl(TGauge const &Gauge, cab_binding const &Binding);
     shape const &shapeOf(TGauge const &Gauge);
     glm::mat4 frameOf(TGauge const &Gauge);
     void listScreens();

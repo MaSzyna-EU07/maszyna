@@ -1036,9 +1036,9 @@ bool vulkan14_renderer::Render()
 	if (drawscene)
 	{
 		render_scene();
-		// nothing is picked in a main window which is minimized: its scene wasn't drawn
+		// nothing is picked in a main window which is minimized: its scene wasn't drawn. the controls are, along the pointer of a headset
 		auto const picking{(false == ctx.windows.empty()) && (false == ctx.windows.front()->minimized())};
-		if (picking && m_pickcontrolswanted && simulation::Train)
+		if ((picking || headsetRuns()) && m_pickcontrolswanted && simulation::Train)
 		{
 			render_picking(rendermode::pickcontrols);
 		}
@@ -1510,7 +1510,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 	{
 	case rendermode::color:
 	{
-		if ((Viewport.proj_type == viewport_config::normal) && Viewport.main)
+		if (((Viewport.proj_type == viewport_config::normal) && Viewport.main) || (Viewport.eye() && (false == headsetRuns())))
 		{
 			float const fovy = glm::radians(Global.FieldOfView / Global.ZoomFactor);
 			// setup virtual screen
@@ -1637,7 +1637,7 @@ void vulkan14_renderer::setup_pass(viewport_config &Viewport, renderpass_config 
 		{
 			zfar = editor_track_view_range(zfar, true);
 		}
-		if (vrBackend)
+		if (headsetRuns())
 		{
 			// along the pointer of the controller
 			auto const pick{gfx::VrPickView(vrBackend->get_pick_transform(), camera.position(), viewmatrix)};
@@ -1985,7 +1985,14 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 
 	// the sky
 	walk_blending(true);
-	scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
+	if (vp.eye())
+	{
+		scene_ubs.projection = gfx::ProjectionFromEye(OpenGLMatrices.data(GL_PROJECTION));
+	}
+	else
+	{
+		scene_ubs.projection = OpenGLMatrices.data(GL_PROJECTION);
+	}
 	scene_ubs.inv_view = glm::inverse(glm::mat4{glm::mat3{m_colorpass.pass_camera.modelview()}});
 	gl::set_camera_place(scene_ubs, m_colorpass.pass_camera.position());
 	upload_scene_block();
@@ -5456,7 +5463,7 @@ void vulkan14_renderer::Update_Pick_Control()
 	if ((false == m_control_pick_requests.empty()) || m_pickhoverwanted)
 	{
 		// with a vr headset the middle of the view along the pointer of the controller (gfx::VrPickView())
-		m_pickposition = vrBackend ? glm::ivec2(pick_buffer_size / 2 + 1) : pick_position();
+		m_pickposition = headsetRuns() ? glm::ivec2(pick_buffer_size / 2 + 1) : pick_position();
 		m_pickcontrolswanted = true;
 	}
 }

@@ -66,6 +66,9 @@ class control_mapper {
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
     std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    // the submodels of the control and of its duplicates
+    void
+        insertNames( TGauge const &Gauge, std::string const &Label );
 public:
     void
         clear();
@@ -179,7 +182,7 @@ class TTrain {
     // the direction the mouse drags universal control Index in to any position between its ends, none if the control
     // is only set to its ends (MaSzyna-EU07/maszyna#62)
     universal_drag::direction universal_drag_direction( int const Index ) const;
-    // the controls of the cab with their labels, the copies of a control among them
+    // the controls of the cab with their labels, each once: its copies are its mirrors()
     std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
         return m_controlmapper.gauges(); }
     // the levers of the cab a hand can take (vr)
