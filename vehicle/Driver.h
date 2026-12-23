@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #pragma once
 
+#include <array>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -628,8 +629,8 @@ private:
     // dla fBrake_aX:
     // indeks [0] - wartości odpowiednie dla aktualnej prędkości
     // a potem jest 20 wartości dla różnych prędkości zmieniających się co 5 % Vmax pojazdu obsadzonego
-    double fBrake_a0[ BrakeAccTableSize + 1 ] = { 0.0 }; // opóźnienia hamowania przy ustawieniu zaworu maszynisty w pozycji 1.0
-    double fBrake_a1[ BrakeAccTableSize + 1 ] = { 0.0 }; // przyrost opóźnienia hamowania po przestawieniu zaworu maszynisty o 0,25 pozycji
+    std::array<double, BrakeAccTableSize + 1> fBrake_a0{}; // opóźnienia hamowania przy ustawieniu zaworu maszynisty w pozycji 1.0
+    std::array<double, BrakeAccTableSize + 1> fBrake_a1{}; // przyrost opóźnienia hamowania po przestawieniu zaworu maszynisty o 0,25 pozycji
     double BrakingInitialLevel{ 1.0 };
     double BrakingLevelIncrease{ 0.25 };
     double ReactionTime = 0.0; // czas reakcji Ra: czego i na co? świadomości AI

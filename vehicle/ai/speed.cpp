@@ -521,7 +521,7 @@ TController::adjust_desired_speed_for_braking_curve( double const Vel ) {
             VelNext * braking_distance_multiplier( static_cast<float>( VelNext ) ) );
     // both plans of a pneumatic brake are made from the brake table of the consist; with none (in shunting it isn't
     // worked out) the braking curve is the constant deceleration over the distance left, as before them
-    braking_curve::brake_table const braketable { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax() };
+    braking_curve::brake_table const braketable { fBrake_a0.data(), fBrake_a1.data(), BrakeAccTableSize, occupied->Vmax() };
     // making for a passenger stop only the time the brake takes to fill: the look-ahead the horizon
     // keeps as its floor was set for the stops at a signal, and a vehicle that brakes with its
     // independent brake, which leaves the train brake handle where it is, kept braking earlier
@@ -605,7 +605,7 @@ TController::adjust_desired_speed_for_final_approach( double const Vel ) {
             // cast iron blocks grip harder as the train comes to a stand
             braking_curve::shaped_demand(
                 Vel, VelNext, stoppingroom, fAccGravity,
-                { fBrake_a0, fBrake_a1, BrakeAccTableSize, occupied->Vmax() } ) :
+                { fBrake_a0.data(), fBrake_a1.data(), BrakeAccTableSize, occupied->Vmax() } ) :
             ( VelNext * VelNext - Vel * Vel ) / ( 25.92 * stoppingroom ) );
     if( ( fAccGravity < -0.025 )
      && ( AccDesired >= fAccGravity - 0.001 ) // no brake needed at all
