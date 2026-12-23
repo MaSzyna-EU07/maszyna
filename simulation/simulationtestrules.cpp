@@ -138,7 +138,8 @@ void readBuildCaches(test_command_line &Result, std::span<char const *const> con
 test_command_line parse_test_command_line(std::span<char const *const> const Arguments)
 {
 	test_command_line result;
-	for (std::size_t i = 1; i < Arguments.size(); ++i)
+	std::size_t i{1};
+	while (i < Arguments.size())
 	{
 		std::string_view const option{Arguments[i]};
 		if (option == "--test")
@@ -178,6 +179,7 @@ test_command_line parse_test_command_line(std::span<char const *const> const Arg
 			// the values of the other options, see eu07_application::init_settings()
 			i += static_cast<std::size_t>(snapshot::option_value_count(option));
 		}
+		++i;
 	}
 	if (result.error.empty())
 		result.error = combinationError(result);

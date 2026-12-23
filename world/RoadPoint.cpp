@@ -473,10 +473,12 @@ void addVehicle(vehicle_list &Result, std::vector<std::string> const &Tokens, st
 vehicle_list parseDynamicEntries(std::vector<std::string> const &Tokens)
 {
 	vehicle_list result;
-	for (std::size_t idx = 0; idx < Tokens.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < Tokens.size())
 	{
 		if (Tokens[idx] != "dynamic" || idx + 3 >= Tokens.size())
 		{
+			++idx;
 			continue;
 		}
 		auto last{idx + 4};
@@ -487,7 +489,7 @@ vehicle_list parseDynamicEntries(std::vector<std::string> const &Tokens)
 		// past the vehicle itself come the path, the offset, the driver and the velocity, then the load
 		auto const load{idx + 8};
 		addVehicle(result, Tokens, idx + 1, load < last ? Tokens[load] : std::string{}, load + 1 < last ? Tokens[load + 1] : std::string{});
-		idx = last;
+		idx = last + 1;
 	}
 	return result;
 }
@@ -842,9 +844,11 @@ void roadpoint_node::bind_crossing()
 	bind_orders();
 	// rails: the tracks passing between the stop lines, and what leads to them within the warning distance
 	auto reached{rails_across(m_state.position, m_state.clearance)};
-	for (std::size_t idx = 0; idx < reached.size(); ++idx)
+	std::size_t idx{0};
+	while (idx < reached.size())
 	{
 		reach_onwards(reached, idx, m_state.warning);
+		++idx;
 	}
 	for (auto const &entry : reached)
 	{

@@ -2265,7 +2265,8 @@ std::string write(std::string const &Folder, package const &Package, write_count
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
 	// keeps readable
 	if (false == (onlyRegions != nullptr && hasEarlier && earlierLines.regions == regionNames(Package, binary))) {
-		if (std::filesystem::remove(folder / package_file, error); error)
+		std::filesystem::remove(folder / package_file, error);
+		if (error)
 			return std::format("the file \"{}\" can't be removed: {}", (folder / package_file).string(), error.message());
 	}
 	std::filesystem::create_directories(folder / "logic", error);

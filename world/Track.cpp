@@ -1993,9 +1993,7 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
         } // road
         break;
     case 4: // Ra: rzeki na razie jak drogi, przechyłki na pewno nie mają
-        switch (eType) // dalej zależnie od typu
-        {
-        case tt_Normal: // drogi proste, bo skrzyżowania osobno
+        if (eType == tt_Normal) // drogi proste, bo skrzyżowania osobno
         {
             gfx::vertex_array bpts1; // punkty głównej płaszczyzny przydają się do robienia boków
             if (m_material1 || m_material2) { // punkty się przydadzą, nawet jeśli nawierzchni nie ma
@@ -2021,9 +2019,8 @@ void TTrack::create_geometry( gfx::geometrybank_handle const &Bank ) {
                 vertices.clear();
             }
         }
-        default:
-            break;
-        }
+        break;
+    default:
         break;
     }
     return;
@@ -4539,8 +4536,7 @@ path_table::TrackBusyList() const {
 void
 path_table::IsolatedBusyList() const {
     // wysłanie informacji o wszystkich odcinkach izolowanych
-    TIsolated *Current;
-    for( Current = TIsolated::Root(); Current; Current = Current->Next() ) {
+    for( auto *Current = TIsolated::Root(); Current != nullptr; Current = Current->Next() ) {
 
         if( Current->Busy() ) { multiplayer::WyslijString( Current->asName, 11 ); }
         else                  { multiplayer::WyslijString( Current->asName, 10 ); }
@@ -4553,8 +4549,7 @@ void
 path_table::IsolatedBusy( std::string const &Name ) const {
     // wysłanie informacji o odcinku izolowanym (t)
     // Ra 2014-06: do wyszukania użyć drzewka nazw
-    TIsolated *Current;
-    for( Current = TIsolated::Root(); Current; Current = Current->Next() ) {
+    for( auto *Current = TIsolated::Root(); Current != nullptr; Current = Current->Next() ) {
         if( Current->asName == Name ) {
             if( Current->Busy() ) { multiplayer::WyslijString( Current->asName, 11 ); }
             else                  { multiplayer::WyslijString( Current->asName, 10 ); }

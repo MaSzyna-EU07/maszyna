@@ -966,14 +966,9 @@ whois_event::deserialize_( cParser &Input, scene::scratch_data &Scratchpad ) {
         && false == is_keyword(token) ) {
 
         Input >> token;
-        switch( ++paramidx ) {
-            case 1: { // maska wartości
-                m_input.flags = stol_def( token, flags::text | flags::value1 | flags::value2 );
-                break;
-            }
-            default: {
-                break;
-            }
+        ++paramidx;
+        if( paramidx == 1 ) { // maska wartości
+            m_input.flags = stol_def( token, flags::text | flags::value1 | flags::value2 );
         }
     }
 }

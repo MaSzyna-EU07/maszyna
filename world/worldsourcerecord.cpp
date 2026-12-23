@@ -97,7 +97,8 @@ Written writtenWords(std::string_view const statement, char const *const breaks 
 	cParser parser{std::string{statement}, cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::size_t previous{0};
-	for (auto word{parser.getToken<std::string>(false, breaks)}; false == word.empty(); word = parser.getToken<std::string>(false, breaks)) {
+	auto word{parser.getToken<std::string>(false, breaks)};
+	while (false == word.empty()) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
 		auto end{static_cast<std::size_t>(parser.TokenEnd())};
 		if (begin < previous || end > statement.size() || end < begin) {
@@ -135,6 +136,7 @@ Written writtenWords(std::string_view const statement, char const *const breaks 
 		}
 		previous = end;
 		result.words.push_back(std::move(word));
+		word = parser.getToken<std::string>(false, breaks);
 	}
 	return result;
 }

@@ -1587,9 +1587,11 @@ void road_node::create_links()
 			// a lane leads to itself; one the road loses leads to the outermost lane left, and the outermost lane of a road
 			// which gains lanes leads to these as well. a path has up to three ways out, so that's two lanes gained at most
 			std::vector targets{index(std::min(number, leaving))};
-			for (int extra = arriving + 1; number == arriving && extra <= leaving && targets.size() < 3; ++extra)
+			auto extra{arriving + 1};
+			while (number == arriving && extra <= leaving && targets.size() < 3)
 			{
 				targets.emplace_back(index(extra));
+				++extra;
 			}
 			std::vector<TTrack *> tails;
 			std::vector<segment_data> ways;
@@ -3495,7 +3497,8 @@ void junction_node::create_links()
 				// where the only road to leave by has more lanes than the one coming in, the road gets wider: the lanes it gains
 				// are entered from the outermost lane. a path has up to three ways out, so that's two lanes gained at most
 				auto const &candidates{lanes[exits[0].arm].outgoing};
-				for (auto extra = static_cast<std::size_t>(lanecount); extra < candidates.size() && ways.size() < 3; ++extra)
+				auto extra{static_cast<std::size_t>(lanecount)};
+				while (extra < candidates.size() && ways.size() < 3)
 				{
 					if (candidates[extra] != nullptr && candidates[extra] != ways.front().track)
 					{
@@ -3503,6 +3506,7 @@ void junction_node::create_links()
 						way.track = candidates[extra];
 						ways.emplace_back(way);
 					}
+					++extra;
 				}
 			}
 

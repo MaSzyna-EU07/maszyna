@@ -178,8 +178,11 @@ public:
 	// how many times it's in the text, up to two
 	std::size_t Count(std::string_view const text) const {
 		std::size_t result{0};
-		for (auto at{In(text)}; at != std::string_view::npos && result < 2; at = In(text, at + 1))
+		auto at{In(text)};
+		while (at != std::string_view::npos && result < 2) {
 			++result;
+			at = In(text, at + 1);
+		}
 		return result;
 	}
 
