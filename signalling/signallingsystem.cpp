@@ -48,6 +48,26 @@ Expectation ExpectationOf(Indication const &Next)
 	}
 }
 
+Intent IntentOf(Indication const &Shown)
+{
+	Intent result;
+	result.leftTrack = Shown.leftTrack;
+	result.hump = Shown.hump;
+	if (Shown.shunting == Shunting::permitted)
+		result.kind = IntentKind::shunting;
+	else if (Shown.train == Authority::onSight)
+		result.kind = IntentKind::substitute;
+	// the warning disc of a level crossing whose devices don't work lets the trains go too, over the crossing slowly
+	else if (Shown.train == Authority::proceed && false == Shown.crossingSpeed.has_value())
+	{
+		result.kind = IntentKind::proceed;
+		result.speed = Shown.speed.value_or(SpeedLimit::Line());
+	}
+	else
+		result.absolute = Shown.train == Authority::stop;
+	return result;
+}
+
 bool SpeedRestriction::Holds(double const HeadPlace, double const Length) const
 {
 	auto const end{release == Release::head ? HeadPlace : HeadPlace - Length};

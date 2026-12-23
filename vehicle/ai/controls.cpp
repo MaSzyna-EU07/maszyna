@@ -655,7 +655,9 @@ bool TController::IncSpeed()
 		break;
     case TEngineType::DieselElectric:
         // up to the position which closes the line contactors the controller goes on; from it on, only with them closed
-        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsUnderLineContactorsPosition() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press)) {
+        // nor further up once the current of the motor groups is near the setting of their overcurrent relays (ai_notching)
+        if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsUnderLineContactorsPosition() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press) &&
+            motorAmmeter.advice() == ai_notching::step::up) {
 			// youBy polecił dodać 2012-09-08 v367
 			// na pozycji 0 przejdzie, a na pozostałych będzie czekać, aż się załączą liniowe (zgaśnie DelayCtrlFlag)
 			OK = IncSpeedEIM();

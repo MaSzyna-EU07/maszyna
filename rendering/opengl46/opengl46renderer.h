@@ -52,6 +52,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/opengl46/opengl46hiz.h"
 #include "rendering/opengl46/opengl46timbers.h"
 #include "rendering/opengl46/opengl46shadowfit.h"
+#include "rendering/common/wiperrubber.h"
 #include "rendering/common/glassinsects.h"
 #include "rendering/common/scenewalk.h"
 #include "rendering/common/temporalaa.h"
@@ -948,6 +949,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	TDynamicObject const *m_wipervehicle{nullptr};
 	// the insects the glasses of that vehicle met and the memory of the blades of each of its cabs
 	gfx::GlassInsects m_glassinsects;
+	gfx::wiper_rubber::Masks m_wipermasks; // the masks of the wipers of the glasses of the cab from the rubbers of the blades
 	// the rain the glass met so far and how wet it is (scene_ubs::rain_state)
 	double m_wiperrain{0.0};
 	double m_glasswet{0.0};

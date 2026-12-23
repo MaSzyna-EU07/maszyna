@@ -18,7 +18,8 @@
 #define grass_lod pc.data[3]
 // x, y: direction of the wind (x, z of the world); z: its strength, 0..1; w: time, seconds
 #define grass_wind pc.data[4]
-// the time of the year: x: how dry the grass is, y: how fresh (spring), z: how grown (share of the height)
+// the time of the year: x: how dry the grass is, y: how fresh (spring), z: how grown (share of the height); w: 1 with
+// gfx.grass.shade, the blades shaded by the sward
 #define grass_season pc.data[5]
 
 layout(set = MATERIAL_SET, binding = MATERIAL_TEXTURE_FIRST + 0) uniform sampler2D grass_heights; // heights of the grid points, R32F

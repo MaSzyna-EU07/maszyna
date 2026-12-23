@@ -109,6 +109,9 @@ class DieselElectricMainCircuit
 		int stages{0}; // the stages of field shunting the driver lets in
 		double ambient{20.0}; // [deg C]
 		double dt{0.0}; // [s]
+		// the effort of the vehicle's dynamic brake asked for (Engine: EDBrake), 0 to 1, for a circuit whose motors brake by
+		// themselves (HasOwnDynamicBrake())
+		double brakeDemand{0.0};
 		// what some of the models take besides
 		bool lineContactors{false}; // the line contactors closed and the fuse whole, whatever the line breaker and the reverser
 		// the excitation held off while it lasts by the vehicle's own protections: the pressure switch, the pressure of the
@@ -140,6 +143,9 @@ class DieselElectricMainCircuit
 	virtual bool IsEngineHeldIdling() const = 0;
 	// an overcurrent relay of the circuit tripped, which shows as the fuse
 	virtual bool IsOvercurrentTripped() const = 0;
+	// the current of a group of motors over which its overcurrent relay of the circuit trips [A]; 0, the circuit has no
+	// such relays
+	virtual double OvercurrentThreshold() const { return 0.0; }
 	// the first position of the controller which closes the line contactors
 	virtual int ContactorsPosition() const { return 1; }
 	// the position of the controller a governor with steps of the fill goes by on the position given: lower while the
@@ -157,6 +163,12 @@ class DieselElectricMainCircuit
 	virtual bool InVehicleDrive() const { return false; }
 	// the current the vehicle takes as that of its motors (Im): that of the motor which carries the most
 	virtual double VehicleCurrent() const { return GreatestMotorCurrent(); }
+	// the motors of the circuit brake the vehicle by themselves at the effort of Inputs::brakeDemand, their moments then
+	// against the turning: the vehicle's dynamic brake (Engine: EDBrake) gives the effort only, not the force of its
+	// EDBrakeFmax and EDBrakePmax
+	virtual bool HasOwnDynamicBrake() const { return false; }
+	// after the last step the motors brake
+	virtual bool IsOwnDynamicBrakeOn() const { return false; }
 	// the power the generator takes from the crankshaft at the revolutions the engine has now [1/s], without the exciter
 	// [W]
 	virtual double ShaftPowerAt(double /*revolutions*/) const { return ShaftPower(); }

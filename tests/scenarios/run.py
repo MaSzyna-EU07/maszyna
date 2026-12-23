@@ -1408,7 +1408,8 @@ BLACKBOX_CHECKS = {
 def find_exe(explicit: str | None) -> Path:
     if explicit:
         return Path(explicit).resolve()
-    candidates = sorted(REPO.glob("cmake-build-*/bin/Release/eu07*.exe"), key=lambda p: p.stat().st_mtime)
+    # not eu07-package.exe, the tool built beside the game
+    candidates = sorted((p for p in REPO.glob("cmake-build-*/bin/Release/eu07*.exe") if p.name != "eu07-package.exe"), key=lambda p: p.stat().st_mtime)
     if not candidates:
         sys.exit("no eu07 executable found under cmake-build-*/bin/Release, pass --exe")
     return candidates[-1]

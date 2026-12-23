@@ -153,8 +153,10 @@ Dla wpisu `i-…: nazwa` gra szuka w modelu kabiny submodeli `nazwa_on` (pokazyw
 
 Te elementy są w lokomotywie, ale symulator nie ma dla nich wartości albo polecenia. W modelu zostają nieruchome.
 
-- Amperomierz g1 prądu wzbudzenia silników przy hamowaniu ED: hamulec ED jest w `.fiz` uproszczony (`EDBrake=Lever`)
-  i tego prądu nie liczy.
+- Amperomierz g1 prądu wzbudzenia silników przy hamowaniu ED nie ma własnego wpisu. Prąd wzbudzenia podczas hamowania
+  gra podaje jako `hvcurrent:` (prąd prądnicy głównej), ale przy jeździe ten sam wpis pokazuje prąd trakcyjny prądnicy,
+  więc do g1 się nie nadaje bez zmiany w grze. Amperomierze g2 i g3 (`hvcurrent1:`, `hvcurrent2:`) pokazują przy
+  hamowaniu prądy oporników.
 - Lampki h5 i h6 (doziemienie NN i WN), h8 (zanik wentylacji silników trakcyjnych), h9 (uszkodzenie prostowników),
   h10 (zanik wentylacji oporników hamowania), h11 i h12 (pożar).
 - Łączniki b9 (ogrzewanie szyb), b37 (przyciemnianie lampek SHP i czuwaka), b46 (próba żarówek).

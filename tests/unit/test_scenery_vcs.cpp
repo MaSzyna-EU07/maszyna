@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "editor/sceneryVcs.hpp"
 #include "utilities/childprocess.h"
 
@@ -23,7 +24,7 @@ using scenery_vcs::ChangeKind;
 struct ScratchFolder
 {
 	fs::path path;
-	explicit ScratchFolder(char const *name) : path{fs::path{EU07_UNIT_TESTS_SCRATCH} / name}
+	explicit ScratchFolder(char const *name) : path{test::scratch_path(name)}
 	{
 		clear();
 		fs::create_directories(path);
