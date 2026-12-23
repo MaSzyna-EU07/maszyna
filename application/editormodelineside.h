@@ -99,6 +99,10 @@ class hekto_tool final : public editor_tool
 	void hekto_place();
 	void hekto_fix();
 	void hekto_remove_duplicates();
+	// the posts of the line taken out, those of other lines and tracks left standing; one step of the history
+	void hekto_remove();
+	// a track which isn't of the line lies nearer to the point than Distance
+	bool hekto_nearer_other_track(glm::dvec3 const &Point, double Distance) const;
 };
 
 // fouling point markers (W17) where the tracks meeting at a switch are the spacing apart

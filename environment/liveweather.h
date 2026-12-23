@@ -23,6 +23,8 @@ http://mozilla.org/MPL/2.0/.
 
 #include <glm/glm.hpp>
 
+#include "environment/waterice.h"
+
 class live_weather
 {
   public:
@@ -30,6 +32,9 @@ class live_weather
 	{
 		std::string metar; // the conditions now, as a weather report
 		std::optional<float> snow_depth; // m
+		// the lowest and the highest temperature of the days before, the oldest first, today the last: what the ice on the water
+		// comes from (water_ice::settle()). empty where the answer has none
+		std::vector<water_ice::day> past_days;
 		glm::dvec2 place{0.0}; // latitude, longitude the report is of
 		std::string error; // empty when the fetch went well
 	};
@@ -69,15 +74,16 @@ class live_weather
 	// clock and the date of the simulation are the ones of the system then (the weather is the one of now)
 	static bool active();
 	// starts a fetch of the weather now at Place (latitude, longitude), unless one goes on
-	void request(glm::dvec2 const &Place);
+	// Days: with the temperatures of the days before (report::past_days), which only the first report of a scenery needs
+	void request(glm::dvec2 const &Place, bool Days = true);
 	bool busy() const;
 	// the report of a finished fetch, once
 	std::optional<report> take();
 	// gives a fetch going on up and forgets it
 	void reset();
 
-	// the address the weather of Place is asked at
-	static std::string url(glm::dvec2 const &Place);
+	// the address the weather of Place is asked at; Days: with the temperatures of the days before
+	static std::string url(glm::dvec2 const &Place, bool Days = true);
 	// a report out of the answer of Open-Meteo (its "current" block); the error set when the answer doesn't hold it
 	static report read(std::string const &Answer, glm::dvec2 const &Place);
 	// the weather code of the WMO Open-Meteo gives as a present weather group of a METAR (-RA, +SHSN, FZDZ, TSRA, FG ...); empty

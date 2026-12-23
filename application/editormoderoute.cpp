@@ -290,6 +290,35 @@ bool editor_mode::route_from_curve(TTrack &Track)
 	return true;
 }
 
+namespace
+{
+
+// the way the first curve of the design turns, or the last one, by the legs of the polygon
+int turnOfEnd(alignment::design const &design, bool const Atend)
+{
+	auto const count{design.vertices.size()};
+	if (count == 1)
+		return cross(design.start_direction, design.end_direction) > 0.0 ? 1 : -1;
+	glm::dvec2 const in{Atend ? design.vertices[count - 1].position - design.vertices[count - 2].position : design.start_direction};
+	glm::dvec2 const out{Atend ? design.end_direction : design.vertices[1].position - design.vertices[0].position};
+	return cross(in, out) > 0.0 ? 1 : -1;
+}
+
+} // namespace
+
+// whether the curve at the end of the fragment goes on from the track adjoining there
+bool editor_mode::route_goes_on(bool const Atend) const
+{
+	auto const &design{m_route.design};
+	auto const radius{Atend ? design.end_radius : design.start_radius};
+	if (radius <= 0.0 || radius >= 10000.0 || (Atend ? design.end_turn : design.start_turn) != turnOfEnd(design, Atend))
+		return false;
+	// within a tenth: the path of a switch bent into the curve approximates it at its ends, R 860 m at the start of one in R 800 m
+	auto const *track{Atend ? m_route.chain.tracks.back() : m_route.chain.tracks.front()};
+	auto const bend{editor_track::bend_at(*track, Atend ? m_route.chain.end : m_route.chain.start)};
+	return bend.has_value() && std::abs(std::abs(bend->curvature) - 1.0 / radius) <= 0.1 / radius;
+}
+
 void editor_mode::route_curved_ends()
 {
 	auto &design{m_route.design};
@@ -305,30 +334,14 @@ void editor_mode::route_curved_ends()
 	// into the curve too. A track of R 10 km or more is a straight there, as the lay tool takes it. The way the first curve and the last
 	// one turn by the legs of the polygon
 	auto const count{design.vertices.size()};
-	auto const turn_of = [&](bool const Atend) {
-		if (count == 1)
-			return cross(design.start_direction, design.end_direction) > 0.0 ? 1 : -1;
-		glm::dvec2 const in{Atend ? design.vertices[count - 1].position - design.vertices[count - 2].position : design.start_direction};
-		glm::dvec2 const out{Atend ? design.end_direction : design.vertices[1].position - design.vertices[0].position};
-		return cross(in, out) > 0.0 ? 1 : -1;
-	};
-	auto const goes_on = [&](bool const Atend) {
-		auto const radius{Atend ? design.end_radius : design.start_radius};
-		if (radius <= 0.0 || radius >= 10000.0 || (Atend ? design.end_turn : design.start_turn) != turn_of(Atend))
-			return false;
-		// within a tenth: the path of a switch bent into the curve approximates it at its ends, R 860 m at the start of one in R 800 m
-		auto const *track{Atend ? m_route.chain.tracks.back() : m_route.chain.tracks.front()};
-		auto const bend{editor_track::bend_at(*track, Atend ? m_route.chain.end : m_route.chain.start)};
-		return bend.has_value() && std::abs(std::abs(bend->curvature) - 1.0 / radius) <= 0.1 / radius;
-	};
-	design.start_curved = goes_on(false);
-	design.end_curved = (count > 1 || false == design.start_curved) && goes_on(true);
+	design.start_curved = route_goes_on(false);
+	design.end_curved = (count > 1 || false == design.start_curved) && route_goes_on(true);
 	route_update();
 	// a curve read from its paths as going on from the curve adjoining it which the design can't lay along them so, as one whose arc
 	// going on is too short to be read as an arc: read from a straight there, whichever of the two keeps closer to its paths
 	if (design.start_curved || design.end_curved)
 	{
-		auto const departure = [&]() {
+		auto const departure = [this]() {
 			TTrack *worst{nullptr};
 			return m_route.result.valid ? alignment_store::deviation(m_route.result, m_route.chain.tracks, worst) : std::numeric_limits<double>::max();
 		};
@@ -379,6 +392,25 @@ bool editor_mode::route_load(TTrack &Track)
 	return true;
 }
 
+// what the reading of the design kept in the scenery did, added to the status; count: the paths of the fragment
+void editor_mode::route_tell_stored(bool const digitized, bool const loose, int const parts, int const skipped, std::size_t const count, std::string const &failure)
+{
+	if (auto &route{m_route}; digitized && route.designed == 0)
+		route.status += STR_C("\nThe line is digitized now, a straight");
+	else if (digitized)
+		route.status += format(STR_C("\nThe line is digitized now, curves kept in the scenery: %d"), route.designed);
+	else if (parts > 0)
+		route.status += format(STR_C("\nThe line is digitized in parts: %d, paths left out: %d"), parts, skipped) + (failure.empty() ? std::string{} : " - " + failure);
+	else if (skipped > 0 && loose && skipped < static_cast<int>(count))
+		route.status += format(STR_C("\nPaths left out of the digitized line: %d"), skipped) + (failure.empty() ? std::string{} : " - " + failure);
+	else if (false == failure.empty())
+		route.status += STR_C("\nThe line can't be digitized: ") + failure;
+	else if (route.designed > 0)
+		route.status += format(STR_C("\nCurves read from the design kept in the scenery: %d"), route.designed);
+	else if (false == route.design.vertices.empty())
+		route.status += STR_C("\nCurves recognized from the paths, the scenery keeps no design for them");
+}
+
 // the design kept in the scenery for the fragment takes the place of the one read from the paths; its chainage is carried on
 void editor_mode::route_read_stored(TTrack &Track)
 {
@@ -424,20 +456,7 @@ void editor_mode::route_read_stored(TTrack &Track)
 		if (further.has_value() && *further > *km)
 			route.origin = *km;
 	}
-	if (digitized && route.designed == 0)
-		route.status += STR_C("\nThe line is digitized now, a straight");
-	else if (digitized)
-		route.status += format(STR_C("\nThe line is digitized now, curves kept in the scenery: %d"), route.designed);
-	else if (parts > 0)
-		route.status += format(STR_C("\nThe line is digitized in parts: %d, paths left out: %d"), parts, skipped) + (failure.empty() ? std::string{} : " - " + failure);
-	else if (skipped > 0 && loose && skipped < static_cast<int>(chain.tracks.size()))
-		route.status += format(STR_C("\nPaths left out of the digitized line: %d"), skipped) + (failure.empty() ? std::string{} : " - " + failure);
-	else if (false == failure.empty())
-		route.status += STR_C("\nThe line can't be digitized: ") + failure;
-	else if (route.designed > 0)
-		route.status += format(STR_C("\nCurves read from the design kept in the scenery: %d"), route.designed);
-	else if (false == route.design.vertices.empty())
-		route.status += STR_C("\nCurves recognized from the paths, the scenery keeps no design for them");
+	route_tell_stored(digitized, loose, parts, skipped, chain.tracks.size(), failure);
 }
 
 void editor_mode::route_take_stored(int const Index)
@@ -600,23 +619,138 @@ int editor_mode::digitize_parts(editor_track::chain const &Chain, std::string *R
 	return parts;
 }
 
+namespace
+{
+
+std::string nameOrNone(TTrack const *Track)
+{
+	return Track == nullptr || Track->name().empty() ? std::string{STR_C("(no name)")} : Track->name();
+}
+
+// the track of the chain with an end nearest to the point
+TTrack *nearestTrack(editor_track::chain const &Chain, glm::dvec2 const &Point)
+{
+	TTrack *found{nullptr};
+	double distance{std::numeric_limits<double>::max()};
+	for (auto *track : Chain.tracks)
+		for (auto const end : {segment_data::point::start, segment_data::point::end})
+			if (auto const d{glm::distance(plan_of(track->m_paths.front().points[end]), Point)}; d < distance)
+			{
+				distance = d;
+				found = track;
+			}
+	return found;
+}
+
+void tellUnfit(double const closest, TTrack *farthest, std::string *Reason, TTrack **Culprit)
+{
+	if (Culprit != nullptr)
+		*Culprit = farthest;
+	if (Reason != nullptr)
+		*Reason = closest < std::numeric_limits<double>::max() ? format(STR_C("the curves read from the paths leave path %s by %.2f m"), nameOrNone(farthest).c_str(), closest) : std::string{STR_C("the paths don't make a line of straights, arcs and transition curves")};
+}
+
+// the chainage of the start of the line, carried on from the first of the designs kept along it. returns: false when one of them goes
+// past the line
+bool chainageCarried(alignment::result const &result, std::set<int> const &covered, double &origin)
+{
+	auto const &records{alignment_store::records()};
+	for (auto const index : covered)
+	{
+		auto const &old{records[index]};
+		auto const start{alignment_store::chainage_on(result, alignment_store::kept_start(old))};
+		auto const end{alignment_store::chainage_on(result, alignment_store::kept_end(old))};
+		if (false == start.has_value() || false == end.has_value())
+			return false;
+		if (index == *covered.begin() && *end > *start)
+			origin = old.origin + old.from - *start;
+	}
+	return true;
+}
+
+} // namespace
+
+// returns: false, with the reason, where the straights meet with no curve
+bool editor_mode::digitize_vertices(editor_track::chain const &Chain, alignment::design &design, std::string *Reason, TTrack **Culprit) const
+{
+	auto const shape{design.shape};
+	design.vertices.clear();
+	for (auto const &entry : editor_track::recognize_line(Chain, m_straights.tolerance, design.norms.gauge, shape))
+	{
+		if (entry.kink)
+		{
+			if (Reason != nullptr)
+				*Reason = format(STR_C("the straights meet with no curve at path %s"), nameOrNone(nearestTrack(Chain, entry.position)).c_str());
+			if (Culprit != nullptr)
+				*Culprit = nearestTrack(Chain, entry.position);
+			return false;
+		}
+		auto vertex{route_vertex_of(entry.shape)};
+		vertex.position = entry.position;
+		design.vertices.push_back(vertex);
+	}
+	if (design.vertices.size() >= 2)
+	{
+		design.vertices.front().offset = std::max(0.0, glm::dot(design.vertices.front().position - plan_of(design.start), design.start_direction));
+		design.vertices.back().offset = std::max(0.0, glm::dot(plan_of(design.end) - design.vertices.back().position, design.end_direction));
+	}
+	return true;
+}
+
+bool editor_mode::digitize_fit(editor_track::chain const &Chain, alignment::design &design, alignment::result &result, double &fit, std::string *Reason, TTrack **Culprit) const
+{
+	auto const preferred{m_route.design.shape};
+	auto const other{preferred == alignment::transition_shape::clothoid ? alignment::transition_shape::cubic_parabola : alignment::transition_shape::clothoid};
+	alignment::design best;
+	alignment::result bestresult;
+	double closest{std::numeric_limits<double>::max()};
+	TTrack *farthest{nullptr};
+	bool fits{false};
+	for (auto const attempt : {0, 1, 2, 3})
+	{
+		auto const shape{attempt % 2 == 0 ? preferred : other};
+		design.shape = shape;
+		if (attempt == 2)
+		{
+			design.norms.arc_min = 0.0;
+			design.norms.arc_min_factor = 0.0;
+		}
+		if (false == digitize_vertices(Chain, design, Reason, Culprit))
+			return false;
+		result = alignment::compute(design);
+		if (alignment_store::follows(result, Chain.tracks))
+		{
+			fits = true;
+			break;
+		}
+		TTrack *worst{nullptr};
+		if (auto const away{alignment_store::deviation(result, Chain.tracks, worst)}; away < closest)
+		{
+			closest = away;
+			farthest = worst;
+			best = design;
+			bestresult = result;
+		}
+	}
+	if (false == fits && closest <= kDigitizeFit)
+	{
+		design = best;
+		result = bestresult;
+		fit = closest;
+		fits = true;
+	}
+	if (false == fits)
+	{
+		tellUnfit(closest, farthest, Reason, Culprit);
+		return false;
+	}
+	return true;
+}
+
 bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *Reason, TTrack **Culprit)
 {
 	if (Chain.tracks.empty() || scene::Layers.empty())
 		return false;
-	auto const name = [](TTrack const *Track) { return Track == nullptr || Track->name().empty() ? std::string{STR_C("(no name)")} : Track->name(); };
-	auto const nearest = [&](glm::dvec2 const &Point) {
-		TTrack *found{nullptr};
-		double distance{std::numeric_limits<double>::max()};
-		for (auto *track : Chain.tracks)
-			for (auto const end : {segment_data::point::start, segment_data::point::end})
-				if (auto const d{glm::distance(plan_of(track->m_paths.front().points[end]), Point)}; d < distance)
-				{
-					distance = d;
-					found = track;
-				}
-		return found;
-	};
 	alignment::design design;
 	design.norms = m_route.design.norms;
 	design.transition_pieces = m_route.design.transition_pieces;
@@ -634,90 +768,18 @@ bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *
 	design.end_radius = Chain.end_radius;
 	design.start_turn = Chain.start_turn;
 	design.end_turn = Chain.end_turn;
-	auto const preferred{m_route.design.shape};
-	auto const other{preferred == alignment::transition_shape::clothoid ? alignment::transition_shape::cubic_parabola : alignment::transition_shape::clothoid};
 	alignment::result result;
-	alignment::design best;
-	alignment::result bestresult;
-	double closest{std::numeric_limits<double>::max()};
-	TTrack *farthest{nullptr};
-	bool fits{false};
-	for (auto const attempt : {0, 1, 2, 3})
-	{
-		auto const shape{attempt % 2 == 0 ? preferred : other};
-		design.shape = shape;
-		if (attempt == 2)
-		{
-			design.norms.arc_min = 0.0;
-			design.norms.arc_min_factor = 0.0;
-		}
-		design.vertices.clear();
-		for (auto const &entry : editor_track::recognize_line(Chain, m_straights.tolerance, design.norms.gauge, shape))
-		{
-			if (entry.kink)
-			{
-				if (Reason != nullptr)
-					*Reason = format(STR_C("the straights meet with no curve at path %s"), name(nearest(entry.position)).c_str());
-				if (Culprit != nullptr)
-					*Culprit = nearest(entry.position);
-				return false;
-			}
-			auto vertex{route_vertex_of(entry.shape)};
-			vertex.position = entry.position;
-			design.vertices.push_back(vertex);
-		}
-		if (design.vertices.size() >= 2)
-		{
-			design.vertices.front().offset = std::max(0.0, glm::dot(design.vertices.front().position - plan_of(design.start), design.start_direction));
-			design.vertices.back().offset = std::max(0.0, glm::dot(plan_of(design.end) - design.vertices.back().position, design.end_direction));
-		}
-		result = alignment::compute(design);
-		if (alignment_store::follows(result, Chain.tracks))
-		{
-			fits = true;
-			break;
-		}
-		TTrack *worst{nullptr};
-		if (auto const away{alignment_store::deviation(result, Chain.tracks, worst)}; away < closest)
-		{
-			closest = away;
-			farthest = worst;
-			best = design;
-			bestresult = result;
-		}
-	}
 	double fit{0.0};
-	if (false == fits && closest <= kDigitizeFit)
-	{
-		design = best;
-		result = bestresult;
-		fit = closest;
-		fits = true;
-	}
-	if (false == fits)
-	{
-		if (Culprit != nullptr)
-			*Culprit = farthest;
-		if (Reason != nullptr)
-			*Reason = closest < std::numeric_limits<double>::max() ? format(STR_C("the curves read from the paths leave path %s by %.2f m"), name(farthest).c_str(), closest) : std::string{STR_C("the paths don't make a line of straights, arcs and transition curves")};
+	if (false == digitize_fit(Chain, design, result, fit, Reason, Culprit))
 		return false;
-	}
 	auto const &records{alignment_store::records()};
 	std::set<int> covered;
 	for (auto *track : Chain.tracks)
 		if (auto const found{alignment_store::on_track(*track)})
 			covered.insert(found->record);
 	double origin{0.0};
-	for (auto const index : covered)
-	{
-		auto const &old{records[index]};
-		auto const start{alignment_store::chainage_on(result, alignment_store::kept_start(old))};
-		auto const end{alignment_store::chainage_on(result, alignment_store::kept_end(old))};
-		if (false == start.has_value() || false == end.has_value())
-			return false;
-		if (index == *covered.begin() && *end > *start)
-			origin = old.origin + old.from - *start;
-	}
+	if (false == chainageCarried(result, covered, origin))
+		return false;
 	auto const layer{covered.empty() ? alignment_store::layer_of(*Chain.tracks.front()) : records[*covered.begin()].layer};
 	for (auto index{covered.rbegin()}; index != covered.rend(); ++index)
 		alignment_store::forget(*index);
@@ -780,6 +842,333 @@ void editor_mode::route_apply()
 		refused(m_route.error);
 }
 
+struct editor_mode::route_again
+{
+	int shape;
+	glm::dvec3 press;
+	glm::dvec3 release;
+	std::string name;
+	std::vector<std::string> names; // of the switches at the press and at the release
+};
+
+// the line being laid again: the edges of the fragment, how far its curves take over the straights beyond them, and the paths as they
+// were, for the undo
+struct editor_mode::route_relay
+{
+	void undo() const;
+	std::size_t clear_ramps(std::vector<TTrack *> &beyond);
+
+	TTrack *from{nullptr};
+	TTrack *to{nullptr};
+	double startextension{0.0};
+	double endextension{0.0};
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+};
+
+// takes back what was done before the paths were re-laid
+void editor_mode::route_relay::undo() const
+{
+	for (auto *track : created)
+		editor_track::retire(*track);
+	for (auto entry = states.rbegin(); entry != states.rend(); ++entry)
+	{
+		editor_track::apply(*entry->first, entry->second);
+		editor_track::commit({entry->first});
+	}
+}
+
+// the cant ramp of the old curve on the straights beyond the line, now ending without cant there, would be a step at its ends: off
+// the straights and the parts cut off them
+std::size_t editor_mode::route_relay::clear_ramps(std::vector<TTrack *> &beyond)
+{
+	beyond.insert(beyond.end(), created.begin(), created.end());
+	std::size_t cleared{0};
+	std::string unread;
+	if (editor_track::chain laid; editor_track::find_chain(from, to, laid, unread, true))
+		for (auto const atend : {false, true})
+			cleared += clearOldRamp(laid, atend, beyond, created, states);
+	return cleared;
+}
+
+namespace
+{
+
+bool endsAt(TTrack const &track, glm::dvec3 const &Point)
+{
+	return std::ranges::any_of(std::array{segment_data::point::start, segment_data::point::end}, [&track, &Point](segment_data::point const Which) { return plan_distance(track.m_paths.front().points[Which], Point) < 0.01; });
+}
+
+TTrack *trackEndingAt(glm::dvec3 const &Point)
+{
+	for (auto *track : simulation::Paths.sequence())
+		if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty() && endsAt(*track, Point))
+			return track;
+	return nullptr;
+}
+
+} // namespace
+
+// a line which ends on a switch of a crossover would be laid again only up to it, the crossover left on a kink
+bool editor_mode::route_ends_on_crossover(TTrack const &track, glm::dvec3 const &end)
+{
+	auto &route{m_route};
+	for (auto const &[other, point] : editor_track::connected_points(track, end))
+		if (other != nullptr && other->eType == tt_Switch && crossover_of(*other).has_value())
+		{
+			route.error = format(STR_C("The line ends on the switch %s of a crossover: move the crossover off the curve or take it out, change both lines, then lay it again"), other->name().c_str());
+			return true;
+		}
+	return false;
+}
+
+std::vector<editor_mode::route_again> editor_mode::route_crossovers(std::span<TTrack *const> const switches)
+{
+	std::vector<route_again> crossovers;
+	std::vector<TTrack const *> seen;
+	for (auto *switchtrack : switches)
+	{
+		auto const crossover{crossover_of(*switchtrack)};
+		if (false == crossover.has_value() || std::find(seen.begin(), seen.end(), crossover->first) != seen.end())
+			continue;
+		seen.push_back(crossover->first);
+		// the press on this line, the release on the other one
+		auto *here{crossover->first == switchtrack ? crossover->first : crossover->second};
+		auto *there{here == crossover->first ? crossover->second : crossover->first};
+		crossovers.emplace_back(route_again{crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
+	}
+	return crossovers;
+}
+
+void editor_mode::route_take_out_crossovers(std::span<TTrack *const> const switches)
+{
+	std::vector<std::pair<TTrack *, editor_track::state>> states;
+	std::vector<TTrack *> created;
+	std::vector<TTrack *> removed;
+	// the designs of the outer tracks come down with the lifts taken back, an undo puts them back
+	profile_library_load();
+	auto library{m_profiles};
+	bool lifted{false};
+	for (auto *switchtrack : switches)
+		if (auto const crossover{crossover_of(*switchtrack)})
+		{
+			TTrack *first{nullptr};
+			TTrack *second{nullptr};
+			lifted = lifted || crossover->record.lifted();
+			take_out_crossover(*crossover, states, created, removed, first, second);
+		}
+	switch_store::follow();
+	push_track_snapshot(std::move(states), std::move(created), std::move(removed));
+	records_to_history();
+	if (lifted)
+		profiles_to_history(std::move(library));
+}
+
+// the line between the same points again: taking the lift back may have cut its paths
+void editor_mode::route_refresh_chain()
+{
+	auto &route{m_route};
+	auto *start{trackEndingAt(route.chain.start)};
+	auto *finish{trackEndingAt(route.chain.end)};
+	editor_track::chain refreshed;
+	std::string error;
+	if (start != nullptr && finish != nullptr && editor_track::find_chain(start, finish, refreshed, error, true))
+	{
+		route.from = start;
+		route.to = finish;
+		route.chain = refreshed;
+	}
+}
+
+// the names of the crossovers laid again on the new line, and of the ones left out, which don't fit it
+std::pair<std::string, std::string> editor_mode::route_put_crossovers_back(std::vector<route_again> const &crossovers)
+{
+	auto &route{m_route};
+	std::string back;
+	std::string left;
+	for (auto const &crossover : crossovers)
+	{
+		// the new line moved sideways: the press onto it, the release onto the other line
+		if (lay_crossover(crossover.shape, crossover.press, crossover.release, 30.0, crossover.names))
+		{
+			join_last_steps();
+			back += (back.empty() ? "" : ", ") + crossover.name;
+		}
+		else
+		{
+			left += (left.empty() ? "" : ", ") + crossover.name;
+			route.crossovers_out.emplace_back(crossover.shape, crossover.press, crossover.release, crossover.name, crossover.names);
+		}
+	}
+	return {back, left};
+}
+
+// true when the line needs no laying after it: it was laid here with its crossovers taken out, or it can't be laid
+bool editor_mode::route_lay_crossovers(editor_track::chain const &chain)
+{
+	auto &route{m_route};
+	for (auto const &end : {chain.start, chain.end})
+		for (auto *track : chain.tracks)
+			if (route_ends_on_crossover(*track, end))
+				return true;
+	std::vector<TTrack *> switches;
+	for (auto const &passage : chain.switches)
+		switches.push_back(passage.track);
+	if (auto const crossovers{route_crossovers(switches)}; false == crossovers.empty())
+	{
+		auto const tab{m_track_tab};
+		route_take_out_crossovers(switches);
+		show_track_tab(tab);
+		route_refresh_chain();
+		route.relaying = true;
+		auto const steps{m_history.size()};
+		route_apply();
+		route.relaying = false;
+		if (m_history.size() == steps)
+		{
+			undo_last();
+			return true;
+		}
+		join_last_steps();
+		auto const [back, left]{route_put_crossovers_back(crossovers)};
+		show_track_tab(tab);
+		if (false == back.empty())
+			route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
+		if (false == left.empty())
+			route.status += "\n" + format(STR_C("Crossovers taken out which don't fit the new line, lay them again: %s"), left.c_str());
+		return true;
+	}
+	return false;
+}
+
+void editor_mode::route_cut_failed(editor_track::chain const &before, editor_track::chain const &chain, route_relay const &step, bool const found, double const startoff, double const endoff, std::string const &error)
+{
+	auto &route{m_route};
+	auto const *from{step.from};
+	auto const *to{step.to};
+	auto const startextension{step.startextension};
+	auto const endextension{step.endextension};
+	auto const startrun{editor_track::straight_beyond(before, false, m_straights.tolerance)};
+	auto const endrun{editor_track::straight_beyond(before, true, m_straights.tolerance)};
+	WriteLog(format("editor: cutting the straights failed: found %d, start %.2f m off (extension %.2f, run %zu paths %.2f m), end %.2f m off (extension %.2f, run %zu paths %.2f m), chain %zu paths, from %s, to %s, error '%s'", found ? 1 : 0, startoff,
+	                startextension, startrun.tracks.size(), startrun.length, endoff, endextension, endrun.tracks.size(), endrun.length, chain.tracks.size(), from != nullptr ? from->name().c_str() : "-", to != nullptr ? to->name().c_str() : "-", error.c_str()));
+	step.undo();
+	route.error = error.empty() ? format(STR_C("The adjoining straights can't be cut at the ends of the curve: the start misses by %.1f m, the end by %.1f m"), startoff, endoff) : error;
+}
+
+// the straights beyond the ends cut where the curves of the design take them over. returns: false, all of it taken back, when they can't be
+bool editor_mode::route_cut_straights(editor_track::chain &chain, route_relay &step)
+{
+	auto &route{m_route};
+	auto &[from, to, startextension, endextension, states, created]{step};
+	if (startextension > 0.0 || endextension > 0.0)
+	{
+		auto const before{chain};
+		if (startextension > 0.0)
+			from = editor_track::take_straight(editor_track::straight_beyond(before, false, m_straights.tolerance), from, before.start, route.result.start, states, created);
+		if (endextension > 0.0)
+			to = editor_track::take_straight(editor_track::straight_beyond(before, true, m_straights.tolerance), to, before.end, route.result.end, states, created);
+		std::string error;
+		auto const found{editor_track::find_chain(from, to, chain, error, true)};
+		auto const startoff{found && startextension > 0.0 ? plan_distance(chain.start, route.result.start) : 0.0};
+		if (auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0}; false == found || startoff > 5.0 || endoff > 5.0)
+		{
+			route_cut_failed(before, chain, step, found, startoff, endoff, error);
+			return false;
+		}
+		if (false == tracks_editable(chain.tracks, route.error))
+		{
+			step.undo();
+			return false;
+		}
+	}
+	return true;
+}
+
+bool editor_mode::route_relay_paths(editor_track::chain const &chain, route_relay &step, std::vector<TTrack *> &relaid)
+{
+	auto const &route{m_route};
+	auto &to{step.to};
+	auto &states{step.states};
+	auto const &created{step.created};
+	// the parts cut off the straights by this step are left out: the undo retires them, a state of theirs would put them back
+	for (auto *track : chain.tracks)
+		if (std::ranges::find(created, track) == created.end() && std::ranges::none_of(states, [track](auto const &Entry) { return Entry.first == track; }))
+			states.emplace_back(track, editor_track::capture(*track));
+	if (chain.switches.empty())
+	{
+		std::vector<std::size_t> intervals;
+		auto pieces{alignment::pieces_at(route.result, route.design, chain.tracks.size(), editor_track::chain_joints(chain), intervals)};
+		if (pieces.empty())
+		{
+			step.undo();
+			m_route.error = format(STR_C("The line of %.0f km is too long to be laid"), route.result.length * 0.001);
+			return false;
+		}
+		editor_track::keep_heights(chain, pieces);
+		relaid = editor_track::relay(chain, pieces, &to, &intervals);
+	}
+	else if (false == route_relay_through_switches(chain, states, relaid, to))
+	{
+		step.undo();
+		return false;
+	}
+	return true;
+}
+
+void editor_mode::route_take_ends(route_relay const &step)
+{
+	auto &route{m_route};
+	route.from = step.from;
+	route.to = step.to;
+	editor_track::find_chain(route.from, route.to, route.chain, route.error, true);
+	if (step.startextension > 0.0 || step.endextension > 0.0)
+	{
+		route_bind_ends();
+		if (auto &vertices{route.design.vertices}; vertices.size() >= 2)
+		{
+			vertices.front().offset += step.startextension;
+			vertices.back().offset += step.endextension;
+		}
+		route_update();
+	}
+}
+
+void editor_mode::route_tell_laid(route_relay const &step, std::size_t const count, std::size_t const added, std::size_t const cleared)
+{
+	auto &route{m_route};
+	auto const startextension{step.startextension};
+	auto const endextension{step.endextension};
+	route.status = added > 0 ? format(STR_P("Re-laid %zu path, added %zu", "Re-laid %zu paths, added %zu", count), count, added) : format(STR_P("Re-laid %zu path", "Re-laid %zu paths", count), count);
+	if (startextension > 0.0 || endextension > 0.0)
+		route.status += format(STR_C(", the curve took over %.2f / %.2f m of the adjoining straights"), startextension, endextension);
+	if (cleared > 0)
+		route.status += format(STR_P(", the old cant ramp cleared from the straights beyond: %zu path", ", the old cant ramp cleared from the straights beyond: %zu paths", cleared), cleared);
+	route.status += infra_carried_note();
+}
+
+// the crossovers taken out before which fit the lines now
+void editor_mode::route_retry_crossovers()
+{
+	if (auto &route{m_route}; false == route.relaying && false == route.crossovers_out.empty())
+	{
+		auto const tab{m_track_tab};
+		std::string back;
+		for (auto out{route.crossovers_out.begin()}; out != route.crossovers_out.end();)
+			if (lay_crossover(out->shape, out->press, out->release, 30.0, out->names))
+			{
+				join_last_steps();
+				back += (back.empty() ? "" : ", ") + out->name;
+				out = route.crossovers_out.erase(out);
+			}
+			else
+				++out;
+		show_track_tab(tab);
+		if (false == back.empty())
+			route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
+	}
+}
+
 void editor_mode::route_lay()
 {
 	auto &route{m_route};
@@ -802,261 +1191,63 @@ void editor_mode::route_lay()
 		return;
 	// the crossovers of the line can't be moved as their switches are: they're taken out, the line laid again, and they go back
 	// where they were, onto the new line
-	if (false == route.relaying)
-	{
-		struct again
-		{
-			int shape;
-			glm::dvec3 press;
-			glm::dvec3 release;
-			std::string name;
-			std::vector<std::string> names; // of the switches at the press and at the release
-		};
-		std::vector<again> crossovers;
-		std::vector<TTrack const *> seen;
-		// a line which ends on a switch of a crossover would be laid again only up to it, the crossover left on a kink
-		for (auto const &end : {chain.start, chain.end})
-			for (auto *track : chain.tracks)
-				for (auto const &[other, point] : editor_track::connected_points(*track, end))
-					if (other != nullptr && other->eType == tt_Switch && crossover_of(*other).has_value())
-					{
-						route.error = format(STR_C("The line ends on the switch %s of a crossover: move the crossover off the curve or take it out, change both lines, then lay it again"), other->name().c_str());
-						return;
-					}
-		std::vector<TTrack *> switches;
-		for (auto const &passage : chain.switches)
-			switches.push_back(passage.track);
-		for (auto *switchtrack : switches)
-		{
-			auto const crossover{crossover_of(*switchtrack)};
-			if (false == crossover.has_value() || std::find(seen.begin(), seen.end(), crossover->first) != seen.end())
-				continue;
-			seen.push_back(crossover->first);
-			// the press on this line, the release on the other one
-			auto *here{crossover->first == switchtrack ? crossover->first : crossover->second};
-			auto *there{here == crossover->first ? crossover->second : crossover->first};
-			crossovers.emplace_back(again{crossover_template(crossover->record), here->m_paths.front().points[segment_data::point::start], there->m_paths.front().points[segment_data::point::start], crossover->first->name(), {here->name(), there->name()}});
-		}
-		if (false == crossovers.empty())
-		{
-			auto const tab{m_track_tab};
-			std::vector<std::pair<TTrack *, editor_track::state>> states;
-			std::vector<TTrack *> created;
-			std::vector<TTrack *> removed;
-			// the designs of the outer tracks come down with the lifts taken back, an undo puts them back
-			profile_library_load();
-			auto library{m_profiles};
-			bool lifted{false};
-			for (auto *switchtrack : switches)
-				if (auto const crossover{crossover_of(*switchtrack)})
-				{
-					TTrack *first{nullptr};
-					TTrack *second{nullptr};
-					lifted = lifted || crossover->record.lifted();
-					take_out_crossover(*crossover, states, created, removed, first, second);
-				}
-			switch_store::follow();
-			push_track_snapshot(std::move(states), std::move(created), std::move(removed));
-			records_to_history();
-			if (lifted)
-				profiles_to_history(std::move(library));
-			show_track_tab(tab);
-			// the line between the same points again: taking the lift back may have cut its paths
-			auto const end_at = [&](glm::dvec3 const &Point) -> TTrack * {
-				for (auto *track : simulation::Paths.sequence())
-					if (track != nullptr && false == track->m_editorremoved && track->eType == tt_Normal && false == track->m_paths.empty())
-						for (auto const which : {segment_data::point::start, segment_data::point::end})
-							if (plan_distance(track->m_paths.front().points[which], Point) < 0.01)
-								return track;
-				return nullptr;
-			};
-			auto *start{end_at(route.chain.start)};
-			auto *finish{end_at(route.chain.end)};
-			editor_track::chain refreshed;
-			std::string error;
-			if (start != nullptr && finish != nullptr && editor_track::find_chain(start, finish, refreshed, error, true))
-			{
-				route.from = start;
-				route.to = finish;
-				route.chain = refreshed;
-			}
-			route.relaying = true;
-			auto const steps{m_history.size()};
-			route_apply();
-			route.relaying = false;
-			if (m_history.size() == steps)
-			{
-				undo_last();
-				return;
-			}
-			join_last_steps();
-			std::string back;
-			std::string left;
-			for (auto const &crossover : crossovers)
-			{
-				// the new line moved sideways: the press onto it, the release onto the other line
-				if (lay_crossover(crossover.shape, crossover.press, crossover.release, 30.0, crossover.names))
-				{
-					join_last_steps();
-					back += (back.empty() ? "" : ", ") + crossover.name;
-				}
-				else
-				{
-					left += (left.empty() ? "" : ", ") + crossover.name;
-					route.crossovers_out.emplace_back(crossover.shape, crossover.press, crossover.release, crossover.name, crossover.names);
-				}
-			}
-			show_track_tab(tab);
-			if (false == back.empty())
-				route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
-			if (false == left.empty())
-				route.status += "\n" + format(STR_C("Crossovers taken out which don't fit the new line, lay them again: %s"), left.c_str());
-			return;
-		}
-	}
+	if (false == route.relaying && route_lay_crossovers(chain))
+		return;
 
-	std::vector<std::pair<TTrack *, editor_track::state>> states;
-	std::vector<TTrack *> created;
-	// takes back what was done before the paths were re-laid
-	auto const undo = [&]() {
-		for (auto *track : created)
-			editor_track::retire(*track);
-		for (auto entry = states.rbegin(); entry != states.rend(); ++entry)
-		{
-			editor_track::apply(*entry->first, entry->second);
-			editor_track::commit({entry->first});
-		}
-	};
-	auto *from{route.from};
-	auto *to{route.to};
+	route_relay step;
+	step.from = route.from;
+	step.to = route.to;
 	// the straights beyond the ends as they are before the line is laid, for the old cant ramp to be cleared off them afterwards
 	std::vector<TTrack *> beyond;
 	for (auto const atend : {false, true})
 		std::ranges::copy(editor_track::straight_beyond(chain, atend, m_straights.tolerance).tracks, std::back_inserter(beyond));
-	auto const startextension{route.result.start_extension};
-	auto const endextension{route.result.end_extension};
-	if (startextension > 0.0 || endextension > 0.0)
-	{
-		auto const before{chain};
-		if (startextension > 0.0)
-			from = editor_track::take_straight(editor_track::straight_beyond(before, false, m_straights.tolerance), from, before.start, route.result.start, states, created);
-		if (endextension > 0.0)
-			to = editor_track::take_straight(editor_track::straight_beyond(before, true, m_straights.tolerance), to, before.end, route.result.end, states, created);
-		std::string error;
-		auto const found{editor_track::find_chain(from, to, chain, error, true)};
-		auto const startoff{found && startextension > 0.0 ? plan_distance(chain.start, route.result.start) : 0.0};
-		auto const endoff{found && endextension > 0.0 ? plan_distance(chain.end, route.result.end) : 0.0};
-		if (false == found || startoff > 5.0 || endoff > 5.0)
-		{
-			auto const startrun{editor_track::straight_beyond(before, false, m_straights.tolerance)};
-			auto const endrun{editor_track::straight_beyond(before, true, m_straights.tolerance)};
-			WriteLog(format("editor: cutting the straights failed: found %d, start %.2f m off (extension %.2f, run %zu paths %.2f m), end %.2f m off (extension %.2f, run %zu paths %.2f m), chain %zu paths, from %s, to %s, error '%s'", found ? 1 : 0, startoff,
-			                startextension, startrun.tracks.size(), startrun.length, endoff, endextension, endrun.tracks.size(), endrun.length, chain.tracks.size(), from != nullptr ? from->name().c_str() : "-", to != nullptr ? to->name().c_str() : "-", error.c_str()));
-			undo();
-			route.error = error.empty() ? format(STR_C("The adjoining straights can't be cut at the ends of the curve: the start misses by %.1f m, the end by %.1f m"), startoff, endoff) : error;
-			return;
-		}
-		if (false == tracks_editable(chain.tracks, route.error))
-		{
-			undo();
-			return;
-		}
-	}
-	// the parts cut off the straights by this step are left out: the undo retires them, a state of theirs would put them back
-	for (auto *track : chain.tracks)
-		if (std::ranges::find(created, track) == created.end() && std::ranges::none_of(states, [track](auto const &Entry) { return Entry.first == track; }))
-			states.emplace_back(track, editor_track::capture(*track));
-	std::vector<TTrack *> relaid;
-	if (chain.switches.empty())
-	{
-		std::vector<std::size_t> intervals;
-		auto pieces{alignment::pieces_at(route.result, route.design, chain.tracks.size(), editor_track::chain_joints(chain), intervals)};
-		if (pieces.empty())
-		{
-			undo();
-			route.error = format(STR_C("The line of %.0f km is too long to be laid"), route.result.length * 0.001);
-			return;
-		}
-		editor_track::keep_heights(chain, pieces);
-		relaid = editor_track::relay(chain, pieces, &to, &intervals);
-	}
-	else if (false == route_relay_through_switches(chain, states, relaid, to))
-	{
-		undo();
+	step.startextension = route.result.start_extension;
+	step.endextension = route.result.end_extension;
+	if (false == route_cut_straights(chain, step))
 		return;
-	}
+	std::vector<TTrack *> relaid;
+	if (false == route_relay_paths(chain, step, relaid))
+		return;
 	// the straights were cut along their own direction, the curve ends where the design says: the ends are brought together
 	auto const added{relaid.size()};
-	// the cant ramp of the old curve on the straights beyond the line, now ending without cant there, would be a step at its ends: off
-	// the straights and the parts cut off them
-	beyond.insert(beyond.end(), created.begin(), created.end());
-	std::size_t cleared{0};
-	std::string unread;
-	if (editor_track::chain laid; editor_track::find_chain(from, to, laid, unread, true))
-		for (auto const atend : {false, true})
-			cleared += clearOldRamp(laid, atend, beyond, created, states);
-	created.insert(created.end(), relaid.begin(), relaid.end());
-	push_track_snapshot(std::move(states), std::move(created));
+	auto const cleared{step.clear_ramps(beyond)};
+	step.created.insert(step.created.end(), relaid.begin(), relaid.end());
+	push_track_snapshot(std::move(step.states), std::move(step.created));
 
-	route.from = from;
-	route.to = to;
-	editor_track::find_chain(route.from, route.to, route.chain, route.error, true);
-	if (startextension > 0.0 || endextension > 0.0)
-	{
-		route_bind_ends();
-		auto &vertices{route.design.vertices};
-		if (vertices.size() >= 2)
-		{
-			vertices.front().offset += startextension;
-			vertices.back().offset += endextension;
-		}
-		route_update();
-	}
+	route_take_ends(step);
 	route_store();
 	records_to_history();
-	route.status = added > 0 ? format(STR_P("Re-laid %zu path, added %zu", "Re-laid %zu paths, added %zu", chain.tracks.size()), chain.tracks.size(), added) : format(STR_P("Re-laid %zu path", "Re-laid %zu paths", chain.tracks.size()), chain.tracks.size());
-	if (startextension > 0.0 || endextension > 0.0)
-		route.status += format(STR_C(", the curve took over %.2f / %.2f m of the adjoining straights"), startextension, endextension);
-	if (cleared > 0)
-		route.status += format(STR_P(", the old cant ramp cleared from the straights beyond: %zu path", ", the old cant ramp cleared from the straights beyond: %zu paths", cleared), cleared);
-	route.status += infra_carried_note();
-	// the crossovers taken out before which fit the lines now
-	if (false == route.relaying && false == route.crossovers_out.empty())
-	{
-		auto const tab{m_track_tab};
-		std::string back;
-		for (auto out{route.crossovers_out.begin()}; out != route.crossovers_out.end();)
-			if (lay_crossover(out->shape, out->press, out->release, 30.0, out->names))
-			{
-				join_last_steps();
-				back += (back.empty() ? "" : ", ") + out->name;
-				out = route.crossovers_out.erase(out);
-			}
-			else
-				++out;
-		show_track_tab(tab);
-		if (false == back.empty())
-			route.status += "\n" + format(STR_C("Crossovers laid again on the new line: %s"), back.c_str());
-	}
+	route_tell_laid(step, chain.tracks.size(), added, cleared);
+	route_retry_crossovers();
 	WriteLog("Editor: route design - " + route.status, logtype::generic);
 }
 
-// the switches of the chain are moved as a whole onto the designed line, the regular paths between them re-laid
-bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, TTrack *&Last)
+namespace
 {
-	auto &route{m_route};
-	auto const &result{route.result};
-	auto const name = [](TTrack const *Track) { return name_of(*Track); };
-	auto const plan = [](glm::dvec3 const &Vector) { return glm::normalize(plan_of(Vector)); };
-	struct placement
-	{
-		TTrack *track;
-		double from;
-		double length; // chainage along the new line
-		glm::dvec3 entry; // of the main track, where the chain comes in
-		double angle;
-	};
-	// chainages along the old line, the switches keep their distance from the nearer end of the chain
+
+// a switch of the line, where it goes along the new one
+struct SwitchPlacement
+{
+	TTrack *track;
+	double from;
+	double length; // chainage along the new line
+	glm::dvec3 entry; // of the main track, where the chain comes in
+	double angle;
+};
+
+// the new line cut at the switches and at the joints of the old paths
+struct LineIntervals
+{
+	void addPart(std::vector<double> const &inner, std::size_t const part, std::size_t const first, std::size_t const last);
+
+	std::vector<double> breaks;
+	std::vector<std::size_t> counts;
+	std::vector<std::pair<int, int>> owners; // of each interval: the part, -1 for none, and its path, -1 for any
+};
+
+// chainages of the switches along the old line, and its length; the switches keep their distance from the nearer end of the chain
+std::vector<double> switchStarts(editor_track::chain const &Chain, double &oldlength)
+{
 	double before{0.0};
 	std::vector<double> starts;
 	std::size_t next{0};
@@ -1070,9 +1261,15 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		if (i < Chain.tracks.size())
 			before += bezier{Chain.tracks[i]->m_paths.front()}.plan_length();
 	}
-	auto const oldlength{before};
-	std::vector<placement> placements;
-	std::vector<double> ends; // of the switches along the new line
+	oldlength = before;
+	return starts;
+}
+
+// returns: false, with the reason, when a switch doesn't fall on the designed line
+bool placeSwitches(editor_track::chain const &Chain, alignment::result const &result, std::vector<double> const &starts, double const oldlength, std::vector<SwitchPlacement> &placements, std::vector<double> &ends, std::string &error)
+{
+	auto const name = [](TTrack const *Track) { return name_of(*Track); };
+	auto const plan = [](glm::dvec3 const &Vector) { return glm::normalize(plan_of(Vector)); };
 	for (std::size_t k = 0; k < Chain.switches.size(); ++k)
 	{
 		auto const &passage{Chain.switches[k]};
@@ -1081,7 +1278,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		auto const from{starts[k] + length * 0.5 < oldlength * 0.5 ? starts[k] : result.length - (oldlength - starts[k])};
 		if (from < 0.0 || from + length > result.length || (false == ends.empty() && from < ends.back() - 0.01))
 		{
-			route.error = format(STR_C("The switch %s doesn't fit on the designed line"), name(passage.track).c_str());
+			error = format(STR_C("The switch %s doesn't fit on the designed line"), name(passage.track).c_str());
 			return false;
 		}
 		auto const entry{main.points[passage.forward ? segment_data::point::start : segment_data::point::end]};
@@ -1096,7 +1293,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		auto const departure{glm::distance(moved, plan_of(last.position))};
 		if (departure > 0.02)
 		{
-			route.error = format(STR_C("The switch %s would leave the designed line by %.2f m at its other end: it lies in a curve of the design. "
+			error = format(STR_C("The switch %s would leave the designed line by %.2f m at its other end: it lies in a curve of the design. "
 			                     "Move the vertices so that the switch falls on a straight"),
 			                     name(passage.track).c_str(), departure);
 			return false;
@@ -1105,13 +1302,32 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		ends.push_back(from);
 		ends.push_back(from + length);
 	}
-	// the regular parts between the switches, cut at the joints of their paths set square onto the new line where they follow one
-	// another along it, else one interval each; the switches taking the ones between
-	auto const parts{editor_track::chain_parts(Chain)};
-	std::vector<double> breaks;
-	std::vector<std::size_t> counts;
-	std::vector<std::pair<int, int>> owners; // of each interval: the part, -1 for none, and its path, -1 for any
-	std::size_t part{0};
+	return true;
+}
+
+void LineIntervals::addPart(std::vector<double> const &inner, std::size_t const part, std::size_t const first, std::size_t const last)
+{
+	if (last - first > 1 && inner.size() + 1 == last - first)
+		for (std::size_t j = 0; j < last - first; ++j)
+		{
+			if (j > 0)
+				breaks.push_back(inner[j - 1]);
+			counts.push_back(1);
+			owners.emplace_back(static_cast<int>(part), static_cast<int>(j));
+		}
+	else
+	{
+		counts.push_back(last - first);
+		owners.emplace_back(static_cast<int>(part), -1);
+	}
+}
+
+// the regular parts between the switches, cut at the joints of their paths set square onto the new line where they follow one
+// another along it, else one interval each; the switches taking the ones between
+LineIntervals cutLine(editor_track::chain const &Chain, alignment::result const &result, std::vector<editor_track::chain> const &parts, std::vector<double> const &ends, std::size_t &part)
+{
+	LineIntervals cut;
+	auto &[breaks, counts, owners]{cut};
 	for (std::size_t k = 0; k <= Chain.switches.size(); ++k)
 	{
 		auto const first{k == 0 ? std::size_t{0} : Chain.switches[k - 1].before};
@@ -1119,19 +1335,7 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		if (last > first && part < parts.size())
 		{
 			auto const inner{alignment::breaks_at(result, editor_track::chain_joints(parts[part]), k == 0 ? 0.0 : ends[2 * k - 1], k == Chain.switches.size() ? result.length : ends[2 * k])};
-			if (last - first > 1 && inner.size() + 1 == last - first)
-				for (std::size_t j = 0; j < last - first; ++j)
-				{
-					if (j > 0)
-						breaks.push_back(inner[j - 1]);
-					counts.push_back(1);
-					owners.emplace_back(static_cast<int>(part), static_cast<int>(j));
-				}
-			else
-			{
-				counts.push_back(last - first);
-				owners.emplace_back(static_cast<int>(part), -1);
-			}
+			cut.addPart(inner, part, first, last);
 			++part;
 		}
 		else
@@ -1147,20 +1351,13 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 			owners.emplace_back(-1, -1);
 		}
 	}
-	if (part != parts.size())
-	{
-		route.error = STR_C("The paths between the switches can't be read as a chain");
-		return false;
-	}
-	std::vector<std::size_t> intervals;
-	auto const pieces{alignment::pieces(result, route.design, 0, breaks, counts, &intervals)};
-	if (pieces.empty())
-	{
-		route.error = format(STR_C("The line of %.0f km is too long to be laid"), result.length * 0.001);
-		return false;
-	}
-	std::vector<std::vector<segment_data>> groups(parts.size());
-	std::vector<std::vector<std::size_t>> paths(parts.size()); // of each piece of a part, its path, where its joints cut the line
+	return cut;
+}
+
+// the pieces of each part of the line between the switches, paths: of each of them, its path, where its joints cut the line. returns:
+// false when a part has less pieces than paths
+bool groupPieces(std::vector<segment_data> const &pieces, std::vector<std::size_t> const &intervals, std::vector<std::pair<int, int>> const &owners, std::vector<editor_track::chain> const &parts, std::vector<std::vector<segment_data>> &groups, std::vector<std::vector<std::size_t>> &paths)
+{
 	for (std::size_t i = 0; i < pieces.size() && i < intervals.size(); ++i)
 		if (intervals[i] < owners.size() && owners[intervals[i]].first >= 0)
 		{
@@ -1171,35 +1368,75 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 		}
 	for (std::size_t i = 0; i < parts.size(); ++i)
 		if (groups[i].size() < parts[i].tracks.size())
-		{
-			route.error = STR_C("The designed line between the switches is too short for the paths there");
 			return false;
-		}
+	return true;
+}
+
+void rememberState(TTrack *Track, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+{
+	if (std::ranges::none_of(States, [&Track](auto const &Entry) { return Entry.first == Track; }))
+		States.emplace_back(Track, editor_track::capture(*Track));
+}
+
+void moveSwitch(SwitchPlacement const &place, editor_track::chain const &Chain, alignment::result const &result, std::vector<std::pair<TTrack *, editor_track::state>> &States)
+{
+	auto joints{editor_track::joints(*place.track)};
+	std::erase_if(joints, [&Chain](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
+	rememberState(place.track, States);
+	std::vector changed{place.track};
+	for (auto const &joint : joints)
+	{
+		rememberState(joint.other, States);
+		if (std::find(changed.begin(), changed.end(), joint.other) == changed.end())
+			changed.push_back(joint.other);
+	}
+	// the heights stay, the paths between the switches keep theirs too
+	auto target{alignment::evaluate(result, place.from).position};
+	target.y = place.entry.y;
+	editor_track::place(*place.track, place.entry, target, place.angle);
+	editor_track::follow(*place.track, joints);
+	editor_track::commit(changed);
+}
+
+} // namespace
+
+// the switches of the chain are moved as a whole onto the designed line, the regular paths between them re-laid
+bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, TTrack *&Last)
+{
+	auto &route{m_route};
+	auto const &result{route.result};
+	double oldlength{0.0};
+	auto const starts{switchStarts(Chain, oldlength)};
+	std::vector<SwitchPlacement> placements;
+	std::vector<double> ends; // of the switches along the new line
+	if (false == placeSwitches(Chain, result, starts, oldlength, placements, ends, route.error))
+		return false;
+	auto const parts{editor_track::chain_parts(Chain)};
+	std::size_t part{0};
+	auto const cut{cutLine(Chain, result, parts, ends, part)};
+	if (part != parts.size())
+	{
+		route.error = STR_C("The paths between the switches can't be read as a chain");
+		return false;
+	}
+	std::vector<std::size_t> intervals;
+	auto const pieces{alignment::pieces(result, route.design, 0, cut.breaks, cut.counts, &intervals)};
+	if (pieces.empty())
+	{
+		route.error = format(STR_C("The line of %.0f km is too long to be laid"), result.length * 0.001);
+		return false;
+	}
+	std::vector<std::vector<segment_data>> groups(parts.size());
+	std::vector<std::vector<std::size_t>> paths(parts.size()); // of each piece of a part, its path, where its joints cut the line
+	if (false == groupPieces(pieces, intervals, cut.owners, parts, groups, paths))
+	{
+		route.error = STR_C("The designed line between the switches is too short for the paths there");
+		return false;
+	}
 
 	// all checked, the changes go in
-	auto const remember = [&](TTrack *Track) {
-		if (std::none_of(States.begin(), States.end(), [&](auto const &Entry) { return Entry.first == Track; }))
-			States.emplace_back(Track, editor_track::capture(*Track));
-	};
 	for (auto const &place : placements)
-	{
-		auto joints{editor_track::joints(*place.track)};
-		std::erase_if(joints, [&](editor_track::joint const &Joint) { return std::ranges::find(Chain.tracks, Joint.other) != Chain.tracks.end(); });
-		remember(place.track);
-		std::vector changed{place.track};
-		for (auto const &joint : joints)
-		{
-			remember(joint.other);
-			if (std::find(changed.begin(), changed.end(), joint.other) == changed.end())
-				changed.push_back(joint.other);
-		}
-		// the heights stay, the paths between the switches keep theirs too
-		auto target{alignment::evaluate(result, place.from).position};
-		target.y = place.entry.y;
-		editor_track::place(*place.track, place.entry, target, place.angle);
-		editor_track::follow(*place.track, joints);
-		editor_track::commit(changed);
-	}
+		moveSwitch(place, Chain, result, States);
 	for (std::size_t i = 0; i < parts.size(); ++i)
 	{
 		auto group{groups[i]};
@@ -1290,6 +1527,27 @@ void editor_mode::route_show_curve(double const From, double const To)
 	fly_to((low + high) * 0.5, look, std::clamp(extent * 1.2, 60.0, 3000.0));
 }
 
+// the element i, of the curve in focus as the ones in own are, added to found when it's of the part in focus
+void editor_mode::route_take_focused(alignment::element const &element, std::vector<double> const &radii, std::vector<std::size_t> const &own, std::size_t const i, std::vector<std::size_t> &found) const
+{
+	using part = route_design::curve_focus::part;
+	auto const &focus{m_route.focus};
+	auto const same = [](double const A, double const B) { return std::abs(A - B) <= 1e-6 * std::max(std::abs(A), std::abs(B)) + 1e-12; };
+	auto const [start, end] {alignment::end_curvatures(element)};
+	auto const arc{static_cast<std::size_t>(focus.arc)};
+	switch (focus.what)
+	{
+	case part::entry: if (i == own.front() && start == 0.0 && end > 0.0) found.push_back(i); break;
+	case part::exit: if (i == own.back() && end == 0.0 && start > 0.0) found.push_back(i); break;
+	case part::arc: if (arc < radii.size() && radii[arc] > 0.0 && same(start, 1.0 / radii[arc]) && same(end, start)) found.push_back(i); break;
+	case part::between:
+		if (arc >= 1 && arc < radii.size() && radii[arc] > 0.0 && radii[arc - 1] > 0.0 && same(start, 1.0 / radii[arc - 1]) && same(end, 1.0 / radii[arc]))
+			found.push_back(i);
+		break;
+	default: break;
+	}
+}
+
 std::vector<std::size_t> editor_mode::route_focused() const
 {
 	using part = route_design::curve_focus::part;
@@ -1304,28 +1562,13 @@ std::vector<std::size_t> editor_mode::route_focused() const
 	if (own.empty() || focus.what == part::whole)
 		return own;
 	// the arcs of a compound curve found by the curvature at the start and at the end of each element and their radii
-	auto const same = [](double const A, double const B) { return std::abs(A - B) <= 1e-6 * std::max(std::abs(A), std::abs(B)) + 1e-12; };
 	std::vector<double> radii;
 	for (auto const &curve : result.curves)
 		if (curve.vertex == focus.vertex)
 			radii = curve.radii.size() > 1 ? curve.radii : std::vector<double>{curve.radius};
 	std::vector<std::size_t> found;
 	for (auto const i : own)
-	{
-		auto const [start, end] {alignment::end_curvatures(result.elements[i])};
-		auto const arc{static_cast<std::size_t>(focus.arc)};
-		switch (focus.what)
-		{
-		case part::entry: if (i == own.front() && start == 0.0 && end > 0.0) found.push_back(i); break;
-		case part::exit: if (i == own.back() && end == 0.0 && start > 0.0) found.push_back(i); break;
-		case part::arc: if (arc < radii.size() && radii[arc] > 0.0 && same(start, 1.0 / radii[arc]) && same(end, start)) found.push_back(i); break;
-		case part::between:
-			if (arc >= 1 && arc < radii.size() && radii[arc] > 0.0 && radii[arc - 1] > 0.0 && same(start, 1.0 / radii[arc - 1]) && same(end, 1.0 / radii[arc]))
-				found.push_back(i);
-			break;
-		default: break;
-		}
-	}
+		route_take_focused(result.elements[i], radii, own, i, found);
 	// a part of no length, the arc of two transition curves meeting say, shows the whole curve
 	return found.empty() ? own : found;
 }
@@ -1396,131 +1639,188 @@ bool editor_mode::route_hold_clicks(int const Vertex)
 	return true;
 }
 
-void editor_mode::draw_route_overlay() const
+// the overlay of the route in the view: what it's drawn of and with
+struct editor_mode::route_pen
 {
-	auto const &route{m_route};
-	auto const &design{route.design};
-	auto const &result{route.result};
-	screen_projection const projection;
-	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
-	auto const &start{result.valid ? result.start : design.start};
-	auto const &end{result.valid ? result.end : design.end};
+	explicit route_pen(editor_mode const &Mode) : mode{Mode}, route{Mode.m_route}, design{Mode.m_route.design}, result{Mode.m_route.result} {}
+	void draw_polygon(glm::dvec3 const &start, glm::dvec3 const &end) const;
+	void draw_elements() const;
+	void draw_hot() const;
+	void draw_ramps() const;
+	void draw_focused_elements(std::vector<std::size_t> const &focused) const;
+	std::string focus_name(alignment::curve_report const *report, alignment::element const &first, alignment::element const &last) const;
+	void draw_focus_name(std::string const &name, ImVec2 const &middle) const;
+	void draw_focus() const;
+	void draw_pointed() const;
+	void draw_ends(glm::dvec3 const &start, glm::dvec3 const &end) const;
+	void draw_grip(int const i, ImVec2 const &screen) const;
+	void draw_vertices() const;
+	void draw_kept_points() const;
+	void draw_trace() const;
 
+	editor_mode const &mode;
+	route_design const &route;
+	alignment::design const &design;
+	alignment::result const &result;
+	screen_projection const projection;
+	ImDrawList *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
+};
+
+void editor_mode::route_pen::draw_polygon(glm::dvec3 const &start, glm::dvec3 const &end) const
+{
 	std::vector<glm::dvec3> polygon{start};
 	for (int i = 0; i < static_cast<int>(design.vertices.size()); ++i)
-		polygon.push_back(route_vertex_position(i));
+		polygon.push_back(mode.route_vertex_position(i));
 	polygon.push_back(end);
 	for (std::size_t i = 0; i + 1 < polygon.size(); ++i)
 		projection.line(drawlist, polygon[i], polygon[i + 1], IM_COL32(255, 210, 60, 150), 1.5f);
+}
 
-	if (result.length > 0.0 && result.profile.size() >= 2)
+void editor_mode::route_pen::draw_elements() const
+{
+	for (auto const &e : result.elements)
 	{
-		for (auto const &e : result.elements)
+		ImU32 color{IM_COL32(255, 140, 30, 255)};
+		if (e.kind == alignment::element_kind::straight)
+			color = IM_COL32(255, 255, 255, 230);
+		else if (e.kind == alignment::element_kind::arc)
+			color = overlay_color::grip;
+		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
+		auto previous{alignment::evaluate(result, e.chainage).position};
+		for (int j = 1; j <= steps; ++j)
 		{
-			ImU32 const color = e.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : e.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
-			int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
-			auto previous{alignment::evaluate(result, e.chainage).position};
-			for (int j = 1; j <= steps; ++j)
-			{
-				auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
-				projection.line(drawlist, previous, next, color, 3.0f);
-				previous = next;
-			}
-			ImVec2 screen;
-			if (projection.project(alignment::evaluate(result, e.chainage).position, screen))
-				drawlist->AddCircleFilled(screen, 3.5f, overlay_color::highlight);
+			auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
+			projection.line(drawlist, previous, next, color, 3.0f);
+			previous = next;
 		}
-		// what the mouse points at in the band of the curvature in the panel
-		if (route.band.hot >= 0 && route.band.hot < static_cast<int>(result.elements.size()))
+		ImVec2 screen;
+		if (projection.project(alignment::evaluate(result, e.chainage).position, screen))
+			drawlist->AddCircleFilled(screen, 3.5f, overlay_color::highlight);
+	}
+}
+
+// what the mouse points at in the band of the curvature in the panel
+void editor_mode::route_pen::draw_hot() const
+{
+	if (route.band.hot >= 0 && route.band.hot < static_cast<int>(result.elements.size()))
+	{
+		auto const &e{result.elements[route.band.hot]};
+		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
+		auto previous{alignment::evaluate(result, e.chainage).position};
+		for (int j = 1; j <= steps; ++j)
 		{
-			auto const &e{result.elements[route.band.hot]};
-			int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
-			auto previous{alignment::evaluate(result, e.chainage).position};
-			for (int j = 1; j <= steps; ++j)
-			{
-				auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
-				projection.line(drawlist, previous, next, IM_COL32(255, 255, 255, 110), 8.0f);
-				previous = next;
-			}
-		}
-		// the cant ramps: their ends across the track, the ones moved off the transitions brighter, with how the cant goes along them
-		for (auto const &ramp : result.ramps)
-		{
-			if (ramp.cant < 0.5)
-				continue;
-			auto const colour{ramp.own ? IM_COL32(255, 170, 40, 255) : IM_COL32(255, 170, 40, 120)};
-			for (auto const end : {ramp.from, ramp.to})
-			{
-				auto const station{alignment::evaluate(result, end)};
-				glm::dvec3 const across{-station.direction.z * 2.0, 0.0, station.direction.x * 2.0};
-				projection.line(drawlist, station.position - across, station.position + across, colour, 3.0f);
-			}
-			ImVec2 screen;
-			if (ramp.own && projection.project(alignment::evaluate(result, (ramp.from + ramp.to) * 0.5).position, screen))
-				drawlist->AddText({screen.x + 8.0f, screen.y + 6.0f}, colour, format(STR_C("ramp %.0f m, %.0f mm"), ramp.to - ramp.from, ramp.cant).c_str());
-		}
-		// the part of the curve whose fields are pointed at or edited in the panel, lit up and named
-		if (auto const focused{route_focused()}; false == focused.empty())
-		{
-			using part = route_design::curve_focus::part;
-			auto const &focus{route.focus};
-			for (auto const index : focused)
-			{
-				auto const &e{result.elements[index]};
-				int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
-				auto previous{alignment::evaluate(result, e.chainage).position};
-				for (int j = 1; j <= steps; ++j)
-				{
-					auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
-					projection.line(drawlist, previous, next, IM_COL32(60, 230, 255, 120), 11.0f);
-					projection.line(drawlist, previous, next, IM_COL32(200, 250, 255, 255), 3.0f);
-					previous = next;
-				}
-			}
-			auto const &first{result.elements[focused.front()]};
-			auto const &last{result.elements[focused.back()]};
-			alignment::curve_report const *report{nullptr};
-			for (auto const &curve : result.curves)
-				if (curve.vertex == focus.vertex)
-					report = &curve;
-			std::string name;
-			if (report != nullptr)
-			{
-				auto const compound{report->radii.size() > 1};
-				auto const arc{static_cast<std::size_t>(focus.arc)};
-				switch (focus.what)
-				{
-				case part::entry: name = format(STR_C("W%d  transition in %.0f m"), focus.vertex + 1, first.length); break;
-				case part::exit: name = format(STR_C("W%d  transition out %.0f m"), focus.vertex + 1, last.length); break;
-				case part::between: name = format(STR_C("W%d  transition R%d-R%d %.0f m"), focus.vertex + 1, focus.arc, focus.arc + 1, first.length); break;
-				case part::arc:
-					if (compound && arc < report->radii.size())
-						name = format(STR_C("W%d  R%d %.0f m  cant %.0f mm"), focus.vertex + 1, focus.arc + 1, report->radii[arc], arc < report->cants.size() ? report->cants[arc] : report->cant);
-					else
-						name = format(STR_C("W%d  R %.0f m  cant %.0f mm"), focus.vertex + 1, report->radius, report->cant);
-					break;
-				default: name = format("W%d  ", focus.vertex + 1) + curve_label(*report, design.norms); break;
-				}
-			}
-			ImVec2 middle;
-			if (false == name.empty() && projection.project(alignment::evaluate(result, (first.chainage + last.chainage + last.length) * 0.5).position, middle))
-			{
-				auto const size{ImGui::GetFontSize() * 1.25f};
-				auto const text{ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name.c_str())};
-				ImVec2 const corner{middle.x - text.x * 0.5f, middle.y - text.y - 22.0f};
-				drawlist->AddRectFilled(ImVec2(corner.x - 6.0f, corner.y - 3.0f), ImVec2(corner.x + text.x + 6.0f, corner.y + text.y + 3.0f), IM_COL32(10, 20, 30, 210), 4.0f);
-				drawlist->AddText(ImGui::GetFont(), size, corner, IM_COL32(200, 250, 255, 255), name.c_str());
-				drawlist->AddLine(ImVec2(middle.x, corner.y + text.y + 3.0f), middle, IM_COL32(200, 250, 255, 200), 1.5f);
-			}
-		}
-		ImVec2 pointed;
-		if (route.band.at >= 0.0 && projection.project(alignment::evaluate(result, std::min(route.band.at, result.length)).position, pointed))
-		{
-			drawlist->AddCircleFilled(pointed, 5.0f, overlay_color::highlight);
-			drawlist->AddCircle(pointed, 10.0f, overlay_color::highlight, 20, 2.0f);
+			auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
+			projection.line(drawlist, previous, next, IM_COL32(255, 255, 255, 110), 8.0f);
+			previous = next;
 		}
 	}
+}
 
+// the cant ramps: their ends across the track, the ones moved off the transitions brighter, with how the cant goes along them
+void editor_mode::route_pen::draw_ramps() const
+{
+	for (auto const &ramp : result.ramps)
+	{
+		if (ramp.cant < 0.5)
+			continue;
+		auto const colour{ramp.own ? IM_COL32(255, 170, 40, 255) : IM_COL32(255, 170, 40, 120)};
+		for (auto const end : {ramp.from, ramp.to})
+		{
+			auto const station{alignment::evaluate(result, end)};
+			glm::dvec3 const across{-station.direction.z * 2.0, 0.0, station.direction.x * 2.0};
+			projection.line(drawlist, station.position - across, station.position + across, colour, 3.0f);
+		}
+		ImVec2 screen;
+		if (ramp.own && projection.project(alignment::evaluate(result, (ramp.from + ramp.to) * 0.5).position, screen))
+			drawlist->AddText({screen.x + 8.0f, screen.y + 6.0f}, colour, format(STR_C("ramp %.0f m, %.0f mm"), ramp.to - ramp.from, ramp.cant).c_str());
+	}
+}
+
+void editor_mode::route_pen::draw_focused_elements(std::vector<std::size_t> const &focused) const
+{
+	for (auto const index : focused)
+	{
+		auto const &e{result.elements[index]};
+		int const steps = std::clamp(static_cast<int>(e.length / 2.0), 1, 400);
+		auto previous{alignment::evaluate(result, e.chainage).position};
+		for (int j = 1; j <= steps; ++j)
+		{
+			auto const next{alignment::evaluate(result, e.chainage + e.length * j / steps).position};
+			projection.line(drawlist, previous, next, IM_COL32(60, 230, 255, 120), 11.0f);
+			projection.line(drawlist, previous, next, IM_COL32(200, 250, 255, 255), 3.0f);
+			previous = next;
+		}
+	}
+}
+
+std::string editor_mode::route_pen::focus_name(alignment::curve_report const *report, alignment::element const &first, alignment::element const &last) const
+{
+	using part = route_design::curve_focus::part;
+	auto const &focus{route.focus};
+	std::string name;
+	if (report != nullptr)
+	{
+		auto const compound{report->radii.size() > 1};
+		auto const arc{static_cast<std::size_t>(focus.arc)};
+		switch (focus.what)
+		{
+		case part::entry: name = format(STR_C("W%d  transition in %.0f m"), focus.vertex + 1, first.length); break;
+		case part::exit: name = format(STR_C("W%d  transition out %.0f m"), focus.vertex + 1, last.length); break;
+		case part::between: name = format(STR_C("W%d  transition R%d-R%d %.0f m"), focus.vertex + 1, focus.arc, focus.arc + 1, first.length); break;
+		case part::arc:
+			if (compound && arc < report->radii.size())
+				name = format(STR_C("W%d  R%d %.0f m  cant %.0f mm"), focus.vertex + 1, focus.arc + 1, report->radii[arc], arc < report->cants.size() ? report->cants[arc] : report->cant);
+			else
+				name = format(STR_C("W%d  R %.0f m  cant %.0f mm"), focus.vertex + 1, report->radius, report->cant);
+			break;
+		default: name = format("W%d  ", focus.vertex + 1) + curve_label(*report, design.norms); break;
+		}
+	}
+	return name;
+}
+
+void editor_mode::route_pen::draw_focus_name(std::string const &name, ImVec2 const &middle) const
+{
+	auto const size{ImGui::GetFontSize() * 1.25f};
+	auto const text{ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, name.c_str())};
+	ImVec2 const corner{middle.x - text.x * 0.5f, middle.y - text.y - 22.0f};
+	drawlist->AddRectFilled(ImVec2(corner.x - 6.0f, corner.y - 3.0f), ImVec2(corner.x + text.x + 6.0f, corner.y + text.y + 3.0f), IM_COL32(10, 20, 30, 210), 4.0f);
+	drawlist->AddText(ImGui::GetFont(), size, corner, IM_COL32(200, 250, 255, 255), name.c_str());
+	drawlist->AddLine(ImVec2(middle.x, corner.y + text.y + 3.0f), middle, IM_COL32(200, 250, 255, 200), 1.5f);
+}
+
+// the part of the curve whose fields are pointed at or edited in the panel, lit up and named
+void editor_mode::route_pen::draw_focus() const
+{
+	if (auto const focused{mode.route_focused()}; false == focused.empty())
+	{
+		auto const &focus{route.focus};
+		draw_focused_elements(focused);
+		auto const &first{result.elements[focused.front()]};
+		auto const &last{result.elements[focused.back()]};
+		alignment::curve_report const *report{nullptr};
+		for (auto const &curve : result.curves)
+			if (curve.vertex == focus.vertex)
+				report = &curve;
+		auto const name{focus_name(report, first, last)};
+		ImVec2 middle;
+		if (false == name.empty() && projection.project(alignment::evaluate(result, (first.chainage + last.chainage + last.length) * 0.5).position, middle))
+			draw_focus_name(name, middle);
+	}
+}
+
+void editor_mode::route_pen::draw_pointed() const
+{
+	ImVec2 pointed;
+	if (route.band.at >= 0.0 && projection.project(alignment::evaluate(result, std::min(route.band.at, result.length)).position, pointed))
+	{
+		drawlist->AddCircleFilled(pointed, 5.0f, overlay_color::highlight);
+		drawlist->AddCircle(pointed, 10.0f, overlay_color::highlight, 20, 2.0f);
+	}
+}
+
+void editor_mode::route_pen::draw_ends(glm::dvec3 const &start, glm::dvec3 const &end) const
+{
 	for (auto const atend : {false, true})
 	{
 		auto const &point{atend ? end : start};
@@ -1531,34 +1831,45 @@ void editor_mode::draw_route_overlay() const
 		auto const arrow{glm::dvec3{direction.x, 0.0, direction.y} * (atend ? 15.0 : -15.0)};
 		projection.line(drawlist, point, point + arrow, IM_COL32(70, 140, 255, 255), 2.0f);
 	}
+}
+
+void editor_mode::route_pen::draw_grip(int const i, ImVec2 const &screen) const
+{
+	drawlist->AddCircleFilled(screen, 6.0f, overlay_color::grip, 4);
+	if (i == route.grip)
+		drawlist->AddCircle(screen, 11.0f, overlay_color::highlight, 16, 2.5f);
+	auto const *report{i < static_cast<int>(result.curves.size()) ? &result.curves[i] : nullptr};
+	auto radius{format("R %.0f", report != nullptr ? report->radius : design.vertices[i].radius)};
+	if (report != nullptr && report->radii.size() >= 2)
+	{
+		radius = "R";
+		for (std::size_t k = 0; k < report->radii.size(); ++k)
+			radius += format(k == 0 ? " %.0f" : " / %.0f", report->radii[k]);
+	}
+	drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y + 4.0f), overlay_color::grip, radius.c_str());
+}
+
+void editor_mode::route_pen::draw_vertices() const
+{
 	for (int i = 0; i < static_cast<int>(design.vertices.size()); ++i)
 	{
 		ImVec2 screen;
-		if (false == projection.project(route_vertex_position(i), screen))
+		if (false == projection.project(mode.route_vertex_position(i), screen))
 			continue;
 		drawlist->AddCircleFilled(screen, 6.0f, overlay_color::marked);
 		if (i == route.vertex)
 			drawlist->AddCircle(screen, 11.0f, overlay_color::highlight, 16, 2.5f);
 		if (i < static_cast<int>(result.vertex_chainages.size()) && result.length > 0.0 && projection.project(alignment::evaluate(result, result.vertex_chainages[i]).position, screen))
-		{
-			drawlist->AddCircleFilled(screen, 6.0f, overlay_color::grip, 4);
-			if (i == route.grip)
-				drawlist->AddCircle(screen, 11.0f, overlay_color::highlight, 16, 2.5f);
-			auto const *report{i < static_cast<int>(result.curves.size()) ? &result.curves[i] : nullptr};
-			auto radius{format("R %.0f", report != nullptr ? report->radius : design.vertices[i].radius)};
-			if (report != nullptr && report->radii.size() >= 2)
-			{
-				radius = "R";
-				for (std::size_t k = 0; k < report->radii.size(); ++k)
-					radius += format(k == 0 ? " %.0f" : " / %.0f", report->radii[k]);
-			}
-			drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y + 4.0f), overlay_color::grip, radius.c_str());
-		}
+			draw_grip(i, screen);
 		drawlist->AddText(ImVec2(screen.x + 9.0f, screen.y - 18.0f), overlay_color::marked, format("W%d", i + 1).c_str());
 	}
-	// the points clicked when the line was laid, or the old track, in the colours of their departure; how far each clicked one is, along
-	// the curve in focus
-	auto const &kept{route_kept_points()};
+}
+
+// the points clicked when the line was laid, or the old track, in the colours of their departure; how far each clicked one is, along
+// the curve in focus
+void editor_mode::route_pen::draw_kept_points() const
+{
+	auto const &kept{mode.route_kept_points()};
 	auto const clicked{false == route.clicks.empty()};
 	for (std::size_t i = 0; i < kept.size() && i < route.click_states.size(); ++i)
 	{
@@ -1573,13 +1884,17 @@ void editor_mode::draw_route_overlay() const
 		if (clicked && state.vertex == route.focus.vertex)
 			drawlist->AddText(ImVec2(screen.x + 7.0f, screen.y - 7.0f), colour, format("%.0f cm", departure * 100.0).c_str());
 	}
+}
+
+void editor_mode::route_pen::draw_trace() const
+{
 	if (route.trace.points.empty())
 		return;
 	std::vector<glm::dvec2> plan;
 	for (auto const &point : route.trace.points)
 		plan.push_back(plan_of(point));
 	auto const projections{alignment::project(result, plan)};
-	auto const hit{route_trace_hit()};
+	auto const hit{mode.route_trace_hit()};
 	for (std::size_t i = 0; i < route.trace.points.size(); ++i)
 	{
 		ImVec2 screen;
@@ -1594,6 +1909,32 @@ void editor_mode::draw_route_overlay() const
 		if (i < projections.size())
 			drawlist->AddText(ImVec2(screen.x + 8.0f, screen.y - 7.0f), colour, format("%.0f cm", departure * 100.0).c_str());
 	}
+}
+
+void editor_mode::draw_route_overlay() const
+{
+	auto const &route{m_route};
+	auto const &design{route.design};
+	auto const &result{route.result};
+	route_pen const pen{*this};
+	auto const &start{result.valid ? result.start : design.start};
+	auto const &end{result.valid ? result.end : design.end};
+
+	pen.draw_polygon(start, end);
+
+	if (result.length > 0.0 && result.profile.size() >= 2)
+	{
+		pen.draw_elements();
+		pen.draw_hot();
+		pen.draw_ramps();
+		pen.draw_focus();
+		pen.draw_pointed();
+	}
+
+	pen.draw_ends(start, end);
+	pen.draw_vertices();
+	pen.draw_kept_points();
+	pen.draw_trace();
 }
 
 void editor_mode::render_route_trace()
@@ -1842,43 +2183,111 @@ void editor_mode::render_route_ui()
 	}
 }
 
-// the curvature along the fragment, the way the designers draw it: straights on the axis, the transitions as ramps,
-// the arcs as plateaus at 1/R, in the colours of the overlay in the view. dragging a plateau changes its radius,
-// dragging a ramp sideways the length of the transition, the wheel does both in steps
-bool editor_mode::render_route_band()
+// the band of the curvature as it's drawn in this frame: where it lies in the panel, its scale, what of its vertex each element is, and
+// what the mouse is over
+struct editor_mode::route_band_view
 {
-	auto &route{m_route};
-	auto &design{route.design};
-	auto const &result{route.result};
-	auto &band{route.band};
-	band.hot = -1;
-	band.at = -1.0;
-	if (result.elements.empty() || result.length <= 1e-3 || design.vertices.empty())
+	// what of its vertex each element is: an arc, the arcs of a compound curve counted from the first one, which are elements of an even
+	// curvature as an arc is, or a transition, in from the straight, out to it, or between two arcs, which goes on from the arc before it
+	struct role
 	{
-		band.vertex = -1;
-		return false;
-	}
-	auto const font{ImGui::GetFontSize()};
-	auto const pad{std::round(font * 0.5f)};
-	auto const width{ImGui::GetContentRegionAvail().x};
-	auto const height{std::round(font * 6.0f)};
-	auto const top{ImGui::GetCursorScreenPos()};
+		int part{0};
+		int arc{0};
+	};
+
+	explicit route_band_view(route_design &Route) : route{Route}, design{Route.design}, result{Route.result}, band{Route.band} {}
+	void draw_frame();
+	void measure();
+	void assign_roles();
+	void near_edge(alignment::element const &element);
+	void find_under();
+	void press() const;
+	int dragged_turn() const;
+	bool drag() const;
+	bool wheel() const;
+	void draw_elements(ImU32 const disabled) const;
+	bool place(float const Left, float const Right);
+	void draw_ends(ImU32 const disabled);
+	void draw_radius(alignment::element const &element, float const from, float const to, float const middle) const;
+	void draw_length(alignment::element const &element, float const from, float const to, float const middle);
+	void draw_labels(ImU32 const disabled);
+	void draw_pointed() const;
+	void draw_dragged() const;
+	void tooltip() const;
+	static std::pair<double, double> ends(alignment::element const &Element);
+	static ImU32 colour(alignment::element const &Element);
+	static role transition_role(double const from, double const to, int const number);
+	static double rounded_radius(double const Radius);
+	float x_of(double const Chainage) const { return inner_left + static_cast<float>(Chainage) * metres; }
+	float y_of(double const K) const { return axis - flip * static_cast<float>(K) * curvature; }
+	double &value_of(int const Vertex, int const Part, int const Arc) const;
+
+	route_design &route;
+	alignment::design &design;
+	alignment::result const &result;
+	route_design::curvature_band &band;
+	float font{0.0f};
+	float pad{0.0f};
+	float width{0.0f};
+	float height{0.0f};
+	ImVec2 top;
+	ImVec2 bottom;
+	bool hovered{false};
+	bool active{false};
+	ImDrawList *list{nullptr};
+	float line{0.0f};
+	float inner_left{0.0f};
+	float inner_width{0.0f};
+	float plot_top{0.0f};
+	float plot_bottom{0.0f};
+	bool both{false};
+	float axis{0.0f};
+	float flip{1.0f};
+	bool dragging{false};
+	float metres{1.0f};
+	float curvature{0.0f};
+	ImVec2 mouse;
+	int count{0};
+	std::vector<role> roles;
+	std::vector<int> arcs; // of each vertex
+	int under{-1};
+	int part{0};
+	int arc{0};
+	std::vector<std::pair<float, float>> taken; // by the labels at the bottom
+};
+
+void editor_mode::route_band_view::draw_frame()
+{
+	font = ImGui::GetFontSize();
+	pad = std::round(font * 0.5f);
+	width = ImGui::GetContentRegionAvail().x;
+	height = std::round(font * 6.0f);
+	top = ImGui::GetCursorScreenPos();
 	ImGui::InvisibleButton("##curvature", ImVec2(width, height));
 	ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
-	auto const hovered{ImGui::IsItemHovered()};
-	auto const active{ImGui::IsItemActive()};
-	auto *list{ImGui::GetWindowDrawList()};
-	ImVec2 const bottom{top.x + width, top.y + height};
+	hovered = ImGui::IsItemHovered();
+	active = ImGui::IsItemActive();
+	list = ImGui::GetWindowDrawList();
+	bottom = ImVec2{top.x + width, top.y + height};
 	list->AddRectFilled(top, bottom, ImGui::GetColorU32(ImGuiCol_FrameBg), std::round(font * 0.35f));
+}
 
-	auto const ends = [](alignment::element const &Element) -> std::pair<double, double> {
-		auto const sign{static_cast<double>(Element.turn)};
-		auto const [start, end]{alignment::end_curvatures(Element)};
-		return {sign * start, sign * end};
-	};
-	auto const colour = [](alignment::element const &Element) {
-		return Element.kind == alignment::element_kind::straight ? IM_COL32(255, 255, 255, 230) : Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
-	};
+std::pair<double, double> editor_mode::route_band_view::ends(alignment::element const &Element)
+{
+	auto const sign{static_cast<double>(Element.turn)};
+	auto const [start, end]{alignment::end_curvatures(Element)};
+	return {sign * start, sign * end};
+}
+
+ImU32 editor_mode::route_band_view::colour(alignment::element const &Element)
+{
+	if (Element.kind == alignment::element_kind::straight)
+		return IM_COL32(255, 255, 255, 230);
+	return Element.kind == alignment::element_kind::arc ? overlay_color::grip : IM_COL32(255, 140, 30, 255);
+}
+
+void editor_mode::route_band_view::measure()
+{
 	double peak{0.0};
 	bool left{false};
 	bool right{false};
@@ -1889,66 +2298,84 @@ bool editor_mode::render_route_band()
 		left |= from > 1e-9 || to > 1e-9;
 		right |= from < -1e-9 || to < -1e-9;
 	}
-	auto const line{ImGui::GetTextLineHeight()};
-	auto const inner_left{top.x + pad};
-	auto const inner_width{width - 2.0f * pad};
-	auto const plot_top{top.y + pad * 0.5f + line};
-	auto const plot_bottom{bottom.y - pad * 0.5f - line};
-	auto const both{left && right};
-	auto const axis{both ? std::round((plot_top + plot_bottom) * 0.5f) : plot_bottom};
+	line = ImGui::GetTextLineHeight();
+	inner_left = top.x + pad;
+	inner_width = width - 2.0f * pad;
+	plot_top = top.y + pad * 0.5f + line;
+	plot_bottom = bottom.y - pad * 0.5f - line;
+	both = left && right;
+	axis = both ? std::round((plot_top + plot_bottom) * 0.5f) : plot_bottom;
 	// the curves to one side only grow upwards
-	auto const flip{(false == both && right) ? -1.0f : 1.0f};
-	auto const dragging{band.vertex >= 0};
-	auto const metres{dragging ? band.metres : inner_width / static_cast<float>(result.length)};
-	auto const curvature{dragging ? band.curvature : (peak > 0.0 ? (axis - plot_top) * 0.85f / static_cast<float>(peak) : 0.0f)};
-	auto const x_of = [&](double const Chainage) { return inner_left + static_cast<float>(Chainage) * metres; };
-	auto const y_of = [&](double const K) { return axis - flip * static_cast<float>(K) * curvature; };
-	auto const mouse{ImGui::GetIO().MousePos};
-	auto const count{static_cast<int>(result.elements.size())};
+	flip = (false == both && right) ? -1.0f : 1.0f;
+	dragging = band.vertex >= 0;
+	metres = dragging ? band.metres : inner_width / static_cast<float>(result.length);
+	if (dragging)
+		curvature = band.curvature;
+	else
+		curvature = peak > 0.0 ? (axis - plot_top) * 0.85f / static_cast<float>(peak) : 0.0f;
+	mouse = ImGui::GetIO().MousePos;
+	count = static_cast<int>(result.elements.size());
+}
 
-	// what of its vertex each element is: an arc, the arcs of a compound curve counted from the first one, which are elements of an even
-	// curvature as an arc is, or a transition, in from the straight, out to it, or between two arcs, which goes on from the arc before it
-	struct role
+// a transition: in from the straight, out to it, or between two arcs
+editor_mode::route_band_view::role editor_mode::route_band_view::transition_role(double const from, double const to, int const number)
+{
+	if (std::abs(from) <= 1e-9)
+		return role{2, 0};
+	return std::abs(to) <= 1e-9 ? role{3, 0} : role{4, number + 1};
+}
+
+void editor_mode::route_band_view::assign_roles()
+{
+	roles.resize(static_cast<std::size_t>(count));
+	arcs.assign(design.vertices.size(), 0);
+	int vertex{-1};
+	int number{-1}; // of the arc
+	double last{0.0};
+	for (int i = 0; i < count; ++i)
 	{
-		int part{0};
-		int arc{0};
-	};
-	std::vector<role> roles(static_cast<std::size_t>(count));
-	std::vector arcs(design.vertices.size(), 0);
-	{
-		int vertex{-1};
-		int arc{-1};
-		double last{0.0};
-		for (int i = 0; i < count; ++i)
+		auto const &element{result.elements[i]};
+		if (element.vertex != vertex)
 		{
-			auto const &element{result.elements[i]};
-			if (element.vertex != vertex)
-			{
-				vertex = element.vertex;
-				arc = -1;
-				last = 0.0;
-			}
-			if (element.vertex < 0 || element.vertex >= static_cast<int>(design.vertices.size()) || element.kind == alignment::element_kind::straight)
-				continue;
-			auto const [from, to]{ends(element)};
-			if (element.kind == alignment::element_kind::arc || (std::abs(from - to) <= 1e-6 * std::abs(from) && std::abs(from) > 1e-9))
-			{
-				// the next arc where the curvature isn't the one of the arc before, an arc cut in parts staying one
-				if (arc < 0 || std::abs(std::abs(from) - last) > 1e-6 * std::abs(from))
-					++arc;
-				last = std::abs(from);
-				roles[i] = {1, arc};
-				arcs[element.vertex] = std::max(arcs[element.vertex], arc + 1);
-			}
-			else
-				roles[i] = std::abs(from) <= 1e-9 ? role{2, 0} : std::abs(to) <= 1e-9 ? role{3, 0} : role{4, arc + 1};
+			vertex = element.vertex;
+			number = -1;
+			last = 0.0;
 		}
+		if (element.vertex < 0 || element.vertex >= static_cast<int>(design.vertices.size()) || element.kind == alignment::element_kind::straight)
+			continue;
+		auto const [from, to]{ends(element)};
+		if (element.kind == alignment::element_kind::arc || (std::abs(from - to) <= 1e-6 * std::abs(from) && std::abs(from) > 1e-9))
+		{
+			// the next arc where the curvature isn't the one of the arc before, an arc cut in parts staying one
+			if (number < 0 || std::abs(std::abs(from) - last) > 1e-6 * std::abs(from))
+				++number;
+			last = std::abs(from);
+			roles[i] = {1, number};
+			arcs[element.vertex] = std::max(arcs[element.vertex], number + 1);
+		}
+		else
+			roles[i] = transition_role(from, to, number);
 	}
-	// the element under the mouse and what of it a drag changes: near the ends of a plateau the transitions either side of it, also the
-	// ones of no length yet
-	int under{-1};
-	int part{0};
-	int arc{0};
+}
+
+// near the ends of a plateau the transitions either side of it
+void editor_mode::route_band_view::near_edge(alignment::element const &element)
+{
+	auto const from{x_of(element.chainage)};
+	auto const to{x_of(element.chainage + element.length)};
+	if (auto const edge{std::min(std::round(font * 0.5f), (to - from) * 0.25f)}; mouse.x < from + edge)
+		part = arc == 0 ? 2 : 4;
+	else if (mouse.x >= to - edge)
+	{
+		part = arc + 1 >= arcs[element.vertex] ? 3 : 4;
+		arc += 1;
+	}
+}
+
+// the element under the mouse and what of it a drag changes: near the ends of a plateau the transitions either side of it, also the
+// ones of no length yet
+void editor_mode::route_band_view::find_under()
+{
 	if (hovered && false == dragging)
 	{
 		for (int i = 0; i < count; ++i)
@@ -1960,37 +2387,33 @@ bool editor_mode::render_route_band()
 			part = roles[i].part;
 			arc = roles[i].arc;
 			if (part == 1)
-			{
-				auto const from{x_of(element.chainage)};
-				auto const to{x_of(element.chainage + element.length)};
-				auto const edge{std::min(std::round(font * 0.5f), (to - from) * 0.25f)};
-				if (mouse.x < from + edge)
-					part = arc == 0 ? 2 : 4;
-				else if (mouse.x >= to - edge)
-				{
-					part = arc + 1 >= arcs[element.vertex] ? 3 : 4;
-					arc += 1;
-				}
-			}
+				near_edge(element);
 			break;
 		}
 	}
-	auto const value_of = [&](int const Vertex, int const Part, int const Arc) -> double & {
-		auto &vertex{design.vertices[Vertex]};
-		auto const later{Arc >= 1 && Arc <= static_cast<int>(vertex.arcs.size())};
-		switch (Part)
-		{
-		case 1: return later ? vertex.arcs[Arc - 1].radius : vertex.radius;
-		case 2: return vertex.transition_in;
-		case 3: return vertex.transition_out;
-		default: return later ? vertex.arcs[Arc - 1].transition : vertex.transition_in;
-		}
-	};
-	auto const rounded_radius = [](double const Radius) {
-		auto const step{Radius < 1000.0 ? 1.0 : 10.0};
-		return std::clamp(std::round(Radius / step) * step, 10.0, 100000.0);
-	};
-	bool changed{false};
+}
+
+double &editor_mode::route_band_view::value_of(int const Vertex, int const Part, int const Arc) const
+{
+	auto &vertex{design.vertices[Vertex]};
+	auto const later{Arc >= 1 && Arc <= static_cast<int>(vertex.arcs.size())};
+	switch (Part)
+	{
+	case 1: return later ? vertex.arcs[Arc - 1].radius : vertex.radius;
+	case 2: return vertex.transition_in;
+	case 3: return vertex.transition_out;
+	default: return later ? vertex.arcs[Arc - 1].transition : vertex.transition_in;
+	}
+}
+
+double editor_mode::route_band_view::rounded_radius(double const Radius)
+{
+	auto const step{Radius < 1000.0 ? 1.0 : 10.0};
+	return std::clamp(std::round(Radius / step) * step, 10.0, 100000.0);
+}
+
+void editor_mode::route_band_view::press() const
+{
 	if (part != 0 && ImGui::IsItemActivated())
 	{
 		band.vertex = result.elements[under].vertex;
@@ -2001,16 +2424,27 @@ bool editor_mode::render_route_band()
 		band.metres = metres;
 		band.curvature = curvature;
 	}
+}
+
+int editor_mode::route_band_view::dragged_turn() const
+{
+	int turn{1};
+	for (auto const &element : result.elements)
+		if (element.vertex == band.vertex && element.turn != 0)
+			turn = element.turn;
+	return turn;
+}
+
+bool editor_mode::route_band_view::drag() const
+{
+	bool changed{false};
 	if (band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()) && active)
 	{
 		auto &value{value_of(band.vertex, band.part, band.arc)};
 		double wanted{value};
 		if (band.part == 1)
 		{
-			int turn{1};
-			for (auto const &element : result.elements)
-				if (element.vertex == band.vertex && element.turn != 0)
-					turn = element.turn;
+			int const turn{dragged_turn()};
 			auto const start{y_of(turn / std::max(1.0, band.value)) + (mouse.y - band.press.y)};
 			auto const k{(axis - start) * flip * turn / std::max(1e-6f, curvature)};
 			wanted = rounded_radius(1.0 / std::max(1e-5, static_cast<double>(k)));
@@ -2032,6 +2466,12 @@ bool editor_mode::render_route_band()
 	{
 		band.vertex = -1;
 	}
+	return changed;
+}
+
+bool editor_mode::route_band_view::wheel() const
+{
+	bool changed{false};
 	if (part != 0)
 	{
 		ImGui::SetMouseCursor(part == 1 ? ImGuiMouseCursor_ResizeNS : ImGuiMouseCursor_ResizeEW);
@@ -2042,9 +2482,11 @@ bool editor_mode::render_route_band()
 			changed = true;
 		}
 	}
+	return changed;
+}
 
-	ImGui::PushClipRect(top, bottom, true);
-	auto const disabled{ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+void editor_mode::route_band_view::draw_elements(ImU32 const disabled) const
+{
 	list->AddLine(ImVec2(inner_left, axis), ImVec2(inner_left + inner_width, axis), ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f));
 	auto const hot_vertex{dragging ? band.vertex : under >= 0 ? result.elements[under].vertex : -1};
 	for (int i = 0; i < count; ++i)
@@ -2061,15 +2503,19 @@ bool editor_mode::render_route_band()
 		if (i > 0)
 			list->AddLine(ImVec2(a.x, axis - 3.0f), ImVec2(a.x, axis + 3.0f), disabled);
 	}
-	// the labels: the radius over its plateau, the transition lengths along the axis, the km of the ends at the bottom
-	std::vector<std::pair<float, float>> taken;
-	auto const place = [&](float const Left, float const Right) {
-		for (auto const &range : taken)
-			if (Left < range.second + 4.0f && Right > range.first - 4.0f)
-				return false;
-		taken.emplace_back(Left, Right);
-		return true;
-	};
+}
+
+bool editor_mode::route_band_view::place(float const Left, float const Right)
+{
+	for (auto const &range : taken)
+		if (Left < range.second + 4.0f && Right > range.first - 4.0f)
+			return false;
+	taken.emplace_back(Left, Right);
+	return true;
+}
+
+void editor_mode::route_band_view::draw_ends(ImU32 const disabled)
+{
 	auto const start_km{format("km %s", profile::format_chainage(route.origin).c_str())};
 	auto const end_km{format("km %s", profile::format_chainage(route.origin + result.length).c_str())};
 	auto const label_y{bottom.y - pad * 0.25f - line};
@@ -2079,6 +2525,42 @@ bool editor_mode::render_route_band()
 	list->AddText(ImVec2(inner_left, label_y), disabled, start_km.c_str());
 	if (place(inner_left + inner_width - end_size.x, inner_left + inner_width))
 		list->AddText(ImVec2(inner_left + inner_width - end_size.x, label_y), disabled, end_km.c_str());
+}
+
+void editor_mode::route_band_view::draw_radius(alignment::element const &element, float const from, float const to, float const middle) const
+{
+	auto const &vertex{design.vertices[std::clamp(element.vertex, 0, static_cast<int>(design.vertices.size()) - 1)]};
+	auto text{format("R %.0f", element.radius)};
+	if (vertex.cant > 0.0)
+	{
+		if (auto const longer{text + format(" \xc2\xb7 %.0f mm", vertex.cant)}; ImGui::CalcTextSize(longer.c_str()).x <= to - from)
+			text = longer;
+	}
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	auto const y{ends(element).first * flip >= 0.0 ? y_of(ends(element).first) - size.y - 1.0f : y_of(ends(element).first) + 1.0f};
+	if (size.x <= std::max(to - from, size.x * 0.8f))
+		list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(std::max(top.y + 1.0f, y))), colour(element), text.c_str());
+}
+
+void editor_mode::route_band_view::draw_length(alignment::element const &element, float const from, float const to, float const middle)
+{
+	auto const label_y{bottom.y - pad * 0.25f - line};
+	auto const text{format("%.0f m", element.length)};
+	auto const size{ImGui::CalcTextSize(text.c_str())};
+	if (both)
+	{
+		auto const y{ends(element).first + ends(element).second > 0.0 ? axis + 2.0f : axis - size.y - 2.0f};
+		if (size.x <= to - from + 8.0f)
+			list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(y)), colour(element), text.c_str());
+	}
+	else if (place(middle - size.x * 0.5f, middle + size.x * 0.5f))
+		list->AddText(ImVec2(std::round(middle - size.x * 0.5f), label_y), colour(element), text.c_str());
+}
+
+// the labels: the radius over its plateau, the transition lengths along the axis, the km of the ends at the bottom
+void editor_mode::route_band_view::draw_labels(ImU32 const disabled)
+{
+	draw_ends(disabled);
 	for (auto const &element : result.elements)
 	{
 		auto const from{x_of(element.chainage)};
@@ -2087,35 +2569,15 @@ bool editor_mode::render_route_band()
 		if (dragging && element.vertex == band.vertex)
 			continue;
 		if (element.kind == alignment::element_kind::arc || (element.kind == alignment::element_kind::spiral && element.curvature_start == element.curvature_end && element.radius > 0.0))
-		{
-			auto const &vertex{design.vertices[std::clamp(element.vertex, 0, static_cast<int>(design.vertices.size()) - 1)]};
-			auto text{format("R %.0f", element.radius)};
-			if (vertex.cant > 0.0)
-			{
-				auto const longer{text + format(" \xc2\xb7 %.0f mm", vertex.cant)};
-				if (ImGui::CalcTextSize(longer.c_str()).x <= to - from)
-					text = longer;
-			}
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			auto const y{ends(element).first * flip >= 0.0 ? y_of(ends(element).first) - size.y - 1.0f : y_of(ends(element).first) + 1.0f};
-			if (size.x <= std::max(to - from, size.x * 0.8f))
-				list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(std::max(top.y + 1.0f, y))), colour(element), text.c_str());
-		}
+			draw_radius(element, from, to, middle);
 		else if (element.kind == alignment::element_kind::transition_in || element.kind == alignment::element_kind::transition_out)
-		{
-			auto const text{format("%.0f m", element.length)};
-			auto const size{ImGui::CalcTextSize(text.c_str())};
-			if (both)
-			{
-				auto const y{ends(element).first + ends(element).second > 0.0 ? axis + 2.0f : axis - size.y - 2.0f};
-				if (size.x <= to - from + 8.0f)
-					list->AddText(ImVec2(std::round(middle - size.x * 0.5f), std::round(y)), colour(element), text.c_str());
-			}
-			else if (place(middle - size.x * 0.5f, middle + size.x * 0.5f))
-				list->AddText(ImVec2(std::round(middle - size.x * 0.5f), label_y), colour(element), text.c_str());
-		}
+			draw_length(element, from, to, middle);
 	}
-	// the point under the mouse, shown in the view too
+}
+
+// the point under the mouse, shown in the view too
+void editor_mode::route_band_view::draw_pointed() const
+{
 	if (hovered || dragging)
 	{
 		auto const at{std::clamp(static_cast<double>((mouse.x - inner_left) / std::max(1e-6f, metres)), 0.0, result.length)};
@@ -2124,6 +2586,10 @@ bool editor_mode::render_route_band()
 		if (false == dragging)
 			list->AddLine(ImVec2(mouse.x, plot_top), ImVec2(mouse.x, plot_bottom), IM_COL32(255, 255, 255, 60));
 	}
+}
+
+void editor_mode::route_band_view::draw_dragged() const
+{
 	if (dragging && band.vertex >= 0 && band.vertex < static_cast<int>(design.vertices.size()))
 	{
 		auto const value{value_of(band.vertex, band.part, band.arc)};
@@ -2133,10 +2599,10 @@ bool editor_mode::render_route_band()
 		list->AddRectFilled(ImVec2(at.x - 3.0f, at.y - 1.0f), ImVec2(at.x + size.x + 3.0f, at.y + size.y + 1.0f), IM_COL32(0, 0, 0, 170), 3.0f);
 		list->AddText(at, IM_COL32(255, 255, 255, 255), text.c_str());
 	}
-	ImGui::PopClipRect();
-	if (changed)
-		first_step_done(first_step::plan_band);
+}
 
+void editor_mode::route_band_view::tooltip() const
+{
 	if (part != 0 && false == dragging && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
 	{
 		auto const index{result.elements[under].vertex};
@@ -2156,6 +2622,44 @@ bool editor_mode::render_route_band()
 	}
 	else if (part == 0 && false == dragging)
 		item_tooltip("The curvature along the line: an arc is a plateau at 1/R, a transition curve a ramp. Drag a plateau up or down for its radius, a ramp sideways for its length in m; the wheel changes them in steps");
+}
+
+// the curvature along the fragment, the way the designers draw it: straights on the axis, the transitions as ramps,
+// the arcs as plateaus at 1/R, in the colours of the overlay in the view. dragging a plateau changes its radius,
+// dragging a ramp sideways the length of the transition, the wheel does both in steps
+bool editor_mode::render_route_band()
+{
+	auto &route{m_route};
+	auto const &design{route.design};
+	auto const &result{route.result};
+	auto &band{route.band};
+	band.hot = -1;
+	band.at = -1.0;
+	if (result.elements.empty() || result.length <= 1e-3 || design.vertices.empty())
+	{
+		band.vertex = -1;
+		return false;
+	}
+	route_band_view view{route};
+	view.draw_frame();
+	view.measure();
+	view.assign_roles();
+	view.find_under();
+	view.press();
+	auto changed{view.drag()};
+	changed |= view.wheel();
+
+	ImGui::PushClipRect(view.top, view.bottom, true);
+	auto const disabled{ImGui::GetColorU32(ImGuiCol_TextDisabled)};
+	view.draw_elements(disabled);
+	view.draw_labels(disabled);
+	view.draw_pointed();
+	view.draw_dragged();
+	ImGui::PopClipRect();
+	if (changed)
+		first_step_done(first_step::plan_band);
+
+	view.tooltip();
 	return changed;
 }
 
@@ -2254,119 +2758,179 @@ bool editor_mode::render_route_vertices()
 	return changed;
 }
 
-bool editor_mode::render_route_vertex(int const Index)
+// the fields of one curve in the panel, drawn in this frame
+struct editor_mode::route_vertex_fields
 {
-	auto &route{m_route};
-	auto &design{route.design};
-	auto &vertex{design.vertices[Index]};
+	using part = route_design::curve_focus::part;
+
+	explicit route_vertex_fields(editor_mode &Mode, int const Index) : mode{Mode}, route{Mode.m_route}, design{Mode.m_route.design}, vertex{Mode.m_route.design.vertices[Index]}, index{Index} {}
+	void mark(part const What, int const Arc) const;
+	void render_heading() const;
+	void render_fit_button(std::size_t const clicked);
+	void render_clicked();
+	bool field(char const *Id, double &Value, float const Speed, char const *Format, ImU32 const Colour, char const *Tooltip, part const What);
+	void render_adjoining();
+	void render_sizes();
+	void render_kinds();
+	double percent(double const Share) const;
+	bool arc_cant(int const Arc, double &Cant);
+	bool render_arc(int const k);
+	void render_compound();
+	void render_recommended();
+	void render_ramp(std::vector<alignment::result::cant_ramp> const &ramps, char const *Id, char const *Label, double &Offset, double &Length, std::size_t const Which, part const What);
+	void render_ramps();
+	void render_details();
+	// the transitions follow the radii, which follow the points clicked: a few rounds settle them
+	void reshape(auto const &Shape)
+	{
+		for (int pass = 0; pass < 3; ++pass)
+		{
+			Shape();
+			if (false == route.hold || false == mode.route_hold_clicks(index))
+				break;
+		}
+		changed = true;
+	}
+
+	editor_mode &mode;
+	route_design &route;
+	alignment::design &design;
+	alignment::vertex &vertex;
+	int const index;
 	bool changed{false};
 	// a transition or a cant changed, the edit done: the curve fitted to the points clicked again, its radii given by them
 	bool settled{false};
-	using part = route_design::curve_focus::part;
-	// the field just drawn shows its part of the curve in the view while the mouse is over it or it's being edited
-	auto const mark = [&](part const What, int const Arc) {
-		if (ImGui::IsItemActive())
-			route.focus = {Index, What, Arc, true};
-		else if (false == route.focus.held && ImGui::IsItemHovered())
-			route.focus = {Index, What, Arc, false};
-	};
-	ImGui::BeginGroup();
-	// named as the vertex is in the view, W1, W2..., with where it lies along the line
+	float half{0.0f}; // width of one of two fields in a row
+	double total{0.0}; // of the shares of the arcs
+	std::vector<double> cants; // of the arcs, as they were before the fields
+};
+
+// the field just drawn shows its part of the curve in the view while the mouse is over it or it's being edited
+void editor_mode::route_vertex_fields::mark(part const What, int const Arc) const
+{
+	if (ImGui::IsItemActive())
+		route.focus = {index, What, Arc, true};
+	else if (false == route.focus.held && ImGui::IsItemHovered())
+		route.focus = {index, What, Arc, false};
+}
+
+// named as the vertex is in the view, W1, W2..., with where it lies along the line
+void editor_mode::route_vertex_fields::render_heading() const
+{
+	auto from{-1.0};
+	auto to{-1.0};
+	for (auto const &e : route.result.elements)
+		if (e.vertex == index)
+		{
+			from = from < 0.0 ? e.chainage : from;
+			to = e.chainage + e.length;
+		}
+	auto title{format(STR_C("Curve W%d"), index + 1)};
+	if (from >= 0.0)
+		title += format("   km %s - %s", profile::format_chainage(route.origin + from).c_str(), profile::format_chainage(route.origin + to).c_str());
+	// the vertex picked in the view stands out
+	auto const picked{route.vertex == index || route.grip == index};
+	if (picked)
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
+	ImGui::SeparatorText(title.c_str());
+	if (picked)
+		ImGui::PopStyleColor();
+	mark(part::whole, 0);
+	if (from >= 0.0)
 	{
-		auto from{-1.0};
-		auto to{-1.0};
-		for (auto const &e : route.result.elements)
-			if (e.vertex == Index)
-			{
-				from = from < 0.0 ? e.chainage : from;
-				to = e.chainage + e.length;
-			}
-		auto title{format(STR_C("Curve W%d"), Index + 1)};
-		if (from >= 0.0)
-			title += format("   km %s - %s", profile::format_chainage(route.origin + from).c_str(), profile::format_chainage(route.origin + to).c_str());
-		// the vertex picked in the view stands out
-		auto const picked{route.vertex == Index || route.grip == Index};
-		if (picked)
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(overlay_color::highlight));
-		ImGui::SeparatorText(title.c_str());
-		if (picked)
-			ImGui::PopStyleColor();
+		if (ImGui::SmallButton(STR_C("Show in the view")))
+			mode.route_show_curve(from, to);
+		item_tooltip("The camera flies over the curve, which is lit up in the view while the mouse is over its fields");
 		mark(part::whole, 0);
-		if (from >= 0.0)
-		{
-			if (ImGui::SmallButton(STR_C("Show in the view")))
-				route_show_curve(from, to);
-			item_tooltip("The camera flies over the curve, which is lit up in the view while the mouse is over its fields");
-			mark(part::whole, 0);
-		}
-		// how far the curve is from the points clicked along it when it was laid
-		std::size_t clicked{0};
-		double sum{0.0};
-		double worst{0.0};
-		for (auto const &state : route.click_states)
-			if (state.vertex == Index && false == state.corner && std::abs(state.offset) <= 3.0)
-			{
-				++clicked;
-				sum += state.offset * state.offset;
-				worst = std::max(worst, std::abs(state.offset));
-			}
-		if (clicked > 0)
-		{
-			ImGui::SameLine();
-			auto const colour{worst <= 0.1 ? ImVec4(0.35f, 0.86f, 0.43f, 1.0f) : worst <= 0.3 ? ImVec4(1.0f, 0.78f, 0.24f, 1.0f) : ImVec4(1.0f, 0.35f, 0.27f, 1.0f)};
-			auto const average{std::sqrt(sum / static_cast<double>(clicked)) * 100.0};
-			// with no points clicked kept, the points are the ones of the old track
-			if (false == route.clicks.empty())
-			{
-				ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
-				item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
-			}
-			else
-			{
-				ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
-				item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
-			}
-			mark(part::whole, 0);
-			if (clicked >= 3)
-			{
-				ImGui::SameLine();
-				if (ImGui::SmallButton(route.clicks.empty() ? STR_C("Fit to it") : STR_C("Fit to them")))
-					changed |= route_hold_clicks(Index);
-				if (route.clicks.empty())
-					item_tooltip("The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are");
-				else
-					item_tooltip("The radii of the curve and their shares fitted again to the points clicked, the transitions and the cants as they are");
-			}
-		}
 	}
-	// two fields in a row, the name and the unit inside them, a bar in the colour of the element in the band and in the view
-	auto const half{std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f)};
-	auto const field = [&](char const *Id, double &Value, float const Speed, char const *Format, ImU32 const Colour, char const *Tooltip, part const What) {
-		ImGui::SetNextItemWidth(half);
-		auto const edited{ImGui::DragScalar(Id, ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
-		// the radius is the user's own, the curve no longer fitted after it
-		settled |= What != part::arc && ImGui::IsItemDeactivatedAfterEdit();
-		mark(What, 0);
-		auto const low{ImGui::GetItemRectMin()};
-		auto const high{ImGui::GetItemRectMax()};
-		ImGui::GetWindowDrawList()->AddRectFilled(low, ImVec2(low.x + 3.0f, high.y), Colour, 2.0f, ImDrawFlags_RoundCornersLeft);
-		item_tooltip(Tooltip);
-		return edited;
-	};
-	ImU32 const transition{IM_COL32(255, 140, 30, 255)};
-	// the first curve, or the last one, may go on from the curve of the track adjoining at that end: it begins right there, its radius
-	// the one which begins it there, its entry, or exit, the transition between the two curves
+}
+
+void editor_mode::route_vertex_fields::render_fit_button(std::size_t const clicked)
+{
+	if (clicked >= 3)
+	{
+		ImGui::SameLine();
+		if (ImGui::SmallButton(route.clicks.empty() ? STR_C("Fit to it") : STR_C("Fit to them")))
+			changed |= mode.route_hold_clicks(index);
+		if (route.clicks.empty())
+			item_tooltip("The radii of the curve and their shares fitted again to the old track, the transitions and the cants as they are");
+		else
+			item_tooltip("The radii of the curve and their shares fitted again to the points clicked, the transitions and the cants as they are");
+	}
+}
+
+// how far the curve is from the points clicked along it when it was laid
+void editor_mode::route_vertex_fields::render_clicked()
+{
+	std::size_t clicked{0};
+	double sum{0.0};
+	double worst{0.0};
+	for (auto const &state : route.click_states)
+		if (state.vertex == index && false == state.corner && std::abs(state.offset) <= 3.0)
+		{
+			++clicked;
+			sum += state.offset * state.offset;
+			worst = std::max(worst, std::abs(state.offset));
+		}
+	if (clicked > 0)
+	{
+		ImGui::SameLine();
+		ImVec4 colour{1.0f, 0.35f, 0.27f, 1.0f};
+		if (worst <= 0.1)
+			colour = ImVec4(0.35f, 0.86f, 0.43f, 1.0f);
+		else if (worst <= 0.3)
+			colour = ImVec4(1.0f, 0.78f, 0.24f, 1.0f);
+		auto const average{std::sqrt(sum / static_cast<double>(clicked)) * 100.0};
+		// with no points clicked kept, the points are the ones of the old track
+		if (false == route.clicks.empty())
+		{
+			ImGui::TextColored(colour, STR_C("points clicked %zu: %.0f cm on average, at most %.0f cm"), clicked, average, worst * 100.0);
+			item_tooltip("The points clicked along the curve when it was laid, kept in the scenery, and how far the curve is from them now");
+		}
+		else
+		{
+			ImGui::TextColored(colour, STR_C("off the old track: %.0f cm on average, at most %.0f cm"), average, worst * 100.0);
+			item_tooltip("How far the curve is from the paths as they were when the fragment was selected");
+		}
+		mark(part::whole, 0);
+		render_fit_button(clicked);
+	}
+}
+
+bool editor_mode::route_vertex_fields::field(char const *Id, double &Value, float const Speed, char const *Format, ImU32 const Colour, char const *Tooltip, part const What)
+{
+	ImGui::SetNextItemWidth(half);
+	auto const edited{ImGui::DragScalar(Id, ImGuiDataType_Double, &Value, Speed, nullptr, nullptr, Format)};
+	// the radius is the user's own, the curve no longer fitted after it
+	settled |= What != part::arc && ImGui::IsItemDeactivatedAfterEdit();
+	mark(What, 0);
+	auto const low{ImGui::GetItemRectMin()};
+	auto const high{ImGui::GetItemRectMax()};
+	ImGui::GetWindowDrawList()->AddRectFilled(low, ImVec2(low.x + 3.0f, high.y), Colour, 2.0f, ImDrawFlags_RoundCornersLeft);
+	item_tooltip(Tooltip);
+	return edited;
+}
+
+// the first curve, or the last one, may go on from the curve of the track adjoining at that end: it begins right there, its radius
+// the one which begins it there, its entry, or exit, the transition between the two curves
+void editor_mode::route_vertex_fields::render_adjoining()
+{
 	auto const count{static_cast<int>(design.vertices.size())};
 	for (auto const atend : {false, true})
 	{
 		auto const radius{atend ? design.end_radius : design.start_radius};
-		if ((atend ? Index + 1 != count : Index != 0) || radius <= 0.0 || radius >= 10000.0 || (atend && count == 1 && design.start_curved))
+		if ((atend ? index + 1 != count : index != 0) || radius <= 0.0 || radius >= 10000.0 || (atend && count == 1 && design.start_curved))
 			continue;
 		auto &curved{atend ? design.end_curved : design.start_curved};
 		changed |= ImGui::Checkbox((format(atend ? STR_C("Goes into the curve of the track at the end (R %.0f m)") : STR_C("Goes on from the curve of the track at the start (R %.0f m)"), radius) + (atend ? "##curvedend" : "##curvedstart")).c_str(), &curved);
 		item_tooltip("The curve begins right at the end of the fragment, at the curvature of the track adjoining there, where it turns the same way; its radius is the one "
 		             "which begins it there, the transition at that end goes between the two curves");
 	}
+}
+
+void editor_mode::route_vertex_fields::render_sizes()
+{
+	ImU32 const transition{IM_COL32(255, 140, 30, 255)};
 	changed |= field("##radius", vertex.radius, 5.0f, vertex.compound ? STR_C("R1 %.0f m") : STR_C("R %.0f m"), overlay_color::grip, "Radius of the arc: drag sideways, or a double click to type it", part::arc);
 	ImGui::SameLine();
 	changed |= field("##cant", vertex.cant, 1.0f, STR_C("cant %.0f mm"), IM_COL32(240, 170, 60, 255),
@@ -2376,7 +2940,10 @@ bool editor_mode::render_route_vertex(int const Index)
 	changed |= field("##entry", vertex.transition_in, 1.0f, STR_C("entry %.0f m"), transition, "Length of the transition curve leading into the arc", part::entry);
 	ImGui::SameLine();
 	changed |= field("##exit", vertex.transition_out, 1.0f, STR_C("exit %.0f m"), transition, "Length of the transition curve leading out of the arc", part::exit);
-	ImGui::PushItemWidth(110.0f);
+}
+
+void editor_mode::route_vertex_fields::render_kinds()
+{
 	if (ImGui::Checkbox(STR_C("Two transition curves, no arc"), &vertex.spirals))
 	{
 		changed = true;
@@ -2392,120 +2959,158 @@ bool editor_mode::render_route_vertex(int const Index)
 	}
 	if (false == vertex.spirals)
 		item_tooltip("Curve made of arcs of different radii, each one its own path, joined with transitions");
-	if (vertex.compound)
+}
+
+double editor_mode::route_vertex_fields::percent(double const Share) const
+{
+	return total > 0.0 ? 100.0 * std::max(0.0, Share) / total : 0.0;
+}
+
+// the cant of one arc: the one in proportion to the curvature until it's given its own
+bool editor_mode::route_vertex_fields::arc_cant(int const Arc, double &Cant)
+{
+	auto value{static_cast<std::size_t>(Arc) < cants.size() ? cants[Arc] : std::max(0.0, Cant)};
+	auto edited{ImGui::DragScalar(format(STR_C("Cant of R%d (mm)"), Arc + 1).c_str(), ImGuiDataType_Double, &value, 1.0f, nullptr, nullptr, "%.0f")};
+	settled |= ImGui::IsItemDeactivatedAfterEdit();
+	mark(part::arc, Arc);
+	if (edited)
+		Cant = std::max(0.0, value);
+	item_tooltip("The cant of this arc, ramped along the transition curves to the arcs either side of it; until it's set here, the cant of the curve in proportion to the curvature of the arc");
+	ImGui::SameLine();
+	if (Cant < 0.0)
+		ImGui::TextDisabled("%s", STR_C("auto"));
+	else if (ImGui::SmallButton(STR_C("auto")))
 	{
-		auto total{std::max(0.0, vertex.share)};
-		for (auto const &arc : vertex.arcs)
-			total += std::max(0.0, arc.share);
-		auto const percent = [&](double const Share) { return total > 0.0 ? 100.0 * std::max(0.0, Share) / total : 0.0; };
-		auto const cants{alignment::compound_cants(vertex)};
-		// the cant of one arc: the one in proportion to the curvature until it's given its own
-		auto const arc_cant = [&](int const Arc, double &Cant) {
-			auto value{static_cast<std::size_t>(Arc) < cants.size() ? cants[Arc] : std::max(0.0, Cant)};
-			auto edited{ImGui::DragScalar(format(STR_C("Cant of R%d (mm)"), Arc + 1).c_str(), ImGuiDataType_Double, &value, 1.0f, nullptr, nullptr, "%.0f")};
-			settled |= ImGui::IsItemDeactivatedAfterEdit();
-			mark(part::arc, Arc);
-			if (edited)
-				Cant = std::max(0.0, value);
-			item_tooltip("The cant of this arc, ramped along the transition curves to the arcs either side of it; until it's set here, the cant of the curve in proportion to the curvature of the arc");
-			ImGui::SameLine();
-			if (Cant < 0.0)
-				ImGui::TextDisabled("%s", STR_C("auto"));
-			else if (ImGui::SmallButton(STR_C("auto")))
-			{
-				Cant = -1.0;
-				edited = true;
-				settled = true;
-			}
-			item_tooltip("The cant of the arc in proportion to its curvature again");
-			return edited;
-		};
-		changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), 1).c_str(), ImGuiDataType_Double, &vertex.share, 0.01f, nullptr, nullptr, "%.2f");
-		item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
-		mark(part::arc, 0);
+		Cant = -1.0;
+		edited = true;
+		settled = true;
+	}
+	item_tooltip("The cant of the arc in proportion to its curvature again");
+	return edited;
+}
+
+// one of the arcs after the first one. returns: true when it's to be taken out
+bool editor_mode::route_vertex_fields::render_arc(int const k)
+{
+	auto &arc{vertex.arcs[k]};
+	ImGui::PushID(k);
+	ImGui::Separator();
+	changed |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
+	item_tooltip("Radius of this arc of the compound curve, in m");
+	mark(part::arc, k + 1);
+	ImGui::SameLine();
+	auto const removed{ImGui::SmallButton("x")};
+	item_tooltip("Takes this radius out of the curve");
+	mark(part::arc, k + 1);
+	changed |= ImGui::DragScalar(format(STR_C("Transition R%d-R%d (m)"), k + 1, k + 2).c_str(), ImGuiDataType_Double, &arc.transition, 1.0f, nullptr, nullptr, "%.0f");
+	item_tooltip("Length in m of the transition curve between this arc and the one before it; 0: they meet directly");
+	settled |= ImGui::IsItemDeactivatedAfterEdit();
+	mark(part::between, k + 1);
+	changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), k + 2).c_str(), ImGuiDataType_Double, &arc.share, 0.01f, nullptr, nullptr, "%.2f");
+	item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
+	mark(part::arc, k + 1);
+	ImGui::SameLine();
+	ImGui::TextDisabled("%.0f%%", percent(arc.share));
+	changed |= arc_cant(k + 1, arc.cant);
+	arc.radius = std::max(1.0, arc.radius);
+	arc.transition = std::max(0.0, arc.transition);
+	arc.share = std::max(0.0, arc.share);
+	ImGui::PopID();
+	return removed;
+}
+
+void editor_mode::route_vertex_fields::render_compound()
+{
+	total = std::max(0.0, vertex.share);
+	for (auto const &arc : vertex.arcs)
+		total += std::max(0.0, arc.share);
+	cants = alignment::compound_cants(vertex);
+	changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), 1).c_str(), ImGuiDataType_Double, &vertex.share, 0.01f, nullptr, nullptr, "%.2f");
+	item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
+	mark(part::arc, 0);
+	ImGui::SameLine();
+	ImGui::TextDisabled("%.0f%%", percent(vertex.share));
+	changed |= arc_cant(0, vertex.first_cant);
+	int removed{-1};
+	for (int k = 0; k < static_cast<int>(vertex.arcs.size()); ++k)
+		if (render_arc(k))
+			removed = k;
+	vertex.share = std::max(0.0, vertex.share);
+	if (removed >= 0)
+	{
+		vertex.arcs.erase(vertex.arcs.begin() + removed);
+		if (vertex.arcs.empty())
+			vertex.compound = false;
+		changed = true;
+	}
+	if (ImGui::SmallButton(STR_C("Add a radius")))
+	{
+		auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
+		vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
+		changed = true;
+	}
+	item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
+	ImGui::Separator();
+}
+
+void editor_mode::route_vertex_fields::render_recommended()
+{
+	if (ImGui::SmallButton(STR_C("Apply recommended for V")))
+		reshape([this] { mode.route_recommend(vertex); });
+	if (ImGui::IsItemHovered())
+	{
+		auto const recommended{alignment::recommend(design.speed, vertex.radius, design.norms)};
+		ImGui::SetTooltip("%s\n%s", STR_C("Cant and transitions recommended for the design speed and the radius"),
+		                  format(STR_C("For %.0f km/h: R min %.0f m, cant %.0f mm (equilibrium %.0f, min %.0f), transition %.0f m"), design.speed, recommended.radius_min, recommended.cant, recommended.cant_equilibrium, recommended.cant_min, recommended.transition).c_str());
+	}
+	if (false == vertex.spirals)
+	{
 		ImGui::SameLine();
-		ImGui::TextDisabled("%.0f%%", percent(vertex.share));
-		changed |= arc_cant(0, vertex.first_cant);
-		int removed{-1};
-		for (int k = 0; k < static_cast<int>(vertex.arcs.size()); ++k)
-		{
-			auto &arc{vertex.arcs[k]};
-			ImGui::PushID(k);
-			ImGui::Separator();
-			changed |= ImGui::DragScalar(format(STR_C("Radius R%d (m)"), k + 2).c_str(), ImGuiDataType_Double, &arc.radius, 5.0f, nullptr, nullptr, "%.0f");
-			item_tooltip("Radius of this arc of the compound curve, in m");
-			mark(part::arc, k + 1);
-			ImGui::SameLine();
-			if (ImGui::SmallButton("x"))
-				removed = k;
-			item_tooltip("Takes this radius out of the curve");
-			mark(part::arc, k + 1);
-			changed |= ImGui::DragScalar(format(STR_C("Transition R%d-R%d (m)"), k + 1, k + 2).c_str(), ImGuiDataType_Double, &arc.transition, 1.0f, nullptr, nullptr, "%.0f");
-			item_tooltip("Length in m of the transition curve between this arc and the one before it; 0: they meet directly");
-			settled |= ImGui::IsItemDeactivatedAfterEdit();
-			mark(part::between, k + 1);
-			changed |= ImGui::DragScalar(format(STR_C("Share of R%d"), k + 2).c_str(), ImGuiDataType_Double, &arc.share, 0.01f, nullptr, nullptr, "%.2f");
-			item_tooltip("The part of the angle of the curve this arc takes, against the shares of the other arcs; the percent beside it");
-			mark(part::arc, k + 1);
-			ImGui::SameLine();
-			ImGui::TextDisabled("%.0f%%", percent(arc.share));
-			changed |= arc_cant(k + 1, arc.cant);
-			arc.radius = std::max(1.0, arc.radius);
-			arc.transition = std::max(0.0, arc.transition);
-			arc.share = std::max(0.0, arc.share);
-			ImGui::PopID();
-		}
-		vertex.share = std::max(0.0, vertex.share);
-		if (removed >= 0)
-		{
-			vertex.arcs.erase(vertex.arcs.begin() + removed);
-			if (vertex.arcs.empty())
-				vertex.compound = false;
-			changed = true;
-		}
-		if (ImGui::SmallButton(STR_C("Add a radius")))
-		{
-			auto const last{vertex.arcs.empty() ? vertex.radius : vertex.arcs.back().radius};
-			vertex.arcs.emplace_back(std::max(10.0, std::round(last * 0.8 / 10.0) * 10.0), 0.0, 1.0);
-			changed = true;
-		}
-		item_tooltip("Another arc after the last one, the angle of the curve is shared out by the shares");
-		ImGui::Separator();
+		if (ImGui::SmallButton(STR_C("Transitions for these cants")))
+			reshape([this] { alignment::norm_transitions(vertex, design.speed, design.norms); });
+		item_tooltip("The transition curves as long as the norms ask for at these radii and cants, the cants staying: a cant lowered asks for longer ones");
+		mark(part::whole, 0);
 	}
-	ImGui::PopItemWidth();
-	vertex.radius = std::max(1.0, vertex.radius);
-	vertex.transition_in = std::max(0.0, vertex.transition_in);
-	vertex.transition_out = std::max(0.0, vertex.transition_out);
-	vertex.cant = std::max(0.0, vertex.cant);
+}
+
+void editor_mode::route_vertex_fields::render_ramp(std::vector<alignment::result::cant_ramp> const &ramps, char const *Id, char const *Label, double &Offset, double &Length, std::size_t const Which, part const What)
+{
+	ImGui::PushID(Id);
+	auto along{Length < 0.0};
+	if (ImGui::Checkbox(Label, &along))
 	{
-		// the transitions follow the radii, which follow the points clicked: a few rounds settle them
-		auto const reshape = [&](auto const &Shape) {
-			for (int pass = 0; pass < 3; ++pass)
-			{
-				Shape();
-				if (false == route.hold || false == route_hold_clicks(Index))
-					break;
-			}
-			changed = true;
-		};
-		if (ImGui::SmallButton(STR_C("Apply recommended for V")))
-			reshape([this, &vertex] { route_recommend(vertex); });
-		if (ImGui::IsItemHovered())
-		{
-			auto const recommended{alignment::recommend(design.speed, vertex.radius, design.norms)};
-			ImGui::SetTooltip("%s\n%s", STR_C("Cant and transitions recommended for the design speed and the radius"),
-			                  format(STR_C("For %.0f km/h: R min %.0f m, cant %.0f mm (equilibrium %.0f, min %.0f), transition %.0f m"), design.speed, recommended.radius_min, recommended.cant, recommended.cant_equilibrium, recommended.cant_min, recommended.transition).c_str());
-		}
-		if (false == vertex.spirals)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton(STR_C("Transitions for these cants")))
-				reshape([&vertex, &design] { alignment::norm_transitions(vertex, design.speed, design.norms); });
-			item_tooltip("The transition curves as long as the norms ask for at these radii and cants, the cants staying: a cant lowered asks for longer ones");
-			mark(part::whole, 0);
-		}
+		// let go of the transition where it lay along it, to be moved from there
+		if (along)
+			Length = -1.0;
+		else
+			Length = Which < ramps.size() ? ramps[Which].to - ramps[Which].from : 0.0;
+		Offset = 0.0;
+		changed = true;
 	}
-	// the cant ramps at the ends of the curve: along its transitions, or where they're put, off a switch laid on a transition say
+	mark(What, 0);
+	item_tooltip("The norms recommend the cant ramp along the transition curve; off it, it may lie on the straight before the curve or on the arc, a switch on the transition keeping the same cant all along");
+	if (false == along)
+	{
+		ImGui::SetNextItemWidth(half);
+		changed |= ImGui::DragScalar("##offset", ImGuiDataType_Double, &Offset, 0.5f, nullptr, nullptr, STR_C("into the curve %.1f m"));
+		mark(What, 0);
+		item_tooltip("How far, in m, the outer end of the ramp lies into the curve from its end; below 0 out along the straight next to it");
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(half);
+		changed |= ImGui::DragScalar("##length", ImGuiDataType_Double, &Length, 0.5f, nullptr, nullptr, STR_C("length %.1f m"));
+		mark(What, 0);
+		item_tooltip("The length of the ramp, the cant rising evenly along it");
+		Length = std::max(0.0, Length);
+	}
+	if (Which < ramps.size() && ramps[Which].to > ramps[Which].from)
+		ImGui::TextDisabled(STR_C("km %s - %s, %.2f mm/m"), profile::format_chainage(route.origin + ramps[Which].from).c_str(), profile::format_chainage(route.origin + ramps[Which].to).c_str(),
+		                    ramps[Which].cant / (ramps[Which].to - ramps[Which].from));
+	ImGui::PopID();
+}
+
+// the cant ramps at the ends of the curve: along its transitions, or where they're put, off a switch laid on a transition say
+void editor_mode::route_vertex_fields::render_ramps()
+{
 	auto const ramps_open{false == vertex.spirals && ImGui::TreeNode(STR_C("Cant ramps"))};
 	if (false == vertex.spirals)
 		item_tooltip("Where the cant rises at the ends of the curve: along its transition curves, or moved off them");
@@ -2513,49 +3118,23 @@ bool editor_mode::render_route_vertex(int const Index)
 	{
 		std::vector<alignment::result::cant_ramp> ramps;
 		for (auto const &ramp : route.result.ramps)
-			if (ramp.vertex == Index)
+			if (ramp.vertex == index)
 				ramps.push_back(ramp);
-		auto const ramp = [&](char const *Id, char const *Label, double &Offset, double &Length, std::size_t const Which, part const What) {
-			ImGui::PushID(Id);
-			auto along{Length < 0.0};
-			if (ImGui::Checkbox(Label, &along))
-			{
-				// let go of the transition where it lay along it, to be moved from there
-				Length = along ? -1.0 : Which < ramps.size() ? ramps[Which].to - ramps[Which].from : 0.0;
-				Offset = 0.0;
-				changed = true;
-			}
-			mark(What, 0);
-			item_tooltip("The norms recommend the cant ramp along the transition curve; off it, it may lie on the straight before the curve or on the arc, a switch on the transition keeping the same cant all along");
-			if (false == along)
-			{
-				ImGui::SetNextItemWidth(half);
-				changed |= ImGui::DragScalar("##offset", ImGuiDataType_Double, &Offset, 0.5f, nullptr, nullptr, STR_C("into the curve %.1f m"));
-				mark(What, 0);
-				item_tooltip("How far, in m, the outer end of the ramp lies into the curve from its end; below 0 out along the straight next to it");
-				ImGui::SameLine();
-				ImGui::SetNextItemWidth(half);
-				changed |= ImGui::DragScalar("##length", ImGuiDataType_Double, &Length, 0.5f, nullptr, nullptr, STR_C("length %.1f m"));
-				mark(What, 0);
-				item_tooltip("The length of the ramp, the cant rising evenly along it");
-				Length = std::max(0.0, Length);
-			}
-			if (Which < ramps.size() && ramps[Which].to > ramps[Which].from)
-				ImGui::TextDisabled(STR_C("km %s - %s, %.2f mm/m"), profile::format_chainage(route.origin + ramps[Which].from).c_str(), profile::format_chainage(route.origin + ramps[Which].to).c_str(),
-				                    ramps[Which].cant / (ramps[Which].to - ramps[Which].from));
-			ImGui::PopID();
-		};
-		ramp("in", STR_C("Ramp in along the transition curve"), vertex.ramp_in_offset, vertex.ramp_in_length, 0, part::entry);
-		ramp("out", STR_C("Ramp out along the transition curve"), vertex.ramp_out_offset, vertex.ramp_out_length, 1, part::exit);
+		render_ramp(ramps, "in", STR_C("Ramp in along the transition curve"), vertex.ramp_in_offset, vertex.ramp_in_length, 0, part::entry);
+		render_ramp(ramps, "out", STR_C("Ramp out along the transition curve"), vertex.ramp_out_offset, vertex.ramp_out_length, 1, part::exit);
 		ImGui::TreePop();
 	}
+}
+
+void editor_mode::route_vertex_fields::render_details()
+{
 	auto const details{ImGui::TreeNode(STR_C("Details"))};
 	item_tooltip("The deflection, the tangents and the arc of the curve, what it gives at the design speed, and the turn the longer way");
 	if (details)
 	{
 		for (auto const &curve : route.result.curves)
 		{
-			if (curve.vertex != Index)
+			if (curve.vertex != index)
 				continue;
 			ImGui::Text(STR_C("Deflection %.4f deg, tangents %.2f / %.2f m, arc %.2f m"), glm::degrees(curve.deflection), curve.tangent_in, curve.tangent_out, curve.arc_length);
 			ImGui::Text(STR_C("Unbalanced acc. %.3f m/s2, cant rate %.1f / %.1f mm/s, acc. rate %.3f / %.3f m/s3"), curve.unbalanced, curve.cant_rate_in, curve.cant_rate_out, curve.jerk_in, curve.jerk_out);
@@ -2564,12 +3143,39 @@ bool editor_mode::render_route_vertex(int const Index)
 		item_tooltip("For the loops: the curve turns by more than a half circle");
 		ImGui::TreePop();
 	}
+}
+
+bool editor_mode::render_route_vertex(int const Index)
+{
+	auto &route{m_route};
+	using part = route_design::curve_focus::part;
+	auto &vertex{route.design.vertices[Index]};
+	route_vertex_fields fields{*this, Index};
+	ImGui::BeginGroup();
+	fields.render_heading();
+	fields.render_clicked();
+	// two fields in a row, the name and the unit inside them, a bar in the colour of the element in the band and in the view
+	fields.half = std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
+	fields.render_adjoining();
+	fields.render_sizes();
+	ImGui::PushItemWidth(110.0f);
+	fields.render_kinds();
+	if (vertex.compound)
+		fields.render_compound();
+	ImGui::PopItemWidth();
+	vertex.radius = std::max(1.0, vertex.radius);
+	vertex.transition_in = std::max(0.0, vertex.transition_in);
+	vertex.transition_out = std::max(0.0, vertex.transition_out);
+	vertex.cant = std::max(0.0, vertex.cant);
+	fields.render_recommended();
+	fields.render_ramps();
+	fields.render_details();
 	ImGui::EndGroup();
 	if (route.focus.vertex != Index && false == route.focus.held && ImGui::IsItemHovered())
 		route.focus = {Index, part::whole, 0, false};
-	if (settled && route.hold)
-		changed |= route_hold_clicks(Index);
-	return changed;
+	if (fields.settled && route.hold)
+		fields.changed |= route_hold_clicks(Index);
+	return fields.changed;
 }
 
 void editor_mode::render_route_result()

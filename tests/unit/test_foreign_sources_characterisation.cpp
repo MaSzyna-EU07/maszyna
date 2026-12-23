@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "editor/editorForeign.hpp"
 
 #include <filesystem>
@@ -20,7 +21,7 @@ namespace fs = std::filesystem;
 struct sources_folder
 {
 	fs::path before{fs::current_path()};
-	fs::path path{fs::path{EU07_UNIT_TESTS_SCRATCH} / "foreign_sources_test"};
+	fs::path path{test::scratch_path("foreign_sources")};
 	sources_folder()
 	{
 		std::error_code error;
@@ -30,8 +31,8 @@ struct sources_folder
 	}
 	~sources_folder()
 	{
-		fs::current_path(before);
 		std::error_code error;
+		fs::current_path(before, error);
 		fs::remove_all(path, error);
 		editor_foreign::reload();
 	}

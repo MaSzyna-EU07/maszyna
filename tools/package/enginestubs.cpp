@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageevents.h"
 #include "audio/sound.h"
 #include "input/command.h"
+#include "model/AnimModel.h"
 #include "rendering/renderer.h"
 #include "simulation/simulation.h"
 #include "simulation/simulationtime.h"
@@ -31,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/TrkFoll.h"
 #include "world/Traction.h"
 #include "world/TractionPower.h"
+#include "world/catenary_scene.h"
 #include "world/catenary_suspension.h"
 
 #include <iostream>
@@ -44,9 +46,18 @@ global_settings &global_settings_detail::make() {
 	return settings;
 }
 
+namespace {
+// set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted) {
+	logMuted = Muted;
+}
+
 // the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
 void WriteLog(const char *str, logtype const, bool const isError) {
-	if (str == nullptr)
+	if (str == nullptr || logMuted)
 		return;
 	// the parser of the events says here what it makes of a statement (package_tool::CheckEvent())
 	package_tool::NoteLogLine(str, isError);
@@ -105,12 +116,17 @@ double GetTime() {
 }
 } // namespace Timer
 
+bool catenary_disconnector_switch(std::string const &, int) {
+	return false;
+}
+
 char const *catenary::disconnector_state_name(int) {
 	return "";
 }
 
 namespace simulation {
 scenario_time Time;              // NOSONAR the engine's extern global, simulation/simulation.h
+instance_table Instances;        // NOSONAR the engine's extern global, simulation/simulation.h
 path_table Paths;                // NOSONAR the engine's extern global, simulation/simulation.h
 traction_table Traction;         // NOSONAR the engine's extern global, simulation/simulation.h
 vehicle_table Vehicles;          // NOSONAR the engine's extern global, simulation/simulation.h

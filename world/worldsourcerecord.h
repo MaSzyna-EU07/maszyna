@@ -1,0 +1,291 @@
+/*
+This Source Code Form is subject to the
+terms of the Mozilla Public License, v.
+2.0. If a copy of the MPL was not
+distributed with this file, You can
+obtain one at
+http://mozilla.org/MPL/2.0/.
+*/
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "world/worldsourcebinary.h"
+#include "world/worldsourceprefab.h"
+
+class cParser;
+
+// the records of the source packages of the world format (docs/world-format-eu07.md, section 13, "Records"): a statement of a run is
+// kept in a region file of version 7 as a record of fields, typed by the schema of its type, rather than as its text. each type of
+// records (an event, a memory cell, and those to come: tracks, traction, models, the statements of a scenario) describes its fields
+// once, in its forms, and the writer, the reader, the check and the editors of the fields all go by that description. a record is
+// made only where the game's own parser reads its statement, made again from the fields, as it reads the statement written: the same
+// words, so the same object; the comments and the editor's marks ahead of the statement go with it, as its lead
+namespace world_source_record {
+
+// the version of the region file which holds records, and the kind of their piece in it (0 is a text, 1 an instance record of a
+// prefab, world/worldsourceprefab.h)
+inline constexpr std::uint32_t record_version{world_source_binary::record_version};
+inline constexpr std::uint8_t record_piece{2};
+
+// what a field holds
+enum class FieldKind : std::uint8_t {
+	// a word as written, the case kept
+	text,
+	// a word naming another object of the scenery (Field::refers says what it names), the case kept
+	name,
+	// a number, kept as a double, written in its shortest fixed form
+	real,
+	// a whole number
+	integer,
+	// yes or no
+	flag,
+	// one of the words of Field::choices, kept as its index
+	choice,
+	// the fields of Field::group, together
+	group,
+	// a list of points (the vertices of a shape or a line), each the numbers of the fields of Field::group, in Value::numbers one point
+	// after another; written as the digits of the shortest form of each number and its exponent, which read back to the same bits
+	vertices
+};
+
+// a field of a form: what it holds and how it is checked. a list is any number of its values, an optional one may be absent (a word
+// left out, or written as the type's word for none)
+struct Field {
+	std::string_view name;
+	FieldKind kind{FieldKind::text};
+	bool list{false};
+	bool optional{false};
+	// a value may be a parameter of a prefab, or a text put together of parameters and words (in a definition of a prefab)
+	bool slots{false};
+	std::string_view unit{};
+	// of a name: what it names (event, memory cell, track, model, sound, ...), for the references the editors list
+	std::string_view refers{};
+	std::span<std::string_view const> choices{};
+	// of a number: the range the editors keep it in; the game reads whatever is written
+	double least{-std::numeric_limits<double>::infinity()};
+	double most{std::numeric_limits<double>::infinity()};
+	// of a group: its fields (a pointer and a count rather than a span: the type is incomplete here)
+	Field const *members{nullptr};
+	std::size_t memberCount{0};
+	std::string_view help{};
+
+	std::span<Field const> Group() const { return {members, memberCount}; }
+};
+
+// a form of a type: a kind of its statements with fields of their own (an event updatevalues, an animation rotate)
+struct Form {
+	std::string_view name;
+	std::span<Field const> fields;
+};
+
+// a parameter of a prefab in place of a value: (pN) in the text of a template
+struct Parameter {
+	std::uint32_t number{0};
+	friend bool operator==(Parameter const &, Parameter const &) = default;
+};
+// a text put together of words and parameters, as a template writes a name with a parameter in it (track_(p1)_a)
+struct TextTemplate {
+	std::vector<std::variant<std::string, Parameter>> parts;
+	friend bool operator==(TextTemplate const &, TextTemplate const &) = default;
+};
+// a value of a field: a text (text, name), a number (real), a whole number (integer, flag, choice), or a slot of a prefab
+using Scalar = std::variant<std::string, double, std::int64_t, Parameter, TextTemplate>;
+
+struct Value;
+using Group = std::vector<Value>;
+// the value of a field: whether it is there (an optional one), and its values, one unless the field is a list; of a group its groups,
+// each the values of the fields of the group; of a list of vertices their numbers
+struct Value {
+	bool present{true};
+	std::vector<Scalar> items;
+	std::vector<Group> groups;
+	std::vector<double> numbers;
+	friend bool operator==(Value const &, Value const &) = default;
+};
+
+// a record: its type and form, the text ahead of its statement (comments, the editor's marks, line ends) and the value of each field of
+// its form
+struct Record {
+	std::uint32_t type{0};
+	std::uint32_t form{0};
+	std::string lead;
+	std::vector<Value> values;
+	friend bool operator==(Record const &, Record const &) = default;
+};
+
+// a type of records. Read makes the fields of a statement of its words, as written (the case and the quotes as the parser gives them, no
+// comments): the empty string, or the reason why the statement stays text; the words it leaves out because the game passes over them
+// (an unknown word) go into Dropped by their places. Words gives the words of the statement of a record. Canonical, where given, gives a
+// word as the game reads it where two spellings read the same (the targets of an event split by | or ,), for the check
+struct Type {
+	std::uint32_t tag{0};
+	std::uint32_t version{1};
+	std::string_view name;
+	// the statements it takes: the keyword of the statement (event), or of a node its type (memcell); several words apart by spaces where
+	// it takes more than one (triangles triangle_strip triangle_fan)
+	std::string_view keyword;
+	std::string_view node;
+	std::span<Form const> forms;
+	std::string (*Read)(std::vector<std::string> const &words, Record &record, std::vector<std::size_t> &dropped){nullptr};
+	std::vector<std::string> (*Words)(Record const &record){nullptr};
+	std::string (*Canonical)(Record const &record, std::size_t place, std::string_view word){nullptr};
+	// where given, the check of the fields which depend on each other (a value an option needs), after those of each field: the empty
+	// string, or the fault. Words is called only on a record which passes it
+	std::string (*Consistent)(Record const &record){nullptr};
+};
+
+// the making of the schemas of the types (world/worldsource<type>.cpp): a field of the kind, which may hold a parameter of a prefab
+// unless it is a group, a list of vertices, a choice or a flag (whose words Words can't write as a slot yet), and its variants
+constexpr Field MakeField(std::string_view const name, FieldKind const kind, std::string_view const help) {
+	Field made{};
+	made.name = name;
+	made.kind = kind;
+	made.slots = kind != FieldKind::group && kind != FieldKind::vertices && kind != FieldKind::choice && kind != FieldKind::flag;
+	made.help = help;
+	return made;
+}
+constexpr Field Optional(Field made) {
+	made.optional = true;
+	return made;
+}
+constexpr Field Listed(Field made) {
+	made.list = true;
+	return made;
+}
+constexpr Field Measured(Field made, std::string_view const unit) {
+	made.unit = unit;
+	return made;
+}
+constexpr Field Ranged(Field made, double const least, double const most) {
+	made.least = least;
+	made.most = most;
+	return made;
+}
+constexpr Field Naming(std::string_view const name, std::string_view const refers, std::string_view const help) {
+	auto made{MakeField(name, FieldKind::name, help)};
+	made.refers = refers;
+	return made;
+}
+template <std::size_t Count> constexpr Field Choosing(std::string_view const name, std::array<std::string_view, Count> const &choices, std::string_view const help) {
+	auto made{MakeField(name, FieldKind::choice, help)};
+	made.choices = choices;
+	return made;
+}
+// a group of the fields given, or with the kind vertices a list of vertices of them (numbers each)
+template <std::size_t Count>
+constexpr Field Grouping(std::string_view const name, std::array<Field, Count> const &members, std::string_view const help, FieldKind const kind = FieldKind::group) {
+	auto made{MakeField(name, kind, help)};
+	made.members = members.data();
+	made.memberCount = Count;
+	return made;
+}
+
+// the values of the fields as the readers of the types make them
+Value TextValue(std::string word);
+Value RealValue(double number);
+Value WholeValue(std::int64_t number);
+Value AbsentValue();
+// a word the parser converts as a number from its start to its end (cParser::parseNumber()), as a double: false for any other word,
+// which the game reads in a way of its own (a stream, atof()) and the types leave as text
+bool PlainNumber(std::string_view word, double &value);
+
+// the types of records this build knows, and the one of the tag (nullptr for none)
+std::span<Type const *const> Types();
+Type const *FindType(std::uint32_t tag);
+// the form of the record, nullptr if its type or form isn't known
+Form const *FormOf(Record const &record);
+
+// the game's own reading of a statement of a type: reads one statement from the parser as the loader does, from its first word on;
+// false if it doesn't end where the statement ends (a value missing, the end word taken for it). set by the game and by the tools which
+// link the objects of the scenery (world/worldsourcechecks.h); a type without one makes no records
+using Checker = bool (*)(cParser &parser);
+void SetChecker(std::uint32_t tag, Checker checker);
+
+// whether the writes make records (where the packages are written in the binary form, world.binary.standalone), as the definitions of
+// the prefabs are made (world_source_prefab::MakeDefinitions())
+void MakeRecords(bool make);
+bool Making();
+
+// the words of a value as a statement has them: a number in its shortest fixed form that reads back to the same bits, a parameter as
+// (pN). a word which the parser would split or take for a comment is quoted by Statement()
+std::string Word(Scalar const &value);
+std::string Word(double value);
+std::string Word(std::int64_t value);
+// a word read as a number as the game reads one (cParser::operator>>()): for the readers of the types. a real number past the range
+// of the doubles or denormal, which the libraries of C++ read apart, is NaN, which no record holds
+double ReadReal(std::string_view word);
+std::int64_t ReadInteger(std::string_view word);
+// whether the word holds quotes inside it as written (do="Wejherowo"&x): pairs of them, not at its start, no separator and no start of a
+// comment outside them, and no escape. the parser glues such a word into one token and keeps the quoted parts in their case; a record keeps and writes it as it is
+bool QuotedInside(std::string_view word);
+// the word in lower case, as the parser gives the words it reads by default (the letters of ASCII only)
+std::string Lowered(std::string_view word);
+// the statement of the record, its lead ahead of it: the words of its type, quoted where they need it, one space between them
+std::string Statement(Record const &record);
+
+// the record of a statement (its text from its first word to past its last, the lead given apart): the empty string on success, the
+// reason why it stays text otherwise. the statement made again of the fields is read by the game's own parser (the checker of its
+// type) to the same words: the same text, or a number of the same value in every type the game reads one into, or a word Canonical
+// makes the same; the words Read dropped aside. Moved: the comments between the words of the statement, which a record doesn't hold;
+// they go into its lead, ahead of the statement, each on a line of its own. The words the game reads to no effect (an unknown word it
+// passes over, a pair of else) are left out of the fields
+// and written into the lead as a comment, so that the author still sees them; Dropped, where given, gets them
+std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr,
+                 std::vector<std::string> *dropped = nullptr);
+// the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
+// optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
+std::string Check(Record const &record);
+// the names a record refers to, each with what it names (Field::refers)
+std::vector<std::pair<std::string_view, std::string>> References(Record const &record);
+
+// the fields of a record in a region file of version 7, and back. Write: its tag, the version of the layout of its type, its form, its
+// lead and the size of its values ahead of them. Read: the empty string on success, the reason otherwise (a type this build doesn't
+// know, a newer layout, broken fields)
+void Write(world_source_binary::FieldWriter &fields, Record const &record);
+std::string Read(world_source_binary::FieldReader &fields, Record &record);
+
+// a piece of the text of a run: text, an instance record of a prefab, or a record
+struct Piece {
+	std::string text;
+	std::optional<world_source_prefab::Instance> instance;
+	std::optional<Record> record;
+	friend bool operator==(Piece const &, Piece const &) = default;
+};
+// the pieces of the text of a run: the include directives of the templates as instance records (where the definitions are made,
+// world_source_prefab::Maker()), the statements of the types of records as records (Making()), the rest as text. counted into the census
+// File: the file of the map the text is from, for the notes of the census
+std::vector<Piece> Pieces(std::string_view text, std::string_view file = {});
+// the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
+// a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. counted into the census
+std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {});
+// the text of the pieces, one after another: what the parser reads
+std::string Text(std::vector<Piece> const &pieces);
+
+// what the records of the writes were made of since the census was taken last: the records of each type, the statements of a type of
+// records which stay text by the reason, the statements of no type of records by their keyword, and the comments moved into a lead
+struct Census {
+	std::map<std::string, std::size_t, std::less<>> records;
+	std::map<std::string, std::size_t, std::less<>> kept;
+	std::map<std::string, std::size_t, std::less<>> untyped;
+	std::size_t moved{0};
+	// a line for each statement kept as text with its reason, and for each word the game passes over which a record leaves out (so
+	// that the author learns of it: the game's own message about the word goes away with the text), naming the statement and its file
+	std::vector<std::string> notes;
+	// the words the game reads to no effect, left out of their records and written in a comment ahead of them
+	std::size_t dropped{0};
+};
+Census TakeCensus();
+
+} // namespace world_source_record

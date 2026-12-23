@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "vehicle.h"
 #include "utilities/Globals.h"
 #include "vehicle/odometer.h"
@@ -41,11 +42,10 @@ odometer::reading run(double const Km, double const Metres) {
 	return reading;
 }
 
-// a directory of its own for a test, removed afterwards. it's made in the working directory of the tests (the build
-// directory), not in the shared temporary one
+// a directory of its own for a test, removed afterwards
 struct scratch_directory {
 	std::filesystem::path path;
-	explicit scratch_directory(std::string const &Name) : path{std::filesystem::current_path() / ("eu07_unit_" + Name)} {
+	explicit scratch_directory(std::string const &Name) : path{test::scratch_path(Name)} {
 		std::filesystem::remove_all(path);
 		std::filesystem::create_directories(path);
 	}

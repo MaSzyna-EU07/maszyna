@@ -11,7 +11,6 @@
 #include "input/command.h"
 #include "model/Model3d.h"
 #include "scene/scenenodegroups.h"
-#include "scene/scenelayers.h"
 #include "scene/sceneterrain.h"
 #include "world/worldcache.h"
 
@@ -99,7 +98,18 @@ std::vector<std::string> unit_tests_logged_lines() {
 	return captured_lines().value_or(std::vector<std::string>{});
 }
 
+namespace {
+// set on a thread which reads again what was read once already (world/worldsourcechecks.cpp)
+thread_local bool logMuted{false};
+} // namespace
+
+void SetLogMuted(bool const Muted) {
+	logMuted = Muted;
+}
+
 void WriteLog(const char *str, logtype const, bool const isError) {
+	if (logMuted)
+		return;
 	if (str != nullptr) {
 		// what eu07-package's check of an event statement reads of the parser (tools/package/packageevents.h)
 		package_tool::NoteLogLine(str, isError);
@@ -132,13 +142,12 @@ void ErrorLog(std::string_view const str, logtype const Type) {
 	WriteLog(std::string{str}.c_str(), Type, true);
 }
 
-// scenery structure, which the parser reports include directives to --------------------------------
+// scenery groups, which the parser reports the templates to (the layers are the game's, scene/scenelayers.cpp) ---
 // the declarations come from the engine's headers, the stubs can't change them (hence the NOSONARs)
 
 namespace scene {
 
 node_groups Groups; // NOSONAR the engine's extern global, scene/scenenodegroups.h
-node_layers Layers; // NOSONAR the engine's extern global, scene/scenelayers.h
 
 group_handle node_groups::create(bool const) { // NOSONAR signature from scene/scenenodegroups.h
 	return null_handle;
@@ -146,18 +155,6 @@ group_handle node_groups::create(bool const) { // NOSONAR signature from scene/s
 
 group_handle node_groups::close() { // NOSONAR signature from scene/scenenodegroups.h
 	return null_handle;
-}
-
-layer_handle node_layers::open(std::string const &, include_site) { // NOSONAR signature from scene/scenelayers.h
-	return null_handle;
-}
-
-layer_handle node_layers::close() { // NOSONAR signature from scene/scenelayers.h
-	return null_handle;
-}
-
-void node_layers::instance_begin(std::string const &, source_span const &) { // NOSONAR signature from scene/scenelayers.h
-	// no layers in the tests, so nothing to keep track of
 }
 
 // basic_node has no key function for the Itanium C++ ABI (tooltip() is declared plain but defined inline), so
