@@ -51,6 +51,7 @@ bool startWWLIST;
 bool startWWLISTEMERGENCY;
 bool startDEGENUI;
 bool startDEGENUIEMERGENCY;
+bool startDEGENUISHUNT;
 bool startDIESELFULLLOAD;
 // the table of a governor with steps of the fill being read (dieselgovernor.h)
 enum class GovernorTable
@@ -583,6 +584,28 @@ bool physics::Vehicle::readDEGenUIEmergency(std::string const &line)
 	return true;
 }
 
+// a row of DEGenUIShunt: as one of DEGenUI, with the field of the motors shunted
+bool physics::Vehicle::readDEGenUIShunt(std::string const &line)
+{
+	cParser parser(line);
+	if (false == parser.getTokens(3, false))
+	{
+		WriteLog(std::format("Read DEGenUIShunt: arguments missing in line {}", LISTLINE + 1));
+		return false;
+	}
+	++LISTLINE;
+	int position{0};
+	dieselelectric::GeneratorPoint point;
+	parser >> position >> point.current >> point.voltage;
+	if (position < 0 || position >= static_cast<int>(DieselGenerator::positions))
+	{
+		WriteLog(std::format("Read DEGenUIShunt: position {} out of range in line {}", position, LISTLINE));
+		return false;
+	}
+	dieselGenerator.AddShuntPoint(position, point);
+	return true;
+}
+
 // a row of DieselFullLoad: the revolutions [rpm], the net moment of the engine at full fuel with the boost settled, that
 // the air burns without boost and, optionally, the moment of its friction [N m]
 bool physics::Vehicle::readDieselFullLoad(std::string const &line)
@@ -893,6 +916,7 @@ bool physics::Vehicle::LoadFIZ_Parse(cParser &fizparser)
 	startWWLISTEMERGENCY = false;
 	startDEGENUI = false;
 	startDEGENUIEMERGENCY = false;
+	startDEGENUISHUNT = false;
 	startDIESELFULLLOAD = false;
 	governorTable = GovernorTable::closed;
 	startCIRCUITLIST = false;
@@ -1052,11 +1076,17 @@ bool physics::Vehicle::LoadFIZ_TableEnd(std::string const &inputline) const
 		startWWLIST = false;
 		return true;
 	}
-	// before END-DGU, which it begins with
+	// before END-DGU, which they begin with
 	if (issection("END-DGUE", inputline))
 	{
 		startBPT = false;
 		startDEGENUIEMERGENCY = false;
+		return true;
+	}
+	if (issection("END-DGUS", inputline))
+	{
+		startBPT = false;
+		startDEGENUISHUNT = false;
 		return true;
 	}
 	if (issection("END-DGU", inputline))
@@ -1213,6 +1243,14 @@ bool physics::Vehicle::LoadFIZ_Section(std::string const &inputline, std::map<st
 		startBPT = false;
 		fizlines.try_emplace("Polach", inputline);
 		LoadFIZ_Polach(inputline);
+		return true;
+	}
+
+	if (issection("DEMotor:", inputline))
+	{
+		startBPT = false;
+		fizlines.try_emplace("DEMotor", inputline);
+		LoadFIZ_DEMotor(inputline);
 		return true;
 	}
 
@@ -1553,6 +1591,14 @@ bool physics::Vehicle::LoadFIZ_TableSection(std::string const &inputline, std::m
 		return true;
 	}
 
+	if (issection("DEGenUIShunt:", inputline))
+	{
+		startBPT = false;
+		startDEGENUISHUNT = true;
+		LISTLINE = 0;
+		return true;
+	}
+
 	if (issection("DieselFullLoad:", inputline))
 	{
 		startBPT = false;
@@ -1696,6 +1742,11 @@ void physics::Vehicle::LoadFIZ_TableRow(std::string const &inputline)
 	if (true == startDEGENUIEMERGENCY)
 	{
 		readDEGenUIEmergency(inputline);
+		return;
+	}
+	if (true == startDEGENUISHUNT)
+	{
+		readDEGenUIShunt(inputline);
 		return;
 	}
 	if (true == startDIESELFULLLOAD)

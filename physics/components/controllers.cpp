@@ -366,7 +366,8 @@ bool physics::Vehicle::IncScndCtrl(int CtrlSpeed)
 		// TBD, TODO: diesel electric engine utilize scndctrlactualpos like the other types?
 		if (scndCtrlPos < scndCtrlPosNo && !CoupledCtrl && !IsScndCtrlLockedByMainCtrl() &&
 		    !(EngineType == TEngineType::DieselElectric &&
-		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed())))
+		      (IsMainCtrlNoPowerPos() || fieldshunting::diesel_electric(autoRelayType, fieldShuntSwitch, autoRelayFlag) != fieldshunting::control::manual || ShuntMode || false == lineBreaker.IsClosed() ||
+		       false == fieldShuntButtonCloses())))
 		{
 			scndCtrlPos = shuntRaised(scndCtrlPos, scndCtrlPosNo, CtrlSpeed);
 			OK = true;
@@ -455,6 +456,28 @@ bool physics::Vehicle::DecScndCtrl(int CtrlSpeed)
 	}
 
 	return OK;
+}
+
+// the driver's button of the shunting closes the contactors of its stage: always, without the button of ShuntButtonFirst;
+// with it, on its positions of the master controller, the current relay released, running on all the motors
+bool physics::Vehicle::fieldShuntButtonCloses() const
+{
+	if (false == fieldShuntButton.Enabled())
+	{
+		return true;
+	}
+	return scndCtrlPos == 0 && false == motorDisconnector.IsOn() && fieldShuntButton.Closes(mainCtrlPos, shuntRelay.IsBlocked());
+}
+
+bool physics::Vehicle::FieldShuntButtonWanted() const
+{
+	if (false == fieldShuntButton.Enabled() || scndCtrlPos > 0 || scndCtrlPosNo <= 0 || ShuntMode || motorDisconnector.IsOn() || false == lineContactors.IsClosed())
+	{
+		return false;
+	}
+	// the AI goes back to the button only from the last position, once it can't notch further
+	return mainCtrlPos == MainCtrlPosNo && MainCtrlPosNo > fieldShuntButton.config.lastPosition && false == shuntRelay.IsBlocked() && MPTRelay[0].Iup > 0.0 &&
+	       std::abs(Vel) >= MPTRelay[0].Iup;
 }
 
 bool physics::Vehicle::IsScndCtrlLockedByMainCtrl() const

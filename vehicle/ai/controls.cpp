@@ -658,6 +658,15 @@ bool TController::IncSpeed()
         // nor further up once the current of the motor groups is near the setting of their overcurrent relays (ai_notching)
         if (!IsAnyMotorOverloadRelayOpen && !mvControlling->protection.PressureSwitchTripped() && (mvControlling->IsUnderLineContactorsPosition() || mvControlling->lineContactors.IsClosed()) && (Ready || drivingFlags.press) &&
             motorAmmeter.advice() == ai_notching::step::up) {
+			if (mvControlling->FieldShuntButtonWanted()) {
+				// the field shunted by the driver's button (ShuntButtonFirst), as the SM42's: the controller back to the
+				// last position the button works on, the button pressed, and notched up again from there
+				while (mvControlling->MainCtrlPos() > mvControlling->ShuntButton().config.lastPosition && mvControlling->DecMainCtrl(1)) {
+					// all work is done in the condition loop
+				}
+				OK = mvControlling->IncScndCtrl(1);
+				break;
+			}
 			// youBy polecił dodać 2012-09-08 v367
 			// na pozycji 0 przejdzie, a na pozostałych będzie czekać, aż się załączą liniowe (zgaśnie DelayCtrlFlag)
 			OK = IncSpeedEIM();
