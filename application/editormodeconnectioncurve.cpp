@@ -1113,8 +1113,7 @@ std::size_t editor_mode::follow_crossovers(std::vector<editor_track::route_sampl
 		join_last_steps();
 		// its design changed by as much
 		profile_take(route, route.spans.front().track, route.spans.back().track);
-		auto line{crossover_design(designed, breaks, change)};
-		if (line.size() >= 2)
+		if (auto line{crossover_design(designed, breaks, change)}; line.size() >= 2)
 		{
 			m_profile.line = designed;
 			m_profile.line.points = std::move(line);

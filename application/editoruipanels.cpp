@@ -578,11 +578,11 @@ void itemproperties_panel::render_transform_editor()
 
 	// Rotation — wrapped into [0,360) for display; slider clamps drags to that range.
 	{
-		glm::vec3 angles{
+		if (glm::vec3 angles{
 			clamp_circular(picked->Angles().x),
 			clamp_circular(picked->Angles().y),
 			clamp_circular(picked->Angles().z)};
-		if (edited(*picked, ImGui::DragFloat3(STR_C("rotation (deg)"), &angles.x, 0.5f, 0.0f, 360.0f, "%.3f")))
+		    edited(*picked, ImGui::DragFloat3(STR_C("rotation (deg)"), &angles.x, 0.5f, 0.0f, 360.0f, "%.3f")))
 		{
 			picked->Angles(angles);
 		}
@@ -1033,8 +1033,7 @@ void nodebank_panel::render_cards(std::vector<std::pair<std::string, std::shared
 				ImGui::PushID(entry.second.get());
 				auto const lookup{m_previewpaths.find(entry.second.get())};
 				char const *placeholder{nullptr};
-				auto const texture{preview_texture(lookup != m_previewpaths.end() ? lookup->second : std::string{}, placeholder)};
-				if (card(cell, side, texture, placeholder, entry.first.c_str(), entry.second == m_selectedtemplate))
+				if (auto const texture{preview_texture(lookup != m_previewpaths.end() ? lookup->second : std::string{}, placeholder)}; card(cell, side, texture, placeholder, entry.first.c_str(), entry.second == m_selectedtemplate))
 				{
 					m_selectedtemplate = entry.second;
 				}
@@ -1173,9 +1172,7 @@ void nodebank_panel::render()
 		ImGui::End();
 		return;
 	}
-	auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + name()};
-
-	if (true == ImGui::Begin(panelname.c_str(), nullptr, flags))
+	if (auto const panelname{(title.empty() ? std::string{STR_C(m_name.c_str())} : title) + "###" + name()}; true == ImGui::Begin(panelname.c_str(), nullptr, flags))
 	{
 		if (island)
 		{
@@ -1592,8 +1589,7 @@ void nodebank_panel::render_sets_window()
 	ImGui::BeginChild("##setlist", ImVec2(std::min(190.0f * Global.ui_scale, ImGui::GetContentRegionAvail().x * 0.4f), -buttonsheight), true);
 	for (auto const &set : sets)
 	{
-		auto const label{set.name + " (" + std::to_string(set.templates.size()) + ")##set" + std::to_string(set.id)};
-		if (list_item(label.c_str(), set.id == m_setsselected))
+		if (auto const label{std::format("{} ({})##set{}", set.name, set.templates.size(), set.id)}; list_item(label.c_str(), set.id == m_setsselected))
 		{
 			m_setsselected = set.id;
 			m_setsentry = -1;
@@ -1691,8 +1687,7 @@ void nodebank_panel::render_sets_window()
 		{
 			for (int idx = 0; idx < static_cast<int>(edited->labels.size()); ++idx)
 			{
-				auto const label{edited->labels[idx] + "##entry" + std::to_string(idx)};
-				if (list_item(label.c_str(), idx == m_setsentry))
+				if (auto const label{std::format("{}##entry{}", edited->labels[idx], idx)}; list_item(label.c_str(), idx == m_setsentry))
 					m_setsentry = idx;
 				item_tooltip("Click to choose the template; Remove takes the chosen one out of the set");
 			}
@@ -2095,8 +2090,7 @@ void layers_panel::render()
 		ImGui::SetNextWindowFocus();
 		focus = false;
 	}
-	auto const flags{island ? editor_ui::island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse};
-	if (ImGui::Begin(panelname.c_str(), island ? nullptr : &is_open, flags))
+	if (auto const flags{island ? editor_ui::island_flags() : ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoCollapse}; ImGui::Begin(panelname.c_str(), island ? nullptr : &is_open, flags))
 	{
 		if (island)
 		{
@@ -2141,8 +2135,8 @@ void layers_panel::render()
 			}
 			ImGui::SameLine();
 			// the scenario file is what holds the scenery together, it stays where it is
-			auto const mergeable{selected && false == removed && (scene::Layers.layer(m_selected).created || false == scene::Layers.layer(m_selected).sites.empty())};
-			if (action_button(STR_C("Merge into..."), mergeable, selected && false == removed ? STR("The scenario file can't be merged into another layer") : STR("Select a layer first")))
+			if (auto const mergeable{selected && false == removed && (scene::Layers.layer(m_selected).created || false == scene::Layers.layer(m_selected).sites.empty())};
+			    action_button(STR_C("Merge into..."), mergeable, selected && false == removed ? STR("The scenario file can't be merged into another layer") : STR("Select a layer first")))
 			{
 				// the layer which includes the selected one is the most likely target
 				m_mergetarget = scene::Layers.resolve(scene::Layers.layer(m_selected).parent);
@@ -2207,8 +2201,7 @@ void layers_panel::render_list()
 		}
 		// active layer receives new nodes, so it can't be hidden nor locked. removed layer is out of the picture altogether
 		auto const fixed{isactive || isremoved};
-		auto visible{layer.visible};
-		if (ImGui::Checkbox("##visible", &visible) && false == fixed)
+		if (auto visible{layer.visible}; ImGui::Checkbox("##visible", &visible) && false == fixed)
 		{
 			scene::Layers.visible(handle, visible);
 		}
@@ -2217,8 +2210,7 @@ void layers_panel::render_list()
 			ImGui::SetTooltip("%s", isactive ? STR_C("Active layer is always visible") : STR_C("Show or hide models, tracks and traction of the layer"));
 		}
 		ImGui::SameLine();
-		auto locked{layer.locked};
-		if (ImGui::Checkbox("##locked", &locked) && false == fixed)
+		if (auto locked{layer.locked}; ImGui::Checkbox("##locked", &locked) && false == fixed)
 		{
 			scene::Layers.locked(handle, locked);
 		}
@@ -2261,8 +2253,7 @@ void layers_panel::render_list()
 			label += std::string{"  "} + STR_C("[after FirstInit]");
 		}
 		// the catenary straight in the file of the layer, the new poles of the catenary editor go there
-		auto const &target{catenary_scene_target()};
-		if (false == target.empty() && catenary_scene_file_inline(target) && same_scenery_file(layer.name, target))
+		if (auto const &target{catenary_scene_target()}; false == target.empty() && catenary_scene_file_inline(target) && same_scenery_file(layer.name, target))
 		{
 			label += std::string{"  "} + STR_C("[new catenary goes here]");
 		}
@@ -2317,8 +2308,7 @@ void layers_panel::render_list()
 				{
 					continue;
 				}
-				auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))};
-				if ((owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner)) != handle)
+				if (auto const owner{static_cast<scene::layer_handle>(catenary_scene_file_layer(file))}; (owner == 0 ? scene::layer_handle{1} : scene::Layers.resolve(owner)) != handle)
 				{
 					continue;
 				}
@@ -2492,8 +2482,7 @@ void layers_panel::render_popups()
 			if (merged)
 			{
 				auto const name{layer_name(m_selected)};
-				auto const target{m_mergetarget};
-				if (scene::Layers.merge(m_selected, target))
+				if (auto const target{m_mergetarget}; scene::Layers.merge(m_selected, target))
 				{
 					report(format(STR_C("Layer \"%s\" merged into \"%s\". The files are changed on save."), name.c_str(), layer_name(target).c_str()));
 					m_selected = target;

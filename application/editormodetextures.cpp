@@ -171,8 +171,7 @@ template <typename Browser> void list_textures(Browser &browser)
 		{
 			continue;
 		}
-		std::error_code status;
-		if (entry->is_directory(status))
+		if (std::error_code status; entry->is_directory(status))
 		{
 			browser.folders.push_back(name);
 			continue;

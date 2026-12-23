@@ -439,8 +439,7 @@ bool rim_search::better(rim_way const &Candidate) const
 {
 	if (false == best.has_value())
 		return true;
-	auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; };
-	if (straight(Candidate) != straight(*best))
+	if (auto const straight = [](rim_way const &Way) { return Way.radius == 0.0; }; straight(Candidate) != straight(*best))
 		return straight(Candidate);
 	return Candidate.radius > best->radius + 1e-6;
 }
@@ -1016,8 +1015,7 @@ void editor_mode::render_turntable_fit(int const Index)
 	else
 		ImGui::TextDisabled("  -  ");
 	ImGui::SameLine();
-	auto const name{name_of(*fit.end.track)};
-	if (ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
+	if (auto const name{name_of(*fit.end.track)}; ImGui::Selectable(name.c_str(), false, ImGuiSelectableFlags_None, ImVec2(ImGui::CalcTextSize(name.c_str()).x, 0.f)))
 		focus_track(*fit.end.track, fit.end.point.path, fit.end.position);
 	if (ImGui::IsItemHovered())
 	{
@@ -1555,8 +1553,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 	}
 	auto const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
-	auto const exists{std::filesystem::exists(path, error)};
-	if (tables == 0 && false == exists)
+	if (auto const exists{std::filesystem::exists(path, error)}; tables == 0 && false == exists)
 		return false;
 	store_controls(path, std::string{kControlsHeader} + "\r\n" + text.str());
 	drop_other_controls(file);

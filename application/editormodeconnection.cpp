@@ -216,8 +216,7 @@ bool editor_mode::plan_connection(connection::request &Request, connection::resu
 	glm::dvec2 const travel{line.direction * static_cast<double>(Request.forward)};
 	Request.side = cross(travel, offset) >= 0.0 ? 1 : -1;
 	std::vector<TTrack const *> const exclude(line.tracks.begin(), line.tracks.end());
-	auto const other{straight_near(tool.mouse, exclude, 8.0)};
-	if (false == other.tracks.empty())
+	if (auto const other{straight_near(tool.mouse, exclude, 8.0)}; false == other.tracks.empty())
 	{
 		auto const target{connection::of(other)};
 		if (Request.type != connection::kind::ladder)
@@ -333,8 +332,8 @@ void editor_mode::recognise_connection()
 	if (false == tool.placing || tool.free || tool.armed < 0 || tool.armed >= static_cast<int>(tool.templates.size()) || tool.templates[tool.armed].double_slip || tool.templates[tool.armed].twofold())
 		return;
 	// let go at a free end, the switch joins it
-	auto const own{tool.curved ? std::vector<TTrack const *>(tool.frame_tracks.begin(), tool.frame_tracks.end()) : std::vector<TTrack const *>(tool.line.tracks.begin(), tool.line.tracks.end())};
-	if (editor_track::find_free_end(nullptr, ::track_mode::kRailCategory, tool.mouse, ::track_mode::kLaySnapRadius, own).track != nullptr)
+	if (auto const own{tool.curved ? std::vector<TTrack const *>(tool.frame_tracks.begin(), tool.frame_tracks.end()) : std::vector<TTrack const *>(tool.line.tracks.begin(), tool.line.tracks.end())};
+	    editor_track::find_free_end(nullptr, ::track_mode::kRailCategory, tool.mouse, ::track_mode::kLaySnapRadius, own).track != nullptr)
 		return;
 	if (tool.curved)
 	{

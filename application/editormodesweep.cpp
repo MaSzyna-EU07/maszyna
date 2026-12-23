@@ -1067,8 +1067,7 @@ void editor_mode::render_sweep_ui()
 	render_sweep_models();
 	// a template takes its parameters, the ones which place it are zeros: it's laid out in its own space
 	std::string const model{tool.model};
-	bool const istemplate{model.size() > 4 && ToLower(model.substr(model.size() - 4)) == ".inc"};
-	if (istemplate && model != tool.parameters_for)
+	if (bool const istemplate{model.size() > 4 && ToLower(model.substr(model.size() - 4)) == ".inc"}; istemplate && model != tool.parameters_for)
 		sweep_template_load(model);
 	else if (false == istemplate && false == tool.parameters.empty())
 	{
@@ -1886,8 +1885,7 @@ double editor_mode::bend_fixed(sweep_node const &Sweep, glm::dvec3 const &Point)
 	auto const stretch{Sweep.distance_at(Sweep.end()) - from};
 	glm::dvec3 low;
 	glm::dvec3 high;
-	glm::dvec3 shift;
-	if (false == Sweep.bounds(low, high, shift))
+	if (glm::dvec3 shift; false == Sweep.bounds(low, high, shift))
 		return from;
 	switch (m_bend.along_anchor)
 	{
@@ -2024,8 +2022,7 @@ glm::dvec3 editor_mode::bend_marker(sweep_node const &Sweep) const
 {
 	glm::dvec3 low;
 	glm::dvec3 high;
-	glm::dvec3 shift;
-	if (false == Sweep.bounds(low, high, shift))
+	if (glm::dvec3 shift; false == Sweep.bounds(low, high, shift))
 		return glm::dvec3{0.0};
 	auto const &state{Sweep.definition()};
 	auto const at{Sweep.frame_at(Sweep.station_at(bend_fixed(Sweep, state.point)))};
@@ -2336,8 +2333,7 @@ bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &
 bool editor_mode::render_bend_platform(sweep_node::state &State) const
 {
 	bool changed{false};
-	auto platform{State.platform};
-	if (ImGui::Checkbox(STR_C("The edge of a platform by the track"), &platform))
+	if (auto platform{State.platform}; ImGui::Checkbox(STR_C("The edge of a platform by the track"), &platform))
 	{
 		if (platform)
 		{
@@ -2530,8 +2526,7 @@ void editor_mode::render_bend_source(bend_source const &Source)
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The model stays where it stands and bends with the track; Ctrl+Z gives it back"));
 	render_bend_source_settings();
-	auto const signature{format("%p %d %d %d %d %d %d %.4f %.4f %.4f %.3f", tool.tracks_for, tool.track, tool.axis, tool.turned ? 1 : 0, tool.along_anchor, tool.side_anchor, tool.height_anchor, tool.point.x, tool.point.y, tool.point.z, EditorSettings.platform_edge())};
-	if (signature != tool.signature)
+	if (auto const signature{format("%p %d %d %d %d %d %d %.4f %.4f %.4f %.3f", tool.tracks_for, tool.track, tool.axis, tool.turned ? 1 : 0, tool.along_anchor, tool.side_anchor, tool.height_anchor, tool.point.x, tool.point.y, tool.point.z, EditorSettings.platform_edge())}; signature != tool.signature)
 	{
 		tool.signature = signature;
 		tool.marker_valid = false;
@@ -2594,8 +2589,7 @@ void editor_mode::render_bend()
 		render_bend_edited(*sweep);
 	else
 	{
-		bend_source source;
-		if (bend_source_of_selection(source))
+		if (bend_source source; bend_source_of_selection(source))
 		{
 			void const *key{source.model != nullptr ? static_cast<void const *>(source.model) : reinterpret_cast<void const *>(static_cast<std::uintptr_t>(source.instance))};
 			bend_find_tracks(glm::dvec3(source.transform[3]), key);

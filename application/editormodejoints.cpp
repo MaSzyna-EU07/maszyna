@@ -719,9 +719,9 @@ std::vector<int> joints_tool::render_filter()
 	auto &state{m_joints};
 	int filter{state.filter + 1};
 	ImGui::SetNextItemWidth(150.0f);
-	auto const filters{std::string{STR_C("All")} + '\0' + STR_C("gap") + '\0' + STR_C("step") + '\0' + STR_C("kink") + '\0' + STR_C("cant jump") + '\0' + STR_C("grade break") + '\0' + STR_C("off the terrain model") + '\0' +
-	                   STR_C("free end") + '\0' + '\0'};
-	if (ImGui::Combo("##jointfilter", &filter, filters.c_str()))
+	if (auto const filters{std::string{STR_C("All")} + '\0' + STR_C("gap") + '\0' + STR_C("step") + '\0' + STR_C("kink") + '\0' + STR_C("cant jump") + '\0' + STR_C("grade break") + '\0' + STR_C("off the terrain model") + '\0' +
+	                       STR_C("free end") + '\0' + '\0'};
+	    ImGui::Combo("##jointfilter", &filter, filters.c_str()))
 		state.filter = filter - 1;
 	item_tooltip("Lists only the faults of one kind");
 	std::vector<int> listed;

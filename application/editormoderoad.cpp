@@ -1565,8 +1565,7 @@ bool editor_mode::road_lift_start()
 	glm::dvec3 joint;
 	if (tool.tool != 0 || false == road_joint_on_screen(joint))
 		return false;
-	auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })};
-	if (listed == tool.points.end())
+	if (auto const listed{std::ranges::find_if(tool.points, [&joint](glm::dvec3 const &Point) { return glm::distance(Point, joint) < 0.25; })}; listed == tool.points.end())
 		tool.points.assign(1, joint);
 	tool.selected = nullptr;
 	tool.junction = nullptr;
@@ -1782,8 +1781,7 @@ void editor_mode::road_click_start(glm::dvec3 const &Ground)
 	tool.junction = nullptr;
 	tool.points.clear();
 	auto const end{editor_road::find_end(Ground, kSnapRadius)};
-	glm::dvec2 const outwards{end.outwards.x, end.outwards.z};
-	if (end.valid() && glm::length(outwards) > 1e-6)
+	if (glm::dvec2 const outwards{end.outwards.x, end.outwards.z}; end.valid() && glm::length(outwards) > 1e-6)
 	{
 		if (false == road_carry_on(end, outwards))
 			return;
@@ -1950,8 +1948,7 @@ void editor_mode::road_click()
 		return;
 	}
 
-	std::string reason;
-	if (false == editor_road::available(&reason))
+	if (std::string reason; false == editor_road::available(&reason))
 	{
 		tool.status = STR(reason);
 		return;
@@ -3519,8 +3516,7 @@ void editor_mode::render_road_points_selection()
 	ImGui::Text(STR_C("Points selected: %d"), static_cast<int>(tool.points.size()));
 	gesture_rows({{"Shift+LMB", "adds a point, or takes it out"}, {editor_commands::key_text(editor_commands::command::roads_split), "on a selected piece: a point at the cursor"}});
 	ImGui::Checkbox(STR_C("Drag the points"), &tool.dragpoints);
-	auto const ends{editor_road::ends_at(tool.points.front())};
-	if (false == ends.empty())
+	if (auto const ends{editor_road::ends_at(tool.points.front())}; false == ends.empty())
 		render_road_point_shape(ends.front());
 	if (ImGui::Button(tool.points.size() == 1 ? STR_C("Delete the point (Del)") : STR_C("Delete the points (Del)")))
 		road_points_delete();
@@ -3554,8 +3550,7 @@ void editor_mode::render_road_piece_selection()
 {
 	auto &tool{m_roadtool};
 	auto const &road{*tool.selected};
-	auto const &layout{road.definition()};
-	if (layout.changing())
+	if (auto const &layout{road.definition()}; layout.changing())
 		ImGui::Text(STR_C("%s, %.1f m, lanes %d + %d to %d + %d"), road.name().c_str(), layout.length(), layout.lanes_at(0, true), layout.lanes_at(0, false), layout.lanes_at(1, true),
 		            layout.lanes_at(1, false));
 	else
