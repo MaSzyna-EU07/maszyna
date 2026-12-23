@@ -41,7 +41,7 @@ http://mozilla.org/MPL/2.0/.
 
 struct texture_request; // texture data read by a worker thread, with gfx.textures.streaming
 
-// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, ktx, tex), with the
+// a texture as its file gives it, whichever api draws it: read and decoded (dds, ktx2, tga, png, bmp, jpg, tex), with the
 // mipmaps the file has, kept within maxtexturesize; with gfx.textures.streaming the data of a dds or ktx2 file is read (and the
 // levels of a ktx2 file packed with zstd unpacked) by worker threads. the
 // data is laid out as opengl takes it (the bottom row first) and its formats are the values of opengl (GL_RGBA,
@@ -123,7 +123,6 @@ public:
 // methods
     void make_request();
     void load_DDS();
-    void load_KTX();
     void load_KTX2();
     void load_TEX();
     void load_STBI();

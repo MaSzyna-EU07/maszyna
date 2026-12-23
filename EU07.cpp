@@ -63,7 +63,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #endif
 #endif
 
-int export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic);
+int export_e3d_standalone(std::string const &in, std::string const &out, int flags, bool dynamic);
 int export_btf_standalone(std::string in, std::string out);
 namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);
@@ -71,6 +71,7 @@ int run_command_line(int Argc, char *Argv[]);
 int generate_nodebank_previews(int Argc, char *Argv[]);
 
 #include <string>
+#include "application/modelview.h"
 #include <utilities/Globals.h>
 
 namespace
@@ -308,6 +309,11 @@ int main(int argc, char *argv[])
 		fflush(stdout);
 		fflush(stderr);
 		std::_Exit(result);
+	}
+	// the models (.t3d, .e3d, .ng3d) opened in the game by a double click, for the user who runs it; taken back by -unregister-models
+	else if (argc == 2 && (std::string_view{argv[1]} == "-register-models" || std::string_view{argv[1]} == "-unregister-models"))
+	{
+		std::_Exit(model_view::RegisterModels(L"Software\\Classes", std::string_view{argv[1]} == "-register-models"));
 	}
 	// the stored files of the world source no index of a scenario lists removed, a step of the converter: -prune-stored-files <scenery folder>
 	else if (argc == 3 && std::string_view{argv[1]} == "-prune-stored-files")

@@ -94,7 +94,7 @@ void editor_mode::selftest_sweep_make(std::istringstream &words)
 	auto const get = [&values](char const *Key, std::string const &Default) { auto const found{values.find(Key)}; return found != values.end() ? found->second : Default; };
 	tool.edited = nullptr;
 	tool.curve_for = nullptr;
-	*std::format_to_n(tool.model, sizeof(tool.model) - 1, "{}", get("model", "")).out = '\0';
+	*std::format_to_n(tool.model.data(), tool.model.size() - 1, "{}", get("model", "")).out = '\0';
 	tool.parameters.clear();
 	std::stringstream parameters(get("params", ""));
 	std::string parameter;
@@ -103,7 +103,7 @@ void editor_mode::selftest_sweep_make(std::istringstream &words)
 		tool.parameters.emplace_back();
 		*std::format_to_n(tool.parameters.back().data(), static_cast<std::ptrdiff_t>(tool.parameters.back().size()) - 1, "{}", parameter).out = '\0';
 	}
-	tool.parameters_for = tool.model;
+	tool.parameters_for = tool.model.data();
 	auto &settings{tool.settings};
 	settings.lateral = std::stod(get("lateral", "0"));
 	settings.height = std::stod(get("height", "0"));
@@ -315,7 +315,7 @@ void editor_mode::selftest_lineside(std::istringstream &words)
 		m_parallel.tab().expand = true;
 }
 
-editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_sweep(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "sweep")
@@ -345,7 +345,7 @@ editor_mode::selftest_result editor_mode::selftest_sweep(std::string const &comm
 	}
 	if (command == "bendretrack" ||command == "bendend" || command == "bendslide")
 	{
-		WriteLog("SELFTEST " + command + ": " + bend_selftest(command, words));
+		WriteLog("SELFTEST " + std::string{command} + ": " + bend_selftest(std::string{command}, words));
 		return handled;
 	}
 	if (command == "bendprobe")

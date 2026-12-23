@@ -29,6 +29,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "world/mtable.h"
 #include "scene/sn_utils.h"
 #include "utilities/wholefile.h"
+#include "application/modelview.h"
 
 #include <bit>
 #include <format>
@@ -376,7 +377,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	{
 		if (!parser.expectToken("nearattenstart:"))
 		{
-			Error("Model light parse failure!");
+			Error(std::format("Model light parse failure! (\"{}\", line {})", parser.Name(), parser.Line()));
 		}
 		std::string discard;
 		discard.reserve(64);
@@ -470,7 +471,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		}
 
 		if (!parser.expectToken("map:"))
-			Error("Model map parse failure!");
+			Error(std::format("Model map parse failure! (\"{}\", line {})", parser.Name(), parser.Line()));
 		std::string material = parser.getToken<std::string>();
 		std::ranges::replace(material, '\\', '/');
 		if (material == "none")
@@ -1876,14 +1877,20 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 	m_sways = trees::is_tree_model(m_filename);
 
 	asBinary = name + ".e3d";
+	// the model opened from Explorer (eu07 -model) is loaded from the very file opened: the others beside it count as missing
+	auto const opened{model_view::OpenedAs(name)};
+	auto const file = [&name, &opened](std::string const &Extension) { return opened.empty() || opened == Extension ? FileCased(name + Extension) : std::string{}; };
 	// the files as they're named on the disk, the name given is in lowercase
-	auto const textfile{FileCased(name + ".t3d")};
-	auto const binaryfile{FileCased(asBinary)};
+	auto const textfile{file(".t3d")};
+	auto const binaryfile{file(".e3d")};
 	// the binary file made of the text one: written over where it's there in another case, made next to the text otherwise
 	if (false == binaryfile.empty())
 		asBinary = binaryfile;
 	else if (false == textfile.empty())
 		asBinary = textfile.substr(0, textfile.size() - 4) + ".e3d";
+	// and no binary copy is made of it
+	if (false == opened.empty())
+		asBinary = "";
 
 	// Hirek: Jesli mamy ustawione priorityLoadText3D na yes to wpierw ladujemy t3d
 	if (Global.priorityLoadText3D && (false == textfile.empty()))
@@ -1894,7 +1901,7 @@ bool TModel3d::LoadFromFile(std::string const &FileName, bool dynamic)
 			Init();
 		assign_lod_ranges(Root, name);
 	}
-	else if (auto const eu07mfile{Global.modelformat_eu07m ? FileCased(name + ".ng3d") : std::string{}};
+	else if (auto const eu07mfile{Global.modelformat_eu07m || opened == ".ng3d" ? file(".ng3d") : std::string{}};
 	         (false == eu07mfile.empty()) && eu07m_up_to_date(eu07mfile, {binaryfile, textfile}) && LoadFromEU07M(eu07mfile, dynamic))
 	{
 		// modelformat ng3d: the .ng3d made from the model takes its place; one which doesn't load leaves the .e3d / .t3d to go on

@@ -80,6 +80,18 @@ class eu07m_model_panel
 	// the same: its model is edited, the node stays as it is
 	void PickInstance(TAnimModel &Instance);
 
+	// the box of the model shown, in its own space, and the number of its triangles drawn close up: the most detailed level, none of the
+	// parts shown only from further away (eu07 -model); none while it shows none
+	struct facts
+	{
+		glm::dvec3 low;
+		glm::dvec3 high;
+		std::size_t triangles{0};
+	};
+	std::optional<facts> Facts() const;
+	// the same of any model as it was loaded, whichever file it came from; none when it has nothing to draw
+	static std::optional<facts> FactsOf(TModel3d &Model);
+
 	tool current_tool() const { return m_tool; }
 	void choose_tool(tool Tool);
 	bool has_vehicle() const { return m_target.vehicle != nullptr; }
