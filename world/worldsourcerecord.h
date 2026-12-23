@@ -260,7 +260,8 @@ struct Spelling {
 	std::vector<std::string> gaps;
 	std::string tail;
 };
-bool Spell(std::string_view statement, Spelling &result);
+// Breaks: those of the words, as writtenWords() and the game's reader of the statement split them
+bool Spell(std::string_view statement, Spelling &result, char const *breaks = "\n\r\t ;");
 
 // the record of a statement (its text from its first word to past its last, the lead given apart): the empty string on success, the
 // reason why it stays text otherwise. the statement made again of the fields is read by the game's own parser (the checker of its

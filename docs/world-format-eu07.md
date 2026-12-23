@@ -2060,13 +2060,51 @@ and the `.txt` timetables stay text. The `.key` files are a local cache, not a p
 | Step | Types | Where the text is now | Owner |
 | --- | --- | --- | --- |
 | 1 | the framework (schema, slots, layout, check, census); events (`EVNT`), memory cells (`MEMC`) | the region files (`ESRG`) | feat/world-source-event-records |
-| 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files | group (a) |
+| 2 | tracks and switches, traction, traction power sources; the track profiles (`.txt` of the profiles of the rails, as a record of their own kind, read as text where the binary one isn't there) | the region files; the profiles in `models/tory` | feat/world-source-track-records |
 | 3 | models, lines, triangles, terrain, sounds, event launchers, isolated circuits, the transformations (`origin`, `rotate`, `scale`, `group`) | the region files | group (b) |
 | 4 | the statements of a scenario: `config`, `atmo`, `time`, `sky`, `FirstInit`, `lua`, `camera`, the sections of old (`light`, `description`, `test`), the trainsets and their vehicles, a vehicle alone, the include directives | the stored scenario (`ESSC`) | feat/world-source-scenario-records |
 | 5 | the index of a scenario: a file of the binary form of its own kind (`ESIX`) in place of `<scenario>.scenario.eu07` in text, which StarterNG reads through the simulator (`eu07 -scenario-index`, written as text for it) | `source/<scenario>.scenario.eu07` | feat/world-source-scenario-records |
 | 6 | the definitions of the prefabs as lists of records with slots: the parameters declared (a number, a name, a type, a default; the bare parameters of the old `.inc` unnamed and untyped), the instance records with typed values, edited in a form of named fields; a change makes a new definition, named by its hash | the definitions (`ESPF`) hold the text of the template | after step 1, an owner of its own |
 | 7 | the stored files: the catenary files and the `.txtf` terrain as records of data; the templates through step 6 | the stored files (`ESFL`) | after steps 2 and 3 |
 | 8 | the text a package stands for (`stands_for`) as the records of its include directives | the package file (`ESPK`) | feat/world-source-scenario-records |
+
+**The tracks, the catenary and the profiles of the rails** (step 2, `world/worldsourcetracks.h`). Three types of statements and one
+of files of their own:
+
+- **A track** (`TRCK`, `node ... track ... endtrack`): a form for each kind (`normal`, `switch`, `turn`, `table`, `road`, `cross`,
+  `river`, `tributary`), with the head of the node (the ranges and the name), the length, width, friction, the distance of its
+  sound, the quality and the damage, the environment (a choice), the textures and the bed as an optional group (`vis`; absent for
+  `unvis`), one path (two of a switch, a crossing and a tributary) as a group of its 15 numbers, and its attributes in their order:
+  a list of groups, each a choice of 33 keywords (`velocity`, `event0` ... `eventall2`, `isolated`, `railprofile`, `trackbed`,
+  `blades`, `sleepermodel`, `pieces1` ... and the rest TTrack::Load() reads) with the values that keyword takes, a name refers to an
+  event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
+  as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
+  `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
+  before. A number the game reads through a stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
+- **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
+  resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
+  height, the length of the segments, the wires, the offset of the wire, visible, and the entries after it in their order
+  (`parallel`, `type`, `rope2`, `tension`, `spread`, `pull`, `noy`, `gap`) as a list of groups.
+- **A power source** (`TPWR`, `node ... tractionpowersource ... end`): the place, the voltage, the frequency, the internal resistance,
+  the most current, the fuses and the mode (`recuperation`, `section`, optional); the words the game passes over before `end` are
+  left out.
+- **The loaders read through the same readers as the checks.** `TTrack::Load()`, `TTraction::Load()` and
+  `TTractionPowerSource::Load()` read their words through `track_reading::Read()` (`world/TrackReading.h`) and
+  `traction_reading::Read()` / `ReadPowerSource()` (`world/TractionReading.h`), pure functions of the parser which fill a plain
+  struct, and then build the object of it as before; the checkers of the types are the same readers. So a record is checked by the
+  very reading of the game.
+- **A profile of the rails** (`RPRF`, `world/RailProfileFile.h`): its points (x, y, the normal x and y, the coordinate u of the
+  texture: the rail, then the blade of a switch) as a list of vertices. The game reads `models/tory/railprofile_<name>.txt` as
+  before; the compile which writes the packages (`world.binary.standalone`) stores each profile it read from a text as a file of
+  the binary form of its own kind (`ERPF`, the record of the points), `scenery/source/railprofiles/railprofile_<name>.eu07`, and a
+  profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as its points, a
+  line of five numbers each, edited and saved through the game's writer, with a preview of the outline of the rail and the blade.
+
+Check: unit tests (`test_world_source_track_records.cpp`): every kind of a track with every attribute, a span with every entry and
+the power sources made records whose statements the game reads the same, their refusals, the readers stopping at their end words,
+a number read through a stream, a value with `;`, a comment glued to the end word; a profile of the rails from its text, its
+record and its file; in `test_package_tool.cpp` a profile opened, edited, refused where it doesn't read and saved. On the data: the
+gate on pctga is in the PR.
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
 their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,

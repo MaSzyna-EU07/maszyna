@@ -20,6 +20,7 @@
 #include "tools/package/packagecommands.h"
 #include "tools/package/packagedocument.h"
 #include "tools/package/packagegui.h"
+#include "world/RailProfileFile.h"
 #include "world/scenarioindex.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
@@ -616,13 +617,45 @@ TEST_CASE("a stored file and the index of a scenario are edited and saved throug
 	CHECK(read.held == std::vector<std::string>{"sample/other.scm"});
 }
 
+// a profile of the rails in its file of the binary form, as the compile of the world source stores it
+fs::path profileFile(fs::path const &folder) {
+	auto const file{folder / "railprofile_s49.eu07"};
+	std::vector<rail_profile::Point> const points{{0.0975f, -0.149f, 1.f, 0.f, 0.f}, {-0.0275f, -0.149f, -1.f, 0.f, 1.f}};
+	std::ofstream{file, std::ios_base::binary} << rail_profile::Pack(points);
+	return file;
+}
+
+TEST_CASE("a profile of the rails is shown as its points, edited and saved through the game's writer") {
+	Scratch scratch{"profile"};
+	auto const file{profileFile(scratch.path)};
+	package_tool::Document document;
+	REQUIRE(document.Open(file) == "");
+	CHECK(document.Kind() == package_tool::FileKind::railProfile);
+	CHECK(document.ReadOnly().empty());
+	REQUIRE(document.Nodes().size() == 2);
+	CHECK(document.NodeText(document.Nodes()[1]) == "0.0975 -0.149 1 0 0\n-0.0275 -0.149 -1 0 1\n");
+	CHECK(document.ProfilePoints().size() == 2);
+	// a point of fewer than five numbers, a word that isn't a number, a single point: not taken
+	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0\n").empty());
+	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 x\n0 0 0 0 0\n").empty());
+	CHECK_FALSE(document.Edit(document.Nodes()[1], "0.0975 -0.149 1 0 0\n").empty());
+	REQUIRE(document.Edit(document.Nodes()[1], "{{0.1, -0.15}, {1, 0}, {0}},\n{{-0.03, -0.15}, {-1, 0}, {1}},\n{{-0.03, -0.1}, {0, 1}, {0.5}},\n").empty());
+	CHECK(document.ProfilePoints().size() == 3);
+	REQUIRE(document.Save() == "");
+	std::vector<rail_profile::Point> saved;
+	REQUIRE(rail_profile::Unpack(bytesOf(file), saved).empty());
+	REQUIRE(saved.size() == 3);
+	CHECK(saved[2].u == doctest::Approx(0.5));
+	CHECK(fs::exists(fs::path{file.native() + fs::path{".bak"}.native()}));
+}
+
 TEST_CASE("the window is drawn over each kind of file") {
 	Scratch scratch{"window"};
 	auto const folder{writePackage(scratch.path, false)};
 	REQUIRE(package_tool::UnpackPackage(folder, scratch.path / "text") == "");
 	fs::copy_file(folder / world_source::region_file_name(logicRegion, true), scratch.path / "alone.eu07");
 	std::vector const files{folder / "package.eu07", folder / world_source::region_file_name(logicRegion, true), scratch.path / "alone.eu07", storedFile(scratch.path),
-	                                  indexFile(scratch.path), scratch.path / "text" / "package.eu07"};
+	                                  indexFile(scratch.path), scratch.path / "text" / "package.eu07", profileFile(scratch.path)};
 	ImGui::CreateContext();
 	auto &io{ImGui::GetIO()};
 	io.IniFilename = nullptr;

@@ -125,6 +125,22 @@ TEST_CASE("braking curve: a shunting engine braking to a point gets down to walk
 	CHECK(run.speed <= 10.0);
 }
 
+TEST_CASE("braking curve: the run before a brake worked by time acts grows with the speed") {
+	CHECK(braking_curve::fill_run(0.0, false) == doctest::Approx(0.0));
+	CHECK(braking_curve::fill_run(9.0, false) == doctest::Approx(10.0));
+	CHECK(braking_curve::fill_run(18.0, false) == doctest::Approx(20.0));
+}
+
+TEST_CASE("braking curve: with the brake on, the run doesn't shrink as it slows the train down") {
+	auto const atpace{braking_curve::fill_run(10.0, false)};
+	for (auto const speed : {10.0, 7.0, 3.0, 0.0}) {
+		CAPTURE(speed);
+		CHECK(braking_curve::fill_run(speed, true) == doctest::Approx(atpace));
+	}
+	// faster than that it is as with the brake off
+	CHECK(braking_curve::fill_run(20.0, true) == doctest::Approx(braking_curve::fill_run(20.0, false)));
+}
+
 TEST_CASE("braking curve: a train with a worked out brake table plans along the shape of its brake") {
 	flat_table const train;
 	auto const table{train.table()};

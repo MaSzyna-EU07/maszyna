@@ -27,6 +27,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parsertape.h"
 #include "world/worldsourceevents.h"
 #include "world/worldsourcescenario.h"
+#include "world/worldsourcetracks.h"
 
 namespace world_source_record {
 
@@ -98,10 +99,11 @@ std::optional<std::size_t> ownLength(std::string_view const raw, std::string_vie
 	return std::nullopt;
 }
 
-Written writtenWords(std::string_view const statement) {
+// the breaks of the words, by default those of the parser; without ';' for a statement whose reader takes a word with ';' in it whole
+Written writtenWords(std::string_view const statement, char const *const breaks = "\n\r\t ;") {
 	Written result;
 	Spelling spelling;
-	if (false == Spell(statement, spelling)) {
+	if (false == Spell(statement, spelling, breaks)) {
 		result.odd = true;
 		return result;
 	}
@@ -943,8 +945,12 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 
 std::span<Type const *const> Types() {
 	using namespace world_source_scenario;
-	static std::array<Type const *, 16> const types{&world_source_events::EventType(),
+	static std::array<Type const *, 20> const types{&world_source_events::EventType(),
 	                                                &world_source_events::MemoryCellType(),
+	                                                &world_source_tracks::TrackType(),
+	                                                &world_source_tracks::TractionType(),
+	                                                &world_source_tracks::PowerSourceType(),
+	                                                &world_source_tracks::RailProfileType(),
 	                                                &ConfigType(),
 	                                                &AtmoType(),
 	                                                &TimeType(),
@@ -1087,12 +1093,12 @@ std::string Quoted(std::string_view const word) {
 	return plain ? std::string{word} : std::format("\"{}\"", word);
 }
 
-bool Spell(std::string_view const statement, Spelling &result) {
+bool Spell(std::string_view const statement, Spelling &result, char const *const breaks) {
 	result = {};
 	cParser parser{std::string{statement}, cParser::buffer_TEXT};
 	parser.expandIncludes = false;
 	std::size_t previous{0};
-	for (auto word{parser.getToken<std::string>(false)}; false == word.empty(); word = parser.getToken<std::string>(false)) {
+	for (auto word{parser.getToken<std::string>(false, breaks)}; false == word.empty(); word = parser.getToken<std::string>(false, breaks)) {
 		auto const begin{static_cast<std::size_t>(parser.TokenBegin())};
 		auto end{static_cast<std::size_t>(parser.TokenEnd())};
 		if (begin < previous || end > statement.size() || end < begin)
@@ -1130,7 +1136,15 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	auto const laidOut{type.ReadLaidOut != nullptr && type.LaidOut != nullptr};
 	if (checker == nullptr || (false == laidOut && (type.Read == nullptr || type.Words == nullptr)))
 		return "the game's reading of the type isn't in this build";
-	auto const written{writtenWords(statement)};
+	auto written{writtenWords(statement)};
+	char const *breaks{"\n\r\t ;"};
+	// a value the game's reader takes whole with ';' in it (a track's uneven 1;2;3): the words split only where the game splits them
+	if (statement.find(';') != std::string_view::npos) {
+		if (auto whole{writtenWords(statement, "\n\r\t ")}; false == whole.odd && whole.words.size() == readByGame(checker, std::string{statement}).tokens.size()) {
+			written = std::move(whole);
+			breaks = "\n\r\t ";
+		}
+	}
 	if (written.odd || written.words.empty())
 		return "its words aren't where the parser puts them";
 	// the directive itself where the type is of the include directives
@@ -1140,7 +1154,7 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	if (lineEnds != nullptr) {
 		lineEnds->clear();
 		Spelling spelling;
-		if (false == laidOut && (false == Spell(statement, spelling) || false == keptLineEnds(spelling, *lineEnds)))
+		if (false == laidOut && (false == Spell(statement, spelling, breaks) || false == keptLineEnds(spelling, *lineEnds)))
 			return "a comment on a line of its words";
 	}
 	record = Record{};
