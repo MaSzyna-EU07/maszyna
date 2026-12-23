@@ -2460,7 +2460,7 @@ bool editor_mode::track_set_begin(bool const Rotate)
 	for (auto *track : m_track_set)
 	{
 		auto joints{editor_track::joints(*track)};
-		std::erase_if(joints, [&](editor_track::joint const &Joint) { return in_track_set(Joint.other); });
+		std::erase_if(joints, [this](editor_track::joint const &Joint) { return in_track_set(Joint.other); });
 		for (auto const &joint : joints)
 			if (std::ranges::find(m_track_drag, joint.other) == m_track_drag.end())
 				m_track_drag.push_back(joint.other);

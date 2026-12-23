@@ -2707,7 +2707,12 @@ void editor_mode::render_track_geometry(std::vector<TTrack *> const &Tracks)
 	if (switches.size() == 1)
 	{
 		if (auto const reading{read_switch(*switches.front())}; false == reading.name.empty())
-			ImGui::TextWrapped(reading.measured ? STR_C("Switch like %s") : STR_C("Switch %s"), reading.name.c_str());
+		{
+			if (reading.measured)
+				ImGui::TextWrapped(STR_C("Switch like %s"), reading.name.c_str());
+			else
+				ImGui::TextWrapped(STR_C("Switch %s"), reading.name.c_str());
+		}
 		else if (reading.radius > 0.0)
 			ImGui::Text(STR_C("Switch R %.0f m, 1:%.1f, of no template known"), reading.radius, reading.ratio);
 		else

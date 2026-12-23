@@ -29,11 +29,6 @@ http://mozilla.org/MPL/2.0/.
 #include "scene/scenenodegroups.h"
 #include "application/editoruilayer.h"
 #include "physics/vehicle.h"
-#ifndef _WIN32
-#include <spawn.h>
-#include <unistd.h>
-extern char **environ;
-#endif
 #include "application/editordirectcache.h"
 #include "application/editorprojection.h"
 
@@ -99,6 +94,12 @@ extern char **environ;
 #include <limits>
 #include <vector>
 
+#ifndef _WIN32
+#include <spawn.h>
+#include <unistd.h>
+extern char **environ;
+#endif
+
 // Static member initialization
 TCamera editor_mode::Camera;
 bool editor_mode::m_focus_active = false;
@@ -140,6 +141,7 @@ namespace
             }
             catch (...)
             {
+                // nothing to do about it: the line is lost, the destructor ends quietly
             }
         }
 

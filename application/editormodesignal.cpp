@@ -42,6 +42,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <ranges>
 #include <string_view>
 #include <tuple>
@@ -1065,7 +1066,7 @@ editor_mode::signal_standing const *editor_mode::signal_standing_of(scene::insta
 {
 	auto const &standing{m_signal.standing};
 	auto const found{std::ranges::find_if(standing, [&](signal_standing const &Standing) { return Standing.include.instance == Instance; })};
-	return found != standing.end() ? &*found : nullptr;
+	return found != standing.end() ? std::to_address(found) : nullptr;
 }
 
 bool editor_mode::signal_drop_at(signal_standing const &Standing, TTrack &Track, int const Path, glm::dvec3 const &Point, int const Side, signal_spot &Spot) const
