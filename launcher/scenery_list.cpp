@@ -36,13 +36,13 @@ ui::scenerylist_panel::scenerylist_panel(scenery_scanner &scanner)
 {
 }
 
-bool ui::scenerylist_panel::on_key(int key, int action)
+bool ui::scenerylist_panel::on_key(int key, int /*action*/)
 {
 	if (!is_open)
 		return false;
 
-	auto it = keyboard.keytonamemap.find(key);
-	if (it == keyboard.keytonamemap.end())
+	auto it = driverkeyboard_input::keytonamemap.find(key);
+	if (it == driverkeyboard_input::keytonamemap.end())
 		return false;
 
 	if (Global.ctrlState && it->second == "delete" && selected_trainset != nullptr)
@@ -57,12 +57,9 @@ void ui::scenerylist_panel::draw_scenery_list()
 	for (auto &desc : scanner.scenarios) {
 		std::string name = desc.path.stem().string();
 		std::string prefix = desc.category;
-		if (prefix.empty())
-		{
-			if (ImGui::Selectable(name.c_str(), &desc == selected_scenery)) {
-				selected_scenery = &desc;
-				selected_trainset = nullptr;
-			}
+		if (prefix.empty() && ImGui::Selectable(name.c_str(), &desc == selected_scenery)) {
+			selected_scenery = &desc;
+			selected_trainset = nullptr;
 		}
 	}
 
@@ -149,10 +146,8 @@ void ui::scenerylist_panel::draw_launch_box()
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", STR_C("The first vehicle stays where the trainset starts and leads the other way,\nthe rest of the trainset stands behind it"));
 
-	if (ImGui::Button(STR_C("Launch"), ImVec2(-1, 0))) {
-		if (!launch_simulation())
-			ImGui::OpenPopup("missing_driver");
-	}
+	if (ImGui::Button(STR_C("Launch"), ImVec2(-1, 0)) && !launch_simulation())
+		ImGui::OpenPopup("missing_driver");
 
 	if (ImGui::BeginPopup("missing_driver")) {
 		ImGui::TextUnformatted(STR_C("Trainset not occupied"));
@@ -250,18 +245,16 @@ void ui::scenerylist_panel::render_contents()
 	ImGui::Columns();
 	ImGui::Separator();
 
-	if (ImGui::BeginChild("child4")) {
-		if (selected_scenery) {
-			if (selected_trainset)
-				ImGui::Columns(2);
+	if (ImGui::BeginChild("child4") && selected_scenery) {
+		if (selected_trainset)
+			ImGui::Columns(2);
 
-			if (ImGui::BeginChild("child5", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
-				draw_trainset_box();
-			ImGui::EndChild();
+		if (ImGui::BeginChild("child5", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
+			draw_trainset_box();
+		ImGui::EndChild();
 
-			if (selected_trainset)
-				draw_launch_box();
-		}
+		if (selected_trainset)
+			draw_launch_box();
 	} ImGui::EndChild();
 }
 

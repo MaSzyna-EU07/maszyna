@@ -22,7 +22,7 @@ struct PresetKeyboard : driverkeyboard_input
 {
 	explicit PresetKeyboard(std::string_view const path)
 	{
-		default_bindings();
+		driverkeyboard_input::default_bindings();
 		loaded = recall_bindings(path);
 		yield_default(user_command::flashlighttoggle);
 		bind();

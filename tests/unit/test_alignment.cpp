@@ -278,7 +278,8 @@ TEST_CASE("alignment: two transition curves meet with no arc in a design compute
 TEST_CASE("alignment: the radius and the transitions of a curve traced along a known one") {
 	auto truth{straights({500.0, 500.0}, {25.0 * pi / 180.0}, 120.0)};
 	truth.vertices.front().radius = 1000.0;
-	truth.vertices.front().transition_in = truth.vertices.front().transition_out = 120.0;
+	truth.vertices.front().transition_out = 120.0;
+	truth.vertices.front().transition_in = 120.0;
 	auto const line{alignment::compute(truth)};
 	REQUIRE(line.valid);
 	auto const points{traced(line, 20.0, 0.03)};

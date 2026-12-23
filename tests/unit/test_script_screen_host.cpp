@@ -12,6 +12,10 @@
 #include "input/command.h"
 #include "interfaces/ITexture.h"
 #include "utilities/dictionary.h"
+#ifdef WITH_LUA
+#include "stb/stb_image.h"
+#include "stb/stb_image_write.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -489,9 +493,6 @@ TEST_CASE("wasm screens: a module larger than the limit isn't loaded") {
 #endif
 
 #ifdef WITH_LUA
-
-#include "stb/stb_image.h"
-#include "stb/stb_image_write.h"
 
 namespace {
 

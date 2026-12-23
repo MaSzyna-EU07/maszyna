@@ -85,7 +85,6 @@ sound_source::deserialize( cParser &Input, sound_type const Legacytype, int cons
             }
             //  ...and on the other end from the threshold point back into the range of previous chunk
             m_soundchunks.front().second.fadein = static_cast<float>(std::max( 0, m_soundchunks.front().second.threshold ));
-//            m_soundchunks.front().second.fadein = m_soundchunks.front().second.threshold;
             for( std::size_t idx = 1; idx < m_soundchunks.size(); ++idx ) {
                 auto const previouschunkwidth { m_soundchunks[ idx ].second.threshold - m_soundchunks[ idx - 1 ].second.threshold };
                 m_soundchunks[ idx ].second.fadein = static_cast<float>(m_soundchunks[ idx ].second.threshold) - 0.01f * static_cast<float>(m_crossfaderange) * static_cast<float>(previouschunkwidth);
@@ -842,11 +841,6 @@ sound_source::update_basic( audio::openal_source &Source ) {
         else {
             // the emitter is either all done or was terminated early
             update_counter( finished_sound( Source ), -1 );
-            /*
-            for( auto &soundchunk : m_soundchunks ) {
-                soundchunk.first.playing = 0;
-            }
-            */
         }
     }
 }

@@ -143,13 +143,13 @@ bool record_include(std::string_view const Parent, std::string_view const File, 
 class recorder_scope
 {
   public:
-	explicit recorder_scope(parser_tape_recorder *Recorder) : m_previous{active_recorder} { active_recorder = Recorder; }
+	explicit recorder_scope(parser_tape_recorder *Recorder) { active_recorder = Recorder; }
 	~recorder_scope() { active_recorder = m_previous; }
 	recorder_scope(recorder_scope const &) = delete;
 	recorder_scope &operator=(recorder_scope const &) = delete;
 
   private:
-	parser_tape_recorder *m_previous;
+	parser_tape_recorder *m_previous{active_recorder};
 };
 } // namespace
 
@@ -231,10 +231,8 @@ cParser::cParser(std::string const &Stream, buffertype const Type, std::string P
 	}
 }
 
-cParser::cParser(parser_tape::reader &Tape) : m_replay{&Tape}
+cParser::cParser(parser_tape::reader &Tape) : mSize{static_cast<std::streamoff>(Tape.size())}, mLine{Tape.current().line}, m_replay{&Tape}
 {
-	mSize = static_cast<std::streamoff>(Tape.size());
-	mLine = Tape.current().line;
 }
 
 void cParser::ReadAhead(bool const Ahead)
@@ -382,7 +380,7 @@ bool cParser::getTokens(unsigned int Count, bool ToLower, const char *Break)
 		tokens.clear();
 	}
 	std::string token; 
-	for (unsigned int i = static_cast<unsigned int>(tokens.size()); i < Count; ++i)
+	for (auto i = static_cast<unsigned int>(tokens.size()); i < Count; ++i)
 	{
 		readToken(token, ToLower, Break);
 		if (token.empty())
@@ -442,7 +440,7 @@ void cParser::updateCharClasses(char const *Break)
 	{
 		Break = "";
 	}
-	if (mCharClassesValid && std::strcmp(mCharClassesBreak.c_str(), Break) == 0)
+	if (mCharClassesValid && mCharClassesBreak == Break)
 	{
 		// the set of separators rarely changes from one token to another
 		return;
@@ -737,7 +735,7 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 	}
 }
 
-void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
+void cParser::startIncludeFromParser(cParser& srcParser, bool /*ToLower*/, std::string includefile) {
 	replace_slashes(includefile);
 
 	if (const bool allowTraction =
@@ -759,12 +757,8 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		return;
 	}
 
-	if (Global.ParserLogIncludes) {
-		if (isTerrain) WriteLog("including terrain: " + includefile);
-		else {
-			// WriteLog("including: " + includefile);
-		}
-	}
+	if (Global.ParserLogIncludes && isTerrain)
+		WriteLog("including terrain: " + includefile);
 
 	auto includeparameters{readParameters(srcParser)};
 	if (takeIncludeTape(includefile, includeparameters)) {

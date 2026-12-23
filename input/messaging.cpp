@@ -167,7 +167,7 @@ OnCommandGet(std::span<char const> const Message)
             if( false == name.has_value() ) { break; }
 			CommLog(std::format("{} {} {} rcvd", Now(), pRozkaz->iComm, *name));
 
-            auto *track = simulation::Paths.find( *name );
+            auto const *track = simulation::Paths.find( *name );
             if( track != nullptr
              && track->IsEmpty() ) {
                 WyslijWolny( track->name() );

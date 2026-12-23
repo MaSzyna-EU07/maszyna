@@ -211,13 +211,6 @@ openal_source::update( double const Deltatime, glm::vec3 const &Listenervelocity
     if( sound_range < 0.0 ) {
         sound_velocity = Listenervelocity; // cached for doppler shift calculation
     }
-/*
-    // HACK: if the application gets stuck for long time loading assets the audio can gone awry.
-    // terminate all sources when it happens to stay on the safe side
-    if( Deltatime > 1.0 ) {
-        stop();
-    }
-*/
     if( id != audio::null_resource ) {
 
         sound_change = false;

@@ -233,14 +233,14 @@ class Record {
 		add("start_extension", line.start_extension);
 		add("end_extension", line.end_extension);
 	}
-	void add(segment_data const &path) {
-		for (auto const &point : path.points) {
+	void add(segment_data const &segment) {
+		for (auto const &point : segment.points) {
 			add("point", point);
 		}
-		for (auto const roll : path.rolls) {
+		for (auto const roll : segment.rolls) {
 			add("roll", static_cast<double>(roll));
 		}
-		add("radius", static_cast<double>(path.radius));
+		add("radius", static_cast<double>(segment.radius));
 	}
 	void add(alignment::trace_fit const &fit) {
 		add("valid", fit.valid);

@@ -152,7 +152,8 @@ TEST_CASE("a number the game reads through a stream is kept as the number it rea
 }
 
 TEST_CASE("a comment glued to the end word of a statement stays after its record, with its line end") {
-	// linia61/v2_tory.scm: "endtrack//tabor", the statement after it in another region, so the run of the track ends with the line
+	// as in linia61/v2_tory.scm, where a note on the rolling stock is glued to the end word. the statement after it is in another
+	// region, so the run of the track ends with the line
 	std::string const text{"node -1 0 none_null_17 track normal 0 1.435 0.15 -1 20 0 flat unvis " + path + " velocity 50 endtrack//tabor\n"};
 	world_source_checks::Register();
 	static_cast<void>(world_source_record::TakeCensus());

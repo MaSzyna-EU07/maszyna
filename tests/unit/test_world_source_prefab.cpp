@@ -110,7 +110,7 @@ TEST_CASE("the include directives of templates in a run become instance records,
 
 TEST_CASE("an instance record reads back as it was written, and a broken one doesn't") {
 	world_source_prefab::Instance instance;
-	instance.definition = 0x0123456789ABCDEFull;
+	instance.definition = 0x0123456789ABCDEFULL;
 	instance.file = "tpl/Pole.inc";
 	instance.parameters = {"P1", "2.5"};
 	instance.marks = "//$c 1\n";

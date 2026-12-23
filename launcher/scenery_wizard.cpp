@@ -465,9 +465,9 @@ void ui::scenerywizard_panel::render_range()
 	auto const area{range()};
 	if (area.empty())
 		return;
-	auto const size{geometry::polygon_area(area) / 1.0e6};
+	auto const squareKilometres{geometry::polygon_area(area) / 1.0e6};
 	auto const tiles{geometry::squares_in(area, editor_orthophoto::tile_size).size()};
-	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), size, tiles);
+	ImGui::TextDisabled(STR_C("About %.1f sq km, %zu photos of 256 x 256 m"), squareKilometres, tiles);
 	// while it's drawn the area isn't whole yet: what it holds is told once it's done
 	if (m_drawing)
 		return;
@@ -475,7 +475,7 @@ void ui::scenerywizard_panel::render_range()
 		wrapped(error_colour, STR("The edges of the area cross each other: draw it again, clicking the corners in turn around it"));
 	if (m_map.picked() && false == geometry::point_in_polygon(area, m_map.point()))
 		wrapped(warning_colour, STR("The centre of the scenery is outside the area: there will be no photos under it"));
-	if (size > large_range)
+	if (squareKilometres > large_range)
 		wrapped(warning_colour, STR("A large area: the download takes long and needs a lot of disk space. It goes on in the background, the editor can be used meanwhile."));
 	wrapped_disabled(STR("It can be changed later in the editor: Map > Orthophoto settings... > Download area"));
 }

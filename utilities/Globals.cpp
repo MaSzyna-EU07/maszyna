@@ -716,7 +716,7 @@ bool global_settings::ConfigParseGraphics(cParser& Parser, const std::string& to
 
         shadowtune.map_size = clamp_power_of_two<unsigned int>(shadowtune.map_size, 512, 8192);
         shadowtune.range =
-            std::max(shadowtune.map_size <= 2048 ? 75.f : 75.f * shadowtune.map_size / 2048,
+            std::max(shadowtune.map_size <= 2048 ? 75.f : 75.f * static_cast<float>(shadowtune.map_size) / 2048,
                      shadowtune.range);
         return true;
     }
