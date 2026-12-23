@@ -170,12 +170,8 @@ void TEventLauncher::set_activation_time() {
         }
 
         WriteLog(
-            "EventLauncher at "
-            + std::to_string( iHour ) + ":"
-            + ( iMinute < 10 ? "0" : "" ) + std::to_string( iMinute )
-            + " (" + asEvent1Name
-            + ( asEvent2Name != "none" ? " / " + asEvent2Name : "" )
-            + ")" ); // wyświetlenie czasu
+            std::format( "EventLauncher at {}:{:02} ({}{})", iHour, iMinute, asEvent1Name,
+                asEvent2Name != "none" ? " / " + asEvent2Name : std::string {} ) ); // wyświetlenie czasu
     }
 }
 

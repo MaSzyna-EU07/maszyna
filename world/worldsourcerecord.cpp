@@ -909,10 +909,10 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		std::vector<std::string> notes;
 		auto const named{dropped.empty() && replaced.empty() ? std::string{} : statementName(statement)};
 		for (auto const &word : dropped)
-			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
+			notes.push_back(std::format(R"({} in "{}" has the word "{}", which the game reads to no effect; its record leaves it out, writing it in a comment ahead)",
 			                            named, file, word));
 		for (auto const &[word, as] : replaced)
-			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead",
+			notes.push_back(std::format(R"({} in "{}" has the word "{}", which the game reads as "{}"; its record writes that, with the word in a comment ahead)",
 			                            named, file, word, as));
 		noteDropped(std::move(notes), replaced.size());
 		addText(from, last);

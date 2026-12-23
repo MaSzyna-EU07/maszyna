@@ -482,7 +482,7 @@ void TTrainParameters::serialize( dictionary_source *Output ) const {
     if( StationCount > 0 ) {
         // timetable stations data, if there's any
         for( auto stationidx = 1; stationidx <= StationCount; ++stationidx ) {
-            auto const stationlabel { "train_station" + std::to_string( stationidx ) + "_" };
+            auto const stationlabel { std::format( "train_station{}_", stationidx ) };
             auto const &timetableline { TimeTable[ stationidx ] };
             Output->insert( stationlabel + "name", Bezogonkow( timetableline.StationName ) );
             Output->insert( stationlabel + "fclt", Bezogonkow( timetableline.StationWare ) );

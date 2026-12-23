@@ -110,10 +110,8 @@ basic_event::event_conditions::test() const {
     if( flags & flags::probability ) {
         auto const randomroll { static_cast<float>( Random() ) };
         WriteLog(
-            "Test: Random integer - ["
-            + std::to_string( randomroll ) + "] / [" + std::to_string( probability )
-            + "] - "
-            + ( randomroll > probability ? "Pass" : "Fail" ) );
+            std::format( "Test: Random integer - [{:f}] / [{:f}] - {}",
+                randomroll, probability, randomroll > probability ? "Pass" : "Fail" ) );
         if( randomroll > probability ) {
             return false;
         }
@@ -1026,10 +1024,8 @@ whois_event::run_() {
                 m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
             WriteLog(
-                "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                + "[station after next: " + aheadname + "], "
-                + "[X], "
-                + "[stop there: " + ( aheadstop != 0 ? "yes" : "no" ) + "]" );
+                std::format( "Type: WhoIs ({}) - [station after next: {}], [X], [stop there: {}]",
+                    m_input.flags, aheadname, aheadstop != 0 ? "yes" : "no" ) );
         }
         else if( question == whois::question::next_station || question == whois::question::vehicle_name ) {
             // +32 or +40
@@ -1055,10 +1051,8 @@ whois_event::run_() {
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
-                    "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[next station: " + nextstop + "], "
-                    + "[X], "
-                    + "[stop at next station: " + ( isstop != 0 ? "yes" : "no" ) + "]" );
+                    std::format( "Type: WhoIs ({}) - [next station: {}], [X], [stop at next station: {}]",
+                        m_input.flags, nextstop, isstop != 0 ? "yes" : "no" ) );
             }
             // vehicle name
             else {
@@ -1069,10 +1063,8 @@ whois_event::run_() {
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
-                    "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[name: " + m_activator->asName + "], "
-                    + "[X], "
-                    + "[X]" );
+                    std::format( "Type: WhoIs ({}) - [name: {}], [X], [X]",
+                        m_input.flags, m_activator->asName ) );
             }
         }
         else if( question == whois::question::vehicle_type || question == whois::question::load ) {
@@ -1101,10 +1093,8 @@ whois_event::run_() {
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
-                    "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[type: " + m_activator->physics->TypeName + "], "
-                    + "[consist brake level: " + to_string( consistbrakelevel, 2 ) + "], "
-                    + "[obstacle distance: " + to_string( collisiondistance, 2 ) + " m]" );
+                    std::format( "Type: WhoIs ({}) - [type: {}], [consist brake level: {}], [obstacle distance: {} m]",
+                        m_input.flags, m_activator->physics->TypeName, to_string( consistbrakelevel, 2 ), to_string( collisiondistance, 2 ) ) );
             }
             else {
                 // jeśli parametry ładunku
@@ -1115,10 +1105,8 @@ whois_event::run_() {
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
                 WriteLog(
-                    "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[load type: " + m_activator->physics->LoadType.name + "], "
-                    + "[current load: " + to_string( m_activator->physics->LoadAmount(), 2 ) + "], "
-                    + "[max load: " + to_string( m_activator->physics->MaxLoad(), 2 ) + "]" );
+                    std::format( "Type: WhoIs ({}) - [load type: {}], [current load: {}], [max load: {}]",
+                        m_input.flags, m_activator->physics->LoadType.name, to_string( m_activator->physics->LoadAmount(), 2 ), to_string( m_activator->physics->MaxLoad(), 2 ) ) );
             }
         }
         // +8
@@ -1130,10 +1118,8 @@ whois_event::run_() {
                 m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
 
             WriteLog(
-                "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                + "[destination: " + m_activator->asDestination + "], "
-                + "[direction: " + std::to_string( m_activator->DirectionGet() ) + "], "
-                + "[engine power: " + to_string( m_activator->physics->Power, 2 ) + "]" );
+                std::format( "Type: WhoIs ({}) - [destination: {}], [direction: {}], [engine power: {}]",
+                    m_input.flags, m_activator->asDestination, m_activator->DirectionGet(), to_string( m_activator->physics->Power, 2 ) ) );
         }
         // +0
         else {
@@ -1154,10 +1140,8 @@ whois_event::run_() {
                         0, // 1, gdy ma tu zatrzymanie
                     m_input.flags & ( flags::text | flags::value1 | flags::value2 ) );
                 WriteLog(
-                    "Type: WhoIs (" + std::to_string( m_input.flags ) + ") - "
-                    + "[train: " + owner->TrainName() + "], "
-                    + "[stations left: " + std::to_string( owner->StationCount() - owner->StationIndex() ) + "], "
-                    + "[stop at next station: " + ( owner->IsStop() ? "yes" : "no") + "]" );
+                    std::format( "Type: WhoIs ({}) - [train: {}], [stations left: {}], [stop at next station: {}]",
+                        m_input.flags, owner->TrainName(), owner->StationCount() - owner->StationIndex(), owner->IsStop() ? "yes" : "no" ) );
             }
         }
     }
@@ -1562,9 +1546,8 @@ sound_event::run_() {
     else if( m_soundmode == -1 ) {
         soundmodename = "loop";
     }
-    WriteLog(
-        "Type: Sound - [" + std::string( soundmodename ) + "]"
-        + ( m_soundradiochannel > 0 ? " [channel " + std::to_string( m_soundradiochannel ) + "]" : "" ) );
+    auto const channel { m_soundradiochannel > 0 ? std::format( " [channel {}]", m_soundradiochannel ) : std::string {} };
+    WriteLog( std::format( "Type: Sound - [{}]{}", soundmodename, channel ) );
     for( auto &target : m_sounds ) {
         auto *targetsound = std::get<sound_source *>( target );
         if( targetsound == nullptr ) { continue; }

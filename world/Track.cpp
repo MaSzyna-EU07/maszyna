@@ -749,7 +749,7 @@ void TTrack::Load(cParser *parser, glm::dvec3 const &pOrigin)
             auto modelpath { attribute.word };
 
             if( frequency <= 0.01f ) {
-                ErrorLog( "Bad track: invalid sleepermodel frequency (" + std::to_string( frequency ) + ") for track \"" + m_name + "\"" );
+                ErrorLog( std::format( R"(Bad track: invalid sleepermodel frequency ({:f}) for track "{}")", frequency, m_name ) );
             }
             else {
                 replace_slashes( modelpath );

@@ -866,7 +866,7 @@ void road_node::state::normalize()
 std::string road_node::state::lane_id(std::size_t const Lane) const
 {
 	auto const against{static_cast<std::size_t>(backward)};
-	return Lane < against ? "b" + std::to_string(against - Lane) : "f" + std::to_string(Lane - against + 1);
+	return Lane < against ? std::format("b{}", against - Lane) : std::format("f{}", Lane - against + 1);
 }
 
 // number of a lane in the left to right order, -1 if there's no lane with such identifier
@@ -3335,7 +3335,7 @@ void junction_node::create_links()
 				for (int lane = 1; lane <= arms[arm].incoming; ++lane)
 				{
 					// the road may have other lanes at its other end; it's the ones it has here which count
-					auto const index{layout.lane_index((atend ? "f" : "b") + std::to_string(lane))};
+					auto const index{layout.lane_index(std::format("{}{}", atend ? "f" : "b", lane))};
 					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
 					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_1()}, m_state.lane_point(arm, true, lane)) < junction_fit)
 					{
@@ -3344,7 +3344,7 @@ void junction_node::create_links()
 				}
 				for (int lane = 1; lane <= arms[arm].outgoing; ++lane)
 				{
-					auto const index{layout.lane_index((atend ? "b" : "f") + std::to_string(lane))};
+					auto const index{layout.lane_index(std::format("{}{}", atend ? "b" : "f", lane))};
 					auto *track{index >= 0 ? road->lane_track(static_cast<std::size_t>(index), end) : nullptr};
 					if (track != nullptr && glm::distance(glm::dvec3{track->CurrentSegment()->FastGetPoint_0()}, m_state.lane_point(arm, false, lane)) < junction_fit)
 					{
@@ -3711,7 +3711,7 @@ void junction_node::create_gates()
 		if (index >= m_orders.size())
 		{
 			m_orders.emplace_back(new road_order());
-			m_orders.back()->m_name = m_name + ":gate" + std::to_string(m_orders.size());
+			m_orders.back()->m_name = std::format("{}:gate{}", m_name, m_orders.size());
 		}
 		gate.order = m_orders[index];
 		gate.order->m_velocity = -1.0;
@@ -4644,7 +4644,7 @@ TTrack *junction_node::create_track(std::string const &Definition, std::size_t c
 	cParser parser(Definition, cParser::buffer_TEXT);
 	scene::node_data nodedata;
 	nodedata.range_max = -1.0;
-	nodedata.name = (m_name.empty() ? std::string{} : m_name + ":way" + std::to_string(Index + 1));
+	nodedata.name = (m_name.empty() ? std::string{} : std::format("{}:way{}", m_name, Index + 1));
 	nodedata.type = "track";
 	auto *track{new TTrack(nodedata)};
 	track->Load(&parser, glm::dvec3{0.0});

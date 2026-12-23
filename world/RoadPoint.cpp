@@ -1051,10 +1051,10 @@ void roadpoint_node::make_vehicle(std::string const &Basename, vehicle_data cons
 {
 	// a vehicle like any other of the scenery, made where the point is and driven at the speed of the point...
 	auto *vehicle{new TDynamicObject()};
-	if (auto const length{vehicle->Init(Basename + ":" + std::to_string(++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
+	if (auto const length{vehicle->Init(std::format("{}:{}", Basename, ++m_made), Definition.folder, Definition.skin, Definition.type, m_lanes.front(), m_offset + front_room, "headdriver",
 	                                m_state.velocity, "", static_cast<float>(Definition.load), Definition.loadtype, false, "")}; length == 0.0)
 	{
-		ErrorLog(std::format("Bad road point: vehicle \"{}/{}\" of spawn \"{}\" couldn't be made", Definition.folder, Definition.type, m_name));
+		ErrorLog(std::format(R"(Bad road point: vehicle "{}/{}" of spawn "{}" couldn't be made)", Definition.folder, Definition.type, m_name));
 		if (vehicle->MyTrack != nullptr)
 		{
 			vehicle->MyTrack->RemoveDynamicObject(vehicle);
