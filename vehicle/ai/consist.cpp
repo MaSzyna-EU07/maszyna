@@ -927,12 +927,12 @@ TController::determine_consist_state() {
      && ( false == heldforstart ) ) {
         Ready = false;
     }
-    auto const departblocked {
-        aiControlled
-     && occupied->Vel < EU07_AI_NOMOVEMENT
-     && VelDesired > 0.0
-     && ( false == Ready || fReady > 0.4 ) };
-    if( false == departblocked ) {
+    if( auto const departblocked {
+            aiControlled
+         && occupied->Vel < EU07_AI_NOMOVEMENT
+         && VelDesired > 0.0
+         && ( false == Ready || fReady > 0.4 ) };
+        false == departblocked ) {
         DepartBlockedStart = -1.0;
     }
     else if( DepartBlockedStart < 0.0 ) {

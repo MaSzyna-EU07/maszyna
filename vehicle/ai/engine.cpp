@@ -360,10 +360,10 @@ TController::PrepareHeating() {
                 ( heat.water.config.temp_min > 0 && heat.temperatura1 < heat.water.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.water_aux.config.temp_min > 0 && heat.temperatura2 < heat.water_aux.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) )
              || ( heat.oil.config.temp_min > 0 && heat.To < heat.oil.config.temp_min + (mvControlling->WaterHeater.is_active ? 5 : 0) ) ) };
-            auto const heateron { (
-                mvControlling->WaterHeater.config.temp_max > 0
-             || true == lowtemperature ) };
-            if( true == heateron ) {
+            if( auto const heateron { (
+                    mvControlling->WaterHeater.config.temp_max > 0
+                 || true == lowtemperature ) };
+                true == heateron ) {
                 // make sure the water pump is running before enabling the heater
                 if( false == mvControlling->WaterPump.is_active ) {
                     cue_action( waterpumpbreakeron );

@@ -187,11 +187,11 @@ bool TController::brakesAsLightEngine() const
 bool TController::IncBrake()
 { // zwiększenie hamowania
     auto OK { false };
-    auto const bs {
-        BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
-            TBrakeSystem::Pneumatic :
-            BrakeSystem };
-    switch( bs ) {
+    switch( auto const bs {
+                BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
+                    TBrakeSystem::Pneumatic :
+                    BrakeSystem };
+            bs ) {
         case TBrakeSystem::Individual: {
             if( occupied->brakes.config.localKind == TLocalBrake::ManualBrake ) {
                 OK = occupied->IncManualBrakeLevel( 1 + static_cast<int>( std::floor( 0.5 + std::fabs( AccDesired ) ) ) );
@@ -337,11 +337,11 @@ bool TController::IncBrakeEIM()
 bool TController::DecBrake() {
 
     auto OK { false };
-    auto const bs {
-        BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
-            TBrakeSystem::Pneumatic :
-            BrakeSystem };
-    switch( bs ) {
+    switch( auto const bs {
+                BrakeSystem == TBrakeSystem::ElectroPneumatic && ForcePNBrake ?
+                    TBrakeSystem::Pneumatic :
+                    BrakeSystem };
+            bs ) {
         case TBrakeSystem::Individual: {
             auto const positionchange { 1 + std::floor( 0.5 + std::abs( AccDesired ) ) };
             OK = occupied->brakes.config.localKind == TLocalBrake::ManualBrake ? occupied->DecManualBrakeLevel(positionchange) : occupied->DecLocalBrakeLevel(positionchange);

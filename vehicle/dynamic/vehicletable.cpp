@@ -1087,8 +1087,7 @@ vehicle_table::update( double Deltatime, int Iterationcount ) {
     counts.singlethread = single_thread_reason( network, threads );
     counts.threads = 1;
     // with the engines of their own the groups are made with one thread too: the draws are the same whether it is one or more
-    auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) };
-    if( parallel ) {
+    if( auto const parallel { ( ( threads > 1 ) || m_owndraws ) && update_steps_parallel( Deltatime, Iterationcount, coarse, threads ) }; parallel ) {
         counts.threads = static_cast<unsigned int>( std::min( threads, worker_pool::capacity() ) );
     }
     else {
@@ -1364,8 +1363,8 @@ vehicle_table::update_off_track_contacts( double const Deltatime ) {
             }
             // the bounding circles first
             auto const apart { world_geometry::plan_vector( other->GetPosition() - vehicle->GetPosition() ) };
-            auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
-            if( glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
+            if( auto const otherreach { 0.5 * other->physics->Dim.L + std::max( other->physics->Dim.W, other->physics->Dim.H ) };
+                glm::length( glm::dvec3 { apart.x, 0.0, apart.z } ) > reach + otherreach + 1.0 ) {
                 continue;
             }
             auto const otherprint { footprint_of( *other ) };

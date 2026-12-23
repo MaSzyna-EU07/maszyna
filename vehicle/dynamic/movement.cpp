@@ -656,8 +656,8 @@ void TDynamicObject::update_forks() {
             continue;
         }
         auto const *otheraxle { coupled_axle( end ) };
-        auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
-        if( otheraxle == nullptr
+        if( auto const &ownaxle { end == VehicleEnd::front ? Axle0 : Axle1 };
+            otheraxle == nullptr
          || vehicle_dynamic::same_way( ownaxle, *otheraxle ) ) {
             watch = {};
             continue;
