@@ -11,10 +11,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
+import { MAX_PLAYERS_PER_ROOM, MAX_ROOMS, MAX_UNAUTH_CONNECTIONS_PER_ADDRESS, ROOM_KEEP_MS } from '../src/limits.js';
+import { REASONS } from '../src/playerMessages.js';
 import { validateClientMessage } from '../src/protocol.js';
 import { RoomManager } from '../src/rooms.js';
 import { createAdminServer } from '../src/adminServer.js';
-import { login, openClient, PASSWORD, startServer } from './helpers.js';
+import { login, openClient, PASSWORD, startServer, stopServer } from './helpers.js';
 
 function stateWithAxles(axles) {
   const msg = validateClientMessage(
@@ -31,6 +33,8 @@ function stateWithAxles(axles) {
 test('state: axles are passed on when valid and dropped, without the vehicle, when not', () => {
   const front = { track: 't1', path: 0, dist: 12.5, dir: 1 };
   const rear = { track: 't0', path: 7, dist: 99999, dir: -1 };
+  const crossing = { track: '', path: -7, dist: 0, dir: 1 }; // of a track without a name, on a way of a crossing
+  assert.deepEqual(stateWithAxles([front, crossing]), [front, crossing]);
   assert.deepEqual(stateWithAxles([front, rear]), [front, rear]);
   assert.deepEqual(stateWithAxles([{ ...front, extra: 1 }, rear]), [front, rear]);
 
@@ -38,6 +42,8 @@ test('state: axles are passed on when valid and dropped, without the vehicle, wh
   assert.equal(stateWithAxles([front]), undefined);
   assert.equal(stateWithAxles([front, rear, rear]), undefined);
   assert.equal(stateWithAxles([front, { ...rear, path: 8 }]), undefined);
+  assert.equal(stateWithAxles([front, { ...rear, path: -8 }]), undefined);
+  assert.equal(stateWithAxles([front, { ...rear, track: undefined }]), undefined);
   assert.equal(stateWithAxles([front, { ...rear, path: 1.5 }]), undefined);
   assert.equal(stateWithAxles([front, { ...rear, dist: -1 }]), undefined);
   assert.equal(stateWithAxles([front, { ...rear, dist: 100001 }]), undefined);
@@ -45,6 +51,25 @@ test('state: axles are passed on when valid and dropped, without the vehicle, wh
   assert.equal(stateWithAxles([front, { ...rear, track: 5 }]), undefined);
   assert.equal(stateWithAxles([front, { ...rear, track: 'x'.repeat(257) }]), undefined);
   assert.equal(stateWithAxles([front, null]), undefined);
+});
+
+test('state: what the client takes by itself is left out, and digits nobody sees', () => {
+  const [vehicle] = validateClientMessage(
+    JSON.stringify({
+      type: 'state',
+      t: 1,
+      vehicles: [
+        {
+          name: 'EU07-1', track: '', pos: [1.23456, -0.0001, 5], front: [0.12345678, 0, 1], up: [0, 1, 0], left: [1, 0, 0],
+          vel: 0, horn: 0, cab_active: -1, converter: true, compressor: false, door_left: 0.98765,
+        },
+      ],
+    })
+  ).vehicles;
+  assert.equal(
+    JSON.stringify(vehicle),
+    '{"name":"EU07-1","pos":[1.235,0,5],"front":[0.123457,0,1],"up":[0,1,0],"left":[1,0,0],"vel":0,"converter":true,"cab_active":-1,"door_left":0.988}'
+  );
 });
 
 test('dispatcher_light: only the light indices 0..7 pass', () => {
@@ -140,14 +165,96 @@ test('RoomManager: a room made again numbers on above what it gave before', () =
   assert.deepEqual(rooms.getDispatcherReplay('test.scn', 1).map((m) => m.seq), [2]);
 });
 
+test('RoomManager: a room without players is kept for a while, then goes, or at once when its place is needed', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const rooms = new RoomManager();
+  rooms.join(makeSession('d', 'dispatcher'));
+  rooms.recordDispatcherEvent('test.scn', 'ev1', 'd');
+  rooms.leave('d');
+  assert.equal(rooms.getStatus().totalRooms, 0, 'the panel shows only those with players');
+  t.mock.timers.tick(ROOM_KEEP_MS - 1);
+  rooms.join(makeSession('d', 'dispatcher'));
+  t.mock.timers.tick(ROOM_KEEP_MS);
+  assert.equal(rooms.getDispatcherReplay('test.scn').length, 1);
+  rooms.leave('d');
+  t.mock.timers.tick(ROOM_KEEP_MS);
+  assert.equal(rooms.rooms.size, 0);
+
+  for (let i = 0; i < MAX_ROOMS; i++) rooms.join({ ...makeSession(`p${i}`), scenery: `s${i}.scn` });
+  assert.equal(rooms.refusalToJoin('new.scn', 'x'), 'too_many_rooms');
+  rooms.leave('p7');
+  assert.equal(rooms.refusalToJoin('new.scn', 'x'), null);
+  rooms.join({ ...makeSession('x'), scenery: 'new.scn' });
+  assert.deepEqual([rooms.rooms.size, rooms.rooms.has('s7.scn')], [MAX_ROOMS, false]);
+});
+
+test('RoomManager: a full room takes back the player whose old connection is still there', () => {
+  const rooms = new RoomManager();
+  for (let i = 0; i < MAX_PLAYERS_PER_ROOM; i++) rooms.join({ ...makeSession(`p${i}`), accountId: `a${i}` });
+  assert.equal(rooms.refusalToJoin('test.scn', 'another'), 'room_full');
+  assert.equal(rooms.refusalToJoin('test.scn', 'a3'), null);
+});
+
+test('RoomManager: every state goes to the trains near, every fourth to those far away', () => {
+  const rooms = new RoomManager();
+  const count = {};
+  const join = (id, x, extra = {}) => {
+    count[id] = 0;
+    const session = { ...makeSession(id), statesSent: 0, state: x === null ? [] : [{ pos: [x, 0, 0] }], ...extra };
+    session.ws.send = () => {
+      count[id]++;
+    };
+    rooms.join(session);
+    return session;
+  };
+  const sender = join('sender', 0);
+  join('near', 2900);
+  join('far', 3100);
+  join('dispatcher', null);
+  join('loading', null, { loading: true });
+  for (let i = 0; i < 40; i++) rooms.broadcastState(sender, { type: 'player_state' });
+  assert.deepEqual(count, { sender: 0, near: 40, far: 10, dispatcher: 40, loading: 2 });
+});
+
+test('auth_ok says whether the trains of different players collide', async () => {
+  for (const [options, expected] of [[{}, false], [{ playerCollisions: true }, true]]) {
+    const { srv, url } = await startServer(options);
+    const alice = await login(url, 'Alice');
+    assert.equal(alice.ok.playerCollisions, expected);
+    await stopServer(srv, alice);
+  }
+});
+
+test('every text for a player has its code', async () => {
+  const { srv, rooms, url } = await startServer();
+  const refusal = async (fields) => {
+    const ws = await openClient(url);
+    ws.send(JSON.stringify({ type: 'auth', login: 'Alice', password: PASSWORD, scenery: 'test.scn', ...fields }));
+    return ws.next('auth_error');
+  };
+  const bad = 'bad_credentials';
+  assert.deepEqual(await refusal({ password: 'wrong' }), { type: 'auth_error', code: bad, reason: REASONS[bad] });
+  assert.equal((await refusal({ scenery: '..' })).code, 'no_scenery');
+  assert.equal((await refusal({ type: 'ping' })).code, 'auth_required');
+
+  const alice = await login(url, 'Alice');
+  rooms.refusalToJoin = () => 'room_full';
+  assert.equal((await refusal({ login: 'Bob' })).code, 'room_full');
+  delete rooms.refusalToJoin;
+  const again = await login(url, 'Alice');
+  assert.equal((await alice.next('kicked')).code, 'other_login');
+  await stopServer(srv, again);
+});
+
 test('wsServer limits the connections that have not logged in per address', async () => {
   const { srv, url } = await startServer();
   const pending = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < MAX_UNAUTH_CONNECTIONS_PER_ADDRESS; i++) {
     pending.push(await openClient(url));
   }
   const refused = await openClient(url);
   assert.equal(await refused.closed, 4008);
+  assert.equal(pending.every((ws) => ws.readyState === ws.OPEN), true, 'the others stay');
 
   // another address still gets in
   const other = await login(url, 'Alice', {}, { localAddress: '127.0.0.2' });

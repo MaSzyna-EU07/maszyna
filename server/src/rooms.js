@@ -10,7 +10,9 @@ http://mozilla.org/MPL/2.0/.
 import path from 'node:path';
 import {
   CRITICAL_WATERMARK_BYTES,
+  FAR_STATES,
   HIGH_WATERMARK_BYTES,
+  LOADING_STATES,
   MAX_CHAT_LOG,
   MAX_DISPATCHER_EVENT_LOG,
   MAX_LIGHT_MODELS_PER_ROOM,
@@ -19,7 +21,9 @@ import {
   MAX_TOTAL_PLAYERS,
   MAX_TRACK_MAP_SEGMENTS,
   MAX_VEHICLES_PER_ROOM,
+  ROOM_KEEP_MS,
 } from './limits.js';
+import { REASONS } from './playerMessages.js';
 import { isSafeRelativePath } from './protocol.js';
 import { monotonicNow } from './rateLimiter.js';
 import { truncateUtf8 } from './text.js';
@@ -27,7 +31,7 @@ import { truncateUtf8 } from './text.js';
 const TRACK_MAP_UPLOAD_MS = 30 * 1000;
 
 // Sends to a client that may not be reading: what can be left out is, then the client is disconnected, so that the messages
-// waiting for it don't fill the memory.
+// waiting for it don't fill the memory. `raw` is the text of the message, or a buffer with it.
 export function sendBounded(ws, raw, droppable = false) {
   if (ws.readyState !== 1) return;
   if (ws.bufferedAmount > CRITICAL_WATERMARK_BYTES) {
@@ -35,7 +39,37 @@ export function sendBounded(ws, raw, droppable = false) {
     return;
   }
   if (droppable && ws.bufferedAmount > HIGH_WATERMARK_BYTES) return;
-  ws.send(raw);
+  ws.send(raw, { binary: false });
+}
+
+// Whether a player of the room gets the `turn`-th state of the sender.
+function getsState(receiver, sender, turn) {
+  if (receiver.loading) return turn % LOADING_STATES.every === 0;
+  const [here] = receiver.state;
+  const [there] = sender.state;
+  // one without a train (a dispatcher, a passenger) may be looking anywhere
+  if (!here || !there) return true;
+  const apart = Math.hypot(here.pos[0] - there.pos[0], here.pos[2] - there.pos[2]);
+  return apart <= FAR_STATES.distance || turn % FAR_STATES.every === 0;
+}
+
+function describePlayer(session) {
+  const [lead] = session.state;
+  return {
+    id: session.id,
+    login: session.login,
+    email: session.email,
+    role: session.role,
+    adminStopped: Boolean(session.adminStopped),
+    ip: session.ip,
+    scenery: session.sceneryKey,
+    connectedAt: session.connectedAt,
+    lastUpdateAt: session.lastUpdateAt,
+    consist: session.consist.map((v) => v.typename).join(' + '),
+    vehicleCount: session.consist.length,
+    speedKmh: lead ? Number(lead.vel.toFixed(1)) : 0,
+    pos: lead ? lead.pos : null,
+  };
 }
 
 export function normalizeSceneryName(scenery) {
@@ -49,40 +83,39 @@ export function normalizeSceneryName(scenery) {
 }
 
 export class RoomManager {
-  constructor() {
-    this.rooms = new Map();
-    this.players = new Map();
-    this.chatLogs = new Map();
-    this.trackMaps = new Map();
-    this.trackMapUploads = new Map();
-    this.dispatcherState = new Map();
-    this.claimedVehicles = new Map();
-    // one counter for the whole server, so that a room made again continues above the numbers it gave before
-    this.lastDispatcherSeq = 0;
-  }
+  rooms = new Map();
+  emptyRooms = new Map(); // the timers that end them, the oldest first
+  players = new Map();
+  chatLogs = new Map();
+  trackMaps = new Map();
+  trackMapUploads = new Map();
+  dispatcherState = new Map();
+  claimedVehicles = new Map();
+  // one counter for the whole server, so that a room made again continues above the numbers it gave before
+  lastDispatcherSeq = 0;
 
-  canJoin(sceneryKey) {
-    if (this.players.size >= MAX_TOTAL_PLAYERS) {
-      return { ok: false, reason: 'Serwer osiągnął limit graczy.' };
-    }
-    const existingRoom = this.rooms.get(sceneryKey);
-    if (!existingRoom && this.rooms.size >= MAX_ROOMS) {
-      return { ok: false, reason: 'Serwer osiągnął limit aktywnych pokoi.' };
-    }
-    if (existingRoom && existingRoom.size >= MAX_PLAYERS_PER_ROOM) {
-      return { ok: false, reason: 'Pokój tej scenerii jest pełny.' };
-    }
-    return { ok: true };
+  // null when the account can join, else the code of the reason. A session it already has, as after a dropped line, ends when
+  // it does, so that one doesn't count.
+  refusalToJoin(sceneryKey, accountId) {
+    const isOther = (session) => session.accountId !== accountId;
+    if ([...this.players.values()].filter(isOther).length >= MAX_TOTAL_PLAYERS) return 'server_full';
+    const room = this.rooms.get(sceneryKey);
+    if (!room && this.rooms.size - this.emptyRooms.size >= MAX_ROOMS) return 'too_many_rooms';
+    if (room && [...room.values()].filter(isOther).length >= MAX_PLAYERS_PER_ROOM) return 'room_full';
+    return null;
   }
 
   join(session) {
     const sceneryKey = normalizeSceneryName(session.scenery);
     if (!sceneryKey) {
-      throw new Error('Brak nazwy scenerii.');
+      throw new Error('No name of the scenery');
     }
     session.sceneryKey = sceneryKey;
 
+    clearTimeout(this.emptyRooms.get(sceneryKey));
+    this.emptyRooms.delete(sceneryKey);
     if (!this.rooms.has(sceneryKey)) {
+      if (this.rooms.size >= MAX_ROOMS && this.emptyRooms.size > 0) this.endRoom(this.emptyRooms.keys().next().value);
       this.rooms.set(sceneryKey, new Map());
       this.chatLogs.set(sceneryKey, []);
       this.dispatcherState.set(sceneryKey, { events: [], trimmedThrough: 0, lights: new Map() });
@@ -105,15 +138,27 @@ export class RoomManager {
     if (room) {
       room.delete(playerId);
       if (room.size === 0) {
-        this.rooms.delete(session.sceneryKey);
-        this.chatLogs.delete(session.sceneryKey);
-        this.trackMaps.delete(session.sceneryKey);
-        this.trackMapUploads.delete(session.sceneryKey);
-        this.dispatcherState.delete(session.sceneryKey);
-        this.claimedVehicles.delete(session.sceneryKey);
+        const timer = setTimeout(() => this.endRoom(session.sceneryKey), ROOM_KEEP_MS);
+        timer.unref();
+        this.emptyRooms.set(session.sceneryKey, timer);
       }
     }
     return session;
+  }
+
+  endRoom(sceneryKey) {
+    clearTimeout(this.emptyRooms.get(sceneryKey));
+    for (const map of [
+      this.emptyRooms,
+      this.rooms,
+      this.chatLogs,
+      this.trackMaps,
+      this.trackMapUploads,
+      this.dispatcherState,
+      this.claimedVehicles,
+    ]) {
+      map.delete(sceneryKey);
+    }
   }
 
   claimConsistVehicles(sceneryKey, playerId, vehicles) {
@@ -267,13 +312,26 @@ export class RoomManager {
     return list;
   }
 
-  broadcast(sceneryKey, payload, excludePlayerId = null, { droppable = false } = {}) {
+  broadcast(sceneryKey, payload, excludePlayerId = null) {
     const room = this.rooms.get(sceneryKey);
     if (!room) return;
-    const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const raw = JSON.stringify(payload);
     for (const [id, session] of room.entries()) {
       if (id === excludePlayerId || session.kicked) continue;
-      sendBounded(session.ws, raw, droppable);
+      sendBounded(session.ws, raw);
+    }
+  }
+
+  // The state of a player's train, to the others of the room. The text is made into bytes once for all of them.
+  broadcastState(sender, payload) {
+    const turn = sender.statesSent;
+    sender.statesSent += 1;
+    const receivers = this.getRoomPlayers(sender.sceneryKey, sender.id).filter((other) => getsState(other, sender, turn));
+    if (receivers.length === 0) return;
+    const raw = Buffer.from(JSON.stringify(payload));
+    for (const { ws } of receivers) {
+      ws.holdWrites?.();
+      sendBounded(ws, raw, true);
     }
   }
 
@@ -287,7 +345,8 @@ export class RoomManager {
     return matches;
   }
 
-  kickPlayer(playerId, reason = 'Rozłączono przez administratora.') {
+  // The code is one of REASONS; an administrator may give a text of their own with it.
+  kickPlayer(playerId, code, reason = REASONS[code]) {
     const session = this.players.get(playerId);
     if (!session) return false;
 
@@ -295,7 +354,7 @@ export class RoomManager {
     const wasDispatcher = session.role === 'dispatcher';
     try {
       if (session.ws.readyState === 1) {
-        session.ws.send(JSON.stringify({ type: 'kicked', reason }));
+        session.ws.send(JSON.stringify({ type: 'kicked', code, reason }));
       }
       session.ws.close(4003, truncateUtf8(reason, 120)); // a close frame holds 123 bytes
     } catch {
@@ -325,42 +384,17 @@ export class RoomManager {
 
   getStatus() {
     const rooms = [];
-    for (const [scenery, room] of this.rooms.entries()) {
-      const players = [];
-      for (const session of room.values()) {
-        const lead = Array.isArray(session.state) && session.state.length > 0 ? session.state[0] : null;
-        const consistDesc = Array.isArray(session.consist)
-          ? session.consist.map((v) => v.typename || v.basedir || '?').join(' + ')
-          : '';
-        players.push({
-          id: session.id,
-          login: session.login,
-          email: session.email,
-          role: session.role === 'dispatcher' ? 'dispatcher' : 'driver',
-          adminStopped: Boolean(session.adminStopped),
-          ip: session.ip,
-          scenery: session.sceneryKey,
-          connectedAt: session.connectedAt,
-          lastUpdateAt: session.lastUpdateAt,
-          consist: consistDesc,
-          vehicleCount: Array.isArray(session.consist) ? session.consist.length : 0,
-          speedKmh: lead ? Number((lead.vel ?? 0).toFixed(1)) : 0,
-          pos: lead ? lead.pos : null,
-        });
-      }
+    for (const [scenery, room] of this.rooms) {
+      if (room.size === 0) continue;
       rooms.push({
         scenery,
-        playerCount: players.length,
+        playerCount: room.size,
         dispatcherCount: this.getDispatcherCount(scenery),
         hasTrackMap: this.hasTrackMap(scenery),
-        players,
+        players: [...room.values()].map(describePlayer),
         chatLog: this.chatLogs.get(scenery) ?? [],
       });
     }
-    return {
-      totalPlayers: this.players.size,
-      totalRooms: this.rooms.size,
-      rooms,
-    };
+    return { totalPlayers: this.players.size, totalRooms: rooms.length, rooms };
   }
 }

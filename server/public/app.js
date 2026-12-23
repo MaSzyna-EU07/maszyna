@@ -1,6 +1,5 @@
 let currentAdmin = null;
 let pollTimer = null;
-let cachedAccounts = [];
 const roomMaps = Object.create(null);
 let activeMapScenery = null;
 
@@ -80,85 +79,103 @@ async function checkAuth() {
   }
 }
 
+// A table with these headings and a row for each of the items.
+function table(headings, items, makeRow) {
+  const head = el('tr');
+  for (const heading of headings) head.appendChild(el('th', {}, heading));
+  const thead = el('thead');
+  thead.appendChild(head);
+  const tbody = el('tbody');
+  for (const item of items) tbody.appendChild(makeRow(item));
+  const node = el('table');
+  node.append(thead, tbody);
+  return node;
+}
+
+// A row of cells: each is a text, or a node.
+function row(...cells) {
+  const tr = el('tr');
+  for (const cell of cells) {
+    const td = el('td');
+    td.append(cell);
+    tr.appendChild(td);
+  }
+  return tr;
+}
+
+function button(className, text, onClick) {
+  const node = el('button', { className }, text);
+  node.addEventListener('click', onClick);
+  return node;
+}
+
+function actions(...buttons) {
+  const node = el('div', { className: 'actions-row' });
+  node.append(...buttons);
+  return node;
+}
+
+function roleBadge(role) {
+  return role === 'dispatcher' ? el('span', { className: 'badge-disp' }, 'Dyżurny') : el('span', { className: 'badge-ok' }, 'Maszynista');
+}
+
+const mono = (text) => el('span', { className: 'mono' }, text);
+
+function playerRow(p) {
+  return row(
+    p.login,
+    roleBadge(p.role),
+    mono(p.consist || '-'),
+    `${p.speedKmh} km/h`,
+    mono(p.ip),
+    actions(
+      button('btn-warn', p.adminStopped ? 'Odblokuj' : 'Zatrzymaj', () => toggleStop(p.id, !p.adminStopped)),
+      button('btn-danger', 'Wyrzuć', () => kickPlayer(p.id, p.login))
+    )
+  );
+}
+
+function chatLine({ time, role, login, text }) {
+  const line = el('div', { className: 'chat-line' });
+  if (time) line.appendChild(el('span', { className: 'chat-time' }, `[${time.slice(11, 19)}]`));
+  line.append(`${role === 'dispatcher' ? '[Dyżurny] ' : ''}${login}: ${text}`);
+  return line;
+}
+
+function roomBox(r) {
+  const isMapOpen = activeMapScenery === r.scenery;
+  const title = el('div');
+  title.append(
+    el('span', { className: 'room-title' }, r.scenery),
+    ' ',
+    el('span', { className: 'muted' }, `Gracze: ${r.playerCount} | Dyżurni: ${r.dispatcherCount}`)
+  );
+  const header = el('div', { className: 'room-header' });
+  header.append(title, button('btn-secondary', isMapOpen ? 'Ukryj mapę' : 'Mapa 2D', () => toggleRoomMap(r.scenery)));
+
+  const box = el('div', { className: 'room-box' });
+  box.appendChild(header);
+  if (isMapOpen) {
+    const canvas = el('canvas', { className: 'map-canvas', width: '900', height: '360' });
+    box.appendChild(canvas);
+    setupMapCanvas(canvas, r.scenery);
+  }
+  box.appendChild(table(['Gracz', 'Ranga', 'Skład', 'Prędkość', 'IP', 'Akcje'], r.players, playerRow));
+  if (r.chatLog?.length > 0) {
+    const chat = el('div', { className: 'chat-log' });
+    chat.append(...r.chatLog.slice(-30).map(chatLine));
+    box.appendChild(chat);
+  }
+  return box;
+}
+
 function renderRooms(rooms) {
   const container = document.getElementById('roomsContainer');
-  container.replaceChildren();
   if (!rooms || rooms.length === 0) {
-    container.appendChild(el('p', { className: 'muted' }, 'Brak połączonych graczy.'));
+    container.replaceChildren(el('p', { className: 'muted' }, 'Brak połączonych graczy.'));
     return;
   }
-
-  for (const r of rooms) {
-    const box = el('div', { className: 'room-box' });
-    const header = el('div', { className: 'room-header' });
-    const left = el('div');
-    left.appendChild(el('span', { className: 'room-title' }, r.scenery));
-    left.appendChild(document.createTextNode(' '));
-    left.appendChild(el('span', { className: 'muted' }, `Gracze: ${r.playerCount} | Dyżurni: ${r.dispatcherCount}`));
-    header.appendChild(left);
-
-    const mapBtn = el('button', { className: 'btn-secondary' }, activeMapScenery === r.scenery ? 'Ukryj mapę' : 'Mapa 2D');
-    mapBtn.addEventListener('click', () => toggleRoomMap(r.scenery));
-    header.appendChild(mapBtn);
-    box.appendChild(header);
-
-    if (activeMapScenery === r.scenery) {
-      const canvas = el('canvas', { className: 'map-canvas', width: '900', height: '360' });
-      box.appendChild(canvas);
-      setupMapCanvas(canvas, r.scenery);
-    }
-
-    const table = el('table');
-    const thead = el('thead');
-    const hrow = el('tr');
-    for (const h of ['Gracz', 'Ranga', 'Skład', 'Prędkość', 'IP', 'Akcje']) {
-      hrow.appendChild(el('th', {}, h));
-    }
-    thead.appendChild(hrow);
-    table.appendChild(thead);
-
-    const tbody = el('tbody');
-    for (const p of r.players) {
-      const tr = el('tr');
-      tr.appendChild(el('td', {}, p.login));
-      const roleTd = el('td');
-      roleTd.appendChild(
-        el('span', { className: p.role === 'dispatcher' ? 'badge-disp' : 'badge-ok' }, p.role === 'dispatcher' ? 'Dyżurny' : 'Maszynista')
-      );
-      tr.appendChild(roleTd);
-      tr.appendChild(el('td', { className: 'mono' }, p.consist || '-'));
-      tr.appendChild(el('td', {}, `${p.speedKmh} km/h`));
-      tr.appendChild(el('td', { className: 'mono' }, p.ip));
-
-      const actTd = el('td');
-      const actRow = el('div', { className: 'actions-row' });
-      const stopBtn = el('button', { className: 'btn-warn' }, p.adminStopped ? 'Odblokuj' : 'Zatrzymaj');
-      stopBtn.addEventListener('click', () => toggleStop(p.id, !p.adminStopped));
-      const kickBtn = el('button', { className: 'btn-danger' }, 'Wyrzuć');
-      kickBtn.addEventListener('click', () => kickPlayer(p.id, p.login));
-      actRow.append(stopBtn, kickBtn);
-      actTd.appendChild(actRow);
-      tr.appendChild(actTd);
-      tbody.appendChild(tr);
-    }
-    table.appendChild(tbody);
-    box.appendChild(table);
-
-    if (r.chatLog && r.chatLog.length > 0) {
-      const chatDiv = el('div', { className: 'chat-log' });
-      for (const c of r.chatLog.slice(-30)) {
-        const line = el('div', { className: 'chat-line' });
-        const t = c.time ? c.time.slice(11, 19) : '';
-        if (t) line.appendChild(el('span', { className: 'chat-time' }, `[${t}]`));
-        const prefix = c.role === 'dispatcher' ? '[Dyżurny] ' : '';
-        line.appendChild(document.createTextNode(`${prefix}${c.login}: ${c.text}`));
-        chatDiv.appendChild(line);
-      }
-      box.appendChild(chatDiv);
-    }
-
-    container.appendChild(box);
-  }
+  container.replaceChildren(...rooms.map(roomBox));
 }
 
 async function toggleRoomMap(scenery) {
@@ -177,7 +194,7 @@ async function toggleRoomMap(scenery) {
         lastX: 0,
         lastY: 0,
       };
-      if (data.players && data.players[0]?.pos) {
+      if (data.players?.[0]?.pos) {
         roomMaps[scenery].camX = data.players[0].pos[0];
         roomMaps[scenery].camZ = data.players[0].pos[2];
       }
@@ -195,7 +212,7 @@ function setupMapCanvas(canvas, scenery) {
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
-    ctx.strokeStyle = '#334155';
+    ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (const s of st.segments) {
@@ -258,51 +275,26 @@ async function loadStatus() {
   }
 }
 
+function accountRow(a) {
+  return row(
+    a.login,
+    mono(a.email),
+    roleBadge(a.role),
+    el('span', { className: a.muted ? 'badge-muted' : 'badge-ok' }, a.muted ? 'Mute' : 'Aktywny'),
+    actions(
+      button('btn-secondary', 'Edytuj', () => openEditModal(a)),
+      button('btn-danger', 'Usuń', () => deleteAccount(a.id, a.login))
+    )
+  );
+}
+
 function renderAccounts(accounts) {
-  cachedAccounts = accounts;
   const container = document.getElementById('accountsContainer');
-  container.replaceChildren();
   if (!accounts || accounts.length === 0) {
-    container.appendChild(el('p', { className: 'muted' }, 'Brak zarejestrowanych kont.'));
+    container.replaceChildren(el('p', { className: 'muted' }, 'Brak zarejestrowanych kont.'));
     return;
   }
-
-  const table = el('table');
-  const thead = el('thead');
-  const hrow = el('tr');
-  for (const h of ['Login', 'E-mail', 'Ranga', 'Status', 'Akcje']) {
-    hrow.appendChild(el('th', {}, h));
-  }
-  thead.appendChild(hrow);
-  table.appendChild(thead);
-
-  const tbody = el('tbody');
-  for (const a of accounts) {
-    const tr = el('tr');
-    tr.appendChild(el('td', {}, a.login));
-    tr.appendChild(el('td', { className: 'mono' }, a.email));
-    const roleTd = el('td');
-    roleTd.appendChild(
-      el('span', { className: a.role === 'dispatcher' ? 'badge-disp' : 'badge-ok' }, a.role === 'dispatcher' ? 'Dyżurny' : 'Maszynista')
-    );
-    tr.appendChild(roleTd);
-    const muteTd = el('td');
-    muteTd.appendChild(el('span', { className: a.muted ? 'badge-muted' : 'badge-ok' }, a.muted ? 'Mute' : 'Aktywny'));
-    tr.appendChild(muteTd);
-
-    const actTd = el('td');
-    const actRow = el('div', { className: 'actions-row' });
-    const editBtn = el('button', { className: 'btn-secondary' }, 'Edytuj');
-    editBtn.addEventListener('click', () => openEditModal(a));
-    const delBtn = el('button', { className: 'btn-danger' }, 'Usuń');
-    delBtn.addEventListener('click', () => deleteAccount(a.id, a.login));
-    actRow.append(editBtn, delBtn);
-    actTd.appendChild(actRow);
-    tr.appendChild(actTd);
-    tbody.appendChild(tr);
-  }
-  table.appendChild(tbody);
-  container.appendChild(table);
+  container.replaceChildren(table(['Login', 'E-mail', 'Ranga', 'Status', 'Akcje'], accounts, accountRow));
 }
 
 async function loadAccounts() {
@@ -311,37 +303,20 @@ async function loadAccounts() {
   if (data.ok) renderAccounts(data.accounts);
 }
 
+function adminRow({ id, login, createdAt }) {
+  const isOther = currentAdmin && id !== currentAdmin.id;
+  return row(
+    login,
+    mono((createdAt || '').slice(0, 19).replace('T', ' ')),
+    isOther ? button('btn-danger', 'Usuń', () => deleteAdmin(id, login)) : el('span', { className: 'muted' }, 'Aktywny')
+  );
+}
+
 async function loadAdmins() {
   const res = await apiFetch('/api/admins');
   const data = await res.json();
   if (!data.ok) return;
-  const container = document.getElementById('adminsContainer');
-  container.replaceChildren();
-  const table = el('table');
-  const thead = el('thead');
-  const hrow = el('tr');
-  for (const h of ['Login', 'Utworzono', 'Akcje']) hrow.appendChild(el('th', {}, h));
-  thead.appendChild(hrow);
-  table.appendChild(thead);
-
-  const tbody = el('tbody');
-  for (const adm of data.admins) {
-    const tr = el('tr');
-    tr.appendChild(el('td', {}, adm.login));
-    tr.appendChild(el('td', { className: 'mono' }, (adm.createdAt || '').slice(0, 19).replace('T', ' ')));
-    const actTd = el('td');
-    if (currentAdmin && adm.id !== currentAdmin.id) {
-      const delBtn = el('button', { className: 'btn-danger' }, 'Usuń');
-      delBtn.addEventListener('click', () => deleteAdmin(adm.id, adm.login));
-      actTd.appendChild(delBtn);
-    } else {
-      actTd.appendChild(el('span', { className: 'muted' }, 'Aktywny'));
-    }
-    tr.appendChild(actTd);
-    tbody.appendChild(tr);
-  }
-  table.appendChild(tbody);
-  container.appendChild(table);
+  document.getElementById('adminsContainer').replaceChildren(table(['Login', 'Utworzono', 'Akcje'], data.admins, adminRow));
 }
 
 async function toggleStop(id, active) {

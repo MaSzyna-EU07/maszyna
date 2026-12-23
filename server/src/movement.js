@@ -27,15 +27,13 @@ function isOneTrain(vehicles, lengths) {
 // Whether the states of one player's train could be true: it is one train, and it moves no faster than it says.
 // The server doesn't know the tracks, so a train that drives off them at a likely speed passes.
 export class MovementGuard {
-  constructor() {
-    this.lengths = new Map(); // of the vehicles the server gave to the player, by name
-    this.places = new Map(); // where they were last: name -> positions, as names may repeat
-    this.speed = 0; // m/s
-    this.reach = MOVEMENT.slack; // how far the train may have gone since
-    this.checkedAt = 0;
-    this.refusedSince = null;
-    this.jumps = new FixedWindow(MOVEMENT.jumps);
-  }
+  lengths = new Map(); // of the vehicles the server gave to the player, by name
+  places = new Map(); // where they were last: name -> positions, as names may repeat
+  speed = 0; // m/s
+  reach = MOVEMENT.slack; // how far the train may have gone since
+  checkedAt = 0;
+  refusedSince = null;
+  jumps = new FixedWindow(MOVEMENT.jumps);
 
   // A vehicle new in the consist may be anywhere (the player took another train); one that stays has to go on from its place.
   setConsist(vehicles) {
@@ -73,12 +71,19 @@ export class MovementGuard {
     return 'ok';
   }
 
+  // What a silence of the network held back comes at once, beginning with the speed from before it: the train may have sped up
+  // since. For the time between two states of a working network that adds nothing.
   extendReach(speed, now) {
-    const allowed = Math.min(speed * MOVEMENT.speedFactor + MOVEMENT.extraSpeed, MAX_SPEED_KMH / 3.6);
-    const elapsedMs = Math.min(now - this.checkedAt, MOVEMENT.lagMs);
-    const furthest = MOVEMENT.slack + (allowed * MOVEMENT.lagMs) / 1000;
-    this.reach = Math.min(furthest, this.reach + (allowed * elapsedMs) / 1000);
+    const furthest = MovementGuard.wayIn(MOVEMENT.lagMs / 1000, speed);
+    const elapsed = Math.min(now - this.checkedAt, MOVEMENT.lagMs) / 1000;
+    this.reach = Math.min(MOVEMENT.slack + furthest, this.reach + MovementGuard.wayIn(elapsed, speed));
     this.checkedAt = now;
+  }
+
+  static wayIn(seconds, speed) {
+    const fastest = MAX_SPEED_KMH / 3.6;
+    const steady = Math.min(speed * MOVEMENT.speedFactor + MOVEMENT.extraSpeed, fastest);
+    return Math.min(steady * seconds + (MOVEMENT.acceleration * seconds ** 2) / 2, fastest * seconds);
   }
 
   furthestMove(vehicles) {

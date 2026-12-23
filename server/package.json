@@ -6,11 +6,11 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "start": "node src/index.js",
-    "test": "node --test test/server.test.js test/limits.test.js test/security.test.js test/panel.test.js"
+    "start": "node --env-file-if-exists=server.env src/index.js",
+    "test": "node --test --test-force-exit test/server.test.js test/limits.test.js test/security.test.js test/panel.test.js test/sessions.test.js"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.9"
   },
   "dependencies": {
     "ws": "^8.23.4"

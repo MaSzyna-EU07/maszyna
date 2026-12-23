@@ -162,11 +162,13 @@ test('accounts: two made at once, a half-wrong change and a password changed dur
   await assert.rejects(store.update(id, { email: 'new@example.com', login: 'SYSTEM' }), UserError);
   assert.equal(store.findById(id).email, email, 'nothing changed');
 
-  const [, oldPassword] = await Promise.all([
-    store.update(id, { password: 'nowe-haslo' }),
-    delay(0).then(() => store.verify('Jan', 'dobre-haslo')),
-  ]);
-  assert.equal(oldPassword, null);
+  const { passwordHash: old } = store.findById(id);
+  await store.update(id, { password: 'nowe-haslo' });
+  const { passwordHash: changed } = store.findById(id);
+  store.findById(id).passwordHash = old;
+  const oldPassword = store.verify('Jan', 'dobre-haslo');
+  store.findById(id).passwordHash = changed; // while the old one is being checked
+  assert.equal(await oldPassword, null);
   assert.equal((await store.verify('Jan', 'nowe-haslo')).id, id);
 });
 
@@ -317,7 +319,8 @@ test('connections that say nothing, or say it slowly, are ended', async () => {
     assert.notEqual(result, 'open')
   );
   clearInterval(trickle);
-  assert.equal(await silent.closed, 4001);
+  assert.equal(await silent.closed, 4008, 'the game tries again');
+  assert.deepEqual(silent.inbox, []);
   await stopServer(srv);
 });
 

@@ -96,7 +96,7 @@ test('RoomManager prevents prototype pollution, enforces vehicle ownership, and 
   assert.equal(c2.accepted.length, 0);
   assert.deepEqual(c2.rejected, ['EU07-1']);
 
-  rooms.kickPlayer('p1', 'test');
+  rooms.kickPlayer('p1', 'kicked_by_admin');
   assert.equal(disp.kicked, true);
   assert.ok(sent.some((e) => e.id === 'p2' && e.msg.type === 'dispatcher_presence' && e.msg.count === 0));
 });
@@ -194,9 +194,9 @@ test('wsServer real socket: login, duplicate auth rejection, consist_rejected, a
   assert.equal(rejectedMsg.type, 'consist_rejected');
   assert.deepEqual(rejectedMsg.vehicles, ['EU07-1']);
 
-  rooms.kickPlayer(bobOk.playerId, 'Test kick');
+  rooms.kickPlayer(bobOk.playerId, 'kicked_by_admin', 'Test kick');
   const kickedMsg = await wsBob.nextMsg('kicked');
-  assert.equal(kickedMsg.type, 'kicked');
+  assert.deepEqual(kickedMsg, { type: 'kicked', code: 'kicked_by_admin', reason: 'Test kick' });
 
   wsAlice.terminate();
   wsBob.terminate();

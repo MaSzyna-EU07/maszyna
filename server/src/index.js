@@ -21,7 +21,18 @@ const ADMIN_PORT = Number(process.env.ADMIN_PORT || 5000);
 const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 
-const tlsOptions = tlsFromEnvironment(process.env, [WS_HOST, ADMIN_HOST]);
+// What the owner has to set right is said in one line, without the place in the code.
+function stop(err) {
+  console.error(logSafe(err.message, 2000));
+  process.exit(1);
+}
+
+let tlsOptions = null;
+try {
+  tlsOptions = tlsFromEnvironment(process.env, [WS_HOST, ADMIN_HOST]);
+} catch (err) {
+  stop(err);
+}
 if (process.getuid?.() === 0) {
   console.warn('[srv] Running as root. Use an account of its own without other rights.');
 }
@@ -29,7 +40,7 @@ if (process.getuid?.() === 0) {
 const startedAt = Date.now();
 const accounts = new AccountStore();
 const admins = new AdminStore();
-await admins.ensureInitialAdmin();
+await admins.ensureInitialAdmin().catch(stop);
 const rooms = new RoomManager();
 
 const wss = createWsServer({
@@ -39,6 +50,7 @@ const wss = createWsServer({
   trustProxy: TRUST_PROXY,
   accounts,
   rooms,
+  playerCollisions: process.env.PLAYER_COLLISIONS === '1',
 });
 
 const adminServer = createAdminServer({

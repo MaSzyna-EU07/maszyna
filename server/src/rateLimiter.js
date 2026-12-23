@@ -17,11 +17,12 @@ export function monotonicNow() {
 
 // At most `limit` in each window of time.
 export class FixedWindow {
+  used = 0;
+
   constructor({ limit, windowMs }) {
     this.limit = limit;
     this.windowMs = windowMs;
     this.startedAt = monotonicNow();
-    this.used = 0;
   }
 
   take(cost = 1, now = monotonicNow()) {
@@ -43,11 +44,34 @@ export class FixedWindow {
   }
 }
 
+// So many at once, then so many a second. Unlike a window it never makes anybody wait longer than one takes to come back.
+export class TokenBucket {
+  constructor({ burst, perSecond }) {
+    this.burst = burst;
+    this.perSecond = perSecond;
+    this.left = burst;
+    this.at = monotonicNow();
+  }
+
+  msUntil(cost = 1, now = monotonicNow()) {
+    this.left = Math.min(this.burst, this.left + ((now - this.at) / 1000) * this.perSecond);
+    this.at = now;
+    return this.left >= cost ? 0 : Math.ceil(((cost - this.left) / this.perSecond) * 1000);
+  }
+
+  take(cost = 1, now = monotonicNow()) {
+    if (this.msUntil(cost, now) > 0) return false;
+    this.left -= cost;
+    return true;
+  }
+}
+
 // A window for each key. The number of keys is bounded: the oldest go first.
 export class RateLimiter {
+  windows = new Map();
+
   constructor(rule) {
     this.rule = rule;
-    this.windows = new Map();
   }
 
   take(key, cost = 1) {
@@ -87,11 +111,12 @@ export class RateLimiter {
 // Failures lock the account for the address they came from. Many of them from everywhere lock it for the addresses it hasn't
 // logged in from, so that guessing from many addresses ends, while the owner still gets in from the usual one.
 export class LoginGuard {
+  knownAddresses = new Map();
+
   constructor(limits) {
     this.byAddress = new RateLimiter(limits.attemptsPerAddress);
     this.byPair = new RateLimiter(limits.failsPerAccountAndAddress);
     this.byAccount = new RateLimiter(limits.failsPerAccount);
-    this.knownAddresses = new Map();
   }
 
   // null when the attempt may go on, else what is locked: 'address' or 'account'
@@ -109,12 +134,14 @@ export class LoginGuard {
   // the password wasn't checked after all
   cancelled(login, address) {
     const account = String(login).trim().toLowerCase();
+    this.byAddress.giveBack(address);
     this.byPair.giveBack(`${account}\n${address}`);
     this.byAccount.giveBack(account);
   }
 
   succeeded(login, address) {
     const account = String(login).trim().toLowerCase();
+    this.byAddress.giveBack(address);
     this.byPair.clear(`${account}\n${address}`);
     this.byAccount.giveBack(account);
     // only accounts that exist get here, so the map is as long as the list of the accounts at most

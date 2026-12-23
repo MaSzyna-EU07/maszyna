@@ -89,9 +89,7 @@ function readCookie(req, name) {
 
 // The sessions of the panel. They are kept under a hash of their token, so that finding one doesn't compare the token itself.
 class PanelSessions {
-  constructor() {
-    this.byHash = new Map();
-  }
+  byHash = new Map();
 
   static hash(token) {
     return crypto.createHash('sha256').update(token).digest('hex');
@@ -151,15 +149,16 @@ function applyAccountChange(rooms, session, updated) {
   });
 }
 
-function kickAccountSessions(rooms, accountId, reason) {
+function kickAccountSessions(rooms, accountId, code) {
   for (const s of rooms.findByAccountId(accountId)) {
-    rooms.kickPlayer(s.id, reason);
+    rooms.kickPlayer(s.id, code);
   }
 }
 
 // The requests that need a logged-in administrator: method, path (with at most one id) and what they do.
 // Each returns the fields of the answer; `status` is its HTTP status when it isn't 200.
 function sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panelSessions, logins }) {
+  const startedAtMs = monotonicNow(); // the clock of the machine may be set while the server runs
   return [
     ['GET', /^\/api\/admin\/me$/, ({ session }) => ({ admin: { id: session.adminId, login: session.login } })],
     [
@@ -196,7 +195,7 @@ function sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panel
         wsPort,
         adminPort: port,
         startedAt: new Date(startedAt).toISOString(),
-        uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+        uptimeSeconds: Math.floor((monotonicNow() - startedAtMs) / 1000),
         accountCount: accounts.list().length,
         ...rooms.getStatus(),
       }),
@@ -218,7 +217,7 @@ function sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panel
         if (!updated) throw new UserError('Nie znaleziono konta.', 404);
         // a changed password ends the player's sessions, as it does the administrator's
         if (password !== undefined && String(password).length > 0) {
-          kickAccountSessions(rooms, id, 'Hasło konta zostało zmienione przez administratora.');
+          kickAccountSessions(rooms, id, 'password_changed');
         }
         for (const s of rooms.findByAccountId(id)) applyAccountChange(rooms, s, updated);
         return { account: updated };
@@ -230,7 +229,7 @@ function sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panel
       ({ id }) => {
         const deleted = accounts.delete(id);
         if (!deleted) throw new UserError('Nie znaleziono konta.', 404);
-        kickAccountSessions(rooms, id, 'Konto zostało usunięte przez administratora.');
+        kickAccountSessions(rooms, id, 'account_deleted');
         return { deleted: { id: deleted.id, login: deleted.login } };
       },
     ],
@@ -252,8 +251,8 @@ function sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panel
       'POST',
       /^\/api\/players\/([^/]+)\/kick$/,
       ({ id, body }) => {
-        const reason = cleanText(body.reason, 200).trim() || 'Wyrzucony przez administratora.';
-        if (!rooms.kickPlayer(id, reason)) throw new UserError('Gracz nie jest połączony.', 404);
+        const reason = cleanText(body.reason, 200).trim() || undefined;
+        if (!rooms.kickPlayer(id, 'kicked_by_admin', reason)) throw new UserError('Gracz nie jest połączony.', 404);
         return {};
       },
     ],

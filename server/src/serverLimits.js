@@ -10,7 +10,7 @@ http://mozilla.org/MPL/2.0/.
 import {
   ALL_BYTES,
   ALL_MESSAGES,
-  CONSISTS_PER_MINUTE,
+  CONSISTS,
   LOGIN_LIMITS,
   MAX_UNAUTH_CONNECTIONS,
   MAX_UNAUTH_CONNECTIONS_PER_ADDRESS,
@@ -18,31 +18,27 @@ import {
   NEW_VEHICLES,
   TYPE_RATE_LIMITS,
 } from './limits.js';
-import { FixedWindow, LoginGuard, monotonicNow, RateLimiter } from './rateLimiter.js';
+import { LoginGuard, monotonicNow, RateLimiter, TokenBucket } from './rateLimiter.js';
 
 const MAX_KINDS_REMEMBERED = 4096;
 
 // The messages of one connection: all of them, and those of each type with a budget.
 export class MessageBudget {
-  constructor() {
-    this.messages = new FixedWindow(ALL_MESSAGES);
-    this.bytes = new FixedWindow(ALL_BYTES);
-    this.byType = new Map();
-    for (const [type, limit] of TYPE_RATE_LIMITS) {
-      this.byType.set(type, new FixedWindow({ limit, windowMs: 1000 }));
-    }
-    this.consistsPerMinute = new FixedWindow({ limit: CONSISTS_PER_MINUTE, windowMs: 60 * 1000 });
-    this.answers = new RateLimiter({ limit: 1, windowMs: 1000 });
-  }
+  messages = new TokenBucket(ALL_MESSAGES);
+  bytes = new TokenBucket(ALL_BYTES);
+  byType = new Map([...TYPE_RATE_LIMITS].map(([type, rule]) => [type, new TokenBucket(rule)]));
+  consists = new TokenBucket(CONSISTS);
+  answers = new RateLimiter({ limit: 1, windowMs: 1000 });
 
   countMessage(bytes) {
     return this.messages.take() && this.bytes.take(bytes);
   }
 
   take(type) {
-    const window = this.byType.get(type);
-    if (window && !window.take()) return false;
-    return type !== 'consist' || this.consistsPerMinute.take();
+    if (type === 'consist') {
+      return this.msUntilNextConsist() === 0 && this.byType.get(type).take() && this.consists.take();
+    }
+    return this.byType.get(type)?.take() ?? true;
   }
 
   // true the first time in a second that a type is refused: the sender is told once, not for every message
@@ -51,20 +47,18 @@ export class MessageBudget {
   }
 
   msUntilNextConsist() {
-    const full = [this.byType.get('consist'), this.consistsPerMinute].filter((window) => window.isFull());
-    return Math.max(1, ...full.map((window) => Math.ceil(window.msLeft())));
+    return Math.max(this.byType.get('consist').msUntil(), this.consists.msUntil());
   }
 }
 
 // The other players' games load every vehicle of a kind they haven't got yet and keep it until the scenario ends. An account
 // may show only so many new ones in a time; those it showed before cost nothing.
 class VehicleLoads {
-  constructor() {
-    this.byAccount = new Map();
-  }
+  byAccount = new Map();
 
+  // 0 when the consist may be shown now, else in how many ms
   take(accountId, vehicles) {
-    const account = this.byAccount.get(accountId) ?? { shown: new Map(), budget: new FixedWindow(NEW_VEHICLES) };
+    const account = this.byAccount.get(accountId) ?? { shown: new Map(), budget: new TokenBucket(NEW_VEHICLES) };
     this.byAccount.set(accountId, account);
 
     const counts = new Map();
@@ -76,25 +70,23 @@ class VehicleLoads {
     for (const [kind, count] of counts) {
       added += Math.max(0, count - (account.shown.get(kind) ?? 0));
     }
-    if (!account.budget.take(added)) return false;
+    if (!account.budget.take(added)) return account.budget.msUntil(added);
 
     if (account.shown.size > MAX_KINDS_REMEMBERED) account.shown.clear();
     for (const [kind, count] of counts) {
       account.shown.set(kind, Math.max(count, account.shown.get(kind) ?? 0));
     }
-    return true;
+    return 0;
   }
 }
 
 // What the connections of one server share.
 export class ServerLimits {
-  constructor() {
-    this.logins = new LoginGuard(LOGIN_LIMITS);
-    this.vehicleLoads = new VehicleLoads();
-    this.blockedUntil = new Map();
-    this.unauthTotal = 0;
-    this.unauthByAddress = new Map();
-  }
+  logins = new LoginGuard(LOGIN_LIMITS);
+  vehicleLoads = new VehicleLoads();
+  blockedUntil = new Map();
+  unauthTotal = 0;
+  unauthByAddress = new Map();
 
   tryAddUnauthenticated(address) {
     const forAddress = this.unauthByAddress.get(address) ?? 0;

@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import { checkLogin, checkPassword, UserError } from './credentials.js';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './cryptoUtil.js';
 import { DATA_DIR, loadJsonList, saveJsonList } from './jsonStore.js';
-import { MIN_ADMIN_PASSWORD } from './limits.js';
+import { MAX_PASSWORD, MIN_ADMIN_PASSWORD } from './limits.js';
 
 export class AdminStore {
   constructor(dataDir = DATA_DIR) {
@@ -29,10 +29,20 @@ export class AdminStore {
     if (this.admins.size > 0) return;
     if (!env.ADMIN_PASS) {
       throw new Error(
-        `[admins] No admin accounts exist. Set ADMIN_PASS (min ${MIN_ADMIN_PASSWORD} chars) in environment before starting.`
+        `[admins] No admin accounts exist. Set ADMIN_PASS (at least ${MIN_ADMIN_PASSWORD} characters) in server.env or in the environment.`
       );
     }
-    const { login } = await this.create({ login: env.ADMIN_LOGIN || 'admin', password: env.ADMIN_PASS });
+    let login = env.ADMIN_LOGIN || 'admin';
+    try {
+      ({ login } = await this.create({ login, password: env.ADMIN_PASS }));
+    } catch (err) {
+      if (!(err instanceof UserError)) throw err;
+      // its text is in Polish, for the panel
+      throw new Error(
+        `[admins] The first administrator can't be made: ADMIN_PASS needs ${MIN_ADMIN_PASSWORD} to ${MAX_PASSWORD} characters, five different ones, without the login in it; ADMIN_LOGIN 2 to 64 Latin letters, digits, spaces and . _ -`,
+        { cause: err }
+      );
+    }
     console.log(`[admin] Initialized admin account "${login}" from ADMIN_PASS.`);
   }
 

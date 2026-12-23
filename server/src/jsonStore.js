@@ -25,7 +25,7 @@ export function loadJsonList(file) {
     throw new Error(`[data] Damaged ${name} (${err.message}). Refusing to overwrite.`);
   }
   if (!Array.isArray(parsed)) {
-    throw new Error(`[data] Invalid ${name} format (expected array). Refusing to overwrite.`);
+    throw new TypeError(`[data] Invalid ${name} format (expected array). Refusing to overwrite.`);
   }
   // a file from before, or copied in, may be readable by others (nothing to do on Windows: the folder's rights count there)
   fs.chmodSync(file, 0o600);
