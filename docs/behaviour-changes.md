@@ -159,7 +159,7 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
-- **The AI brakes a road vehicle whose engine has stalled** (fix/ai-road-tractor-braking). The AI worked the brakes only with
+- **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
   the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead. Rail
   vehicles, human drivers and vehicles standing are left as they were. Notices: road traffic with tractors and other
   vehicles whose engine stalls on the way. Needs: nothing.
