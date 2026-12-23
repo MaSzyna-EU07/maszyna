@@ -121,7 +121,7 @@ void vulkan14_renderer::destroy_ao()
 // which needs a perspective projection with the far plane at infinity (the distance of a surface worked out from its depth)
 bool vulkan14_renderer::ao_lighting_wanted(viewport_config const &Viewport) const
 {
-	if ((Global.gfx_postfx_ao != 2) || (false == Global.gfx_postfx_ao_lighting) || (false == Viewport.main) || Global.bWireFrame || Global.gfx_skippipeline)
+	if ((Global.gfx_postfx_ao != 2) || (false == Global.gfx_postfx_ao_lighting) || (false == screenEffectsView(Viewport)) || Global.bWireFrame || Global.gfx_skippipeline)
 	{
 		return false;
 	}

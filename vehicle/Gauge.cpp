@@ -575,12 +575,12 @@ void TGauge::AssignState( bool const *State ) {
     m_stateinput = State;
 }
 
-float TGauge::GetScaledValue() const {
+float TGauge::ScaledValue( float const Value ) const {
 
     if( false == m_scaletable.empty() ) {
-        return gauge_scale::interpolate( m_scaletable, m_value );
+        return gauge_scale::interpolate( m_scaletable, Value );
     }
-    return false == m_interpolatescale ? m_value * m_scale + m_offset : m_value * std::lerp(m_scale, m_endscale, std::clamp(m_value / m_endvalue, 0.f, 1.f)) + m_offset;
+    return false == m_interpolatescale ? Value * m_scale + m_offset : Value * std::lerp(m_scale, m_endscale, std::clamp(Value / m_endvalue, 0.f, 1.f)) + m_offset;
 }
 
 void
@@ -590,15 +590,15 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
 
     switch (m_animation) {
         case TGaugeAnimation::gt_Rotate: {
-            Submodel->SetRotate( float3( 0, 1, 0 ), static_cast<float>(GetScaledValue() * 360.0) );
+            Submodel->SetRotate( float3( 0, 1, 0 ), static_cast<float>(ScaledValue( m_value ) * 360.0) );
             break;
         }
         case TGaugeAnimation::gt_Move: {
-            Submodel->SetTranslate( float3( 0, 0, GetScaledValue() ) );
+            Submodel->SetTranslate( float3( 0, 0, ScaledValue( m_value ) ) );
             break;
         }
         case TGaugeAnimation::gt_Wiper: {
-            auto const scaledvalue { GetScaledValue() };
+            auto const scaledvalue { ScaledValue( m_value ) };
             Submodel->SetRotate( float3( 0, 1, 0 ), static_cast<float>(scaledvalue * 360.0) );
             if( auto *sm = Submodel->ChildGet(); sm ) {
                 sm->SetRotate( float3( 0, 1, 0 ), static_cast<float>(scaledvalue * 360.0) );
@@ -612,7 +612,7 @@ TGauge::UpdateAnimation( TSubModel *Submodel ) const {
             // Ra 2014-07: licznik cyfrowy
             auto *sm = Submodel->ChildGet();
 /*  			std::string n = FormatFloat( "0000000000", floor( fValue ) );  na razie tak trochę bez sensu
-*/	    		std::string n( std::format( "000000000{}", static_cast<int>( std::floor( GetScaledValue() ) ) ) );
+*/	    		std::string n( std::format( "000000000{}", static_cast<int>( std::floor( ScaledValue( m_value ) ) ) ) );
             if( n.length() > 10 ) { n.erase( 0, n.length() - 10 ); } // also dumb but should work for now
             while( sm != nullptr ) { // pętla po submodelach potomnych i obracanie ich o kąt zależy od cyfry w (fValue)
                 if( sm->pName.size()
