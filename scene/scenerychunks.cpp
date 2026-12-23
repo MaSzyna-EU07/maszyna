@@ -258,6 +258,20 @@ glm::dvec3 stream_start( std::optional<glm::dvec3> const &Vehicle, glm::dvec3 co
     return Placement != nullptr ? Placement->locate( start ) : start;
 }
 
+bool tile_request::Want() {
+
+    loaded = true;
+    if( asked ) { return false; }
+    asked = true;
+    return true;
+}
+
+bool tile_request::Read() {
+
+    asked = false;
+    return loaded;
+}
+
 tile_ask ask_tiles( std::span<glm::dvec3 const> const Middles, std::vector<bool> const &Loaded, std::span<double const> const Sides, glm::dvec3 const &Camera, glm::dvec3 const &Ahead, double const Reach, double const Margin ) {
 
     tile_ask result;

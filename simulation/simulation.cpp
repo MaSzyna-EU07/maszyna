@@ -35,6 +35,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/particles.h"
 #include "scene/scene.h"
 #include "scene/scenelayers.h"
+#include "simulation/scenerychunks.h"
 #include "vehicle/Train.h"
 #include "application/application.h"
 #include "rendering/renderer.h"
@@ -777,6 +778,8 @@ void state_manager::delete_model(TAnimModel *model) const {
 	scene::Layers.count(model->layer(), scene::layer_item::model, -1);
 	scene::Layers.forget(model);
 	Region->erase(model);
+	// a named instance of a tile of the surroundings: the tile lets go of it, which the table deletes now
+	ForgetStreamed(model);
 	Instances.purge(model);
 }
 

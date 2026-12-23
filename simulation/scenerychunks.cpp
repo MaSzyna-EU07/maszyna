@@ -181,8 +181,7 @@ struct stream_tile {
     // the named instances of the logic made with it (world_load::Streamed()), in simulation::Instances while they're made
     std::vector<TAnimModel *> named;
     std::size_t shapes { 0 }; // the shapes and lines its statements put into the region, which go with it (basic_region::OwnShapes())
-    bool asked { false }; // its file is being read
-    bool loaded { false }; // made, being made, or read to be made: what the camera asked for
+    scene::tile_request request; // whether the camera wants it, and whether its file is being read
     // a region of the logic, made with the scenery but for its statements that only show (world_load::Part::shows), which are made here.
     // its file is read again as the camera comes, as a tile's is: its statements read stay in memory only while it's made
     bool logic { false };
@@ -461,9 +460,8 @@ void make_tiles( surroundings_stream &Stream, std::optional<std::chrono::steady_
 void accept_read( surroundings_stream &Stream, std::size_t const Index, std::unique_ptr<world_load::ReadRegion> Region ) {
 
     auto &tile { Stream.tiles[ Index ] };
-    tile.asked = false;
     ++Stream.reads;
-    if( false == tile.loaded ) { return; }
+    if( false == tile.request.Read() ) { return; }
     if( false == Region->failure.empty() ) {
         // it stays asked for, with nothing made of it, so that it isn't read again and again
         ErrorLog( std::format( R"(Bad scenario: the tile of the surroundings "{}/{}" can't be read: {})", tile.package, tile.file, Region->failure ) );
@@ -471,12 +469,6 @@ void accept_read( surroundings_stream &Stream, std::size_t const Index, std::uni
     }
     tile.region = std::move( Region );
     Stream.making.push_back( Index );
-}
-
-// whether a part of the instance is on the move: the animations keep its address till it stops
-bool moving( TAnimModel const &Instance ) {
-
-    return std::ranges::any_of( Instance.Animations(), []( auto const &Part ) { return Part->InMovement(); } );
 }
 
 // the named instances of the logic of the tile: their state kept by their names, out of the scene and of the table of the instances
@@ -498,15 +490,19 @@ void drop_named( chunk_state &Chunks, stream_tile &Tile ) {
     Tile.named.clear();
 }
 
-// takes the instances of the tile out of the scene, they're deleted some frames later, and lets go of what was read of it. a tile with a
-// named instance whose part is on the move stays till it stops
+// takes the instances of the tile out of the scene, they're deleted some frames later, and lets go of what was read of it. the parts of its
+// named instances on the move are brought to their ends (SettleParts()); a tile with one whose event waits for the end stays till it stops
 void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
 
     auto &stream { Chunks.stream };
     auto &tile { stream.tiles[ Index ] };
-    if( std::ranges::any_of( tile.named, []( TAnimModel const *Instance ) { return moving( *Instance ); } ) ) { return; }
+    auto waits { false };
+    for( auto *instance : tile.named ) {
+        waits = SettleParts( *instance ) || waits;
+    }
+    if( waits ) { return; }
     drop_named( Chunks, tile );
-    tile.loaded = false;
+    tile.request.loaded = false;
     stream.loaded[ Index ] = false;
     tile.region.reset();
     tile.run = 0;
@@ -531,10 +527,10 @@ void drop_stream_tile( chunk_state &Chunks, std::size_t const Index ) {
 void ask_tile( surroundings_stream &Stream, std::size_t const Index ) {
 
     auto &tile { Stream.tiles[ Index ] };
-    tile.loaded = true;
     Stream.loaded[ Index ] = true;
-    tile.asked = true;
-    Stream.reader.ask( Index, tile.package, tile.file );
+    if( tile.request.Want() ) {
+        Stream.reader.ask( Index, tile.package, tile.file );
+    }
 }
 
 // the ring around the camera at once: the tiles it wants read, on the threads of a pool and of the reader, and all of the tiles read made
@@ -545,18 +541,21 @@ void make_ring( chunk_state &Chunks, glm::dvec3 const &Camera ) {
     for( auto const index : ask.drop ) {
         drop_stream_tile( Chunks, index );
     }
+    // a tile whose file the reader reads already comes with the files asked before
+    std::vector<std::size_t> reads;
     for( auto const index : ask.load ) {
-        auto &tile { stream.tiles[ index ] };
-        tile.loaded = true;
         stream.loaded[ index ] = true;
+        if( stream.tiles[ index ].request.Want() ) {
+            reads.push_back( index );
+        }
     }
-    std::vector<std::unique_ptr<world_load::ReadRegion>> read( ask.load.size() );
+    std::vector<std::unique_ptr<world_load::ReadRegion>> read( reads.size() );
     worker_pool pool { std::chrono::microseconds { 0 } };
-    pool.run( ask.load.size(), worker_pool::capacity(), [ &stream, &ask, &read ]( std::size_t const Index ) {
-        auto const &tile { stream.tiles[ ask.load[ Index ] ] };
+    pool.run( reads.size(), worker_pool::capacity(), [ &stream, &reads, &read ]( std::size_t const Index ) {
+        auto const &tile { stream.tiles[ reads[ Index ] ] };
         read[ Index ] = world_load::ReadRegionFile( tile.package, tile.file ); } );
     for( std::size_t index = 0; index < read.size(); ++index ) {
-        accept_read( stream, ask.load[ index ], std::move( read[ index ] ) );
+        accept_read( stream, reads[ index ], std::move( read[ index ] ) );
     }
     // the files asked before, of the tiles the camera still wants
     stream.reader.finish();
@@ -729,7 +728,7 @@ void finish_surroundings( state_serializer &Serializer ) {
     stream.startreads = stream.reads;
     auto const logic { static_cast<std::size_t>( std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic; } ) ) };
     if( logic != 0 ) {
-        auto const made { std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic && Tile.loaded; } ) };
+        auto const made { std::ranges::count_if( stream.tiles, []( stream_tile const &Tile ) { return Tile.logic && Tile.request.loaded; } ) };
         WriteLog( std::format( "World tiles: what only shows of {} of the {} regions of the logic made before the first frame", made, logic ) );
     }
     WriteLog( std::format(
@@ -750,6 +749,17 @@ void update_chunks() {
     // the instances world.chunks took into its tiles before the first package of version 8 came
     if( chunks.store.chunks() != 0 ) {
         update_tiles( chunks, tiles_per_frame );
+    }
+}
+
+void ForgetStreamed( TAnimModel const *Instance ) {
+
+    auto &stream { state().stream };
+    for( auto &tile : stream.tiles ) {
+        if( std::erase( tile.named, Instance ) != 0 ) {
+            --stream.madecount;
+            return;
+        }
     }
 }
 
@@ -798,6 +808,7 @@ void clear_chunks() {
     stream.madecount = 0;
     stream.keptcount = 0;
     stream.keptstatements = 0;
+    stream.madeshapes = 0;
     stream.reads = 0;
     stream.startreads = 0;
     stream.logged = {};

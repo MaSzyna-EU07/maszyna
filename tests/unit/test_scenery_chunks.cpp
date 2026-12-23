@@ -156,6 +156,27 @@ TEST_CASE("the camera asks for the tiles of version 8 within its reach, the ones
 	CHECK(kept.drop == std::vector<std::size_t>{4});
 }
 
+TEST_CASE("a tile let go of and wanted again while its file is read is read once, and made once") {
+	scene::tile_request tile;
+	CHECK(tile.Want());
+	// the camera leaves it while its file is read, and comes back: the read under way brings it
+	tile.loaded = false;
+	CHECK_FALSE(tile.Want());
+	CHECK(tile.Read());
+	CHECK_FALSE(tile.asked);
+	// let go of later and wanted anew: read again
+	tile.loaded = false;
+	CHECK(tile.Want());
+}
+
+TEST_CASE("the file of a tile the camera left while it was read isn't made") {
+	scene::tile_request tile;
+	CHECK(tile.Want());
+	tile.loaded = false;
+	CHECK_FALSE(tile.Read());
+	CHECK(tile.Want());
+}
+
 TEST_CASE("a region of the logic of 8192 m is asked for by the nearest point of its square, as a tile is") {
 	// a tile of 1024 m and a region of 8192 m whose square begins 3000 m from the camera, then one that begins 6000 m from it
 	std::vector<glm::dvec3> const middles{{0.0, 0.0, 0.0}, {7096.0, 0.0, 0.0}, {10096.0, 0.0, 0.0}};

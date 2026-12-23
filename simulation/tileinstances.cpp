@@ -43,4 +43,18 @@ bool named_surroundings_instance( TAnimModel const &Instance ) {
     return false == Instance.name().empty() && plain_model( Instance ) && Instance.surroundings().has_value();
 }
 
+bool SettleParts( TAnimModel &Instance ) {
+
+    auto waits { false };
+    for( auto const &part : Instance.Animations() ) {
+        if( false == part->InMovement() ) { continue; }
+        if( part->Event() != nullptr ) {
+            waits = true;
+            continue;
+        }
+        part->Finish();
+    }
+    return waits;
+}
+
 } // namespace simulation

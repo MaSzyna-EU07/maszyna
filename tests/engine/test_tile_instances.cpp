@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "doctest.h"
+#include "engine.h"
 #include "fake_models.h"
 
 #include "model/AnimModel.h"
@@ -60,4 +61,25 @@ TEST_CASE("a model a record of a tile can't keep stays")
 	// no model
 	TAnimModel const empty{node};
 	CHECK_FALSE(simulation::tile_instance(empty));
+}
+
+TEST_CASE("a part on the move of a named model of a tile the camera leaves is put at its end, unless an event waits for the end")
+{
+	test::Model gate{"rogatka", {"arm", "leg"}};
+	TAnimModel node{ranged("rogatka1")};
+	node.pModel = &gate.model();
+	auto const arm{node.GetContainer("arm")};
+	auto const leg{node.GetContainer("leg")};
+	// the arm moves only while the model is drawn: nothing would ever bring it to its end behind the camera
+	arm->SetRotateAnim({90.f, 0.f, 0.f}, 10.0);
+	CHECK_FALSE(simulation::SettleParts(node));
+	CHECK(arm->RotateAngles().x == 90.f);
+	// the leg's event at its end moves it undrawn: the tile waits for it, and the arm is at its end still
+	leg->EventAssign(test::someEvent());
+	leg->SetRotateAnim({0.f, 45.f, 0.f}, 10.0);
+	CHECK(simulation::SettleParts(node));
+	CHECK(leg->RotateAngles().y == 0.f);
+	CHECK(arm->RotateAngles().x == 90.f);
+	TAnimModel::acAnimList.clear();
+	test::takeJournal();
 }

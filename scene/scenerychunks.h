@@ -126,6 +126,16 @@ struct tile_ask {
     std::vector<std::size_t> load; // tiles wanted and not loaded, the most urgent first
     std::vector<std::size_t> drop; // tiles loaded and beyond the margin
 };
+// what the camera asked of a tile of version 8. a tile let go of and wanted again while its file is read isn't asked for again: the read
+// under way brings it, and it's made once
+struct tile_request {
+    bool asked { false }; // its file is being read
+    bool loaded { false }; // made, being made, or read to be made: what the camera asked for
+    // the camera wants the tile. returns: whether its file is to be read now
+    bool Want();
+    // its file read. returns: whether it's to be made, the camera wanting it still
+    bool Read();
+};
 // the point of the plane of the scenery the streaming makes the ring of tiles around before the first frame: where the player's vehicle
 // stands, if there is one to take, else the first camera of the scenario (driver_mode::enter()). both are points of the world, which on a
 // scenery put onto a body go back onto its plane through its Placement (nullptr: the scenery stays on the plane)

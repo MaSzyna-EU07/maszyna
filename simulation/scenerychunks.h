@@ -44,6 +44,11 @@ bool named_surroundings_instance( TAnimModel const &Instance );
 // whether an instance made of a tile of the surroundings of version 8 is let go of with the tile: as surroundings_instance(), whatever its
 // name, which the package keeps only where nothing refers to it; it isn't put into the table of the instances
 bool tile_instance( TAnimModel const &Instance );
+// the parts on the move of a named instance of a tile the camera leaves. those with no event at the end of their move, which move only
+// while the instance is drawn (TAnimModel::RaAnimate()), are put at its end at once: nothing waits for it, and the state of the instance
+// is kept as the tile goes. returns: whether a part with an event at its end still moves; it moves on undrawn (TAnimModel::acAnimList),
+// and the tile waits for it
+bool SettleParts( TAnimModel &Instance );
 // takes the instance into a tile of the surroundings, while the scenery loads; Local: its point in the axes of the scenery, which on the
 // plane is its location. returns: true if it went into one, and then the caller deletes the instance; false if it stays as it is
 // (world.chunks off, the editor, a curved body the scenery wasn't put onto, a name, lights, smoke, a platform)
@@ -77,6 +82,8 @@ void update_chunks();
 // a new scenery is to be loaded: the instances made from the tiles of the old one, which the old region held, are deleted, and the
 // tiles go. called once the old region is gone
 void clear_chunks();
+// the instance, a named one of a tile maybe, is deleted (the editor, the network): the tile forgets it
+void ForgetStreamed( TAnimModel const *Instance );
 // a line for the memory report, empty without chunks
 std::string chunks_report();
 
