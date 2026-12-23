@@ -2011,6 +2011,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     record_templates() = {};
     world_source_prefab::Forget();
     world_source_prefab_records::ForgetRead();
+    world_load::ForgetTemplates();
     // and the statements of the types of records as records (version 7), checked by the game's own reading of them
     world_source_checks::Register();
     world_source_record::MakeRecords( Global.world_binary_standalone );
@@ -2186,12 +2187,29 @@ world_load::MakeText( Context &Load, std::string const &Text, Origin const &Wher
     Load.serializer.deserialize_text( Text, Load.scratchpad, std::string { Where.package }, { 1, std::string { Where.file }, std::string { Where.region }, Where.line } );
 }
 
+void
+world_load::TemplateGroup( bool const Open ) {
+
+    if( Open ) {
+        scene::Groups.create();
+    }
+    else {
+        scene::Groups.close();
+    }
+}
+
 namespace simulation {
 
 bool
 state_serializer::make_packages( deserializer_state &State ) {
 
     auto const until { std::chrono::steady_clock::now() + std::chrono::milliseconds { 200 } };
+    // the instances made take the model and the skin of the first of theirs, as deserialize_models() does, while this runs
+    struct twins_scope {
+        std::unordered_map<std::string, TAnimModel const *> *&twins;
+        ~twins_scope() { twins = nullptr; }
+    } const twinsscope { m_modeltwins };
+    m_modeltwins = &State.modeltwins;
     while( false == State.recordpackages.empty() ) {
         State.recordsloaded = true;
         scene::node_data const node;
@@ -2201,6 +2219,7 @@ state_serializer::make_packages( deserializer_state &State ) {
         }
         State.recordpackages.erase( State.recordpackages.begin() );
     }
+    State.modeltwins.clear();
     return true;
 }
 
@@ -3965,7 +3984,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
             // model import can potentially fail
             if( instance == nullptr ) { return; }
 
-            insert_model( instance, local, Input, inputline, { sourcebegin, Input.TokenEnd() } );
+            insert_model( instance, local, [ &Input, inputline ]() { return Input.Place( inputline ); }, { sourcebegin, Input.TokenEnd() } );
         }
     }
     else if( ( nodedata.type == "triangles"
@@ -4130,7 +4149,7 @@ state_serializer::deserialize_node( cParser &Input, scene::scratch_data &Scratch
 // makes model instance defined by a scenery file a part of the simulation, or with world.chunks puts it into a tile of the
 // surroundings and deletes it. returns: whether the instance is a part of the simulation now
 bool
-state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, cParser const &Input, std::size_t const Line, scene::source_span const &Span ) {
+state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, std::function<std::string()> const &Place, scene::source_span const &Span ) {
 
     if( m_recording != nullptr ) {
         // where the source of the world format puts the statement, see made_surroundings()
@@ -4155,7 +4174,7 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, c
     }
 
     if( false == insert_named( simulation::Instances, Instance ) ) {
-        ErrorLog(std::format(R"(Bad scenario: duplicate 3d model instance name "{}" defined in {})", Instance->name(), Input.Place(Line)));
+        ErrorLog(std::format(R"(Bad scenario: duplicate 3d model instance name "{}" defined in {})", Instance->name(), Place()));
     }
     scene::Groups.insert( scene::Groups.handle(), Instance );
     simulation::Region->insert( Instance );
@@ -4166,6 +4185,51 @@ state_serializer::insert_model( TAnimModel *Instance, glm::dvec3 const &Local, c
         scene::Hierarchy[ Instance->uuid.to_string() ] = Instance;
     }
     return true;
+}
+
+void
+state_serializer::MakeModel( model_record Model, scene::scratch_data &Scratchpad, std::function<std::string()> const &Place ) {
+
+    Model.node.layer = scene::Layers.handle();
+    if( Model.node.layer != null_handle ) {
+        // defined by a template, or by something else which isn't a scenery layer file
+        Model.node.instance = ( scene::Layers.instance() != 0 ? scene::Layers.instance() : scene::untracked_instance );
+    }
+    if( true == Model.node.name.empty() && true == Global.test.skip_assets() ) {
+        // decoration, which a test run without the assets (test.noassets) leaves out, see deserialize_models()
+        return;
+    }
+    // what follows is what deserialize_model() does
+    auto *instance = new TAnimModel( Model.node );
+    instance->Angles( Scratchpad.location.rotation + glm::vec3 { 0.f, Model.angle, 0.f } );
+    if( false == Scratchpad.location.scale.empty() ) {
+        instance->Scale( Scratchpad.location.scale.top() );
+    }
+    auto &values { Model.values };
+    TAnimModel const **twin { nullptr };
+    if( false == values.lights.empty() || false == values.colours.empty() ) {
+        instance->Load( values, Place );
+    }
+    else {
+        // as deserialize_models() loads it: the model and the skin of the first instance of theirs while the packages are made,
+        // whose lookup the next ones skip
+        replace_slashes( values.model );
+        replace_slashes( values.skin );
+        if( m_modeltwins != nullptr ) {
+            twin = &( *m_modeltwins )[ std::format( "{}\n{}", values.model, values.skin ) ];
+        }
+        instance->Load(
+            values.model, values.skin, ( twin != nullptr ? *twin : nullptr ),
+            ( values.angles.has_value() ? &*values.angles : nullptr ),
+            ( values.scale.has_value() ? &*values.scale : nullptr ),
+            values.transition );
+    }
+    auto const local { origin_transform( Model.location, Scratchpad ) };
+    place_instance( *instance, local );
+    // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
+    if( true == insert_model( instance, local, Place, {} ) && twin != nullptr && *twin == nullptr ) {
+        *twin = instance;
+    }
 }
 
 // loads a run of model instances straight from the text of the scenery file, starting with the instance whose node keyword
@@ -4227,9 +4291,9 @@ state_serializer::deserialize_models( cParser &Input, scene::scratch_data &Scrat
             auto const local { origin_transform( entry.location, Scratchpad ) };
             place_instance( *instance, local );
 
+            auto const line { first ? Line : Line + entry.line };
             auto const kept { insert_model(
-                instance, local, Input,
-                ( first ? Line : Line + entry.line ),
+                instance, local, [ &Input, line ]() { return Input.Place( line ); },
                 { ( first ? Sourcebegin : textbegin + static_cast<std::streamoff>( entry.begin ) ), textbegin + static_cast<std::streamoff>( entry.end ) } ) };
             // an instance put into a tile of the surroundings is gone, the next ones locate their model and skin themselves
             if( kept && twin == nullptr ) { twin = instance; }
