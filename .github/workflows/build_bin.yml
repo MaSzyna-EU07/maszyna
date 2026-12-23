@@ -1456,16 +1456,31 @@ jobs:
               ;;
             *) ;;
           esac
-          if existing="$(gh release view "build-$slug" --json name --jq .name 2>/dev/null)" \
-            && [ "$existing" != "Build: $BRANCH" ]; then
-            echo "::error::The release build-$slug is the build of another branch ($existing), not replaced."
+          # only "release not found" means there is none: after any other failure whose release it is isn't known
+          if existing="$(gh release view "build-$slug" --json name --jq .name 2>/tmp/release-error)"; then
+            if [ "$existing" != "Build: $BRANCH" ]; then
+              # the release of a branch that is gone gives its tag up
+              other="${existing#Build: }"
+              if [ "$other" = "$existing" ] || ! gone="$(git ls-remote --heads \
+                  "${{ github.server_url }}/$GH_REPO" "refs/heads/$other")" || [ -n "$gone" ]; then
+                echo "::error::The release build-$slug is the build of another branch ($existing), not replaced."
+                exit 1
+              fi
+              echo "The branch of the release ($existing) is gone, the release is replaced."
+            fi
+          elif ! grep -qi 'release not found' /tmp/release-error; then
+            cat /tmp/release-error
+            echo "::error::The release build-$slug couldn't be looked up, the build is not published."
             exit 1
           fi
           echo "tag=build-$slug" >> "$GITHUB_OUTPUT"
 
-      # `gh attestation verify <download> --repo MaSzyna-EU07/maszyna` then shows the workflow, branch and commit the
-      # file was built from
+      # `gh attestation verify <download> --repo MaSzyna-EU07/maszyna --source-ref refs/heads/<branch>` then checks that
+      # the file was built here, from that branch. The downloads are published without it too, when the signing service
+      # is down say; the notes of the release tell of it only when it was made
       - name: Attest the provenance of the downloads
+        id: attest
+        continue-on-error: true
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-checksums: dist/SHA256SUMS
@@ -1476,10 +1491,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           BRANCH: ${{ github.ref_name }}
           TAG: ${{ steps.tag.outputs.tag }}
+          ATTESTED: ${{ steps.attest.outcome }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           tag="$TAG"
+          checks="SHA-256 checksums: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/SHA256SUMS."
+          if [ "$ATTESTED" = success ]; then
+            checks+=" That a file was built here from this branch: \`gh attestation verify <file> --repo $GH_REPO --source-ref refs/heads/$BRANCH\`"
+          fi
           base="${{ github.server_url }}/${{ github.repository }}/releases/download/$tag"
 
           assets=(dist/maszyna-windows-x64.zip dist/maszyna-linux-x64.tar.gz dist/SHA256SUMS)
@@ -1503,7 +1523,7 @@ jobs:
             "" \
             "Unpack over a MaSzyna installation (the game data isn't included). Build log: $RUN_URL" \
             "" \
-            "SHA-256 checksums: $base/SHA256SUMS. Where a file was built: \`gh attestation verify <file> --repo ${{ github.repository }}\`" \
+            "$checks" \
             "" \
             "On macOS the game is installed from the GOG installer: ${{ github.server_url }}/${{ github.repository }}/blob/$SHA/docs/macos.md")"
 
