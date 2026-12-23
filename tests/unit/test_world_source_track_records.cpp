@@ -1,9 +1,11 @@
 #include "stdafx.h"
 #include "doctest.h"
+#include "scratch.h"
 #include "utilities/parser.h"
 #include "world/RailProfileFile.h"
 #include "world/TrackReading.h"
 #include "world/TractionReading.h"
+#include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceevents.h"
@@ -11,6 +13,7 @@
 #include "world/worldsourcetracks.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -103,6 +106,11 @@ TEST_CASE("a track record keeps the case, the numbers by their values, and leave
 		CHECK(again.ends_with("\nendatmo\nFirstInit\n") == text.ends_with("\nendatmo\nFirstInit\n"));
 		CHECK(again.ends_with("\nvelocity 60 endtrack\nFirstInit\n") == text.ends_with("endtrack\nFirstInit\n"));
 	}
+	// the note of a word left out, on the line of the statement, ends at */: a word which holds it keeps the statement text there
+	auto const ended{world_source_record::RecordPieces("node -1 0 Tor_A track normal 100.0 1.4350 0.25 20 25 0 flat vis Rail 4.00 Ballast 0.2 0.5 1.1 " + path +
+	                                                       "\nx*/\nvelocity 060 endtrack\n",
+	                                                   {}, world_source_record::TextEnd::file, world_source_record::TextStart::file)};
+	CHECK_FALSE(ended.front().record.has_value());
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
 	// an invisible track keeps its look out, whatever the word other than vis was
@@ -119,7 +127,27 @@ TEST_CASE("a track the game reads otherwise stays text") {
 	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 desert unvis " + path + " endtrack").empty());
 	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " velocity endtrack").empty());
 	CHECK_FALSE(refused(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis 0 0 0 endtrack").empty());
-	// the semicolons of uneven are one word to the game and three to the scan of the words
+}
+
+TEST_CASE("an attribute of a track or an entry of a span without a value it takes is refused, as its statement would read on past it") {
+	auto track{made(TrackType(), "node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " velocity 40 railprofile s49 endtrack")};
+	CHECK(world_source_record::Check(track).empty());
+	track.values.back().groups[1][4] = world_source_record::AbsentValue();
+	CHECK(world_source_record::Check(track) == "railprofile without a value it takes");
+	auto span{made(TractionType(), "node -1 0 Span_1 traction Zasilacz_1 3000 1000 0.01 cu 1.5 0 0 5.6 0 0 5.6 50 0 7 0 0 7 50 1.4 5 2 0 vis"
+	                                   " tension 1000 1200 noy endtraction")};
+	CHECK(world_source_record::Check(span).empty());
+	span.values.back().groups[0][6] = world_source_record::AbsentValue();
+	CHECK(world_source_record::Check(span) == "tension without a value it takes");
+	// noy goes without its end where none is written
+	span.values.back().groups.erase(span.values.back().groups.begin());
+	CHECK(world_source_record::Check(span).empty());
+	// a record of a file of another tool, so made, is refused as it is read
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, track);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).ends_with("railprofile without a value it takes"));
 }
 
 TEST_CASE("the reading of a track stops at its endtrack, and says where the words end before it") {
@@ -164,6 +192,9 @@ TEST_CASE("a value the track reads whole with ';' in it is a word of its record,
 	auto const split{made(world_source_events::EventType(), "event e1 multiple 0 none;ev1;ev2 endevent")};
 	auto const spaced{made(world_source_events::EventType(), "event e1 multiple 0 none ev1 ev2 endevent")};
 	CHECK(split == spaced);
+	// and where a ';' ends each word, the words split by spaces alone would be as many as the game reads, but not its words
+	auto const ended{made(world_source_events::EventType(), "event e1 multiple 0 none; ev1; ev2; endevent")};
+	CHECK(ended == spaced);
 }
 
 TEST_CASE("a span of the catenary becomes a record, its entries in their order") {
@@ -254,4 +285,90 @@ TEST_CASE("a profile of the rails is read from its text as before, and its file 
 	CHECK(rail_profile::Pack(unpacked) == bytes);
 	CHECK_FALSE(rail_profile::Unpack(bytes.substr(0, bytes.size() - 1), unpacked).empty());
 	CHECK(rail_profile::StoredName("scenery/", "s49") == "scenery/source/railprofiles/railprofile_s49.eu07");
+}
+
+TEST_CASE("a record of a profile of the rails in a region file is refused, its statement being bare numbers") {
+	test::scratch_folder const folder{"world_source_rail_profile_region"};
+	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
+	world_source::package package;
+	package.file = "map/a.scm";
+	package.stands_for = "include map/a.scm end";
+	package.runs.emplace_back(0, cell + "\n", false, "map/a.scm");
+	package.binary = true;
+	world_source_checks::Register();
+	world_source_record::MakeRecords(true);
+	auto const written{world_source::write(folder.path("package"), package)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(folder.path("package/logic/package.eu07"), packed));
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::region_type, fields, &version).empty());
+	// the record of the memory cell swapped for one of a profile
+	auto const bytesOf{[](world_source_record::Record const &Record) {
+		world_source_binary::FieldWriter writer;
+		world_source_record::Write(writer, Record);
+		return std::string{writer.Bytes()};
+	}};
+	auto const cellBytes{bytesOf(made(world_source_events::MemoryCellType(), cell))};
+	auto const at{fields.find(cellBytes)};
+	REQUIRE(at != std::string::npos);
+	fields.replace(at, cellBytes.size(), bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5")));
+	auto const bytes{world_source_binary::Pack(world_source_binary::region_type, {fields}, version)};
+	static_cast<void>(folder.write("package/logic/package.eu07", bytes));
+	std::string text;
+	CHECK(world_source::read(folder.path("package"), text).find("a record of rail profile, which is no statement") != std::string::npos);
+}
+
+TEST_CASE("a record of a profile of the rails in a stored scenario is refused too") {
+	test::scratch_folder const folder{"world_source_rail_profile_scenario"};
+	std::string const cell{"node -1 0 c1 memcell 0 0 0 t 1 2 none endmemcell"};
+	world_source_checks::Register();
+	world_source::write_counts counts;
+	auto const stored{folder.path("source/files/main.scn.eu07")};
+	world_source_record::MakeRecords(true);
+	auto const written{world_source::StoreScenario(stored, "main.scn", "FirstInit\n" + cell + "\n", {}, counts)};
+	world_source_record::MakeRecords(false);
+	static_cast<void>(world_source_record::TakeCensus());
+	REQUIRE(written.empty());
+	std::string packed;
+	REQUIRE(world_source::ReadBytes(stored, packed));
+	std::string fields;
+	std::uint32_t version{0};
+	REQUIRE(world_source_binary::Unpack(packed, world_source_binary::scenario_type, fields, &version).empty());
+	auto const bytesOf{[](world_source_record::Record const &Record) {
+		world_source_binary::FieldWriter writer;
+		world_source_record::Write(writer, Record);
+		return std::string{writer.Bytes()};
+	}};
+	auto const profileBytes{bytesOf(made(RailProfileType(), "0 0 1 0 0 0.1 0 1 0 0.5"))};
+	std::string text;
+	REQUIRE(world_source::ReadStoredFile(stored, text));
+	// the parts written again, the record of the memory cell swapped for one of a profile
+	world_source_binary::FieldReader reader{fields};
+	world_source_binary::FieldWriter again;
+	again.Text(reader.Text());
+	auto const count{reader.U64()};
+	again.U64(count);
+	// the record of the memory cell, the last record part (2): one of a profile in its place, with no line ends
+	std::vector<std::pair<std::uint8_t, std::string>> parts;
+	for (std::uint64_t index = 0; index < count; ++index) {
+		auto const kind{reader.U8()};
+		parts.emplace_back(kind, reader.Text());
+	}
+	REQUIRE(std::ranges::count_if(parts, [](auto const &Part) { return Part.first == 2; }) == 2);
+	auto const last{std::ranges::find_if(parts.rbegin(), parts.rend(), [](auto const &Part) { return Part.first == 2; })};
+	world_source_binary::FieldWriter value;
+	value.Bytes() = profileBytes;
+	value.U32(0);
+	last->second = value.Bytes();
+	for (auto const &[kind, value] : parts) {
+		again.U8(kind);
+		again.Text(value);
+	}
+	REQUIRE(reader.Done());
+	static_cast<void>(folder.write("source/files/main.scn.eu07", world_source_binary::Pack(world_source_binary::scenario_type, {again.Bytes()}, version)));
+	CHECK_FALSE(world_source::ReadStoredFile(stored, text));
 }

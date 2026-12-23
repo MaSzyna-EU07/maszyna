@@ -178,6 +178,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     // keeps the same look for the whole session and looks the same for everyone in a multiplayer game, while
     // another run of the same scenario, with another seed, dresses it differently
     m_variantseed = hash_string( asName, Global.random_seed );
+    // made once: hashing the names of all the vehicles in each frame took a fiftieth of the time of their update
+    m_drawkey = own_draw_key( asName );
     std::string asAnimName; // zmienna robocza do wyszukiwania osi i wózków
     // a vehicle prepared for being hauled dead (parameter H after its coupling, MaSzyna-EU07/maszyna#64) has nobody
     // driving it, whatever its crew entry says: its cab can't be activated, and a driver in it would either take

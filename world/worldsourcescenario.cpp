@@ -724,23 +724,25 @@ world_source_record::Type const &CameraType() {
 }
 
 world_source_record::Type const &LightType() {
-	static world_source_record::Type const type{light_tag, 1, "light", "light", {}, light_forms, &readOld<light_end>, &oldWords<light_word, light_end>, nullptr};
+	static world_source_record::Type const type{light_tag, 1, "light", "light", {}, light_forms, &readOld<light_end>, &oldWords<light_word, light_end>, nullptr,
+	                                            nullptr, nullptr, nullptr, true};
 	return type;
 }
 
 world_source_record::Type const &DescriptionType() {
 	static world_source_record::Type const type{description_tag,      1, "description", "description", {}, description_forms, &readOld<description_end>,
-	                                            &oldWords<description_word, description_end>, nullptr};
+	                                            &oldWords<description_word, description_end>, nullptr, nullptr, nullptr, nullptr, true};
 	return type;
 }
 
 world_source_record::Type const &TestType() {
-	static world_source_record::Type const type{test_tag, 1, "test", "test", {}, test_forms, &readOld<test_end>, &oldWords<test_word, test_end>, nullptr};
+	static world_source_record::Type const type{test_tag, 1, "test", "test", {}, test_forms, &readOld<test_end>, &oldWords<test_word, test_end>, nullptr,
+	                                            nullptr, nullptr, nullptr, true};
 	return type;
 }
 
 world_source_record::Type const &TrainsetType() {
-	static world_source_record::Type const type{trainset_tag, 1, "trainset", "trainset", {}, trainset_forms, nullptr, nullptr, nullptr, &trainsetConsistent, &readTrainset, &trainsetText};
+	static world_source_record::Type const type{trainset_tag, 1, "trainset", "trainset", {}, trainset_forms, nullptr, nullptr, nullptr, &trainsetConsistent, &readTrainset, &trainsetText, true};
 	return type;
 }
 
@@ -750,7 +752,8 @@ world_source_record::Type const &VehicleType() {
 }
 
 world_source_record::Type const &IncludeType() {
-	static world_source_record::Type const type{include_tag, 1, "include", "include", {}, include_forms, &readInclude, &includeWords, nullptr};
+	static world_source_record::Type const type{include_tag, 1, "include", "include", {}, include_forms, &readInclude, &includeWords, nullptr,
+	                                            nullptr, nullptr, nullptr, true};
 	return type;
 }
 

@@ -99,9 +99,12 @@ TEST_CASE("each statement of a scenario becomes a record, which gives back a sta
 	static_cast<void>(made(CameraType(), "camera 1 2 3 0 90 0 4 endcamera"));
 	static_cast<void>(made(LightType(), "light -5 5 2 0.43 endlight"));
 	static_cast<void>(made(DescriptionType(), "description a b c enddescription"));
+	static_cast<void>(made(DescriptionType(), "description the first node of the line, a group of trainsets enddescription"));
 	static_cast<void>(made(TestType(), "test endtest"));
 	static_cast<void>(made(IncludeType(), "include tpl/pole.inc pole_1 10 \"two words\" end"));
 	static_cast<void>(made(IncludeType(), "include map/a.scm end"));
+	// the parameters may be any word, those which begin statements too
+	static_cast<void>(made(IncludeType(), "include tpl/pole.inc node group firstinit end"));
 	static_cast<void>(made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 enddynamic"));
 	static_cast<void>(made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 2 coal enddynamic"));
 	static_cast<void>(made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 to Krakow enddynamic"));
@@ -327,7 +330,7 @@ TEST_CASE("a record of a statement over many lines keeps its lines where they ma
 	// a comment on a line of the words, whose line end isn't there to take, keeps the statement text
 	world_source_record::Record record;
 	std::vector<std::uint32_t> lineEnds;
-	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, &lineEnds).empty());
+	CHECK_FALSE(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record, nullptr, nullptr, nullptr, &lineEnds).empty());
 	CHECK(world_source_record::Make(AtmoType(), "atmo 0 0 0 /* x */ 500 3000 0.5 0.5 0.5 endatmo", "", record).empty());
 }
 

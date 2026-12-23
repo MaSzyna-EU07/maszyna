@@ -315,12 +315,12 @@ TEST_CASE("the pieces given of a run are written as they are") {
 	CHECK(words_of(read.runs.front().text) == words_of(run.text));
 }
 
-TEST_CASE("a package without events and memory cells has its regions written as before though the writes make records") {
+TEST_CASE("a package without statements of the types of records is written as before though the writes make records") {
 	test::scratch_folder const folder{"world_source_record_none"};
 	world_source::package package;
 	package.file = "map/a.scm";
 	package.stands_for = "include map/a.scm end";
-	package.runs.emplace_back(0, "node 900 0 A1 model 1 2 3 none 3 endmodel\n", false, "map/a.scm");
+	package.runs.emplace_back(0, "/$n Odd\n", false, "map/a.scm");
 	package.binary = true;
 	world_source_checks::Register();
 	world_source_record::MakeRecords(true);
@@ -355,7 +355,7 @@ TEST_CASE("a comment glued to the end word of an event or a memory cell stays af
 	auto const pieces{world_source_record::Pieces(text)};
 	world_source_record::MakeRecords(false);
 	static_cast<void>(world_source_record::TakeCensus());
-	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 2);
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 3); // the rotate a placement
 	auto const again{world_source_record::Text(pieces)};
 	CHECK(again.find("endevent//glued\n") != std::string::npos);
 	CHECK(again.find("endmemcell/* glued */\n") != std::string::npos);
@@ -490,7 +490,14 @@ TEST_CASE("an event whose word holds quotes inside it becomes a record which wri
 TEST_CASE("a sound event whose mode is written as a name becomes a record, as the game reads it into an int as 0") {
 	// calkowo/events_turkol.ctr
 	auto const event{made(EventType(), "event ctk_g23 sound 1 1 ctk_g23 1 endevent")};
-	CHECK(world_source_record::Statement(event) == "event ctk_g23 sound 1 1 0 1 endevent");
+	// a name where a number goes is a mistake of the data: noted ahead of the record
+	CHECK(world_source_record::Statement(event) == "// words of the statement which the game reads as others, written in its record as it reads them: ctk_g23 (read as 0)\nevent ctk_g23 sound 1 1 0 1 endevent");
+}
+
+TEST_CASE("a list of events written with commas becomes a record which writes it with |, and isn't noted as a word read as another") {
+	// drawinowo/drawinowo.ctr
+	auto const event{made(EventType(), "event Drw_It2]Gra1 updatevalues 0 Drw_Ig32,Drw_Ig31 It2-Gra1 1 1 condition memcompare * * 0 endevent")};
+	CHECK(world_source_record::Statement(event).starts_with("event "));
 }
 
 TEST_CASE("the scan passes over a cond of the old builds up to its endcond and goes on") {
