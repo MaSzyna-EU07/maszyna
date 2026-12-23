@@ -827,13 +827,15 @@ std::optional<std::string> whole_file(std::string const &Path)
 
 // a file is replaced whole or not at all: the text goes into a file beside it (write_beside), which then takes its place
 // (put_in_place)
-std::string temporary_of(std::string const &Path)
+std::filesystem::path temporary_of(std::filesystem::path const &Path)
 {
-	return Path + ".tmp";
+	auto temporary{Path};
+	temporary += ".tmp";
+	return temporary;
 }
 
 // the text written beside the file, which can be replaced: not one marked read-only (a lock of the SVN, a folder of Steam)
-bool write_beside(std::string const &Path, std::string const &Text)
+bool write_beside(std::filesystem::path const &Path, std::string_view const Text)
 {
 	std::error_code error;
 	if (auto const status{std::filesystem::status(Path, error)};
@@ -856,7 +858,7 @@ bool write_beside(std::string const &Path, std::string const &Text)
 }
 
 // the text written beside the file takes its place; failing, the file stays as it was
-bool put_in_place(std::string const &Path)
+bool put_in_place(std::filesystem::path const &Path)
 {
 	auto const temporary{temporary_of(Path)};
 	std::error_code error;
@@ -4602,14 +4604,16 @@ std::string eu07m_model_panel::setBinaryAside() const
 	{
 		return {};
 	}
-	auto const binary{FileCased(m_source->NameGet() + ".e3d")};
+	std::filesystem::path const binary{FileCased(m_source->NameGet() + ".e3d")};
 	if (binary.empty())
 	{
 		return {};
 	}
-	auto const name{std::filesystem::path{binary}.filename().string()};
+	auto const name{binary.filename().string()};
+	auto backup{binary};
+	backup += ".bak";
 	std::error_code error;
-	std::filesystem::rename(binary, binary + ".bak", error);
+	std::filesystem::rename(binary, backup, error);
 	if (error)
 	{
 		return std::vformat(STR("The game still loads the old {} in its place: delete it, or rename it, to see the change."), std::make_format_args(name));
