@@ -512,7 +512,7 @@ private:
     void apply_independent_brake_only();
     void check_route_ahead( double const Range );
     void check_route_behind( double const Range );
-    void hint( driver_hint const Value, hintpredicate const Predicate, float const Predicateparameter = 0.f );
+    void hint( driver_hint const Value, hintpredicate const &Predicate, float const Predicateparameter = 0.f );
     void update_hints();
     void remove_hint( driver_hint const Value );
     void remove_train_brake_hints();

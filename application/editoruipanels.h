@@ -190,7 +190,7 @@ class nodebank_panel : public ui_panel
 
   private:
 	// methods:
-	std::string generate_node_label(std::string Input) const;
+	std::string generate_node_label(std::string const &Input) const;
 	void render_sets_window();
 	// finds the preview images of the entries, in the order of the file, as the generator names them
 	void index_previews();

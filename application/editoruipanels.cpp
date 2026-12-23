@@ -1796,7 +1796,7 @@ std::vector<std::string> nodebank_panel::group_names() const
 	return names;
 }
 
-std::string nodebank_panel::generate_node_label(std::string Input) const
+std::string nodebank_panel::generate_node_label(std::string const &Input) const
 {
 
 	auto tokenizer{cParser(Input)};
