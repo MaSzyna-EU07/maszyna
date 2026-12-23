@@ -1387,8 +1387,8 @@ std::size_t editor_mode::lay_piece_count(alignment::result const &Shape, alignme
 }
 
 // the line between the transitions out of the curves of the adjoining tracks, the plan then the one of that line; none where there's
-// no room for them
-std::vector<segment_data> editor_mode::lay_between_eases(lay_line_plan &plan, editor_track::snap_target const &End, editor_track::easing const &in, editor_track::easing const &out, double &Length, std::string &Error) const
+// no room for them, nothing at all where the line is too long to be laid
+std::optional<std::vector<segment_data>> editor_mode::lay_between_eases(lay_line_plan &plan, editor_track::snap_target const &End, editor_track::easing const &in, editor_track::easing const &out, double &Length, std::string &Error) const
 {
 	std::vector<segment_data> pieces;
 	auto easeddesign{eased_ends(plan.design, plan.shape, in, out, End)};
@@ -1397,7 +1397,13 @@ std::vector<segment_data> editor_mode::lay_between_eases(lay_line_plan &plan, ed
 	{
 		Length = editor_track::eased_length(in, easedshape.length, out);
 		Error = lines_of(easedshape.warnings);
-		pieces = editor_track::eased_pieces(in, alignment::pieces(easedshape, easeddesign, lay_piece_count(easedshape, easeddesign)), out);
+		auto const middle{alignment::pieces(easedshape, easeddesign, lay_piece_count(easedshape, easeddesign))};
+		if (middle.empty())
+		{
+			Error = alignment::refusal(Length, m_lay.piece_length);
+			return std::nullopt;
+		}
+		pieces = editor_track::eased_pieces(in, middle, out);
 		plan.design = easeddesign;
 		plan.shape = easedshape;
 	}
@@ -1452,11 +1458,21 @@ std::vector<segment_data> editor_mode::lay_pieces(std::vector<glm::dvec3> const 
 	auto const in{ease_at(tool.start, shape, design, grade, 0.0, 1.0)};
 	auto const out{ease_at(End, shape, design, grade, shape.length, -1.0)};
 	if ((false == in.pieces.empty() || false == out.pieces.empty()) && editor_track::eases_room(in, out, Points.front(), design.start_direction, Points.back(), design.end_direction))
-		pieces = lay_between_eases(plan, End, in, out, Length, Error);
+	{
+		auto eased{lay_between_eases(plan, End, in, out, Length, Error)};
+		if (false == eased.has_value())
+			return {};
+		pieces = std::move(*eased);
+	}
 	if (pieces.empty())
 	{
 		Length = shape.length;
 		pieces = alignment::pieces(shape, design, lay_piece_count(shape, design));
+		if (pieces.empty())
+		{
+			Error = alignment::refusal(Length, m_lay.piece_length);
+			return {};
+		}
 		// a line lay_line begins at the end of the transition out of the curve of the free end keeps the transition before it
 		auto const after = [](editor_track::easing const &Easing, glm::dvec3 const &Joint, glm::dvec3 const &Own) { return false == Easing.pieces.empty() && plan_distance(Joint, Own) > 0.01; };
 		auto const &before{after(in, Points.front(), design.start) ? in : editor_track::easing{}};

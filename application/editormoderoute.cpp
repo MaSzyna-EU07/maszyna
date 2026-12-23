@@ -1099,6 +1099,12 @@ bool editor_mode::route_relay_paths(editor_track::chain const &chain, route_rela
 	{
 		std::vector<std::size_t> intervals;
 		auto pieces{alignment::pieces_at(route.result, route.design, chain.tracks.size(), editor_track::chain_joints(chain), intervals)};
+		if (pieces.empty())
+		{
+			step.undo();
+			m_route.error = alignment::refusal(route.result.length);
+			return false;
+		}
 		editor_track::keep_heights(chain, pieces);
 		relaid = editor_track::relay(chain, pieces, &to, &intervals);
 	}
@@ -1415,6 +1421,11 @@ bool editor_mode::route_relay_through_switches(editor_track::chain const &Chain,
 	}
 	std::vector<std::size_t> intervals;
 	auto const pieces{alignment::pieces(result, route.design, 0, cut.breaks, cut.counts, &intervals)};
+	if (pieces.empty())
+	{
+		route.error = alignment::refusal(result.length);
+		return false;
+	}
 	std::vector<std::vector<segment_data>> groups(parts.size());
 	std::vector<std::vector<std::size_t>> paths(parts.size()); // of each piece of a part, its path, where its joints cut the line
 	if (false == groupPieces(pieces, intervals, cut.owners, parts, groups, paths))
