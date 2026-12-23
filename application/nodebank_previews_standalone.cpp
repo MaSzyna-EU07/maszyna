@@ -192,7 +192,7 @@ std::vector<std::string> catenary_entries()
 		{
 			auto const *best{&kind.second.front()};
 			for (auto const &item : kind.second)
-				if (std::abs(item.span - metre) < std::abs(best->span - metre))
+				if (std::abs(item.span - static_cast<double>(metre)) < std::abs(best->span - static_cast<double>(metre)))
 					best = &item;
 			if (models.emplace(best->model + "|beam").second)
 				entries.emplace_back("node -1 0 none model 0 0 0 0 " + best->model + ".t3d siec_trakcyjna/bramki_new1 endmodel");

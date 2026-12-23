@@ -410,7 +410,7 @@ void draw_schematic(switch_design::design const &Entry, switch_design::shape con
 		across = std::max(across, std::abs(path.points[segment_data::point::end].x));
 	}
 	canvas.scale = (width - schematic_canvas::kMargin * 2.0f - 50.0f) / static_cast<float>(std::max(1.0, reach));
-	canvas.base = origin.y + height - rows * kRow - 22.0f;
+	canvas.base = origin.y + height - static_cast<float>(rows) * kRow - 22.0f;
 	auto const base{canvas.base};
 	canvas.stretch = Stretched ? std::clamp((base - origin.y - 28.0f) / std::max(0.01f, static_cast<float>(across) * canvas.scale), 1.0f, 12.0f) : 1.0f;
 	auto const diverging{draw_tracks(canvas, Shape)};

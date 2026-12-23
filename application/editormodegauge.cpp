@@ -719,7 +719,7 @@ void gauge_tool::step_gauge_map()
 		else if (auto *sweep{sweeps[next - instances.size()]})
 			scan_sweep(*scan.space, *sweep, m_gauge.map.hits);
 	}
-	scan.progress = total == 0 ? 1.f : static_cast<float>(scan.next) / total;
+	scan.progress = total == 0 ? 1.f : static_cast<float>(scan.next) / static_cast<float>(total);
 	if (scan.next >= total)
 		finish_gauge_map();
 }
@@ -887,7 +887,7 @@ void gauge_tool::render_gauge_hits()
 	item_tooltip("Shows the next model of the list in the view");
 	ImGui::SameLine();
 	ImGui::Text("%d / %zu", m_gauge.current + 1, hits.size());
-	ImGui::BeginChild("gaugehits", ImVec2(0.0f, std::min(160.0f, ImGui::GetTextLineHeightWithSpacing() * hits.size() + 8.0f)), true);
+	ImGui::BeginChild("gaugehits", ImVec2(0.0f, std::min(160.0f, ImGui::GetTextLineHeightWithSpacing() * static_cast<float>(hits.size()) + 8.0f)), true);
 	ImGuiListClipper clipper;
 	clipper.Begin(static_cast<int>(hits.size()));
 	while (clipper.Step())

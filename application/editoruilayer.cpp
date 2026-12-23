@@ -1155,7 +1155,7 @@ void editor_ui::register_settings()
 		else if (std::sscanf(Line, "First=%d", &edge) == 1)
 			group.first = edge != 0;
 		else if (std::sscanf(Line, "Share=%d", &edge) == 1)
-			group.share = edge / 1000.0f;
+			group.share = static_cast<float>(edge) / 1000.0f;
 		else if (std::sscanf(Line, "Depth=%d", &edge) == 1)
 			group.depth = edge;
 		else if (std::sscanf(Line, "Window=0x%X", &id) == 1)
