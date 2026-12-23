@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -153,16 +154,16 @@ std::vector<world_source::package> build(test::scratch_folder const &folder) {
 }
 
 // the bytes of each file of the package written into the folder, by its name in the folder
-std::map<std::string, std::string> written(std::string const &folder, world_source::package const &package) {
+std::map<std::string, std::string, std::less<>> written(std::string const &folder, world_source::package const &package) {
 	std::filesystem::remove_all(folder);
 	REQUIRE(world_source::write(folder, package).empty());
-	std::map<std::string, std::string> result;
+	std::map<std::string, std::string, std::less<>> result;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{folder}) {
 		if (false == entry.is_regular_file())
 			continue;
 		std::string bytes;
 		REQUIRE(readFile(entry.path().string(), bytes));
-		result.emplace(std::filesystem::relative(entry.path(), folder).generic_string(), std::move(bytes));
+		result.try_emplace(std::filesystem::relative(entry.path(), folder).generic_string(), std::move(bytes));
 	}
 	return result;
 }
@@ -659,7 +660,7 @@ TEST_CASE("a package of the binary form is patched after an edit in its form, in
 	auto const packagefolder{world_source::folder_name(folder.path(), earlier.front().file)};
 	REQUIRE(world_source::write(packagefolder, earlier.front()).empty());
 	// the times of the files put back, so a file written again is seen by its time whatever the resolution of the clock
-	std::map<std::string, std::filesystem::file_time_type> times;
+	std::map<std::string, std::filesystem::file_time_type, std::less<>> times;
 	for (auto const &entry : std::filesystem::recursive_directory_iterator{packagefolder}) {
 		if (false == entry.is_regular_file())
 			continue;
