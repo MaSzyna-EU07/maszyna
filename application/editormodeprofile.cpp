@@ -648,10 +648,10 @@ void editor_mode::profile_joining::part::find_stale()
 			else
 				stale.emplace_back(sample.chainage, sample.chainage);
 		}
-		for (auto &stretch : stale)
+		for (auto &[staleFrom, staleTo] : stale)
 		{
-			stretch.first = std::max(low, stretch.first - kStaleMargin);
-			stretch.second = std::min(high, stretch.second + kStaleMargin);
+			staleFrom = std::max(low, staleFrom - kStaleMargin);
+			staleTo = std::min(high, staleTo + kStaleMargin);
 		}
 	}
 }
@@ -1228,10 +1228,10 @@ void editor_mode::profile_zone_timbers()
 		if (length < 1e-6)
 			continue;
 		auto const scale{(span.to - span.from) / length};
-		for (auto const &zone : track_sleepers::shared_zones(*span.track, span.path))
+		for (auto const &[zoneFrom, zoneTo] : track_sleepers::shared_zones(*span.track, span.path))
 		{
-			auto const a{span.forward ? span.from + zone.first * scale : span.to - zone.second * scale};
-			auto const b{span.forward ? span.from + zone.second * scale : span.to - zone.first * scale};
+			auto const a{span.forward ? span.from + zoneFrom * scale : span.to - zoneTo * scale};
+			auto const b{span.forward ? span.from + zoneTo * scale : span.to - zoneFrom * scale};
 			// the stretches of a switch on the route are its own zone already
 			auto const inside{std::any_of(context.switches.begin(), context.switches.begin() + static_cast<std::ptrdiff_t>(before), [&](auto const &Zone) { return a >= Zone.from - 0.5 && b <= Zone.to + 0.5; })};
 			if (false == inside && b - a > 0.1)
@@ -1433,10 +1433,10 @@ std::set<heightmap::chunk_key> chunks_along(std::vector<editor_track::route_samp
 	for (auto const &sample : samples)
 	{
 		auto const &p{sample.position};
-		auto const low{heightmap::chunk_at(p.x - Reach, p.z - Reach)};
-		auto const high{heightmap::chunk_at(p.x + Reach, p.z + Reach)};
-		for (auto x = low.first; x <= high.first; ++x)
-			for (auto z = low.second; z <= high.second; ++z)
+		auto const [lowX, lowZ]{heightmap::chunk_at(p.x - Reach, p.z - Reach)};
+		auto const [highX, highZ]{heightmap::chunk_at(p.x + Reach, p.z + Reach)};
+		for (auto x = lowX; x <= highX; ++x)
+			for (auto z = lowZ; z <= highZ; ++z)
 				keys.insert({x, z});
 	}
 	return keys;
@@ -1593,11 +1593,11 @@ void editor_mode::profile_shape_ground()
 	if (works.from_ballast)
 		profile_ballast_formations(beds);
 	double widest{0.0};
-	for (auto const &bed : beds)
-		widest = std::max(widest, bed.second);
+	for (auto const &[depth, halfWidth] : beds)
+		widest = std::max(widest, halfWidth);
 	auto const reach{widest + works.reach};
 	works.generated.clear();
-	auto const generated{works.generate ? profile_generate_ground(beds, reach) : std::pair<int, int>{0, 0}};
+	auto const [chunksMade, chunksLeft]{works.generate ? profile_generate_ground(beds, reach) : std::pair<int, int>{0, 0}};
 
 	// the shaping is a modifier of the terrain: the formation along the axis of the route, followed by the ground
 	// around it. shaped again, the route replaces its modifier, and the terrain follows the new grade line
@@ -1630,10 +1630,10 @@ void editor_mode::profile_shape_ground()
 	forget_ground();
 
 	auto status{format(STR_P("Terrain shaped by the modifier \"%s\" (%zu point): embankment up to %.2f m, cutting up to %.2f m", "Terrain shaped by the modifier \"%s\" (%zu points): embankment up to %.2f m, cutting up to %.2f m", count), works.modifier.c_str(), count, fill, cut)};
-	if (generated.first > 0)
-		status += format(STR_P("; %d chunk of terrain made under the route", "; %d chunks of terrain made under the route", generated.first), generated.first);
-	if (generated.second > 0)
-		status += format(STR_P("; %d chunk left out: the scenery has its own ground there, convert it to shape it", "; %d chunks left out: the scenery has its own ground there, convert it to shape it", generated.second), generated.second);
+	if (chunksMade > 0)
+		status += format(STR_P("; %d chunk of terrain made under the route", "; %d chunks of terrain made under the route", chunksMade), chunksMade);
+	if (chunksLeft > 0)
+		status += format(STR_P("; %d chunk left out: the scenery has its own ground there, convert it to shape it", "; %d chunks left out: the scenery has its own ground there, convert it to shape it", chunksLeft), chunksLeft);
 	state.error.clear();
 	profile_resample();
 	state.status = status;
@@ -1820,9 +1820,9 @@ void editor_mode::render_profile_earthworks()
 	{
 		if (false == state.route.spans.empty() && state.route.spans.front().track != nullptr)
 		{
-			auto const bed{profile_ballast(*state.route.spans.front().track)};
+			auto const [depth, halfWidth]{profile_ballast(*state.route.spans.front().track)};
 			// the depth is from the rail top, the grade line: the rails and the ballast under them
-			ImGui::TextDisabled(STR_C("Formation %.2f m below the rail top, the foot of the ballast %.2f m from the axis"), bed.first, bed.second);
+			ImGui::TextDisabled(STR_C("Formation %.2f m below the rail top, the foot of the ballast %.2f m from the axis"), depth, halfWidth);
 		}
 	}
 	if (false == works.from_ballast && begin_fields("##earthworkfields", 0.55f))
@@ -2176,8 +2176,8 @@ std::vector<TTrack *> editor_mode::profile_tracks_changed(std::size_t const Edit
 		if (step->action != EditorSnapshot::Action::TrackEdit)
 			continue;
 		++found;
-		for (auto const &entry : step->tracks)
-			tracks.push_back(entry.first);
+		for (auto const &[track, before] : step->tracks)
+			tracks.push_back(track);
 		tracks.insert(tracks.end(), step->created.begin(), step->created.end());
 		tracks.insert(tracks.end(), step->removed.begin(), step->removed.end());
 	}
@@ -3107,10 +3107,10 @@ void editor_mode::render_profile_canvas(float const Height)
 		auto const y{corner.y + size.y + 4.0f};
 		draw->AddRectFilled(ImVec2(corner.x, corner.y + size.y), ImVec2(corner.x + size.x, corner.y + size.y + hintrow), IM_COL32(14, 15, 19, 255));
 		draw->PushClipRect(ImVec2(corner.x, corner.y + size.y), ImVec2(corner.x + size.x, corner.y + size.y + hintrow), true);
-		for (auto const &hint : hints)
+		for (auto const &[gesture, effect] : hints)
 		{
-			auto const words{gesture_words(hint.first)};
-			auto const text{STR(hint.second)};
+			auto const words{gesture_words(gesture)};
+			auto const text{STR(effect)};
 			if (x + gesture_width(height, words) + 6.0f + ImGui::CalcTextSize(text.c_str()).x > corner.x + size.x - 6.0f)
 				break;
 			x += gesture_draw(*draw, ImVec2(x, y), height, words, kLabel) + 6.0f;

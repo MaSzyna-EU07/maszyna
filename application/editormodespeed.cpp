@@ -125,10 +125,10 @@ void speed_tool::update()
 	auto const deadline{std::chrono::steady_clock::now() + std::chrono::milliseconds(15)};
 	while (state.next < state.queue.size() && std::chrono::steady_clock::now() < deadline)
 	{
-		auto const &entry{state.queue[state.next++]};
-		if (entry.first->m_editorremoved)
+		auto const &[track, path]{state.queue[state.next++]};
+		if (track->m_editorremoved)
 			continue;
-		state.results.push_back(speed_check::check(*entry.first, entry.second, state.options));
+		state.results.push_back(speed_check::check(*track, path, state.options));
 	}
 	if (state.next < state.queue.size())
 		return;

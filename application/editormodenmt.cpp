@@ -489,9 +489,9 @@ void editor_mode::nmt_path_places(TTrack *track, std::size_t const path, double 
 {
 	auto const rails{static_cast<double>(track->rail_height())};
 	auto const *source{ballast_source(track, path)};
-	auto ballast{profile_ballast(*source)};
+	auto [depth, foot]{profile_ballast(*source)};
 	if (false == profile_own_bed(*source))
-		ballast.first = usual;
+		depth = usual;
 	geometry::bezier const curve{track->m_paths[path]};
 	auto const &points{track->m_paths[path].points};
 	auto const chord{glm::distance(points[segment_data::point::start], points[segment_data::point::end])};
@@ -500,11 +500,11 @@ void editor_mode::nmt_path_places(TTrack *track, std::size_t const path, double 
 	{
 		auto const at{curve.point(static_cast<double>(i) / count)};
 		// the formation may be set shallower: the foot of the ballast whose texture doesn't reach down to it stays under the terrain
-		auto const formation{std::min(at.y - ballast.first + shallower, at.y - rails)};
+		auto const formation{std::min(at.y - depth + shallower, at.y - rails)};
 		// the formation goes on past the foot of the ballast as a shoulder of a cell of the terrain at least: the foot falls
 		// between the points of the grid, and with the slope starting right at it the point beyond is down the slope already
 		// and the ground between them sinks under the foot by a few centimetres up to a dozen
-		result.emplace_back(at, formation, at.y - rails, ballast.second + shoulder, track, static_cast<int>(path), shapes_ground(*track));
+		result.emplace_back(at, formation, at.y - rails, foot + shoulder, track, static_cast<int>(path), shapes_ground(*track));
 	}
 }
 
@@ -694,7 +694,7 @@ double editor_mode::nmt_offset_at(double const X, double const Z) const
 	if (false == state.under || state.anchors.empty())
 		return state.offset;
 	// the places near weigh the most, down to nothing at the reach; the offset of the scenery weighs as one place at the reach
-	auto const cell{anchor_cell_of(X, Z)};
+	auto const [column, row]{anchor_cell_of(X, Z)};
 	auto const span{static_cast<int>(std::ceil(anchor_reach / anchor_cell))};
 	auto const outermost{1.0 / (anchor_reach * anchor_reach + anchor_near * anchor_near)};
 	double sum{state.offset * outermost};
@@ -702,7 +702,7 @@ double editor_mode::nmt_offset_at(double const X, double const Z) const
 	for (int dz = -span; dz <= span; ++dz)
 		for (int dx = -span; dx <= span; ++dx)
 		{
-			auto const found{state.anchor_cells.find({cell.first + dx, cell.second + dz})};
+			auto const found{state.anchor_cells.find({column + dx, row + dz})};
 			if (found == state.anchor_cells.end())
 				continue;
 			for (auto const index : found->second)
@@ -759,12 +759,12 @@ void editor_mode::nmt_finish_fit()
 std::vector<heightmap::chunk_key> editor_mode::nmt_keys_around() const
 {
 	std::vector<heightmap::chunk_key> result;
-	auto const centre{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
+	auto const [column, row]{heightmap::chunk_at(Camera.Pos.x, Camera.Pos.z)};
 	auto const first{-(m_terrain_add_count - 1) / 2};
 	for (int dz = 0; dz < m_terrain_add_count; ++dz)
 		for (int dx = 0; dx < m_terrain_add_count; ++dx)
 		{
-			heightmap::chunk_key const key{centre.first + first + dx, centre.second + first + dz};
+			heightmap::chunk_key const key{column + first + dx, row + first + dz};
 			// none outside the download area
 			if (auto const low{heightmap::chunk_corner(key)}; in_download_area(low, low + glm::dvec2{heightmap::chunk_size}))
 				result.push_back(key);
@@ -778,11 +778,11 @@ std::vector<heightmap::chunk_key> editor_mode::nmt_keys_along_tracks() const
 	auto const reach{static_cast<int>(std::ceil(m_nmt_state.band / heightmap::chunk_size))};
 	for (auto const &place : nmt_track_places(heightmap::chunk_size * 0.5))
 	{
-		auto const at{heightmap::chunk_at(place.position.x, place.position.z)};
+		auto const [column, row]{heightmap::chunk_at(place.position.x, place.position.z)};
 		for (int dz = -reach; dz <= reach; ++dz)
 			for (int dx = -reach; dx <= reach; ++dx)
 			{
-				heightmap::chunk_key const key{at.first + dx, at.second + dz};
+				heightmap::chunk_key const key{column + dx, row + dz};
 				auto const low{heightmap::chunk_corner(key)};
 				// the chunk reaches within the band of the track
 				glm::dvec2 const nearest{std::clamp(place.position.x, low.x, low.x + heightmap::chunk_size), std::clamp(place.position.z, low.y, low.y + heightmap::chunk_size)};
@@ -1659,12 +1659,12 @@ void editor_mode::nmt_grow()
 	glm::dvec2 const cursor{at.x, at.z};
 	double constexpr grow_reach{400.0}; // m around the cursor
 	auto const reach{static_cast<int>(std::ceil(grow_reach / heightmap::chunk_size))};
-	auto const centre{heightmap::chunk_at(at.x, at.z)};
+	auto const [column, row]{heightmap::chunk_at(at.x, at.z)};
 	std::vector<std::pair<double, heightmap::chunk_key>> missing;
 	for (int dz = -reach; dz <= reach; ++dz)
 		for (int dx = -reach; dx <= reach; ++dx)
 		{
-			heightmap::chunk_key const key{centre.first + dx, centre.second + dz};
+			heightmap::chunk_key const key{column + dx, row + dz};
 			auto const low{heightmap::chunk_corner(key)};
 			glm::dvec2 const nearest{std::clamp(cursor.x, low.x, low.x + heightmap::chunk_size), std::clamp(cursor.y, low.y, low.y + heightmap::chunk_size)};
 			auto const distance{glm::distance(nearest, cursor)};
@@ -1682,8 +1682,8 @@ void editor_mode::nmt_grow()
 		state.empty = 0;
 		state.foreign = 0;
 	}
-	for (auto const &chunk : missing)
-		state.pending.push_back(chunk.second);
+	for (auto const &[distance, key] : missing)
+		state.pending.push_back(key);
 	if (false == m_orthophoto.enabled() && false == m_orthophoto_chosen)
 		m_orthophoto.enabled(true);
 	WriteLog(format("Editor: NMT - %zu chunks around the cursor to make", missing.size()), logtype::generic);
@@ -5212,10 +5212,10 @@ void editor_mode::nmt_grade_share::visit(std::vector<place const *> const &Place
 template <typename Visit>
 void editor_mode::nmt_grade_share::around(cells const &Cells, glm::dvec3 const &Point, double const Size, Visit const &Each)
 {
-	auto const cell{cell_at(Point, Size)};
+	auto const [column, row]{cell_at(Point, Size)};
 	for (int dx = -1; dx <= 1; ++dx)
 		for (int dz = -1; dz <= 1; ++dz)
-			if (auto const found{Cells.find({cell.first + dx, cell.second + dz})}; found != Cells.end())
+			if (auto const found{Cells.find({column + dx, row + dz})}; found != Cells.end())
 				visit(found->second, Each);
 }
 

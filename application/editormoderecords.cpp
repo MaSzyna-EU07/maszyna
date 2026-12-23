@@ -76,23 +76,23 @@ bool covers_record(int const Record, std::vector<TTrack *> const &Moving)
 
 bool carried_rigidly(int const Record, std::vector<TTrack *> const &Tracks, std::vector<TTrack *> const &Moving, std::vector<path_ends> const &Before, record_drift &Drift)
 {
-	auto const &first{ends_before(Moving, Before, Tracks.front())};
+	auto const &[oldStart, oldEnd]{ends_before(Moving, Before, Tracks.front())};
 	auto const &path{Tracks.front()->m_paths.front()};
 	auto const &start{path.points[segment_data::point::start]};
-	auto const from{chord_direction(first.first, first.second)};
+	auto const from{chord_direction(oldStart, oldEnd)};
 	auto const to{chord_direction(start, path.points[segment_data::point::end])};
 	auto const angle{signed_angle(from, to)};
-	auto const carried = [&](glm::dvec3 const &Old, glm::dvec3 const &Current) { return glm::distance(plan_of(start) + turned(plan_of(Old) - plan_of(first.first), angle), plan_of(Current)) <= 0.01; };
+	auto const carried = [&](glm::dvec3 const &Old, glm::dvec3 const &Current) { return glm::distance(plan_of(start) + turned(plan_of(Old) - plan_of(oldStart), angle), plan_of(Current)) <= 0.01; };
 	for (auto const *track : Tracks)
 	{
-		auto const &was{ends_before(Moving, Before, track)};
+		auto const &[wasStart, wasEnd]{ends_before(Moving, Before, track)};
 		auto const &now{track->m_paths.front()};
-		if (false == carried(was.first, now.points[segment_data::point::start]) || false == carried(was.second, now.points[segment_data::point::end]))
+		if (false == carried(wasStart, now.points[segment_data::point::start]) || false == carried(wasEnd, now.points[segment_data::point::end]))
 			return false;
 	}
-	if (glm::distance(first.first, start) > 1e-4 || std::abs(angle) > 1e-7)
+	if (glm::distance(oldStart, start) > 1e-4 || std::abs(angle) > 1e-7)
 	{
-		alignment_store::transform(Record, first.first, from, start, to);
+		alignment_store::transform(Record, oldStart, from, start, to);
 		++Drift.followed;
 	}
 	return true;
@@ -229,9 +229,9 @@ void editor_mode::records_watch_begin()
 	watch.active = true;
 	watch.moving = m_track_drag;
 	for (auto const &link : m_track_gizmo_drag.switches)
-		for (auto const &member : link.cluster)
-			if (std::ranges::find(watch.moving, member.first) == watch.moving.end())
-				watch.moving.push_back(member.first);
+		for (auto const &[member, paths] : link.cluster)
+			if (std::ranges::find(watch.moving, member) == watch.moving.end())
+				watch.moving.push_back(member);
 	for (auto *track : watch.moving)
 	{
 		auto const &path{track->m_paths.front()};

@@ -519,8 +519,8 @@ class event_links
 			if (track == nullptr || track->m_editorremoved)
 				continue;
 			for (auto const *sequence : {&track->m_events0, &track->m_events1, &track->m_events2, &track->m_events0all, &track->m_events1all, &track->m_events2all})
-				for (auto const &entry : *sequence)
-					read(track, entry.second != nullptr ? entry.second : simulation::Events.FindEvent(entry.first), entry.first.empty());
+				for (auto const &[name, target] : *sequence)
+					read(track, target != nullptr ? target : simulation::Events.FindEvent(name), name.empty());
 		}
 	}
 	// the event written loose as <path>:event<n>
@@ -621,9 +621,9 @@ class point_grid
 	template <typename Match_>
 	std::optional<Type_> find(glm::dvec3 const &Point, double const Tolerance, Match_ const &Match) const
 	{
-		auto const centre{key(Point)};
-		for (auto x = centre.first - 1; x <= centre.first + 1; ++x)
-			for (auto z = centre.second - 1; z <= centre.second + 1; ++z)
+		auto const [column, row]{key(Point)};
+		for (auto x = column - 1; x <= column + 1; ++x)
+			for (auto z = row - 1; z <= row + 1; ++z)
 			{
 				auto const cell{m_cells.find({x, z})};
 				if (cell == m_cells.end())
@@ -1317,9 +1317,9 @@ using event_reader_map = std::unordered_map<std::string, TTrack *, transparent_s
 void add_event_readers(TTrack *track, event_reader_map &readers)
 {
 	for (int list = 0; list < 6; ++list)
-		for (auto const &event : editor_track::events(*track, list))
-			if (false == event.first.empty())
-				readers.emplace(ToLower(event.first), track);
+		for (auto const &[name, event] : editor_track::events(*track, list))
+			if (false == name.empty())
+				readers.emplace(ToLower(name), track);
 }
 
 } // namespace
@@ -1865,8 +1865,8 @@ void editor_mode::infra_attach(EditorSnapshot &Snapshot)
 		{
 			if (contains(Snapshot.created, anchor.at.track) || contains(Snapshot.removed, anchor.at.track))
 				return true;
-			for (auto const &entry : Snapshot.tracks)
-				if (entry.first == anchor.at.track)
+			for (auto const &[track, before] : Snapshot.tracks)
+				if (track == anchor.at.track)
 					return true;
 		}
 		return false;
