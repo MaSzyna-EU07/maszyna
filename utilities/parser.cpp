@@ -740,8 +740,12 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 // whether the file an include names may be opened: only one in the folder of the simulator
 bool cParser::includeAllowed(std::string_view const includefile) const {
 	// the loader puts the includes of the terrain files ahead of the next token, in a text with no folder of its own: named from
-	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one)
-	if (std::string_view const scenery{Global.asCurrentSceneryPath}; mPath.empty() && false == scenery.empty() && includefile.starts_with(scenery))
+	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one). the names are read in
+	// lowercase, the folder may have capitals
+	std::string_view const scenery{Global.asCurrentSceneryPath};
+	auto const inscenery{false == scenery.empty() && includefile.size() >= scenery.size() &&
+	                     std::ranges::equal(includefile.substr(0, scenery.size()), scenery, {}, toLowerChar, toLowerChar)};
+	if (mPath.empty() && inscenery)
 	{
 		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
 	}
