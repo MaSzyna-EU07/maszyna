@@ -8482,6 +8482,9 @@ bool editor_mode::render_tool_gizmo()
 
 void editor_mode::apply_node_gizmo(int const operation, glm::mat4 const &matrix, glm::mat4 const &delta, glm::dvec3 const &camerapos)
 {
+    // render_node_gizmo() comes here only with a node selected; checked here as well, as the move below works on it
+    if (m_node == nullptr)
+        return;
     auto *model = dynamic_cast<TAnimModel *>(m_node);
     float newtranslation[3];
     float newrotation[3];
