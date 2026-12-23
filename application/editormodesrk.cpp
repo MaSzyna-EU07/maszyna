@@ -2260,7 +2260,7 @@ void srk_tool::post_at(station::line const &Way, double const Distance, std::str
 std::string srk_tool::free_name(std::string const &Base) const
 {
 	auto name{Base};
-	for (char letter = 'a'; m_signal_names.count(ToLower(name)) > 0 && letter <= 'z'; ++letter)
+	for (char letter = 'a'; m_signal_names.contains(ToLower(name)) && letter <= 'z'; ++letter)
 		name = Base + letter;
 	return name;
 }
@@ -2968,7 +2968,7 @@ bool srk_tool::names_allowed(std::vector<std::pair<TTrack *, std::string>> &name
 			refuse(format(STR_C("%s can't be renamed: %s"), track->name().c_str(), reason.c_str()));
 			return false;
 		}
-		if (false == editor_track::name_valid(*track, name, reason, &owner) && (owner == nullptr || own.count(owner) == 0))
+		if (false == editor_track::name_valid(*track, name, reason, &owner) && (owner == nullptr || false == own.contains(owner)))
 		{
 			refuse(format(STR_C("%s can't be named %s: %s"), track->name().c_str(), name.c_str(), reason.c_str()));
 			return false;
@@ -3204,7 +3204,7 @@ std::vector<std::string> srk_tool::names_held(std::vector<station::circuit> cons
 // the circuit of a station track named after the number, or the next one free on its side
 void srk_tool::name_track(std::string &name, std::string number, std::string const &stem, std::unordered_set<std::string, transparent_string_hash, std::equal_to<>> &taken)
 {
-	while (taken.count(stem + "it" + number) > 0)
+	while (taken.contains(stem + "it" + number))
 	{
 		std::size_t digits{0};
 		while (digits < number.size() && std::isdigit(static_cast<unsigned char>(number[digits])))
@@ -3935,7 +3935,7 @@ bool srk_tool::add_line_signals(line_row &row, station::line const &line, std::v
 			continue;
 		row.stops.emplace_back(distance + station::signal_drop * out_of(line), signal_shown(signal.name, stem));
 		row.posts.emplace_back(line_row::post{distance, signal_shown(signal.name, stem), false, km_along(line, row.km_number, distance)});
-		switched = switched || guards.count(ToLower(signal.name)) > 0;
+		switched = switched || guards.contains(ToLower(signal.name));
 	}
 	return switched;
 }
@@ -4136,7 +4136,7 @@ void srk_tool::survey_problems(std::vector<standing_signal> const &Standing)
 	// the block sections their controls switch, the tracks gone
 	auto const circuits{circuits_named()};
 	for (auto const &control : m_templates.standing_templates([](std::string const &File) { return File == kControl; }))
-		if (false == control.values.empty() && circuits.count(ToLower(control.values[0])) == 0 && by_open(control.location))
+		if (false == control.values.empty() && false == circuits.contains(ToLower(control.values[0])) && by_open(control.location))
 			m_problems.emplace_back(format(STR_C("Block section %s has no track"), control.values[0].c_str()), control.location);
 }
 
@@ -4392,7 +4392,7 @@ bool srk_tool::line_setting::sort_signals(std::size_t const index)
 			along[index].push_back(k);
 		else
 			continue;
-		switched = switched || guards.count(ToLower(standing[k].name)) > 0;
+		switched = switched || guards.contains(ToLower(standing[k].name));
 	}
 	return switched;
 }
@@ -4488,7 +4488,7 @@ int srk_tool::line_setting::nearest_wrong(std::size_t const index, std::unordere
 	{
 		double distance{0.0};
 		block_along(line, standing[k], distance, true);
-		if (0 == gone[k] && 0 == paired.count(k) && std::abs(distance - Wanted) < nearest)
+		if (0 == gone[k] && false == paired.contains(k) && std::abs(distance - Wanted) < nearest)
 		{
 			nearest = std::abs(distance - Wanted);
 			found = static_cast<int>(k);
@@ -4591,7 +4591,7 @@ void srk_tool::line_setting::plan_blocks(std::size_t const index)
 		part_evenly(index, paired);
 	// the wrong-track ones of no boundary taken away
 	for (auto const k : wrong[index])
-		if (0 == paired.count(k))
+		if (false == paired.contains(k))
 			gone[k] = 1;
 }
 
@@ -4763,7 +4763,7 @@ void srk_tool::line_setting::name_blocks()
 				continue;
 			auto const base{wrong_track && signal.twin >= 0 ? planned[signal.twin].name + "N" : signal.name};
 			signal.name = base;
-			for (char letter = 'a'; taken.count(ToLower(signal.name)) > 0 && letter <= 'z'; ++letter)
+			for (char letter = 'a'; taken.contains(ToLower(signal.name)) && letter <= 'z'; ++letter)
 				signal.name = base + letter;
 			taken.insert(ToLower(signal.name));
 			signal.plate = signal_shown(signal.name, stem);
@@ -5128,7 +5128,7 @@ void srk_tool::line_setting::change_controls()
 		named.insert(found.name);
 	for (auto const &standing_control : controls)
 	{
-		if (standing_control.values.empty() || named.count(ToLower(standing_control.values[0])) > 0)
+		if (standing_control.values.empty() || named.contains(ToLower(standing_control.values[0])))
 			continue;
 		for (std::size_t index = 0; index < lines.size(); ++index)
 		{
@@ -5772,7 +5772,7 @@ void srk_tool::shp_setting::find_place(head_check const &head)
 	}
 	placing entry;
 	auto name{found->name + "_rez"};
-	for (int number = 2; taken.count(ToLower(name) + "_shp") > 0 && number < 100; ++number)
+	for (int number = 2; taken.contains(ToLower(name) + "_shp") && number < 100; ++number)
 		name = std::format("{}_rez{}", found->name, number);
 	taken.insert(ToLower(name) + "_shp");
 	entry.signal = head.name;
@@ -6669,7 +6669,7 @@ void check_sections(std::vector<standing_template> const &controls, std::unorder
 			WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " twice");
 		}
 		for (std::size_t index = 5; index < control.values.size() && index < 7; ++index)
-			if (names.count(ToLower(control.values[index])) == 0)
+			if (false == names.contains(ToLower(control.values[index])))
 			{
 				++bad;
 				WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " switched by " + control.values[index] + ", which doesn't stand");
@@ -7080,7 +7080,7 @@ void srk_tool::selftest_joint_list() const
 std::optional<glm::dvec3> srk_tool::selftest_joint_on_track(std::map<std::string, std::string, std::less<>> const &values) const
 {
 	std::optional<glm::dvec3> point;
-	auto const share{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.5};
+	auto const share{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.5};
 	for (auto const &path : m_layout->paths)
 		if ((path.track->name() == values.at("track") || (values.at("track").front() == '#' && &path == &m_layout->paths[std::min<std::size_t>(std::atoi(values.at("track").c_str() + 1), m_layout->paths.size() - 1)])) && path.points.size() > 1 && false == point.has_value())
 			point = point_at_share(path, share);
@@ -7090,21 +7090,21 @@ std::optional<glm::dvec3> srk_tool::selftest_joint_on_track(std::map<std::string
 std::optional<glm::dvec3> srk_tool::selftest_joint_point(std::map<std::string, std::string, std::less<>> const &values) const
 {
 	std::optional<glm::dvec3> point;
-	if (values.count("joint") > 0)
+	if (values.contains("joint"))
 	{
 		auto const index{static_cast<std::size_t>(std::atoi(values.at("joint").c_str()))};
 		if (index < m_joints.size())
 			point = m_joints[index].at;
 	}
-	else if (values.count("hand") > 0 && m_record >= 0)
+	else if (values.contains("hand") && m_record >= 0)
 	{
 		auto const &added{m_records[m_record].joints_added};
 		if (auto const index{static_cast<std::size_t>(std::atoi(values.at("hand").c_str()))}; index < added.size())
 			point = added[index];
 	}
-	else if (values.count("track") > 0)
+	else if (values.contains("track"))
 		point = selftest_joint_on_track(values);
-	else if (values.count("aside") > 0 && false == m_layout->paths.empty())
+	else if (values.contains("aside") && false == m_layout->paths.empty())
 		point = m_layout->paths.front().points.front() + glm::dvec3{std::atof(values.at("aside").c_str()), 0.0, 0.0};
 	return point;
 }
@@ -7122,11 +7122,11 @@ void srk_tool::selftest_joint(std::istringstream &Words)
 		return;
 	}
 	auto const values{selftest_values(Words)};
-	if (values.count("edit") > 0)
+	if (values.contains("edit"))
 		m_joint_editing = values.at("edit") != "0";
-	if (values.count("list") > 0)
+	if (values.contains("list"))
 		selftest_joint_list();
-	if (values.count("plan") > 0 && m_record >= 0)
+	if (values.contains("plan") && m_record >= 0)
 	{
 		auto &entry{record_of_open()};
 		srk_hand_joints const before{entry.track, entry.joints_added, entry.joints_removed};
@@ -7144,7 +7144,7 @@ void srk_tool::selftest_joint(std::istringstream &Words)
 	}
 	bool valid{false};
 	auto const label{joint_hover(*point, valid)};
-	if (values.count("click") == 0 || values.at("click") != "0")
+	if (false == values.contains("click") || values.at("click") != "0")
 	{
 		begin_status();
 		joint_click();
@@ -7159,16 +7159,16 @@ void srk_tool::selftest_boundary(std::istringstream &Words)
 	if (m_history.history_revision() != m_history_revision)
 		refresh();
 	auto const values{selftest_values(Words)};
-	auto const entry{values.count("entry") > 0 ? values.at("entry") : std::string{}};
-	auto at{values.count("at") > 0 ? std::atof(values.at("at").c_str()) : 0.0};
-	auto const nudge{values.count("nudge") > 0 ? std::atof(values.at("nudge").c_str()) : 0.0};
+	auto const entry{values.contains("entry") ? values.at("entry") : std::string{}};
+	auto at{values.contains("at") ? std::atof(values.at("at").c_str()) : 0.0};
+	auto const nudge{values.contains("nudge") ? std::atof(values.at("nudge").c_str()) : 0.0};
 	auto const found{std::ranges::find_if(m_lines, [&entry](line_row const &Row) { return Row.entry == entry; })};
 	if (false == m_layout.has_value() || found == m_lines.end())
 	{
 		WriteLog("SELFTEST srkboundary: no line beyond " + entry);
 		return;
 	}
-	if (values.count("stop") > 0 && false == found->stops.empty())
+	if (values.contains("stop") && false == found->stops.empty())
 		at = found->stops[static_cast<std::size_t>(std::abs(std::atoi(values.at("stop").c_str()))) % found->stops.size()].first;
 	auto const place{station::point_on(m_line_ways[found - m_lines.begin()], at)};
 	m_drawing = true;
@@ -7196,7 +7196,7 @@ void srk_tool::selftest_fit(std::istringstream &Words)
 			mode = word;
 	m_fit_lines = mode == "lines";
 	m_view_state.exaggeration = 0.0f;
-	if (range.count("from") > 0 && range.count("to") > 0 && m_layout.has_value())
+	if (range.contains("from") && range.contains("to") && m_layout.has_value())
 	{
 		fit_view(1000.0f, 400.0f);
 		m_view_state.from = std::atof(range.at("from").c_str());
@@ -7249,7 +7249,7 @@ void srk_tool::selftest_check()
 	auto const circuits{circuit_names()};
 	std::size_t bare{0};
 	for (auto const &control : controls)
-		if (false == control.values.empty() && circuits.count(ToLower(control.values[0])) == 0)
+		if (false == control.values.empty() && false == circuits.contains(ToLower(control.values[0])))
 		{
 			++bare;
 			WriteLog("SELFTEST srkcheck: block section " + control.values[0] + " without a track");
@@ -7321,7 +7321,7 @@ void srk_tool::selftest_drawing(std::istringstream &Words) const
 				++backwards;
 	}
 	WriteLog(format("SELFTEST srkdrawing points on rows %zu, between %zu, bends %zu, x backwards %zu", on_rows, between, bends, backwards));
-	if (auto const values{selftest_values(Words)}; values.count("track"))
+	if (auto const values{selftest_values(Words)}; values.contains("track"))
 		selftest_drawing_circuit(values);
 }
 
