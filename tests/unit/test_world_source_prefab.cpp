@@ -344,7 +344,7 @@ TEST_CASE("the newest version is told by the kind of the file") {
 	CHECK(world_source_binary::NewestVersion(world_source_binary::package_type) == 8);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::region_type) == 8);
 	CHECK(world_source_binary::NewestVersion(world_source_prefab::definition_type) == 8);
-	CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == 7);
+	CHECK(world_source_binary::NewestVersion(world_source_binary::scenario_type) == 8);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::file_type) == 7);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::index_type) == 5);
 	CHECK(world_source_binary::NewestVersion(world_source_binary::version) == 5);

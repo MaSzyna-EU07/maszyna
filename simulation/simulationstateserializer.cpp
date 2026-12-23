@@ -1578,6 +1578,15 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     }
     std::vector<std::string> stored;
     std::optional<std::vector<std::string>> listed;
+    // the stored scenario ahead of the stored files: its include directives of templates become instance records, whose definitions
+    // this makes, so that those templates leave the stored files as the others do. its records are counted with the packages' at the end
+    std::optional<world_source_record::Census> scenarioRecords;
+    if( true == Global.world_binary_standalone ) {
+        auto const packages { world_source_record::TakeCensus() };
+        writeStoredScenario( Loading, result.packages );
+        scenarioRecords = world_source_record::TakeCensus();
+        world_source_record::AddToCensus( packages );
+    }
     auto const prefabs { world_source_prefab::TakeCensus() };
     if( true == Global.world_binary_standalone ) {
         stored = storedSources( std::move( result.readAsFiles ) );
@@ -1592,7 +1601,9 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
         writeStoredFiles( stored );
         writeRailProfiles();
         log_record_census( "the records of the stored files" );
-        writeStoredScenario( Loading, result.packages );
+    }
+    if( true == scenarioRecords.has_value() ) {
+        world_source_record::AddToCensus( *scenarioRecords );
     }
     // the census of the packages and the stored scenario together
     log_prefab_census( prefabs );

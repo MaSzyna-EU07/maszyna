@@ -1733,9 +1733,10 @@ bool ReadBytes(std::string const &path, std::string &bytes) {
 
 namespace {
 
-// the parts of a stored scenario: a text, the folder of a package whose text goes there, or a record of a statement (version 7) with the
-// line ends inside its statement as it was written
-enum class stored_part : std::uint8_t { text, package, record };
+// the parts of a stored scenario: a text, the folder of a package whose text goes there, a record of a statement (version 7) with the
+// line ends inside its statement as it was written, or an instance record of an include directive of a template with typed values
+// (version 8), whose directive it gives back byte for byte
+enum class stored_part : std::uint8_t { text, package, record, instance };
 
 // a place where the scenario has the text a package stands for: where, how long, and which of the runs
 struct placed_run {
@@ -1823,6 +1824,16 @@ std::string stored_scenario_parts(std::string const &Path, std::string_view cons
 			Part(kind, *statement, {});
 			continue;
 		}
+		if (kind == stored_part::instance) {
+			// the parser reads its template from the definition it names, as it does those of the packages
+			world_source_binary::FieldReader fields{value};
+			world_source_prefab::Instance instance;
+			if (false == world_source_prefab::Read(fields, instance, true) || false == fields.Done())
+				return "an instance record of it can't be read";
+			world_source_prefab::Note(instance.file, instance.definition);
+			Part(kind, world_source_prefab::Directive(instance), {});
+			continue;
+		}
 		if (package header; kind == stored_part::package && read_header(folder + std::string{value}, header)) {
 			Part(kind, value, LfLineEnds(header.stands_for));
 			continue;
@@ -1854,17 +1865,44 @@ namespace {
 struct scenario_parts {
 	world_source_binary::FieldWriter fields;
 	std::uint64_t count{0};
-	// the statements of the types of records made records, and whether any was; the scenario, for the notes of the census
+	// the statements of the types of records made records, and whether any was; the scenario, for the notes of the census; whether an
+	// include directive of a template was made an instance record
 	bool making{false};
 	std::string_view file;
 	bool records{false};
+	bool instances{false};
 
 	void Add(stored_part const kind, std::string_view const value) {
 		fields.U8(static_cast<std::uint8_t>(kind));
 		fields.Text(value);
 		++count;
 	}
+	// where the definitions of the prefabs are made (world_source_prefab::Maker()), the include directives of templates whose
+	// definitions give them back byte for byte as instance records, the texts between them as AddStatements() has them
 	void AddText(std::string_view const text, world_source_record::TextEnd const end, world_source_record::TextStart const start) {
+		if (world_source_prefab::Maker() == nullptr) {
+			AddStatements(text, end, start);
+			return;
+		}
+		auto const pieces{world_source_prefab::Pieces(text)};
+		// none: as before, byte for byte
+		if (std::ranges::none_of(pieces, [](world_source_prefab::Piece const &piece) { return piece.instance.has_value(); })) {
+			AddStatements(text, end, start);
+			return;
+		}
+		for (std::size_t index = 0; index < pieces.size(); ++index) {
+			auto const &piece{pieces[index]};
+			if (false == piece.instance.has_value()) {
+				AddStatements(piece.text, index + 1 == pieces.size() ? end : world_source_record::TextEnd::part, index == 0 ? start : world_source_record::TextStart::part);
+				continue;
+			}
+			world_source_binary::FieldWriter instance;
+			world_source_prefab::Write(instance, *piece.instance, true);
+			Add(stored_part::instance, instance.Bytes());
+			instances = true;
+		}
+	}
+	void AddStatements(std::string_view const text, world_source_record::TextEnd const end, world_source_record::TextStart const start) {
 		if (false == making) {
 			Add(stored_part::text, text);
 			return;
@@ -1907,11 +1945,12 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	world_source_binary::FieldWriter head;
 	head.Text(name);
 	head.U64(parts.count);
-	// version 7 where it holds records, so that a build which doesn't read them refuses it, or where the newest version is asked for;
-	// byte for byte as before otherwise
-	auto const newest{parts.records || records == StoredRecords::newest};
-	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()},
-	                                            newest ? world_source_binary::NewestVersion(world_source_binary::scenario_type) : world_source_binary::first_version)};
+	// version 8 where it holds instance records or where the newest version is asked for, 7 where it holds records, so that a build
+	// which doesn't read them refuses it; byte for byte as before otherwise
+	auto version{parts.records ? world_source_binary::record_version : world_source_binary::first_version};
+	if (parts.instances || records == StoredRecords::newest)
+		version = world_source_binary::NewestVersion(world_source_binary::scenario_type);
+	auto const packed{world_source_binary::Pack(world_source_binary::scenario_type, {head.Bytes(), parts.fields.Bytes()}, version)};
 	if (packed.empty())
 		return std::format("the scenario \"{}\" can't be packed", path);
 	return StorePacked(path, packed, counts);

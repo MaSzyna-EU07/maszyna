@@ -2111,6 +2111,13 @@ that line end is inside its words.
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
   before. The editor's save always writes the records (`StoredRecords::always`), so with the default settings a save of a stored
   scenario of version 5 raises it to 7, which the builds named above then refuse.
+- **The stored scenario of version 8** (23.12.2026) holds as well a part of the kind 3 for each include directive of a template in
+  the scenario file itself whose instance record gives it back byte for byte (`world_source_prefab::Pieces()`, as in a region): the
+  instance record with typed values, as a part of the kind 3 of a region file. A directive over several lines, or one the record
+  doesn't give back, stays text. The reader notes the definition it names (`world_source_prefab::Note()`), so the parser reads the
+  template of its directive from the definition, and those templates leave the stored files as the ones the packages include.
+  Without such a directive the file is of version 7 or 5 as before; where the definitions of the prefabs aren't made
+  (`world_binary_standalone` off), no directive becomes one.
 - **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
   include directives that are records and the comments and white space between them, and the records give it back byte for byte
   (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the
