@@ -201,7 +201,7 @@ private:
         initialize( smoke_particle &Particle ) const;
     // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
     bool
-        update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta );
+        update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const;
 // members
     // config/inputs
     // TBD: union and indicator, or just plain owner variables?

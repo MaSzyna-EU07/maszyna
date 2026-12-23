@@ -327,9 +327,9 @@ class vulkan14_renderer : public gfx_renderer, public gfx::scene_walk
 	void record_indirect_draws(vk14::instance_cull &Cull, bool const Cascade);
 	// the recorded draws with the commands of the set: their colour with the programs of their materials, their depth with the
 	// programs of the depth prepass, the shadows with the programs of the shadows
-	indirect_counts draw_indirect_colour(vk14::instance_cull &Cull, command_set const Set);
-	indirect_counts draw_indirect_depth(vk14::instance_cull &Cull, command_set const Set);
-	indirect_counts draw_indirect_shadow(vk14::instance_cull &Cull, command_set const Set);
+	indirect_counts draw_indirect_colour(vk14::instance_cull const &Cull, command_set const Set);
+	indirect_counts draw_indirect_depth(vk14::instance_cull const &Cull, command_set const Set);
+	indirect_counts draw_indirect_shadow(vk14::instance_cull const &Cull, command_set const Set);
 	// Count recorded draws from First with the program (a multi draw with more than one) and the state of the draws
 	bool draw_indirect(vk14::instance_cull const &Cull, command_set const Set, std::size_t const First, std::uint32_t const Count, vk14::scene_program &Program, vk14::blend_mode const Blend);
 	// the variant of a program for the multi draws, nullptr when there's none

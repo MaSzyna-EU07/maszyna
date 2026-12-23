@@ -563,7 +563,7 @@ bool opengl46_renderer::AddViewport(const global_settings::extraviewport_config 
 	return ret;
 }
 
-bool opengl46_renderer::init_viewport(viewport_config &vp)
+bool opengl46_renderer::init_viewport(viewport_config &vp) const
 {
     if (vp.initialized)
         return true;
@@ -742,7 +742,7 @@ bool opengl46_renderer::init_viewport(viewport_config &vp)
 	return true;
 }
 
-std::unique_ptr<gl::program> opengl46_renderer::make_shader(std::string v, std::string f)
+std::unique_ptr<gl::program> opengl46_renderer::make_shader(std::string const &v, std::string const &f)
 {
 	gl::shader vert(v);
 	gl::shader frag(f);
@@ -2649,7 +2649,7 @@ glm::mat4 opengl46_renderer::ortho_frustumtest_projection(float l, float r, floa
 }
 
 // the main viewport of the editor in the orthographic view replaces the perspective projection
-void opengl46_renderer::editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum)
+void opengl46_renderer::editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum) const
 {
 	if (false == (EditorModeFlag && Global.EditorOrtho && Viewport.main))
 		return;
@@ -5901,7 +5901,7 @@ opengl46_gpu_particles::view opengl46_renderer::Particles_View() const
 	return view;
 }
 
-bool opengl46_renderer::Setup_Particles_Depth(viewport_config &Viewport)
+bool opengl46_renderer::Setup_Particles_Depth(viewport_config &Viewport) const
 {
 	// the fading works out the distance from the depth as the contact shadows do (Contact_Shadows_Wanted())
 	if (Global.gfx_skippipeline || Global.bWireFrame || (Viewport.msaa_fb == nullptr))
@@ -7409,7 +7409,7 @@ void opengl46_renderer::Render_lamp_shadow(std::size_t const Slot, bool const Ve
 	glPolygonMode(GL_FRONT_AND_BACK, Global.bWireFrame ? GL_LINE : GL_FILL);
 }
 
-void opengl46_renderer::Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview)
+void opengl46_renderer::Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const
 {
 	auto const &ownerdimensions{Light.owner->Dimensions()};
 	auto const up{Light.owner->VectorUp()};
@@ -7663,7 +7663,7 @@ void opengl46_renderer::Setup_Screen_Reflections(viewport_config &vp, bool const
 
 // the finished image of the frame, before the motion blur, copied to the history the reflections of the next frame take their colour
 // from, with its mipmaps for the rough surfaces
-void opengl46_renderer::Store_Ssr_History(viewport_config &vp, gl::framebuffer &Source, GLenum const Attachment)
+void opengl46_renderer::Store_Ssr_History(viewport_config &vp, gl::framebuffer const &Source, GLenum const Attachment)
 {
 	if (false == Ssr_History_Target(vp))
 		return;

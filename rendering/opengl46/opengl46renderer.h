@@ -353,7 +353,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	viewport_config *m_current_viewport = nullptr;
 
 	// methods
-    std::unique_ptr<gl::program> make_shader(std::string v, std::string f);
+    std::unique_ptr<gl::program> make_shader(std::string const &v, std::string const &f);
 	bool Init_caps();
 	void setup_pass(viewport_config &Viewport, renderpass_config &Config, rendermode const Mode, float const Znear = 0.f, float const Zfar = 1.f, bool const Ignoredebug = false);
 	void setup_matrices();
@@ -394,7 +394,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// the projector of the beam of a set of headlights: a narrow frustum along the vehicle, from behind it, its near plane at the
 	// end of the vehicle. the beam texture is projected with it (Update_Lights()) and the shadow map of the headlights drawn with it.
 	// Position in world space, Rotation from world axes to its axes; Near is the distance of the near plane from the projector
-	void Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview);
+	void Headlight_Projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const;
 	bool Render(world_environment const *Environment);
 	// places supplied modelview matrices in the instance buffer of the frame. returns: base instance of the first of them
 	std::uint32_t Upload_Instance_Modelviews( glm::mat4 const *Modelviews, std::size_t const Count );
@@ -495,7 +495,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	void Setup_Ao_Lighting( viewport_config &Viewport );
 	// resolves the depth drawn so far in the colour pass of the viewport for the soft particles (gfx.particles.soft) and binds it
 	// to gl::SCENE_DEPTH_TEX; false when the viewport has no such depth
-	bool Setup_Particles_Depth( viewport_config &Viewport );
+	bool Setup_Particles_Depth( viewport_config &Viewport ) const;
 	// the direction the sun shadows are cast in (the sun, its height capped by gfx.shadow.angle.min), and the rotation from
 	// the world to the space of the light of the cascades: x and y across the maps, z along the light
 	glm::vec3 Shadow_Light_Vector() const;
@@ -565,10 +565,10 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// isn't there yet (false if it can't be made)
 	bool Ssr_View(viewport_config const &vp) const;
 	void Setup_Screen_Reflections(viewport_config &vp, bool const Temporal);
-	void Store_Ssr_History(viewport_config &vp, gl::framebuffer &Source, GLenum const Attachment);
+	void Store_Ssr_History(viewport_config &vp, gl::framebuffer const &Source, GLenum const Attachment);
 	bool Ssr_History_Target(viewport_config &vp);
 
-	bool init_viewport(viewport_config &vp);
+	bool init_viewport(viewport_config &vp) const;
 
     void draw(const gfx::geometry_handle &handle);
     void draw(std::vector<gfx::geometrybank_handle>::iterator begin, std::vector<gfx::geometrybank_handle>::iterator end);
@@ -926,7 +926,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	glm::mat4 perspective_projection(const viewport_proj_config &c, float n, float f, glm::mat4 &frustum) const;
     glm::mat4 ortho_projection(float left, float right, float bottom, float top, float z_near, float z_far) const;
     glm::mat4 ortho_frustumtest_projection(float left, float right, float bottom, float top, float z_near, float z_far) const;
-	void editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum);
+	void editor_ortho_projection(viewport_config const &Viewport, float const Zfar, glm::mat4 &Projection, glm::mat4 &Frustum) const;
 
     std::vector<std::function<void(TSubModel const *, glm::vec2)>> m_control_pick_requests;
     std::vector<std::function<void(scene::basic_node *)>> m_node_pick_requests;

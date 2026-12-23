@@ -451,7 +451,7 @@ smoke_source::launch_scales( float &Velocity, float &Opacity ) const {
 
 // updates state of provided particle and bounding box. returns: true if particle is still alive afterwards, false otherwise
 bool
-smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) {
+smoke_source::update( smoke_particle &Particle, bounding_box &Boundingbox, double const Timedelta ) const {
 
     m_opacitymodifier.update( Particle.opacity, Timedelta );
     // if the particle is dead we can bail out early...
