@@ -207,7 +207,7 @@ node_groups::update_map()
                     } else {
                         last_switch = std::make_shared<map::track_switch>();
                         last_switch->name = sw_name;
-                        last_switch_map.insert(std::make_pair(sw_name, last_switch));
+                        last_switch_map.try_emplace(sw_name, last_switch);
                     }
 
                     if (lastc < 'a' || lastc > 'd')

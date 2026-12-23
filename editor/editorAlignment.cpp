@@ -155,11 +155,11 @@ compound_curve build_compound(double const Deflection, std::vector<compound_arc>
 	for (std::size_t i = 0; i < Arcs.size(); ++i)
 	{
 		if (i > 0)
-			segments.push_back({curvatures[i - 1], curvatures[i], std::max(0.0, Arcs[i].transition) * f, cant(i - 1), cant(i)});
+			segments.emplace_back(std::array{curvatures[i - 1], curvatures[i], std::max(0.0, Arcs[i].transition) * f, cant(i - 1), cant(i)});
 		auto const share{total > 0.0 ? std::max(0.0, Arcs[i].share) / total : 1.0 / static_cast<double>(Arcs.size())};
-		segments.push_back({curvatures[i], curvatures[i], share * arcs / curvatures[i], cant(i), cant(i)});
+		segments.emplace_back(std::array{curvatures[i], curvatures[i], share * arcs / curvatures[i], cant(i), cant(i)});
 	}
-	segments.push_back({curvatures.back(), Ends.to, Lengthout * f, cant(Arcs.size() - 1), Ends.to_cant});
+	segments.emplace_back(std::array{curvatures.back(), Ends.to, Lengthout * f, cant(Arcs.size() - 1), Ends.to_cant});
 	double x{0.0};
 	double y{0.0};
 	double heading{0.0};
@@ -2057,7 +2057,7 @@ join_result bezier_join(join_frame const &Frame)
 			}
 	if (best < kFreeSharpest)
 	{
-		fallback.warnings.push_back(STR_C("No curve fits between the ends, and a free curve between them would make a loop: click a point or two between them"));
+		fallback.warnings.emplace_back(STR_C("No curve fits between the ends, and a free curve between them would make a loop: click a point or two between them"));
 		return fallback;
 	}
 	fallback.kind = join_kind::bezier;
@@ -4804,7 +4804,7 @@ void cutLongest(std::vector<compound_arc> &Arcs)
 			longest = arc;
 	auto const cut{*longest};
 	*longest = {cut.radius * 0.9, cut.transition, cut.share * 0.5};
-	Arcs.insert(std::next(longest), {cut.radius * 1.1, 0.0, cut.share * 0.5});
+	Arcs.emplace(std::next(longest), cut.radius * 1.1, 0.0, cut.share * 0.5);
 }
 
 // the curvature at each point of the circle through it and the points either side, at the chainage of the point on the line
@@ -5295,11 +5295,11 @@ class GoingOnFitter
 		for (std::size_t i = 0; i < Shape.curvatures.size(); ++i)
 		{
 			if (i > 0)
-				segments.push_back({Shape.curvatures[i - 1], Shape.curvatures[i], Shape.between[i - 1]});
-			segments.push_back({Shape.curvatures[i], Shape.curvatures[i], Shape.arcs[i]});
+				segments.emplace_back(std::array{Shape.curvatures[i - 1], Shape.curvatures[i], Shape.between[i - 1]});
+			segments.emplace_back(std::array{Shape.curvatures[i], Shape.curvatures[i], Shape.arcs[i]});
 		}
-		segments.push_back({Shape.curvatures.back(), 0.0, Shape.out});
-		segments.push_back({0.0, 0.0, Shape.straight});
+		segments.emplace_back(std::array{Shape.curvatures.back(), 0.0, Shape.out});
+		segments.emplace_back(std::array{0.0, 0.0, Shape.straight});
 		return segments;
 	}
 	double turnOf(GoingShape const &Shape) const
@@ -6058,7 +6058,7 @@ void stretch_fitter::work()
 		auto fit{asked.going ? fit_going_on(asked.base, asked.points) : fit_trace_stretch(asked.base, asked.points, asked.radii, asked.straights)};
 		lock.lock();
 		constexpr std::size_t kKept{16};
-		m_results.insert(m_results.begin(), {asked.key, std::move(fit)});
+		m_results.emplace(m_results.begin(), asked.key, std::move(fit));
 		if (m_results.size() > kKept)
 			m_results.pop_back();
 		m_fitting.reset();
