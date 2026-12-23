@@ -1005,11 +1005,11 @@ bool editor_mode::point_intent(track_intent &intent, TTrack *selected, editor_tr
 	intent.point = hit;
 	intent.position = editor_track::point_position(*selected, hit);
 	if (false == editor_track::is_end(hit.kind))
-		return offer_click(intent, kind::point, "Drag: the control vector, the curve follows");
+		return offer_click(intent, kind::track_point, "Drag: the control vector, the curve follows");
 	if (editor_track::is_connected(*selected, hit))
-		return offer_click(intent, kind::point, "Drag: the joint, the neighbours follow");
+		return offer_click(intent, kind::track_point, "Drag: the joint, the neighbours follow");
 	if (control)
-		return offer_click(intent, kind::point, "Drag: the end, dropped on a free end it joins it");
+		return offer_click(intent, kind::track_point, "Drag: the end, dropped on a free end it joins it");
 	intent.snap.track = selected;
 	intent.snap.point = hit;
 	intent.snap.position = intent.position;
@@ -1316,7 +1316,7 @@ void editor_mode::update_track_intent()
 	{
 	case kind::none:
 	case kind::gizmo: break;
-	case kind::point:
+	case kind::track_point:
 	case kind::straight_handle:
 	case kind::route_vertex:
 	case kind::route_grip: ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll); break;
@@ -1482,7 +1482,7 @@ void editor_mode::track_press(track_intent const &Intent)
 		if (Intent.track != nullptr)
 			track_spread_apply(*Intent.track);
 		return;
-	case kind::point: point_drag_start(Intent.point); return;
+	case kind::track_point: point_drag_start(Intent.point); return;
 	case kind::gizmo: return;
 	case kind::straight_set: press_straight_set(Intent.track); return;
 	case kind::straight_break: start_straight_gesture(1); return;
@@ -1572,7 +1572,7 @@ void editor_mode::draw_intent_mark(track_intent const &intent, ImDrawList *drawl
 	using kind = track_intent::kind;
 	switch (intent.what)
 	{
-	case kind::point:
+	case kind::track_point:
 	case kind::straight_handle:
 	case kind::route_vertex:
 	case kind::route_grip: drawlist->AddCircle(at, 13.0f, overlay_color::marked, 24, 2.5f); break;

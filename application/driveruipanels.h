@@ -155,7 +155,7 @@ private:
 	{
 		double last_val = 0.0;
 		std::array<float, 150> data = { 0.0f };
-		size_t pos = 0;
+		size_t next = 0; // the place in data of the next value
 		float range = 25.0f;
 
 		void update(float data);

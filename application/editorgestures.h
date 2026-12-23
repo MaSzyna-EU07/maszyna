@@ -92,7 +92,7 @@ struct gesture_word
 		mouse,
 		key,
 		plus,
-		text
+		other
 	};
 	kind what;
 	std::string text;
@@ -124,7 +124,7 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 	std::string text;
 	auto const flush = [&]() {
 		if (false == text.empty())
-			words.emplace_back(gesture_word::kind::text, text);
+			words.emplace_back(gesture_word::kind::other, text);
 		text.clear();
 	};
 	std::istringstream stream{Keys};
@@ -136,7 +136,7 @@ inline std::vector<gesture_word> gesture_words(std::string const &Keys)
 			parts.push_back(word.substr(from, plus - from));
 		parts.push_back(word.substr(from));
 		bool const all{std::all_of(parts.begin(), parts.end(), [&](std::string const &Part) { return false == mouse(Part).empty() || key(Part); })};
-		if (false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::text && false == key(parts[0]) && mouse(parts[0]).empty()))
+		if (false == all || (parts.size() == 1 && words.empty() == false && words.back().what == gesture_word::kind::other && false == key(parts[0]) && mouse(parts[0]).empty()))
 		{
 			text += (text.empty() ? "" : " ") + word;
 			continue;
@@ -161,7 +161,7 @@ inline std::vector<gesture_word> gesture_picture(std::string const &Keys)
 {
 	std::vector<gesture_word> words;
 	for (auto const &word : gesture_words(Keys))
-		if (word.what != gesture_word::kind::text && (word.what != gesture_word::kind::plus || (false == words.empty() && words.back().what != gesture_word::kind::plus)))
+		if (word.what != gesture_word::kind::other && (word.what != gesture_word::kind::plus || (false == words.empty() && words.back().what != gesture_word::kind::plus)))
 			words.push_back(word);
 	while (false == words.empty() && words.back().what == gesture_word::kind::plus)
 		words.pop_back();
@@ -188,7 +188,7 @@ inline float gesture_draw(ImDrawList &List, ImVec2 const At, float const Height,
 		case gesture_word::kind::mouse: x += gesture_mouse(List, place, Height, word.text) + gap; break;
 		case gesture_word::kind::key: x += gesture_key(List, place, Height, word.text) + gap; break;
 		case gesture_word::kind::plus:
-		case gesture_word::kind::text:
+		case gesture_word::kind::other:
 		{
 			auto const size{ImGui::CalcTextSize(word.text.c_str())};
 			List.AddText(ImVec2(place.x, std::round(At.y + (Height - size.y) * 0.5f)), word.what == gesture_word::kind::plus ? ImGui::GetColorU32(ImGuiCol_TextDisabled) : Text, word.text.c_str());

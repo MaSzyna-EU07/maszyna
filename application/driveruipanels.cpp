@@ -1105,11 +1105,11 @@ debug_panel::update_section_vehicle( std::vector<text_line> &Output ) {
 }
 
 void debug_panel::graph_data::update(float val) {
-	data[pos] = val;
+	data[next] = val;
 
-	pos++;
-	if (pos >= data.size())
-		pos = 0;
+	next++;
+	if (next >= data.size())
+		next = 0;
 
 	last_val = val;
 }
@@ -1117,7 +1117,7 @@ void debug_panel::graph_data::update(float val) {
 void debug_panel::graph_data::render() {
 	ImGui::PushID(this);
 	ImGui::SliderFloat(STR_C("##Range"), &range, 0.5f, 60.0f, "%.1f");
-	ImGui::PlotLines("##plot", data.data(), static_cast<int>(data.size()), static_cast<int>(pos), nullptr, 0.0f, range, ImVec2(0, 100));
+	ImGui::PlotLines("##plot", data.data(), static_cast<int>(data.size()), static_cast<int>(next), nullptr, 0.0f, range, ImVec2(0, 100));
 	ImGui::PopID();
 }
 
