@@ -429,6 +429,17 @@ TEST_CASE("a point of the train protection the game reads otherwise than its rec
 	// a value missing: the game reads endtrackpoint for it
 	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 0 data key endtrackpoint").empty());
 	CHECK_FALSE(refused(TrackPointType(), "node -1 0 p trackpoint 0 0 endtrackpoint").empty());
+	// without its endtrackpoint the point reads on through the statements after it to the end of the next point: they stay text, not
+	// words of a record. event, a property of the point, is no such word
+	auto const track{"node -1 0 t track normal 0 1.435 0.25 20 25 0 flat unvis " + path + " endtrack"};
+	CHECK(refused(TrackPointType(), "node -1 0 p1 trackpoint 0 0 0 track t1 " + track + " node -1 0 p2 trackpoint 0 0 0 event e1 endtrackpoint")
+	      == "a word which begins or ends another statement inside it: its end word is missing");
+	world_source_checks::Register();
+	auto const text{"node -1 0 p1 trackpoint 0 0 0 track t1\n" + track + "\nnode -1 0 p2 trackpoint 0 0 0 event e1 endtrackpoint\n"};
+	auto const pieces{world_source_record::RecordPieces(text)};
+	CHECK(std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }));
+	CHECK(world_source_record::Text(pieces) == text);
+	static_cast<void>(world_source_record::TakeCensus());
 }
 
 TEST_CASE("sweeps and points of the train protection among other statements are records, and so is what follows them") {

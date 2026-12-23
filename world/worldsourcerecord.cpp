@@ -1444,7 +1444,8 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 		if (false == laidOut && (false == Spell(statement, spelling, breaks) || false == keptLineEnds(spelling, *lineEnds)))
 			return "a comment on a line of its words";
 	}
-	if (false == type.nestsStatements && std::ranges::any_of(written.words | std::views::drop(headWords(written.words)), beginsStatement))
+	auto const endsIt{[&type](std::string const &word) { return beginsStatement(word) && std::ranges::find(type.innerWords, lowered(word)) == type.innerWords.end(); }};
+	if (false == type.nestsStatements && std::ranges::any_of(written.words | std::views::drop(headWords(written.words)), endsIt))
 		return "a word which begins or ends another statement inside it: its end word is missing";
 	record = Record{};
 	record.type = type.tag;
