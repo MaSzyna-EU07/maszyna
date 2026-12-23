@@ -852,7 +852,7 @@ state current()
 void put(mark Entry)
 {
 	load();
-	auto *track{track_near(Entry.point, kNear)};
+	auto const *track{track_near(Entry.point, kNear)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;
@@ -885,7 +885,7 @@ void put(via Entry)
 {
 	load();
 	int path{0};
-	auto *track{track_near(Entry.point, kNear, path)};
+	auto const *track{track_near(Entry.point, kNear, path)};
 	Entry.layer = track != nullptr ? alignment_store::layer_of(*track) : scene::Layers.active();
 	if (false == scene::Layers.valid(Entry.layer))
 		Entry.layer = 1;

@@ -156,7 +156,7 @@ glm::dvec3 teleport_target(glm::vec3 const &Point)
 void update_lamps([[maybe_unused]] TAnimModel *model)
 {
 #ifdef WITH_OPENGL_MODERN
-	if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+	if (auto const *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
 		gl->Update_AnimModel(model);
 #endif
 }
@@ -171,7 +171,7 @@ ui::map_panel::map_panel() : ui_panel(STR_C("Map"), false)
 
 #ifdef WITH_OPENGL_MODERN
     // the map is drawn with the geometry banks and the framebuffers of the opengl renderer
-    if (auto *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
+    if (auto const *renderer = dynamic_cast<opengl46_renderer*>(GfxRenderer.get()); !renderer) {
         // the other renderers (vulkan) get the map drawn as lines of imgui
         m_lines = true;
         m_icon_atlas = GfxRenderer->Fetch_Texture("map_icons");
@@ -756,7 +756,7 @@ void ui::semaphore_window::render_content()
 		{
 #ifdef WITH_OPENGL_MODERN
             // update lamp opacities; other renderers (vulkan) leave those of the last frame drawn
-            if (auto *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
+            if (auto const *gl{dynamic_cast<opengl46_renderer *>(GfxRenderer.get())}; gl != nullptr)
                 gl->Update_AnimModel(model);
 #endif
 			auto state = model->LightGet(i);

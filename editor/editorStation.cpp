@@ -462,7 +462,7 @@ std::optional<layout> find(TTrack &From, options const &Options)
 	// line, of their records, of the alignment
 	double constexpr kAgree{50.0}; // m
 	std::vector<std::pair<double, double>> marks; // the chainage and the km, in m
-	for (auto *track : found.switches)
+	for (auto const *track : found.switches)
 	{
 		auto const start{end_of(*track, 0, false)};
 		std::optional<double> km;
@@ -1176,7 +1176,7 @@ std::vector<joint> joints(layout const &Layout, std::vector<unit> const &Units, 
 	std::unordered_set<TTrack const *> through;
 	std::vector<glm::dvec3> meets;
 	std::vector<joint> result;
-	for (auto *from : Layout.switches)
+	for (auto const *from : Layout.switches)
 		for (auto const &[path, atend] : ends_of(*from))
 		{
 			auto line{follow(*from, path, atend, std::numeric_limits<double>::max())};

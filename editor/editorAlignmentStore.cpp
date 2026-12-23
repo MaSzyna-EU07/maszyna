@@ -649,7 +649,7 @@ std::vector<std::pair<double, double>> bare(std::size_t const Index)
 	auto const margin{tolerance + kStep};
 	auto const inside = [&](glm::dvec2 const &Point) { return Point.x >= entry.low.x - margin && Point.y >= entry.low.y - margin && Point.x <= entry.high.x + margin && Point.y <= entry.high.y + margin; };
 	std::vector<std::pair<double, double>> covered;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved)
 			continue;

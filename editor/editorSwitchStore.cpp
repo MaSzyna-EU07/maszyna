@@ -410,7 +410,7 @@ void tidy()
 	{
 		if (entry.kind != "switch" || usable(entry.parts.front()) != nullptr)
 			continue;
-		for (auto *track : simulation::Paths.sequence())
+		for (auto const *track : simulation::Paths.sequence())
 		{
 			if (track == nullptr || track->m_editorremoved || track->eType != tt_Switch || track->m_paths.empty() || track->name().empty() || false == in_place(entry, *track))
 				continue;

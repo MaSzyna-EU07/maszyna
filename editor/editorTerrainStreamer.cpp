@@ -2607,7 +2607,7 @@ bool terrain_streamer::bake_modifier(std::string const &Name)
 	if (existing == m_manifest.modifiers.end())
 		return false;
 	remember_manifest();
-	auto const baked{*existing};
+	auto const &baked{*existing};
 	auto const [areaLow, areaHigh]{baked.bounds()};
 	heightmap::modifier_shape const shape{baked};
 	// the ground under the modifiers takes the shape this one gives it; the other modifiers and the touch-ups go on top

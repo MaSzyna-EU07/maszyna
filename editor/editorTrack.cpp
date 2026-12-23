@@ -628,7 +628,7 @@ void editor_track::commit(std::vector<TTrack *> const &Tracks, bool const Draggi
 	}
 	for (auto *track : Tracks)
 		join(*track);
-	for (auto *track : Tracks)
+	for (auto const *track : Tracks)
 		for (auto *neighbour : neighbours(*track))
 			add_unique(affected, neighbour);
 	for (auto *track : affected)
@@ -639,7 +639,7 @@ void editor_track::commit(std::vector<TTrack *> const &Tracks, bool const Draggi
 		rebuild_geometry(*track);
 	for (auto *track : Tracks)
 		track->mark_dirty();
-	for (auto *track : affected)
+	for (auto const *track : affected)
 	{
 		auto const vehicles{track->Dynamics};
 		for (auto *vehicle : vehicles)
@@ -1112,8 +1112,8 @@ std::vector<editor_track::snap_target> editor_track::free_ends(TTrack const *Sel
 {
 	std::vector<snap_target> result;
 	auto const excluded = [&](TTrack const *Other) { return std::ranges::find(Exclude, Other) != Exclude.end(); };
-	auto const sections{simulation::Region->sections(Position, static_cast<float>(Radius))};
-	for (auto *section : sections)
+	auto const &sections{simulation::Region->sections(Position, static_cast<float>(Radius))};
+	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)
 		{
@@ -1459,7 +1459,7 @@ bool editor_track::find_chain(TTrack *From, TTrack *To, chain &Chain, std::strin
 			Chain.tracks = {From};
 			Chain.forward = {throughend};
 			Chain.switches.clear();
-			TTrack *previous{From};
+			TTrack const *previous{From};
 			TTrack *current{throughend ? From->trNext : From->trPrev};
 			while (current != nullptr && current != From && Chain.tracks.size() + Chain.switches.size() < 10000)
 			{
@@ -1840,7 +1840,7 @@ bool editor_track::find_curve(TTrack &Track, straight_tolerance const &Tolerance
 	auto const reversing = [&](TTrack const &Other, bool const Forward) { return own_turn(Other, Forward) * side < 0.0 && std::abs(own_turn(Other, Forward)) > 1e-4; };
 	for (auto const throughend : {true, false})
 	{
-		TTrack *previous{&Track};
+		TTrack const *previous{&Track};
 		TTrack *current{throughend ? Track.trNext : Track.trPrev};
 		while (current != nullptr && false == known(current))
 		{
@@ -1903,7 +1903,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 	};
 	std::vector kinks(run.size() + 1, 0.0);
 	{
-		auto *before{run.front().second ? run.front().first->trPrev : run.front().first->trNext};
+		auto const *before{run.front().second ? run.front().first->trPrev : run.front().first->trNext};
 		bool found{false};
 		if (before != nullptr)
 		{
@@ -1911,8 +1911,7 @@ bool editor_track::analyse_curve(std::vector<std::pair<TTrack *, bool>> const &R
 			if (found)
 				kinks.front() = signed_angle(direction, incoming(0));
 		}
-		auto *after{run.back().second ? run.back().first->trNext : run.back().first->trPrev};
-		if (after != nullptr)
+		if (auto const *after{run.back().second ? run.back().first->trNext : run.back().first->trPrev}; after != nullptr)
 		{
 			auto const direction{direction_at(*after, joint(run.size() - 1, true), false, found)};
 			if (found)
@@ -2088,7 +2087,7 @@ bool editor_track::find_run(TTrack &Track, double const Limit, chain &Chain, std
 	std::vector<TTrack const *> visited{&Track};
 	for (int side = 0; side < 2; ++side)
 	{
-		TTrack *previous{&Track};
+		TTrack const *previous{&Track};
 		TTrack *current{side == 0 ? Track.trNext : Track.trPrev};
 		double length{0.0};
 		// past the limit the line goes on to the next straight, so it doesn't end inside a curve
@@ -3542,7 +3541,7 @@ std::vector<TTrack *> editor_track::straight_affected(std::vector<straight> cons
 			add_unique(result, track);
 	auto const members{result};
 	auto const member = [&](TTrack const *Track) { return std::ranges::find(members, Track) != members.end(); };
-	for (auto *track : members)
+	for (auto const *track : members)
 	{
 		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
 		{
@@ -3665,7 +3664,7 @@ void editor_track::move_straight(straight const &Line, glm::dvec3 const &Start, 
 	}
 
 	std::vector<TTrack *> moved;
-	for (auto *track : Line.tracks)
+	for (auto const *track : Line.tracks)
 	{
 		for (int i = 0; i < static_cast<int>(track->m_paths.size()); ++i)
 		{
@@ -3981,7 +3980,7 @@ void editor_track::retire(TTrack &Track)
 	for (auto *track : affected)
 		rebuild_geometry(*track);
 	auto crossings{Track.m_crossings};
-	for (auto *crossing : Track.m_crossings)
+	for (auto const *crossing : Track.m_crossings)
 		for (auto *neighbour : neighbours(*crossing))
 			if (std::ranges::find(crossings, neighbour) == crossings.end())
 				crossings.push_back(neighbour);
