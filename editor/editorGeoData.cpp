@@ -9,6 +9,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "editor/editorGeoData.hpp"
+#include "utilities/utilities.h"
 #include "editor/editorHttp.hpp"
 #include "stb/stb_image.h"
 
@@ -1035,7 +1036,7 @@ bool WriteLayerFile(std::string const &Path, Shape const Form, std::vector<Featu
 	file.close();
 	std::error_code failed;
 	if (file.good())
-		std::filesystem::rename(partial, Path, failed);
+		RenameHeld(partial, Path, failed);
 	if (false == file.good() || failed)
 	{
 		std::filesystem::remove(partial, ignored);
@@ -1205,7 +1206,7 @@ bool ConvertPackage(std::span<std::uint8_t const> const Zip, std::string_view co
 	mark.close();
 	std::error_code failed;
 	if (mark.good())
-		std::filesystem::rename(partial, path, failed);
+		RenameHeld(partial, path, failed);
 	if (false == mark.good() || failed)
 	{
 		std::error_code ignored;
