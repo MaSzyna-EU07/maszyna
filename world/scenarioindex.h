@@ -113,11 +113,12 @@ std::string Make(std::string const &scenario, FileReader const &read, std::vecto
 std::string FileName(std::string_view sceneryFolder, std::string_view scenario);
 // the index in the text form, and back. Text(): its fields only, as eu07-package edits them. StarterText(): what a starter reads
 // (eu07 -scenario-index), with the time, atmo and config statements of the scenario file and the bytes of each file of its trainsets
-// other than the scenario file put back from the files through the reader; none of a file it can't read. Parse() passes over those
-// and returns the empty string on success, the reason otherwise
+// other than the scenario file put back from the files through the reader; none of a file it can't read. Parse() passes over those,
+// gives the text without their lines in fields where asked (what Text() of the index is to equal), and returns the empty string on
+// success, the reason otherwise
 std::string Text(Index const &index);
 std::string StarterText(Index const &index, FileReader const &read);
-std::string Parse(std::string_view text, Index &result);
+std::string Parse(std::string_view text, Index &result, std::string *fields = nullptr);
 // the index as the file of the binary form holds it (world/worldsourcebinary.h, the kind ESIX), and back from the bytes of a file of either
 // form. Decode() returns the empty string on success, the reason otherwise (a newer layout or version refused)
 std::string Bytes(Index const &index);

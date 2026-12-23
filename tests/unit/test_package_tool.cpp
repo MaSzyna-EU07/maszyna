@@ -233,6 +233,19 @@ TEST_CASE("each kind of file of the source opens with what it holds") {
 	CHECK(document.Kind() == package_tool::FileKind::scenarioIndex);
 	CHECK(document.ReadOnly() == "");
 	CHECK(document.Cat().find("held\tsample/map.scm\n") != std::string::npos);
+	// an index of the old text form, with the statements and the texts a starter reads, can be edited: a save leaves them out
+	{
+		scenario_index::Index index;
+		index.scenario = "sample.scn";
+		index.held = {"sample/map.scm"};
+		auto const text{scenario_index::Text(index)};
+		auto const held{text.find("held\t")};
+		auto const old{text.substr(0, held) + "statement\t3\ttime 8:05 0:00 0:00 endtime\n" + text.substr(held) + "text\tv.scm\t9\nab\ncd\nef\n"};
+		std::ofstream{scratch.path / "old.scenario.eu07", std::ios_base::binary | std::ios_base::trunc} << old;
+		REQUIRE(document.Open(scratch.path / "old.scenario.eu07") == "");
+		CHECK(document.Kind() == package_tool::FileKind::scenarioIndex);
+		CHECK(document.ReadOnly() == "");
+	}
 
 	REQUIRE(package_tool::UnpackPackage(folder, scratch.path / "text") == "");
 	REQUIRE(document.Open(scratch.path / "text" / "package.eu07") == "");

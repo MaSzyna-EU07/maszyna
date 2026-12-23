@@ -247,6 +247,9 @@ std::string Statement(Record const &record);
 // the same with the line ends of the statement as it was written (Make()): each the place of the word it follows, from 0, once for
 // each line end; where the lines matter (a stored scenario, whose trainsets and marks the starters find by their lines)
 std::string Statement(Record const &record, std::span<std::uint32_t const> lineEnds);
+// whether the line ends of a statement (Statement()) are in their order, as Make() gives them; a stored file or a stored scenario with
+// them otherwise is broken
+bool LineEndsFit(std::span<std::uint32_t const> lineEnds);
 // the word as a statement has it: quoted where the parser would split it or take a part of it for a comment
 std::string Quoted(std::string_view word);
 
@@ -300,11 +303,15 @@ std::vector<Piece> Pieces(std::string_view text, std::string_view file = {});
 // scenario), or to the end of its file, where an include directive may end without its end word, which the parser reads to the end of
 // the file (cParser::readParameters()): it is made a record with its end word
 enum class TextEnd : std::uint8_t { part, file };
+// where a text given to RecordPieces() begins: in its file after more of it (a package, a directive of a template), maybe in the middle
+// of a line, or at the start of its file
+enum class TextStart : std::uint8_t { part, file };
 // the pieces of a text with the statements of the types of records as records and the rest as text, no instance records among them: of
 // a stored file (world_source::StoreFile()), which isn't read with the definitions of a package. the words no statement begins with,
 // which the loader passes over (state_serializer::deserialize_statement()), alone on their line go into a comment ahead of the record
-// after them, "// " put ahead of the first. counted into the census
-std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part);
+// after them, "// " put ahead of the first: only where the text holds the whole line (its start, and its line end or the end of the
+// file), no word of them holds a line end and no /* follows on the line; otherwise they stay text. counted into the census
+std::vector<Piece> RecordPieces(std::string_view text, std::string_view file = {}, TextEnd end = TextEnd::part, TextStart start = TextStart::part);
 // the text of the pieces, one after another: what the parser reads
 std::string Text(std::vector<Piece> const &pieces);
 

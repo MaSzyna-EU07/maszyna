@@ -209,10 +209,14 @@ std::string statementWords(Record const &record, std::span<std::uint32_t const> 
 		return {};
 	std::string text;
 	std::size_t place{0};
+	// the places are in their order (LineEndsFit()): walked along once
+	std::size_t next{0};
 	for (auto const &word : type->Words(record)) {
 		if (false == text.empty()) {
-			auto const breaks{std::ranges::count(lineEnds, static_cast<std::uint32_t>(place - 1))};
-			text.append(breaks > 0 ? static_cast<std::size_t>(breaks) : 1, breaks > 0 ? '\n' : ' ');
+			std::size_t breaks{0};
+			for (; next < lineEnds.size() && lineEnds[next] == place - 1; ++next)
+				++breaks;
+			text.append(breaks > 0 ? breaks : 1, breaks > 0 ? '\n' : ' ');
 		}
 		text += Quoted(word);
 		++place;
@@ -423,11 +427,13 @@ bool readValue(world_source_binary::FieldReader &fields, Field const &field, Val
 
 // whether the value is one the field holds: its kind, a slot only where the field takes one, a number in its range, a choice among its
 // words. the empty string if it is, the fault otherwise
-// a text kept as written holds only what the game reads past: white space, comments and the editor's marks, no word the parser gives
+// a text kept as written holds only what the game reads past: white space, comments and the editor's marks, no word the parser gives,
+// and leaves the word after it to be read: a word written right after it comes back alone (not a line comment without its line end,
+// nor a block comment left open, which would take the word in)
 bool onlyPassedOver(std::string const &text) {
-	cParser parser{text, cParser::buffer_TEXT};
+	cParser parser{text + "w", cParser::buffer_TEXT};
 	parser.expandIncludes = false;
-	return parser.getToken<std::string>(false).empty();
+	return parser.getToken<std::string>(false) == "w" && parser.getToken<std::string>(false).empty();
 }
 
 std::string checkScalar(Field const &field, Scalar const &value) {
@@ -635,6 +641,7 @@ struct Found {
 struct ScanOptions {
 	bool comments{false};
 	bool fileEnd{false};
+	bool fileStart{false};
 };
 
 // a word the loader begins a statement with (the table of state_serializer::deserialize_statement() and the words it reads apart), or
@@ -760,10 +767,13 @@ void countUntyped(std::string_view const kind) {
 	++census().untyped[std::string{kind}];
 }
 
-// whether the text from the place to the line end before it is white space only
-bool firstOnLine(std::string_view const text, std::size_t const place) {
-	auto const line{text.rfind('\n', place == 0 ? 0 : place - 1)};
-	auto const from{line == std::string_view::npos || place == 0 ? 0 : line + 1};
+// whether the text from the place to the line end before it is white space only; to the start of the text only where the text starts
+// its file
+bool firstOnLine(std::string_view const text, std::size_t const place, bool const fileStart) {
+	auto const line{place == 0 ? std::string_view::npos : text.rfind('\n', place - 1)};
+	if (line == std::string_view::npos && false == fileStart)
+		return false;
+	auto const from{line == std::string_view::npos ? 0 : line + 1};
 	return text.substr(from, place - from).find_first_not_of(" \t\r") == std::string_view::npos;
 }
 
@@ -798,6 +808,7 @@ public:
 			}
 			addRecord(found);
 		}
+		finishRun();
 		addText(m_from, m_text.size());
 	}
 
@@ -845,9 +856,9 @@ private:
 			return false;
 		// the run of a line before, which no statement followed on its line, stays a comment
 		if (m_runEnd != std::string_view::npos && lineEndBetween(m_text, m_runEnd, found.begin))
-			m_runEnd = std::string_view::npos;
+			finishRun();
 		if (m_runEnd == std::string_view::npos) {
-			if (false == firstOnLine(m_text, found.begin))
+			if (false == firstOnLine(m_text, found.begin, m_options.fileStart))
 				return false;
 			m_comments.push_back(found.begin);
 			m_runWords = 0;
@@ -862,11 +873,36 @@ private:
 		if (m_runEnd == std::string_view::npos)
 			return;
 		if (false == lineEndBetween(m_text, m_runEnd, place)) {
-			m_comments.pop_back();
-			m_last = m_runEnd;
-			for (std::size_t word = 0; word < m_runWords; ++word)
-				countUntyped("a word no statement begins with");
+			keepRun();
+			return;
 		}
+		finishRun();
+	}
+
+	// the open run of words passed over, its line ended: a comment only where "// " comments out its line and nothing else, the line whole
+	// in the text, ended by a line end or the end of the file, no word of it holding a line end and no /* on it, which would open a block
+	// the "// " would hide
+	void finishRun() {
+		if (m_runEnd == std::string_view::npos)
+			return;
+		auto const start{m_comments.back()};
+		auto lineEnd{m_text.find('\n', start)};
+		auto const ended{lineEnd != std::string_view::npos || m_options.fileEnd};
+		if (lineEnd == std::string_view::npos)
+			lineEnd = m_text.size();
+		if (false == ended || m_runEnd > lineEnd || m_text.substr(start, lineEnd - start).find("/*") != std::string_view::npos) {
+			keepRun();
+			return;
+		}
+		m_runEnd = std::string_view::npos;
+	}
+
+	// the open run of words passed over stays text
+	void keepRun() {
+		m_comments.pop_back();
+		m_last = m_runEnd;
+		for (std::size_t word = 0; word < m_runWords; ++word)
+			countUntyped("a word no statement begins with");
 		m_runEnd = std::string_view::npos;
 	}
 
@@ -1038,6 +1074,10 @@ std::string Statement(Record const &record) {
 
 std::string Statement(Record const &record, std::span<std::uint32_t const> const lineEnds) {
 	return record.lead + statementWords(record, lineEnds);
+}
+
+bool LineEndsFit(std::span<std::uint32_t const> const lineEnds) {
+	return std::ranges::is_sorted(lineEnds);
 }
 
 std::string Quoted(std::string_view const word) {
@@ -1248,9 +1288,9 @@ std::vector<Piece> Pieces(std::string_view const text, std::string_view const fi
 	return pieces;
 }
 
-std::vector<Piece> RecordPieces(std::string_view const text, std::string_view const file, TextEnd const end) {
+std::vector<Piece> RecordPieces(std::string_view const text, std::string_view const file, TextEnd const end, TextStart const start) {
 	std::vector<Piece> pieces;
-	recordPieces(text, file, pieces, {true, end == TextEnd::file});
+	recordPieces(text, file, pieces, {true, end == TextEnd::file, start == TextStart::file});
 	if (pieces.empty())
 		pieces.emplace_back();
 	return pieces;

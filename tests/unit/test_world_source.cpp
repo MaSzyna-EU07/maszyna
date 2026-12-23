@@ -2898,6 +2898,28 @@ TEST_CASE("the editor saves a scenario stored only into its stored scenario and 
 		REQUIRE(scenario_index::Read(indexfile, index).empty());
 		CHECK(index.trainsets.size() == 2);
 	}
+	SUBCASE("two saves of statements whose records write them otherwise (time 08:05, two spaces): the second isn't refused") {
+		world_source_checks::Register();
+		auto const first{text + "time 08:05  0:00 0:00 endtime\ntrainset T1 Track_A 0 0\nnode -1 0 V1 dynamic pkp/wagon none wagon 0  nobody 3 0 enddynamic\nendtrainset\n"};
+		auto const second{first + "trainset T2 Track_A 0 0\nnode -1 0 V2 dynamic pkp/wagon none wagon 0 nobody 3 0 enddynamic\nendtrainset\n"};
+		std::vector<std::string> written;
+		REQUIRE(maps.Write({{"main.scn", first}}, written).empty());
+		std::string back;
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		// the records' own form: the disk holds another text than the editor's
+		CHECK(back.find("time 8:05 0:00 0:00 endtime") != std::string::npos);
+		CHECK(back != first);
+		CHECK(maps.Write({{"main.scn", second}}, written).empty());
+		REQUIRE(world_source::ReadStoredFile(stored, back));
+		CHECK(back.find("V2") != std::string::npos);
+		// taken back to the first save, a save from there isn't refused either
+		CHECK(maps.TakeBack().empty());
+		CHECK(maps.Write({{"main.scn", second + "FirstInit\n"}}, written).empty());
+		// nor after taking that save back
+		CHECK(maps.TakeBack().empty());
+		CHECK(maps.Write({{"main.scn", first + "FirstInit\n"}}, written).empty());
+		static_cast<void>(world_source_record::TakeCensus());
+	}
 	SUBCASE("a stored file read in the session is listed by the index with those before") {
 		maps.NoteStored("tpl/lamp.inc");
 		maps.NoteStored("TPL/Pole.inc");

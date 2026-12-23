@@ -389,9 +389,11 @@ std::string Document::open(fs::path const &path) {
 	if (PathText(path.filename()).ends_with(indexExtension)) {
 		m_kind = FileKind::scenarioIndex;
 		scenario_index::Index index;
-		if (auto const failure{scenario_index::Parse(m_bytes, index)}; false == failure.empty())
+		// an index of the old text form holds the statements and the texts a starter reads (StarterText()), which a save leaves out
+		std::string fields;
+		if (auto const failure{scenario_index::Parse(m_bytes, index, &fields)}; false == failure.empty())
 			m_readOnly = std::format("the index can't be read: {}", failure);
-		else if (scenario_index::Text(index) != m_bytes)
+		else if (scenario_index::Text(index) != fields)
 			m_readOnly = "the index isn't as the writer of this build writes it, so a save would change more than the edit";
 		return {};
 	}

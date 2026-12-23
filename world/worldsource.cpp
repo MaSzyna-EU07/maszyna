@@ -1685,6 +1685,10 @@ std::optional<std::string> storedRecord(std::string_view const Fields) {
 		lineEnds.push_back(reader.U32());
 	if (false == reader.Done())
 		return std::nullopt;
+	if (false == world_source_record::LineEndsFit(lineEnds)) {
+		ErrorLog("Bad world source: the line ends of a record aren't in their order");
+		return std::nullopt;
+	}
 	return world_source_record::Statement(record, lineEnds);
 }
 
@@ -1756,12 +1760,12 @@ struct scenario_parts {
 		fields.Text(value);
 		++count;
 	}
-	void AddText(std::string_view const text, world_source_record::TextEnd const end) {
+	void AddText(std::string_view const text, world_source_record::TextEnd const end, world_source_record::TextStart const start) {
 		if (false == making) {
 			Add(stored_part::text, text);
 			return;
 		}
-		for (auto const &piece : world_source_record::RecordPieces(text, file, end)) {
+		for (auto const &piece : world_source_record::RecordPieces(text, file, end, start)) {
 			if (false == piece.record.has_value()) {
 				Add(stored_part::text, piece.text);
 				continue;
@@ -1789,12 +1793,13 @@ std::string StoreScenario(std::string const &path, std::string_view const name, 
 	parts.making = records == StoredRecords::always || world_source_record::Making();
 	parts.file = name;
 	std::size_t from{0};
+	auto const startOf{[&from]() { return from == 0 ? world_source_record::TextStart::file : world_source_record::TextStart::part; }};
 	for (auto const &run : place_runs(text, texts)) {
-		parts.AddText(std::string_view{text}.substr(from, run.at - from), world_source_record::TextEnd::part);
+		parts.AddText(std::string_view{text}.substr(from, run.at - from), world_source_record::TextEnd::part, startOf());
 		parts.Add(stored_part::package, runs[run.run].folder);
 		from = run.at + run.length;
 	}
-	parts.AddText(std::string_view{text}.substr(from), world_source_record::TextEnd::file);
+	parts.AddText(std::string_view{text}.substr(from), world_source_record::TextEnd::file, startOf());
 	world_source_binary::FieldWriter head;
 	head.Text(name);
 	head.U64(parts.count);

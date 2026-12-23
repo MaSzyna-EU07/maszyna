@@ -1874,7 +1874,9 @@ step 5 (see "The statements of a scenario" below); the file itself is of the bin
 and no `text`. `eu07 -scenario-index` puts those back (`scenario_index::StarterText()`) from the scenario file and from the files of
 the trainsets, each from the disk or, where it isn't there, from its stored file or stored scenario, which hold them as records
 (`scenario_index::SceneryFiles()`, `world_source::ScenarioText()`); a file it can't read gets no `text`. A reader of the text form
-passes over the two keys, and eu07-package shows and edits the fields without them.
+passes over the two keys, and eu07-package shows and edits the fields without them, an index of the text form written before
+included. An index of the text form loses its `statement` and `text` lines when it is written again, in the binary form; that is
+safe only because each file they came from is on the disk or stored, where `eu07 -scenario-index` reads it back.
 
 The trainsets are those of the scenario file, then those of each `text` file in the order of the includes, read as the built-in
 launcher reads a scenario file: `scenario_index::ReadText()`, which `launcher/scenery_scanner.cpp` now reads with too, so the two
@@ -1973,7 +1975,9 @@ the events and the cells in `world/worldsourceevents.h`.
   on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
   text the record writes otherwise (`0.50` as `0.5`, tabs, line breaks) isn't found there, so the patch is refused and the region
   written whole more often. That is safe, only slower. A build which reads up to
-  version 6 refuses the files of version 7 as newer than it reads. The objects built directly of the fields, without the parser,
+  version 6 refuses the files of version 7 as newer than it reads. A build of `staging` from before the statements of a scenario
+  (below) already reads version 7, so it doesn't refuse their files as newer, but as broken: a file with a part or a record it
+  doesn't know with `its fields are broken`, a stored scenario whose package it can't read with `its package "..." can't be read`. The objects built directly of the fields, without the parser,
   come later; the records are made so that the game reads the same objects either way.
 - **The census.** The compile logs `World source: the records: <n> of the type <type>`, for each reason the statements of a type of
   records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), the comments
@@ -1996,7 +2000,7 @@ records of these types, each made only where the game reads its statement made a
 | `FirstInit` | `FINI` | none |
 | `endtrainset` with no trainset of its own ahead of it (`calkowo_v2/v2_dekoracje.scm`) | `ENDT` | none |
 | `lua` | `LUAS` | the file of the script |
-| `camera` | `CAMR` | the place in m, the pitch, heading and roll in degrees, the number (optional, -1 to 9) |
+| `camera` | `CAMR` | the place in m, the pitch, heading and roll in degrees, the number (optional; the keys of the cameras use -1 to 9) |
 | `light`, `description`, `test` | `LGHT`, `DESC`, `TEST` | the words, which the game reads past |
 | `include` | `INCL` | the file and the parameters of a template, `(p1)` on; a directive which doesn't end with `end` as written, or names a list of files (`[...]`), stays text, but for the last one of a file which the end of the file ends (`baltyk_km.scn`): the parser reads its parameters to the end of the file as to `end` (`cParser::readParameters()`), so it is a record written with `end` |
 | vehicle (`node dynamic` alone) | `DYNC` | the ranges, the name, the folder, the skin, the `.mmd`, the track, the offset in m, the driver, the speed in km/h, the load count, the load type (optional), the destination (optional) |
@@ -2029,7 +2033,8 @@ of such a statement keeps it text, as there is no line end to move it to.
 - **The stored scenario** (`ESSC`) of version 7 holds a part of the kind 2 for each record: the record (the layout of a record in a
   region file) and a uint32 count of the line ends, then each a uint32, the index of the word after which a line ends. The text
   between the records stays a part of the kind 0, the packages parts of the kind 1. Without records the file is of version 5 as
-  before.
+  before. The editor's save always writes the records (`StoredRecords::always`), so with the default settings a save of a stored
+  scenario of version 5 raises it to 7, which the builds named above then refuse.
 - **The text a package stands for** is the include directives of the scenario its runs replace. Where that text is nothing but
   include directives that are records and the comments and white space between them, and the records give it back byte for byte
   (`world_source_scenario::IncludeRecords()`), the package file of version 7 holds it empty in the fields of version 5 and the

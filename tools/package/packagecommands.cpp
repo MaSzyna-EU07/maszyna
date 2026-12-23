@@ -178,7 +178,7 @@ void countFile(fs::path const &path, KindCensus &kind) {
 	std::ifstream file{path, std::ios_base::binary};
 	std::string const text{std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}};
 	world_source_record::MakeRecords(true);
-	auto const pieces{world_source_record::RecordPieces(text, PathText(path), world_source_record::TextEnd::file)};
+	auto const pieces{world_source_record::RecordPieces(text, PathText(path), world_source_record::TextEnd::file, world_source_record::TextStart::file)};
 	world_source_record::MakeRecords(false);
 	auto const census{world_source_record::TakeCensus()};
 	++kind.files;

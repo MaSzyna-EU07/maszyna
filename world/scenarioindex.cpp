@@ -488,12 +488,19 @@ FileReader SceneryFiles(std::string sceneryFolder, std::function<std::string(std
 	};
 }
 
-std::string Parse(std::string_view const text, Index &result) {
+std::string Parse(std::string_view const text, Index &result, std::string *fields) {
 	result = {};
+	if (fields != nullptr)
+		fields->clear();
 	TextReader reader{text, 0, 0, result};
 	while (false == reader.atEnd()) {
-		if (auto const failure{reader.readLine(reader.nextLine())}; false == failure.empty())
+		auto const start{reader.position};
+		auto const line{reader.nextLine()};
+		if (auto const failure{reader.readLine(line)}; false == failure.empty())
 			return failure;
+		// the lines of the statements and the texts a starter reads, the bytes of a text with them, left out
+		if (auto const key{line.substr(0, line.find('\t'))}; fields != nullptr && key != "statement" && key != "text")
+			fields->append(text.substr(start, std::min(reader.position, text.size()) - start));
 	}
 	return {};
 }

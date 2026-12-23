@@ -137,6 +137,24 @@ TEST_CASE("the records of the statements of a scenario keep what the game reads 
 	auto const vehicle{made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 0 enddynamic")};
 	auto const references{world_source_record::References(vehicle)};
 	CHECK(std::ranges::any_of(references, [](auto const &Reference) { return Reference.first == "track" && Reference.second == "Tor_2"; }));
+	// edited fields the game would read otherwise: a destination after a count of the load without its type, which the game takes for
+	// the type, and a type without a count
+	// the line ends of its statement, each the place of the word it follows, walked along in their order
+	auto const skyLines{made(SkyType(), "sky cumulus endsky")};
+	std::vector<std::uint32_t> const ends{0, 0};
+	CHECK(world_source_record::Statement(skyLines, ends) == "sky\n\ncumulus endsky");
+	CHECK(world_source_record::LineEndsFit(ends));
+	CHECK(world_source_record::LineEndsFit(std::vector<std::uint32_t>{0, 1}));
+	CHECK_FALSE(world_source_record::LineEndsFit(std::vector<std::uint32_t>{1, 0}));
+	auto destined{made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 2 coal to Krakow enddynamic")};
+	destined.values[11] = world_source_record::AbsentValue();
+	CHECK_FALSE(world_source_record::Check(destined).empty());
+	auto typed{made(VehicleType(), "node -1 0 Alone dynamic pkp\\w w w Tor_2 5 nobody 0 2 coal enddynamic")};
+	typed.values[10] = world_source_record::WholeValue(0);
+	CHECK_FALSE(world_source_record::Check(typed).empty());
+	auto trainset{made(TrainsetType(), "trainset a t 0 0 node -1 0 A dynamic f s m 0 headdriver 3 2 coal to Krakow enddynamic endtrainset")};
+	trainset.values[static_cast<std::size_t>(TrainsetField::vehicles)].groups[0][static_cast<std::size_t>(VehicleField::loadType)] = world_source_record::AbsentValue();
+	CHECK_FALSE(world_source_record::Check(trainset).empty());
 }
 
 TEST_CASE("a trainset is laid out as written: its vehicles each with what is ahead of it, the marks and its lines where they were") {
@@ -165,6 +183,11 @@ TEST_CASE("a trainset is laid out as written: its vehicles each with what is ahe
 		lead = world_source_record::TextValue("\nnode -1 0 Hidden dynamic pkp\\w w w -1 nobody 3 0 enddynamic\n");
 		CHECK_FALSE(world_source_record::Check(edited).empty());
 		lead = world_source_record::TextValue("\n  coal ");
+		CHECK_FALSE(world_source_record::Check(edited).empty());
+		// nor one that would take the vehicle after it in: a line comment without its line end, a block comment left open
+		lead = world_source_record::TextValue("\n// a note");
+		CHECK_FALSE(world_source_record::Check(edited).empty());
+		lead = world_source_record::TextValue("\n/* open ");
 		CHECK_FALSE(world_source_record::Check(edited).empty());
 	}
 	SUBCASE("a vehicle added to its list, the statement is read as the game reads one written so") {
@@ -207,9 +230,9 @@ TEST_CASE("what pctga writes oddly still makes records: a coupling with an empty
 
 TEST_CASE("what the loader passes over goes into a comment, and an include the file ends is a record with its end word") {
 	world_source_checks::Register();
-	auto const piecesOf{[](std::string_view const text, world_source_record::TextEnd const end) {
+	auto const piecesOf{[](std::string_view const text, world_source_record::TextEnd const end, world_source_record::TextStart const start = world_source_record::TextStart::file) {
 		world_source_record::MakeRecords(true);
-		auto pieces{world_source_record::RecordPieces(text, {}, end)};
+		auto pieces{world_source_record::RecordPieces(text, {}, end, start)};
 		world_source_record::MakeRecords(false);
 		static_cast<void>(world_source_record::TakeCensus());
 		return pieces;
@@ -227,6 +250,27 @@ TEST_CASE("what the loader passes over goes into a comment, and an include the f
 	pieces = piecesOf("sky cumulus endsky /$n Odd\nFirstInit\n", world_source_record::TextEnd::part);
 	CHECK(world_source_record::Text(pieces) == "sky cumulus endsky /$n Odd\nFirstInit\n");
 	CHECK(texts(pieces) == 2);
+	// a text which doesn't start its file may start in the middle of a line (between two packages, include map/a.scm end end include
+	// map/b.scm end), and one which doesn't end it may end there, the next package on its line: they stay as they are
+	pieces = piecesOf(" end ", world_source_record::TextEnd::part, world_source_record::TextStart::part);
+	CHECK(world_source_record::Text(pieces) == " end ");
+	pieces = piecesOf("FirstInit\n end ", world_source_record::TextEnd::part, world_source_record::TextStart::part);
+	CHECK(world_source_record::Text(pieces) == "FirstInit\n end ");
+	pieces = piecesOf("end\nFirstInit\n", world_source_record::TextEnd::part, world_source_record::TextStart::part);
+	CHECK(world_source_record::Text(pieces) == "end\nFirstInit\n");
+	// a block comment opening on their line: "// " would hide it, and what it holds would be read
+	std::string_view const block{"foo /*\ntrainset t Tor 0 0\nnode -1 0 A dynamic f s m 0 headdriver 3 0 enddynamic\nendtrainset\n*/\nFirstInit\n"};
+	pieces = piecesOf(block, world_source_record::TextEnd::file);
+	CHECK(world_source_record::Text(pieces) == block);
+	// a quoted word with a line end in it (a stray quote): "// " would comment out its first line only
+	std::string_view const quoted{"\"odd\nFirstInit\"\nsky cumulus endsky\n"};
+	pieces = piecesOf(quoted, world_source_record::TextEnd::file);
+	CHECK(world_source_record::Text(pieces) == quoted);
+	// the words alone on a line which the text holds whole still go into a comment, at the end of its file without a line end too
+	pieces = piecesOf("FirstInit\n/$n Odd", world_source_record::TextEnd::file);
+	CHECK(world_source_record::Text(pieces) == "FirstInit\n// /$n Odd");
+	pieces = piecesOf("FirstInit\n/$n Odd", world_source_record::TextEnd::part);
+	CHECK(world_source_record::Text(pieces) == "FirstInit\n/$n Odd");
 
 	// the last include of a file without its end word (baltyk_km.scn), which the parser reads to the end of the file: at the end of a
 	// file a record, written with its end word, the comment after it kept; in a part of a file, which more of it follows, text

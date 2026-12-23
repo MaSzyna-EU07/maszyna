@@ -462,6 +462,22 @@ void loadWords(std::vector<Value> const &values, std::size_t const count, std::v
 	words.emplace_back("enddynamic");
 }
 
+// the load and the destination from the value of the load count on, as the game would read their words: a type of the load only with
+// a count, and with a count, the destination only after a type, or the game takes the word ahead of the destination for the type
+std::string loadConsistent(std::vector<Value> const &values, std::size_t const count) {
+	auto const &counted{values[count]};
+	if (false == counted.present || counted.items.empty() || false == std::holds_alternative<std::int64_t>(counted.items.front()))
+		return {};
+	auto const loaded{std::get<std::int64_t>(counted.items.front()) != 0};
+	auto const typed{values[count + 1].present};
+	auto const destined{values[count + 2].present && false == values[count + 2].groups.empty()};
+	if (false == loaded && typed)
+		return "a type of the load without a count, which the game would read as the word ahead of a destination";
+	if (loaded && false == typed && destined)
+		return "a destination after a count of the load without its type, which the game would read as the type";
+	return {};
+}
+
 // the header of a node of a vehicle at the place: node, the ranges, the name and dynamic
 bool vehicleHeader(std::vector<std::string> const &words, std::size_t const at) {
 	return at + 4 < words.size() && isWord(words[at], "node") && isWord(words[at + 4], "dynamic");
@@ -479,6 +495,10 @@ std::string readVehicle(std::vector<std::string> const &words, Record &record, s
 	if (readLoad(words, 12, record.values, dropped) + 1 != words.size())
 		return "it doesn't end where the game ends it";
 	return {};
+}
+
+std::string vehicleConsistent(Record const &record) {
+	return loadConsistent(record.values, 10);
 }
 
 std::vector<std::string> vehicleWords(Record const &record) {
@@ -635,6 +655,14 @@ std::string vehicleText(Group const &vehicle) {
 	return text;
 }
 
+std::string trainsetConsistent(Record const &record) {
+	for (auto const &vehicle : record.values[static_cast<std::size_t>(TrainsetField::vehicles)].groups) {
+		if (auto failure{loadConsistent(vehicle, static_cast<std::size_t>(VehicleField::loadCount))}; false == failure.empty())
+			return failure;
+	}
+	return {};
+}
+
 std::string trainsetText(Record const &record) {
 	auto const &values{record.values};
 	auto const value{[&values](TrainsetField const which) -> Value const & { return values[static_cast<std::size_t>(which)]; }};
@@ -712,12 +740,12 @@ world_source_record::Type const &TestType() {
 }
 
 world_source_record::Type const &TrainsetType() {
-	static world_source_record::Type const type{trainset_tag, 1, "trainset", "trainset", {}, trainset_forms, nullptr, nullptr, nullptr, nullptr, &readTrainset, &trainsetText};
+	static world_source_record::Type const type{trainset_tag, 1, "trainset", "trainset", {}, trainset_forms, nullptr, nullptr, nullptr, &trainsetConsistent, &readTrainset, &trainsetText};
 	return type;
 }
 
 world_source_record::Type const &VehicleType() {
-	static world_source_record::Type const type{vehicle_tag, 1, "vehicle", "node", "dynamic", vehicle_forms, &readVehicle, &vehicleWords, nullptr};
+	static world_source_record::Type const type{vehicle_tag, 1, "vehicle", "node", "dynamic", vehicle_forms, &readVehicle, &vehicleWords, nullptr, &vehicleConsistent};
 	return type;
 }
 
