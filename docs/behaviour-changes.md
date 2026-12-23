@@ -159,6 +159,10 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
+- **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
+  the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead. Rail
+  vehicles, human drivers and vehicles standing are left as they were. Notices: road traffic with tractors and other
+  vehicles whose engine stalls on the way. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
