@@ -55,6 +55,7 @@ http://mozilla.org/MPL/2.0/.
 #include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -147,7 +148,7 @@ struct scene_pipeline_record
 	std::string name;
 	// one line of the list, and the record of it; false: not a line of the list
 	std::string line() const;
-	bool parse(std::string const &Line);
+	bool parse(std::string_view Line);
 };
 
 // what a pass of the scene draws to; the pipelines are made for these

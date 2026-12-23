@@ -396,7 +396,7 @@ void reset()
 	kept.grownAhead = false;
 }
 
-void Loading(std::string const &Scenery)
+void Loading(std::string_view const Scenery)
 {
 	state().scenery = Scenery;
 }

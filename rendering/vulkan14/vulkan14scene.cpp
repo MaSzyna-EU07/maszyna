@@ -2783,15 +2783,15 @@ std::string vk14::scene_pipeline_record::line() const
 	return result;
 }
 
-bool vk14::scene_pipeline_record::parse(std::string const &Line)
+bool vk14::scene_pipeline_record::parse(std::string_view const Line)
 {
 	std::vector<std::string> fields;
 	std::size_t start{0};
 	while (true)
 	{
 		auto const end{Line.find('|', start)};
-		fields.push_back(list_value(std::string_view(Line).substr(start, end == std::string::npos ? std::string::npos : end - start)));
-		if (end == std::string::npos)
+		fields.push_back(list_value(Line.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start)));
+		if (end == std::string_view::npos)
 		{
 			break;
 		}

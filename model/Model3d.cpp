@@ -79,7 +79,7 @@ TSubModel::~TSubModel()
 	}
 };
 
-void TSubModel::Name_Material(std::string const &Name)
+void TSubModel::Name_Material(std::string_view const Name)
 { // ustawienie nazwy submodelu, o
   // ile nie jest wczytany z E3D
 	if (iFlags & 0x0200)
@@ -106,7 +106,7 @@ void TSubModel::FetchMaterial(std::string const &Name)
 	}
 }
 
-void TSubModel::Name(std::string const &Name)
+void TSubModel::Name(std::string_view const Name)
 { // ustawienie nazwy submodelu, o ile
   // nie jest wczytany z E3D
 	if (iFlags & 0x0200)
@@ -2990,7 +2990,7 @@ void TModel3d::dropBinary()
 	m_indexcount = 0;
 }
 
-TSubModel *TModel3d::AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices)
+TSubModel *TModel3d::AppendChildFromGeometry(std::string_view const name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices)
 {
 	iFlags |= 0x0200;
 

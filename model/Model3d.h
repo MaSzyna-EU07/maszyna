@@ -281,11 +281,11 @@ public:
 		iAlpha = a; };
 	// returns id of texture variant to use for provided submodel of the currently rendered instance
 	static std::uint32_t VariantId(TSubModel const *Submodel);
-	void Name_Material( std::string const &Name );
+	void Name_Material( std::string_view const Name );
 	// the material of the submodel fetched, with its self-illumination; noted only, while a worker thread parses the model ahead of
 	// the load (ParseAhead()), to be fetched by the thread which takes the model over
 	void FetchMaterial( std::string const &Name );
-	void Name( std::string const &Name );
+	void Name( std::string_view const Name );
 	// Ra: funkcje do budowania terenu z E3D
 	uint32_t Flags() const { return iFlags; };
 	void UnFlagNext() { iFlags &= 0x00FFFFFF; };
@@ -478,7 +478,7 @@ public:
 	// for the editor: the submodel put back among the children of Parent, after Previous, or as the first child when Previous is none
 	void LinkEditorSubmodel(TSubModel &Submodel, TSubModel &Parent, TSubModel *Previous);
     bool LoadFromFile(std::string const &FileName, bool dynamic);
-    TSubModel *AppendChildFromGeometry(const std::string &name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
+    TSubModel *AppendChildFromGeometry(std::string_view const name, const std::string &parent, const gfx::vertex_array &vertices, const gfx::index_array &indices);
 	// returns: whether the whole of the file was written
 	bool SaveToBinFile(std::string const &FileName);
 	uint32_t Flags() const { return iFlags; };
