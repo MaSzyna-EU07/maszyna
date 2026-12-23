@@ -231,8 +231,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 	}
 	// an index below zero of a buffer read through a descriptor wraps around the 32 bits of the offset, to almost 4 GiB past its
 	// start: what is there 4 GiB lower is the buffer read
-	auto constexpr wrap{VkDeviceAddress{1} << 32};
-	if ((holders == 0) && (Lower >= wrap))
+	if (auto constexpr wrap{VkDeviceAddress{1} << 32}; (holders == 0) && (Lower >= wrap))
 	{
 		auto const lower{Lower - wrap};
 		auto const upper{Upper - wrap};

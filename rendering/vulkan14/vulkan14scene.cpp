@@ -1823,13 +1823,9 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			}
 		}
 		// material-based parameters
-		switch (entry.defaultparam)
+		if (entry.defaultparam == gfx::shader_param_default::glossiness)
 		{
-		case gfx::shader_param_default::glossiness:
 			src = glm::vec4{material.glossiness};
-			break;
-		default:
-			break;
 		}
 		if (entry.size == 1)
 		{
@@ -1841,7 +1837,7 @@ void vulkan14_renderer::walk_material(material_handle const Material, TSubModel 
 			model_ubs.param[entry.location][static_cast<glm::vec4::length_type>(entry.offset + j)] = src[static_cast<glm::vec4::length_type>(j)];
 		}
 	}
-	if (material.opacity)
+	if (material.opacity.has_value())
 	{
 		model_ubs.opacity = (m_draw->blending ? -material.opacity.value() : material.opacity.value());
 	}
@@ -2565,11 +2561,12 @@ template <class State> bool depthPassSkips(State const &Draw, bool const Triangl
 // the blending the state of the walk asks for
 template <class State> vk14::blend_mode walkBlend(State const &Draw)
 {
+	using enum vk14::blend_mode;
 	if (Draw.glare || Draw.additive)
 	{
-		return vk14::blend_mode::scene_additive;
+		return scene_additive;
 	}
-	return Draw.blending ? vk14::blend_mode::scene_alpha : vk14::blend_mode::none;
+	return Draw.blending ? scene_alpha : none;
 }
 
 // the draw call of the chunk, with the index buffer of the chunk bound unless it is
@@ -2792,7 +2789,7 @@ bool vk14::scene_pipeline_record::parse(std::string const &Line)
 	while (true)
 	{
 		auto const end{Line.find('|', start)};
-		fields.push_back(list_value(Line.substr(start, end == std::string::npos ? std::string::npos : end - start)));
+		fields.push_back(list_value(std::string_view(Line).substr(start, end == std::string::npos ? std::string::npos : end - start)));
 		if (end == std::string::npos)
 		{
 			break;

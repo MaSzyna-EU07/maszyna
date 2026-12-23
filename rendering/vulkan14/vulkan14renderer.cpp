@@ -24,6 +24,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <format>
 #include <ranges>
+#include <source_location>
 #if defined(__APPLE__)
 #include <pthread/qos.h>
 #endif
@@ -341,7 +342,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 		compute.pCommandBufferInfos = &buffer;
 		compute.signalSemaphoreInfoCount = 1;
 		compute.pSignalSemaphoreInfos = &signal;
-		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", __FILE__, __LINE__))
+		auto constexpr here{std::source_location::current()};
+		if (auto const result{vkQueueSubmit2(device.compute_queue(), 1, &compute, VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2(compute)", here.file_name(), static_cast<int>(here.line())))
 		{
 			// a failed submit leaves the semaphores as they were: the frame is left out, unless the device is lost
 			if (result == VK_ERROR_DEVICE_LOST)
@@ -451,7 +453,8 @@ bool vulkan14_renderer::context::submit(render_job &Job, char const *&Failure)
 	submit.pCommandBufferInfos = submitInfos.data() + (split ? first : 0);
 	submit.signalSemaphoreInfoCount = static_cast<std::uint32_t>(Job.signals.size());
 	submit.pSignalSemaphoreInfos = Job.signals.data();
-	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", __FILE__, __LINE__))
+	auto constexpr here{std::source_location::current()};
+	if (auto const result{vkQueueSubmit2(device.graphics_queue(), count, submits.data(), VK_NULL_HANDLE)}; false == vk14::verify_result(result, "vkQueueSubmit2", here.file_name(), static_cast<int>(here.line())))
 	{
 		if (result == VK_ERROR_DEVICE_LOST)
 		{
@@ -526,7 +529,7 @@ bool vulkan14_renderer::context::skip_frame(render_job &Job, bool const Compute,
 bool vulkan14_renderer::context::present(std::vector<vk14::swapchain *> const &Windows, std::uint64_t const Id)
 {
 	auto *main{windows.empty() ? nullptr : windows.front().get()};
-	auto const withmain{(main != nullptr) && (std::find(Windows.begin(), Windows.end(), main) != Windows.end())};
+	auto const withmain{(main != nullptr) && (std::ranges::find(Windows, main) != Windows.end())};
 	auto const generated{withmain ? main->generated_count() : 0u};
 	auto const lowlatency{withmain && main->low_latency() && (Id > 0)};
 	auto const ids{device.low_latency_enabled()};
@@ -931,7 +934,7 @@ vulkan14_renderer::vulkan14_renderer() = default;
 
 vulkan14_renderer::~vulkan14_renderer()
 {
-	Shutdown();
+	vulkan14_renderer::Shutdown();
 }
 
 std::unique_ptr<gfx_renderer> vulkan14_renderer::create_func()
@@ -1421,7 +1424,7 @@ void vulkan14_renderer::Frame_Start()
 		wait.semaphoreCount = 1;
 		wait.pSemaphores = &ctx.reflex;
 		wait.pValues = &ctx.reflexvalue;
-		vkWaitSemaphores(ctx.device.handle(), &wait, 100000000ull);
+		vkWaitSemaphores(ctx.device.handle(), &wait, 100000000ULL);
 	}
 	main.latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_SIMULATION_START_NV);
 	main.latency_marker(ctx.framecount + 1, VK_LATENCY_MARKER_INPUT_SAMPLE_NV);

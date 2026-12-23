@@ -103,7 +103,7 @@ glm::mat4 perspective_projection(viewport_proj_config const &c, float n, float f
 	return glm::translate(R * M, -c.pe);
 }
 
-glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float zfar)
+glm::mat4 perspective_projection_raw(float fovy, float aspect, float znear, float)
 {
 	const float f = 1.0f / std::tan(fovy / 2.0f);
 	return glm::mat4(f / aspect, 0.0f, 0.0f, 0.0f, 0.0f, f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, znear, 0.0f);
@@ -263,7 +263,7 @@ VkRenderingAttachmentInfo attachment_info(VkImageView View, VkImageLayout Layout
 }
 
 // the image, already a transfer source, copied into a buffer the cpu reads once the gpu is done with the frame value
-void copyScreenshot(vk14::command_stream *commands, vk14::allocator &memory, vk14::scene_state &scene, VkImage const image, VkExtent2D const extent,
+void copyScreenshot(vk14::command_stream *commands, vk14::allocator const &memory, vk14::scene_state &scene, VkImage const image, VkExtent2D const extent,
                     std::uint64_t const value)
 {
 	scene.screenshot = std::make_shared<vk14::buffer>();
@@ -538,13 +538,14 @@ bool make_targets(vk14::allocator const &Memory, vk14::deletion_queue &Deletions
 			return true;
 		};
 		auto bloomok{true};
-		for (std::size_t level = 0; bloomok && (level < sizes.size()); ++level)
+		// after a level which can't be made no other is
+		for (std::size_t level = 0; level < sizes.size(); ++level)
 		{
-			bloomok = makelevel(Targets.bloom_down, sizes[level], "bloom down");
+			bloomok = bloomok && makelevel(Targets.bloom_down, sizes[level], "bloom down");
 		}
-		for (std::size_t level = 0; bloomok && (level + 1 < sizes.size()); ++level)
+		for (std::size_t level = 0; level + 1 < sizes.size(); ++level)
 		{
-			bloomok = makelevel(Targets.bloom_up, sizes[level], "bloom up");
+			bloomok = bloomok && makelevel(Targets.bloom_up, sizes[level], "bloom up");
 		}
 		if (bloomok)
 		{
@@ -723,8 +724,7 @@ bool vulkan14_renderer::Render()
 	// the occlusion queries of the lamps the slot made the last time
 	{
 		scene.glare_frame = m_framestamp;
-		auto &submodels{scene.occlusion_submodels[slot]};
-		if (false == submodels.empty())
+		if (auto &submodels{scene.occlusion_submodels[slot]}; false == submodels.empty())
 		{
 			if (std::vector<std::uint32_t> results(submodels.size(), 1); vkGetQueryPoolResults(device, scene.occlusion_pools[slot], 0, static_cast<std::uint32_t>(submodels.size()), results.size() * sizeof(std::uint32_t), results.data(), sizeof(std::uint32_t), 0) == VK_SUCCESS)
 			{
@@ -1209,7 +1209,8 @@ bool vulkan14_renderer::Render()
 		// the render thread records, submits and presents the frame while the simulation goes on; the value of the frame is
 		// known now, the gpu reaches it once the thread submitted it
 		job.windows.swap(ctx.acquired);
-		frame.done = ctx.timelinevalue = value;
+		ctx.timelinevalue = value;
+		frame.done = value;
 		ctx.hand_over(std::move(job));
 	}
 	else
@@ -1228,7 +1229,8 @@ bool vulkan14_renderer::Render()
 			}
 			ctx.acquired.clear();
 		}
-		frame.done = ctx.timelinevalue = value;
+		ctx.timelinevalue = value;
+		frame.done = value;
 	}
 
 	m_laststats = m_colorpass.draw_stats;
@@ -1386,7 +1388,7 @@ void vulkan14_renderer::upload_light_header()
 	// with a copy of the lights, the shaders read the buffer whole
 	auto &ctx{*m_context};
 	// the lights stay the same between the calls of update_lights(): a header with the sun given already goes again
-	auto const *header{reinterpret_cast<std::uint8_t const *>(&light_data)};
+	void const *header{&light_data};
 	for (auto const &[copy, offset] : m_lightheaders)
 	{
 		if (0 == std::memcmp(copy.data(), header, copy.size()))
@@ -1408,9 +1410,9 @@ void vulkan14_renderer::upload_light_header()
 	std::memcpy(slice.data, &light_data, size);
 	if (m_lightheaders.size() < 32)
 	{
-		auto &entry{m_lightheaders.emplace_back()};
-		std::memcpy(entry.first.data(), header, entry.first.size());
-		entry.second = static_cast<std::uint32_t>(slice.offset);
+		auto &[copy, offset]{m_lightheaders.emplace_back()};
+		std::memcpy(copy.data(), header, copy.size());
+		offset = static_cast<std::uint32_t>(slice.offset);
 	}
 	if (m_draw)
 	{
@@ -1682,7 +1684,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 	auto &ctx{*m_context};
 	auto &scene{ctx.scene};
 	auto &vp{m_viewports[Index]};
-	auto &targets{scene.targets[Index]};
+	auto const &targets{scene.targets[Index]};
 	auto const commands{m_commands};
 	m_current_viewport = &vp;
 	if (false == vp.main)
@@ -1739,7 +1741,7 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 		windGustLast = scene_ubs.wind_gust;
 	}
 	{
-		float percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
+		auto percipitation_intensity = static_cast<float>(glm::saturate(Global.Overcast - 1.));
 		scene_ubs.rain_params.x = percipitation_intensity;
 		scene_ubs.rain_params.y = static_cast<float>(glm::mix(15., 1., percipitation_intensity));
 		scene_ubs.rain_params.z = (Global.Weather == "snow:" ? 1.f : 0.f); // flakes on the glass in place of the drops
@@ -2688,7 +2690,7 @@ void vulkan14_renderer::resolve_colour(std::size_t const Index)
 void vulkan14_renderer::begin_colour_rendering(std::size_t const Index, bool const Clear)
 {
 	auto &ctx{*m_context};
-	auto &targets{ctx.scene.targets[Index]};
+	auto const &targets{ctx.scene.targets[Index]};
 	auto const msaa{targets.samples != VK_SAMPLE_COUNT_1_BIT};
 	VkClearValue colourclear{};
 	colourclear.color = {{0.f, 0.f, 0.f, 0.f}};
@@ -2818,7 +2820,7 @@ void vulkan14_renderer::render_shadows(viewport_config &Viewport)
 		setup_pass(Viewport, m_renderpass, rendermode::shadows, csmstageboundaries[idx], csmstageboundaries[idx + 1]);
 		m_shadowfitarea = nullptr;
 		auto const csmstagezfar{(csmstageboundaries[idx + 1]) + (m_shadowpass.size() - idx)};
-		scene_ubs.cascade_end[idx] = csmstagezfar * csmstagezfar;
+		scene_ubs.cascade_end[static_cast<glm::vec3::length_type>(idx)] = csmstagezfar * csmstagezfar;
 		// a far cascade keeps the map of an earlier frame while it holds the slice of the view (gfx.shadow.cascade.interval): its
 		// pass stays the one it was drawn with, which setup_shadow_matrices() makes the matrix of its map of
 		if ((false == fitted) && gfx::shadow_fit::keep_cascade(idx, m_framestamp, m_shadowcascadeframes[idx], m_shadowpass[idx].pass_camera, m_shadowslice, m_shadowslicecamera, shadowCascadeCameras[idx]) &&
@@ -3454,7 +3456,7 @@ vk14::scene_program *vulkan14_renderer::insectProgram(std::shared_ptr<vk14::scen
 bool vulkan14_renderer::butterflyAtlas(VkDescriptorImageInfo &atlas)
 {
 	auto &ctx{*m_context};
-	auto &scene{ctx.scene};
+	auto const &scene{ctx.scene};
 	if (false == butterflyAtlasTried)
 	{
 		butterflyAtlasTried = true;
@@ -4813,7 +4815,7 @@ void vulkan14_renderer::render_post(std::size_t const Index, bool const Motionbl
 	if (targets.blurred && targets.motion_image && (Motionblur || ctx.scene.water.wants_glass_requests()))
 	{
 		vk14::draw_constants constants;
-		constants.data[0].x = Motionblur ? m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter) : 0.0;
+		constants.data[0].x = static_cast<float>(Motionblur ? m_framerate / (1.0 / Global.gfx_postfx_motionblur_shutter) : 0.0);
 		// with the frames generated by dlss each frame drawn is shown for a part of its time: the blur as much shorter (the guide of
 		// the frame generation)
 		if (m_generationinputs && m_viewports[Index].main)
@@ -5036,7 +5038,7 @@ void vulkan14_renderer::update_lights(light_array &Lights, bool const Headlights
 		auto const luminance = static_cast<float>(Global.fLuminance) * gfx::vehicle_light_level(scenelight.owner);
 		renderlight.diffuse = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color - glm::vec3{luminance}), renderlight.diffuse[3]};
 		renderlight.ambient = glm::vec4{glm::max(glm::vec3{colors::none}, scenelight.color * glm::vec3{scenelight.intensity} - glm::vec3{luminance}), renderlight.ambient[3]};
-		renderlight.factor = (scenelight.count * 0.5) * (scenelight.owner->DimHeadlights ? 0.5 : 1.0);
+		renderlight.factor = static_cast<float>((scenelight.count * 0.5) * (scenelight.owner->DimHeadlights ? 0.5 : 1.0));
 
 		gl::light_element *light = &light_data.lights[light_i];
 		light->pos = mv * glm::vec4(renderlight.position, 1.0f);
@@ -5211,7 +5213,7 @@ void vulkan14_renderer::write_local_light(gl::light_element &Light, gfx::local_l
 void vulkan14_renderer::headlight_projector(light_array::light_record const &Light, glm::dvec3 &Position, glm::mat3 &Rotation, glm::mat4 &Projection, float &Near, float &Fieldofview) const
 {
 	auto const &ownerdimensions{Light.owner->Dimensions()};
-	auto const up{static_cast<glm::dvec3>(Light.owner->VectorUp())};
+	auto const up{Light.owner->VectorUp()};
 	auto const size{static_cast<float>(std::max(ownerdimensions.W, ownerdimensions.H) * 1.0)};
 	auto const cone{5.f};
 	auto const offset{75.f * (5.f / cone)};
@@ -5233,7 +5235,7 @@ void vulkan14_renderer::update_clusters(glm::ivec2 const &Targetsize)
 	auto &scene{ctx.scene};
 	auto &clusters{scene.clusters};
 	auto const commands{m_commands};
-	auto const projection{OpenGLMatrices.data(GL_PROJECTION)};
+	auto const &projection{OpenGLMatrices.data(GL_PROJECTION)};
 	auto const znear{m_renderpass.znear};
 	auto const zfar{m_renderpass.zfar};
 	auto params{clusters.params};

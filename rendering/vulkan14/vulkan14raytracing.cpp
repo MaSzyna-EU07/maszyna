@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14bindings.h"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <format>
 
@@ -144,7 +145,7 @@ bool ray_tracing::init(device const &Device, allocator &Memory, deletion_queue &
 	}
 	m_frames.resize(Frames);
 	std::vector const layouts(Frames, m_layout);
-	std::vector<std::uint32_t> const counts(Frames, m_texturecount);
+	std::vector const counts(Frames, m_texturecount);
 	std::vector<VkDescriptorSet> sets(Frames, VK_NULL_HANDLE);
 	VkDescriptorSetVariableDescriptorCountAllocateInfo variable{};
 	variable.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_VARIABLE_DESCRIPTOR_COUNT_ALLOCATE_INFO;
@@ -652,8 +653,12 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	{
 		instancecount = 0;
 	}
-	for (std::size_t drawindex = 0; (drawindex < Draws.size()) && (written < instancecount); ++drawindex)
+	for (std::size_t drawindex = 0; drawindex < Draws.size(); ++drawindex)
 	{
+		if (written >= instancecount)
+		{
+			break;
+		}
 		auto const *built{found[drawindex]};
 		if (built == nullptr)
 		{
@@ -702,8 +707,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 			if ((texture != 0) && (weights != 0) && (table != 0) && (draw.terrain_layers != 0) && layers_valid(draw.terrain_layers))
 			{
 				entry.flags = record_terrain;
-				std::memcpy(&entry.cutoff, &weights, sizeof(weights));
-				std::memcpy(&entry.glow, &table, sizeof(table));
+				entry.cutoff = std::bit_cast<float>(weights);
+				entry.glow = std::bit_cast<float>(table);
 				entry.colour = draw.placement;
 				terrainlayers = draw.terrain_layers;
 			}
@@ -835,19 +840,16 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 	}
 
 	// the structures not met for a while go
-	for (auto it = m_bottoms.begin(); it != m_bottoms.end();)
-	{
-		if (it->second.used + bottom_lifetime < Frame)
+	std::erase_if(m_bottoms, [this, Frame, Value, handle](auto const &Item) {
+		auto const &structure{Item.second};
+		if (structure.used + bottom_lifetime >= Frame)
 		{
-			m_bottombytes -= it->second.bytes;
-			m_deletions->push(Value, [handle, old = it->second.handle, oldstorage = it->second.storage, oldindices = it->second.indices]() { destroy_structure(handle, old); });
-			it = m_bottoms.erase(it);
+			return false;
 		}
-		else
-		{
-			++it;
-		}
-	}
+		m_bottombytes -= structure.bytes;
+		m_deletions->push(Value, [handle, old = structure.handle, oldstorage = structure.storage, oldindices = structure.indices]() { destroy_structure(handle, old); });
+		return true;
+	});
 
 	m_lastinstances = written;
 	m_lastrecords = written;

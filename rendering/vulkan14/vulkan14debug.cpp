@@ -195,8 +195,7 @@ std::string vulkan14_renderer::scene_info()
 	                    line(" shapes:   ", colour.shapes, shadowstats.shapes), to_string(colour.traction, 7), to_string(colour.lines, 7)) +
 	        std::format("particles: {}\nlights:    {} ({} over capacity), {}\n{}{}{}{}", to_string(colour.particles, 7), to_string(static_cast<int>(m_lights_lit), 7), m_lights_dropped, lightlists,
 	                    m_locallights.info(), scene.lamps.info(), scene.particles.info(), scene.water.info());
-	auto const &stats{scene.clusters.stats};
-	if (stats.valid && (Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap))
+	if (auto const &stats{scene.clusters.stats}; stats.valid && (Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap))
 	{
 		text += std::format("cluster lists: {}, overflow {} (peak {})\n", stats.index_count, stats.overflow_count, stats.overflow_peak);
 	}
@@ -243,8 +242,7 @@ void vulkan14_renderer::draw_debug_ui()
 			ImGui::Text("grid %u x %u x %u, %s", gl::CLUSTER_GRID_X, gl::CLUSTER_GRID_Y, gl::CLUSTER_GRID_Z, params.valid ? "built" : "none (orthographic view)");
 			ImGui::Text("near %.3f m, far %.1f m", params.znear, params.zfar);
 			ImGui::Text("headlights %u, %u over capacity of %u", m_lights_lit, m_lights_dropped, static_cast<unsigned>(gl::MAX_LIGHTS - 1));
-			auto const &stats{scene.clusters.stats};
-			if (stats.valid)
+			if (auto const &stats{scene.clusters.stats}; stats.valid)
 			{
 				ImGui::Text("index list %u of %u", stats.index_count, gl::CLUSTER_COUNT * gl::MAX_LIGHTS_PER_CLUSTER);
 				ImGui::Text("overflow: %u lights dropped from full clusters (limit %u each), peak %u", stats.overflow_count, gl::MAX_LIGHTS_PER_CLUSTER, stats.overflow_peak);
