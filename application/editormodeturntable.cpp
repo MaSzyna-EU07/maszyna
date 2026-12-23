@@ -1453,7 +1453,7 @@ void write_controls(std::ostringstream &Text, TTrack const &Table, std::vector<i
 }
 
 // writes the file unless it holds the content already
-void store_controls(std::string const &Path, std::string const &Content)
+void store_controls(std::filesystem::path const &Path, std::string const &Content)
 {
 	std::string current;
 	{
@@ -1551,7 +1551,7 @@ bool editor_mode::turntable_controls(std::vector<std::string> &Rootstatements)
 		++tables;
 		write_controls(text, *table, positions, centres);
 	}
-	auto const path{Global.asCurrentSceneryPath + file};
+	std::filesystem::path const path{Global.asCurrentSceneryPath + file};
 	std::error_code error;
 	if (auto const exists{std::filesystem::exists(path, error)}; tables == 0 && false == exists)
 		return false;

@@ -243,7 +243,7 @@ struct card_place
 };
 
 // a card of the browser past its button: the source of a drag, the image or its placeholder, the marks and the tooltip
-template <typename Item> void card_face(Item const &item, std::string const &Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
+template <typename Item> void card_face(Item const &item, std::string_view const Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
 {
 	auto const &style{ImGui::GetStyle()};
 	auto *drawlist{Place.drawlist};

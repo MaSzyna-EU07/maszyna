@@ -38,11 +38,12 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <format>
 #include <set>
+#include <string_view>
 
 namespace
 {
 // tells why provided text can't be the name of a node, empty text if it can. the scenery parser has to get it back as a single token
-std::string node_name_issue(std::string const &Name)
+std::string node_name_issue(std::string_view const Name)
 {
 	if (Name.find_first_of(" \t\r\n;\"") != std::string::npos)
 	{
@@ -930,7 +931,8 @@ void nodebank_panel::preview_popup(std::pair<std::string, std::shared_ptr<std::s
 	}
 	ImGui::BeginTooltip();
 	ImGui::TextUnformatted(label);
-	std::string model, skin;
+	std::string model;
+	std::string skin;
 	if (editor_previews::entry_model(*Entry.second, model, skin))
 	{
 		ImGui::TextDisabled("%s%s%s", model.c_str(), (skin.empty() || skin == "none") ? "" : "  ", (skin.empty() || skin == "none") ? "" : skin.c_str());
@@ -1922,9 +1924,10 @@ std::string layer_content(scene::basic_layer const &Layer)
 }
 
 // two names of a scenery file are the same file (separators, case)
-bool same_scenery_file(std::string const &A, std::string const &B)
+bool same_scenery_file(std::filesystem::path const &A, std::filesystem::path const &B)
 {
-	auto a{std::filesystem::path(A).lexically_normal().generic_string()}, b{std::filesystem::path(B).lexically_normal().generic_string()};
+	auto a{A.lexically_normal().generic_string()};
+	auto b{B.lexically_normal().generic_string()};
 	std::ranges::transform(a, a.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 	std::ranges::transform(b, b.begin(), [](unsigned char const C) { return static_cast<char>(std::tolower(C)); });
 	return a == b;
