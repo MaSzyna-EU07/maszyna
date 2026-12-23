@@ -118,9 +118,9 @@ private:
     // renders provided lines, under specified collapsing header
     bool render_section( std::string const &Header, std::vector<text_line> const &Lines ) const;
     bool render_section( std::vector<text_line> const &Lines ) const;
-    bool render_section_scenario();
+    bool render_section_scenario() const;
     bool render_section_eventqueue();
-    bool render_section_renderer();
+    bool render_section_renderer() const;
     // the coupler section, with the parameters of the physical model to try out in the debug mode
     bool render_section_coupler();
     bool render_section_settings() const;

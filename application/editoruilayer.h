@@ -356,7 +356,7 @@ class editor_ui : public ui_layer
 	void autohide_strips();
 	void autohide_pins();
 	void autohide_show(unsigned int const Window, bool const Focus);
-	void autohide_pin(std::size_t const Group);
+	void autohide_pin(std::size_t const Group) const;
 	static void autohide_node(ImGuiDockNode *Node);
 	static std::size_t autohide_group_of(unsigned int const Window);
 	static void autohide_menu(ImGuiContext *Context, ImGuiDockNode *Node, ImGuiTabBar *TabBar);
@@ -431,7 +431,7 @@ class editor_ui : public ui_layer
 	static void island_heading(char const *Kind, char const *Name);
 	void render_islands_dockspace(unsigned int const Dockspace);
 	void render_rail() const;
-	void render_capsule();
+	void render_capsule() const;
 	static inline drawer m_drawer{drawer::none};
 	static inline bool m_trayforced{false}; // brought to the tray from the rail
 	static inline bool m_trayshown{false};

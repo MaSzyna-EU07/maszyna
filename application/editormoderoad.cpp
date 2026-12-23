@@ -1483,7 +1483,7 @@ bool fits_ground(std::span<segment_data const> Pieces, std::span<double const> G
 
 // gives the pieces laid out by the planner their heights: over the ground if the road is to follow it, with the slopes
 // of the pieces matched where they meet, and with what the road is attached to
-void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh)
+void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *Firstgrade, double const *Lastgrade, bool const Fresh) const
 {
 	auto const &tool{m_roadtool};
 	if (Pieces.empty())

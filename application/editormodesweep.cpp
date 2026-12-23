@@ -2301,7 +2301,7 @@ bool editor_mode::render_bend_track(sweep_node const &Sweep, sweep_node::state &
 }
 
 // draws the length of the model and its place by the track. returns: true if something was changed
-bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch)
+bool editor_mode::render_bend_place(sweep_node const &Sweep, sweep_node::state &State, double const Stretch) const
 {
 	if (false == begin_fields("##bendplace", 0.5f))
 		return false;

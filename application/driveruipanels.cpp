@@ -738,7 +738,7 @@ debug_panel::render() {
 }
 
 bool
-debug_panel::render_section_scenario() {
+debug_panel::render_section_scenario() const {
 
     if( false == render_section( "Scenario", m_scenariolines ) ) { return false; }
     if( Application.is_client() ) {
@@ -1825,7 +1825,7 @@ debug_panel::render_section( std::string const &Header, std::vector<text_line> c
 
 // the lines of the renderer, then its data in sections which fold, the long lines wrapped to the width of the panel
 bool
-debug_panel::render_section_renderer() {
+debug_panel::render_section_renderer() const {
 
     if( false == render_section( "Gfx Renderer / Statistics", m_rendererlines ) ) { return false; }
 

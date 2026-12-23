@@ -523,7 +523,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 	m_viewclipmax = {workmax.x, workmax.y};
 }
 
-void editor_ui::render_capsule()
+void editor_ui::render_capsule() const
 {
 	if (false == place_island(island::capsule))
 		return;
@@ -830,7 +830,7 @@ void editor_ui::autohide_node(ImGuiDockNode *Node)
 	ImGui::MarkIniSettingsDirty();
 }
 
-void editor_ui::autohide_pin(std::size_t const Group)
+void editor_ui::autohide_pin(std::size_t const Group) const
 {
 	if (Group >= m_autohide.size())
 		return;

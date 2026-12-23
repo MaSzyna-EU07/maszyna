@@ -710,7 +710,7 @@ std::string editor_mode::selftest_model_text(std::vector<editor_track::route_sam
 }
 
 // a track running up to a turntable, told in the log
-void editor_mode::selftest_log_table_track(nmt_state::turntable const &table, TTrack *track, int const path, bool const atend)
+void editor_mode::selftest_log_table_track(nmt_state::turntable const &table, TTrack *track, int const path, bool const atend) const
 {
 	auto const &points{table.table->m_paths.front().points};
 	auto route{editor_track::run_route(*track, 80.0, path)};
@@ -882,7 +882,7 @@ editor_mode::selftest_result editor_mode::selftest_fitted_state(std::istringstre
 }
 
 // nmtprobe [track] [step]
-editor_mode::selftest_result editor_mode::selftest_nmt_probe(std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_nmt_probe(std::istringstream &words) const
 {
 	// heights across the tracks: the rail top, the top of the ballast under the rails, the model, the ground under the axis
 	// and beside the track
@@ -991,7 +991,7 @@ void editor_mode::selftest_seam_step(glm::dvec2 const &corner, int const dx, int
 }
 
 // the steps of the ground where two chunks in memory meet
-editor_mode::selftest_result editor_mode::selftest_terrain_seams()
+editor_mode::selftest_result editor_mode::selftest_terrain_seams() const
 {
 	std::vector<editor_terrain *> chunks;
 	m_streamer.collect(chunks);

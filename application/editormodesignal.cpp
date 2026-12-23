@@ -2814,7 +2814,7 @@ void rename_events(TTrack &Track, std::string_view const Name, std::string const
 
 } // namespace
 
-void editor_mode::signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot)
+void editor_mode::signal_renamed(std::string const &Before, std::string const &After, EditorSnapshot &Snapshot) const
 {
 	auto const name{ToLower(Before)};
 	for (auto *track : simulation::Paths.sequence())

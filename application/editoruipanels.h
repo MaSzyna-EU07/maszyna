@@ -63,7 +63,7 @@ class itemproperties_panel : public ui_panel
 	// called after each field of the transform; Changed: the field has a new value, about to be given to the model. tells of it,
 	// once for the drag or the typing it's a part of, and returns Changed
 	bool edited(TAnimModel &Model, bool const Changed);
-	bool render_group();
+	bool render_group() const;
 	// renders DragFloat3/DragScalarN widgets for position, rotation and scale
 	// of the currently bound TAnimModel; no-op for other node subclasses.
 	void render_transform_editor();
@@ -163,13 +163,13 @@ class nodebank_panel : public ui_panel
 	void nodebank_reload();
 	void render() override;
 	void add_template(const std::string &desc);
-	const std::string *get_active_template();
+	const std::string *get_active_template() const;
 	// nodebank groups (collapsing headers), in file order; entries listed before the first header form an unnamed group
 	std::vector<std::string> group_names() const;
 
 	// model sets (user-defined sets and node bank groups)
 	// combo selecting a set. Manuallabel names the tool's own hand-made list; nullptr hides that choice. returns: true on change
-	bool set_combo(char const *Label, model_set_ref &Ref, char const *Manuallabel);
+	bool set_combo(char const *Label, model_set_ref &Ref, char const *Manuallabel) const;
 	// list of templates assembled by hand, with buttons to add the node bank selection, remove entries and save it as a user set
 	void manual_list(char const *Id, std::vector<std::string> &List, int &Selected);
 	// node templates of referenced set; empty for the manual list or a set which no longer exists

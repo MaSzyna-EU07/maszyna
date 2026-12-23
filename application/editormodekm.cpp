@@ -1089,7 +1089,7 @@ void km_tool::selftest_list()
 		log_axis(line, marks);
 }
 
-void km_tool::selftest_at(std::istringstream &Words)
+void km_tool::selftest_at(std::istringstream &Words) const
 {
 	// kmat track=<name> [at=<0..1>]: the km of the lines there
 	auto const values{selftest_values(Words)};

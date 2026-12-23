@@ -46,7 +46,7 @@ public:
 	int window_flags = -1;
 	bool no_title_bar = false;
 
-	const std::string& name() { return m_name; }
+	const std::string& name() const { return m_name; }
 	void register_popup(std::unique_ptr<ui::popup> &&popup);
 
 protected:

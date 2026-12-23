@@ -593,7 +593,7 @@ void itemproperties_panel::render_transform_editor()
 	item_tooltip("Sets the scale of the model back to 1× on every axis");
 }
 
-bool itemproperties_panel::render_group()
+bool itemproperties_panel::render_group() const
 {
 
 	if (m_node == nullptr)
@@ -1374,7 +1374,7 @@ void nodebank_panel::render()
 	}
 }
 
-bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const *Manuallabel)
+bool nodebank_panel::set_combo(char const *Label, model_set_ref &Ref, char const *Manuallabel) const
 {
 	auto changed{false};
 	if (auto const preview{set_name(Ref, Manuallabel)}; false == ImGui::BeginCombo(Label, preview.c_str()))
@@ -1772,7 +1772,7 @@ void nodebank_panel::add_template(const std::string &desc)
 	file << label << " " << desc;
 }
 
-const std::string *nodebank_panel::get_active_template()
+const std::string *nodebank_panel::get_active_template() const
 {
 	return m_selectedtemplate.get();
 }

@@ -542,7 +542,7 @@ void editor_mode::follow_switch_branch(switch_branch const &Branch, std::size_t 
 	alignment_store::store(design, result, origin, layer, source, fit);
 }
 
-void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit)
+void editor_mode::lay_switch_branch(switch_branch const &Branch, editor_track::edit &Edit) const
 {
 	for (auto *track : Branch.part.tracks)
 		Edit.capture(*track);
@@ -647,7 +647,7 @@ std::string editor_mode::plan_switch_branches(TTrack const &Track, std::vector<e
 	return notes;
 }
 
-bool editor_mode::double_room(double_switch const &Set, double &Low, double &High, double &Length, std::string &Reason)
+bool editor_mode::double_room(double_switch const &Set, double &Low, double &High, double &Length, std::string &Reason) const
 {
 	double low{0.0};
 	double high{0.0};

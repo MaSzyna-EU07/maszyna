@@ -279,7 +279,7 @@ std::vector<std::string> editor_mode::profile_library_lines(scene::layer_handle 
 	return lines;
 }
 
-void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers)
+void editor_mode::profile_library_mark(std::vector<scene::layer_handle> Layers) const
 {
 	std::ranges::sort(Layers);
 	Layers.erase(std::ranges::unique(Layers).begin(), Layers.end());

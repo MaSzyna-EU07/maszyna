@@ -355,7 +355,7 @@ void editor_mode::render_leave_popup()
 	ImGui::EndPopup();
 }
 
-void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous)
+void editor_mode::journal_saved(std::vector<std::string> const &Files, std::vector<std::optional<std::string>> const &Previous) const
 {
 	if (current_scenery().empty() || Files.empty())
 		return;

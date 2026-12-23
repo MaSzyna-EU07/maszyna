@@ -83,7 +83,7 @@ class km_tool final : public editor_tool
 	void selftest_pick(std::istringstream &Words);
 	void selftest_set(std::istringstream &Words);
 	void selftest_list();
-	void selftest_at(std::istringstream &Words);
+	void selftest_at(std::istringstream &Words) const;
 	void remove();
 	// the point of the km picked and the camera over it
 	void show(std::size_t const Index);

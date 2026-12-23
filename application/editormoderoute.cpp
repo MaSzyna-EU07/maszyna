@@ -747,7 +747,7 @@ bool editor_mode::digitize_fit(editor_track::chain const &Chain, alignment::desi
 	return true;
 }
 
-bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *Reason, TTrack **Culprit)
+bool editor_mode::digitize_chain(editor_track::chain const &Chain, std::string *Reason, TTrack **Culprit) const
 {
 	if (Chain.tracks.empty() || scene::Layers.empty())
 		return false;

@@ -572,7 +572,7 @@ void editor_mode::treegenx_count()
 		m_treegenx_status += "\n" + m_treegenx_sieve;
 }
 
-std::string editor_mode::treegenx_next_name()
+std::string editor_mode::treegenx_next_name() const
 {
 	std::size_t number{0};
 	for (auto const *model : simulation::Instances.sequence())

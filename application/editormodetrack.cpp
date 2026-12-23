@@ -2947,7 +2947,7 @@ void editor_mode::draw_cursor_readout() const
 	foreground->AddText(at, IM_COL32(255, 255, 255, 255), readout.c_str());
 }
 
-void editor_mode::draw_track_hints()
+void editor_mode::draw_track_hints() const
 {
 	ImGuiIO const &io = ImGui::GetIO();
 	auto *drawlist{ImGui::GetBackgroundDrawList(ImGui::GetMainViewport())};
