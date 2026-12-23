@@ -30,6 +30,16 @@ namespace gfx
 namespace
 {
 
+// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
+material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
+{
+	if (Material >= 0)
+	{
+		return Material;
+	}
+	return (Skins != nullptr ? Skins[-Material] : null_handle);
+}
+
 // the group of the sleepers of a track in the gpu culling: their model, and the skin in the slot Render_Sleepers() sets it in
 scene::basic_cell::instance_bucket_key sleeper_key(TTrack const &Track)
 {
@@ -403,7 +413,7 @@ bool scene_walk::Instances_Cast_Shadow(scene::basic_cell::instance_bucket_key co
 		}
 		if (submodel->eType < TP_ROTATOR)
 		{
-			auto const material{submodel->m_material >= 0 ? submodel->m_material : (skins != nullptr ? skins[-submodel->m_material] : null_handle)};
+			auto const material{drawnMaterial(submodel->m_material, skins)};
 			castsshadow = (walk_material_data(material).shadow_rank <= Global.gfx_shadow_rank_cutoff);
 		}
 		m_instance_lodpending.push_back(submodel->Child);
@@ -585,7 +595,8 @@ void scene_walk::Walk_Indirect_Draws(gfx::instance_cull const &Cull, bool const 
 				continue;
 			}
 			auto const walkfirst{m_indirectdraws.size()};
-			if (auto *keptwalk{kept != nullptr ? &kept->bands[shadows ? 1 : 0][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
+			auto const keptpass{shadows ? 1 : 0};
+			if (auto *keptwalk{kept != nullptr ? &kept->bands[keptpass][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
 			    (keptwalk->blending == walk_blending_enabled()))
 			{
 				// walked in an earlier frame, with the model as it is now
@@ -759,7 +770,8 @@ void scene_walk::Walk_Groups_Parallel(gfx::instance_cull const &Cull, bool const
 				}
 				Helper.m_indirectentry = group.entryfirst + band;
 				auto const walkfirst{Helper.m_indirectdraws.size()};
-				if (auto *keptwalk{kept != nullptr ? &kept->bands[Shadows ? 1 : 0][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
+				auto const keptpass{Shadows ? 1 : 0};
+				if (auto *keptwalk{kept != nullptr ? &kept->bands[keptpass][band] : nullptr}; (keptwalk != nullptr) && (keptwalk->valid) && (keptwalk->bandmin == bandmin) && (keptwalk->modelversion == modelversion) &&
 				    (keptwalk->blending == Helper.walk_blending_enabled()))
 				{
 					Helper.Replay_Walk(*keptwalk, Shadows);

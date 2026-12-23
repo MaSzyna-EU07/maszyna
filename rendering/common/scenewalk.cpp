@@ -54,6 +54,16 @@ namespace gfx
 namespace
 {
 
+// the material a submodel is drawn with: its own, or for one of the replacable skins (below zero) that skin of the set, if there's any
+material_handle drawnMaterial(material_handle const Material, material_handle const *Skins)
+{
+	if (Material >= 0)
+	{
+		return Material;
+	}
+	return (Skins != nullptr ? Skins[-Material] : null_handle);
+}
+
 // the environment of a track the drawing takes into its light: the flag of the track (a tunnel, a canyon) only with
 // Global.gfx_tunnelflags. otherwise the light is the one of the geometry around it (gfx::sky_occlusion)
 TEnvironmentType track_environment(TTrack const *Track)
@@ -1438,7 +1448,7 @@ void scene_walk::Render_Instanced( TModel3d *Model, std::vector<queued_instance>
 		if( submodel->fSquareMinDist > 0.f ) { m_instance_lodbounds.emplace_back( submodel->fSquareMinDist ); }
 		if( submodel->fSquareMaxDist < std::numeric_limits<float>::max() ) { m_instance_lodbounds.emplace_back( submodel->fSquareMaxDist ); }
 		if( ( false == castsshadow ) && ( submodel->eType < TP_ROTATOR ) ) {
-			auto const material { submodel->m_material >= 0 ? submodel->m_material : ( skins != nullptr ? skins[ -submodel->m_material ] : null_handle ) };
+			auto const material { drawnMaterial( submodel->m_material, skins ) };
 			castsshadow = ( walk_material_data( material ).shadow_rank <= Global.gfx_shadow_rank_cutoff );
 		}
 		m_instance_lodpending.push_back( submodel->Child );
@@ -2277,7 +2287,8 @@ bool scene_walk::Render_cab(TDynamicObject const *Dynamic, float const Lightleve
             if( Lightlevel > 0.f ) {
                 // crude way to light the cabin, until we have something more complete in place. with the lamp of the cab among the
                 // lights a share of it is kept for the light which bounces around the cab, unless the probe of the cab gives that light
-                auto const share { m_cablamplit ? ( m_cabprobelit ? 0.f : Global.gfx_lights_cab_bounce ) : 1.f };
+                auto const bounce { m_cabprobelit ? 0.f : Global.gfx_lights_cab_bounce };
+                auto const share { m_cablamplit ? bounce : 1.f };
                 if( share > 0.f ) {
                     walk_ambient_add( ( Dynamic->InteriorLight * Lightlevel ) * std::clamp( 1.25f - (float)luminance, 0.f, 1.f ) * share );
                 }
