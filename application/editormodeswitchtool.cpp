@@ -30,8 +30,12 @@ http://mozilla.org/MPL/2.0/.
 std::string switch_name_translated(std::string Title)
 {
 	auto const replace = [&Title](std::string_view const From, std::string_view const To) {
-		for (auto at{Title.find(From)}; at != std::string::npos; at = Title.find(From, at + To.size()))
+		auto at{Title.find(From)};
+		while (at != std::string::npos)
+		{
 			Title.replace(at, From.size(), To);
+			at = Title.find(From, at + To.size());
+		}
 	};
 	for (auto const *redundant : {" single slip", " double slip", " crossing"})
 		replace(redundant, "");

@@ -1532,9 +1532,8 @@ editor_mode::selftest_result editor_mode::selftest_profile_dump(std::istringstre
 	std::ofstream stream{file, std::ios::app};
 	stream << std::fixed << std::setprecision(4);
 	stream << "R " << m_profile.samples.size() << ' ' << m_profile.line.points.size() << ' ' << m_profile.departure << '\n';
-	for (std::size_t i = 0; i < m_profile.samples.size(); ++i)
+	for (auto const &sample : m_profile.samples)
 	{
-		auto const &sample{m_profile.samples[i]};
 		double model{std::numeric_limits<double>::quiet_NaN()};
 		if (double height; m_nmt.height(sample.position.x, sample.position.z, height))
 			model = height + m_nmt_state.offset + (sample.span < m_profile.route.spans.size() && m_profile.route.spans[sample.span].track != nullptr ? m_profile.route.spans[sample.span].track->rail_height() : 0.0);

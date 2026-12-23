@@ -455,7 +455,8 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 	ImGui::TextDisabled("%s", STR_C("Height"));
 	ImGui::NextColumn();
 	ImGui::NextColumn();
-	for (int i = 0; i < static_cast<int>(Points.size()); ++i)
+	int i{0};
+	while (i < static_cast<int>(Points.size()) && false == inserted)
 	{
 		ImGui::PushID(i);
 		auto &point{Points[i]};
@@ -485,8 +486,7 @@ bool edit_points(std::vector<gauge::profile::point> &Points)
 			item_tooltip("Removes this point from the outline");
 		ImGui::NextColumn();
 		ImGui::PopID();
-		if (inserted)
-			break;
+		++i;
 	}
 	ImGui::Columns(1);
 	if (remove >= 0)

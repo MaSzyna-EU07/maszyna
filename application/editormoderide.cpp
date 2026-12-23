@@ -237,7 +237,8 @@ double nearest_distance(TSegment const &Segment, glm::dvec3 const &Point)
 	auto low{std::max(0.0, best - step)};
 	auto high{std::min(length, best + step)};
 	constexpr double ratio{0.6180339887498949};
-	for (int i = 0; i < 40 && high - low > 1e-4; ++i)
+	int i{0};
+	while (i < 40 && high - low > 1e-4)
 	{
 		auto const a{high - ratio * (high - low)};
 		auto const b{low + ratio * (high - low)};
@@ -245,6 +246,7 @@ double nearest_distance(TSegment const &Segment, glm::dvec3 const &Point)
 			high = b;
 		else
 			low = a;
+		++i;
 	}
 	return 0.5 * (low + high);
 }

@@ -2164,8 +2164,12 @@ void editor_mode::delete_slip(slip_set const &slip)
 	{
 		// kept in the scenery as a crossing
 		std::string base;
-		for (int i = 1; base.empty() || switch_store::has(base); ++i)
-			base = std::format("editor_skrz{}", i);
+		int number{1};
+		while (base.empty() || switch_store::has(base))
+		{
+			base = std::format("editor_skrz{}", number);
+			++number;
+		}
 		record_slip(created, "crossing", "Skrz", 0.0, slip.record.ratio > 0.0 ? std::atan(1.0 / slip.record.ratio) : 0.0, base);
 		ui()->set_status(STR_C("The slip is replaced by its two tracks crossing, Shift+Del removes all of it"), false);
 	}
@@ -3177,10 +3181,12 @@ void draw_track_width(screen_projection const &projection, ImDrawList *drawlist,
 		return;
 	std::array<ImVec2, 24> outline;
 	auto seen{true};
-	for (std::size_t i = 0; i < outline.size() && seen; ++i)
+	std::size_t i{0};
+	while (i < outline.size() && seen)
 	{
 		auto const angle{2.0 * glm::pi<double>() * static_cast<double>(i) / outline.size()};
 		seen = projection.project(Point + glm::dvec3{std::cos(angle), 0.0, std::sin(angle)} * (0.5 * kRailAxes), outline[i]);
+		++i;
 	}
 	auto const dot{false == seen || std::hypot(outline[0].x - centre.x, outline[0].y - centre.y) < 4.0f};
 	for (auto const &[colour, width] : {std::pair{IM_COL32(0, 0, 0, 170), 4.0f}, std::pair{Color, 2.0f}})

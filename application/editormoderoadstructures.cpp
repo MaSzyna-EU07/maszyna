@@ -34,6 +34,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string_view>
@@ -290,8 +291,12 @@ void open_ways_out(std::vector<char> &Under, std::vector<char> const &Holed, std
 		// and never under the top of the embankment: a stretch from a structure's opening going on under the track is the
 		// structure itself (its other opening missed between two points of the road, a short wing on a skew one)
 		auto crosses{false};
-		for (auto k = i; k < j && false == crosses; ++k)
+		auto k{i};
+		while (k < j && false == crosses)
+		{
 			crosses = under_formation(Formations, State.point(k / static_cast<double>(steps)), true);
+			++k;
+		}
 		if (before != after && false == crosses)
 			std::fill(Under.begin() + i, Under.begin() + j, 0);
 		i = j;
@@ -470,7 +475,10 @@ std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossin
 {
 	std::vector members{First};
 	Taken[First] = true;
-	for (std::size_t m = 0; m < members.size(); ++m)
+	// the ones found on the way are looked around too
+	std::size_t m{0};
+	while (m < members.size())
+	{
 		for (std::size_t j = 0; j < Crossings.size(); ++j)
 		{
 			if (Taken[j])
@@ -486,6 +494,8 @@ std::vector<std::size_t> side_by_side(std::vector<track_crossing> const &Crossin
 				Taken[j] = true;
 			}
 		}
+		++m;
+	}
 	return members;
 }
 
@@ -1174,6 +1184,25 @@ void editor_mode::raise_terrain(std::vector<glm::dvec2> const &Outline, double c
 	});
 }
 
+namespace
+{
+
+// the texture in the file, from the folder of the textures on, if one of the words is in its name
+std::optional<std::string> texture_named(std::filesystem::directory_entry const &Entry, std::vector<char const *> const &Words, std::error_code &error)
+{
+	if (false == Entry.is_regular_file(error))
+		return std::nullopt;
+	if (auto const extension{Entry.path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
+		return std::nullopt;
+	auto lower{Entry.path().stem().string()};
+	std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
+	if (std::ranges::none_of(Words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
+		return std::nullopt;
+	return std::filesystem::relative(Entry.path(), "textures", error).replace_extension().generic_string();
+}
+
+} // namespace
+
 void editor_mode::structure_textures_search(bool const Earth)
 {
 	auto &tool{m_roadtool};
@@ -1183,23 +1212,13 @@ void editor_mode::structure_textures_search(bool const Earth)
 	std::vector<char const *> const earths{"ziemi", "ziemia", "zwir", "żwir", "kamien", "kamień", "grunt", "gravel", "soil", "dirt", "earth", "stone", "tluczen", "tłucz", "piach", "piasek", "sand"};
 	auto const &words{Earth ? earths : walls};
 	std::error_code error;
-	for (std::filesystem::recursive_directory_iterator it{"textures", std::filesystem::directory_options::skip_permission_denied, error}, end; it != end; it.increment(error))
+	std::filesystem::recursive_directory_iterator it{"textures", std::filesystem::directory_options::skip_permission_denied, error};
+	std::filesystem::recursive_directory_iterator const end;
+	while (it != end && false == static_cast<bool>(error) && found.size() < 400)
 	{
-		if (error)
-			break;
-		if (false == it->is_regular_file(error))
-			continue;
-		if (auto const extension{it->path().extension().string()}; extension != ".dds" && extension != ".png" && extension != ".jpg" && extension != ".tga" && extension != ".ktx" && extension != ".mat")
-			continue;
-		auto name{it->path().stem().string()};
-		std::string lower{name};
-		std::ranges::transform(lower, lower.begin(), [](unsigned char C) { return static_cast<char>(std::tolower(C)); });
-		if (std::ranges::none_of(words, [&](char const *Word) { return lower.find(Word) != std::string::npos; }))
-			continue;
-		if (auto relative{std::filesystem::relative(it->path(), "textures", error).replace_extension().generic_string()}; std::ranges::find(found, relative) == found.end())
-			found.push_back(relative);
-		if (found.size() >= 400)
-			break;
+		if (auto const texture{texture_named(*it, words, error)}; texture.has_value() && std::ranges::find(found, *texture) == found.end())
+			found.push_back(*texture);
+		it.increment(error);
 	}
 	std::ranges::sort(found);
 	tool.status = format(Earth ? STR_C("Textures of earth found: %zu") : STR_C("Textures of walls found: %zu"), found.size());

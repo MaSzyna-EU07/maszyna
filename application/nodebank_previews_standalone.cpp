@@ -72,7 +72,8 @@ bool parse_number(char const *Text, int &Value)
 
 bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 {
-	for (int i = 2; i < Argc; ++i)
+	int i{2};
+	while (i < Argc)
 	{
 		std::string const token{Argv[i]};
 		if (token == "-entries")
@@ -117,6 +118,7 @@ bool parse_arguments(int const Argc, char *Argv[], preview_settings &Settings)
 			report("unknown option " + token, true);
 			return false;
 		}
+		++i;
 	}
 	if (Settings.margin * 2 >= Settings.resolution)
 	{

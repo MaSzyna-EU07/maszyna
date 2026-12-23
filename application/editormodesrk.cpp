@@ -2424,10 +2424,7 @@ bool srk_tool::joint_outer(glm::dvec3 const &Joint) const
 {
 	if (false == m_layout.has_value())
 		return false;
-	for (auto const &path : m_layout->paths)
-		if (path.approach && false == path.points.empty() && (glm::distance(path.points.front(), Joint) < 0.05 || glm::distance(path.points.back(), Joint) < 0.05))
-			return true;
-	return false;
+	return std::ranges::any_of(m_layout->paths, [&Joint](station::path const &Path) { return Path.approach && false == Path.points.empty() && (glm::distance(Path.points.front(), Joint) < 0.05 || glm::distance(Path.points.back(), Joint) < 0.05); });
 }
 
 std::optional<glm::dvec3> srk_tool::joint_near(glm::dvec3 const &Point) const
@@ -5470,9 +5467,14 @@ void srk_tool::heads_check::order_told()
 	for (std::size_t index = 0; index < posts.size(); ++index)
 		if (own[index])
 			order.push_back(index);
-	for (std::size_t at = 0; at < order.size(); ++at)
+	// the ones added on the way tell of others too
+	std::size_t at{0};
+	while (at < order.size())
+	{
 		for (auto const &route : found[routes_of[order[at]]])
 			add_told(route);
+		++at;
+	}
 }
 
 // the ones that lead to those
@@ -6310,8 +6312,8 @@ void srk_tool::canvas_plot::draw_lines() const
 		auto const &row{tool.m_lines[index]};
 		auto const y{plot_y(tool.m_plot.at({row.chainage, row.offset}).y)};
 		draw->AddLine(ImVec2(line_x(row, 0.0), y), ImVec2(line_x(row, row.length), y), kApproach, 2.0f);
-		for (std::size_t k = 0; k < row.sections.size(); ++k)
-			draw_run(index, row, y, row.sections[k]);
+		for (auto const &section : row.sections)
+			draw_run(index, row, y, section);
 		for (auto const &post : row.posts)
 		{
 			auto const x{line_x(row, post.distance)};
@@ -6937,9 +6939,8 @@ void srk_tool::selftest_lengths(std::istringstream &Words)
 		std::array const kinds = {"S", "J", "F", "St", "B", "X"};
 		return std::string{kinds[static_cast<int>(Limit.what)]} + ":" + Limit.name + format("@%.1f", Limit.along);
 	};
-	for (std::size_t index = 0; index < m_lengths.size(); ++index)
+	for (auto const &track : m_lengths)
 	{
-		auto const &track{m_lengths[index]};
 		WriteLog(format("SELFTEST srklengths %s: right %.1f (%s .. %s), left %.1f (%s .. %s), construction %.1f", track.number.c_str(), track.ways[0].length, code(track.ways[0].rear).c_str(), code(track.ways[0].head).c_str(), track.ways[1].length,
 		                code(track.ways[1].rear).c_str(), code(track.ways[1].head).c_str(), track.construction));
 	}

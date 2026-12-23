@@ -4569,9 +4569,11 @@ std::string eu07m_model_panel::freeName(std::string const &Base) const
 		return std::ranges::any_of(std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(m_model.nodes.size())), [this, &wanted](std::uint32_t const Node) { return lowered(nameOf(Node)) == wanted; });
 	};
 	auto name{Base};
-	for (int number = 2; taken(name); ++number)
+	int number{2};
+	while (taken(name))
 	{
 		name = std::format("{}_{}", Base, number);
+		++number;
 	}
 	return name;
 }
