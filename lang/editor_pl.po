@@ -33156,4 +33156,228 @@ msgctxt "eu07-package"
 msgid "the text typed in the script can't be taken"
 msgstr "tekstu wpisanego w skrypcie nie da się przyjąć"
 
+msgctxt "eu07-package"
+msgid "arms"
+msgstr "ramiona"
+
+msgctxt "eu07-package"
+msgid "aspect"
+msgstr "wskazanie"
+
+msgctxt "eu07-package"
+msgid "block"
+msgstr "semafor samoczynny"
+
+msgctxt "eu07-package"
+msgid "blocking"
+msgstr "tarcza zaporowa"
+
+msgctxt "eu07-package"
+msgid "cancelled"
+msgstr "unieważniony"
+
+msgctxt "eu07-package"
+msgid "crossing"
+msgstr "tarcza ostrzegawcza przejazdowa"
+
+msgctxt "eu07-package"
+msgid "degrees"
+msgstr "stopnie"
+
+msgctxt "eu07-package"
+msgid "distant"
+msgstr "tarcza ostrzegawcza"
+
+msgctxt "eu07-package"
+msgid "exit"
+msgstr "wyjazdowy"
+
+msgctxt "eu07-package"
+msgid "exittoblock"
+msgstr "wyjazdowy na blokadę samoczynną"
+
+msgctxt "eu07-package"
+msgid "fouraspects"
+msgstr "blokada czterostawna"
+
+msgctxt "eu07-package"
+msgid "freightmaypass"
+msgstr "towarowe mogą minąć „Stój”"
+
+msgctxt "eu07-package"
+msgid "from a warning disc to what it warns of; none for 500"
+msgstr "od tarczy ostrzegawczej do sygnalizatora, który zapowiada; brak oznacza 500"
+
+msgctxt "eu07-package"
+msgid "hump"
+msgstr "tarcza rozrządowa"
+
+msgctxt "eu07-package"
+msgid "independent"
+msgstr "niezależny od następnego"
+
+msgctxt "eu07-package"
+msgid "lamps"
+msgstr "komory"
+
+msgctxt "eu07-package"
+msgid "lastautomatic"
+msgstr "ostatni samoczynny"
+
+msgctxt "eu07-package"
+msgid "lefttrack"
+msgstr "wskaźnik toru lewego"
+
+msgctxt "eu07-package"
+msgid "main"
+msgstr "semafor"
+
+msgctxt "eu07-package"
+msgid "max range"
+msgstr "widoczny do"
+
+msgctxt "eu07-package"
+msgid "min range"
+msgstr "widoczny od"
+
+msgctxt "eu07-package"
+msgid "models"
+msgstr "modele"
+
+msgctxt "eu07-package"
+msgid "of the header of the node, which a signal doesn't use"
+msgstr "z nagłówka wpisu, sygnalizator tego nie używa"
+
+msgctxt "eu07-package"
+msgid "refers to"
+msgstr "odnosi się do"
+
+msgctxt "eu07-package"
+msgid "repeater"
+msgstr "powtarzacz"
+
+msgctxt "eu07-package"
+msgid "shortblock"
+msgstr "skrócony odstęp"
+
+msgctxt "eu07-package"
+msgid "shortblockafternext"
+msgstr "skrócony odstęp za następnym"
+
+msgctxt "eu07-package"
+msgid "shunting"
+msgstr "manewrowy"
+
+msgctxt "eu07-package"
+msgid "signal"
+msgstr "sygnalizator"
+
+msgctxt "eu07-package"
+msgid "signal signal"
+msgstr "sygnalizator"
+
+msgctxt "eu07-package"
+msgid "speed plate"
+msgstr "tablica prędkości"
+
+msgctxt "eu07-package"
+msgid "speeds"
+msgstr "prędkości"
+
+msgctxt "eu07-package"
+msgid "stripes"
+msgstr "pasy świetlne"
+
+msgctxt "eu07-package"
+msgid "system"
+msgstr "system"
+
+msgctxt "eu07-package"
+msgid "the arms of a semaphore, or of a disc one less than its positions: 0 to 2"
+msgstr "liczba ramion semafora, a przy tarczy o jeden mniej niż jej położeń: od 0 do 2"
+
+msgctxt "eu07-package"
+msgid "the aspect by its name, dark for the lamps out"
+msgstr "nazwa wskazania, dark oznacza zgaszone komory"
+
+msgctxt "eu07-package"
+msgid "the command its memory cell holds then"
+msgstr "polecenie w komórce pamięci przy tym wskazaniu"
+
+msgctxt "eu07-package"
+msgid "the first value of the cell"
+msgstr "pierwsza wartość komórki"
+
+msgctxt "eu07-package"
+msgid "the lamps as the event lights writes them: 0 off, 1 on, 2 blinking; none: those of the aspect"
+msgstr "światła jak w evencie lights: 0 zgaszone, 1 świeci, 2 miga; brak oznacza światła wskazania"
+
+msgctxt "eu07-package"
+msgid "the lamps from the top, by the letters of the system"
+msgstr "komory od góry, literami danego systemu"
+
+msgctxt "eu07-package"
+msgid "the light stripes under the lamps, by the letters of the system"
+msgstr "pasy świetlne pod komorami, literami danego systemu"
+
+msgctxt "eu07-package"
+msgid "the model instance the signal lights"
+msgstr "model, który sygnalizator oświetla"
+
+msgctxt "eu07-package"
+msgid "the model instances the signal lights"
+msgstr "modele, które sygnalizator oświetla"
+
+msgctxt "eu07-package"
+msgid "the name of the signal"
+msgstr "nazwa sygnalizatora"
+
+msgctxt "eu07-package"
+msgid "the second value of the cell"
+msgstr "druga wartość komórki"
+
+msgctxt "eu07-package"
+msgid "the signal the template of this one names: the next one, or the one a disc tells of"
+msgstr "sygnalizator podany w szablonie: następny albo ten, który zapowiada tarcza"
+
+msgctxt "eu07-package"
+msgid "the signalling system; none for pl.ie1"
+msgstr "system sygnalizacji; brak oznacza pl.ie1"
+
+msgctxt "eu07-package"
+msgid "the speed of the indicator which is a plate"
+msgstr "prędkość na wskaźniku w postaci tablicy"
+
+msgctxt "eu07-package"
+msgid "the speeds the speed indicator can show"
+msgstr "prędkości, które może pokazać wskaźnik"
+
+msgctxt "eu07-package"
+msgid "the way the signal faces"
+msgstr "kierunek, w który zwrócony jest sygnalizator"
+
+msgctxt "eu07-package"
+msgid "traits"
+msgstr "cechy"
+
+msgctxt "eu07-package"
+msgid "what of the signal the model shows"
+msgstr "co z sygnalizatora pokazuje ten model"
+
+msgctxt "eu07-package"
+msgid "what the head has besides its lamps"
+msgstr "co głowica ma oprócz komór"
+
+msgctxt "eu07-package"
+msgid "what the signal is"
+msgstr "rodzaj sygnalizatora"
+
+msgctxt "eu07-package"
+msgid "what the signal writes and lights in its own way for an aspect"
+msgstr "co przy danym wskazaniu sygnalizator zapisuje i świeci inaczej niż zwykle"
+
+msgctxt "eu07-package"
+msgid "where the signal stands"
+msgstr "miejsce, w którym stoi sygnalizator"
+
 # eu07-package: end
