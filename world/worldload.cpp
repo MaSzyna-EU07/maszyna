@@ -339,7 +339,9 @@ std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run 
 	auto const kind{fields.U8()};
 	if (kind == 0) {
 		auto const text{fields.Text()};
-		run.statements.push_back(std::make_unique<text_statement>(where, std::string{text}, 0));
+		// white space and comments make nothing: no statement
+		if (text.find_first_not_of(" \t\r\n") != std::string_view::npos && false == passedOver(std::string{text}))
+			run.statements.push_back(std::make_unique<text_statement>(where, std::string{text}, 0));
 		where.line += linesOf(text);
 		return {};
 	}
