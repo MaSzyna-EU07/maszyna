@@ -25,7 +25,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/utilities.h"
 #include "imgui/imgui.h"
 
-#include <cstdio>
 #include <format>
 
 namespace
@@ -74,7 +73,7 @@ std::string vulkan14_renderer::cull_info()
 				continue;
 			}
 			cull.cascades[cascade].collect();
-			text += cull.cascades[cascade].info("gpu cull shadows " + std::to_string(cascade + 1), false);
+			text += cull.cascades[cascade].info(std::format("gpu cull shadows {}", cascade + 1), false);
 		}
 	}
 	if (Global.gfx_gpucull != 0)
@@ -92,7 +91,7 @@ std::string vulkan14_renderer::cull_info()
 					continue;
 				}
 				Culls[idx]->collect();
-				text += Culls[idx]->info("gpu cull " + Label + " " + std::to_string(idx + 1), false);
+				text += Culls[idx]->info(std::format("gpu cull {} {}", Label, idx + 1), false);
 			}
 		};
 		add(cull.headlights, Global.gfx_gpucull_shadows_headlights, "headlight shadows");
@@ -102,9 +101,8 @@ std::string vulkan14_renderer::cull_info()
 	{
 		// all passes of the last frame
 		auto const &walks{m_lastwalkcounts};
-		text += "\nwalks of the submodel trees in the frame: " + std::to_string(walks.walked) + " made (" + std::to_string(walks.changing) + " not kept), " + std::to_string(walks.reused) +
-		        " kept from earlier frames (" + std::to_string(m_walkrecords.size()) + " groups), cpu " + to_string(walks.walktime, 3) + " ms; the draws put in order and sent, cpu " +
-		        to_string(walks.ordertime, 3) + " ms";
+		text += std::format("\nwalks of the submodel trees in the frame: {} made ({} not kept), {} kept from earlier frames ({} groups), cpu {} ms; the draws put in order and sent, cpu {} ms", walks.walked,
+		                    walks.changing, walks.reused, m_walkrecords.size(), to_string(walks.walktime, 3), to_string(walks.ordertime, 3));
 	}
 	return text;
 }
@@ -156,8 +154,7 @@ std::string vulkan14_renderer::scene_info()
 				{
 					cascades += " " + to_string(100.f * fit.slice[cascade] / size, 1);
 				}
-				cascades += "), fitted to pixels " + to_string(fit.depthmin, 2) + "-" + to_string(fit.depthmax, 1) + " m " + std::to_string(fit.age) + " frames ago, view turned " + to_string(fit.turn, 1) +
-				            " deg since";
+				cascades += std::format("), fitted to pixels {}-{} m {} frames ago, view turned {} deg since", to_string(fit.depthmin, 2), to_string(fit.depthmax, 1), fit.age, to_string(fit.turn, 1));
 			}
 			else
 			{
@@ -166,10 +163,10 @@ std::string vulkan14_renderer::scene_info()
 		}
 		cascades += "\n";
 	}
-	std::string text{"triangles: " + to_string(static_cast<int>(m_geometry.primitives_count()), 7) + "\n" + line("vehicles:  ", colour.dynamics, shadowstats.dynamics) +
-	                 line("models:    ", colour.models, shadowstats.models) + line("drawcalls: ", colour.drawcalls, shadowstats.drawcalls) + " instanced:" + to_string(colour.instances, 7) + " +" +
-	                 to_string(shadowstats.instances, 7) + " =" + to_string(colour.instances + shadowstats.instances, 7) + " (" +
-	                 std::to_string(colour.instanced_drawcalls + shadowstats.instanced_drawcalls) + " batches)\n"};
+	std::string text{std::format("triangles: {}\n{}{}{} instanced:{} +{} ={} ({} batches)\n", to_string(static_cast<int>(m_geometry.primitives_count()), 7),
+	                             line("vehicles:  ", colour.dynamics, shadowstats.dynamics), line("models:    ", colour.models, shadowstats.models),
+	                             line("drawcalls: ", colour.drawcalls, shadowstats.drawcalls), to_string(colour.instances, 7), to_string(shadowstats.instances, 7),
+	                             to_string(colour.instances + shadowstats.instances, 7), colour.instanced_drawcalls + shadowstats.instanced_drawcalls)};
 	if (Global.gfx_contactshadows > 0)
 	{
 		text += " contact shadows: " + std::string{Global.gfx_contactshadows == 3 ? "high" : Global.gfx_contactshadows == 2 ? "medium" : "low"} + ", rays " +
@@ -192,19 +189,19 @@ std::string vulkan14_renderer::scene_info()
 	{
 		text += " " + scene.snowCells.Drifts().Info() + "\n";
 	}
-	text += cascades + line(" submodels:", colour.submodels, shadowstats.submodels) + line(" paths:    ", colour.paths, shadowstats.paths) +
-	        line(" shapes:   ", colour.shapes, shadowstats.shapes) + " traction: " + to_string(colour.traction, 7) + "\n" + " lines:    " + to_string(colour.lines, 7) + "\n" +
-	        "particles: " + to_string(colour.particles, 7) + "\nlights:    " + to_string(static_cast<int>(m_lights_lit), 7) + " (" + std::to_string(m_lights_dropped) + " over capacity), " +
-	        (Global.gfx_lights_clustered ? "clustered" : "first " + std::to_string(std::max(Global.DynamicLightCount, 0))) + "\n" + m_locallights.info() + scene.lamps.info() +
-	        scene.particles.info() + scene.water.info();
+	auto const lightlists{Global.gfx_lights_clustered ? std::string{"clustered"} : std::format("first {}", std::max(Global.DynamicLightCount, 0))};
+	text += std::format("{}{}{}{} traction: {}\n lines:    {}\n", cascades, line(" submodels:", colour.submodels, shadowstats.submodels), line(" paths:    ", colour.paths, shadowstats.paths),
+	                    line(" shapes:   ", colour.shapes, shadowstats.shapes), to_string(colour.traction, 7), to_string(colour.lines, 7)) +
+	        std::format("particles: {}\nlights:    {} ({} over capacity), {}\n{}{}{}{}", to_string(colour.particles, 7), to_string(static_cast<int>(m_lights_lit), 7), m_lights_dropped, lightlists,
+	                    m_locallights.info(), scene.lamps.info(), scene.particles.info(), scene.water.info());
 	auto const &stats{scene.clusters.stats};
 	if (stats.valid && (Global.gfx_lights_clustered || Global.gfx_lights_clusterheatmap))
 	{
-		text += "cluster lists: " + std::to_string(stats.index_count) + ", overflow " + std::to_string(stats.overflow_count) + " (peak " + std::to_string(stats.overflow_peak) + ")\n";
+		text += std::format("cluster lists: {}, overflow {} (peak {})\n", stats.index_count, stats.overflow_count, stats.overflow_peak);
 	}
 	if (scene.raytracing && m_raytracingon)
 	{
-		text += scene.raytracing->info() + "; processor: walk " + to_string(m_rtwalkms, 2) + " ms, build " + to_string(m_rtbuildms, 2) + " ms, " + std::to_string(m_rtdraws.size()) + " draws\n";
+		text += std::format("{}; processor: walk {} ms, build {} ms, {} draws\n", scene.raytracing->info(), to_string(m_rtwalkms, 2), to_string(m_rtbuildms, 2), m_rtdraws.size());
 	}
 	return text;
 }
@@ -392,9 +389,7 @@ void vulkan14_renderer::draw_debug_ui()
 				raytracing = m_context->scene.raytracing->info();
 				if (m_raytracingon)
 				{
-					char cpu[96];
-					std::snprintf(cpu, sizeof(cpu), "\nprocessor: walk %.2f ms, build %.2f ms, %zu draws", m_rtwalkms, m_rtbuildms, m_rtdraws.size());
-					raytracing += cpu;
+					raytracing += std::format("\nprocessor: walk {:.2f} ms, build {:.2f} ms, {} draws", m_rtwalkms, m_rtbuildms, m_rtdraws.size());
 				}
 			}
 			else

@@ -855,8 +855,8 @@ void ray_tracing::build(command_stream *Commands, std::uint32_t const Slot, std:
 
 std::string ray_tracing::info() const
 {
-	return "ray traced reflections: " + std::to_string(m_lastinstances) + " instances, " + std::to_string(m_bottoms.size()) + " chunks (" + memory_size_string(m_bottombytes) + "), built " + std::to_string(m_lastbuilt) +
-	       ", waiting " + std::to_string(m_lastwaiting) + ", textures " + std::to_string(m_lasttextures);
+	return std::format("ray traced reflections: {} instances, {} chunks ({}), built {}, waiting {}, textures {}", m_lastinstances, m_bottoms.size(), memory_size_string(m_bottombytes), m_lastbuilt, m_lastwaiting,
+	                   m_lasttextures);
 }
 
 } // namespace vk14

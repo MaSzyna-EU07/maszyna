@@ -1348,12 +1348,12 @@ void vulkan14_renderer::report_device_lost(char const *Where)
 	ctx.devicelost = true;
 	// the timeline can't be read once the device is lost: the value read before then
 	auto const done{std::max(ctx.completed(), ctx.lastcompleted.load())};
-	std::string report{std::string("the device was lost (") + Where + "); the gpu was done with the timeline value " + std::to_string(done) + " of " + std::to_string(ctx.timelinevalue)};
+	std::string report{std::format("the device was lost ({}); the gpu was done with the timeline value {} of {}", Where, done, ctx.timelinevalue)};
 	for (auto const &frame : ctx.frames)
 	{
 		if ((frame.done > done) && (frame.done <= ctx.timelinevalue))
 		{
-			report += "; frame " + std::to_string(frame.number) + " (value " + std::to_string(frame.done) + ") wasn't done, its passes: " + ctx.passes.passes_of(frame.number);
+			report += std::format("; frame {} (value {}) wasn't done, its passes: {}", frame.number, frame.done, ctx.passes.passes_of(frame.number));
 		}
 	}
 	// where the gpu got to (the pass it hung or failed in is after the one done last, up to the one taken in last)
@@ -1557,33 +1557,36 @@ void vulkan14_renderer::update_info()
 	}
 	auto const &ctx{*m_context};
 	auto const &caps{ctx.device.caps()};
-	m_infotimes = "vulkan " + vk14::version_string(caps.api_version) + ": " + caps.device_name + " (" + caps.driver_name + ")\n" + "frames: " + std::to_string(ctx.framecount) + ", in flight " + std::to_string(ctx.frames.size()) +
-	              (m_generated > 0 ? std::format(", generated and presented {}", ctx.generated_presented.load()) : std::string{}) + "\n" +
-	              "mainloop total: " + to_string(Timer::subsystem.mainloop_total.average(), 2) + " ms, frame cpu: " + to_string(Timer::subsystem.gfx_total.average(), 2) + " ms, ui: " + to_string(Timer::subsystem.gfx_gui.average(), 2) +
-	              " ms, present: " + to_string(Timer::subsystem.gfx_swap.average(), 2) + " ms\n" + "command buffers recorded: " + to_string(ctx.record_time, 2) + " ms, " + std::to_string(ctx.record_calls) + " calls in " +
-	              std::to_string(ctx.record_chunks) + " chunks, " + std::to_string(ctx.record_threads) + (ctx.record_threads == 1 ? " thread" : " threads") +
-	              (ctx.render_threaded() ? ", on the render thread; waited for it: " + to_string(ctx.render_wait, 2) + " ms\n" : "\n") + "gpu frame parts:\n" + ctx.passes.info();
+	auto const generated{m_generated > 0 ? std::format(", generated and presented {}", ctx.generated_presented.load()) : std::string{}};
+	auto const waited{ctx.render_threaded() ? std::format(", on the render thread; waited for it: {} ms", to_string(ctx.render_wait, 2)) : std::string{}};
+	m_infotimes = std::format("vulkan {}: {} ({})\nframes: {}, in flight {}{}\n", vk14::version_string(caps.api_version), caps.device_name, caps.driver_name, ctx.framecount, ctx.frames.size(), generated) +
+	              std::format("mainloop total: {} ms, frame cpu: {} ms, ui: {} ms, present: {} ms\n", to_string(Timer::subsystem.mainloop_total.average(), 2), to_string(Timer::subsystem.gfx_total.average(), 2),
+	                          to_string(Timer::subsystem.gfx_gui.average(), 2), to_string(Timer::subsystem.gfx_swap.average(), 2)) +
+	              std::format("command buffers recorded: {} ms, {} calls in {} chunks, {}{}{}\ngpu frame parts:\n{}", to_string(ctx.record_time, 2), ctx.record_calls.load(), ctx.record_chunks.load(), ctx.record_threads.load(),
+	                          ctx.record_threads == 1 ? " thread" : " threads", waited, ctx.passes.info());
 	VkDeviceSize usage{0};
 	VkDeviceSize budget{0};
 	ctx.memory.budget(usage, budget);
-	m_infostats = "device memory: " + vk14::memory_size_string(usage) + " of " + vk14::memory_size_string(budget) + (ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)") + "\n" + memoryUsesInfo(ctx.memory) + "images: " + std::to_string(ctx.images.size()) +
-	              ", uploaded " + vk14::memory_size_string(ctx.uploads.uploaded()) + ", waiting for the gpu to be deleted: " + std::to_string(ctx.deletions.size()) + "\n" + (ctx.textures ? ctx.textures->info() + "\n" : std::string{}) + ctx.shaders.info() +
-	              "\n" + ctx.pipelines.info() + "\n" + background_info() + "frame ring: " + vk14::memory_size_string(ctx.ring.used()) + " of " + vk14::memory_size_string(ctx.ring.capacity()) + ", of the draws: " +
-	              vk14::memory_size_string(ctx.scene.draws.ring.used()) + " of " + vk14::memory_size_string(ctx.scene.draws.ring.capacity()) + ", of the instances: " +
-	              vk14::memory_size_string(ctx.scene.instances.ring.used()) + " of " + vk14::memory_size_string(ctx.scene.instances.ring.capacity()) + "\n";
+	m_infostats = std::format("device memory: {} of {}{}\n{}", vk14::memory_size_string(usage), vk14::memory_size_string(budget), ctx.device.memory_budget_enabled() ? "" : " (no budget from the driver)", memoryUsesInfo(ctx.memory)) +
+	              std::format("images: {}, uploaded {}, waiting for the gpu to be deleted: {}\n{}", ctx.images.size(), vk14::memory_size_string(ctx.uploads.uploaded()), ctx.deletions.size(),
+	                          ctx.textures ? ctx.textures->info() + "\n" : std::string{}) +
+	              std::format("{}\n{}\n{}", ctx.shaders.info(), ctx.pipelines.info(), background_info()) +
+	              std::format("frame ring: {} of {}, of the draws: {} of {}, of the instances: {} of {}\n", vk14::memory_size_string(ctx.ring.used()), vk14::memory_size_string(ctx.ring.capacity()),
+	                          vk14::memory_size_string(ctx.scene.draws.ring.used()), vk14::memory_size_string(ctx.scene.draws.ring.capacity()), vk14::memory_size_string(ctx.scene.instances.ring.used()),
+	                          vk14::memory_size_string(ctx.scene.instances.ring.capacity()));
 	if (auto const full{ctx.scene.draws.full.load() + ctx.scene.instances.full.load()}; full > 0)
 	{
-		m_infostats += "draws left out of full rings: " + std::to_string(full) + "\n";
+		m_infostats += std::format("draws left out of full rings: {}\n", full);
 	}
 	for (auto const &window : ctx.windows)
 	{
 		auto const extent{window->extent()};
-		m_infostats += "window: " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + (window->srgb() ? ", srgb" : ", unorm") + (window->present_mode() == VK_PRESENT_MODE_FIFO_KHR ? ", vsync" : ", no vsync") + "\n";
+		m_infostats += std::format("window: {}x{}{}{}\n", extent.width, extent.height, window->srgb() ? ", srgb" : ", unorm", window->present_mode() == VK_PRESENT_MODE_FIFO_KHR ? ", vsync" : ", no vsync");
 	}
 	if (false == m_viewports.empty())
 	{
 		auto const &main{m_viewports.front()};
-		m_infostats += "scene drawn at " + std::to_string(main.width) + "x" + std::to_string(main.height) + (dlss_active() ? ", " + ctx.dlss.info() : std::string{}) + "\n";
+		m_infostats += std::format("scene drawn at {}x{}{}\n", main.width, main.height, dlss_active() ? ", " + ctx.dlss.info() : std::string{});
 #ifdef __APPLE__
 		if (metalfxActive())
 		{
@@ -1607,8 +1610,8 @@ std::string vulkan14_renderer::background_info() const
 	if (ctx.background.running())
 	{
 		auto const pending{ctx.pending.made_count.load()};
-		info += "background threads: " + std::to_string(ctx.background.pending()) + " tasks waiting; pipelines made ahead: " + std::to_string(ctx.warm_made.load()) + ", made late: " +
-		        std::to_string(ctx.pipelines_late.load()) + "; textures made: " + std::to_string(pending) + ", draws without theirs: " + std::to_string(ctx.pending.late_count.load()) + "\n";
+		info += std::format("background threads: {} tasks waiting; pipelines made ahead: {}, made late: {}; textures made: {}, draws without theirs: {}\n", ctx.background.pending(), ctx.warm_made.load(),
+		                    ctx.pipelines_late.load(), pending, ctx.pending.late_count.load());
 	}
 	else
 	{
@@ -1616,8 +1619,8 @@ std::string vulkan14_renderer::background_info() const
 	}
 	if (ctx.walks.running())
 	{
-		info += "walkers: " + std::to_string(m_walkpasses) + " passes in the last frame, " + std::to_string(vk14::walk_threads()) + (vk14::walk_threads() == 1 ? " thread" : " threads") +
-		        ", the main thread waited for them: " + to_string(m_walkwait, 2) + " ms\n";
+		info += std::format("walkers: {} passes in the last frame, {}{}, the main thread waited for them: {} ms\n", m_walkpasses, vk14::walk_threads(), vk14::walk_threads() == 1 ? " thread" : " threads",
+		                    to_string(m_walkwait, 2));
 	}
 	else
 	{
@@ -1625,7 +1628,7 @@ std::string vulkan14_renderer::background_info() const
 	}
 	if (ctx.models.running())
 	{
-		info += "helpers of the walks: " + std::to_string(m_helpedgroups) + " groups of the cullings walked by them in the last frame\n";
+		info += std::format("helpers of the walks: {} groups of the cullings walked by them in the last frame\n", m_helpedgroups);
 	}
 	else
 	{
@@ -1633,8 +1636,7 @@ std::string vulkan14_renderer::background_info() const
 	}
 	if (ctx.async_compute)
 	{
-		info += std::string("async compute: the sky and the weather on the compute queue (family ") + std::to_string(ctx.device.families().compute) + "), " +
-		        (m_asyncframe ? "in the last frame" : "not in the last frame") + "\n";
+		info += std::format("async compute: the sky and the weather on the compute queue (family {}), {}\n", ctx.device.families().compute, m_asyncframe ? "in the last frame" : "not in the last frame");
 	}
 	else
 	{

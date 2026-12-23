@@ -161,7 +161,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		{
 			if (++holders <= 4)
 			{
-				note("in the " + label(item, address) + " at its byte " + std::to_string(Lower > address ? Lower - address : 0));
+				note(std::format("in the {} at its byte {}", label(item, address), Lower > address ? Lower - address : 0));
 			}
 			continue;
 		}
@@ -217,7 +217,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 					++count;
 					if (count <= 8)
 					{
-						recent += (recent.empty() ? "" : ", ") + std::string("\"") + it->name + "\" (" + bytes(it->size) + ", " + std::to_string(static_cast<long long>(ago)) + " ms ago)";
+						recent += std::format("{}\"{}\" ({}, {} ms ago)", recent.empty() ? "" : ", ", it->name, bytes(it->size), static_cast<long long>(ago));
 					}
 				}
 			}
@@ -226,7 +226,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 			{
 				live += (item.dedicated ? 1 : 0);
 			}
-			note(std::to_string(live) + " images in memory of their own aren't placed; let go of them in the last 5 s: " + (recent.empty() ? std::string("none") : recent));
+			note(std::format("{} images in memory of their own aren't placed; let go of them in the last 5 s: {}", live, recent.empty() ? std::string("none") : recent));
 		}
 	}
 	// an index below zero of a buffer read through a descriptor wraps around the 32 bits of the offset, to almost 4 GiB past its
@@ -261,7 +261,7 @@ std::string describe(VkDeviceAddress const Lower, VkDeviceAddress const Upper)
 		}
 		if (holder != nullptr)
 		{
-			note("4 GiB lower (an offset wrapped around 32 bits) in the " + label(*holder, holderstart) + " at its byte " + std::to_string(lower > holderstart ? lower - holderstart : 0));
+			note(std::format("4 GiB lower (an offset wrapped around 32 bits) in the {} at its byte {}", label(*holder, holderstart), lower > holderstart ? lower - holderstart : 0));
 		}
 		else if (next != nullptr)
 		{

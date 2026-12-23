@@ -4328,7 +4328,7 @@ bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 		if (((features(format) & (needed | VK_FORMAT_FEATURE_BLIT_SRC_BIT)) != (needed | VK_FORMAT_FEATURE_BLIT_SRC_BIT)) || ((features(windowformat) & VK_FORMAT_FEATURE_BLIT_DST_BIT) == 0) || window.srgb())
 		{
 			generation.unusable = windowformat;
-			vk14::log_info("gfx.framegeneration: the format " + std::to_string(windowformat) + " of the main window can't be given the frames, they aren't generated");
+			vk14::log_info(std::format("gfx.framegeneration: the format {} of the main window can't be given the frames, they aren't generated", static_cast<int>(windowformat)));
 			return false;
 		}
 	}
@@ -4361,7 +4361,7 @@ bool vulkan14_renderer::prepare_generation(std::size_t const Index)
 	{
 		generation = vk14::generation_targets{};
 		generation.unusable = windowformat;
-		vk14::log_error("gfx.framegeneration: the images for the window of " + std::to_string(extent.width) + "x" + std::to_string(extent.height) + " can't be made, the frames aren't generated");
+		vk14::log_error(std::format("gfx.framegeneration: the images for the window of {}x{} can't be made, the frames aren't generated", extent.width, extent.height));
 		return false;
 	}
 	generation = std::move(fresh);
