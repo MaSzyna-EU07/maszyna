@@ -1386,7 +1386,7 @@ bool eu07_application::WindowsHaveGlContext() const
 }
 
 // private:
-GLFWmonitor *eu07_application::find_monitor(const std::string &str) const
+GLFWmonitor *eu07_application::find_monitor(std::string_view const str) const
 {
 	int monitor_count;
 	GLFWmonitor **monitors = glfwGetMonitors(&monitor_count);

@@ -15,7 +15,9 @@ http://mozilla.org/MPL/2.0/.
 #include "editor/editorIslands.hpp"
 #include "editor/editorCommands.hpp"
 
+#include <array>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace scene
@@ -286,8 +288,8 @@ class editor_ui : public ui_layer
 	void set_workspace(workspace const Workspace)
 	{
 		m_workspace = Workspace;
-		auto const &bank{m_workspacebank[static_cast<std::size_t>(Workspace)]};
-		m_nodebankpanel.stand_in(bank.first, bank.second);
+		auto const &[content, title]{m_workspacebank[static_cast<std::size_t>(Workspace)]};
+		m_nodebankpanel.stand_in(content, title);
 	}
 	// content of the window of the node bank while the field of work is chosen, in place of the node bank
 	void set_workspace_bank(workspace const Workspace, std::function<void()> Content, std::string Title)
@@ -320,7 +322,7 @@ class editor_ui : public ui_layer
 	bool window_command_on(editor_commands::command const Id) const;
 	bool window_command_enabled(editor_commands::command const Id) const;
 	// shows outcome of an operation in the layers window
-	void set_status(std::string const &Status, bool const Error = false);
+	void set_status(std::string_view const Status, bool const Error = false);
 	// a warning after an operation done: added to its status, shown by the cursor for a while
 	void set_notice(std::string const &Notice);
 	// the refusal or warning by the cursor taken away before its time, when what it tells of was taken back
@@ -354,7 +356,7 @@ class editor_ui : public ui_layer
 	void autohide_strips();
 	void autohide_pins();
 	void autohide_show(unsigned int const Window, bool const Focus);
-	void autohide_pin(std::size_t const Group);
+	void autohide_pin(std::size_t const Group) const;
 	static void autohide_node(ImGuiDockNode *Node);
 	static std::size_t autohide_group_of(unsigned int const Window);
 	static void autohide_menu(ImGuiContext *Context, ImGuiDockNode *Node, ImGuiTabBar *TabBar);
@@ -412,7 +414,7 @@ class editor_ui : public ui_layer
 	};
 	std::vector<scene_entry> m_sceneentries;
 	std::size_t m_scenesize{static_cast<std::size_t>(-1)};
-	char m_scenefilter[64]{};
+	std::array<char, 64> m_scenefilter{};
 	std::string m_scenefilterused;
 	std::vector<std::size_t> m_scenematches;
 	static glm::vec2 m_viewmin;
@@ -429,7 +431,7 @@ class editor_ui : public ui_layer
 	static void island_heading(char const *Kind, char const *Name);
 	void render_islands_dockspace(unsigned int const Dockspace);
 	void render_rail() const;
-	void render_capsule();
+	void render_capsule() const;
 	static inline drawer m_drawer{drawer::none};
 	static inline bool m_trayforced{false}; // brought to the tray from the rail
 	static inline bool m_trayshown{false};

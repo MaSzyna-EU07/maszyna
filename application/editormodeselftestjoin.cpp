@@ -943,7 +943,7 @@ struct editor_mode::selftest_monkey_lines
 };
 
 // join <x> <z> <x> <z> [radius] [variant] [transitions 0|1], layto <x> <z> <x> <z> <layout 0..3> <radius>
-editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_ends(std::string_view const command, std::istringstream &words)
 {
 	glm::dvec3 a{0.0};
 	glm::dvec3 b{0.0};
@@ -964,7 +964,7 @@ editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &
 	extend_tool tool;
 	if (from.track == nullptr || false == free_end(*from.track, from.point.path, from.point.kind == editor_track::point_kind::end, tool))
 	{
-		WriteLog("SELFTEST " + command + ": no free end at the first point");
+		WriteLog("SELFTEST " + std::string{command} + ": no free end at the first point");
 		return selftest_result::handled;
 	}
 	std::vector<segment_data> pieces;
@@ -1003,14 +1003,14 @@ editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &
 		push_track_snapshot({}, created);
 	std::array const kinds{"none", "straight", "arc", "curve", "reverse curve", "free curve"};
 	auto const &join{m_join_last};
-	WriteLog(format("SELFTEST %s: %s, %zu paths, R %.1f m, cant %.0f mm, transitions %.1f m, V %.0f km/h, variants %d%s", command.c_str(), kinds[static_cast<int>(join.kind)], pieces.size(), join.radius, join.cant,
+	WriteLog(format("SELFTEST %s: %s, %zu paths, R %.1f m, cant %.0f mm, transitions %.1f m, V %.0f km/h, variants %d%s", std::string{command}.c_str(), kinds[static_cast<int>(join.kind)], pieces.size(), join.radius, join.cant,
 	                join.transition, join.speed, join.variants, error.empty() ? "" : (", " + error).c_str()));
-	log_joined_paths(command, created, tool.direction, tool.point, b);
+	log_joined_paths(std::string{command}, created, tool.direction, tool.point, b);
 	return selftest_result::handled;
 }
 
 // two ends joined, the free ends and the tracks against the ground and their cant
-editor_mode::selftest_result editor_mode::selftest_join_checks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_checks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "join" || command == "layto")
 		return selftest_join_ends(command, words);
@@ -1057,7 +1057,7 @@ editor_mode::selftest_result editor_mode::selftest_join_checks(std::string const
 }
 
 // the paths meeting at a point, the time a fit of the grade line takes
-editor_mode::selftest_result editor_mode::selftest_join_curves(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_curves(std::string_view const command, std::istringstream &words)
 {
 	if (command == "curvejoint")
 	{
@@ -1266,7 +1266,7 @@ editor_mode::selftest_result editor_mode::selftest_lay_bends(std::istringstream 
 }
 
 // the speed, the mode and the points of the laying
-editor_mode::selftest_result editor_mode::selftest_join_laying(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_laying(std::string_view const command, std::istringstream &words)
 {
 	if (command == "layspeed")
 	{
@@ -1558,7 +1558,7 @@ editor_mode::selftest_result editor_mode::selftest_lay_chain(std::istringstream 
 }
 
 // the points clicked laid or dropped, the lines followed by the cursor, the tabs of the tracks
-editor_mode::selftest_result editor_mode::selftest_join_lines(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_lines(std::string_view const command, std::istringstream &words)
 {
 	if (command == "layenter" || command == "laycancel" || command == "layback")
 	{
@@ -1570,7 +1570,7 @@ editor_mode::selftest_result editor_mode::selftest_join_lines(std::string const 
 			lay_back();
 		else
 			lay_cancel();
-		WriteLog(format("SELFTEST %s: %zu points, history %zu, %s", command.c_str(), m_lay.points.size(), m_history.size(), m_lay.status.c_str()));
+		WriteLog(format("SELFTEST %s: %zu points, history %zu, %s", std::string{command}.c_str(), m_lay.points.size(), m_history.size(), m_lay.status.c_str()));
 		return selftest_result::handled;
 	}
 	if (command == "laysample")
@@ -1873,7 +1873,7 @@ editor_mode::selftest_result editor_mode::selftest_gizmo(std::istringstream &wor
 }
 
 // the random lines, the points clicked by the lay tool, the gizmo
-editor_mode::selftest_result editor_mode::selftest_join_clicks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join_clicks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "laymonkey")
 		return selftest_lay_monkey(words);
@@ -1884,7 +1884,7 @@ editor_mode::selftest_result editor_mode::selftest_join_clicks(std::string const
 	return selftest_result::unhandled;
 }
 
-editor_mode::selftest_result editor_mode::selftest_join(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_join(std::string_view const command, std::istringstream &words)
 {
 	for (auto const group : {&editor_mode::selftest_join_checks, &editor_mode::selftest_join_curves, &editor_mode::selftest_join_laying, &editor_mode::selftest_join_lines, &editor_mode::selftest_join_clicks})
 		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)

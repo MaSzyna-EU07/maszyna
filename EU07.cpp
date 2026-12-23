@@ -63,7 +63,7 @@ Stele, firleju, szociu, hunter, ZiomalCl, OLI_EU and others
 #endif
 #endif
 
-int export_e3d_standalone(std::string in, std::string out, int flags, bool dynamic);
+int export_e3d_standalone(std::string const &in, std::string const &out, int flags, bool dynamic);
 int export_btf_standalone(std::string in, std::string out);
 namespace eu07m {
 int run_command_line(int Argc, char *Argv[]);

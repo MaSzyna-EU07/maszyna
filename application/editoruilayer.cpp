@@ -523,7 +523,7 @@ void editor_ui::render_islands_dockspace(unsigned int const Dockspace)
 	m_viewclipmax = {workmax.x, workmax.y};
 }
 
-void editor_ui::render_capsule()
+void editor_ui::render_capsule() const
 {
 	if (false == place_island(island::capsule))
 		return;
@@ -830,7 +830,7 @@ void editor_ui::autohide_node(ImGuiDockNode *Node)
 	ImGui::MarkIniSettingsDirty();
 }
 
-void editor_ui::autohide_pin(std::size_t const Group)
+void editor_ui::autohide_pin(std::size_t const Group) const
 {
 	if (Group >= m_autohide.size())
 		return;
@@ -1596,11 +1596,11 @@ void editor_ui::render_scene()
 			scene_rebuild();
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(-FLT_MIN);
-		ImGui::InputTextWithHint("##scenefilter", STR_C("Filter: name or uuid"), m_scenefilter, IM_ARRAYSIZE(m_scenefilter));
+		ImGui::InputTextWithHint("##scenefilter", STR_C("Filter: name or uuid"), m_scenefilter.data(), m_scenefilter.size());
 		ImGui::TextDisabled(STR_C("%zu models"), m_sceneentries.size());
 		if (ImGui::BeginChild("##scenelist", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
 		{
-			std::string const filter{m_scenefilter};
+			std::string const filter{m_scenefilter.data()};
 			if (false == filter.empty())
 			{
 				// a flat list of what matches the filter
@@ -1906,7 +1906,7 @@ void editor_ui::set_file_actions(std::function<void()> Save, std::function<void(
 	m_layerspanel.save = std::move(Save);
 }
 
-void editor_ui::set_status(std::string const &Status, bool const Error)
+void editor_ui::set_status(std::string_view const Status, bool const Error)
 {
 	m_layerspanel.status = Status;
 	m_layerspanel.status_error = Error;

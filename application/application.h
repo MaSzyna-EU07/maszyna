@@ -10,6 +10,7 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include "application/applicationmode.h"
+#include <string_view>
 #include "scripting/PyInt.h"
 #include "scripting/scriptscreens.h"
 #include "network/manager.h"
@@ -90,7 +91,7 @@ public:
     // gives access to specified window, creates a new window if index == -1
     GLFWwindow *
         window( int const Windowindex = 0, bool visible = false, int width = 1, int height = 1, GLFWmonitor *monitor = nullptr, bool keep_ownership = true, bool share_ctx = true );
-    GLFWmonitor * find_monitor( const std::string &str ) const;
+    GLFWmonitor * find_monitor( std::string_view const str ) const;
     std::string describe_monitor( GLFWmonitor *monitor ) const;
 	// the windows of the renderer have an opengl context, which the windows made later can share (not with vulkan)
 	bool WindowsHaveGlContext() const;
