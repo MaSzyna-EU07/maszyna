@@ -173,7 +173,9 @@ inline bool pill_toggle(char const *Label, ImU32 const Swatch, bool &Value)
 	auto const hovered{ImGui::IsItemHovered()};
 	auto *draw{ImGui::GetWindowDrawList()};
 	ImVec2 const end{at.x + size.x, at.y + size.y};
-	draw->AddRectFilled(at, end, ImGui::GetColorU32(Value ? (hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Header) : (hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg)), height * 0.5f);
+	auto const lit{hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Header};
+	auto const unlit{hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg};
+	draw->AddRectFilled(at, end, ImGui::GetColorU32(Value ? lit : unlit), height * 0.5f);
 	auto const middle{at.y + height * 0.5f};
 	auto const colour{Value ? Swatch : (Swatch & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 70)};
 	draw->AddLine(ImVec2(at.x + pad, middle), ImVec2(at.x + pad + swatch, middle), colour, std::max(2.0f, height * 0.16f));
@@ -353,7 +355,8 @@ inline bool sketch_tile(char const *Id, char const *Label, bool const Chosen, fl
 	auto const accent{family_colour(0)};
 	ImVec2 const bottom{top.x + Width, top.y + height};
 	auto const rounding{std::round(font * 0.35f)};
-	list->AddRectFilled(top, bottom, Chosen ? (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46) : ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), rounding);
+	auto const unlit{ImGui::GetColorU32(hovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg)};
+	list->AddRectFilled(top, bottom, Chosen ? (accent & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 46) : unlit, rounding);
 	list->AddRect(top, bottom, Chosen ? accent : ImGui::GetColorU32(ImGuiCol_Border), rounding, 0, Chosen ? 2.0f : 1.0f);
 	auto const pad{std::round(font * 0.4f)};
 	auto const side{std::round(font * 2.2f)};

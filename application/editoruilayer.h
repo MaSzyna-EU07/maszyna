@@ -287,8 +287,8 @@ class editor_ui : public ui_layer
 	void set_workspace(workspace const Workspace)
 	{
 		m_workspace = Workspace;
-		auto const &bank{m_workspacebank[static_cast<std::size_t>(Workspace)]};
-		m_nodebankpanel.stand_in(bank.first, bank.second);
+		auto const &[content, title]{m_workspacebank[static_cast<std::size_t>(Workspace)]};
+		m_nodebankpanel.stand_in(content, title);
 	}
 	// content of the window of the node bank while the field of work is chosen, in place of the node bank
 	void set_workspace_bank(workspace const Workspace, std::function<void()> Content, std::string Title)
