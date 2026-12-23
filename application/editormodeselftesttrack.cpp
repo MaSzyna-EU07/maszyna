@@ -176,7 +176,8 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		start.point = {0, atend ? editor_track::point_kind::end : editor_track::point_kind::start};
 		start.position = path.points[atend ? segment_data::point::end : segment_data::point::start];
 		auto const &control{path.points[atend ? segment_data::point::control2 : segment_data::point::control1]};
-		start.direction = glm::normalize(control != glm::dvec3{} ? control : path.points[atend ? segment_data::point::start : segment_data::point::end] - start.position);
+		auto const &opposite{path.points[atend ? segment_data::point::start : segment_data::point::end]};
+		start.direction = glm::normalize(control != glm::dvec3{} ? control : opposite - start.position);
 		m_lay.points = {start.position};
 		m_lay.start = start;
 		for (glm::dvec3 point{0.0, start.position.y, 0.0}; words >> point.x >> point.z;)
@@ -351,7 +352,12 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		{
 			auto const station{alignment::evaluate(result, first + count * spacing)};
 			glm::dvec3 const across{-station.direction.z, 0.0, station.direction.x};
-			auto const shift{noise * (count % 3 == 0 ? 1.0 : count % 3 == 1 ? -0.6 : 0.2)};
+			auto share{0.2};
+			if (count % 3 == 0)
+				share = 1.0;
+			else if (count % 3 == 1)
+				share = -0.6;
+			auto const shift{noise * share};
 			m_route.trace.points.push_back(station.position + glm::normalize(across) * shift);
 		}
 		auto const &middle{m_route.trace.points.empty() ? glm::dvec3{0.0} : m_route.trace.points[m_route.trace.points.size() / 2]};

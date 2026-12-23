@@ -4906,7 +4906,9 @@ void editor_mode::remove_selected_chunks()
 void editor_mode::convert_selected_chunks()
 {
     // with 0.5 m spacing the paint can be as fine, the other spacings keep a sample per metre
-    auto const paint = m_terrain_convert_paint ? (m_terrain_convert_spacing < 0.75f ? heightmap::default_paint_samples * 2 : heightmap::default_paint_samples) : 0;
+    int paint{0};
+    if (m_terrain_convert_paint)
+        paint = m_terrain_convert_spacing < 0.75f ? heightmap::default_paint_samples * 2 : heightmap::default_paint_samples;
     std::size_t converted = 0;
     for (auto const &[keyFirst, keySecond] : m_terrain_selection)
         if (m_streamer.spacing(keyFirst, keySecond, m_terrain_convert_spacing, paint))
@@ -8824,7 +8826,12 @@ void editor_mode::on_scroll(double const Xoffset, double const Yoffset)
         auto const ground{found[0] != 0 ? below[0] : 0.0};
         auto const height{std::max(2.0, std::abs(Camera.Pos.y - ground))};
         glm::dvec3 level;
-        auto distance{std::min(GfxRenderer->Mouse_Hit() ? glm::length(GfxRenderer->Mouse_Position()) : projection.on_level(ImGui::GetIO().MousePos, ground, level) ? glm::distance(level, origin) : 2.0 * height, 20000.0)};
+        auto distance{2.0 * height};
+        if (GfxRenderer->Mouse_Hit())
+            distance = glm::length(GfxRenderer->Mouse_Position());
+        else if (projection.on_level(ImGui::GetIO().MousePos, ground, level))
+            distance = glm::distance(level, origin);
+        distance = std::min(distance, 20000.0);
         // backing away from a point on the horizon would throw the camera kilometres up
         if (notches < 0.0)
             distance = std::min(distance, std::max(100.0, 4.0 * height));

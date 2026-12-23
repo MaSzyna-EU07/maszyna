@@ -876,7 +876,9 @@ std::vector<TTrack *> editor_mode::create_switch_set(editor_track::switch_templa
 		secondshape.length = Shape.length - Shape.stagger;
 		auto *one{switch_of(firstshape, Paths, Name)};
 		auto *two{one != nullptr ? switch_of(secondshape, {Paths[2], Paths[3]}, Name + "b") : nullptr};
-		auto *link{two == nullptr ? nullptr : Style != nullptr ? editor_track::create_path(*Style, Paths[4]) : editor_track::create_path(m_lay.style, Paths[4])};
+		TTrack *link{nullptr};
+		if (two != nullptr)
+			link = Style != nullptr ? editor_track::create_path(*Style, Paths[4]) : editor_track::create_path(m_lay.style, Paths[4]);
 		if (link == nullptr)
 		{
 			m_switch.status = refused(STR_C("The switch couldn't be created from this template"));
@@ -1326,7 +1328,11 @@ std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, g
 	// the name of the one it's laid in place of, else the next free one; a crossing keeps the names of its tracks, only its record holds
 	// the name
 	auto base{std::exchange(m_switch.keep_slip, std::string{})};
-	auto const prefix{Type == "Skrz" ? "editor_skrz" : Type == "Rkp" ? "editor_dkp" : "editor_dks"};
+	auto const *prefix{"editor_dks"};
+	if (Type == "Skrz")
+		prefix = "editor_skrz";
+	else if (Type == "Rkp")
+		prefix = "editor_dkp";
 	if (false == base.empty() && taken(base))
 		base.clear();
 	for (int i = 1; base.empty() || taken(base); ++i)
@@ -2660,7 +2666,12 @@ bool editor_mode::free_switch_bend_now(free_bend &Bend) const
 	Bend.radius = curvature != 0.0 ? 1.0 / std::abs(curvature) : 0.0;
 	Bend.turn = curvature >= 0.0 ? 1 : -1;
 	if (false == Bend.diverging)
-		Bend.side = curvature == 0.0 ? side : tool.one_sided ? Bend.turn : -Bend.turn;
+	{
+		if (curvature == 0.0)
+			Bend.side = side;
+		else
+			Bend.side = tool.one_sided ? Bend.turn : -Bend.turn;
+	}
 	bend_frame(start, heading, grade, curvature, shape.length, Bend);
 	Bend.paths = curved_switch_paths(shape, Bend.frame, 0.0, 1, Bend.side);
 	if (Bend.paths.size() < 2)

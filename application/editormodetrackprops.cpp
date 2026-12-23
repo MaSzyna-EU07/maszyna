@@ -1645,7 +1645,12 @@ bool editor_mode::texture_field(char const *Label, float const Width, std::strin
 	ImGui::SetNextItemWidth(Width);
 	ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 36.0f, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
 	auto const slash{Value.find_last_of('/')};
-	if (auto const preview{none ? std::string{Offer.none != nullptr ? Offer.none : ""} : slash == std::string::npos ? Value : Value.substr(slash + 1)}; ImGui::BeginCombo(Label, preview.c_str(), ImGuiComboFlags_HeightLargest))
+	std::string preview{Value};
+	if (none)
+		preview = Offer.none != nullptr ? Offer.none : "";
+	else if (slash != std::string::npos)
+		preview = Value.substr(slash + 1);
+	if (ImGui::BeginCombo(Label, preview.c_str(), ImGuiComboFlags_HeightLargest))
 	{
 		if (std::string chosen; texture_picker(Offer, Value, false, chosen))
 		{

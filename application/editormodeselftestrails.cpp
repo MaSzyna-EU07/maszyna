@@ -888,7 +888,8 @@ space_rail make_space_rail(TTrack *Track, track_rails::rail_layout const &layout
 	each.path = path;
 	each.side = (right ? 1 : -1);
 	each.length = track_rails::path_segment(*Track, path).GetLength();
-	each.laidfrom = (Track->eType == tt_Switch && each.side == (Track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1) ? track_rails::blade_length(*Track, path) : 0.0);
+	auto const bladed{Track->eType == tt_Switch && each.side == (Track->SwitchExtension->RightSwitch == (path == 0) ? 1 : -1)};
+	each.laidfrom = (bladed ? track_rails::blade_length(*Track, path) : 0.0);
 	each.heel = heel;
 	each.size = Track->rail_dimensions();
 	each.line = &track_rails::rail_line(*Track, path, right, false);

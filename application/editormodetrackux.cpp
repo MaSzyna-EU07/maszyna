@@ -727,9 +727,13 @@ void editor_mode::draw_track_legend() const
 {
 	if (m_track_colouring == track_colouring::plain)
 		return;
-	auto const &bands{m_track_colouring == track_colouring::radius ? kRadiusBands : m_track_colouring == track_colouring::speed ? kSpeedBands : kGradeBands};
+	auto const *bands{&kGradeBands};
+	if (m_track_colouring == track_colouring::radius)
+		bands = &kRadiusBands;
+	else if (m_track_colouring == track_colouring::speed)
+		bands = &kSpeedBands;
 	std::vector<std::pair<ImU32, std::string>> rows;
-	for (auto const &band : bands)
+	for (auto const &band : *bands)
 		rows.emplace_back(band.colour, band.label);
 	if (m_track_colouring == track_colouring::radius)
 		rows.emplace_back(kUncoloured, STR("straight"));
