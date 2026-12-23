@@ -301,7 +301,7 @@ void physics::ConsistBrakeBlending::DistributeForces(Step &state, Vehicle const 
     }
 }
 
-void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::vector<Vehicle *> const &Consist)
+void physics::ConsistBrakeBlending::SpreadOverLimits(Step &state, std::span<Vehicle *const> const Consist)
 {
     auto &PrzekrF { distribution.saturated };
     auto &FzEP { distribution.ep };
@@ -385,7 +385,7 @@ void physics::ConsistBrakeBlending::SetIndependentPosition(Vehicle &Unit, Step c
 }
 
 // the state of the blending kept for the debug screen, and written to the log of the braking while it is open
-void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lead, std::vector<Vehicle *> const &Consist, double const dt1)
+void physics::ConsistBrakeBlending::Record(Step const &state, Vehicle const &Lead, std::span<Vehicle *const> const Consist, double const dt1)
 {
     figures[0] = state.masa*0.001;
     figures[1] = state.amax;

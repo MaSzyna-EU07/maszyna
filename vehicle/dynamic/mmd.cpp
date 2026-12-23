@@ -2279,7 +2279,7 @@ void TDynamicObject::loadInternalDataCabKeyword( cParser &parser, std::string_vi
 }
 
 // the end of loading the .mmd file: the checks, the destination sign and what the file left out
-void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin ) {
+void TDynamicObject::finishLoadingMMediaFile( std::string const &asFileName, std::string_view const ReplacableSkin ) {
     if( !iAnimations ) {
         // if the animations weren't defined the model is likely to be non-functional. warrants a warning.
         ErrorLog( "Animations tag is missing from the .mmd file \"" + asFileName + "\"" );

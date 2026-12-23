@@ -152,7 +152,7 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 }
 
 double
-TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
+TDynamicObject::Init(std::string const &Name, // nazwa pojazdu, np. "EU07-424"
                      std::string const &BaseDir, // z którego katalogu wczytany, np. "PKP/EU07"
                      std::string asReplacableSkin, // nazwa wymiennej tekstury
                      std::string const &Type_Name, // nazwa CHK/MMD, np. "303E"
@@ -160,7 +160,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                      double fDist, // dystans względem punktu 1
                      std::string DriverType, // typ obsady
                      double fVel, // prędkość początkowa
-                     std::string const &TrainName, // nazwa składu, np. "PE2307" albo Vmax, jeśli pliku nie ma a są cyfry
+                     std::string_view const TrainName, // nazwa składu, np. "PE2307" albo Vmax, jeśli pliku nie ma a są cyfry
                      float Load, // ilość ładunku
                      std::string const &LoadType, // nazwa ładunku
                      bool Reversed, // true, jeśli ma stać odwrotnie w składzie
@@ -804,7 +804,7 @@ TDynamicObject::init_destination( TModel3d *Model ) {
 }
 
 void
-TDynamicObject::create_controller( std::string const &Type, bool const Trainset ) {
+TDynamicObject::create_controller( std::string_view const Type, bool const Trainset ) {
 
     if( Type == "" ) { return; }
 

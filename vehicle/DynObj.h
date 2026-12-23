@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <functional>
 
 #include "utilities/Classes.h"
@@ -826,14 +827,14 @@ private:
 	void ReplaceAtpAntennas() { atpPlaced = false; }
     // zwraca długość pojazdu albo 0, jeśli błąd
     double Init(
-        std::string Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
-        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string const &TrainName,
+        std::string const &Name, std::string const &BaseDir, std::string asReplacableSkin, std::string const &Type_Name,
+        TTrack *Track, double fDist, std::string DriverType, double fVel, std::string_view TrainName,
         float Load, std::string const &LoadType, bool Reversed, std::string);
     int init_sections( TModel3d const *Model, std::string const &Nameprefix, bool const Overrideselfillum );
     bool init_destination( TModel3d *Model );
     // pairs the animated door wings with their namesakes in the low poly interior
     void init_interior_doors();
-    void create_controller( std::string const &Type, bool const Trainset );
+    void create_controller( std::string_view const Type, bool const Trainset );
     void AttachNext(TDynamicObject *Object, int iType = 1);
     bool UpdateForce(double dt);
     // initiates load change by specified amounts, with a platform on specified side
@@ -1198,7 +1199,7 @@ private:
     bool loadInternalDataCouplerKeyword( cParser &parser, std::string_view token );
     bool loadInternalDataBufferKeyword( cParser &parser, std::string_view token );
     void loadInternalDataCabKeyword( cParser &parser, std::string_view token, std::array<driver_figure::cab_place, 2> &cabplaces );
-    void finishLoadingMMediaFile( std::string const &asFileName, std::string const &ReplacableSkin );
+    void finishLoadingMMediaFile( std::string const &asFileName, std::string_view const ReplacableSkin );
     void assignDefaultMMediaSounds();
     void initMMediaModels();
     void positionMMediaSoundEmitters();
