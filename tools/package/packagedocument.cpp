@@ -26,6 +26,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "utilities/utilities.h"
 #include "world/scenarioindex.h"
+#include "world/worldsourcechecks.h"
 #include "world/worldsourcebinary.h"
 #include "world/worldsourceprefab.h"
 
@@ -297,6 +298,38 @@ fs::path packageOfRegion(fs::path const &file) {
 	return fs::is_regular_file(folder / packageFileName, error) ? folder : fs::path{};
 }
 
+std::optional<std::uint64_t> notedDefinition(std::string const &file) {
+	return world_source_prefab::Noted(file);
+}
+
+// the writes of a package of version 6 or 7 make its instance records and its records again, as the load which wrote it made them:
+// of the templates whose definitions the records of the package named (world_source_prefab::Noted()), and of the statements of the
+// types of records where the package has records. a package of an older version is written as it was
+class PiecedWrites {
+public:
+	explicit PiecedWrites(int const version) {
+		if (version >= static_cast<int>(world_source_binary::prefab_version))
+			world_source_prefab::MakeDefinitions(&notedDefinition);
+		if (version >= static_cast<int>(world_source_binary::record_version))
+			world_source_record::MakeRecords(true);
+	}
+	PiecedWrites(PiecedWrites const &) = delete;
+	PiecedWrites &operator=(PiecedWrites const &) = delete;
+	~PiecedWrites() {
+		world_source_prefab::MakeDefinitions(m_maker);
+		world_source_record::MakeRecords(m_making);
+		// the census of what the writes made is the load's or the compile's, which logs it, not the tool's: taken, so that it isn't
+		// left to the next of them
+		static_cast<void>(world_source_prefab::TakeCensus());
+		static_cast<void>(world_source_record::TakeCensus());
+	}
+
+private:
+	// what was set before, put back after the writes
+	world_source_prefab::DefinitionMaker m_maker{world_source_prefab::Maker()};
+	bool m_making{world_source_record::Making()};
+};
+
 } // namespace
 
 std::optional<BinaryHeader> ReadBinaryHeader(std::string_view const bytes) {
@@ -379,6 +412,8 @@ std::string PathText(fs::path const &path) {
 std::string Document::Open(fs::path const &path) {
 	*this = Document{};
 	m_path = path;
+	// the records are made by the game's own reading of their statements
+	world_source_checks::Register();
 	// a name the code page of the system hasn't, which the game's functions take the paths in
 	try {
 		return open(path);
@@ -561,6 +596,8 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	if (false == m_packageFile.header.binary)
 		readBytes(folder / standsForFileName, m_packageFile.header.stands_for);
 	m_nodes.emplace_back(NodeType::standsFor, 0, "stands for", 0);
+	// the definitions its instance records name, not those of a package read before (world_source_prefab::Noted(), one for the process)
+	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(folder), m_package)}; false == failure.empty()) {
 		m_problem = std::format("the package can't be read whole: {}", failure);
 		m_readOnly = m_problem;
@@ -602,16 +639,10 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	if (false == binary && !error)
 		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
 	std::set<std::pair<bool, std::uint64_t>> const none;
+	PiecedWrites const pieced{m_packageFile.version};
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == samePackageFile(bytes, written))
 		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
-	// the records of the statements (version 7) come back from the reader as their statements; a save would write them as text
-	else if (m_packageFile.version >= static_cast<int>(world_source_binary::record_version))
-		m_readOnly = "the package holds records of statements (version 7), shown as their statements: only a load of the game writes them";
-	// the instance records of prefabs (version 6) come back from the reader as the directives they were made of; this tool has no
-	// definitions to make of them, so a save would write the edited regions with the directives as text
-	else if (m_packageFile.version >= static_cast<int>(world_source_binary::prefab_version))
-		m_readOnly = "the package holds instance records of prefabs (version 6), shown as their include directives: only a load of the game writes them";
 	return {};
 }
 
@@ -761,6 +792,8 @@ std::string Document::editedBytes(std::string_view const original, std::string_v
 void Document::Revert() {
 	m_runEdits.clear();
 	m_events.reset();
+	m_records.reset();
+	m_prefabs.reset();
 	m_fileEdit.reset();
 	m_refusedEdits.clear();
 }
@@ -813,6 +846,8 @@ std::string Document::changedOnDisk() const {
 	if (m_kind != FileKind::package)
 		return bytesIfThere(m_path) == m_fileBytes ? std::string{} : std::string{changed};
 	world_source::package current;
+	// read right before the save, which names the definitions noted by this read
+	world_source_prefab::Forget();
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
@@ -873,6 +908,7 @@ std::string Document::savePackage() {
 			return failure;
 	}
 	world_source::write_counts counts;
+	PiecedWrites const pieced{m_packageFile.version};
 	if (auto const failure{world_source::write(native(m_folder), edited, &counts, &regions)}; false == failure.empty())
 		return restoredAfter(std::format("the package couldn't be written: {}", failure), replaced);
 	// the key of its run kept apart (world_source::KeyFile()) goes too, as the key of the package file

@@ -865,18 +865,25 @@ void countUntyped(std::string_view const kind) {
 }
 
 // the pieces of a text which holds no instance record: its statements of the types of records as records, the rest as text
-void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces) {
+// Places: given, where each piece is in the text (RecordPieces())
+void recordPieces(std::string_view const text, std::string_view const file, std::vector<Piece> &pieces,
+                  std::vector<std::pair<std::size_t, std::size_t>> *const places = nullptr) {
 	Tokens tokens{text};
 	// where the text not yet in a piece begins, and where the last statement ended
 	std::size_t from{0};
 	std::size_t last{0};
-	auto const addText{[&pieces, text](std::size_t const begin, std::size_t const end) {
+	auto const addText{[&pieces, places, text](std::size_t const begin, std::size_t const end) {
 		if (end <= begin)
 			return;
-		if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value())
+		if (false == pieces.empty() && false == pieces.back().record.has_value() && false == pieces.back().instance.has_value()) {
 			pieces.back().text += text.substr(begin, end - begin);
-		else
-			pieces.push_back({std::string{text.substr(begin, end - begin)}, std::nullopt, std::nullopt});
+			if (places != nullptr)
+				places->back().second = end;
+			return;
+		}
+		pieces.push_back({std::string{text.substr(begin, end - begin)}, std::nullopt, std::nullopt});
+		if (places != nullptr)
+			places->emplace_back(begin, end);
 	}};
 	while (tokens.Next()) {
 		Found found;
@@ -912,6 +919,8 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		noteDropped(std::move(notes), replaced.size());
 		addText(from, last);
 		pieces.push_back({{}, std::nullopt, std::move(record)});
+		if (places != nullptr)
+			places->emplace_back(last, found.end);
 		from = found.end;
 		last = found.end;
 	}
@@ -1246,6 +1255,17 @@ std::vector<Piece> RecordPieces(std::string_view const text, std::string_view co
 	recordPieces(text, file, pieces);
 	if (pieces.empty())
 		pieces.emplace_back();
+	return pieces;
+}
+
+std::vector<Piece> RecordPieces(std::string_view const text, std::vector<std::pair<std::size_t, std::size_t>> &places, std::string_view const file) {
+	std::vector<Piece> pieces;
+	places.clear();
+	recordPieces(text, file, pieces, &places);
+	if (pieces.empty()) {
+		pieces.emplace_back();
+		places.emplace_back(0, 0);
+	}
 	return pieces;
 }
 
