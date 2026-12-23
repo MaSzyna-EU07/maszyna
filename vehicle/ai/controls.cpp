@@ -972,6 +972,9 @@ void TController::SpeedSet() {
                         case 5:
                             if( VelDesired >= 100 )
                                 mvControlling->IncMainCtrl( 1 ); // bocznik 3
+                            break;
+                        default:
+                            break;
                     }
                 }
                 if( mvControlling->MainCtrlPos() ) // jak załączył pozycję

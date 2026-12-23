@@ -126,18 +126,14 @@ void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 	double fAxleDistHalf = fAxleDist * 0.5;
 	// przesuwanie pojazdu tak, aby jego początek był we wskazanym miejcu
 	fDist -= 0.5 * physics->Dim.L; // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)
-	switch (iNumAxles) {
-	    // Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
-	case 2: // ustawianie osi na torze
+	// Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
+	if (iNumAxles == 2) { // ustawianie osi na torze
 		Axle0.Reset();
 		Axle0.Init(Track, this, iDirection ? 1 : -1);
 		Axle0.Move((iDirection ? fDist : -fDist) + fAxleDistHalf, false);
 		Axle1.Reset();
 		Axle1.Init(Track, this, iDirection ? 1 : -1);
 		Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
-		break;
-	default:
-		break;
 	}
 	// put on the track anew: the axles ran over the switches on the way to their places, not the train
 	Axle0.TakeFacingEntry();
@@ -445,19 +441,12 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             auto setambient { false };
 
             while( false == ActPar.empty() ) {
-                switch( ActPar.front() ) {
-                    case 'A': {
-                        // cold start, set all temperatures to ambient level
-                        setambient = true;
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
-                    default: {
-                        // unrecognized key
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
+                if( ActPar.front() == 'A' ) {
+                    // cold start, set all temperatures to ambient level
+                    setambient = true;
                 }
+                // the key read, or an unrecognized one
+                ActPar.erase( 0, 1 );
             }
             if( true == setambient ) {
                 // TODO: pull ambient temperature from environment data
@@ -477,13 +466,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 ActPar.erase( 0, indexend );
             }
             while( false == ActPar.empty() ) {
-                switch( ActPar.front() ) {
-                    default: {
-                        // unrecognized key
-                        ActPar.erase( 0, 1 );
-                        break;
-                    }
-                }
+                // unrecognized key
+                ActPar.erase( 0, 1 );
             }
         } // load
     } // koniec while kropka
@@ -707,6 +691,8 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
         Axle1.Init(Track, this, iDirection ? 1 : -1);
         Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
+        break;
+    default:
         break;
     }
     // the axles ran over the switches on the way to their places, not the train

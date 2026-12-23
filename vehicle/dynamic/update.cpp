@@ -967,7 +967,9 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
         }
         ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;
         break;
-    } // pozostałe na razie nie obsługiwane
+    default: // pozostałe na razie nie obsługiwane
+        break;
+    }
 }
 
 // iskrzenie pantografu (catenary_arcing): punkt styku ślizgu z przewodem, łuk przy oblodzeniu, przejściu sekcji i oderwaniu pod prądem

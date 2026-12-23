@@ -183,6 +183,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     case 4:
                         btCPneumatic1r.TurnOn();
                         break;
+                    default:
+                        break;
                     }
                     btnOn = true;
                 }
@@ -202,6 +204,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                         break;
                     case 4:
                         btCPneumatic2r.TurnOn();
+                        break;
+                    default:
                         break;
                     }
                     btnOn = true;
@@ -224,6 +228,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                     case 4:
                         btPneumatic1r.TurnOn();
                         break;
+                    default:
+                        break;
                     }
                     btnOn = true;
                 }
@@ -243,6 +249,8 @@ void TDynamicObject::ABuLittleUpdate(double ObjSqrDist)
                         break;
                     case 4:
                         btPneumatic2r.TurnOn();
+                        break;
+                    default:
                         break;
                     }
                     btnOn = true;
