@@ -1570,9 +1570,9 @@ TEST_CASE("a file included at two places of a scenario gets a package for each, 
 namespace {
 
 // the files of the folder and its folders, by their paths in it, with their bytes
-std::map<std::string, std::string, std::less<>> files_of(std::string const &Folder) {
+std::map<std::string, std::string, std::less<>> files_of(std::filesystem::path const &Folder) {
 	std::map<std::string, std::string, std::less<>> result;
-	for (auto const &entry : std::filesystem::recursive_directory_iterator{std::filesystem::path{Folder}}) {
+	for (auto const &entry : std::filesystem::recursive_directory_iterator{Folder}) {
 		if (entry.is_regular_file())
 			REQUIRE(read_file(entry.path().string(), result[std::filesystem::relative(entry.path(), Folder).generic_string()]));
 	}

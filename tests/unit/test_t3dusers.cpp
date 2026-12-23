@@ -37,7 +37,7 @@ class game_folder {
 	}
 
   private:
-	void write(std::string const &Name, std::string const &Text) const {
+	void write(std::filesystem::path const &Name, std::string const &Text) const {
 		auto const path{m_root / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream{path, std::ios::binary} << Text;

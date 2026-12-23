@@ -1027,19 +1027,19 @@ TEST_CASE("a shared segment whose file holds other bytes than its blocks say is 
 	constexpr std::uint64_t engine{0x5678};
 	auto const segments{writeMapSplit(folder, engine).segments};
 	REQUIRE(segments[1].shared != 0);
-	auto const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
+	std::filesystem::path const name{world_logic_cache::segment_file_name(folder.path(), segments[1].shared)};
 	{
 		// a byte in the middle of the packed tape
 		std::streamoff middle{0};
 		{
-			std::ifstream input{std::filesystem::path{name}, std::ios::binary};
+			std::ifstream input{name, std::ios::binary};
 			world_cache::reader cache;
 			REQUIRE(cache.open(input).empty());
 			auto const tape{std::ranges::find(cache.package(), world_logic_cache::tape_tag, &world_cache::package_entry::tag)};
 			REQUIRE(tape != cache.package().end());
 			middle = static_cast<std::streamoff>(tape->offset + tape->stored_size / 2);
 		}
-		std::fstream file{std::filesystem::path{name}, std::ios::binary | std::ios::in | std::ios::out};
+		std::fstream file{name, std::ios::binary | std::ios::in | std::ios::out};
 		file.seekg(middle);
 		auto const byte{static_cast<char>(file.get())};
 		file.seekp(middle);
@@ -1268,10 +1268,10 @@ std::string cache_block(std::string const &Name, std::uint32_t const Tag) {
 }
 
 // the cache file with the blocks of the tag replaced by one of these bytes
-void replace_cache_block(std::string const &Name, std::uint32_t const Tag, std::string_view const Bytes) {
+void replace_cache_block(std::filesystem::path const &Name, std::uint32_t const Tag, std::string_view const Bytes) {
 	world_cache::file_contents contents;
 	{
-		std::ifstream input{std::filesystem::path{Name}, std::ios::binary};
+		std::ifstream input{Name, std::ios::binary};
 		world_cache::reader cache;
 		REQUIRE(cache.open(input).empty());
 		contents.header = cache.header();
@@ -1291,7 +1291,7 @@ void replace_cache_block(std::string const &Name, std::uint32_t const Tag, std::
 			contents.package.emplace_back(Tag, std::vector<std::byte>{bytes.begin(), bytes.end()});
 		}
 	}
-	std::ofstream output{std::filesystem::path{Name}, std::ios::binary | std::ios::trunc};
+	std::ofstream output{Name, std::ios::binary | std::ios::trunc};
 	REQUIRE(world_cache::write(output, contents).empty());
 }
 
@@ -1682,15 +1682,15 @@ TEST_CASE("the tape file opens next to the cache, and not where the folder can't
 
 TEST_CASE("a mapped temporary file goes with the mapping") {
 	test::scratch_folder const folder{"mapped_temporary"};
-	auto const name{folder.write("bytes.tmp", "the bytes of a tape")};
+	std::filesystem::path const name{folder.write("bytes.tmp", "the bytes of a tape")};
 	{
-		MappedFile const kept{std::filesystem::path{name}};
+		MappedFile const kept{name};
 		REQUIRE(kept.IsMapped());
 		CHECK(kept.Bytes() == "the bytes of a tape");
 	}
 	CHECK(std::filesystem::exists(name));
 	{
-		MappedFile const temporary{std::filesystem::path{name}, true};
+		MappedFile const temporary{name, true};
 		REQUIRE(temporary.IsMapped());
 		CHECK(temporary.Bytes() == "the bytes of a tape");
 	}
@@ -1699,14 +1699,14 @@ TEST_CASE("a mapped temporary file goes with the mapping") {
 
 TEST_CASE("an empty file is mapped with no bytes, a missing one isn't mapped") {
 	test::scratch_folder const folder{"mapped_empty"};
-	auto const name{folder.write("empty.tmp", "")};
+	std::filesystem::path const name{folder.write("empty.tmp", "")};
 	{
-		MappedFile const empty{std::filesystem::path{name}, true};
+		MappedFile const empty{name, true};
 		CHECK(empty.IsMapped());
 		CHECK(empty.Bytes().empty());
 	}
 	CHECK_FALSE(std::filesystem::exists(name));
-	MappedFile const missing{std::filesystem::path{name}};
+	MappedFile const missing{name};
 	CHECK_FALSE(missing.IsMapped());
 	CHECK(missing.Bytes().empty());
 }

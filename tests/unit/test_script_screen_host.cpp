@@ -101,7 +101,7 @@ class script_folder {
 	script_folder &operator=(script_folder const &) = delete;
 
 	// writes the file, returns its path as the game names scripts
-	std::string write(std::string const &Name, std::span<std::uint8_t const> const Bytes) const {
+	std::string write(std::filesystem::path const &Name, std::span<std::uint8_t const> const Bytes) const {
 		auto const path{m_folder / Name};
 		std::filesystem::create_directories(path.parent_path());
 		std::ofstream file{path, std::ios::binary};

@@ -563,7 +563,7 @@ TEST_CASE("a save which fails puts the files back as they were") {
 	Scratch scratch{"failed"};
 	auto const folder{writePackage(scratch.path, false)};
 	auto const before{filesOf(folder)};
-	auto const regionName{world_source::region_file_name(logicRegion, true)};
+	fs::path const regionName{world_source::region_file_name(logicRegion, true)};
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	REQUIRE(document.Edit(document.Nodes()[nodeOf(document, package_tool::NodeType::run, 1)], "node 2 0 b\nendtrack\n") == "");
