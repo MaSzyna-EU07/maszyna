@@ -420,15 +420,21 @@ TEST_CASE("a number of a template put together of a parameter and words (-(p6)) 
 	auto const sentinels{[](std::string text) {
 		for (std::uint32_t number = 1; number < 10; ++number) {
 			auto const name{std::format("(p{})", number)};
-			for (auto place{text.find(name)}; place != std::string::npos; place = text.find(name, place))
+			auto place{text.find(name)};
+			while (place != std::string::npos) {
 				text.replace(place, name.size(), SentinelWord(number));
+				place = text.find(name, place);
+			}
 		}
 		return text;
 	}};
 	// the parameters put in as the parser puts them in, as text
 	auto const filled{[](std::string text, std::string_view const value) {
-		for (auto place{text.find("(p6)")}; place != std::string::npos; place = text.find("(p6)", place))
+		auto place{text.find("(p6)")};
+		while (place != std::string::npos) {
 			text.replace(place, 4, value);
+			place = text.find("(p6)", place);
+		}
 		return text;
 	}};
 	std::string const model{"node -1 0 none model -(p6) 0 0 90 linia61/barierki_13m_s.t3d none endmodel"};

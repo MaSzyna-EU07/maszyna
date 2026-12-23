@@ -798,7 +798,9 @@ TEST_CASE("alignment: the pieces of a compound curve are never of no length, wha
 	auto const pick = [&](int const Count) { return std::uniform_int_distribution<int>(0, Count - 1)(random); };
 	int bad{0};
 	int valid{0};
-	for (int run = 0; run < 4000 && bad < 5; ++run) {
+	int runs{0};
+	while (runs < 4000 && bad < 5) {
+		++runs;
 		auto design{straights({600.0 + uniform(0.0, 800.0), 600.0 + uniform(0.0, 800.0)}, {uniform(20.0, 110.0) * pi / 180.0}, 100.0)};
 		design.transition_pieces = 1 + pick(2);
 		design.arc_piece_angle = pick(2) == 0 ? 10.0 : 2.0;

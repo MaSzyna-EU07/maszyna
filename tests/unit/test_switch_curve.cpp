@@ -37,7 +37,7 @@ std::vector<switch_curve::track_point> line(double const Straight, double const 
 std::pair<std::vector<switch_curve::track_point>, std::vector<switch_curve::track_point>> laid(std::vector<switch_curve::track_point> const &Line, double const From, double const Length, double const Radius, int const Side) {
 	std::vector<switch_curve::track_point> main;
 	std::vector<switch_curve::track_point> branch;
-	auto const first{std::lower_bound(Line.begin(), Line.end(), From, [](auto const &Point, double const Value) { return Point.station < Value; })};
+	auto const first{std::ranges::lower_bound(Line, From, {}, &switch_curve::track_point::station)};
 	for (auto point{first}; point != Line.end() && point->station <= From + Length + 1e-9; ++point) {
 		auto const s{point->station - From};
 		main.emplace_back(s, point->heading - first->heading, 0.0);

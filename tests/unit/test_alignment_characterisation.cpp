@@ -700,10 +700,8 @@ void addComputed(Record &record, Random &random) {
 	auto design{anyDesign(random)};
 	if (random.chance(0.4)) {
 		design = layableDesign(random, 0, 3);
-		std::vector<double> bends;
-		for (std::size_t i = 0; i < design.vertices.size(); ++i) {
-			bends.push_back(random.sign());
-		}
+		std::vector<double> bends(design.vertices.size());
+		std::ranges::generate(bends, [&random] { return random.sign(); });
 		randomEnds(random, design, bends);
 	}
 	auto const line{alignment::compute(design)};

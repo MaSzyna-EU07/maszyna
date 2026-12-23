@@ -105,7 +105,8 @@ Recorded record(test::scratch_folder const &folder) {
 		Transformations location;
 		auto start{tape.position()};
 		auto startstate{tape.last_state()};
-		for (auto keyword{input.getToken<std::string>()}; false == keyword.empty(); keyword = input.getToken<std::string>()) {
+		auto keyword{input.getToken<std::string>()};
+		while (false == keyword.empty()) {
 			world_logic_cache::statement item;
 			item.offset = start;
 			item.start = startstate;
@@ -119,6 +120,7 @@ Recorded record(test::scratch_folder const &folder) {
 			result.surroundings.push_back(made);
 			start = tape.position();
 			startstate = tape.last_state();
+			keyword = input.getToken<std::string>();
 		}
 	}
 	result.files = tape.files();
@@ -241,8 +243,11 @@ struct EditMaker {
 		std::string current;
 		REQUIRE(readFile(path, current));
 		auto at{find.empty() ? current.size() : current.find(find)};
-		for (std::size_t skipped = 0; nth != onlyOne && skipped < nth && at != std::string::npos; ++skipped)
+		std::size_t skipped{0};
+		while (nth != onlyOne && skipped < nth && at != std::string::npos) {
 			at = current.find(find, at + 1);
+			++skipped;
+		}
 		REQUIRE(at != std::string::npos);
 		REQUIRE((find.empty() || nth != onlyOne || current.find(find, at + 1) == std::string::npos));
 		// the place in the text before the edits of the file: the edits ahead moved it
