@@ -737,6 +737,17 @@ void cParser::openIncludeLayer(std::string const &includefile, std::string const
 	}
 }
 
+// whether the file an include names may be opened: only one in the folder of the simulator
+bool cParser::includeAllowed(std::string_view const includefile) const {
+	// the loader puts the includes of the terrain files ahead of the next token, in a text with no folder of its own: named from
+	// the folder of the scenery, which is the code's and may be anywhere (in the tests an absolute one)
+	if (std::string_view const scenery{Global.asCurrentSceneryPath}; mPath.empty() && false == scenery.empty() && includefile.starts_with(scenery))
+	{
+		return DataPathAllowed(scenery, includefile.substr(scenery.size()));
+	}
+	return DataPathAllowed(mPath, includefile);
+}
+
 void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::string includefile) {
 	replace_slashes(includefile);
 
@@ -749,10 +760,11 @@ void cParser::startIncludeFromParser(cParser& srcParser, bool ToLower, std::stri
 		skipIncludeBlock();
 		return;
 	}
-	// the name comes from the data: an include leading out of the folder of the simulator isn't opened
-	if (false == mInjected && false == DataPathAllowed(mPath, includefile))
+	// the name comes from the data: an include leading out of the folder of the simulator isn't opened. its parameters go with
+	// it, off the parser which gave the name: for a file read by its lines (.fiz) that's one of the line alone
+	if (false == includeAllowed(includefile))
 	{
-		skipIncludeBlock();
+		readParameters(srcParser);
 		return;
 	}
 
@@ -1178,7 +1190,6 @@ void cParser::injectString(const std::string &str)
 	else
 	{
 		mIncludeParser = std::make_shared<cParser>(str, buffer_TEXT, "", LoadTraction, std::vector<std::string>(), allowRandomIncludes);
-		mIncludeParser->mInjected = true;
 		mIncludeParser->autoclear(m_autoclear);
 		mIncludeParser->sceneryLayers = sceneryLayers;
 	}

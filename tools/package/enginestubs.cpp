@@ -55,6 +55,10 @@ void SetLogMuted(bool const Muted) {
 	logMuted = Muted;
 }
 
+bool LogMuted() {
+	return logMuted;
+}
+
 // the lines of the log: the errors go to the error output (a package that can't be read says why), the rest nowhere
 void WriteLog(const char *str, logtype const, bool const isError) {
 	if (str == nullptr || logMuted)

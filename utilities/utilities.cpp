@@ -1311,8 +1311,10 @@ bool data_path_safe(std::string_view const Folder, std::string_view const Name)
 		// from the folder of the simulator: a leading separator is the root of the drive, or a share of the network
 		return Name.front() != '/' && Name.front() != '\\' && path_depth(Name, 0).has_value();
 	}
-	// the folder is the code's: as deep as it goes, steps up included
-	return path_depth(Name, path_depth(Folder, 0).value_or(0)).has_value();
+	// as deep as the folder goes, steps up included. the caller may have made it of a name of the data: in one which leads
+	// outside itself nothing is looked for
+	auto const depth{path_depth(Folder, 0)};
+	return depth.has_value() && path_depth(Name, *depth).has_value();
 }
 
 bool data_path_safe(std::string_view const Path)
@@ -1329,7 +1331,10 @@ bool DataPathAllowed(std::string_view const Folder, std::string_view const Name)
 	static std::mutex reportedmutex;
 	static std::unordered_set<std::string, string_hash, std::equal_to<>> reported;
 	auto const path{std::string{Folder} + std::string{Name}};
-	bool first{false};
+	// a thread reading ahead of the load, or one whose log is muted, may write to no log at all: the path is told of again when
+	// the load comes to it
+	bool first{cParser::ReadingAhead() || LogMuted()};
+	if (false == first)
 	{
 		std::scoped_lock const lock{reportedmutex};
 		first = reported.emplace(path).second;

@@ -107,6 +107,10 @@ void SetLogMuted(bool const Muted) {
 	logMuted = Muted;
 }
 
+bool LogMuted() {
+	return logMuted;
+}
+
 void WriteLog(const char *str, logtype const, bool const isError) {
 	if (logMuted)
 		return;
