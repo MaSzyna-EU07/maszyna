@@ -1197,7 +1197,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// snapshot given those the model had. the rest of its group stays, as it does when they are changed in the inspector
 	void swapProperties(EditorSnapshot &Snapshot);
 	bool enter_cab(TDynamicObject &Vehicle); // the cab of the vehicle loaded as by getting in, the camera in the seat of the driver
-	bool takeCab(TDynamicObject &Vehicle, int Index); // another cab of the vehicle taken, the camera in the seat of its driver
+	bool takeCab(TDynamicObject const &Vehicle, int Index); // another cab of the vehicle taken, the camera in the seat of its driver
 	// the camera of the cab of the vehicle owning it at its place there, looking ahead of the cab
 	void aim_cab_camera();
 	// the cab model of the vehicle drawn in place of its low poly inside (none: the one drawn before as it was)
@@ -1592,7 +1592,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	// hierarchy management
 	void add_to_hierarchy(scene::basic_node *node);
-	void remove_from_hierarchy(scene::basic_node *node);
+	void remove_from_hierarchy(scene::basic_node const *node);
 	void erase_model(TAnimModel *model);
 	scene::basic_node* find_in_hierarchy(const std::string &uuid_str);
 	scene::basic_node* find_node_by_any(scene::basic_node *node_ptr, const std::string &uuid_str, const std::string &name);
@@ -1846,17 +1846,17 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void track_gizmo_stretch(TTrack &Track, double const Length);
 	void track_gizmo_control(TTrack &Track, glm::dvec3 Control);
 	void track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) const;
-	void track_gizmo_switches(TTrack &Track);
+	void track_gizmo_switches(TTrack const &Track);
 	void track_gizmo_conform(TTrack &Track) const;
 	bool track_gizmo_clustered(TTrack const *Track) const;
 	void track_gizmo_spill(TTrack &Track, std::size_t const Pieces);
-	void track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const;
+	void track_gizmo_carry(track_gizmo_drag::switch_joint const &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const;
 	void track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &Link, double const Roll) const;
-	void track_gizmo_take_joints(TTrack &Track);
-	void track_gizmo_take_points(TTrack &Track);
+	void track_gizmo_take_joints(TTrack const &Track);
+	void track_gizmo_take_points(TTrack const &Track);
 	void track_gizmo_take_partners(TTrack &Track);
-	void track_gizmo_take_switch_joints(TTrack &Track, bool const Controlmode);
-	track_gizmo_drag::switch_joint track_gizmo_link(TTrack &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
+	void track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode);
+	track_gizmo_drag::switch_joint track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable);
 	void track_gizmo_take_switches(TTrack &Track);
 	// the other switch of a double switch and the track between them go with the moved or turned switch as a whole
 	void track_gizmo_take_double(TTrack &Track);
@@ -2004,8 +2004,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool route_load(TTrack &Track);
 	void route_read_stored(TTrack &Track);
 	void route_take_stored(int const Index);
-	void record_switch(TTrack &Track, editor_track::switch_template const &Shape) const;
-	void record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const;
+	void record_switch(TTrack const &Track, editor_track::switch_template const &Shape) const;
+	void record_double(TTrack const &First, TTrack const &Second, editor_track::switch_template const &Shape) const;
 	// the two switches of a double switch and the plain track between them, found from any of the three
 	struct double_switch
 	{
@@ -2358,7 +2358,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// crossover takes the crossover with it, laid again, a slip or a crossing is laid again where its tracks cross. One step of the
 	// history; the status says how it went
 	bool change_switch_template(TTrack &Switch, int const Index);
-	bool change_slip_template(TTrack &Part, int const Index);
+	bool change_slip_template(TTrack const &Part, int const Index);
 	// the switch, or the double switch it's a part of, given the shape in place, straight or bent into the curve it lies in; Flip:
 	// the diverging track to the other side. Notes: for the user
 	bool apply_switch_template(TTrack &Switch, editor_track::switch_template const &Shape, bool const Flip, std::string &Notes);
@@ -2374,7 +2374,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	editor_track::straight straight_through(glm::dvec3 const &Point, glm::dvec2 const &Direction) const;
 	void record_connection(connection::kind const Kind, std::vector<TTrack *> const &Switches, connection::result const &Plan, editor_track::switch_template const &Shape) const;
 	bool switch_room(TTrack &Track, double &Low, double &High, std::string &Reason) const;
-	bool switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
+	bool switch_vacate(TTrack const &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status);
 	bool move_switch_paths(TTrack &Track, std::vector<segment_data> const &Paths, std::string &Status);
 	std::optional<switch_branch> take_switch_branch(TTrack const &Track, editor_track::joint const &Joint, std::size_t const Index) const;
 	// for the path of the switch the line leaves, as it'll lie
@@ -2636,7 +2636,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	mutable double m_turned_last{0.0}; // NOSONAR: touched by the UI thread only (the fitter threads work on copies)
 	void render_switch_ui();
 	void render_switch_timbers();
-	void render_rail_profile_hint(TTrack &Track);
+	void render_rail_profile_hint(TTrack const &Track);
 	bool start_switch_placement();
 	void finish_switch_placement();
 	// a switch with no track under it: a press on the ground starts it at the free end of a track within reach, none with no free end near
@@ -2742,7 +2742,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the single crossover the switch is a part of, along a curve or straights
 	std::optional<curved_crossover> crossover_of(TTrack const &Switch) const;
 	bool take_out_crossover(curved_crossover const &Crossover, std::vector<std::pair<TTrack *, editor_track::state>> &States, std::vector<TTrack *> &Created, std::vector<TTrack *> &Removed, TTrack *&First, TTrack *&Second);
-	bool slide_curved_connection(TTrack &Switch, double const Distance, int const Shape = -1);
+	bool slide_curved_connection(TTrack const &Switch, double const Distance, int const Shape = -1);
 	// the template a crossover was laid of, -1 if it's not among the templates
 	int crossover_template(switch_store::record const &Record);
 	// a crossover laid again from the press on one track to the release by the other, as by the mouse. false if it doesn't fit
@@ -2816,9 +2816,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the side a slip dragged out on a straight with no track crossing it brings its crossing track to: the one through the quarter of
 	// the cursor
 	int lone_slip_side() const;
-	bool replace_double_slip(TTrack &Part, editor_track::switch_template const &Shape);
+	bool replace_double_slip(TTrack const &Part, editor_track::switch_template const &Shape);
 	// Bend: what a path of the slip laid out as on straights turns into where it's bent into a curve
-	std::vector<TTrack *> build_double_slip(glm::dvec3 const &PointA, glm::dvec3 const &PointB, glm::dvec3 const &PointC, glm::dvec3 const &PointD, glm::dvec2 const &Crossing, double const Height, glm::dvec2 const &First, glm::dvec2 const &Second, double const Angle, editor_track::slip_curve const &Curve, TTrack &Style, std::string const &Type = "Rkpd",
+	std::vector<TTrack *> build_double_slip(glm::dvec3 const &PointA, glm::dvec3 const &PointB, glm::dvec3 const &PointC, glm::dvec3 const &PointD, glm::dvec2 const &Crossing, double const Height, glm::dvec2 const &First, glm::dvec2 const &Second, double const Angle, editor_track::slip_curve const &Curve, TTrack const &Style, std::string const &Type = "Rkpd",
 	                                        std::function<segment_data(segment_data const &)> const &Bend = {});
 	// a slip switch bent into a curve of a side track (ST-T1-A6 11.4 pkt 4b): laid out on the tangent to the curve at its crossing, where
 	// it was pressed, and bent onto the curve as a switch laid into it is, its crossing track coming along with its ends free. Direction
@@ -3519,7 +3519,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	};
 	std::optional<drives_standing> m_drives_standing; // emptied when an include changes
 	std::string missing_drive_variant(int const Family, bool const Rightswitch, bool const Driveright) const;
-	bool replace_switch_drive(TTrack &Switch, int Family, bool Flip);
+	bool replace_switch_drive(TTrack const &Switch, int Family, bool Flip);
 	void apply_switch_drive_choice(TTrack &Switch);
 	void switch_drive_captured(TTrack const &Track);
 	void switch_drives_committed(std::span<TTrack *const> const Tracks);
@@ -4448,7 +4448,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	void restore_sweeps(EditorSnapshot &Snapshot);
 	void sweeps_captured(TTrack const &Track);
 	void sweeps_committed(std::vector<TTrack *> const &Tracks);
-	void sweeps_split(TTrack &Original, TTrack &Created);
+	void sweeps_split(TTrack const &Original, TTrack &Created);
 
 	struct bend_source
 	{

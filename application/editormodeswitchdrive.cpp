@@ -525,7 +525,7 @@ bool editor_mode::flip_switch_drive(TTrack &Switch)
 	return replace_switch_drive(Switch, -1, true);
 }
 
-bool editor_mode::replace_switch_drive(TTrack &Switch, int const Family, bool const Flip)
+bool editor_mode::replace_switch_drive(TTrack const &Switch, int const Family, bool const Flip)
 {
 	auto &tool{m_switch};
 	auto const present{find_switch_drive(Switch)};

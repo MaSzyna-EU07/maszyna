@@ -950,7 +950,7 @@ void editor_mode::add_to_hierarchy(scene::basic_node *node)
     scene::Hierarchy[node->uuid.to_string()] = node;
 }
 
-void editor_mode::remove_from_hierarchy(scene::basic_node *node)
+void editor_mode::remove_from_hierarchy(scene::basic_node const *node)
 {
     if (!node) return;
     auto it = scene::Hierarchy.find(node->uuid.to_string());
@@ -6943,7 +6943,7 @@ bool editor_mode::enter_cab(TDynamicObject &Vehicle)
 	return true;
 }
 
-bool editor_mode::takeCab(TDynamicObject &Vehicle, int const Index)
+bool editor_mode::takeCab(TDynamicObject const &Vehicle, int const Index)
 {
 	auto *train{simulation::Trains.find(Vehicle.name())};
 	if (train == nullptr)

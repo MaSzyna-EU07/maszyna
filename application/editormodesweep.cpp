@@ -697,7 +697,7 @@ void editor_mode::sweeps_committed(std::vector<TTrack *> const &Tracks)
 	}
 }
 
-void editor_mode::sweeps_split(TTrack &Original, TTrack &Created)
+void editor_mode::sweeps_split(TTrack const &Original, TTrack &Created)
 {
 	if (Created.m_paths.empty())
 		return;

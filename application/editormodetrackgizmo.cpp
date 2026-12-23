@@ -244,7 +244,7 @@ void editor_mode::track_gizmo_point(TTrack &Track, glm::dvec3 const &Position) c
 			editor_track::move_point(*track, point, moved);
 }
 
-void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const
+void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint const &Link, glm::dvec3 const &Point, glm::dvec3 const &From, glm::dvec3 const &To, double const Grade) const
 {
 	auto const c{glm::dot(From, To)};
 	auto const s{From.x * To.z - From.z * To.x};
@@ -287,7 +287,7 @@ void editor_mode::track_gizmo_roll_switch(track_gizmo_drag::switch_joint const &
 	editor_track::conform_switch(*Link.track);
 }
 
-void editor_mode::track_gizmo_switches(TTrack &Track)
+void editor_mode::track_gizmo_switches(TTrack const &Track)
 {
 	for (auto &link : m_track_gizmo_drag.switches)
 	{
@@ -314,14 +314,14 @@ void editor_mode::track_gizmo_switches(TTrack &Track)
 	}
 }
 
-void editor_mode::track_gizmo_take_joints(TTrack &Track)
+void editor_mode::track_gizmo_take_joints(TTrack const &Track)
 {
 	m_track_joints = editor_track::joints(Track);
 	for (auto const &joint : m_track_joints)
 		add_once(m_track_drag, joint.other);
 }
 
-void editor_mode::track_gizmo_take_points(TTrack &Track)
+void editor_mode::track_gizmo_take_points(TTrack const &Track)
 {
 	for (auto const &connection : editor_track::connected_points(Track, editor_track::point_position(Track, m_track_point)))
 	{
@@ -364,7 +364,7 @@ void editor_mode::track_gizmo_take_partners(TTrack &Track)
 	}
 }
 
-void editor_mode::track_gizmo_take_switch_joints(TTrack &Track, bool const Controlmode)
+void editor_mode::track_gizmo_take_switch_joints(TTrack const &Track, bool const Controlmode)
 {
 	auto const edited{editor_track::point_position(Track, editor_track::end_of(m_track_point))};
 	for (auto const &joint : editor_track::joints(Track))
@@ -376,7 +376,7 @@ void editor_mode::track_gizmo_take_switch_joints(TTrack &Track, bool const Contr
 	}
 }
 
-editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
+editor_mode::track_gizmo_drag::switch_joint editor_mode::track_gizmo_link(TTrack const &Track, editor_track::point_ref const &Own, std::pair<TTrack *, editor_track::point_ref> const &Connection, std::function<bool(TTrack const *)> const &Movable)
 {
 	track_gizmo_drag::switch_joint link{Connection.first, Own, Connection.second, editor_track::point_position(Track, Own), editor_track::outward(Track, Own), editor_track::joint_roll(Track, Own)};
 	std::vector members{Connection.first};

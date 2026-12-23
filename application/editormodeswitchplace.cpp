@@ -1299,7 +1299,7 @@ segment_data slip_arc(editor_track::slip_curve const &Curve, glm::dvec3 const &S
 
 } // namespace
 
-std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, glm::dvec3 const &PointB, glm::dvec3 const &PointC, glm::dvec3 const &PointD, glm::dvec2 const &Crossing, double const Height, glm::dvec2 const &First, glm::dvec2 const &Second, double const Angle, editor_track::slip_curve const &Curve, TTrack &Style, std::string const &Type, std::function<segment_data(segment_data const &)> const &Bend)
+std::vector<TTrack *> editor_mode::build_double_slip(glm::dvec3 const &PointA, glm::dvec3 const &PointB, glm::dvec3 const &PointC, glm::dvec3 const &PointD, glm::dvec2 const &Crossing, double const Height, glm::dvec2 const &First, glm::dvec2 const &Second, double const Angle, editor_track::slip_curve const &Curve, TTrack const &Style, std::string const &Type, std::function<segment_data(segment_data const &)> const &Bend)
 {
 	auto const at = [](glm::dvec2 const &Planar, double const Y) { return glm::dvec3{Planar.x, Y, Planar.y}; };
 	// the ends of the two diagonals at the crossing are kept apart further than the simulation joins the ends, 2 cm
@@ -1894,7 +1894,7 @@ struct editor_mode::slip_relaying
 	}
 };
 
-bool editor_mode::replace_double_slip(TTrack &Part, editor_track::switch_template const &Shape)
+bool editor_mode::replace_double_slip(TTrack const &Part, editor_track::switch_template const &Shape)
 {
 	auto &state{m_straights};
 	auto const base{Part.name().substr(0, Part.name().size() - 2)};

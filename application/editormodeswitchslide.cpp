@@ -211,7 +211,7 @@ bool editor_mode::switch_room(TTrack &Track, double &Low, double &High, std::str
 	return true;
 }
 
-bool editor_mode::switch_vacate(TTrack &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status)
+bool editor_mode::switch_vacate(TTrack const &Track, glm::dvec3 const &From, glm::dvec3 const &To, double const Shift, editor_track::straight const &Line, editor_track::edit &Edit, std::string &Status)
 {
 	if (Shift > 0.0)
 	{

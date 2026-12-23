@@ -879,7 +879,7 @@ bool editor_mode::take_out_crossover(curved_crossover const &Crossover, std::vec
 
 // the crossover along a curve moved along it by the distance, from its first switch towards the second: taken out and laid again,
 // of the template Shape when it's given
-bool editor_mode::slide_curved_connection(TTrack &Switch, double const Distance, int const Shape)
+bool editor_mode::slide_curved_connection(TTrack const &Switch, double const Distance, int const Shape)
 {
 	auto const crossover{crossover_of(Switch)};
 	if (false == crossover.has_value())

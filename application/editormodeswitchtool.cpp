@@ -354,7 +354,7 @@ std::size_t editor_mode::set_switch_timbers(std::string const &Model)
 
 // a track with no rail profile, as the sceneries of the older editors have them: the templates of all the rails are offered.
 // the profile set at once on all the tracks laid with the same rails and no profile, so a scenery is put right in a few clicks
-void editor_mode::render_rail_profile_hint(TTrack &Track)
+void editor_mode::render_rail_profile_hint(TTrack const &Track)
 {
 	ImGui::SameLine();
 	ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", STR_C("Track with no rail profile"));

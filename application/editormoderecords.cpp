@@ -292,7 +292,7 @@ void editor_mode::records_to_history()
 
 // the switch is kept in the scenery with its type: of the catalogue template, of the switch of the scenery it was copied
 // from, or measured; on a curve it is an arc switch, one-sided when it diverges to the side the curve turns to
-void editor_mode::record_switch(TTrack &Track, editor_track::switch_template const &Shape) const
+void editor_mode::record_switch(TTrack const &Track, editor_track::switch_template const &Shape) const
 {
 	if (Track.eType != tt_Switch || Track.m_paths.size() < 2 || Track.name().empty() || scene::Layers.empty())
 		return;
@@ -306,7 +306,7 @@ void editor_mode::record_switch(TTrack &Track, editor_track::switch_template con
 }
 
 // a double switch is kept as one record of its two switches, with the type, the size and the side of the first one
-void editor_mode::record_double(TTrack &First, TTrack &Second, editor_track::switch_template const &Shape) const
+void editor_mode::record_double(TTrack const &First, TTrack const &Second, editor_track::switch_template const &Shape) const
 {
 	if (First.eType != tt_Switch || Second.eType != tt_Switch || First.m_paths.size() < 2 || First.name().empty() || Second.name().empty() || scene::Layers.empty())
 		return;

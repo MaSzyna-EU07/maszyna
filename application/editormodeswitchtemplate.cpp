@@ -416,7 +416,7 @@ void editor_mode::select_slip_laid(std::string const &name)
 			select_track(first);
 }
 
-bool editor_mode::change_slip_template(TTrack &Part, int const Index)
+bool editor_mode::change_slip_template(TTrack const &Part, int const Index)
 {
 	auto &tool{m_switch};
 	auto const &shape{tool.templates[Index]};
