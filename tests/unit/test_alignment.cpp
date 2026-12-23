@@ -45,6 +45,20 @@ alignment::design straights(std::vector<double> const &Legs, std::vector<double>
 	return design;
 }
 
+// how far off the line a point clicked on lies, as a share of the noise: to and fro across it
+double offset_share(std::size_t const Count) {
+	if (Count % 3 == 0)
+		return 1.0;
+	return Count % 3 == 1 ? -0.6 : 0.2;
+}
+
+// the weight of the point of Simpson's rule: 1 at both ends, 4 and 2 in turn between them
+double simpson_weight(int const Index, int const Steps) {
+	if (Index == 0 || Index == Steps)
+		return 1.0;
+	return Index % 2 ? 4.0 : 2.0;
+}
+
 // points along the curves of the line every Spacing metres, from 30 m before the first curve to its last one, and two on the straight
 // after it, shifted across by up to Noise
 std::vector<glm::dvec2> traced(alignment::result const &Line, double const Spacing, double const Noise) {
@@ -63,7 +77,7 @@ std::vector<glm::dvec2> traced(alignment::result const &Line, double const Spaci
 	};
 	auto const first{std::max(0.0, from - 30.0)};
 	for (int count = 0; first + count * Spacing <= to; ++count)
-		points.push_back(along(first + count * Spacing, Noise * (count % 3 == 0 ? 1.0 : count % 3 == 1 ? -0.6 : 0.2)));
+		points.push_back(along(first + count * Spacing, Noise * offset_share(static_cast<std::size_t>(count))));
 	points.push_back(along(to + 30.0, Noise * 0.5));
 	points.push_back(along(to + 60.0, -Noise * 0.5));
 	return points;
@@ -83,7 +97,7 @@ line_end walked(std::vector<std::array<double, 3>> const &Segments) {
 		auto const angle = [&, from = from, to = to, length = length](double const S) { return end.heading + from * S + (to - from) * S * S / (2.0 * length); };
 		glm::dvec2 sum{0.0};
 		for (int i = 0; i <= steps; ++i) {
-			double const weight = (i == 0 || i == steps) ? 1.0 : (i % 2 ? 4.0 : 2.0);
+			double const weight = simpson_weight(i, steps);
 			sum += weight * glm::dvec2{std::cos(angle(i * h)), std::sin(angle(i * h))};
 		}
 		end.position += sum * (h / 3.0);
@@ -888,7 +902,7 @@ TEST_CASE("alignment: reverse curves traced in the mode of a curve, with no stra
 		auto points{walked_points(each.segments, 10.0, end)};
 		// off to and fro across the way, as clicks are
 		for (std::size_t i = 0; i < points.size(); ++i)
-			points[i].y += each.noise * (i % 3 == 0 ? 1.0 : i % 3 == 1 ? -0.6 : 0.2);
+			points[i].y += each.noise * offset_share(i);
 		alignment::design base;
 		base.speed = each.speed;
 		base.start = {0.0, 0.0, 0.0};
@@ -961,7 +975,7 @@ TEST_CASE("alignment: curves turning the same way with straights between them, t
 		line_end end;
 		auto points{walked_points(each.segments, 10.0, end)};
 		for (std::size_t i = 0; i < points.size(); ++i)
-			points[i].y += each.noise * (i % 3 == 0 ? 1.0 : i % 3 == 1 ? -0.6 : 0.2);
+			points[i].y += each.noise * offset_share(i);
 		alignment::design base;
 		base.speed = 60.0;
 		base.start = {0.0, 0.0, 0.0};

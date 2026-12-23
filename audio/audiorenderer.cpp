@@ -146,6 +146,18 @@ std::optional<std::string> openal_library_path() {
 #endif
 }
 
+// the volume the player set for the sounds of the category
+float categoryVolume( sound_category const Category ) {
+
+    switch( Category ) {
+        using enum sound_category;
+        case vehicle: { return Global.VehicleVolume; }
+        case local: { return Global.EnvironmentPositionalVolume; }
+        case ambient: { return Global.EnvironmentAmbientVolume; }
+        default: { return 1.f; }
+    }
+}
+
 } // namespace
 
 float const EU07_SOUND_CUTOFFRANGE { 3000.f }; // 2750 m = max expected emitter spawn range, plus safety margin
@@ -288,10 +300,7 @@ openal_source::sync_with( sound_properties const &State ) {
     auto const gain {
         State.gain
         * State.soundproofing
-        * ( State.category == sound_category::vehicle ? Global.VehicleVolume :
-            State.category == sound_category::local ? Global.EnvironmentPositionalVolume :
-            State.category == sound_category::ambient ? Global.EnvironmentAmbientVolume :
-            1.f ) };
+        * categoryVolume( State.category ) };
     if( State.gain != properties.gain
      || State.soundproofing_stamp != properties.soundproofing_stamp
      || audio::event_volume_change ) {
