@@ -17,9 +17,19 @@ http://mozilla.org/MPL/2.0/.
 #include "simulation/simulationstateserializer.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
+#include "model/MdlMngr.h"
+#include "utilities/Globals.h"
+#include "utilities/utilities.h"
+#include "world/trees/treepool.h"
 
 #include <algorithm>
 #include <array>
+#include <condition_variable>
+#include <deque>
+#include <fstream>
+#include <mutex>
+#include <thread>
+#include <unordered_set>
 #include <optional>
 #include <span>
 
@@ -110,6 +120,91 @@ std::optional<glm::vec3> readFloats(Fields &values) {
 	return glm::vec3{x, y, z};
 }
 
+// the files of the models the records name, read by threads of their own as the region files are read, so that the main thread finds
+// them in the cache of the system when it loads them one after the other: on a cold start most of the load is waiting for the disk
+class model_files_ahead {
+public:
+	model_files_ahead() = default;
+	model_files_ahead(model_files_ahead const &) = delete;
+	model_files_ahead &operator=(model_files_ahead const &) = delete;
+	~model_files_ahead() {
+		{
+			std::scoped_lock const lock{mutex};
+			stop = true;
+		}
+		queued.notify_all();
+	}
+
+	// the model the statement names: its file is read once, the first time it's named
+	void Name(std::string const &Model) {
+		if (Model.empty() || Model == "none" || Model.starts_with(trees::pool_folder) || Global.test.skip_assets())
+			return;
+		std::scoped_lock const lock{mutex};
+		if (false == named.insert(Model).second)
+			return;
+		models.push_back(Model);
+		if (threads.empty()) {
+			for (int idx = 0; idx < thread_count; ++idx)
+				threads.emplace_back([this]() { work(); });
+		}
+		queued.notify_one();
+	}
+
+private:
+	static constexpr int thread_count{4};
+
+	// the file the load reads, as TModel3d::LoadFromFile() picks it: none if there's no such model
+	static std::string fileOf(std::string Model) {
+		erase_extension(Model);
+		auto const name{TModelsManager::find_on_disk(Model)};
+		if (name.empty())
+			return {};
+		if (Global.modelformat_eu07m) {
+			if (auto file{FileCased(name + ".ng3d")}; false == file.empty())
+				return file;
+		}
+		if (auto file{FileCased(name + ".e3d")}; false == file.empty())
+			return file;
+		return FileCased(name + ".t3d");
+	}
+
+	static void read(std::string const &File) {
+		std::ifstream input{File, std::ios::binary};
+		std::vector<char> buffer(1 << 20);
+		while (input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()))) {
+			// the bytes only go through the cache of the system
+		}
+	}
+
+	void work() {
+		std::unique_lock lock{mutex};
+		while (true) {
+			queued.wait(lock, [this]() { return stop || false == models.empty(); });
+			if (stop)
+				return;
+			auto const model{std::move(models.front())};
+			models.pop_front();
+			lock.unlock();
+			if (auto const file{fileOf(model)}; false == file.empty())
+				read(file);
+			lock.lock();
+		}
+	}
+
+	std::mutex mutex;
+	std::condition_variable queued;
+	std::unordered_set<std::string> named;
+	std::deque<std::string> models;
+	bool stop{false};
+	// last, so that they're joined before what they use goes
+	std::vector<std::jthread> threads;
+};
+
+model_files_ahead &modelFilesAhead() {
+	static model_files_ahead kept;
+	return kept;
+}
+
 std::unique_ptr<Statement> readModel(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
 	if (Version != 1 || Form != 0)
 		return nullptr;
@@ -130,6 +225,7 @@ std::unique_ptr<Statement> readModel(std::uint32_t const Form, std::uint32_t con
 	model.location = {x, y, z};
 	model.angle = Values.Float();
 	model.values.model = Values.Lowered();
+	modelFilesAhead().Name(model.values.model);
 	model.values.skin = Values.Text();
 	if (Values.Present()) {
 		for (auto count{Values.Count()}; count > 0; --count)
