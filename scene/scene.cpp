@@ -780,11 +780,10 @@ basic_cell::find( glm::dvec3 const &Point, TTraction const *Other, int const Cur
 
     TTraction
         *tractionnearest { nullptr };
-    float
-        distance,
-        distancenearest { std::numeric_limits<float>::max() };
-    int endpoint,
-        endpointnearest { -1 };
+    float distance;
+    float distancenearest { std::numeric_limits<float>::max() };
+    int endpoint;
+    int endpointnearest { -1 };
 
     for( auto *traction : m_directories.traction ) {
 
@@ -1272,12 +1271,10 @@ std::tuple<TDynamicObject *, float>
 basic_section::find( glm::dvec3 const &Point, float const Radius, bool const Onlycontrolled, bool const Findbycoupler ) const {
 
     // go through sections within radius of interest, and pick the nearest candidate
-    TDynamicObject
-        *vehiclefound,
-        *vehiclenearest { nullptr };
-    float
-        distancefound,
-        distancenearest { std::numeric_limits<float>::max() };
+    TDynamicObject *vehiclefound;
+    TDynamicObject *vehiclenearest { nullptr };
+    float distancefound;
+    float distancenearest { std::numeric_limits<float>::max() };
 
     for( auto &cell : m_cells ) {
         // we reject early cells which aren't within our area of interest
@@ -1313,15 +1310,12 @@ std::tuple<TTraction *, int, float>
 basic_section::find( glm::dvec3 const &Point, TTraction const *Other, int const Currentdirection ) const {
 
     // go through sections within radius of interest, and pick the nearest candidate
-    TTraction
-        *tractionfound,
-        *tractionnearest { nullptr };
-    float
-        distancefound,
-        distancenearest { std::numeric_limits<float>::max() };
-    int
-        endpointfound,
-        endpointnearest { -1 };
+    TTraction *tractionfound;
+    TTraction *tractionnearest { nullptr };
+    float distancefound;
+    float distancenearest { std::numeric_limits<float>::max() };
+    int endpointfound;
+    int endpointnearest { -1 };
 
     auto const radius { 0.0 }; // { EU07_CELLSIZE * 0.5 }; // experimentally limited, check if it has any negative effect
 
@@ -3510,12 +3504,10 @@ basic_region::find_vehicle( glm::dvec3 const &Point, float const Radius, bool co
 
     auto const &sectionlist = sections( Point, Radius );
     // go through sections within radius of interest, and pick the nearest candidate
-    TDynamicObject
-        *foundvehicle,
-        *nearestvehicle { nullptr };
-    float
-        founddistance,
-        nearestdistance { std::numeric_limits<float>::max() };
+    TDynamicObject *foundvehicle;
+    TDynamicObject *nearestvehicle { nullptr };
+    float founddistance;
+    float nearestdistance { std::numeric_limits<float>::max() };
 
     for( auto const *section : sectionlist ) {
         std::tie( foundvehicle, founddistance ) = section->find( Point, Radius, Onlycontrolled, Findbycoupler );
@@ -3560,15 +3552,12 @@ basic_region::find_traction( glm::dvec3 const &Point, TTraction const *Other, in
 
     auto const &sectionlist = sections( Point, 0.f );
     // go through sections within radius of interest, and pick the nearest candidate
-    TTraction
-        *tractionfound,
-        *tractionnearest { nullptr };
-    float
-        distancefound,
-        distancenearest { std::numeric_limits<float>::max() };
-    int
-        endpointfound,
-        endpointnearest { -1 };
+    TTraction *tractionfound;
+    TTraction *tractionnearest { nullptr };
+    float distancefound;
+    float distancenearest { std::numeric_limits<float>::max() };
+    int endpointfound;
+    int endpointnearest { -1 };
 
     for( auto const *section : sectionlist ) {
         std::tie( tractionfound, endpointfound, distancefound ) = section->find( Point, Other, Currentdirection );
@@ -3782,9 +3771,8 @@ basic_region::RaTriangleDivider( shape_node &Shape, std::deque<shape_node> &Shap
     // Ra: przerobić na dzielenie na 2 trójkąty, podział w przecięciu z siatką kilometrową
     // Ra: i z rekurencją będzie dzielić trzy trójkąty, jeśli będzie taka potrzeba
     int divide { -1 }; // bok do podzielenia: 0=AB, 1=BC, 2=CA; +4=podział po OZ; +8 na x1/z1
-    double
-        min { 0.0 },
-        mul; // jeśli przechodzi przez oś, iloczyn będzie ujemny
+    double min { 0.0 };
+    double mul; // jeśli przechodzi przez oś, iloczyn będzie ujemny
     x0 += margin;
     x1 -= margin; // przestawienie na siatkę
     z0 += margin;
