@@ -280,7 +280,7 @@ basic_cell::update_sounds() const {
         sound->play_event();
     }
     // TBD, TODO: move to sound renderer
-    for( auto *path : m_paths ) {
+    for( auto const *path : m_paths ) {
         // dźwięki pojazdów, również niewidocznych
         path->RenderDynSounds();
     }
@@ -290,7 +290,7 @@ basic_cell::update_sounds() const {
 void
 basic_cell::radio_stop() const {
 
-    for( auto *path : m_paths ) {
+    for( auto const *path : m_paths ) {
         path->RadioStop();
     }
 }
@@ -598,7 +598,7 @@ basic_cell::erase( TTrack *Path ) {
         Path->SwitchExtension->pNextAnim = nullptr;
     }
     else {
-        for( auto *track = tTrackAnim; track != nullptr; track = track->SwitchExtension->pNextAnim ) {
+        for( auto const *track = tTrackAnim; track != nullptr; track = track->SwitchExtension->pNextAnim ) {
             if( track->SwitchExtension->pNextAnim == Path ) {
                 track->SwitchExtension->pNextAnim = Path->SwitchExtension->pNextAnim;
                 Path->SwitchExtension->pNextAnim = nullptr;
@@ -715,7 +715,7 @@ basic_cell::find( glm::dvec3 const &Point, float const Radius, bool const Onlyco
     float distance;
     float const distancecutoff { Radius * Radius }; // we'll ignore vehicles farther than this
 
-    for( auto *path : m_paths ) {
+    for( auto const *path : m_paths ) {
         for( auto *vehicle : path->Dynamics ) {
             if( true == Onlycontrolled
              && vehicle->Mechanik == nullptr ) {
@@ -947,17 +947,17 @@ void basic_cell::create_map_geometry(std::vector<gfx::basic_vertex> &Bank, const
 
 void basic_cell::get_map_active_paths(map_colored_paths &handles) const
 {
-	for (auto *path : m_paths)
+	for (auto const *path : m_paths)
 		path->get_map_active_paths(handles);
 }
 
 glm::vec3 basic_cell::find_nearest_track_point(const glm::dvec3 &pos) const
 {
 	float minDistance = std::numeric_limits<float>::max();
-	TTrack *nearest = nullptr;
+	TTrack const *nearest = nullptr;
 	glm::vec3 point;
 
-	for (auto *path : m_paths) {
+	for (auto const *path : m_paths) {
 		glm::dvec3 ep = path->get_nearest_point(pos);
 
 		float dist2 = static_cast<float>(glm::distance2(ep, pos));
@@ -1056,7 +1056,7 @@ basic_section::update_events( glm::dvec3 const &Location, float const Radius ) {
 void
 basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) {
 
-    for( auto &cell : m_cells ) {
+    for( auto const &cell : m_cells ) {
 
         if( glm::length2( cell.area().center - Location ) < sq(cell.area().radius + Radius) ) {
             // we reject cells which aren't within our area of interest
@@ -1069,7 +1069,7 @@ basic_section::update_sounds( glm::dvec3 const &Location, float const Radius ) {
 void
 basic_section::radio_stop( glm::dvec3 const &Location, float const Radius ) {
 
-    for( auto &cell : m_cells ) {
+    for( auto const &cell : m_cells ) {
 
         if( glm::length2( cell.area().center - Location ) < sq(cell.area().radius + Radius) ) {
             // we reject cells which aren't within our area of interest
@@ -1839,7 +1839,7 @@ bool
 basic_section::ShapesReady( float const Priority ) const {
 
     if( streamedShapes == nullptr ) { return true; }
-    auto &shapes { *streamedShapes };
+    auto const &shapes { *streamedShapes };
     if( false == shapes.made.load() ) {
         gfx::geometry_streamer::instance().request( shapes.job, Priority );
         return false;
@@ -1886,7 +1886,7 @@ void
 basic_section::PrefetchShapes( float const Priority ) const {
 
     if( streamedShapes == nullptr ) { return; }
-    auto &shapes { *streamedShapes };
+    auto const &shapes { *streamedShapes };
     if( false == shapes.made.load() ) {
         gfx::geometry_streamer::instance().request( shapes.job, Priority );
     }
@@ -2125,7 +2125,7 @@ void basic_section::create_map_geometry(const gfx::geometrybank_handle handle)
 {
     std::vector<gfx::basic_vertex> lines;
 	gfx::userdata_array userdata{};
-    for (auto &cell : m_cells)
+    for (auto const &cell : m_cells)
 		cell.create_map_geometry(lines, handle);
 
     m_map_geometryhandle = GfxRenderer->Insert(lines, userdata, handle, GL_LINES);
@@ -2133,7 +2133,7 @@ void basic_section::create_map_geometry(const gfx::geometrybank_handle handle)
 
 void basic_section::get_map_active_paths(map_colored_paths &handles)
 {
-	for (auto &cell : m_cells)
+	for (auto const &cell : m_cells)
 		cell.get_map_active_paths(handles);
 }
 
@@ -3523,7 +3523,7 @@ basic_region::find_vehicle( glm::dvec3 const &Point, float const Radius, bool co
         founddistance,
         nearestdistance { std::numeric_limits<float>::max() };
 
-    for( auto *section : sectionlist ) {
+    for( auto const *section : sectionlist ) {
         std::tie( foundvehicle, founddistance ) = section->find( Point, Radius, Onlycontrolled, Findbycoupler );
         if( foundvehicle != nullptr
          && founddistance < nearestdistance ) {
@@ -3576,7 +3576,7 @@ basic_region::find_traction( glm::dvec3 const &Point, TTraction const *Other, in
         endpointfound,
         endpointnearest { -1 };
 
-    for( auto *section : sectionlist ) {
+    for( auto const *section : sectionlist ) {
         std::tie( tractionfound, endpointfound, distancefound ) = section->find( Point, Other, Currentdirection );
         if( tractionfound != nullptr
          && distancefound < distancenearest ) {

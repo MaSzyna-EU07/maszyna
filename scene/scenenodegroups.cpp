@@ -76,7 +76,7 @@ bool node_groups::assign_cross_switch(map::track_switch& sw, std::string &sw_nam
     if (!sw.action[idx])
         return false;
 
-    auto *multi = dynamic_cast<multi_event*>(sw.action[idx]);
+    auto const *multi = dynamic_cast<multi_event*>(sw.action[idx]);
 
     if (!multi)
         return false;
@@ -318,7 +318,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 
             node->export_as_text( Output );
         }
-        for( auto *groupEvent : group.events ) {
+        for( auto const *groupEvent : group.events ) {
 			if (Dirty)
 				continue;
 
@@ -368,7 +368,7 @@ node_groups::dissolve( scene::group_handle const Group ) {
 
     auto const lookup { m_groupmap.find( Group ) };
     if( lookup == m_groupmap.end() ) { return; }
-    for( auto *node : lookup->second.nodes ) {
+    for( auto const *node : lookup->second.nodes ) {
         m_loose.insert( node );
     }
     m_rewrite.erase( Group );

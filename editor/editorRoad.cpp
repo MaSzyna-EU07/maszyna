@@ -782,7 +782,7 @@ void editor_road::refresh(std::vector<road_node *> const &Roads, std::vector<jun
 		for (auto *junction : Junctions)
 			add_unique(junctions, junction);
 		// a junction changes what the roads attached to it do at their ends
-		for (auto *junction : junctions)
+		for (auto const *junction : junctions)
 			if (false == junction->m_editorremoved)
 				for (auto const &arm : junction->definition().arms)
 					for (auto *road : roads_at(arm.position, nullptr))
