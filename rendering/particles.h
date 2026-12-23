@@ -30,12 +30,11 @@ int SnowWakeLevel();
 // -- size increased over time
 struct smoke_particle {
 
-    glm::dvec3 position; // meters, 3d space;
+    glm::dvec3 position; // meters, 3d space
     float rotation; // radians; local z axis angle
     glm::vec3 velocity; // meters per second, 3d space; current velocity
     float size; // multiplier, billboard size
     float opacity; // 0-1 range
-//    glm::vec2 uv_offset; // 0-1 range, uv space; for texture animation
     float age; // seconds; time elapsed since creation
 };
 

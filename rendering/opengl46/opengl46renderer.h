@@ -70,7 +70,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 // constructors
     opengl46_renderer() = default;
 // destructor
-    ~opengl46_renderer() {}
+    ~opengl46_renderer() = default;
 // methods
     bool
         Init( GLFWwindow *Window ) override;
@@ -518,7 +518,7 @@ class opengl46_renderer : public gfx_renderer, public gfx::scene_walk {
 	// has the data of the textures read ahead of the camera, with gfx.textures.streaming
 	void Update_Texture_Prefetch();
 	// the parts of the read ahead of textures
-	void Prefetch_Material( material_handle const Material, glm::dvec3 const &Camera );
+	void Prefetch_Material( material_handle const Material, glm::dvec3 const &Camera ) override;
 	void Prefetch_Model( TModel3d *Model, glm::dvec3 const &Camera );
 	void Prefetch_Cell( scene::basic_section &Section, std::size_t const Cellindex, glm::dvec3 const &Camera, double const Range, double const Margin );
 	void Prefetch_Instances( scene::basic_cell::instance_sequence const &Instances, glm::dvec3 const &Camera, double const Margin );

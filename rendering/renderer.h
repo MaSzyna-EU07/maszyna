@@ -83,7 +83,7 @@ public:
 // types
 // constructors
 // destructor
-    virtual ~gfx_renderer() {}
+    virtual ~gfx_renderer() = default;
 // methods
     virtual auto Init( GLFWwindow *Window ) -> bool = 0;
     virtual bool AddViewport(const global_settings::extraviewport_config &conf) = 0;
