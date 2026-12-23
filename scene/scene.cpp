@@ -96,7 +96,7 @@ glm::dvec3 middle_of( std::vector<world_vertex> const &Vertices ) {
 std::string const EU07_FILEEXTENSION_REGION { ".sbt" };
 std::uint32_t const EU07_FILEHEADER { MAKE_ID4( 'E','U','0','7' ) };
 std::uint32_t const EU07_FILEVERSION_REGION { MAKE_ID4( 'S', 'B', 'T', '2' ) };
-std::map<std::string, basic_node *> Hierarchy;
+std::map<std::string, basic_node *, std::less<>> Hierarchy;
 
 // name of the region file kept for specified scenario file, with the extension of the region's own files or the one given
 std::string

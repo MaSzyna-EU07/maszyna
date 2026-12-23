@@ -261,7 +261,7 @@ class node_layers
 	{
 		m_templates.emplace(Name);
 	}
-	std::set<std::string> const &templates() const
+	std::set<std::string, std::less<>> const &templates() const
 	{
 		return m_templates;
 	}
@@ -416,7 +416,7 @@ class node_layers
 	std::unordered_set<basic_node const *> m_renamed; // nodes given another name since the load or the last save
 	std::vector<shape_source> m_shapes;
 	bool m_shapeserased{false}; // the binary terrain file holds shapes which the save drops
-	std::set<std::string> m_templates; // *.inc templates used by the scenery
+	std::set<std::string, std::less<>> m_templates; // *.inc templates used by the scenery
 	std::vector<include_instance> m_instances; // includes of the templates; instance handle is index in the vector + 1
 	// the directives as read from the scenery files, by the include: the tools of the editor read them over and over, the files change
 	// only when saved

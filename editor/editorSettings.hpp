@@ -165,9 +165,9 @@ private:
 	movement_scheme m_movement{movement_scheme::wsad};
 	orthophoto_settings m_orthophoto;
 	camera_settings m_camera;
-	std::map<std::string, std::pair<double, double>> m_orthophoto_origins;
-	std::map<std::string, nmt_sheets> m_sheets;
-	std::map<std::string, std::string> m_catenary_files;
+	std::map<std::string, std::pair<double, double>, std::less<>> m_orthophoto_origins;
+	std::map<std::string, nmt_sheets, std::less<>> m_sheets;
+	std::map<std::string, std::string, std::less<>> m_catenary_files;
 	double m_nmt_shallower{0.0};
 	std::map<int, std::pair<float, float>> m_terrain_brushes;
 	std::vector<wms_layer> m_wms_layers;
@@ -183,7 +183,7 @@ private:
 	bool m_track_tools_more{false};
 	bool m_terrain_while_laying{true};
 	terrain_model_settings m_terrain_model;
-	std::map<std::string, std::pair<double, bool>> m_terrain_model_offsets;
+	std::map<std::string, std::pair<double, bool>, std::less<>> m_terrain_model_offsets;
 	int m_top_tracks{0}; // the railway in the top view: whole, without the ballast, the rails alone
 	std::uint32_t m_top_rails{0xffff6e28}; // colour of the rails alone, as ImGui keeps it: ABGR
 	lay_heights m_heights{lay_heights::points};

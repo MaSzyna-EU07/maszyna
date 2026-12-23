@@ -36,6 +36,7 @@ http://mozilla.org/MPL/2.0/.
 #include "input/command.h"
 #include "utilities/utilities.h"
 #include "utilities/detachedcache.h"
+#include "utilities/transparenthash.h"
 #include "world/worldimport.h"
 
 class opengl46_renderer;
@@ -152,7 +153,7 @@ struct scratch_data {
         TTrack * path { nullptr }; // given directly, for a trainset placed in the editor on a path which may have no name
         bool is_open { false };
         bool reversed { false };
-        std::unordered_map<std::string, std::string> assignment;
+        std::unordered_map<std::string, std::string, transparent_string_hash, std::equal_to<>> assignment;
         int skipped { 0 }; // the road vehicles of the trainset left out (test.roadtraffic)
     } trainset;
     std::size_t skipped_road_vehicles { 0 }; // the road vehicles of the scenery left out (test.roadtraffic)
@@ -1063,7 +1064,7 @@ public:
 };
 
 // global hierarchy map for scene nodes
-extern std::map<std::string, basic_node *> Hierarchy;
+extern std::map<std::string, basic_node *, std::less<>> Hierarchy;
 } // scene
 
 //---------------------------------------------------------------------------
