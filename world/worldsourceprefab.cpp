@@ -25,6 +25,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/parser.h"
 #include "world/worldsource.h"
 #include "world/worldsourcebinary.h"
+#include "world/worldsourcerecord.h"
 
 namespace world_source_prefab {
 
@@ -124,6 +125,8 @@ struct directive_read {
 	std::optional<Instance> instance;
 	std::string refusal;
 	std::size_t end{0};
+	// the template it names, where a refused one names one file (TextUseName())
+	std::string file;
 };
 
 directive_read read_directive(Tokens &tokens, std::string_view const text, std::size_t const begin) {
@@ -144,6 +147,7 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 	Instance instance;
 	instance.file = values.front();
 	instance.parameters.assign(values.begin() + 1, values.end());
+	result.file = instance.file;
 	if (text.substr(begin, words.front().second - begin) != "include") {
 		result.refusal = "a directive of another form";
 		return result;
@@ -164,10 +168,12 @@ directive_read read_directive(Tokens &tokens, std::string_view const text, std::
 		instance.separators.clear();
 	if (instance.file.starts_with('[')) {
 		result.refusal = "a random set";
+		result.file.clear();
 		return result;
 	}
 	if (instance.file.starts_with('$') || instance.file.find("(p") != std::string::npos) {
 		result.refusal = "a file named by a parameter or with $";
+		result.file.clear();
 		return result;
 	}
 	auto file{instance.file};
@@ -259,9 +265,13 @@ Census &census() {
 	static Census counted;
 	return counted;
 }
-void count_kept(std::string const &reason) {
+void count_kept(std::string const &reason, std::string_view const file) {
 	std::scoped_lock const lock{census_lock()};
 	++census().kept[reason];
+	if (file.empty())
+		census().unnamedTextUse = true;
+	else
+		census().textUses.insert(TextUseName(file));
 }
 void count_instance(Instance const &instance) {
 	auto hash{Hash(instance.file)};
@@ -271,6 +281,41 @@ void count_instance(Instance const &instance) {
 	++census().instances;
 	++census().uses[instance.definition];
 	census().parameterSets[instance.definition].insert(hash);
+}
+
+// the kinds of the values of the parameters of a typed instance record
+constexpr std::uint8_t text_value{0};
+constexpr std::uint8_t real_value{1};
+constexpr std::uint8_t whole_value{2};
+
+// the value as a number where its shortest form gives its spelling back: false where it is written as a text
+bool writeNumber(world_source_binary::FieldWriter &fields, std::string const &value) {
+	std::int64_t whole{0};
+	if (auto const [end, error]{std::from_chars(value.data(), value.data() + value.size(), whole)}; error == std::errc{} && end == value.data() + value.size()
+	                                                                                                && world_source_record::Word(whole) == value) {
+		fields.U8(whole_value);
+		fields.U64(static_cast<std::uint64_t>(whole));
+		return true;
+	}
+	if (double real{0.0}; world_source_record::PlainNumber(value, real) && world_source_record::Word(real) == value) {
+		fields.U8(real_value);
+		fields.F64(real);
+		return true;
+	}
+	return false;
+}
+
+std::optional<std::string> readValue(world_source_binary::FieldReader &fields) {
+	switch (fields.U8()) {
+	case text_value:
+		return std::string{fields.Text()};
+	case real_value:
+		return world_source_record::Word(fields.F64());
+	case whole_value:
+		return world_source_record::Word(static_cast<std::int64_t>(fields.U64()));
+	default:
+		return std::nullopt;
+	}
 }
 
 std::atomic<DefinitionMaker> &maker() {
@@ -362,7 +407,7 @@ std::uint64_t Hash(std::string_view const bytes) {
 }
 
 std::uint64_t Name(Definition const &definition) {
-	auto name{Hash(definition.bytes)};
+	auto name{definition.bytes.empty() && false == definition.body.empty() ? definition.source : Hash(definition.bytes)};
 	for (auto const &nested : definition.nested) {
 		std::array<char, sizeof(std::uint64_t)> bytes{};
 		for (std::size_t index = 0; index < bytes.size(); ++index)
@@ -387,12 +432,26 @@ std::string Directive(Instance const &instance) {
 	return text;
 }
 
-void Write(world_source_binary::FieldWriter &fields, Instance const &instance) {
+void Write(world_source_binary::FieldWriter &fields, Instance const &instance, bool const typed) {
 	fields.U64(instance.definition);
 	fields.Text(instance.file);
 	fields.U32(static_cast<std::uint32_t>(instance.parameters.size()));
-	for (auto const &parameter : instance.parameters)
-		fields.Text(parameter);
+	std::size_t numbers{0};
+	for (auto const &parameter : instance.parameters) {
+		if (typed && writeNumber(fields, parameter))
+			++numbers;
+		else if (typed) {
+			fields.U8(text_value);
+			fields.Text(parameter);
+		}
+		else
+			fields.Text(parameter);
+	}
+	if (typed) {
+		std::scoped_lock const lock{census_lock()};
+		census().numbers += numbers;
+		census().texts += instance.parameters.size() - numbers;
+	}
 	fields.Text(instance.marks);
 	// what separates the words, only where it isn't one space each; and the traction
 	fields.U8(static_cast<std::uint8_t>((instance.separators.empty() ? 0 : 1) | (instance.traction ? 2 : 0)));
@@ -400,11 +459,19 @@ void Write(world_source_binary::FieldWriter &fields, Instance const &instance) {
 		fields.Text(separator);
 }
 
-bool Read(world_source_binary::FieldReader &fields, Instance &instance) {
+bool Read(world_source_binary::FieldReader &fields, Instance &instance, bool const typed) {
 	instance.definition = fields.U64();
 	instance.file = fields.Text();
-	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count)
-		instance.parameters.emplace_back(fields.Text());
+	for (auto count{fields.U32()}; count > 0 && false == fields.Failed(); --count) {
+		if (false == typed) {
+			instance.parameters.emplace_back(fields.Text());
+			continue;
+		}
+		auto value{readValue(fields)};
+		if (false == value.has_value())
+			return false;
+		instance.parameters.push_back(std::move(*value));
+	}
 	instance.marks = fields.Text();
 	auto const flags{fields.U8()};
 	instance.traction = (flags & 2) != 0;
@@ -531,6 +598,13 @@ std::string Pack(Definition const &definition) {
 		fields.U64(hash);
 	}
 	fields.U8(definition.leavesRotation ? 1 : 0);
+	if (false == definition.body.empty()) {
+		// of records: the hash of the text in place of the text, the body, the declared parameters (none: a count of 0)
+		fields.U64(definition.source);
+		fields.U64(definition.body.size());
+		auto const declared{declarationFields(definition.declared)};
+		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.body, declared}, world_source_binary::prefab_record_version);
+	}
 	fields.U64(definition.bytes.size());
 	if (definition.declared.empty())
 		return world_source_binary::Pack(definition_type, {fields.Bytes(), definition.bytes}, world_source_binary::prefab_version);
@@ -563,7 +637,14 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		read.nested.push_back({std::move(file), fields.U64()});
 	}
 	read.leavesRotation = fields.U8() != 0;
-	read.bytes = fields.Text();
+	if (version >= world_source_binary::prefab_record_version) {
+		read.source = fields.U64();
+		read.body = fields.Text();
+		if (read.body.empty())
+			return "its fields are broken";
+	}
+	else
+		read.bytes = fields.Text();
 	if (version >= world_source_binary::record_version && false == readDeclarations(fields, read.declared))
 		return "its fields are broken";
 	if (false == fields.Done())
@@ -572,6 +653,13 @@ std::string Unpack(std::string_view const packed, std::uint64_t const definition
 		return "its bytes aren't those of its name";
 	result = std::move(read);
 	return {};
+}
+
+std::string TextUseName(std::string_view const file) {
+	std::string name{file};
+	std::ranges::replace(name, '\\', '/');
+	std::ranges::transform(name, name.begin(), [](unsigned char const letter) { return static_cast<char>(std::tolower(letter)); });
+	return name;
 }
 
 Census TakeCensus() {
@@ -595,20 +683,20 @@ std::vector<Piece> Pieces(std::string_view const text) {
 		auto const begin{tokens.Begin()};
 		auto directive{read_directive(tokens, text, begin)};
 		if (false == directive.instance.has_value()) {
-			count_kept(directive.refusal);
+			count_kept(directive.refusal, directive.file);
 			continue;
 		}
 		auto &instance{*directive.instance};
 		auto const known{Made(instance.file)};
 		if (false == known.has_value()) {
-			count_kept("a template with no definition (not there, or including one by a parameter)");
+			count_kept("a template with no definition (not there, or including one by a parameter)", instance.file);
 			continue;
 		}
 		instance.definition = *known;
 		auto const marked{marks_begin(text, from, begin)};
 		instance.marks = text.substr(marked, begin - marked);
 		if (Directive(instance) != text.substr(marked, directive.end - marked)) {
-			count_kept("a directive of another form");
+			count_kept("a directive of another form", instance.file);
 			continue;
 		}
 		if (marked > from)

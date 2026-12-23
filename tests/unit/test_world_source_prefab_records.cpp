@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "utilities/parser.h"
+#include "world/worldsourcebinary.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourceprefabrecords.h"
@@ -69,6 +70,38 @@ TEST_CASE("a template is made into records with its parameters as slots, the res
 	CHECK(body.parameters[3].name.empty());
 	// written back, the template reads as it did
 	CHECK(tokensOf(world_source_prefab_records::TemplateBytes(body), {"a", "b", "c", "1"}) == tokensOf(cellTemplate, {"a", "b", "c", "1"}));
+}
+
+TEST_CASE("a statement with a word the game passes over is a record of its template, the word noted in its lead as the scan notes it") {
+	world_source_checks::Register();
+	auto const body{world_source_prefab_records::MakeBody(
+	    definitionOf("node 1000 0 none model 0 0 0 0 tpl/a.t3d (p1) none endmodel\nnode 800 0 none model 1 0 2 -90 tpl/b.t3d none endmodel\n"))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(body) == 2);
+	CHECK(world_source_prefab_records::Complete(body));
+	REQUIRE(body.pieces.front().record.has_value());
+	CHECK(body.pieces.front().record->lead.find("left out of its record: none") != std::string::npos);
+}
+
+TEST_CASE("a parameter with a sign in a number of a cell or an event, and one in a comment on the line of a statement, are records of its template") {
+	world_source_checks::Register();
+	std::string const signedNumbers{"node -1 0 (p1)_mem memcell -(p6) 0 (p7) SetVelocity -1 -1 none endmemcell\nevent (p1)_go updatevalues -(p2) (p1)_mem text 1 2 endevent\n"};
+	auto const body{world_source_prefab_records::MakeBody(definitionOf(signedNumbers))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(body) == 2);
+	CHECK(world_source_prefab_records::Complete(body));
+	REQUIRE(body.pieces.front().record.has_value());
+	CHECK(world_source_record::Word(body.pieces.front().record->values[3].items.front()) == "-(p6)");
+	CHECK(tokensOf(world_source_prefab_records::TemplateBytes(body), {"a", "1.5", "4", "", "", "-2", "3"})
+	      == tokensOf(signedNumbers, {"a", "1.5", "4", "", "", "-2", "3"}));
+	// the parameter in the comment isn't one of the words: the comment goes ahead of the statement on its line
+	std::string const commented{"event (p1)+ multiple 0 none /* (p1)_wz1 */ (p1)_0 (p1)_v endevent\nevent (p1)_0 switch 0 (p1) 0 endevent\n"};
+	auto const other{world_source_prefab_records::MakeBody(definitionOf(commented))};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(recordsOf(other) == 2);
+	REQUIRE(other.pieces.front().record.has_value());
+	CHECK(other.pieces.front().record->lead == "/* (p1)_wz1 */ ");
+	CHECK(tokensOf(world_source_prefab_records::TemplateBytes(other), {"z1"}) == tokensOf(commented, {"z1"}));
 }
 
 TEST_CASE("an instance made of the records reads as the template expanded by the parser") {
@@ -156,4 +189,54 @@ TEST_CASE("an include of a template read from its definition reads the instance 
 	CHECK(tokensOf(*text, {"cell_e", "t", "b", "1"}) == tokensOf(cellTemplate, {"cell_e", "t", "b", "1"}));
 	world_source_prefab_records::ForgetRead();
 	CHECK_FALSE(world_source_prefab_records::InstanceText("tpl/cell.inc", {"a"}).has_value());
+}
+
+TEST_CASE("a definition whose statements are all records is stored as them, without the text of its template, and read back") {
+	world_source_checks::Register();
+	std::string const cells{"// a cell and its log\n"
+	                        "node -1 0 (p1) memcell (p4) 0 0 (p2) 1 2 none endmemcell\n"
+	                        "event (p1)_log logvalues 0 (p1) endevent\n"
+	                        "event (p1)_set updatevalues (p3) (p1) (p2) 1 2 endevent // the last\n"};
+	auto definition{definitionOf(cells)};
+	auto const name{world_source_prefab::Name(definition)};
+	auto const made{world_source_prefab_records::MakeBody(definition)};
+	REQUIRE(world_source_prefab_records::ToRecords(definition));
+	auto const census{world_source_prefab_records::TakeTemplateCensus()};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(census.definitions.records == 1);
+	CHECK(census.definitions.text == 0);
+	CHECK(definition.bytes.empty());
+	CHECK(world_source_prefab::Name(definition) == name);
+	auto const packed{world_source_prefab::Pack(definition)};
+	CHECK(static_cast<std::uint8_t>(packed[8]) == world_source_binary::prefab_record_version);
+	// no statement as text in the file: its keywords and end words aren't there
+	for (auto const *word : {"node", "memcell", "endmemcell", "event", "endevent", "(p1)"})
+		CHECK(packed.find(word) == std::string::npos);
+	world_source_prefab::Definition read;
+	REQUIRE(world_source_prefab::Unpack(packed, name, read).empty());
+	CHECK(world_source_prefab::Unpack(packed, name + 1, read) == "its bytes aren't those of its name");
+	REQUIRE(world_source_prefab::Unpack(packed, name, read).empty());
+	auto const body{world_source_prefab_records::BodyOf(read)};
+	CHECK(body == made);
+	// its instances and its text read as those of the template
+	for (std::vector<std::string> const &values : {std::vector<std::string>{"Cell_A", "Hello", "box", "12.50"}, std::vector<std::string>{"cell_b", "x"}}) {
+		CHECK(tokensOf(world_source_prefab_records::Instantiate(body, values), values) == tokensOf(cells, values));
+		CHECK(tokensOf(world_source_prefab_records::TextOf(read), values) == tokensOf(cells, values));
+	}
+	// a broken body is refused
+	std::vector<world_source_record::Piece> broken;
+	CHECK_FALSE(world_source_prefab_records::UnpackBody(std::string_view{read.body}.substr(0, read.body.size() - 1), broken).empty());
+}
+
+TEST_CASE("a definition with a statement which stays text keeps the text of its template, of version 6") {
+	world_source_checks::Register();
+	auto definition{definitionOf("event (p2)_show visible 0 (p2) (p1) endevent\nevent (p2)_log logvalues 0 (p2) endevent\n")};
+	auto const bytes{definition.bytes};
+	CHECK_FALSE(world_source_prefab_records::ToRecords(definition));
+	auto const census{world_source_prefab_records::TakeTemplateCensus()};
+	static_cast<void>(world_source_record::TakeCensus());
+	CHECK(census.definitions.text == 1);
+	CHECK(definition.bytes == bytes);
+	CHECK(definition.body.empty());
+	CHECK(static_cast<std::uint8_t>(world_source_prefab::Pack(definition)[8]) == world_source_binary::prefab_version);
 }

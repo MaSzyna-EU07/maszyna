@@ -298,13 +298,13 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 	static_cast<void>(world_source_prefab::TakeCensus());
 	REQUIRE(written.empty());
 	auto const regionFile{folder / world_source::region_file_name(logicRegion, true)};
-	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_version));
+	REQUIRE(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::prefab_record_version));
 
 	package_tool::Document document;
 	REQUIRE(document.Open(folder / "package.eu07") == "");
 	// edited: the definitions the records read named make them again, so the edited region keeps its instance records in the newest version
 	CHECK(document.ReadOnly() == "");
-	CHECK(document.Describe().find("form: binary (version 6)") != std::string::npos);
+	CHECK(document.Describe().find("form: binary (version 8)") != std::string::npos);
 	CHECK(std::ranges::any_of(document.Nodes(), [&document, &directive](package_tool::Node const &node) {
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	}));
@@ -312,8 +312,25 @@ TEST_CASE("a package with instance records of prefabs shows the records as their
 		return node.type == package_tool::NodeType::run && document.NodeBytes(node).ends_with(directive);
 	})};
 	REQUIRE(run != document.Nodes().end());
+	// the bytes of the typed instance record, the kind of its piece ahead
+	auto const instanceBytes{[&regionFile]() {
+		world_source::StoredRegion region;
+		REQUIRE(world_source::ReadStoredRegion(bytesOf(regionFile), region) == "");
+		std::string bytes;
+		for (auto const &stored : region.runs) {
+			for (auto const &piece : stored.pieces) {
+				if (piece.piece.instance.has_value())
+					bytes += region.fields.substr(piece.begin, piece.end - piece.begin);
+			}
+		}
+		return bytes;
+	}};
+	auto const instanceBefore{instanceBytes()};
+	REQUIRE(false == instanceBefore.empty());
+	CHECK(instanceBefore.front() == static_cast<char>(world_source_prefab::typed_instance_piece));
 	REQUIRE(document.Edit(*run, "// edited\n" + document.NodeText(*run)) == "");
 	REQUIRE(document.Save() == "");
+	CHECK(instanceBytes() == instanceBefore);
 	CHECK(bytesOf(regionFile)[8] == static_cast<char>(world_source_binary::NewestVersion(world_source_binary::region_type)));
 	CHECK(document.Count().instances == 1);
 	CHECK(world_source_prefab::Maker() == nullptr);
@@ -793,4 +810,36 @@ TEST_CASE("the census counts by the kind of the file what the records leave as t
 	CHECK(run({"census", path}) == 1);
 	CHECK(run({"census", path + "/missing"}) == 1);
 	CHECK(run({"census"}) == 2);
+}
+
+TEST_CASE("the scan finds the files of the binary form holding the text of a statement, not in a comment, and counts the files by kind") {
+	Scratch scratch{"scan"};
+	auto const write{[&scratch](std::string const &name, std::uint32_t const type, std::string_view const fields, std::uint32_t const version) {
+		fs::create_directories((scratch.path / name).parent_path());
+		std::ofstream{scratch.path / name, std::ios_base::binary} << world_source_binary::Pack(type, {fields}, version);
+	}};
+	write("files/a.inc.eu07", world_source_binary::file_type, "// node -1 0 x model 0 0 0 0 m.t3d none endmodel\n/* endevent */ notendmodel x_endtrack\n", 7);
+	write("files/maps/b.scm.eu07", world_source_binary::file_type, "", 5);
+	write("text.eu07", world_source_binary::file_type, "", 5);
+	std::ostringstream out;
+	std::ostringstream errors;
+	auto const run{[&out, &errors](std::vector<std::string> const &arguments) { return package_tool::RunCommand(arguments, "eu07-package", out, errors); }};
+	auto const folder{scratch.path.generic_u8string()};
+	std::string const path{folder.begin(), folder.end()};
+	// the end words only in comments and inside other words: none
+	CHECK(run({"scan", path}) == 0);
+	auto scan{package_tool::FindStatementText(scratch.path)};
+	CHECK(scan.found.empty());
+	CHECK(scan.kinds["ESFL v7"] == 1);
+	CHECK(scan.kinds["ESFL v5"] == 2);
+
+	write("files/maps/c.ctr.eu07", world_source_binary::file_type, "event a multiple 0 none b EndEvent\n", 5);
+	scan = package_tool::FindStatementText(scratch.path);
+	REQUIRE(scan.found.size() == 1);
+	CHECK(scan.found.front().kind == "ESFL v5");
+	CHECK(scan.found.front().word == "endevent");
+	CHECK(package_tool::BinaryTextReport(scan).ends_with("files holding the text of statements: 1\n"));
+	CHECK(run({"scan", path}) == 1);
+	CHECK(run({"scan", path + "/missing"}) == 1);
+	CHECK(run({"scan"}) == 2);
 }

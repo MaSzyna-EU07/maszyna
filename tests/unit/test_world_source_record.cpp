@@ -245,7 +245,7 @@ TEST_CASE("a region file of version 7 holds the same fields on any machine, read
 	// a build of version 6 refuses it as a newer version than it reads, as this one refuses the next
 	auto newer{region.packed};
 	newer[8] = static_cast<char>(world_source_binary::version + 1);
-	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find("newer than this build reads (7)") != std::string::npos);
+	CHECK(world_source_binary::Unpack(newer, world_source_binary::region_type, region.fields).find("newer than this build reads (8)") != std::string::npos);
 }
 
 TEST_CASE("a package asked for in the newest version is of it whole, the regions an older version left too, and reads to the same words") {
