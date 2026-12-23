@@ -89,5 +89,7 @@ struct SignalAlias
 // what the event of a template asks of the signal: its name without the name of the signal and the underscore, in lower case
 // (s10, sz1, m40, uszk). none for an event which isn't one of the signal's aspects, or whose aspect the head can't show
 std::optional<SignalAlias> ReadAlias(std::string_view Event, SignallingSystem const &System, Head const &Signal);
+// the events ReadAlias() reads for the head
+std::vector<std::string_view> AliasesOf(SignallingSystem const &System, Head const &Signal);
 
 } // namespace signalling
