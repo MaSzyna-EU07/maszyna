@@ -4,12 +4,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <optional>
-#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -189,10 +189,13 @@ TEST_CASE("an edit of the script gives what reading its text anew gives") {
 	for (auto number = 0; number < 60; ++number)
 		base += std::format("event e{0} multiple {0} none e{1} e{2} endevent\nnode -1 0 c{0} memcell 0 {0} 0 t 1 2 none endmemcell // cell {0}\nrotate 0 {0} 0\n", number, number + 1, number + 2);
 	auto script{scriptOf(base)};
-	std::mt19937 random{20261223};
 	std::array<std::string_view, 16> const pieces{" ", "\n", "x", "endevent", " endevent ", "event ", "\nevent n multiple 0 none m endevent\n", "/*", "*/", "//", "\"", "node -1 0 q ", "end", "0", ";", "rotate"};
-	// numbers of the generator itself: the distributions differ between the libraries
-	auto const upTo{[&random](std::size_t const most) { return static_cast<std::size_t>(random()) % (most + 1); }};
+	// a sequence of numbers all over the range, the same in each run
+	std::uint32_t number{20261223};
+	auto const upTo{[&number](std::size_t const most) {
+		number = number * 1664525u + 1013904223u;
+		return static_cast<std::size_t>(number >> 8u) % (most + 1);
+	}};
 	for (auto step = 0; step < 1500; ++step) {
 		auto text{script.Text()};
 		auto const begin{upTo(text.size())};
@@ -701,4 +704,28 @@ TEST_CASE("the object chosen stays chosen between its form and the script") {
 		typed.Frames();
 		CHECK(window.Records().Selected() == record);
 	}
+}
+
+TEST_CASE("the question about errors stays open when a proposal was taken just before the save") {
+	ScriptScratch const folder{"question"};
+	auto const path{folder.path / "events.ctr"};
+	writeBytes(path, "event a multipel 0 none b endevent\nevent b nosuch 0 none a endevent\n");
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path);
+	REQUIRE(window.HasDocument());
+	typed.Frames();
+	auto &script{window.TextScript()};
+	CHECK(script.CheckAll() == 2);
+	script.Fix(0);
+	auto &io{ImGui::GetIO()};
+	io.AddKeyEvent(ImGuiMod_Ctrl, true);
+	io.AddKeyEvent(ImGuiKey_S, true);
+	typed.Frames(1);
+	io.AddKeyEvent(ImGuiKey_S, false);
+	io.AddKeyEvent(ImGuiMod_Ctrl, false);
+	typed.Frames(12);
+	auto const *const question{ImGui::FindWindowByName("The script has errors###errors")};
+	REQUIRE(question != nullptr);
+	CHECK(question->Active);
 }

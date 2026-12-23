@@ -44,6 +44,8 @@ public:
 	// the statement at the place of the text of the fragments brought into view, and the one the cursor is at
 	void GoToWritten(ShownScript::WrittenPlace const &place);
 	std::size_t Cursor() const { return m_cursor; }
+	// whether the cursor is where it was sent: on its way it takes the focus, which closes a question opened just then
+	bool Settled() const { return false == m_goTo.has_value(); }
 	std::optional<ShownScript::WrittenPlace> AtCursor() const { return m_shown.WrittenAt(m_script, m_cursor); }
 	// what is folded at the first mark which isn't a heading opened, for a test
 	bool OpenFirstFold();
@@ -115,6 +117,7 @@ private:
 	std::size_t m_cursor{0};
 	// the place to go to: it is selected once the input is active, and brought into view
 	std::optional<std::pair<std::size_t, std::size_t>> m_goTo;
+	bool m_focusAsked{false};
 	bool m_scroll{false};
 	// the place to have at the top
 	std::optional<std::size_t> m_top;

@@ -92,7 +92,7 @@ bool endsSome(std::string_view const word) {
 
 // a word the loader begins a statement with
 bool beginsStatement(std::string_view const word) {
-	return world_source_record::LoaderReads(word) || false == world_source_prefab::StatementEnd(word).empty();
+	return world_source_record::LoaderReads(word);
 }
 
 bool standsAlone(std::string_view const word) {

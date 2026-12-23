@@ -373,6 +373,9 @@ void Window::showInScript(std::size_t const record) {
 }
 
 std::string Window::takeScript() {
+	// a change of this very frame, which drawing the script would see
+	if (m_scriptView.TakeChanged())
+		m_scriptChanged = std::chrono::steady_clock::now();
 	if (false == m_scriptChanged.has_value())
 		return {};
 	m_scriptChanged.reset();
@@ -423,7 +426,7 @@ void Window::drawScript(Area const &area) {
 
 void Window::drawErrorsQuestion() {
 	auto const title{std::format("{}###errors", Text("The script has errors"))};
-	if (std::exchange(m_askErrors, false))
+	if (m_scriptView.Settled() && std::exchange(m_askErrors, false))
 		ImGui::OpenPopup(title.c_str());
 	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		return;

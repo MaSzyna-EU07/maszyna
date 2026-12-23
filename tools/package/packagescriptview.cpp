@@ -127,10 +127,11 @@ public:
 		auto const to{std::max(At(end).x, from.x + Scaled(6.f))};
 		auto const step{Scaled(2.f)};
 		auto const bottom{from.y + m_height - Scaled(1.f)};
-		auto up{false};
-		for (auto x{from.x}; x < std::min(to, m_clip.z); x += step) {
+		auto const steps{static_cast<int>(std::ceil((std::min(to, m_clip.z) - from.x) / step))};
+		for (auto each = 0; each < steps; ++each) {
+			auto const x{from.x + step * static_cast<float>(each)};
+			auto const up{each % 2 != 0};
 			m_list.AddLine({x, up ? bottom - step : bottom}, {x + step, up ? bottom : bottom - step}, ImGui::GetColorU32(colour), Scaled(1.2f));
-			up = false == up;
 		}
 	}
 
@@ -181,6 +182,14 @@ std::string parameterNames(std::string_view const line, std::vector<std::string>
 		shown += std::format("{}p{}: {}", shown.empty() ? "" : "   ", number, names[number - 1]);
 	}
 	return seen.size() > 1 && false == line.starts_with("//") ? shown : std::string{};
+}
+
+// where the text holds what is searched for, from the place on, the letters small or not; npos for nowhere
+std::size_t findIn(std::string_view const text, std::string_view const wanted, std::size_t const from) {
+	auto const lower{[](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; }};
+	auto const rest{text.substr(std::min(from, text.size()))};
+	auto const found{std::ranges::search(rest, wanted, {}, lower, lower)};
+	return wanted.empty() || found.empty() ? std::string_view::npos : from + static_cast<std::size_t>(found.begin() - rest.begin());
 }
 
 // what each line of a statement laid out is, at the end of the line
@@ -287,6 +296,7 @@ std::size_t ScriptView::CheckAll() {
 }
 
 void ScriptView::GoTo(std::size_t const begin, std::size_t const end) {
+	m_focusAsked = false;
 	m_goTo = {begin, end};
 	m_scroll = true;
 }
@@ -332,26 +342,25 @@ void ScriptView::take(std::vector<ScriptFix> const &fixes) {
 }
 
 std::vector<ScriptView::Found> ScriptView::findAll(std::size_t const begin, std::size_t const end) const {
-	auto const lower{[](char const letter) { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter - 'A' + 'a') : letter; }};
-	auto const same{[lower](char const one, char const other) { return lower(one) == lower(other); }};
 	std::vector<Found> found;
-	auto const search{[this, &found, &same](std::string_view const text, std::size_t const from) {
-		for (auto at{std::search(text.begin(), text.end(), m_query.begin(), m_query.end(), same)}; at != text.end(); at = std::search(at + 1, text.end(), m_query.begin(), m_query.end(), same))
-			found.emplace_back(from + static_cast<std::size_t>(at - text.begin()), false);
-	}};
 	std::string_view const all{m_script.Text()};
+	// the places of what is searched for between two of the text
+	auto const search{[this, &found, all](std::size_t const from, std::size_t const to) {
+		auto const text{all.substr(0, to)};
+		for (auto place{findIn(text, m_query, from)}; place != std::string_view::npos; place = findIn(text, m_query, place + 1))
+			found.emplace_back(place, false);
+	}};
 	auto from{begin};
 	for (auto place{m_shown.Empty() ? std::string_view::npos : all.find("/*\x01", begin)}; place < end; place = all.find("/*\x01", std::max(from, place + 1))) {
 		auto const mark{m_shown.MarkAt(all, place)};
 		if (false == mark.has_value())
 			continue;
-		search(all.substr(from, place - from), from);
+		search(from, place);
 		from = place + mark->second;
-		std::string_view const inside{mark->first->text};
-		if (false == mark->first->heading && std::search(inside.begin(), inside.end(), m_query.begin(), m_query.end(), same) != inside.end())
+		if (false == mark->first->heading && findIn(mark->first->text, m_query, 0) != std::string_view::npos)
 			found.emplace_back(place, true);
 	}
-	search(all.substr(from, end - std::min(from, end)), from);
+	search(from, end);
 	return found;
 }
 
@@ -641,10 +650,14 @@ void ScriptView::drawText(bool const readOnly) {
 	auto *const state{ImGui::GetInputTextState(id)};
 	if (std::exchange(m_reload, false) && state != nullptr && ImGui::GetActiveID() == id)
 		state->ReloadUserBufAndKeepSelection();
-	if (m_goTo.has_value() && ImGui::GetActiveID() != id) {
-		// SetKeyboardFocusHere() counts as the key Tab, which an input taking tabs into its text doesn't answer
-		ImGui::ActivateItemByID(id);
-		ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+	// not over a question: the focus taken would close it
+	if (m_goTo.has_value() && ImGui::GetActiveID() != id && false == ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) {
+		// SetKeyboardFocusHere() counts as the key Tab, which an input taking tabs into its text doesn't answer. it takes effect in the
+		// next frame: asked for again in that one, it would take the focus from a question opened meanwhile
+		if (m_focusAsked = false == m_focusAsked; m_focusAsked) {
+			ImGui::ActivateItemByID(id);
+			ImGui::GetCurrentContext()->NavNextActivateFlags = ImGuiActivateFlags_PreferInput;
+		}
 	}
 	// Escape would take the text back to what it was when the typing began
 	ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##keep"), ImGuiInputFlags_LockThisFrame);
@@ -713,7 +726,7 @@ void ScriptView::drawOver(ImGuiWindow &text, float const scrolled, bool const ac
 	auto clip{text.InnerClipRect};
 	clip.Min.y += style.FramePadding.y * .5f;
 	ImVec2 const origin{text.DC.CursorStartPos.x + style.FramePadding.x - scrolled, text.DC.CursorStartPos.y + style.FramePadding.y};
-	auto const lineAt{[this, &origin, height](float const y) { return static_cast<std::size_t>(std::clamp((y - origin.y) / height, 0.f, static_cast<float>(m_script.Lines() - 1))); }};
+	auto const lineAt{[top = origin.y, height, last = static_cast<float>(m_script.Lines() - 1)](float const y) { return static_cast<std::size_t>(std::clamp((y - top) / height, 0.f, last)); }};
 	auto const first{m_script.LineStart(lineAt(clip.Min.y))};
 	auto const lastLine{lineAt(clip.Max.y)};
 	auto const last{lastLine + 1 < m_script.Lines() ? m_script.LineStart(lastLine + 1) : m_script.Text().size()};
