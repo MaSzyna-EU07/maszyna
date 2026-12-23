@@ -139,7 +139,7 @@ void ui::scenerywizard_panel::pick(glm::dvec2 const &Point)
 	m_status.clear();
 	m_map.pick(Point);
 	auto const degrees{editor_geo::to_degrees(Point)};
-	std::snprintf(m_place, sizeof(m_place), "%.6f, %.6f", degrees.x, degrees.y);
+	*std::format_to_n(m_place, sizeof(m_place) - 1, "{:.6f}, {:.6f}", degrees.x, degrees.y).out = '\0';
 	// picked on the map of the whole country: the map goes to the place, to see the range around it and to put the centre exactly
 	if (first)
 		show_range();
@@ -494,8 +494,7 @@ bool ui::scenerywizard_panel::create_scenery()
 	auto const now{std::time(nullptr)};
 	std::tm const local{local_tm(now)};
 	auto const date{std::format("{:04}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)};
-	char reference[96];
-	std::snprintf(reference, sizeof(reference), "//$g PUWG1992 %.3f %.3f", m_map.point().x / 1000.0, m_map.point().y / 1000.0);
+	auto reference{std::format("//$g PUWG1992 {:.3f} {:.3f}", m_map.point().x / 1000.0, m_map.point().y / 1000.0)};
 	auto const area{range()};
 	if (m_realistic)
 	{
@@ -507,7 +506,7 @@ bool ui::scenerywizard_panel::create_scenery()
 			output << "//$z " << line << "\r\n";
 	}
 	else
-		std::snprintf(reference, sizeof(reference), "fictional");
+		reference = "fictional";
 	if (m_title[0] != '\0')
 		output << "// " << m_title << "\r\n";
 	output << "// created in the editor " << date << "\r\n\r\n";
@@ -516,7 +515,7 @@ bool ui::scenerywizard_panel::create_scenery()
 	output << "FirstInit\r\n";
 	output.close();
 	if (m_realistic)
-		WriteLog(format("Scenery wizard: created %s at %s, the range of the photos %zu points, %.1f km2", file.c_str(), reference, area.size(), geometry::polygon_area(area) / 1.0e6));
+		WriteLog(format("Scenery wizard: created %s at %s, the range of the photos %zu points, %.1f km2", file.c_str(), reference.c_str(), area.size(), geometry::polygon_area(area) / 1.0e6));
 	else
 		WriteLog("Scenery wizard: created " + file + ", fictional");
 

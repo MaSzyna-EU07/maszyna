@@ -702,8 +702,8 @@ openal_renderer::update( double const Deltatime ) {
     // padding as garbage, corrupting the listener basis (left/right swapped).
     auto const at { glm::vec3{ 0, 0,-1 } * rotationmatrix };
     auto const up { glm::vec3{ 0, 1, 0 } * rotationmatrix };
-    ALfloat const orientation[ 6 ] = { at.x, at.y, at.z, up.x, up.y, up.z };
-    ::alListenerfv( AL_ORIENTATION, orientation );
+    std::array<ALfloat, 6> const orientation { at.x, at.y, at.z, up.x, up.y, up.z };
+    ::alListenerfv( AL_ORIENTATION, orientation.data() );
     // velocity
     if( Deltatime > 0 ) {
         auto cameramove { cameraposition - cached_camerapos };
