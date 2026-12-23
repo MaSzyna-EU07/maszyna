@@ -221,7 +221,7 @@ void addFsrFeatures(feature_chain const &Queried, feature_chain &Enabled)
 
 } // namespace
 
-bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason)
+bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const &Wanted, bool const Verbose, std::string &Reason, VkPhysicalDevice Required)
 {
 	m_physical = VK_NULL_HANDLE;
 
@@ -236,6 +236,11 @@ bool device::select(VkInstance Instance, VkSurfaceKHR Surface, std::string const
 	{
 		Reason = "the vulkan devices can't be listed";
 		return false;
+	}
+	if (Required != VK_NULL_HANDLE)
+	{
+		std::erase_if(devices, [Required](VkPhysicalDevice const Device) { return Device != Required; });
+		count = static_cast<std::uint32_t>(devices.size());
 	}
 
 	auto const wantedindex{index_of(Wanted)};

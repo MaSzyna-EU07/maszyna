@@ -85,13 +85,7 @@ TController::control_tractive_and_braking_force() {
         return;
     }
 
-    // ensure train brake isn't locked
-    if( BrakeCtrlPosition == gbh_NP ) {
-        cue_action( driver_hint::trainbrakerelease );
-    }
-    control_releaser();
-    control_main_pipe();
-
+    control_brake_pipe();
     control_tractive_force();
     control_braking_force();
 
@@ -625,6 +619,18 @@ void TController::control_braking_force() {
     }
 
     releaseBrakesAfterStop();
+}
+
+// what the train brake needs before it can brake: the handle out of the neutral position, the releaser let go and the high
+// pressure filling of the pipe ended. none of it needs the engine
+void TController::control_brake_pipe() {
+
+    // ensure train brake isn't locked
+    if( BrakeCtrlPosition == gbh_NP ) {
+        cue_action( driver_hint::trainbrakerelease );
+    }
+    control_releaser();
+    control_main_pipe();
 }
 
 void TController::apply_independent_brake_only() {

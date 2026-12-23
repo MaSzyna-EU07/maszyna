@@ -309,7 +309,7 @@ std::string_view nodeEnd(std::string_view type)
 	    {"spawn", "endspawn"}, {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"},
 	    {"tractionpowersource", "end"}, {"model", "endmodel"}, {"triangles", "endtri"}, {"triangle_strip", "endtri"},
 	    {"triangle_fan", "endtri"}, {"lines", "endline"}, {"line_strip", "endline"}, {"line_loop", "endline"},
-	    {"memcell", "endmemcell"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"},
+	    {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"}, {"sound", "endsound"}, {"powerline", "endpowerline"},
 	    {"powerpole", "endpowerpole"}};
 	auto const found{ends.find(type)};
 	return found == ends.end() ? std::string_view{} : std::string_view{found->second};

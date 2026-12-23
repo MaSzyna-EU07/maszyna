@@ -1993,7 +1993,8 @@ bool global_settings::ConfigParseHardware(cParser& Parser, std::string_view cons
 
     if (token == "vr.backend")
     {
-        ParseOne(Parser, vr_backend, 1);
+        // of the time there was openvr: there's only openxr to choose now
+        Parser.getTokens();
         return true;
     }
 
@@ -3394,7 +3395,6 @@ global_settings::export_as_text( std::ostream &Output ) const {
             << projection.pe.x << " " << projection.pe.y << " " << projection.pe.z << "\n";
     }
     export_as_text( Output, "vr.enabled", vr );
-    export_as_text( Output, "vr.backend", vr_backend );
     // the camera as read: the one in use moves, and is put onto the planet (world.planet) as it's read. the reader takes the three
     // coordinates after the switch, off as well
     Output

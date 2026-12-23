@@ -180,10 +180,10 @@ void lay_all_sleepers()
 			parts += instances.size();
 	}
 	auto slowest{0.0};
-	for (auto const &sectiontime : sectiontimes)
-		slowest = std::max(slowest, sectiontime.second);
+	for (auto const &[section, sectiontime] : sectiontimes)
+		slowest = std::max(slowest, sectiontime);
 	WriteLog(format("SELFTEST rebuildall sleepers3d: %d tracks laid in %.1f ms, %zu parts; %zu sections, %.2f ms per section, %.2f ms the slowest", laidcount, laytime, parts, sectiontimes.size(),
-	    (sectiontimes.empty() ? 0.0 : laytime / sectiontimes.size()), slowest));
+	    (sectiontimes.empty() ? 0.0 : laytime / static_cast<double>(sectiontimes.size())), slowest));
 }
 
 // the layers of the scenery listed in the log
@@ -251,9 +251,9 @@ void grow_box_by_model(TModel3d &model, glm::dmat4 const &transform, glm::dvec3 
 } // namespace
 
 // the conversion of the catenary, the camera and the path selected by a point
-editor_mode::selftest_result editor_mode::selftest_scene_camera(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_camera(std::string_view const command, std::istringstream &words)
 {
-	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(command, words))
+	if (command.starts_with("catreview") && catenary_tool().catenary_conversion_selftest(std::string{command}, words))
 		return selftest_result::handled;
 	if (command == "catconvert")
 	{
@@ -311,7 +311,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_camera(std::string cons
 }
 
 // the ends of a track, a track split and one selected by its name
-editor_mode::selftest_result editor_mode::selftest_scene_tracks(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_tracks(std::string_view const command, std::istringstream &words)
 {
 	if (command == "trackends")
 	{
@@ -371,7 +371,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_tracks(std::string cons
 }
 
 // the times of the frames and of the geometry made anew, the frames of a sweep, the weather
-editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string_view const command, std::istringstream &words)
 {
 	if (command == "perf")
 	{
@@ -383,7 +383,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string con
 		auto const now{std::chrono::steady_clock::now()};
 		auto const frames{editor_selftest::frames() - lastframe};
 		auto const elapsed{std::chrono::duration<double, std::milli>(now - last).count()};
-		WriteLog(format("SELFTEST perf %s: %zu frames, %.3f ms per frame, the longest %.1f ms, %zu over 33 ms | %s | %s", label.c_str(), frames, frames > 0 ? elapsed / frames : 0.0, editor_selftest::frame_longest(), editor_selftest::frames_slow(), editor_selftest::one_line(GfxRenderer->info_times()).c_str(), editor_selftest::one_line(GfxRenderer->info_stats()).c_str()));
+		WriteLog(format("SELFTEST perf %s: %zu frames, %.3f ms per frame, the longest %.1f ms, %zu over 33 ms | %s | %s", label.c_str(), frames, frames > 0 ? elapsed / static_cast<double>(frames) : 0.0, editor_selftest::frame_longest(), editor_selftest::frames_slow(), editor_selftest::one_line(GfxRenderer->info_times()).c_str(), editor_selftest::one_line(GfxRenderer->info_stats()).c_str()));
 		WriteLog("SELFTEST perf " + label + " " + m_streamer.stats());
 		last = now;
 		lastframe = editor_selftest::frames();
@@ -428,7 +428,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_measure(std::string con
 }
 
 // the projection to the screen, the wizard of a new scenery, the vehicles
-editor_mode::selftest_result editor_mode::selftest_scene_view(std::string const &command, std::istringstream & /*words*/)
+editor_mode::selftest_result editor_mode::selftest_scene_view(std::string_view const command, std::istringstream & /*words*/)
 {
 	if (command == "projtest")
 	{
@@ -457,7 +457,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string const 
 			auto const front{vehicle->VectorFront()};
 			auto const coupler = [vehicle](int const End) {
 				auto const &endCoupler{vehicle->physics->Couplers[End]};
-				return endCoupler.Connected != nullptr ? endCoupler.Connected->Name + "/" + std::to_string(endCoupler.CouplingFlag.Bits()) : std::string{"-"};
+				return endCoupler.Connected != nullptr ? std::format("{}/{}", endCoupler.Connected->Name, endCoupler.CouplingFlag.Bits()) : std::string{"-"};
 			};
 			WriteLog(format("SELFTEST vehicle %s head %.2f %.2f front %.2f %.2f dir %d coupler0 %s coupler1 %s", vehicle->name().c_str(), head.x, head.z, front.x, front.z, vehicle->iDirection, coupler(0).c_str(), coupler(1).c_str()));
 		}
@@ -467,7 +467,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_view(std::string const 
 }
 
 // the mouse, the screenshots and the saving
-editor_mode::selftest_result editor_mode::selftest_scene_input(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_input(std::string_view const command, std::istringstream &words)
 {
 	auto &test{m_selftest};
 	if (command == "mouseat")
@@ -510,7 +510,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string const
 		test.lines.insert(test.lines.begin() + static_cast<std::ptrdiff_t>(test.next), expanded.begin(), expanded.end());
 		return selftest_result::handled;
 	}
-	if (test.input.dispatch(command, words))
+	if (test.input.dispatch(std::string{command}, words))
 		return selftest_result::handled;
 	if (command == "screenshot")
 	{
@@ -541,7 +541,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_input(std::string const
 }
 
 // the layers of the scenery
-editor_mode::selftest_result editor_mode::selftest_scene_layers(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_layers(std::string_view const command, std::istringstream &words)
 {
 	if (command == "layermerge")
 	{
@@ -583,7 +583,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_layers(std::string cons
 }
 
 // the view from the top and the colours of the editor
-editor_mode::selftest_result editor_mode::selftest_scene_look(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_look(std::string_view const command, std::istringstream &words)
 {
 	if (command == "ortho")
 	{
@@ -596,7 +596,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_look(std::string const 
 		if (extent > 0.0f)
 			Global.EditorOrthoExtent = std::clamp(extent, 5.0f, 50000.0f);
 		if (false == ballast.empty())
-			Global.EditorOrthoTracks = ballast == "rails" ? 2 : ballast == "noballast" ? 1 : 0;
+		{
+			if (ballast == "rails")
+				Global.EditorOrthoTracks = 2;
+			else
+				Global.EditorOrthoTracks = ballast == "noballast" ? 1 : 0;
+		}
 		WriteLog(format("SELFTEST ortho extent %.0f tracks %d", Global.EditorOrthoExtent, Global.EditorOrthoTracks));
 		return selftest_result::handled;
 	}
@@ -614,7 +619,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_look(std::string const 
 
 // the menus and the commands of the table clicked as the user would: the mouse onto the title of a menu or onto an entry, and
 // the left button; hover only moves the mouse there and leaves the tooltip shown
-editor_mode::selftest_result editor_mode::selftest_scene_menus(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_menus(std::string_view const command, std::istringstream &words)
 {
 	auto &test{m_selftest};
 	if (command == "menuopen" || command == "menuitem")
@@ -638,12 +643,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_menus(std::string const
 		}
 		if (place.frame < ImGui::GetFrameCount() - 3)
 		{
-			WriteLog(format("SELFTEST %s %s: not shown", command.c_str(), label.c_str()));
+			WriteLog(format("SELFTEST %s %s: not shown", std::string{command}.c_str(), label.c_str()));
 			return selftest_result::handled;
 		}
 		auto const x{(place.min.x + place.max.x) * 0.5f};
 		auto const y{(place.min.y + place.max.y) * 0.5f};
-		WriteLog(format("SELFTEST %s %s: at %.0f %.0f", command.c_str(), label.c_str(), x, y));
+		WriteLog(format("SELFTEST %s %s: at %.0f %.0f", std::string{command}.c_str(), label.c_str(), x, y));
 		std::vector<std::string> clicks{format("mouse %.1f %.1f", x, y), "wait 2"};
 		if (mode != "hover")
 		{
@@ -659,7 +664,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_menus(std::string const
 }
 
 // the state of a command and the docks
-editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	if (command == "commandstate")
@@ -670,8 +675,11 @@ editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string co
 			return handled;
 		auto const id{static_cast<editor_commands::command>(index)};
 		auto const toggles{editor_commands::toggles(id)};
+		char const *shown{"-"};
+		if (toggles)
+			shown = command_on(id) ? "1" : "0";
 		WriteLog(format("SELFTEST commandstate %d %s [%s] scopes %d: enabled %d, on %s", index, editor_commands::of(id).label, editor_commands::key_text(id), static_cast<int>(command_scopes()), command_enabled(id) ? 1 : 0,
-		                toggles ? (command_on(id) ? "1" : "0") : "-"));
+		                shown));
 		return handled;
 	}
 	if (command == "docks")
@@ -683,7 +691,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_commands(std::string co
 }
 
 // the state of the map, the work area of the models and a model placed
-editor_mode::selftest_result editor_mode::selftest_scene_map(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_map(std::string_view const command, std::istringstream &words)
 {
 	if (command == "mapstate")
 	{
@@ -706,12 +714,12 @@ editor_mode::selftest_result editor_mode::selftest_scene_map(std::string const &
 		// lights, parts or elements
 		std::string name;
 		words >> name;
-		using model_tool = eu07m_model_panel::tool;
-		auto tool{model_tool::lights};
+		using enum eu07m_model_panel::tool;
+		auto tool{lights};
 		if (name == "parts")
-			tool = model_tool::parts;
+			tool = parts;
 		else if (name == "elements")
-			tool = model_tool::elements;
+			tool = elements;
 		ui()->model_panel().choose_tool(tool);
 		WriteLog("SELFTEST modeltool " + name);
 		return selftest_result::handled;
@@ -731,7 +739,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_map(std::string const &
 }
 
 // the panel of the models: the vehicle shown, the saving, the lights
-editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::string_view const command, std::istringstream &words)
 {
 	if (command == "modelvehicle")
 	{
@@ -754,7 +762,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 		float brightness{1.f};
 		words >> brightness;
 		auto const set{ui()->model_panel().set_brightness(brightness)};
-		WriteLog("SELFTEST modelbrightness " + std::to_string(brightness) + (set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
+		WriteLog(std::format("SELFTEST modelbrightness {:f}{}", brightness, set ? ": " + ui()->model_panel().LightsPickedForTest() : ": no light picked"));
 		return selftest_result::handled;
 	}
 	if (command == "modelimport")
@@ -780,7 +788,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 		int lit{0};
 		words >> name >> lit;
 		auto const done{ui()->model_panel().LampTestForTest(name, lit != 0)};
-		WriteLog("SELFTEST modellamptest " + name + " " + std::to_string(lit) + (done ? "" : ": no such part"));
+		WriteLog(std::format("SELFTEST modellamptest {} {}{}", name, lit, done ? "" : ": no such part"));
 		return selftest_result::handled;
 	}
 	if (command == "modelclick")
@@ -795,7 +803,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_lights(std::strin
 }
 
 // the cabs of the vehicle driven
-editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string_view const command, std::istringstream &words)
 {
 	if (command == "modelcab")
 	{
@@ -803,7 +811,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string c
 		int index{1};
 		words >> index;
 		auto const taken{(simulation::Train != nullptr) && takeCab(*simulation::Train->Dynamic(), index) && (simulation::Train->Dynamic()->mdKabina != nullptr)};
-		WriteLog("SELFTEST modelcab " + std::to_string(index) + (taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
+		WriteLog(std::format("SELFTEST modelcab {}{}", index, taken ? ": " + simulation::Train->Dynamic()->mdKabina->NameGet() : ": not taken"));
 		return selftest_result::handled;
 	}
 	if (command == "modelcablight")
@@ -819,14 +827,17 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_cab(std::string c
 		{
 			train->ToggleCabLight(light);
 		}
-		WriteLog("SELFTEST modelcablight " + std::to_string(on) + " " + std::to_string(which) + (train != nullptr ? (train->CabLightOn(light) ? ": on" : ": off") : ": no train"));
+		char const *lightstate{": no train"};
+		if (train != nullptr)
+			lightstate = train->CabLightOn(light) ? ": on" : ": off";
+		WriteLog(std::format("SELFTEST modelcablight {} {}{}", on, which, lightstate));
 		return selftest_result::handled;
 	}
 	return selftest_result::unhandled;
 }
 
 // the part picked in the panel of the models: its history, moved and posed
-editor_mode::selftest_result editor_mode::selftest_scene_model_pose(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_model_pose(std::string_view const command, std::istringstream &words)
 {
 	if (command == "modelundo" || command == "modelredo" || command == "modelremove")
 	{
@@ -838,7 +849,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_pose(std::string 
 			done = panel.redo();
 		else
 			done = panel.remove_selected();
-		WriteLog("SELFTEST " + command + (done ? "" : ": nothing done"));
+		WriteLog("SELFTEST " + std::string{command} + (done ? "" : ": nothing done"));
 		return selftest_result::handled;
 	}
 	if (command == "modelmove")
@@ -872,7 +883,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_pose(std::string 
 }
 
 // the time, the wind and the fog, the lamps of the scenery model shown
-editor_mode::selftest_result editor_mode::selftest_scene_weather(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_weather(std::string_view const command, std::istringstream &words)
 {
 	if (command == "daytime")
 	{
@@ -935,14 +946,14 @@ editor_mode::selftest_result editor_mode::selftest_scene_weather(std::string con
 }
 
 // the parts of the model shown: made, hung on another, written out, their look
-editor_mode::selftest_result editor_mode::selftest_scene_model_parts(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_model_parts(std::string_view const command, std::istringstream &words)
 {
 	if ((command == "modelempty") || (command == "modelcopy"))
 	{
 		// an empty point added under the part picked in the window of the model, or the part copied
 		auto &panel{ui()->model_panel()};
 		auto const made{command == "modelempty" ? panel.EmptyForTest() : panel.CopyForTest()};
-		WriteLog("SELFTEST " + command + ": " + made.value_or("not made: " + panel.MessageForTest()) + " | " + panel.TreeForTest());
+		WriteLog("SELFTEST " + std::string{command} + ": " + made.value_or("not made: " + panel.MessageForTest()) + " | " + panel.TreeForTest());
 		return selftest_result::handled;
 	}
 	if ((command == "modelparent") || (command == "modelpivotto"))
@@ -952,7 +963,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_parts(std::string
 		words >> name;
 		auto &panel{ui()->model_panel()};
 		auto const done{command == "modelparent" ? panel.ParentForTest(name) : panel.PivotToForTest(name)};
-		WriteLog("SELFTEST " + command + " " + name + (done ? ": " : ": not done: ") + panel.MessageForTest() + " | " + panel.TreeForTest());
+		WriteLog("SELFTEST " + std::string{command} + " " + name + (done ? ": " : ": not done: ") + panel.MessageForTest() + " | " + panel.TreeForTest());
 		return selftest_result::handled;
 	}
 	if (command == "modeltext")
@@ -998,7 +1009,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_model_parts(std::string
 }
 
 // the nodes selected, moved and turned
-editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string_view const command, std::istringstream &words)
 {
 	if (command == "modelnode")
 	{
@@ -1073,7 +1084,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_selection(std::string c
 }
 
 // the selection copied, grouped and deleted, an include selected by a point
-editor_mode::selftest_result editor_mode::selftest_scene_selection_keys(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_selection_keys(std::string_view const command, std::istringstream &words)
 {
 	if (command == "copy")
 	{
@@ -1138,7 +1149,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_selection_keys(std::str
 }
 
 // the include selected and the box of the model selected
-editor_mode::selftest_result editor_mode::selftest_scene_include(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_include(std::string_view const command, std::istringstream &words)
 {
 	if (command == "moveinclude" && m_instance != 0)
 	{
@@ -1208,7 +1219,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_include(std::string con
 }
 
 // the keys and the events queued
-editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string_view const command, std::istringstream &words)
 {
 	if (command == "key")
 	{
@@ -1245,7 +1256,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_keys(std::string const 
 }
 
 // the events run, the channels and the clips of the models, the memory
-editor_mode::selftest_result editor_mode::selftest_scene_events(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_events(std::string_view const command, std::istringstream &words)
 {
 	if (command == "eventrun")
 	{
@@ -1298,7 +1309,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_events(std::string cons
 }
 
 // the streaming of the models, a submodel animated, the memory cells, the windows of the sceneries, the changes not saved
-editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string_view const command, std::istringstream &words)
 {
 	if (command == "modelstream")
 	{
@@ -1351,7 +1362,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string c
 	if (command == "openscenerypopup")
 	{
 		m_openscenery_asked = true;
-		std::snprintf(m_openscenery_search, sizeof(m_openscenery_search), "%s", "zz_");
+		*std::format_to_n(m_openscenery_search.data(), m_openscenery_search.size() - 1, "zz_").out = '\0';
 		return selftest_result::handled;
 	}
 	// unsaved: whether the scenery has changes not saved, as the question before leaving tells it
@@ -1364,7 +1375,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_streaming(std::string c
 }
 
 // the files of the scenery and their journal, the window of the repository opened
-editor_mode::selftest_result editor_mode::selftest_scene_files(std::string const &command, std::istringstream & /*words*/)
+editor_mode::selftest_result editor_mode::selftest_scene_files(std::string_view const command, std::istringstream & /*words*/)
 {
 	// sceneryfiles: what the version control of the scenery keeps of it, a path to a line
 	if (command == "sceneryfiles")
@@ -1397,7 +1408,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_files(std::string const
 }
 
 // the window of the repository
-editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string_view const command, std::istringstream &words)
 {
 	using enum editor_selftest_result;
 	// repositorywait: the window waited for until git or svn is done, then what it shows
@@ -1409,7 +1420,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string 
 		std::string tool{"none"};
 		if (state.repository.has_value())
 			tool = state.repository->Tool() == scenery_vcs::VcsTool::git ? "git" : "svn";
-		WriteLog(std::format("SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error \"{}\", status \"{}\"", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
+		WriteLog(std::format(R"(SELFTEST repository: {}, {} changes, {} not pushed, {} updated{}, error "{}", status "{}")", tool, state.changes.size(), state.unpushed.value_or(-1), state.updated.size(),
 		                     state.reloadNeeded ? " (to be opened again)" : "", state.error, state.status));
 		for (auto const &entry : state.changes)
 			WriteLog(std::format("SELFTEST repository change: {} {} {}", entry.chosen ? '+' : '-', static_cast<int>(entry.change.kind), entry.change.path));
@@ -1437,7 +1448,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_repository(std::string 
 }
 
 // the windows of the interface, the array, another scenery opened
-editor_mode::selftest_result editor_mode::selftest_scene_windows(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_windows(std::string_view const command, std::istringstream &words)
 {
 	// saveversion: File > Save version opened
 	if (command == "saveversion")
@@ -1495,7 +1506,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_windows(std::string con
 }
 
 // the history, the classic trees converted, the log
-editor_mode::selftest_result editor_mode::selftest_scene_history(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene_history(std::string_view const command, std::istringstream &words)
 {
 	if (command == "undo")
 	{
@@ -1537,7 +1548,7 @@ editor_mode::selftest_result editor_mode::selftest_scene_history(std::string con
 	return selftest_result::unhandled;
 }
 
-editor_mode::selftest_result editor_mode::selftest_scene(std::string const &command, std::istringstream &words)
+editor_mode::selftest_result editor_mode::selftest_scene(std::string_view const command, std::istringstream &words)
 {
 	for (auto const group : {&editor_mode::selftest_scene_camera, &editor_mode::selftest_scene_tracks, &editor_mode::selftest_scene_measure, &editor_mode::selftest_scene_view, &editor_mode::selftest_scene_input, &editor_mode::selftest_scene_layers, &editor_mode::selftest_scene_look, &editor_mode::selftest_scene_menus, &editor_mode::selftest_scene_commands, &editor_mode::selftest_scene_map, &editor_mode::selftest_scene_model_lights, &editor_mode::selftest_scene_model_cab, &editor_mode::selftest_scene_model_pose, &editor_mode::selftest_scene_weather, &editor_mode::selftest_scene_model_parts, &editor_mode::selftest_scene_selection, &editor_mode::selftest_scene_selection_keys, &editor_mode::selftest_scene_include, &editor_mode::selftest_scene_keys, &editor_mode::selftest_scene_events, &editor_mode::selftest_scene_streaming, &editor_mode::selftest_scene_files, &editor_mode::selftest_scene_repository, &editor_mode::selftest_scene_windows, &editor_mode::selftest_scene_history})
 		if (auto const result{(this->*group)(command, words)}; result != selftest_result::unhandled)
