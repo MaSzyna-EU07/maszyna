@@ -1087,7 +1087,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			bool good{false};
 			bool chosen{true};
 			std::string message;
-			std::size_t first{0}, count{0}; // its triangles
+			std::size_t first{0}; // of its triangles
+			std::size_t count{0};
 		};
 		bool open{false};
 		std::vector<source> files;
@@ -1096,7 +1097,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<std::string> names; // of the materials
 		std::set<std::size_t> chosen; // materials to convert
 		std::string status;
-	} m_ground_conversion;
+	};
+	ground_conversion m_ground_conversion;
 	// reads the triangles of the terrain files of the scenery for the conversion
 	void load_ground_files();
 	// the folder of the textures as a browser, in the window of the node bank while the terrain is edited: the textures and the
@@ -1126,7 +1128,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool refresh{false}; // all the images to be let go of and read again
 		int loads{0}; // textures read in the frame, a few at most so the browser doesn't stall the editor
 		int loadsframe{-1};
-	} m_textures;
+	};
+	texture_browser m_textures;
 	void render_texture_browser();
 	// texture of the image of the item of the browser, 0 while there's none
 	std::uint64_t texture_thumbnail(texture_browser::item const &Item);
@@ -1282,7 +1285,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool descending{false};
 		std::array<char, 64> filter{};
 		std::optional<heightmap::chunk_key> chosen; // outlined in the view
-	} m_chunklist;
+	};
+	terrain_chunk_list m_chunklist;
 
 	// the heightmap terrain, shared with the scenery loader so it shows in every mode
 	terrain_streamer &m_streamer{EditorTerrain};
@@ -1519,7 +1523,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::optional<editor_orthophoto::service_info> info;
 		std::string service; // the address the capabilities were read of
 		std::vector<char> ticked;
-	} m_wms_adding;
+	};
+	wms_adding m_wms_adding;
 	// the orthophoto and the WMS layers of the user's at the bottom of the layers window, with their settings
 	void render_base_layers();
 	void render_wms_adding();
@@ -1543,7 +1548,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 
 	  private:
 		editor_mode &m_mode;
-	} m_map_underlay_link{*this};
+	};
+	map_underlay m_map_underlay_link{*this};
 	std::string m_orthophoto_scenery;            // scenery whose origin is loaded
 	std::string m_orthophoto_mark;
 	std::vector<std::string> m_orthophoto_area_mark; // the lines of the download area as the scenery keeps them
@@ -1553,7 +1559,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool active{false};
 		std::vector<glm::dvec2> points;
 		int dragged{-1};
-	} m_area_drawing;
+	};
+	area_drawing m_area_drawing;
 	std::vector<glm::dvec2> m_nmt_prefetched; // the download area the terrain model was given
 	bool m_area_paused{false}; // the download of the area held by the button; out of the editor it's held anyway
 	// the terrain made around the camera within the area: the chunks there, nearest first, the next one looked at, when the next one
@@ -1574,7 +1581,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double took_most{0.0};
 		std::set<heightmap::chunk_key> empty;
 		std::optional<bool> run_only; // the selftest turned it on or off for its run, the setting left as it is
-	} m_area_terrain;
+	};
+	area_terrain m_area_terrain;
 	int m_area_square{0};      // km, the side of the square around the camera waiting for its yes in place of the area there is
 	bool m_outside_area_closed{false}; // the note of the camera outside the area closed; open again once it's back inside
 	int m_empty_hint_frame{-10};       // the frame the panel of the empty scenery was last drawn in
@@ -1774,7 +1782,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		std::vector<std::pair<glm::dvec3, glm::dvec3>> before; // ends of the first path of each moving track
 		std::map<int, std::vector<TTrack *>> on; // the kept alignments and the moving paths on them
 		std::set<int> whole; // the kept alignments all of whose paths move
-	} m_record_watch;
+	};
+	record_watch m_record_watch;
 	void records_watch_begin();
 	void records_watch_end();
 	editor_track::point_ref m_track_point;
@@ -1889,7 +1898,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		struct crossover_out
 		{
 			int shape{-1};
-			glm::dvec3 press{0.0}, release{0.0};
+			glm::dvec3 press{0.0};
+			glm::dvec3 release{0.0};
 			std::string name;
 			std::vector<std::string> names; // of the switches at the press and at the release
 		};
@@ -1910,7 +1920,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			ImVec2 press{0.0f, 0.0f};
 			float metres{1.0f}; // pixels of a metre and of a unit of the curvature, kept as the drag goes
 			float curvature{1.0f};
-		} band;
+		};
+		curvature_band band;
 		// the part of a curve whose field the mouse is over in the panel, or which is being edited there, shown in the view
 		struct curve_focus
 		{
@@ -1926,7 +1937,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			part what{part::whole};
 			int arc{0};
 			bool held{false}; // by a field being edited, the mouse over the others doesn't move it
-		} focus;
+		};
+		curve_focus focus;
 		// the points clicked when the fragment was laid, kept with its design: the curves keep to them as their transitions and cants
 		// change, while hold is on
 		std::vector<glm::dvec3> clicks;
@@ -1952,7 +1964,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			alignment::design before; // taken back by Esc
 			double rms{0.0};
 			double worst{0.0};
-		} trace;
+		};
+		trace_state trace;
 	};
 	void render_route_ui();
 	bool render_route_band();
@@ -4728,7 +4741,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		bool model_waiting{false}; // squares of the model under the route still to come
 		double model_polled{0.0};
 		// what the joined ends take their height and grade from, when it's a switch: shown on the plot
-		std::string start_inherits, end_inherits;
+		std::string start_inherits;
+		std::string end_inherits;
 		// depth of the formation under the grade line, the rail top, of the track of each sample: the formation, not the rails,
 		// lies on the ground
 		std::vector<double> beds;
@@ -4739,7 +4753,7 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 		double departure{0.0}; // largest difference between the grade line and the track
 		profile::ground_fit fit;
 		// the heightmap terrain led to the grade line by a modifier: formation under the track, slopes down or up to the ground
-		struct earthworks
+		struct earthworks_state
 		{
 			bool from_ballast{true};
 			double depth{0.7}; // m, formation below the top of the rail
@@ -4752,7 +4766,8 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 			std::vector<std::pair<int, int>> generated;
 			// the modifier of the terrain made by the last shaping
 			std::string modifier;
-		} earthworks;
+		};
+		earthworks_state earthworks;
 		double view_from{0.0};
 		double view_to{100.0};
 		double view_centre{0.0};
@@ -4796,7 +4811,10 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	{
 		scene::layer_handle layer{null_handle};
 		double length{0.0};
-		glm::dvec3 start{0.0}, end{0.0}, middle{0.0}; // of the route, world space
+		// of the route, world space
+		glm::dvec3 start{0.0};
+		glm::dvec3 end{0.0};
+		glm::dvec3 middle{0.0};
 		double origin{0.0};
 		profile::line line;
 		double departure{-1.0}; // of the track from the design when it was kept; -1 as kept by an older editor

@@ -93,7 +93,8 @@ struct gesture_word
 		key,
 		plus,
 		text
-	} what;
+	};
+	kind what;
 	std::string text;
 };
 
