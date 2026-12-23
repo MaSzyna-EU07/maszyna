@@ -566,6 +566,10 @@ stop, starting `vars.offset` m into `tdo_n1734`: `eu07_td_shunt_red_signal` alon
 `eu07_td_shunt_push_red_signal` pushing three coaches, both from 30 km/h, have to stop before the signal,
 151 m from the start (the shunting AI used to coast up to it and pass it at about 28 km/h, fixed
 by #409). They stop after 145 m and 141 m.
+`et21_td_shunt_slow_red_signal` and `sm03_td_shunt_slow_red_signal` come up to it at 10 km/h, from 51 m and
+91 m, with an independent brake worked by time (`LocBrakeHandle=Knorr`), which fills seconds late. The AI braked
+for the stop only from 11 m and ran past the signal by some 9 m; now it starts sooner by the distance run while the
+cylinder fills, and stops after 49 m and 90 m. From 20 km/h and more these locomotives still run past it.
 
 The `traxx_*` cases run a Traxx (E186, `p160dc`), whose driver's brake handle (MHZ_6P) has a time
 chamber, like the MHZ_K5P, M394, Knorr, St113, FVel6 and FVE408 handles, which no other case has: the

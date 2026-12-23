@@ -172,6 +172,7 @@ void TMemCell::UpdateValues(std::string_view const szNewText, double const fNewV
 
 basic_event::~basic_event() = default;
 void basic_event::collect_references(references &) const { /* refers to nothing */ }
+void basic_event::collect_names(std::vector<std::string> &) const { /* names nothing */ }
 void basic_event::deserialize(cParser &, scene::scratch_data &) { /* never read here */ }
 void basic_event::deserialize_targets(std::string const &) { /* never read here */ }
 void basic_event::run() { /* never run here */ }

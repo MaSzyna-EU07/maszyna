@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "stdafx.h"
 #include "model/AnimModel.h"
+#include "model/modelwords.h"
 #include <cmath>
 #include <limits>
 
@@ -313,17 +314,6 @@ bool TAnimModel::Init(std::string const &asName, std::string const &asReplacable
     return pModel != nullptr;
 }
 
-bool
-TAnimModel::is_keyword( std::string const &Token ) const {
-
-    return Token == "endmodel"
-        || Token == "lights"
-        || Token == "lightcolors"
-        || Token == "angles"
-        || Token == "scale"
-        || Token == "notransition";
-}
-
 // assigns the model and the replacable skin to the instance, and binds light and variant submodels of the model
 void TAnimModel::assign_model( std::string &name, std::string const &texture, bool const ter )
 {
@@ -396,95 +386,51 @@ glm::vec3 light_colour( std::string const &Token, glm::vec3 const &Colour, cPars
 
 } // namespace
 
-// the states of the lights, up to the keyword which follows them. returns: that keyword
-std::string TAnimModel::readLights( cParser &Parser ) {
-
-    auto token { Parser.getToken<std::string>() };
-    auto i { 0 };
-    while( false == token.empty() && false == is_keyword( token ) ) {
-        if( i < iNumLights ) {
-            // stan światła jest liczbą z ułamkiem
-            LightSet( i, data_number::read_from<float>( token, lsLights[ i ], "the state of a light", Parser, logtype::model ) );
-        }
-        token = Parser.getToken<std::string>();
-        ++i;
-    }
-    return token;
-}
-
-// the colours of the lights, up to the keyword which follows them. returns: that keyword
-std::string TAnimModel::readLightColours( cParser &Parser ) {
-
-    auto token { Parser.getToken<std::string>() };
-    auto i { 0 };
-    while( false == token.empty() && false == is_keyword( token ) ) {
-        if( i < iNumLights
-         && token != "-1" ) { // -1 leaves the default color intact
-            m_lightcolors[ i ] = light_colour( token, m_lightcolors[ i ], Parser );
-        }
-        token = Parser.getToken<std::string>();
-        ++i;
-    }
-    return token;
-}
-
-// Per-node scale: `scale <x> <y> <z>` (always three tokens, mirroring
-// the `angles` syntax). For uniform scaling, write the same value
-// three times (e.g. `scale 2 2 2`). Combines multiplicatively with
-// any active scale block from the scenariostateserializer (which is
-// applied at deserialize_model time before Load() is called, so
-// m_scale already reflects the outer block when we arrive here).
-void TAnimModel::readScale( cParser &Parser ) {
-
-    Parser.getTokens( 3 );
-    glm::vec3 factor;
-    Parser >> factor.x >> factor.y >> factor.z;
-    if( factor.x > 0.0f && factor.y > 0.0f && factor.z > 0.0f ) {
-        m_scale.x *= factor.x;
-        m_scale.y *= factor.y;
-        m_scale.z *= factor.z;
-    }
-}
-
 bool TAnimModel::Load(cParser *parser, bool ter)
 { // rozpoznanie wpisu modelu i ustawienie świateł
-	std::string name = parser->getToken<std::string>();
-	std::string texture = parser->getToken<std::string>(false);
-    replace_slashes( name );
-    replace_slashes( texture );
-    assign_model( name, texture, ter );
+    // what Load() does with each of the words of the definition, as they are read
+    struct definition_options {
+        TAnimModel &model;
+        cParser const &parser;
+        bool const terrain;
 
-    std::string token;
-    do {
-        token = parser->getToken<std::string>();
-
-        // NOTE: the keyword which ends the lights or their colours is one of those checked below it, or it's passed over
-        if( token == "lights" ) {
-            token = readLights( *parser );
+        void Model( std::string name, std::string texture ) const {
+            replace_slashes( name );
+            replace_slashes( texture );
+            model.assign_model( name, texture, terrain );
         }
-
-        if( token == "lightcolors" ) {
-            token = readLightColours( *parser );
+        void Light( int const Index, std::string const &Word ) const {
+            if( Index < model.iNumLights ) {
+                // stan światła jest liczbą z ułamkiem
+                model.LightSet( Index, data_number::read_from<float>( Word, model.lsLights[ Index ], "the state of a light", parser, logtype::model ) );
+            }
         }
-
-        if( token == "angles" ) {
-            parser->getTokens( 3 );
-            *parser
-                >> vAngle[ 0 ]
-                >> vAngle[ 1 ]
-                >> vAngle[ 2 ];
+        void LightColour( int const Index, std::string const &Word ) const {
+            if( Index < model.iNumLights
+             && Word != "-1" ) { // -1 leaves the default color intact
+                model.m_lightcolors[ Index ] = light_colour( Word, model.m_lightcolors[ Index ], parser );
+            }
         }
-
-        if( token == "scale" ) {
-            readScale( *parser );
+        glm::vec3 &Angles() const {
+            return model.vAngle;
         }
-
-        if( token == "notransition" ) {
-            m_transition = false;
+        void Scale( glm::vec3 const &Factor ) const {
+            // Per-node scale: `scale <x> <y> <z>` (always three tokens, mirroring
+            // the `angles` syntax). For uniform scaling, write the same value
+            // three times (e.g. `scale 2 2 2`). Combines multiplicatively with
+            // any active scale block from the scenariostateserializer (which is
+            // applied at deserialize_model time before Load() is called, so
+            // m_scale already reflects the outer block when we arrive here).
+            if( Factor.x > 0.0f && Factor.y > 0.0f && Factor.z > 0.0f ) {
+                model.m_scale *= Factor;
+            }
         }
-
-    } while( false == token.empty()
-          && token != "endmodel" );
+        void NoTransition() const {
+            model.m_transition = false;
+        }
+    };
+    definition_options options{ *this, *parser, ter };
+    model_words::Read( *parser, options );
 
     update_instanceable_flag();
     return true;
@@ -1093,7 +1039,7 @@ TSubModel * TAnimModel::TerrainSquare(int n)
 //---------------------------------------------------------------------------
 void TAnimModel::LightSet(int const n, float const v)
 { // ustawienie światła (n) na wartość (v)
-    if( n >= iMaxNumLights ) {
+    if( ( n < 0 ) || ( n >= iMaxNumLights ) ) {
         return; // przekroczony zakres
     }
     lsLights[ n ] = v;
@@ -1109,7 +1055,7 @@ void TAnimModel::LampParts( std::vector<TSubModel const *> &Parts ) const {
 
 std::optional<std::tuple<float, float, std::optional<glm::vec3>> > TAnimModel::LightGet(const int n)
 {
-	if (n >= iMaxNumLights)
+	if (n < 0 || n >= iMaxNumLights)
 		return std::nullopt;
 	if (!LightsOn[n] && !LightsOff[n])
 		return std::nullopt;

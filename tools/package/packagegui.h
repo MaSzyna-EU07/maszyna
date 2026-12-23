@@ -48,6 +48,8 @@ public:
 	void Search(std::string_view text);
 	// begins editing the node selected, if it can be edited
 	void BeginEdit();
+	// the text of the node being edited replaced, as typed into the editor
+	void EditText(std::string_view text);
 	// the view of the events of a package in place of the tree and the text
 	void ShowEvents(bool show);
 	EventView &Events() { return m_eventView; }
@@ -63,6 +65,8 @@ private:
 	void drawTextLines();
 	float paneHeight() const;
 	void drawEditor();
+	// the text of the editor given to the document, the status saying whether it is taken
+	void takeEdit();
 	void drawStatus() const;
 	void drawCloseQuestion();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on

@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
+#include "tools/package/packageprofileview.h"
 
 namespace package_tool {
 
@@ -275,7 +276,7 @@ void Window::Draw() {
 		}
 	}
 	else {
-		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario), or open one "
+		ImGui::TextWrapped("Drop a file of the source of the world format here (package.eu07, a region file, a stored file, the index of a scenario, a profile of the rails), or open one "
 		                   "with eu07-package <file>.");
 		ImGui::SetCursorPosY(ImGui::GetWindowHeight() - ImGui::GetFrameHeightWithSpacing());
 	}
@@ -389,20 +390,32 @@ void Window::drawTextPane() {
 		ImGui::TextColored(quietColour, "not found");
 	else
 		ImGui::Text("%zu of %zu%s", m_match + 1, m_matches.size(), m_matches.size() == matchLimit ? "+" : "");
+	if (m_document.Kind() == FileKind::railProfile && node.type == NodeType::file)
+		DrawRailProfile(m_document.ProfilePoints(), std::min(320.f, paneHeight() * .5f));
 	if (m_editing)
 		drawEditor();
 	else
 		drawTextLines();
 }
 
+void Window::EditText(std::string_view const text) {
+	if (false == m_editing)
+		return;
+	m_editBuffer = text;
+	takeEdit();
+}
+
+void Window::takeEdit() {
+	if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
+		setStatus(std::format("The edit isn't taken: {}", failure), true);
+	else
+		setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
+	refreshText();
+}
+
 void Window::drawEditor() {
-	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput)) {
-		if (auto const failure{m_document.Edit(m_document.Nodes()[m_selected], m_editBuffer)}; false == failure.empty())
-			setStatus(std::format("The edit isn't taken: {}", failure), true);
-		else
-			setStatus(m_document.Dirty() ? "Edited, not saved (Ctrl+S)." : "As saved.", false);
-		refreshText();
-	}
+	if (InputMultiline("##edit", m_editBuffer, ImVec2{-FLT_MIN, paneHeight()}, ImGuiInputTextFlags_AllowTabInput))
+		takeEdit();
 }
 
 void Window::drawTextLines() {

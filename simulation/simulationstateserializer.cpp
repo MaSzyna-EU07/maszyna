@@ -59,6 +59,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
 #include "world/worldsourcerecord.h"
+#include "world/RailProfileFile.h"
 #include "world/worldsourcechecks.h"
 #include "world/worldsourceeditor.h"
 #include "world/scenarioindex.h"
@@ -1137,29 +1138,32 @@ log_prefab_census() {
     }
 }
 
-// the census of the records the packages written hold, and of the statements which stay text, by their reasons and kinds: what is
-// still to become records (docs/world-format-eu07.md, section 13, "Records")
+// the census of the records the packages written hold (or, What, the stored files), and of the statements which stay text, by their
+// reasons and kinds: what is still to become records (docs/world-format-eu07.md, section 13, "Records")
 void
-log_record_census() {
+log_record_census( std::string_view const What = "the records" ) {
 
     auto const census { world_source_record::TakeCensus() };
     for( auto const &[ type, count ] : census.records ) {
-        WriteLog( std::format( "World source: the records: {} of the type {}", count, type ) );
+        WriteLog( std::format( "World source: {}: {} of the type {}", What, count, type ) );
     }
     for( auto const &[ reason, count ] : census.kept ) {
-        WriteLog( std::format( "World source: the records: {} statements stay text, {}", count, reason ) );
+        WriteLog( std::format( "World source: {}: {} statements stay text, {}", What, count, reason ) );
     }
     for( auto const &[ kind, count ] : census.untyped ) {
-        WriteLog( std::format( "World source: the records: {} statements of no type of records yet stay text: {}", count, kind ) );
+        WriteLog( std::format( "World source: {}: {} statements of no type of records yet stay text: {}", What, count, kind ) );
     }
     if( census.moved > 0 ) {
-        WriteLog( std::format( "World source: the records: {} comments inside their statements moved ahead of them", census.moved ) );
+        WriteLog( std::format( "World source: {}: {} comments inside their statements moved ahead of them", What, census.moved ) );
     }
     if( census.dropped > 0 ) {
-        WriteLog( std::format( "World source: the records: {} words the game reads to no effect left out of their records, written in a comment ahead of them", census.dropped ) );
+        WriteLog( std::format( "World source: {}: {} words the game reads to no effect left out of their records, written in a comment ahead of them", What, census.dropped ) );
+    }
+    if( census.replaced > 0 ) {
+        WriteLog( std::format( "World source: {}: {} words the game reads as others written in their records as it reads them, with the words in a comment ahead of them", What, census.replaced ) );
     }
     for( auto const &note : census.notes ) {
-        WriteLog( std::format( "World source: the records: {}", note ) );
+        WriteLog( std::format( "World source: {}: {}", What, note ) );
     }
 }
 
@@ -1336,6 +1340,21 @@ storedListing( std::vector<std::string> const &Sources, std::vector<world_source
     return listed;
 }
 
+// the profiles of the rails read from their texts go into their files of the binary form (world/RailProfileFile.h), so that the tracks
+// get them where the texts aren't there
+void
+writeRailProfiles() {
+
+    world_source::write_counts counts;
+    for( auto const &[ name, points ] : rail_profile::Noted() ) {
+        auto const path { rail_profile::StoredName( Global.asCurrentSceneryPath, name ) };
+        if( auto const failure { world_source::StorePacked( FileOnDiskToWrite( path ), rail_profile::Pack( points ), counts ) }; false == failure.empty() ) {
+            ErrorLog( std::format( "Bad world source: {}", failure ) );
+        }
+    }
+    WriteLog( std::format( "World source: the profiles of the rails stored: {} written, {} as they were", counts.written, counts.kept ) );
+}
+
 // the files of the sources (storedSources()) go into their stored files, so that the scenery loads with none of its files but the
 // scenario file. a file that isn't there keeps the stored file it has
 void
@@ -1483,6 +1502,8 @@ write_world_source( deserializer_state &Loading, std::string_view const Tape, st
     writeScenarioIndex( Loading, result.packages, std::move( listed ) );
     if( true == Global.world_binary_standalone ) {
         writeStoredFiles( stored );
+        writeRailProfiles();
+        log_record_census( "the records of the stored files" );
         writeStoredScenario( Loading, result.packages );
     }
 }
@@ -1656,6 +1677,8 @@ state_serializer::make_deserializer_state( std::string const &Scenariofile, bool
     auto const storedonly { stored_scenario_only( Scenariofile ) };
     auto const standalone { true == Global.world_binary_standalone || ( true == Worldsource && true == Global.world_source_read ) || true == storedonly };
     cParser::ReadStoredFiles( true == storedFilesRead( Worldsource, Scenariofile ) ? &read_stored_file : nullptr );
+    // and so a profile of the rails whose text isn't there
+    rail_profile::ReadStored( storedFilesRead( Worldsource, Scenariofile ), Global.asCurrentSceneryPath );
     if( true == Worldsource ) {
         // the scenario from its file and its maps from their packages, where they're current; no logic cache then
         auto state { std::make_shared<deserializer_state>( Scenariofile, cParser::buffer_FILE, Global.asCurrentSceneryPath, Global.bLoadTraction ) };

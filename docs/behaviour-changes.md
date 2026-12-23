@@ -114,6 +114,11 @@ existing data.
   stop is judged by (#321); the shunting AI brakes for a stop point again (#409); gradients of 2.5 per mille and more
   count as up gradients for the hold and the start (#265). Notices: stops at platforms and signals look different,
   running times can move a little.
+- **Shunting, locomotives with an independent brake worked by time brake sooner for a stop** (after #409). With
+  `LocBrakeHandle=Knorr` in the .fiz (ET21, SM03, EU04, EP01, SM40 and the like) the cylinder fills seconds after the handle
+  is moved. At 10 km/h or less the AI braked only some 11 m before a signal at stop and could run past it; it now starts
+  sooner by the distance run in 4 s, 11 m at 10 km/h. Notices: these locomotives stop before the signal in shunting.
+  Other vehicles, train running and coming up to other vehicles are as before. Needs: nothing.
 - **`pt` in the station ware makes a maintenance stop again** (#757). Since 0d0e299a2 (2020) the timetable reader
   looked for `pt` in the number of tracks, so no station was a maintenance stop. At the 132 `pt` station rows of the
   game's timetables an AI passenger train now counts the stop as done as soon as it stands there, as cargo trains
@@ -154,6 +159,10 @@ existing data.
   (`Category=unimog`) is held on rails as well. A human driver keeps all the force, rail vehicles are not affected.
   Notices: these vehicles set off more slowly in every scenery, so the traffic meets elsewhere than before, and a car or a
   person an event waits for may come a little later. Needs: nothing.
+- **The AI brakes a road vehicle whose engine has stalled** (#1117). The AI worked the brakes only with
+  the engine running, so a tractor whose engine had stalled rolled on with the brake off into the vehicle ahead. Rail
+  vehicles, human drivers and vehicles standing are left as they were. Notices: road traffic with tractors and other
+  vehicles whose engine stalls on the way. Needs: nothing.
 - **The AI notches up a diesel-electric by its ammeter where the motor groups have overcurrent relays**
   (#1061). On a diesel-electric whose main circuit has overcurrent relays of its own
   (`MotorGroups:` `Overcurrent=`: the ST43, the SM41 and the SP32 with the files of `docs/`) the AI took the next position
@@ -661,6 +670,10 @@ existing data.
   place on the planet, or `world.planet.ecef` and the body, is now a part of their key; those of the plane are untouched).
   `world.planet.ecef` places the scenery as it did.
   Needs: nothing.
+- **A lines node without `endline`, or a material of a triangles node without `endmaterial`, ends where the text
+  ends** (feat/world-source-geometry-records). Before, the loader read on past the end of the file forever and the
+  game hung while loading; the triangles node already stopped there. Notices: authors of a broken file, whose load now
+  goes on (the node takes what was read). Valid files load as before. Needs: nothing.
 
 ## Sound
 
