@@ -248,7 +248,7 @@ void editor_mode::track_gizmo_carry(track_gizmo_drag::switch_joint &Link, glm::d
 	auto const s{From.x * To.z - From.z * To.x};
 	auto const turn = [&](glm::dvec3 const &Vector) { return glm::dvec3{Vector.x * c - Vector.z * s, Vector.y, Vector.z * c + Vector.x * s}; };
 	auto const tilt = [&](glm::dvec3 const &Vector) { return (Vector.x * To.x + Vector.z * To.z) * Grade; };
-	for (auto &[member, paths] : Link.cluster)
+	for (auto const &[member, paths] : Link.cluster)
 	{
 		member->m_paths = paths;
 		for (auto &path : member->m_paths)

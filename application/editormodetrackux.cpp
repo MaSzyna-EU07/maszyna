@@ -343,7 +343,7 @@ void editor_mode::draw_track_lines() const
 	if (colouring != track_colouring::plain)
 		width = 3.0f;
 	track_pen pen{projection, ImGui::GetBackgroundDrawList(ImGui::GetMainViewport()), metres, colouring, rails, rails ? EditorSettings.top_rails() : IM_COL32(235, 235, 235, 150), width, {}};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || false == rail(*track))
 			continue;
@@ -2491,7 +2491,7 @@ void editor_mode::track_set_turn(double const Angle)
 
 void editor_mode::track_set_move(glm::dvec3 const &Offset)
 {
-	for (auto &[entryFirst, entrySecond] : m_track_set_joints)
+	for (auto const &[entryFirst, entrySecond] : m_track_set_joints)
 	{
 		editor_track::translate(*entryFirst, Offset);
 		editor_track::follow(*entryFirst, entrySecond);

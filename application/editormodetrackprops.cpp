@@ -572,7 +572,7 @@ void add_frogs(std::vector<track_property> &list)
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_frogs ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string_view const Text) {
+		property.set = [](TTrack const &Track, std::string_view const Text) {
 			auto const withFrogs{Text == "1"};
 			if (withFrogs == Track.SwitchExtension->m_frogs)
 				return false;
@@ -586,7 +586,7 @@ void add_frogs(std::vector<track_property> &list)
 		property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 		property.off = false == Global.Frogs;
 		property.get = [](TTrack const &Track) { return std::string{Track.SwitchExtension->m_movablenose ? "1" : "0"}; };
-		property.set = [](TTrack &Track, std::string_view const Text) {
+		property.set = [](TTrack const &Track, std::string_view const Text) {
 			auto const movable{Text == "1"};
 			if (movable == Track.SwitchExtension->m_movablenose)
 				return false;
@@ -603,7 +603,7 @@ void add_blade(std::vector<track_property> &list, char const *Key, char const *L
 	property.rebuild = true;
 	property.applies = [](TTrack const &Track) { return Track.eType == tt_Switch && Track.SwitchExtension != nullptr; };
 	property.get = [Member](TTrack const &Track) { return decimal(( *Track.SwitchExtension ).*Member, 3); };
-	property.set = [Member](TTrack &Track, std::string const &Text) {
+	property.set = [Member](TTrack const &Track, std::string const &Text) {
 		double value;
 		if (false == parse_number(Text, value))
 			return false;
@@ -2869,7 +2869,7 @@ void editor_mode::selftest_trackstyle(std::istringstream &Words)
 	{
 		std::string name;
 		Words >> name;
-		if (auto *track{name.empty() ? selected_track() : simulation::Paths.find(name)}; track != nullptr)
+		if (auto const *track{name.empty() ? selected_track() : simulation::Paths.find(name)}; track != nullptr)
 			copy_track_style(*track);
 		WriteLog(format("SELFTEST trackstyle copy: %zu values from %s", m_track_style.values.size(), m_track_style.from.c_str()));
 	}

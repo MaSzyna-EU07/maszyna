@@ -547,11 +547,11 @@ namespace
         glm::dvec2 const center = (Min + Max) * 0.5;
         auto const radius = static_cast<float>(glm::length(Max - Min) * 0.5);
         auto const sections = simulation::Region->sections(glm::dvec3(center.x, 0.0, center.y), radius); // copy, the result is a scratchpad
-        for (auto *section : sections)
+        for (auto const *section : sections)
         {
             for (auto const &shape : section->m_shapes)
                 gather_shape_triangles(shape, Min, Max, Out, Skiproads);
-            for (auto &cell : section->m_cells)
+            for (auto const &cell : section->m_cells)
                 gather_cell_triangles(cell, Min, Max, ModelsAsGround, ModelRadius, Out);
         }
         // the heightmap terrain answers for itself, with its full grid whatever is drawn of it
@@ -1293,7 +1293,7 @@ void editor_mode::undo_one()
     current.node_ptr = target;
     current.layer = target->layer();
     current.position = target->location();
-    if (auto *model = dynamic_cast<TAnimModel *>(target))
+    if (auto const *model = dynamic_cast<TAnimModel *>(target))
     {
         current.rotation = model->Angles();
         current.scale = model->Scale();
@@ -1441,7 +1441,7 @@ void editor_mode::redo_one()
     if (target)
     {
         hist.position = target->location();
-        if (auto *model = dynamic_cast<TAnimModel *>(target))
+        if (auto const *model = dynamic_cast<TAnimModel *>(target))
         {
             hist.rotation = model->Angles();
             hist.scale = model->Scale();
@@ -1643,7 +1643,7 @@ void editor_mode::ground_arrivals()
     if (resident > m_ortho_resident || waiting < m_ortho_waiting)
     {
         m_orthophoto.ground_arrived();
-        for (auto &layer : m_wms)
+        for (auto const &layer : m_wms)
             layer->ground_arrived();
     }
     m_ortho_resident = resident;
@@ -3205,7 +3205,7 @@ void editor_mode::render_orthophoto_height(orthophoto_edit &Edit)
             ground_tiles.clear();
             forget_ground_shapes();
             m_orthophoto.refit();
-            for (auto &layer : m_wms)
+            for (auto const &layer : m_wms)
                 layer->refit();
         }
         if (ImGui::IsItemHovered())
@@ -4995,7 +4995,7 @@ glm::dvec3 editor_mode::ground_at(glm::dvec3 Location) const
     {
         double y = -std::numeric_limits<double>::max();
         bool found = ground.height_at(Location.x, Location.z, ceiling, y);
-        for (editor_terrain *terrain : terrains)
+        for (editor_terrain const *terrain : terrains)
         {
             if (!terrain->contains(Location.x, Location.z))
                 continue;
@@ -8502,7 +8502,7 @@ void editor_mode::apply_node_gizmo(scene::basic_node &node, int const operation,
 void editor_mode::render_node_gizmo(glm::mat4 const &view, glm::mat4 const &projection, glm::dvec3 const &camerapos)
 {
     // rotation/scale are only meaningful for instanced models; other node types translate only
-    auto *model = dynamic_cast<TAnimModel *>(m_node);
+    auto const *model = dynamic_cast<TAnimModel *>(m_node);
 
     auto const relativepos = glm::vec3(m_node->location() - camerapos);
     glm::vec3 const angles = model ? model->Angles() : glm::vec3(0.0f);
@@ -9193,7 +9193,7 @@ void editor_mode::delete_selected()
         select_include(0);
         return;
     }
-    auto *model = dynamic_cast<TAnimModel *>(m_node);
+    auto const *model = dynamic_cast<TAnimModel *>(m_node);
     if (model)
     {
         // the models of the selection go together, one step of the history

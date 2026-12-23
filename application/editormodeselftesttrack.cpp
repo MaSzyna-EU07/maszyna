@@ -58,7 +58,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		words >> name >> step;
 		if (name == "-")
 			name.clear();
-		auto *sweep{name.empty() ? m_sweep.edited : simulation::Sweeps.find(name)};
+		auto const *sweep{name.empty() ? m_sweep.edited : simulation::Sweeps.find(name)};
 		if (sweep == nullptr)
 		{
 			WriteLog("SELFTEST probe: nothing laid");
@@ -895,7 +895,7 @@ editor_mode::selftest_result editor_mode::selftest_track(std::string const &comm
 		{
 			double nearest{std::numeric_limits<double>::max()};
 			double rise{0.0};
-			for (auto *track : simulation::Paths.sequence())
+			for (auto const *track : simulation::Paths.sequence())
 			{
 				if (track == nullptr || track == end.track || track->m_editorremoved)
 					continue;

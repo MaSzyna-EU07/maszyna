@@ -66,7 +66,7 @@ std::optional<std::vector<switch_end_move>> switch_end_moves(TTrack const &Track
 	return ends;
 }
 
-std::string switch_rejoin(TTrack &Track, std::vector<editor_track::joint> const &Joints, std::vector<bool> const &Handled, editor_track::edit &Edit)
+std::string switch_rejoin(TTrack const &Track, std::vector<editor_track::joint> const &Joints, std::vector<bool> const &Handled, editor_track::edit &Edit)
 {
 	std::vector<editor_track::joint> following;
 	std::string loose;
@@ -910,7 +910,7 @@ bool editor_mode::slip_room(slip_set const &Slip, slip_slide &Slide, std::string
 	std::array<double, 2> room{1e4, 1e4};
 	std::array<bool, 2> straight{true, true};
 	for (std::size_t end = 0; end < 2; ++end)
-		for (auto *track : Slide.movers)
+		for (auto const *track : Slide.movers)
 			taking.find_end(*track, end, joints[end], straight[end], room[end]);
 	// back, it shortens the track before it and lengthens the one past it; on, the other way
 	Slide.low = straight[1] ? -std::max(0.0, room[0]) : 0.0;
@@ -1294,7 +1294,7 @@ void editor_mode::collect_slide_branches(std::span<TTrack *const> members, std::
 {
 	auto &slide{m_switch.slide};
 	std::vector<TTrack const *> const skip(members.begin(), members.end());
-	for (auto *member : members)
+	for (auto const *member : members)
 	{
 		if (member->eType != tt_Switch)
 			continue;

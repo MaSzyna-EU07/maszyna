@@ -238,7 +238,7 @@ void frog_command(std::istringstream &words)
 {
 	std::string name;
 	words >> name;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 		if (switch_named(track, name))
 			frog_report(track);
 }
@@ -329,7 +329,7 @@ void beddump_command(std::istringstream &words)
 	words >> point.x >> point.z >> radius >> file;
 	std::ofstream output{file, std::ios_base::trunc};
 	auto triangles{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1 || track->m_paths.empty())
 			continue;
@@ -492,7 +492,7 @@ void geomhash_command(std::istringstream &words)
 	std::uint64_t exacttotal{1469598103934665603ULL};
 	std::size_t vertices{0};
 	int tracks{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (false == rail_track_named(track, name))
 			continue;
@@ -1308,7 +1308,7 @@ void railtime_command()
 	track_rails::forget();
 	auto const started{std::chrono::steady_clock::now()};
 	int tracks{0};
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (track == nullptr || track->m_editorremoved || (track->iCategoryFlag & 15) != 1)
 			continue;
@@ -1396,7 +1396,7 @@ void crossings_command(std::istringstream &words)
 	auto const started{std::chrono::steady_clock::now()};
 	int tracks{0};
 	crossing_tally tally;
-	for (auto *track : simulation::Paths.sequence())
+	for (auto const *track : simulation::Paths.sequence())
 	{
 		if (false == rail_track_named(track, name))
 			continue;

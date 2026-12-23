@@ -1032,7 +1032,7 @@ bool editor_mode::plan_crossover(crossover_plan &Plan) const
 	// laying straights the end goes on as a straight, unless it's let go on the track
 	double best{m_track_layout == track_layout::straight ? 1.5 : 8.0};
 	auto const sections{simulation::Region->sections(ground, 40.f)};
-	for (auto *section : sections)
+	for (auto const *section : sections)
 	{
 		for (auto const &cell : section->m_cells)
 		{
@@ -1428,7 +1428,7 @@ struct crossing_search
 	void look()
 	{
 		auto const category{Line.tracks.empty() ? 1 : Line.tracks.front()->iCategoryFlag & 15};
-		for (auto *section : simulation::Region->sections(Point, 300.f))
+		for (auto const *section : simulation::Region->sections(Point, 300.f))
 			for (auto const &cell : section->m_cells)
 				look_in(cell.m_paths, category);
 	}
@@ -1454,7 +1454,7 @@ void slip_in(std::vector<TTrack *> const &paths, glm::dvec3 const &Point, TTrack
 TTrack *slip_near(glm::dvec3 const &Point, double &closest)
 {
 	TTrack *slip{nullptr};
-	for (auto *section : simulation::Region->sections(Point, 40.f))
+	for (auto const *section : simulation::Region->sections(Point, 40.f))
 		for (auto const &cell : section->m_cells)
 			slip_in(cell.m_paths, Point, slip, closest);
 	return slip;

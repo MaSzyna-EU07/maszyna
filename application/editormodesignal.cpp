@@ -3827,7 +3827,7 @@ void editor_mode::render_signal_kind(int const Kind)
 
 void editor_mode::render_signal_templates(std::vector<std::string> const &Kinds)
 {
-	auto &tool{m_signal};
+	auto const &tool{m_signal};
 	signal_scan(false);
 	ImGui::SeparatorText(STR_C("Templates"));
 	if (tool.templates.empty())

@@ -2771,7 +2771,7 @@ TTrack const *editor_mode::skew_reference(glm::dvec3 const &From, glm::dvec3 con
 			nearest = track;
 		}
 	};
-	for (auto *section : simulation::Region->sections((From + To) * 0.5, static_cast<float>(std::min(0.5 * length + Reach, 2000.0))))
+	for (auto const *section : simulation::Region->sections((From + To) * 0.5, static_cast<float>(std::min(0.5 * length + Reach, 2000.0))))
 		for (auto const &cell : section->m_cells)
 			for (auto const *track : cell.m_directories.paths)
 				consider(track);
@@ -3007,7 +3007,7 @@ void editor_mode::render_lay_ui()
 	}
 	if (auto const &plan{tool.plan}; tool.active && plan.shape.valid && false == plan.shape.curves.empty())
 		render_lay_curves(plan);
-	if (auto *track{selected_track()}; track != nullptr)
+	if (auto const *track{selected_track()}; track != nullptr)
 	{
 		std::string reason;
 		if (editor_track::can_edit_geometry(*track, reason))
