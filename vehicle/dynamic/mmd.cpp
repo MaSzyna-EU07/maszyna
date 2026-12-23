@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include <chrono>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <random>
 #include <ranges>
 #include <iterator>
@@ -442,7 +443,7 @@ bool TDynamicObject::loadModelsWheelKeyword( cParser &parser, std::string &token
                         if (pAnimations[i].smAnimated)
                         {
                             pAnimations[i].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
-							pAnimations[i].yUpdate = std::bind( &TDynamicObject::UpdateAxle, this, std::placeholders::_1 );
+							pAnimations[i].yUpdate = std::bind_front( &TDynamicObject::UpdateAxle, this );
 							pAnimations[i].fMaxDist = Global.fDistanceFactor * physics->WheelDiameter() * 200;
 							pAnimations[i].fMaxDist *= pAnimations[i].fMaxDist;
                         }
@@ -678,7 +679,7 @@ bool TDynamicObject::loadModelsPantographUpperKeyword( cParser &parser, std::str
                             pants[ i ].smElement[ 4 ] = GetSubmodelFromName( mdModel, asAnimName );
                             if( pants[ i ].smElement[ 4 ] ) {
                                 pants[ i ].smElement[ 4 ]->WillBeAnimated();
-                                pants[ i ].yUpdate = std::bind( &TDynamicObject::UpdatePant, this, std::placeholders::_1 );
+                                pants[ i ].yUpdate = std::bind_front( &TDynamicObject::UpdatePant, this );
                                 pants[ i ].fMaxDist = 300 * 300; // nie podnosić w większej odległości
                                 pants[ i ].iNumber = i;
                             }
@@ -936,10 +937,10 @@ bool TDynamicObject::loadModelsDoorKeyword( cParser &parser, std::string &token,
                             switch( physics->Doors.step_type )
                             { // od razu zapinamy potrzebny typ animacji
                             case 1: // shift
-								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformTranslate, this, std::placeholders::_1 );
+								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformTranslate, this );
                                 break;
                             case 2: // rotate
-								pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdatePlatformRotate, this, std::placeholders::_1 );
+								pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdatePlatformRotate, this );
                                 break;
 							default:
 								break;
@@ -973,7 +974,7 @@ void TDynamicObject::loadModelsMirrorWiperKeyword( cParser &parser, std::string 
                         if( pAnimations[ i + j ].smAnimated ) {
                             pAnimations[ i + j ].smAnimated->WillBeAnimated(); // wyłączenie optymalizacji transformu
                             // od razu zapinamy potrzebny typ animacji
-                            pAnimations[ i + j ].yUpdate = std::bind( &TDynamicObject::UpdateMirror, this, std::placeholders::_1 );
+                            pAnimations[ i + j ].yUpdate = std::bind_front( &TDynamicObject::UpdateMirror, this );
                             // we don't expect more than 2-4 mirrors, so it should be safe to store submodel location (front/rear) in the higher bits
                             // parzyste działają inaczej niż nieparzyste
                             pAnimations[ i + j ].iNumber =
@@ -1050,7 +1051,7 @@ void TDynamicObject::bindWiperArm(int const wiper, std::array<std::string, 3> co
 			submodel->WillBeAnimated();
 		}
 	}
-	wipers[wiper].yUpdate = std::bind(&TDynamicObject::UpdateWiper, this, std::placeholders::_1);
+	wipers[wiper].yUpdate = std::bind_front(&TDynamicObject::UpdateWiper, this);
 	wipers[wiper].fMaxDist = 150 * 150;
 	wipers[wiper].iNumber = wiper;
 }
