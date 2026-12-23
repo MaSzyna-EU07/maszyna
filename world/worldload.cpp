@@ -134,6 +134,8 @@ std::unique_ptr<Statement> readRecord(world_source_binary::FieldReader &fields, 
 	failure = world_source_record::Read(again, record);
 	if (false == failure.empty())
 		return nullptr;
+	// the lines of its lead are counted already: the text starts with the statement, on the line of the place
+	record.lead.clear();
 	return std::make_unique<text_statement>(where, world_source_record::Statement(record), tag);
 }
 
@@ -410,7 +412,7 @@ std::string Origin::Text() const {
 	auto const place{file.empty() ? std::format(R"(file "{}/{}" (line {}))", package, region, line) : std::format(R"(file "{}" in "{}/{}" (line {}))", file, package, region, line)};
 	if (templateFile.empty())
 		return place;
-	return std::format(R"(file "{}" (line {}) of {})", templateFile, templateLine, place);
+	return std::format(R"(file "{}" (line {}), included from {})", templateFile, templateLine, place);
 }
 
 std::unique_ptr<ReadRegion> ReadRegionFile(std::string const &Package, std::string const &Region) {
