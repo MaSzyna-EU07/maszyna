@@ -40,6 +40,7 @@ http://mozilla.org/MPL/2.0/.
 #include <functional>
 #include <map>
 #include <set>
+#include <span>
 #include <optional>
 #include <sstream>
 #include <unordered_set>
@@ -488,7 +489,7 @@ class event_links
 		}
 		return result;
 	}
-	std::vector<cell_reader> readers_of(std::vector<TMemCell *> const &Cells) const
+	std::vector<cell_reader> readers_of(std::span<TMemCell *const> const Cells) const
 	{
 		std::vector<cell_reader> result;
 		for (auto const *cell : Cells)

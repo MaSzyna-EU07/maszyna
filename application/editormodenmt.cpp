@@ -900,7 +900,7 @@ std::optional<double> editor_mode::nmt_seam_offset(heightmap::chunk_key const &K
 		glm::dvec2 from;
 		glm::dvec2 to;
 	};
-	side const sides[]{{-1, 0, low, {low.x, low.y + size}}, {1, 0, {low.x + size, low.y}, low + glm::dvec2{size}}, {0, -1, low, {low.x + size, low.y}}, {0, 1, {low.x, low.y + size}, low + glm::dvec2{size}}};
+	std::array<side, 4> const sides{{{-1, 0, low, {low.x, low.y + size}}, {1, 0, {low.x + size, low.y}, low + glm::dvec2{size}}, {0, -1, low, {low.x + size, low.y}}, {0, 1, {low.x, low.y + size}, low + glm::dvec2{size}}}};
 	std::vector<glm::dvec2> points;
 	for (auto const &edge : sides)
 		if (m_streamer.exists({Key.first + edge.dx, Key.second + edge.dz}))
@@ -4850,9 +4850,9 @@ std::vector<double> grade_moves(std::vector<grade_term> const &Terms, int const 
 				Out[one.at[k]] += one.by[k] * sum;
 		}
 	};
-	std::vector<double> moves(Unknowns, 0.0);
-	std::vector<double> residual(Unknowns, 0.0);
-	std::vector<double> diagonal(Unknowns, 0.0);
+	std::vector moves(Unknowns, 0.0);
+	std::vector residual(Unknowns, 0.0);
+	std::vector diagonal(Unknowns, 0.0);
 	for (auto const &one : Terms)
 		for (int k = 0; k < 5 && one.at[k] >= 0; ++k)
 		{

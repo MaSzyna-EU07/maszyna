@@ -300,7 +300,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 			nodebank_panel::edit_mode which;
 			char const *description;
 		};
-		mode const modes[] = {
+		std::array<mode, 5> const modes{{
 		    {icon::select, STR_C("Select"), "1", nodebank_panel::MODIFY,
 		     STR_C("LMB selects a model, Shift+LMB adds another one to the selection. The gizmo moves, turns and scales what is selected, and its properties are on the right.")},
 		    {icon::insert, STR_C("Insert"), "2", nodebank_panel::ADD,
@@ -310,7 +310,7 @@ void editor_mode::work_area_tools(std::vector<tool_button> &Buttons)
 		    {icon::area_fill, STR_C("Area fill"), "4", nodebank_panel::FILL,
 		     STR_C("LMB adds the points of the outline of an area, which is then filled with the models of the node bank, spread over it as the tool options set.")},
 		    {icon::copy_to_bank, STR_C("Copy to bank"), "5", nodebank_panel::COPY,
-		     STR_C("LMB on a model in the scene copies it into the node bank, to be put down again elsewhere.")}};
+		     STR_C("LMB on a model in the scene copies it into the node bank, to be put down again elsewhere.")}}};
 		for (auto const &entry : modes)
 		{
 			Buttons.emplace_back(entry.picture, entry.label, entry.key, nullptr, ui()->mode() == entry.which, [this, which = entry.which]() { choose_edit_mode(which); });

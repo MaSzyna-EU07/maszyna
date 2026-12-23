@@ -422,7 +422,7 @@ bool slip_end_added(segment_data const &Path, bool const AtEnd, glm::dvec2 const
 }
 
 // the ends of the slip, each with the way into the slip there; false when one of them has no direction
-bool slip_ends_of(std::vector<TTrack *> const &Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
+bool slip_ends_of(std::span<TTrack *const> const Parts, glm::dvec2 const &Crossing, double const Inside, std::vector<std::pair<glm::dvec3, glm::dvec2>> &Ends)
 {
 	for (auto const *part : Parts)
 		for (auto const &path : part->m_paths)

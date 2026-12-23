@@ -185,7 +185,7 @@ void speed_tool::speed_apply(std::vector<int> const &Indices, bool const Branche
 	struct change
 	{
 		TTrack *track;
-		double limits[2]; // km/h for the path, and the diverging track of a switch, -1: none
+		std::array<double, 2> limits; // km/h for the path, and the diverging track of a switch, -1: none
 	};
 	std::vector<std::pair<TTrack *, editor_track::state>> states;
 	std::vector<change> changes;

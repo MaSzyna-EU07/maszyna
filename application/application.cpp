@@ -56,6 +56,7 @@ http://mozilla.org/MPL/2.0/.
 #include <fstream>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 #include "physics/vehicle.h"
@@ -561,7 +562,7 @@ int eu07_application::init(int Argc, char *Argv[])
 	int result{0};
 	// a test run is known before anything is logged: whoever started it reads its result on the standard output,
 	// which the log isn't written to then (eu07/maszyna#541)
-	Global.test.enabled = simulation::parse_test_command_line(std::vector<char const *>(Argv, Argv + Argc)).enabled;
+	Global.test.enabled = simulation::parse_test_command_line(std::span<char const *const>(Argv, static_cast<std::size_t>(Argc))).enabled;
 	// start logging service
 	std::thread sLoggingService(LogService);
 	Global.threads.try_emplace("LogService", std::move(sLoggingService));

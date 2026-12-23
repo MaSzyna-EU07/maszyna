@@ -522,7 +522,7 @@ bool ui_layer::init(GLFWwindow *Window)
 	m_imguiio->ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     // m_imguiio->ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
 
-    static const ImWchar ranges[] =
+    static constexpr std::array<ImWchar, 19> ranges
     {
         0x0020, 0x00FF, // Basic Latin + Latin Supplement
         0x0100, 0x017F, // Latin Extended-A
