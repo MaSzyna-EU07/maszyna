@@ -174,7 +174,7 @@ road_node::state part(road_node::state const &State, double const From, double c
 // the middle of each of its roadways
 std::vector<glm::dvec3> end_points(road_node::state const &State, bool const Atend)
 {
-	std::vector<glm::dvec3> result{axis_end(State, Atend)};
+	std::vector result{axis_end(State, Atend)};
 	auto const t{Atend ? 1.0 : 0.0};
 	auto const gap{State.median_width(t)};
 	if (gap <= 0.0)
@@ -1385,7 +1385,7 @@ road_node *editor_road::split(road_node &Road, double const T)
 
 std::vector<road_node *> editor_road::chain(road_node &Road)
 {
-	std::vector<road_node *> result{&Road};
+	std::vector result{&Road};
 	// a piece which gains or loses lanes is where a road of one layout ends and one of another begins
 	if (Road.definition().changing())
 		return result;

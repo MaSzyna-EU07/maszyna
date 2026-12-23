@@ -164,7 +164,7 @@ void water_map::build(glm::dvec2 const &Centre, std::vector<triangle> const &Wat
 	m_corner = glm::floor(Centre / cellsize) * cellsize - glm::dvec2{0.5 * size()};
 	clear();
 	// how near the nearest triangle comes to the middle of each cell it marks, squared
-	std::vector<float> nearest(m_cells.size(), NONE);
+	std::vector nearest(m_cells.size(), NONE);
 	for (auto const &entry : Water)
 		stamp(entry, nearest);
 	spread();
@@ -218,8 +218,8 @@ void water_map::spread()
 		return;
 	auto const count{m_cells.size()};
 	// along z: for each cell the distance in cells to the nearest water of its column, squared, and the row of that water
-	std::vector<float> column2(count, NONE);
-	std::vector<int> row(count, -1);
+	std::vector column2(count, NONE);
+	std::vector row(count, -1);
 	line_transform line{m_side};
 	for (int x = 0; x < m_side; ++x)
 	{
@@ -233,7 +233,7 @@ void water_map::spread()
 		}
 	}
 	// along x: the nearest water of all the columns, the level taken from where it lies
-	std::vector<cell> result(count, cell{m_reach, 0.f});
+	std::vector result(count, cell{m_reach, 0.f});
 	for (int z = 0; z < m_side; ++z)
 	{
 		for (int x = 0; x < m_side; ++x)

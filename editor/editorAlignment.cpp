@@ -998,7 +998,7 @@ bool placeVertices(design const &Design, result &R)
 // the ends of the line with the vertices between them; empty where two of them lie at one place
 std::vector<glm::dvec2> linePolygon(design const &Design, result &R)
 {
-	std::vector<glm::dvec2> polygon{plan_of(Design.start)};
+	std::vector polygon{plan_of(Design.start)};
 	polygon.insert(polygon.end(), R.vertices.begin(), R.vertices.end());
 	polygon.push_back(plan_of(Design.end));
 	for (std::size_t i = 0; i + 1 < polygon.size(); ++i)
@@ -2894,7 +2894,7 @@ class LeastSquares
 	std::vector<double> derivatives(std::size_t const J)
 	{
 		constexpr double kDifference{1e-4};
-		std::vector<double> result(m, 0.0);
+		std::vector result(m, 0.0);
 		auto moved{parameters};
 		moved[J] += kDifference;
 		auto sign{1.0};
@@ -3188,7 +3188,7 @@ FittedRadii oneRadius(residuals_of const &Residuals, double const Radius)
 // two radii from the one found, a sharper and a flatter either way round. Going: the curve goes on from another one, radii far apart too
 FittedRadii twoRadii(residuals_of const &Residuals, double const One, bool const Going)
 {
-	std::vector<double> shifts{std::log(1.3)};
+	std::vector shifts{std::log(1.3)};
 	if (Going)
 		shifts.insert(shifts.end(), {std::log(3.0), std::log(8.0)});
 	std::vector<std::vector<double>> starts;
@@ -3271,7 +3271,7 @@ trace_fit refit_radii(design const &Design, std::size_t const Vertex, std::vecto
 	auto const compound{base.compound && false == base.arcs.empty()};
 	auto const count{compound ? static_cast<int>(base.arcs.size()) + 1 : 1};
 	// started from the curve as it is: the radii, then the shares weighed against the one of the first arc
-	std::vector<double> parameters{std::log(std::max(kTraceRadiusMin, base.radius))};
+	std::vector parameters{std::log(std::max(kTraceRadiusMin, base.radius))};
 	if (compound)
 	{
 		for (auto const &arc : base.arcs)
@@ -4483,14 +4483,14 @@ class CurvedFitter
 		for (auto const between : {2.0, 0.5 * out})
 		{
 			radius = adjoining;
-			std::vector<double> parameters{parameterOf(between), parameterOf(out)};
+			std::vector parameters{parameterOf(between), parameterOf(out)};
 			if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
 			{
 				lowest = cost;
 				best = parameters;
 			}
 		}
-		if (std::vector<double> parameters{parameterOf(out)}; goesOnAlong(parameters, best.empty(), lowest))
+		if (std::vector parameters{parameterOf(out)}; goesOnAlong(parameters, best.empty(), lowest))
 			best = parameters;
 		// a curve of another radius than the adjoining one, from too few points to show the transition between them: one as long as the
 		// norms ask for at the speed the sharper of them allows, rather than the curvature jumping at the joint
@@ -4560,7 +4560,7 @@ class CurvedFitter
 			return false;
 		auto const between{parameterOf(needed)};
 		residuals_of const rest{[this, &between](std::vector<double> const &Parameters, std::vector<double> &Residuals) { return residuals({between, Parameters[0]}, Residuals); }};
-		std::vector<double> out{Best[1]};
+		std::vector out{Best[1]};
 		if (least_squares(out, rest) == std::numeric_limits<double>::max())
 			return false;
 		Best = {between, out[0]};
@@ -4686,7 +4686,7 @@ double compoundReach(vertex const &Curve, double const Deflection)
 // the radii and the shares of the curve as traced_shape takes them
 std::vector<double> compoundParameters(vertex const &Curve)
 {
-	std::vector<double> parameters{std::log(std::max(kTraceRadiusMin, Curve.radius))};
+	std::vector parameters{std::log(std::max(kTraceRadiusMin, Curve.radius))};
 	for (auto const &arc : Curve.arcs)
 		parameters.push_back(std::log(std::max(kTraceRadiusMin, arc.radius)));
 	for (auto const &arc : Curve.arcs)
@@ -5734,7 +5734,7 @@ class TwoCurves
 				along = -along;
 			auto const angle{std::atan2(along.y, along.x)};
 			glm::dvec2 const across{-std::sin(angle), std::cos(angle)};
-			std::vector<double> parameters{angle, glm::dot(across, Points[i] - start), Guess, Guess};
+			std::vector parameters{angle, glm::dot(across, Points[i] - start), Guess, Guess};
 			if (auto const cost{least_squares(parameters, residuals)}; cost < lowest)
 			{
 				lowest = cost;
@@ -5897,7 +5897,7 @@ class StretchChooser
 			trial.vertices.front().radius = std::exp(std::clamp(Parameters[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax)));
 			return stretch_residuals(trial, points, Residuals);
 		}};
-		std::vector<double> radius{std::log(std::clamp(Radius, kTraceRadiusMin, kTraceRadiusMax))};
+		std::vector radius{std::log(std::clamp(Radius, kTraceRadiusMin, kTraceRadiusMax))};
 		least_squares(radius, peak);
 		spirals.vertices.front().radius = std::round(std::exp(std::clamp(radius[0], std::log(kTraceRadiusMin), std::log(kTraceRadiusMax))));
 		return stretch_of(spirals, points);

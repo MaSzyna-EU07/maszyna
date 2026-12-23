@@ -1814,7 +1814,7 @@ void editor_orthophoto::build_shape(tile_key const &Key, tile &Tile)
 
 	// the shape gets just two bounding vertices: they give it its area, and leave no triangles behind for
 	// code which reads the source vertices of the section shapes (e.g. snapping nodes to the ground)
-	std::vector<world_vertex> bounds(2, padding);
+	std::vector bounds(2, padding);
 	bounds[0].position = glm::dvec3(corner.x - m_tile, ylo, corner.y - m_tile);
 	bounds[1].position = glm::dvec3(corner.x, yhi, corner.y);
 	scene::shape_node shape;
