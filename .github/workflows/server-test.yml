@@ -13,8 +13,11 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -22,7 +25,10 @@ jobs:
           cache-dependency-path: 'server/package-lock.json'
       - name: Install dependencies
         working-directory: server
-        run: npm ci
+        run: npm ci --ignore-scripts
+      - name: Known vulnerabilities of the dependencies
+        working-directory: server
+        run: npm audit --omit=dev --audit-level=high
       - name: Run tests
         working-directory: server
         run: npm test

@@ -7,60 +7,148 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-import http from 'node:http';
-import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { UserError } from './credentials.js';
+import { HashingBusyError } from './cryptoUtil.js';
+import {
+  HTTP_TIMEOUTS,
+  MAX_PANEL_BODY_BYTES,
+  MAX_PANEL_SESSIONS,
+  PANEL_IDLE_MS,
+  PANEL_LOGIN_LIMITS,
+  PANEL_SESSION_MS,
+  SOCKETS,
+} from './limits.js';
+import { addressKey, clientAddress, createGuardedServer } from './net.js';
+import { LoginGuard, monotonicNow } from './rateLimiter.js';
+import { cleanText, logSafe } from './text.js';
 
-const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PUBLIC_DIR = path.join(SERVER_ROOT, 'public');
-const SESSION_COOKIE = 'eu07_admin_session';
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const CSP_HEADER =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'";
+const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 
-function sendJson(res, status, data, extraHeaders = {}) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff',
-    ...extraHeaders,
-  });
-  res.end(body);
-}
+// The only files served, read once at the start: no part of a request ever becomes a path.
+const STATIC_FILES = new Map(
+  [
+    ['/', 'index.html', 'text/html'],
+    ['/app.js', 'app.js', 'application/javascript'],
+    ['/style.css', 'style.css', 'text/css'],
+  ].map(([url, file, type]) => [url, { type: `${type}; charset=utf-8`, body: fs.readFileSync(path.join(PUBLIC_DIR, file)) }])
+);
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy':
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+  'Cache-Control': 'no-store',
+};
 
 async function readJsonBody(req) {
+  if (Number(req.headers['content-length'] ?? 0) > MAX_PANEL_BODY_BYTES) throw new UserError('Za duże żądanie.', 413);
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > 64 * 1024) {
-      throw new Error('Request body too large');
-    }
+    if (total > MAX_PANEL_BODY_BYTES) throw new UserError('Za duże żądanie.', 413);
     chunks.push(chunk);
   }
-  const raw = Buffer.concat(chunks).toString('utf8');
-  return raw ? JSON.parse(raw) : {};
+  if (total === 0) return {};
+  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) throw new UserError('Oczekiwano JSON.', 415);
+  let body;
+  try {
+    body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new UserError('Nieprawidłowy JSON.');
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new UserError('Nieprawidłowy JSON.');
+  return body;
 }
 
-function parseCookies(req) {
-  const header = req.headers.cookie || '';
-  const cookies = Object.create(null);
-  for (const part of header.split(';')) {
+// A browser says with every request that changes something which site it comes from; those of other sites are refused, beside
+// SameSite=Strict. A page can't set these headers.
+function isFromOtherSite(req) {
+  const { origin, host } = req.headers;
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined) return site !== 'same-origin';
+  if (origin === undefined) return false;
+  return !URL.canParse(origin) || new URL(origin).host !== host;
+}
+
+function readCookie(req, name) {
+  for (const part of (req.headers.cookie ?? '').split(';')) {
     const idx = part.indexOf('=');
-    if (idx > 0) {
-      const k = part.slice(0, idx).trim();
-      const v = part.slice(idx + 1).trim();
-      if (k !== '__proto__' && k !== 'constructor' && k !== 'prototype') {
-        cookies[k] = decodeURIComponent(v);
-      }
+    if (idx > 0 && part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return null;
+}
+
+// The sessions of the panel. They are kept under a hash of their token, so that finding one doesn't compare the token itself.
+class PanelSessions {
+  constructor() {
+    this.byHash = new Map();
+  }
+
+  static hash(token) {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
+  create({ id, login }) {
+    this.dropWhere((session) => !PanelSessions.isValid(session));
+    if (this.byHash.size >= MAX_PANEL_SESSIONS) this.byHash.delete(this.byHash.keys().next().value);
+    const token = crypto.randomBytes(32).toString('hex');
+    const now = monotonicNow();
+    this.byHash.set(PanelSessions.hash(token), { adminId: id, login, createdAt: now, usedAt: now });
+    return token;
+  }
+
+  static isValid({ createdAt, usedAt }) {
+    const now = monotonicNow();
+    return now - createdAt < PANEL_SESSION_MS && now - usedAt < PANEL_IDLE_MS;
+  }
+
+  find(token) {
+    const session = token ? this.byHash.get(PanelSessions.hash(token)) : undefined;
+    if (!session || !PanelSessions.isValid(session)) return null;
+    session.usedAt = monotonicNow();
+    return session;
+  }
+
+  dropWhere(condition) {
+    for (const [hash, session] of this.byHash) {
+      if (condition(session)) this.byHash.delete(hash);
     }
   }
-  return cookies;
+}
+
+function leadVehicle(session) {
+  const lead = session.state?.[0];
+  return { speedKmh: lead ? Number((lead.vel ?? 0).toFixed(1)) : 0, pos: lead?.pos ?? null };
+}
+
+// What an account was changed to, in the sessions of its player.
+function applyAccountChange(rooms, session, updated) {
+  const muteChanged = session.muted !== updated.muted;
+  const roleChanged = session.role !== updated.role;
+  session.login = updated.login;
+  session.email = updated.email;
+  session.muted = updated.muted;
+  session.role = updated.role;
+  if (muteChanged && session.ws.readyState === 1) {
+    session.ws.send(JSON.stringify({ type: 'mute_status', muted: updated.muted }));
+  }
+  if (!roleChanged) return;
+  if (session.ws.readyState === 1) {
+    session.ws.send(JSON.stringify({ type: 'role_status', role: updated.role }));
+  }
+  rooms.broadcast(session.sceneryKey, {
+    type: 'dispatcher_presence',
+    count: rooms.getDispatcherCount(session.sceneryKey),
+  });
 }
 
 function kickAccountSessions(rooms, accountId, reason) {
@@ -69,313 +157,247 @@ function kickAccountSessions(rooms, accountId, reason) {
   }
 }
 
-export function createAdminServer({ port, host = '127.0.0.1', tlsOptions = null, wsPort, accounts, admins, rooms, startedAt }) {
-  const sessions = new Map();
-  const loginAttempts = new Map();
+// The requests that need a logged-in administrator: method, path (with at most one id) and what they do.
+// Each returns the fields of the answer; `status` is its HTTP status when it isn't 200.
+function sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panelSessions, logins }) {
+  return [
+    ['GET', /^\/api\/admin\/me$/, ({ session }) => ({ admin: { id: session.adminId, login: session.login } })],
+    [
+      'PATCH',
+      /^\/api\/admin\/password$/,
+      async ({ session, body, address }) => {
+        if (logins.begin(session.login, address)) throw new UserError('Zbyt wiele prób. Spróbuj później.', 429);
+        await admins.updatePassword(session.adminId, body.currentPassword, body.newPassword);
+        logins.succeeded(session.login, address);
+        panelSessions.dropWhere((other) => other.adminId === session.adminId && other !== session);
+        return {};
+      },
+    ],
+    ['GET', /^\/api\/admins$/, () => ({ admins: admins.list() })],
+    [
+      'POST',
+      /^\/api\/admins$/,
+      async ({ body }) => ({ status: 201, admin: await admins.create({ login: body.login, password: body.password }) }),
+    ],
+    [
+      'DELETE',
+      /^\/api\/admins\/([^/]+)$/,
+      ({ id, session }) => {
+        if (id === session.adminId) throw new UserError('Nie możesz usunąć aktualnie zalogowanego konta administratora.');
+        if (!admins.delete(id)) throw new UserError('Nie znaleziono konta administratora.', 404);
+        panelSessions.dropWhere((other) => other.adminId === id);
+        return {};
+      },
+    ],
+    [
+      'GET',
+      /^\/api\/status$/,
+      () => ({
+        wsPort,
+        adminPort: port,
+        startedAt: new Date(startedAt).toISOString(),
+        uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
+        accountCount: accounts.list().length,
+        ...rooms.getStatus(),
+      }),
+    ],
+    ['GET', /^\/api\/accounts$/, () => ({ accounts: accounts.list() })],
+    [
+      'POST',
+      /^\/api\/accounts$/,
+      async ({ body: { email, login, password, role } }) => ({
+        status: 201,
+        account: await accounts.create({ email, login, password, role }),
+      }),
+    ],
+    [
+      'PATCH',
+      /^\/api\/accounts\/([^/]+)$/,
+      async ({ id, body: { email, login, password, muted, role } }) => {
+        const updated = await accounts.update(id, { email, login, password, muted, role });
+        if (!updated) throw new UserError('Nie znaleziono konta.', 404);
+        // a changed password ends the player's sessions, as it does the administrator's
+        if (password !== undefined && String(password).length > 0) {
+          kickAccountSessions(rooms, id, 'Hasło konta zostało zmienione przez administratora.');
+        }
+        for (const s of rooms.findByAccountId(id)) applyAccountChange(rooms, s, updated);
+        return { account: updated };
+      },
+    ],
+    [
+      'DELETE',
+      /^\/api\/accounts\/([^/]+)$/,
+      ({ id }) => {
+        const deleted = accounts.delete(id);
+        if (!deleted) throw new UserError('Nie znaleziono konta.', 404);
+        kickAccountSessions(rooms, id, 'Konto zostało usunięte przez administratora.');
+        return { deleted: { id: deleted.id, login: deleted.login } };
+      },
+    ],
+    [
+      'POST',
+      /^\/api\/players\/([^/]+)\/stop$/,
+      ({ id, body }) => {
+        const player = rooms.players.get(id);
+        if (!player) throw new UserError('Gracz nie jest połączony.', 404);
+        const active = body.active === undefined || Boolean(body.active);
+        player.adminStopped = active;
+        if (player.ws.readyState === 1) {
+          player.ws.send(JSON.stringify({ type: 'admin_stop', active }));
+        }
+        return { active };
+      },
+    ],
+    [
+      'POST',
+      /^\/api\/players\/([^/]+)\/kick$/,
+      ({ id, body }) => {
+        const reason = cleanText(body.reason, 200).trim() || 'Wyrzucony przez administratora.';
+        if (!rooms.kickPlayer(id, reason)) throw new UserError('Gracz nie jest połączony.', 404);
+        return {};
+      },
+    ],
+    [
+      'GET',
+      /^\/api\/rooms\/([^/]+)\/map$/,
+      ({ id: scenery }) => ({
+        scenery,
+        segments: rooms.getTrackMap(scenery) ?? [],
+        players: rooms.getRoomPlayers(scenery).map((s) => ({
+          id: s.id,
+          login: s.login,
+          role: s.role,
+          ...leadVehicle(s),
+          vehicles: s.state.map((v) => v.pos),
+        })),
+      }),
+    ],
+  ];
+}
 
-  function checkLoginRateLimit(ip) {
-    const now = Date.now();
-    let entry = loginAttempts.get(ip);
-    if (!entry || now > entry.resetAt) {
-      entry = { count: 0, resetAt: now + 60000 };
-      loginAttempts.set(ip, entry);
+function findRoute(routes, method, pathname) {
+  for (const [routeMethod, pattern, run] of routes) {
+    const match = routeMethod === method ? pattern.exec(pathname) : null;
+    if (!match) continue;
+    try {
+      return { run, id: match[1] === undefined ? undefined : decodeURIComponent(match[1]) };
+    } catch {
+      return null; // not a valid encoding
     }
-    entry.count++;
-    return entry.count <= 15;
+  }
+  return null;
+}
+
+function describeError(err) {
+  if (err instanceof UserError) return { status: err.status, error: err.message };
+  if (err instanceof HashingBusyError) return { status: 503, error: 'Serwer jest zajęty. Spróbuj za chwilę.' };
+  console.error('[admin] Request error:', logSafe(err?.message));
+  return { status: 500, error: 'Błąd serwera.' };
+}
+
+export function createAdminServer({
+  port,
+  host = '127.0.0.1',
+  tlsOptions = null,
+  trustProxy = false,
+  wsPort,
+  accounts,
+  admins,
+  rooms,
+  startedAt,
+  httpTimeouts = HTTP_TIMEOUTS,
+}) {
+  const panelSessions = new PanelSessions();
+  const logins = new LoginGuard(PANEL_LOGIN_LIMITS);
+  const routes = sessionRoutes({ port, wsPort, accounts, admins, rooms, startedAt, panelSessions, logins });
+
+  // the proxy the owner trusts gives the TLS
+  const secure = Boolean(tlsOptions) || trustProxy;
+  const headers = secure ? { ...SECURITY_HEADERS, 'Strict-Transport-Security': 'max-age=31536000' } : SECURITY_HEADERS;
+  const cookieName = secure ? '__Host-eu07_admin_session' : 'eu07_admin_session';
+  const cookie = (token, maxAge) =>
+    `${cookieName}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+
+  function send(res, status, type, body, extraHeaders = {}) {
+    if (res.headersSent || res.destroyed) return;
+    res.writeHead(status, { ...headers, 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), ...extraHeaders });
+    res.end(body);
   }
 
-  function getSession(req) {
-    const cookies = parseCookies(req);
-    const token = cookies[SESSION_COOKIE];
-    if (!token) return null;
-    const sess = sessions.get(token);
-    if (!sess) return null;
-    if (Date.now() > sess.expiresAt) {
-      sessions.delete(token);
-      return null;
+  function sendJson(res, status, data, extraHeaders = {}) {
+    send(res, status, 'application/json; charset=utf-8', JSON.stringify({ ok: status < 400, ...data }), extraHeaders);
+  }
+
+  async function logIn(req, res, address) {
+    const body = await readJsonBody(req);
+    const login = String(body.login ?? '').slice(0, 128);
+    if (logins.begin(login, address)) {
+      throw new UserError('Zbyt wiele prób logowania.', 429);
     }
-    return { token, ...sess };
+    const verified = await admins.verify(login, body.password);
+    if (!verified) {
+      // without the login: people type their password there by mistake
+      console.warn(`[admin] Failed login from ${address}`);
+      throw new UserError('Nieprawidłowy login lub hasło administratora.', 401);
+    }
+    logins.succeeded(login, address);
+    const token = panelSessions.create(verified);
+    console.log(`[admin] ${logSafe(verified.login)} logged in from ${address}`);
+    sendJson(res, 200, { admin: verified }, { 'Set-Cookie': cookie(token, Math.floor(PANEL_SESSION_MS / 1000)) });
+  }
+
+  async function runSessionRoute(req, res, pathname, address) {
+    const session = panelSessions.find(readCookie(req, cookieName));
+    if (!session) throw new UserError('Wymagane logowanie administratora.', 401);
+    const route = findRoute(routes, req.method, pathname);
+    if (!route) throw new UserError('Not found', 404);
+    const body = req.method === 'GET' ? {} : await readJsonBody(req);
+    const { status = 200, ...data } = await route.run({ id: route.id, session, body, address });
+    if (req.method !== 'GET') {
+      console.log(`[admin] ${logSafe(session.login)}: ${req.method} ${logSafe(pathname)}`);
+    }
+    sendJson(res, status, data);
+  }
+
+  async function answer(req, res) {
+    const [pathname] = (req.url ?? '/').split('?');
+    const file = req.method === 'GET' ? STATIC_FILES.get(pathname) : undefined;
+    if (file) {
+      send(res, 200, file.type, file.body);
+      return;
+    }
+    if (req.method !== 'GET' && isFromOtherSite(req)) throw new UserError('Żądanie z innej strony.', 403);
+    const address = addressKey(clientAddress(req, trustProxy));
+    if (req.method === 'POST' && pathname === '/api/admin/login') {
+      await logIn(req, res, address);
+      return;
+    }
+    if (req.method === 'POST' && pathname === '/api/admin/logout') {
+      const session = panelSessions.find(readCookie(req, cookieName));
+      panelSessions.dropWhere((other) => other === session);
+      sendJson(res, 200, {}, { 'Set-Cookie': cookie('', 0) });
+      return;
+    }
+    await runSessionRoute(req, res, pathname, address);
   }
 
   const handler = async (req, res) => {
     try {
-      const proto = tlsOptions ? 'https' : 'http';
-      const url = new URL(req.url ?? '/', `${proto}://${req.headers.host ?? 'localhost'}`);
-      const pathname = url.pathname;
-      const cookieFlags = `HttpOnly; SameSite=Strict; Path=/${tlsOptions ? '; Secure' : ''}`;
-
-      if (req.method === 'GET' && pathname === '/') {
-        const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Content-Length': Buffer.byteLength(html),
-          'Cache-Control': 'no-store',
-          'Content-Security-Policy': CSP_HEADER,
-          'X-Content-Type-Options': 'nosniff',
-        });
-        res.end(html);
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/app.js') {
-        const js = fs.readFileSync(path.join(PUBLIC_DIR, 'app.js'), 'utf8');
-        res.writeHead(200, {
-          'Content-Type': 'application/javascript; charset=utf-8',
-          'Content-Length': Buffer.byteLength(js),
-          'Cache-Control': 'no-store',
-          'X-Content-Type-Options': 'nosniff',
-        });
-        res.end(js);
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/admin/login') {
-        const ip = req.socket?.remoteAddress || 'unknown';
-        if (!checkLoginRateLimit(ip)) {
-          sendJson(res, 429, { ok: false, error: 'Zbyt wiele prób logowania.' });
-          return;
-        }
-        const body = await readJsonBody(req);
-        const verified = await admins.verify(body.login, body.password);
-        if (!verified) {
-          sendJson(res, 401, { ok: false, error: 'Nieprawidłowy login lub hasło administratora.' });
-          return;
-        }
-        const token = crypto.randomBytes(32).toString('hex');
-        sessions.set(token, {
-          adminId: verified.id,
-          login: verified.login,
-          expiresAt: Date.now() + SESSION_TTL_MS,
-        });
-        sendJson(
-          res,
-          200,
-          { ok: true, admin: verified },
-          { 'Set-Cookie': `${SESSION_COOKIE}=${token}; ${cookieFlags}; Max-Age=86400` }
-        );
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/admin/logout') {
-        const sess = getSession(req);
-        if (sess) sessions.delete(sess.token);
-        sendJson(
-          res,
-          200,
-          { ok: true },
-          { 'Set-Cookie': `${SESSION_COOKIE}=; ${cookieFlags}; Max-Age=0` }
-        );
-        return;
-      }
-
-      const session = getSession(req);
-      if (!session) {
-        sendJson(res, 401, { ok: false, error: 'Wymagane logowanie administratora.' });
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/admin/me') {
-        sendJson(res, 200, { ok: true, admin: { id: session.adminId, login: session.login } });
-        return;
-      }
-
-      if (req.method === 'PATCH' && pathname === '/api/admin/password') {
-        const body = await readJsonBody(req);
-        await admins.updatePassword(session.adminId, body.currentPassword, body.newPassword);
-        for (const [tok, s] of sessions.entries()) {
-          if (s.adminId === session.adminId && tok !== session.token) {
-            sessions.delete(tok);
-          }
-        }
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/admins') {
-        sendJson(res, 200, { ok: true, admins: admins.list() });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/admins') {
-        const body = await readJsonBody(req);
-        const created = await admins.create({ login: body.login, password: body.password });
-        sendJson(res, 201, { ok: true, admin: created });
-        return;
-      }
-
-      const deleteAdminMatch = pathname.match(/^\/api\/admins\/([^/]+)$/);
-      if (req.method === 'DELETE' && deleteAdminMatch) {
-        const id = decodeURIComponent(deleteAdminMatch[1]);
-        if (id === session.adminId) {
-          sendJson(res, 400, { ok: false, error: 'Nie możesz usunąć aktualnie zalogowanego konta administratora.' });
-          return;
-        }
-        const deleted = admins.delete(id);
-        if (!deleted) {
-          sendJson(res, 404, { ok: false, error: 'Nie znaleziono konta administratora.' });
-          return;
-        }
-        for (const [tok, s] of sessions.entries()) {
-          if (s.adminId === id) sessions.delete(tok);
-        }
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/status') {
-        const roomStatus = rooms.getStatus();
-        sendJson(res, 200, {
-          ok: true,
-          wsPort,
-          adminPort: port,
-          startedAt: new Date(startedAt).toISOString(),
-          uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
-          accountCount: accounts.list().length,
-          ...roomStatus,
-        });
-        return;
-      }
-
-      if (req.method === 'GET' && pathname === '/api/accounts') {
-        sendJson(res, 200, { ok: true, accounts: accounts.list() });
-        return;
-      }
-
-      if (req.method === 'POST' && pathname === '/api/accounts') {
-        const body = await readJsonBody(req);
-        const created = await accounts.create({
-          email: body.email,
-          login: body.login,
-          password: body.password,
-          role: body.role,
-        });
-        sendJson(res, 201, { ok: true, account: created });
-        return;
-      }
-
-      const editAccMatch = pathname.match(/^\/api\/accounts\/([^/]+)$/);
-      if (req.method === 'PATCH' && editAccMatch) {
-        const id = decodeURIComponent(editAccMatch[1]);
-        const body = await readJsonBody(req);
-        const updated = await accounts.update(id, {
-          email: body.email,
-          login: body.login,
-          password: body.password,
-          muted: body.muted,
-          role: body.role,
-        });
-        if (!updated) {
-          sendJson(res, 404, { ok: false, error: 'Nie znaleziono konta.' });
-          return;
-        }
-        // a changed password ends the player's sessions, as it does the administrator's
-        if (body.password !== undefined && String(body.password).length > 0) {
-          kickAccountSessions(rooms, id, 'Hasło konta zostało zmienione przez administratora.');
-        }
-        for (const s of rooms.findByAccountId(id)) {
-          const muteChanged = s.muted !== updated.muted;
-          const roleChanged = s.role !== updated.role;
-          s.login = updated.login;
-          s.email = updated.email;
-          s.muted = updated.muted;
-          s.role = updated.role;
-          if (muteChanged && s.ws.readyState === 1) {
-            s.ws.send(JSON.stringify({ type: 'mute_status', muted: updated.muted }));
-          }
-          if (roleChanged) {
-            if (s.ws.readyState === 1) {
-              s.ws.send(JSON.stringify({ type: 'role_status', role: updated.role }));
-            }
-            rooms.broadcast(s.sceneryKey, {
-              type: 'dispatcher_presence',
-              count: rooms.getDispatcherCount(s.sceneryKey),
-            });
-          }
-        }
-        sendJson(res, 200, { ok: true, account: updated });
-        return;
-      }
-
-      const deleteAccMatch = pathname.match(/^\/api\/accounts\/([^/]+)$/);
-      if (req.method === 'DELETE' && deleteAccMatch) {
-        const id = decodeURIComponent(deleteAccMatch[1]);
-        const deleted = accounts.delete(id);
-        if (!deleted) {
-          sendJson(res, 404, { ok: false, error: 'Nie znaleziono konta.' });
-          return;
-        }
-        for (const s of rooms.findByAccountId(id)) {
-          rooms.kickPlayer(s.id, 'Konto zostało usunięte przez administratora.');
-        }
-        sendJson(res, 200, { ok: true, deleted: { id: deleted.id, login: deleted.login } });
-        return;
-      }
-
-      const stopMatch = pathname.match(/^\/api\/players\/([^/]+)\/stop$/);
-      if (req.method === 'POST' && stopMatch) {
-        const playerId = decodeURIComponent(stopMatch[1]);
-        const body = await readJsonBody(req).catch(() => ({}));
-        const active = body.active !== undefined ? Boolean(body.active) : true;
-        const sessionObj = rooms.players.get(playerId);
-        if (!sessionObj) {
-          sendJson(res, 404, { ok: false, error: 'Gracz nie jest połączony.' });
-          return;
-        }
-        sessionObj.adminStopped = active;
-        if (sessionObj.ws.readyState === 1) {
-          sessionObj.ws.send(JSON.stringify({ type: 'admin_stop', active }));
-        }
-        sendJson(res, 200, { ok: true, active });
-        return;
-      }
-
-      const mapMatch = pathname.match(/^\/api\/rooms\/([^/]+)\/map$/);
-      if (req.method === 'GET' && mapMatch) {
-        const scenery = decodeURIComponent(mapMatch[1]);
-        const segments = rooms.getTrackMap(scenery);
-        const players = rooms.getRoomPlayers(scenery, null).map((s) => {
-          const lead = Array.isArray(s.state) && s.state.length > 0 ? s.state[0] : null;
-          return {
-            id: s.id,
-            login: s.login,
-            role: s.role,
-            speedKmh: lead ? Number((lead.vel ?? 0).toFixed(1)) : 0,
-            pos: lead ? lead.pos : null,
-            vehicles: Array.isArray(s.state) ? s.state.map((v) => v.pos).filter(Boolean) : [],
-          };
-        });
-        sendJson(res, 200, { ok: true, scenery, segments: segments ?? [], players });
-        return;
-      }
-
-      const kickMatch = pathname.match(/^\/api\/players\/([^/]+)\/kick$/);
-      if (req.method === 'POST' && kickMatch) {
-        const playerId = decodeURIComponent(kickMatch[1]);
-        let reason = 'Wyrzucony przez administratora.';
-        try {
-          const body = await readJsonBody(req);
-          if (body && typeof body.reason === 'string' && body.reason.trim()) {
-            reason = body.reason.trim();
-          }
-        } catch {
-          // ignore
-        }
-        const kicked = rooms.kickPlayer(playerId, reason);
-        if (!kicked) {
-          sendJson(res, 404, { ok: false, error: 'Gracz nie jest połączony.' });
-          return;
-        }
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-
-      sendJson(res, 404, { ok: false, error: 'Not found' });
+      await answer(req, res);
     } catch (err) {
-      sendJson(res, 400, { ok: false, error: err.message || 'Bad request' });
+      const { status, error } = describeError(err);
+      // what is left of a refused request isn't read
+      sendJson(res, status, { error }, status === 413 ? { Connection: 'close' } : {});
     }
   };
 
-  const server = tlsOptions ? https.createServer(tlsOptions, handler) : http.createServer(handler);
+  const { total, perAddress } = SOCKETS.panel;
+  const server = createGuardedServer({
+    tlsOptions,
+    handler,
+    sockets: { total, perAddress: trustProxy ? total : perAddress },
+    timeouts: httpTimeouts,
+  });
 
   server.listen(port, host, () => {
     const proto = tlsOptions ? 'https' : 'http';

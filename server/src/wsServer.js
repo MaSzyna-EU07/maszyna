@@ -7,145 +7,34 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-import http from 'node:http';
-import https from 'node:https';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
-import { normalizeSceneryName } from './rooms.js';
+import { HashingBusyError } from './cryptoUtil.js';
+import {
+  AUTH_TIMEOUT_MS,
+  CLOSE_TIMEOUT_MS,
+  HEARTBEAT_MS,
+  HTTP_TIMEOUTS,
+  MAX_AUTH_MESSAGE_BYTES,
+  MAX_FRAGMENTS,
+  MAX_MESSAGE_BYTES,
+  RADIO_RANGE_FROM_TRAIN,
+  SOCKETS,
+} from './limits.js';
+import { MovementGuard } from './movement.js';
+import { addressKey, clientAddress, createGuardedServer } from './net.js';
 import { validateClientMessage } from './protocol.js';
-
-const MAX_AUTH_ATTEMPTS_PER_MIN = 10;
-const MAX_ACCOUNT_FAILS_PER_MIN = 5;
-const MAX_UNAUTH_CONNECTIONS = 64;
-const MAX_UNAUTH_CONNECTIONS_PER_ADDRESS = 8;
-const MAX_MESSAGES_PER_SEC = 80;
-const TYPE_RATE_LIMITS = new Map([
-  ['state', 30],
-  ['chat', 5],
-  ['consist', 2],
-  ['radio_call', 5],
-  ['radio_stop', 5],
-  ['radio_msg', 5],
-  ['dispatcher_event', 20],
-  ['dispatcher_light', 20],
-  ['track_map_chunk', 60],
-]);
-const MAX_TRACK_MAP_SEGMENTS = 50000;
-
-function checkRateBucket(map, key, limit) {
-  const now = Date.now();
-  let entry = map.get(key);
-  if (!entry || now > entry.resetAt) {
-    entry = { count: 0, resetAt: now + 60000 };
-    map.set(key, entry);
-  }
-  entry.count++;
-  if (map.size > 5000) {
-    for (const [k, v] of map.entries()) {
-      if (now > v.resetAt) map.delete(k);
-    }
-  }
-  return entry.count <= limit;
-}
-
-// The messages of one connection in the current second: all of them, and those of each type with a budget.
-class MessageBudget {
-  constructor() {
-    this.windowStart = Date.now();
-    this.total = 0;
-    this.byType = new Map();
-    this.answeredTypes = new Set();
-  }
-
-  roll() {
-    const now = Date.now();
-    if (now - this.windowStart >= 1000) {
-      this.windowStart = now;
-      this.total = 0;
-      this.byType.clear();
-      this.answeredTypes.clear();
-    }
-  }
-
-  countMessage() {
-    this.roll();
-    this.total++;
-    return this.total <= MAX_MESSAGES_PER_SEC;
-  }
-
-  take(type) {
-    this.roll();
-    const limit = TYPE_RATE_LIMITS.get(type);
-    if (limit === undefined) return true;
-    const count = (this.byType.get(type) ?? 0) + 1;
-    this.byType.set(type, count);
-    return count <= limit;
-  }
-
-  // true the first time in a second that a type goes over its budget: the sender is told once, not for every message
-  firstRefusal(type) {
-    if (this.answeredTypes.has(type)) return false;
-    this.answeredTypes.add(type);
-    return true;
-  }
-
-  msUntilNextWindow() {
-    return Math.max(0, this.windowStart + 1000 - Date.now());
-  }
-}
-
-// What the connections of one server share: the login limits and the count of connections that haven't logged in.
-class ServerLimits {
-  constructor() {
-    this.authAttempts = new Map();
-    this.accountFails = new Map();
-    this.unauthTotal = 0;
-    this.unauthByAddress = new Map();
-  }
-
-  tryAddUnauthenticated(address) {
-    const forAddress = this.unauthByAddress.get(address) ?? 0;
-    if (this.unauthTotal >= MAX_UNAUTH_CONNECTIONS || forAddress >= MAX_UNAUTH_CONNECTIONS_PER_ADDRESS) return false;
-    this.unauthTotal++;
-    this.unauthByAddress.set(address, forAddress + 1);
-    return true;
-  }
-
-  removeUnauthenticated(address) {
-    this.unauthTotal = Math.max(0, this.unauthTotal - 1);
-    const forAddress = (this.unauthByAddress.get(address) ?? 1) - 1;
-    if (forAddress > 0) {
-      this.unauthByAddress.set(address, forAddress);
-    } else {
-      this.unauthByAddress.delete(address);
-    }
-  }
-
-  // Failed logins are counted per account and address together, so that others can't lock the owner out.
-  isLoginLocked(failKey) {
-    const entry = this.accountFails.get(failKey);
-    if (!entry) return false;
-    if (Date.now() > entry.resetAt) {
-      this.accountFails.delete(failKey);
-      return false;
-    }
-    return entry.count >= MAX_ACCOUNT_FAILS_PER_MIN;
-  }
-
-  countLoginFailure(failKey) {
-    checkRateBucket(this.accountFails, failKey, MAX_ACCOUNT_FAILS_PER_MIN);
-  }
-
-  clearLoginFailures(failKey) {
-    this.accountFails.delete(failKey);
-  }
-}
+import { normalizeSceneryName, sendBounded } from './rooms.js';
+import { MessageBudget, ServerLimits } from './serverLimits.js';
+import { logSafe } from './text.js';
 
 // One player's connection, from before the login to its close.
 class ClientConnection {
-  constructor({ ws, remoteIp, accounts, rooms, limits }) {
+  constructor({ ws, remoteIp, accounts, rooms, limits, authTimeoutMs }) {
     this.ws = ws;
     this.remoteIp = remoteIp;
+    this.addressKey = addressKey(remoteIp);
+    this.authTimeoutMs = authTimeoutMs;
     this.accounts = accounts;
     this.rooms = rooms;
     this.limits = limits;
@@ -153,8 +42,8 @@ class ClientConnection {
     this.authInProgress = false;
     this.countedAsUnauth = true;
     this.budget = new MessageBudget();
+    this.movement = new MovementGuard();
     this.authTimeout = null;
-    this.pendingTrackChunks = null;
     this.pendingConsist = null;
     this.pendingConsistTimer = null;
   }
@@ -165,21 +54,32 @@ class ClientConnection {
     ws.on('pong', () => {
       ws.isAlive = true;
     });
-    this.authTimeout = setTimeout(() => this.onAuthTimeout(), 10000);
+    this.authTimeout = setTimeout(() => this.onAuthTimeout(), this.authTimeoutMs);
     ws.on('message', (raw) => this.onMessage(raw));
-    ws.on('close', () => this.onClose());
+    ws.on('close', () => this.guarded(() => this.onClose()));
+  }
+
+  // An error in what one connection does must not end the server for the others.
+  guarded(action) {
+    try {
+      action();
+    } catch (err) {
+      console.error('[ws] Connection error:', logSafe(err?.message));
+    }
   }
 
   send(payload) {
-    if (this.ws.readyState === 1) {
-      this.ws.send(JSON.stringify(payload));
-    }
+    sendBounded(this.ws, JSON.stringify(payload));
+  }
+
+  reject(what, reason) {
+    if (this.budget.firstRefusal(what)) this.send({ type: 'rejected', what, reason });
   }
 
   leaveUnauthenticated() {
     if (this.countedAsUnauth) {
       this.countedAsUnauth = false;
-      this.limits.removeUnauthenticated(this.remoteIp);
+      this.limits.removeUnauthenticated(this.addressKey);
     }
   }
 
@@ -195,21 +95,21 @@ class ClientConnection {
 
   async onMessage(raw) {
     try {
-      if (this.session?.kicked) return;
-      if (!this.budget.countMessage()) {
+      // after close() messages still come until the other side answers
+      if (this.ws.readyState !== 1 || this.session?.kicked) return;
+      if (!this.budget.countMessage(raw.length)) {
         this.ws.close(4008, 'Rate limit exceeded');
         return;
       }
 
-      const msg = validateClientMessage(raw);
-      if (!msg) return;
-
-      if (msg.type === 'ping') {
-        this.send({ type: 'pong', t: msg.t });
+      if (!this.session) {
+        await this.handleAuth(raw.length <= MAX_AUTH_MESSAGE_BYTES ? validateClientMessage(raw) : null);
         return;
       }
-      if (!this.session) {
-        await this.handleAuth(msg);
+      const msg = validateClientMessage(raw);
+      if (!msg) return;
+      if (msg.type === 'ping') {
+        this.send({ type: 'pong', t: msg.t });
         return;
       }
       if (!this.budget.take(msg.type)) {
@@ -218,7 +118,7 @@ class ClientConnection {
       }
       this.handleSessionMessage(msg);
     } catch (err) {
-      console.error('[ws] Message handling error:', err.message);
+      console.error('[ws] Message handling error:', logSafe(err?.message));
     }
   }
 
@@ -228,7 +128,7 @@ class ClientConnection {
   }
 
   async handleAuth(msg) {
-    if (msg.type !== 'auth') {
+    if (msg?.type !== 'auth') {
       this.refuseAuth('Wymagana autoryzacja.', 4001, 'Unauthorized');
       return;
     }
@@ -238,13 +138,13 @@ class ClientConnection {
     }
     this.authInProgress = true;
 
-    if (!checkRateBucket(this.limits.authAttempts, this.remoteIp, MAX_AUTH_ATTEMPTS_PER_MIN)) {
+    const { logins } = this.limits;
+    const locked = logins.begin(msg.login, this.addressKey);
+    if (locked === 'address') {
       this.refuseAuth('Zbyt wiele prób logowania. Spróbuj za minutę.', 4001, 'Rate limited');
       return;
     }
-
-    const failKey = `${msg.login.toLowerCase()}\n${this.remoteIp}`;
-    if (this.limits.isLoginLocked(failKey)) {
+    if (locked) {
       this.refuseAuth('Konto tymczasowo zablokowane po błędnych próbach.', 4001, 'Account rate limited');
       return;
     }
@@ -261,14 +161,17 @@ class ClientConnection {
       return;
     }
 
-    const verified = await this.accounts.verify(msg.login, msg.password);
+    const verified = await this.verifyPassword(msg);
     if (this.ws.readyState !== 1) return;
     if (!verified) {
-      this.limits.countLoginFailure(failKey);
       this.refuseAuth('Nieprawidłowy login lub hasło.', 4001, 'Invalid credentials');
       return;
     }
-    this.limits.clearLoginFailures(failKey);
+    logins.succeeded(msg.login, this.addressKey);
+    if (this.limits.isBlocked(verified.id)) {
+      this.refuseAuth('Konto zablokowane na kilka minut za niemożliwe ruchy pociągu.', 4001, 'Account blocked');
+      return;
+    }
 
     const capacityAfter = this.rooms.canJoin(scenery);
     if (!capacityAfter.ok) {
@@ -281,9 +184,22 @@ class ClientConnection {
     this.startSession(verified, scenery, msg.lastSeq);
   }
 
+  // The account, or null. When too many passwords are being checked the connection is closed without an answer to the login,
+  // so that the game tries again by itself.
+  async verifyPassword({ login, password }) {
+    try {
+      return await this.accounts.verify(login, password);
+    } catch (err) {
+      if (!(err instanceof HashingBusyError)) throw err;
+      this.limits.logins.cancelled(login, this.addressKey);
+      this.ws.close(4008, 'Server busy');
+      return null;
+    }
+  }
+
   startSession(verified, scenery, lastSeq) {
     const { rooms, ws } = this;
-    for (const existing of rooms.findByLogin(verified.login)) {
+    for (const existing of rooms.findByAccountId(verified.id)) {
       rooms.kickPlayer(existing.id, 'Zalogowano ponownie z innego połączenia.');
     }
 
@@ -356,19 +272,21 @@ class ClientConnection {
   handleOverBudget(msg) {
     if (msg.type === 'consist') {
       this.pendingConsist = msg.vehicles;
-      this.pendingConsistTimer ??= setTimeout(() => this.flushPendingConsist(), this.budget.msUntilNextWindow());
+      this.pendingConsistTimer ??= this.schedulePendingConsist();
       return;
     }
-    if (this.budget.firstRefusal(msg.type)) {
-      this.send({ type: 'rejected', what: msg.type, reason: 'rate' });
-    }
+    this.reject(msg.type, 'rate');
+  }
+
+  schedulePendingConsist() {
+    return setTimeout(() => this.guarded(() => this.flushPendingConsist()), this.budget.msUntilNextConsist());
   }
 
   flushPendingConsist() {
     this.pendingConsistTimer = null;
     if (!this.pendingConsist || !this.session || this.session.kicked) return;
     if (!this.budget.take('consist')) {
-      this.pendingConsistTimer = setTimeout(() => this.flushPendingConsist(), this.budget.msUntilNextWindow());
+      this.pendingConsistTimer = this.schedulePendingConsist();
       return;
     }
     const vehicles = this.pendingConsist;
@@ -395,7 +313,7 @@ class ClientConnection {
         this.relayChat(msg);
         break;
       case 'track_map_chunk':
-        this.collectTrackMapChunk(msg);
+        this.rooms.addTrackMapChunk(this.session.sceneryKey, this.session.id, msg);
         break;
       case 'dispatcher_event':
         this.relayDispatcherEvent(msg);
@@ -404,21 +322,27 @@ class ClientConnection {
         this.relayDispatcherLight(msg);
         break;
       case 'radio_call':
-        this.relayFromPlayer({ type: 'radio_call', call: msg.call, channel: msg.channel, pos: msg.pos });
+        this.relayRadio({ type: 'radio_call', call: msg.call, channel: msg.channel, pos: msg.pos });
         break;
       case 'radio_stop':
-        this.relayFromPlayer({ type: 'radio_stop', channel: msg.channel, pos: msg.pos });
+        this.relayRadio({ type: 'radio_stop', channel: msg.channel, pos: msg.pos });
         break;
       case 'radio_msg':
-        this.relayFromPlayer({ type: 'radio_msg', channel: msg.channel, sound: msg.sound, pos: msg.pos });
+        this.relayRadio({ type: 'radio_msg', channel: msg.channel, sound: msg.sound, pos: msg.pos });
         break;
       default:
         break;
     }
   }
 
-  relayFromPlayer({ type, ...fields }) {
+  // The radio is heard, and a Radio-Stop obeyed, near its position: it can only be where the player's train is.
+  relayRadio({ type, ...fields }) {
     const { session } = this;
+    const isNear = ({ pos }) => Math.hypot(...pos.map((n, i) => n - fields.pos[i])) <= RADIO_RANGE_FROM_TRAIN;
+    if (!session.state.some(isNear)) {
+      this.reject(type, 'position');
+      return;
+    }
     this.rooms.broadcast(
       session.sceneryKey,
       { type, playerId: session.id, login: session.login, ...fields },
@@ -427,17 +351,18 @@ class ClientConnection {
   }
 
   relayConsist(vehicles) {
-    const { session } = this;
-    const { accepted, rejected } = this.rooms.claimConsistVehicles(session.sceneryKey, session.id, vehicles);
-    session.consist = accepted;
-    if (rejected.length > 0) {
-      this.send({
-        type: 'consist_rejected',
-        vehicles: rejected,
-        reason: `Pojazd zajęty przez innego gracza: ${rejected.join(', ')}`,
-      });
+    const { session, rooms } = this;
+    if (!this.limits.vehicleLoads.take(session.accountId, vehicles)) {
+      this.reject('consist', 'vehicles');
+      return;
     }
-    this.rooms.broadcast(
+    const { accepted, rejected, roomFull } = rooms.claimConsistVehicles(session.sceneryKey, session.id, vehicles);
+    const changed = JSON.stringify(accepted) !== JSON.stringify(session.consist);
+    session.consist = accepted;
+    this.movement.setConsist(accepted);
+    this.tellRefusedVehicles(rejected, roomFull);
+    if (!changed) return;
+    rooms.broadcast(
       session.sceneryKey,
       {
         type: 'player_consist',
@@ -449,9 +374,33 @@ class ClientConnection {
     );
   }
 
+  tellRefusedVehicles(rejected, roomFull) {
+    if (rejected.length > 0) {
+      const more = rejected.length > 5 ? ', …' : '';
+      this.send({
+        type: 'consist_rejected',
+        vehicles: rejected,
+        reason: `Pojazd zajęty przez innego gracza: ${rejected.slice(0, 5).join(', ')}${more}`,
+      });
+    } else if (roomFull) {
+      this.send({ type: 'consist_rejected', vehicles: [], reason: 'Za dużo pojazdów graczy na tej scenerii.' });
+    }
+  }
+
   relayState(msg) {
     const { session } = this;
-    session.state = msg.vehicles;
+    const vehicles = this.movement.ownVehicles(msg.vehicles);
+    if (vehicles.length === 0) return;
+    const verdict = this.movement.check(msg.vehicles);
+    if (verdict === 'banned') {
+      this.disconnectForMovement();
+      return;
+    }
+    if (verdict !== 'ok') {
+      this.reject('state', 'movement');
+      return;
+    }
+    session.state = vehicles;
     session.lastUpdateAt = Date.now();
     this.rooms.broadcast(
       session.sceneryKey,
@@ -464,6 +413,13 @@ class ClientConnection {
       session.id,
       { droppable: true }
     );
+  }
+
+  disconnectForMovement() {
+    const { session } = this;
+    console.warn(`[ws] ! ${logSafe(session.login)} disconnected: impossible movement of the train (${this.remoteIp})`);
+    this.limits.blockAccount(session.accountId);
+    this.rooms.kickPlayer(session.id, 'Ruch pociągu nie zgadza się z jego prędkością (przyspieszony czas albo przenoszenie pociągu).');
   }
 
   relayChat(msg) {
@@ -494,18 +450,6 @@ class ClientConnection {
       text: msg.text,
       time,
     });
-  }
-
-  collectTrackMapChunk(msg) {
-    const { sceneryKey } = this.session;
-    if (this.rooms.hasTrackMap(sceneryKey)) return;
-    if (this.pendingTrackChunks?.length !== msg.total) {
-      this.pendingTrackChunks = new Array(msg.total).fill(null);
-    }
-    this.pendingTrackChunks[msg.chunk] = msg.segments;
-    if (this.pendingTrackChunks.includes(null)) return;
-    this.rooms.setTrackMap(sceneryKey, this.pendingTrackChunks.flat().slice(0, MAX_TRACK_MAP_SEGMENTS));
-    this.pendingTrackChunks = null;
   }
 
   relayDispatcherEvent(msg) {
@@ -559,16 +503,41 @@ class ClientConnection {
   }
 }
 
-export function createWsServer({ port, host = '127.0.0.1', tlsOptions = null, accounts, rooms }) {
+// The game never sends Origin; browsers always do. A web page can't use this server, so none may try with a visitor's address.
+function refuseBrowsers({ origin }, done) {
+  done(!origin, 403, 'Forbidden');
+}
+
+export function createWsServer({
+  port,
+  host = '127.0.0.1',
+  tlsOptions = null,
+  trustProxy = false,
+  accounts,
+  rooms,
+  authTimeoutMs = AUTH_TIMEOUT_MS,
+  httpTimeouts = HTTP_TIMEOUTS,
+}) {
   const refuseHttp = (_req, res) => {
-    res.writeHead(426, { 'Content-Type': 'text/plain' });
+    res.writeHead(426, { 'Content-Type': 'text/plain', Connection: 'close' });
     res.end('WebSocket upgrade required');
   };
-  const httpServer = tlsOptions ? https.createServer(tlsOptions, refuseHttp) : http.createServer(refuseHttp);
+  const { total, perAddress } = SOCKETS.game;
+  const httpServer = createGuardedServer({
+    tlsOptions,
+    handler: refuseHttp,
+    // behind a proxy all of them come from its address
+    sockets: { total, perAddress: trustProxy ? total : perAddress },
+    timeouts: httpTimeouts,
+  });
 
   const wss = new WebSocketServer({
     server: httpServer,
-    maxPayload: 512 * 1024,
+    maxPayload: MAX_MESSAGE_BYTES,
+    maxFragments: MAX_FRAGMENTS,
+    closeTimeout: CLOSE_TIMEOUT_MS,
+    perMessageDeflate: false,
+    verifyClient: refuseBrowsers,
   });
 
   const limits = new ServerLimits();
@@ -582,7 +551,7 @@ export function createWsServer({ port, host = '127.0.0.1', tlsOptions = null, ac
       ws.isAlive = false;
       ws.ping();
     }
-  }, 15000);
+  }, HEARTBEAT_MS);
 
   wss.on('close', () => {
     clearInterval(heartbeatInterval);
@@ -591,14 +560,14 @@ export function createWsServer({ port, host = '127.0.0.1', tlsOptions = null, ac
   wss.on('connection', (ws, req) => {
     // first, so that an error on a connection refused below can't end the process
     ws.on('error', (err) => {
-      console.error('[ws] Socket error:', err.message);
+      console.error('[ws] Socket error:', logSafe(err.message));
     });
-    const remoteIp = req.socket?.remoteAddress || 'unknown';
-    if (!limits.tryAddUnauthenticated(remoteIp)) {
+    const remoteIp = clientAddress(req, trustProxy);
+    if (!limits.tryAddUnauthenticated(addressKey(remoteIp))) {
       ws.close(4008, 'Too many pending connections');
       return;
     }
-    new ClientConnection({ ws, remoteIp, accounts, rooms, limits }).listen();
+    new ClientConnection({ ws, remoteIp, accounts, rooms, limits, authTimeoutMs }).listen();
   });
 
   httpServer.listen(port, host, () => {

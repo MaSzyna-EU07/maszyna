@@ -7,41 +7,23 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-import fs from 'node:fs';
 import { AccountStore } from './accounts.js';
 import { AdminStore } from './admins.js';
+import { tlsFromEnvironment } from './net.js';
 import { RoomManager } from './rooms.js';
 import { createWsServer } from './wsServer.js';
 import { createAdminServer } from './adminServer.js';
+import { logSafe } from './text.js';
 
 const WS_PORT = Number(process.env.WS_PORT || 42400);
 const WS_HOST = process.env.WS_HOST || '127.0.0.1';
 const ADMIN_PORT = Number(process.env.ADMIN_PORT || 5000);
 const ADMIN_HOST = process.env.ADMIN_HOST || '127.0.0.1';
-const ALLOW_INSECURE_BIND = process.env.ALLOW_INSECURE_BIND === '1';
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 
-function isLoopbackHost(h) {
-  return h === '127.0.0.1' || h === '::1' || h === 'localhost';
-}
-
-if (Boolean(process.env.TLS_CERT) !== Boolean(process.env.TLS_KEY)) {
-  throw new Error('[srv] Refusing to start: TLS_CERT and TLS_KEY have to be set both, or neither.');
-}
-
-let tlsOptions = null;
-if (process.env.TLS_CERT) {
-  tlsOptions = {
-    cert: fs.readFileSync(process.env.TLS_CERT),
-    key: fs.readFileSync(process.env.TLS_KEY),
-  };
-} else if (isLoopbackHost(WS_HOST) && isLoopbackHost(ADMIN_HOST)) {
-  console.warn('[srv] TLS_CERT / TLS_KEY not set — listening on loopback only.');
-} else if (ALLOW_INSECURE_BIND) {
-  console.warn('[srv] TLS_CERT / TLS_KEY not set — ALLOW_INSECURE_BIND=1, listening without TLS beyond loopback.');
-} else {
-  throw new Error(
-    '[srv] Refusing to bind outside 127.0.0.1/::1 without TLS_CERT & TLS_KEY (set ALLOW_INSECURE_BIND=1 only behind a trusted TLS proxy).'
-  );
+const tlsOptions = tlsFromEnvironment(process.env, [WS_HOST, ADMIN_HOST]);
+if (process.getuid?.() === 0) {
+  console.warn('[srv] Running as root. Use an account of its own without other rights.');
 }
 
 const startedAt = Date.now();
@@ -54,6 +36,7 @@ const wss = createWsServer({
   port: WS_PORT,
   host: WS_HOST,
   tlsOptions,
+  trustProxy: TRUST_PROXY,
   accounts,
   rooms,
 });
@@ -62,6 +45,7 @@ const adminServer = createAdminServer({
   port: ADMIN_PORT,
   host: ADMIN_HOST,
   tlsOptions,
+  trustProxy: TRUST_PROXY,
   wsPort: WS_PORT,
   accounts,
   admins,
@@ -69,15 +53,26 @@ const adminServer = createAdminServer({
   startedAt,
 });
 
-function shutdown(signal) {
+function shutdown(signal, exitCode = 0) {
   console.log(`\n[srv] Received ${signal}, shutting down...`);
+  process.exitCode = exitCode;
   wss.close(() => {
     adminServer.close(() => {
-      process.exit(0);
+      process.exit(exitCode);
     });
   });
-  setTimeout(() => process.exit(0), 2000).unref();
+  setTimeout(() => process.exit(exitCode), 2000).unref();
 }
 
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+// A promise nobody waited for failed: what it was for is lost, the players connected aren't.
+process.on('unhandledRejection', (reason) => {
+  console.error('[srv] Unhandled rejection:', logSafe(reason?.stack ?? reason, 2000));
+});
+// The state can't be trusted any more. The accounts are on the disk; what started the server starts it again.
+process.on('uncaughtException', (err) => {
+  console.error('[srv] Uncaught exception, stopping:', logSafe(err?.stack ?? err, 2000));
+  shutdown('an uncaught exception', 1);
+});

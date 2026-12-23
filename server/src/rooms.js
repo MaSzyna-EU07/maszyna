@@ -8,21 +8,44 @@ http://mozilla.org/MPL/2.0/.
 */
 
 import path from 'node:path';
+import {
+  CRITICAL_WATERMARK_BYTES,
+  HIGH_WATERMARK_BYTES,
+  MAX_CHAT_LOG,
+  MAX_DISPATCHER_EVENT_LOG,
+  MAX_LIGHT_MODELS_PER_ROOM,
+  MAX_PLAYERS_PER_ROOM,
+  MAX_ROOMS,
+  MAX_TOTAL_PLAYERS,
+  MAX_TRACK_MAP_SEGMENTS,
+  MAX_VEHICLES_PER_ROOM,
+} from './limits.js';
+import { isSafeRelativePath } from './protocol.js';
+import { monotonicNow } from './rateLimiter.js';
+import { truncateUtf8 } from './text.js';
 
-export const MAX_ROOMS = 50;
-export const MAX_PLAYERS_PER_ROOM = 64;
-export const MAX_TOTAL_PLAYERS = 256;
-const MAX_LIGHT_MODELS_PER_ROOM = 1000;
-const MAX_DISPATCHER_EVENT_LOG = 4096;
-const HIGH_WATERMARK_BYTES = 2 * 1024 * 1024;
-const CRITICAL_WATERMARK_BYTES = 8 * 1024 * 1024;
+const TRACK_MAP_UPLOAD_MS = 30 * 1000;
+
+// Sends to a client that may not be reading: what can be left out is, then the client is disconnected, so that the messages
+// waiting for it don't fill the memory.
+export function sendBounded(ws, raw, droppable = false) {
+  if (ws.readyState !== 1) return;
+  if (ws.bufferedAmount > CRITICAL_WATERMARK_BYTES) {
+    ws.terminate();
+    return;
+  }
+  if (droppable && ws.bufferedAmount > HIGH_WATERMARK_BYTES) return;
+  ws.send(raw);
+}
 
 export function normalizeSceneryName(scenery) {
   const normalized = String(scenery ?? '')
     .trim()
     .replace(/\\/g, '/');
   if (!normalized) return '';
-  return path.posix.basename(normalized).toLowerCase();
+  const name = path.posix.basename(normalized).toLowerCase();
+  // the name of the room goes to the log, the panel and the other players
+  return isSafeRelativePath(name) ? name : '';
 }
 
 export class RoomManager {
@@ -31,6 +54,7 @@ export class RoomManager {
     this.players = new Map();
     this.chatLogs = new Map();
     this.trackMaps = new Map();
+    this.trackMapUploads = new Map();
     this.dispatcherState = new Map();
     this.claimedVehicles = new Map();
     // one counter for the whole server, so that a room made again continues above the numbers it gave before
@@ -84,6 +108,7 @@ export class RoomManager {
         this.rooms.delete(session.sceneryKey);
         this.chatLogs.delete(session.sceneryKey);
         this.trackMaps.delete(session.sceneryKey);
+        this.trackMapUploads.delete(session.sceneryKey);
         this.dispatcherState.delete(session.sceneryKey);
         this.claimedVehicles.delete(session.sceneryKey);
       }
@@ -93,11 +118,12 @@ export class RoomManager {
 
   claimConsistVehicles(sceneryKey, playerId, vehicles) {
     const claims = this.claimedVehicles.get(sceneryKey);
-    if (!claims) return { accepted: vehicles, rejected: [] };
+    if (!claims) return { accepted: vehicles, rejected: [], roomFull: false };
     this.releasePlayerVehicles(sceneryKey, playerId);
+    const free = MAX_VEHICLES_PER_ROOM - this.countOthersVehicles(sceneryKey, playerId);
     const accepted = [];
     const rejected = [];
-    for (const v of vehicles) {
+    for (const v of vehicles.slice(0, Math.max(0, free))) {
       if (v.name) {
         const owner = claims.get(v.name);
         if (owner && owner !== playerId) {
@@ -108,7 +134,11 @@ export class RoomManager {
       }
       accepted.push(v);
     }
-    return { accepted, rejected };
+    return { accepted, rejected, roomFull: vehicles.length > free };
+  }
+
+  countOthersVehicles(sceneryKey, playerId) {
+    return this.getRoomPlayers(sceneryKey, playerId).reduce((sum, session) => sum + session.consist.length, 0);
   }
 
   releasePlayerVehicles(sceneryKey, playerId) {
@@ -190,10 +220,26 @@ export class RoomManager {
     return this.trackMaps.has(sceneryKey);
   }
 
+  // One player of a room sends the map at a time, so that the parts of many unfinished ones don't fill the memory. Another
+  // takes over when the first hasn't finished in time.
+  addTrackMapChunk(sceneryKey, playerId, { chunk, total, segments }, now = monotonicNow()) {
+    if (!this.rooms.has(sceneryKey) || this.trackMaps.has(sceneryKey)) return;
+    let upload = this.trackMapUploads.get(sceneryKey);
+    if (upload && upload.playerId !== playerId && now - upload.startedAt < TRACK_MAP_UPLOAD_MS) return;
+    if (upload?.playerId !== playerId || upload.chunks.length !== total) {
+      upload = { playerId, startedAt: now, chunks: new Array(total).fill(null) };
+      this.trackMapUploads.set(sceneryKey, upload);
+    }
+    upload.chunks[chunk] = segments;
+    if (upload.chunks.includes(null)) return;
+    this.trackMapUploads.delete(sceneryKey);
+    this.setTrackMap(sceneryKey, upload.chunks.flat());
+  }
+
   setTrackMap(sceneryKey, segments) {
     if (!this.rooms.has(sceneryKey) || this.trackMaps.has(sceneryKey)) return;
     if (!Array.isArray(segments)) return;
-    this.trackMaps.set(sceneryKey, segments.slice(0, 50000));
+    this.trackMaps.set(sceneryKey, segments.slice(0, MAX_TRACK_MAP_SEGMENTS));
   }
 
   getTrackMap(sceneryKey) {
@@ -204,7 +250,7 @@ export class RoomManager {
     const log = this.chatLogs.get(sceneryKey);
     if (!log) return;
     log.push(entry);
-    if (log.length > 500) {
+    if (log.length > MAX_CHAT_LOG) {
       log.shift();
     }
   }
@@ -227,15 +273,7 @@ export class RoomManager {
     const raw = typeof payload === 'string' ? payload : JSON.stringify(payload);
     for (const [id, session] of room.entries()) {
       if (id === excludePlayerId || session.kicked) continue;
-      if (session.ws.readyState !== 1) continue;
-      if (session.ws.bufferedAmount > CRITICAL_WATERMARK_BYTES) {
-        session.ws.terminate();
-        continue;
-      }
-      if (droppable && session.ws.bufferedAmount > HIGH_WATERMARK_BYTES) {
-        continue;
-      }
-      session.ws.send(raw);
+      sendBounded(session.ws, raw, droppable);
     }
   }
 
@@ -243,17 +281,6 @@ export class RoomManager {
     const matches = [];
     for (const session of this.players.values()) {
       if (session.accountId === accountId) {
-        matches.push(session);
-      }
-    }
-    return matches;
-  }
-
-  findByLogin(login) {
-    const needle = String(login ?? '').trim().toLowerCase();
-    const matches = [];
-    for (const session of this.players.values()) {
-      if (session.login.toLowerCase() === needle) {
         matches.push(session);
       }
     }
@@ -270,7 +297,7 @@ export class RoomManager {
       if (session.ws.readyState === 1) {
         session.ws.send(JSON.stringify({ type: 'kicked', reason }));
       }
-      session.ws.close(4003, reason);
+      session.ws.close(4003, truncateUtf8(reason, 120)); // a close frame holds 123 bytes
     } catch {
       try {
         session.ws.terminate();

@@ -11,13 +11,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { WebSocket } from 'ws';
 import { validateClientMessage } from '../src/protocol.js';
 import { RoomManager } from '../src/rooms.js';
-import { createWsServer } from '../src/wsServer.js';
 import { createAdminServer } from '../src/adminServer.js';
-
-const PASSWORD = 'pass1234';
+import { login, openClient, PASSWORD, startServer } from './helpers.js';
 
 function stateWithAxles(axles) {
   const msg = validateClientMessage(
@@ -142,65 +139,6 @@ test('RoomManager: a room made again numbers on above what it gave before', () =
   assert.equal(rooms.recordDispatcherEvent('test.scn', 'ev1', 'd2'), 2);
   assert.deepEqual(rooms.getDispatcherReplay('test.scn', 1).map((m) => m.seq), [2]);
 });
-
-function openClient(url, options = {}) {
-  const ws = new WebSocket(url, options);
-  const inbox = [];
-  ws.inbox = inbox;
-  ws.on('message', (data) => inbox.push(JSON.parse(data.toString('utf8'))));
-  ws.closed = new Promise((resolve) => {
-    ws.once('close', (code) => resolve(code));
-  });
-  ws.next = async (type, timeoutMs = 2000) => {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const idx = inbox.findIndex((m) => m.type === type);
-      if (idx !== -1) return inbox.splice(idx, 1)[0];
-      await delay(5);
-    }
-    throw new Error(`Timeout waiting for ${type}`);
-  };
-  return new Promise((resolve, reject) => {
-    ws.once('open', () => resolve(ws));
-    ws.once('error', reject);
-  });
-}
-
-async function startServer() {
-  const accountsMap = new Map([
-    ['u1', { id: 'u1', login: 'Alice', email: 'a@example.com', role: 'driver', muted: false }],
-    ['u2', { id: 'u2', login: 'Bob', email: 'b@example.com', role: 'driver', muted: false }],
-    ['u3', { id: 'u3', login: 'Disp', email: 'd@example.com', role: 'dispatcher', muted: false }],
-    ['u4', { id: 'u4', login: 'Carol', email: 'c@example.com', role: 'driver', muted: false }],
-    ['u5', { id: 'u5', login: 'Dave', email: 'e@example.com', role: 'driver', muted: false }],
-  ]);
-  const accounts = {
-    findById: (id) => accountsMap.get(id) ?? null,
-    list: () => [...accountsMap.values()],
-    verify: async (login, password) => {
-      await delay(5);
-      if (password !== PASSWORD) return null;
-      return [...accountsMap.values()].find((acc) => acc.login.toLowerCase() === login.toLowerCase()) ?? null;
-    },
-    update: async (id, fields) => {
-      const acc = accountsMap.get(id);
-      if (!acc) return null;
-      if (fields.muted !== undefined) acc.muted = Boolean(fields.muted);
-      return { ...acc };
-    },
-  };
-  const rooms = new RoomManager();
-  const srv = createWsServer({ port: 0, host: '127.0.0.1', accounts, rooms });
-  while (!srv.port()) await delay(5);
-  return { srv, rooms, accounts, url: `ws://127.0.0.1:${srv.port()}` };
-}
-
-async function login(url, name, extra = {}, options = {}) {
-  const ws = await openClient(url, options);
-  ws.send(JSON.stringify({ type: 'auth', login: name, password: PASSWORD, scenery: 'test.scn', ...extra }));
-  ws.ok = await ws.next('auth_ok');
-  return ws;
-}
 
 test('wsServer limits the connections that have not logged in per address', async () => {
   const { srv, url } = await startServer();

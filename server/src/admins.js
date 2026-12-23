@@ -7,66 +7,37 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
-import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { checkLogin, checkPassword, UserError } from './credentials.js';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './cryptoUtil.js';
-
-const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DATA_DIR = path.join(SERVER_ROOT, 'data');
-const ADMINS_FILE = path.join(DATA_DIR, 'admins.json');
+import { DATA_DIR, loadJsonList, saveJsonList } from './jsonStore.js';
+import { MIN_ADMIN_PASSWORD } from './limits.js';
 
 export class AdminStore {
-  constructor() {
+  constructor(dataDir = DATA_DIR) {
+    this.file = path.join(dataDir, 'admins.json');
     this.admins = new Map();
-    this.loadSync();
-  }
-
-  loadSync() {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (fs.existsSync(ADMINS_FILE)) {
-      const raw = fs.readFileSync(ADMINS_FILE, 'utf8');
-      let parsed;
-      try {
-        parsed = JSON.parse(raw);
-      } catch (err) {
-        throw new Error(`[admins] Damaged admins.json (${err.message}). Refusing to start.`);
-      }
-      if (!Array.isArray(parsed)) {
-        throw new Error('[admins] Invalid admins.json format (expected array).');
-      }
-      for (const adm of parsed) {
-        if (adm && adm.id && adm.login && adm.passwordHash) {
-          this.admins.set(adm.id, adm);
-        }
+    for (const adm of loadJsonList(this.file) ?? []) {
+      if (adm?.id && adm.login && adm.passwordHash) {
+        this.admins.set(adm.id, adm);
       }
     }
   }
 
-  async ensureInitialAdmin() {
+  async ensureInitialAdmin(env = process.env) {
     if (this.admins.size > 0) return;
-    const defaultLogin = (process.env.ADMIN_LOGIN || 'admin').trim();
-    const envPass = process.env.ADMIN_PASS || '';
-    if (!envPass || envPass.length < 8) {
+    if (!env.ADMIN_PASS) {
       throw new Error(
-        '[admins] No admin accounts exist. Set ADMIN_PASS (min 8 chars) in environment before starting.'
+        `[admins] No admin accounts exist. Set ADMIN_PASS (min ${MIN_ADMIN_PASSWORD} chars) in environment before starting.`
       );
     }
-    await this.create({ login: defaultLogin, password: envPass });
-    console.log(`[admin] Initialized admin account "${defaultLogin}" from ADMIN_PASS.`);
+    const { login } = await this.create({ login: env.ADMIN_LOGIN || 'admin', password: env.ADMIN_PASS });
+    console.log(`[admin] Initialized admin account "${login}" from ADMIN_PASS.`);
   }
 
   save() {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    const list = Array.from(this.admins.values());
-    const tmpFile = `${ADMINS_FILE}.tmp`;
-    fs.writeFileSync(tmpFile, JSON.stringify(list, null, 2), 'utf8');
-    fs.renameSync(tmpFile, ADMINS_FILE);
+    saveJsonList(this.file, [...this.admins.values()]);
   }
 
   list() {
@@ -78,25 +49,18 @@ export class AdminStore {
   }
 
   async create({ login, password }) {
-    const cleanLogin = String(login ?? '').trim();
-    const rawPassword = String(password ?? '');
-
-    if (!cleanLogin || cleanLogin.length < 2 || cleanLogin.length > 64) {
-      throw new Error('Login administratora musi mieć od 2 do 64 znaków.');
-    }
-    if (!rawPassword || rawPassword.length < 8) {
-      throw new Error('Hasło administratora musi mieć co najmniej 8 znaków.');
-    }
+    const cleanLogin = checkLogin(login);
+    const passwordHash = await hashPassword(checkPassword(password, cleanLogin, MIN_ADMIN_PASSWORD));
     for (const adm of this.admins.values()) {
       if (adm.login.toLowerCase() === cleanLogin.toLowerCase()) {
-        throw new Error('Administrator o takim loginie już istnieje.');
+        throw new UserError('Administrator o takim loginie już istnieje.');
       }
     }
 
     const admin = {
       id: crypto.randomUUID(),
       login: cleanLogin,
-      passwordHash: await hashPassword(rawPassword),
+      passwordHash,
       createdAt: new Date().toISOString(),
     };
     this.admins.set(admin.id, admin);
@@ -110,20 +74,16 @@ export class AdminStore {
 
   async updatePassword(id, currentPassword, newPassword) {
     const adm = this.admins.get(id);
-    if (!adm) throw new Error('Nie znaleziono konta administratora.');
+    if (!adm) throw new UserError('Nie znaleziono konta administratora.');
     const ok = await verifyPassword(String(currentPassword ?? ''), adm.passwordHash);
-    if (!ok) throw new Error('Obecne hasło jest nieprawidłowe.');
-    const rawNew = String(newPassword ?? '');
-    if (rawNew.length < 8) {
-      throw new Error('Nowe hasło musi mieć co najmniej 8 znaków.');
-    }
-    adm.passwordHash = await hashPassword(rawNew);
+    if (!ok) throw new UserError('Obecne hasło jest nieprawidłowe.');
+    adm.passwordHash = await hashPassword(checkPassword(newPassword, adm.login, MIN_ADMIN_PASSWORD));
     this.save();
   }
 
   delete(id) {
     if (this.admins.size <= 1) {
-      throw new Error('Nie można usunąć ostatniego konta administratora.');
+      throw new UserError('Nie można usunąć ostatniego konta administratora.');
     }
     const adm = this.admins.get(id);
     if (!adm) return null;
@@ -134,15 +94,15 @@ export class AdminStore {
 
   async verify(login, password) {
     const needle = String(login ?? '').trim().toLowerCase();
-    for (const adm of this.admins.values()) {
-      if (adm.login.toLowerCase() === needle) {
-        if (await verifyPassword(String(password ?? ''), adm.passwordHash)) {
-          return { id: adm.id, login: adm.login };
-        }
-        return null;
-      }
+    const adm = [...this.admins.values()].find((candidate) => candidate.login.toLowerCase() === needle);
+    if (!adm) {
+      await verifyAgainstDummy(String(password ?? ''));
+      return null;
     }
-    await verifyAgainstDummy(String(password ?? ''));
-    return null;
+    const { passwordHash } = adm;
+    const ok = await verifyPassword(String(password ?? ''), passwordHash);
+    // deleted, or given another password, while this one was being checked
+    if (!ok || this.admins.get(adm.id)?.passwordHash !== passwordHash) return null;
+    return { id: adm.id, login: adm.login };
   }
 }

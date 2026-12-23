@@ -7,9 +7,12 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test test/server.test.js test/limits.test.js"
+    "test": "node --test test/server.test.js test/limits.test.js test/security.test.js test/panel.test.js"
+  },
+  "engines": {
+    "node": ">=20"
   },
   "dependencies": {
-    "ws": "^8.18.0"
+    "ws": "^8.23.4"
   }
 }

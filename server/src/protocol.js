@@ -7,16 +7,25 @@ obtain one at
 http://mozilla.org/MPL/2.0/.
 */
 
+import { MAX_COORDINATE, MAX_SPEED_KMH, MAX_VEHICLES_PER_CONSIST, MAX_PASSWORD } from './limits.js';
+import { cleanChat, cleanText, hasUnsafeChars } from './text.js';
+
+const MAX_TRACK_MAP_CHUNKS = 40;
+const MAX_SEGMENTS_PER_CHUNK = 2000;
+
+// Names Windows opens as a device whatever folder they are in, with an extension or without.
+const DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])[ ]*(?:\.|$)/i;
+
+// Windows drops dots and spaces at the end of a name, so ".. " would be ".." there; "." and ".." end with a dot too.
+function isSafePathSegment(segment) {
+  return segment !== '' && !/[. ]$/.test(segment) && !DEVICE_NAME.test(segment);
+}
+
+// The names of vehicles, skins and sounds that the players' games turn into paths of files.
 export function isSafeRelativePath(p) {
-  if (typeof p !== 'string' || p.length === 0 || p.length > 256) return false;
-  if (p.startsWith('/') || p.startsWith('\\')) return false;
-  if (/^[a-zA-Z]:/.test(p)) return false;
-  if (/[\x00-\x1f<>:"|?*]/.test(p)) return false;
-  const segments = p.split(/[/\\]/);
-  for (const seg of segments) {
-    if (!seg || seg === '.' || seg === '..') return false;
-  }
-  return true;
+  if (typeof p !== 'string' || p.length === 0 || Buffer.byteLength(p) > 256 || !p.isWellFormed()) return false;
+  if (/[<>:"|?*]/.test(p) || hasUnsafeChars(p)) return false;
+  return p.split(/[/\\]/).every(isSafePathSegment);
 }
 
 const MAX_LIGHT_INDEX = 7;
@@ -26,25 +35,25 @@ function finiteNumber(val, fallback = 0, min = -1e9, max = 1e9) {
   return Math.min(max, Math.max(min, val));
 }
 
-function finiteVec3(arr) {
+// Three numbers from -max to max; NaN and the infinities fail the comparison.
+function boundedVec3(arr, max) {
   if (!Array.isArray(arr) || arr.length !== 3) return null;
-  const x = arr[0];
-  const y = arr[1];
-  const z = arr[2];
-  if (
-    typeof x !== 'number' || !Number.isFinite(x) ||
-    typeof y !== 'number' || !Number.isFinite(y) ||
-    typeof z !== 'number' || !Number.isFinite(z)
-  ) {
-    return null;
-  }
-  return [x, y, z];
+  return arr.every((n) => typeof n === 'number' && Math.abs(n) <= max) ? [...arr] : null;
+}
+
+function position(arr) {
+  return boundedVec3(arr, MAX_COORDINATE);
+}
+
+// An axis of a vehicle: a unit vector, give or take the rounding.
+function axis(arr) {
+  return boundedVec3(arr, 1.5);
 }
 
 function sanitizeAxle(axle) {
   if (!axle || typeof axle !== 'object' || Array.isArray(axle)) return null;
   const { track, path: way, dist, dir } = axle;
-  if (typeof track !== 'string' || track.length > 256) return null;
+  if (typeof track !== 'string' || track.length > 256 || cleanText(track) !== track) return null;
   if (!Number.isInteger(way) || way < 0 || way > 7) return null;
   if (typeof dist !== 'number' || !Number.isFinite(dist) || dist < 0 || dist > 100000) return null;
   if (dir !== -1 && dir !== 1) return null;
@@ -60,24 +69,17 @@ export function sanitizeAxles(axles) {
   return [front, rear];
 }
 
-function cleanString(val, maxLen = 256) {
-  if (typeof val !== 'string') return '';
-  return val.slice(0, maxLen);
-}
-
 export function sanitizeConsist(vehicles) {
   if (!Array.isArray(vehicles)) return null;
   const out = [];
-  for (const v of vehicles.slice(0, 64)) {
+  for (const v of vehicles.slice(0, MAX_VEHICLES_PER_CONSIST)) {
     if (!v || typeof v !== 'object') continue;
-    const basedir = cleanString(v.basedir, 256);
-    const typename = cleanString(v.typename, 256);
+    const { basedir, typename, skin } = v;
     if (!isSafeRelativePath(basedir) || !isSafeRelativePath(typename)) continue;
-    const skin = cleanString(v.skin, 256);
     out.push({
-      name: cleanString(v.name, 256),
+      name: cleanText(v.name),
       basedir,
-      skin: skin && isSafeRelativePath(skin) ? skin : '',
+      skin: isSafeRelativePath(skin) ? skin : '',
       typename,
       reversed: Boolean(v.reversed),
       length: finiteNumber(v.length, 0, 0, 200),
@@ -89,21 +91,21 @@ export function sanitizeConsist(vehicles) {
 export function sanitizeState(vehicles) {
   if (!Array.isArray(vehicles)) return null;
   const out = [];
-  for (const v of vehicles.slice(0, 64)) {
+  for (const v of vehicles.slice(0, MAX_VEHICLES_PER_CONSIST)) {
     if (!v || typeof v !== 'object') continue;
-    const pos = finiteVec3(v.pos);
-    const front = finiteVec3(v.front);
-    const up = finiteVec3(v.up);
-    const left = finiteVec3(v.left);
+    const pos = position(v.pos);
+    const front = axis(v.front);
+    const up = axis(v.up);
+    const left = axis(v.left);
     if (!pos || !front || !up || !left) continue;
     const entry = {
-      name: cleanString(v.name, 256),
-      track: cleanString(v.track, 256),
+      name: cleanText(v.name),
+      track: cleanText(v.track),
       pos,
       front,
       up,
       left,
-      vel: finiteNumber(v.vel, 0, -500, 500),
+      vel: finiteNumber(v.vel, 0, -MAX_SPEED_KMH, MAX_SPEED_KMH),
       pant_front: Boolean(v.pant_front),
       pant_rear: Boolean(v.pant_rear),
       lights_front: Math.trunc(finiteNumber(v.lights_front, 0, 0, 65535)),
@@ -135,11 +137,16 @@ export function sanitizeState(vehicles) {
   return out;
 }
 
-function sanitizeSegments(segments, maxCount) {
+function sanitizeSegments(segments) {
   if (!Array.isArray(segments)) return null;
   return segments
-    .slice(0, maxCount)
-    .filter((s) => Array.isArray(s) && s.length === 4 && s.every((n) => typeof n === 'number' && Number.isFinite(n)));
+    .slice(0, MAX_SEGMENTS_PER_CHUNK)
+    .filter((s) => Array.isArray(s) && s.length === 4 && s.every((n) => typeof n === 'number' && Math.abs(n) <= MAX_COORDINATE));
+}
+
+// The name of an event or a model of the scenery, as the dispatcher sends it.
+function isSceneryName(name) {
+  return typeof name === 'string' && name !== '' && cleanText(name) === name;
 }
 
 export function validateClientMessage(raw) {
@@ -159,11 +166,12 @@ export function validateClientMessage(raw) {
       if (typeof msg.login !== 'string' || typeof msg.password !== 'string' || typeof msg.scenery !== 'string') {
         return null;
       }
+      if (msg.login.length > 128 || msg.password.length > MAX_PASSWORD || msg.scenery.length > 1024) return null;
       return {
         type: 'auth',
-        login: msg.login.trim().slice(0, 64),
-        password: msg.password.slice(0, 256),
-        scenery: msg.scenery.slice(0, 256),
+        login: msg.login.trim().normalize('NFC'),
+        password: msg.password,
+        scenery: msg.scenery,
         lastSeq: Number.isSafeInteger(msg.last_seq) && msg.last_seq >= 0 ? msg.last_seq : 0,
       };
     case 'consist': {
@@ -178,20 +186,20 @@ export function validateClientMessage(raw) {
     }
     case 'chat':
       if (typeof msg.text !== 'string') return null;
-      return { type: 'chat', text: msg.text.replace(/[\r\n]+/g, ' ').trim().slice(0, 300) };
+      return { type: 'chat', text: cleanChat(msg.text) };
     case 'track_map_chunk': {
-      const segments = sanitizeSegments(msg.segments, 2000);
+      const segments = sanitizeSegments(msg.segments);
       if (!segments) return null;
-      const total = Math.trunc(finiteNumber(msg.total, 1, 1, 64));
+      const total = Math.trunc(finiteNumber(msg.total, 1, 1, MAX_TRACK_MAP_CHUNKS));
       const chunk = Math.trunc(finiteNumber(msg.chunk, 0, 0, total - 1));
       return { type: 'track_map_chunk', chunk, total, segments };
     }
     case 'dispatcher_event':
       // '%' would make the client's queueevent read the rest of the name as the activating vehicle
-      if (typeof msg.event !== 'string' || !msg.event || msg.event.length > 256 || msg.event.includes('%')) return null;
+      if (!isSceneryName(msg.event) || msg.event.includes('%')) return null;
       return { type: 'dispatcher_event', event: msg.event };
     case 'dispatcher_light':
-      if (typeof msg.model !== 'string' || !msg.model || msg.model.length > 256) return null;
+      if (!isSceneryName(msg.model)) return null;
       // the lights of a model are lsLights[0..7] (iMaxNumLights) on the client
       if (!Number.isInteger(msg.index) || msg.index < 0 || msg.index > MAX_LIGHT_INDEX) return null;
       return {
@@ -201,7 +209,7 @@ export function validateClientMessage(raw) {
         level: finiteNumber(msg.level, 0, 0, 10),
       };
     case 'radio_call': {
-      const pos = finiteVec3(msg.pos);
+      const pos = position(msg.pos);
       if (!pos) return null;
       return {
         type: 'radio_call',
@@ -211,7 +219,7 @@ export function validateClientMessage(raw) {
       };
     }
     case 'radio_stop': {
-      const pos = finiteVec3(msg.pos);
+      const pos = position(msg.pos);
       if (!pos) return null;
       return {
         type: 'radio_stop',
@@ -220,8 +228,8 @@ export function validateClientMessage(raw) {
       };
     }
     case 'radio_msg': {
-      const pos = finiteVec3(msg.pos);
-      if (!pos || typeof msg.sound !== 'string' || !isSafeRelativePath(msg.sound)) return null;
+      const pos = position(msg.pos);
+      if (!pos || !isSafeRelativePath(msg.sound)) return null;
       return {
         type: 'radio_msg',
         channel: Math.trunc(finiteNumber(msg.channel, 1, 0, 99)),
