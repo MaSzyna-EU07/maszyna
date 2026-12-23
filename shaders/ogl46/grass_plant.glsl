@@ -31,6 +31,10 @@ layout(location = 13) out vec4 f_blade;
 
 #include "wind_gust.glsl"
 
+// gfx.grass.shade: the leaf area of a sward painted fully, and the share of the colour of a kind a blade reflects
+const float GRASS_SHADE_LEAVES = 3.5;
+const float GRASS_SHADE_ALBEDO = 0.6;
+
 const int ARCHETYPE_BLADE = 0;
 const int ARCHETYPE_CEREAL = 1;
 const int ARCHETYPE_AWNED = 2;
@@ -552,6 +556,16 @@ void main()
 			// the shade of the root is the occlusion of the pbr light (grass_pbr.frag)
 			// the sun through the blade seen against it, more at its tip (grass_canopy.glsl), and a little sheen
 			f_canopy = vec4(1.2 * (1.0 - 0.5 * dry), 0.3, 1.0 - t, -1.0);
+		}
+		else if (grass_season.w > 0.5)
+		{
+			// gfx.grass.shade: the sward as the canopy of the crops, the denser it's painted the less of the sky gets down a blade;
+			// the colours of the kinds are those of blades seen in the sun, brighter than a leaf reflects, and are brought down to
+			// what the ground textures of grass have. x -1 tells grass_surface.glsl the blade has no highlight
+			float lai = GRASS_SHADE_LEAVES * clamp(density[kind] * 1.5, 0.0, 1.0);
+			float depth = 1.0 - t;
+			albedo *= GRASS_SHADE_ALBEDO * exp(-0.3 * lai * depth);
+			f_canopy = vec4(-1.0, 0.0, depth, lai);
 		}
 		else
 		{

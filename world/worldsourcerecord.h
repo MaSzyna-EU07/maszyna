@@ -245,6 +245,9 @@ std::string Word(std::int64_t value);
 // of the doubles or denormal, which the libraries of C++ read apart, is NaN, which no record holds
 double ReadReal(std::string_view word);
 std::int64_t ReadInteger(std::string_view word);
+// whether the word holds quotes inside it as written (do="Wejherowo"&x): pairs of them, not at its start, no separator and no start of a
+// comment outside them, and no escape. the parser glues such a word into one token and keeps the quoted parts in their case; a record keeps and writes it as it is
+bool QuotedInside(std::string_view word);
 // the word in lower case, as the parser gives the words it reads by default (the letters of ASCII only)
 std::string Lowered(std::string_view word);
 // the statement of the record, its lead ahead of it: the words of its type, quoted where they need it, one space between them

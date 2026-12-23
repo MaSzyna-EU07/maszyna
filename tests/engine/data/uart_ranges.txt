@@ -1,0 +1,58 @@
+opened
+  log: Uart binding for input pin 10 didn't specify associated command(s)
+  log: Uart binding for input pin 11 specified unknown command, "nosuchcommand"
+  log: Uart binding for input pin 12 specified unknown control type, "lever"
+  log: Uart binding for input pin 47 didn't specify associated command(s)
+  port COM3 opened
+  port COM3 at 115200
+  error: uart: connected to 'COM3'
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced false sent 1 received 0 baud 115200 port COM3 master 0
+master at 0
+  mastercontrollerset 0 0 action 1 to 0
+  secondcontrollerset 3 0 action 1 to 0
+  trainbrakeset 0.683594 0 action 1 to 0
+  independentbrakeset 0.367188 0 action 1 to 0
+  dynamicbrakecontrollerset 0.5 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 2 received 1 baud 115200 port COM3 master 0
+master at 1
+  mastercontrollerset 1 0 action 1 to 0
+  secondcontrollerset 3 0 action 1 to 0
+  trainbrakeset 0.683594 0 action 1 to 0
+  independentbrakeset 0.367188 0 action 1 to 0
+  dynamicbrakecontrollerset 0.5 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 3 received 2 baud 115200 port COM3 master 0.01
+master at 2
+  mastercontrollerset 1.54 0 action 1 to 0
+  secondcontrollerset 3 0 action 1 to 0
+  trainbrakeset 0.683594 0 action 1 to 0
+  independentbrakeset 0.367188 0 action 1 to 0
+  dynamicbrakecontrollerset 0.5 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 4 received 3 baud 115200 port COM3 master 0.02
+master at 50
+  mastercontrollerset 14.5 0 action 1 to 0
+  secondcontrollerset 3 0 action 1 to 0
+  trainbrakeset 0.683594 0 action 1 to 0
+  independentbrakeset 0.367188 0 action 1 to 0
+  dynamicbrakecontrollerset 0.5 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 5 received 4 baud 115200 port COM3 master 0.5
+master at 100
+  mastercontrollerset 28 0 action 1 to 0
+  secondcontrollerset 3 0 action 1 to 0
+  trainbrakeset 0.683594 0 action 1 to 0
+  independentbrakeset 0.367188 0 action 1 to 0
+  dynamicbrakecontrollerset 0.5 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 6 received 5 baud 115200 port COM3 master 1
+master at 101
+  mastercontrollerset 28.27 0 action 1 to 0
+  secondcontrollerset 3 0 action 1 to 0
+  trainbrakeset 0.683594 0 action 1 to 0
+  independentbrakeset 0.367188 0 action 1 to 0
+  dynamicbrakecontrollerset 0.5 0 action 1 to 0
+  sent ef ef ef ef 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 f3 ff 60 fa 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  = open connected true synced true sent 7 received 6 baud 115200 port COM3 master 1.01

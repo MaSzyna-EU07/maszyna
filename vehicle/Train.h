@@ -176,6 +176,10 @@ class TTrain {
     universal_drag::direction universal_drag_direction( int const Index ) const;
     // the position universal control Index is set to, from 0 to 1
     float universal_position( int const Index ) const;
+    // the direction the mouse drags the handle on the drive of Wiper in (drag: of its wiperNdrive:), none if the handle is
+    // only held; and the position of the wiper the drag starts from, 0 parked .. 1 at the far end
+    universal_drag::direction WiperHandleDragDirection( int const Wiper ) const;
+    float WiperHandlePosition( int const Wiper ) const;
     void UpdateCab();
     bool Update( double const Deltatime );
     // the editor, where the train isn't updated (the lights of the model window, the keys of the game in the view of the cab): the
@@ -294,6 +298,16 @@ class TTrain {
     void update_remote_linebreakers( double const Deltatime );
     // update function subroutines
     void update_sounds( double const Deltatime );
+    void updateIndependentBrakeSounds( double const Deltatime );
+    void updateFv4aSounds();
+    void updateDriverValveSounds();
+    void updateBlocksSound();
+    void updateSpeedSounds();
+    void updateRainSound();
+    void updateHaslerSound();
+    void updatePoweredSounds();
+    void stopPoweredSounds();
+    void switchAlerterBuzzer( bool const State );
     void update_sounds_runningnoise( sound_source &Sound );
     void update_sounds_resonancenoise( sound_source &Sound ) const;
     void update_sounds_radio();
@@ -322,6 +336,7 @@ class TTrain {
 	static void OnCommand_wiperownswitchdecrease(TTrain *Train, command_data const &Command);
 	static void OnCommand_wipercutofftoggle(TTrain *Train, command_data const &Command);
 	static void OnCommand_wiperhandle(TTrain *Train, command_data const &Command);
+	static void OnCommand_wiperhandleset(TTrain *Train, command_data const &Command);
     static void OnCommand_aidriverenable( TTrain *Train, command_data const &Command );
     static void OnCommand_aidriverdisable( TTrain *Train, command_data const &Command );
     static void OnCommand_jointcontrollerset( TTrain *Train, command_data const &Command );

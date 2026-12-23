@@ -390,3 +390,49 @@ TEST_CASE("an event whose delay is written none becomes a record, as the game re
 	auto const event{made(EventType(), "event cos_tks202376_6zwr multiple none andebtow03bc debtow_zwr1+ endevent")};
 	CHECK(world_source_record::Statement(event) == "event cos_tks202376_6zwr multiple 0 andebtow03bc debtow_zwr1+ endevent");
 }
+
+TEST_CASE("an event whose word holds quotes inside it becomes a record which writes the word as it is") {
+	// baltyk/mod/events_sdm.ctr: the parser keeps the quoted parts in their case, where the event lowers the rest
+	auto const event{made(EventType(), R"(event bal_lcd_45141 texture 0 monitor1a|monitor3a 1 make:scripts/tablica_pti?peron=3&tor=1&do="Wejherowo"&godzina="9:12"&numer="45151" none endevent)")};
+	CHECK(world_source_record::Statement(event)
+	      == R"(event bal_lcd_45141 texture 0 monitor1a|monitor3a 1 make:scripts/tablica_pti?peron=3&tor=1&do="Wejherowo"&godzina="9:12"&numer="45151" none endevent)");
+	// quotes not in pairs, or a glued comment where the word's own text can't be told: text
+	CHECK_FALSE(refused(EventType(), R"(event e1 texture 0 m 1 a"b none endevent)").empty());
+	CHECK_FALSE(refused(EventType(), "event e1 texture 0 m 1 a\"b\"c//x\n none endevent").empty());
+}
+
+TEST_CASE("a sound event whose mode is written as a name becomes a record, as the game reads it into an int as 0") {
+	// calkowo/events_turkol.ctr
+	auto const event{made(EventType(), "event ctk_g23 sound 1 1 ctk_g23 1 endevent")};
+	CHECK(world_source_record::Statement(event) == "event ctk_g23 sound 1 1 0 1 endevent");
+}
+
+TEST_CASE("the scan passes over a cond of the old builds up to its endcond and goes on") {
+	std::string const text{"cond !renamedevents endcond //a comment\ninclude a.ctr end\ncond 1 endcond\nevent e1 multiple 0 none a endevent\n"};
+	world_source_checks::Register();
+	static_cast<void>(world_source_record::TakeCensus());
+	world_source_record::MakeRecords(true);
+	auto const pieces{world_source_record::Pieces(text)};
+	world_source_record::MakeRecords(false);
+	auto const census{world_source_record::TakeCensus()};
+	CHECK(std::ranges::count_if(pieces, [](world_source_record::Piece const &Piece) { return Piece.record.has_value(); }) == 1);
+	CHECK(census.untyped.contains("cond"));
+	CHECK(world_source_record::Text(pieces) == text);
+}
+
+TEST_CASE("a word with quotes inside it and a comment outside them is no word a record holds") {
+	CHECK(world_source_record::QuotedInside(R"(do="a//b"&x)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(do="a"//x)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(do="a"/*x*/)"));
+	CHECK_FALSE(world_source_record::QuotedInside(R"(a//"b")"));
+	// a record of another tool holding one is refused as it is read, so its statement never gets a comment in its middle
+	auto event{made(EventType(), R"(event e1 texture 0 m 1 make:x?do="a"&y none endevent)")};
+	auto &text{event.values[fieldIndex(event, "skin")].items[0]};
+	REQUIRE(std::holds_alternative<std::string>(text));
+	text = std::string{R"(make:x?do="a"//y)"};
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, event);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	world_source_record::Record read;
+	CHECK(world_source_record::Read(reader, read).find("can't hold a quote") != std::string::npos);
+}
