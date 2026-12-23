@@ -31,6 +31,7 @@ Copyright (C) 2001-2004  Marcin Wozniak, Maciej Czapkiewicz and others
 #include "utilities/wholefile.h"
 
 #include <bit>
+#include <format>
 #include <span>
 #include <filesystem>
 #include <initializer_list>
@@ -377,7 +378,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 	{
 		if (!parser.expectToken("nearattenstart:"))
 		{
-			Error("Model light parse failure!");
+			Error(std::format("Model light parse failure! (\"{}\", line {})", parser.Name(), parser.Line()));
 		}
 		std::string discard;
 		discard.reserve(64);
@@ -471,7 +472,7 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 		}
 
 		if (!parser.expectToken("map:"))
-			Error("Model map parse failure!");
+			Error(std::format("Model map parse failure! (\"{}\", line {})", parser.Name(), parser.Line()));
 		std::string material = parser.getToken<std::string>();
 		std::ranges::replace(material, '\\', '/');
 		if (material == "none")

@@ -26395,8 +26395,8 @@ msgstr "Wyeksportowano do .scn: %zu plików w folderze %s"
 msgid "The model %s couldn't be read, the log says why"
 msgstr "Nie udało się wczytać modelu %s, powód jest w logu"
 
-msgid "%.2f x %.2f x %.2f m, %zu triangles"
-msgstr "%.2f x %.2f x %.2f m, trójkątów: %zu"
+msgid "%.2f x %.2f x %.2f m, %zu triangles close up"
+msgstr "%.2f x %.2f x %.2f m, trójkątów z bliska: %zu"
 
 msgid "none found"
 msgstr "nie znaleziono"

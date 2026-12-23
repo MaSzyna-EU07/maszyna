@@ -21,6 +21,7 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/translation.h"
+#include "utilities/utilities.h"
 #include "editor/editorFormat.hpp"
 
 #include <algorithm>
@@ -31,6 +32,7 @@ http://mozilla.org/MPL/2.0/.
 #include <filesystem>
 #include <numbers>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -109,6 +111,32 @@ material_handle neutralSkin()
 	return material;
 }
 
+ImVec4 const failed_colour{1.0f, 0.45f, 0.35f, 1.0f};
+
+// a panel in the middle of the view saying that the model couldn't be read: the file and what its loading said, the line of the
+// file among it where the parser knew it
+void renderModelFailure(std::vector<std::string> const &Problems)
+{
+	auto const low{editor_ui::view_min()};
+	auto const high{editor_ui::view_max()};
+	ImGui::SetNextWindowPos(ImVec2((low.x + high.x) * 0.5f, (low.y + high.y) * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowBgAlpha(0.92f);
+	auto const flags{ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+	                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav};
+	if (ImGui::Begin("##modelfailure", nullptr, flags))
+	{
+		std::filesystem::path const file{Global.model_view};
+		ImGui::PushTextWrapPos(ImGui::GetFontSize() * 36.f);
+		ImGui::TextColored(failed_colour, "%s", format(STR_C("The model %s couldn't be read"), data_text_to_utf8(file.filename().string()).c_str()).c_str());
+		ImGui::TextDisabled("%s", data_text_to_utf8(file.parent_path().string()).c_str());
+		ImGui::Separator();
+		for (auto const &problem : Problems)
+			ImGui::TextWrapped("%s", problem.c_str());
+		ImGui::PopTextWrapPos();
+	}
+	ImGui::End();
+}
+
 } // namespace
 
 void editor_mode::open_model_view()
@@ -126,15 +154,18 @@ void editor_mode::open_model_view()
 	LogRecorded(lines);
 	for (auto const &line : lines)
 	{
-		if ((line.error || line.shownAsError) && std::ranges::find(m_model_view.problems, line.text) == m_model_view.problems.end())
-			m_model_view.problems.push_back(line.text);
+		if (false == (line.error || line.shownAsError))
+			continue;
+		// the log is in the code page of the data, the interface in utf-8
+		if (auto text{data_text_to_utf8(line.text)}; std::ranges::find(m_model_view.problems, text) == m_model_view.problems.end())
+			m_model_view.problems.push_back(std::move(text));
 	}
 	choose_work_area(work_area::models);
 	ui()->ShowModelOnly();
 	if (placed == nullptr || placed->Model() == nullptr || placed->Model()->GetSMRoot() == nullptr)
 	{
 		m_model_view.failed = true;
-		ui()->set_status(format(STR_C("The model %s couldn't be read, the log says why"), Global.model_view.c_str()), true);
+		ui()->set_status(format(STR_C("The model %s couldn't be read, the log says why"), data_text_to_utf8(Global.model_view).c_str()), true);
 		WriteLog("Editor: the model " + Global.model_view + " couldn't be read");
 		return;
 	}
@@ -232,25 +263,22 @@ void editor_mode::update_model_view(double const Delta)
 	}
 }
 
-void editor_mode::render_model_view()
+bool editor_mode::render_model_view()
 {
 	auto &view{m_model_view};
 	if (Global.model_view.empty())
-		return;
-	ImGui::TextUnformatted(std::filesystem::path{Global.model_view}.filename().string().c_str());
-	if (view.failed)
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", STR_C("The model couldn't be read:"));
-	// what its loading couldn't find or read: all of it, and over the view too, when the model couldn't be read
+		return true;
+	ImGui::TextUnformatted(data_text_to_utf8(std::filesystem::path{Global.model_view}.filename().string()).c_str());
+	// what its loading couldn't find or read: all of it, and in a panel over the view too, when the model couldn't be read
 	if (view.failed)
 	{
+		ImGui::TextColored(failed_colour, "%s", STR_C("The model couldn't be read:"));
 		for (auto const &problem : view.problems)
 			ImGui::TextWrapped("%s", problem.c_str());
-		auto const centre{ImVec2((editor_ui::view_min().x + editor_ui::view_max().x) * 0.5f, (editor_ui::view_min().y + editor_ui::view_max().y) * 0.5f)};
-		auto const text{format(STR_C("The model %s couldn't be read"), std::filesystem::path{Global.model_view}.filename().string().c_str()) + (view.problems.empty() ? std::string{} : "\n" + view.problems.front())};
-		auto const size{ImGui::CalcTextSize(text.c_str())};
-		ImGui::GetForegroundDrawList()->AddText(ImVec2(centre.x - size.x * 0.5f, centre.y - size.y * 0.5f), IM_COL32(255, 120, 90, 255), text.c_str());
+		renderModelFailure(view.problems);
+		return false;
 	}
-	else if (false == view.problems.empty())
+	if (false == view.problems.empty())
 	{
 		if (ImGui::TreeNode("##problems", "%s", format(STR_C("Problems while loading (%zu)"), view.problems.size()).c_str()))
 		{
@@ -260,11 +288,11 @@ void editor_mode::render_model_view()
 		}
 	}
 	if (view.model == nullptr)
-		return;
+		return true;
 	if (auto const facts{ui()->model_panel().Facts()}; facts.has_value())
 	{
 		auto const size{facts->high - facts->low};
-		ImGui::TextDisabled("%s", format(STR_C("%.2f x %.2f x %.2f m, %zu triangles"), size.x, size.z, size.y, facts->triangles).c_str());
+		ImGui::TextDisabled("%s", format(STR_C("%.2f x %.2f x %.2f m, %zu triangles close up"), size.x, size.z, size.y, facts->triangles).c_str());
 	}
 	auto const current{view.skin < view.skins.size() ? std::filesystem::path{view.skins[view.skin]}.filename().string() : std::string{STR("none found")}};
 	if (ImGui::BeginCombo(STR_C("Texture"), current.c_str()))
@@ -294,4 +322,5 @@ void editor_mode::render_model_view()
 		applySkin(*view.model, view.skins.back());
 	}
 	ImGui::Separator();
+	return true;
 }

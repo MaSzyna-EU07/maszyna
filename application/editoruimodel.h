@@ -80,7 +80,8 @@ class eu07m_model_panel
 	// the same: its model is edited, the node stays as it is
 	void PickInstance(TAnimModel &Instance);
 
-	// the box of the model shown, in its own space, and the number of its triangles (eu07 -model); none while it shows none
+	// the box of the model shown, in its own space, and the number of its triangles drawn close up: the most detailed level, none of the
+	// parts shown only from further away (eu07 -model); none while it shows none
 	struct facts
 	{
 		glm::dvec3 low;

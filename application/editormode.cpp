@@ -597,8 +597,8 @@ editor_mode::editor_mode() {
 	ui()->set_workspace_bank(editor_ui::workspace::terrain, [this]() { render_texture_browser(); }, STR("Textures"));
 	// the models have no tool options of their own: the model, its parts and their settings are all in the inspector
 	ui()->set_workspace_options(editor_ui::workspace::models, {}, [this]() {
-		render_model_view();
-		ui()->model_panel().render_selection();
+		if (render_model_view())
+			ui()->model_panel().render_selection();
 	});
 	ui()->set_workspace_bank(editor_ui::workspace::models, [this]() { ui()->model_panel().render_bank(); }, STR("Model"));
 	ui()->set_edit_model([this]() { choose_work_area(work_area::models); });
@@ -8531,7 +8531,8 @@ void editor_mode::enter()
             choose_work_area(work_area::tracks);
             WriteLog("Editor: camera over the origin of the empty scenery");
         }
-        m_first_steps_open = EditorSettings.first_steps();
+        // a model opened from Explorer is shown alone, without the tutorial over it
+        m_first_steps_open = EditorSettings.first_steps() && Global.model_view.empty();
     }
 
     Global.ControlPicking = true;

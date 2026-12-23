@@ -1184,8 +1184,9 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	// the camera framing the model once its box is known, then turning slowly around it until the mouse is used; the skins
 	// found in the sceneries taken in
 	void update_model_view(double Delta);
-	// the model shown and its skin, at the top of the inspector
-	void render_model_view();
+	// the model shown and its skin, at the top of the inspector; false when the model couldn't be read, so that the inspector shows
+	// nothing more of it
+	bool render_model_view();
 	// a click of the field of work of the models: true when it was all of it, false when the node clicked is to be selected
 	bool modelsClick(scene::basic_node *Node);
 	// the states of the lamps of the model, picked in the window of the models, made those it starts with in the scenery; Before are

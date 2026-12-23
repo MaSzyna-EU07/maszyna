@@ -4832,6 +4832,22 @@ constexpr float degrees_per_pixel{0.5f};
 constexpr float metres_per_pixel{0.005f};
 constexpr ImU32 hint_colour{IM_COL32(255, 220, 90, 255)};
 
+// whether the primitive is drawn with the camera right at the model: of the most detailed level, with no node above it shown only from
+// some distance on
+bool closeUp(eu07m::model const &Model, eu07m::primitive_record const &Primitive)
+{
+	if ((Primitive.flags & eu07m::primitive_flags::lod_mask) != 0)
+		return false;
+	auto node{static_cast<std::int64_t>(Primitive.node)};
+	while ((node >= 0) && (node < static_cast<std::int64_t>(Model.nodes.size())))
+	{
+		if (Model.nodes[static_cast<std::size_t>(node)].range_min_sq > 0.f)
+			return false;
+		node = Model.nodes[static_cast<std::size_t>(node)].parent;
+	}
+	return true;
+}
+
 // a hint beside the cursor, with a dark edge so that it reads on the sky as well as on the ground
 void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 {
@@ -4862,7 +4878,10 @@ std::optional<eu07m_model_panel::facts> eu07m_model_panel::Facts() const
 	if (result.has_value())
 	{
 		for (auto const &primitive : m_model.primitives)
-			result->triangles += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
+		{
+			if (closeUp(m_model, primitive))
+				result->triangles += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
+		}
 	}
 	return result;
 }
