@@ -13,9 +13,11 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Logs.h"
 #include "utilities/parser.h"
+#include "utilities/utilities.h"
 #include "utilities/workerpool.h"
 #include "world/worldsource.h"
 #include "world/worldsourceprefab.h"
+#include "world/worldsourceprefabrecords.h"
 #include "world/worldsourcerecord.h"
 
 #include <algorithm>
@@ -23,6 +25,8 @@ http://mozilla.org/MPL/2.0/.
 #include <cmath>
 #include <format>
 #include <limits>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -104,6 +108,198 @@ std::size_t linesOf(std::string_view const text) {
 	return static_cast<std::size_t>(std::ranges::count(text, '\n'));
 }
 
+// a record of the body of a definition of a prefab as a region file holds a record: its type, form and the bytes of its values; and the
+// lines of the template ahead of it (from the end of the record before it) and inside its statement
+struct body_record {
+	std::uint32_t tag{0};
+	std::uint32_t version{0};
+	std::uint32_t form{0};
+	std::string values;
+	std::size_t linesAhead{0};
+	std::size_t linesInside{0};
+};
+
+// the body of a definition of version 8 whose statements are records alone, and the hash of the text of its template
+struct template_body {
+	std::vector<body_record> records;
+	std::uint64_t source{0};
+};
+
+// what the load read of the templates: the bodies of the definitions, by their files in the store (none where a definition has no
+// body of records alone), and the hashes of the files of the templates on the disk, by their names (none where a file isn't there)
+struct template_store {
+	std::mutex lock;
+	std::map<std::string, std::shared_ptr<template_body const>, std::less<>> bodies;
+	std::map<std::string, std::optional<std::uint64_t>, std::less<>> files;
+};
+
+template_store &templates() {
+	static template_store store;
+	return store;
+}
+
+// the value kept for the key, made by Make (outside the lock: a value made twice at once is the same) where there is none yet
+template <typename Value_, typename Make_> Value_ kept(std::map<std::string, Value_, std::less<>> &values, std::string const &key, Make_ const &make) {
+	auto &store{templates()};
+	{
+		std::scoped_lock const lock{store.lock};
+		if (auto const found{values.find(key)}; found != values.end())
+			return found->second;
+	}
+	auto made{make()};
+	std::scoped_lock const lock{store.lock};
+	return values.try_emplace(key, std::move(made)).first->second;
+}
+
+// whether the text holds no word: white space and comments, as the parser reads it
+bool passedOver(std::string const &text) {
+	cParser parser{text, cParser::buffer_TEXT};
+	parser.expandIncludes = false;
+	return parser.getToken<std::string>(false).empty();
+}
+
+// the record of the piece of a body as its type, form and values, the lines ahead of it given
+body_record recordOf(world_source_record::Piece const &piece, std::size_t const ahead) {
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, *piece.record);
+	auto const bytes{fields.Bytes()};
+	world_source_binary::FieldReader reader{bytes};
+	body_record record;
+	record.tag = reader.U32();
+	record.version = reader.U32();
+	record.form = reader.U32();
+	record.linesAhead = ahead + linesOf(reader.Text());
+	record.values = reader.Text();
+	record.linesInside = piece.lineEnds.size();
+	return record;
+}
+
+// the body of the definition in its file of the store: none where it can't be read, isn't of records, or includes other templates
+std::shared_ptr<template_body const> readBody(std::string const &file, std::uint64_t const definition) {
+	std::string packed;
+	world_source_prefab::Definition read;
+	if (false == world_source::ReadBytes(file, packed) || false == world_source_prefab::Unpack(packed, definition, read).empty() || read.body.empty()
+	    || false == read.nested.empty())
+		return nullptr;
+	std::vector<world_source_record::Piece> pieces;
+	if (false == world_source_prefab_records::UnpackBody(read.body, pieces).empty())
+		return nullptr;
+	auto body{std::make_shared<template_body>()};
+	body->source = read.source;
+	std::size_t ahead{0};
+	for (auto const &piece : pieces) {
+		if (piece.record.has_value()) {
+			body->records.push_back(recordOf(piece, ahead));
+			ahead = 0;
+			continue;
+		}
+		if (piece.instance.has_value() || false == passedOver(piece.text))
+			return nullptr;
+		ahead += linesOf(piece.text);
+	}
+	return body;
+}
+
+// the hash of the file on the disk, none where it isn't there
+std::optional<std::uint64_t> hashOnDisk(std::string const &name) {
+	std::string bytes;
+	if (false == world_source::ReadBytes(FileOnDiskQuiet(name), bytes))
+		return std::nullopt;
+	return world_source_prefab::Hash(bytes);
+}
+
+// an instance of a prefab made of the records of the body of its definition, read by the readers of their types with the values of its
+// parameters in their slots: what the parser makes of the directive, the template read from the disk or from the definition
+class instance_statement final : public Statement {
+public:
+	instance_statement(Origin const &Where, world_source_prefab::Instance Instance, std::string Name, bool const OnDisk)
+	    : Statement{Where}, instance{std::move(Instance)}, name{std::move(Name)}, onDisk{OnDisk} {}
+
+	void Make(Context &Load) override {
+		world_source_prefab::Note(instance.file, instance.definition);
+		if (false == readByParser()) {
+			MakeText(Load, world_source_prefab::Directive(instance), Where());
+			return;
+		}
+		TemplateGroup(true);
+		for (auto const &statement : statements) {
+			Count(statement->Tag(), true);
+			statement->Make(Load);
+		}
+		TemplateGroup(false);
+	}
+
+	world_source_prefab::Instance const &Instance() const { return instance; }
+	// the file of the template as the parser names it, which the origins of the statements view
+	std::string const &Name() const { return name; }
+	std::vector<std::unique_ptr<Statement>> statements;
+
+private:
+	// whether the parser reads the template of this definition: the file on the disk, which is its text; or, where the file isn't
+	// there, the definition noted first for it (cParser::ReadStored(), which logs what the text way logs of it)
+	bool readByParser() const {
+		if (onDisk)
+			return true;
+		std::string bytes;
+		return world_source_prefab::Noted(instance.file) == instance.definition && cParser::ReadStored(name, bytes);
+	}
+
+	world_source_prefab::Instance instance;
+	std::string name;
+	bool onDisk{false};
+};
+
+// the statements of the records of the body, read with the values of the parameters of the instance in their slots: false where a
+// record has no reader, or its reader doesn't take it, or its fields are broken
+bool readBodyRecords(template_body const &body, instance_statement &instance, Origin const &where) {
+	auto const &parameters{instance.Instance().parameters};
+	// a parameter the instance doesn't give: none, as the parser puts it; (pN) as written where the instance gives none at all
+	auto *const missing{parameters.empty() ? nullptr : +[](std::uint32_t) { return std::string{"none"}; }};
+	Origin inside{where};
+	inside.templateFile = instance.Name();
+	inside.templateLine = 1;
+	for (auto const &record : body.records) {
+		inside.templateLine += record.linesAhead;
+		auto const reader{ReaderOf(record.tag)};
+		auto const *type{world_source_record::FindType(record.tag)};
+		if (reader == nullptr || type == nullptr || record.version > type->version)
+			return false;
+		Fields values{record.values, parameters, missing};
+		auto statement{reader(record.form, record.version, values, inside)};
+		if (statement == nullptr || values.Failed())
+			return false;
+		statement->Tag(record.tag);
+		instance.statements.push_back(std::move(statement));
+		inside.templateLine += record.linesInside;
+	}
+	return true;
+}
+
+// the instance made of the records of its definition, where the parser would read the template of that definition and the loader
+// reads all of them; none otherwise, so that it goes the text way: the traction left out with loadtraction off, a file other than a
+// template (.inc) or a template of the trackbeds of the switches, a definition which isn't of records alone, a file on the disk which
+// isn't its text
+std::unique_ptr<Statement> instanceOfRecords(world_source_prefab::Instance &instance, Origin const &where) {
+	auto file{instance.file};
+	replace_slashes(file);
+	auto const lowered{Lower(file)};
+	if (instance.traction || false == lowered.ends_with(".inc") || (Global.CreateSwitchTrackbeds && lowered.starts_with("zwr")))
+		return nullptr;
+	auto &store{templates()};
+	auto const stored{world_source_prefab::StoreName(Global.asCurrentSceneryPath, instance.definition)};
+	auto const body{kept(store.bodies, stored, [&stored, &instance]() { return readBody(FileOnDiskQuiet(stored), instance.definition); })};
+	if (body == nullptr)
+		return nullptr;
+	auto name{Global.asCurrentSceneryPath + file};
+	auto const onDisk{kept(store.files, name, [&name]() { return hashOnDisk(name); })};
+	if (onDisk.has_value() && *onDisk != body->source)
+		return nullptr;
+	auto made{std::make_unique<instance_statement>(where, instance, std::move(name), onDisk.has_value())};
+	if (false == readBodyRecords(*body, *made, where))
+		return nullptr;
+	return made;
+}
+
 // the record which begins at the reader as its statement: by the reader of its type, else made into text
 std::unique_ptr<Statement> readRecord(world_source_binary::FieldReader &fields, Origin const &where, std::string &failure) {
 	auto const start{fields};
@@ -145,7 +341,9 @@ std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run 
 	auto const kind{fields.U8()};
 	if (kind == 0) {
 		auto const text{fields.Text()};
-		run.statements.push_back(std::make_unique<text_statement>(where, std::string{text}, 0));
+		// white space and comments make nothing: no statement
+		if (text.find_first_not_of(" \t\r\n") != std::string_view::npos && false == passedOver(std::string{text}))
+			run.statements.push_back(std::make_unique<text_statement>(where, std::string{text}, 0));
 		where.line += linesOf(text);
 		return {};
 	}
@@ -176,7 +374,10 @@ std::string readPiece(world_source_binary::FieldReader &fields, ReadRegion::Run 
 		return "its fields are broken";
 	// the parser of the directive counts the lines of the marks ahead of it
 	auto const lines{linesOf(world_source_prefab::Directive(instance))};
-	run.statements.push_back(std::make_unique<text_statement>(where, std::move(instance)));
+	if (auto made{instanceOfRecords(instance, where)}; made != nullptr)
+		run.statements.push_back(std::move(made));
+	else
+		run.statements.push_back(std::make_unique<text_statement>(where, std::move(instance)));
 	where.line += lines;
 	return {};
 }
@@ -520,6 +721,13 @@ void Count(std::uint32_t const Tag, bool const Loaded) {
 		++found->second;
 	else
 		counts.emplace(name, 1);
+}
+
+void ForgetTemplates() {
+	auto &store{templates()};
+	std::scoped_lock const lock{store.lock};
+	store.bodies.clear();
+	store.files.clear();
 }
 
 Census TakeCensus() {

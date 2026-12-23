@@ -2003,6 +2003,7 @@ state_serializer::deserialize_begin( std::string const &Scenariofile ) {
     record_templates() = {};
     world_source_prefab::Forget();
     world_source_prefab_records::ForgetRead();
+    world_load::ForgetTemplates();
     // and the statements of the types of records as records (version 7), checked by the game's own reading of them
     world_source_checks::Register();
     world_source_record::MakeRecords( Global.world_binary_standalone );
@@ -2176,6 +2177,17 @@ void
 world_load::MakeText( Context &Load, std::string const &Text, Origin const &Where ) {
 
     Load.serializer.deserialize_text( Text, Load.scratchpad, std::string { Where.package }, { 1, std::string { Where.file }, std::string { Where.region }, Where.line } );
+}
+
+void
+world_load::TemplateGroup( bool const Open ) {
+
+    if( Open ) {
+        scene::Groups.create();
+    }
+    else {
+        scene::Groups.close();
+    }
 }
 
 namespace simulation {
