@@ -253,6 +253,11 @@ void checkFile(fs::path const &path, ScriptReport &report) {
 		unreadable(document.Problem());
 		return;
 	}
+	// neither the binary form nor the text of a package or of an index
+	if (document.Kind() == FileKind::text) {
+		unreadable("it is no file of the source of the world format");
+		return;
+	}
 	if (document.HoldsScript()) {
 		++report.files;
 		checkText(PathText(path), document.NodeText(document.Nodes().back()), report);

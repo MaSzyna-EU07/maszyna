@@ -883,6 +883,7 @@ fs::path writeRegions(fs::path const &folder, std::string const &first) {
 	package.stands_for = "include map/map.scm end\n";
 	package.runs.emplace_back(0, first, false, "scenery/map/map.scm");
 	package.runs.emplace_back(0x0123456789abcdefULL, "event other multiple 0 none a endevent\n", false, "scenery/map/map.scm");
+	package.binary = true;
 	auto const path{folder / "source" / "map" / "map.0a0b0c0d.eu07"};
 	REQUIRE(world_source::write(path.string(), package).empty());
 	return path;
@@ -897,7 +898,7 @@ TEST_CASE("a text of a run the document can't take stays in the window, and a ch
 	TypedWindow typed;
 	auto &window{typed.window};
 	window.Open(path / "package.eu07");
-	window.ShowScript();
+	window.ShowScriptOf("logic/package.eu07");
 	typed.Frames(60);
 	auto &script{window.TextScript()};
 	auto const before{std::string{script.Current().Text()}};
@@ -970,7 +971,7 @@ TEST_CASE("a folded list right ahead of another one is taken away whole") {
 	TypedWindow typed;
 	auto &window{typed.window};
 	window.Open(path / "package.eu07");
-	window.ShowScript();
+	window.ShowScriptOf("logic/package.eu07");
 	typed.Frames(10);
 	auto &script{window.TextScript()};
 	auto const text{std::string{script.Current().Text()}};

@@ -399,6 +399,13 @@ std::string Window::takeScript() {
 	return m_scriptRefusal;
 }
 
+void Window::selectRegion(std::size_t const region) {
+	auto const &nodes{m_document.Nodes()};
+	auto const node{std::ranges::find_if(nodes, [region](Node const &each) { return each.type == NodeType::regionFile && each.index == region; })};
+	if (node != nodes.end())
+		Select(static_cast<std::size_t>(node - nodes.begin()));
+}
+
 void Window::drawScript(Area const &area) {
 	auto script{area};
 	if (holdsEvents(m_document)) {
@@ -408,8 +415,8 @@ void Window::drawScript(Area const &area) {
 		if (auto const region{regionOf(m_selected)}; region != m_scriptRegion) {
 			if (scriptDone())
 				loadScript();
-			else
-				Select(before);
+			else if (m_scriptRegion.has_value())
+				selectRegion(*m_scriptRegion);
 		}
 		if (false == m_scriptRegion.has_value()) {
 			drawTextPane(pane);

@@ -1054,7 +1054,7 @@ TEST_CASE("a definition is stored only as the game reads its records: the commen
 		auto body{original};
 		second(body).lead = lead;
 		REQUIRE(package_tool::StoreDefinition(scenery, body, name) == "");
-		CHECK(recordCount(world_source_prefab_records::MakeBody(storedDefinition(scenery, name))) == 2);
+		CHECK(recordCount(world_source_prefab_records::BodyOf(storedDefinition(scenery, name))) == 2);
 	}
 	auto const stored{std::distance(fs::directory_iterator{scenery / "source" / "prefabs"}, fs::directory_iterator{})};
 	auto const refused{[&scenery, &name](world_source_prefab_records::Body const &body) { return false == package_tool::StoreDefinition(scenery, body, name).empty(); }};
@@ -1156,8 +1156,8 @@ TEST_CASE("a Polish letter typed into a definition is written as its package has
 				continue;
 			++found;
 			CHECK(definition.declared.front().fallback == std::optional{written});
-			CHECK(definition.bytes == bytes);
-			auto shown{world_source_prefab_records::MakeBody(definition)};
+			CHECK(world_source_prefab_records::TextOf(definition) == bytes);
+			auto shown{world_source_prefab_records::BodyOf(definition)};
 			static_cast<void>(package_tool::ShowBody(shown));
 			CHECK(shown.parameters.front().name == typed);
 			CHECK(shown.parameters.front().fallback == std::optional{typed});
