@@ -219,6 +219,21 @@ bool read_file(std::string const &Filename, std::string &Data)
 	return static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) == Data.size();
 }
 
+// how much there is to read from the place the stream is at; nothing if it can't be read any more. the sizes a file gives are checked
+// against it before memory is taken for them
+std::size_t bytes_left(std::istream &Input)
+{
+	auto const position{Input.tellg()};
+	if (position < std::istream::pos_type{0})
+	{
+		return 0;
+	}
+	Input.seekg(0, std::ios_base::end);
+	auto const end{Input.tellg()};
+	Input.seekg(position);
+	return (end > position ? static_cast<std::size_t>(end - position) : 0);
+}
+
 // loads the fixed part of binary terrain file header. returns: true if the file can be used, false otherwise
 bool read_header(std::istream &Input, file_header &Header)
 {
@@ -809,10 +824,10 @@ std::string terrain_file::extra(std::string const &Binaryfile)
 	{
 		return {};
 	}
-	std::string text(header.extrasize, '\0');
 	input.seekg(static_cast<std::streamoff>(header.extraoffset));
+	std::string text(std::min<std::size_t>(header.extrasize, bytes_left(input)), '\0');
 	input.read(text.data(), static_cast<std::streamsize>(text.size()));
-	if (static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) != text.size())
+	if (static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) != header.extrasize)
 	{
 		ErrorLog("Bad file: \"" + Binaryfile + "\" is damaged, the editor data it holds can't be read");
 		return {};
@@ -1030,7 +1045,7 @@ bool read_binary_triangles(std::string const &Binaryfile, terrain_file::triangle
 		auto const offset{directory.get<std::uint64_t>()};
 		auto const size{directory.get<std::uint32_t>()};
 		directory.get<float>();
-		if (false == directory.good() || offset > content.size() || content.size() - offset < size ||
+		if (false == directory.good() || sectionindex >= classic_section_count || offset > content.size() || content.size() - offset < size ||
 		    false == visit_section(data_reader{content.data() + offset, size}, sectionindex, materials, Visit, count))
 		{
 			Message = "the file is damaged";
@@ -1087,7 +1102,6 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 	auto source{std::make_shared<terrain_source>()};
 	source->file = Binaryfile;
 	source->reference = reference_of(Binaryfile);
-	source->materials.reserve(header.materialcount);
 	for (std::uint32_t index{0}; index < header.materialcount; ++index)
 	{
 		std::string name;
@@ -1098,7 +1112,8 @@ bool terrain_file::attach(std::string const &Binaryfile, basic_region &Region, b
 		source->materials.emplace_back(fetch_material(name));
 	}
 
-	std::string data(header.sectioncount * (sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)), '\0');
+	std::size_t const entrysize{sizeof(std::uint32_t) + sizeof(std::uint64_t) + sizeof(std::uint32_t) + sizeof(float)};
+	std::string data(std::min(header.sectioncount * entrysize, bytes_left(input)), '\0');
 	input.read(data.data(), static_cast<std::streamsize>(data.size()));
 	data_reader reader{data.data(), static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount()))};
 
@@ -1145,6 +1160,11 @@ bool read_block(terrain_block const &Block, std::string &Data)
 {
 	std::ifstream input{Block.source->file, std::ios::binary};
 	input.seekg(static_cast<std::streamoff>(Block.offset));
+	if (bytes_left(input) < Block.size)
+	{
+		return false;
+	}
+	Data.resize(Block.size);
 	input.read(Data.data(), static_cast<std::streamsize>(Data.size()));
 	return false == input.fail() && static_cast<std::size_t>(std::max<std::streamsize>(0, input.gcount())) == Data.size();
 }
@@ -1233,7 +1253,7 @@ void terrain_file::load(basic_section &Section, terrain_block const &Block)
 	}
 	auto const &source{*Block.source};
 
-	std::string data(Block.size, '\0');
+	std::string data;
 	if (false == read_block(Block, data))
 	{
 		ErrorLog("Bad file: failed to load terrain section from \"" + source.file + "\"");

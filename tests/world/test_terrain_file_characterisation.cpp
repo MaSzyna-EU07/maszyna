@@ -612,6 +612,34 @@ TEST_CASE("terrain file: a damaged file going into the sections")
 	test::check_golden_text("terrain_damaged", text);
 }
 
+TEST_CASE("terrain file: the sizes a damaged file gives are held to what it has")
+{
+	start();
+	converted("//$g 1 meadow\n" + two_sections());
+	auto const content{content_of(binaryfile)};
+	auto const whole{scene::terrain_file::extra(binaryfile)};
+	REQUIRE(whole.size() > 0);
+	auto places{places_of(content, 0)};
+	// where the notes of the editor are, and how long
+	places.insert(places.end(), {48, 52, 56});
+	for (auto const place : places)
+	{
+		CAPTURE(place);
+		keep(binaryfile, patched(content, place, 0xFFFFFFFFU));
+		scene::basic_region region;
+		CHECK_NOTHROW(scene::terrain_file::attach(binaryfile, region, false));
+		CHECK(vertices_of(region) <= 12);
+		std::string extra;
+		CHECK_NOTHROW(extra = scene::terrain_file::extra(binaryfile));
+		CHECK(extra.size() <= whole.size());
+	}
+	test::take_journal();
+	// more than there is, by one
+	keep(binaryfile, content.substr(0, content.size() - 1));
+	CHECK(scene::terrain_file::extra(binaryfile).empty());
+	test::take_journal();
+}
+
 TEST_CASE("terrain file: files of random texts")
 {
 	start();
