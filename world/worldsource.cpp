@@ -1949,7 +1949,8 @@ std::string regionFields(package const &Package, std::uint64_t const Region, boo
 			records = records || std::ranges::any_of(pieces[run], [](world_source_record::Piece const &part) { return part.record.has_value(); });
 		}
 		if (instances || records || Package.newest) {
-			auto const version{records || Package.newest ? world_source_record::record_version : world_source_binary::prefab_version};
+			auto const needed{records ? world_source_record::record_version : world_source_binary::prefab_version};
+			auto const version{Package.newest ? std::max(needed, world_source_binary::NewestVersion(world_source_binary::region_type)) : needed};
 			Version = std::max(Version, version);
 			return piecedRegionFields(Package, indices, pieces, head, version);
 		}
@@ -2168,7 +2169,7 @@ bool olderRegion(std::filesystem::path const &file) {
 	std::string fields;
 	std::uint32_t version{0};
 	return false == read_file(file, bytes) || false == world_source_binary::Unpack(bytes, world_source_binary::region_type, fields, &version).empty()
-	       || version < world_source_record::record_version;
+	       || version < world_source_binary::NewestVersion(world_source_binary::region_type);
 }
 
 } // namespace
@@ -2191,7 +2192,7 @@ std::string write(std::string const &Folder, package const &Package, write_count
 		fileVersion = static_cast<std::uint32_t>(earlierLines.version);
 	auto const newest{binary && Package.newest};
 	if (newest)
-		fileVersion = std::max(fileVersion, world_source_record::record_version);
+		fileVersion = std::max(fileVersion, world_source_binary::NewestVersion(world_source_binary::package_type));
 	// the package file of an earlier package goes first: a write cut short leaves no package file, rather than the old one over a mix
 	// of the old and the new files. it stays when only some of the regions are written and the package has the regions it lists: the
 	// old one over them is then a package the save hadn't reached yet, which the editor saving into it (world/worldsourceeditor.h)
@@ -2475,6 +2476,55 @@ std::string ReadPackageFile(std::string_view const bytes, PackageFile &result) {
 	result.runs = lines.runs;
 	result.regions = lines.regions;
 	return {};
+}
+
+namespace {
+
+// a piece read from the fields, its bytes noted; the reason why it can't be read otherwise
+std::string readPiece(world_source_binary::FieldReader &fields, StoredPiece &stored) {
+	stored.begin = fields.Position();
+	auto const kind{fields.U8()};
+	if (kind == 0)
+		stored.piece.text = fields.Text();
+	else if (kind == world_source_record::record_piece) {
+		if (auto failure{world_source_record::Read(fields, stored.piece.record.emplace())}; false == failure.empty())
+			return failure;
+	}
+	else if (kind != 1 || false == world_source_prefab::Read(fields, stored.piece.instance.emplace()))
+		return "its fields are broken";
+	stored.end = fields.Position();
+	return {};
+}
+
+} // namespace
+
+std::string ReadStoredRegion(std::string_view const bytes, StoredRegion &result) {
+	std::uint32_t version{0};
+	result.packedSize = bytes.size();
+	if (auto failure{world_source_binary::Unpack(bytes, world_source_binary::region_type, result.fields, &version)}; false == failure.empty())
+		return failure;
+	result.version = static_cast<int>(version);
+	world_source_binary::FieldReader fields{result.fields};
+	static_cast<void>(fields.U8());
+	static_cast<void>(fields.U64());
+	result.runs.clear();
+	for (auto count{fields.U64()}; count > 0 && false == fields.Failed(); --count) {
+		auto &run{result.runs.emplace_back()};
+		run.index = static_cast<std::size_t>(fields.U64());
+		run.layer = fields.Text();
+		if (version < world_source_binary::prefab_version) {
+			auto &text{run.pieces.emplace_back()};
+			text.begin = fields.Position();
+			text.piece.text = fields.Text();
+			text.end = fields.Position();
+			continue;
+		}
+		for (auto pieces{fields.U64()}; pieces > 0 && false == fields.Failed(); --pieces) {
+			if (auto failure{readPiece(fields, run.pieces.emplace_back())}; false == failure.empty())
+				return failure;
+		}
+	}
+	return fields.Done() ? std::string{} : std::string{"its fields are broken"};
 }
 
 std::string ReadRegionFile(std::string bytes, RegionFile &result) {

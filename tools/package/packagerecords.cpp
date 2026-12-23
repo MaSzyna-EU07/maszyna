@@ -38,6 +38,12 @@ std::string firstWord(Value const &value) {
 	return value.present && false == value.items.empty() ? world_source_record::Word(value.items.front()) : std::string{};
 }
 
+// the same as a name, empty for none
+std::string ownName(Value const &value) {
+	auto word{firstWord(value)};
+	return NamesNothing(word) ? std::string{} : word;
+}
+
 Scalar newScalar(Field const &field) {
 	using enum FieldKind;
 	switch (field.kind) {
@@ -88,28 +94,34 @@ template <typename Convert> bool convertValue(Value &value, Convert const &conve
 }
 
 // the last word of the statement of the record as the parser reads it (lower case): the word which ends it
-std::string lastWord(Record const &record) {
+std::vector<std::string> wordsOf(Record const &record) {
 	cParser parser{world_source_record::Statement(record)};
 	parser.expandIncludes = false;
-	std::string last;
+	std::vector<std::string> words;
 	for (auto token{parser.getToken<std::string>(true)}; false == token.empty(); token = parser.getToken<std::string>(true))
-		last = token;
-	return last;
+		words.push_back(token);
+	return words;
 }
 
 // the end of the statement of the record in the text from Begin on: past the first word which ends it, read as the parser reads it.
 // a window of the text is read, larger until the word is in it, so that a long run isn't copied for each of its statements
 std::optional<std::size_t> statementEnd(std::string_view const text, std::size_t const begin, Record const &record) {
-	auto const last{lastWord(record)};
-	if (last.empty())
+	auto const words{wordsOf(record)};
+	if (words.empty())
 		return std::nullopt;
+	// up to its end word, as the statement may hold words its record leaves out; one without an end word (rotate 0 0 0) by the count of
+	// its words, any of which may be the same as the last
+	auto const &last{words.back()};
+	auto const counted{false == last.starts_with("end")};
 	for (auto window{std::max<std::size_t>(4096, world_source_record::Statement(record).size() * 4)};; window *= 4) {
 		auto const part{text.substr(begin, window)};
 		cParser parser{std::string{part}};
 		parser.expandIncludes = false;
+		std::size_t count{0};
 		for (auto token{parser.getToken<std::string>(true)}; false == token.empty(); token = parser.getToken<std::string>(true)) {
+			++count;
 			// a word cut by the end of the window is read again with a larger one
-			if (token == last && (part.size() == text.size() - begin || static_cast<std::size_t>(parser.TokenEnd()) < part.size()))
+			if ((counted ? count == words.size() : token == last) && (part.size() == text.size() - begin || static_cast<std::size_t>(parser.TokenEnd()) < part.size()))
 				return begin + static_cast<std::size_t>(parser.TokenEnd());
 		}
 		if (part.size() == text.size() - begin)
@@ -143,6 +155,42 @@ bool holds(std::string_view const text, std::string_view const lowerPart) {
 
 } // namespace
 
+std::string MendComments(std::string &comments) {
+	std::size_t at{0};
+	while (at < comments.size()) {
+		auto const rest{std::string_view{comments}.substr(at)};
+		if (rest.starts_with("//")) {
+			auto const end{rest.find('\n')};
+			if (end == std::string_view::npos) {
+				comments += '\n';
+				return {};
+			}
+			at += end + 1;
+		}
+		else if (rest.starts_with("/*")) {
+			auto const end{rest.find("*/", 2)};
+			if (end == std::string_view::npos)
+				return "a comment isn't closed: /* needs its */";
+			at += end + 2;
+		}
+		else if (std::string_view{" \t\r\n"}.find(rest.front()) == std::string_view::npos)
+			return "the comment has a text which is no comment: start each line with //";
+		else
+			++at;
+	}
+	return {};
+}
+
+bool NamesNothing(std::string_view const word) {
+	return word.empty() || world_source_record::Lowered(word) == "none";
+}
+
+std::vector<std::pair<std::string_view, std::string>> NamesReferred(Record const &record) {
+	auto names{world_source_record::References(record)};
+	std::erase_if(names, [](auto const &reference) { return NamesNothing(reference.second); });
+	return names;
+}
+
 std::string RecordName(Record const &record) {
 	auto const *form{world_source_record::FormOf(record)};
 	if (form == nullptr)
@@ -150,11 +198,11 @@ std::string RecordName(Record const &record) {
 	auto const &fields{form->fields};
 	for (std::size_t index = 0; index < fields.size() && index < record.values.size(); ++index) {
 		if (fields[index].name == "name" && namesField(fields[index]))
-			return firstWord(record.values[index]);
+			return ownName(record.values[index]);
 	}
 	for (std::size_t index = 0; index < fields.size() && index < record.values.size(); ++index) {
 		if (namesField(fields[index]))
-			return firstWord(record.values[index]);
+			return ownName(record.values[index]);
 	}
 	return {};
 }
@@ -241,13 +289,32 @@ std::optional<Scalar> SlotOf(std::string_view const text) {
 	return Scalar{std::move(made)};
 }
 
+std::size_t TextSize(world_source_record::Piece const &piece) {
+	return piece.record.has_value() || piece.instance.has_value() ? world_source_record::Text({piece}).size() : piece.text.size();
+}
+
 RecordIndex::RecordIndex(std::vector<EventSource> const &sources) {
 	for (auto const &source : sources) {
+		if (source.pieces != nullptr) {
+			std::size_t offset{0};
+			for (std::size_t piece = 0; piece < source.pieces->size(); ++piece) {
+				auto const &each{(*source.pieces)[piece]};
+				auto const end{offset + TextSize(each)};
+				if (each.record.has_value())
+					m_records.emplace_back(source.place, offset, end, *each.record, RecordName(*each.record), piece);
+				offset = end;
+			}
+			continue;
+		}
 		auto const first{m_records.size()};
 		if (false == placeRecords(source.place, source.text, m_records)) {
 			m_records.resize(first);
 			m_unplaced.push_back(source.place);
 		}
+	}
+	for (std::size_t index = 0; index < m_records.size(); ++index) {
+		if (false == m_records[index].name.empty())
+			m_names.try_emplace(world_source_record::Lowered(m_records[index].name), index);
 	}
 }
 
@@ -258,9 +325,8 @@ std::vector<std::size_t> RecordIndex::Filter(std::uint32_t const type, std::stri
 		auto const &entry{m_records[index]};
 		if (type != 0 && entry.record.type != type)
 			continue;
-		auto const references{world_source_record::References(entry.record)};
 		if (part.empty() || holds(entry.name, part) || holds(RecordKind(entry.record), part)
-		    || std::ranges::any_of(references, [&part](auto const &reference) { return holds(reference.second, part); }))
+		    || std::ranges::any_of(NamesReferred(entry.record), [&part](auto const &reference) { return holds(reference.second, part); }))
 			shown.push_back(index);
 	}
 	return shown;
@@ -274,7 +340,7 @@ std::vector<std::size_t> RecordIndex::Referrers(std::size_t const record) const 
 	for (std::size_t index = 0; index < m_records.size(); ++index) {
 		if (index == record)
 			continue;
-		auto const references{world_source_record::References(m_records[index].record)};
+		auto const references{NamesReferred(m_records[index].record)};
 		if (std::ranges::any_of(references, [&name](auto const &reference) { return world_source_record::Lowered(reference.second) == name; }))
 			result.push_back(index);
 	}
@@ -286,11 +352,8 @@ bool RecordIndex::Knows(std::string_view const name) const {
 }
 
 std::optional<std::size_t> RecordIndex::Find(std::string_view const name) const {
-	auto const lower{world_source_record::Lowered(name)};
-	auto const found{std::ranges::find_if(m_records, [&lower](RecordEntry const &entry) { return world_source_record::Lowered(entry.name) == lower; })};
-	if (found == m_records.end())
-		return std::nullopt;
-	return static_cast<std::size_t>(found - m_records.begin());
+	auto const found{m_names.find(world_source_record::Lowered(name))};
+	return found == m_names.end() ? std::nullopt : std::optional{found->second};
 }
 
 } // namespace package_tool

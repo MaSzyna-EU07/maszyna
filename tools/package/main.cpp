@@ -278,6 +278,9 @@ void prepareRecordsScreenshot(package_tool::Window &window) {
 		view.SetFilter(*filter);
 	if (auto const record{environment("EU07_PACKAGE_RECORD")}; record.has_value())
 		view.Select(window.CurrentDocument(), *record);
+	// one without a name, by its place among those of the type
+	if (auto const place{environment("EU07_PACKAGE_RECORD_PLACE")}; place.has_value())
+		view.SelectPlace(window.CurrentDocument(), static_cast<std::size_t>(std::atoi(place->c_str())));
 	if (environment("EU07_PACKAGE_RECORD_NEW").has_value())
 		view.BeginNew();
 	view.ShowStatement(environment("EU07_PACKAGE_RECORD_STATEMENT").has_value());
@@ -340,6 +343,8 @@ void preparePrefabsScreenshot(package_tool::Window &window) {
 // what a test asks of the window before its screenshot: the node to select, the text to look for, the editing of the node, a text
 // for it, the point of a profile to choose
 void prepareScreenshot(package_tool::Window &window) {
+	if (environment("EU07_PACKAGE_SAVE_NEWEST").has_value())
+		window.SaveNewest(environment("EU07_PACKAGE_SAVE_NEWEST") == "yes");
 	if (environment("EU07_PACKAGE_SELECT").has_value() || environment("EU07_PACKAGE_SEARCH").has_value() || environment("EU07_PACKAGE_EDIT").has_value())
 		window.ShowContents();
 	if (auto const select{environment("EU07_PACKAGE_SELECT")}; select.has_value())
@@ -354,6 +359,8 @@ void prepareScreenshot(package_tool::Window &window) {
 		window.EditText(*text);
 	if (auto const point{environment("EU07_PACKAGE_PROFILE_POINT")}; point.has_value())
 		window.Profile().Select(static_cast<std::size_t>(std::atoi(point->c_str())));
+	if (auto const piece{environment("EU07_PACKAGE_PIECE")}; piece.has_value())
+		window.Structure().SelectPiece(static_cast<std::size_t>(std::atoi(piece->c_str())));
 	prepareEventsScreenshot(window);
 	prepareRecordsScreenshot(window);
 	preparePrefabsScreenshot(window);

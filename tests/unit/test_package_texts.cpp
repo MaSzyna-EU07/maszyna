@@ -75,7 +75,8 @@ std::vector<Literal> literalsOf(std::string const &source) {
 			at = std::min(source.find('\n', at), source.size());
 			continue;
 		}
-		if (source[at] != '"' && source[at] != '\'') {
+		// a mark between the digits of a number isn't a quote
+		if ((source[at] != '"' && source[at] != '\'') || (source[at] == '\'' && at > 0 && source[at - 1] >= '0' && source[at - 1] <= '9')) {
 			++at;
 			continue;
 		}
@@ -126,7 +127,7 @@ bool named(std::string_view const before) {
 }
 
 // what isn't a text to read: keys, names of encodings, a statement, words of the code
-std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz"};
+std::set<std::string, std::less<>> const notTexts{"Ctrl+S", "Ctrl+F", "Shift+F3", "Windows-1250", "UTF-8", "event new_event multiple 0 none", "endevent", "msgid ", "none", "store", " end", "xyz", ".scm", "which the game reads to no effect"};
 
 // the texts of the file without a translation; single words only where the file draws the window: in the layers under it they are
 // words of the formats
@@ -169,7 +170,7 @@ void addFields(std::span<world_source_record::Field const> const fields, std::se
 
 TEST_CASE("every text of the window of eu07-package has a Polish translation") {
 	std::string missing;
-	for (auto const *const file : {"packagegui", "packageeventview", "packagerecordview", "packageprefabview", "packageprofileview", "packageui", "packagetexts"})
+	for (auto const *const file : {"packagegui", "packageeventview", "packagerecordview", "packageprefabview", "packageprofileview", "packageui", "packagetexts", "packagestructureview"})
 		missing += missingIn(std::format("tools/package/{}.cpp", file), true);
 	for (auto const *const file : {"packagedocument", "packagedocumentevents", "packageprefabs", "packageevents"})
 		missing += missingIn(std::format("tools/package/{}.cpp", file), false);

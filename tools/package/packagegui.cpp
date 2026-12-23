@@ -22,6 +22,7 @@ http://mozilla.org/MPL/2.0/.
 #include "application/uistyle.h"
 #include "imgui/imgui.h"
 #include "tools/package/imguitext.h"
+#include "tools/package/packagecommands.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagetexts.h"
 
@@ -150,6 +151,30 @@ bool holdsEvents(Document const &document) {
 	return document.Kind() == FileKind::package || document.Kind() == FileKind::region;
 }
 
+// the version of the format of the file, for its place beside the name; the newest one with it where the file is older
+std::string formatText(Document const &document) {
+	auto const version{document.FormatVersion()};
+	if (version == 0)
+		return Text("format: text");
+	auto const latest{document.LatestVersion()};
+	auto const versions{latest > version ? std::format("{}-{}", version, latest) : std::format("{}", version)};
+	return document.Outdated() ? Format("format {}, newest {}", versions, document.NewestVersion()) : Format("format {}", versions);
+}
+
+std::string formatHelp(Document const &document) {
+	if (document.FormatVersion() == 0)
+		return Text("This file is kept as text, as it was before the binary format.");
+	if (document.Outdated())
+		return Text(document.LatestVersion() > document.FormatVersion() ? "The files of this package are of different versions of the format, and the older ones keep text. A save writes them all in the newest one."
+		                                                                : "An older version of the format, which keeps its objects as text. A save writes the whole package in the newest one.");
+	return Text("The newest version of the format for this kind of file. A save keeps it.");
+}
+
+// whether a problem is one of a file newer than the program
+bool fromNewer(std::string const &problem) {
+	return problem.find("newer than this build reads") != std::string::npos || problem.find("this build doesn't know") != std::string::npos;
+}
+
 // the text of the node; the description the tool makes of the file itself, line by line in the language of the window
 std::string shownText(Document const &document, Node const &node) {
 	auto text{document.NodeText(node)};
@@ -196,6 +221,7 @@ void Window::Open(std::filesystem::path const &path) {
 	m_recordView.Reset();
 	m_prefabView.Reset();
 	m_profileView.Reset();
+	m_structureView.Reset();
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	for (std::size_t node = 0; node < m_document.Nodes().size(); ++node) {
 		if (auto const &item{m_document.Nodes()[node]}; item.type == NodeType::regionFile)
@@ -204,6 +230,36 @@ void Window::Open(std::filesystem::path const &path) {
 	refreshVisible();
 	setStatus(m_document.ReadOnly().empty() ? std::string{"The file is open."} : std::format("Only to read: {}", m_document.ReadOnly()), false);
 	Select(m_document.FirstNode());
+}
+
+void Window::requestView(View const view) {
+	if (view == m_view)
+		return;
+	if (pendingView().empty())
+		showView(view);
+	else
+		m_leave.Ask([this, view]() { showView(view); }, false == m_prefabView.TemplateEdited());
+}
+
+void Window::drawLeaveQuestion() {
+	auto const answer{m_leave.Draw()};
+	if (answer == LeaveQuestion::Answer::none)
+		return;
+	auto const go{m_leave.Take()};
+	if (answer == LeaveQuestion::Answer::apply) {
+		using enum View;
+		if (m_view == events)
+			Report(m_eventView.ApplyPending(m_document));
+		else if (m_view == records)
+			Report(m_recordView.Apply(m_document));
+		else
+			Report(m_prefabView.Apply(m_document));
+		// refused: the form stays
+		if (false == pendingView().empty())
+			return;
+	}
+	if (go)
+		go();
 }
 
 void Window::showView(View const view) {
@@ -215,6 +271,7 @@ void Window::showView(View const view) {
 	m_recordView.Reset();
 	m_prefabView.Reset();
 	m_profileView.Reset();
+	m_structureView.Reset();
 	refreshText();
 }
 
@@ -236,13 +293,15 @@ void Window::ShowPrefabs(bool const show) {
 }
 
 std::string Window::pendingView() const {
-	using enum View;
-	if (m_view == events && m_eventView.Pending(m_document))
+	// of any view: a save and another file end them all
+	if (m_eventView.Pending(m_document))
 		return "the changes of the event aren't applied";
-	if (m_view == records && m_recordView.Pending())
+	if (m_recordView.Pending())
 		return "the changes of the object aren't applied";
-	if (m_view == prefabs && m_prefabView.Pending())
+	if (m_prefabView.Pending())
 		return "the values of the prefab aren't applied";
+	if (m_prefabView.TemplateEdited())
+		return "the changes of the template aren't saved as a new one";
 	return {};
 }
 
@@ -395,11 +454,39 @@ void Window::save() {
 	}
 	if (false == m_document.Dirty())
 		return;
-	auto const selected{m_selected};
-	if (auto const failure{m_document.Save()}; false == failure.empty()) {
+	saveNewest();
+}
+
+void Window::SaveNewest(bool const accepted) {
+	m_formatAccepted = accepted;
+	saveNewest();
+}
+
+void Window::saveNewest() {
+	// the version changes: what it means is told first
+	if (m_document.Outdated() && false == std::exchange(m_formatAccepted, false)) {
+		m_askFormat = true;
+		return;
+	}
+	if (auto const failure{m_document.SaveNewest()}; false == failure.empty()) {
 		setStatus(std::format("Not saved: {}", failure), true);
 		return;
 	}
+	savedAnew();
+	m_showNotes = m_opened && false == m_document.Notes().Empty();
+}
+
+void Window::exportText() {
+	auto out{m_document.Folder()};
+	out += ".scm";
+	if (auto const failure{UnpackPackage(m_document.Folder(), out)}; false == failure.empty())
+		setStatus(std::format("Not exported: {}", failure), true);
+	else
+		setStatus(std::format("Exported as text into the folder {}", PathText(out)), false);
+}
+
+void Window::savedAnew() {
+	auto const selected{m_selected};
 	auto const expanded{m_expanded};
 	m_expanded.assign(m_document.Nodes().size(), 0);
 	std::copy_n(expanded.begin(), std::min(expanded.size(), m_expanded.size()), m_expanded.begin());
@@ -407,6 +494,7 @@ void Window::save() {
 	m_recordView.Reset();
 	m_prefabView.Reset();
 	m_profileView.Reset();
+	m_structureView.Reset();
 	if (m_document.Nodes().empty()) {
 		m_opened = false;
 		setStatus("Saved, but the file can't be shown again.", true);
@@ -431,13 +519,14 @@ void Window::revert() {
 	m_recordView.Reset();
 	m_prefabView.Reset();
 	m_profileView.Reset();
+	m_structureView.Reset();
 	m_editing = false;
 	refreshText();
 	setStatus("The changes are dropped.", false);
 }
 
 void Window::RequestOpen(std::filesystem::path const &path) {
-	if (false == m_document.Dirty()) {
+	if (false == m_document.Dirty() && pendingView().empty()) {
 		Open(path);
 		return;
 	}
@@ -446,7 +535,7 @@ void Window::RequestOpen(std::filesystem::path const &path) {
 }
 
 bool Window::RequestClose() {
-	if (m_closeConfirmed || false == m_document.Dirty())
+	if (m_closeConfirmed || (false == m_document.Dirty() && pendingView().empty()))
 		return true;
 	m_askClose = true;
 	return false;
@@ -493,6 +582,9 @@ void Window::Draw() {
 	drawView({{origin.x, top}, {width, statusTop - gap * .7f - top}});
 	drawStatus({{origin.x, statusTop}, {width, statusHeight}});
 	drawCloseQuestion();
+	drawFormatQuestion();
+	drawLeaveQuestion();
+	drawSaveNotes();
 	ImGui::End();
 }
 
@@ -500,6 +592,16 @@ void Window::drawView(Area const &area) {
 	if (false == m_opened) {
 		BeginIsland("nofile", area);
 		EmptyState("eu07-package", Text("No file is open"), Text("Drag a .eu07 file of a scenery here, or open one with this program: package.eu07 holds a part of the scenery, its events, tracks and prefabs."));
+		EndIsland();
+		return;
+	}
+	if (auto const &problem{m_document.Problem()}; false == problem.empty()) {
+		BeginIsland("unreadable", area);
+		EmptyState(Text("This file can't be opened"), PathText(m_document.Path().filename()), PathText(m_document.Path()));
+		ImGui::Spacing();
+		if (fromNewer(problem))
+			Wrapped(WarningColour(), Text("It was probably written by a newer version of the game or of this program. Update this program to open it."));
+		Wrapped(ErrorColour(), Message(problem));
 		EndIsland();
 		return;
 	}
@@ -518,6 +620,10 @@ void Window::drawView(Area const &area) {
 	}
 	auto const [tree, pane]{SplitColumns("##textsplit", area, m_treeShare, Scaled(240.f))};
 	drawTree(tree);
+	if (m_document.HoldsRecords()) {
+		m_structureView.Draw(m_document, m_selected, pane);
+		return;
+	}
 	if (false == profileShown()) {
 		drawTextPane(pane);
 		return;
@@ -546,6 +652,15 @@ void Window::drawMenu() {
 		if (ImGui::MenuItem(Text("Save"), "Ctrl+S", false, unsavable.empty()))
 			save();
 		Describe("Save", saveDescription, unsavable.empty() ? nullptr : unsavable.c_str());
+		auto const older{m_opened && m_document.Kind() == FileKind::package && m_document.Outdated() && m_document.ReadOnly().empty()};
+		if (ImGui::MenuItem(Text("Save in the newest format"), nullptr, false, older))
+			saveNewest();
+		Describe("Save in the newest format", "Writes the whole package in the newest version of the format, without any other change. The files as they were are kept beside its folder (.backup).",
+		         older ? nullptr : "This file is in the newest format already.");
+		auto const package{m_opened && m_document.Kind() == FileKind::package};
+		if (ImGui::MenuItem(Text("Export as .scm"), nullptr, false, package))
+			exportText();
+		Describe("Export as .scm", "Writes the package as text files into a folder beside it, whose name ends with .scm. The package itself stays as it is.", package ? nullptr : "Only a package can be exported.");
 		if (ImGui::MenuItem(Text("Undo all changes"), nullptr, false, m_document.Dirty()))
 			revert();
 		Describe("Undo all changes", revertDescription, blocked);
@@ -563,7 +678,7 @@ void Window::drawViewMenu() {
 	auto const several{m_opened && holdsEvents(m_document)};
 	for (auto const &each : views()) {
 		if (ImGui::MenuItem(Text(each.name), nullptr, m_view == each.view, several))
-			showView(each.view);
+			requestView(each.view);
 		Describe(each.name, each.description, several ? nullptr : "This file holds text alone: the other views are for a package.");
 	}
 	ImGui::Separator();
@@ -644,7 +759,7 @@ void Window::drawCapsuleViews(float const height) {
 		Describe(each.name, each.description);
 	}
 	if (next != m_view)
-		showView(next);
+		requestView(next);
 }
 
 void Window::drawCapsuleActions(float const height) {
@@ -666,13 +781,22 @@ void Window::drawFileName(float const height) const {
 	auto const readOnly{false == m_document.ReadOnly().empty()};
 	auto const *const mark{Text(readOnly ? "only to read" : "not saved")};
 	auto const marked{readOnly || m_document.Dirty()};
-	auto const markWidth{marked ? ImGui::CalcTextSize(mark).x + Scaled(20.f) : 0.f};
+	auto const format{formatText(m_document)};
+	auto const formatWidth{format.empty() ? 0.f : ImGui::CalcTextSize(format.c_str()).x + Scaled(20.f)};
+	auto const markWidth{(marked ? ImGui::CalcTextSize(mark).x + Scaled(20.f) : 0.f) + formatWidth};
 	auto const y{ImGui::GetCursorPosY() + std::round((height - ImGui::GetFontSize()) * .5f)};
 	auto const right{ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x};
 	ImGui::SetCursorPosY(y);
 	ImGui::TextUnformatted(CutMiddle(path, ImGui::GetContentRegionAvail().x - markWidth - Scaled(6.f)).c_str());
 	if (ImGui::IsItemHovered())
 		ImGui::SetTooltip("%s", path.c_str());
+	if (false == format.empty()) {
+		ImGui::SameLine();
+		ImGui::SetCursorPos({right - formatWidth + Scaled(12.f), y});
+		ImGui::TextColored(m_document.Outdated() ? WarningColour() : QuietColour(), "%s", format.c_str());
+		if (ImGui::IsItemHovered())
+			ImGui::SetTooltip("%s", formatHelp(m_document).c_str());
+	}
 	if (false == marked)
 		return;
 	ImGui::SameLine();
@@ -877,7 +1001,7 @@ void Window::drawCloseQuestion() {
 	ImGui::Spacing();
 	if (MainButton("Save", true)) {
 		save();
-		answerQuestion(false == m_document.Dirty());
+		answerQuestion(false == m_document.Dirty() && pendingView().empty());
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
@@ -891,6 +1015,55 @@ void Window::drawCloseQuestion() {
 		m_pendingOpen.reset();
 		ImGui::CloseCurrentPopup();
 	}
+	ImGui::EndPopup();
+}
+
+void Window::drawFormatQuestion() {
+	auto const title{std::format("{}###format", Text("The format of the package will change"))};
+	if (std::exchange(m_askFormat, false))
+		ImGui::OpenPopup(title.c_str());
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return;
+	ImGui::TextUnformatted(Format("Saving changes the format from {} to {}. Older versions of the game won't read this package.", m_document.FormatVersion(), m_document.NewestVersion()).c_str());
+	ImGui::TextDisabled("%s", Text("The files as they are now are kept beside the folder of the package (.backup)."));
+	ImGui::Spacing();
+	if (MainButton("Save", true)) {
+		m_formatAccepted = true;
+		saveNewest();
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	if (PlainButton("Cancel"))
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+}
+
+void Window::drawSaveNotes() {
+	auto const title{std::format("{}###savenotes", Text("Saved: worth checking"))};
+	if (std::exchange(m_showNotes, false))
+		ImGui::OpenPopup(title.c_str());
+	ImGui::SetNextWindowSize(ImVec2{Scaled(760.f), 0.f}, ImGuiCond_Always);
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize))
+		return;
+	auto const list{[](char const *id, std::vector<std::string> const &notes) {
+		auto const lines{std::min(notes.size(), std::size_t{6})};
+		ImGui::BeginChild(id, ImVec2{0.f, static_cast<float>(lines) * 2.f * ImGui::GetTextLineHeightWithSpacing() + 2.f * ImGui::GetStyle().WindowPadding.y}, ImGuiChildFlags_AlwaysUseWindowPadding);
+		for (auto const &note : notes)
+			Wrapped(QuietColour(), Message(IsDataUtf8(note) ? note : Cp1250ToUtf8(note)));
+		ImGui::EndChild();
+	}};
+	auto const &[passed, texts]{m_document.Notes()};
+	if (false == passed.empty()) {
+		Wrapped(WarningColour(), Format("Words the game doesn't use: {}. They stay in a comment at their object. Some may be misspelt.", passed.size()));
+		list("##passed", passed);
+	}
+	if (false == texts.empty()) {
+		Wrapped(WarningColour(), Format("Entries which couldn't become objects and stay text: {}.", texts.size()));
+		list("##texts", texts);
+	}
+	ImGui::Spacing();
+	if (MainButton("Close", true))
+		ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
 }
 

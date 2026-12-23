@@ -117,6 +117,25 @@ bool QuietButton(char const *label);
 std::size_t Segments(std::span<char const *const> labels, std::size_t chosen);
 // a small cross, which takes something away
 bool RemoveButton(char const *id);
+// the question ahead of leaving a form whose changes aren't applied: what was asked for (another object, a new one) waits for the
+// answer. the caller applies its form, and goes on where that worked
+class LeaveQuestion {
+public:
+	enum class Answer { none, apply, drop };
+
+	// go: what waits. applies: whether applying is offered, or only dropping the changes
+	void Ask(std::function<void()> go, bool applies = true);
+	// draws the question while it is open; the answer in the frame it is given
+	Answer Draw();
+	// what waits, once; nothing after a reset
+	std::function<void()> Take() { return std::exchange(m_go, {}); }
+	void Reset() { m_go = {}; }
+
+private:
+	std::function<void()> m_go;
+	bool m_open{false};
+	bool m_applies{true};
+};
 // the font of the statements and the hashes, until PopFont()
 void PushMono();
 

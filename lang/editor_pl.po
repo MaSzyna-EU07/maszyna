@@ -26871,10 +26871,6 @@ msgid "Search: a name, a type, a name used"
 msgstr "Szukaj: nazwa, typ lub cel"
 
 msgctxt "eu07-package"
-msgid "Parts of the package whose objects couldn't be read: {}"
-msgstr "Fragmenty pakietu, których obiektów nie udało się odczytać: {}"
-
-msgctxt "eu07-package"
 msgid "all types"
 msgstr "wszystkie typy"
 
@@ -28282,6 +28278,54 @@ msgctxt "eu07-package"
 msgid "a stored scenario is made by the game from its .scn file"
 msgstr "scenariusz gra tworzy sama ze swojego pliku .scn"
 
+msgctxt "eu07-package"
+msgid "Parts of the package whose objects couldn't be read: {} (the first: {})"
+msgstr "Fragmenty pakietu, których obiektów nie udało się odczytać: {} (pierwszy: {})"
+
+msgctxt "eu07-package"
+msgid ", sunrise {}, sunset {}"
+msgstr ", wschód {}, zachód {}"
+
+msgctxt "eu07-package"
+msgid "fog {} to {} m, clouds {}"
+msgstr "mgła od {} do {} m, chmury {}"
+
+msgctxt "eu07-package"
+msgid "the field {} holds a word the game reads, which is a field of its own"
+msgstr "pole {} zawiera słowo, które gra czyta, a ono ma własne pole"
+
+msgctxt "eu07-package"
+msgid "Changes not applied"
+msgstr "Niezastosowane zmiany"
+
+msgctxt "eu07-package"
+msgid "The form has changes which aren't applied. Apply them before you leave it?"
+msgstr "W formularzu są niezastosowane zmiany. Zastosować je przed przejściem dalej?"
+
+msgctxt "eu07-package"
+msgid "The template has changes which aren't saved as a new one. They are lost if you leave it."
+msgstr "Szablon ma zmiany, których nie zapisano jako nowy szablon. Przepadną, jeśli przejdziesz dalej."
+
+msgctxt "eu07-package"
+msgid "Drop the changes"
+msgstr "Porzuć zmiany"
+
+msgctxt "eu07-package"
+msgid "a comment isn't closed: /* needs its */"
+msgstr "komentarz nie jest zamknięty: po /* musi być */"
+
+msgctxt "eu07-package"
+msgid "the comment has a text which is no comment: start each line with //"
+msgstr "w polu komentarza jest tekst, który nie jest komentarzem: zacznij każdy wiersz od //"
+
+msgctxt "eu07-package"
+msgid "a value of it would end the statement early, or start another one"
+msgstr "jedna z wartości zakończyłaby wpis za wcześnie albo zaczęła następny"
+
+msgctxt "eu07-package"
+msgid "the changes of the template aren't saved as a new one"
+msgstr "zmiany szablonu nie są zapisane jako nowy szablon"
+
 
 # eu07-package: the types, the forms and the fields of the records (world/worldsource*.cpp)
 
@@ -28843,7 +28887,7 @@ msgstr "która wymienna tekstura modelu się zmienia, 1 do 4"
 
 msgctxt "eu07-package"
 msgid "skin"
-msgstr "tekstura"
+msgstr "wymienna tekstura"
 
 msgctxt "eu07-package"
 msgid "the texture put on"
@@ -29851,11 +29895,11 @@ msgstr "w górę od wierzchu główki; stopka jest poniżej"
 
 msgctxt "eu07-package"
 msgid "normal x"
-msgstr "normalna x"
+msgstr "norm. x"
 
 msgctxt "eu07-package"
 msgid "normal y"
-msgstr "normalna y"
+msgstr "norm. y"
 
 msgctxt "eu07-package"
 msgid "the normal of the outline there, across"
@@ -30591,15 +30635,15 @@ msgstr "światła"
 
 msgctxt "eu07-package"
 msgid "no transition"
-msgstr "bez płynnego przejścia"
+msgstr "światła bez rozjaśniania"
 
 msgctxt "eu07-package"
 msgid "normal z"
-msgstr "normalna z"
+msgstr "norm. z"
 
 msgctxt "eu07-package"
 msgid "notransition: the model is shown at once, not faded in"
-msgstr "notransition: model pojawia się od razu, bez płynnego przejścia"
+msgstr "notransition: światła modelu zapalają się i gasną od razu; bez tego robią to stopniowo, przez ułamek sekundy"
 
 msgctxt "eu07-package"
 msgid "positive: the hour and minute it launches at (hhmm); negative: launched again after so many seconds; 0 never by time"
@@ -30716,5 +30760,85 @@ msgstr "punkty"
 msgctxt "eu07-package"
 msgid "whether the event runs when its conditions fail, where an else after the last event changes it; none where it doesn't"
 msgstr "czy event działa, gdy warunki nie są spełnione (else za ostatnim eventem); zwykle nie podaje się"
+
+msgctxt "eu07-package"
+msgid "Condition"
+msgstr "Warunek"
+
+msgctxt "eu07-package"
+msgid "FirstInit FirstInit"
+msgstr "FirstInit"
+
+msgctxt "eu07-package"
+msgid "atmo atmo"
+msgstr "pogoda"
+
+msgctxt "eu07-package"
+msgid "camera camera"
+msgstr "kamera"
+
+msgctxt "eu07-package"
+msgid "config config"
+msgstr "ustawienia"
+
+msgctxt "eu07-package"
+msgid "description description"
+msgstr "opis"
+
+msgctxt "eu07-package"
+msgid "endtrainset endtrainset"
+msgstr "koniec składu"
+
+msgctxt "eu07-package"
+msgid "event launcher eventlauncher"
+msgstr "wyzwalacz eventu"
+
+msgctxt "eu07-package"
+msgid "include include"
+msgstr "dołączany plik"
+
+msgctxt "eu07-package"
+msgid "isolated circuit isolated"
+msgstr "obwód izolowany"
+
+msgctxt "eu07-package"
+msgid "light light"
+msgstr "światło"
+
+msgctxt "eu07-package"
+msgid "lua lua"
+msgstr "skrypt Lua"
+
+msgctxt "eu07-package"
+msgid "model model"
+msgstr "model"
+
+msgctxt "eu07-package"
+msgid "sky sky"
+msgstr "niebo"
+
+msgctxt "eu07-package"
+msgid "sound sound"
+msgstr "dźwięk"
+
+msgctxt "eu07-package"
+msgid "terrain terrain"
+msgstr "teren"
+
+msgctxt "eu07-package"
+msgid "test test"
+msgstr "test"
+
+msgctxt "eu07-package"
+msgid "time time"
+msgstr "czas"
+
+msgctxt "eu07-package"
+msgid "trainset trainset"
+msgstr "skład"
+
+msgctxt "eu07-package"
+msgid "vehicle dynamic"
+msgstr "pojazd"
 
 # eu07-package: end

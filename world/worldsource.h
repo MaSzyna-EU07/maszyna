@@ -90,14 +90,12 @@ struct package {
 	// the form of its files: binary (version 5, world/worldsourcebinary.h), as written with world.binary.standalone, or the text of
 	// versions 3 and 4. read_header() and ReadPackage() set it, and write() writes the package in it
 	bool binary{false};
-	// a package of the binary form written in the newest version whatever it was before and whatever it holds: each run as its pieces,
-	// its statements of the types of records as records and what is left of it as pieces of text. the files of the regions which aren't
-	// there in that version are written too, whichever regions are asked for, so that no mixture of versions stays behind. a save of an
-	// editor asks for it; a compile writes what its settings say
+	// a package of the binary form written in the newest version of its files (world_source_binary::NewestVersion()) whatever it was
+	// before and whatever it holds: each run as its pieces, its statements of the types of records as records and what is left of it as
+	// pieces of text. the files of the regions which aren't there in that version are written too, whichever regions are asked for, so
+	// that no mixture of versions stays behind. a save of an editor asks for it; a compile writes what its settings say
 	bool newest{false};
 };
-// the version write() gives a package asked for in the newest one
-inline constexpr int newest_version{static_cast<int>(world_source_record::record_version)};
 
 // gives the bytes of the file of the name (as the tape names it); false if it can't be read
 using file_reader = std::function<bool(std::string const &Name, std::string &Bytes)>;
@@ -324,6 +322,28 @@ struct RegionFile {
 };
 // the runs of the bytes of a region file of either form. returns the empty string on success, the reason why it can't be read otherwise
 std::string ReadRegionFile(std::string bytes, RegionFile &result);
+// a piece of a run as a region file of version 7 holds it: a text, an instance record or a record, and its bytes among the fields of
+// the file, from the kind of the piece on
+struct StoredPiece {
+	world_source_record::Piece piece;
+	std::size_t begin{0};
+	std::size_t end{0};
+};
+struct StoredRunPieces {
+	std::size_t index{0};
+	std::string layer;
+	std::vector<StoredPiece> pieces;
+};
+// what a region file of the binary form holds, for the tool which shows it as it is: its version, its size on the disk, its fields
+// unpacked and the pieces of its runs, one of text each before version 6
+struct StoredRegion {
+	int version{0};
+	std::size_t packedSize{0};
+	std::string fields;
+	std::vector<StoredRunPieces> runs;
+};
+// returns the empty string on success, the reason why the bytes can't be read otherwise
+std::string ReadStoredRegion(std::string_view bytes, StoredRegion &result);
 // the runs as the region file of the text form holds them, each after its mark line
 std::string RegionFileText(std::vector<RegionRun> const &runs);
 

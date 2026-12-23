@@ -11,10 +11,12 @@ http://mozilla.org/MPL/2.0/.
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
@@ -36,6 +38,9 @@ enum class FormUse {
 	// only to read: the fields which are there, nothing to add or take away
 	preview
 };
+// a row of a list for the record: its name as shown, or what tells one without a name apart (the texture of triangles, the power source
+// of a span, the values of a rotation), and the detail
+Row RecordRow(world_source_record::Record const &record, std::string const &name, std::string detail);
 // the fields of the record as the form draws them, by the schema of its type, its lead after them, each with its fault under it; true
 // if one changed. nothing for a record of a type or a form this build doesn't know. parameters: those of the template, which its fields
 // choose among
@@ -71,6 +76,8 @@ public:
 	// shows the records of the type of the name (all for an empty one or a name of no type)
 	void SetType(std::string_view name);
 	// selects the first record of the name shown, if there is one
+	// the one at the place among those of the type shown, from 0
+	void SelectPlace(Document const &document, std::size_t place);
 	void Select(Document const &document, std::string_view name);
 	// whether the record in the form is changed but not applied, which a save would leave out
 	bool Pending() const;
@@ -84,6 +91,8 @@ public:
 	std::optional<std::size_t> Selected() const { return m_selected; }
 	bool Adding() const { return m_adding; }
 	void SelectRecord(Document const &document, std::size_t record);
+	// does what was asked for at once, or after the question about the changes of the form which aren't applied
+	void Leave(std::function<void()> go);
 	// the record in the form, and the actions of the buttons
 	world_source_record::Record &Edited() { return m_edited; }
 	void ShowStatement(bool show) { m_showStatement = show; }
@@ -103,13 +112,18 @@ private:
 	void drawFormChoice(world_source_record::Type const &type, world_source_record::Form const &form);
 	void drawCheck(Document const &document);
 	void drawLinks(Document const &document, Area const &area);
-	void drawNames(Document const &document) const;
+	void drawNames() const;
 	std::optional<std::size_t> drawReferrers(Document const &document) const;
 	void edited();
+	// the names the record in the form refers to, as rows
+	std::vector<Row> namedRows(Document const &document) const;
+	std::optional<ViewStatus> answerLeave(Document &document);
 
 	std::uint32_t m_type{0};
 	std::string m_filter;
 	std::vector<std::size_t> m_shown;
+	// what the list is of, made anew when it changes: the records, the type and the filter
+	std::tuple<std::uint64_t, std::uint32_t, std::string> m_shownOf;
 	// the record selected (an index into Document::Records().Records()), none while a new one is written
 	std::optional<std::size_t> m_selected;
 	bool m_adding{false};
@@ -120,6 +134,8 @@ private:
 	// the check of the record in the form as it is now, and the names it refers to that the package hasn't
 	std::string m_check;
 	std::vector<std::string> m_unknown;
+	std::vector<Row> m_names;
+	LeaveQuestion m_leave;
 	// the records naming the one selected, and the events and nodes of the texts naming it
 	std::vector<std::size_t> m_referrers;
 	std::vector<EventCaller> m_callers;

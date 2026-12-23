@@ -79,7 +79,7 @@ TEST_CASE("a text longer than its room is cut in the middle, between whole lette
 	CHECK(cut.find("\xE2\x80\xA6") != std::string::npos);
 	// two bytes a letter: no half of one is left at the cut
 	std::string const letters{"\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87\xC5\xBC\xC3\xB3\xC5\x82\xC4\x87"};
-	for (auto room{1.f}; room < 8.f; room += 1.f) {
+	for (auto const room : {1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f}) {
 		auto const part{CutMiddle(letters, room, lettersOf)};
 		CAPTURE(room);
 		CHECK(lettersOf(part) <= room);

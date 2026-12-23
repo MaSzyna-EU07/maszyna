@@ -97,6 +97,7 @@ public:
 	PrefabIndex(std::vector<EventSource> const &sources, std::filesystem::path const &sceneryFolder);
 
 	std::vector<InstanceEntry> const &Instances() const { return m_instances; }
+	std::uint64_t Serial() const { return m_serial; }
 	// the templates, in the order of their names, and their instances
 	std::vector<std::string> const &Files() const { return m_files; }
 	TemplateInfo const &Template(std::string const &file) const;
@@ -108,6 +109,7 @@ private:
 	std::vector<InstanceEntry> m_instances;
 	std::vector<std::string> m_files;
 	std::vector<TemplateInfo> m_templates;
+	std::uint64_t m_serial{NextSerial()};
 };
 
 } // namespace package_tool

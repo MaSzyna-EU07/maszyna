@@ -14,6 +14,7 @@ http://mozilla.org/MPL/2.0/.
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
@@ -41,6 +42,8 @@ public:
 	// selects the record of the preview (its place among the records the template makes)
 	void SelectPreview(std::size_t record) { m_previewRecord = record; }
 	bool Pending() const;
+	// whether the template shown is edited and not saved as a new one
+	bool TemplateEdited() const;
 	std::optional<ViewStatus> Apply(Document &document);
 
 	// the definitions in place of the instances, and the template whose definition is shown (the first whose name holds the text)
@@ -66,10 +69,14 @@ private:
 	void drawPreview(Area const &area);
 	void drawPreviewText(Area const &area);
 	void selectInstance(Document const &document, std::size_t instance);
+	std::optional<ViewStatus> answerLeave(Document &document);
 	void preview(TemplateInfo const &info);
 
 	std::string m_filter;
 	std::vector<std::size_t> m_shown;
+	// what the list is of, made anew when it changes: the instances and the filter
+	std::pair<std::uint64_t, std::string> m_shownOf;
+	LeaveQuestion m_leave;
 	std::optional<std::size_t> m_selected;
 	std::vector<std::string> m_original;
 	std::vector<std::string> m_values;

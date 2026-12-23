@@ -2091,8 +2091,18 @@ it reads and writes exactly what the game does. It is built with the game on Win
   as the include directives the game's reader gives back for them. The tree of the file on the left, the text of
   what is selected on the right, with a search in it (Ctrl+F, F3) and on through the other parts of the file. A text that isn't
   UTF-8 is shown as Windows-1250 and saved in it. This is the view of any file but a package, and the last one of a package ("File
-  contents"), which opens with its records ("Objects"); then come its events and its prefabs. In a package which keeps records
-  (version 7) the text of a run is only to read: it is made of them.
+  contents"), which opens with its records ("Objects"); then come its events and its prefabs.
+- **The contents of a package which keeps records** (version 7) are shown as its files hold them, not as a text made of them
+  (`world_source::ReadStoredRegion()`): the header and the sizes, packed and unpacked; the files of the regions, each with its
+  version, its objects and the pieces of text left in it; the pieces of a run, and of the one selected its stored values beside its
+  bytes. A piece the game reads which is still text is marked and counted, with its first words. The text of the package is an
+  export (File, "Export as .scm": `unpack` into `<folder>.scm`).
+- **The version of the format** is beside the name of the file, with the newest one where the file is older, and both the oldest and
+  the latest where the files of a package differ. A save of a package always writes the newest one, and the whole package
+  (`world_source::package::newest`), so that no mixture of versions is left; the first save of an older one asks before, as older
+  builds don't read it then, and "Save in the newest format" does it without an edit. What can't be a record stays a piece of text.
+  After such a save the window lists the words the game reads to no effect, which went into a comment ahead of their record, and the
+  statements which stayed text, each with its object and file.
 - **The look and the language**: the window is drawn in the look of the scenery editor, with the same code (`application/uistyle.h`:
   its light and dark palettes, the sizes of its elements, the accents of its work modes; `application/uidescription.h`: what a tool
   does, told when the cursor rests on it), light or dark as the editor has it (`eu07_editor.ini`) or as chosen in the menu of the
@@ -2106,7 +2116,7 @@ it reads and writes exactly what the game does. It is built with the game on Win
   of the records, without a Polish entry (`test_package_texts.cpp`), and for a change of the look of the editor
   (`test_ui_style.cpp`).
 - **Editing**: the text of a run, of a stored file and of the index, saved with Ctrl+S through the game's writer: a package by
-  `world_source::write()` with the files of the regions edited only, the package file with no key, as the editor's patch leaves it,
+  `world_source::write()` with the files of the regions edited only (all of them for a package of an older version), the package file with no key, as the editor's patch leaves it,
   so that no split takes it over as the run it was made of (the key kept apart for its folder, `logic/<hash>.key`, goes too); its
   stamps and source hash stay, as the files of its map didn't change. A stored file by `StoreFile()`, the index by
   `scenario_index::Write()`. A run of ASCII takes the encoding of its package when Polish letters are typed into it: Windows-1250,
@@ -2171,9 +2181,8 @@ it reads and writes exactly what the game does. It is built with the game on Win
   words. Its statement (`Statement()`) is shown, read only. Applied, the statement of the fields replaces the bytes of the record
   alone in its run (its lead and statement, found again in the text by the end word of its statement), a new one goes into the last
   run of the logic ahead of the lines closing its transformation, a deleted one takes its line with it; each is an edit of its
-  run, saved as any. A package of version 6 or 7 is saved with its instance records and records made again, as the load which
-  wrote it made them: the templates by the definitions its records named, the statements of the types of records where the
-  package has records.
+  run, saved as any. In a package of version 7 the list, the edits and the save work on the records themselves, the pieces of the
+  runs (`world_source::run::pieces`): the other pieces keep their bytes, and nothing is looked for in a text.
 - **The command line**: `eu07-package info <file>` (the description of the window), `eu07-package cat <file>` (the text: of a
   package file its description and the text it stands for, of a region file its runs with their marks, of a stored file its bytes;
   no path in it, so that two versions of a file compare), `eu07-package unpack <package folder> <out folder>` (the package in the

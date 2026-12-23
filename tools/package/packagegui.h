@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageprefabview.h"
 #include "tools/package/packageprofileview.h"
 #include "tools/package/packagerecordview.h"
+#include "tools/package/packagestructureview.h"
 #include "tools/package/packageui.h"
 
 // the window of eu07-package, drawn with Dear ImGui over the whole viewport in the look of the scenery editor: a menu, a capsule with the
@@ -54,6 +55,8 @@ public:
 	void Select(std::size_t node);
 	// the first node whose label holds the text, the number of the nodes if none does
 	std::size_t FindNode(std::string_view label) const;
+	// saves the package in the newest version, the question about it answered with yes, or left open
+	void SaveNewest(bool accepted);
 	// looks for the text in the text shown, and goes to its first place
 	void Search(std::string_view text);
 	// begins editing the node selected, if it can be edited; and its text as if it was typed so
@@ -73,6 +76,8 @@ public:
 	PrefabView &Prefabs() { return m_prefabView; }
 	// the view of a profile of the rails, in place of its text
 	ProfileView &Profile() { return m_profileView; }
+	// the contents of a package which keeps records, in place of its text
+	StructureView &Structure() { return m_structureView; }
 	// the statement in the view of the events applied to the event selected (or added)
 	void ApplyEvent();
 	// what an action of the view of the events did, for the status line
@@ -103,6 +108,16 @@ private:
 	void takeEdit();
 	void drawStatus(Area const &area) const;
 	void drawCloseQuestion();
+	// the question ahead of a save which changes the version of the format
+	void drawFormatQuestion();
+	// another view, once the changes of the one shown are applied or dropped
+	void requestView(View view);
+	void drawLeaveQuestion();
+	// what the save changed on the way to the records, once after it
+	void drawSaveNotes();
+	void saveNewest();
+	void exportText();
+	void savedAnew();
 	// the answer to the question about the edits not saved: the window closes, or the file waiting opens, if it goes on
 	void answerQuestion(bool goOn);
 	void shortcuts();
@@ -154,8 +169,14 @@ private:
 	RecordView m_recordView;
 	PrefabView m_prefabView;
 	ProfileView m_profileView;
+	StructureView m_structureView;
 
 	bool m_askClose{false};
+	// a save of a package of an older version asks first; answered, it goes on
+	bool m_askFormat{false};
+	bool m_formatAccepted{false};
+	bool m_showNotes{false};
+	LeaveQuestion m_leave;
 	// the file to open once the question about the edits not saved is answered
 	std::optional<std::filesystem::path> m_pendingOpen;
 	bool m_closeConfirmed{false};

@@ -56,6 +56,7 @@ std::vector<std::optional<std::size_t>> recordsOfEvents(Document const &document
 void EventView::Reset() {
 	m_selected.reset();
 	m_form.Reset();
+	m_leave.Reset();
 	m_typed = false;
 	m_adding = false;
 	m_buffer.clear();
@@ -143,7 +144,10 @@ bool EventView::textShown(Document const &document) const {
 std::optional<ViewStatus> EventView::Draw(Document &document, Area const &area) {
 	auto const [list, rest]{SplitColumns("##eventsplit", area, m_listShare, Scaled(240.f))};
 	drawList(document, list);
-	return textShown(document) ? drawText(document, rest) : drawForm(document, rest);
+	auto status{textShown(document) ? drawText(document, rest) : drawForm(document, rest)};
+	if (auto const answered{answerLeave(document)}; answered.has_value())
+		return answered;
+	return status;
 }
 
 std::optional<ViewStatus> EventView::drawForm(Document &document, Area const &area) {
@@ -156,8 +160,10 @@ std::optional<ViewStatus> EventView::drawForm(Document &document, Area const &ar
 		return std::nullopt;
 	}
 	auto const before{m_form.Selected()};
+	auto const event{m_selected};
 	auto status{m_form.DrawForm(document, area)};
-	if (false == status.has_value() && before == m_form.Selected())
+	// nothing changed, or the question about the form was answered and the event chosen in the list is the one selected already
+	if ((false == status.has_value() && before == m_form.Selected()) || m_selected != event)
 		return status;
 	// the form applied, closed, or opened on another record: the event of it is the one selected
 	m_selected.reset();
@@ -186,6 +192,10 @@ std::string EventView::kindOf(Document const &document, std::size_t const event)
 }
 
 void EventView::filter(Document const &document) {
+	std::tuple shownOf{document.Events().Serial(), document.Records().Serial(), m_kind, m_filter};
+	if (shownOf == m_shownOf)
+		return;
+	m_shownOf = std::move(shownOf);
 	m_records = recordsOfEvents(document);
 	m_shown = document.Events().Filter(m_filter);
 	// a name of Windows-1250 in the texts, as the filter is typed in UTF-8
@@ -235,9 +245,12 @@ void EventView::drawList(Document const &document, Area const &area) {
 	BeginIsland("eventlist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	constexpr std::array<char const *, 1> labels{"Add an event"};
 	HeadingWithButtons(Text("Events"), CountText(m_shown.size(), document.Events().Events().size()), {}, labels, [this, &labels, &document]() {
+		auto const readOnly{false == document.ReadOnly().empty()};
+		ImGui::BeginDisabled(readOnly);
 		if (PlainButton(labels.front()))
-			beginNewForm(document);
-		Describe(labels.front(), "Begins a new event of the kind chosen below. You fill in its fields and add it to the package.");
+			leave(document, [this, &document]() { beginNewForm(document); });
+		ImGui::EndDisabled();
+		Describe(labels.front(), "Begins a new event of the kind chosen below. You fill in its fields and add it to the package.", readOnly ? "This file can only be read here." : nullptr);
 	});
 	if (false == document.HoldsRecords()) {
 		constexpr std::array<char const *, 2> ways{"As a form", "As text"};
@@ -279,24 +292,55 @@ void EventView::drawRows(Document const &document) {
 			clicked = index;
 	});
 	EndRows();
-	if (clicked.has_value())
-		selectEvent(document, *clicked);
+	if (clicked.has_value() && clicked != m_selected)
+		leave(document, [this, &document, event{*clicked}]() { selectEvent(document, event); });
+}
+
+void EventView::leave(Document const &document, std::function<void()> go) {
+	if (m_form.Pending())
+		m_form.Leave(std::move(go));
+	else if (Pending(document))
+		m_leave.Ask(std::move(go));
+	else
+		go();
+}
+
+std::optional<ViewStatus> EventView::answerLeave(Document &document) {
+	auto const answer{m_leave.Draw()};
+	if (answer == LeaveQuestion::Answer::none)
+		return std::nullopt;
+	auto const go{m_leave.Take()};
+	std::optional<ViewStatus> status;
+	if (answer == LeaveQuestion::Answer::apply) {
+		// a new event moves the places of those after it: it stays open itself
+		auto const adding{m_adding};
+		status = Apply(document);
+		if (adding || false == m_refusal.empty())
+			return status;
+	}
+	if (go)
+		go();
+	return status;
 }
 
 std::optional<ViewStatus> EventView::drawButtons(Document &document) {
 	std::optional<ViewStatus> status;
 	auto const *const apply{m_adding ? "Add" : "Apply"};
-	auto const ready{m_adding || Pending(document)};
+	auto const readOnly{false == document.ReadOnly().empty()};
+	auto const ready{false == readOnly && (m_adding || Pending(document))};
+	auto const *const unready{readOnly ? "This file can only be read here." : "The text hasn't been changed yet."};
 	ImGui::BeginDisabled(false == ready);
 	if (MainButton(apply, ready))
 		status = Apply(document);
 	ImGui::EndDisabled();
-	Describe(apply, "Puts the text into the package, once the game can read it. Save then writes it to the disk.", ready ? nullptr : "The text hasn't been changed yet.");
+	Describe(apply, "Puts the text into the package, once the game can read it. Save then writes it to the disk.", ready ? nullptr : unready);
 	if (m_selected.has_value()) {
 		ImGui::SameLine();
+		ImGui::BeginDisabled(readOnly);
 		if (PlainButton("Delete"))
 			status = Delete(document);
-		Describe("Delete", "Takes the event out of the package. What refers to it stays, so look at Used by on the right first.");
+		ImGui::EndDisabled();
+		Describe("Delete", "Takes the event out of the package. What refers to it stays, so look at Used by on the right first.", readOnly ? "This file can only be read here." : nullptr);
 	}
 	ImGui::SameLine();
 	if (PlainButton("Cancel"))

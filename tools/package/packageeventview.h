@@ -10,9 +10,11 @@ http://mozilla.org/MPL/2.0/.
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "tools/package/packagedocument.h"
@@ -42,6 +44,8 @@ public:
 	void SetText(std::string_view text);
 	std::optional<ViewStatus> Apply(Document &document);
 	std::optional<ViewStatus> Delete(Document &document);
+	// applies what is changed, in the form or in the text
+	std::optional<ViewStatus> ApplyPending(Document &document) { return m_form.Pending() ? m_form.Apply(document) : Apply(document); }
 
 private:
 	void filter(Document const &document);
@@ -56,12 +60,18 @@ private:
 	void drawCallers(Document const &document, Area const &area) const;
 	std::optional<ViewStatus> drawForm(Document &document, Area const &area);
 	void selectEvent(Document const &document, std::size_t event);
+	// does what was asked for at once, or after the question about the changes which aren't applied, of the form or of the text
+	void leave(Document const &document, std::function<void()> go);
+	std::optional<ViewStatus> answerLeave(Document &document);
 	std::string kindOf(Document const &document, std::size_t event) const;
 
 	std::string m_filter;
 	// the kind shown, by its keyword; empty for all
 	std::string m_kind;
 	std::vector<std::size_t> m_shown;
+	// what the list is of, made anew when it changes: the events, the records, the kind and the filter
+	std::tuple<std::uint64_t, std::uint64_t, std::string, std::string> m_shownOf;
+	LeaveQuestion m_leave;
 	// the record of each event, none for one which isn't a record, as of the frame drawn
 	std::vector<std::optional<std::size_t>> m_records;
 	// the event selected (an index into Document::Events().Events()), none while a new one is written

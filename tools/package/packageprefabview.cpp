@@ -92,7 +92,8 @@ std::string definitionText(TemplateInfo const &info) {
 template <typename RecordAt_> void drawRecordRows(std::size_t const count, RecordAt_ const &at, std::size_t &selected) {
 	DrawRows(count, std::nullopt, [&at, &selected](std::size_t const row) {
 		world_source_record::Record const &record{at(row)};
-		if (SelectableRow(static_cast<int>(row), {.text = RecordName(record), .detail = KindText(record), .tooltip = std::format("{}\n{}", RecordName(record), KindHeading(record))}, row == selected))
+		auto const shown{RecordRow(record, RecordName(record), KindText(record))};
+		if (SelectableRow(static_cast<int>(row), {.text = shown.text, .detail = shown.detail, .tooltip = std::format("{}\n{}", shown.text, KindHeading(record))}, row == selected))
 			selected = row;
 	});
 }
@@ -129,6 +130,7 @@ bool drawDeclaration(world_source_prefab::Declaration &declaration) {
 } // namespace
 
 void PrefabView::Reset() {
+	m_leave.Reset();
 	m_selected.reset();
 	m_template.clear();
 	m_body.reset();
@@ -179,6 +181,10 @@ void PrefabView::SetValue(std::size_t const number, std::string_view const value
 	m_values[number - 1] = value;
 }
 
+bool PrefabView::TemplateEdited() const {
+	return m_body.has_value() && *m_body != m_originalBody;
+}
+
 bool PrefabView::Pending() const {
 	if (false == m_selected.has_value())
 		return false;
@@ -202,7 +208,27 @@ std::optional<ViewStatus> PrefabView::Apply(Document &document) {
 }
 
 std::optional<ViewStatus> PrefabView::Draw(Document &document, Area const &area) {
-	return m_definitions ? drawDefinitions(document, area) : drawInstances(document, area);
+	auto status{m_definitions ? drawDefinitions(document, area) : drawInstances(document, area)};
+	if (auto const answered{answerLeave(document)}; answered.has_value())
+		return answered;
+	return status;
+}
+
+std::optional<ViewStatus> PrefabView::answerLeave(Document &document) {
+	auto const answer{m_leave.Draw()};
+	if (answer == LeaveQuestion::Answer::none)
+		return std::nullopt;
+	auto const go{m_leave.Take()};
+	std::optional<ViewStatus> status;
+	if (answer == LeaveQuestion::Answer::apply) {
+		status = Apply(document);
+		// refused: the form stays
+		if (status.has_value() && status->error)
+			return status;
+	}
+	if (go)
+		go();
+	return status;
 }
 
 std::optional<ViewStatus> PrefabView::drawInstances(Document &document, Area const &area) {
@@ -277,20 +303,33 @@ void PrefabView::drawTemplates(Document const &document, Area const &area) {
 	}
 	EndRows();
 	EndIsland();
-	if (clicked.has_value())
-		SelectTemplate(document, *clicked);
+	if (false == clicked.has_value() || *clicked == m_template)
+		return;
+	auto go{[this, &document, file{*clicked}]() { SelectTemplate(document, file); }};
+	if (TemplateEdited())
+		m_leave.Ask(std::move(go), false);
+	else
+		go();
 }
 
 std::optional<ViewStatus> PrefabView::SaveDefinition(Document const &document) {
 	if (false == m_body.has_value())
 		return std::nullopt;
 	auto body{*m_body};
+	for (auto &piece : body.pieces) {
+		if (piece.record.has_value()) {
+			if (auto const fault{MendComments(piece.record->lead)}; false == fault.empty())
+				return ViewStatus{std::format("The template can't be saved: {}", fault), true};
+		}
+	}
 	if (m_cp1250 && false == Cp1250Body(body))
 		return ViewStatus{"The template can't be saved: it is of Windows-1250, which has no character you typed.", true};
 	std::uint64_t name{0};
 	if (auto const failure{StoreDefinition(document.SceneryFolder(), body, name)}; false == failure.empty())
 		return ViewStatus{std::format("The template can't be saved: {}", failure), true};
 	m_saved = name;
+	// what is edited from now on is a change of the one saved
+	m_originalBody = *m_body;
 	return ViewStatus{std::format("Saved as a new template: {}. Now choose under Where used what is to use it.", VariantFile(m_template, name)), false};
 }
 
@@ -423,7 +462,7 @@ void PrefabView::drawBody(Area const &area) {
 	BeginIsland("bodyrecord", form);
 	if (m_bodyRecord < records.size()) {
 		auto &record{*pieces[records[m_bodyRecord]].record};
-		Heading(KindHeading(record), RecordName(record));
+		Heading(KindHeading(record), RecordRow(record, RecordName(record), KindText(record)).text);
 		if (auto const fault{world_source_record::Check(record)}; false == fault.empty())
 			Wrapped(ErrorColour(), Message(std::format("To correct: {}", fault)));
 		DrawFields(record, FormUse::definition, m_body->parameters);
@@ -492,7 +531,10 @@ std::optional<ViewStatus> PrefabView::drawUses(Document &document, Area const &a
 
 void PrefabView::drawList(Document const &document, Area const &area) {
 	auto const &prefabs{document.Prefabs()};
-	m_shown = prefabs.Filter(m_filter);
+	if (std::pair shownOf{prefabs.Serial(), m_filter}; shownOf != m_shownOf) {
+		m_shown = prefabs.Filter(m_filter);
+		m_shownOf = std::move(shownOf);
+	}
 	BeginIsland("instancelist", area, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 	Heading(Text("Prefabs in this package"), CountText(m_shown.size(), prefabs.Instances().size()));
 	drawMode();
@@ -517,8 +559,13 @@ void PrefabView::drawList(Document const &document, Area const &area) {
 	});
 	EndRows();
 	EndIsland();
-	if (clicked.has_value())
-		selectInstance(document, *clicked);
+	if (false == clicked.has_value() || clicked == m_selected)
+		return;
+	auto go{[this, &document, instance{*clicked}]() { selectInstance(document, instance); }};
+	if (Pending())
+		m_leave.Ask(std::move(go));
+	else
+		go();
 }
 
 void PrefabView::preview(TemplateInfo const &info) {
@@ -554,9 +601,11 @@ std::optional<ViewStatus> PrefabView::drawInstance(Document &document, Area cons
 	constexpr std::array<char const *, 2> labels{"Apply", "Cancel"};
 	auto const more{info.definition.has_value() ? std::format("{}\n{}", Message(document.RunLabel(entry.source)), definitionText(info)) : Message(document.RunLabel(entry.source))};
 	HeadingWithButtons(Format("Prefab from {}", document.ShownName(entry.file)), titleOf(document, entry), more, labels, [this, &document, &status]() {
-		auto const pending{Pending()};
+		auto const readOnly{false == document.ReadOnly().empty()};
+		auto const pending{false == readOnly && Pending()};
 		ImGui::BeginDisabled(false == pending);
-		auto const *const blocked{pending ? nullptr : "No value has been changed yet."};
+		auto const *const unready{readOnly ? "This file can only be read here." : "No value has been changed yet."};
+		auto const *const blocked{pending ? nullptr : unready};
 		if (MainButton("Apply", pending))
 			status = Apply(document);
 		Describe("Apply", "Puts the values into the package. Save then writes them to the disk.", blocked);
@@ -652,7 +701,7 @@ void PrefabView::drawPreview(Area const &area) {
 	BeginIsland("previewrecord", form);
 	if (m_previewRecord < m_preview.size()) {
 		auto shown{m_preview[m_previewRecord]};
-		Heading(Format("{}, only to read", KindHeading(shown)), RecordName(shown));
+		Heading(Format("{}, only to read", KindHeading(shown)), RecordRow(shown, RecordName(shown), KindText(shown)).text);
 		// only to read, but still readable
 		ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, .85f);
 		ImGui::BeginDisabled();

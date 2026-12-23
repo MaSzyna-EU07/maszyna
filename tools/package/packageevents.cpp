@@ -11,6 +11,7 @@ http://mozilla.org/MPL/2.0/.
 #include "tools/package/packageevents.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <charconv>
 #include <format>
@@ -288,6 +289,11 @@ EventCheck CheckEvent(std::string_view const statement) {
 	if (false == ended && check.refusal.empty())
 		check.refusal = "a value is missing: the parser takes endevent for it, and reads on past the statement";
 	return check;
+}
+
+std::uint64_t NextSerial() {
+	static std::atomic<std::uint64_t> last{0};
+	return ++last;
 }
 
 EventIndex::EventIndex(std::vector<EventSource> const &sources) {

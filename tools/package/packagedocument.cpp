@@ -229,7 +229,9 @@ bool samePackageFile(std::string_view const left, std::string_view const right) 
 
 // whether the two reads of a package hold the same package, the key aside (a save clears it)
 bool samePackage(world_source::package const &a, world_source::package const &b) {
-	return a.binary == b.binary && a.runs == b.runs && a.files == b.files && a.stamps == b.stamps && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin
+	// the texts of the runs, whose pieces are read beside them for one of the two only
+	auto const sameRun{[](world_source::run const &one, world_source::run const &other) { return one.region == other.region && one.surroundings == other.surroundings && one.layer == other.layer && one.text == other.text; }};
+	return a.binary == b.binary && std::ranges::equal(a.runs, b.runs, sameRun) && a.files == b.files && a.stamps == b.stamps && a.source == b.source && a.rotation == b.rotation && a.origin == b.origin
 	       && a.scale == b.scale && a.layers == b.layers && a.stands_for == b.stands_for;
 }
 
@@ -329,8 +331,16 @@ private:
 	world_source_prefab::DefinitionMaker m_maker{world_source_prefab::Maker()};
 	bool m_making{world_source_record::Making()};
 };
+// the version whose writes make both
+constexpr int recordWrites{static_cast<int>(world_source_binary::record_version)};
 
 } // namespace
+
+bool GameReads(std::string_view const text) {
+	cParser words{std::string{text}, cParser::buffer_TEXT};
+	words.expandIncludes = false;
+	return false == words.getToken<std::string>(false).empty();
+}
 
 std::optional<BinaryHeader> ReadBinaryHeader(std::string_view const bytes) {
 	if (bytes.size() < world_source_binary::header_size || false == world_source_binary::IsBinary(bytes))
@@ -595,8 +605,15 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	}
 	if (false == m_packageFile.header.binary)
 		readBytes(folder / standsForFileName, m_packageFile.header.stands_for);
-	m_nodes.emplace_back(NodeType::standsFor, 0, "stands for", 0);
+	// a package of records keeps the directives it stands for as records too: no text of them to show
+	if (false == HoldsRecords())
+		m_nodes.emplace_back(NodeType::standsFor, 0, "stands for", 0);
 	if (auto const failure{world_source::ReadPackage(native(folder), m_package)}; false == failure.empty()) {
+		m_problem = std::format("the package can't be read whole: {}", failure);
+		m_readOnly = m_problem;
+		return {};
+	}
+	if (auto const failure{readPieces()}; false == failure.empty()) {
 		m_problem = std::format("the package can't be read whole: {}", failure);
 		m_readOnly = m_problem;
 		return {};
@@ -626,6 +643,9 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 	auto const utf8Only{std::ranges::all_of(m_package.runs, [](world_source::run const &part) { return IsDataUtf8(part.text); }) && IsDataUtf8(m_package.stands_for)};
 	auto const anyNonAscii{std::ranges::any_of(m_package.runs, [](world_source::run const &part) { return hasNonAscii(part.text); })};
 	m_cp1250Default = false == utf8Only || false == anyNonAscii;
+	// a package of an older version is written whole anyway, in the newest one
+	if (Outdated())
+		return {};
 	// the writer of this build writes the package file of the package as it is, so that a save changes only what was edited
 	TemporaryFolder temporary;
 	if (temporary.Path().empty()) {
@@ -638,6 +658,7 @@ std::string Document::openPackage(fs::path const &folder, fs::path const &packag
 		fs::copy_file(folder / standsForFileName, temporary.Path() / standsForFileName, error);
 	std::set<std::pair<bool, std::uint64_t>> const none;
 	PiecedWrites const pieced{m_packageFile.version};
+	m_package.newest = true;
 	if (std::string written; error || false == world_source::write(native(temporary.Path()), m_package, nullptr, &none).empty() || false == readBytes(temporary.Path() / packageFileName, written)
 	    || false == samePackageFile(bytes, written))
 		m_readOnly = "the package file isn't as the writer of this build writes it, so a save would change more than the edit";
@@ -758,7 +779,10 @@ std::string Document::Edit(Node const &node, std::string_view const text) {
 	}
 	m_refusedEdits.erase({node.type, node.index});
 	if (node.type == NodeType::run) {
-		setRun(node.index, std::move(bytes));
+		if (HoldsRecords())
+			setPieces(node.index, piecesOf(bytes, m_package.runs[node.index].layer));
+		else
+			setRun(node.index, std::move(bytes));
 		return {};
 	}
 	if (bytes == original)
@@ -789,6 +813,7 @@ std::string Document::editedBytes(std::string_view const original, std::string_v
 
 void Document::Revert() {
 	m_runEdits.clear();
+	m_pieceEdits.clear();
 	m_events.reset();
 	m_records.reset();
 	m_prefabs.reset();
@@ -806,18 +831,146 @@ std::string Document::checkRunEdits() const {
 	return {};
 }
 
+int Document::FormatVersion() const {
+	// of a package the oldest among its files: a region written before the records keeps its texts, whatever the package file says
+	if (m_kind == FileKind::package) {
+		auto version{m_packageFile.version};
+		for (auto const &region : m_regions) {
+			if (region.binary.has_value())
+				version = std::min(version, static_cast<int>(region.binary->version));
+		}
+		return version;
+	}
+	return m_binary.has_value() ? static_cast<int>(m_binary->version) : 0;
+}
+
+int Document::LatestVersion() const {
+	auto version{FormatVersion()};
+	if (m_kind == FileKind::package) {
+		version = std::max(version, m_packageFile.version);
+		for (auto const &region : m_regions) {
+			if (region.binary.has_value())
+				version = std::max(version, static_cast<int>(region.binary->version));
+		}
+	}
+	return version;
+}
+
+int Document::NewestVersion() const {
+	auto const newest{[](std::uint32_t const type) { return static_cast<int>(world_source_binary::NewestVersion(type)); }};
+	switch (m_kind) {
+	case FileKind::package:
+		return newest(world_source_binary::package_type);
+	case FileKind::region:
+		return newest(world_source_binary::region_type);
+	default:
+		// the others are only shown, or written in the first version which holds what they hold: no save raises them
+		return FormatVersion();
+	}
+}
+
+Document::Contents Document::Count() const {
+	Contents contents;
+	auto const count{[&contents](world_source_record::Piece const &piece) {
+		if (piece.record.has_value())
+			++contents.records;
+		else if (piece.instance.has_value())
+			++contents.instances;
+		else if (GameReads(piece.text))
+			++contents.texts;
+		else if (piece.text.find_first_not_of(" \t\r\n") != std::string::npos)
+			++contents.comments;
+	}};
+	if (HoldsRecords()) {
+		for (std::size_t run = 0; run < m_package.runs.size(); ++run)
+			std::ranges::for_each(runPieces(run), count);
+		return contents;
+	}
+	contents.records = Records().Records().size();
+	return contents;
+}
+
+std::string Document::StoredRegion(std::size_t const region, world_source::StoredRegion &result) const {
+	std::string bytes;
+	auto const file{m_kind == FileKind::region ? m_path : m_folder / fs::path{m_regions[region].name}};
+	if (false == readBytes(file, bytes))
+		return std::format("\"{}\" can't be read", PathText(file));
+	return world_source::ReadStoredRegion(bytes, result);
+}
+
+std::string Document::readPieces() {
+	if (m_kind != FileKind::package || false == HoldsRecords())
+		return {};
+	for (auto const &name : m_packageFile.regions) {
+		std::string bytes;
+		if (false == readBytes(m_folder / fs::path{name}, bytes))
+			return std::format("\"{}\" can't be read", name);
+		world_source::StoredRegion stored;
+		if (auto const failure{world_source::ReadStoredRegion(bytes, stored)}; false == failure.empty())
+			return failure;
+		for (auto &run : stored.runs) {
+			if (run.index >= m_package.runs.size())
+				return std::format("the run {} is missing", run.index);
+			auto &pieces{m_package.runs[run.index].pieces};
+			for (auto &piece : run.pieces) {
+				// a text which holds statements of types of records, of an earlier version or an older build: as the save writes it
+				if (piece.piece.record.has_value() || piece.piece.instance.has_value() || false == GameReads(piece.piece.text)) {
+					pieces.push_back(std::move(piece.piece));
+					continue;
+				}
+				auto made{piecesOf(piece.piece.text, run.layer, &m_made)};
+				std::ranges::move(made, std::back_inserter(pieces));
+			}
+		}
+	}
+	for (std::size_t index = 0; index < m_package.runs.size(); ++index) {
+		auto &run{m_package.runs[index]};
+		auto text{world_source_record::Text(run.pieces)};
+		if (text != run.text)
+			m_storedTexts[index] = std::exchange(run.text, std::move(text));
+	}
+	return {};
+}
+
+std::vector<world_source_record::Piece> Document::piecesOf(std::string_view const text, std::string_view const layer, SaveNotes *const notes) {
+	static_cast<void>(world_source_record::TakeCensus());
+	PiecedWrites const pieced{recordWrites};
+	auto pieces{world_source_record::Pieces(text, layer)};
+	if (notes != nullptr)
+		takeNotes(*notes);
+	return pieces;
+}
+
+void Document::takeNotes(SaveNotes &notes) {
+	for (auto &note : world_source_record::TakeCensus().notes) {
+		auto &of{note.find("which the game reads to no effect") == std::string::npos ? notes.texts : notes.passed};
+		of.push_back(std::move(note));
+	}
+}
+
+std::string Document::SaveNewest() {
+	if (Dirty() || false == Outdated())
+		return Save();
+	return saveChanges();
+}
+
 std::string Document::Save() {
 	if (false == m_refusedEdits.empty()) {
 		auto const &[node, reason]{*m_refusedEdits.begin()};
 		auto const what{node.first == NodeType::run ? std::format("an edit of the run {}", node.second) : std::string{"an edit"}};
 		return std::format("{} isn't taken ({}): change it or drop it first", what, reason);
 	}
-	if (false == Dirty())
-		return {};
+	return Dirty() ? saveChanges() : std::string{};
+}
+
+std::string Document::saveChanges() {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
 	if (auto const failure{changedOnDisk()}; false == failure.empty())
 		return failure;
+	// the notes of the objects a package of an earlier version is made into: those of its opening, or of this write
+	static_cast<void>(world_source_record::TakeCensus());
+	auto const made{m_made};
 	std::string failure;
 	try {
 		failure = saveFile();
@@ -825,8 +978,11 @@ std::string Document::Save() {
 	catch (std::exception const &error) {
 		failure = error.what();
 	}
-	if (false == failure.empty())
+	if (false == failure.empty()) {
+		m_made = made;
 		return failure;
+	}
+	auto notes{std::move(m_made)};
 	// read anew, as the game reads it now; the backups of this session stay the first ones
 	Document saved;
 	if (auto const reopened{saved.Open(m_path)}; false == reopened.empty()) {
@@ -836,6 +992,7 @@ std::string Document::Save() {
 	}
 	saved.m_backedUp = std::move(m_backedUp);
 	*this = std::move(saved);
+	m_notes = std::move(notes);
 	return {};
 }
 
@@ -846,6 +1003,11 @@ std::string Document::changedOnDisk() const {
 	world_source::package current;
 	if (auto const failure{world_source::ReadPackage(native(m_folder), current)}; false == failure.empty())
 		return std::format("the package can't be read again before the save: {}", failure);
+	// what the pieces read are made of, not the text they give
+	for (auto const &[index, text] : m_storedTexts) {
+		if (index < current.runs.size() && current.runs[index].text == text)
+			current.runs[index].text = m_package.runs[index].text;
+	}
 	return samePackage(current, m_package) && current.key == m_package.key ? std::string{} : std::string{changed};
 }
 
@@ -883,15 +1045,25 @@ std::string Document::savePackage() {
 	std::set<std::pair<bool, std::uint64_t>> regions;
 	for (auto const &[index, text] : m_runEdits) {
 		edited.runs[index].text = text;
+		if (HoldsRecords())
+			edited.runs[index].pieces = runPieces(index);
 		regions.emplace(edited.runs[index].surroundings, edited.runs[index].region);
 	}
+	// always the newest version, and one of an older version whole (world_source::package::newest)
+	edited.binary = true;
+	edited.newest = true;
+	auto const whole{Outdated()};
 	// as the editor's patch of a package (world/worldsourcepatch.h): a package with no key isn't taken over by the next split, which
 	// would take its run of statements for the one it was made of
 	edited.key = 0;
-	// the bytes of the files the write replaces, to put back if it fails; the first of them in this session kept beside the folder
+	// the bytes of the files the write replaces, takes away or makes, to put back if it fails; the first of them in this session kept
+	// beside the folder
 	std::vector<std::pair<fs::path, std::optional<std::string>>> replaced{{m_folder / packageFileName, bytesIfThere(m_folder / packageFileName)}};
+	if (whole && fs::exists(m_folder / standsForFileName))
+		replaced.emplace_back(m_folder / standsForFileName, bytesIfThere(m_folder / standsForFileName));
 	for (auto const &entry : m_regions) {
-		if (regions.contains({entry.surroundings, entry.region}))
+		auto const older{false == entry.binary.has_value() || entry.binary->version < world_source_binary::NewestVersion(world_source_binary::region_type)};
+		if (older || whole || regions.contains({entry.surroundings, entry.region}))
 			replaced.emplace_back(m_folder / fs::path{entry.name}, bytesIfThere(m_folder / fs::path{entry.name}));
 	}
 	auto backups{m_folder};
@@ -903,10 +1075,17 @@ std::string Document::savePackage() {
 		if (auto const failure{backUpOnce(file, withBak(backups / file.lexically_relative(m_folder)), bytes)}; false == failure.empty())
 			return failure;
 	}
+	// the files of the binary form a package of texts hasn't yet go away again if the write fails
+	for (auto const &entry : m_regions) {
+		auto const name{entry.surroundings ? world_source::surroundings_file_name(entry.region, true) : world_source::region_file_name(entry.region, true)};
+		if (name != entry.name)
+			replaced.emplace_back(m_folder / fs::path{name}, std::nullopt);
+	}
 	world_source::write_counts counts;
-	PiecedWrites const pieced{m_packageFile.version};
-	if (auto const failure{world_source::write(native(m_folder), edited, &counts, &regions)}; false == failure.empty())
+	PiecedWrites const pieced{recordWrites};
+	if (auto const failure{world_source::write(native(m_folder), edited, &counts, whole ? nullptr : &regions)}; false == failure.empty())
 		return restoredAfter(std::format("the package couldn't be written: {}", failure), replaced);
+	takeNotes(m_made);
 	// the key of its run kept apart (world_source::KeyFile()) goes too, as the key of the package file
 	if (auto const key{keyFileOf(m_folder)}; false == key.empty()) {
 		std::error_code error;

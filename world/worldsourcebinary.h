@@ -40,6 +40,13 @@ inline constexpr std::uint32_t first_version{5};
 inline constexpr std::uint32_t prefab_version{6};
 inline constexpr std::uint32_t record_version{7};
 inline constexpr std::uint32_t version{record_version};
+// the newest version this build writes a file of the kind (its four letters) in, where it holds what that version brought: a package
+// and a region (records) 7, a definition of a prefab 6, the others, which no version changed, 5
+constexpr std::uint32_t NewestVersion(std::uint32_t const type) {
+	if (type == package_type || type == region_type)
+		return record_version;
+	return type == world_cache::four_cc('E', 'S', 'P', 'F') ? prefab_version : first_version;
+}
 inline constexpr std::size_t header_size{24};
 
 // whether the bytes start as a file of the binary form does, of either kind
@@ -80,6 +87,8 @@ public:
 	double F64();
 	std::string_view Text();
 	bool Failed() const { return m_failed; }
+	// how many of the bytes are read
+	std::size_t Position() const { return m_position; }
 	// every field read, nothing left after them
 	bool Done() const { return false == m_failed && m_position == m_bytes.size(); }
 

@@ -312,11 +312,14 @@ TEST_CASE("a package asked for in the newest version is of it whole, the regions
 		world_source::write_counts counts;
 		REQUIRE(world_source::write(path, package, &counts, &logicOnly).empty());
 		CHECK(counts.kept == 0);
-		for (auto const &name : {std::string{"package.eu07"}, world_source::region_file_name(0, true), world_source::region_file_name(otherRegion, true)}) {
+		using namespace world_source_binary;
+		std::vector<std::pair<std::string, std::uint32_t>> const written{
+		    {"package.eu07", package_type}, {world_source::region_file_name(0, true), region_type}, {world_source::region_file_name(otherRegion, true), region_type}};
+		for (auto const &[name, type] : written) {
 			CAPTURE(name);
 			std::string bytes;
 			REQUIRE(world_source::ReadBytes(folder.path("package/" + name), bytes));
-			CHECK(static_cast<int>(bytes[8]) == world_source::newest_version);
+			CHECK(static_cast<std::uint32_t>(bytes[8]) == NewestVersion(type));
 		}
 		CHECK_FALSE(std::filesystem::exists(folder.path("package/" + world_source::region_file_name(otherRegion, false))));
 		world_source::package read;

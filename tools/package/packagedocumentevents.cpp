@@ -67,6 +67,13 @@ std::optional<std::size_t> closingLine(std::string_view const text, std::size_t 
 
 // where a new statement goes in the run: ahead of the lines closing its origin and its scale, so that the statement is read with the
 // transformation of the run as its other statements are (putvalues adds the origin to its place)
+// how much of the comments ahead of a statement stands on the line of the statement before it, its line end with it; none for a line end
+// alone
+std::size_t ofLineBefore(std::string_view const lead) {
+	auto const lineEnd{lead.find('\n')};
+	return lineEnd == std::string_view::npos || lead.substr(0, lineEnd).find_first_not_of(" \t\r") == std::string_view::npos ? 0 : lineEnd + 1;
+}
+
 std::size_t insertionPoint(std::string_view const text) {
 	auto end{text.size()};
 	while (auto const begin{closingLine(text, end)})
@@ -84,7 +91,7 @@ std::vector<EventSource> Document::runSources() const {
 	else if (m_kind == FileKind::region)
 		runs = m_regionFile.runs.size();
 	for (std::size_t run = 0; run < runs; ++run)
-		sources.emplace_back(run, runText(run));
+		sources.emplace_back(run, runText(run), HoldsRecords() ? &runPieces(run) : nullptr);
 	return sources;
 }
 
@@ -116,6 +123,100 @@ std::string Document::runEditRefusal(std::size_t const run) const {
 	if (false == m_readOnly.empty())
 		return m_readOnly;
 	return runReadOnly(run);
+}
+
+std::vector<world_source_record::Piece> const &Document::runPieces(std::size_t const run) const {
+	auto const edited{m_pieceEdits.find(run)};
+	return edited == m_pieceEdits.end() ? m_package.runs[run].pieces : edited->second;
+}
+
+void Document::setPieces(std::size_t const run, std::vector<world_source_record::Piece> pieces) {
+	auto text{world_source_record::Text(pieces)};
+	if (pieces == m_package.runs[run].pieces)
+		m_pieceEdits.erase(run);
+	else
+		m_pieceEdits[run] = std::move(pieces);
+	setRun(run, std::move(text));
+	// a record may change with its text the same (a number of another spelling reads the same): an edit all the same
+	if (m_pieceEdits.contains(run))
+		m_runEdits.try_emplace(run, m_package.runs[run].text);
+}
+
+std::string Document::replaceInPieces(std::size_t const run, std::size_t const begin, std::size_t const end, std::string_view const bytes) {
+	auto pieces{runPieces(run)};
+	std::size_t offset{0};
+	for (auto piece{pieces.begin()}; piece != pieces.end(); ++piece) {
+		auto const size{TextSize(*piece)};
+		if (begin >= offset + size && size > 0) {
+			offset += size;
+			continue;
+		}
+		if (end > offset + size)
+			break;
+		// the piece as its text with the edit in it, made into pieces again: a record of a record, an instance of a directive
+		auto text{world_source_record::Text({*piece})};
+		text.replace(begin - offset, end - begin, bytes);
+		auto made{piecesOf(text)};
+		auto const place{pieces.erase(piece)};
+		pieces.insert(place, std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
+		setPieces(run, std::move(pieces));
+		return {};
+	}
+	return "the text isn't of one object of the package";
+}
+
+std::string Document::replaceInRun(std::size_t const run, std::size_t const begin, std::size_t const end, std::string_view const bytes) {
+	if (HoldsRecords())
+		return replaceInPieces(run, begin, end, bytes);
+	auto text{runText(run)};
+	text.replace(begin, end - begin, bytes);
+	setRun(run, std::move(text));
+	return {};
+}
+
+void Document::separate(std::vector<world_source_record::Piece> const &pieces, std::size_t const place, world_source_record::Record &record) {
+	// the last piece ahead with any text
+	std::string before;
+	for (auto at{place}; at > 0 && before.empty(); --at)
+		before = world_source_record::Text({pieces[at - 1]});
+	auto const apart{[](char const letter) { return std::string_view{" \t\r\n;"}.find(letter) != std::string_view::npos; }};
+	auto const joined{false == before.empty() && false == apart(before.back()) && (record.lead.empty() || false == apart(record.lead.front()))};
+	if (joined || (EndsInLineComment(before) && false == record.lead.starts_with('\n') && false == record.lead.starts_with("\r\n")))
+		record.lead.insert(0, "\n");
+}
+
+std::size_t Document::insertRecord(std::size_t const run, world_source_record::Record record) {
+	auto pieces{runPieces(run)};
+	// ahead of the pieces closing the transformations of the run, whose text is past the point a new statement goes to
+	auto const point{insertionPoint(runText(run))};
+	std::size_t offset{0};
+	std::size_t place{0};
+	while (place < pieces.size() && offset + TextSize(pieces[place]) <= point)
+		offset += TextSize(pieces[place++]);
+	if (place < pieces.size() && point > offset) {
+		// the point is within a piece: a text is split there, a record with its closing line in its lead stays after the new one
+		if (auto &piece{pieces[place]}; false == piece.record.has_value() && false == piece.instance.has_value()) {
+			world_source_record::Piece rest;
+			rest.text = piece.text.substr(point - offset);
+			piece.text.resize(point - offset);
+			pieces.insert(pieces.begin() + static_cast<std::ptrdiff_t>(++place), std::move(rest));
+		}
+	}
+	// a line of its own: after the end of the line ahead, and with one after it
+	auto const before{world_source_record::Text({pieces.begin(), pieces.begin() + static_cast<std::ptrdiff_t>(place)})};
+	if (false == before.empty() && false == before.ends_with('\n') && false == record.lead.starts_with('\n'))
+		record.lead.insert(0, "\n");
+	auto const after{place < pieces.size() ? world_source_record::Text({pieces[place]}) : std::string{}};
+	world_source_record::Piece made;
+	made.record = std::move(record);
+	pieces.insert(pieces.begin() + static_cast<std::ptrdiff_t>(place), std::move(made));
+	if (false == after.starts_with('\n') && false == after.starts_with("\r\n")) {
+		world_source_record::Piece lineEnd;
+		lineEnd.text = "\n";
+		pieces.insert(pieces.begin() + static_cast<std::ptrdiff_t>(place) + 1, std::move(lineEnd));
+	}
+	setPieces(run, std::move(pieces));
+	return place;
 }
 
 void Document::setRun(std::size_t const run, std::string text) {
@@ -150,13 +251,11 @@ std::string Document::EditEvent(std::size_t const event, std::string_view const 
 	std::string bytes;
 	if (auto const failure{checkedStatement(entry.source, statement, bytes, warnings)}; false == failure.empty())
 		return failure;
-	auto text{runText(entry.source)};
+	auto const &text{runText(entry.source)};
 	// a comment to the end of the line closing the statement would take in what follows it on its line
 	if (auto const after{std::string_view{text}.substr(entry.statement.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
 		bytes += '\n';
-	text.replace(entry.statement.begin, entry.statement.end - entry.statement.begin, bytes);
-	setRun(entry.source, std::move(text));
-	return {};
+	return replaceInRun(entry.source, entry.statement.begin, entry.statement.end, bytes);
 }
 
 std::string Document::AddEvent(std::string_view const statement, std::vector<std::string> &warnings, std::size_t &added) {
@@ -186,11 +285,11 @@ std::string Document::AddEvent(std::string_view const statement, std::vector<std
 	auto const check{CheckEvent(bytes)};
 	if (auto const &events{Events().Events()}; std::ranges::any_of(events, [&check](EventEntry const &entry) { return entry.statement.name == check.name; }))
 		warnings.push_back(std::format("an event \"{}\" is there already: the events of a repeated name run one after another", ShownName(check.name)));
-	auto text{runText(*run)};
+	auto const &text{runText(*run)};
 	auto const place{insertionPoint(text)};
 	std::string_view const lineEnd{place > 0 && text[place - 1] != '\n' ? "\n" : ""};
-	text.insert(place, std::format("{}{}\n", lineEnd, bytes));
-	setRun(*run, std::move(text));
+	if (auto const failure{addText(*run, place, std::format("{}{}\n", lineEnd, bytes))}; false == failure.empty())
+		return failure;
 	// its place among the events of the package read anew
 	auto const begin{place + lineEnd.size()};
 	auto const &events{Events().Events()};
@@ -205,6 +304,13 @@ std::string Document::DeleteEvent(std::size_t const event) {
 	auto const entry{Events().Events()[event]};
 	if (auto const refusal{runEditRefusal(entry.source)}; false == refusal.empty())
 		return refusal;
+	if (HoldsRecords()) {
+		auto const &records{Records().Records()};
+		auto const record{std::ranges::find_if(records, [&entry](RecordEntry const &each) { return each.source == entry.source && each.begin <= entry.statement.begin && entry.statement.end <= each.end; })};
+		if (record != records.end())
+			return DeleteRecord(static_cast<std::size_t>(record - records.begin()));
+		return replaceInPieces(entry.source, entry.statement.begin, entry.statement.end, {});
+	}
 	auto text{runText(entry.source)};
 	auto const [begin, end]{lineOf(text, entry.statement.begin, entry.statement.end)};
 	text.erase(begin, end - begin);
@@ -231,7 +337,7 @@ world_source_record::Record Document::ShownRecord(std::size_t const record) cons
 
 std::vector<std::string> Document::UnknownReferences(world_source_record::Record const &record) const {
 	std::vector<std::string> unknown;
-	for (auto const &[refers, name] : world_source_record::References(record)) {
+	for (auto const &[refers, name] : NamesReferred(record)) {
 		// what no object of a package is: a circuit is there by its name alone, a profile is a file
 		if (refers == "isolated circuit" || refers == "rail profile")
 			continue;
@@ -276,11 +382,45 @@ std::vector<EventCaller> Document::OtherCallers(std::size_t const record) const 
 std::string Document::checkedRecord(std::size_t const run, world_source_record::Record const &record, std::string &bytes, std::vector<std::string> &warnings) const {
 	if (auto const failure{world_source_record::Check(record)}; false == failure.empty())
 		return std::format("the record isn't as its form has it: {}", failure);
-	if (auto const failure{editedBytes(originalRun(run), world_source_record::Statement(record), bytes)}; false == failure.empty())
+	auto mended{record};
+	if (auto failure{MendComments(mended.lead)}; false == failure.empty())
+		return failure;
+	if (auto const failure{editedBytes(originalRun(run), world_source_record::Statement(mended), bytes)}; false == failure.empty())
 		return failure;
 	if (world_source::HoldsRunMark(bytes))
 		return "a line starting with //$x is the mark of the runs: read from the text form, it would start a run";
+	// as the game reads it: this record alone, with no other text (the end word or an include as the value of a field)
+	auto const read{piecesOf(bytes)};
+	if (std::ranges::count_if(read, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }) != 1
+	    || std::ranges::any_of(read, [](world_source_record::Piece const &piece) { return piece.instance.has_value() || GameReads(piece.text); }))
+		return "a value of it would end the statement early, or start another one";
 	warnings = UnknownReferences(record);
+	return {};
+}
+
+std::string Document::encodedRecord(std::size_t const run, world_source_record::Record &record) const {
+	if (auto fault{MendComments(record.lead)}; false == fault.empty())
+		return fault;
+	std::string failure;
+	auto const converted{ConvertWords(record, [this, run, &failure](std::string &word) {
+		std::string bytes;
+		failure = editedBytes(originalRun(run), word, bytes);
+		if (false == failure.empty())
+			return false;
+		word = std::move(bytes);
+		return true;
+	})};
+	return converted ? std::string{} : failure;
+}
+
+std::string Document::addText(std::size_t const run, std::size_t const place, std::string_view const bytes) {
+	if (false == HoldsRecords())
+		return replaceInRun(run, place, place, bytes);
+	auto made{world_source_record::RecordPieces(bytes)};
+	auto const record{std::ranges::find_if(made, [](world_source_record::Piece const &piece) { return piece.record.has_value(); })};
+	if (record == made.end())
+		return "the game can't keep this statement as an object";
+	insertRecord(run, std::move(*record->record));
 	return {};
 }
 
@@ -291,9 +431,25 @@ std::string Document::EditRecord(std::size_t const record, world_source_record::
 	std::string bytes;
 	if (auto const failure{checkedRecord(entry.source, edited, bytes, warnings)}; false == failure.empty())
 		return failure;
+	if (entry.piece.has_value()) {
+		auto written{edited};
+		if (auto const failure{encodedRecord(entry.source, written)}; false == failure.empty())
+			return failure;
+		auto pieces{runPieces(entry.source)};
+		separate(pieces, *entry.piece, written);
+		// a piece of its own: what the one before kept beside the record is of its statement
+		world_source_record::Piece made;
+		made.record = std::move(written);
+		pieces[*entry.piece] = std::move(made);
+		setPieces(entry.source, std::move(pieces));
+		return {};
+	}
 	auto text{runText(entry.source)};
 	if (auto const after{std::string_view{text}.substr(entry.end)}; EndsInLineComment(bytes) && false == after.empty() && false == after.starts_with('\n') && false == after.starts_with("\r\n"))
 		bytes += '\n';
+	// the statement apart from the one before it, where its comments and its line end were taken away
+	if (auto const apart{std::string_view{" \t\r\n;"}}; entry.begin > 0 && apart.find(text[entry.begin - 1]) == std::string_view::npos && (bytes.empty() || apart.find(bytes.front()) == std::string_view::npos))
+		bytes.insert(0, "\n");
 	text.replace(entry.begin, entry.end - entry.begin, bytes);
 	setRun(entry.source, std::move(text));
 	return {};
@@ -313,6 +469,15 @@ std::string Document::AddRecord(world_source_record::Record const &record, std::
 		return failure;
 	if (auto const name{RecordName(record)}; false == name.empty() && Records().Knows(name))
 		warnings.push_back(std::format("a record \"{}\" is there already", name));
+	if (HoldsRecords()) {
+		auto written{record};
+		if (auto const failure{encodedRecord(run, written)}; false == failure.empty())
+			return failure;
+		auto const piece{insertRecord(run, std::move(written))};
+		auto const &made{Records().Records()};
+		added = static_cast<std::size_t>(std::ranges::find_if(made, [run, piece](RecordEntry const &each) { return each.source == run && each.piece == piece; }) - made.begin());
+		return {};
+	}
 	auto text{runText(run)};
 	auto const place{insertionPoint(text)};
 	std::string_view const lineEnd{place > 0 && text[place - 1] != '\n' ? "\n" : ""};
@@ -329,6 +494,19 @@ std::string Document::DeleteRecord(std::size_t const record) {
 	auto const entry{Records().Records()[record]};
 	if (false == m_readOnly.empty())
 		return m_readOnly;
+	if (entry.piece.has_value()) {
+		auto pieces{runPieces(entry.source)};
+		// what stands on the line of the statement before it (endevent // about a) stays there
+		if (auto const kept{ofLineBefore(entry.record.lead)}; kept > 0) {
+			world_source_record::Piece comment;
+			comment.text = entry.record.lead.substr(0, kept);
+			pieces[*entry.piece] = std::move(comment);
+		}
+		else
+			pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(*entry.piece));
+		setPieces(entry.source, std::move(pieces));
+		return {};
+	}
 	auto text{runText(entry.source)};
 	auto const [begin, end]{lineOf(text, entry.begin, entry.end)};
 	text.erase(begin, end - begin);
@@ -357,10 +535,7 @@ std::string Document::RepointInstance(std::size_t const instance, std::uint64_t 
 	if (directive.empty())
 		return "the directive can't be written with one space between its words (a value of white space, a ;, a quote or a comment)";
 	world_source_prefab::Note(file, definition);
-	auto text{runText(entry.source)};
-	text.replace(entry.begin, entry.end - entry.begin, directive);
-	setRun(entry.source, std::move(text));
-	return {};
+	return replaceInRun(entry.source, entry.begin, entry.end, directive);
 }
 
 std::string Document::EditInstance(std::size_t const instance, std::vector<std::string> const &parameters) {
@@ -377,10 +552,7 @@ std::string Document::EditInstance(std::size_t const instance, std::vector<std::
 	auto const directive{DirectiveText(entry.file, values)};
 	if (directive.empty())
 		return "a value is no word of a directive (white space, a ;, a quote or a comment in it, or none)";
-	auto text{runText(entry.source)};
-	text.replace(entry.begin, entry.end - entry.begin, directive);
-	setRun(entry.source, std::move(text));
-	return {};
+	return replaceInRun(entry.source, entry.begin, entry.end, directive);
 }
 
 } // namespace package_tool

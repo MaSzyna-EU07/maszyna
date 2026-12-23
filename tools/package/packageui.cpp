@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 
 #include "application/uidescription.h"
 #include "application/uistyle.h"
@@ -396,6 +397,38 @@ bool RemoveButton(char const *id) {
 	list.AddLine({centre.x - reach, centre.y - reach}, {centre.x + reach, centre.y + reach}, colour, Scaled(1.4f));
 	list.AddLine({centre.x - reach, centre.y + reach}, {centre.x + reach, centre.y - reach}, colour, Scaled(1.4f));
 	return clicked;
+}
+
+void LeaveQuestion::Ask(std::function<void()> go, bool const applies) {
+	m_go = std::move(go);
+	m_applies = applies;
+	m_open = true;
+}
+
+LeaveQuestion::Answer LeaveQuestion::Draw() {
+	auto const title{std::format("{}###leave", Text("Changes not applied"))};
+	if (std::exchange(m_open, false))
+		ImGui::OpenPopup(title.c_str());
+	auto answer{Answer::none};
+	if (false == ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		return answer;
+	ImGui::TextUnformatted(Text(m_applies ? "The form has changes which aren't applied. Apply them before you leave it?" : "The template has changes which aren't saved as a new one. They are lost if you leave it."));
+	ImGui::Spacing();
+	if (m_applies) {
+		if (MainButton("Apply", true))
+			answer = Answer::apply;
+		ImGui::SameLine();
+	}
+	if (PlainButton("Drop the changes"))
+		answer = Answer::drop;
+	ImGui::SameLine();
+	auto const cancelled{PlainButton("Cancel")};
+	if (cancelled)
+		m_go = {};
+	if (cancelled || answer != Answer::none)
+		ImGui::CloseCurrentPopup();
+	ImGui::EndPopup();
+	return answer;
 }
 
 void PushMono() {
