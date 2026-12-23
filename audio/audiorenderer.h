@@ -223,7 +223,7 @@ private:
     LPALCEVENTCONTROLSOFT m_alcEventControlSOFT { nullptr };
     LPALCEVENTCALLBACKSOFT m_alcEventCallbackSOFT { nullptr };
     bool m_usedeviceevents { false };
-    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::event, set from the (possibly off-thread) event callback
+    std::atomic<unsigned> m_outputevents { 0u }; // bits of output_follower::default_changed, device_removed and device_added, set from the (possibly off-thread) event callback
     static void ALC_APIENTRY device_event_callback( ALCenum eventtype, ALCenum devicetype, ALCdevice *device, ALCsizei length, ALCchar const *message, void *userparam ) noexcept;
 };
 
