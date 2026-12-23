@@ -129,9 +129,7 @@ node_groups::update_map()
 		bool namedmodelscollected = false;
 
 		for (basic_node *node : group.nodes) {
-			std::string postfix { "_sem_mem" };
-
-			if (typeid(*node) == typeid(TMemCell) && node->name().ends_with(postfix)) {
+			if (std::string const postfix { "_sem_mem" }; typeid(*node) == typeid(TMemCell) && node->name().ends_with(postfix)) {
 				std::string sem_name = node->name().substr(0, node->name().length() - postfix.length());
 
 				auto sem_info = std::make_shared<map::semaphore>();
@@ -169,17 +167,14 @@ node_groups::update_map()
                     if (track->eType != tt_Switch)
                         continue;
 
-                    basic_event *sw_p = simulation::Events.FindEvent(track->name() + "+");
-                    basic_event *sw_m = simulation::Events.FindEvent(track->name() + "-");
-
-                    if (sw_p && sw_m) {
+                    if (std::array const actions { simulation::Events.FindEvent(track->name() + "+"), simulation::Events.FindEvent(track->name() + "-") }; actions[0] && actions[1]) {
                         auto map_launcher = std::make_shared<map::track_switch>();
                         map::Objects.entries.push_back(map_launcher);
 
                         map_launcher->location = world_geometry::plan_point(node->location());
                         map_launcher->name = node->name();
-                        map_launcher->action[0] = sw_p;
-                        map_launcher->action[1] = sw_m;
+                        map_launcher->action[0] = actions[0];
+                        map_launcher->action[1] = actions[1];
                         map_launcher->track[0] = track;
                         map_launcher->preview[0][0] = '0';
                         map_launcher->preview[1][0] = '1';
@@ -201,8 +196,7 @@ node_groups::update_map()
 
                     std::shared_ptr<map::track_switch> last_switch;
 
-                    auto it = last_switch_map.find(sw_name);
-                    if (it != last_switch_map.end()) {
+                    if (auto it = last_switch_map.find(sw_name); it != last_switch_map.end()) {
                         last_switch = it->second;
                     } else {
                         last_switch = std::make_shared<map::track_switch>();

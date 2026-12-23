@@ -539,8 +539,7 @@ basic_cell::insert( TAnimModel *Instance ) {
         if( Instance->m_instanceable && Instance->Model() != nullptr ) {
             instance_bucket_key key;
             key.pModel = Instance->Model();
-            auto const *mat = Instance->Material();
-            if( mat != nullptr ) {
+            if( auto const *mat = Instance->Material(); mat != nullptr ) {
                 for( int i = 0; i < 5; ++i ) { key.skins[i] = mat->replacable_skins[i]; }
             }
             auto &bucket { m_instancebuckets_opaque[ key ] };
@@ -1948,16 +1947,15 @@ basic_section::RestoreShapes( ShapeBlockSource const &Source ) {
 bool
 basic_section::PlaceShapes( ShapeBlockSource const &Source, shape_blocks::SectionBlock const &Block, bool const Read, std::string const &Reason, StreamedShapes *Streamed ) {
 
-    auto const placed {
+    if( auto const placed {
         ( Block.nodes.size() == Block.shapes.size() )
      && std::ranges::all_of( Block.nodes, [ this ]( shape_blocks::ShapeNode const &Node ) {
             return ( Node.cell == shape_blocks::ShapeNode::sectionLevel ) || ( Node.cell < m_cells.size() ); } )
      && std::ranges::all_of( Block.cells, [ this ]( shape_blocks::CellArea const &Cell ) { return Cell.cell < m_cells.size(); } ) };
-    if( ( false == Read ) || ( false == placed ) ) {
+        ( false == Read ) || ( false == placed ) ) {
         // the file is damaged: the section is without its shapes this session, and the file goes with the region, so that the next
         // start reads the scenery and writes it anew
-        static std::atomic<bool> told { false };
-        if( false == told.exchange( true ) ) {
+        if( static std::atomic<bool> told { false }; false == told.exchange( true ) ) {
             ErrorLog( std::format( "Bad shape cache: \"{}\" {}, the shapes of its section are missing", Source.reader->FileName(), ( Read ? std::string { "places a shape outside its section" } : Reason ) ) );
         }
         damaged_region_files().insert( Source.reader->FileName() );
@@ -2048,10 +2046,10 @@ basic_section::StoredGround() {
 bool
 basic_section::ReadDeferredGeometry( basic_section &Apart ) const {
 
-    auto const holdsshapes {
+    if( auto const holdsshapes {
         ( false == m_shapes.empty() )
      || std::ranges::any_of( m_cells, []( basic_cell const &Cell ) { return ( false == Cell.m_shapesopaque.empty() ) || ( false == Cell.m_shapestranslucent.empty() ); } ) };
-    if( ( m_regionblocks.empty() && m_terrain.empty() ) || holdsshapes ) { return false; }
+        ( m_regionblocks.empty() && m_terrain.empty() ) || holdsshapes ) { return false; }
     // the binary terrain places its shapes by the middle of the section and of its cells, as they are when it's loaded: after the
     // blocks of the region file, which bring their own
     Apart.m_area = m_area;
@@ -2470,7 +2468,7 @@ basic_region::serialize( std::string const &Scenariofile ) const {
 
     // the file is written under a temporary name and takes the final one only when complete, so a write cut short
     // (a crash, the process killed) leaves no partial file to be read on the next start
-    auto const error { region_file::write_through_temporary( filename, [ this ]( std::ostream &output ) {
+    if( auto const error { region_file::write_through_temporary( filename, [ this ]( std::ostream &output ) {
         // region file version 1
         // header: EU07SBT + version (0-255)
         sn_utils::ls_uint32( output, EU07_FILEHEADER );
@@ -2485,7 +2483,7 @@ basic_region::serialize( std::string const &Scenariofile ) const {
             sn_utils::ls_uint32( output, classic_section_index( key ) );
             section->serialize( output );
         } } ) };
-    if( false == error.empty() ) {
+        false == error.empty() ) {
         ErrorLog( "Bad file: binary version of the scenery wasn't written, " + error );
         return false;
     }
@@ -2621,11 +2619,11 @@ writeShapeBlocks( std::map<section_key, basic_section *> const &Sections, std::s
         shapecount += shapes.size();
         blocks.emplace_back( *tile, makeShapeBlock( shapes, names, welded ) );
     }
-    auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
+    if( auto const error { region_file::write_through_temporary( FileOnDiskToWrite( Filename ), [ &blocks, &names, Engine, Source ]( std::ostream &Output ) {
         if( auto const failure { shape_blocks::Write( Output, blocks, names.names, Engine, Source ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
         } } ) };
-    if( false == error.empty() ) {
+        false == error.empty() ) {
         ErrorLog( "Bad shape cache: \"" + Filename + "\" couldn't be written: " + error );
         return false;
     }
@@ -2805,8 +2803,7 @@ addWholeShape( shape_node const &Shape, std::uint32_t const Cell, shape_blocks::
     record.sourceVertices = static_cast<std::uint32_t>( data.vertices.size() );
     record.translucent = data.translucent;
     ++Counts.shapes;
-    std::vector<shape_blocks::MeshPart> parts;
-    if( ( Prefabs != nullptr ) && ( false == data.pieces.empty() ) && data.userdata.empty() && meshParts( data, *Prefabs, parts, Counts.placed ) ) {
+    if( std::vector<shape_blocks::MeshPart> parts; ( Prefabs != nullptr ) && ( false == data.pieces.empty() ) && data.userdata.empty() && meshParts( data, *Prefabs, parts, Counts.placed ) ) {
         Block.Add( record, parts, Prefabs->meshes );
         Counts.welded += Block.shapes.back().vertexCount;
     }
@@ -3156,9 +3153,9 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     if( terrainSpill != nullptr ) {
         // the terrain shapes StoreShapes() wrote to the spill, in the order of the sections and of their shapes, as they're held without it
         terrainSpill->Finish();
-        auto const whole { terrainSpill->Visit( [ &surfaces, &names ]( material_handle const Material, std::span<world_vertex const> const Vertices ) {
+        if( auto const whole { terrainSpill->Visit( [ &surfaces, &names ]( material_handle const Material, std::span<world_vertex const> const Vertices ) {
             surfaces.emplace_back( Vertices, names.of( materialName( Material ) ) ); } ) };
-        if( false == whole ) {
+            false == whole ) {
             ErrorLog( std::format( R"(Bad height layer: "{}" couldn't be written: the terrain of the spill "{}" can't be read back)", Filename, terrainSpill->Path().string() ) );
             return HeightsStored::failed;
         }
@@ -3178,11 +3175,11 @@ basic_region::StoreHeights( std::string const &Filename, std::uint64_t const Eng
     height_layer::Summary summary;
     // shared as the cache of the shapes is (scene/sharedcache.h)
     std::string shared;
-    auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
+    if( auto const error { shared_cache::Write( FileOnDiskToWrite( Filename ), Source, [ &surfaces, &Terrain, &names, Engine, &summary ]( std::ostream &Output ) {
         if( auto const failure { height_layer::Write( Output, surfaces, Terrain, names.names, Engine, 0, summary ) }; false == failure.empty() ) {
             throw std::runtime_error( failure );
         } }, shared ) };
-    if( false == error.empty() ) {
+        false == error.empty() ) {
         ErrorLog( std::format( "Bad height layer: \"{}\" couldn't be written: {}", Filename, error ) );
         return HeightsStored::failed;
     }

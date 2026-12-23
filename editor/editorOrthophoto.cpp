@@ -421,11 +421,10 @@ bool load_hires(http_client &Client, tile_request const &Request, hires_cover co
 	}
 	if (!decode(data, Out, Error))
 		return false;
+	image standard;
 	if (!png)
 		return true;
-	image standard;
-	std::string ignored;
-	if (load_standard(Client, Request, standard, ignored, Stop) && standard.width > 0 && standard.height > 0)
+	if (std::string ignored; load_standard(Client, Request, standard, ignored, Stop) && standard.width > 0 && standard.height > 0)
 		fill_holes(Out, standard);
 	return true;
 }
@@ -627,8 +626,7 @@ bool load_tile(http_client &Client, tile_request const &Request, image &Out, boo
 	Out.width = pixels;
 	Out.height = pixels;
 	Out.rgba = std::move(polish.rgba);
-	std::string error;
-	if (false == editor_foreign::ortho(Client, area, pixels, Out.rgba, cache_root() / "foreign", error, Stop))
+	if (std::string error; false == editor_foreign::ortho(Client, area, pixels, Out.rgba, cache_root() / "foreign", error, Stop))
 	{
 		Error = error;
 		return false;
@@ -1909,8 +1907,7 @@ int editor_orthophoto::camera_distance(tile_key const &Key) const
 // opacity of the scene shapes: the tiles are read again with the new alpha once the slider stops moving
 void editor_orthophoto::settle_alpha(double const Now)
 {
-	std::uint8_t const alpha = texture_alpha();
-	if (alpha != m_alpha_pending)
+	if (std::uint8_t const alpha = texture_alpha(); alpha != m_alpha_pending)
 	{
 		m_alpha_pending = alpha;
 		m_alpha_changed = Now;
@@ -2331,8 +2328,7 @@ bool drawGrid(OverlayTarget const &Target, TilePlane const &Plane, TileHeights c
 				return false;
 			std::array<std::size_t, 4> const corners{static_cast<std::size_t>(j) * side + i, static_cast<std::size_t>(j) * side + i + 1, static_cast<std::size_t>(j + 1) * side + i + 1,
 			                                         static_cast<std::size_t>(j + 1) * side + i};
-			auto const all = codes[corners[0]] & codes[corners[1]] & codes[corners[2]] & codes[corners[3]];
-			if (all != 0)
+			if (auto const all = codes[corners[0]] & codes[corners[1]] & codes[corners[2]] & codes[corners[3]]; all != 0)
 				continue; // beyond one side of the view
 			std::array<clip_vertex, 4> const quad{points[corners[0]], points[corners[1]], points[corners[2]], points[corners[3]]};
 			auto const any = codes[corners[0]] | codes[corners[1]] | codes[corners[2]] | codes[corners[3]];

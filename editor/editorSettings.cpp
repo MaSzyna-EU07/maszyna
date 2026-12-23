@@ -377,8 +377,7 @@ void editorSettings::readKept(std::string const &Key, std::string const &Value)
 bool editorSettings::load()
 {
 	const fs::path path = settings_path();
-	std::error_code ec;
-	if (!fs::exists(path, ec))
+	if (std::error_code ec; !fs::exists(path, ec))
 		return false;
 
 	std::ifstream stream(path);

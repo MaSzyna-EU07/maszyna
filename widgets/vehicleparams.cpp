@@ -186,8 +186,7 @@ void ui::vehicleparams_panel::render_contents()
 		return;
 	}
 
-	TTrain *train_ptr = simulation::Trains.find(m_vehicle_name);
-	if (train_ptr)
+	if (TTrain *train_ptr = simulation::Trains.find(m_vehicle_name); train_ptr != nullptr)
 	{
 		const TTrain::screenentry_sequence &screens = train_ptr->get_screens();
 

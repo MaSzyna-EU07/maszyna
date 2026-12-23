@@ -751,10 +751,8 @@ void read_statute_miles(std::vector<std::string> const &Tokens, std::size_t cons
 		body.erase(0, 1);
 	if (auto const slash = body.find('/'); slash != std::string::npos)
 	{
-		auto const numerator{body.substr(0, slash)};
-		auto const denominator{body.substr(slash + 1)};
-		if (all_digits(numerator) && all_digits(denominator) && std::stoi(denominator) > 0)
-			miles = static_cast<float>(std::stoi(numerator)) / static_cast<float>(std::stoi(denominator));
+		if (std::array const parts{body.substr(0, slash), body.substr(slash + 1)}; all_digits(parts[0]) && all_digits(parts[1]) && std::stoi(parts[1]) > 0)
+			miles = static_cast<float>(std::stoi(parts[0])) / static_cast<float>(std::stoi(parts[1]));
 		// a whole number before the fraction
 		if (Index > 0 && all_digits(Tokens[Index - 1]) && Tokens[Index - 1].size() <= 2 && Reading.visibility.has_value())
 			miles += *Reading.visibility / 1609.34f;
@@ -1731,8 +1729,7 @@ void world_weather::update_water(double const Deltatime, snow_weather const &Wea
 	// a date set by hand is another winter, or none: the ice of the days before it
 	if (auto const today{simulation::Time.year_day()}; today != m_wateryearday)
 	{
-		auto const days{(today - m_wateryearday + 365) % 365};
-		if ((m_wateryearday != 0) && (days > 1))
+		if (auto const days{(today - m_wateryearday + 365) % 365}; (m_wateryearday != 0) && (days > 1))
 			settle_water();
 		m_wateryearday = today;
 	}

@@ -437,8 +437,7 @@ std::string editor_lines(std::string_view const Text)
 	{
 		auto end{Text.find('\n', begin)};
 		end = (end == std::string::npos ? Text.size() : end + 1);
-		auto const first{Text.find_first_not_of(" \t", begin)};
-		if (first < end && Text.compare(first, 3, "//$") == 0)
+		if (auto const first{Text.find_first_not_of(" \t", begin)}; first < end && Text.compare(first, 3, "//$") == 0)
 		{
 			std::string line{Text.substr(first, end - first)};
 			while (false == line.empty() && (line.back() == '\n' || line.back() == '\r'))

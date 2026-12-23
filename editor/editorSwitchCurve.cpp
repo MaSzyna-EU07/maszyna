@@ -127,8 +127,7 @@ CurvatureSpan curvatureSpan(std::vector<track_point> const &Track, double const 
 // a main track bent: against the limits of the basic switch in table 11.9 and the ratios which may be bent
 void checkBent(switch_report &Report, CurvatureSpan const &Main, CurvatureSpan const &Branch, double const Radius, double const Ratio, double const Straight)
 {
-	auto const limit{std::ranges::find_if(kBent, [Radius](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })};
-	if (limit == std::end(kBent))
+	if (auto const limit{std::ranges::find_if(kBent, [Radius](bent_limit const &Limit) { return std::abs(Limit.radius - Radius) < 2.0; })}; limit == std::end(kBent))
 		Report.notes.emplace_back(format(STR_C("The basic switch of R %.0f m isn't in table 11.9, its limiting curvature isn't checked"), Radius));
 	else
 	{

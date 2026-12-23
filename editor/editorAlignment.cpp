@@ -955,8 +955,7 @@ void placeSingle(design const &Design, glm::dvec2 const &Startdirection, glm::dv
 		return;
 	}
 	auto const t{cross(offset, Enddirection) / determinant};
-	auto const u{cross(Startdirection, offset) / determinant};
-	if ((t <= 0.0 || u <= 0.0) && false == Design.vertices.front().reverse_turn)
+	if (auto const u{cross(Startdirection, offset) / determinant}; (t <= 0.0 || u <= 0.0) && false == Design.vertices.front().reverse_turn)
 		R.errors.emplace_back(STR_C("Tangents of the ends intersect outside of the fragment, turn the longer way or use two vertices"));
 	R.vertices[0] = start + Startdirection * t;
 }
@@ -1058,8 +1057,7 @@ class CurveFitter
 		if (turnsBack(turn, K, line))
 			return false;
 		auto const from{K == 0 && plan.start_curved && plan.start_radius > 0.0 && plan.start_turn == turn.side};
-		auto const to{K + 1 == count && plan.end_curved && plan.end_radius > 0.0 && plan.end_turn == turn.side && false == from};
-		if ((from || to) && false == turn.reverse && false == vertex.spirals)
+		if (auto const to{K + 1 == count && plan.end_curved && plan.end_radius > 0.0 && plan.end_turn == turn.side && false == from}; (from || to) && false == turn.reverse && false == vertex.spirals)
 			return fitAdjoining(K, turn, from);
 		if (vertex.compound && false == vertex.arcs.empty())
 			fitCompound(K, turn);
@@ -1561,8 +1559,7 @@ class LineLayer
 		}
 		if (Report.cant > norms.cant_max + 1e-6)
 			line.warnings.emplace_back(format(STR_C("Vertex %zu: cant %.0f mm exceeds %.0f mm"), K + 1, Report.cant, norms.cant_max));
-		auto const required{transition_length(plan.speed, radius, Report.cant, norms)};
-		if (Report.transition_in + 1e-6 < required || Report.transition_out + 1e-6 < required)
+		if (auto const required{transition_length(plan.speed, radius, Report.cant, norms)}; Report.transition_in + 1e-6 < required || Report.transition_out + 1e-6 < required)
 			line.warnings.emplace_back(format(STR_C("Vertex %zu: transition curves shorter than the required %.0f m"), K + 1, required));
 		if (Report.cant > 0.0 && (Report.transition_in <= 0.0 || Report.transition_out <= 0.0))
 			line.warnings.emplace_back(format(STR_C("Vertex %zu: cant without a transition curve to ramp it"), K + 1));
@@ -3419,8 +3416,7 @@ class PieceSpans
 	{
 		while (true)
 		{
-			auto const inside{static_cast<std::size_t>(std::ranges::count_if(spans, [this, &Interval](PieceSpan const &Span) { return interval(Span) == Interval; }))};
-			if (inside == 0 || inside >= Count)
+			if (auto const inside{static_cast<std::size_t>(std::ranges::count_if(spans, [this, &Interval](PieceSpan const &Span) { return interval(Span) == Interval; }))}; inside == 0 || inside >= Count)
 				break;
 			auto longest{spans.size()};
 			for (std::size_t i = 0; i < spans.size(); ++i)
@@ -3743,8 +3739,7 @@ struct BendTurn
 // it, the other the rest, or each a half
 double sharedRoom(double const Room, double const Own, double const Other)
 {
-	auto const half{Room * 0.5};
-	if (Own + Other > Room && Other > half)
+	if (auto const half{Room * 0.5}; Own + Other > Room && Other > half)
 		return Own <= half ? Own : half;
 	return Room - Other;
 }
@@ -3813,8 +3808,7 @@ class BendEaser
 			return;
 		int const side{cross(in, out) > 0.0 ? 1 : -1};
 		auto const from{K == 0 && plan.start_curved && plan.start_radius > 0.0 && plan.start_turn == side};
-		auto const to{K + 1 == count && plan.end_curved && plan.end_radius > 0.0 && plan.end_turn == side && false == from};
-		if (false == from && false == to)
+		if (auto const to{K + 1 == count && plan.end_curved && plan.end_radius > 0.0 && plan.end_turn == side && false == from}; false == from && false == to)
 			return;
 		auto single{from ? aloneFrom(K, out) : aloneTo(K, in)};
 		auto const made{laidAlone(single, from)};
@@ -4291,8 +4285,7 @@ result ease_corners(design &Design, std::vector<char> &Corners, corner_radii con
 	auto line{ease_bends(Design, Corners, Radii)};
 	for (int pass = 0; pass < 32 && line.valid; ++pass)
 	{
-		auto const polygon{polygon_of(Design)};
-		if (polygon.size() != Design.vertices.size() + 2 || RowMerger{Design, Corners, line, polygon, Fit}.merge() != RowOutcome::merged)
+		if (auto const polygon{polygon_of(Design)}; polygon.size() != Design.vertices.size() + 2 || RowMerger{Design, Corners, line, polygon, Fit}.merge() != RowOutcome::merged)
 			break;
 		line = ease_bends(Design, Corners, Radii);
 	}
@@ -4900,8 +4893,7 @@ class ArcsFitter
 		curve.arcs.assign(Arcs.begin() + 1, Arcs.end());
 		recommend_between(curve, single.speed, single.norms);
 		fit_compound(shaped, 0, points);
-		auto const laid{compute(shaped)};
-		if (std::ranges::any_of(laid.elements, [](element const &Element) {
+		if (auto const laid{compute(shaped)}; std::ranges::any_of(laid.elements, [](element const &Element) {
 			    return Element.vertex == 0 && Element.curvature_start == Element.curvature_end && Element.curvature_start > 0.0 && Element.length < kShortestArc;
 		    }))
 			return std::nullopt;
@@ -5152,8 +5144,7 @@ class ChainShape
 		for (std::size_t j = 0; j + 1 < Lines.size(); ++j)
 		{
 			double a;
-			double b;
-			if (false == geometry::lines_cross(Lines[j].origin, Lines[j].direction, Lines[j + 1].origin, Lines[j + 1].direction, a, b))
+			if (double b; false == geometry::lines_cross(Lines[j].origin, Lines[j].direction, Lines[j + 1].origin, Lines[j + 1].direction, a, b))
 				return false;
 			Vertices.push_back(Lines[j].origin + Lines[j].direction * a);
 		}
@@ -5826,13 +5817,18 @@ class StretchChooser
 		curve.cant = 0.0;
 		curve.transition_out = curve.cant;
 		curve.transition_in = curve.transition_out;
-		int const side{cross(startdirection, enddirection) > 0.0 ? 1 : -1};
-		auto const fromstart{base.start_curved && base.start_radius > 0.0 && base.start_turn == side};
-		if (fromstart || (base.end_curved && base.end_radius > 0.0 && base.end_turn == side))
-			one = goingOn(single, fromstart);
+		if (int const side{cross(startdirection, enddirection) > 0.0 ? 1 : -1}; adjoins(true, side) || adjoins(false, side))
+			one = goingOn(single, adjoins(true, side));
 		else if (auto const arc{fit_trace(single, 0, points, 1)}; arc.valid)
 			one = apart(single, arc.fitted);
 		take(one);
+	}
+	// the adjoining track at the start, or at the end, is a curve turning the way of Side
+	bool adjoins(bool const Start, int const Side) const
+	{
+		if (Start)
+			return base.start_curved && base.start_radius > 0.0 && base.start_turn == Side;
+		return base.end_curved && base.end_radius > 0.0 && base.end_turn == Side;
 	}
 	// a curve going on from the curve of the adjoining track at the start, or into the one at the end, turning its way: the
 	// transitions the points show, the radius the one which begins it there; the radii of a compound curve where they're asked for

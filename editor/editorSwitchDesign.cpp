@@ -1004,8 +1004,7 @@ design makeOrdinary(ordinary const &Ordinary)
 	auto const arcend{arc.across(entryangle) / std::sin(angle)};
 	entry.b = Ordinary.b > 0.0 ? Ordinary.b : arcend;
 	entry.parts.emplace_back(radius * (angle - entryangle), radius, radius);
-	auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend};
-	if (rest > 0.05)
+	if (auto const rest{(Ordinary.diverging > 0.0 ? Ordinary.diverging : entry.b) - arcend}; rest > 0.05)
 		entry.parts.emplace_back(rest, 0.0, 0.0);
 	if (false == symmetric)
 		entry.main = a + entry.b;
