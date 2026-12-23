@@ -2004,7 +2004,8 @@ of files of their own:
   event, an isolated circuit, a memory cell or a profile of the rails. A word the loop of the attributes doesn't know is left out,
   as the game reads past it. The values the game reads whole with `;` in them (`uneven 1;2;3`, `buckle`, `cwr`, `bufferstop1`,
   `bufferstop2`) are one word of the record, written in quotes; a statement whose reader splits its words at `;` is read as
-  before. A number the game reads through a stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
+  before (the words split without `;` are tried only where those split at it aren't the game's). A number the game reads through a
+  stream (`undefined` as a width, which it reads as 0) is kept as the number it reads.
 - **A span of the catenary** (`TRAC`, `node ... traction ... endtraction`): the power source (a name), the voltage, the current, the
   resistivity, the material, the thickness of the wire, the damage, the two ends of the contact wire and of the messenger, the least
   height, the length of the segments, the wires, the offset of the wire, visible, and the entries after it in their order
@@ -2023,12 +2024,17 @@ of files of their own:
   the binary form of its own kind (`ERPF`, the record of the points), `scenery/source/railprofiles/railprofile_<name>.eu07`, and a
   profile whose text isn't there is read from that file when the stored files are read. eu07-package opens it as its points, a
   line of five numbers each, edited and saved through the game's writer, with a preview of the outline of the rail and the blade.
+  Its statement is bare numbers, so a record of it in a region file is refused as the file is read.
+- **The values of the entries.** A record whose attribute of a track or entry of a span lacks a value it takes is refused
+  (`Type::Consistent`), when it is checked and when it is read: its statement would have the game read the next word in its place
+  (`endtraction` as a number, `none` as a name). Only `noy` goes without its end.
 
 Check: unit tests (`test_world_source_track_records.cpp`): every kind of a track with every attribute, a span with every entry and
-the power sources made records whose statements the game reads the same, their refusals, the readers stopping at their end words,
-a number read through a stream, a value with `;`, a comment glued to the end word; a profile of the rails from its text, its
-record and its file; in `test_package_tool.cpp` a profile opened, edited, refused where it doesn't read and saved. On the data: the
-gate on pctga is in the PR.
+the power sources made records whose statements the game reads the same, their refusals, the readers stopping at their end words, a
+number read through a stream, a value with `;` and the words ended by `;` of an event, a comment glued to the end word, an attribute
+or an entry without its value refused; a profile of the rails from its text, its record and its file, its record refused in a region
+file; in `test_package_tool.cpp` a profile opened, edited, refused where it doesn't read and saved. On the data: the gate on pctga
+is in the PR.
 
 **Adding a type.** A type is a file of its own (`world/worldsource<thing>.{h,cpp}`, see `worldsourceevents.cpp`): its forms and
 their fields, `Read`, `Words` and, where needed, `Canonical`; the helpers of `worldsourcerecord.h` (`MakeField()`, `Optional()`,
