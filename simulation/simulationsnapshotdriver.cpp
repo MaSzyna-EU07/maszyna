@@ -136,6 +136,8 @@ struct TController::snapshot_members {
 		int brakeTest{0}; // the stage of the running brake test, as the number of DynamicBrakeTest it was
 		int staticBrakeTest{0}; // StaticBrakeTest, which nothing read or wrote and which is gone: 0, read and left
 		int coupler{0}; // the couplings to make when the driver couples next (iCoupler), as the bits of the set
+		int signalSpeedEnd{0}; // where the speed of the last signal ends
+		int signalSwitches{0}; // whether switches were found past it
 		bool uphillStart{false}; // starting uphill: the train brake holds the train until the power does, or is being released
 	};
 
@@ -164,6 +166,8 @@ struct TController::snapshot_members {
 		values.flags = static_cast<int>(bits);
 		values.brakeTest = static_cast<int>(Driver.brakeTest.stage);
 		values.coupler = Driver.iCoupler.Bits();
+		values.signalSpeedEnd = static_cast<int>(Driver.signalSpeedEnd);
+		values.signalSwitches = Driver.signalSwitches.Found() ? 1 : 0;
 		values.uphillStart = Driver.uphillStart.IsActive();
 		return values;
 	}
@@ -181,6 +185,8 @@ struct TController::snapshot_members {
 		Driver.drivingFlags.signalA1 = (bits & (1u << Signal_A1)) != 0;
 		Driver.brakeTest.stage = static_cast<RunningBrakeTest::Stage>(Values.brakeTest);
 		Driver.iCoupler = CouplingSet::FromBits(Values.coupler);
+		Driver.signalSpeedEnd = static_cast<signal_scope::SpeedEnd>(Values.signalSpeedEnd);
+		Driver.signalSwitches.Restore(Values.signalSwitches != 0);
 		// a start uphill was kept as starting or not: one going on goes on, one given in the entry starts holding
 		if (false == Values.uphillStart)
 			Driver.uphillStart.phase = uphill_start::Phase::none;
@@ -291,6 +297,8 @@ struct TController::snapshot_members {
 		Visit("dizelpercentagespeed", D.DizelPercentage_Speed);
 		Visit("helperstate", D.HelperState);
 		Visit("shortfallgrowth", D.brakingShortfall.growth);
+		Visit("signalspeedend", C.signalSpeedEnd, static_cast<int>(signal_scope::SpeedEnd::unknown), static_cast<int>(signal_scope::SpeedEnd::nextSignal));
+		Visit("signalswitches", C.signalSwitches, 0, 1);
 		Visit("dynamicbraketest", C.brakeTest, static_cast<int>(RunningBrakeTest::Stage::waiting), static_cast<int>(RunningBrakeTest::Stage::done));
 		Visit("staticbraketest", C.staticBrakeTest);
 		Visit("radiochannel", D.iRadioChannel);

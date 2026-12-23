@@ -59,6 +59,15 @@ class SignalTable
 	std::string_view CellSuffix(std::string_view Name) const;
 	std::string_view ReadingSuffix(std::string_view Name) const;
 
+	// what the signal of the memory cell tells, with its head, while the cell holds what the signal wrote into it: an event of the
+	// scenery may write to the cell too, and what it wrote then counts. none for a cell of no signal
+	struct Told
+	{
+		signalling::Indication indication;
+		signalling::Head const &head;
+	};
+	std::optional<Told> ToldBy(std::string_view Cell, signalling::SignalCell const &Held) const;
+
 	// asks the signal by the event of an aspect; false where it can't show it, and it stays at what it showed
 	bool AskByAlias(std::string_view Name, std::string_view Event);
 	// puts out the substitute signals whose time has passed

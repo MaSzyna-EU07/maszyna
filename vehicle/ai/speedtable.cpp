@@ -328,8 +328,10 @@ TCommandType TController::TableUpdate(double &fVelDes, double &fDist, double &fN
     // the point limits latched before, which aren't in the table any more
     apply_point_limits( fVelDes, fDist, fNext, fAcc );
 
+    updateSignalSwitches();
     // jeśli mieliśmy ograniczenie z semafora i nie ma przed nami
     if( VelSignalLast >= 0.0
+     && signalSpeedEnd != signal_scope::SpeedEnd::nextSignal
      && ( false == drivingFlags.signalFound && false == drivingFlags.switchFound && false == drivingFlags.stopPointFound )
        && true == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) {
         VelSignalLast = -1.0;
@@ -826,7 +828,7 @@ TController::TableUpdateSignalAreaEnd( TSpeedPos &Point ) {
     if( false == OrderCurrentGet().HasAll(DriverOrder::obeyTrain) ) { return; }
 
     // a passed signal at stop (0) keeps holding the train, only a reduced speed ends here
-    if( VelSignalLast > 0.0 ) {
+    if( VelSignalLast > 0.0 && signalSpeedEnd != signal_scope::SpeedEnd::nextSignal ) {
         if( Global.iWriteLogEnabled & 8 ) {
             WriteLog( "Speed table update for " + OwnerName() + ", left the interlocking area at " + Point.evEvent->m_name );
         }
@@ -1142,7 +1144,10 @@ void TController::tableUpdateOutsideStation( double &velocity, TSpeedPos const &
     if (OrderCurrentGet() & DriverOrder::obeyTrain)
     { // w trybie pociągowym: można przyspieszyć do wskazanej prędkości (po zjechaniu z rozjazdów)
         velocity = -1.0; // ignorować?
-        if ( point.fDist < 0.0) { // jeśli wskaźnik został minięty
+        if( VelSignalLast > 0.0 && signalSpeedEnd == signal_scope::SpeedEnd::nextSignal ) {
+            // the signal holds past the board
+        }
+        else if ( point.fDist < 0.0) { // jeśli wskaźnik został minięty
             VelSignalLast = velocity; //ustawienie prędkości na -1
         }
         else if( false == drivingFlags.switchFound ) { // jeśli rozjazdy już minięte
@@ -1203,11 +1208,37 @@ bool TController::tableUpdateSignalPassed( TSpeedPos &point, int const pointInde
     // for ai-driven vehicles always play by the rules
     else {
         VelSignalLast = point.fVelNext; //minięty daje prędkość obowiązującą
+        signalSpeedEnd = point.speedEnd;
+        signalSwitches.Enter();
         // a marker before this signal ends the interlocking area of an earlier signal, not the area of this one
         // (a train longer than the way between the two, or one which started standing over the marker)
         std::ranges::for_each( sSpeedTable | std::views::take( pointIndex ), clear_signal_area_end );
     }
     return false;
+}
+
+// the switches the signal passed last protects: a reduced speed which holds up to them ends once the train has left them,
+// whatever lies ahead (Ie-1 par. 4 ust. 8). the end of the interlocking area marked in the scenery works beside it
+void TController::updateSignalSwitches() {
+    if( VelSignalLast <= 0.0 || signalSpeedEnd != signal_scope::SpeedEnd::switches ) { return; }
+    auto switchahead { false };
+    // the table is sorted by distance
+    for( auto const &point : sSpeedTable ) {
+        if( point.flags.HasAll(SpeedPointFlag::event) && point.flags.HasAll(SpeedPointFlag::signal) && point.fDist > 0.0 ) {
+            // the switches past the next signal are of that one
+            break;
+        }
+        if( point.flags.HasAll(SpeedPointFlag::switchTrack) && point.fDist + point.trTrack->Length() + fLength > 0.0 ) {
+            switchahead = true;
+            SwitchClearDist = point.fDist + point.trTrack->Length() + fLength;
+        }
+    }
+    if( signalSwitches.Left( switchahead ) ) {
+        if( Global.iWriteLogEnabled & 8 ) {
+            WriteLog( "Speed table update for " + OwnerName() + ", left the switches of the last signal" );
+        }
+        VelSignalLast = -1.0;
+    }
 }
 
 // a signal ahead of the head of the train

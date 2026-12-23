@@ -115,6 +115,18 @@ std::string_view SignalTable::ReadingSuffix(std::string_view const Name) const
 	return cell == "_sem_mem" ? "_sem_info" : "_sem_distinfo";
 }
 
+std::optional<SignalTable::Told> SignalTable::ToldBy(std::string_view const Cell, signalling::SignalCell const &Held) const
+{
+	auto const suffix{Cell.rfind("_sem_")};
+	if (m_signals.empty() || suffix == std::string_view::npos)
+		return std::nullopt;
+	auto const name{Cell.substr(0, suffix)};
+	auto const *signal{find(name)};
+	if (signal == nullptr || CellSuffix(name) != Cell.substr(suffix) || signal->network->Cell(name) != Held)
+		return std::nullopt;
+	return Told{*signal->network->IndicationOf(name), signal->placed.definition.head};
+}
+
 bool SignalTable::AskByAlias(std::string_view const Name, std::string_view const Event)
 {
 	auto const *signal{find(Name)};
