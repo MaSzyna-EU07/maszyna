@@ -148,7 +148,7 @@ void TController::OrdersClear()
 void TController::RecognizeCommand()
 { // odczytuje i wykonuje komendę przekazaną lokomotywie
     TCommand *c = &occupied->CommandIn;
-    PutCommand(c->Text, c->Value1, c->Value2, c->Location, stopComm);
+    PutCommand(c->Text, c->Value1, c->Value2, c->Location, TStopReason::stopComm);
     c->Command = VehicleCommand::none;
     c->Argument.clear();
     c->Text = ""; // usunięcie obsłużonej komendy
@@ -396,7 +396,7 @@ void TController::putCommandShuntUncouple() {
     else {
         // both couplers empty
         // NOTE: this condition implements legacy behavior (mis)used by some scenarios to keep vehicle idling without moving
-        SetVelocity( 0, 0, stopJoin );
+        SetVelocity( 0, 0, TStopReason::stopJoin );
         drivingFlags.stopHere = true; // nie podjeżdżać do semafora, jeśli droga nie jest wolna
     }
     WaitingTime = 0.0; // nie ma co dalej czekać, można zatrąbić i jechać, chyba że już jedzie
@@ -852,7 +852,7 @@ void TController::OrdersInit(double fVel)
     // McZapkie-100302 - to ma byc wyzwalane ze scenerii
     if( fVel == 0.0 ) {
         // jeśli nie ma prędkości początkowej, to śpi
-        SetVelocity( 0, 0, stopSleep );
+        SetVelocity( 0, 0, TStopReason::stopSleep );
     }
     else {
         // jeśli podana niezerowa prędkość
@@ -871,7 +871,7 @@ void TController::OrdersInit(double fVel)
         if (fVel >= 1.0) // jeśli ma jechać
             SetVelocity(fVel, -1); // ma ustawić żądaną prędkość
         else
-            SetVelocity(0, 0, stopSleep); // prędkość w przedziale (0;1) oznacza, że ma stać
+            SetVelocity(0, 0, TStopReason::stopSleep); // prędkość w przedziale (0;1) oznacza, że ma stać
     }
 #if LOGORDERS
     OrdersDump( "OrdersInit", DebugModeFlag ); // wypisanie kontrolne tabelki rozkazów

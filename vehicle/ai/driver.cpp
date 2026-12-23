@@ -248,12 +248,12 @@ void TController::SetVelocity(double NewVel, double NewVelNext, TStopReason r)
 { // ustawienie nowej prędkości
     WaitingTime = -WaitingExpireTime; // przypisujemy -WaitingExpireTime, a potem porównujemy z zerem
     if (NewVel == 0.0) { // jeśli ma stanąć
-        if (r != stopNone) // a jest powód podany
+        if (r != TStopReason::stopNone) // a jest powód podany
             eStopReason = r; // to zapamiętać nowy powód
     }
     else {
         using enum DriverOrder;
-        eStopReason = stopNone; // podana prędkość, to nie ma powodów do stania
+        eStopReason = TStopReason::stopNone; // podana prędkość, to nie ma powodów do stania
         // to całe poniżej to warunki zatrąbienia przed ruszeniem
         if( is_train() // tylko pociągi trąbią (unimogi tylko na torach, więc trzeba raczej sprawdzać tor)
          && OrderCurrentGet().HasAny(shunt | looseShunt | obeyTrain | bank | connect | prepareEngine) // jeśli jedzie w dowolnym trybie

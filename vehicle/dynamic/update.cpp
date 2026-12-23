@@ -1320,7 +1320,7 @@ void TDynamicObject::RadioStop()
      && physics->RadioFuse() ) {
         // jeśli pojazd ma RadioStop i jest on aktywny
 		auto pos = static_cast<glm::dvec3>(vPosition);
-        Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
+        Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, TStopReason::stopRadio );
         // add onscreen notification for human driver
         // TODO: do it selectively for the 'local' driver once the multiplayer is in
         if( false == Mechanik->AIControllFlag() ) {

@@ -131,7 +131,7 @@ TController::set_velocity_for_uncoupling() {
     if( iVehicleCount < 0 ) {
         // 4th stage: restore initial direction
         if( drivingFlags.press ) {
-            SetVelocity( 0, 0, stopJoin );
+            SetVelocity( 0, 0, TStopReason::stopJoin );
         }
         return;
     }
@@ -142,7 +142,7 @@ TController::set_velocity_for_uncoupling() {
     }
     // 1st stage: bring it to stop
     // 2nd stage: apply consist brakes and change direction
-    SetVelocity( 0, 0, stopJoin );
+    SetVelocity( 0, 0, TStopReason::stopJoin );
 }
 
 // uphill, the gradient alone brings a slow train to a stand within metres, far sooner than a released
@@ -234,11 +234,11 @@ TController::pick_optimal_speed( double const Range ) {
 
     // if ordered to turn off the vehicle, try to stop
     if( true == OrderCurrentGet().HasAll(DriverOrder::releaseEngine) ) {
-        SetVelocity( 0, 0, stopSleep );
+        SetVelocity( 0, 0, TStopReason::stopSleep );
     }
     // if ordered to change direction, try to stop
     if( true == OrderCurrentGet().HasAll(DriverOrder::changeDirection) ) {
-        SetVelocity( 0, 0, stopDir );
+        SetVelocity( 0, 0, TStopReason::stopDir );
     }
 
     adjust_desired_speed_for_obstacles();

@@ -550,7 +550,7 @@ void TController::snapshot_load(simulation::snapshot::record const &Entry, std::
 	Entry.get("orderpos", OrderPos, 0, maxorders - 1);
 
 	Entry.get("action", eAction, TAction::actUnknown, TAction::actTrial);
-	Entry.get("stopreason", eStopReason, stopNone, stopError);
+	Entry.get("stopreason", eStopReason, TStopReason::stopNone, TStopReason::stopError);
 	members::numbers(*this, converted, load);
 	members::flags(*this, converted, load);
 	members::speeds(*this, converted, load);

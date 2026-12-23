@@ -38,13 +38,8 @@ auto const EU07_AI_SANDEDSTARTVELOCITY = 15.0; // [km/h] a start that slipped ke
 
 
 // the signals the map asks the driver to show (SetSignal)
-enum TSignals
-{
-	Signal_START = 30,
-	Signal_Pc6 = 30,
-	Signal_A1 = 31,
-	Signal_MAX = 31
-};
+inline constexpr int Signal_Pc6{30};
+inline constexpr int Signal_A1{31};
 
 // what the driver keeps in mind about the movement of the train: each a condition of its own, set and cleared on its own
 struct DrivingFlags
@@ -79,7 +74,7 @@ struct DrivingFlags
     std::vector<std::string_view> ActiveNames() const;
 };
 
-enum TStopReason
+enum class TStopReason
 { // powód zatrzymania, dodawany do SetVelocity 0 - w zasadzie do usunięcia
     stopNone, // nie ma powodu - powinien jechać
     stopSleep, // nie został odpalony, to nie pojedzie
@@ -389,7 +384,7 @@ private:
     void PrepareDirection();
     bool PrepareHeating();
     // uaktualnia informacje o prędkości
-    void SetVelocity( double NewVel, double NewVelNext, TStopReason r = stopNone );
+    void SetVelocity( double NewVel, double NewVelNext, TStopReason r = TStopReason::stopNone );
     int CheckDirection() const;
     void WaitingSet( double Seconds );
     void DirectionForward( bool forward );
@@ -614,7 +609,7 @@ private:
     double fOverhead2 = -1.0; // informacja o sposobie jazdy (-1=normalnie, 0=bez prądu, >0=z opuszczonym i ograniczeniem prędkości)
     double fVoltage = 0.0; // uśrednione napięcie sieci: przy spadku poniżej wartości minimalnej opóźnić rozruch o losowy czas
     double fMaxProximityDist = 50.0; // stawanie między 30 a 60 m przed przeszkodą // akceptowalna odległość stanięcia przed przeszkodą
-    TStopReason eStopReason = stopSleep; // powód zatrzymania przy ustawieniu zerowej prędkości // na początku śpi
+    TStopReason eStopReason = TStopReason::stopSleep; // powód zatrzymania przy ustawieniu zerowej prędkości // na początku śpi
     double fVelPlus = 0.0; // dopuszczalne przekroczenie prędkości na ograniczeniu bez hamowania
     double fVelMinus = 0.0; // margines obniżenia prędkości, powodujący załączenie napędu
     double fWarningDuration = 0.0; // ile czasu jeszcze trąbić
@@ -665,8 +660,8 @@ private:
 // orders
 // methods
 public:
-    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = stopComm );
-    bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = stopComm );
+    void PutCommand( std::string const &NewCommand, double NewValue1, double NewValue2, const TLocation &NewLocation, TStopReason reason = TStopReason::stopComm );
+    bool PutCommand( std::string NewCommand, double NewValue1, double NewValue2, glm::dvec3 const *NewLocation, TStopReason reason = TStopReason::stopComm );
     // defines assignment data
     inline auto assignment() -> std::string & { return m_assignment; }
     inline auto assignment() const -> std::string const & { return m_assignment; }

@@ -215,8 +215,8 @@ bool TController::PrepareEngine()
     if( true == isready ) {
         // jeśli dotychczas spał teraz nie ma powodu do stania
         eAction = TAction::actUnknown;
-        if( eStopReason == stopSleep ) {
-            eStopReason = stopNone;
+        if( eStopReason == TStopReason::stopSleep ) {
+            eStopReason = TStopReason::stopNone;
         }
         // może skanować sygnały i reagować na komendy
         drivingFlags.active = true;
@@ -330,7 +330,7 @@ bool TController::ReleaseEngine() {
     if (OK) {
         // jeśli się zatrzymał
         iEngineActive = false;
-        eStopReason = stopSleep; // stoimy z powodu wyłączenia
+        eStopReason = TStopReason::stopSleep; // stoimy z powodu wyłączenia
         eAction = TAction::actSleep; //śpi (wygaszony)
 
         OrderNext(DriverOrder::waitForOrders); //żeby nie próbował coś robić dalej
