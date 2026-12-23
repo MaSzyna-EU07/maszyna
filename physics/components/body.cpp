@@ -98,7 +98,6 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 	WriteLog("------------------------------------------------------");
 	WriteLog("init default physic values for " + NameInit + ", [" + TypeNameInit + "]");
 
-	// BrakeLevelSet(-2); //Pascal ustawia na 0, przestawimy na odcięcie (CHK jest jeszcze nie wczytane!)
 	litLights[0] = 0;
 	litLights[1] = 0; // światła zgaszone
 
@@ -131,7 +130,7 @@ physics::Vehicle::Vehicle(double VelInitial, std::string const &TypeNameInit, st
 		brakes.config.pressureTable[b].BrakePressureVal = 0.0;
 		brakes.config.pressureTable[b].FlowSpeedVal = 0.0;
 	}
-	// with BrakePressureTable[-2] do  {pozycja odciecia}
+	// pozycja odciecia
 	{
 		brakes.config.pressureTable[-2].PipePressureVal = -1.0;
 		brakes.config.pressureTable[-2].BrakePressureVal = -1.0;
@@ -331,7 +330,7 @@ double physics::Vehicle::ComputeMovement(double dt, double dt1, const TTrackShap
 		auto const AccSprev{accS};
 		// przyspieszenie styczne
 		accS = std::lerp(AccSprev, FTotal / totalMass, 0.5);
-		// std::clamp( dt * 3.0, 0.0, 1.0 ) ); // prawo Newtona ale z wygladzaniem (średnia z poprzednim)
+		// prawo Newtona ale z wygladzaniem (średnia z poprzednim)
 
 		// a vehicle derailed by the physical criteria slides on with the friction of ComputeTotalForce(), and so does one
 		// derailed the legacy way with physics.collisions new
@@ -434,7 +433,7 @@ double physics::Vehicle::FastComputeMovement(double dt, const TTrackShape & /*Sh
 		auto const AccSprev{accS};
 		// przyspieszenie styczne
 		accS = std::lerp(AccSprev, FTotal / totalMass, 0.5);
-		// std::clamp( dt * 3.0, 0.0, 1.0 ) ); // prawo Newtona ale z wygladzaniem (średnia z poprzednim)
+		// prawo Newtona ale z wygladzaniem (średnia z poprzednim)
 
 		if (DamageFlag.HasAll(VehicleDamage::derailed) && derailOutcome == derailment::outcome::none && false == legacy_derailed_slides(*this))
 			accS = -Sign(travelSpeed) * g * 1; // * random(0.0, 0.1)
@@ -754,8 +753,6 @@ bool physics::Vehicle::Sandbox(bool const State, range_t const Notify)
 // *************************************************************************************************
 bool physics::Vehicle::SandboxAutoAllow(bool State)
 {
-	// SendCtrlToNext(VehicleCommand::sandboxAutoAllow, int(State), CabActive, Coupling::control);
-
 	if (SandDoseAutoAllow != State)
 	{
 		SandDoseAutoAllow = State;
@@ -779,7 +776,7 @@ void physics::Vehicle::ComputeConstans(void)
 	TotalMassxg = totalMass * g; // TotalMass*g
 	BearingF = DamageFlag.HasAny(VehicleDamage::bearing) ? 2.0 : 0;
 
-	HideModifier = 0; // int(Couplers[0].CouplingFlag>0)+int(Couplers[1].CouplingFlag>0);
+	HideModifier = 0;
 
 	if (BearingType == 0)
 		RollF = 0.05; // slizgowe
@@ -787,14 +784,9 @@ void physics::Vehicle::ComputeConstans(void)
 		RollF = 0.015; // toczne
 	RollF += BearingF / 200.0;
 
-	//    if (NPoweredAxles > 0)
-	//     RollF = RollF * 1.5;    //dodatkowe lozyska silnikow
-
 	if (nPoweredAxles > 0) // drobna optymalka
 	{
-		RollF += 0.025;
-		//       if (Ft * Ft < 1)
-		//         HideModifier = HideModifier - 3;
+		RollF += 0.025; // dodatkowe lozyska silnikow
 	}
 	Ff = TotalMassxg * (BearingF + RollF * travelSpeed * travelSpeed / 10.0) / 1000.0;
 	// dorobic liczenie temperatury lozyska!
@@ -1351,7 +1343,6 @@ bool physics::Vehicle::ChangeOffsetH(double DeltaOffset)
 	if (TestFlag(CategoryFlag, 2) && TestFlag(RunningTrack.CategoryFlag, 2))
 	{
 		offsetTrackH = offsetTrackH + DeltaOffset;
-		//     if (abs(OffsetTrackH) > (RunningTrack.Width / 1.95 - TrackW / 2.0))
 		if (abs(offsetTrackH) > 0.5 * (RunningTrack.Width - Dim.W) - 0.05) // Ra: może pół pojazdu od brzegu?
 			COH = false; // kola na granicy drogi
 		else

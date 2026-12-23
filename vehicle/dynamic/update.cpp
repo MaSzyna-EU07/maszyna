@@ -466,7 +466,6 @@ void TDynamicObject::updateTrackParameters( bool const Ahead )
     else {
         computeTrackShape( ts );
     }
-    // TTrackParam tp;
     tp.Width = MyTrack->fTrackWidth;
     // McZapkie-250202
     // the rails are read before the snow is pushed off them, as the axles meet them (rails_on_track())
@@ -962,7 +961,6 @@ void TDynamicObject::updatePantographVoltage( int const i, TAnimPant *p, double 
                 physics->pantographCircuit.SetRearVoltage(0.0);
         }
         else {
-//            Global.iPause ^= 2;
             physics->pantographCircuit.SetRearVoltage(0.0);
         }
         ( fPantCurrent > 0.0 ? physics->EnergyMeter.first : physics->EnergyMeter.second ) += physics->pantographCircuit.RearVoltage() * fPantCurrent * dt1 / 3600000.0;

@@ -375,6 +375,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
             } // dwa razy w gore
             if ( contains( ActPar, 'N' ) ) // parametr neutralny
             {
+                // nothing to set
             }
         } // koniec hamulce
         else if( ActPar.size() >= 3

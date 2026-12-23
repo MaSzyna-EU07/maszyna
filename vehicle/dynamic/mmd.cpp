@@ -764,17 +764,11 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
                 if (token == "animpistonprefix:") {
 					// prefiks tłoczysk - na razie uzywamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; ++i )
-                    {
-                    }
                 }
 
 				else if( token == "animconrodprefix:" ) {
                  // prefiks korbowodów - na razie używamy modeli pantografów
 					parser.getTokens(); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
 				else if( token == "pistonfactors:" ) {
@@ -800,17 +794,11 @@ bool TDynamicObject::loadModelsLinkageKeyword( cParser &parser, std::string &tok
 				else if( token == "animreturnprefix:" ) {
                  // prefiks drążka mimośrodowego - na razie używamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
                 else if (token == "animexplinkprefix:"){ // animreturnprefix:
                  // prefiks jarzma - na razie używamy modeli pantografów
 					parser.getTokens(1, false); parser >> token;
-					for( int i = 1; i <= 2; i++ )
-                    {
-                    }
                 }
 
 				else if( token == "animpendulumprefix:" ) {
