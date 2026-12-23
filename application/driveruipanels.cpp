@@ -70,7 +70,6 @@ std::pair<TDynamicObject const *, VehicleEnd> broken_coupler_nearby( glm::dvec3 
     return { vehicle, nearest };
 }
 
-} // namespace
 // the vehicle the panels tell about: the one driven, in the free flight the one the camera is bound to or the nearest one by it
 TDynamicObject const *observed_vehicle( TDynamicObject const *const Controlled, TCamera const &Camera ) {
     if( false == FreeFlyModeFlag ) { return Controlled; }
@@ -112,6 +111,7 @@ char state_mark( std::initializer_list<std::pair<bool, char>> const States ) {
     return '.';
 }
 
+} // namespace
 
 void
 drivingaid_panel::update() {
