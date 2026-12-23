@@ -413,8 +413,8 @@ void editorSettings::writeTools(std::ostream &Stream) const
 	if (false == m_catenary_view.empty())
 		Stream << "catenary_view " << m_catenary_view << "\n";
 	Stream << "nmt_shallower " << m_nmt_shallower << "\n";
-	for (auto const &brush : m_terrain_brushes)
-		Stream << "terrain_brush_" << brush.first << " " << brush.second.first << ";" << brush.second.second << "\n";
+	for (auto const &[tool, brush] : m_terrain_brushes)
+		Stream << "terrain_brush_" << tool << " " << brush.first << ";" << brush.second << "\n";
 	Stream << "terrain_while_laying " << (m_terrain_while_laying ? 1 : 0) << "\n";
 }
 
@@ -430,21 +430,21 @@ void editorSettings::writeTopView(std::ostream &Stream) const
 // the entries kept per scenery
 void editorSettings::writeSceneries(std::ostream &Stream) const
 {
-	for (auto const &origin : m_orthophoto_origins)
-		Stream << origin.first << " " << origin.second.first << ";" << origin.second.second << "\n";
-	for (auto const &offset : m_terrain_model_offsets)
-		Stream << offset.first << " " << offset.second.first << ";" << (offset.second.second ? 1 : 0) << "\n";
-	for (auto const &entry : m_sheets)
+	for (auto const &[scenery, origin] : m_orthophoto_origins)
+		Stream << scenery << " " << origin.first << ";" << origin.second << "\n";
+	for (auto const &[scenery, offset] : m_terrain_model_offsets)
+		Stream << scenery << " " << offset.first << ";" << (offset.second ? 1 : 0) << "\n";
+	for (auto const &[scenery, sheet] : m_sheets)
 	{
-		auto folder = entry.second.folder;
+		auto folder = sheet.folder;
 		std::ranges::replace(folder, ' ', '|');
-		Stream << entry.first << " " << (entry.second.on ? 1 : 0) << ";" << entry.second.correction << ";" << folder << "\n";
+		Stream << scenery << " " << (sheet.on ? 1 : 0) << ";" << sheet.correction << ";" << folder << "\n";
 	}
-	for (auto const &entry : m_catenary_files)
+	for (auto const &[scenery, catenary] : m_catenary_files)
 	{
-		auto file = entry.second;
+		auto file = catenary;
 		std::ranges::replace(file, ' ', '|');
-		Stream << entry.first << " " << file << "\n";
+		Stream << scenery << " " << file << "\n";
 	}
 }
 

@@ -1080,18 +1080,18 @@ std::vector<std::string> node_layers::marked(layer_handle const Layer, std::stri
 std::vector<layer_handle> node_layers::marked_layers(std::string const &Mark) const
 {
 	std::vector<layer_handle> result;
-	for (auto const &entry : m_marked)
+	for (auto const &[owner, lines] : m_marked)
 	{
-		if (listed(entry.first) && std::ranges::any_of(entry.second, [&](marked_line const &Line) { return Line.mark == Mark; }))
+		if (listed(owner) && std::ranges::any_of(lines, [&](marked_line const &Line) { return Line.mark == Mark; }))
 		{
-			result.push_back(entry.first);
+			result.push_back(owner);
 		}
 	}
-	for (auto const &entry : m_marking)
+	for (auto const &[key, lines] : m_marking)
 	{
-		if (entry.first.second == Mark && std::ranges::find(result, entry.first.first) == result.end())
+		if (key.second == Mark && std::ranges::find(result, key.first) == result.end())
 		{
-			result.push_back(entry.first.first);
+			result.push_back(key.first);
 		}
 	}
 	return result;

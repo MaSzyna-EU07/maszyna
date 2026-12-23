@@ -119,8 +119,7 @@ node_groups::update_map()
 
     std::unordered_map<std::string, std::shared_ptr<map::track_switch>, transparent_string_hash, std::equal_to<>> last_switch_map;
 
-	for (auto const &pair : m_groupmap) {
-		auto const &group = pair.second;
+	for (auto const &[key, group] : m_groupmap) {
 		// named models and the events of the group by their names, sorted once the group turns out to hold a semaphore, each
 		// with its place in the group. nested groups are flattened, so a group can hold millions of nodes, most of them nameless
 		// scenery, and tens of thousands of events; going through all of them for each semaphore took minutes (45 s of the
@@ -301,9 +300,9 @@ node_groups::insert( scene::group_handle const Group, basic_event *Event ) {
 // sends basic content of the class in legacy (text) format to provided stream
 void
 node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
-    for( auto const &group : m_groupmap ) {
+    for( auto const &[ key, group ] : m_groupmap ) {
 		bool any = false;
-        for( auto *node : group.second.nodes ) {
+        for( auto *node : group.nodes ) {
 			if (node->dirty() != Dirty)
 				continue;
             // HACK: auto-generated memory cells aren't exported, so we check for this
@@ -319,7 +318,7 @@ node_groups::export_as_text( std::ostream &Output, bool Dirty ) const {
 
             node->export_as_text( Output );
         }
-        for( auto *groupEvent : group.second.events ) {
+        for( auto *groupEvent : group.events ) {
 			if (Dirty)
 				continue;
 

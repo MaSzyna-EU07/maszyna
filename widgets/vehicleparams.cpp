@@ -266,11 +266,11 @@ void ui::vehicleparams_panel::render_contents()
 	{
 		std::vector<std::pair<int, std::string>> delays{{bdelay_G, "G"}, {bdelay_P, "P"}, {bdelay_R, "R"}, {bdelay_M, "+Mg"}};
 
-		for (auto const &delay : delays)
+		for (auto const &[setting, mark] : delays)
 		{
-			if ((physics.brakes.delaySetting & delay.first) == delay.first)
+			if ((physics.brakes.delaySetting & setting) == setting)
 			{
-				brakedelay += delay.second;
+				brakedelay += mark;
 			}
 		}
 	}

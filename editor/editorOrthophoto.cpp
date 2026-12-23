@@ -983,8 +983,8 @@ void editor_orthophoto::enabled(bool State)
 		return;
 	}
 	cancel_pending();
-	for (auto &entry : m_tiles)
-		release_tile(entry.second);
+	for (auto &[key, t] : m_tiles)
+		release_tile(t);
 	m_tiles.clear();
 	++m_generation; // results still in flight are now stale
 	std::scoped_lock lock(m_mutex);
@@ -1005,8 +1005,8 @@ void editor_orthophoto::settings(config const &Config)
 	m_config.radius = std::clamp(m_config.radius, 0, max_radius);
 	m_config.opacity = std::clamp(m_config.opacity, 0.0f, 1.0f);
 	if (shapechanged)
-		for (auto &entry : m_tiles)
-			entry.second.scene_dirty = true;
+		for (auto &[key, t] : m_tiles)
+			t.scene_dirty = true;
 	if (!sourcechanged)
 		return;
 	// some map layers have larger tiles: they reach further with the same number of tiles
@@ -1016,8 +1016,8 @@ void editor_orthophoto::settings(config const &Config)
 			if (item.name == m_config.layer)
 				m_tile = tile_size * std::clamp(item.tile, 1, 16);
 	cancel_pending();
-	for (auto &entry : m_tiles)
-		release_tile(entry.second);
+	for (auto &[key, t] : m_tiles)
+		release_tile(t);
 	m_tiles.clear();
 	++m_generation;
 	// the area in the cache once more, of the other product
@@ -1057,10 +1057,11 @@ void editor_orthophoto::restart_prefetch()
 	// a service of the user's is asked for no tile ahead, nor a map layer of the foreign sources (its tiles aren't on the grid of the area)
 	if (m_enabled && can_download() && m_config.service.empty() && m_config.layer.empty())
 		keys.assign(m_area_tiles.begin(), m_area_tiles.end());
-	auto const centre{m_camera_tile};
+	int const centrex{m_camera_tile.first};
+	int const centrey{m_camera_tile.second};
 	auto const distance = [&](tile_key const &Key) {
-		auto const dx{static_cast<long long>(Key.first) - centre.first};
-		auto const dy{static_cast<long long>(Key.second) - centre.second};
+		auto const dx{static_cast<long long>(Key.first) - centrex};
+		auto const dy{static_cast<long long>(Key.second) - centrey};
 		return dx * dx + dy * dy;
 	};
 	std::ranges::sort(keys, [&](tile_key const &A, tile_key const &B) { return distance(A) < distance(B); });
@@ -1108,8 +1109,8 @@ std::vector<glm::dvec2> editor_orthophoto::read_area(std::vector<std::string> co
 void editor_orthophoto::refit()
 {
 	// the current shapes stay until their tile is sampled again, so nothing blinks
-	for (auto &entry : m_tiles)
-		entry.second.grounded = false;
+	for (auto &[key, t] : m_tiles)
+		t.grounded = false;
 }
 
 void editor_orthophoto::ground_arrived()
@@ -1159,10 +1160,10 @@ bool editor_orthophoto::ground_came(tile_key const &Key, tile const &Tile) const
 
 void editor_orthophoto::detach_scene()
 {
-	for (auto &entry : m_tiles)
+	for (auto &[key, t] : m_tiles)
 	{
-		remove_shape(entry.second);
-		release_geometry(entry.second);
+		remove_shape(t);
+		release_geometry(t);
 	}
 }
 
@@ -1173,15 +1174,15 @@ void editor_orthophoto::cancel_pending()
 		m_queue.clear();
 	}
 	// jobs already picked up by a worker still deliver their result, which is accepted if the tile is still wanted
-	for (auto &entry : m_tiles)
-		entry.second.requested = 0;
+	for (auto &[key, t] : m_tiles)
+		t.requested = 0;
 }
 
 void editor_orthophoto::clear_cache()
 {
 	cancel_pending();
-	for (auto &entry : m_tiles)
-		release_tile(entry.second);
+	for (auto &[key, t] : m_tiles)
+		release_tile(t);
 	m_tiles.clear();
 	++m_generation;
 	{
@@ -1194,10 +1195,10 @@ void editor_orthophoto::clear_cache()
 
 void editor_orthophoto::retry_failed()
 {
-	for (auto &entry : m_tiles)
+	for (auto &[key, t] : m_tiles)
 	{
-		entry.second.failures = 0;
-		entry.second.retry_at = 0.0;
+		t.failures = 0;
+		t.retry_at = 0.0;
 	}
 	// the tiles of the area which failed taken again
 	{
@@ -1230,8 +1231,8 @@ editor_orthophoto::statistics editor_orthophoto::stats() const
 		else if (t.failures > 0 && t.level == 0)
 			++out.failed;
 	};
-	for (auto const &entry : m_tiles)
-		count(entry.second);
+	for (auto const &[key, t] : m_tiles)
+		count(t);
 	return out;
 }
 
@@ -1384,11 +1385,11 @@ std::size_t editor_orthophoto::apply(result &Result, double Now)
 std::pair<std::size_t, std::size_t> editor_orthophoto::grounded() const
 {
 	std::pair<std::size_t, std::size_t> result{0, 0};
-	for (auto const &entry : m_tiles)
-		if (entry.second.grounded && false == entry.second.heights.empty())
+	for (auto const &[key, t] : m_tiles)
+		if (t.grounded && false == t.heights.empty())
 		{
 			++result.first;
-			if (entry.second.guessed)
+			if (t.guessed)
 				++result.second;
 		}
 	return result;
@@ -1679,9 +1680,9 @@ void editor_orthophoto::sample_ground(tile_key const &Key, tile &Tile)
 	}
 	grid.spread();
 	Tile.heights = std::move(grid.heights);
-	auto const heightRange = std::minmax_element(Tile.heights.begin(), Tile.heights.end());
-	Tile.height_min = *heightRange.first;
-	Tile.height_max = *heightRange.second;
+	auto const [lowest, highest]{std::ranges::minmax_element(Tile.heights)};
+	Tile.height_min = *lowest;
+	Tile.height_max = *highest;
 }
 
 void editor_orthophoto::remove_shape(tile &Tile) const
@@ -1849,8 +1850,8 @@ void editor_orthophoto::update_scene()
 	if (m_region != simulation::Region)
 	{
 		// another scenery was loaded: the sections holding our shapes are gone, forget them without touching
-		for (auto &entry : m_tiles)
-			entry.second.section = nullptr;
+		for (auto &[key, t] : m_tiles)
+			t.section = nullptr;
 		m_region = simulation::Region;
 	}
 	if (!m_config.in_scene)
@@ -2362,9 +2363,8 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 	std::size_t const vertexbudget = (ImGui::GetIO().BackendFlags & ImGuiBackendFlags_RendererHasVtxOffset) ? vertex_budget * 8 : vertex_budget;
 	OverlayTarget const target{drawlist, ScreenWidth, ScreenHeight, vertexbudget, IM_COL32(255, 255, 255, static_cast<int>(m_config.opacity * 255.0f + 0.5f))};
 
-	for (auto const &entry : m_tiles)
+	for (auto const &[key, t] : m_tiles)
 	{
-		tile const &t = entry.second;
 		if (t.level == 0 || t.empty || t.slot.texture == null_handle)
 			continue;
 		std::size_t const textureid = textureOf(t.slot.texture);
@@ -2377,7 +2377,7 @@ void editor_orthophoto::draw(glm::mat4 const &ViewProjection, glm::dvec3 const &
 		double const ylo = draped ? t.height_min + lift : flat;
 		double const yhi = draped ? t.height_max + lift : flat;
 
-		glm::dvec2 const corner = tile_corner(entry.first);
+		glm::dvec2 const corner = tile_corner(key);
 		TilePlane const plane{tilePlane(ViewProjection, CameraPos, corner, m_tile)};
 		if (std::array<glm::vec4, 8> const box{plane.at(0, 0, ylo), plane.at(1, 0, ylo), plane.at(1, 1, ylo), plane.at(0, 1, ylo), plane.at(0, 0, yhi), plane.at(1, 0, yhi), plane.at(1, 1, yhi), plane.at(0, 1, yhi)};
 		    outsideView(box))
@@ -2429,18 +2429,20 @@ std::size_t editor_orthophoto::hurry(glm::dvec2 const &Min, glm::dvec2 const &Ma
 		std::scoped_lock lock(m_mutex);
 		m_focus = m_camera_tile;
 	}
-	auto const a{camera_tile(glm::dvec3{Min.x, 0.0, Min.y})};
-	auto const b{camera_tile(glm::dvec3{Max.x, 0.0, Max.y})};
-	tile_key const first{std::min(a.first, b.first), std::min(a.second, b.second)};
-	tile_key const last{std::max(a.first, b.first), std::max(a.second, b.second)};
-	auto const centre{m_camera_tile};
+	auto const [ax, ay]{camera_tile(glm::dvec3{Min.x, 0.0, Min.y})};
+	auto const [bx, by]{camera_tile(glm::dvec3{Max.x, 0.0, Max.y})};
+	int const firstx{std::min(ax, bx)};
+	int const firsty{std::min(ay, by)};
+	int const lastx{std::max(ax, bx)};
+	int const lasty{std::max(ay, by)};
+	auto const [centrex, centrey]{m_camera_tile};
 	int const radius = m_config.radius;
 	std::vector<tile_key> keys;
-	for (int y = first.second; y <= last.second; ++y)
-		for (int x = first.first; x <= last.first; ++x)
+	for (int y = firsty; y <= lasty; ++y)
+		for (int x = firstx; x <= lastx; ++x)
 		{
 			tile_key const key{x, y};
-			auto const distance{std::max(std::abs(x - centre.first), std::abs(y - centre.second))};
+			auto const distance{std::max(std::abs(x - centrex), std::abs(y - centrey))};
 			if (distance <= radius && hurry_tile(key, distance))
 				keys.push_back(key);
 		}
