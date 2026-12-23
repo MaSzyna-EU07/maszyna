@@ -13,6 +13,8 @@ add_executable(${WORLD_TESTS_NAME}
 	${WORLD_TEST_SOURCES}
 	"${CMAKE_SOURCE_DIR}/world/TrkFoll.cpp"
 	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/trackplace.cpp"
+	"${CMAKE_SOURCE_DIR}/vehicle/dynamic/cutcouplings.cpp"
+	"${CMAKE_SOURCE_DIR}/network/mp_tracks.cpp"
 	"${CMAKE_SOURCE_DIR}/world/RoadPoint.cpp"
 	"${CMAKE_SOURCE_DIR}/scene/sceneterrain.cpp"
 	# what they go by, the nodes of the scene and the scene itself

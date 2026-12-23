@@ -307,7 +307,8 @@ void scenarioloader_mode::enter() {
 	m_userinterface->set_progress(STR("Loading scenery"));
 	// the notice of a load before is gone
 	static_cast<scenarioloader_ui &>(*m_userinterface).set_notice({});
-	if (Global.multiplayer.enabled && !network::mp_client::instance().is_active()) {
+	if (Global.multiplayer.enabled) {
+		// a session of a load before, refused or left when that one failed, was for another scenery
 		network::mp_client::instance().start();
 	}
 }

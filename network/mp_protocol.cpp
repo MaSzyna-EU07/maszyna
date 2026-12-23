@@ -295,8 +295,8 @@ void read_seq(nlohmann::json const &obj, std::int64_t &out)
 bool read_axle(nlohmann::json const &item, RemoteAxle &out)
 {
 	if (!item.is_object()) return false;
-	if (!read_name(item, "track", out.track) || out.track.empty()) return false;
-	if (!read_int(item, "path", out.path) || out.path < 0 || out.path > 7) return false;
+	if (!read_name(item, "track", out.track)) return false;
+	if (!read_int(item, "path", out.path) || std::abs(out.path) > 7) return false;
 	if (!read_double(item, "dist", out.distance) || out.distance < 0.0 || out.distance > 100000.0) return false;
 	int direction = 0;
 	if (!read_int(item, "dir", direction) || (direction != -1 && direction != 1)) return false;
@@ -447,6 +447,11 @@ bool is_device_name(std::string_view segment)
 }
 
 } // namespace
+
+bool IsPassingRefusal(std::string_view const code)
+{
+	return code == "room_full" || code == "server_full" || code == "too_many_attempts";
+}
 
 std::string ensure_utf8(std::string_view input)
 {
@@ -704,6 +709,7 @@ std::optional<mp_server_message> read_server_message(nlohmann::json const &msg)
 		read_string(msg, "role", out.role, 32);
 		read_clamped_int(msg, "dispatcherCount", out.dispatcher_count, 0, static_cast<int>(limits::players));
 		read_bool(msg, "needTrackMap", out.need_track_map);
+		read_bool(msg, "playerCollisions", out.playerCollisions);
 		read_player_id(msg, out.player_id);
 		read_login(msg, out.login);
 		read_text(msg, "scenery", out.scenery);
@@ -735,6 +741,7 @@ std::optional<mp_server_message> read_server_message(nlohmann::json const &msg)
 	if (out.type == "auth_error" || out.type == "kicked" || out.type == "chat_error")
 	{
 		read_text(msg, "reason", out.reason);
+		read_string(msg, "code", out.code, 64);
 		return out;
 	}
 	if (out.type == "rejected")
@@ -829,12 +836,14 @@ std::optional<mp_server_message> read_server_message(nlohmann::json const &msg)
 	if (out.type == "radio_stop")
 	{
 		read_int(msg, "channel", out.channel);
+		read_login(msg, out.login);
 		if (!read_position(msg, out.pos)) return std::nullopt;
 		return out;
 	}
 	if (out.type == "radio_msg")
 	{
 		read_int(msg, "channel", out.channel);
+		read_login(msg, out.login);
 		if (!read_position(msg, out.pos)) return std::nullopt;
 		if (!read_string(msg, "sound", out.sound, 256) || !is_safe_relative_path(out.sound))
 		{
@@ -845,6 +854,7 @@ std::optional<mp_server_message> read_server_message(nlohmann::json const &msg)
 	if (out.type == "consist_rejected")
 	{
 		read_text(msg, "reason", out.reason);
+		read_string(msg, "code", out.code, 64);
 		if (auto const v_it = msg.find("vehicles"); v_it != msg.end() && v_it->is_array())
 		{
 			for (auto const &v : *v_it)

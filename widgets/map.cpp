@@ -517,12 +517,12 @@ void ui::map_panel::render_contents()
 		if (mp.is_active()) {
 			if (mp.has_dispatchers()) {
 				if (mp.is_dispatcher()) {
-					ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "Tryb dyzurnego ruchu: zmiany rozjazdow i semaforow synchronizuja sie ze wszystkimi.");
+					ImGui::TextColored(ImVec4(0.35f, 0.85f, 1.0f, 1.0f), "%s", STR_C("Dispatcher: your changes of the switches and signals reach all the players."));
 				} else {
-					ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.25f, 1.0f), "Dyzurny ruchu aktywny (%d): zmiana rozjazdow i semaforow zablokowana.", mp.dispatcher_count());
+					ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.25f, 1.0f), STR_C("Dispatchers in the room: %d. The switches and signals are theirs to change."), mp.dispatcher_count());
 				}
 			} else {
-				ImGui::TextDisabled("Brak dyzurnych ruchu: sterowanie rozjazdami i semaforami lokalne.");
+				ImGui::TextDisabled("%s", STR_C("No dispatcher in the room: your changes of the switches and signals stay in your game."));
 			}
 		}
 	}

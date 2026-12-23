@@ -35,6 +35,13 @@ void locale::init()
 	if (std::fstream editor("lang/editor_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); editor.is_open())
 		while (parse_translation(editor));
 
+	// texts of a multiplayer session (--host), kept apart in the same way and read only for one
+	if (Global.multiplayer.enabled)
+	{
+		if (std::fstream session("lang/multiplayer_" + Global.asLang + ".po", std::ios_base::in | std::ios_base::binary); session.is_open())
+			while (parse_translation(session));
+	}
+
 	WriteLog(std::format("translation: {} strings and {} plural strings loaded", lang_mapping.size(), plural_mapping.size()));
 }
 

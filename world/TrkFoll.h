@@ -110,6 +110,9 @@ public:
     bool Place( TTrack *Track, int const Path, double const Distance, double const Direction, int const Eventflags, int const Eventallflags );
     bool Place( AxlePlace const &Where ) {
         return Place( Where.track, Where.path, Where.distance, Where.direction, Where.eventFlags, Where.eventallFlags ); }
+    // the vehicle a new axle is of, for Place() to put it on its first track where Init() isn't used
+    void Belong( TDynamicObject *Vehicle ) {
+        Owner = Vehicle; }
     // where the axle stands now, for Place() to put it back
     AxlePlace Where() const {
         return { pCurrentTrack, Path(), fCurrentDistance, fDirection, iEventFlag, iEventallFlag }; }

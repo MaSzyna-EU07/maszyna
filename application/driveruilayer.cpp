@@ -88,7 +88,7 @@ void driver_ui::render_menu_contents()
 		ImGui::MenuItem(m_cameraviewpanel.name().c_str(), nullptr, &m_cameraviewpanel.is_open);
 		if (network::mp_client::instance().is_active())
 		{
-			ImGui::MenuItem("Czat pokoju", "Ctrl+T", &m_chat_open);
+			ImGui::MenuItem(STR_C("Room chat"), "Ctrl+T", &m_chat_open);
 		}
 		if (DebugModeFlag)
 			ImGui::MenuItem(m_perfgraphpanel.name().c_str(), nullptr, &m_perfgraphpanel.is_open);
@@ -300,34 +300,12 @@ void driver_ui::render_()
 	}
 
 	auto &mp = network::mp_client::instance();
-	if (mp.needs_password())
-	{
-		ImGui::SetNextWindowSize(ImVec2(380, 140), ImGuiCond_Appearing);
-		if (ImGui::Begin("Logowanie Multiplayer###mp_pass_prompt", nullptr, ImGuiWindowFlags_NoCollapse))
-		{
-			ImGui::Text("Podaj haslo dla konta: %s", Global.multiplayer.login.c_str());
-			if (mp.is_unencrypted())
-			{
-				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "%s", STR_C("Not encrypted: others on the network can read the password."));
-			}
-			ImGui::SetNextItemWidth(-1.0f);
-			bool const enter = ImGui::InputText(
-			    "##mp_pass_input",
-			    m_mp_password_input.data(),
-			    m_mp_password_input.size(),
-			    ImGuiInputTextFlags_Password | ImGuiInputTextFlags_EnterReturnsTrue);
-			if ((enter || ImGui::Button("Polacz")) && m_mp_password_input[0] != '\0')
-			{
-				mp.submit_password(std::string(m_mp_password_input.data()));
-				std::ranges::fill(m_mp_password_input, '\0');
-			}
-		}
-		ImGui::End();
-	}
+	ui::RenderSessionLogin(m_mp_password_input);
 	if (mp.is_active() && m_chat_open)
 	{
 		ImGui::SetNextWindowSize(ImVec2(440, 280), ImGuiCond_FirstUseEver);
-		if (ImGui::Begin("Czat pokoju###mp_chat", &m_chat_open))
+		auto const title = std::format("{}###mp_chat", STR("Room chat"));
+		if (ImGui::Begin(title.c_str(), &m_chat_open))
 		{
 			float const footer_h = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
 			if (ImGui::BeginChild("mp_chat_history", ImVec2(0, -footer_h), true))
@@ -340,7 +318,7 @@ void driver_ui::render_()
 					}
 					else
 					{
-						std::string const prefix = (msg.role == "dispatcher") ? "[Dyzurny] " : "";
+						std::string const prefix = (msg.role == "dispatcher") ? std::format("[{}] ", STR("Dispatcher")) : std::string{};
 						if (!msg.time.empty())
 						{
 							ImGui::TextWrapped("[%s] %s%s: %s", msg.time.c_str(), prefix.c_str(), msg.login.c_str(), msg.text.c_str());
@@ -360,11 +338,11 @@ void driver_ui::render_()
 
 			if (!mp.is_authenticated())
 			{
-				ImGui::TextDisabled("Laczenie z serwerem...");
+				ImGui::TextDisabled("%s", STR_C("Connecting to the server..."));
 			}
 			else if (mp.is_muted())
 			{
-				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "Konto wyciszone (mute) - mozesz tylko odbierac wiadomosci.");
+				ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "%s", STR_C("Your account is muted: you can only read the messages."));
 			}
 			else
 			{
@@ -380,7 +358,7 @@ void driver_ui::render_()
 				    m_chat_input.size(),
 				    ImGuiInputTextFlags_EnterReturnsTrue);
 				ImGui::SameLine();
-				bool const btn_pressed = ImGui::Button("Wyslij", ImVec2(-1.0f, 0.0f));
+				bool const btn_pressed = ImGui::Button(STR_C("Send"), ImVec2(-1.0f, 0.0f));
 				if ((enter_pressed || btn_pressed) && m_chat_input[0] != '\0')
 				{
 					mp.send_chat(m_chat_input.data());

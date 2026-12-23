@@ -1,0 +1,242 @@
+msgid ""
+msgstr ""
+"Language: pl_PL\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+# texts of a multiplayer session, read only with --host (utilities/translation.cpp)
+
+# the login
+
+msgid "Multiplayer login"
+msgstr "Logowanie do gry wieloosobowej"
+
+msgid "Password for the account %s:"
+msgstr "Hasło do konta %s:"
+
+msgid "Not encrypted: others on the network can read the password."
+msgstr "Bez szyfrowania: inni w sieci mogą odczytać hasło."
+
+msgid "Connect"
+msgstr "Połącz"
+
+# the connection
+
+msgid "Password needed..."
+msgstr "Potrzebne hasło..."
+
+msgid "Connecting to {}:{}..."
+msgstr "Łączenie z {}:{}..."
+
+msgid "Connecting to the server..."
+msgstr "Łączenie z serwerem..."
+
+msgid "Logging in..."
+msgstr "Logowanie..."
+
+msgid "Connected ({})"
+msgstr "Połączono ({})"
+
+msgid "Disconnected"
+msgstr "Rozłączono"
+
+msgid "Disconnected: {}"
+msgstr "Rozłączono: {}"
+
+msgid "no connection"
+msgstr "brak połączenia"
+
+msgid "Refused ({}): {}"
+msgstr "Odrzucono ({}): {}"
+
+msgid "no access"
+msgstr "brak dostępu"
+
+msgid "Error: {}"
+msgstr "Błąd: {}"
+
+msgid "The connection to this server isn't encrypted: others on the network can read your password and change what you see."
+msgstr "Połączenie z tym serwerem nie jest szyfrowane: inni w sieci mogą odczytać Twoje hasło i zmienić to, co widzisz."
+
+# the session
+
+msgid "The trains of the players collide in this session."
+msgstr "W tej sesji pociągi graczy zderzają się ze sobą."
+
+msgid "The trains of the players don't collide in this session: they pass through each other."
+msgstr "W tej sesji pociągi graczy nie zderzają się ze sobą: przejeżdżają przez siebie."
+
+msgid "The time can't go faster in a multiplayer session: the server would take it for cheating."
+msgstr "W grze wieloosobowej nie można przyspieszyć czasu: serwer uznałby to za oszustwo."
+
+msgid "The train can't be moved by hand in a multiplayer session: the server would take it for cheating."
+msgstr "W grze wieloosobowej nie można przesunąć pociągu ręcznie: serwer uznałby to za oszustwo."
+
+msgid "Too many vehicles were made for other players in this session, new ones of {} aren't shown."
+msgstr "W tej sesji utworzono już zbyt wiele pojazdów innych graczy, nowe pojazdy gracza {} nie są pokazywane."
+
+msgid "The vehicle you chose is already taken by another player."
+msgstr "Wybrany pojazd jest już zajęty przez innego gracza."
+
+msgid "The server refused a message ({}): {}"
+msgstr "Serwer odrzucił wiadomość ({}): {}"
+
+msgid "too many of them at once"
+msgstr "zbyt wiele naraz"
+
+msgid "the train is further away than its speed takes it"
+msgstr "pociąg jest dalej, niż pozwala jego prędkość"
+
+msgid "sent from where your train isn't"
+msgstr "wysłano z miejsca, w którym nie ma Twojego pociągu"
+
+msgid "too many different vehicles in a short time, the others will see yours later"
+msgstr "zbyt wiele różnych pojazdów w krótkim czasie, pozostali zobaczą Twoje później"
+
+# the chat and the radio
+
+msgid "Room chat"
+msgstr "Czat pokoju"
+
+msgid "Send"
+msgstr "Wyślij"
+
+msgid "The message can't be sent."
+msgstr "Nie można wysłać wiadomości."
+
+msgid "Your account is muted: you can only read the messages."
+msgstr "Twoje konto jest wyciszone: możesz tylko czytać wiadomości."
+
+msgid "An administrator has muted your account."
+msgstr "Administrator wyciszył Twoje konto."
+
+msgid "An administrator has unmuted your account."
+msgstr "Administrator zdjął wyciszenie Twojego konta."
+
+msgid "Mute"
+msgstr "Wycisz"
+
+msgid "Unmute"
+msgstr "Wyłącz wyciszenie"
+
+msgid "The chat, the radio calls and messages and the Radio-Stop of a muted player are ignored in your game"
+msgstr "Czat, zew, komunikaty radiowe i Radio-Stop wyciszonego gracza są w Twojej grze pomijane"
+
+msgid "[Radio, channel {}] Call {} from {}"
+msgstr "[Radio, kanał {}] Zew {} od {}"
+
+# the dispatcher
+
+msgid "Dispatcher"
+msgstr "Dyżurny ruchu"
+
+msgid "Driver"
+msgstr "Maszynista"
+
+msgid "You are a dispatcher now."
+msgstr "Jesteś teraz dyżurnym ruchu."
+
+msgid "You are a driver now."
+msgstr "Jesteś teraz maszynistą."
+
+msgid "Dispatcher: your changes of the switches and signals reach all the players."
+msgstr "Dyżurny ruchu: Twoje zmiany rozjazdów i semaforów widzą wszyscy gracze."
+
+msgid "Dispatchers in the room: %d. The switches and signals are theirs to change."
+msgstr "Dyżurni ruchu w pokoju: %d. Tylko oni przestawiają rozjazdy i semafory."
+
+msgid "No dispatcher in the room: your changes of the switches and signals stay in your game."
+msgstr "W pokoju nie ma dyżurnego ruchu: Twoje zmiany rozjazdów i semaforów zostają w Twojej grze."
+
+# the players in the driving aid panel
+
+msgid "Multiplayer: %s"
+msgstr "Gra wieloosobowa: %s"
+
+msgid "Role: %s | Dispatchers in the room: %d"
+msgstr "Rola: %s | Dyżurnych w pokoju: %d"
+
+msgid "Players in the scenery (%zu):"
+msgstr "Gracze na scenerii (%zu):"
+
+msgid "%s (you)"
+msgstr "%s (Ty)"
+
+msgid "  Vehicle missing here: %s"
+msgstr "  Brak pojazdu na tym komputerze: %s"
+
+msgid "Taken by another player, the others don't see it:"
+msgstr "Zajęty przez innego gracza, pozostali go nie widzą:"
+
+# a train without its driver
+
+msgid "Passenger mode (no controls)"
+msgstr "Tryb pasażera (bez sterowania)"
+
+msgid "You ride as a passenger: another player drives this train."
+msgstr "Jedziesz jako pasażer: ten pociąg prowadzi inny gracz."
+
+msgid "You ride as a passenger: this vehicle has no driver's cab."
+msgstr "Jedziesz jako pasażer: ten pojazd nie ma kabiny maszynisty."
+
+msgid "!! STOPPED BY THE ADMINISTRATOR !!"
+msgstr "!! ZATRZYMANO PRZEZ ADMINISTRATORA !!"
+
+msgid "The administrator lets you go on."
+msgstr "Administrator pozwala jechać dalej."
+
+msgid "STOPPED BY THE ADMINISTRATOR! (emergency brake, reverser in neutral)"
+msgstr "ZATRZYMANO PRZEZ ADMINISTRATORA! (hamowanie nagłe, nawrotnik w położeniu neutralnym)"
+
+# what the server says with a code (server/src/playerMessages.js)
+
+msgid "{} Trying again in {} s."
+msgstr "{} Kolejna próba za {} s."
+
+msgid "The server expected a login."
+msgstr "Serwer oczekiwał logowania."
+
+msgid "The login is being checked already."
+msgstr "Logowanie jest już sprawdzane."
+
+msgid "Too many failed logins from this address."
+msgstr "Zbyt wiele nieudanych logowań z tego adresu."
+
+msgid "The account is locked for a few minutes after failed logins."
+msgstr "Konto jest zablokowane na kilka minut po nieudanych logowaniach."
+
+msgid "The server can't use the name of this scenery."
+msgstr "Serwer nie może użyć nazwy tej scenerii."
+
+msgid "Wrong login or password."
+msgstr "Nieprawidłowy login lub hasło."
+
+msgid "The account is kept out for a few minutes, as the train moved in a way its speed doesn't allow."
+msgstr "Konto jest zablokowane na kilka minut, bo pociąg poruszał się niezgodnie ze swoją prędkością."
+
+msgid "The server is full."
+msgstr "Serwer jest pełny."
+
+msgid "The server has too many sceneries open."
+msgstr "Na serwerze otwarto już zbyt wiele scenerii."
+
+msgid "The room of this scenery is full."
+msgstr "Pokój tej scenerii jest pełny."
+
+msgid "Your account logged in from another connection."
+msgstr "Na Twoje konto zalogowano się z innego połączenia."
+
+msgid "Disconnected: the train moved in a way its speed doesn't allow, again and again."
+msgstr "Rozłączono: pociąg wielokrotnie poruszał się niezgodnie ze swoją prędkością."
+
+msgid "An administrator has changed the password of your account."
+msgstr "Administrator zmienił hasło Twojego konta."
+
+msgid "An administrator has deleted your account."
+msgstr "Administrator usunął Twoje konto."
+
+msgid "Another player has already taken a vehicle of your train."
+msgstr "Inny gracz zajął już pojazd z Twojego składu."
+
+msgid "There are too many vehicles of players in this scenery."
+msgstr "Na tej scenerii jest już zbyt wiele pojazdów graczy."

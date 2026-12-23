@@ -4,6 +4,7 @@
 #include "engine.h"
 #include "tracks.h"
 #include "vehicles.h"
+#include "vehicle/dynamic/cutcouplings.h"
 #include "world/TrkFoll.h"
 
 #include <array>
@@ -149,4 +150,170 @@ TEST_CASE("remote occupancy: the axles sent have to be where the body is")
 	// looking changes nothing on the tracks
 	CHECK(line.counts() == counts{0, 0, 0});
 	CHECK(test::take_journal().empty());
+}
+
+TEST_CASE("remote occupancy: a vehicle longer than its first track is put on it without a switch thrown or a track made")
+{
+	test::reset_engine();
+	Railway railway;
+	auto &shorttrack{railway.straight("short", {0.0, 0.0, 0.0}, {0.0, 0.0, 6.0})};
+	// joined by the end of its straight way, and set for the other one: an axle running onto it from there would throw it
+	auto &turnout{railway.turnout("switch", {0.0, 0.0, 46.0}, {0.0, 0.0, 6.0}, {4.0, 0.0, 6.0})};
+	railway.join(shorttrack, PathEnd::end, turnout, PathEnd::end);
+	test::set_switch(turnout, 1);
+	Car car{"remote"};
+	auto &vehicle{car.object()};
+	vehicle.fAxleDist = 12.f;
+	auto const forced = [] {
+		return test::take_journal().find("forced") != std::string::npos;
+	};
+
+	// as Init() moves the axles of the vehicles of the scenery, from the start of the track
+	vehicle.Axle0.Init(&shorttrack, &vehicle, 1.0);
+	vehicle.Axle0.Move(9.0, false);
+	CHECK(vehicle.Axle0.GetTrack() == &turnout);
+	CHECK(turnout.GetSwitchState() == 0);
+	CHECK(forced());
+	vehicle.LiftAxles();
+	test::set_switch(turnout, 1);
+	test::take_journal();
+
+	for (auto const distance : {-20.0, 0.0, 3.0, 6.0, 100.0})
+	{
+		for (auto const direction : {1, 0})
+		{
+			vehicle.iDirection = direction;
+			REQUIRE(vehicle.PlaceInside(shorttrack, distance));
+			auto const places{vehicle.AxlePlaces()};
+			CHECK(places[0].track == &shorttrack);
+			CHECK(places[1].track == &shorttrack);
+			CHECK(places[0].distance - places[1].distance == doctest::Approx(direction != 0 ? 6.0 : -6.0));
+			CHECK(vehicle.MyTrack == &shorttrack);
+			vehicle.LiftAxles();
+		}
+	}
+	CHECK(turnout.GetSwitchState() == 1);
+	auto const journal{test::take_journal()};
+	CHECK(journal.find("forced") == std::string::npos);
+	CHECK(journal.find("track made") == std::string::npos);
+
+	// on a longer one where it's told to
+	auto &longtrack{railway.straight("long", {10.0, 0.0, 0.0}, {10.0, 0.0, 64.0})};
+	vehicle.iDirection = 1;
+	REQUIRE(vehicle.PlaceInside(longtrack, 30.0));
+	CHECK(vehicle.AxlePlaces()[0].distance == doctest::Approx(36.0));
+	CHECK(vehicle.AxlePlaces()[1].distance == doctest::Approx(24.0));
+	vehicle.LiftAxles();
+	test::take_journal();
+}
+
+namespace {
+
+// a wagon and a locomotive coupled on the first track of the line, the locomotive ahead
+struct Coupled
+{
+	Coupled()
+	{
+		REQUIRE(wagon.object().PlaceAxles(at(line.first, 20.0, line.first, 10.0)));
+		REQUIRE(loco.object().PlaceAxles(at(line.first, 40.0, line.first, 30.0)));
+		REQUIRE(loco.physics().Attach(VehicleEnd::rear, VehicleEnd::front, &wagon.physics(), flags, true, false));
+		auto &ahead{wagon.physics().Neighbours[VehicleEnd::front]};
+		ahead.vehicle = &loco.object();
+		ahead.vehicle_end = NumberOf(VehicleEnd::rear);
+		auto &behind{loco.physics().Neighbours[VehicleEnd::rear]};
+		behind.vehicle = &wagon.object();
+		behind.vehicle_end = NumberOf(VehicleEnd::front);
+	}
+	~Coupled()
+	{
+		loco.object().LiftAxles();
+		wagon.object().LiftAxles();
+		test::take_journal();
+	}
+	Coupled(Coupled const &) = delete;
+	Coupled &operator=(Coupled const &) = delete;
+
+	bool coupled()
+	{
+		auto const &rear{loco.physics().Couplers[VehicleEnd::rear]};
+		auto const &front{wagon.physics().Couplers[VehicleEnd::front]};
+		return rear.Connected == &wagon.physics() && front.Connected == &loco.physics() && rear.CouplingFlag == flags && front.CouplingFlag == flags;
+	}
+	bool apart()
+	{
+		return loco.physics().Couplers[VehicleEnd::rear].Connected == nullptr && wagon.physics().Couplers[VehicleEnd::front].Connected == nullptr;
+	}
+
+	CouplingSet const flags{Coupling::coupler | Coupling::brakeHose | Coupling::heating};
+	Line line;
+	Car wagon{"wagon"};
+	Car loco{"loco"};
+	CutCouplings cut;
+};
+
+} // namespace
+
+TEST_CASE("remote occupancy: a locomotive hidden is uncoupled from its wagon, and coupled again as it was when it comes back")
+{
+	test::reset_engine();
+	Coupled train;
+	// stretched, as a screw coupler can't be uncoupled by hand
+	train.loco.physics().Neighbours[VehicleEnd::rear].distance = 0.1f;
+	train.cut.Cut(train.loco.object(), VehicleEnd::rear);
+	CHECK(train.apart());
+	train.loco.object().Hide();
+
+	SUBCASE("both where they were")
+	{
+		// not while it's away
+		CHECK(train.cut.Restore().empty());
+		CHECK(train.apart());
+		// what the wagon found ahead of it in the meantime
+		train.wagon.physics().Neighbours[VehicleEnd::front] = {};
+		REQUIRE(train.loco.object().Show());
+		auto const vehicles{train.cut.Restore()};
+		REQUIRE(vehicles.size() == 1);
+		CHECK(vehicles.front() == &train.loco.object());
+		CHECK(train.coupled());
+		CHECK(train.wagon.physics().Neighbours[VehicleEnd::front].vehicle == &train.loco.object());
+		// once
+		train.loco.physics().Dettach(VehicleEnd::rear, true);
+		CHECK(train.cut.Restore().empty());
+		CHECK(train.apart());
+	}
+	SUBCASE("the wagon went elsewhere")
+	{
+		REQUIRE(train.wagon.object().PlaceAxles(at(train.line.first, 18.0, train.line.first, 8.0)));
+		REQUIRE(train.loco.object().Show());
+		CHECK(train.cut.Restore().empty());
+		CHECK(train.apart());
+		// also when it's back later
+		REQUIRE(train.wagon.object().PlaceAxles(at(train.line.first, 20.0, train.line.first, 10.0)));
+		CHECK(train.cut.Restore().empty());
+	}
+	SUBCASE("the wagon is on its way through")
+	{
+		train.wagon.runs(5.0);
+		REQUIRE(train.loco.object().Show());
+		CHECK(train.cut.Restore().empty());
+		CHECK(train.apart());
+	}
+	SUBCASE("something else was coupled to the wagon")
+	{
+		Car other{"other"};
+		REQUIRE(other.physics().Attach(VehicleEnd::rear, VehicleEnd::front, &train.wagon.physics(), Coupling::coupler, true, false));
+		REQUIRE(train.loco.object().Show());
+		CHECK(train.cut.Restore().empty());
+		CHECK(train.wagon.physics().Couplers[VehicleEnd::front].Connected == &other.physics());
+		other.physics().Dettach(VehicleEnd::rear, true);
+	}
+	SUBCASE("the wagon hidden for another player when the locomotive comes back")
+	{
+		train.wagon.object().Hide();
+		REQUIRE(train.loco.object().Show());
+		CHECK(train.cut.Restore().empty());
+		REQUIRE(train.wagon.object().Show());
+		CHECK(train.cut.Restore().size() == 1);
+		CHECK(train.coupled());
+	}
 }

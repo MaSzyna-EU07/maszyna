@@ -15,6 +15,7 @@ http://mozilla.org/MPL/2.0/.
 #include "physics/vehicle.h"
 #include "world/Track.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
@@ -51,11 +52,22 @@ bool TDynamicObject::PlaceAxles(std::array<AxlePlace, 2> const &Places)
     return true;
 }
 
+bool TDynamicObject::PlaceInside(TTrack &Track, double const Distance)
+{
+    auto const length{Track.Length()};
+    // half the distance of the axles, less on a track shorter than it
+    auto const half{0.5 * std::min(static_cast<double>(fAxleDist), length)};
+    auto const middle{std::clamp(Distance, half, length - half)};
+    auto const direction{iDirection != 0 ? 1.0 : -1.0};
+    Axle0.Belong(this);
+    Axle1.Belong(this);
+    return PlaceAxles({AxlePlace{&Track, 0, middle + direction * half, direction, 0, 0}, AxlePlace{&Track, 0, middle - direction * half, direction, 0, 0}});
+}
+
 TDynamicObject::PlacesFit TDynamicObject::FitOf(std::array<AxlePlace, 2> const &Places, glm::dvec3 const &Position, glm::dvec3 const &Front)
 {
     using enum PlacesFit;
     constexpr double nearest{1.0}; // [m]
-    constexpr double farthest{5.0}; // [m]
     // probes aren't counted on the tracks they are put on
     std::array<TTrackFollower, 2> axles;
     for (std::size_t index = 0; index < axles.size(); ++index)
@@ -69,7 +81,7 @@ TDynamicObject::PlacesFit TDynamicObject::FitOf(std::array<AxlePlace, 2> const &
     glm::dvec3 const between{axles[0].pPosition - axles[1].pPosition};
     auto const distance{glm::length(between)};
     glm::dvec3 const apart{Position - 0.5 * (axles[0].pPosition + axles[1].pPosition)};
-    if (distance < 0.1 || distance > 40.0 || false == (glm::length(apart) <= farthest))
+    if (distance < 0.1 || distance > 40.0 || false == (glm::length(apart) <= placesReach))
     {
         return elsewhere;
     }

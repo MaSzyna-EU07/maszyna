@@ -2,9 +2,12 @@
 #include "doctest.h"
 #include "network/mp_limits.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
+#include <vector>
 
 // what the multiplayer client takes at most from the network (network/mp_limits.h)
 
@@ -147,4 +150,89 @@ TEST_CASE("mp_limits: a vehicle standing in another one is looked at again later
 	CHECK_FALSE(motion.Steady());
 	run(motion, {0.0, 0.0, 0.0}, 0.0, 40);
 	CHECK(motion.Steady());
+}
+
+TEST_CASE("mp_limits: the wait before another login grows, up to two minutes")
+{
+	network::RetryDelay delay;
+	CHECK(delay.Next() == doctest::Approx(30.0));
+	CHECK(delay.Next() == doctest::Approx(60.0));
+	CHECK(delay.Next() == doctest::Approx(120.0));
+	CHECK(delay.Next() == doctest::Approx(120.0));
+	delay.Reset();
+	CHECK(delay.Next() == doctest::Approx(30.0));
+}
+
+namespace
+{
+
+struct Ride
+{
+	double slowest{1.0}; // of the speed it goes with
+	double fastest{1.0};
+	bool steady{true}; // stayed in the collisions
+};
+
+// a train going at the speed [m/s], drawn from states which come so many (first) apart by so many seconds (second), each up to the
+// jitter [s] late; looked at once it went for 4 s
+Ride ride(double const speed, std::vector<std::pair<int, double>> const &paces, double const jitter)
+{
+	network::StateClock clock;
+	network::MotionCheck motion;
+	clock.Restart();
+	Ride seen;
+	double sentAt{0.0};
+	double now{0.0};
+	double drawn{0.0};
+	double from{0.0};
+	double to{0.0};
+	int count{0};
+	for (auto const &[states, apart] : paces)
+	{
+		for (int i = 0; i < states; ++i)
+		{
+			sentAt += apart;
+			double const comes = sentAt + 0.05 + jitter * std::abs(std::sin(1.7 * ++count));
+			for (; now < comes; now += frame)
+			{
+				clock.Advance(frame);
+				double const next = from + (to - from) * clock.Share() + speed * clock.Beyond();
+				motion.Moved({0.0, 0.0, next}, speed, frame, true);
+				if (now > 4.0)
+				{
+					seen.slowest = std::min(seen.slowest, (next - drawn) / (speed * frame));
+					seen.fastest = std::max(seen.fastest, (next - drawn) / (speed * frame));
+					seen.steady = seen.steady && motion.Steady();
+				}
+				drawn = next;
+			}
+			clock.StateCame();
+			from = drawn;
+			to = speed * sentAt;
+		}
+	}
+	return seen;
+}
+
+} // namespace
+
+TEST_CASE("mp_limits: a train is drawn evenly from 20 states a second and from 5, and when the pace changes")
+{
+	for (double const speed : {3.0, 15.0, 44.0, 83.0})
+	{
+		CAPTURE(speed);
+		auto const close = ride(speed, {{200, 0.05}}, 0.0);
+		CHECK(close.slowest > 0.8);
+		CHECK(close.fastest < 1.2);
+		CHECK(close.steady);
+		auto const distant = ride(speed, {{60, 0.2}}, 0.0);
+		CHECK(distant.slowest > 0.85);
+		CHECK(distant.fastest < 1.15);
+		CHECK(distant.steady);
+		// over a network which holds them back by up to 40 ms, away and back again: it never stops, goes back or leaves the collisions
+		auto const changed = ride(speed, {{120, 0.05}, {60, 0.2}, {200, 0.05}}, 0.04);
+		CHECK(changed.slowest > 0.5);
+		CHECK(changed.fastest < 1.6);
+		CHECK(changed.steady);
+	}
 }

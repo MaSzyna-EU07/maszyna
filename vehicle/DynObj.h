@@ -1149,6 +1149,9 @@ public:
     // switch thrown, the vehicle on the list of the track of its leading axle and its physics where its body is. returns:
     // false if an axle can't be put there, the axles are then off the tracks
     bool PlaceAxles( std::array<AxlePlace, 2> const &Places );
+    // puts a new vehicle on the Track with its middle at the Distance along it, or as near as both axles stay on the track: no
+    // axle runs over its end, onto a switch it would throw or a track made past the end of the line
+    bool PlaceInside( TTrack &Track, double const Distance );
     // takes the axles off their tracks, counted out of them, and the vehicle off the list of its track
     void LiftAxles();
     // takes the vehicle out of the scenery for a while, its axles counted out (LiftAxles()) and its places kept; it isn't
@@ -1161,9 +1164,13 @@ public:
         return Show(); }
     bool IsHidden() const {
         return hidden; }
+    // whether Show() would put it back on the Track
+    bool ComesBackTo( TTrack const *Track ) const {
+        return hidden && false == is_remote_mp && ( hiddenPlaces[ 0 ].track == Track || hiddenPlaces[ 1 ].track == Track ); }
     // how the Places of the axles fit a body at the Position facing the Front: on them, beside them (a vehicle beside its track,
     // on a road or off the rails), or elsewhere. nothing is put on the tracks
     enum class PlacesFit { exact, beside, elsewhere };
+    static constexpr double placesReach { 5.0 }; // [m] between the middle of the axles and the body, farther is elsewhere
     static PlacesFit FitOf( std::array<AxlePlace, 2> const &Places, glm::dvec3 const &Position, glm::dvec3 const &Front );
     // whether the vehicle takes part in the collisions: the others go through one of another player which isn't known to be
     // where it is (network::MotionCheck)
@@ -1362,7 +1369,7 @@ public:
     int DirectionGet() const {
         return iDirection + iDirection - 1; };
     int DettachStatus(int dir);
-    int Dettach(int dir);
+    int Dettach(int dir, bool const Enforce = false); // Enforce: as physics::Vehicle::Dettach() has it
     TDynamicObject * Neighbour(int &dir);
     // updates potential collision sources
     void update_neighbours();

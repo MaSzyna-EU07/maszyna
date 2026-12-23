@@ -710,7 +710,7 @@ void TTrain::OnCommand_cabchangebackward(TTrain *Train, command_data const &Comm
 
 void TTrain::OnCommand_vehiclemoveforwards(TTrain *Train, const command_data &Command)
 {
-	if (Command.action == GLFW_RELEASE || !DebugModeFlag)
+	if (Command.action == GLFW_RELEASE || !DebugModeFlag || network::mp_client::instance().RefuseMove())
 		return;
 
 	Train->DynamicObject->move_set(100.0);
@@ -718,7 +718,7 @@ void TTrain::OnCommand_vehiclemoveforwards(TTrain *Train, const command_data &Co
 
 void TTrain::OnCommand_vehiclemovebackwards(TTrain *Train, const command_data &Command)
 {
-	if (Command.action == GLFW_RELEASE || !DebugModeFlag)
+	if (Command.action == GLFW_RELEASE || !DebugModeFlag || network::mp_client::instance().RefuseMove())
 		return;
 
 	Train->DynamicObject->move_set(-100.0);

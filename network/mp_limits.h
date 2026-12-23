@@ -59,7 +59,7 @@ struct Rate
 };
 constexpr Rate vehicleRate{1.0, 20.0};
 constexpr Rate playerVehicleRate{1.0, 10.0};
-constexpr Rate trackSearchRate{64.0, 160.0}; // of one player, for vehicles sent without the places of their axles
+constexpr Rate trackSearchRate{64.0, 64.0}; // of one player, for vehicles on tracks without a name or sent without their axles
 constexpr Rate radioCallRate{4.0, 0.5};
 constexpr Rate radioMessageRate{4.0, 0.5};
 constexpr Rate radioStopRate{3.0, 0.05};
@@ -153,6 +153,64 @@ private:
 	std::optional<glm::dvec3> last;
 	double drift{0.0}; // how far the vehicle went more (or less) than its speed takes it [m]
 	double steady{0.0}; // [s]
+};
+
+// when the last state of a player came and how often they come, for the vehicles to be drawn between two of them and a while past the
+// last one. they come 20 times a second, or 5 for a train far away
+class StateClock
+{
+public:
+	// the first one, or one of another train: it's drawn as it is
+	void Restart()
+	{
+		sinceState = 0.0;
+		elapsed = step + reserve;
+	}
+	void StateCame()
+	{
+		double const last = std::clamp(sinceState, shortestStep, longestStep);
+		// a quarter of the way, so that one late or a change of the pace doesn't make the train jerk
+		step = std::clamp(step + 0.25 * (last - step), shortestStep, longestStep);
+		sinceState = 0.0;
+		elapsed = 0.0;
+	}
+	void Advance(double const seconds)
+	{
+		sinceState += seconds;
+		elapsed += seconds;
+	}
+	// how far on the way from the state drawn when the last one came to the last one, 0..1
+	double Share() const { return std::clamp(elapsed / (step + reserve), 0.0, 1.0); }
+	// how long past the last one the vehicles go on with their speed [s]
+	double Beyond() const { return std::clamp(elapsed - step - reserve, 0.0, longestStep); }
+
+private:
+	static constexpr double shortestStep{0.04}; // [s]
+	static constexpr double longestStep{0.2}; // [s]
+	// [s] the way to a state takes longer than the next one is away: one which comes a frame or two late or early then changes the
+	// speed drawn by a tenth rather than by half, and the trains are drawn as much behind at each pace
+	static constexpr double reserve{0.1};
+	double sinceState{0.0};
+	double elapsed{0.0};
+	double step{0.05};
+};
+
+// how long to wait before another login where the server had no place, or no time, for this one: longer each time
+class RetryDelay
+{
+public:
+	double Next()
+	{
+		double const now = next;
+		next = std::min(longest, 2.0 * next);
+		return now;
+	}
+	void Reset() { next = first; }
+
+private:
+	static constexpr double first{30.0}; // [s]
+	static constexpr double longest{120.0}; // [s]
+	double next{first};
 };
 
 } // namespace network

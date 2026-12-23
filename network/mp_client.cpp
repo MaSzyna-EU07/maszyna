@@ -20,6 +20,7 @@ http://mozilla.org/MPL/2.0/.
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <utility>
 #include <nlohmann/json.hpp>
 #include "scene/scene.h"
 #include "simulation/simulation.h"
@@ -110,144 +111,31 @@ bool sound_file_exists(std::string_view snd)
 
 // how far a vehicle sent without the places of its axles moves before its track is looked for again
 constexpr double TRACK_SEARCH_DISTANCE = 25.0;
-// how far from it the track may be: farther, the vehicle would occupy a section it isn't drawn at
-constexpr double TRACK_SEARCH_REACH = 25.0;
 // how soon a consist with a vehicle which found no track is spawned again
 constexpr double RESPAWN_DELAY = 5.0;
 // the reach of a Radio-Stop, as basic_region::RadioStop() has it
 constexpr double RADIO_STOP_RANGE = 2000.0;
 
-// a track of the scenery a vehicle can stand on, by its name
-TTrack *named_track(std::string_view name)
-{
-	if (name.empty())
-	{
-		return nullptr;
-	}
-	TTrack *track = simulation::Paths.find(std::string(name));
-	return (track != nullptr && (track->iCategoryFlag & 0x100) == 0) ? track : nullptr;
-}
-
-// the places of the axles as the player sent them, none if they weren't sent, a track isn't in this scenery, or they are elsewhere
-// than the vehicle: nobody occupies a section with a train drawn at another place
-std::optional<std::array<AxlePlace, 2>> sent_places(remote_vehicle_state const &st)
-{
-	if (st.axles.size() != 2)
-	{
-		return std::nullopt;
-	}
-	std::array<AxlePlace, 2> places;
-	for (std::size_t i = 0; i < places.size(); ++i)
-	{
-		places[i].track = named_track(st.axles[i].track);
-		if (places[i].track == nullptr)
-		{
-			return std::nullopt;
-		}
-		places[i].path = st.axles[i].path;
-		places[i].distance = st.axles[i].distance;
-		places[i].direction = st.axles[i].direction;
-	}
-	if (TDynamicObject::FitOf(places, st.pos, st.front) == TDynamicObject::PlacesFit::elsewhere)
-	{
-		return std::nullopt;
-	}
-	return places;
-}
-
-struct TrackPoint
-{
-	TTrack *track{nullptr};
-	double along{0.0}; // the place on its path, 0..1
-	double distance2{std::numeric_limits<double>::max()};
-};
-
-// the point of the tracks of the cell nearest to the position
-void nearest_in_cell(scene::basic_cell const &cell, glm::dvec3 const &pos, TrackPoint &nearest)
-{
-	for (TTrack *track : cell.m_paths)
-	{
-		if (track == nullptr || (track->iCategoryFlag & 0x100) != 0 || track->eType == tt_Cross)
-		{
-			continue;
-		}
-		auto const segment = track->CurrentSegment();
-		if (!segment)
-		{
-			continue;
-		}
-		double const along = segment->find_nearest_point(pos);
-		glm::dvec3 const diff = glm::dvec3(segment->FastGetPoint(along)) - pos;
-		if (double const distance2 = glm::dot(diff, diff); distance2 < nearest.distance2)
-		{
-			nearest = {track, along, distance2};
-		}
-	}
-}
-
-// the places of the axles of a vehicle sent without them: on the track nearest to the position, in its cell and those around it.
-// none outside the region or with no track near
-std::optional<std::array<AxlePlace, 2>> searched_places(glm::dvec3 const &pos, glm::dvec3 const &front, double const half_axle)
-{
-	if (simulation::Region == nullptr || !is_finite_vec3(pos) || !simulation::Region->point_inside(pos))
-	{
-		return std::nullopt;
-	}
-	auto &section = simulation::Region->section(pos);
-	TrackPoint nearest;
-	for (int row = -1; row <= 1; ++row)
-	{
-		for (int column = -1; column <= 1; ++column)
-		{
-			nearest_in_cell(section.cell(pos, glm::ivec2(column, row)), pos, nearest);
-		}
-	}
-	if (nearest.track == nullptr || nearest.distance2 > TRACK_SEARCH_REACH * TRACK_SEARCH_REACH)
-	{
-		return std::nullopt;
-	}
-	auto const segment = nearest.track->CurrentSegment();
-	glm::dvec3 const ahead = glm::dvec3(segment->FastGetPoint(std::min(1.0, nearest.along + 0.01))) - glm::dvec3(segment->FastGetPoint(std::max(0.0, nearest.along - 0.01)));
-	double const direction = glm::dot(ahead, front) < 0.0 ? -1.0 : 1.0;
-	int path = 0;
-	if (nearest.track->eType == tt_Switch && nearest.track->SwitchExtension != nullptr && segment == nearest.track->SwitchExtension->Segments[1])
-	{
-		path = 1;
-	}
-	double const distance = nearest.along * segment->GetLength();
-	std::array<AxlePlace, 2> places;
-	places[0] = {nearest.track, path, distance + direction * half_axle, direction, 0, 0};
-	places[1] = {nearest.track, path, distance - direction * half_axle, direction, 0, 0};
-	return places;
-}
-
 // puts the remote vehicle on the tracks where its axles are, hides it where they can't be put. returns: whether it stands on the
 // tracks where its body is, by the places of the axles its player sent
-bool place_remote_vehicle(TDynamicObject &v, remote_vehicle_state const &st, glm::dvec3 const &pos, glm::dvec3 const &front, glm::dvec3 &searched_at, RateLimit &search_limit)
+bool place_remote_vehicle(TDynamicObject &v, remote_vehicle_state const &st, glm::dvec3 const &pos, glm::dvec3 const &front, RemotePlacing &placing, RateLimit &searches)
 {
-	auto places = sent_places(st);
+	auto places = placing.tracks.Find(st, v.fAxleDist, searches);
 	bool const sent = places.has_value();
 	if (!places)
 	{
 		// sent without its axles, or with false ones: the track nearby is looked for only once the vehicle moved far
-		if (glm::distance(pos, searched_at) < TRACK_SEARCH_DISTANCE)
+		if (glm::distance(pos, placing.searchedAt) < TRACK_SEARCH_DISTANCE || !searches.Take())
 		{
 			return false;
 		}
-		if (search_limit.Take())
-		{
-			searched_at = pos;
-			places = searched_places(pos, front, v.fAxleDist * 0.5);
-		}
+		placing.searchedAt = pos;
+		places = NearestPlaces(pos, front, v.fAxleDist * 0.5);
 	}
-	if (!places)
+	if (!places || (v.IsHidden() ? !v.ShowAt(*places) : !v.PlaceAxles(*places)))
 	{
-		v.stop_remote_sounds();
-		v.Hide();
-		return false;
-	}
-	if (v.IsHidden() ? !v.ShowAt(*places) : !v.PlaceAxles(*places))
-	{
+		// on no track: none is remembered, as it may be let go of (world.regions)
+		placing.tracks = {};
 		v.stop_remote_sounds();
 		v.Hide();
 		return false;
@@ -255,7 +143,7 @@ bool place_remote_vehicle(TDynamicObject &v, remote_vehicle_state const &st, glm
 	if (sent)
 	{
 		// moved from where the track was looked for: when the axles stop coming, it's looked for at once
-		searched_at = glm::dvec3{std::numeric_limits<double>::infinity()};
+		placing.searchedAt = glm::dvec3{std::numeric_limits<double>::infinity()};
 	}
 	return sent && TDynamicObject::FitOf(*places, st.pos, st.front) == TDynamicObject::PlacesFit::exact;
 }
@@ -272,18 +160,12 @@ bool runs_into_local(TDynamicObject const &v)
 	});
 }
 
-// the axles of a vehicle of the player for the others, none where they can't be named
 nlohmann::json axles_json(TDynamicObject const &v)
 {
 	nlohmann::json axles = nlohmann::json::array();
-	for (AxlePlace const &place : v.AxlePlaces())
+	for (RemoteAxle const &axle : AxlesToSend(v.AxlePlaces()))
 	{
-		if (place.track == nullptr || place.track->name().empty() || place.track->name() == "none" || place.path < 0 || place.path > 7 ||
-		    place.distance < 0.0 || place.distance > 100000.0)
-		{
-			return nullptr;
-		}
-		axles.push_back({{"track", ensure_utf8(place.track->name())}, {"path", place.path}, {"dist", place.distance}, {"dir", place.direction < 0.0 ? -1 : 1}});
+		axles.push_back({{"track", axle.track}, {"path", axle.path}, {"dist", axle.distance}, {"dir", axle.direction < 0.0 ? -1 : 1}});
 	}
 	return axles;
 }
@@ -315,6 +197,26 @@ std::vector<TDynamicObject *> coupled_consist(TDynamicObject *v)
 	return consist;
 }
 
+// has the drivers in charge of the consists of the vehicles look over them again, as after a coupling or an uncoupling
+void check_drivers(std::vector<TDynamicObject *> const &vehicles)
+{
+	std::unordered_set<TDynamicObject const *> checked;
+	for (TDynamicObject *v : vehicles)
+	{
+		if (checked.contains(v))
+		{
+			continue;
+		}
+		auto const consist = coupled_consist(v);
+		checked.insert(consist.begin(), consist.end());
+		auto const driven = std::ranges::find_if(consist, [](TDynamicObject const *one) { return one->bEnabled && one->Mechanik != nullptr && one->Mechanik->primary(); });
+		if (driven != consist.end())
+		{
+			(*driven)->Mechanik->CheckVehicles(DriverOrder::connect);
+		}
+	}
+}
+
 // the vehicles coupled one after another at the End of the vehicle, the nearest first; without those of the other players
 std::vector<TDynamicObject *> coupled_from(TDynamicObject const &v, VehicleEnd end)
 {
@@ -337,6 +239,66 @@ std::vector<TDynamicObject *> coupled_from(TDynamicObject const &v, VehicleEnd e
 bool same_kind(TDynamicObject const &v, remote_vehicle_desc const &desc)
 {
 	return v.mp_basedir == desc.basedir && v.type_name() == desc.type_name && v.mp_skin == desc.skin && (v.iDirection == 0) == desc.reversed;
+}
+
+// what the server says with the code of a message (server/src/playerMessages.js), in the language of the player; empty for one
+// not known here, and for kicked_by_admin, whose reason may be in the administrator's own words
+std::string code_text(std::string_view const code)
+{
+	static constexpr std::array<std::pair<std::string_view, char const *>, 17> texts{{
+	    {"auth_required", STRN("The server expected a login.")},
+	    {"auth_in_progress", STRN("The login is being checked already.")},
+	    {"too_many_attempts", STRN("Too many failed logins from this address.")},
+	    {"account_locked", STRN("The account is locked for a few minutes after failed logins.")},
+	    {"no_scenery", STRN("The server can't use the name of this scenery.")},
+	    {"bad_credentials", STRN("Wrong login or password.")},
+	    {"account_blocked", STRN("The account is kept out for a few minutes, as the train moved in a way its speed doesn't allow.")},
+	    {"server_full", STRN("The server is full.")},
+	    {"too_many_rooms", STRN("The server has too many sceneries open.")},
+	    {"room_full", STRN("The room of this scenery is full.")},
+	    {"other_login", STRN("Your account logged in from another connection.")},
+	    {"impossible_movement", STRN("Disconnected: the train moved in a way its speed doesn't allow, again and again.")},
+	    {"password_changed", STRN("An administrator has changed the password of your account.")},
+	    {"account_deleted", STRN("An administrator has deleted your account.")},
+	    {"vehicles_taken", STRN("Another player has already taken a vehicle of your train.")},
+	    {"too_many_vehicles", STRN("There are too many vehicles of players in this scenery.")},
+	    {"muted", STRN("Your account is muted: you can only read the messages.")},
+	}};
+	auto const known = std::ranges::find(texts, code, &std::pair<std::string_view, char const *>::first);
+	return known != texts.end() ? STR(known->second) : std::string{};
+}
+
+// the text for the code of the message, else the one the server sent, else the fallback
+std::string reason_text(mp_server_message const &msg, std::string const &fallback)
+{
+	if (auto text = code_text(msg.code); !text.empty())
+	{
+		return text;
+	}
+	return msg.reason.empty() ? fallback : msg.reason;
+}
+
+// why the server refused a message, for the player
+std::string refusal_text(mp_server_message const &msg)
+{
+	std::string reason = msg.reason;
+	if (msg.reason == "rate")
+	{
+		reason = STR("too many of them at once");
+	}
+	else if (msg.reason == "movement")
+	{
+		reason = STR("the train is further away than its speed takes it");
+	}
+	else if (msg.reason == "position")
+	{
+		reason = STR("sent from where your train isn't");
+	}
+	else if (msg.reason == "vehicles")
+	{
+		reason = STR("too many different vehicles in a short time, the others will see yours later");
+	}
+	return std::vformat(STR("The server refused a message ({}): {}"), std::make_format_args(msg.what, reason));
 }
 
 bool named_event(basic_event const *ev, std::string_view name)
@@ -458,6 +420,8 @@ void mp_client::start()
 	m_lastAppliedSeq = 0;
 	m_refusedVehicles.clear();
 	m_reconnect_timer = 0.0;
+	retryDelay.Reset();
+	busyText.clear();
 	m_send_timer = 0.0;
 	m_ping_timer = 0.0;
 	m_last_consist_ptrs.clear();
@@ -467,7 +431,7 @@ void mp_client::start()
 	if (Global.multiplayer.password.empty())
 	{
 		m_waiting_password = true;
-		m_status_text = "Wymagane haslo...";
+		m_status_text = STR("Password needed...");
 		WriteLog("Multiplayer: waiting for in-game password entry");
 		return;
 	}
@@ -477,7 +441,10 @@ void mp_client::start()
 
 void mp_client::connect_ws()
 {
-	m_status_text = std::format("Laczenie z {}:{}...", Global.multiplayer.host, Global.multiplayer.port);
+	// longer than a handshake may take: a failed one ends with an event, which sets the wait before the next
+	m_reconnect_timer = 0.0;
+	reconnectWait = limits::handshakeSeconds + RECONNECT_INTERVAL;
+	m_status_text = std::vformat(STR("Connecting to {}:{}..."), std::make_format_args(Global.multiplayer.host, Global.multiplayer.port));
 	WriteLog(std::format("Multiplayer: connecting to {}://{}:{} as \"{}\" on scenery \"{}\"",
 	    Global.multiplayer.use_tls ? "wss" : "ws",
 	    Global.multiplayer.host,
@@ -552,7 +519,7 @@ void mp_client::stop()
 	m_admin_stopped = false;
 	m_is_passenger = false;
 	m_passenger_vehicle = nullptr;
-	m_status_text = "Rozlaczono";
+	m_status_text = STR("Disconnected");
 	m_last_consist_ptrs.clear();
 }
 
@@ -586,7 +553,7 @@ void mp_client::update(double dt)
 	if (!m_ws.is_connected() && !m_rejected && !m_waiting_password)
 	{
 		m_reconnect_timer += dt;
-		if (m_reconnect_timer >= RECONNECT_INTERVAL)
+		if (m_reconnect_timer >= reconnectWait)
 		{
 			m_reconnect_timer = 0.0;
 			WriteLog("Multiplayer: reconnecting...");
@@ -645,7 +612,7 @@ void mp_client::handle_ws_event(ws_event const &ev)
 {
 	if (ev.kind == ws_event::kind_t::connected)
 	{
-		m_status_text = "Autoryzacja...";
+		m_status_text = STR("Logging in...");
 		WriteLog("Multiplayer: WebSocket connected, authenticating...");
 		send_auth();
 	}
@@ -655,29 +622,73 @@ void mp_client::handle_ws_event(ws_event const &ev)
 	}
 	else if (ev.kind == ws_event::kind_t::disconnected)
 	{
-		std::string const reason = clean_text(ev.text, limits::textBytes);
-		m_authenticated = false;
-		m_admin_stopped = false;
-		m_last_consist_ptrs.clear();
-		for (auto &[id, rp] : m_remote_players)
-		{
-			despawn_remote_consist(rp);
-		}
-		m_remote_players.clear();
-
-		// refused by the server, or wss:// in a build without TLS (1015): connecting again won't help
-		if (ev.close_code == 4001 || ev.close_code == 4002 || ev.close_code == 4003 || ev.close_code == 1015)
-		{
-			m_rejected = true;
-			m_status_text = std::format("Odrzucono ({}): {}", ev.close_code, reason.empty() ? "brak dostepu" : reason);
-			ErrorLog(std::format("Multiplayer disconnected (code {}): {}", ev.close_code, reason));
-		}
-		else
-		{
-			m_status_text = std::format("Rozlaczono: {}", reason.empty() ? "brak polaczenia" : reason);
-			WriteLog(std::format("Multiplayer disconnected ({}): {}", ev.close_code, reason));
-		}
+		handle_disconnect(ev);
 	}
+}
+
+void mp_client::handle_disconnect(ws_event const &ev)
+{
+	std::string const reason = clean_text(ev.text, limits::textBytes);
+	m_authenticated = false;
+	m_admin_stopped = false;
+	m_last_consist_ptrs.clear();
+	for (auto &[id, rp] : m_remote_players)
+	{
+		despawn_remote_consist(rp);
+	}
+	m_remote_players.clear();
+	m_reconnect_timer = 0.0;
+	reconnectWait = RECONNECT_INTERVAL;
+	WriteLog(std::format("Multiplayer disconnected ({}): {}", ev.close_code, reason));
+
+	if (m_rejected)
+	{
+		return; // told already, by the message before
+	}
+	if (!busyText.empty())
+	{
+		reconnectWait = retryDelay.Next();
+		int const seconds = static_cast<int>(reconnectWait);
+		m_status_text = std::vformat(STR("{} Trying again in {} s."), std::make_format_args(busyText, seconds));
+		busyText.clear();
+		return;
+	}
+	// refused by the server, or wss:// in a build without TLS (1015): connecting again won't help
+	if (ev.close_code == 4001 || ev.close_code == 4002 || ev.close_code == 4003 || ev.close_code == 1015)
+	{
+		m_rejected = true;
+		std::string const shown = reason.empty() ? STR("no access") : reason;
+		m_status_text = std::vformat(STR("Refused ({}): {}"), std::make_format_args(ev.close_code, shown));
+		ErrorLog("Multiplayer: the server refused the connection");
+		return;
+	}
+	std::string const shown = reason.empty() ? STR("no connection") : reason;
+	m_status_text = std::vformat(STR("Disconnected: {}"), std::make_format_args(shown));
+}
+
+// a login the server didn't take, or a player it disconnects
+void mp_client::handle_refusal(mp_server_message const &msg)
+{
+	bool const login = msg.type == "auth_error";
+	m_authenticated = false;
+	m_admin_stopped = false;
+	log_remote(std::format("Multiplayer {}: {} {}", msg.type, msg.code, msg.reason), true);
+	std::string const shown = reason_text(msg, STR("no access"));
+	if (login && IsPassingRefusal(msg.code))
+	{
+		// the status tells when it tries again, once the server closed the connection
+		busyText = shown;
+		m_status_text = shown;
+		return;
+	}
+	if (login)
+	{
+		// not kept for another try, the player is asked for it again
+		Global.multiplayer.password.clear();
+	}
+	m_rejected = true;
+	m_status_text = std::vformat(STR("Error: {}"), std::make_format_args(shown));
+	add_system_message(shown);
 }
 
 void mp_client::handle_json_message(std::string const &text)
@@ -695,21 +706,11 @@ void mp_client::handle_json_message(std::string const &text)
 	}
 	else if (msg.type == "auth_error" || msg.type == "kicked")
 	{
-		if (!m_authenticated && msg.type == "auth_error")
-		{
-			// not kept for another try, the player is asked for it again
-			Global.multiplayer.password.clear();
-		}
-		m_rejected = true;
-		m_authenticated = false;
-		m_admin_stopped = false;
-		std::string const reason = msg.reason.empty() ? "disconnected" : msg.reason;
-		m_status_text = std::format("Blad: {}", reason);
-		log_remote(std::format("Multiplayer {}: {}", msg.type, reason), true);
+		handle_refusal(msg);
 	}
 	else if (msg.type == "consist_rejected")
 	{
-		std::string const reason = msg.reason.empty() ? "Wybrany pojazd jest juz zajety przez innego gracza." : msg.reason;
+		std::string const reason = reason_text(msg, STR("The vehicle you chose is already taken by another player."));
 		show_notice(std::format("Multiplayer: {}", reason), 8.0f);
 		m_refusedVehicles = msg.rejected_vehicles;
 		add_system_message(reason);
@@ -717,7 +718,7 @@ void mp_client::handle_json_message(std::string const &text)
 	else if (msg.type == "rejected")
 	{
 		log_remote(std::format("Multiplayer: the server refused a message {} ({})", msg.what, msg.reason));
-		add_system_message(std::format("{} {} ({})", STR("The server refused a message:"), msg.what, msg.reason));
+		add_system_message(refusal_text(msg));
 	}
 	else if (msg.type == "player_joined")
 	{
@@ -763,6 +764,10 @@ void mp_client::handle_json_message(std::string const &text)
 	}
 	else if (msg.type == "chat")
 	{
+		if (is_player_muted(msg.login))
+		{
+			return;
+		}
 		chat_message cm;
 		cm.login = msg.login.empty() ? "?" : msg.login;
 		cm.role = msg.role.empty() ? "driver" : msg.role;
@@ -780,7 +785,7 @@ void mp_client::handle_json_message(std::string const &text)
 	{
 		chat_message cm;
 		cm.login = "SYSTEM";
-		cm.text = msg.reason.empty() ? "Nie mozna wyslac wiadomosci." : msg.reason;
+		cm.text = reason_text(msg, STR("The message can't be sent."));
 		cm.is_system = true;
 		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 	}
@@ -790,8 +795,8 @@ void mp_client::handle_json_message(std::string const &text)
 		chat_message cm;
 		cm.login = "SYSTEM";
 		cm.text = m_muted
-		    ? "Twoje konto zostalo wyciszone (mute) przez administratora."
-		    : "Wyciszenie (mute) zostalo zdjete przez administratora.";
+		    ? STR("An administrator has muted your account.")
+		    : STR("An administrator has unmuted your account.");
 		cm.is_system = true;
 		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 	}
@@ -801,8 +806,8 @@ void mp_client::handle_json_message(std::string const &text)
 		chat_message cm;
 		cm.login = "SYSTEM";
 		cm.text = (m_role == "dispatcher")
-		    ? "Nadano Ci range: Dyzurny ruchu."
-		    : "Zmieniono Twoja range na: Maszynista.";
+		    ? STR("You are a dispatcher now.")
+		    : STR("You are a driver now.");
 		cm.is_system = true;
 		append_chat_entry(m_chat_messages, std::move(cm), m_chat_scroll);
 	}
@@ -813,7 +818,7 @@ void mp_client::handle_json_message(std::string const &text)
 	else if (msg.type == "admin_stop")
 	{
 		m_admin_stopped = msg.active;
-		show_notice(m_admin_stopped ? "!! ZATRZYMANO PRZEZ ADMINISTRATORA !!" : "Blokada zatrzymania zdjeta przez administratora.", 10.0f);
+		show_notice(m_admin_stopped ? STR("!! STOPPED BY THE ADMINISTRATOR !!") : STR("The administrator lets you go on."), 10.0f);
 	}
 	else if (msg.type == "dispatcher_event")
 	{
@@ -884,7 +889,7 @@ void mp_client::add_system_message(std::string text)
 
 void mp_client::handle_radio(mp_server_message const &msg)
 {
-	if (simulation::Train == nullptr || simulation::Train->Occupied() == nullptr || !simulation::Train->Occupied()->RadioPowered() ||
+	if (is_player_muted(msg.login) || simulation::Train == nullptr || simulation::Train->Occupied() == nullptr || !simulation::Train->Occupied()->RadioPowered() ||
 	    simulation::Train->RadioChannel() != msg.channel)
 	{
 		return;
@@ -895,7 +900,7 @@ void mp_client::handle_radio(mp_server_message const &msg)
 		if (dist <= 10000.0 && m_radioCallLimit.Take())
 		{
 			std::string const sender = msg.login.empty() ? "?" : msg.login;
-			ui::Transcripts.AddLine(std::format("[Radio K{}] Zew{} od {}", msg.channel, msg.call, sender), 0.0, 6.0, false);
+			ui::Transcripts.AddLine(std::vformat(STR("[Radio, channel {}] Call {} from {}"), std::make_format_args(msg.channel, msg.call, sender)), 0.0, 6.0, false);
 			simulation::Events.queue_receivers(msg.call == 1 ? radio_message::call1 : radio_message::call3, msg.pos);
 			if (simulation::Train->m_radiostop)
 			{
@@ -943,13 +948,19 @@ void mp_client::handle_auth_ok(mp_server_message const &msg)
 	m_dispatcher_count = msg.dispatcher_count;
 	m_need_track_map = msg.need_track_map;
 	m_track_map_sent = false;
+	playerCollisions = msg.playerCollisions;
+	retryDelay.Reset();
+	// the first ping goes out with the first frame of the simulation: until a message comes the server takes the scenery for still
+	// loading, and sends the states of the others only once a second
+	m_ping_timer = PING_INTERVAL;
 	m_chat_messages.clear();
 	// the server sends all after the last one run here again
 	m_dispatcherQueue.clear();
 	m_player_id = msg.player_id;
 	std::string const scenery_label = msg.scenery.empty() ? Global.SceneryFile : msg.scenery;
-	m_status_text = std::format("Polaczono ({})", scenery_label);
+	m_status_text = std::vformat(STR("Connected ({})"), std::make_format_args(scenery_label));
 
+	add_system_message(playerCollisions ? STR("The trains of the players collide in this session.") : STR("The trains of the players don't collide in this session: they pass through each other."));
 	if (is_unencrypted())
 	{
 		add_system_message(STR("The connection to this server isn't encrypted: others on the network can read your password and change what you see."));
@@ -975,7 +986,7 @@ void mp_client::handle_auth_ok(mp_server_message const &msg)
 			rp.target_state = p.state;
 			rp.rendered_state = p.state;
 			rp.has_state = true;
-			rp.interp_elapsed = rp.interp_duration;
+			rp.clock.Restart();
 		}
 	}
 	if (simulation::is_ready)
@@ -1031,19 +1042,16 @@ void mp_client::handle_player_state(mp_server_message const &msg)
 	if (rp.has_state && rp.target_state.size() == msg.states.size())
 	{
 		rp.prev_state = (rp.rendered_state.size() == msg.states.size()) ? rp.rendered_state : rp.target_state;
-		double const sample_dt = std::clamp(rp.time_since_packet, 0.04, 0.20);
-		rp.interp_duration = std::clamp(std::lerp(rp.interp_duration, sample_dt, 0.25), 0.04, 0.20);
-		rp.interp_elapsed = 0.0;
+		rp.clock.StateCame();
 	}
 	else
 	{
 		rp.prev_state = msg.states;
 		rp.rendered_state = msg.states;
-		rp.interp_elapsed = rp.interp_duration;
+		rp.clock.Restart();
 		rp.has_state = true;
 	}
 	rp.target_state = msg.states;
-	rp.time_since_packet = 0.0;
 }
 
 void mp_client::send_auth()
@@ -1059,12 +1067,9 @@ void mp_client::send_auth()
 
 std::vector<TDynamicObject *> mp_client::collect_local_consist() const
 {
-	if (m_is_passenger)
-	{
-		return {};
-	}
+	// a passenger's own train goes on being sent: left out for a while, it would jump for the server and the others
 	TDynamicObject *lead = simulation::Train ? simulation::Train->Dynamic() : nullptr;
-	if (!lead && !Global.local_start_vehicle.empty() && Global.local_start_vehicle != "ghostview")
+	if (!lead && !m_is_passenger && !Global.local_start_vehicle.empty() && Global.local_start_vehicle != "ghostview")
 	{
 		lead = simulation::Vehicles.find(Global.local_start_vehicle);
 	}
@@ -1218,7 +1223,7 @@ void mp_client::send_local_state()
 		    {"compressor", compressor},
 		    {"pant_comp", pant_comp},
 		    {"br_vent", br_vent}};
-		if (auto axles = axles_json(*v); !axles.is_null())
+		if (auto axles = axles_json(*v); !axles.empty())
 		{
 			entry["axles"] = std::move(axles);
 		}
@@ -1250,7 +1255,7 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 	rp.leaving.clear();
 	rp.vehicles.clear();
 	rp.vehicle_names.clear();
-	rp.searchedAt.clear();
+	rp.placing.clear();
 	for (size_t i = 0; i < rp.wanted.size(); ++i)
 	{
 		remote_vehicle_desc &desc = rp.wanted[i];
@@ -1270,10 +1275,9 @@ void mp_client::spawn_remote_consist(remote_player &rp)
 		}
 		rp.vehicles.push_back(vehicle);
 		rp.vehicle_names.push_back(desc.name);
-		// looked for at once where it came without the places of its axles
-		rp.searchedAt.emplace_back(std::numeric_limits<double>::infinity());
+		rp.placing.emplace_back();
 		vehicle->set_remote_transform(st->pos, st->front, st->up, st->left);
-		place_remote_vehicle(*vehicle, *st, st->pos, st->front, rp.searchedAt.back(), rp.searchLimit);
+		place_remote_vehicle(*vehicle, *st, st->pos, st->front, rp.placing.back(), rp.searchLimit);
 	}
 	// the vehicles of this scenery the player drives go once their stand-ins are on the tracks, and the stand-ins left over
 	// after that: the sections they leave don't show free in between
@@ -1319,10 +1323,10 @@ TDynamicObject *mp_client::take_remote_vehicle(remote_player &rp, std::vector<TD
 		rp.consist_dirty = true;
 		return nullptr;
 	}
-	auto places = sent_places(st);
+	auto places = AxleTracks{}.Find(st, 0.0, rp.searchLimit);
 	if (!places && rp.searchLimit.Take())
 	{
-		places = searched_places(st.pos, st.front, 0.0);
+		places = NearestPlaces(st.pos, st.front, 0.0);
 	}
 	if (!places)
 	{
@@ -1335,7 +1339,7 @@ TDynamicObject *mp_client::take_remote_vehicle(remote_player &rp, std::vector<TD
 		if (!rp.budgetTold)
 		{
 			rp.budgetTold = true;
-			add_system_message(std::format("{} {}", STR("Too many vehicles were made for other players in this session, new ones aren't shown for:"), rp.login));
+			add_system_message(std::vformat(STR("Too many vehicles were made for other players in this session, new ones of {} aren't shown."), std::make_format_args(rp.login)));
 		}
 		give_up_vehicle(rp, desc);
 		return nullptr;
@@ -1343,12 +1347,11 @@ TDynamicObject *mp_client::take_remote_vehicle(remote_player &rp, std::vector<TD
 	rp.vehicleLimit.Take();
 	m_vehicleLimit.Take();
 	m_vehicleBudget.Count(rp.login);
-	// made in the middle of the track of its front axle, as far as it goes, so that its axles don't run off it on the way to
-	// their places, then put where they are (place_remote_vehicle())
+	// made on the track of its front axle, then put where it is (place_remote_vehicle())
 	TTrack *track = (*places)[0].track;
 	double const half_length = 0.5 * (desc.length > 0.0 ? desc.length : 20.0);
-	double const centre = std::clamp((*places)[0].distance, half_length, std::max(half_length, track->Length() - half_length));
 	auto *vehicle = new TDynamicObject();
+	vehicle->is_remote_mp = true; // before Init(), which puts it on the track without moving along the tracks then
 	std::string const unique_name = std::format("mp_{}", ++m_spawnedCount);
 	double const len = vehicle->Init(
 	    unique_name,
@@ -1356,7 +1359,7 @@ TDynamicObject *mp_client::take_remote_vehicle(remote_player &rp, std::vector<TD
 	    desc.skin,
 	    desc.type_name,
 	    track,
-	    centre + half_length,
+	    (*places)[0].distance + half_length,
 	    "",
 	    0.0,
 	    rp.login,
@@ -1371,7 +1374,6 @@ TDynamicObject *mp_client::take_remote_vehicle(remote_player &rp, std::vector<TD
 		give_up_vehicle(rp, desc);
 		return nullptr;
 	}
-	vehicle->is_remote_mp = true;
 	vehicle->SetCollides(false);
 	simulation::Vehicles.insert(vehicle);
 	return vehicle;
@@ -1424,13 +1426,9 @@ void mp_client::hide_claimed_scenery(remote_player &rp)
 		}
 	}
 	// those no longer driven come back where they were
-	for (TDynamicObject *v : rp.shadowed_scenery)
-	{
-		if (std::ranges::find(claimed, v) == claimed.end())
-		{
-			v->Show();
-		}
-	}
+	std::vector<TDynamicObject *> returned = rp.shadowed_scenery;
+	std::erase_if(returned, [&claimed](TDynamicObject const *v) { return std::ranges::find(claimed, v) != claimed.end(); });
+	show_scenery(returned);
 	for (TDynamicObject *v : claimed)
 	{
 		if (v->IsHidden())
@@ -1440,15 +1438,27 @@ void mp_client::hide_claimed_scenery(remote_player &rp)
 		// uncoupled from what stays, which would otherwise go with it
 		for (auto const end : {VehicleEnd::front, VehicleEnd::rear})
 		{
-			if (TDynamicObject const *next = coupled_at(*v, end); next != nullptr && std::ranges::find(claimed, next) == claimed.end())
+			if (TDynamicObject *next = coupled_at(*v, end); next != nullptr && std::ranges::find(claimed, next) == claimed.end())
 			{
-				v->Dettach(NumberOf(end));
+				cutCouplings.Cut(*v, end);
+				check_drivers({next});
 			}
 		}
 		v->stop_remote_sounds();
 		v->Hide();
 	}
 	rp.shadowed_scenery = std::move(claimed);
+}
+
+void mp_client::show_scenery(std::vector<TDynamicObject *> const &vehicles)
+{
+	for (TDynamicObject *v : vehicles)
+	{
+		v->Show();
+	}
+	auto changed = cutCouplings.Restore();
+	changed.insert(changed.end(), vehicles.begin(), vehicles.end());
+	check_drivers(changed);
 }
 
 void mp_client::despawn_remote_consist(remote_player &rp)
@@ -1464,12 +1474,9 @@ void mp_client::despawn_remote_consist(remote_player &rp)
 	rp.leaving.clear();
 	rp.motion.clear();
 	rp.vehicle_names.clear();
-	rp.searchedAt.clear();
+	rp.placing.clear();
 
-	for (TDynamicObject *v : rp.shadowed_scenery)
-	{
-		v->Show();
-	}
+	show_scenery(rp.shadowed_scenery);
 	rp.shadowed_scenery.clear();
 }
 
@@ -1510,12 +1517,9 @@ void mp_client::update_remote_player(remote_player &rp, double dt)
 		return;
 	}
 
-	rp.time_since_packet += dt;
-	rp.interp_elapsed += dt;
-	double const t = (rp.interp_duration > 1e-4)
-	    ? std::clamp(rp.interp_elapsed / rp.interp_duration, 0.0, 1.0)
-	    : 1.0;
-	double const extrap_dt = std::clamp(rp.interp_elapsed - rp.interp_duration, 0.0, 0.2);
+	rp.clock.Advance(dt);
+	double const t = rp.clock.Share();
+	double const extrap_dt = rp.clock.Beyond();
 
 	if (rp.rendered_state.size() != rp.vehicles.size())
 	{
@@ -1552,33 +1556,38 @@ void mp_client::update_remote_player(remote_player &rp, double dt)
 		rp.rendered_state[i].left = left;
 
 		v->set_remote_transform(pos, front, up, left);
-		bool const on_track = place_remote_vehicle(*v, *dst, pos, front, rp.searchedAt[i], rp.searchLimit);
+		bool const on_track = place_remote_vehicle(*v, *dst, pos, front, rp.placing[i], rp.searchLimit);
 		MotionCheck &motion = rp.motion[v];
 		if (v->IsHidden())
 		{
 			motion.Reset();
 			continue;
 		}
-		// it takes part in the collisions only while it moves as a vehicle does, and from a place where nothing stands: one which
-		// appears in the player's train or jumps into it would throw the train off the track
 		motion.Moved(pos, dst->vel / 3.6, dt, on_track);
-		if (!motion.Steady())
-		{
-			v->SetCollides(false);
-		}
-		else if (!v->Collides())
-		{
-			if (runs_into_local(*v))
-			{
-				motion.Postpone();
-			}
-			else
-			{
-				v->SetCollides(true);
-			}
-		}
+		update_collisions(*v, motion);
 		v->apply_remote_state(*dst);
 		v->update_remote(dt);
+	}
+}
+
+// where the server has the players' trains collide, one takes part only while it moves as a vehicle does, and from a place where
+// nothing stands: one which appears in the player's train or jumps into it would throw the train off the track
+void mp_client::update_collisions(TDynamicObject &v, MotionCheck &motion) const
+{
+	if (!playerCollisions || !motion.Steady())
+	{
+		v.SetCollides(false);
+	}
+	else if (!v.Collides())
+	{
+		if (runs_into_local(v))
+		{
+			motion.Postpone();
+		}
+		else
+		{
+			v.SetCollides(true);
+		}
 	}
 }
 
@@ -1644,6 +1653,33 @@ bool mp_client::consume_chat_scroll() noexcept
 	bool const v = m_chat_scroll;
 	m_chat_scroll = false;
 	return v;
+}
+
+void mp_client::mute_player(std::string const &login, bool const mute)
+{
+	if (mute)
+	{
+		mutedLogins.insert(login);
+	}
+	else
+	{
+		mutedLogins.erase(login);
+	}
+}
+
+bool mp_client::is_player_muted(std::string const &login) const
+{
+	return mutedLogins.contains(login);
+}
+
+bool mp_client::RefuseMove()
+{
+	if (!m_running || m_rejected)
+	{
+		return false;
+	}
+	show_notice(STR("The train can't be moved by hand in a multiplayer session: the server would take it for cheating."), 5.0f);
+	return true;
 }
 
 void mp_client::set_passenger_mode(bool passenger, TDynamicObject *target)

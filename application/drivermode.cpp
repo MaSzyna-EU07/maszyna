@@ -1277,8 +1277,8 @@ void driver_mode::OnKeyDown(int cKey)
 				Camera.m_owneroffset = glm::vec3(0.0f, 2.2f, 0.0f);
 				Camera.Pos = dynamic->GetPosition() + glm::dvec3(0.0, 2.2, 0.0);
 				ui::Transcripts.AddLine(
-				    remote_driven ? "Wsiadles jako pasazer (sklad prowadzony przez innego gracza)."
-				                  : "Wsiadles jako pasazer (brak kabiny maszynisty).",
+				    remote_driven ? STR("You ride as a passenger: another player drives this train.")
+				                  : STR("You ride as a passenger: this vehicle has no driver's cab."),
 				    0.0, 5.0, false);
 				break;
 			}

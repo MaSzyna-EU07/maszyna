@@ -31,14 +31,16 @@ struct remote_vehicle_desc
 	bool operator==(remote_vehicle_desc const &) const = default;
 };
 
-// where an axle of a remote vehicle stands: the track, the way of a switch it is on (TTrackFollower::Path()), the distance along
-// the path and the direction it faces on it
+// where an axle of a remote vehicle stands: the track, empty for one without a name, the way of a switch or a crossing it is on
+// (TTrackFollower::Path(), negative on a crossing gone the other way), the distance along the path and the direction it faces on it
 struct RemoteAxle
 {
 	std::string track;
 	int path{0};
 	double distance{0.0};
 	double direction{1.0};
+
+	bool operator==(RemoteAxle const &) const = default;
 };
 
 struct remote_vehicle_state
@@ -94,6 +96,7 @@ struct mp_server_message
 	std::string role{"driver"};
 	std::string scenery;
 	std::string reason;
+	std::string code; // of the reason, for a text of our own; empty from a server which gives none
 	std::string text;
 	std::string time;
 	std::string event_name;
@@ -103,6 +106,7 @@ struct mp_server_message
 	bool muted{false};
 	bool active{false};
 	bool need_track_map{false};
+	bool playerCollisions{false}; // whether the trains of different players collide in the session
 	int dispatcher_count{0};
 	int index{0};
 	float level{0.0f};
@@ -117,6 +121,8 @@ struct mp_server_message
 	std::vector<remote_vehicle_state> states;
 };
 
+// whether the refusal of a login with the code passes by itself, so that it's worth trying again later
+bool IsPassingRefusal(std::string_view code);
 std::string ensure_utf8(std::string_view input);
 // a text from the network as one line for the player and the log: without control characters, without those that turn the direction
 // of the text or aren't drawn, one space for any run of blank ones, at most so many bytes

@@ -634,13 +634,13 @@ void state_manager::process_commands() {
 			vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		}
 
-		if (commanddata.command == user_command::dynamicmove) {
+		if (commanddata.command == user_command::dynamicmove && false == network::mp_client::instance().RefuseMove()) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
 			if (vehicle)
 				vehicle->move_set(commanddata.param1);
 		}
 
-		if (commanddata.command == user_command::consistteleport) {
+		if (commanddata.command == user_command::consistteleport && false == network::mp_client::instance().RefuseMove()) {
 			std::istringstream ss(commanddata.payload);
 
 			std::string track_name;

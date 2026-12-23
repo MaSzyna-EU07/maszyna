@@ -136,7 +136,7 @@ int physics::Vehicle::DettachStatus(int ConnectNo)
 	return Neighbours[ConnectNo].distance > 0.2 ? -Couplers[ConnectNo].CouplingFlag.Bits() : Couplers[ConnectNo].CouplingFlag.Bits();
 };
 
-bool physics::Vehicle::Dettach(int ConnectNo)
+bool physics::Vehicle::Dettach(int ConnectNo, bool const Enforce)
 { // rozlaczanie
 	using Coupling::coupler;
 	using Coupling::brakeHose;
@@ -155,7 +155,7 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 
 	auto &othercoupler{othervehicle->Couplers[thiscoupler.ConnectedNr]};
 	auto couplingchange{thiscoupler.CouplingFlag}; // presume we'll uncouple all active flags
-	auto const couplingstate{DettachStatus(ConnectNo)}; // stan sprzęgu
+	auto const couplingstate{Enforce ? -1 : DettachStatus(ConnectNo)}; // stan sprzęgu
 	if (couplingstate < 0)
 	{
 		// gdy scisniete zderzaki, chyba ze zerwany sprzeg (wirtualnego nie odpinamy z drugiej strony)
@@ -169,7 +169,7 @@ bool physics::Vehicle::Dettach(int ConnectNo)
 	}
 	// set sound event flag
 	couplingchange ^= thiscoupler.CouplingFlag; // remaining bits were removed from coupling
-	if (false == couplingchange.Empty())
+	if (false == Enforce && false == couplingchange.Empty())
 	{
 		int soundflag{sound::detach}; // HACK: use detach flag to indicate removal of listed coupling
 		std::vector<std::pair<Coupling, int>> const soundmappings = {{coupler, sound::attachcoupler},   {brakeHose, sound::attachbrakehose},

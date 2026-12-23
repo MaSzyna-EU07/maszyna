@@ -113,6 +113,13 @@ double TDynamicObject::Init(std::string Name, std::string const &BaseDir, std::s
 	return physics->Dim.L;
 }
 
+int TDynamicObject::Dettach(int const dir, bool const Enforce)
+{
+	physics->Dettach(dir, Enforce);
+	return physics->Couplers[dir].CouplingFlag.Bits();
+}
+void TDynamicObject::update_neighbours() { /* a test sets the neighbours of its vehicles */ } // NOSONAR(cpp:S5817) signature from vehicle/DynObj.h
+
 void TDynamicObject::place_on_track(TTrack *Track, double fDist, bool Reversed)
 {
 	test::note(std::format("{} placed on {} at {}{}", name(), test::name_of(Track), test::number(fDist), Reversed ? ", turned" : ""));

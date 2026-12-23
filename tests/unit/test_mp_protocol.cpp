@@ -154,7 +154,9 @@ TEST_CASE("mp_protocol: the axles of a vehicle, both or none")
 	                                R"([{"track":"t1","path":8,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])",
 	                                R"([{"track":"t1","path":0,"dist":-1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])",
 	                                R"([{"track":"t1","path":0,"dist":1,"dir":0},{"track":"t0","path":0,"dist":1,"dir":1}])",
-	                                R"([{"track":"","path":0,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])"})
+	                                R"([{"track":"t1","path":-8,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])",
+	                                R"([{"path":0,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])",
+	                                R"([{"track":7,"path":0,"dist":1,"dir":1},{"track":"t0","path":0,"dist":1,"dir":1}])"})
 	{
 		auto const text = std::string(R"({"type":"player_state","playerId":"p1","vehicles":[{"pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],"axles":)") +
 		                  axles_json + "}]}";
@@ -163,6 +165,97 @@ TEST_CASE("mp_protocol: the axles of a vehicle, both or none")
 		REQUIRE(parsed->states.size() == 1);
 		CHECK(parsed->states[0].axles.empty());
 	}
+}
+
+TEST_CASE("mp_protocol: an axle on a track without a name, and one going the other way over a crossing")
+{
+	auto const placed = network::parse_server_message(
+	    R"({"type":"player_state","playerId":"p1","vehicles":[{"pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],)"
+	    R"("axles":[{"track":"","path":-7,"dist":12.5,"dir":-1},{"track":"","path":7,"dist":3,"dir":1}]}]})");
+	REQUIRE(placed.has_value());
+	REQUIRE(placed->states.size() == 1);
+	auto const &axles = placed->states[0].axles;
+	REQUIRE(axles.size() == 2);
+	CHECK(axles[0].track.empty());
+	CHECK(axles[0].path == -7);
+	CHECK(axles[1].path == 7);
+}
+
+TEST_CASE("mp_protocol: the trains of the players collide only when the server says so")
+{
+	auto const collide = [](std::string const &field) {
+		auto const parsed = network::parse_server_message(R"({"type":"auth_ok","playerId":"p1")" + field + "}");
+		REQUIRE(parsed.has_value());
+		return parsed->playerCollisions;
+	};
+	CHECK(collide(R"(,"playerCollisions":true)"));
+	CHECK_FALSE(collide(R"(,"playerCollisions":false)"));
+	CHECK_FALSE(collide(""));
+	CHECK_FALSE(collide(R"(,"playerCollisions":1)"));
+	CHECK_FALSE(collide(R"(,"playerCollisions":"true")"));
+}
+
+TEST_CASE("mp_protocol: the radio tells who sent it, for the players muted here")
+{
+	for (char const *fields : {R"("type":"radio_call","call":3)", R"("type":"radio_stop")", R"("type":"radio_msg","sound":"radio/a.wav")"})
+	{
+		auto const parsed = network::parse_server_message("{" + std::string(fields) + R"(,"playerId":"p1","login":"Jan","channel":3,"pos":[1,2,3]})");
+		REQUIRE(parsed.has_value());
+		CHECK(parsed->login == "Jan");
+	}
+}
+
+TEST_CASE("mp_protocol: what the server leaves out of a state is off or 0")
+{
+	auto const text = [](std::string const &fields) {
+		return R"({"type":"player_state","playerId":"p1","vehicles":[{"name":"v","pos":[1,2,3],"front":[0,0,1],"up":[0,1,0],"left":[1,0,0],"vel":0)" + fields + "}]}";
+	};
+	// one with all of it, then the next without: nothing is kept from the one before
+	auto const full = network::parse_server_message(
+	    text(R"(,"track":"t","pant_front":true,"lights_front":7,"high_beam":true,"cab_active":1,"interior_light":1,"door_left":2,"door_locked":true,"horn":1,"converter":true)"));
+	REQUIRE(full.has_value());
+	REQUIRE(full->states.size() == 1);
+	CHECK(full->states[0].lights_front == 7);
+	auto const bare = network::parse_server_message(text(""));
+	REQUIRE(bare.has_value());
+	REQUIRE(bare->states.size() == 1);
+	auto const &st = bare->states[0];
+	CHECK(st.name == "v");
+	CHECK(st.track.empty());
+	CHECK(st.axles.empty());
+	for (bool const flag : {st.pant_front, st.pant_rear, st.high_beam, st.dim_headlights, st.headlights_a_off, st.headlights_b_off, st.compartment_lights, st.door_left_opening,
+	                        st.door_left_closing, st.door_right_opening, st.door_right_closing, st.door_locked, st.converter, st.compressor, st.pant_comp, st.br_vent})
+	{
+		CHECK_FALSE(flag);
+	}
+	for (int const number : {st.lights_front, st.lights_rear, st.cab_active, st.horn})
+	{
+		CHECK(number == 0);
+	}
+	for (float const number : {st.interior_light, st.door_left, st.door_right})
+	{
+		CHECK(number == doctest::Approx(0.0f));
+	}
+}
+
+TEST_CASE("mp_protocol: the codes of what the server tells the player")
+{
+	for (std::string const type : {"auth_error", "kicked", "consist_rejected", "chat_error"})
+	{
+		auto const parsed = network::parse_server_message(R"({"type":")" + type + R"(","code":"some_code","reason":"words"})");
+		REQUIRE(parsed.has_value());
+		CHECK(parsed->code == "some_code");
+		CHECK(parsed->reason == "words");
+		// from an older server, or not a text
+		CHECK(network::parse_server_message(R"({"type":")" + type + R"(","reason":"words"})")->code.empty());
+		CHECK(network::parse_server_message(R"({"type":")" + type + R"(","code":7,"reason":"words"})")->code.empty());
+	}
+	CHECK(network::IsPassingRefusal("room_full"));
+	CHECK(network::IsPassingRefusal("server_full"));
+	CHECK(network::IsPassingRefusal("too_many_attempts"));
+	CHECK_FALSE(network::IsPassingRefusal("bad_credentials"));
+	CHECK_FALSE(network::IsPassingRefusal("account_locked"));
+	CHECK_FALSE(network::IsPassingRefusal(""));
 }
 
 TEST_CASE("mp_protocol: the values of a vehicle are clamped to the ranges of the server")

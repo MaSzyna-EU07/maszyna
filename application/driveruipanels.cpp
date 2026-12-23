@@ -241,22 +241,22 @@ drivingaid_panel::render_contents() {
 
     ui_panel::render_contents();
 
-    auto const &mp = network::mp_client::instance();
+    auto &mp = network::mp_client::instance();
     if (mp.is_active()) {
         ImGui::Separator();
-        ImGui::Text("Multiplayer: %s", mp.status_text().c_str());
-        ImGui::Text("Ranga: %s | Dyzurnych w pokoju: %d",
-            mp.is_dispatcher() ? "Dyzurny ruchu" : "Maszynista",
+        ImGui::Text(STR_C("Multiplayer: %s"), mp.status_text().c_str());
+        ImGui::Text(STR_C("Role: %s | Dispatchers in the room: %d"),
+            mp.is_dispatcher() ? STR_C("Dispatcher") : STR_C("Driver"),
             mp.dispatcher_count());
         if (mp.is_passenger()) {
-            ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "Tryb pasazera (brak sterowania)");
+            ImGui::TextColored(ImVec4(0.4f, 0.85f, 1.0f, 1.0f), "%s", STR_C("Passenger mode (no controls)"));
         }
         if (mp.is_admin_stopped()) {
-            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "ZATRZYMANO PRZEZ ADMINISTRATORA! (Hamowanie nagle 5.0, nawrotnik N)");
+            ImGui::TextColored(ImVec4(1.0f, 0.25f, 0.25f, 1.0f), "%s", STR_C("STOPPED BY THE ADMINISTRATOR! (emergency brake, reverser in neutral)"));
         }
         auto const players = mp.remote_players_summary();
-        ImGui::Text("Gracze na scenerii (%zu):", players.size() + 1);
-        ImGui::BulletText("%s (Ty)", Global.multiplayer.login.c_str());
+        ImGui::Text(STR_C("Players in the scenery (%zu):"), players.size() + 1);
+        ImGui::BulletText(STR_C("%s (you)"), Global.multiplayer.login.c_str());
         for (auto const &p : players) {
             if (p.has_position) {
                 double const dist_m = glm::distance(Global.pCamera.Pos, p.position);
@@ -270,8 +270,18 @@ drivingaid_panel::render_contents() {
                     p.login.c_str(),
                     p.consist_label.empty() ? "-" : p.consist_label.c_str());
             }
+            ImGui::SameLine();
+            ImGui::PushID(p.login.c_str());
+            auto const muted = mp.is_player_muted(p.login);
+            if (ImGui::SmallButton(muted ? STR_C("Unmute") : STR_C("Mute"))) {
+                mp.mute_player(p.login, !muted);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", STR_C("The chat, the radio calls and messages and the Radio-Stop of a muted player are ignored in your game"));
+            }
+            ImGui::PopID();
             for (auto const &missing : p.missing_vehicles) {
-                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), "  Brak taboru lokalnie: %s", missing.c_str());
+                ImGui::TextColored(ImVec4(1.0f, 0.65f, 0.2f, 1.0f), STR_C("  Vehicle missing here: %s"), missing.c_str());
             }
         }
         for (auto const &refused : mp.refused_vehicles()) {

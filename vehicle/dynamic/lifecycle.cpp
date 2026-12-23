@@ -695,30 +695,37 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
     double fAxleDistHalf = fAxleDist * 0.5;
     // przesuwanie pojazdu tak, aby jego początek był we wskazanym miejcu
     fDist -= 0.5 * physics->Dim.L; // dodajemy pół długości pojazdu, bo ustawiamy jego środek (zliczanie na minus)
-    switch (iNumAxles) {
-        // Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
-    case 2: // ustawianie osi na torze
-        Axle0.Init(Track, this, iDirection ? 1 : -1);
-        Axle0.Move((iDirection ? fDist : -fDist) + fAxleDistHalf, false);
-        Axle1.Init(Track, this, iDirection ? 1 : -1);
-        Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
-        break;
-    case 4:
-        Axle0.Init(Track, this, iDirection ? 1 : -1);
-        Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
-        Axle1.Init(Track, this, iDirection ? 1 : -1);
-        Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
-        break;
+    if( is_remote_mp ) {
+        // another player's: it's put where its player says right after, without setting off events or throwing switches here
+        PlaceInside( *Track, fDist );
+        place_by_axles();
     }
-    // the axles ran over the switches on the way to their places, not the train
-    Axle0.TakeFacingEntry();
-    Axle1.TakeFacingEntry();
-    ReplaceAtpAntennas();
-    // potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
-    // teraz jeszcze trzeba przypisać pojazdy do nowego toru, bo przesuwanie początkowe osi nie
-    // zrobiło tego
-    Move( 0.0001 );
-    ABuCheckMyTrack(); // zmiana toru na ten, co oś Axle0 (oś z przodu)
+    else {
+        switch (iNumAxles) {
+            // Ra: pojazdy wstawiane są na tor początkowy, a potem przesuwane
+        case 2: // ustawianie osi na torze
+            Axle0.Init(Track, this, iDirection ? 1 : -1);
+            Axle0.Move((iDirection ? fDist : -fDist) + fAxleDistHalf, false);
+            Axle1.Init(Track, this, iDirection ? 1 : -1);
+            Axle1.Move((iDirection ? fDist : -fDist) - fAxleDistHalf, false); // false, żeby nie generować eventów
+            break;
+        case 4:
+            Axle0.Init(Track, this, iDirection ? 1 : -1);
+            Axle0.Move((iDirection ? fDist : -fDist) + (fAxleDistHalf + physics->ADist() * 0.5), false);
+            Axle1.Init(Track, this, iDirection ? 1 : -1);
+            Axle1.Move((iDirection ? fDist : -fDist) - (fAxleDistHalf + physics->ADist() * 0.5), false);
+            break;
+        }
+        // the axles ran over the switches on the way to their places, not the train
+        Axle0.TakeFacingEntry();
+        Axle1.TakeFacingEntry();
+        ReplaceAtpAntennas();
+        // potrzebne do wyliczenia aktualnej pozycji; nie może być zero, bo nie przeliczy pozycji
+        // teraz jeszcze trzeba przypisać pojazdy do nowego toru, bo przesuwanie początkowe osi nie
+        // zrobiło tego
+        Move( 0.0001 );
+        ABuCheckMyTrack(); // zmiana toru na ten, co oś Axle0 (oś z przodu)
+    }
     // Ra: ustawienie pozycji do obliczania sprzęgów
     physics->SetLoc({
         -vPosition.x,

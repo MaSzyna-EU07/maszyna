@@ -1275,15 +1275,16 @@ class Vehicle
 	{
 		return DettachStatus(NumberOf(ConnectNo));
 	}
-	bool Dettach(int ConnectNo);
+	// Enforce: parted whatever the coupler is stretched by, without a sound
+	bool Dettach(int ConnectNo, bool Enforce = false);
 	// the same by the ends, where they are known to be ends
 	bool Attach(VehicleEnd const ConnectNo, VehicleEnd const ConnectToNr, physics::Vehicle *ConnectTo, CouplingSet CouplingType, bool Enforce = false, bool Audible = true)
 	{
 		return Attach(NumberOf(ConnectNo), NumberOf(ConnectToNr), ConnectTo, CouplingType, Enforce, Audible);
 	}
-	bool Dettach(VehicleEnd const ConnectNo)
+	bool Dettach(VehicleEnd const ConnectNo, bool const Enforce = false)
 	{
-		return Dettach(NumberOf(ConnectNo));
+		return Dettach(NumberOf(ConnectNo), Enforce);
 	}
 	void damage_coupler(VehicleEnd const End);
 	// repairs the broken coupler of the end, and the one of the vehicle it was coupled with, so they can be coupled

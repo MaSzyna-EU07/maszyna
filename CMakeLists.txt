@@ -280,6 +280,7 @@ set(SOURCES
 "vehicle/dynamic/offtrack.cpp"
 "vehicle/dynamic/remote.cpp"
 "vehicle/dynamic/trackplace.cpp"
+"vehicle/dynamic/cutcouplings.cpp"
 "vehicle/dynamic/sounds.cpp"
 "vehicle/dynamic/update.cpp"
 "vehicle/dynamic/vehicletable.cpp"
@@ -551,6 +552,8 @@ set(SOURCES
 "network/manager.cpp"
 "network/backend/asio.cpp"
 "network/mp_client.cpp"
+"network/mp_tracks.cpp"
+"application/sessionlogin.cpp"
 
 "widgets/vehiclelist.cpp"
 "widgets/map.cpp"
