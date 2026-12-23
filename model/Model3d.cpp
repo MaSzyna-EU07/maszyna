@@ -480,13 +480,8 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 			FetchMaterial(m_materialname);
 			iFlags |= 0x10; // rysowane w cyklu nieprzezroczystych
 		}
-		else if (material.find("replacableskin") != material.npos)
+		else if (material.find("replacableskin") != std::string::npos || material == "-1")
 		{ // McZapkie-060702: zmienialne skory modelu
-			m_material = -1;
-			iFlags |= Opacity < 0.999 ? 1 : 0x10; // zmienna tekstura 1
-		}
-		else if (material == "-1")
-		{
 			m_material = -1;
 			iFlags |= Opacity < 0.999 ? 1 : 0x10; // zmienna tekstura 1
 		}
@@ -655,20 +650,17 @@ std::pair<int, int> TSubModel::Load(cParser &parser, bool dynamic)
 								idx -= 3; // wczytanie kolejnego w to miejsce
 								WriteLog("Bad model: degenerated triangle ignored in: \"" + pName + "\", vertices " + std::to_string(vertexidx - 2) + "-" + std::to_string(vertexidx), logtype::model);
 							}
-							if (idx > 0)
+							// jeśli pierwszy trójkąt będzie zdegenerowany, to zostanie usunięty i nie ma co sprawdzać
+							// length2 is better than length for comparing because it does not require sqrt function
+							if (idx > 0 && (glm::length2(vertex->position - (vertex - 1)->position) > sq(1000.0) || glm::length2((vertex - 1)->position - (vertex - 2)->position) > sq(1000.0) ||
+							                glm::length2((vertex - 2)->position - vertex->position) > sq(1000.0)))
 							{
-								// jeśli pierwszy trójkąt będzie zdegenerowany, to zostanie usunięty i nie ma co sprawdzać
-								// length2 is better than length for comparing because it does not require sqrt function
-								if (glm::length2(vertex->position - (vertex - 1)->position) > sq(1000.0) || glm::length2((vertex - 1)->position - (vertex - 2)->position) > sq(1000.0) ||
-								    glm::length2((vertex - 2)->position - vertex->position) > sq(1000.0))
-								{
-									// jeżeli są dalej niż 2km od siebie //Ra 15-01:
-									// obiekt wstawiany nie powinien być większy niż 300m (trójkąty terenu w E3D mogą mieć 1.5km)
-									--facecount; // o jeden trójkąt mniej
-									m_geometry.vertex_count -= 3; // czyli o 3 wierzchołki
-									idx -= 3; // wczytanie kolejnego w to miejsce
-									WriteLog("Bad model: too large triangle ignored in: \"" + pName + "\"", logtype::model);
-								}
+								// jeżeli są dalej niż 2km od siebie //Ra 15-01:
+								// obiekt wstawiany nie powinien być większy niż 300m (trójkąty terenu w E3D mogą mieć 1.5km)
+								--facecount; // o jeden trójkąt mniej
+								m_geometry.vertex_count -= 3; // czyli o 3 wierzchołki
+								idx -= 3; // wczytanie kolejnego w to miejsce
+								WriteLog("Bad model: too large triangle ignored in: \"" + pName + "\"", logtype::model);
 							}
 						}
 					}
@@ -807,36 +799,33 @@ void TSubModel::InitialRotate(bool doit)
 			// potomnych nie obracamy już, tylko ewentualnie optymalizujemy
 			Child->InitialRotate(false);
 		}
-		else if (Global.iConvertModels & 2)
-		{
-			// optymalizacja jest opcjonalna
-			if ((iFlags & 0xC000) == 0x8000 // o ile nie ma animacji
-			    && false == is_emitter()) // don't optimize smoke emitter attachment points
-			{ // jak nie ma potomnych, można wymnożyć przez transform i wyjedynkować go
-				float4x4 *mat = GetMatrix(); // transform submodelu
-				if (false == Vertices.empty())
+		else if ((Global.iConvertModels & 2) // optymalizacja jest opcjonalna
+		         && (iFlags & 0xC000) == 0x8000 // o ile nie ma animacji
+		         && false == is_emitter()) // don't optimize smoke emitter attachment points
+		{ // jak nie ma potomnych, można wymnożyć przez transform i wyjedynkować go
+			float4x4 *mat = GetMatrix(); // transform submodelu
+			if (false == Vertices.empty())
+			{
+				for (auto &vertex : Vertices)
 				{
+					vertex.position = *mat * vertex.position;
+				}
+				// zerujemy przesunięcie przed obracaniem normalnych
+				(*mat)(3)[2] = 0.0;
+				(*mat)(3)[1] = (*mat)(3)[2];
+				(*mat)(3)[0] = (*mat)(3)[1];
+				if (eType != TP_STARS)
+				{
+					// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
 					for (auto &vertex : Vertices)
 					{
-						vertex.position = *mat * vertex.position;
-					}
-					// zerujemy przesunięcie przed obracaniem normalnych
-					(*mat)(3)[2] = 0.0;
-					(*mat)(3)[1] = (*mat)(3)[2];
-					(*mat)(3)[0] = (*mat)(3)[1];
-					if (eType != TP_STARS)
-					{
-						// gwiazdki mają kolory zamiast normalnych, to ich wtedy nie ruszamy
-						for (auto &vertex : Vertices)
-						{
-							vertex.normal = *mat * vertex.normal;
-							vertex.tangent.xyz = *mat * vertex.tangent.xyz;
-						}
+						vertex.normal = *mat * vertex.normal;
+						vertex.tangent.xyz = *mat * vertex.tangent.xyz;
 					}
 				}
-				mat->Identity(); // jedynkowanie transformu po przeliczeniu wierzchołków
-				iFlags &= ~0x8000; // transform jedynkowy
 			}
+			mat->Identity(); // jedynkowanie transformu po przeliczeniu wierzchołków
+			iFlags &= ~0x8000; // transform jedynkowy
 		}
 	}
 	else // jak jest jednostkowy i nie ma animacji
@@ -1053,9 +1042,8 @@ uint32_t TSubModel::FlagsCheck()
 	uint32_t i = 0;
 	if (Child)
 	{ // Child jest renderowany po danym submodelu
-		if (Child->m_material) // o ile ma teksturę
-			if (Child->m_material != m_material) // i jest ona inna niż rodzica
-				Child->iFlags |= 0x80; // to trzeba sprawdzać, jak z teksturami jest
+		if (Child->m_material && Child->m_material != m_material) // o ile ma teksturę i jest ona inna niż rodzica
+			Child->iFlags |= 0x80; // to trzeba sprawdzać, jak z teksturami jest
 		i = Child->FlagsCheck();
 		iFlags |= 0x00FF0000 & (i << 16 | i | i >> 8); // potomny, rodzeństwo i dzieci
 		if (eType == TP_TEXT)
@@ -1072,9 +1060,9 @@ uint32_t TSubModel::FlagsCheck()
 	if (Next)
 	{ // Next jest renderowany po danym submodelu (kolejność odwrócona
 	  // po wczytaniu T3D)
-		if (m_material) // o ile dany ma teksturę
-			if (m_material != Next->m_material || i & 0x00800000) // a ma inną albo dzieci zmieniają
-				iFlags |= 0x80; // to dany submodel musi sobie ją ustawiać
+		if (m_material // o ile dany ma teksturę
+		    && (m_material != Next->m_material || i & 0x00800000)) // a ma inną albo dzieci zmieniają
+			iFlags |= 0x80; // to dany submodel musi sobie ją ustawiać
 		i = Next->FlagsCheck();
 		iFlags |= 0xFF000000 & (i << 24 | i << 8 | i); // następny, kolejne i ich dzieci
 		                                                     // tekstury nie ustawiamy tylko wtedy, gdy jest taka sama jak Next i jego
@@ -1153,9 +1141,8 @@ TSubModel *TSubModel::GetFromName(std::string const &search, bool i)
 	std::string pName_lc = pName;
 	if (i)
 		std::ranges::transform(pName_lc, pName_lc.begin(), ::tolower);
-	if (pName.size() && search.size())
-		if (pName_lc == search_lc)
-			return this;
+	if (pName.size() && search.size() && pName_lc == search_lc)
+		return this;
 	if (Next)
 	{
 		result = Next->GetFromName(search);
@@ -1251,14 +1238,11 @@ void TSubModel::RaAnimation(glm::mat4 &m, TAnimType a)
 		TSubModel *sm = ChildGet();
 		do
 		{ // pętla po submodelach potomnych i obracanie ich o kąt zależy od czasu
-			if (sm->pName.size())
+			// musi mieć niepustą nazwę
+			if (sm->pName.size() && sm->pName[0] >= '0' && sm->pName[0] <= '5')
 			{
-				// musi mieć niepustą nazwę
-				if (sm->pName[0] >= '0' && sm->pName[0] <= '5')
-				{
-					// zegarek ma 6 cyfr maksymalnie
-					sm->SetRotate(float3(0, 1, 0), -Global.fClockAngleDeg[sm->pName[0] - '0']);
-				}
+				// zegarek ma 6 cyfr maksymalnie
+				sm->SetRotate(float3(0, 1, 0), -Global.fClockAngleDeg[sm->pName[0] - '0']);
 			}
 			sm = sm->NextGet();
 		} while (sm);
@@ -3052,19 +3036,16 @@ void TModel3d::LoadFromTextFile(std::string const &FileName, bool dynamic)
 	}
 	// Ra: od wersji 334 przechylany jest cały model, a nie tylko pierwszy submodel
 	// ale bujanie kabiny nadal używa bananów :( od 393 przywrócone, ale z dodatkowym warunkiem
-	if (Global.iConvertModels & 4)
+	if ((Global.iConvertModels & 4) && dynamic && Root)
 	{ // automatyczne banany czasem psuły przechylanie kabin...
-		if (dynamic && Root)
-		{
-			if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
-			{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
-				auto *const banana{new TSubModel()}; // utworzenie pustego
-				banana->ChildAdd(Root);
-				Root = banana;
-				++iSubModelsCount;
-			}
-			Root->WillBeAnimated(); // bo z tym jest dużo problemów
+		if (Root->NextGet()) // jeśli ma jakiekolwiek kolejne
+		{ // dynamic musi mieć "banana", bo tylko pierwszy obiekt jest animowany, a następne nie
+			auto *const banana{new TSubModel()}; // utworzenie pustego
+			banana->ChildAdd(Root);
+			Root = banana;
+			++iSubModelsCount;
 		}
+		Root->WillBeAnimated(); // bo z tym jest dużo problemów
 	}
 }
 

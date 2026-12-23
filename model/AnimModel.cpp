@@ -55,14 +55,11 @@ void TAnimContainer::SetRotateAnim(glm::vec3 vNewRotateAngles, double fNewRotate
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone)
+    if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania
-        if (iAnim >= 0)
-        { // jeśli nie jest jeszcze na liście animacyjnej
-			TAnimModel::acAnimList.push_back(shared_from_this());
-			iAnim |= 0x80000000; // dodany do listy
-        }
+        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
+        TAnimModel::acAnimList.push_back(shared_from_this());
+        iAnim |= 0x80000000; // dodany do listy
     }
 }
 
@@ -75,14 +72,11 @@ void TAnimContainer::SetTranslateAnim(glm::dvec3 vNewTranslate, double fNewSpeed
      wewnętrzny
      można by też ustawić czas początku animacji zamiast pobierać czas ramki i liczyć różnicę
     */
-    if (evDone)
+    if (evDone && iAnim >= 0)
     { // dołączyć model do listy aniomowania, żeby animacje były przeliczane również bez
-        // wyświetlania
-        if (iAnim >= 0)
-        { // jeśli nie jest jeszcze na liście animacyjnej
-			TAnimModel::acAnimList.push_back(shared_from_this());
-            iAnim |= 0x80000000; // dodany do listy
-        }
+        // wyświetlania, jeśli nie jest jeszcze na liście animacyjnej
+        TAnimModel::acAnimList.push_back(shared_from_this());
+        iAnim |= 0x80000000; // dodany do listy
     }
 }
 
