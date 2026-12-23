@@ -8,7 +8,7 @@ gl::vao::vao()
 	if (!use_vao)
 		return;
 
-	glGenVertexArrays(1, *this);
+	glGenVertexArrays(1, HandleAddress());
 }
 
 gl::vao::~vao()
@@ -17,7 +17,7 @@ gl::vao::~vao()
 		return;
 
 	unbind();
-	glDeleteVertexArrays(1, *this);
+	glDeleteVertexArrays(1, HandleAddress());
 }
 
 void gl::vao::setup_attrib(gl::buffer &buffer, int attrib, int size, int type, int stride, int offset, bool normalized)
@@ -57,7 +57,7 @@ void gl::vao::bind()
 	active = this;
 
 	if (use_vao) {
-		glBindVertexArray(*this);
+		glBindVertexArray(Handle());
 	}
 	else {
 		for (attrib_params const &param : params) {

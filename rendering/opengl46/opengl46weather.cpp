@@ -146,8 +146,8 @@ void opengl46_weather::make_noise()
 	auto const make = [&](int const Kind, GLuint const Volume, int const Size) {
 		glBindImageTexture(0, Volume, 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_RGBA8);
 		glBindImageTexture(1, m_coverage_noise, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
-		glProgramUniform1i(*m_noise_program, 0, Kind);
-		glProgramUniform1i(*m_noise_program, 1, Size);
+		glProgramUniform1i(m_noise_program->Handle(), 0, Kind);
+		glProgramUniform1i(m_noise_program->Handle(), 1, Size);
 		m_noise_program->dispatch(groups(Size), groups(Size), Kind == 2 ? 1 : static_cast<GLuint>(Size));
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 	};
@@ -211,14 +211,14 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 	if (m_state.horizon_on_gpu())
 	{
 		glBindTextureUnit(gl::SKY_VIEW_TEX, Sky.skyview_table());
-		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, gl::WEATHER_SCRATCH_SSBO_BINDING, *m_weather_ubo);
-		glProgramUniform1i(*m_horizon_program, 0, static_cast<GLint>(offsetof(gl::weather_ubs, fog_horizon) / sizeof(glm::vec4)));
-		glProgramUniform4f(*m_horizon_program, 1, Sky.atmosphere_weight(), Sky.sky_scale(), Sky.greyness(), 64.f);
+		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, gl::WEATHER_SCRATCH_SSBO_BINDING, m_weather_ubo->Handle());
+		glProgramUniform1i(m_horizon_program->Handle(), 0, static_cast<GLint>(offsetof(gl::weather_ubs, fog_horizon) / sizeof(glm::vec4)));
+		glProgramUniform4f(m_horizon_program->Handle(), 1, Sky.atmosphere_weight(), Sky.sky_scale(), Sky.greyness(), 64.f);
 		auto const &balance{Sky.white_balance()};
-		glProgramUniform3f(*m_horizon_program, 2, balance.r, balance.g, balance.b);
-		glProgramUniform3f(*m_horizon_program, 3, Fogcolor.r, Fogcolor.g, Fogcolor.b);
+		glProgramUniform3f(m_horizon_program->Handle(), 2, balance.r, balance.g, balance.b);
+		glProgramUniform3f(m_horizon_program->Handle(), 3, Fogcolor.r, Fogcolor.g, Fogcolor.b);
 		auto const overcastfog{Sky.overcast_fog()};
-		glProgramUniform4f(*m_horizon_program, 4, overcastfog.r, overcastfog.g, overcastfog.b, overcastfog.a);
+		glProgramUniform4f(m_horizon_program->Handle(), 4, overcastfog.r, overcastfog.g, overcastfog.b, overcastfog.a);
 		m_horizon_program->dispatch(1);
 		glMemoryBarrier(GL_UNIFORM_BARRIER_BIT);
 		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, gl::WEATHER_SCRATCH_SSBO_BINDING, 0);
@@ -229,9 +229,9 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 		m_shadow_timer.begin();
 		bind_noise();
 		glBindImageTexture(0, m_shadow_map, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
-		glProgramUniform1i(*m_shadow_program, 1, m_shadow_size);
-		glProgramUniform3f(*m_shadow_program, 2, m_state.block().cloud_shadow_params.x, m_state.block().cloud_shadow_params.y, Global.gfx_clouds_shadows_range);
-		glProgramUniform1i(*m_shadow_program, 3, 8);
+		glProgramUniform1i(m_shadow_program->Handle(), 1, m_shadow_size);
+		glProgramUniform3f(m_shadow_program->Handle(), 2, m_state.block().cloud_shadow_params.x, m_state.block().cloud_shadow_params.y, Global.gfx_clouds_shadows_range);
+		glProgramUniform1i(m_shadow_program->Handle(), 3, 8);
 		m_shadow_program->dispatch(groups(m_shadow_size), groups(m_shadow_size), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R16F);
@@ -262,12 +262,12 @@ void opengl46_weather::update(opengl46_sky const &Sky, glm::vec3 const &Keylight
 		glBindImageTexture(0, m_panorama, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 		// the depth isn't written in this mode, but something has to be bound
 		glBindImageTexture(1, m_panorama, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-		glProgramUniform1i(*m_march_program, 0, 1);
-		glProgramUniform2i(*m_march_program, 1, m_panorama_size.x, m_panorama_size.y);
-		glProgramUniform1i(*m_march_program, 4, m_state.frame());
+		glProgramUniform1i(m_march_program->Handle(), 0, 1);
+		glProgramUniform2i(m_march_program->Handle(), 1, m_panorama_size.x, m_panorama_size.y);
+		glProgramUniform1i(m_march_program->Handle(), 4, m_state.frame());
 		// the panorama is seen blurred: fewer samples
-		glProgramUniform4f(*m_march_program, 5, static_cast<float>(std::max(level.steps / 2, 24)), static_cast<float>(std::max(level.light_steps - 1, 2)), Global.gfx_clouds_distance, 0.f);
-		glProgramUniform2i(*m_march_program, 6, first, rows);
+		glProgramUniform4f(m_march_program->Handle(), 5, static_cast<float>(std::max(level.steps / 2, 24)), static_cast<float>(std::max(level.light_steps - 1, 2)), Global.gfx_clouds_distance, 0.f);
+		glProgramUniform2i(m_march_program->Handle(), 6, first, rows);
 		m_march_program->dispatch(groups(m_panorama_size.x), groups(rows), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
@@ -325,19 +325,19 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		bind_noise();
 		glBindImageTexture(0, m_clouds_color, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 		glBindImageTexture(1, m_clouds_depth, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-		glProgramUniform1i(*m_march_program, 0, 0);
-		glProgramUniform2i(*m_march_program, 1, m_view_size.x, m_view_size.y);
-		glProgramUniformMatrix4fv(*m_march_program, 2, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-		glProgramUniformMatrix4fv(*m_march_program, 3, 1, GL_FALSE, glm::value_ptr(viewtoworld));
-		glProgramUniform1i(*m_march_program, 4, m_state.frame());
-		glProgramUniform4f(*m_march_program, 5, static_cast<float>(level.steps), static_cast<float>(level.light_steps), Global.gfx_clouds_distance, level.detail ? 1.f : 0.f);
-		glProgramUniform2i(*m_march_program, 6, 0, m_view_size.y);
+		glProgramUniform1i(m_march_program->Handle(), 0, 0);
+		glProgramUniform2i(m_march_program->Handle(), 1, m_view_size.x, m_view_size.y);
+		glProgramUniformMatrix4fv(m_march_program->Handle(), 2, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+		glProgramUniformMatrix4fv(m_march_program->Handle(), 3, 1, GL_FALSE, glm::value_ptr(viewtoworld));
+		glProgramUniform1i(m_march_program->Handle(), 4, m_state.frame());
+		glProgramUniform4f(m_march_program->Handle(), 5, static_cast<float>(level.steps), static_cast<float>(level.light_steps), Global.gfx_clouds_distance, level.detail ? 1.f : 0.f);
+		glProgramUniform2i(m_march_program->Handle(), 6, 0, m_view_size.y);
 		// a part of the pixels a frame (gfx.clouds.interleave)
 		auto const cloudscontinue{gfx::weather_state::continuity(previousclouds, place)};
 		auto const marched{m_state.clouds_marched(cloudscontinue, viewtoworld)};
 		auto const stride{marched.stride};
-		glProgramUniform1i(*m_march_program, 7, stride);
-		glProgramUniform2i(*m_march_program, 8, marched.phase.x, marched.phase.y);
+		glProgramUniform1i(m_march_program->Handle(), 7, stride);
+		glProgramUniform2i(m_march_program->Handle(), 8, marched.phase.x, marched.phase.y);
 		m_march_program->dispatch(groups((m_view_size.x + stride - 1) / stride), groups((m_view_size.y + stride - 1) / stride), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
@@ -347,15 +347,15 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		glBindTextureUnit(gl::CLOUD_HISTORY_TEX, m_clouds_history[m_clouds_current]);
 		glBindImageTexture(0, m_clouds_history[next], 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 		glBindImageTexture(1, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-		glProgramUniform2i(*m_temporal_program, 1, m_view_size.x, m_view_size.y);
-		glProgramUniformMatrix4fv(*m_temporal_program, 2, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-		glProgramUniformMatrix4fv(*m_temporal_program, 3, 1, GL_FALSE, glm::value_ptr(viewtoworld));
-		glProgramUniformMatrix4fv(*m_temporal_program, 4, 1, GL_FALSE, glm::value_ptr(previousclouds.projection_view));
+		glProgramUniform2i(m_temporal_program->Handle(), 1, m_view_size.x, m_view_size.y);
+		glProgramUniformMatrix4fv(m_temporal_program->Handle(), 2, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+		glProgramUniformMatrix4fv(m_temporal_program->Handle(), 3, 1, GL_FALSE, glm::value_ptr(viewtoworld));
+		glProgramUniformMatrix4fv(m_temporal_program->Handle(), 4, 1, GL_FALSE, glm::value_ptr(previousclouds.projection_view));
 		auto const previous{glm::vec3{previousclouds.camera - place}};
-		glProgramUniform3f(*m_temporal_program, 5, previous.x, previous.y, previous.z);
-		glProgramUniform1f(*m_temporal_program, 6, marched.blend);
-		glProgramUniform1i(*m_temporal_program, 7, stride);
-		glProgramUniform2i(*m_temporal_program, 8, marched.phase.x, marched.phase.y);
+		glProgramUniform3f(m_temporal_program->Handle(), 5, previous.x, previous.y, previous.z);
+		glProgramUniform1f(m_temporal_program->Handle(), 6, marched.blend);
+		glProgramUniform1i(m_temporal_program->Handle(), 7, stride);
+		glProgramUniform2i(m_temporal_program->Handle(), 8, marched.phase.x, marched.phase.y);
 		m_temporal_program->dispatch(groups(m_view_size.x), groups(m_view_size.y), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
@@ -379,28 +379,28 @@ void opengl46_weather::render_view(glm::mat4 const &Projection, glm::mat4 const 
 		auto const next{1 - m_fog_current};
 		glBindImageTexture(0, m_fog_scattering[next], 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_RGBA16F);
 		glBindTextureUnit(gl::CLOUD_HISTORY_TEX, m_fog_scattering[m_fog_current]);
-		glProgramUniform3i(*m_inject_program, 0, m_fog_grid.x, m_fog_grid.y, m_fog_grid.z);
-		glProgramUniformMatrix4fv(*m_inject_program, 1, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-		glProgramUniformMatrix4fv(*m_inject_program, 2, 1, GL_FALSE, glm::value_ptr(viewtoworld));
-		glProgramUniform4fv(*m_inject_program, 3, 1, glm::value_ptr(slicing));
-		glProgramUniformMatrix4fv(*m_inject_program, 4, 1, GL_FALSE, glm::value_ptr(previousfog.projection_view));
+		glProgramUniform3i(m_inject_program->Handle(), 0, m_fog_grid.x, m_fog_grid.y, m_fog_grid.z);
+		glProgramUniformMatrix4fv(m_inject_program->Handle(), 1, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+		glProgramUniformMatrix4fv(m_inject_program->Handle(), 2, 1, GL_FALSE, glm::value_ptr(viewtoworld));
+		glProgramUniform4fv(m_inject_program->Handle(), 3, 1, glm::value_ptr(slicing));
+		glProgramUniformMatrix4fv(m_inject_program->Handle(), 4, 1, GL_FALSE, glm::value_ptr(previousfog.projection_view));
 		auto const previous{glm::vec3{previousfog.camera - place}};
-		glProgramUniform3f(*m_inject_program, 5, previous.x, previous.y, previous.z);
+		glProgramUniform3f(m_inject_program->Handle(), 5, previous.x, previous.y, previous.z);
 		auto const sunshadows{Global.gfx_fog_shadows && Global.gfx_shadowmap_enabled};
 		auto const share{temporal ? std::clamp(Global.gfx_fog_temporal_share, 0.02f, 1.f) : 1.f};
-		glProgramUniform4f(*m_inject_program, 6, share, Global.gfx_fog_lights, sunshadows ? 1.f : 0.f, Global.gfx_fog_shadows ? 1.f : 0.f);
-		glProgramUniform1i(*m_inject_program, 7, Cablamps);
-		glProgramUniform2f(*m_inject_program, 8, previousfog.slicing.x, previousfog.slicing.z);
-		glProgramUniform2f(*m_inject_program, 9, jitter.x, jitter.y);
+		glProgramUniform4f(m_inject_program->Handle(), 6, share, Global.gfx_fog_lights, sunshadows ? 1.f : 0.f, Global.gfx_fog_shadows ? 1.f : 0.f);
+		glProgramUniform1i(m_inject_program->Handle(), 7, Cablamps);
+		glProgramUniform2f(m_inject_program->Handle(), 8, previousfog.slicing.x, previousfog.slicing.z);
+		glProgramUniform2f(m_inject_program->Handle(), 9, jitter.x, jitter.y);
 		m_inject_program->dispatch(groups(m_fog_grid.x), groups(m_fog_grid.y), static_cast<GLuint>(m_fog_grid.z));
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
 		glBindTextureUnit(gl::CLOUD_HISTORY_TEX, m_fog_scattering[next]);
 		glBindImageTexture(0, m_fog_integrated, 0, GL_TRUE, 0, GL_WRITE_ONLY, GL_RGBA16F);
-		glProgramUniform3i(*m_integrate_program, 0, m_fog_grid.x, m_fog_grid.y, m_fog_grid.z);
-		glProgramUniformMatrix4fv(*m_integrate_program, 1, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-		glProgramUniformMatrix4fv(*m_integrate_program, 2, 1, GL_FALSE, glm::value_ptr(viewtoworld));
-		glProgramUniform4fv(*m_integrate_program, 3, 1, glm::value_ptr(slicing));
+		glProgramUniform3i(m_integrate_program->Handle(), 0, m_fog_grid.x, m_fog_grid.y, m_fog_grid.z);
+		glProgramUniformMatrix4fv(m_integrate_program->Handle(), 1, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+		glProgramUniformMatrix4fv(m_integrate_program->Handle(), 2, 1, GL_FALSE, glm::value_ptr(viewtoworld));
+		glProgramUniform4fv(m_integrate_program->Handle(), 3, 1, glm::value_ptr(slicing));
 		m_integrate_program->dispatch(groups(m_fog_grid.x), groups(m_fog_grid.y), 1);
 		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
@@ -431,9 +431,9 @@ void opengl46_weather::draw_stars(glm::mat4 const &View, float const Sunangle, d
 	if (false == m_state.stars(Sunangle, Siderealtime, Latitude, View, toworld, toview, params))
 		return;
 	m_stars_program->bind();
-	glProgramUniformMatrix4fv(*m_stars_program, 0, 1, GL_FALSE, glm::value_ptr(toworld));
-	glProgramUniformMatrix4fv(*m_stars_program, 1, 1, GL_FALSE, glm::value_ptr(toview));
-	glProgramUniform4fv(*m_stars_program, 2, 1, glm::value_ptr(params));
+	glProgramUniformMatrix4fv(m_stars_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(toworld));
+	glProgramUniformMatrix4fv(m_stars_program->Handle(), 1, 1, GL_FALSE, glm::value_ptr(toview));
+	glProgramUniform4fv(m_stars_program->Handle(), 2, 1, glm::value_ptr(params));
 	glEnable(GL_PROGRAM_POINT_SIZE);
 	glBlendFunc(GL_ONE, GL_ONE);
 	m_stars_vao->bind();
@@ -463,9 +463,9 @@ void opengl46_weather::draw_sky(glm::mat4 const &Projection, glm::mat4 const &Vi
 	auto const inverseprojection{glm::inverse(Projection)};
 	auto const viewtoworld{glm::transpose(glm::mat4{glm::mat3{View}})};
 	m_sky_program->bind();
-	glProgramUniformMatrix4fv(*m_sky_program, 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
-	glProgramUniformMatrix4fv(*m_sky_program, 1, 1, GL_FALSE, glm::value_ptr(viewtoworld));
-	glProgramUniform1i(*m_sky_program, 2, mode);
+	glProgramUniformMatrix4fv(m_sky_program->Handle(), 0, 1, GL_FALSE, glm::value_ptr(inverseprojection));
+	glProgramUniformMatrix4fv(m_sky_program->Handle(), 1, 1, GL_FALSE, glm::value_ptr(viewtoworld));
+	glProgramUniform1i(m_sky_program->Handle(), 2, mode);
 
 	GLboolean depthmask;
 	glGetBooleanv(GL_DEPTH_WRITEMASK, &depthmask);

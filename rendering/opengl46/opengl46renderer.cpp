@@ -2227,7 +2227,7 @@ if (!Global.gfx_skippipeline)
 				    glm::mat3{m_colorpass.pass_camera.modelview()},
 				    Shadow_Light_Rotation(),
 				    Shadow_Fixed_Splits().back()};
-				m_shadowfit.measure(resolved ? vp.main_texd->id : 0, *vp.msaa_fb, vp.width, vp.height, view, m_framestamp);
+				m_shadowfit.measure(resolved ? vp.main_texd->id : 0, vp.msaa_fb->Handle(), vp.width, vp.height, view, m_framestamp);
 			}
 
 			gpupart("exposure, bloom");
@@ -3195,7 +3195,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 		body[0] = glm::vec4{zenith, flattening(Environment->m_sun.getAngle(), sunradius), 1.f / quadmargin};
 		body[1] = glm::vec4{0.f};
 		body[2] = glm::vec4{limbdarkening, 0.f};
-		glProgramUniform4fv(*m_celestial_shader, 0, static_cast<GLsizei>(body.size()), glm::value_ptr(body[0]));
+		glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(body.size()), glm::value_ptr(body[0]));
 		model_ubs.param[0] = glm::vec4{radiance, 1.f};
 		model_ubs.param[1] = glm::vec4(glm::vec3(modelview * glm::vec4(sunvector, 1.0f)), std::tan(sunradius) * quadmargin);
 		model_ubs.param[2] = glm::vec4(0.f, 0.f, 0.f, 1.f);
@@ -3254,7 +3254,7 @@ bool opengl46_renderer::Render(world_environment const *Environment)
 			body[0] = glm::vec4{zenith, flattening(moonelevation, moonradius), 1.f / quadmargin};
 			body[1] = glm::vec4{glm::normalize(glm::mat3{modelview} * Environment->m_sun.getDirection()), earthshine * earthphase};
 			body[2] = glm::vec4{0.f};
-			glProgramUniform4fv(*m_celestial_shader, 0, static_cast<GLsizei>(body.size()), glm::value_ptr(body[0]));
+			glProgramUniform4fv(m_celestial_shader->Handle(), 0, static_cast<GLsizei>(body.size()), glm::value_ptr(body[0]));
 			model_ubs.param[0] = glm::vec4(mooncolor * transmittance * (visibility * Global.gfx_moon_disc), night * overcastfactor);
 			model_ubs.param[1] = glm::vec4(moonview, std::tan(moonradius) * quadmargin);
 			model_ubs.param[2] = glm::vec4(discposition, discradius, 2.f);
@@ -4005,7 +4005,7 @@ void opengl46_renderer::Render_Instances_Indirect()
 		&& ( viewport != nullptr )
 		&& ( viewport->msaa_fb != nullptr ) };
 	if( useocclusion ) {
-		m_hiz.build( *viewport->msaa_fb, viewport->width, viewport->height );
+		m_hiz.build( viewport->msaa_fb->Handle(), viewport->width, viewport->height );
 		occlusion.pyramid = m_hiz.texture();
 		occlusion.size = m_hiz.size();
 		occlusion.levels = m_hiz.levels();
@@ -4049,7 +4049,7 @@ void opengl46_renderer::Render_Instances_Indirect()
 				colourcounts += Render_Instances_Indirect_Colour( command_set::first );
 				part( m_cullparts.colour );
 			}
-			m_hiz.build( *viewport->msaa_fb, viewport->width, viewport->height, true );
+			m_hiz.build( viewport->msaa_fb->Handle(), viewport->width, viewport->height, true );
 			occlusion.pyramid = m_hiz.texture();
 			part( m_cullparts.pyramid );
 		}
@@ -4952,7 +4952,7 @@ void opengl46_renderer::Setup_Contact_Shadows( viewport_config &Viewport )
 	auto const scissor { ::glIsEnabled( GL_SCISSOR_TEST ) == GL_TRUE };
 	if( scissor ) { ::glDisable( GL_SCISSOR_TEST ); }
 	::glBlitNamedFramebuffer(
-		*Viewport.msaa_fb, *Viewport.clusters_depth_fb,
+		Viewport.msaa_fb->Handle(), Viewport.clusters_depth_fb->Handle(),
 		0, 0, Viewport.width, Viewport.height, 0, 0, Viewport.width, Viewport.height,
 		GL_DEPTH_BUFFER_BIT, GL_NEAREST );
 	if( scissor ) { ::glEnable( GL_SCISSOR_TEST ); }
@@ -4991,7 +4991,7 @@ void opengl46_renderer::Setup_Ao_Lighting( viewport_config &Viewport )
 		auto const scissor { ::glIsEnabled( GL_SCISSOR_TEST ) == GL_TRUE };
 		if( scissor ) { ::glDisable( GL_SCISSOR_TEST ); }
 		::glBlitNamedFramebuffer(
-			*Viewport.msaa_fb, *Viewport.clusters_depth_fb,
+			Viewport.msaa_fb->Handle(), Viewport.clusters_depth_fb->Handle(),
 			0, 0, Viewport.width, Viewport.height, 0, 0, Viewport.width, Viewport.height,
 			GL_DEPTH_BUFFER_BIT, GL_NEAREST );
 		if( scissor ) { ::glEnable( GL_SCISSOR_TEST ); }
@@ -5917,7 +5917,7 @@ bool opengl46_renderer::Setup_Particles_Depth(viewport_config &Viewport)
 	auto const scissor{::glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE};
 	if (scissor)
 		::glDisable(GL_SCISSOR_TEST);
-	::glBlitNamedFramebuffer(*Viewport.msaa_fb, *Viewport.clusters_depth_fb, 0, 0, Viewport.width, Viewport.height, 0, 0, Viewport.width, Viewport.height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+	::glBlitNamedFramebuffer(Viewport.msaa_fb->Handle(), Viewport.clusters_depth_fb->Handle(), 0, 0, Viewport.width, Viewport.height, 0, 0, Viewport.width, Viewport.height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 	if (scissor)
 		::glEnable(GL_SCISSOR_TEST);
 	::glBindTextureUnit(gl::SCENE_DEPTH_TEX, Viewport.clusters_depth_tex->id);
@@ -7651,7 +7651,7 @@ void opengl46_renderer::Setup_Screen_Reflections(viewport_config &vp, bool const
 		auto const scissor{::glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE};
 		if (scissor)
 			::glDisable(GL_SCISSOR_TEST);
-		::glBlitNamedFramebuffer(*vp.msaa_fb, *vp.clusters_depth_fb, 0, 0, vp.width, vp.height, 0, 0, vp.width, vp.height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+		::glBlitNamedFramebuffer(vp.msaa_fb->Handle(), vp.clusters_depth_fb->Handle(), 0, 0, vp.width, vp.height, 0, 0, vp.width, vp.height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
 		if (scissor)
 			::glEnable(GL_SCISSOR_TEST);
 		::glBindTextureUnit(gl::SCENE_DEPTH_TEX, vp.clusters_depth_tex->id);

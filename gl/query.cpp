@@ -24,13 +24,13 @@ void addPart(std::vector<gl::gpu_timeline::part> &Parts, char const *Name, GLuin
 gl::query::query(targets target)
     : target(target)
 {
-	glGenQueries(1, *this);
+	glGenQueries(1, HandleAddress());
 }
 
 gl::query::~query()
 {
 	end();
-	glDeleteQueries(1, *this);
+	glDeleteQueries(1, HandleAddress());
 }
 
 void gl::query::begin()
@@ -39,7 +39,7 @@ void gl::query::begin()
 	if (active)
 		active->end();
 
-	glBeginQuery(glenum_target(target), *this);
+	glBeginQuery(glenum_target(target), Handle());
 	active = this;
 }
 
@@ -57,10 +57,10 @@ std::optional<int64_t> gl::query::result()
 {
     end(); // intercept potential error if the result check is called for still active object
     GLuint ready;
-	glGetQueryObjectuiv(*this, GL_QUERY_RESULT_AVAILABLE, &ready);
+	glGetQueryObjectuiv(Handle(), GL_QUERY_RESULT_AVAILABLE, &ready);
 	int64_t value = 0;
 	if (ready) {
-		glGetQueryObjecti64v(*this, GL_QUERY_RESULT, &value);
+		glGetQueryObjecti64v(Handle(), GL_QUERY_RESULT, &value);
 
 		return std::optional<int64_t>(value);
 	}

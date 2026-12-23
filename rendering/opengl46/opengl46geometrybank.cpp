@@ -354,9 +354,9 @@ opengl46_vaogeometrybank::upload_chunk( chunk_record &Record, geometry_chunk con
     if( m_page != nullptr ) {
         // straight to the shared buffers, without binding them: the element buffer is a part of whichever vao is bound
         if( Record.index_count > 0 ) {
-            ::glNamedBufferSubData( m_page->indices, static_cast<GLintptr>( Record.index_offset * sizeof( gfx::basic_index ) ), static_cast<GLsizeiptr>( Record.index_count * sizeof( gfx::basic_index ) ), Chunk.indices.data() );
+            ::glNamedBufferSubData( m_page->indices.Handle(), static_cast<GLintptr>( Record.index_offset * sizeof( gfx::basic_index ) ), static_cast<GLsizeiptr>( Record.index_count * sizeof( gfx::basic_index ) ), Chunk.indices.data() );
         }
-        ::glNamedBufferSubData( m_page->vertices, static_cast<GLintptr>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), static_cast<GLsizeiptr>( Record.vertex_count * sizeof( gfx::basic_vertex ) ), Chunk.vertices.data() );
+        ::glNamedBufferSubData( m_page->vertices.Handle(), static_cast<GLintptr>( Record.vertex_offset * sizeof( gfx::basic_vertex ) ), static_cast<GLsizeiptr>( Record.vertex_count * sizeof( gfx::basic_vertex ) ), Chunk.vertices.data() );
         Record.is_good = true;
         return;
     }
