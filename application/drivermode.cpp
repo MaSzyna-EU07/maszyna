@@ -634,7 +634,6 @@ void driver_mode::update_simulation(double const deltatime)
 	simulation::State.update_regions(deltatime);
 
 	// fixed step, simulation time based updates
-	//  m_primaryupdateaccumulator += dt; // unused for the time being
 	m_secondaryupdateaccumulator += deltatime;
 	int updatecount = 1;
 	if (deltatime > m_primaryupdaterate) // normalnie 0.01s
