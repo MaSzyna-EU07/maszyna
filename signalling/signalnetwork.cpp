@@ -56,7 +56,8 @@ std::optional<Aspect> SignalNetwork::aspectFor(Signal const &Of, SignalRequest c
 	if (Request.dark)
 		return Aspect{};
 	auto const &head{Of.definition.head};
-	auto const next{IndicationOf(Of.definition.refersTo)};
+	// a head which doesn't tell what the next signal shows isn't told of it: without the lamps of S5 it would fall to the stop
+	auto const next{head.dependentOnNext ? IndicationOf(Of.definition.refersTo) : std::nullopt};
 	if (Request.aspect.has_value() && false == next.has_value())
 		return m_system.CanShow(Request.aspect->name, head) ? Request.aspect : std::nullopt;
 	return m_system.Compose(Request.intent, next, head);

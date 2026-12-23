@@ -242,7 +242,8 @@ The logic of step 2 that doesn't depend on how a signal is stored. Nothing of th
 which names another signal, no more. A main or a block signal names the next one, a warning disc or a repeater the one it
 tells of. With it, `_s2` shows S2 to S5 by what the other signal shows, as the templates `ssd*` do; without it, or where the
 scenery has no signal of the name, the signal shows the aspect its event asks for. The game doesn't look for a next signal on
-its own.
+its own. A head with the trait `independent` shows what its event asks for whatever it refers to; a main head without an orange lamp
+needs the trait where it refers to another signal, as it can't show S5 and would fall from S2 to S1 with that one at stop.
 
 **No interlocking in the simulator.** The routes, the locking of the switches, the occupancy, the stop behind a train and the
 automatic block belong to Lua and, in the sceneries of today, to their events. They ask a signal for something, and the simulator
