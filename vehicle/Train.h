@@ -13,6 +13,7 @@ http://mozilla.org/MPL/2.0/.
 #include "vehicle/DynObj.h"
 #include "vehicle/Button.h"
 #include "vehicle/Gauge.h"
+#include "vehicle/cablever.h"
 #include "physics/components/wipers.h"
 #include "vehicle/enginestart.h"
 #include "vehicle/linebreaker.h"
@@ -64,6 +65,10 @@ class control_mapper {
     submodelstring_map m_controlnames;
     using stringset = std::unordered_set<std::string, transparent_string_hash, std::equal_to<>>;
     stringset m_names; // names of registered controls
+    std::vector<std::pair<std::string, TGauge const *>> m_gauges; // the controls, with their labels
+    // the submodels of the control and of its duplicates
+    void
+        insertNames( TGauge const &Gauge, std::string const &Label );
 public:
     void
         clear();
@@ -73,6 +78,9 @@ public:
         find( TSubModel const *Control ) const;
     bool
         contains( std::string const &Control ) const;
+    std::vector<std::pair<std::string, TGauge const *>> const &
+        gauges() const {
+            return m_gauges; }
 };
 
 class TTrain {
@@ -174,6 +182,11 @@ class TTrain {
     // the direction the mouse drags universal control Index in to any position between its ends, none if the control
     // is only set to its ends (MaSzyna-EU07/maszyna#62)
     universal_drag::direction universal_drag_direction( int const Index ) const;
+    // the controls of the cab with their labels, each once: its copies are its mirrors()
+    std::vector<std::pair<std::string, TGauge const *>> const &Controls() const {
+        return m_controlmapper.gauges(); }
+    // the levers of the cab a hand can take (vr)
+    std::vector<cab_lever> Levers() const;
     // the position universal control Index is set to, from 0 to 1
     float universal_position( int const Index ) const;
     // the direction the mouse drags the handle on the drive of Wiper in (drag: of its wiperNdrive:), none if the handle is

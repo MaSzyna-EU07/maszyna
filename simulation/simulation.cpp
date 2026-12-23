@@ -45,8 +45,23 @@ http://mozilla.org/MPL/2.0/.
 #include "world/catenary_power_scene.h"
 #include "physics/vehicle.h"
 
+#include <cmath>
 #include <format>
+#include <optional>
 #include <utility>
+
+namespace {
+
+// a whole number of a parameter of a command, which may come from another machine (network.server): nothing for one which
+// isn't finite or is beyond any number the commands use
+std::optional<int> command_integer(double const Value) {
+	if (false == std::isfinite(Value) || std::abs(Value) > 1.0e9) {
+		return std::nullopt;
+	}
+	return static_cast<int>(std::round(Value));
+}
+
+} // namespace
 
 namespace simulation {
 
@@ -392,13 +407,15 @@ void state_manager::process_commands() {
 			TDynamicObject const *vehicle = found_vehicle;
 
 			while (vehicle) {
-				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
+				if (vehicle->physics->brakes.distributor != nullptr)
+					vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
 				vehicle = vehicle->Next();
 			}
 
 			vehicle = found_vehicle;
 			while (vehicle) {
-				vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
+				if (vehicle->physics->brakes.distributor != nullptr)
+					vehicle->physics->brakes.distributor->Releaser(commanddata.action != GLFW_RELEASE ? 1 : 0);
 				vehicle = vehicle->Prev();
 			}
 		}
@@ -456,11 +473,14 @@ void state_manager::process_commands() {
                     continue;
                 }
 
+                // two vehicles with no owner have nothing in common
                 auto const sameconsist{
-                    targetvehicle->ctOwner == currentvehicle->Mechanik
-                 || targetvehicle->ctOwner == currentvehicle->ctOwner };
-                auto const isincharge{ currentvehicle->Mechanik->primary() };
-                auto const aidriveractive{ currentvehicle->Mechanik->AIControllFlag() };
+                    targetvehicle->ctOwner != nullptr
+                 && ( targetvehicle->ctOwner == currentvehicle->Mechanik
+                   || targetvehicle->ctOwner == currentvehicle->ctOwner ) };
+                // a vehicle without its driver is in no one's charge
+                auto const isincharge{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->primary() };
+                auto const aidriveractive{ ( currentvehicle->Mechanik != nullptr ) && currentvehicle->Mechanik->AIControllFlag() };
                 // TODO: support for primary mode request passed as commanddata.param1
                 if( !sameconsist && isincharge ) {
                     // oddajemy dotychczasowy AI
@@ -520,7 +540,7 @@ void state_manager::process_commands() {
 			// checked before it's made a whole number: one which isn't a number, or is beyond an int, can't be
 			auto const light{std::round(commanddata.param1)};
 			auto const state{static_cast<float>(commanddata.param2)};
-			if (auto *model{simulation::Instances.find(commanddata.payload)}; model != nullptr && light >= 0.0 && light < iMaxNumLights)
+			if (auto *model{simulation::Instances.find(commanddata.payload)}; model != nullptr && light >= 0.0 && light < iMaxNumLights && std::isfinite(state))
 				model->LightSet(static_cast<int>(light), state);
 		}
 
@@ -528,13 +548,16 @@ void state_manager::process_commands() {
 			// the live weather keeps the clock and the date of the system (weather.live.locktime)
 			WriteLog("Time: not set, the live weather keeps the clock of the system (weather.live.locktime)");
 		}
-		else if (commanddata.command == user_command::setdatetime) {
-			int yearday = static_cast<int>(std::round(commanddata.param1));
-			int minute = static_cast<int>(std::round(commanddata.param2));
+		else if (commanddata.command == user_command::setdatetime
+		      && command_integer(commanddata.param1).has_value() && command_integer(commanddata.param2).has_value()) {
+			// a day of the year and a minute of the day
+			int yearday = std::clamp(*command_integer(commanddata.param1), 0, 366);
+			int minute = std::clamp(*command_integer(commanddata.param2), 0, 24 * 60 - 1);
 			simulation::Time.set_time(yearday, minute);
 
             auto const weather { Global.Weather };
-            simulation::Environment.compute_season(yearday);
+            // of the day taken, which the year has
+            simulation::Environment.compute_season(simulation::Time.year_day());
             if( weather != Global.Weather ) {
                 // HACK: force re-calculation of precipitation
                 Global.Overcast = std::clamp( Global.Overcast - 0.0001f, 0.0f, 2.0f );
@@ -570,8 +593,11 @@ void state_manager::process_commands() {
 		}
 
 		if (commanddata.command == user_command::deletemodel) {
-			simulation::State.delete_model(simulation::Instances.find(commanddata.payload));
-			simulation::State.delete_eventlauncher(simulation::Events.FindEventlauncher(commanddata.payload + "_snd"));
+			// a model of another name, or one already deleted, isn't there
+			if (auto *model{simulation::Instances.find(commanddata.payload)}; model != nullptr)
+				simulation::State.delete_model(model);
+			if (auto *launcher{simulation::Events.FindEventlauncher(commanddata.payload + "_snd")}; launcher != nullptr)
+				simulation::State.delete_eventlauncher(launcher);
 		}
 
 		if (commanddata.command == user_command::globalradiostop) {
@@ -616,13 +642,14 @@ void state_manager::process_commands() {
 
 		if (commanddata.command == user_command::repaircoupler) {
 			if (auto *vehicle{simulation::Vehicles.find(commanddata.payload)}; vehicle != nullptr) {
-				vehicle->physics->repair_coupler(EndOf(static_cast<int>(commanddata.param1)) == VehicleEnd::rear ? VehicleEnd::rear : VehicleEnd::front);
+				vehicle->physics->repair_coupler(EndOf(command_integer(commanddata.param1).value_or(0)) == VehicleEnd::rear ? VehicleEnd::rear : VehicleEnd::front);
 			}
 		}
 
 		if (commanddata.command == user_command::fillcompressor) {
 			TDynamicObject *vehicle = simulation::Vehicles.find(commanddata.payload);
-			vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
+			if (vehicle)
+				vehicle->physics->air.Fill(8.0f * vehicle->physics->air.config.mainReservoirVolume);
 		}
 
 		if (commanddata.command == user_command::dynamicmove) {
@@ -771,6 +798,9 @@ std::pair<int, int> state_manager::rebuild_include(scene::instance_handle const 
 }
 
 void state_manager::delete_model(TAnimModel *model) const {
+	if (model == nullptr) {
+		return;
+	}
 	if (GfxRenderer) {
 		GfxRenderer->Forget_Node(model);
 	}
@@ -790,6 +820,9 @@ bool state_manager::rename_model(TAnimModel *model, std::string const &name) con
 }
 
 void state_manager::delete_eventlauncher(TEventLauncher *launcher) const {
+	if (launcher == nullptr) {
+		return;
+	}
 	launcher->dRadius = 0.0f; // disable it
 }
 

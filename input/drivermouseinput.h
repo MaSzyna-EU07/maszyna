@@ -90,8 +90,8 @@ public:
     user_command
         command() const;
     // returns pair of bindings associated with specified cab control
-    std::pair<user_command, user_command>
-        bindings( std::string const &Control ) const;
+    static std::pair<user_command, user_command>
+        bindings( std::string const &Control );
 
 private:
 // types
@@ -110,7 +110,7 @@ private:
     using buttonbindings_map = std::unordered_map<std::string, button_bindings, transparent_string_hash, std::equal_to<>>;
 
 // methods
-    void
+    static buttonbindings_map const &
         default_bindings();
     // potentially replaces supplied command with a more relevant one
     user_command
@@ -125,7 +125,6 @@ private:
 // members
     [[no_unique_address]] command_relay m_relay;
     mouse_slider m_slider; // virtual control, when active translates intercepted mouse position to a value
-    buttonbindings_map m_buttonbindings;
     wheel_bindings m_wheelbindings { user_command::mastercontrollerincrease, user_command::mastercontrollerdecrease }; // commands bound to the scroll wheel
 #ifdef __APPLE__
     double scrollGathered { 0.0 }; // the scrolling of one direction not yet turned into a command (input::ScrollStep())
