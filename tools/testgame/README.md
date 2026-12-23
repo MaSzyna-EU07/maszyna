@@ -7,7 +7,7 @@ writes nothing into the player's profile, has a limit on time and memory, and th
 
 | Script | What it does |
 | --- | --- |
-| `New-TestGame.ps1` | makes the folder: junctions to the data, copies of the scenery, texture, terrain and vehicle folders a test may change, cache folders of the scenery, a profile and caches of its own, `eu07.base.ini` with `convertmodels 0` and `file.binary.terrain no` |
+| `New-TestGame.ps1` | makes the folder: junctions to the data, copies of the scenery, texture, terrain and vehicle folders a test may change, cache folders of the scenery, a profile and caches of its own, `eu07.base.ini` with `convertmodels 0`, `file.binary.terrain no`, `fullscreen no` and `gfxrenderer null` |
 | `Start-TestGame.ps1` | runs the game or a self-test in it, ends it past `-TimeoutMinutes` or `-MemoryLimitGB` of committed memory, keeps the logs and the screenshots, prints the `SELFTEST` lines, fails when a file of the data changed during the run |
 | `Remove-TestGame.ps1` | takes every link in the folder off without going into it, then deletes the folder |
 | `Convert-WorldSources.ps1` | the migration of stage E3 (`docs/world-format-eu07.md`, section 10): writes the packages of the world source of each scenario into the scenery folder of the test game, checks that each scenario loads to the same physics logs from its packages as from its text, lists the result in `summary.txt` and moves the packages to `-Output` |
@@ -55,6 +55,10 @@ or a library not found). A change of the data gives 1 whatever else happened.
   `libserialport-0.dll`, which the build doesn't put next to it, so the `.dll` files of `-Binaries` are copied into
   the test folder (or pass a folder that has them); a run without them ends at once with exit code `-1073741515` (`0xC0000135`, a library not found). Its `python64`
   folder becomes a junction; without it the Python screens don't start.
+- A run is windowed and draws nothing by default (`fullscreen no`, `gfxrenderer null`): a fullscreen window takes the
+  user's screen and focus, and the mouse moved over it turns the camera, which goes into the black box, so two runs of
+  the same build differ. The physics logs and the black box are the same with either renderer (td, 2026-12-23). A run
+  that is to draw, a measurement or a screenshot, names its renderer in `-IniLines` (`'gfxrenderer full'`).
 - Turn vsync off for a measurement (`-IniLines 'vsync no'`), or the frame time is the refresh rate of the screen.
 - Big sceneries take a long time and much memory to load in the editor: the whole of Wrzosy took about 13 minutes
   (RelWithDebInfo) and went over 20 GB before the load ended. For a measurement of one part, make a small scenery in
@@ -62,8 +66,8 @@ or a library not found). A change of the data gives 1 whatever else happened.
 
 ## Measurements and checks
 
-`Start-TestGame.ps1` runs the game in real time with the renderer on (`-s`, or `-edit` for a self-test), which is
-what a measurement needs. A check that is to give the same result every time runs in `--test` mode, with a fixed step
+`Start-TestGame.ps1` runs the game in real time (`-s`, or `-edit` for a self-test), with the renderer named in
+`-IniLines`, which is what a measurement needs. A check that is to give the same result every time runs in `--test` mode, with a fixed step
 and seed, through `tests\scenarios\run.py`. That one can run on a test folder too (`--game-dir`), with the vehicle
 folders of its cases named in `-CopyDynamic`, so it doesn't touch an installed game.
 
@@ -72,7 +76,7 @@ folders of its cases named in `-CopyDynamic`, so it doesn't touch an installed g
 ```powershell
 .\New-TestGame.ps1 -Data C:\games\pctga -Destination C:\games\test-foliage `
     -CopyScenery linia053_wrzosy -CopyTextures l61_plants -Binaries C:\src\maszyna\build\bin\RelWithDebInfo `
-    -IniLines 'vsync no', 'fullscreen no'
+    -IniLines 'vsync no', 'gfxrenderer full'
 
 # a small scenery in the copy: the terrain and the plants of Wrzosy only
 Set-Content C:\games\test-foliage\scenery\foliage_test.scn -Encoding ascii -Value @(

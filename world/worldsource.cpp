@@ -985,10 +985,10 @@ bool add_package(package Made, std::map<std::string, std::size_t, std::less<>> &
 
 void splitter::make_package(map_run &Run, std::map<std::string, std::size_t, std::less<>> &Folders, split_result &Result) {
 	// a run which gets no package leaves the files it holds to be read as files
-	auto const skip{[this, &Result, &Run](std::string_view const Reason) {
+	auto const skip = [this, &Result, &Run](std::string_view const Reason) {
 		Result.skipped.emplace_back(Run.file, Reason);
 		m_asFiles.insert(Run.held.begin(), Run.held.end());
-	}};
+	};
 	if (Run.earlier.has_value()) {
 		// made of the same run, the package passed what follows when it was written
 		add_package(std::move(*Run.earlier), Folders, Result);

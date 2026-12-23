@@ -41,10 +41,10 @@ namespace
 {
 
 // the same helper the track tools use to draw over the viewport
-class screen_projection
+class road_screen_projection
 {
   public:
-	screen_projection()
+	road_screen_projection()
 	{
 		ImGuiIO const &io = ImGui::GetIO();
 		m_size = io.DisplaySize;
@@ -1274,7 +1274,7 @@ void editor_mode::road_profile(std::vector<segment_data> &Pieces, double const *
 
 bool editor_mode::road_joint_on_screen(glm::dvec3 &Joint) const
 {
-	screen_projection const projection;
+	road_screen_projection const projection;
 	auto const mouse{ImGui::GetIO().MousePos};
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	// no farther than what is under the cursor and a bit beyond it (a point in a cutting, under an embankment), so nothing far
@@ -3131,7 +3131,7 @@ void editor_mode::draw_road_overlay() const
 	if (false == tool.lanes && false == tool.window)
 		return;
 
-	screen_projection projection;
+	road_screen_projection projection;
 	ImDrawList *drawlist = ImGui::GetBackgroundDrawList(ImGui::GetMainViewport());
 	glm::dvec3 const camera{Global.pCamera.Pos};
 	// pieces of a line needed to draw a path: one for a straight, more the longer a bend is and the nearer it is
@@ -3153,7 +3153,7 @@ void editor_mode::draw_road_overlay() const
 	// lanes, as the vehicles see them: a line for each, with an arrow pointing where the traffic goes
 	if (tool.lanes)
 	{
-		projection.limit = screen_projection::kLaneVertexLimit;
+		projection.limit = road_screen_projection::kLaneVertexLimit;
 		for (auto const *road : simulation::Roads.sequence())
 		{
 			if (road == nullptr || road->m_editorremoved)
@@ -3204,7 +3204,7 @@ void editor_mode::draw_road_overlay() const
 			for (auto const &way : junction->movements())
 				drawpath(way, kWayColor, 1.5f, pieces(way, junction->location()));
 		}
-		projection.limit = screen_projection::kVertexLimit;
+		projection.limit = road_screen_projection::kVertexLimit;
 	}
 	if (false == tool.window)
 		return;

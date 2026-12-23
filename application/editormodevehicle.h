@@ -78,4 +78,12 @@ class vehicle_tool final : public editor_tool
 	};
 	vehicle_state m_vehicle;
 	bool place();
+	// the parts of render_options(): the list of the vehicles, the train, its buttons and the ones of its vehicle picked, the placing and
+	// the trainsets to write; Loads counts the side views read in the frame
+	void render_vehicle_list(int &Loads);
+	void render_train(int &Loads);
+	void render_train_buttons();
+	void render_picked();
+	void render_placing();
+	void render_trainsets();
 };

@@ -1,0 +1,797 @@
+3 roads, 0 m from the crossing
+from 0 by -3: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 0 by -2: on way 0 going -1 at 33.902667, then on road0 going -1 at 13.902667
+from 0 by -1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 0: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 3: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 1 by -3: on way -1 going -1 at 7.805333, then on road0 going 1 at 12.194667
+  car taken off road1
+  car put on road0
+from 1 by -2: on way -1 going -1 at 4.708, then on road0 going 1 at 15.292
+  car taken off road1
+  car put on road0
+from 1 by -1: on way -1 going -1 at 1.610666, then on road0 going 1 at 18.389334
+  car taken off road1
+  car put on road0
+from 1 by 0: on way 0 going 1 at 1.486667, then on road0 going 1 at 21.486667
+  car taken off road1
+  car put on road0
+from 1 by 1: on way 0 going 1 at 4.584001, then on road0 going 1 at 24.584001
+  car taken off road1
+  car put on road0
+from 1 by 2: on way 0 going 1 at 7.681334, then on road0 going 1 at 27.681334
+  car taken off road1
+  car put on road0
+from 1 by 3: on way 0 going 1 at 15.86532, then on road2 going 1 at 35.86532
+from 2 by -3: on way 0 going -1 at 32.86532, then on road2 going -1 at 12.86532
+from 2 by -2: on way 0 going -1 at 9.86532, then on crossing going 1 at 10.13468
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -1: on way 0 going -1 at 7.13468, then on crossing going 1 at 12.86532
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 0: on way 0 going -1 at 9.86532, then on crossing going 1 at 10.13468
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 1: on way 0 going -1 at 7.13468, then on crossing going 1 at 12.86532
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 2: on way 0 going -1 at 9.86532, then on crossing going 1 at 10.13468
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 3: on way 0 going -1 at 7.13468, then on crossing going 1 at 12.86532
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+3 roads, 0.8 m from the crossing
+from 0 by -3: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 0 by -2: on way 0 going -1 at 33.902667, then on road0 going -1 at 13.902667
+from 0 by -1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 0: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 1: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 2: on way 0 going -1 at 6.097333, then on crossing going 1 at 13.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 3: on way 0 going -1 at 10.902667, then on crossing going 1 at 9.097333
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 1 by -3: on way -1 going -1 at 7.805333, then on road0 going 1 at 12.194667
+  car taken off road1
+  car put on road0
+from 1 by -2: on way -1 going -1 at 4.708, then on road0 going 1 at 15.292
+  car taken off road1
+  car put on road0
+from 1 by -1: on way -1 going -1 at 1.610666, then on road0 going 1 at 18.389334
+  car taken off road1
+  car put on road0
+from 1 by 0: on way 0 going 1 at 1.486667, then on road0 going 1 at 21.486667
+  car taken off road1
+  car put on road0
+from 1 by 1: on way 0 going 1 at 4.584001, then on road0 going 1 at 24.584001
+  car taken off road1
+  car put on road0
+from 1 by 2: on way 0 going 1 at 7.681334, then on road0 going 1 at 27.681334
+  car taken off road1
+  car put on road0
+from 1 by 3: on way 0 going 1 at 15.86532, then on road2 going 1 at 35.86532
+from 2 by -3: on way 0 going -1 at 32.86532, then on road2 going -1 at 12.86532
+from 2 by -2: on way 0 going -1 at 9.86532, then on crossing going 1 at 10.13468
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -1: on way 0 going -1 at 7.13468, then on crossing going 1 at 12.86532
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 0: on way 0 going -1 at 9.86532, then on crossing going 1 at 10.13468
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 1: on way 0 going -1 at 7.13468, then on crossing going 1 at 12.86532
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 2: on way 0 going -1 at 9.86532, then on crossing going 1 at 10.13468
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 3: on way 0 going -1 at 7.13468, then on crossing going 1 at 12.86532
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+3 roads, 1.5 m from the crossing
+from 0 by -3: on way -3 going -1 at 11.816014, then on road1 going -1 at 31.816014
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 0 by -2: on way 0 going -1 at 28.816014, then on road0 going -1 at 8.816014
+from 0 by -1: on way 0 going -1 at 5.816014, then on crossing going -1 at 5.718681
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 0: on way 0 going -1 at 2.718681, then on crossing going 1 at 17.281319
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 1: on way 0 going -1 at 14.281319, then on crossing going 1 at 5.718681
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 2: on way 0 going -1 at 2.718681, then on road0 going 1 at 2.452268
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road0
+from 0 by 3: on way 3 going 1 at 0.547732, then on road2 going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 1 by -3: on way -3 going -1 at 6.084297, then on road1 going -1 at 26.084297
+from 1 by -2: on way 0 going 1 at 14.255247, then on road2 going 1 at 34.255247
+from 1 by -1: on way 0 going 1 at 17.35258, then on road0 going 1 at 37.35258
+from 1 by 0: on way 0 going -1 at 19.550086, then on road1:end going 1 at 0.449914
+  car taken off road1
+  track made at the end 0 of road1
+  car put on road1:end
+from 1 by 1: on way 1 going 1 at 3.449914, then on road1 going -1 at 36.452753
+  car taken off road1
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 1 by 2: on way 0 going 1 at 24.623702, then on road0:end going 1 at 4.623702
+  track made at the end 1 of road0
+from 1 by 3: on way 3 going 1 at 7.623702, then on road2 going 1 at 12.807688
+  car taken off road1
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 2 by -3: on way 0 going -1 at 9.807688, then on crossing going -1 at 4.623702
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+from 2 by -2: on way 0 going -1 at 1.623702, then on road2 going 1 at 3.547247
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 2 by -1: on way 0 going -1 at 0.547247, then on crossing going -1 at 0.449914
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 2 by 0: on way 1 going 1 at 2.550086, then on road1 going -1 at 37.35258
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 2 by 1: on way 0 going -1 at 34.35258, then on road2 going -1 at 14.35258
+from 2 by 2: on way 0 going -1 at 11.35258, then on crossing going 1 at 8.64742
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 3: on way 0 going -1 at 5.64742, then on crossing going 1 at 14.35258
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+4 roads, 0 m from the crossing
+from 0 by -6: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 0 by -5: on way 0 going -1 at 33.902667, then on road0 going -1 at 13.902667
+from 0 by -4: on way 0 going -1 at 10.902667, then on crossing going -1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+from 0 by -3: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by -2: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by -1: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 0: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 1: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 2: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 3: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 4: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 5: on way 0 going -1 at 2.731717, then on road3 going -1 at 36.873853
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 4 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 0 by 6: on way 0 going -1 at 33.873853, then on road0 going -1 at 13.873853
+from 1 by -6: on way 0 going -1 at 35.805925, then on road3 going -1 at 15.805925
+from 1 by -5: on way -1 going -1 at 1.096741, then on road0 going 1 at 18.903259
+from 1 by -4: on way 0 going 1 at 2.000592, then on road0 going 1 at 22.000592
+from 1 by -3: on way 0 going 1 at 5.097926, then on road0 going 1 at 25.097926
+from 1 by -2: on way 0 going 1 at 8.195259, then on road0 going 1 at 28.195259
+from 1 by -1: on way 0 going 1 at 11.292593, then on road0 going 1 at 31.292593
+from 1 by 0: on way 0 going 1 at 14.389926, then on road0 going 1 at 34.389926
+from 1 by 1: on way 0 going 1 at 17.48726, then on road0 going 1 at 37.48726
+from 1 by 2: on way 0 going 1 at 20.584593, then on road0:end going 1 at 0.584593
+  car taken off road1
+  car put on road0:end
+from 1 by 3: on way 3 going 1 at 3.584593, then on road2 going 1 at 8.768579
+  car taken off road1
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 1 by 4: on way -1 going -1 at 8.134088, then on road0 going 1 at 11.865912
+from 1 by 5: on way -1 going -1 at 5.036755, then on road0 going 1 at 14.963245
+from 1 by 6: on way -1 going -1 at 1.939421, then on road0 going 1 at 18.060579
+from 2 by -6: on way 0 going -1 at 15.060579, then on crossing going 1 at 4.939421
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -5: on way 0 going -1 at 1.939421, then on crossing going 1 at 18.060579
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -4: on way 0 going -1 at 15.060579, then on crossing going 1 at 4.939421
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -3: on way 0 going -1 at 1.939421, then on road1 going -1 at 36.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 2 by -2: on way 0 going -1 at 33.755436, then on road2 going -1 at 13.755436
+from 2 by -1: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 0: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 1: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 2: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 3: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 4: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+from 2 by 5: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 6: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 3 by -6: on way -2 going -1 at 3.219735, then on road2 going 1 at 16.780265
+  car taken off road3
+  car put on road2
+from 3 by -5: on way 0 going 1 at 5.638129, then on road0 going 1 at 25.638129
+  car taken off road3
+  car put on road0
+from 3 by -4: on way 0 going 1 at 8.662959, then on road2 going 1 at 28.662959
+from 3 by -3: on way 0 going 1 at 11.687788, then on road2 going 1 at 31.687788
+from 3 by -2: on way 0 going 1 at 14.712618, then on road2 going 1 at 34.712618
+from 3 by -1: on way 0 going 1 at 17.737447, then on road2 going 1 at 37.737447
+from 3 by 0: on way 0 going 1 at 20.762277, then on road2:end going 1 at 0.762277
+  car taken off road3
+  car put on road2:end
+from 3 by 1: on way -2 going -1 at 16.212894, then on road2 going 1 at 3.787106
+  car taken off road3
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 3 by 2: on way -2 going -1 at 13.188064, then on road2 going 1 at 6.811936
+  car taken off road3
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 3 by 3: on way -2 going -1 at 10.163235, then on road2 going 1 at 9.836765
+from 3 by 4: on way -2 going -1 at 7.138405, then on road2 going 1 at 12.861595
+from 3 by 5: on way -2 going -1 at 4.113576, then on road2 going 1 at 15.886424
+from 3 by 6: on way 0 going -1 at 33.793354, then on road1 going -1 at 13.793354
+4 roads, 0.8 m from the crossing
+from 0 by -6: on way 1 going 1 at 3, then on road1 going -1 at 36.902667
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 0 by -5: on way 0 going -1 at 33.902667, then on road0 going -1 at 13.902667
+from 0 by -4: on way 0 going -1 at 10.902667, then on crossing going -1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+from 0 by -3: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by -2: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by -1: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 0: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 1: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 2: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 3: on way 0 going -1 at 2.731717, then on crossing going 1 at 17.268283
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 4: on way 0 going -1 at 14.268283, then on crossing going 1 at 5.731717
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 5: on way 0 going -1 at 2.731717, then on road3 going -1 at 36.873853
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 4 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 0 by 6: on way 0 going -1 at 33.873853, then on road0 going -1 at 13.873853
+from 1 by -6: on way 0 going -1 at 35.805925, then on road3 going -1 at 15.805925
+from 1 by -5: on way -1 going -1 at 1.096741, then on road0 going 1 at 18.903259
+from 1 by -4: on way 0 going 1 at 2.000592, then on road0 going 1 at 22.000592
+from 1 by -3: on way 0 going 1 at 5.097926, then on road0 going 1 at 25.097926
+from 1 by -2: on way 0 going 1 at 8.195259, then on road0 going 1 at 28.195259
+from 1 by -1: on way 0 going 1 at 11.292593, then on road0 going 1 at 31.292593
+from 1 by 0: on way 0 going 1 at 14.389926, then on road0 going 1 at 34.389926
+from 1 by 1: on way 0 going 1 at 17.48726, then on road0 going 1 at 37.48726
+from 1 by 2: on way 0 going 1 at 20.584593, then on road0:end going 1 at 0.584593
+  car taken off road1
+  car put on road0:end
+from 1 by 3: on way 3 going 1 at 3.584593, then on road2 going 1 at 8.768579
+  car taken off road1
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 1 by 4: on way -1 going -1 at 8.134088, then on road0 going 1 at 11.865912
+from 1 by 5: on way -1 going -1 at 5.036755, then on road0 going 1 at 14.963245
+from 1 by 6: on way -1 going -1 at 1.939421, then on road0 going 1 at 18.060579
+from 2 by -6: on way 0 going -1 at 15.060579, then on crossing going 1 at 4.939421
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -5: on way 0 going -1 at 1.939421, then on crossing going 1 at 18.060579
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -4: on way 0 going -1 at 15.060579, then on crossing going 1 at 4.939421
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by -3: on way 0 going -1 at 1.939421, then on road1 going -1 at 36.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 2 by -2: on way 0 going -1 at 33.755436, then on road2 going -1 at 13.755436
+from 2 by -1: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 0: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 1: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 2: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 3: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 4: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+from 2 by 5: on way 0 going -1 at 10.755436, then on crossing going 1 at 9.244564
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 6: on way 0 going -1 at 6.244564, then on crossing going 1 at 13.755436
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 3 by -6: on way -2 going -1 at 3.219735, then on road2 going 1 at 16.780265
+  car taken off road3
+  car put on road2
+from 3 by -5: on way 0 going 1 at 5.638129, then on road0 going 1 at 25.638129
+  car taken off road3
+  car put on road0
+from 3 by -4: on way 0 going 1 at 8.662959, then on road2 going 1 at 28.662959
+from 3 by -3: on way 0 going 1 at 11.687788, then on road2 going 1 at 31.687788
+from 3 by -2: on way 0 going 1 at 14.712618, then on road2 going 1 at 34.712618
+from 3 by -1: on way 0 going 1 at 17.737447, then on road2 going 1 at 37.737447
+from 3 by 0: on way 0 going 1 at 20.762277, then on road2:end going 1 at 0.762277
+  car taken off road3
+  car put on road2:end
+from 3 by 1: on way -2 going -1 at 16.212894, then on road2 going 1 at 3.787106
+  car taken off road3
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 3 by 2: on way -2 going -1 at 13.188064, then on road2 going 1 at 6.811936
+  car taken off road3
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 3 by 3: on way -2 going -1 at 10.163235, then on road2 going 1 at 9.836765
+from 3 by 4: on way -2 going -1 at 7.138405, then on road2 going 1 at 12.861595
+from 3 by 5: on way -2 going -1 at 4.113576, then on road2 going 1 at 15.886424
+from 3 by 6: on way 0 going -1 at 33.793354, then on road1 going -1 at 13.793354
+4 roads, 1.5 m from the crossing
+from 0 by -6: on way -6 going -1 at 9.679778, then on road3 going -1 at 29.679778
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 5 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 0 by -5: on way 0 going -1 at 26.679778, then on road0 going -1 at 6.679778
+from 0 by -4: on way 0 going -1 at 3.679778, then on road2 going 1 at 1.491171
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 0 by -3: on way -3 going -1 at 13.307186, then on road1 going -1 at 33.307186
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 0 by -2: on way 0 going -1 at 30.307186, then on road0 going -1 at 10.307186
+from 0 by -1: on way 0 going -1 at 7.307186, then on crossing going -1 at 7.209852
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 0: on way 0 going -1 at 4.209852, then on crossing going 1 at 15.790148
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 1: on way 0 going -1 at 12.790148, then on crossing going 1 at 7.209852
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 0 by 2: on way 0 going -1 at 4.209852, then on crossing going 1 at 15.790148
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 0 by 3: on way 0 going -1 at 12.790148, then on crossing going 1 at 7.209852
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+from 0 by 4: on way 0 going -1 at 4.209852, then on road0 going 1 at 0.961097
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road0
+from 0 by 5: on way 5 going 1 at 2.038903, then on road3 going -1 at 32.103233
+  car taken off road0
+  car asked for its way across crossing
+  crossing forced to 4 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 0 by 6: on way 0 going -1 at 29.103233, then on road0 going -1 at 9.103233
+from 1 by -6: on way -6 going -1 at 0.576545, then on road3 going -1 at 20.576545
+from 1 by -5: on way 0 going 1 at 9.43441, then on road0 going 1 at 29.43441
+from 1 by -4: on way 0 going 1 at 17.605359, then on road2 going 1 at 37.605359
+from 1 by -3: on way 0 going -1 at 14.210655, then on road1:end going 1 at 5.789345
+  car taken off road1
+  track made at the end 0 of road1
+  car put on road1:end
+from 1 by -2: on way -2 going -1 at 11.185826, then on road2 going 1 at 8.814174
+from 1 by -1: on way -1 going -1 at 8.088492, then on road0 going 1 at 11.911508
+from 1 by 0: on way 1 going 1 at 14.911508, then on road1 going -1 at 24.991159
+from 1 by 1: on way 0 going -1 at 31.911508, then on road1 going -1 at 11.911508
+from 1 by 2: on way 2 going 1 at 14.911508, then on road3 going -1 at 25.063663
+from 1 by 3: on way 0 going 1 at 13.247649, then on road2 going 1 at 33.247649
+from 1 by 4: on way 0 going 1 at 21.418598, then on road0:end going 1 at 1.418598
+  car taken off road1
+  track made at the end 1 of road0
+  car put on road0:end
+from 1 by 5: on way 5 going 1 at 4.418598, then on road3 going -1 at 29.723538
+  car taken off road1
+  car asked for its way across crossing
+  crossing forced to 4 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 1 by 6: on way 0 going -1 at 19.95624, then on road1:end going 1 at 0.04376
+  car taken off road1
+  car put on road1:end
+from 2 by -6: on way -6 going -1 at 9.723538, then on road3 going -1 at 29.723538
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 5 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 2 by -5: on way 0 going -1 at 26.723538, then on road2 going -1 at 6.723538
+from 2 by -4: on way 0 going -1 at 3.723538, then on road2 going 1 at 1.447412
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road2
+from 2 by -3: on way -3 going -1 at 13.263426, then on road1 going -1 at 33.263426
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road1
+from 2 by -2: on way 0 going -1 at 30.263426, then on road2 going -1 at 10.263426
+from 2 by -1: on way 0 going -1 at 7.263426, then on crossing going -1 at 7.166093
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 2 by 0: on way 0 going -1 at 4.166093, then on crossing going 1 at 15.833907
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 2 by 1: on way 0 going -1 at 12.833907, then on crossing going 1 at 7.166093
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 0 by nobody
+  car put on crossing
+from 2 by 2: on way 0 going -1 at 4.166093, then on crossing going 1 at 15.833907
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 1 by nobody
+  car put on crossing
+from 2 by 3: on way 0 going -1 at 12.833907, then on crossing going 1 at 7.166093
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 2 by nobody
+  car put on crossing
+from 2 by 4: on way 0 going -1 at 4.166093, then on road0 going 1 at 1.004857
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 3 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road0
+from 2 by 5: on way 5 going 1 at 1.995143, then on road3 going -1 at 32.146992
+  car taken off road2
+  car asked for its way across crossing
+  crossing forced to 4 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 2 by 6: on way 0 going -1 at 29.146992, then on road2 going -1 at 9.146992
+from 3 by -6: on way -6 going -1 at 0.532786, then on road3 going -1 at 20.532786
+from 3 by -5: on way 0 going 1 at 9.39065, then on road0 going 1 at 29.39065
+from 3 by -4: on way 0 going 1 at 17.561599, then on road2 going 1 at 37.561599
+from 3 by -3: on way 0 going -1 at 14.254415, then on road1:end going 1 at 5.745585
+  car taken off road3
+  car put on road1:end
+from 3 by -2: on way -2 going -1 at 11.229586, then on road2 going 1 at 8.770414
+from 3 by -1: on way -1 going -1 at 8.132252, then on road0 going 1 at 11.867748
+from 3 by 0: on way 1 going 1 at 14.867748, then on road1 going -1 at 25.034919
+from 3 by 1: on way 0 going -1 at 31.867748, then on road1 going -1 at 11.867748
+from 3 by 2: on way 2 going 1 at 14.867748, then on road3 going -1 at 25.107423
+from 3 by 3: on way 0 going 1 at 13.291408, then on road2 going 1 at 33.291408
+from 3 by 4: on way 0 going 1 at 21.462358, then on road0:end going 1 at 1.462358
+  car taken off road3
+  car put on road0:end
+from 3 by 5: on way 5 going 1 at 4.462358, then on road3 going -1 at 29.679778
+  car taken off road3
+  car asked for its way across crossing
+  crossing forced to 4 by nobody
+  car put on crossing
+  car taken off crossing
+  car put on road3
+from 3 by 6: on way 0 going -1 at 20, then on road1:end going 1 at 0
+  car taken off road3
+  car put on road1:end

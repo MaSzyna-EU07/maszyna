@@ -143,60 +143,157 @@ void editor_mode::thumbnails_trim()
 	browser.refresh = false;
 }
 
+namespace
+{
+
+// the folders and the textures and materials of the browser's folder, read anew (Browser: editor_mode::texture_browser)
+template <typename Browser> void list_textures(Browser &browser)
+{
+	browser.listed = true;
+	browser.folders.clear();
+	browser.items.clear();
+	std::map<std::string, typename Browser::item, std::less<>> items;
+	std::error_code error;
+	std::filesystem::directory_iterator const end;
+	for (std::filesystem::directory_iterator entry{std::string{paths::textures} + browser.folder, error}; false == static_cast<bool>(error) && entry != end; entry.increment(error))
+	{
+		auto const path{entry->path()};
+		std::string name;
+		std::string extension;
+		std::string stem;
+		try
+		{
+			name = path.filename().string();
+			extension = lowercase(path.extension().string());
+			stem = path.stem().string();
+		}
+		catch (std::exception const &)
+		{
+			continue;
+		}
+		std::error_code status;
+		if (entry->is_directory(status))
+		{
+			browser.folders.push_back(name);
+			continue;
+		}
+		auto const material{extension == ".mat"};
+		if (false == material && false == texture_file(extension))
+			continue;
+		auto &item{items[stem]};
+		item.name = browser.folder + stem;
+		item.label = stem;
+		item.material |= material;
+	}
+	for (auto &item : items)
+		browser.items.push_back(std::move(item.second));
+	std::ranges::sort(browser.folders);
+}
+
+// the folder above Folder, which ends with a slash or is empty
+std::string folder_above(std::string Folder)
+{
+	if (false == Folder.empty())
+		Folder.pop_back();
+	auto const slash{Folder.rfind('/')};
+	return (slash == std::string::npos ? std::string{} : Folder.substr(0, slash + 1));
+}
+
+// the buttons of the folders under the browser's one, flowing along the width of the window
+template <typename Browser> void folder_buttons(Browser &browser)
+{
+	auto const right{ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x};
+	for (std::size_t index = 0; index < browser.folders.size(); ++index)
+	{
+		auto const label{"[" + browser.folders[index] + "]"};
+		auto const width{ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f};
+		if (index > 0)
+		{
+			ImGui::SameLine();
+			if (ImGui::GetCursorScreenPos().x + width > right)
+				ImGui::NewLine();
+		}
+		ImGui::PushID(static_cast<int>(index));
+		if (ImGui::SmallButton(label.c_str()))
+		{
+			browser.folder += browser.folders[index] + "/";
+			browser.listed = false;
+		}
+		item_tooltip("Opens this folder");
+		ImGui::PopID();
+	}
+}
+
+// the items of the browser whose labels hold its filter, in any case
+template <typename Browser> auto shown_items(Browser const &browser)
+{
+	std::vector<typename Browser::item const *> shown;
+	auto const filter{lowercase(browser.filter)};
+	for (auto const &item : browser.items)
+		if (filter.empty() || lowercase(item.label).find(filter) != std::string::npos)
+			shown.push_back(&item);
+	return shown;
+}
+
+// where a card of the browser is drawn
+struct card_place
+{
+	ImDrawList *drawlist;
+	ImVec2 corner; // the upper left one of the image
+	float side; // of the image
+};
+
+// a card of the browser past its button: the source of a drag, the image or its placeholder, the marks and the tooltip
+template <typename Item> void card_face(Item const &item, std::string const &Selected, std::uint64_t const texture, card_place const &Place, bool const hovered)
+{
+	auto const &style{ImGui::GetStyle()};
+	auto *drawlist{Place.drawlist};
+	auto const side{Place.side};
+	auto const corner{Place.corner};
+	if (ImGui::BeginDragDropSource())
+	{
+		ImGui::SetDragDropPayload(material_payload, item.name.c_str(), item.name.size() + 1);
+		if (texture != 0)
+			ImGui::Image(static_cast<ImTextureID>(texture), ImVec2(64.0f, 64.0f), ImVec2(0, 1), ImVec2(1, 0));
+		ImGui::TextUnformatted(item.name.c_str());
+		ImGui::EndDragDropSource();
+	}
+	ImVec2 const low{corner.x, corner.y};
+	ImVec2 const high{corner.x + side, corner.y + side};
+	if (texture != 0)
+		drawlist->AddImage(static_cast<ImTextureID>(texture), low, high, ImVec2(0, 1), ImVec2(1, 0));
+	else
+	{
+		drawlist->AddRectFilled(low, high, ImGui::GetColorU32(ImGuiCol_FrameBg));
+		drawlist->AddText(ImVec2(low.x + style.FramePadding.x, low.y + style.FramePadding.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), "...");
+	}
+	if (item.material)
+		drawlist->AddText(ImVec2(low.x + style.FramePadding.x, high.y - ImGui::GetTextLineHeight() - style.FramePadding.y), IM_COL32(255, 220, 120, 255), "mat");
+	if (Selected == item.name || hovered)
+		drawlist->AddRect(low, high, ImGui::GetColorU32(Selected == item.name ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered), 0.0f, 0, 2.0f);
+	drawlist->AddText(ImVec2(low.x, high.y + style.ItemInnerSpacing.y), ImGui::GetColorU32(ImGuiCol_Text), fitted(item.label, side).c_str());
+	if (hovered)
+	{
+		ImGui::BeginTooltip();
+		ImGui::TextUnformatted(item.name.c_str());
+		ImGui::TextDisabled("%s", item.material ? STR_C("material") : STR_C("texture"));
+		ImGui::EndTooltip();
+	}
+}
+
+} // namespace
+
 void editor_mode::render_texture_browser()
 {
 	auto &browser{m_textures};
 	if (false == browser.listed)
-	{
-		browser.listed = true;
-		browser.folders.clear();
-		browser.items.clear();
-		std::map<std::string, texture_browser::item, std::less<>> items;
-		std::error_code error;
-		for (std::filesystem::directory_iterator entry{std::string{paths::textures} + browser.folder, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
-		{
-			auto const path{entry->path()};
-			std::string name;
-			std::string extension;
-			std::string stem;
-			try
-			{
-				name = path.filename().string();
-				extension = lowercase(path.extension().string());
-				stem = path.stem().string();
-			}
-			catch (std::exception const &)
-			{
-				continue;
-			}
-			std::error_code status;
-			if (entry->is_directory(status))
-			{
-				browser.folders.push_back(name);
-				continue;
-			}
-			auto const material{extension == ".mat"};
-			if (false == material && false == texture_file(extension))
-				continue;
-			auto &item{items[stem]};
-			item.name = browser.folder + stem;
-			item.label = stem;
-			item.material |= material;
-		}
-		for (auto &item : items)
-			browser.items.push_back(std::move(item.second));
-		std::ranges::sort(browser.folders);
-	}
+		list_textures(browser);
 
 	// where the browser is, and the folders under it
 	ImGui::BeginDisabled(browser.folder.empty());
 	if (ImGui::Button(STR_C("Up")))
 	{
-		auto folder{browser.folder};
-		if (false == folder.empty())
-			folder.pop_back();
-		auto const slash{folder.rfind('/')};
-		browser.folder = (slash == std::string::npos ? std::string{} : folder.substr(0, slash + 1));
+		browser.folder = folder_above(browser.folder);
 		browser.listed = false;
 	}
 	ImGui::EndDisabled();
@@ -220,27 +317,7 @@ void editor_mode::render_texture_browser()
 	item_tooltip("The size of the previews, in px");
 	if (false == browser.folders.empty())
 	{
-		// the folders flow along the width of the window
-		auto const right{ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x};
-		for (std::size_t index = 0; index < browser.folders.size(); ++index)
-		{
-			auto const label{"[" + browser.folders[index] + "]"};
-			auto const width{ImGui::CalcTextSize(label.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f};
-			if (index > 0)
-			{
-				ImGui::SameLine();
-				if (ImGui::GetCursorScreenPos().x + width > right)
-					ImGui::NewLine();
-			}
-			ImGui::PushID(static_cast<int>(index));
-			if (ImGui::SmallButton(label.c_str()))
-			{
-				browser.folder += browser.folders[index] + "/";
-				browser.listed = false;
-			}
-			item_tooltip("Opens this folder");
-			ImGui::PopID();
-		}
+		folder_buttons(browser);
 		if (false == browser.listed)
 		{
 			// the list is made anew in the next frame
@@ -249,11 +326,7 @@ void editor_mode::render_texture_browser()
 	}
 	ImGui::Separator();
 
-	std::vector<texture_browser::item const *> shown;
-	auto const filter{lowercase(browser.filter)};
-	for (auto const &item : browser.items)
-		if (filter.empty() || lowercase(item.label).find(filter) != std::string::npos)
-			shown.push_back(&item);
+	auto const shown{shown_items(browser)};
 	if (shown.empty())
 	{
 		ImGui::TextDisabled("%s", STR_C("No textures here"));
@@ -272,61 +345,31 @@ void editor_mode::render_texture_browser()
 	clipper.Begin(rows, cellheight + style.ItemSpacing.y);
 	while (clipper.Step())
 	{
-		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+		// the cards of the rows shown, row by row; the last row may be short
+		auto const perrow{static_cast<std::size_t>(columns)};
+		auto const first{static_cast<std::size_t>(clipper.DisplayStart) * perrow};
+		auto const last{std::min(static_cast<std::size_t>(clipper.DisplayEnd) * perrow, shown.size())};
+		for (auto index{first}; index < last; ++index)
 		{
-			for (int column = 0; column < columns; ++column)
+			auto const &item{*shown[index]};
+			if (index % perrow > 0)
+				ImGui::SameLine();
+			ImGui::PushID(item.name.c_str());
+			ImGui::BeginGroup();
+			auto const corner{ImGui::GetCursorScreenPos()};
+			ImGui::InvisibleButton("##card", ImVec2(side, cellheight));
+			auto const hovered{ImGui::IsItemHovered()};
+			if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
 			{
-				auto const index{static_cast<std::size_t>(row) * columns + column};
-				if (index >= shown.size())
-					break;
-				auto const &item{*shown[index]};
-				if (column > 0)
-					ImGui::SameLine();
-				ImGui::PushID(item.name.c_str());
-				ImGui::BeginGroup();
-				auto const corner{ImGui::GetCursorScreenPos()};
-				ImGui::InvisibleButton("##card", ImVec2(side, cellheight));
-				auto const hovered{ImGui::IsItemHovered()};
-				if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-				{
-					browser.selected = item.name;
-					*std::format_to_n(m_terrain_material, static_cast<std::ptrdiff_t>(IM_ARRAYSIZE(m_terrain_material)) - 1, "{}", item.name).out = '\0';
-				}
-				if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
-					m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);
-				auto const texture{texture_thumbnail(item)};
-				if (ImGui::BeginDragDropSource())
-				{
-					ImGui::SetDragDropPayload(material_payload, item.name.c_str(), item.name.size() + 1);
-					if (texture != 0)
-						ImGui::Image(static_cast<ImTextureID>(texture), ImVec2(64.0f, 64.0f), ImVec2(0, 1), ImVec2(1, 0));
-					ImGui::TextUnformatted(item.name.c_str());
-					ImGui::EndDragDropSource();
-				}
-				ImVec2 const low{corner.x, corner.y};
-				ImVec2 const high{corner.x + side, corner.y + side};
-				if (texture != 0)
-					drawlist->AddImage(static_cast<ImTextureID>(texture), low, high, ImVec2(0, 1), ImVec2(1, 0));
-				else
-				{
-					drawlist->AddRectFilled(low, high, ImGui::GetColorU32(ImGuiCol_FrameBg));
-					drawlist->AddText(ImVec2(low.x + style.FramePadding.x, low.y + style.FramePadding.y), ImGui::GetColorU32(ImGuiCol_TextDisabled), "...");
-				}
-				if (item.material)
-					drawlist->AddText(ImVec2(low.x + style.FramePadding.x, high.y - ImGui::GetTextLineHeight() - style.FramePadding.y), IM_COL32(255, 220, 120, 255), "mat");
-				if (browser.selected == item.name || hovered)
-					drawlist->AddRect(low, high, ImGui::GetColorU32(browser.selected == item.name ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered), 0.0f, 0, 2.0f);
-				drawlist->AddText(ImVec2(low.x, high.y + style.ItemInnerSpacing.y), ImGui::GetColorU32(ImGuiCol_Text), fitted(item.label, side).c_str());
-				if (hovered)
-				{
-					ImGui::BeginTooltip();
-					ImGui::TextUnformatted(item.name.c_str());
-					ImGui::TextDisabled("%s", item.material ? STR_C("material") : STR_C("texture"));
-					ImGui::EndTooltip();
-				}
-				ImGui::EndGroup();
-				ImGui::PopID();
+				browser.selected = item.name;
+				*std::format_to_n(m_terrain_material, static_cast<std::ptrdiff_t>(IM_ARRAYSIZE(m_terrain_material)) - 1, "{}", item.name).out = '\0';
 			}
+			if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && m_streamer.active())
+				m_terrain_layer = m_streamer.layer(item.name, m_terrain_material_size);
+			auto const texture{texture_thumbnail(item)};
+			card_face(item, browser.selected, texture, {drawlist, corner, side}, hovered);
+			ImGui::EndGroup();
+			ImGui::PopID();
 		}
 	}
 	ImGui::EndChild();
