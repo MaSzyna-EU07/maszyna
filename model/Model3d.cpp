@@ -219,7 +219,7 @@ void TSubModel::SetSelfIllum(float const Threshold, bool const Includechildren, 
 	}
 }
 
-int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices) const
+int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices) const
 { // szukanie punktu stycznego do (pt), zwraca numer wierzchołka, a nie trójkąta
 	int facecount = m_geometry.vertex_count / 3;
 	for (int faceidx = Startface; faceidx < facecount; ++faceidx)
@@ -230,7 +230,7 @@ int TSubModel::SeekFaceNormal(std::vector<unsigned int> const &Masks, int const 
 			// jeśli wspólna maska powierzchni
 			for (int vertexidx = 0; vertexidx < 3; ++vertexidx)
 			{
-				if (Vertices[3 * faceidx + vertexidx].position == Position)
+				if (Trianglevertices[3 * faceidx + vertexidx].position == Position)
 				{
 					return 3 * faceidx + vertexidx;
 				}

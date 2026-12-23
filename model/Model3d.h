@@ -135,11 +135,10 @@ public:
 	float transformscalestack { 1.0f }; // tolerancescale used in calculate_indices for whole matrix chain
     int iTexture { 0 }; // numer nazwy tekstury, -1 wymienna, 0 brak
     float fLight { -1.0f }; // próg jasności światła do zadziałania selfillum
-	glm::vec4
-        f4Ambient { 1.0f,1.0f,1.0f,1.0f },
-        f4Diffuse { 1.0f,1.0f,1.0f,1.0f },
-        f4Specular { 0.0f,0.0f,0.0f,1.0f },
-        f4Emision { 1.0f,1.0f,1.0f,1.0f };
+    glm::vec4 f4Ambient { 1.0f,1.0f,1.0f,1.0f };
+    glm::vec4 f4Diffuse { 1.0f,1.0f,1.0f,1.0f };
+    glm::vec4 f4Specular { 0.0f,0.0f,0.0f,1.0f };
+    glm::vec4 f4Emision { 1.0f,1.0f,1.0f,1.0f };
     glm::vec3 DiffuseOverride { -1.f };
     normalization m_normalizenormals { normalization::none }; // indicates vectors need to be normalized due to scaling etc
 	float fHotspotPower { 1.0f }; // natężenie światła punktowego (hotspotpower/100), kolor określa tylko f4Diffuse
@@ -210,7 +209,7 @@ public:
 	std::string m_materialname; // robocza nazwa tekstury do zapisania w pliku binarnym
 	std::string pName; // robocza nazwa
 public:
-	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Vertices ) const;
+	int SeekFaceNormal( std::vector<unsigned int> const &Masks, int const Startface, unsigned int const Mask, glm::vec3 const &Position, gfx::vertex_array const &Trianglevertices ) const;
 	void RaAnimation(TAnimType a);
 	void RaAnimation(glm::mat4 &m, TAnimType a);
 	// the transform of the submodel from the root of the model, with the animations of the instance drawn (iInstance), in the order the
@@ -234,7 +233,7 @@ public:
 	static thread_local std::string *pasText; // tekst dla wyświetlacza (!!!! do przemyślenia)
     TSubModel() = default;
 	~TSubModel();
-	std::pair<int, int> Load(cParser &Parser, /*TModel3d *Model, int Pos,*/ bool dynamic);
+	std::pair<int, int> Load(cParser &Parser, bool dynamic);
 	void ChildAdd(TSubModel *SubModel);
 	void NextAdd(TSubModel *SubModel);
 	TSubModel * NextGet() { return Next; };
