@@ -886,15 +886,12 @@ bool node_layers::can_merge(layer_handle Source, layer_handle Target, std::strin
 		Reason = STR_C("the file is included by an include template (.inc)");
 		return false;
 	}
-	if (resolve(source.sites.front().parent) != Target)
+	// the text is moved to another file. its statements have to keep their meaning there,
+	// and can't leave anything behind for what used to follow it
+	if (resolve(source.sites.front().parent) != Target && (false == source.context_begin.matches(target.context_insert()) || false == source.context_end.matches(source.context_begin)))
 	{
-		// the text is moved to another file. its statements have to keep their meaning there,
-		// and can't leave anything behind for what used to follow it
-		if (false == source.context_begin.matches(target.context_insert()) || false == source.context_end.matches(source.context_begin))
-		{
-			Reason = STR_C("the layers are loaded with different origin, rotation or scale");
-			return false;
-		}
+		Reason = STR_C("the layers are loaded with different origin, rotation or scale");
+		return false;
 	}
 	return true;
 }

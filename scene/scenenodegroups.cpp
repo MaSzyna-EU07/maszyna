@@ -141,9 +141,8 @@ node_groups::update_map()
 
 				if (false == namedmodelscollected) {
 					for (std::size_t index = 0; index < group.nodes.size(); ++index)
-						if (false == group.nodes[index]->name().empty())
-							if (dynamic_cast<TAnimModel*>(group.nodes[index]) != nullptr)
-								namedmodels.emplace_back(group.nodes[index]->name(), index);
+						if (false == group.nodes[index]->name().empty() && dynamic_cast<TAnimModel*>(group.nodes[index]) != nullptr)
+							namedmodels.emplace_back(group.nodes[index]->name(), index);
 					std::ranges::sort(namedmodels);
 					for (std::size_t index = 0; index < group.events.size(); ++index)
 						eventsbyname.emplace_back(group.events[index]->name(), index);

@@ -441,12 +441,10 @@ basic_cell::insert( shape_node Shape, shape_spill::MergeCandidates *Candidates )
         if( shapedata.rangesquared_min == targetshapedata.rangesquared_min
          && shapedata.rangesquared_max == targetshapedata.rangesquared_max
         // ...and located close to each other (within arbitrary limit of 25m)
-         && shape_spill::MergeReach( shapedata.area.center, targetshapedata.area.center ) ) {
-
-            if( true == targetshape.merge( Shape ) ) {
-                // if the shape was merged there's nothing left to do
-                return;
-            }
+         && shape_spill::MergeReach( shapedata.area.center, targetshapedata.area.center )
+         && ( true == targetshape.merge( Shape ) ) ) {
+            // if the shape was merged there's nothing left to do
+            return;
         }
     }
     // otherwise add the shape to the relevant list
@@ -468,12 +466,10 @@ basic_cell::insert( lines_node Lines ) {
          && linesdata.rangesquared_max == targetlinesdata.rangesquared_max
         // ...and located close to each other (within arbitrary limit of 10m)
 		    // length2 is better than length for comparing because it does not require sqrt function
-         && glm::length2(linesdata.area.center - targetlinesdata.area.center) < sq(10.0) ) {
-
-            if( true == targetlines.merge( Lines ) ) {
-                // if the shape was merged there's nothing left to do
-                return;
-            }
+         && glm::length2(linesdata.area.center - targetlinesdata.area.center) < sq(10.0)
+         && ( true == targetlines.merge( Lines ) ) ) {
+            // if the shape was merged there's nothing left to do
+            return;
         }
     }
     // otherwise add the shape to the relevant list
@@ -3416,11 +3412,9 @@ basic_region::insert( shape_node Shape, scratch_data &Scratchpad, bool const Tra
             shape.m_data.pieces.assign( 1, { prefabLibrary.Add( local ), 0, Scratchpad.location.rotation, offset } );
         }
     }
-    else if( false == flat ) {
-        if( place_on_body( shape.m_data.vertices ) ) {
-            // the shapes of the terrain models come in the coordinates of the scenery, and go onto the body as well
-            shape.m_data.area.center = middle_of( shape.m_data.vertices );
-        }
+    else if( ( false == flat ) && place_on_body( shape.m_data.vertices ) ) {
+        // the shapes of the terrain models come in the coordinates of the scenery, and go onto the body as well
+        shape.m_data.area.center = middle_of( shape.m_data.vertices );
     }
     // move the data into appropriate section(s)
     for( auto &shape : shapes ) {
