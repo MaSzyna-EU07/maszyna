@@ -367,6 +367,7 @@ set(SOURCES
 "simulation/logicregions.cpp"
 "simulation/simulationtest.cpp"
 "simulation/simulationsnapshotworld.cpp"
+"simulation/signals.cpp"
 "simulation/regionrelease.cpp"
 "simulation/simulationsnapshotvehicle.cpp"
 "simulation/simulationsnapshotdriver.cpp"
@@ -1212,6 +1213,8 @@ set(CORE_SOURCES
 "world/worldsourcetracks.cpp"
 "world/TrackReading.cpp"
 "world/RailProfileFile.cpp"
+# and the signals, whose loader reads them with the same fields
+"world/worldsourcesignal.cpp"
 # the words of a memory cell as the loader reads them, for TMemCell::Load() and the check of its records
 "world/MemCellReading.cpp"
 # and its packages patched after an edit which changed only numbers and comments, in place of a split anew

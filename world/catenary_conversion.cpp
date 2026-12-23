@@ -237,7 +237,7 @@ std::string_view nodeEnd(std::string_view const Kind)
 	    {"track", "endtrack"}, {"road", "endroad"}, {"junction", "endjunction"}, {"crossing", "endcrossing"}, {"spawn", "endspawn"},
 	    {"despawn", "enddespawn"}, {"crosswalk", "endcrosswalk"}, {"traction", "endtraction"}, {"tractionpowersource", "end"},
 	    {"model", "endmodel"}, {"triangles", "endtri"}, {"triangle_strip", "endtri"}, {"triangle_fan", "endtri"}, {"lines", "endline"},
-	    {"line_strip", "endline"}, {"line_loop", "endline"}, {"memcell", "endmemcell"}, {"eventlauncher", "end"},
+	    {"line_strip", "endline"}, {"line_loop", "endline"}, {"memcell", "endmemcell"}, {"signal", "endsignal"}, {"eventlauncher", "end"},
 	    {"sound", "endsound"}, {"powerline", "endpowerline"}, {"powerpole", "endpowerpole"}, {"suspension", "endsuspension"},
 	    {"chain", "endchain"}, {"gantry", "endgantry"}, {"anchor", "endanchor"}, {"disconnector", "enddisconnector"},
 	    {"substation", "endsubstation"}, {"earthing", "endearthing"}, {"trackpoint", "endtrackpoint"}};
