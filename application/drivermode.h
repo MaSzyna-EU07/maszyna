@@ -146,5 +146,6 @@ private:
 	command_relay m_relay;
 	std::string change_train; // train name awaiting entering
 	bool m_editorpending { false }; // scenery was opened for editing, switch to the editor after the initial update
+	bool m_cursorcentred { false }; // the cursor was put at (0, 0) after its last position, so the next one is a move from there
     audio::rail_singing_effect m_railsinging; // the rail by the listener hissing with the trains coming along it
 };
