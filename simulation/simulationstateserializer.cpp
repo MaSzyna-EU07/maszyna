@@ -4721,9 +4721,9 @@ include_binary_terrain( std::string File, scene::scratch_data &Scratchpad, bool 
 // processes terrain file named by a terrain directive: static geometry kept as text (.txtf), with binary version (.btf)
 // made out of it and loaded in its place. unlike the legacy binary terrain above, the binary file stands in
 // only for the text file of the same name, and has no bearing on how the rest of the scenery is loaded.
-// a file which is to be read as text is added to Includes, for the caller to pass to the parser
+// what is to be read after the directive goes to Followups; Input, the parser of the text, which a recorded tape follows (none for a record)
 void
-include_terrain_file( std::string File, std::string &Includes, scene::scratch_data &Scratchpad, cParser &Input ) {
+include_terrain_file( std::string File, std::vector<terrain_followup> &Followups, scene::scratch_data &Scratchpad, cParser *Input ) {
 
     auto &binary { Scratchpad.binary };
 
@@ -4745,8 +4745,10 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
     auto const textfile { Global.asCurrentSceneryPath + File + ".txtf" };
     auto const binaryfile { Global.asCurrentSceneryPath + File + scene::binary_terrain_extension() };
     // what the directive gives the parser depends on both files, so a recorded tape follows the changes of both
-    Input.recordFile( textfile );
-    Input.recordFile( binaryfile );
+    if( Input != nullptr ) {
+        Input->recordFile( textfile );
+        Input->recordFile( binaryfile );
+    }
     // not on the disk, the text is read from its stored file of the world source, if it has one
     auto const textpresent { FileExists( textfile ) || storedFilePresent( textfile, Scratchpad.worldSource, Scratchpad.name ) };
     // binary file holds the geometry where the text alone puts it, it can't stand in for a file placed with an offset or rotation,
@@ -4796,13 +4798,13 @@ include_terrain_file( std::string File, std::string &Includes, scene::scratch_da
             else {
                 binary.terrain_binaryfiles.emplace_back( binaryfile );
             }
-            Includes += scene::terrain_file::extra( binaryfile ) + ' ';
+            Followups.emplace_back( scene::terrain_file::extra( binaryfile ), std::string{} );
             break;
         }
         case scene::terrain_file::state::text: {
             // read the way any other scenery file is
             WriteLog( "Terrain file: " + File + " loaded as text" );
-            Includes += "include \"" + textfile + "\" end ";
+            Followups.emplace_back( std::string{}, File + ".txtf" );
             break;
         }
         default: {
@@ -4836,10 +4838,22 @@ state_serializer::deserialize_terrain(cParser &Input, scene::scratch_data &Scrat
 	{
 		files.emplace_back(token);
 	}
-	LoadTerrain(files, Scratchpad, &Input);
+	// the text terrain files go to the parser, as the text of includes, in the order the directive names them
+	std::string includes;
+	for (auto const &followup : LoadTerrain(files, Scratchpad, &Input))
+	{
+		if (followup.file.empty())
+			includes += followup.text + ' ';
+		else
+			includes += std::format("include \"{}{}\" end ", Global.asCurrentSceneryPath, followup.file);
+	}
+	if (false == includes.empty())
+	{
+		Input.injectString(includes);
+	}
 }
 
-void
+std::vector<terrain_followup>
 state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scratch_data &Scratchpad, cParser *Input)
 {
 	if (Global.test.skip_assets())
@@ -4849,15 +4863,15 @@ state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scra
 		{
 			WriteLog("Terrain file: " + file + " left out (test.noassets)");
 		}
-		return;
+		return {};
 	}
 
-	std::string includes; // terrain files to be read as text, in the order the directive names them
+	std::vector<terrain_followup> followups; // what is to be read after the directive, in the order it names the files
 	for (auto const &file : files)
 	{
-		if ((file.ends_with(".txtf") || file.ends_with(".btf")) && Input != nullptr)
+		if (file.ends_with(".txtf") || file.ends_with(".btf"))
 		{
-			include_terrain_file(file, includes, Scratchpad, *Input);
+			include_terrain_file(file, followups, Scratchpad, Input);
 		}
 		else if (Global.file_binary_terrain && file.ends_with(".sbt"))
 		{
@@ -4878,10 +4892,7 @@ state_serializer::LoadTerrain(std::vector<std::string> const &files, scene::scra
 			include_binary_terrain(file, Scratchpad, Input != nullptr && Input->replaying());
 		}
 	}
-	if (false == includes.empty())
-	{
-		Input->injectString(includes);
-	}
+	return followups;
 }
 
 void

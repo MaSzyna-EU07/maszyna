@@ -188,6 +188,12 @@ using Reader = std::unique_ptr<Statement> (*)(std::uint32_t Form, std::uint32_t 
 // the reader of the include directives which aren't instance records of templates (world_source_scenario::IncludeType()): the file
 // made of the records of its stored file, where the parser reads that one; the text way otherwise, with the reason
 std::unique_ptr<Statement> ReadIncludeRecord(std::uint32_t Form, std::uint32_t Version, Fields &Values, Origin const &Where);
+// the file (from the scenery folder) as an include of no parameters makes it of the records of its stored file; none where it goes the
+// text way (Reason: why)
+std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason);
+// the text made as the text way makes it, of the type of the tag (none: the text of a run), counted in the census with the reason
+// unless that is empty
+std::unique_ptr<Statement> TextStatement(Origin const &Where, std::string Text, std::uint32_t Tag, std::string Reason);
 
 // the reader of the records of the type, by its tag (world_source_record::Type::tag); nullptr for a type without one, whose records go
 // the text way (world/worldloadreaders.cpp lists them, with the game)

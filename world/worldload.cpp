@@ -912,6 +912,14 @@ void Count(Statement const &Made) {
 		store.done.loaded.emplace(Made.Kind(), 1);
 }
 
+std::unique_ptr<Statement> IncludeOfRecords(std::string File, Origin const &Where, std::string &Reason) {
+	return includeOfRecords(std::move(File), {}, Where, Reason);
+}
+
+std::unique_ptr<Statement> TextStatement(Origin const &Where, std::string Text, std::uint32_t const Tag, std::string Reason) {
+	return std::make_unique<text_statement>(Where, std::move(Text), Tag, std::move(Reason));
+}
+
 std::unique_ptr<Statement> ReadIncludeRecord(std::uint32_t const Form, std::uint32_t const Version, Fields &Values, Origin const &Where) {
 	if (Form != 0 || Version != 1) {
 		Values.Refuse("a form or a layout of the include its reader doesn't know");
