@@ -1,0 +1,285 @@
+#include "stdafx.h"
+#include "application/modelview.h"
+
+#include <algorithm>
+#include <cctype>
+#include <format>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+namespace model_view
+{
+namespace
+{
+
+bool sameName(std::filesystem::path const &Folder, std::string_view const Name)
+{
+	auto const name{Folder.filename().generic_string()};
+	return std::ranges::equal(name, Name, [](char const Left, char const Right) { return std::tolower(static_cast<unsigned char>(Left)) == std::tolower(static_cast<unsigned char>(Right)); });
+}
+
+std::string lowered(std::string Text)
+{
+	std::ranges::transform(Text, Text.begin(), [](char const Letter) { return static_cast<char>(std::tolower(static_cast<unsigned char>(Letter))); });
+	return Text;
+}
+
+bool separator(char const Letter)
+{
+	return Letter == ' ' || Letter == '\t' || Letter == '\r' || Letter == '\n' || Letter == ';';
+}
+
+// the word of the text from At on, the separators before it skipped
+std::string_view wordAt(std::string_view const Text, std::size_t At)
+{
+	while (At < Text.size() && separator(Text[At]))
+		++At;
+	auto end{At};
+	while (end < Text.size() && false == separator(Text[end]))
+		++end;
+	return Text.substr(At, end - At);
+}
+
+bool sceneryFile(std::filesystem::path const &File)
+{
+	auto const extension{lowered(File.extension().string())};
+	return extension == ".inc" || extension == ".scm" || extension == ".scn" || extension == ".ctr";
+}
+
+std::string readFile(std::filesystem::path const &File)
+{
+	std::ifstream input{File, std::ios::binary};
+	return lowered(std::string{std::istreambuf_iterator<char>{input}, std::istreambuf_iterator<char>{}});
+}
+
+// the words after each place of the name in the text (the name followed by a separator or by an extension and a separator)
+void wordsAfter(std::string_view const Text, std::string_view const Name, std::vector<std::string> &Words)
+{
+	for (auto at{Text.find(Name)}; at != std::string_view::npos; at = Text.find(Name, at + 1))
+	{
+		if (at > 0 && false == separator(Text[at - 1]) && Text[at - 1] != '/' && Text[at - 1] != '\\')
+			continue;
+		auto end{at + Name.size()};
+		if (auto const extension{Text.substr(end, 4)}; extension == ".t3d" || extension == ".e3d" || extension == ".inc")
+			end += 4;
+		if (end < Text.size() && false == separator(Text[end]))
+			continue;
+		if (auto const word{wordAt(Text, end)}; false == word.empty())
+			Words.emplace_back(word);
+	}
+}
+
+void addOnce(std::vector<std::string> &Skins, std::string const &Skin)
+{
+	if (Skin.empty() || Skin == "none" || Skin.front() == '(' || Skin.front() == '*' || std::ranges::find(Skins, Skin) != Skins.end())
+		return;
+	Skins.push_back(Skin);
+}
+
+} // namespace
+
+bool Asked(std::span<char *const> const Arguments)
+{
+	return std::ranges::any_of(Arguments, [](char const *Argument) { return Argument != nullptr && std::string_view{Argument} == "-model"; });
+}
+
+std::optional<std::filesystem::path> DataRoot(std::filesystem::path const &Model)
+{
+	for (auto folder{Model.parent_path()}; folder.has_relative_path(); folder = folder.parent_path())
+	{
+		if (sameName(folder, "models") || sameName(folder, "dynamic"))
+			return folder.parent_path();
+	}
+	return std::nullopt;
+}
+
+std::string TextureFolder(std::filesystem::path const &Model)
+{
+	auto const folder{Model.parent_path()};
+	if (auto const root{DataRoot(Model)}; root.has_value())
+	{
+		// models/<folder>/<model> has its textures in textures/<folder>
+		auto const relative{folder.lexically_relative(*root)};
+		if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "models"))
+		{
+			auto textures{*root / "textures"};
+			for (++part; part != relative.end(); ++part)
+				textures /= *part;
+			return textures.generic_string() + '/';
+		}
+		// dynamic/<group>/<vehicle>/...: the folder of the vehicle, as the game sets it for the models of a vehicle
+		if (auto part{relative.begin()}; part != relative.end() && sameName(*part, "dynamic"))
+		{
+			auto vehicle{*root / *part};
+			for (int depth = 0; depth < 2 && ++part != relative.end(); ++depth)
+				vehicle /= *part;
+			return vehicle.generic_string() + '/';
+		}
+	}
+	return folder.generic_string() + '/';
+}
+
+std::string SceneryName(std::filesystem::path const &Model)
+{
+	auto name{Model.filename()};
+	if (auto const root{DataRoot(Model)}; root.has_value())
+	{
+		auto const relative{Model.lexically_relative(*root)};
+		name.clear();
+		for (auto part{std::next(relative.begin())}; part != relative.end(); ++part)
+			name /= *part;
+	}
+	name.replace_extension();
+	return lowered(name.generic_string());
+}
+
+std::vector<std::string> SceneSkins(std::filesystem::path const &Root, std::string const &Name)
+{
+	std::vector<std::string> skins;
+	std::vector<std::string> includes;
+	auto const scenery{Root / "scenery"};
+	std::error_code error;
+	// the nodes which name the model with a skin, and the includes which give it the skin of a parameter
+	for (std::filesystem::recursive_directory_iterator entry{scenery, std::filesystem::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
+	{
+		if (false == entry->is_regular_file(error) || false == sceneryFile(entry->path()))
+			continue;
+		auto const text{readFile(entry->path())};
+		std::vector<std::string> words;
+		wordsAfter(text, Name, words);
+		for (auto const &word : words)
+		{
+			if (word == "(p1)")
+				includes.push_back(lowered(entry->path().lexically_relative(scenery).replace_extension().generic_string()));
+			else
+				addOnce(skins, word);
+		}
+	}
+	if (includes.empty())
+		return skins;
+	// the first parameter of each use of those includes
+	for (std::filesystem::recursive_directory_iterator entry{scenery, std::filesystem::directory_options::skip_permission_denied, error}, end; false == static_cast<bool>(error) && entry != end; entry.increment(error))
+	{
+		if (false == entry->is_regular_file(error) || false == sceneryFile(entry->path()))
+			continue;
+		auto const text{readFile(entry->path())};
+		std::vector<std::string> words;
+		for (auto const &include : includes)
+			wordsAfter(text, include, words);
+		for (auto const &word : words)
+			addOnce(skins, word);
+	}
+	return skins;
+}
+
+std::string SkinFile(std::filesystem::path const &Root, std::string const &Skin)
+{
+	std::error_code error;
+	for (auto const *extension : {".dds", ".ktx2", ".tga", ".png", ".bmp", ".jpg", ".mat"})
+	{
+		if (std::filesystem::exists(Root / "textures" / (Skin + extension), error))
+			return (Root / "textures" / Skin).generic_string();
+	}
+	return Skin;
+}
+
+namespace
+{
+std::string &ownData()
+{
+	static std::string root; // NOSONAR: set once at the start (eu07 -model), read by the lookups of the files after it
+	return root;
+}
+std::string &ownTextures()
+{
+	static std::string textures; // NOSONAR: as ownData()
+	return textures;
+}
+} // namespace
+
+void SetOwnData(std::filesystem::path const &Root)
+{
+	ownData() = Root.generic_string() + '/';
+	ownTextures() = (Root / "textures").generic_string() + '/';
+}
+
+std::string const &OwnTextures()
+{
+	return ownTextures();
+}
+
+std::string InOwnData(std::string const &Name)
+{
+	if (ownData().empty() || Name.empty() || std::filesystem::path{Name}.is_absolute())
+		return {};
+	std::string file{ownData() + Name};
+	std::ranges::replace(file, '\\', '/');
+	std::error_code error;
+	return std::filesystem::is_regular_file(file, error) ? file : std::string{};
+}
+
+std::filesystem::path Program()
+{
+#ifdef _WIN32
+	std::vector<wchar_t> path(MAX_PATH);
+	while (true)
+	{
+		auto const length{::GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()))};
+		if (length == 0)
+			return {};
+		if (length < path.size())
+			return std::filesystem::path{std::wstring{path.data(), length}};
+		path.resize(path.size() * 2);
+	}
+#else
+	std::error_code error;
+	auto exe{std::filesystem::read_symlink("/proc/self/exe", error)};
+	return error ? std::filesystem::path{} : exe;
+#endif
+}
+
+std::filesystem::path GameFolder()
+{
+	auto const program{Program()};
+	return program.empty() ? std::filesystem::current_path() : program.parent_path();
+}
+
+file_association::association ModelAssociation(std::filesystem::path const &Program)
+{
+	auto const quoted{std::format(L"\"{}\"", Program.wstring())};
+	return {L"MaSzyna.Model", L"MaSzyna model", {L".t3d", L".e3d", L".ng3d"}, std::format(L"{} -model \"%1\"", quoted), std::format(L"{},0", quoted)};
+}
+
+int RegisterModels(std::wstring const &Classes, bool const Register)
+{
+	auto const association{ModelAssociation(Program())};
+	// the program which opened the files before stays on their menu as Edytuj, the name Explorer gives that verb in Polish
+	auto const error{Register ? file_association::Register(Classes, association, L"Edytuj") : file_association::Unregister(Classes, association)};
+	if (false == error.empty())
+	{
+		std::cerr << error << '\n';
+		return 1;
+	}
+	std::cout << (Register ? "the models (.t3d, .e3d, .ng3d) open in MaSzyna with a double click\n" : "the models open as they did before\n");
+	return 0;
+}
+
+bool WriteScenery(std::filesystem::path const &Folder, std::string const &Name)
+{
+	std::error_code error;
+	std::filesystem::create_directories(Folder, error);
+	std::ofstream file{Folder / Name, std::ios::binary | std::ios::trunc};
+	file << "// the scene of eu07 -model: empty, lit at noon\r\n"
+	     << "atmo 0.423 0.702 1.0 25000 25000 0.70 0.80 0.9 0 endatmo\r\n"
+	     << "time 12:00 5:00 20:00 endtime\r\n"
+	     << "FirstInit\r\n";
+	return file.good();
+}
+
+} // namespace model_view

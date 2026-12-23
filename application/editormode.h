@@ -1179,6 +1179,13 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool m_models_open{false};        // the models are the field of work, chosen in the toolbar
 	// a model of the folder of the models put in the scenery and selected; Parameters go after its skin, such as "lights 3"
 	void place_model_file(std::string const &File, std::string const &Parameters = {});
+	// eu07 -model: the model of the file alone at the origin, the field of work of the models open on it
+	void open_model_view();
+	// the camera framing the model once its box is known, then turning slowly around it until the mouse is used; the skins
+	// found in the sceneries taken in
+	void update_model_view(double Delta);
+	// the model shown and its skin, at the top of the inspector
+	void render_model_view();
 	// a click of the field of work of the models: true when it was all of it, false when the node clicked is to be selected
 	bool modelsClick(scene::basic_node *Node);
 	// the states of the lamps of the model, picked in the window of the models, made those it starts with in the scenery; Before are
@@ -1296,6 +1303,25 @@ class editor_mode : public application_mode, private editor_track::observer, pri
 	bool restart_editor(std::string const &Scenery);
 	bool m_openscenery_asked{false};
 	bool m_opened_at_track{false};
+	// eu07 -model: the model shown, the skins to put on it, the scan of the sceneries for more, how the camera goes round it
+	struct model_view_state
+	{
+		TAnimModel *model{nullptr};
+		std::vector<std::string> skins; // as SkinFile() gives them
+		std::size_t skin{0};
+		bool neutral{false}; // the grey put on for want of a skin
+		std::future<std::vector<std::string>> scan;
+		std::array<char, 256> own{};
+		bool framed{false};
+		bool orbit{true};
+		glm::dvec3 centre{0.0};
+		double distance{10.0};
+		double turn{0.0};
+		double shown{0.0}; // seconds since it was framed
+		std::vector<std::string> problems; // the errors its loading logged
+		bool failed{false}; // it couldn't be read at all
+	};
+	model_view_state m_model_view;
 	// the tracks whose names have letters outside of ASCII, listed once the scenery is opened for editing and in a window of their
 	// own: nothing is renamed, the names the scenery has go on working as they did; the editor gives no new name outside of ASCII
 	struct track_name_entry

@@ -1889,6 +1889,15 @@ bool editor_ui::window_command_enabled(editor_commands::command const Id) const
 	}
 }
 
+void editor_ui::ShowModelOnly()
+{
+	m_layerspanel.is_open = false;
+	m_nodebankpanel.is_open = false;
+	m_sceneopen = false;
+	m_trayshown = false;
+	m_drawer = drawer::none;
+}
+
 int editor_ui::palette() const
 {
 	return EditorSettings.palette();

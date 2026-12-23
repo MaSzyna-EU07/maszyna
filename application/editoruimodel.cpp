@@ -4841,6 +4841,32 @@ void cursor_hint(ImDrawList &List, ImVec2 const Mouse, char const *Text)
 }
 } // namespace
 
+std::optional<eu07m_model_panel::facts> eu07m_model_panel::Facts() const
+{
+	std::optional<facts> result;
+	for (std::size_t node = 0; node < m_boxes.size() && node < m_submodels.size(); ++node)
+	{
+		if (false == m_boxes[node].has_value() || m_submodels[node] == nullptr)
+			continue;
+		auto const space{posedSpace(*m_submodels[node])};
+		auto const &[low, high]{*m_boxes[node]};
+		for (int corner = 0; corner < 8; ++corner)
+		{
+			auto const point{point_of(space, glm::dvec3{(corner & 1) != 0 ? high.x : low.x, (corner & 2) != 0 ? high.y : low.y, (corner & 4) != 0 ? high.z : low.z})};
+			if (false == result.has_value())
+				result = facts{point, point, 0};
+			result->low = glm::min(result->low, point);
+			result->high = glm::max(result->high, point);
+		}
+	}
+	if (result.has_value())
+	{
+		for (auto const &primitive : m_model.primitives)
+			result->triangles += triangle_count(static_cast<eu07m::topology>(primitive.flags & eu07m::primitive_flags::topology_mask), primitive.index_count);
+	}
+	return result;
+}
+
 part_poses *eu07m_model_panel::poseHolder() const
 {
 	if ((m_target.vehicle != nullptr) && vehicle_exists(m_target.vehicle))

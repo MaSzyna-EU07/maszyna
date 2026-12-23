@@ -8,6 +8,7 @@ http://mozilla.org/MPL/2.0/.
 */
 
 #include "stdafx.h"
+#include "application/modelview.h"
 
 #include "model/material.h"
 #include "rendering/renderer.h"
@@ -1105,10 +1106,14 @@ material_manager::on_season_change() {
 material_handle
 material_manager::find_in_databank( std::string const &Materialname ) const {
 
-    std::vector<std::string> const filenames {
+    std::vector<std::string> filenames {
         Global.asCurrentTexturePath + Materialname,
         Materialname,
         paths::textures + Materialname };
+    // of a model opened by itself (eu07 -model), its own data first
+    if( auto const &own { model_view::OwnTextures() }; false == own.empty() ) {
+        filenames.insert( filenames.begin() + 1, own + Materialname );
+    }
 
     for( auto const &filename : filenames ) {
         auto const lookup { m_materialmappings.find( filename ) };
@@ -1126,7 +1131,12 @@ std::pair<std::string, std::string>
 material_manager::find_on_disk( std::string const &Materialname ) {
 
     auto const materialname { ToLower( Materialname ) };
-    return FileExists({Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname}, {".mat"});
+    std::vector<std::string> filenames { Global.asCurrentTexturePath + materialname, materialname, paths::textures + materialname };
+    // of a model opened by itself (eu07 -model), its own data first
+    if( auto const &own { model_view::OwnTextures() }; false == own.empty() ) {
+        filenames.insert( filenames.begin() + 1, own + materialname );
+    }
+    return FileExists(filenames, {".mat"});
 }
 
 //---------------------------------------------------------------------------

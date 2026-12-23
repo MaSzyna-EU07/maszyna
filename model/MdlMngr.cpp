@@ -23,6 +23,7 @@ http://mozilla.org/MPL/2.0/.
 #include <format>
 #include "utilities/crashdump_format.h"
 #include "utilities/utilities.h"
+#include "application/modelview.h"
 
 // wczytanie modelu do kontenerka
 TModel3d *
@@ -113,8 +114,14 @@ TModelsManager::GetModel(std::string const &Name, bool const Dynamic, bool const
      && contains(Name, '/') ) {
         // pobieranie tekstur z katalogu, w którym jest model
         // when loading vehicles the path is set by the calling routine, so we can skip it here
-        Global.asCurrentTexturePath += Name;
-        Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        if( std::filesystem::path{ Name }.is_absolute() ) {
+            // a file named whole (eu07 -model): the textures of its own data first
+            Global.asCurrentTexturePath = model_view::TextureFolder( Name );
+        }
+        else {
+            Global.asCurrentTexturePath += Name;
+            Global.asCurrentTexturePath.erase( Global.asCurrentTexturePath.rfind( '/' ) + 1 );
+        }
     }
     erase_extension( filename );
     filename = ToLower( filename );

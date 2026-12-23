@@ -522,6 +522,7 @@ set(SOURCES
 "input/editormouseinput.cpp"
 "application/editoruilayer.cpp"
 "application/editoruimodel.cpp"
+"application/editormodemodelview.cpp"
 "application/editoruipanels.cpp"
 "application/scenarioloadermode.cpp"
 "application/scenarioloaderuilayer.cpp"
@@ -1028,6 +1029,8 @@ add_library(eu07_settings INTERFACE)
 # the parts of the simulation the game shares with the unit tests: the vehicle physics, the vehicle
 # definition parser, the helpers they use and the rules of the test mode. built once, and tested as the game uses them
 set(CORE_SOURCES
+"application/modelview.cpp"
+"utilities/fileassociation.cpp"
 "audio/soundvariants.cpp"
 "world/TrackBlendWeigh.cpp"
 "audio/startsample.cpp"
@@ -1266,6 +1269,10 @@ file(GLOB MODEL_SOURCES CONFIGURE_DEPENDS "physics/components/*/*.cpp")
 set(CORE_SOURCES ${CORE_SOURCES} ${MODEL_SOURCES})
 add_library(eu07_core STATIC ${CORE_SOURCES})
 target_link_libraries(eu07_core PUBLIC eu07_settings eu07_trees)
+if (WIN32)
+	# the association of the files of the models and the packages with the programs (utilities/fileassociation.cpp)
+	target_link_libraries(eu07_core PUBLIC advapi32 shell32)
+endif()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	# the floating-point results as MSVC gives them: no multiply and add fused into one where the target has FMA, which GNU C++
 	# allows by default (docs/world-format-eu07.md, section 6). eu07_core passes eu07_settings on to what links it, so
