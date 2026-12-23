@@ -83,17 +83,32 @@ TEST_CASE("the triangles become records of their material and vertices, any word
 	                                         "-9139.81 13.0 -25925.1 0.0 1.0 0.0 -10.4604 -10.588 end\n-9225.25 13.0 -25884.0 -0.0187294 0.999 -0.0405868 -8.7516 -9.76599\nendtri")};
 	CHECK(record.values[5].numbers.size() == 24);
 	CHECK(world_source_record::Statement(record).starts_with("node 1000 0 none triangles material ambient: 255 255 255 diffuse: 255 255 255 specular: 229.5 229.5 229.5 endmaterial forest02-top -9073.36 13 "));
-	static_cast<void>(record_of(ShapeType(), "node -1 0 s1 triangle_strip grass 0 0 0 0 1 0 0 0 x 1 0 0 0 1 0 1 0 vertex 0 0 1 0 1 0 0 1 a 1 0 1 0 1 0 1 1 endtri"));
+	// the words read as end stay visible, in a comment ahead of the record
+	auto const strip{record_of(ShapeType(), "node -1 0 s1 triangle_strip grass 0 0 0 0 1 0 0 0 x 1 0 0 0 1 0 1 0 vertex 0 0 1 0 1 0 0 1 a 1 0 1 0 1 0 1 1 endtri")};
+	CHECK(strip.lead == "// words of the statement which the game reads as others, written in its record as it reads them: x (read as end), vertex (read as end), a (read as end)\n");
 	static_cast<void>(record_of(ShapeType(), "node -1 0 s2 triangle_fan material unknown endmaterial grass -0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri"));
 	// a word inside the material which the game passes over is left out
 	world_source_checks::Register();
 	Record dropped;
 	REQUIRE(world_source_record::Make(ShapeType(), "node -1 0 s triangles material shiny diffuse: 1 2 3 endmaterial t 0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 end 0 0 1 0 0 0 0 0 endtri", "", dropped).empty());
 	CHECK(world_source_record::Statement(dropped).find("\nnode -1 0 s triangles material diffuse: 1 2 3 endmaterial t ") != std::string::npos);
+	CHECK(dropped.lead == "// words of the statement which the game reads to no effect, left out of its record: shiny\n");
 
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 endtri").empty());
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 (p1) endtri").empty());
 	CHECK_FALSE(reason_of(ShapeType(), "node -1 0 s triangles material diffuse: 1 2 3 t 0 0 0 0 0 0 0 0 endtri").empty());
+	// but a number between two vertices puts them out of step (pole2.inc): text
+	CHECK(reason_of(ShapeType(), "node -1 0 s triangles t 0 0 0 0 0 0 0 0 end 1 0 0 0 0 0 0 0 5 0 0 1 0 0 0 0 0 endtri") == "a number between two vertices: they are out of step");
+
+	// a shape without a vertex would be written without its endtri, and the game would read on into what follows: not a record
+	auto empty{record};
+	empty.values[5].numbers.clear();
+	CHECK(world_source_record::Check(empty) == "no vertices");
+	world_source_binary::FieldWriter fields;
+	world_source_record::Write(fields, empty);
+	world_source_binary::FieldReader reader{fields.Bytes()};
+	Record read;
+	CHECK_FALSE(world_source_record::Read(reader, read).empty());
 }
 
 TEST_CASE("the numbers of the vertices are kept by the digits of their shortest form, bit for bit") {
@@ -122,6 +137,12 @@ TEST_CASE("the numbers of the vertices are kept by the digits of their shortest 
 }
 
 TEST_CASE("the lines become records of their colour, width and points") {
+	{
+		// without a point, endline would be read for the first x: not a record
+		auto empty{record_of(world_source_scenery::LinesType(), "node 800 200 none lines 110 100 50 3 0 0 0 1 1 1 endline")};
+		empty.values[7].numbers.clear();
+		CHECK(world_source_record::Check(empty) == "no vertices");
+	}
 	using world_source_scenery::LinesType;
 	auto const record{record_of(LinesType(), "node 500 0 l1 lines 255 0 0 2 0 0 0 10 0 0.5 endline")};
 	CHECK(record.values[7].numbers.size() == 6);
@@ -152,6 +173,7 @@ TEST_CASE("the sounds, the event launchers, the isolated circuits and the terrai
 	Record extra;
 	REQUIRE(world_source_record::Make(SoundType(), "node 300 0 snd2 sound 1 2 3 a.wav 10 20 endsound", "", extra).empty());
 	CHECK(world_source_record::Statement(extra).ends_with("\nnode 300 0 snd2 sound 1 2 3 a.wav endsound"));
+	CHECK(extra.lead == "// words of the statement which the game reads to no effect, left out of its record: 10 20\n");
 	CHECK_FALSE(reason_of(SoundType(), "node 300 0 snd3 sound 1 2 3 [ a.wav b.wav ] endsound").empty());
 
 	auto const launcher{record_of(LauncherType(), "node 100 0 l1 eventlauncher 10 0 20 15 none 0 ev_a end")};
@@ -261,11 +283,16 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	// lines wider than the usual 30 px (tr/l-stb1-2d.inc): the game draws them, so the width has no hard range
 	auto const lines{record_of(LinesType(), "node 800 200 none lines 110 100 50 300.0 -2.5 -6.0 0.0 -2.5 1.8 0.0 endline")};
 	CHECK(lines.values[6] == world_source_record::RealValue(300.));
+	// a number written otherwise than its record writes it is the same number, not a word read as another
+	auto const exponent{record_of(ShapeType(), "node 1000 0 none triangles t 5.08626e-006 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end 1 0 1 0 1 0 1 1 endtri")};
+	CHECK(exponent.lead.empty());
 	// a number word the parser leaves to the stream, which reads the number at its start or 0 for a word of letters
 	auto const launcher{record_of(LauncherType(), "node -1 0 p1ev eventlauncher 2017.6 5.0 6785.5 10 none przeszkadzajka1 przeszkadzajka1 end")};
 	CHECK(launcher.values[8] == world_source_record::RealValue(0.));
+	CHECK(launcher.lead.find("przeszkadzajka1 (read as 0)") != std::string::npos);
 	auto const lights{record_of(ModelType(), "node -1 0 none model 0 0 0 0 elektryczne/lampa.t3d none lights 3.7.75 endmodel")};
 	CHECK(lights.values[9].items.front() == world_source_record::Scalar{3.7});
+	CHECK(lights.lead.find("3.7.75 (read as 3.7)") != std::string::npos);
 	auto const minus{record_of(ModelType(), "node 300 0 none model - 12338.5 -1.50267 30608.8 plants/krzak.t3d plants/krzak1 scale 1 0.75 1 endmodel")};
 	CHECK(minus.values[3] == world_source_record::RealValue(0.));
 	static_cast<void>(record_of(ShapeType(), "node 1000 0 none triangles t 0 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end 1 0 1 -0.19 0.97998< 0 1 1 endtri"));
@@ -303,10 +330,30 @@ TEST_CASE("what pctga writes oddly makes records: wide lines, numbers the stream
 	CHECK(census.records.contains("event launcher"));
 	CHECK(census.kept.empty());
 	CHECK(census.records.contains("event"));
-	CHECK(world_source_record::Text(pieces).starts_with("node -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
+	CHECK(world_source_record::Text(pieces).starts_with("// words of the statement which the game reads as others, written in its record as it reads them: endevent (read as end)\nnode -1 0 l1 eventlauncher 1 1 1 -1 none 742 ev_a ev_a end   event ev_a "));
 	// one in place of traintriggered, or which may be a parameter, stays text
 	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b (p3)").empty());
 	CHECK_FALSE(reason_of(LauncherType(), "node -1 0 l eventlauncher 1 1 1 -1 none 0 ev_a ev_b traintriggered endevent").empty());
+
+	// a launcher without its end takes the first word of the next statement for it, as the game does; a record would write end in
+	// its place, and the author's word would be lost: text, with the reason in the census and the log
+	std::string const unended{"node -1 0 l eventlauncher 1 1 1 5 none 0 ev_a ev_b\nnode -1 0 m model 1 2 3 0 a.t3d none endmodel\n"};
+	world_source_record::MakeRecords(true);
+	auto const kept{world_source_record::RecordPieces(unended, "a.scm")};
+	world_source_record::MakeRecords(false);
+	auto const notes{world_source_record::TakeCensus()};
+	CHECK(world_source_record::Text(kept) == unended);
+	CHECK(notes.kept.contains("event launcher: its end missing: the game takes the next word for it"));
+	CHECK(std::ranges::any_of(notes.notes, [](std::string const &note) { return note.find("in \"a.scm\" stays text") != std::string::npos; }));
+
+	// the words read as others are counted and named in the census, as the dropped ones
+	world_source_record::MakeRecords(true);
+	static_cast<void>(world_source_record::RecordPieces("node -1 0 p1ev eventlauncher 1 1 1 10 none ev_x ev_x end\n", "b.scm"));
+	world_source_record::MakeRecords(false);
+	auto const replaced{world_source_record::TakeCensus()};
+	CHECK(replaced.replaced == 1);
+	CHECK(replaced.dropped == 0);
+	CHECK(std::ranges::any_of(replaced.notes, [](std::string const &note) { return note.find("has the word \"ev_x\", which the game reads as \"0\"") != std::string::npos; }));
 }
 
 TEST_CASE("a list of vertices holds parameters of a template in place of some of its numbers, where its schema allows them") {

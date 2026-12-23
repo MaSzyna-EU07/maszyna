@@ -274,9 +274,11 @@ std::string readShape(std::vector<std::string> const &words, Record &record, std
 	do {
 		if (auto failure{vertexNumbers(cursor, vertices, shape_vertex.size())}; false == failure.empty())
 			return failure;
-		// the word after a vertex: endtri, or any other the game passes over
+		// the word after a vertex: endtri, or any other the game passes over. a number there puts the vertices out of step
 		if (false == cursor.Take(separator))
 			return missing;
+		if (Lowered(separator) != "endtri" && mayBeParameter(separator))
+			return "a number between two vertices: they are out of step";
 	} while (Lowered(separator) != "endtri");
 	if (cursor.More())
 		return "words after its endtri";
@@ -300,8 +302,9 @@ std::vector<std::string> shapeWords(Record const &record) {
 	words.push_back(wordOf(record.values[4]));
 	auto const &vertices{record.values[5]};
 	auto const &numbers{vertices.numbers};
+	std::size_t slot{0};
 	for (std::size_t index = 0; index < numbers.size(); ++index) {
-		words.push_back(world_source_record::NumberWord(vertices, index));
+		words.push_back(world_source_record::NumberWord(vertices, index, slot));
 		if (index % shape_vertex.size() == shape_vertex.size() - 1)
 			words.emplace_back(index + 1 == numbers.size() ? "endtri" : "end");
 	}
@@ -357,8 +360,9 @@ std::vector<std::string> linesWords(Record const &record) {
 	for (std::size_t index = 3; index < 7; ++index)
 		words.push_back(wordOf(record.values[index]));
 	auto const &points{record.values[7]};
+	std::size_t slot{0};
 	for (std::size_t index = 0; index < points.numbers.size(); ++index)
-		words.push_back(world_source_record::NumberWord(points, index));
+		words.push_back(world_source_record::NumberWord(points, index, slot));
 	words.emplace_back("endline");
 	return words;
 }
@@ -380,7 +384,7 @@ constexpr std::array model_fields{range_max,
                                   Optional(Listed(MakeField("light colours", FieldKind::text, "the colour of each light, after the word lightcolors: RGB in hexadecimal, -1 the model's own"))),
                                   Optional(Grouping("angles", angles_members, "the turn about each axis, after the word angles; none without it")),
                                   Optional(Grouping("scale", scale_members, "the scale along each axis, after the word scale; none without it")),
-                                  MakeField("no transition", FieldKind::flag, "notransition: the model is shown at once, not faded in")};
+                                  MakeField("no transition", FieldKind::flag, "notransition: the lights of the model switch at once, not fading from one state to the other")};
 constexpr std::array model_forms{Form{"model", model_fields}};
 
 bool modelKeyword(std::string_view const word) {
@@ -630,6 +634,9 @@ std::string readLauncher(std::vector<std::string> const &words, Record &record, 
 	// the word which ends it, end, or another the game takes for it (endevent); one which may be a parameter stays
 	if (rest.More() || (Lowered(token) != "end" && (triggered || mayBeParameter(token))))
 		return "a word the game passes over, or reads after the launcher";
+	// any other word the game takes for the end too, but that's a statement's first word lost: the record would write end there
+	if (false == Lowered(token).starts_with("end"))
+		return "its end missing: the game takes the next word for it";
 	record.values.push_back(WholeValue(triggered ? 1 : 0));
 	return {};
 }
@@ -788,6 +795,13 @@ std::string placementCanonical(Record const &record, std::size_t const place, st
 	return record.form == 0 ? readAs<double>(word) : readAs<float>(word);
 }
 
+// a shape or lines without a vertex: their statement would end with no endtri, or endline would be read for a number, and the game
+// would read on into the statements after them
+std::string verticesConsistent(Record const &record) {
+	auto const &vertices{record.values.back()};
+	return vertices.numbers.empty() ? "no vertices" : std::string{};
+}
+
 } // namespace
 
 world_source_record::Type const &ModelType() {
@@ -796,12 +810,12 @@ world_source_record::Type const &ModelType() {
 }
 
 world_source_record::Type const &ShapeType() {
-	static world_source_record::Type const type{shape_tag, 1, "triangles", "node", "triangles triangle_strip triangle_fan", shape_forms, &readShape, &shapeWords, &shapeCanonical};
+	static world_source_record::Type const type{shape_tag, 1, "triangles", "node", "triangles triangle_strip triangle_fan", shape_forms, &readShape, &shapeWords, &shapeCanonical, &verticesConsistent};
 	return type;
 }
 
 world_source_record::Type const &LinesType() {
-	static world_source_record::Type const type{lines_tag, 1, "lines", "node", "lines line_strip line_loop", lines_forms, &readLines, &linesWords, &linesCanonical};
+	static world_source_record::Type const type{lines_tag, 1, "lines", "node", "lines line_strip line_loop", lines_forms, &readLines, &linesWords, &linesCanonical, &verticesConsistent};
 	return type;
 }
 

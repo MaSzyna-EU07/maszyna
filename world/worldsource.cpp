@@ -1588,7 +1588,7 @@ std::vector<world_source_record::Piece> stored_records(std::string_view const na
 	auto const terrain{name.size() > 5 && world_source_record::Lowered(name.substr(name.size() - 5)) == ".txtf"};
 	if (false == terrain || false == world_source_record::Making())
 		return {};
-	auto pieces{world_source_record::RecordPieces(bytes)};
+	auto pieces{world_source_record::RecordPieces(bytes, name)};
 	if (std::ranges::none_of(pieces, [](world_source_record::Piece const &piece) { return piece.record.has_value(); }))
 		pieces.clear();
 	return pieces;

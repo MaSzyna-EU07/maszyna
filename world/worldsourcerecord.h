@@ -231,8 +231,9 @@ bool Making();
 // the words of a value as a statement has them: a number in its shortest fixed form that reads back to the same bits, a parameter as
 // (pN). a word which the parser would split or take for a comment is quoted by Statement()
 std::string Word(Scalar const &value);
-// the word of a number of a list of vertices: (pN), or the text of parameters, where one is in its place, else the number
-std::string NumberWord(Value const &value, std::size_t index);
+// the word of a number of a list of vertices: (pN), or the text of parameters, where one is in its place, else the number. Slot is the
+// place in the slots to look from, moved on past those it passes: the numbers are asked for in their order, as the slots are kept
+std::string NumberWord(Value const &value, std::size_t index, std::size_t &slot);
 // a parameter of a template as the definitions of the prefabs are read into records: in place of (pN) a number no template has, which
 // the game reads as a number and as a word alike, -9876 and N in five digits (N up to 99999)
 std::string SentinelWord(std::uint32_t parameter);
@@ -259,9 +260,13 @@ std::string Statement(Record const &record);
 // makes the same; the words Read dropped aside. Moved: the comments between the words of the statement, which a record doesn't hold;
 // they go into its lead, ahead of the statement, each on a line of its own. The words the game reads to no effect (an unknown word it
 // passes over, a pair of else) are left out of the fields
-// and written into the lead as a comment, so that the author still sees them; Dropped, where given, gets them
+// and written into the lead as a comment, so that the author still sees them; Dropped, where given, gets them. A word the game reads
+// as another (a word in the place of a number as 0, a word between two vertices as end) is written as the game reads it, and the
+// word as written goes into the lead as a comment too; Replaced, where given, gets each as written, with what the record writes. Such
+// a word is one Canonical of the type makes the same as the record's, a number or end, for any type; never *, none or an empty word,
+// nor a number
 std::string Make(Type const &type, std::string_view statement, std::string_view lead, Record &record, std::size_t *moved = nullptr,
-                 std::vector<std::string> *dropped = nullptr);
+                 std::vector<std::string> *dropped = nullptr, std::vector<std::pair<std::string, std::string>> *replaced = nullptr);
 // the check of a record made or edited: its fields as its form has them (the kinds, the ranges, the choices, a value where it isn't
 // optional), and its statement read by the game's parser to the end. the empty string when it is fine, the first fault otherwise
 std::string Check(Record const &record);
@@ -299,10 +304,13 @@ struct Census {
 	std::map<std::string, std::size_t, std::less<>> untyped;
 	std::size_t moved{0};
 	// a line for each statement kept as text with its reason, and for each word the game passes over which a record leaves out (so
-	// that the author learns of it: the game's own message about the word goes away with the text), naming the statement and its file
+	// that the author learns of it: the game's own message about the word goes away with the text), and for each word it replaces,
+	// naming the statement and its file
 	std::vector<std::string> notes;
 	// the words the game reads to no effect, left out of their records and written in a comment ahead of them
 	std::size_t dropped{0};
+	// the words the game reads as another, which their records write as the game reads them, with the word in a comment ahead
+	std::size_t replaced{0};
 };
 Census TakeCensus();
 

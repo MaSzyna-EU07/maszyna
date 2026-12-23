@@ -1155,10 +1155,13 @@ log_record_census( std::string_view const What = "the records" ) {
         WriteLog( std::format( "World source: {}: {} comments inside their statements moved ahead of them", What, census.moved ) );
     }
     if( census.dropped > 0 ) {
-        WriteLog( std::format( "World source: the records: {} words the game reads to no effect left out of their records, written in a comment ahead of them", census.dropped ) );
+        WriteLog( std::format( "World source: {}: {} words the game reads to no effect left out of their records, written in a comment ahead of them", What, census.dropped ) );
+    }
+    if( census.replaced > 0 ) {
+        WriteLog( std::format( "World source: {}: {} words the game reads as others written in their records as it reads them, with the words in a comment ahead of them", What, census.replaced ) );
     }
     for( auto const &note : census.notes ) {
-        WriteLog( std::format( "World source: the records: {}", note ) );
+        WriteLog( std::format( "World source: {}: {}", What, note ) );
     }
 }
 

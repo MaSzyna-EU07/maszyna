@@ -1972,13 +1972,15 @@ the events and the cells in `world/worldsourceevents.h`.
   condition without the value its test needs), from a file of another tool or a faulty one. Where the files of the map are still
   on the disk, the editor's patch looks for the text of an edited statement of a `.scm` in the package: an event or a cell whose
   text the record writes otherwise (`0.50` as `0.5`, tabs, line breaks) isn't found there, so the patch is refused and the region
-  written whole more often. That is safe, only slower. A build which reads up to
+  written whole more often. The statements of models, triangles, lines, sounds, launchers and the placement are made again of their
+  records as well, so this happens more often with them too. That is safe, only slower. A build which reads up to
   version 6 refuses the files of version 7 as newer than it reads. The objects built directly of the fields, without the parser,
   come later; the records are made so that the game reads the same objects either way.
 - **The census.** The compile logs `World source: the records: <n> of the type <type>`, for each reason the statements of a type of
   records which stay text, for each kind the statements of no type of records yet (`node model`, `trainset`, ...), the comments
-  moved into the leads and the words left out; then a line for each statement kept as text and each word left out, with the
-  statement's name and its file. That list is the open work of the table below.
+  moved into the leads, the words left out and the words the game reads as others; then a line for each statement kept as text,
+  each word left out and each word read as another, with the statement's name and its file (the stored files under `the records of
+  the stored files`). That list is the open work of the table below.
 - **eu07-package** reads a package of version 7 and shows its runs with the statements of their records, read only. The form of
   the fields of a record (built of the schema: the fields of each form, the choices, the ranges, the references, the check by the
   game's own parser), the list of the records of a type with its filter and the references to an object come with the next step.
@@ -2039,17 +2041,29 @@ with an exponent becomes a record too); the options of a model in another order 
 block (`{`) or a random set (`[`) of files; a number the libraries read apart (`1e`, `0x10`, `inf`, out of the range of its type,
 denormal) or a parameter of a template, `(pN)`; a launcher with a word after it the loader reads apart. A number word the parser
 leaves to the stream is read as the stream reads it, the number at its start (`3.7.75` as 3.7, `0.97998<` as 0.97998) and a word of
-letters or a lone `-` as 0 (a launcher's time written as an event's name), and its record holds that value; the states of `lights`,
+letters or a lone `-` as 0 (a launcher's time written as an event's name), and its record holds that value, with the word as
+written in a comment ahead of the record and in the log (`przeszkadzajka1 (read as 0)`), so that the author still sees it. That is
+`Make()`'s, for every type: a word whose token differs from the one its record writes, and which the type's `Canonical` makes the
+same, is noted so where the record writes a number or `end` in its place (a word read as a number, the value held, or as the end
+word), with nothing more for a type to do; not a word the record writes in another form of its own (`a,b` as `a|b` in a list of
+events), and never `*`, `none` or an empty word,
+the usual way to write nothing where a number goes, nor a number in another form (`5.08626e-006`). The states of `lights`,
 which the model reads with `std::stof()`, only where a number starts the word (one without keeps the light's state: text). A word
 among the options of a model which the game passes over (`none`, `sem/slupy` after the skin) is left out and written in a comment
 ahead of the record (`Make()`), but not a number or `(pN)`, which may stand for a parameter of a template (`notransition` given as
 one): a model after an `endmodel'`, which the game reads as words passed over, stays text. A launcher ends where the game ends it,
 at the word after its events, after its condition, or the `end` after `traintriggered`: the scan takes the statement so far
 (`skp_retro_events.ctr` closes one with `endevent`, and the event after it is a statement of its own), and the record writes `end`
-there. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
+there, with the word in the comment. Only a word which starts with `end` closes a record: with any other the launcher has no end,
+and the game takes the first word of the next statement for it, which a record would lose, so it stays text with that reason. Any
+word between two vertices of triangles but `endtri` is read as `end`, and named in the comment too; a number there puts the
+vertices out of step, and the shape stays text (`pole2.inc`). Triangles or lines without a vertex aren't a record: their statement
+would end with no `endtri`, or `endline` would be read for a number, and the game would read on into what follows. No field of these types has a hard range: the game reads the width of lines past 30 px (`tr/*.inc` draw them 100 to 300
 wide), the colours past 255 and the scale of any sign, so the usual ranges are in the help of the fields. The terrain files (`.txtf`) the packages read as files go into their stored files (`ESFL`) of version 7 where the writes
 make records (`world.binary.standalone`): the stored file is then its pieces, as a run, a text or a record each, and is read back to
-its statement; any other stored file keeps its bytes (version 5).
+its statement; any other stored file keeps its bytes (version 5). The builds of `staging` before the records refuse a stored
+file of version 7 with "its fields are broken", not as newer than they read, and eu07-package opens one read only, as its writer
+would store it in version 5.
 
 **The tool eu07-package** (21.12.2026). Since the packages are binary, a person can't read one in a text editor, so the build makes
 a small program beside the game, `eu07-package` (`eu07-package.exe` on Windows, `tools/package/`), which shows and edits the files of

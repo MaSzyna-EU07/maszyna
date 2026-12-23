@@ -213,6 +213,30 @@ std::string quotedWord(std::string_view const word) {
 	return plain ? std::string{word} : std::format("\"{}\"", word);
 }
 
+// the words of a statement the game reads as others, the same only as Canonical makes them (a word in the place of a number as 0, a
+// word between two vertices as end): "<word> (read as <word>)" each, Written the words as written, Read and Made the tokens of the
+// statement and of its record. a number is the same number in its record, if written otherwise (5.08626e-006), and a parameter of a
+// template, as a sentinel, is written as (pN) by its record, which reads to the same once it is put in
+// * and none, and an empty word, are the usual way to write nothing where a number goes, not a mistake: not noted. only a word read
+// as a number, or as the end word, is: a word the record writes in another form of its own (a list of events with commas, written
+// with |) reads to the same and is no mistake
+std::string readAsOthers(std::vector<std::string> const &read, std::vector<std::string> const &made, std::vector<std::string> const &written,
+                         std::vector<std::pair<std::string, std::string>> *replaced) {
+	std::string text;
+	for (std::size_t place = 0; place < read.size(); ++place) {
+		double number{0.};
+		auto const word{lowered(written[place])};
+		auto const readAs{PlainNumber(made[place], number) || lowered(made[place]) == "end"};
+		if (false == readAs || word.empty() || word == "*" || word == "none" || sameWord(read[place], made[place]) || PlainNumber(read[place], number)
+		    || SlotOfWord(written[place]).has_value())
+			continue;
+		text += std::format("{}{} (read as {})", text.empty() ? "" : ", ", written[place], made[place]);
+		if (replaced != nullptr)
+			replaced->emplace_back(written[place], made[place]);
+	}
+	return text;
+}
+
 // the words of the record, as its statement has them
 std::string statementWords(Record const &record) {
 	auto const *type{FindType(record.type)};
@@ -778,11 +802,12 @@ void countKept(std::string_view const name, std::string_view const reason, std::
 	census().notes.push_back(std::move(note));
 }
 
-void noteDropped(std::vector<std::string> notes) {
+void noteDropped(std::vector<std::string> notes, std::size_t const replaced) {
 	if (notes.empty())
 		return;
 	std::scoped_lock const lock{censusLock()};
-	census().dropped += notes.size();
+	census().dropped += notes.size() - replaced;
+	census().replaced += replaced;
 	std::ranges::move(notes, std::back_inserter(census().notes));
 }
 
@@ -829,9 +854,10 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		Record record;
 		std::size_t moved{0};
 		std::vector<std::string> dropped;
+		std::vector<std::pair<std::string, std::string>> replaced;
 		auto const lead{text.substr(last, found.begin - last)};
 		auto const statement{text.substr(found.begin, found.end - found.begin)};
-		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &dropped)}; false == failure.empty()) {
+		if (auto const failure{Make(*found.type, statement, lead, record, &moved, &dropped, &replaced)}; false == failure.empty()) {
 			countKept(found.type->name, failure, std::format("{} in \"{}\" stays text, {}", statementName(statement), file, failure));
 			last = found.end;
 			continue;
@@ -841,7 +867,10 @@ void recordPieces(std::string_view const text, std::string_view const file, std:
 		for (auto const &word : dropped)
 			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads to no effect; its record leaves it out, writing it in a comment ahead",
 			                            statementName(statement), file, word));
-		noteDropped(std::move(notes));
+		for (auto const &[word, as] : replaced)
+			notes.push_back(std::format("{} in \"{}\" has the word \"{}\", which the game reads as \"{}\"; its record writes that, with the word in a comment ahead",
+			                            statementName(statement), file, word, as));
+		noteDropped(std::move(notes), replaced.size());
 		addText(from, last);
 		pieces.push_back({{}, std::nullopt, std::move(record)});
 		from = found.end;
@@ -952,10 +981,12 @@ bool PlainNumber(std::string_view const word, double &value) {
 	return cParser::parseNumber(word, value) && false == std::isnan(ReadReal(word));
 }
 
-std::string NumberWord(Value const &value, std::size_t const index) {
-	auto const slot{std::ranges::find(value.numberSlots, std::uint64_t{index}, &NumberSlot::number)};
-	if (slot != value.numberSlots.end())
-		return std::visit([](auto const &held) { return Word(Scalar{held}); }, slot->value);
+std::string NumberWord(Value const &value, std::size_t const index, std::size_t &slot) {
+	auto const &slots{value.numberSlots};
+	while (slot < slots.size() && slots[slot].number < index)
+		++slot;
+	if (slot < slots.size() && slots[slot].number == index)
+		return std::visit([](auto const &held) { return Word(Scalar{held}); }, slots[slot].value);
 	return index < value.numbers.size() ? Word(value.numbers[index]) : std::string{};
 }
 
@@ -1008,7 +1039,7 @@ std::string Statement(Record const &record) {
 }
 
 std::string Make(Type const &type, std::string_view const statement, std::string_view const lead, Record &record, std::size_t *moved,
-                 std::vector<std::string> *droppedWords) {
+                 std::vector<std::string> *droppedWords, std::vector<std::pair<std::string, std::string>> *replacedWords) {
 	auto const checker{checkerOf(type.tag)};
 	if (checker == nullptr || type.Read == nullptr || type.Words == nullptr)
 		return "the game's reading of the type isn't in this build";
@@ -1033,9 +1064,12 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	if (original.tokens.size() != written.words.size())
 		return "the game reads its words otherwise than as they are written";
 	std::ranges::sort(dropped);
+	auto kept{written.words};
 	for (auto place{dropped.rbegin()}; place != dropped.rend(); ++place) {
-		if (*place < original.tokens.size())
+		if (*place < original.tokens.size()) {
 			original.tokens.erase(original.tokens.begin() + static_cast<std::ptrdiff_t>(*place));
+			kept.erase(kept.begin() + static_cast<std::ptrdiff_t>(*place));
+		}
 	}
 	auto const made{readByGame(checker, statementWords(record))};
 	if (false == made.ended)
@@ -1060,6 +1094,9 @@ std::string Make(Type const &type, std::string_view const statement, std::string
 	}
 	if (false == passed.empty())
 		record.lead += std::format("// words of the statement which the game reads to no effect, left out of its record: {}\n", passed);
+	// the words the game reads as others stay visible too, with what the record writes
+	if (auto const read{readAsOthers(original.tokens, made.tokens, kept, replacedWords)}; false == read.empty())
+		record.lead += std::format("// words of the statement which the game reads as others, written in its record as it reads them: {}\n", read);
 	return {};
 }
 
