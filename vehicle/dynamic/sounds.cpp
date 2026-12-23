@@ -293,9 +293,10 @@ void TDynamicObject::renderEpBrakeSounds( double const dt ) {
 				m_epbrakepressurechangedectimer = 0;
 			}
 		}
-		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 )
-		m_lastepbrakepressure = static_cast<float>( std::min( physics->brakes.independentValve->GetCP(),
-										  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) ) );
+		if ( m_epbrakepressurechangeinctimer == 0 || m_epbrakepressurechangedectimer == 0 ) {
+			m_lastepbrakepressure = static_cast<float>( std::min( physics->brakes.independentValve->GetCP(),
+											  physics->brakes.IndependentPositionEim() * std::max( 1.0, physics->brakes.config.maxCylinderPressure[0] ) ) );
+		}
 	}
 }
 
@@ -707,8 +708,8 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
         if( volume > 0.05 ) {
             // apply calculated parameters to all motor instances
 #ifdef EU07_SOUND_BOGIESOUNDS
-            for( auto &bogiesound : m_bogiesounds ) {
-                bogiesound
+            for( auto &emitter : m_bogiesounds ) {
+                emitter
                     .pitch( static_cast<float>( frequency ) ) // arbitrary limits to prevent the pitch going out of whack
                     .gain( static_cast<float>( volume ) )
                     .play( sound_flags::exclusive | sound_flags::looping );
@@ -723,8 +724,8 @@ void TDynamicObject::renderRunningNoise( double const brakeforceratio ) {
         else {
             // stop all noise instances
 #ifdef EU07_SOUND_BOGIESOUNDS
-            for( auto &bogiesound : m_bogiesounds ) {
-                bogiesound.stop();
+            for( auto &emitter : m_bogiesounds ) {
+                emitter.stop();
             }
 #else
             m_outernoise.stop();
@@ -1312,7 +1313,7 @@ TDynamicObject::powertrain_sounds::renderEngineSounds( physics::Vehicle const &V
     }
 
 	if (Vehicle.lineBreaker.IsClosed()) {
-		float power = static_cast<float>( std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0) );
+		auto power = static_cast<float>( std::clamp(Vehicle.inductionMotor.forceShare, 0.0, 1.0) );
 
 		fake_engine
 		        .pitch(fake_engine.m_frequencyoffset + power * fake_engine.m_frequencyfactor)
@@ -1396,7 +1397,7 @@ void
 TDynamicObject::powertrain_sounds::renderRetarderSound( physics::Vehicle const &Vehicle ) {
 
 	if (Vehicle.retarder.present) {
-		float speed = static_cast<float>( std::abs(Vehicle.retarder.revolutions) );
+		auto speed = static_cast<float>( std::abs(Vehicle.retarder.revolutions) );
 
 		retarder
 			.pitch(retarder.m_frequencyoffset + speed * retarder.m_frequencyfactor)
@@ -1487,8 +1488,8 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
             motor_volume = std::lerp( motor_volume, volume, 0.25 );
             if( motor_volume >= 0.05 ) {
                 // apply calculated parameters to all motor instances
-                for( auto &motor : motors ) {
-                    motor
+                for( auto &emitter : motors ) {
+                    emitter
                         .pitch( static_cast<float>( frequency ) )
                         .gain( static_cast<float>( motor_volume ) )
                         .play( sound_flags::exclusive | sound_flags::looping );
@@ -1496,8 +1497,8 @@ TDynamicObject::powertrain_sounds::renderTractionMotorSounds( physics::Vehicle c
             }
             else {
                 // stop all motor instances
-                for( auto &motor : motors ) {
-                    motor.stop();
+                for( auto &emitter : motors ) {
+                    emitter.stop();
                 }
             }
         }
@@ -1538,7 +1539,7 @@ TDynamicObject::powertrain_sounds::renderMotorBlowerSounds( physics::Vehicle con
     if( false == motorblowers.empty() ) {
         for( auto &blowersound : motorblowers ) {
             // match the motor blower and the sound source based on whether they're located in the front or the back of the vehicle
-            auto const &blower { Vehicle.MotorBlowers[ ( blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ) ] };
+            auto const &blower { Vehicle.MotorBlowers[ blowersound.offset().z > 0 ? VehicleEnd::front : VehicleEnd::rear ] };
             // TODO: for the sounds with provided bookends invoke stop() when the stop is triggered and revolutions start dropping, instead of after full stop
             if( blower.revolutions > 1 ) {
                 // NOTE: for motorblowers with fixed speed if the sound has defined bookends we skip revolutions-based part of frequency/volume adjustments

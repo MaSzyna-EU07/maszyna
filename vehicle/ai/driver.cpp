@@ -122,9 +122,7 @@ TController::TController(bool AI, TDynamicObject *NewControll, bool /*InitPsyche
     fActionTime = -5.0;
 };
 
-TController::~TController()
-{ // wykopanie mechanika z roboty
-};
+TController::~TController() = default; // wykopanie mechanika z roboty
 
 TBrakeSystem TController::consist_brake_system() const {
     using enum VehicleEnd;
@@ -182,12 +180,9 @@ std::pair<int, double> TController::next_speed_limit() const {
     }
     else if( speedatproximitydistance < nextspeedlimit ) {
         // if the speed limit ahead is more strict than our current limit, it's important enough to report
-        if( speedatproximitydistance < VelDesired ) {
-            nextspeedlimit = speedatproximitydistance;
-            nextspeedlimitdistance = ActualProximityDist;
-        }
         // otherwise report it only if it's located after our current (lower) limit ends
-        else if( ActualProximityDist > nextspeedlimitdistance ) {
+        if( speedatproximitydistance < VelDesired
+         || ActualProximityDist > nextspeedlimitdistance ) {
             nextspeedlimit = speedatproximitydistance;
             nextspeedlimitdistance = ActualProximityDist;
         }
@@ -502,14 +497,14 @@ int TController::CrossRoute(TTrack *tr)
     // pożądany numer segmentu jest określany podczas skanowania drogi
     // droga powinna być określona sposobem przejazdu przez skrzyżowania albo współrzędnymi miejsca
     // docelowego
-    for( std::size_t i = 0; i < sSpeedTable.size(); ++i )
+    for( auto const &point : sSpeedTable )
     { // trzeba przejrzeć tabelę skanowania w poszukiwaniu (tr)
         // i jak się znajdzie, to zwrócić zapamiętany numer segmentu i kierunek przejazdu
         // (-6..-1,1..6)
-        if( true == sSpeedTable[i].flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::track)
-         && sSpeedTable[i].trTrack == tr ) {
+        if( true == point.flags.HasAll(SpeedPointFlag::enabled | SpeedPointFlag::track)
+         && point.trTrack == tr ) {
             // jeśli pozycja odpowiadająca skrzyżowaniu (tr)
-            return sSpeedTable[i].crossRoute; // -8..7
+            return point.crossRoute; // -8..7
         }
     }
     return 0; // nic nie znaleziono?

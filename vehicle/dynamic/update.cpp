@@ -743,7 +743,7 @@ void TDynamicObject::updateWheelAngles( double const dt1 )
 {
     if (physics->Vel != 0)
     { // McZapkie-050402: krecenie kolami:
-        glm::dvec3 old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
+        auto old_wheels = glm::dvec3(dWheelAngle[0], dWheelAngle[1], dWheelAngle[2]);
 
         dWheelAngle[0] += 360.0 / std::numbers::pi * physics->V() * dt1 /
                           physics->WheelDiameterL; // przednie toczne
@@ -1319,7 +1319,7 @@ void TDynamicObject::RadioStop()
      && physics->Radio()
      && physics->RadioFuse() ) {
         // jeśli pojazd ma RadioStop i jest on aktywny
-		glm::dvec3 pos = static_cast<glm::dvec3>(vPosition);
+		auto pos = static_cast<glm::dvec3>(vPosition);
         Mechanik->PutCommand( "Emergency_brake", 1.0, 1.0, &pos, stopRadio );
         // add onscreen notification for human driver
         // TODO: do it selectively for the 'local' driver once the multiplayer is in
@@ -1383,18 +1383,16 @@ bool TDynamicObject::roadSimpleEligible() const
     }
     auto const speed { std::abs( physics->V() ) };
     auto const margin { physics->RoadSimple() ? 1.0 : takeBack };
-    for( auto const end : VehicleEnds ) {
-        if( physics->Couplers[ end ].Connected != nullptr ) {
+    return std::ranges::all_of( VehicleEnds, [ this, speed, margin ]( VehicleEnd const End ) {
+        if( physics->Couplers[ End ].Connected != nullptr ) {
             return false;
         }
-        auto const &neighbour { physics->Neighbours[ end ] };
+        auto const &neighbour { physics->Neighbours[ End ] };
         if( neighbour.vehicle == nullptr ) {
-            continue;
+            return true;
         }
         auto const closing { speed + std::abs( neighbour.vehicle->physics->V() ) };
-        if( neighbour.distance < margin * ( nearGap + closing * nearTime ) ) {
-            return false;
-        }
-    }
-    return true;
+        // not less, rather than at least: a distance that isn't a number keeps the light model as before
+        return !( neighbour.distance < margin * ( nearGap + closing * nearTime ) );
+    } );
 }

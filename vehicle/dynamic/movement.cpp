@@ -113,15 +113,10 @@ void TDynamicObject::move_axles(double fDistance)
         bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
         bEnabled &= Axle1.Move(fDistance /*-fAdjustment*/, iAxleFirst != 0); // oś z tyłu pojazdu
     }
-    else if (fDistance < 0.0)
+    else // gf: bez wywolania Move na postoju nie ma event0
     { // gdy ruch w stronę sprzęgu 1, doliczyć korektę do osi 0
         bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
         bEnabled &= Axle0.Move(fDistance /*-fAdjustment*/, iAxleFirst == 0); // oś z przodu pojazdu
-    }
-    else // gf: bez wywolania Move na postoju nie ma event0
-    {
-        bEnabled &= Axle1.Move(fDistance, iAxleFirst != 0); // oś z tyłu pojazdu prusza się pierwsza
-        bEnabled &= Axle0.Move(fDistance, iAxleFirst == 0); // oś z przodu pojazdu
     }
     moveAtpAntennas(fDistance);
 }

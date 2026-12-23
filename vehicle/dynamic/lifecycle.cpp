@@ -67,10 +67,14 @@ GetSubmodelFromName( TModel3d * const Model, std::string const &Name ) {
     return Model ? Model->GetFromName(Name) : nullptr;
 }
 
-TDynamicObject::TDynamicObject() {
-    vUp = vWorldUp;
-    vFront = vWorldFront;
-    vLeft = vWorldLeft;
+TDynamicObject::TDynamicObject() :
+    vUp( vWorldUp ),
+    vFront( vWorldFront ),
+    vLeft( vWorldLeft ),
+    cp1( 0 ),
+    sp1( 0 ),
+    cp2( 0 ),
+    sp2( 0 ) {
     // McZapkie-270202
     Controller = AIdriver;
     // McZapkie-260202
@@ -90,10 +94,6 @@ TDynamicObject::TDynamicObject() {
     smBogie[0] = smBogie[1];
 	bogieRot[1] = glm::dvec3(0, 0, 0);
 	bogieRot[0] = bogieRot[1];
-    sp2 = 0;
-    sp1 = sp2;
-    cp2 = sp1;
-    cp1 = cp2;
     // następuje, gdy osie sa na
     // tym samym torze)
     RaLightsSet(0, 0); // początkowe zerowanie stanu świateł
@@ -270,7 +270,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
         MoreParams = MoreParams.substr(kropka + 1, dlugosc - kropka); // reszta do dalszej obrobki
         kropka = MoreParams.find(".");
 
-        if (ActPar.substr(0, 1) == "B") // jesli hamulce
+        if (ActPar.starts_with('B')) // jesli hamulce
         { // sprawdzanie kolejno nastaw
             WriteLog("Wpis hamulca: " + ActPar);
             if ( contains( ActPar, 'G') )
@@ -333,7 +333,7 @@ TDynamicObject::Init(std::string Name, // nazwa pojazdu, np. "EU07-424"
                 if (physics->brakes.config.cylinders.leverRatio[2] * physics->brakes.config.cylinders.leverRatio[1] >
                     0.01) // jesli jest nastawiacz mechaniczny PL
                 {
-                    float rnd = static_cast<float>( Random(100) );
+                    auto rnd = static_cast<float>( Random(100) );
                     if (rnd < 20) // losowanie 20/100         usrednienie
                     {
                         physics->brakes.config.cylinders.leverRatio[1] =

@@ -578,15 +578,19 @@ void TController::DirectionForward(bool forward)
         // specjalnie dla SN61 żeby nie zgasł
         while( mvControlling->RList[mvControlling->MainCtrlPos()].Mn == 0
             && mvControlling->IncMainCtrl(1) ) {
-            ; // all work is done in the header
+            // all work is done in the header
         }
     }
 }
 
 void TController::ZeroDirection() {
 
-    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) { ; }
-    while( occupied->DirActive < 0 && occupied->DirectionForward() ) { ; }
+    while( occupied->DirActive > 0 && occupied->DirectionBackward() ) {
+        // all work is done in the header
+    }
+    while( occupied->DirActive < 0 && occupied->DirectionForward() ) {
+        // all work is done in the header
+    }
 }
 
 void TController::sync_consist_reversers() {
@@ -683,7 +687,7 @@ TController::determine_consist_state() {
 		cue_action( driver_hint::cabdeactivation );
 	}
 
-	int index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
+	auto index = static_cast<int>( double(BrakeAccTableSize) * (occupied->Vel / occupied->Vmax()) );
 	index = std::min(BrakeAccTableSize, std::max(1, index));
 	fBrake_a0[0] = fBrake_a0[index];
 	fBrake_a1[0] = fBrake_a1[index];
@@ -776,8 +780,8 @@ TController::determine_consist_state() {
         // check door state
         {
 			auto const switchsides{ p->DirectionGet() != (iDirection == 0 ? occupied->CabOccupied() : iDirection) };
-            auto const &rightdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::left : VehicleSide::right ) ] };
-            auto const &leftdoor { vehicle->Doors.instances[ ( switchsides ? VehicleSide::right : VehicleSide::left ) ] };
+            auto const &rightdoor { vehicle->Doors.instances[ switchsides ? VehicleSide::left : VehicleSide::right ] };
+            auto const &leftdoor { vehicle->Doors.instances[ switchsides ? VehicleSide::right : VehicleSide::left ] };
             if( vehicle->Doors.close_control != control_t::autonomous ) {
                 IsAnyDoorOpen[ right ] |= false == rightdoor.is_closed;
                 IsAnyDoorOpen[ left  ] |= false == leftdoor.is_closed;

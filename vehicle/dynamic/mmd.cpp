@@ -44,8 +44,6 @@ http://mozilla.org/MPL/2.0/.
 #include "utilities/Globals.h"
 #include "utilities/Timer.h"
 
-// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
-extern thread_local bool g_model_layout_only_request;
 #include "utilities/workerpool.h"
 #include "utilities/Logs.h"
 #include "utilities/glmHelpers.h"
@@ -63,6 +61,9 @@ extern thread_local bool g_model_layout_only_request;
 #include "input/messaging.h"
 #include "application/application.h"
 #include "vehicle/dynamic/internal.h"
+
+// Model3d.cpp: the next model loaded is read for its layout only, in a test run without the assets
+extern thread_local bool g_model_layout_only_request;
 
 namespace
 {
@@ -164,7 +165,6 @@ void TDynamicObject::LoadMMediaFile( std::string const &TypeName, std::string co
     Global.asCurrentDynamicPath = asBaseDir;
     std::string asFileName = asBaseDir + TypeName + ".mmd";
     std::string asAnimName;
-    bool Stop_InternalData = false;
     pants = nullptr; // wskaźnik pierwszego obiektu animującego dla pantografów
 	wipers = nullptr; // wskaznik pierwszego obiektu animujacego dla wycieraczek
     {
@@ -313,21 +313,19 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                         } while ( ile >= 0 && co < ANIM_TYPES ); //-1 to znacznik końca
 
                         pAnimations.resize( iAnimations );
-                        int i;
-                        int j;
                         int k = 0;
                         int sm = 0;
-                        for (j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
-                            for (i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
+                        for (int j = 0; j < ANIM_TYPES; ++j) // petla po wszystkich wpisach w animations
+                            for (int i = 0; i < iAnimType[j]; ++i) // petla iteruje sie tyle razy ile mamy wpisane w animations
                             {
-                                if (j == ANIM_PANTS) // zliczamy poprzednie animacje
-                                    if (!pants)
-                                        if (iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
-                                            pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
-								if (j == ANIM_WIPERS)
-									if (!wipers)
-										if (iAnimType[ANIM_WIPERS])
-											wipers = &pAnimations[k];
+                                if (j == ANIM_PANTS // zliczamy poprzednie animacje
+                                 && !pants
+                                 && iAnimType[ANIM_PANTS]) // o ile jakieś pantografy są (a domyślnie są)
+                                    pants = &pAnimations[k]; // zapamiętanie na potrzeby wyszukania submodeli
+								if (j == ANIM_WIPERS
+								 && !wipers
+								 && iAnimType[ANIM_WIPERS])
+									wipers = &pAnimations[k];
                                 pAnimations[k].iShift = sm; // przesunięcie do przydzielenia wskaźnika
 								sm += pAnimations[k++].TypeSet(j, *physics); // ustawienie typu animacji i zliczanie tablicowanych submodeli
 							}
@@ -358,7 +356,8 @@ bool TDynamicObject::loadModelsGeneralKeyword( cParser &parser, std::string &tok
                             ~layout_only_request() { g_model_layout_only_request = false; }
                             layout_only_request( layout_only_request const & ) = delete;
                             layout_only_request &operator=( layout_only_request const & ) = delete;
-                        } const request { Global.test.skip_assets() };
+                        };
+                        layout_only_request const request { Global.test.skip_assets() };
                         mdLowPolyInt = TModelsManager::GetModel(asModel, true);
                     }
                 }
@@ -2494,11 +2493,13 @@ TDynamicObject::LoadMMediaFile_mdload( std::string const &Name ) const {
         loadmodel->GetSMRoot()->WillBeAnimated();
         // the pieces of a load lying on more than one wagon are placed anew in each frame: without the mark the renderer leaves
         // their placement out, and the conversion of the model (convertmodels) works their transforms into the vertices
-        for( std::size_t index = 0; auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) }; ++index ) {
+        std::size_t index { 0 };
+        while( auto *piece { loadmodel->GetFromName( continuous_load::PieceName( index ) ) } ) {
             piece->WillBeAnimated();
             if( auto *farpiece { loadmodel->GetFromName( continuous_load::FarPieceName( index ) ) }; farpiece != nullptr ) {
                 farpiece->WillBeAnimated();
             }
+            ++index;
         }
     }
 
