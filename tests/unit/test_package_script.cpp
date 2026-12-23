@@ -665,3 +665,40 @@ TEST_CASE("the script is typed in, copied, undone, put right by its proposals an
 	CHECK(saved.find("ad\xBF" "a\r\n") != std::string::npos);
 	CHECK(window.RequestClose());
 }
+
+TEST_CASE("the object chosen stays chosen between its form and the script") {
+	ScriptScratch const folder{"chosen"};
+	world_source_checks::Register();
+	world_source::package package;
+	package.file = "map/map.scm";
+	package.stands_for = "include map/map.scm end\n";
+	std::string const triangle{"node -1 0 none triangles grass 0 0 0 0 1 0 0 0 end 1 0 0 0 1 0 1 0 end 1 0 1 0 1 0 1 1 endtri\n"};
+	// a letter of Windows-1250 and a line end of two bytes ahead, which the script has as two bytes and as one
+	package.runs.emplace_back(0, "// \xb3" "\xb3" "\xb3\r\nevent first multiple 0 none b endevent\n" + triangle + triangle + triangle + "event second multiple 0 none b endevent\n", false, "scenery/map/map.scm");
+	package.runs.emplace_back(0, "event third multiple 0 none b endevent\n", false, "scenery/map/map.scm");
+	auto const path{folder.path / "source" / "map" / "map.0a0b0c0d.eu07"};
+	REQUIRE(world_source::write(path.string(), package).empty());
+	TypedWindow typed;
+	auto &window{typed.window};
+	window.Open(path / "package.eu07");
+	REQUIRE(window.HasDocument());
+	for (std::string const name : {"second", "third", "first"}) {
+		CAPTURE(name);
+		window.ShowRecords(true);
+		typed.Frames();
+		window.Records().Select(window.CurrentDocument(), name);
+		auto const record{window.Records().Selected()};
+		REQUIRE(record.has_value());
+		window.ShowScript();
+		typed.Frames();
+		auto const &script{window.TextScript()};
+		auto const line{script.Current().LineOf(script.Written().find("event " + name))};
+		auto const at{script.AtCursor()};
+		REQUIRE(at.has_value());
+		CHECK(script.Current().LineOf(script.Cursor()) == line);
+		// and back, from the place of the cursor
+		window.ShowRecords(true);
+		typed.Frames();
+		CHECK(window.Records().Selected() == record);
+	}
+}

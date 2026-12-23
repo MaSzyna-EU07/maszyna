@@ -43,6 +43,7 @@ public:
 	void GoToRun(std::size_t run);
 	// the statement at the place of the text of the fragments brought into view, and the one the cursor is at
 	void GoToWritten(ShownScript::WrittenPlace const &place);
+	std::size_t Cursor() const { return m_cursor; }
 	std::optional<ShownScript::WrittenPlace> AtCursor() const { return m_shown.WrittenAt(m_script, m_cursor); }
 	// what is folded at the first mark which isn't a heading opened, for a test
 	bool OpenFirstFold();
