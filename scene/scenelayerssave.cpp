@@ -1094,7 +1094,7 @@ class node_layers::save_state::NodeChanges
 		}
 		if (false == layers.writable(source.layer))
 		{
-			state.unwritten.push_back(Node.name());
+			leftUnwritten(Node);
 			return true;
 		}
 		std::string text;
@@ -1816,11 +1816,12 @@ class node_layers::save_state::FileWriter
 	bool replaceFiles()
 	{
 		std::vector<layer_handle> replaced;
+		RenameWait wait;
 		for (auto const output : written)
 		{
 			std::error_code failure;
 			auto const filepath{layers.path(output)};
-			std::filesystem::rename(filepath + ".tmp", filepath, failure);
+			RenameHeld(filepath + ".tmp", filepath, failure, wait);
 			if (failure)
 			{
 				auto const cause{failure.message()};

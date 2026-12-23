@@ -441,6 +441,7 @@ bool TTrain::Update(double const Deltatime)
 	updateSecondUnitLamps(lowvoltagepower);
 	updateMasterControllers(lowvoltagepower);
 	updateBrakeControllers();
+	turnWiperReducers(Deltatime);
 	updateCabSwitches(lowvoltagepower);
 	updateHeatingAndInstrumentLights();
 	updateButtons();
@@ -1495,6 +1496,24 @@ void TTrain::updateWiperGauges()
 		wiperCutOffGauges[wiper].Update();
 		wiperDriveGauges[wiper].UpdateValue(static_cast<float>(wipers.Position(wiper)));
 		wiperDriveGauges[wiper].Update();
+	}
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		wiperReducerGauges[wiper].UpdateValue(static_cast<float>(wipers.ReducerSetting(wiper)));
+		wiperReducerGauges[wiper].Update();
+	}
+}
+
+// the knobs of the reducers of the wipers held: from closed to fully open in three seconds
+void TTrain::turnWiperReducers(double const dt)
+{
+	auto &wipers{occupied->wipers};
+	for (auto wiper{0}; wiper < physics::Wipers::controlCount; ++wiper)
+	{
+		if (wiperReducerChanges[wiper] != 0)
+		{
+			wipers.SetReducer(wiper, wipers.ReducerSetting(wiper) + wiperReducerChanges[wiper] * dt / 3.0);
+		}
 	}
 }
 

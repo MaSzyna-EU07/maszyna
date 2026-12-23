@@ -18,6 +18,7 @@ http://mozilla.org/MPL/2.0/.
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace world_source_tracks {
@@ -42,10 +43,23 @@ using world_source_record::TextValue;
 using world_source_record::Value;
 using world_source_record::WholeValue;
 
+// a number of a template put together of a parameter and words (-(p6), read into a record as - and its sentinel): its text of
+// parameters, read from its text once it is put in; none for any other word (a sentinel alone is the number it is, made a slot of a
+// definition as the other numbers are)
+std::optional<Scalar> numberText(std::string_view const word) {
+	if (auto slot{world_source_record::SlotOfWord(word)}; slot.has_value() && std::holds_alternative<world_source_record::TextTemplate>(*slot))
+		return slot;
+	return std::nullopt;
+}
+
 Value real(std::string_view const word) {
+	if (auto slot{numberText(word)}; slot.has_value())
+		return Value{true, {std::move(*slot)}, {}, {}};
 	return world_source_record::RealValue(world_source_record::ReadReal(word));
 }
 Value integer(std::string_view const word) {
+	if (auto slot{numberText(word)}; slot.has_value())
+		return Value{true, {std::move(*slot)}, {}, {}};
 	return world_source_record::WholeValue(world_source_record::ReadInteger(word));
 }
 Value groupOf(Group group) {
@@ -62,7 +76,8 @@ Value valueOf(Field const &field, std::string const &word) {
 
 std::string const missing{"a value is missing"};
 
-// whether the word has a parameter of a prefab in it, (pN), which the include of a template puts a word in place of
+// whether the word has a parameter of a prefab in it, (pN), which the include of a template puts a word in place of, or its sentinel,
+// as the definitions of the prefabs are read into records (world_source_record::SentinelWord())
 bool holdsParameter(std::string_view const word) {
 	for (auto at{word.find("(p")}; at != std::string_view::npos; at = word.find("(p", at + 1)) {
 		auto end{at + 2};
@@ -71,8 +86,12 @@ bool holdsParameter(std::string_view const word) {
 		if (end > at + 2 && end < word.size() && word[end] == ')')
 			return true;
 	}
-	return false;
+	return world_source_record::SlotOfWord(word).has_value();
 }
+
+// the reason a statement of a template stays text where a parameter stands for whether it is visible (vis), which its record holds as a
+// flag: the parameter would be lost
+std::string const visibleParameter{"a parameter of a prefab where the game reads whether it is visible, which its record holds as a flag"};
 
 // a statement of a template whose word with a parameter the game would pass over as it stands: its record would leave the parameter out,
 // though the word put in its place may be one the game reads
@@ -283,6 +302,8 @@ std::string readTrack(std::vector<std::string> const &words, Record &record, std
 	values.push_back(WholeValue(*environment));
 	if (false == reader.Take(word))
 		return missing;
+	if (holdsParameter(word))
+		return visibleParameter;
 	if (world_source_record::Lowered(word) == "vis") {
 		Group look;
 		if (false == readGroup(reader, visual_members, look))
@@ -377,6 +398,9 @@ std::string visibleCanonical(std::size_t const place, std::size_t const visible,
 // (-7.62939e-005, which the record writes in its fixed form, read as a whole number otherwise), at a place where the record holds the
 // number the game reads of it: that number, as the record writes it
 std::string numberCanonical(std::vector<std::string> (*const words)(Record const &), Record const &record, std::size_t const place, std::string_view const word) {
+	// a number of a template put together of a parameter and words, as its record writes it: (pN) in place of the sentinel
+	if (auto const slot{numberText(word)}; slot.has_value())
+		return world_source_record::Word(*slot);
 	double value{0.};
 	// a parameter of a prefab stands for the number put in its place, not for the 0 the game reads of it as it stands
 	if ((world_source_record::PlainNumber(word, value) && word.find_first_of("eE") == std::string_view::npos) || holdsParameter(word))
@@ -488,6 +512,8 @@ std::string readTraction(std::vector<std::string> const &words, Record &record, 
 	}
 	for (std::size_t index = 14; index < 18; ++index)
 		values.push_back(valueOf(traction_fields[index], words[at++]));
+	if (holdsParameter(words[at]))
+		return visibleParameter;
 	values.push_back(WholeValue(world_source_record::Lowered(words[at++]) == "vis" ? 1 : 0));
 	Words reader{words, at, dropped};
 	Value entries{true, {}, {}};

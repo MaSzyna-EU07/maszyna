@@ -153,9 +153,9 @@ mouse_slider::bind_universal( int const Index, universal_drag::direction const D
 }
 
 void
-mouse_slider::BindWiperHandle( int const Wiper, universal_drag::direction const Drag, float const Position ) {
+mouse_slider::BindDrag( user_command const Command, universal_drag::direction const Drag, float const Position ) {
 
-    m_command = static_cast<user_command>( static_cast<int>( user_command::wiper1handleset ) + Wiper );
+    m_command = Command;
     m_universal.reset();
     m_universaldrag.emplace( Drag, Position );
     m_value = m_universaldrag->position();
@@ -501,7 +501,26 @@ drivermouse_input::button( int const Button, int const Action ) {
                                     // the button was let go before the handle was found under the cursor: nothing to drag
                                     return;
                                 }
-                                m_slider.BindWiperHandle( wiper, handledrag, simulation::Train->WiperHandlePosition( wiper ) );
+                                m_slider.BindDrag(
+                                    static_cast<user_command>( static_cast<int>( wiper1handleset ) + wiper ),
+                                    handledrag,
+                                    simulation::Train->WiperHandlePosition( wiper ) );
+                                return;
+                            }
+                        }
+                        // the knob of the reducer of a wiper with drag: is dragged to any setting, else turned while held
+                        if( mousecommand >= wiper1reducerincrease && mousecommand <= wiper4reducerincrease ) {
+                            auto const wiper { static_cast<int>( mousecommand ) - static_cast<int>( wiper1reducerincrease ) };
+                            if( auto const knobdrag { simulation::Train->WiperReducerDragDirection( wiper ) };
+                                knobdrag != universal_drag::direction::none ) {
+                                mousecommand = none;
+                                if( false == pickwaiting ) {
+                                    return;
+                                }
+                                m_slider.BindDrag(
+                                    static_cast<user_command>( static_cast<int>( wiper1reducerset ) + wiper ),
+                                    knobdrag,
+                                    simulation::Train->WiperReducerSetting( wiper ) );
                                 return;
                             }
                         }
@@ -1333,6 +1352,18 @@ drivermouse_input::default_bindings() {
         { "wiper4drive:",{
 			wiper4handle,
 			none } },
+        { "wiper1reducer:",{
+			wiper1reducerincrease,
+			wiper1reducerdecrease } },
+        { "wiper2reducer:",{
+			wiper2reducerincrease,
+			wiper2reducerdecrease } },
+        { "wiper3reducer:",{
+			wiper3reducerincrease,
+			wiper3reducerdecrease } },
+        { "wiper4reducer:",{
+			wiper4reducerincrease,
+			wiper4reducerdecrease } },
 
     };
 }

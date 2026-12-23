@@ -19,6 +19,7 @@ http://mozilla.org/MPL/2.0/.
 #include "rendering/vulkan14/vulkan14commands.h"
 #include "rendering/screenshot.h"
 #include "rendering/editoroverlay.h"
+#include "rendering/common/wiperrubber.h"
 #include "rendering/common/castersides.h"
 #include "rendering/common/exposure.h"
 #include "application/application.h"
@@ -1786,6 +1787,13 @@ void vulkan14_renderer::render_viewport(std::size_t const Index)
 				m_glasswet = 0.0;
 			// w: the cells of the rain worked out in this frame (render_scene(), before the viewports), the glasses read them only then
 			scene_ubs.rain_state = glm::vec4{static_cast<float>(m_wiperrain), static_cast<float>(m_glasswet), static_cast<float>(fill_rate), scene.water.rain_cells_valid() ? 1.f : 0.f};
+		}
+		// the masks of the wipers of the glasses of the cab of the train from the rubbers of the blades, seen from the place of the
+		// driver (worked out again when the driver moves in the cab)
+		if (m_wipermasks.Update(((false == FreeFlyModeFlag) && Global.render_cab && (simulation::Train != nullptr)) ? simulation::Train->Dynamic() : nullptr))
+		{
+			// the water of the glasses bakes the masks the materials read now
+			scene.water.masks_changed();
 		}
 		if (owner != nullptr)
 		{

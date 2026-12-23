@@ -31,6 +31,7 @@ http://mozilla.org/MPL/2.0/.
 #include "world/worldsourcetracks.h"
 #include "world/worldsourcerecord.h"
 #include "world/worldsourcescenery.h"
+#include "world/worldsourcesignal.h"
 
 namespace world_source_checks {
 
@@ -276,6 +277,15 @@ bool readRailProfile(cParser &parser) {
 	return true;
 }
 
+// a signal, by the function the loader reads it with (world/worldsourcesignal.h)
+bool readSignal(cParser &parser) {
+	QuietLog const quiet;
+	if (false == readNodeHeader(parser, "signal"))
+		return false;
+	world_source_signal::PlacedSignal signal;
+	return world_source_signal::ReadSignal(parser, "signal", signal).empty() && parser.getToken<std::string>().empty();
+}
+
 } // namespace
 
 void Register() {
@@ -293,6 +303,7 @@ void Register() {
 	world_source_record::SetChecker(world_source_tracks::traction_tag, &readTraction);
 	world_source_record::SetChecker(world_source_tracks::power_source_tag, &readPowerSource);
 	world_source_record::SetChecker(world_source_tracks::rail_profile_tag, &readRailProfile);
+	world_source_record::SetChecker(world_source_signal::signal_tag, &readSignal);
 }
 
 } // namespace world_source_checks

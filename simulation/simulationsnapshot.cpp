@@ -102,6 +102,7 @@ std::string_view heading(std::string_view const Type)
 	    entry{"isolated", "isolated sections: axles counted in"},
 	    entry{"event", "queued events: seconds left, the vehicle which set them off"},
 	    entry{"launcher", "event launchers: their timers"},
+	    entry{"signal", "signals: what is asked of each"},
 	    entry{"model", "lights of the models which events switch: the signals"},
 	    entry{"vehicle", "vehicles: place, speed, couplings, load, machinery, flank contacts"},
 	    entry{"driver", "drivers: orders, timetable"},
