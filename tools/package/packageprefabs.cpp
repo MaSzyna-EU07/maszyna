@@ -400,6 +400,23 @@ TemplateNames ReadTemplateNames(fs::path const &sceneryFolder) {
 	return names;
 }
 
+namespace {
+
+// the instances of the template of the name (in small letters) among the pieces
+void countUses(std::vector<world_source::StoredPiece> const &pieces, std::string const &wanted, std::uint64_t const definition, PackageUse &use) {
+	for (auto const &piece : pieces) {
+		auto const &instance{piece.piece.instance};
+		if (false == instance.has_value() || world_source_record::Lowered(instance->file) != wanted)
+			continue;
+		if (instance->definition == definition)
+			++use.uses;
+		else
+			++use.others;
+	}
+}
+
+} // namespace
+
 std::vector<PackageUse> FindPackageUses(fs::path const &sceneryFolder, std::string_view const file, std::uint64_t const definition) {
 	auto const wanted{world_source_record::Lowered(file)};
 	std::map<fs::path, PackageUse> packages;
@@ -416,12 +433,8 @@ std::vector<PackageUse> FindPackageUses(fs::path const &sceneryFolder, std::stri
 		world_source::StoredRegion region;
 		if (false == inRegions || false == world_source::ReadStoredRegion(bytes, region).empty())
 			continue;
-		for (auto const &run : region.runs) {
-			for (auto const &piece : run.pieces) {
-				if (auto const &instance{piece.piece.instance}; instance.has_value() && world_source_record::Lowered(instance->file) == wanted)
-					++(instance->definition == definition ? use.uses : use.others);
-			}
-		}
+		for (auto const &run : region.runs)
+			countUses(run.pieces, wanted, definition, use);
 	}
 	std::vector<PackageUse> uses;
 	for (auto &[folder, use] : packages) {
