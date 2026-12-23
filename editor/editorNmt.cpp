@@ -244,7 +244,7 @@ std::shared_ptr<Square const> fill_foreign(std::shared_ptr<Square const> Square_
 	editor_http::client client;
 	std::string error;
 	if (false == editor_foreign::terrain(client, filled->east, filled->north, filled->pixel, filled->width, filled->height, filled->heights, no_data, error, Stop))
-		WriteLog("Editor: NMT square at " + std::to_string(East) + "," + std::to_string(North) + ", the other sources: " + error, logtype::generic);
+		WriteLog(std::format("Editor: NMT square at {:f},{:f}, the other sources: {}", East, North, error), logtype::generic);
 	auto const filledCount{filled->heights.size()};
 	for (std::size_t i = 0; i < filledCount; ++i)
 		if (zero[i])
@@ -758,7 +758,7 @@ void editor_nmt::start_workers()
 
 std::filesystem::path editor_nmt::file_of(key const &Key) const
 {
-	return cache_root() / (std::to_string(Key.first) + "_" + std::to_string(Key.second) + ".tif");
+	return cache_root() / std::format("{}_{}.tif", Key.first, Key.second);
 }
 
 void editor_nmt::prefetch(std::vector<glm::dvec2> const &Polygon)
@@ -1086,8 +1086,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 	auto const east{Key.first * square_size - border};
 	auto const north{Key.second * square_size - border};
 	auto const bbox{std::format("{:.0f},{:.0f},{:.0f},{:.0f}", east, north, east + pixels, north + pixels)};
-	if (auto const url{std::string{service} + "?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE=" + coverage + "&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX=" + bbox +
-	                   "&WIDTH=" + std::to_string(pixels) + "&HEIGHT=" + std::to_string(pixels) + "&FORMAT=GEOTIFF"};
+	if (auto const url{std::format("{}?SERVICE=WCS&VERSION=1.0.0&REQUEST=GetCoverage&COVERAGE={}&CRS=EPSG:2180&RESPONSE_CRS=EPSG:2180&BBOX={}&WIDTH={}&HEIGHT={}&FORMAT=GEOTIFF", service, coverage, bbox, pixels, pixels)};
 	    download(client, url, file, *result, Error, stop))
 		return result;
 	if (Yielded != nullptr && yield())
@@ -1097,7 +1096,7 @@ std::shared_ptr<editor_nmt::square const> editor_nmt::fetch_service(key const &K
 		result->failed = true;
 		return result;
 	}
-	WriteLog("Editor: NMT square " + std::to_string(Key.first) + "," + std::to_string(Key.second) + " not fetched: " + Error, logtype::generic);
+	WriteLog(std::format("Editor: NMT square {},{} not fetched: {}", Key.first, Key.second, Error), logtype::generic);
 	result->failed = true;
 	result->error = Error;
 	result->failed_at = seconds();

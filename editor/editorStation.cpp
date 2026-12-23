@@ -1464,7 +1464,7 @@ std::vector<std::string> track_numbers(layout const &Layout, std::vector<circuit
 	{
 		std::ranges::sort(members, [&](std::size_t A, std::size_t B) { return Circuits[A].from < Circuits[B].from; });
 		for (std::size_t index = 0; index < members.size(); ++index)
-			result[members[index]] = std::to_string(number) + (members.size() > 1 ? std::string(1, static_cast<char>('a' + std::min<std::size_t>(index, 25))) : std::string{});
+			result[members[index]] = std::format("{}{}", number, members.size() > 1 ? std::string(1, static_cast<char>('a' + std::min<std::size_t>(index, 25))) : std::string{});
 	}
 	return result;
 }

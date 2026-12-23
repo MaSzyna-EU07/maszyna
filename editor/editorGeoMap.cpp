@@ -421,7 +421,7 @@ void editor_map::request(glm::vec2 const &Size)
 		return;
 	}
 	auto const bbox{std::format("{:.1f},{:.1f},{:.1f},{:.1f}", low.x, low.y, high.x, high.y)};
-	auto const url{kMapService + "?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX=" + bbox + "&WIDTH=" + std::to_string(width) + "&HEIGHT=" + std::to_string(height) + "&FORMAT=image/png"};
+	auto const url{std::format("{}?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=osm&STYLES=&SRS=EPSG:2180&BBOX={}&WIDTH={}&HEIGHT={}&FORMAT=image/png", kMapService, bbox, width, height)};
 	start(std::packaged_task<image()>{[url, low, high, closing = &m_closing, client = &m_client]() {
 		image result;
 		result.low = low;

@@ -32,6 +32,7 @@ http:
 #include <cmath>
 #include <limits>
 #include <deque>
+#include <format>
 #include <map>
 #include <numeric>
 #include <functional>
@@ -2884,7 +2885,7 @@ std::vector<editor_track::height_gap> editor_track::apply_profile(route &Route, 
 		// the pieces named after the path: name_1, name_2...
 		auto const original{span.track->name()};
 		int number{0};
-		auto const next_name = [&]() { return original.empty() || original == "none" ? std::string{} : original + "_" + std::to_string(++number); };
+		auto const next_name = [&]() { return original.empty() || original == "none" ? std::string{} : std::format("{}_{}", original, ++number); };
 		if (span.forward)
 		{
 			auto *piece{span.track};
@@ -3977,7 +3978,7 @@ TTrack *editor_track::load_text(std::string const &Text, TTrack const *Template,
 	data.name = Name;
 	data.layer = Template != nullptr ? Template->layer() : scene::Layers.active();
 	for (int i = 1; data.name.empty() || simulation::Paths.find(data.name) != nullptr; ++i)
-		data.name = base + "_" + std::to_string(i);
+		data.name = std::format("{}_{}", base, i);
 	auto *track = new TTrack(data);
 	if (Template != nullptr)
 	{
