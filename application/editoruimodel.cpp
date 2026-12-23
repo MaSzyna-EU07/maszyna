@@ -1471,10 +1471,10 @@ void eu07m_model_panel::linkText(bool const Keep)
 {
 	// the submodels of the files by their parent and their name; a pair written twice can't be told apart. a submodel whose parent none
 	// of the files has hangs at the top, as the game puts it (TModel3d::AddTo())
-	std::set<std::string, std::less<>> names;
-	collectNames(t3dFiles, names);
+	std::set<std::string, std::less<>> submodelNames;
+	collectNames(t3dFiles, submodelNames);
 	std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::size_t, std::size_t>>> records;
-	collectRecords(t3dFiles, names, records);
+	collectRecords(t3dFiles, submodelNames, records);
 	std::vector<std::pair<std::string, std::string>> keys;
 	std::map<std::pair<std::string, std::string>, std::size_t> counts;
 	collectNodeKeys(m_model, keys, counts);

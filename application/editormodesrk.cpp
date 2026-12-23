@@ -3226,7 +3226,10 @@ std::vector<std::string> srk_tool::names_held(std::vector<station::circuit> cons
 			if (track->Isolated.size() == 1 && false == track_of(track->Isolated.front()->asName, stem).empty())
 				++counts[track->Isolated.front()->asName];
 		if (auto const most{std::ranges::max_element(counts, [](auto const &A, auto const &B) { return A.second < B.second; })}; most != counts.end())
-			++held[names[index] = most->first];
+		{
+			names[index] = most->first;
+			++held[names[index]];
+		}
 	}
 	for (auto &name : names)
 		if (false == name.empty() && held[name] > 1)
@@ -3248,7 +3251,8 @@ void srk_tool::name_track(std::string &name, std::string number, std::string con
 			break;
 		number = std::format("{}{}", std::stoi(number.substr(0, digits)) + 2, number.substr(digits));
 	}
-	taken.insert(name = stem + "it" + number);
+	name = stem + "it" + number;
+	taken.insert(name);
 }
 
 // the tracks of a circuit put in it alone
@@ -6088,7 +6092,10 @@ void srk_tool::fit_view(float const Width, float const Height)
 				high = std::max(high, point.y);
 			}
 	if (low > high)
-		low = high = 0.0;
+	{
+		high = 0.0;
+		low = 0.0;
+	}
 	view.centre = (low + high) * 0.5;
 	auto const across{(view.to - view.from) / std::max(1.0f, Width)};
 	auto const vertical{(high - low + 2.0 * station::row_height) / std::max(1.0f, Height * 0.85f)};
@@ -6785,10 +6792,10 @@ void srk_tool::selftest_open(std::istringstream &Words)
 	WriteLog(format("SELFTEST srkopen %s: %zu switches, %zu tracks, %zu paths out, axis %.0f m, switches over %.0f..%.0f, offsets %.1f..%.1f, km %s, record %d", m_anchor->name().c_str(), layout.switches.size(), tracks.size(), approach,
 	                layout.chainage.back(), layout.from, layout.to, layout.low, layout.high, layout.kilometrage ? format("%.3f", layout.km).c_str() : "-", m_record));
 	WriteLog(format("SELFTEST srkopen lines %zu, main %zu tracks, second %zu tracks", layout.lines.size(), layout.main.size(), layout.second.size()));
-	for (auto const *track : layout.switches)
+	for (auto const *turnout : layout.switches)
 	{
-		auto const at{station::project(layout, track->m_paths.front().points[segment_data::point::start])};
-		WriteLog(format("SELFTEST srkopen switch %s at %.1f offset %.1f", track->name().c_str(), at.x, at.y));
+		auto const at{station::project(layout, turnout->m_paths.front().points[segment_data::point::start])};
+		WriteLog(format("SELFTEST srkopen switch %s at %.1f offset %.1f", turnout->name().c_str(), at.x, at.y));
 	}
 }
 

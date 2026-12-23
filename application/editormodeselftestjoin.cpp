@@ -974,7 +974,10 @@ editor_mode::selftest_result editor_mode::selftest_join_ends(std::string const &
 		words >> radius >> variant >> transitions;
 		// of the ends, for sceneries far above zero
 		if (words >> height)
-			a.y = b.y = height;
+		{
+			b.y = height;
+			a.y = height;
+		}
 	}
 	auto const from{editor_track::find_free_end(nullptr, 1, a, 3.0, {})};
 	extend_tool tool;
